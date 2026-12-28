@@ -91,8 +91,8 @@ export interface StartComicProps {
   onMake(make: StartMake): void;
   ways: StartWays;
   pending: boolean;
-  /** A start that did not go through: what happened, and the same start again. */
-  error?: { message: string; onRetry(): void } | null;
+  /** A start that did not go through: what happened, and how to go again (absent: Make my comic, from the box as it is now). */
+  error?: { message: string; onRetry?(): void } | null;
   young?: boolean;
   maxPages?: number;
   usual?: StartUsual;
@@ -192,7 +192,10 @@ export const StartComic: React.FC<StartComicProps> = ({ idea, onIdea, name, onNa
     if (images.length) tray.add(images);
     else
       void script!.text().then(
-        (text) => write(words.trim() ? `${words.trimEnd()}\n\n${text}` : text),
+        (text) => {
+          const before = box.current?.value ?? words;
+          write(before.trim() ? `${before.trimEnd()}\n\n${text}` : text);
+        },
         () => undefined
       );
   };
@@ -362,7 +365,7 @@ export const StartComic: React.FC<StartComicProps> = ({ idea, onIdea, name, onNa
               <p className={cn('m-0 flex-1 basis-60', INK, WRAP_TEXT)}>
                 {error.message} {Boolean(said) && 'Your words are still here.'}
               </p>
-              <Button type="button" variant="outline" size="sm" onClick={error.onRetry}>
+              <Button type="button" variant="outline" size="sm" disabled={!error.onRetry && !canMake} onClick={error.onRetry ?? make}>
                 Try again
               </Button>
             </div>

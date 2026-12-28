@@ -1,7 +1,7 @@
 // New comic, wired: one start at a time, the first message once, and a start that fails keeps the whole idea.
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
 const api = vi.hoisted(() => ({ caps: null as unknown, defaults: [] as { category: string; content: string }[] }));
 vi.mock('../../chat/DictationButton', () => ({ DictationButton: () => null }));
@@ -84,6 +84,31 @@ describe('StartComicScreen', () => {
     expect(onCreate).toHaveBeenCalledTimes(2);
     expect(onCreate.mock.calls[1]).toEqual(onCreate.mock.calls[0]);
     expect(onCreate.mock.calls[0][2]).toBe('A dragon\n\nFeel: Cozy.');
+  });
+
+  it('words changed after a failed start are the words Try again sends', async () => {
+    const onCreate = vi.fn().mockRejectedValueOnce(new TypeError('Failed to fetch')).mockResolvedValue(undefined);
+    const view = await show({ onCreate });
+    fireEvent.change(box(), { target: { value: 'A dragon' } });
+    fireEvent.click(makeButton());
+    const again = within(await screen.findByRole('alert')).getByRole('button', { name: 'Try again' });
+    fireEvent.change(screen.getByRole('textbox', { name: 'Comic name' }), { target: { value: 'Night light' } });
+    fireEvent.change(box(), { target: { value: 'A dragon and a firefly' } });
+    fireEvent.click(again);
+    await waitFor(() => expect(onCreate).toHaveBeenLastCalledWith('Night light', 'studio', 'A dragon and a firefly', undefined, 'simple', []));
+    expect(onCreate).toHaveBeenCalledTimes(2);
+    view.unmount();
+    expect(saved()).toBeNull();
+  });
+
+  it('a failed blank start tries the blank start again, never the words', async () => {
+    const onCreate = vi.fn().mockRejectedValueOnce(new TypeError('Failed to fetch')).mockResolvedValue(undefined);
+    await show({ onCreate });
+    fireEvent.change(box(), { target: { value: 'A dragon' } });
+    await other('Blank pages');
+    fireEvent.click(await screen.findByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(onCreate).toHaveBeenCalledTimes(2));
+    expect(onCreate).toHaveBeenLastCalledWith('', 'studio');
   });
 
   it('the other ways start with no first message, and leave the words for next time', async () => {

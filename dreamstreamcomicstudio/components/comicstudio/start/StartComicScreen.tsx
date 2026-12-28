@@ -81,9 +81,12 @@ export const StartComicScreen: React.FC<StartComicScreenProps> = ({ accountId, d
   const young = youngCreatorOf(caps);
   const usual = useStartUsual(accountId, caps !== undefined && !young);
   const [pending, setPending] = useState(false);
-  const [error, setError] = useState<{ message: string; onRetry(): void } | null>(null);
+  const [error, setError] = useState<{ message: string; onRetry?(): void } | null>(null);
   const inFlight = useRef(false);
   const live = useRef(true);
+  // Try again may come after the title was changed: a start reads it when it goes.
+  const name = useRef(draft.name);
+  name.current = draft.name;
   useEffect(() => {
     live.current = true;
     return () => {
@@ -91,7 +94,8 @@ export const StartComicScreen: React.FC<StartComicScreenProps> = ({ accountId, d
     };
   }, []);
 
-  const begin = async (create: () => void | Promise<void>, done?: () => void) => {
+  /** `made`: from Make my comic, whose Try again makes it from the box as it now stands. */
+  const begin = async (create: () => void | Promise<void>, made = false) => {
     if (inFlight.current) return;
     inFlight.current = true;
     setError(null);
@@ -99,10 +103,10 @@ export const StartComicScreen: React.FC<StartComicScreenProps> = ({ accountId, d
     onBusy(true);
     try {
       await create();
-      done?.();
+      if (made) draft.clear();
       onCreated();
     } catch (err) {
-      if (live.current) setError({ message: friendlyCreateError(err), onRetry: () => void begin(create, done) });
+      if (live.current) setError({ message: friendlyCreateError(err), ...(made ? {} : { onRetry: () => void begin(create) }) });
     } finally {
       inFlight.current = false;
       onBusy(false);
@@ -110,11 +114,11 @@ export const StartComicScreen: React.FC<StartComicScreenProps> = ({ accountId, d
     }
   };
 
-  const title = () => draft.name.trim().slice(0, PROJECT_NAME_MAX);
+  const title = () => name.current.trim().slice(0, PROJECT_NAME_MAX);
   const make = ({ text, drawings, fixed }: StartMake) =>
     void begin(
       () => (fixed ? onCreate(title(), 'studio', text, undefined, 'simple', drawings, fixed) : onCreate(title(), 'studio', text, undefined, 'simple', drawings)),
-      draft.clear
+      true
     );
 
   return (

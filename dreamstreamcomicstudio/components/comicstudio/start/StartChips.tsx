@@ -30,7 +30,7 @@ import { getStylePreset } from '../../../shared/comic/stylePresets';
 import { cn } from '../../../lib/utils';
 import { FOCUS_RING, INK, MUTED, RADIUS_CONTROL, TRANSITION } from '../../chat/studioDesign';
 import { Button } from '../../ds/Button';
-import { PagesGlyph } from '../conversation/cards/OptionsCard';
+import { PagesGlyph } from '../conversation/cards/tiles';
 import { LookArt } from '../library/LookArt';
 import { isPhoneLayout } from '../mobile/formFactor';
 import { useFormFactor } from '../mobile/useFormFactor';

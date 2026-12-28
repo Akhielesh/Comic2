@@ -17,7 +17,8 @@ import { Popover, PopoverContent, PopoverTrigger } from '../../ds/Popover';
 import { BottomSheet, type SheetDetent } from '../../ds/sheet';
 import { isPhoneLayout } from '../mobile/formFactor';
 import { useFormFactor } from '../mobile/useFormFactor';
-import { TILE_BASE, TILE_OFF, TILE_ON, isRtl } from '../conversation/cards/OptionsCard';
+import { isRtl } from '../../ds/roving';
+import { TILE_BASE, TILE_OFF, TILE_ON } from '../conversation/cards/tiles';
 
 export interface PicturePickerProps {
   /** The picker's title ("Pick a look", "How long", "Friends"); also its accessible name. */
