@@ -88,20 +88,20 @@ const Chip: React.FC<ChipProps> = ({ id, title, value, from, art, picker, disabl
         data-from={from}
         aria-label={`${title}: ${value}${FROM_WORDS[from] ? `, ${FROM_WORDS[from]}` : ''}`}
         className={cn(
-          'flex min-h-14 w-full min-w-0 items-center gap-2.5 border bg-[var(--ds-surface)] p-1.5 pe-2.5 text-start hover:border-[var(--ds-control-border-hover)] hover:bg-[var(--ds-hover)] disabled:cursor-not-allowed disabled:opacity-50',
+          'flex min-h-14 w-full min-w-0 items-center gap-2 border bg-[var(--ds-surface)] p-1.5 pe-2 text-start [@container(min-width:22rem)]:gap-2.5 [@container(min-width:22rem)]:pe-2.5 hover:border-[var(--ds-control-border-hover)] hover:bg-[var(--ds-hover)] disabled:cursor-not-allowed disabled:opacity-50',
           from === 'open' ? 'border-[var(--ds-hairline)]' : 'border-[var(--ds-control-border)]',
           RADIUS_CONTROL,
           TRANSITION,
           FOCUS_RING
         )}
       >
-        <span aria-hidden className="grid h-11 w-11 shrink-0 place-items-center overflow-hidden rounded-[calc(var(--ds-radius-control)-4px)] bg-[var(--ds-well)]">
+        <span aria-hidden className="grid h-9 w-9 shrink-0 place-items-center overflow-hidden rounded-[calc(var(--ds-radius-control)-4px)] bg-[var(--ds-well)] [@container(min-width:22rem)]:h-11 [@container(min-width:22rem)]:w-11">
           {art}
         </span>
         <span className="flex min-w-0 flex-1 flex-col">
           <span className={cn('truncate text-[12px] leading-4', MUTED)}>
             {title}
-            {FROM_NOTE[from] && <span className="hidden medium:inline"> · {FROM_NOTE[from]}</span>}
+            {FROM_NOTE[from] && <span className="hidden [@container(min-width:28rem)]:inline"> · {FROM_NOTE[from]}</span>}
           </span>
           <span className={cn('line-clamp-2 text-[length:var(--ds-text-base)] leading-5 [overflow-wrap:anywhere]', from === 'open' ? MUTED : cn('font-medium', INK))}>{value}</span>
         </span>
@@ -247,47 +247,50 @@ export const StartChips: React.FC<StartChipsProps> = ({ words, lines, onLines, u
             : { value: YOU_DECIDE, from: 'open', art: <LookMosaic /> };
 
   return (
-    <div role="group" aria-label="What to make" data-start-chips="" className="grid min-w-0 grid-cols-2 gap-2 expanded:grid-cols-4">
-      <Chip
-        {...chip('format')}
-        title="Format"
-        picker="Pick a format"
-        value={design ? `Like ${design.title}` : kind ? startKind(kind).label : YOU_DECIDE}
-        from={kindFrom}
-        art={design ? <OriginalArt src={design.thumb} /> : kind ? <FormatArt kind={kind} /> : <FormatFan />}
-      >
-        <PickerTiles label="Format" tiles={formatTiles} columns={columns} />
-        {design && <PickerNote>Its pages are laid out like {design.title}. Picking a format here lets go of that.</PickerNote>}
-      </Chip>
-      <Chip
-        {...chip('length')}
-        title="Length"
-        picker="How long"
-        value={pages ? pagesWords(pages) : YOU_DECIDE}
-        from={read.picked.pages ? 'pick' : read.said.pages ? 'words' : 'open'}
-        art={pages ? <PagesGlyph count={pages} size={40} /> : <OpenPages small />}
-      >
-        <PickerTiles label="Length" tiles={lengthTiles} columns={columns} />
-        <PickerNote>More pages cost more to draw. You see the cost before anything is drawn.</PickerNote>
-      </Chip>
-      <Chip
-        {...chip('feel')}
-        title="Feel"
-        picker="How it feels"
-        value={feel?.label ?? YOU_DECIDE}
-        from={read.picked.feel ? 'pick' : said ? 'words' : 'open'}
-        art={feel ? <FeelArt feel={feel.id} /> : <FeelMosaic />}
-      >
-        <PickerTiles label="Feel" tiles={feelTiles} columns={columns} />
-      </Chip>
-      <Chip {...chip('look')} title="Look" picker="Pick a look" {...look}>
-        <PickerTiles label="Look" tiles={lookTiles} columns={columns} />
-        {looks.length > samples.length && (
-          <Button type="button" variant="ghost" size="sm" className="self-start" aria-expanded={allLooks} onClick={() => setAllLooks((v) => !v)}>
-            {allLooks ? 'Fewer looks' : `All ${looks.length} looks`}
-          </Button>
-        )}
-      </Chip>
+    // The columns follow the width this row has, not the window: the panel or the seeds can sit beside it.
+    <div role="group" aria-label="What to make" data-start-chips="" className="min-w-0 [container-type:inline-size]">
+      <div className="grid min-w-0 grid-cols-2 gap-2 [@container(min-width:52rem)]:grid-cols-4">
+        <Chip
+          {...chip('format')}
+          title="Format"
+          picker="Pick a format"
+          value={design ? `Like ${design.title}` : kind ? startKind(kind).label : YOU_DECIDE}
+          from={kindFrom}
+          art={design ? <OriginalArt src={design.thumb} /> : kind ? <FormatArt kind={kind} /> : <FormatFan />}
+        >
+          <PickerTiles label="Format" tiles={formatTiles} columns={columns} />
+          {design && <PickerNote>Its pages are laid out like {design.title}. Picking a format here lets go of that.</PickerNote>}
+        </Chip>
+        <Chip
+          {...chip('length')}
+          title="Length"
+          picker="How long"
+          value={pages ? pagesWords(pages) : YOU_DECIDE}
+          from={read.picked.pages ? 'pick' : read.said.pages ? 'words' : 'open'}
+          art={pages ? <PagesGlyph count={pages} size={40} /> : <OpenPages small />}
+        >
+          <PickerTiles label="Length" tiles={lengthTiles} columns={columns} />
+          <PickerNote>More pages cost more to draw. You see the cost before anything is drawn.</PickerNote>
+        </Chip>
+        <Chip
+          {...chip('feel')}
+          title="Feel"
+          picker="How it feels"
+          value={feel?.label ?? YOU_DECIDE}
+          from={read.picked.feel ? 'pick' : said ? 'words' : 'open'}
+          art={feel ? <FeelArt feel={feel.id} /> : <FeelMosaic />}
+        >
+          <PickerTiles label="Feel" tiles={feelTiles} columns={columns} />
+        </Chip>
+        <Chip {...chip('look')} title="Look" picker="Pick a look" {...look}>
+          <PickerTiles label="Look" tiles={lookTiles} columns={columns} />
+          {looks.length > samples.length && (
+            <Button type="button" variant="ghost" size="sm" className="self-start" aria-expanded={allLooks} onClick={() => setAllLooks((v) => !v)}>
+              {allLooks ? 'Fewer looks' : `All ${looks.length} looks`}
+            </Button>
+          )}
+        </Chip>
+      </div>
     </div>
   );
 };

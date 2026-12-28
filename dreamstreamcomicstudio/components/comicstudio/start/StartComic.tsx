@@ -291,7 +291,7 @@ export const StartComic: React.FC<StartComicProps> = ({ idea, onIdea, name, onNa
   );
 
   const seeds = (
-    <div className={cn('min-w-0', phone && '[html.kb-open_&]:hidden')} data-start-seeds="">
+    <div className={cn('min-w-0 [container-type:inline-size]', phone && '[html.kb-open_&]:hidden')} data-start-seeds="">
       <p className={cn('mb-2 text-[length:var(--ds-text-sm)] font-medium', INK)}>Or start from one of these</p>
       <StorySeeds seeds={START_SEEDS} onPick={pickSeed} disabled={pending} label="Story ideas" />
     </div>

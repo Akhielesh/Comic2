@@ -101,7 +101,7 @@ export const STARTER_WORDS: Readonly<Record<string, string>> = {
 export interface StorySeedsProps {
   /** The premise of the picture tapped: the conversation sends it, New comic fills its box with it. */
   onPick(text: string): void;
-  /** Default: the three above. */
+  /** Default: the three above. More than three also go six across where the container around them is wide enough. */
   seeds?: readonly StorySeed[];
   disabled?: boolean;
   className?: string;
@@ -124,7 +124,7 @@ export const StorySeeds: React.FC<StorySeedsProps> = ({ onPick, seeds = STORY_SE
         'min-w-0',
         swipe
           ? '-mx-2 flex snap-x snap-mandatory scroll-px-2 gap-2 overflow-x-auto overscroll-x-contain px-2 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden'
-          : cn('grid grid-cols-3 gap-2', many && 'expanded:grid-cols-6'),
+          : cn('grid grid-cols-3 gap-2', many && '[@container(min-width:46rem)]:grid-cols-6'),
         className
       )}
     >
@@ -157,7 +157,9 @@ export const StorySeeds: React.FC<StorySeedsProps> = ({ onPick, seeds = STORY_SE
               style={seed.focus ? { objectPosition: seed.focus } : undefined}
             />
           </span>
-          <span className="line-clamp-2 px-2.5 py-2 text-[13px] font-medium leading-snug text-[var(--ds-ink)] [overflow-wrap:anywhere] coarse:text-[14px]">{seed.title}</span>
+          <span className="px-2.5 py-2 text-[13px] font-medium leading-snug text-[var(--ds-ink)] coarse:text-[14px]">
+            <span className="line-clamp-3 [overflow-wrap:anywhere]">{seed.title}</span>
+          </span>
         </button>
       ))}
       {/* The premises, outside the buttons so each is named by its title alone (and out of the layout: sr-only). */}
