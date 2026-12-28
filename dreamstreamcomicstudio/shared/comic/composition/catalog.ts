@@ -60,7 +60,8 @@ export interface CompositionEntry {
   z?: readonly (number | undefined)[];
   /** Its `fallback` is this same page drawn in plain rows: where both could be drawn, only this one is offered. */
   twin?: true;
-  /** Not picked by the Director yet (its drawn cuts can't be measured well enough); a person can still choose it. */
+  /** Kept out of the Director's picks (a layout the eval says models draw badly); a person can still choose it. None is
+   *  held now. */
   hold?: true;
   /** LAY-2 cells: an offset shadow under every picture of the page. */
   shadow?: CellShadow;

@@ -5250,7 +5250,7 @@ class RenderRun {
     if (!cells?.length || job.target.kind !== 'page') return null;
     const page = findPage(this.session.doc, job.target.id);
     const entry = page?.composition ? compositionById(page.composition.id) : undefined;
-    const verdict = await measureCells(dataUrl, cells, { projectId: this.ctx.projectId, pageId: job.target.id, ...(entry ? { family: homeFamily(entry) } : {}) }).catch(() => null);
+    const verdict = await measureCells(dataUrl, cells, { projectId: this.ctx.projectId, pageId: job.target.id, ...(entry ? { family: homeFamily(entry), composition: entry.id } : {}) }).catch(() => null);
     return verdict ? { cells, verdict } : null;
   }
 

@@ -241,14 +241,14 @@ export const GRAMMAR: readonly CompositionEntry[] = [
   page(
     {
       id: 'blade-cuts', families: ['action', 'manga', 'cinematic'], name: 'Three cuts + impact', kidName: 'Three leaning, then a big one', fallback: 'quick-cuts',
-      beats: ['action', 'climax', 'build'], energy: 5, why: 'three leaning cuts, then the impact off the page', kidWhy: 'three leaning pictures, then a big one', hold: true
+      beats: ['action', 'climax', 'build'], energy: 5, why: 'three leaning cuts, then the impact off the page', kidWhy: 'three leaning pictures, then a big one'
     },
     { boxes: [...CUTS_TOP.boxes, box(0, 0.405, 1, 0.595)], shapes: [...CUTS_TOP.shapes, undefined], edges: ['slant', 'slant', 'slant', 'bleed'] }
   ),
   page(
     {
       id: 'impact-then-cuts', families: ['action', 'manga', 'cinematic'], name: 'Impact + aftermath', kidName: 'A big one, then three leaning', fallback: 'wide-three-small',
-      beats: ['climax', 'action', 'reveal'], energy: 5, why: 'the hit first, then three quick looks at what it did', kidWhy: 'a big picture, then three leaning ones', hold: true
+      beats: ['climax', 'action', 'reveal'], energy: 5, why: 'the hit first, then three quick looks at what it did', kidWhy: 'a big picture, then three leaning ones'
     },
     { boxes: [box(0, 0, 1, 0.615), ...CUTS_LOW.boxes], shapes: [undefined, ...CUTS_LOW.shapes], edges: ['bleed', 'slant', 'slant', 'slant'] }
   ),
@@ -287,7 +287,7 @@ export const GRAMMAR: readonly CompositionEntry[] = [
   page(
     {
       id: 'blade-five', families: ['action', 'manga', 'cinematic'], name: 'Strip, cuts, landing', kidName: 'A strip, three leaning, a big one', fallback: 'action-strip',
-      beats: ['action', 'climax', 'montage'], energy: 5, why: 'a wind-up, three leaning cuts and a landing off the page', kidWhy: 'a strip, three leaning ones, then a big one', hold: true
+      beats: ['action', 'climax', 'montage'], energy: 5, why: 'a wind-up, three leaning cuts and a landing off the page', kidWhy: 'a strip, three leaning ones, then a big one'
     },
     {
       boxes: [box(0.04, 0.03, 0.92, 0.185), ...CUTS_MID.boxes, box(0, 0.46, 1, 0.54)],
