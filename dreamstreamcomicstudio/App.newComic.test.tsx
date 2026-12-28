@@ -147,7 +147,7 @@ describe('App: New comic', { timeout: 60_000 }, () => {
     expect(screen.getByLabelText('Message the Comic Director')).toHaveValue('');
     projectsState.list = [...projectsState.list, project('p-new', 'A fox who paints')];
     fireEvent.click(screen.getByRole('button', { name: 'Leave' }));
-    fireEvent.click(await screen.findByRole('link', { name: /^A fox who paints/ }, SLOW));
+    fireEvent.click(await screen.findByRole('button', { name: 'A fox who paints' }, SLOW));
     await screen.findByTestId('studio', undefined, SLOW);
     await settle();
     expect(studio.send).toHaveBeenCalledTimes(1);

@@ -5,6 +5,7 @@
 
 import React, { useEffect, useRef, useState } from 'react';
 import { ArrowLeft } from 'lucide-react';
+import { isFriendlyMessage } from '../../../services/apiErrors';
 import { youngCreatorOf, type StudioCaps } from '../../../shared/comic/capabilities';
 import { usualOf, type StartUsual } from '../../../shared/comic/startLines';
 import { Button } from '../../ds/Button';
@@ -27,11 +28,10 @@ export type CreateComic = (
   fixed?: number
 ) => void | Promise<void>;
 
-/** Creation failures from the studio API carry user-safe messages; anything else gets ours. */
+/** What to say when a comic could not be made: the studio's own calm words (its errors have a `kind`), else ours. */
 export const friendlyCreateError = (err: unknown): string => {
-  const e = (err && typeof err === 'object' ? err : {}) as { kind?: unknown; message?: unknown };
-  if (typeof e.kind === 'string' && typeof e.message === 'string' && e.message.trim()) return e.message.trim();
-  return "Couldn't create your comic. Check your connection and try again.";
+  const { kind, message } = (err && typeof err === 'object' ? err : {}) as { kind?: unknown; message?: unknown };
+  return typeof kind === 'string' && isFriendlyMessage(message) ? message.trim() : "Couldn't create your comic. Check your connection and try again.";
 };
 
 /** This account's caps once read (null: none; undefined: not yet), known in the first frame when this page read them. */
@@ -59,7 +59,7 @@ function useStartUsual(accountId: string | undefined, on: boolean): StartUsual |
       live = false;
     };
   }, [accountId, on]);
-  return on && usual?.id === accountId ? usual.usual : undefined;
+  return on && usual && usual.id === accountId ? usual.usual : undefined;
 }
 
 export interface StartComicScreenProps {
@@ -81,7 +81,7 @@ export const StartComicScreen: React.FC<StartComicScreenProps> = ({ accountId, d
   const young = youngCreatorOf(caps);
   const usual = useStartUsual(accountId, caps !== undefined && !young);
   const [pending, setPending] = useState(false);
-  const [error, setError] = useState<{ message: string; onRetry?(): void } | null>(null);
+  const [error, setError] = useState<{ text: string; onRetry?(): void } | null>(null);
   const inFlight = useRef(false);
   const live = useRef(true);
   // Try again may come after the title was changed: a start reads it when it goes.
@@ -106,7 +106,7 @@ export const StartComicScreen: React.FC<StartComicScreenProps> = ({ accountId, d
       if (made) draft.clear();
       onCreated();
     } catch (err) {
-      if (live.current) setError({ message: friendlyCreateError(err), ...(made ? {} : { onRetry: () => void begin(create) }) });
+      if (live.current) setError({ text: friendlyCreateError(err), ...(made ? {} : { onRetry: () => void begin(create) }) });
     } finally {
       inFlight.current = false;
       onBusy(false);

@@ -140,8 +140,18 @@ describe('StartComicScreen', () => {
     expect(document.querySelector('[data-saved-defaults]')).toBeNull();
   });
 
+  it('shows, and makes a comic, with no account id (the page before the account is known)', async () => {
+    const onCreate = vi.fn();
+    await show({ accountId: undefined, onCreate });
+    expect(screen.getByRole('button', { name: 'Format: You decide' })).toBeInTheDocument();
+    fireEvent.change(box(), { target: { value: 'A dragon' } });
+    fireEvent.click(makeButton());
+    await waitFor(() => expect(onCreate).toHaveBeenCalledExactlyOnceWith('', 'studio', 'A dragon', undefined, 'simple', []));
+  });
+
   it('a studio error keeps its own words; anything else gets ours', () => {
     expect(friendlyCreateError({ kind: 'limit', message: ' You have 100 comics. ' })).toBe('You have 100 comics.');
+    expect(friendlyCreateError({ kind: 'server', message: 'TypeError: x is undefined' })).toMatch(/^Couldn't create your comic/);
     expect(friendlyCreateError(new Error('boom'))).toBe("Couldn't create your comic. Check your connection and try again.");
   });
 });

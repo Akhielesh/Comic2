@@ -527,93 +527,48 @@ describe('ProjectDashboard — rename', () => {
   });
 });
 
-describe('ProjectDashboard — new comic', () => {
-  const openForm = (title: string) => {
-    fireEvent.click(screen.getByRole('button', { name: /new comic/i }));
-    fireEvent.change(screen.getByLabelText('Comic title'), { target: { value: title } });
-  };
-
-  it('opens a requested creation form once and waits for explicit submission before creating a draft', async () => {
+// New comic is one screen on both sites.
+describe('ProjectDashboard — new comic on the main site', () => {
+  it('opens New comic once when asked to, creates nothing by itself, and My comics goes back', async () => {
     const onCreateProject = vi.fn().mockResolvedValue(undefined);
     const onNewComicOpened = vi.fn();
     const { props, rerender } = renderDashboard([], { openNewComic: true, onNewComicOpened, onCreateProject });
-    expect(screen.getByLabelText('Comic title')).toHaveFocus();
+    expect(screen.getByRole('heading', { level: 1, name: 'What’s your story?' })).toBeInTheDocument();
     expect(onNewComicOpened).toHaveBeenCalledOnce();
     expect(onCreateProject).not.toHaveBeenCalled();
 
-    rerender(<ProjectDashboard {...props} openNewComic={false} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
-    expect(screen.queryByLabelText('Comic title')).toBeNull();
     rerender(<ProjectDashboard {...props} openNewComic={false} projects={[classicProject()]} />);
-    expect(screen.queryByLabelText('Comic title')).toBeNull();
-    expect(onCreateProject).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'My comics' }));
+    expect(screen.getByRole('heading', { level: 1, name: 'My comics' })).toBeInTheDocument();
+    expect(screen.queryByLabelText('Your story')).toBeNull();
 
     rerender(<ProjectDashboard {...props} openNewComic projects={[classicProject()]} />);
     expect(onNewComicOpened).toHaveBeenCalledTimes(2);
-    fireEvent.change(screen.getByLabelText('Comic title'), { target: { value: 'Last light' } });
-    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Create' })));
-    expect(onCreateProject).toHaveBeenCalledExactlyOnceWith('Last light', 'studio');
+    fireEvent.change(screen.getByLabelText('Your story'), { target: { value: 'A lighthouse that answers letters.' } });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Make my comic' })); });
+    expect(onCreateProject).toHaveBeenCalledExactlyOnceWith('', 'studio', 'A lighthouse that answers letters.', undefined, 'simple', []);
   });
 
-  it('creates a studio comic by default', async () => {
-    const onCreateProject = vi.fn().mockResolvedValue(undefined);
-    renderDashboard([classicProject()], { onCreateProject });
-    openForm('  Moon Thieves ');
-    await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Create' }));
-    });
-    expect(onCreateProject).toHaveBeenCalledWith('Moon Thieves', 'studio');
-    await waitFor(() => expect(screen.queryByLabelText('Comic title')).toBeNull());
-  });
-
-  it('keeps the form open with a friendly error when creation fails', async () => {
+  it('keeps the screen and its words, with a friendly error, when creation fails', async () => {
     const failure = Object.assign(new Error("Couldn't reach the studio server. It may be waking up — check your connection and try again in a moment."), {
       kind: 'network'
     });
-    const onCreateProject = vi.fn().mockRejectedValue(failure);
-    renderDashboard([classicProject()], { onCreateProject });
-    openForm('Moon Thieves');
-    await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Create' }));
-    });
+    renderDashboard([classicProject()], { onCreateProject: vi.fn().mockRejectedValue(failure) });
+    fireEvent.click(screen.getByRole('button', { name: /new comic/i }));
+    fireEvent.change(screen.getByLabelText('Comic name'), { target: { value: 'Moon Thieves' } });
+    fireEvent.change(screen.getByLabelText('Your story'), { target: { value: 'Two thieves steal the moon.' } });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Make my comic' })); });
     expect(await screen.findByRole('alert')).toHaveTextContent("Couldn't reach the studio server.");
-    expect(screen.getByLabelText('Comic title')).toHaveValue('Moon Thieves');
-    expect(screen.getByRole('button', { name: 'Create' })).toBeEnabled();
+    expect(screen.getByLabelText('Comic name')).toHaveValue('Moon Thieves');
+    expect(screen.getByLabelText('Your story')).toHaveValue('Two thieves steal the moon.');
+    expect(screen.getByRole('button', { name: 'Make my comic' })).toBeEnabled();
   });
 
   it('hides technical errors behind a generic message', async () => {
-    const onCreateProject = vi.fn().mockRejectedValue(new TypeError('x is undefined'));
-    renderDashboard([classicProject()], { onCreateProject });
-    openForm('Moon Thieves');
-    await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Create' }));
-    });
+    renderDashboard([classicProject()], { openNewComic: true, onCreateProject: vi.fn().mockRejectedValue(new TypeError('x is undefined')) });
+    fireEvent.change(screen.getByLabelText('Your story'), { target: { value: 'Two thieves steal the moon.' } });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Make my comic' })); });
     expect(await screen.findByRole('alert')).toHaveTextContent("Couldn't create your comic. Check your connection and try again.");
-  });
-
-  it('still offers the classic editor', async () => {
-    const onCreateProject = vi.fn().mockResolvedValue(undefined);
-    renderDashboard([classicProject()], { onCreateProject });
-    openForm('Old School');
-    await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Use the classic editor instead' }));
-    });
-    expect(onCreateProject).toHaveBeenCalledWith('Old School', 'classic');
-  });
-});
-
-describe('ProjectDashboard — new comic double submit', () => {
-  it('creates exactly one comic when Enter and Create fire together', async () => {
-    let resolve: () => void = () => undefined;
-    const onCreateProject = vi.fn(() => new Promise<void>((r) => { resolve = r; }));
-    renderDashboard([classicProject()], { onCreateProject });
-    fireEvent.click(screen.getByRole('button', { name: /new comic/i }));
-    const input = screen.getByLabelText('Comic title');
-    fireEvent.change(input, { target: { value: 'Moon Thieves' } });
-    fireEvent.keyDown(input, { key: 'Enter' });
-    fireEvent.click(screen.getByRole('button', { name: /creat/i }));
-    expect(onCreateProject).toHaveBeenCalledTimes(1);
-    await act(async () => resolve());
   });
 });
 

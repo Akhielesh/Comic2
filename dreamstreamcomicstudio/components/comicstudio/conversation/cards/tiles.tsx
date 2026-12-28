@@ -1,4 +1,4 @@
-// The picture tile's own look and the page-count picture, on their own so a small picker (New comic, the Book card) does not
+// The picture tile's own look, the page-count picture and the direction its arrows follow, on their own so a small picker (New comic, the Book card) does not
 // load the whole options card. OptionsCard re-exports them.
 
 import React from 'react';
@@ -40,3 +40,14 @@ export const TILE_BASE = `group relative flex min-w-0 max-w-full flex-col overfl
 /** Chosen or picked: an ink edge on the pressed tint (no hue). */
 export const TILE_ON = 'border-[var(--ds-ink)] bg-[var(--ds-active)]';
 export const TILE_OFF = 'border-[var(--ds-hairline)] bg-[var(--ds-surface-soft)] enabled:hover:border-[var(--ds-control-border-hover)] enabled:hover:bg-[var(--ds-hover)]';
+
+/** The page runs right to left here (arrow keys mirror). */
+export const isRtl = (el: HTMLElement | null): boolean => {
+  if (!el) return false;
+  try {
+    if (getComputedStyle(el).direction === 'rtl') return true;
+  } catch {
+    /* no layout (tests) */
+  }
+  return (el.closest('[dir]')?.getAttribute('dir') || '').toLowerCase() === 'rtl';
+};

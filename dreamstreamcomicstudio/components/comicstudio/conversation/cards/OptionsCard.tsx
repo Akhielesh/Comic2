@@ -64,9 +64,9 @@ import { adoptToastWords, kitAdoptItem } from '../../style/sourceModel';
 import { titleOfProject, useAdopt, useSourceImageUrl, useSourceProjects } from '../../style/useAdopt';
 
 import { FOCUS_RING, MUTED, SHADOW_SOFT } from '../../../chat/studioDesign';
-import { PagesGlyph, TILE_BASE, TILE_OFF, TILE_ON } from './tiles';
+import { PagesGlyph, TILE_BASE, TILE_OFF, TILE_ON, isRtl } from './tiles';
 
-export { PagesGlyph, TILE_BASE, TILE_OFF, TILE_ON };
+export { PagesGlyph, TILE_BASE, TILE_OFF, TILE_ON, isRtl };
 
 type OptionsCardData = Extract<Card, { type: 'options' }>;
 
@@ -307,17 +307,6 @@ export const capChoices = (choices: OptionChoice[], cap: number | null, keep: Re
   const out = choices.slice();
   for (let i = out.length - 1; i >= 0 && out.length > cap; i -= 1) if (!keep.has(out[i].id)) out.splice(i, 1);
   return out;
-};
-
-/** The page runs right to left here (arrow keys mirror). */
-export const isRtl = (el: HTMLElement | null): boolean => {
-  if (!el) return false;
-  try {
-    if (getComputedStyle(el).direction === 'rtl') return true;
-  } catch {
-    /* no layout (tests) */
-  }
-  return (el.closest('[dir]')?.getAttribute('dir') || '').toLowerCase() === 'rtl';
 };
 
 // ── One option's words ───────────────────────────────────────────────────────

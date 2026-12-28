@@ -24,7 +24,7 @@ const Demo: React.FC<{ ff: FormFactor; first: string; failed?: boolean }> = ({ f
         name={name}
         onName={setName}
         pending={false}
-        error={error ? { message: 'Couldn’t create your comic. Check your connection and try again.', onRetry: () => (setError(false), setDid('Would try the same start again.')) } : null}
+        error={error ? { text: 'Couldn’t create your comic. Check your connection and try again.', onRetry: () => (setError(false), setDid('Would try the same start again.')) } : null}
         onMake={({ text }) => setDid(`Would make a comic and send: “${text}”`)}
         ways={{
           onBlank: () => setDid('Would open blank pages.'),

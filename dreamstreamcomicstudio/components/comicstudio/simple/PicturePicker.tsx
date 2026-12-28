@@ -17,8 +17,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '../../ds/Popover';
 import { BottomSheet, type SheetDetent } from '../../ds/sheet';
 import { isPhoneLayout } from '../mobile/formFactor';
 import { useFormFactor } from '../mobile/useFormFactor';
-import { isRtl } from '../../ds/roving';
-import { TILE_BASE, TILE_OFF, TILE_ON } from '../conversation/cards/tiles';
+import { TILE_BASE, TILE_OFF, TILE_ON, isRtl } from '../conversation/cards/tiles';
 
 export interface PicturePickerProps {
   /** The picker's title ("Pick a look", "How long", "Friends"); also its accessible name. */
@@ -72,7 +71,7 @@ export const PicturePicker: React.FC<PicturePickerProps> = ({ title, open, onOpe
           'aria-expanded': open
         })}
       </PopoverTrigger>
-      <PopoverContent role="dialog" aria-label={title} align="start" className={cn('p-3', wide ? 'max-h-[min(34rem,var(--radix-popover-content-available-height))] w-[min(35rem,calc(100vw-1rem))] overscroll-contain' : 'w-80')} data-picture-picker="popover">
+      <PopoverContent role="dialog" aria-label={title} align="start" className={cn('p-3', wide ? 'max-h-[min(34rem,var(--radix-popover-content-available-height))] w-[min(35rem,calc(100vw-1rem))] overflow-y-auto overscroll-contain' : 'w-80')} data-picture-picker="popover">
         <p className={cn('mb-2', OVERLINE)}>{title}</p>
         <div className="flex min-w-0 flex-col gap-3">{children}</div>
       </PopoverContent>

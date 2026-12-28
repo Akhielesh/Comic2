@@ -92,7 +92,7 @@ export interface StartComicProps {
   ways: StartWays;
   pending: boolean;
   /** A start that did not go through: what happened, and how to go again (absent: Make my comic, from the box as it is now). */
-  error?: { message: string; onRetry?(): void } | null;
+  error?: { text: string; onRetry?(): void } | null;
   young?: boolean;
   maxPages?: number;
   usual?: StartUsual;
@@ -363,7 +363,7 @@ export const StartComic: React.FC<StartComicProps> = ({ idea, onIdea, name, onNa
             >
               <AlertTriangle aria-hidden className={cn('size-4 shrink-0', STATUS_INK.error)} />
               <p className={cn('m-0 flex-1 basis-60', INK, WRAP_TEXT)}>
-                {error.message} {Boolean(said) && 'Your words are still here.'}
+                {error.text} {Boolean(said) && 'Your words are still here.'}
               </p>
               <Button type="button" variant="outline" size="sm" disabled={!error.onRetry && !canMake} onClick={error.onRetry ?? make}>
                 Try again

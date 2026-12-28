@@ -94,7 +94,7 @@ function StartComicScene() {
         name={name}
         onName={setName}
         pending={state === 'pending'}
-        error={state === 'error' ? { message: "Couldn't create your comic. Check your connection and try again.", onRetry: record('try_again') } : null}
+        error={state === 'error' ? { text: "Couldn't create your comic. Check your connection and try again.", onRetry: record('try_again') } : null}
         young={state === 'young'}
         usual={state === 'usual' ? { kind: 'webtoon', look: 'Look: Noir ink.' } : undefined}
         onMake={({ text, drawings }) => recordQaOp('client', { action: 'make_my_comic', text, drawings: drawings.map((d) => d.name) })}

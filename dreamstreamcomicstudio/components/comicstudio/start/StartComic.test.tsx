@@ -272,7 +272,7 @@ describe('StartComic', () => {
 
   it('a start that failed says so as an alert, keeps the words, and Try again goes the way that failed, else makes it from the box', () => {
     const onRetry = vi.fn();
-    const view = renderAt(AT_1440, <Page first="A dragon" error={{ message: 'We couldn’t make the comic.', onRetry }} />);
+    const view = renderAt(AT_1440, <Page first="A dragon" error={{ text: 'We couldn’t make the comic.', onRetry }} />);
     const alert = screen.getByRole('alert');
     expect(alert).toHaveTextContent('We couldn’t make the comic. Your words are still here.');
     expect(box()).toHaveValue('A dragon');
@@ -280,7 +280,7 @@ describe('StartComic', () => {
     expect(onRetry).toHaveBeenCalledTimes(1);
     view.unmount();
     const onMake = vi.fn();
-    renderAt(AT_1440, <Page first="A dragon" onMake={onMake} error={{ message: 'We couldn’t make the comic.' }} />);
+    renderAt(AT_1440, <Page first="A dragon" onMake={onMake} error={{ text: 'We couldn’t make the comic.' }} />);
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
     expect(onMake).toHaveBeenCalledExactlyOnceWith({ text: 'A dragon', drawings: [] });
   });
