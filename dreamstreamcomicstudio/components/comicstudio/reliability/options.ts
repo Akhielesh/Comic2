@@ -4,15 +4,15 @@
 // stores it on the `model_outage` card. When the banner sees trouble BEFORE any run was refused (no card yet),
 // it builds the same kind of list here from the person's price book (useStudioPrices: the one book the picker and
 // the change_image_model approval quote from; the registry list only until the sheet arrives), × platform markup
-// unless BYOK, the real number of drawn pages + cover a switch would make inconsistent, same-family models first,
-// models that are down or don't fit the comic left out. Never a guessed number: a candidate without a price is not
-// offered.
+// unless BYOK, the real number of drawn pages + cover a switch would make inconsistent, same-family models first
+// (and one from another maker when one fits), models that are down or don't fit the comic left out. Never a guessed
+// number: a candidate without a price is not offered.
 
 import type { ComicDoc } from '../../../shared/comic/doc';
 import type { StudioCaps } from '../../../shared/comic/capabilities';
 import { normalizeOutageOption, type ModelHealth, type OutageOption } from '../../../shared/comic/modelHealth';
 import { PLATFORM_MARKUP, QC_USD_PER_PAGE, getImageModel, imagePriceUsd, pickableImageModels } from '../../../shared/comic/models';
-import { drawnTargets, modelFit, redrawQuote, redrawResolution, type PriceBook } from '../../../shared/comic/modelLock';
+import { drawnTargets, modelFit, redrawQuote, redrawResolution, spreadSwitches, type PriceBook } from '../../../shared/comic/modelLock';
 import type { Card } from '../../../shared/comic/doc';
 
 export type OutageCardData = Extract<Card, { type: 'model_outage' }>;
@@ -92,7 +92,7 @@ export const registrySwitchOptions = (input: {
     const fb = b.vendor === blocked?.vendor ? 0 : 1;
     return fa - fb || a.usdPerImage - b.usdPerImage || a.id.localeCompare(b.id);
   });
-  return candidates.slice(0, MAX_SWITCH_OPTIONS).map((c) => ({
+  return spreadSwitches(candidates, (c) => c.vendor === blocked?.vendor, MAX_SWITCH_OPTIONS).map((c) => ({
     kind: 'switch_model',
     modelId: c.id,
     nickname: c.nickname,

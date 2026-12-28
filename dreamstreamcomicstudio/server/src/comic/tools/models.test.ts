@@ -155,7 +155,7 @@ describe('set_settings on a locked comic (models.md §3.4 #6)', () => {
       }
       setup(doc);
       expect(await call('set_settings', { quality: 'standard' })).toMatch(
-        /^Error: standard would switch the image model from Nano Banana Pro to Nano Banana 2\.1, which can change how the characters look\. The image model is the user's call .*No tool can change the image model\./
+        /^Error: standard would switch the image model from Nano Banana Pro to Nano Banana 3, which can change how the characters look\. The image model is the user's call .*No tool can change the image model\./
       );
       expect(ctx.session.doc.settings.quality).toBe('pro');
       expect(ops.filter((o) => o.op === 'settings')).toEqual([]);
@@ -283,21 +283,18 @@ describe('model names', () => {
 });
 
 describe('model_options: real numbers from the catalog, read-only (models.md §3.8)', () => {
-  it('"use GPT image": names its price per page, the 4:5 block and the consistency trade-off; the fitting option carries redraw quotes', async () => {
+  it('"use GPT image": names its price per page, the consistency trade-off and what redrawing costs; the newest everyday model leads the other options', async () => {
     setup(lakeLocked(), 'use GPT image for this comic', { caps: BYOK_CAPS, keys: BYOK_KEYS });
     const out = await call('model_options', { want: 'specific', model: 'GPT image' });
     // Current: Nano Banana 2.1 at 1K = $0.0336 (Google token table via OpenRouter) + $0.003 QC, own key → ≈ $0.04.
     expect(out).toMatch(/^CURRENT: Nano Banana 2\.1 — locked for this comic \(every page matches\); ≈ \$0\.04 per page at 1K \(OpenRouter list price\); holds 4 characters per image; 1 provider · 97\.7% up \(24 h\); LMArena edit #5 \(2026-10-20\)/);
     expect(out).toContain('Drawn with it: 5 pages, 4 character sheets and the cover.');
-    // GPT Image 2.6: $0.05268 (dated price list) + QC → ≈ $0.06; 4:5 is a block.
-    expect(out).toContain("ASKED FOR: GPT Image 2.6 Sunburst — NOT POSSIBLE for this comic: Can't draw 4:5 pages.");
-    expect(out).toContain('≈ $0.06 per page at 1K (price list from 2026-11-13)');
-    // The fitting option: Nano Banana Pro bills $0.0011 per reference image, and a lake page sends 6 (4 cast sheets, the
-    // style board, the previous page — prompts.planPageReferences): $0.1344 + $0.0066 + QC → ≈ $0.14 a page; redraw
-    // 5 pages + cover ≈ $0.86, everything ≈ $1.43 (§3.5 example 1 with its reference line, never the r = 0 figure).
-    expect(out).toMatch(/OPTION 1: Nano Banana Pro\. ≈ \$0\.14 per page at 1K \(OpenRouter list price incl\. 6 reference images\); holds 5 characters per image; \d providers? · [\d.]+% up \(24 h\); LMArena edit #\d+ \(2026-10-20\)/);
-    expect(out).toContain('Redraw to match: pages + cover ≈ $0.86; everything ≈ $1.43.');
-    expect(out).toContain('Notes: About 4× the price of Nano Banana 2.1 per page. Same family, still a different model: consistency can be affected.');
+    // GPT Image 2.6: $0.05325 (dated price list, a 4:5 page) + QC → ≈ $0.06. It draws 4:5 since 2.6, so nothing blocks it.
+    expect(out).toContain('ASKED FOR: GPT Image 2.6 Sunburst. ≈ $0.06 per page at 1K (price list from 2026-12-28); holds 4 characters per image;');
+    // The model that followed the comic's own leads the options, though no public board ranks it yet.
+    expect(out).toMatch(/OPTION 1: Nano Banana 3\. ≈ \$0\.04 per page at 1K \([^)]+\); holds 4 characters per image;/);
+    expect(out).toMatch(/OPTION 2: GPT Image 2\.6 Flare\. ≈ \$0\.06 per page at 1K/);
+    expect(out).toContain('Same family, still a different model: consistency can be affected.');
     expect(out).toContain('consistency can be affected');
     expect(out).toContain('You cannot switch the model');
     // Read-only: nothing committed, the lock is untouched; the advice is kept for the reply.
@@ -306,18 +303,38 @@ describe('model_options: real numbers from the catalog, read-only (models.md §3
     expect(modelAdviceOf(turn)?.named?.id).toBe('gpt-image-2.6-sunburst');
   });
 
+  it('Nano Banana Pro: the reference images are in its price and in what redrawing costs', async () => {
+    setup(lakeLocked(), 'use nano banana pro', { caps: BYOK_CAPS, keys: BYOK_KEYS });
+    const out = await call('model_options', { want: 'specific', model: 'Nano Banana Pro' });
+    // It bills $0.0011 per reference image, and a lake page sends 6 (4 cast sheets, the style board, the previous
+    // page — prompts.planPageReferences): $0.1344 + $0.0066 + QC → ≈ $0.14 a page; redraw 5 pages + cover ≈ $0.86,
+    // everything ≈ $1.43 (§3.5 example 1 with its reference line, never the r = 0 figure).
+    expect(out).toMatch(/ASKED FOR: Nano Banana Pro\. ≈ \$0\.14 per page at 1K \(OpenRouter list price incl\. 6 reference images\); holds 5 characters per image; \d providers? · [\d.]+% up \(24 h\); LMArena edit #\d+ \(2026-10-20\)/);
+    expect(out).toContain('Redraw to match: pages + cover ≈ $0.86; everything ≈ $1.43.');
+    // $0.1344 against $0.0411 (the 2.1 page with its thinking): 3.3 times, the figure the picker shows too.
+    expect(out).toMatch(/Notes: About 3\.3× the price of Nano Banana 2\.1 per page\. Same family/);
+  });
+
+  it('a model that cannot draw the comic\'s shape is named with its price and marked not possible', async () => {
+    setup(lakeLocked((d) => (d.format.pageAspect = '1:4' as never)), 'use GPT image', { caps: BYOK_CAPS, keys: BYOK_KEYS });
+    const out = await call('model_options', { want: 'specific', model: 'GPT image' });
+    expect(out).toContain("ASKED FOR: GPT Image 2.6 Sunburst — NOT POSSIBLE for this comic: Can't draw 1:4 pages.");
+    expect(modelAdviceReply(modelAdviceOf(turn)!, costFormatter(DOLLAR_VIEW)).text).toContain("can't draw 1:4 pages, so it can't draw this comic. Your comic stays on Nano Banana 2.1");
+  });
+
   it('"make it cheaper": the same model at a lower tier first (light confirm), with the drawn pages\' resolution', async () => {
     setup(lakeLocked((d) => (d.settings = { ...d.settings, quality: 'standard' })), 'make it cheaper', { caps: BYOK_CAPS, keys: BYOK_KEYS });
     const out = await call('model_options', { want: 'cheaper' });
-    // Standard 2K = $0.0504 + QC → ≈ $0.05; Draft 1K = $0.0336 + QC → ≈ $0.04.
-    expect(out).toContain('SAME MODEL, CHEAPER: Draft draws new pages with Nano Banana 2.1 at 1K for ≈ $0.04 per page instead of ≈ $0.05 at 2K.');
+    // Standard 2K = $0.0504 + $0.0075 thinking + QC → ≈ $0.06; Draft 1K = $0.0336 + $0.0075 + QC → ≈ $0.04. GPT Image 2.6
+    // at $0.0563 is not offered as cheaper than $0.0609: both read ≈ $0.06.
+    expect(out).toContain('SAME MODEL, CHEAPER: Draft draws new pages with Nano Banana 2.1 at 1K for ≈ $0.04 per page instead of ≈ $0.06 at 2K.');
     // The lake pages were really drawn at 2K (page 1) and 1K (pages 2–5): the words say so, never the tier's 2K.
     expect(out).toContain('the 5 pages already drawn keep their resolution unless redrawn (1 at 2K, 4 at 1K)');
     expect(out).toContain('suggest_model tier "draft"');
     expect(out).toContain('No other available model draws this comic for less.');
     const reply = modelAdviceReply(modelAdviceOf(turn)!, costFormatter(DOLLAR_VIEW));
     expect(reply.text).toBe(
-      'The cheapest way that keeps your characters consistent is Draft: the same Nano Banana 2.1 at 1K, ≈ $0.04 a page instead of ≈ $0.05 at 2K. Your 5 drawn pages (1 at 2K, 4 at 1K) stay as they are unless you redraw them.'
+      'The cheapest way that keeps your characters consistent is Draft: the same Nano Banana 2.1 at 1K, ≈ $0.04 a page instead of ≈ $0.06 at 2K. Your 5 drawn pages (1 at 2K, 4 at 1K) stay as they are unless you redraw them.'
     );
     expect(reply.steps).toEqual([{ label: 'Use Draft for new pages', action: { type: 'patch', ops: [{ op: 'settings', patch: { quality: 'draft' } }] }, usd: 0 }]);
   });
@@ -330,7 +347,7 @@ describe('model_options: real numbers from the catalog, read-only (models.md §3
     };
     // Every drawn page is already at Draft's 1K.
     const same = await cheaper((d) => d.pages.forEach((p) => (p.render.resolution = '1K')));
-    expect(same.reply).toBe('The cheapest way that keeps your characters consistent is Draft: the same Nano Banana 2.1 at 1K, which matches your drawn pages, ≈ $0.04 a page instead of ≈ $0.05 at 2K.');
+    expect(same.reply).toBe('The cheapest way that keeps your characters consistent is Draft: the same Nano Banana 2.1 at 1K, which matches your drawn pages, ≈ $0.04 a page instead of ≈ $0.06 at 2K.');
     expect(same.out).toContain('the 5 drawn pages are already at 1K, which matches.');
     // Every drawn page at 2K; page 1's record is missing, so its 1856×2304 pixels say 2K.
     const sharp = await cheaper((d) =>
@@ -344,7 +361,7 @@ describe('model_options: real numbers from the catalog, read-only (models.md §3
     // Nothing drawn yet: nothing to keep.
     const none = await cheaper((d) => d.pages.forEach((p) => (p.render = emptyRender())));
     expect(none.out).toContain('Characters stay consistent; nothing drawn changes.');
-    expect(none.reply).toBe('The cheapest way that keeps your characters consistent is Draft: the same Nano Banana 2.1 at 1K, ≈ $0.04 a page instead of ≈ $0.05 at 2K.');
+    expect(none.reply).toBe('The cheapest way that keeps your characters consistent is Draft: the same Nano Banana 2.1 at 1K, ≈ $0.04 a page instead of ≈ $0.06 at 2K.');
   });
 
   it('a cheaper model no public board ranks is never called as good: "can\'t vouch for the quality"', async () => {
@@ -409,8 +426,8 @@ describe('model_options: real numbers from the catalog, read-only (models.md §3
 
   it('unknown names are an error the model can correct; a catalog outage still answers from the dated price list', async () => {
     setup(lakeLocked(), 'use midjourney', { caps: BYOK_CAPS, keys: BYOK_KEYS });
-    expect(await call('model_options', { model: 'midjourney' })).toBe('Error: No image model called "midjourney". Available: Nano Banana 2.1, Nano Banana Pro, GPT Image 2.6 Sunburst, GPT Image 2.6 Flare.');
-    expect(await call('model_options', { model: 'Imagen' })).toBe('Error: No image model called "Imagen". Available: Nano Banana 2.1, Nano Banana Pro, GPT Image 2.6 Sunburst, GPT Image 2.6 Flare.');
+    expect(await call('model_options', { model: 'midjourney' })).toBe('Error: No image model called "midjourney". Available: Nano Banana 3, Nano Banana 2.1, Nano Banana Pro, GPT Image 2.6 Sunburst, GPT Image 2.6 Flare.');
+    expect(await call('model_options', { model: 'Imagen' })).toBe('Error: No image model called "Imagen". Available: Nano Banana 3, Nano Banana 2.1, Nano Banana Pro, GPT Image 2.6 Sunburst, GPT Image 2.6 Flare.');
     setModelCatalog({ ...fixtureCatalog(), rows: async () => Promise.reject(new Error('catalog down')), priceSources: async () => Promise.reject(new Error('catalog down')) });
     const out = await call('model_options', { want: 'characters' });
     expect(out).toContain('Live catalog data was unavailable');
@@ -475,7 +492,7 @@ describe('suggest_model: chips, never a change', () => {
     const fresh = plannedDoc();
     fresh.settings = { ...fresh.settings, quality: 'pro' };
     setup(fresh, 'cheaper');
-    expect(await call('suggest_model', { tier: 'draft' })).toMatch(/^Error: Draft would draw on Nano Banana 2\.1, not Nano Banana Pro: that changes the image model, which is the user's call/);
+    expect(await call('suggest_model', { tier: 'draft' })).toMatch(/^Error: Draft would draw on Nano Banana 3, not Nano Banana Pro: that changes the image model, which is the user's call/);
     expect(ops).toEqual([]);
   });
 });

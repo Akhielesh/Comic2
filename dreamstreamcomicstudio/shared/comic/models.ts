@@ -522,17 +522,22 @@ export const previousEverydayModel = (id: string): ImageModelSpec | undefined =>
 };
 
 /**
- * The newer model to offer, quietly, on a comic locked to `id`: the everyday model that followed it, or the named
+ * The model to offer in place of `id` on a comic locked to it: the everyday model that followed it, or the named
  * replacement of one its vendor is retiring. Offer only, never a switch: the comic keeps its own model until its owner
  * picks another in the confirm (models.md §3.4). Undefined when there is nothing newer to say.
  */
-export const newerModelFor = (id: string, now: number = Date.now()): ImageModelSpec | undefined => {
+export const successorOf = (id: string): ImageModelSpec | undefined => {
   const spec = getImageModel(id);
   if (!spec) return undefined;
   const at = EVERYDAY_IMAGE_MODELS.indexOf(spec.id);
   const next = getImageModel(at > 0 ? defaultImageModelId() : at < 0 && (spec.lifecycle === 'deprecated' || modelRetirement(spec)) ? spec.replacement : undefined);
-  // An everyday comic hears about its successor only while that one is new; a retiring model's comic always does.
-  return next && next.pickable && next.id !== spec.id && (at < 0 || isNewImageModel(next, now)) ? next : undefined;
+  return next && next.pickable && next.id !== spec.id ? next : undefined;
+};
+
+/** Whether to mention that successor unasked: only while it is new, except on a retiring model, whose comic always hears. */
+export const newerModelFor = (id: string, now: number = Date.now()): ImageModelSpec | undefined => {
+  const next = successorOf(id);
+  return next && (!EVERYDAY_IMAGE_MODELS.includes(getImageModel(id)!.id) || isNewImageModel(next, now)) ? next : undefined;
 };
 
 // ── Quality tiers ─────────────────────────────────────────────────────────────

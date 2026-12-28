@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { resolveStudioCaps } from '../../../shared/comic/capabilities';
 import type { ComicDoc, Msg } from '../../../shared/comic/doc';
 import type { HealthState, ModelHealth } from '../../../shared/comic/modelHealth';
-import { PLATFORM_MARKUP, formatUsd, getImageModel, imagePriceUsd } from '../../../shared/comic/models';
+import { PLATFORM_MARKUP, defaultImageModelId, formatUsd, getImageModel, imagePriceUsd } from '../../../shared/comic/models';
 import { redrawQuote } from '../../../shared/comic/modelLock';
 import { makeFakeStudio, makeSampleDoc, resetUsageStatus, showDollarPrices } from '../conversation/testing/fixtures';
 import { registeredHeaderSlots } from '../features';
@@ -17,6 +17,8 @@ import { MODEL_STATUS_BANNER_ORDER, ModelStatusBanner, watchedModelIds } from '.
 import { registryPriceBook } from './options';
 import { __resetStatusStore, __setStatusFetcherForTests, loadStatus } from './statusStore';
 
+// The sample comic has no lock yet, so its model is the one new comics start on.
+const NB3 = defaultImageModelId();
 const NB21 = 'nano-banana-2.1';
 const PRO = 'nano-banana-pro';
 const paidCaps = resolveStudioCaps({ planId: 'pro', byok: false, isAdmin: false });
@@ -69,7 +71,7 @@ const flush = async (ms = 0) => {
 /** A fresh status read (a return, or Check now), as any watcher would make it. */
 const reread = async () => {
   await act(async () => {
-    await loadStatus([NB21], { maxAgeMs: 0 });
+    await loadStatus([NB3], { maxAgeMs: 0 });
   });
 };
 const studioWith = (doc: ComicDoc = makeSampleDoc()) => makeFakeStudio({ doc, caps: paidCaps });
@@ -90,14 +92,14 @@ describe('ModelStatusBanner', () => {
 
   it('watches the locked model for every kind, else each kind’s tier model and the style-test model', () => {
     const doc = makeSampleDoc();
-    expect(watchedModelIds(doc)).toEqual([NB21]);
-    expect(watchedModelIds({ ...doc, settings: { ...doc.settings, quality: 'pro' } })).toEqual([PRO, NB21]);
+    expect(watchedModelIds(doc)).toEqual([NB3]);
+    expect(watchedModelIds({ ...doc, settings: { ...doc.settings, quality: 'pro' } })).toEqual([PRO, NB3]);
     expect(watchedModelIds({ ...doc, imageModel: { modelId: PRO, lockedAt: 1, origin: 'first_render' } })).toEqual([PRO]);
     expect(watchedModelIds(null)).toEqual([]);
   });
 
   it('says nothing (an empty polite live region) and never asks again on a clock while the model is fine', async () => {
-    states = { [NB21]: 'ok' };
+    states = { [NB3]: 'ok' };
     const { container } = await renderBanner();
     const live = screen.getByRole('status');
     expect(live).toHaveAttribute('aria-live', 'polite');
@@ -108,32 +110,32 @@ describe('ModelStatusBanner', () => {
   });
 
   it('paused model: what, since when, source + time, nothing charged, and ≤ 3 options with real registry prices', async () => {
-    states = { [NB21]: 'down' };
+    states = { [NB3]: 'down' };
     const doc = makeSampleDoc();
     const { container, studio } = await renderBanner(studioWith(doc));
     const banner = container.querySelector('[data-model-status-banner="down"]') as HTMLElement;
     expect(banner).not.toBeNull();
     const text = banner.textContent || '';
-    expect(text).toContain("Nano Banana 2.1 is paused — Google AI Studio isn't serving it right now (every provider reports a problem). New images wait, so nothing is charged.");
+    expect(text).toContain("Nano Banana 3 is paused — Google AI Studio isn't serving it right now (every provider reports a problem). New images wait, so nothing is charged.");
     expect(text).toContain('Seen since 16:52 · OpenRouter status, just now');
     expect(screen.getByRole('status')).toContainElement(banner);
     // No card yet: the options are built from the registry (no wait button — there is nothing to retry).
-    const group = screen.getByRole('group', { name: /Ways to continue without Nano Banana 2.1/ });
+    const group = screen.getByRole('group', { name: /Ways to continue without Nano Banana 3/ });
     const buttons = [...group.querySelectorAll<HTMLElement>('[data-option]')];
     expect(buttons.length).toBeLessThanOrEqual(3);
     expect(buttons.map((b) => b.getAttribute('data-option'))).toEqual(['switch_model', 'switch_model']);
     // Check now is the only way the banner reads again while it is open (never every minute).
     expect(within(group).getByRole('button', { name: /Check now/ })).toBeInTheDocument();
     expect(text).not.toMatch(/every minute/);
-    const pro = getImageModel(PRO)!;
-    const unit = Math.round(imagePriceUsd(pro, '2K') * PLATFORM_MARKUP * 10000) / 10000;
-    expect(buttons[0]).toHaveTextContent(`Try Nano Banana Pro instead· ≈ ${formatUsd(unit)} per image`);
+    const older = getImageModel(NB21)!;
+    const unit = Math.round(imagePriceUsd(older, '2K') * PLATFORM_MARKUP * 10000) / 10000;
+    expect(buttons[0]).toHaveTextContent(`Try Nano Banana 2.1 instead· ≈ ${formatUsd(unit)} per image`);
     expect(buttons[1]).toHaveTextContent(/Try GPT Image 2\.6 Flare instead.*input costs vary/);
-    const redraw = redrawQuote(doc, PRO, 'pages_cover', registryPriceBook(), false).usd!;
+    const redraw = redrawQuote(doc, NB21, 'pages_cover', registryPriceBook(), false).usd!;
     expect(buttons[0].getAttribute('title')).toContain(`redraw 1 drawn image ≈ ${formatUsd(redraw)}`);
     // Switching opens the picker; it never acts.
     fireEvent.click(buttons[0]);
-    expect(studio.runClientAction).toHaveBeenCalledWith({ type: 'open_model_picker', suggest: PRO });
+    expect(studio.runClientAction).toHaveBeenCalledWith({ type: 'open_model_picker', suggest: NB21 });
     expect(studio.act).not.toHaveBeenCalled();
     // Calm: warning tokens, no red.
     expect(banner.className).toContain('var(--ds-warning)');
@@ -171,15 +173,15 @@ describe('ModelStatusBanner', () => {
   });
 
   it('switch opens the picker only; with an outage card the wait option arms that card’s retry', async () => {
-    states = { [NB21]: 'down' };
+    states = { [NB3]: 'down' };
     const doc = makeSampleDoc();
     const card = {
       type: 'model_outage' as const,
       id: 'card_out_9',
-      modelId: NB21,
+      modelId: NB3,
       options: [
         { kind: 'wait_and_retry' as const },
-        { kind: 'add_key' as const, route: 'gemini' as const, label: 'Add a Gemini key to reach Nano Banana 2.1 directly' },
+        { kind: 'add_key' as const, route: 'gemini' as const, label: 'Add a Gemini key to reach Nano Banana 3 directly' },
         { kind: 'switch_model' as const, modelId: PRO, nickname: 'Nano Banana Pro', usdPerImage: 0.1747, consistency: 'same_family' as const, redrawCount: 1, redrawUsd: 0.1786 },
         { kind: 'switch_model' as const, modelId: 'x-extra', nickname: 'Extra', usdPerImage: 0.2, consistency: 'different' as const, redrawCount: 1, redrawUsd: 0.2 }
       ],
@@ -188,7 +190,7 @@ describe('ModelStatusBanner', () => {
     const message: Msg = { id: 'm1', role: 'assistant', text: "I've paused — nothing was charged.", at: 1, cards: [card] };
     const studio = studioWith({ ...doc, conversation: [message] });
     await renderBanner(studio);
-    const group = screen.getByRole('group', { name: /Ways to continue without Nano Banana 2.1/ });
+    const group = screen.getByRole('group', { name: /Ways to continue without Nano Banana 3/ });
     const controls = [...group.querySelectorAll('[data-option]')].map((n) => n.getAttribute('data-option'));
     expect(controls).toEqual(['wait_and_retry', 'add_key', 'switch_model']); // ≤ 3, the card's own order
     fireEvent.click(within(group).getByRole('button', { name: /Try Nano Banana Pro instead/ }));
@@ -205,18 +207,18 @@ describe('ModelStatusBanner', () => {
     expect(container.textContent).toContain("Waiting to retry once it's back");
     const options = [...screen.getByRole('group', { name: /Ways to continue/ }).querySelectorAll('[data-option]')].map((n) => n.getAttribute('data-option'));
     expect(options).toEqual(['add_key', 'switch_model']); // no second wait, no re-send of the same work
-    states = { [NB21]: 'ok' };
+    states = { [NB3]: 'ok' };
     await flush(24 * 60 * 60_000);
     expect(studio2.act).not.toHaveBeenCalled();
   });
 
   it('Check now with a wait armed: the model back hides the banner and reads the comic once, so the server starts the wait', async () => {
-    states = { [NB21]: 'down' };
+    states = { [NB3]: 'down' };
     const doc = makeSampleDoc();
     const card = {
       type: 'model_outage' as const,
       id: 'card_out_7',
-      modelId: NB21,
+      modelId: NB3,
       options: [{ kind: 'wait_and_retry' as const }],
       blockedAction: { type: 'render_pages' as const, pageIds: ['pg_2'], quotedUsd: 0.07 },
       wait: { state: 'waiting' as const, runAt: Date.now() }
@@ -228,7 +230,7 @@ describe('ModelStatusBanner', () => {
     await flush();
     expect(studio.refresh).not.toHaveBeenCalled();
     // Back: the banner goes, and the one comic read is the request that lets the server start the wait.
-    states = { [NB21]: 'ok' };
+    states = { [NB3]: 'ok' };
     fireEvent.click(screen.getByRole('button', { name: /Check now/ }));
     await flush();
     expect(container.querySelector('[data-model-status-banner]')).toBeNull();
@@ -240,25 +242,25 @@ describe('ModelStatusBanner', () => {
   });
 
   it('dismiss hides this incident; it returns when the trouble gets worse, and after a recovery', async () => {
-    states = { [NB21]: 'degraded' };
+    states = { [NB3]: 'degraded' };
     const { container } = await renderBanner();
-    expect(container.querySelector('[data-model-status-banner="degraded"]')?.textContent).toContain('Nano Banana 2.1 is unsteady');
-    fireEvent.click(screen.getByRole('button', { name: 'Hide the Nano Banana 2.1 status notice' }));
+    expect(container.querySelector('[data-model-status-banner="degraded"]')?.textContent).toContain('Nano Banana 3 is unsteady');
+    fireEvent.click(screen.getByRole('button', { name: 'Hide the Nano Banana 3 status notice' }));
     expect(container.querySelector('[data-model-status-banner]')).toBeNull();
     await reread();
     expect(container.querySelector('[data-model-status-banner]')).toBeNull(); // same incident stays hidden
-    states = { [NB21]: 'down' };
+    states = { [NB3]: 'down' };
     await reread();
     expect(container.querySelector('[data-model-status-banner="down"]')).not.toBeNull(); // worse → shown again
-    fireEvent.click(screen.getByRole('button', { name: 'Hide the Nano Banana 2.1 status notice' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Hide the Nano Banana 3 status notice' }));
     expect(container.querySelector('[data-model-status-banner]')).toBeNull();
-    expect(JSON.parse(sessionStorage.getItem('comicstudio.modelStatus.dismissed') || '{}')).toEqual({ [NB21]: 'down' });
-    states = { [NB21]: 'ok' };
+    expect(JSON.parse(sessionStorage.getItem('comicstudio.modelStatus.dismissed') || '{}')).toEqual({ [NB3]: 'down' });
+    states = { [NB3]: 'ok' };
     await reread();
     // The incident ended: its dismissal is forgotten…
     expect(sessionStorage.getItem('comicstudio.modelStatus.dismissed')).toBeNull();
     // …so a new incident, found by the next status read (here: the studio opened again a minute later), shows.
-    states = { [NB21]: 'down' };
+    states = { [NB3]: 'down' };
     await reread();
     const { container: again } = await renderBanner();
     expect(again.querySelector('[data-model-status-banner="down"]')).not.toBeNull();
@@ -266,7 +268,7 @@ describe('ModelStatusBanner', () => {
 
   it('fits 360 px: wrapping row, shrinkable text, 44 px targets on touch', async () => {
     Object.defineProperty(window, 'innerWidth', { configurable: true, value: 360 });
-    states = { [NB21]: 'down' };
+    states = { [NB3]: 'down' };
     const { container } = await renderBanner(undefined, true);
     const banner = container.querySelector('[data-model-status-banner]') as HTMLElement;
     const row = banner.firstElementChild as HTMLElement;

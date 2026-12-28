@@ -18,7 +18,7 @@
 
 import { isPageStale, type Card, type ComicDoc, type NextStep, type QualityTier, type RenderState, type RenderTarget, type Resolution } from '../../../../shared/comic/doc.js';
 import { DEFAULT_CAPS, type StudioCaps } from '../../../../shared/comic/capabilities.js';
-import { IMAGE_MODELS, TIER_PRESETS, defaultImageModelId, estimateJobs, getImageModel, modelRetirement, resolveImageJob, type ImageJobKind, type ImageModelSpec, type ImageRoute } from '../../../../shared/comic/models.js';
+import { IMAGE_MODELS, TIER_PRESETS, defaultImageModelId, estimateJobs, getImageModel, modelRetirement, resolveImageJob, successorOf, type ImageJobKind, type ImageModelSpec, type ImageRoute } from '../../../../shared/comic/models.js';
 import { deriveLock, drawnTargets, modelFit, redrawQuote, redrawResolution, type DrawnTargets } from '../../../../shared/comic/modelLock.js';
 import type { HealthState, ModelHealth } from '../../../../shared/comic/modelHealth.js';
 import type { ModelCatalogRow, QualityBoard } from '../../../../shared/comic/modelCatalog.js';
@@ -522,11 +522,13 @@ export async function buildModelAdvice(ctx: StudioContext, input: { want: ModelW
   const pool = ordered.filter((s) => s.pickable && s.id !== cur.id && s.id !== input.named?.id).map(factsOf);
   const fits = (f: ModelOptionFacts) => !f.blocks.length;
   const price = (f: ModelOptionFacts) => f.perPageUsd ?? Number.POSITIVE_INFINITY;
+  // Cheaper means a saving a person would notice: at least a tenth, never "≈ $0.06 instead of ≈ $0.06".
+  const saves = (f: ModelOptionFacts) => f.perPageUsd !== null && (current.unknown || (current.perPageUsd !== null && f.perPageUsd <= current.perPageUsd * 0.9));
   let options: ModelOptionFacts[];
   switch (input.want) {
     case 'cheaper':
       // An unlisted current model has no price to beat: the fitting models by price, each with its real number.
-      options = pool.filter((f) => fits(f) && f.perPageUsd !== null && (current.unknown || (current.perPageUsd !== null && f.perPageUsd < current.perPageUsd))).sort((a, b) => price(a) - price(b));
+      options = pool.filter((f) => fits(f) && saves(f)).sort((a, b) => price(a) - price(b));
       break;
     case 'characters':
       options = pool.filter((f) => fits(f) && f.characters > current.characters).sort((a, b) => price(a) - price(b));
@@ -534,8 +536,12 @@ export async function buildModelAdvice(ctx: StudioContext, input: { want: ModelW
     case 'better':
       options = pool.filter((f) => fits(f) && f.editRank !== undefined && (current.editRank === undefined || f.editRank < current.editRank));
       break;
-    default:
-      options = [...pool.filter(fits), ...pool.filter((f) => !fits(f))];
+    default: {
+      // The model that took this one's place comes first: too new for the public boards the catalog sorts by.
+      const next = cur.known ? successorOf(cur.id)?.id : undefined;
+      const fitting = pool.filter(fits);
+      options = [...fitting.filter((f) => f.id === next), ...fitting.filter((f) => f.id !== next), ...pool.filter((f) => !fits(f))];
+    }
   }
   const named = input.named && input.named.id !== cur.id ? factsOf(input.named) : undefined;
   const namedIsCurrent = !!input.named && input.named.id === cur.id;
@@ -777,15 +783,18 @@ export function modelAdviceReply(a: ModelAdvice, c: CostFormatter): { text: stri
   }
   const priceThem = `${priceWords(pick.perPageUsd, c)} a page${pick.perPageUsd !== null ? ` at ${pick.res}` : ''}`;
   const priceUs = cur.perPageUsd !== null ? c.approx(cur.perPageUsd) : null;
+  // Two prices that read the same are never set against each other ("≈ $0.04 instead of ≈ $0.04").
+  const samePrice = priceUs !== null && priceWords(pick.perPageUsd, c) === priceUs;
+  const versusUs = samePrice ? `, about the same as ${name}` : priceUs ? ` instead of ${priceUs}` : '';
   if (troubled(a) && !a.named && !pick.blocks.length && a.want !== 'characters') {
     // R5 / outage: waiting comes first; another model is the alternative, never the advice (§2.4 R5).
-    out.push(`If you'd rather not wait, ${pick.nickname} is ${priceWords(pick.perPageUsd, c)} a page${priceUs ? ` instead of ${priceUs}` : ''}${redrawClause(pick)} — ${lower1(consistency)}`);
+    out.push(`If you'd rather not wait, ${pick.nickname} is ${priceWords(pick.perPageUsd, c)} a page${versusUs}${redrawClause(pick)} — ${lower1(consistency)}`);
     steps.push(pickerStep('See other models', pick.id));
     return { text: out.join(' '), steps };
   }
   if (a.want === 'characters' && a.crowd && !a.named) {
     out.push(
-      `${name} keeps up to ${cur.characters} characters on model, and page ${a.crowd.n} has ${a.crowd.count}. ${pick.nickname} holds ${pick.characters}. It costs ${priceWords(pick.perPageUsd, c)} a page${priceUs ? ` instead of ${priceUs}` : ''}${redrawClause(pick)}. ${consistency} Want to see the options?`
+      `${name} keeps up to ${cur.characters} characters on model, and page ${a.crowd.n} has ${a.crowd.count}. ${pick.nickname} holds ${pick.characters}. It costs ${priceWords(pick.perPageUsd, c)} a page${versusUs}${redrawClause(pick)}. ${consistency} Want to see the options?`
     );
   } else if (pick.blocks.length) {
     out.push(
@@ -793,7 +802,7 @@ export function modelAdviceReply(a: ModelAdvice, c: CostFormatter): { text: stri
     );
   } else {
     out.push(
-      `${pick.nickname} is ${priceThem}${priceUs ? ` instead of ${priceUs}` : ''} and holds ${pick.characters} characters per image${pick.ranks ? ` (${pick.ranks})` : '; no public leaderboard ranks it yet'}${redrawClause(pick)}. ${consistency} Want to see the options?`
+      `${pick.nickname} is ${priceThem}${versusUs}${samePrice ? ',' : ''} and holds ${pick.characters} characters per image${pick.ranks ? ` (${pick.ranks})` : '; no public leaderboard ranks it yet'}${redrawClause(pick)}. ${consistency} Want to see the options?`
     );
   }
   steps.push(pickerStep(troubled(a) ? 'See other models' : 'See models', pick.blocks.length ? a.options.find((o) => !o.blocks.length)?.id : pick.id));

@@ -247,6 +247,17 @@ export const modelFit = (spec: ImageModelSpec, doc: ComicDoc, caps: StudioCaps, 
   return [...blocks, ...warns];
 };
 
+/**
+ * The switches an outage offers, from candidates sorted best first: the best of the comic's own family, and always
+ * one from another maker when one fits, because a maker's outage often takes its whole family down.
+ */
+export const spreadSwitches = <T>(sorted: readonly T[], sameFamily: (candidate: T) => boolean, max: number): T[] => {
+  const shown = sorted.slice(0, max);
+  if (max < 2 || !shown.length || shown.some((c) => !sameFamily(c))) return shown;
+  const other = sorted.find((c) => !sameFamily(c));
+  return other ? [...shown.slice(0, max - 1), other] : shown;
+};
+
 /** Convenience: a registry id's fit, or a single 'hidden' block when the id is unknown. */
 export const modelFitById = (modelId: string, doc: ComicDoc, caps: StudioCaps): FitReason[] => {
   const spec = getImageModel(modelId);

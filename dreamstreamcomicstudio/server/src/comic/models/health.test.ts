@@ -504,7 +504,8 @@ describe('getModelHealth', () => {
     expect(pre.ok).toBe(false);
     expect(pre.options.filter((o) => o.kind === 'switch_model')).toMatchObject([
       { modelId: NB3.id, usdPerImage: imagePriceUsd(NB3, '2K') }, // the newer everyday model, at the same price
-      { modelId: PRO.id, usdPerImage: imagePriceUsd(PRO, '2K') }
+      // ... and one from another maker, in case the whole family is out.
+      { modelId: FLARE.id, usdPerImage: Math.round(imagePriceUsd(FLARE, '1K') * PLATFORM_MARKUP * 10_000) / 10_000 }
     ]);
     const health = await h.getModelHealth(NB21, { keys: mixed });
     expect(health.routes.map((r) => `${r.route}:${r.state}`)).toEqual(['gemini:down']);

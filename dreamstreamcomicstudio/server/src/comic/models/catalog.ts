@@ -17,7 +17,7 @@
 
 import type { ComicDoc, Resolution } from '../../../../shared/comic/doc.js';
 import type { StudioCaps } from '../../../../shared/comic/capabilities.js';
-import { IMAGE_MODELS, getImageModel, type ImageModelSpec } from '../../../../shared/comic/models.js';
+import { IMAGE_MODELS, getImageModel, thinkingUsd, type ImageModelSpec } from '../../../../shared/comic/models.js';
 import { isAdminSpendCallKind } from '../../../../shared/comic/library.js';
 import { lockedModelId, modelFit, redrawResolution, type FitReason, type PriceBook } from '../../../../shared/comic/modelLock.js';
 import type {
@@ -766,14 +766,20 @@ export const createModelCatalog = (deps: ModelCatalogDeps = {}): ModelCatalog =>
     };
   };
 
-  /** This model's list price per page for the comic vs the comic's current model (null when either is unknown). */
+  /** What one image costs at the shown price: the list price and the thinking billed on top of it. */
+  const billedUsd = (spec: ImageModelSpec, res: Resolution, eps: KeyedView<OrImageEndpoint[]>): number | null => {
+    const usd = pricesFor(spec, eps).price[res]?.usd;
+    return typeof usd === 'number' ? usd + thinkingUsd(spec) : null;
+  };
+
+  /** This model's price per page for the comic vs the comic's current model (null when either is unknown). */
   const priceVsCurrent = (spec: ImageModelSpec, doc: ComicDoc, eps: KeyedView<OrImageEndpoint[]>): ModelCatalogRow['priceVsCurrent'] | null => {
     const currentId = lockedModelId(doc);
     const current = currentId ? getImageModel(currentId) : undefined;
     if (!current || current.id === spec.id) return null;
     const res = redrawResolution(doc, spec.id, 'page');
-    const mine = pricesFor(spec, eps).price[res]?.usd;
-    const theirs = pricesFor(current, eps).price[redrawResolution(doc, current.id, 'page')]?.usd;
+    const mine = billedUsd(spec, res, eps);
+    const theirs = billedUsd(current, redrawResolution(doc, current.id, 'page'), eps);
     if (typeof mine !== 'number' || typeof theirs !== 'number' || !(theirs > 0)) return null;
     return { currentId: current.id, ratio: Math.round((mine / theirs) * 100) / 100, res };
   };
@@ -782,7 +788,7 @@ export const createModelCatalog = (deps: ModelCatalogDeps = {}): ModelCatalog =>
   const shownPrices = (eps: KeyedView<OrImageEndpoint[]>): PriceBook => ({
     unit: (modelId, res) => {
       const model = getImageModel(modelId);
-      return { usd: model ? (pricesFor(model, eps).price[res]?.usd ?? null) : null, basis: 'catalog' };
+      return { usd: model ? billedUsd(model, res, eps) : null, basis: 'catalog' };
     },
     qcUsd: 0
   });

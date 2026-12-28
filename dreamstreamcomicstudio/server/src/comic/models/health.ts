@@ -48,7 +48,7 @@ import {
   type ImageModelSpec,
   type ImageRoute
 } from '../../../../shared/comic/models.js';
-import { drawnTargets, modelFit, redrawQuote, redrawResolution, type PriceBook } from '../../../../shared/comic/modelLock.js';
+import { drawnTargets, modelFit, redrawQuote, redrawResolution, spreadSwitches, type PriceBook } from '../../../../shared/comic/modelLock.js';
 import { logger } from '../../lib/logger.js';
 import { prefersGeminiDirect } from '../keys.js';
 import { StudioError, type ResolvedKey, type StudioKeys } from '../types.js';
@@ -635,7 +635,7 @@ export function createModelHealth(deps: ModelHealthDeps = {}): ModelHealthPort {
       const fb = b.spec.vendor === blockedSpec.vendor ? 0 : 1;
       return fa - fb || a.usdPerImage - b.usdPerImage || a.spec.id.localeCompare(b.spec.id);
     });
-    return candidates.slice(0, MAX_SWITCH_OPTIONS).map(({ spec, usdPerImage, redrawUsd }) => {
+    return spreadSwitches(candidates, (c) => c.spec.vendor === blockedSpec.vendor, MAX_SWITCH_OPTIONS).map(({ spec, usdPerImage, redrawUsd }) => {
       return {
         kind: 'switch_model',
         modelId: spec.id,
