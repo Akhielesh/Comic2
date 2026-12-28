@@ -1,8 +1,12 @@
 import React, { useCallback, useMemo, useRef, useState } from 'react';
-import { Download, ExternalLink, ImageOff } from 'lucide-react';
+import { ExternalLink, ImageOff } from 'lucide-react';
 import { cn } from '../../../lib/utils';
 import type { ImageResultsArtifact } from '../../../apiTypes';
-import { Button, buttonClasses, LightboxDialog, RevealImage, Skeleton, type LightboxItem } from '../../ds';
+import { Button } from '../../ds/Button';
+import { RevealImage } from '../../ds/CoverImage';
+import { LightboxDialog, type LightboxItem } from '../../ds/Lightbox';
+import { Skeleton } from '../../ds/Skeleton';
+import { PictureActions } from '../PictureActions';
 import { CHIP, CHIP_VARIANT, DENSITY, FOCUS_RING, RADIUS_CONTROL } from '../studioDesign';
 import { Surface, SurfaceSubtitle, SurfaceTitle, safeHref, useCompact } from './kit';
 import { useMeasure } from './kit/Chart';
@@ -262,26 +266,4 @@ export const ImageResults: React.FC<{ data: ImageResultsArtifact }> = ({ data })
       />
     </Surface>
   );
-};
-
-const EXTENSION: Record<string, string> = { jpeg: 'jpg', 'svg+xml': 'svg' };
-
-/** A made picture is saved; one on another site opens on its own, because a page may not save another site's file. */
-export const PictureActions: React.FC<{ src: string; name: string }> = ({ src, name }) => {
-  const look = `${buttonClasses({ variant: 'ghost', size: 'icon' })} size-8 ${DENSITY.coarseSquare}`;
-  const kind = /^data:image\/([\w.+-]+)/i.exec(src)?.[1];
-  if (kind || src.startsWith('blob:') || /^\/(?!\/)/.test(src)) {
-    const file = name.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-+|-+$/g, '').slice(0, 60) || 'picture';
-    return (
-      <a href={src} download={kind ? `${file}.${EXTENSION[kind] ?? kind}` : true} aria-label="Save picture" title="Save picture" className={look}>
-        <Download aria-hidden="true" />
-      </a>
-    );
-  }
-  const href = safeHref(src);
-  return href ? (
-    <a href={href} target="_blank" rel="noopener noreferrer" aria-label="Open the full picture in a new tab" title="Open the full picture" className={look}>
-      <ExternalLink aria-hidden="true" />
-    </a>
-  ) : null;
 };

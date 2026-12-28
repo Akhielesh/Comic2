@@ -2,7 +2,8 @@ import React from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ImageResultsArtifact } from '../../../apiTypes';
-import { ImageResults, PictureActions } from './ImageResults';
+import { ImageResults } from './ImageResults';
+import { PictureActions } from '../PictureActions';
 import { TurnImages } from './TurnImages';
 import { DensityProvider } from './kit';
 
