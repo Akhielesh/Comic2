@@ -42,7 +42,7 @@ final class SignInModel {
     private(set) var step: Step
     private(set) var options = SignInOptions.emailOnly
     private(set) var work: Work?
-    /// What went wrong, said once under the controls it is about.
+    /// What went wrong, said once beside what it is about.
     private(set) var problem: String?
     /// The field that fixes it. The counter makes the same field worth focusing again.
     private(set) var fieldToFix: Field?
@@ -344,6 +344,11 @@ final class SignInModel {
         problem = message
         fieldToFix = field
         problems += 1
+    }
+
+    /// What to say under `field`, or, for nil, what no field on the step fixes.
+    func problem(on field: Field?) -> String? {
+        fieldToFix == field ? problem : nil
     }
 
     func clearProblem() {

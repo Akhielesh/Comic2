@@ -32,6 +32,13 @@ final class SignInTests: XCTestCase {
         let problem = app.descendants(matching: .any)["signIn.problem"].firstMatch
         XCTAssertTrue(problem.waitForExistence(timeout: 15), "A wrong password says so.")
         XCTAssertEqual(problem.label, "That email and password don’t match.")
+        XCTAssertLessThanOrEqual(problem.frame.maxY, app.buttons["signIn.submit"].frame.minY,
+                                 "It is said under the field, not after the last link.")
+        // With a hardware keyboard there is none on screen.
+        let keyboard = app.keyboards.firstMatch
+        if keyboard.exists {
+            XCTAssertLessThanOrEqual(problem.frame.maxY, keyboard.frame.minY, "The keyboard does not cover it.")
+        }
         XCTAssertEqual(email.value as? String, "mira@example.com", "What was typed stays.")
 
         password.tap()

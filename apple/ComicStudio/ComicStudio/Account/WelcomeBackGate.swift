@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// EXPERIENCE § 3.11 and § 4.6.17: somebody signed in to an account that is set to be deleted. Nothing else opens until
 /// they have said whether to keep it.
@@ -107,8 +108,10 @@ struct WelcomeBackGate: View {
                 kept = try await session.keepAccount()
             } catch {
                 if session.phase == .signedIn {
-                    problem = "Your account is still set to be deleted. Try again."
+                    let line = "Your account is still set to be deleted. Try again."
+                    problem = line
                     failures += 1
+                    UIAccessibility.post(notification: .announcement, argument: line)
                 } else {
                     close()
                 }

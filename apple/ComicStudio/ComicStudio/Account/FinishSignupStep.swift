@@ -5,6 +5,7 @@ import SwiftUI
 struct FinishSignupStep: View {
     @Bindable var model: SignInModel
     var focus: FocusState<SignInModel.Field?>.Binding
+    let problemFocus: AccessibilityFocusState<Bool>.Binding
     let onTerms: () -> Void
     @State private var picksBirthday = false
     @State private var draftBirthday = Calendar.current.date(from: DateComponents(year: 2000, month: 1, day: 1)) ?? Date()
@@ -27,6 +28,7 @@ struct FinishSignupStep: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             terms
+            SignInStepProblem(model: model, focus: problemFocus)
             SignInPrimaryButton(title: "Finish", isWorking: model.work == .profile) { model.finishProfile() }
                 .disabled(model.work != nil)
                 .keyboardShortcut(.return, modifiers: .command)
@@ -36,7 +38,7 @@ struct FinishSignupStep: View {
 
     @ViewBuilder
     private var nameFields: some View {
-        SignInFieldBox(title: "First name", isFocused: focus.wrappedValue == .firstName) {
+        SignInFieldBox(title: "First name", field: .firstName, model: model, focus: focus) {
             TextField("First name", text: $model.profile.firstName, prompt: Text(verbatim: ""))
                 .textContentType(.givenName)
                 .submitLabel(.next)
@@ -45,7 +47,7 @@ struct FinishSignupStep: View {
                 .accessibilityIdentifier("signup.firstName")
         }
         if asksLastName {
-            SignInFieldBox(title: "Last name", optional: true, isFocused: focus.wrappedValue == .lastName) {
+            SignInFieldBox(title: "Last name", optional: true, field: .lastName, model: model, focus: focus) {
                 TextField("Last name", text: $model.profile.lastName, prompt: Text(verbatim: ""))
                     .textContentType(.familyName)
                     .submitLabel(.next)
@@ -59,7 +61,7 @@ struct FinishSignupStep: View {
 
     private var usernameField: some View {
         VStack(alignment: .leading, spacing: 6) {
-            SignInFieldBox(title: "Username", isFocused: focus.wrappedValue == .username) {
+            SignInFieldBox(title: "Username", field: .username, model: model, focus: focus) {
                 TextField("Username", text: $model.profile.username, prompt: Text(verbatim: ""))
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
@@ -68,11 +70,14 @@ struct FinishSignupStep: View {
                     .accessibilityHint(Text(SignupProfile.usernameRule))
                     .accessibilityIdentifier("signup.username")
             }
-            Text(SignupProfile.usernameRule)
-                .font(.footnote)
-                .foregroundStyle(DSColor.muted)
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityHidden(true)
+            // Said as the problem, the rule is not said twice.
+            if model.problem(on: .username) != SignupProfile.usernameRule {
+                Text(SignupProfile.usernameRule)
+                    .font(.footnote)
+                    .foregroundStyle(DSColor.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityHidden(true)
+            }
         }
     }
 
