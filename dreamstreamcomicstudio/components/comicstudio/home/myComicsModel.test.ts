@@ -88,6 +88,25 @@ describe('a studio comic with a saved stage', () => {
     expect(model.pending).toBe(false);
   });
 
+  it('a published comic whose saved summary still holds an old question: Read is next, and it is not under Needs you', () => {
+    const asked = (doc: ComicDoc) => {
+      doc.conversation = [
+        { id: 'u1', role: 'user', text: 'Make it longer', at: AT },
+        { id: 'a1', role: 'assistant', text: 'One question.', at: AT + 1, cards: [{ type: 'options', id: 'q', question: 'Plan more pages now?', choices: [{ id: 'y', label: 'Yes' }, { id: 'n', label: 'No' }] }] }
+      ];
+    };
+    // Still being drawn: the question is what it waits on.
+    expect(card(studio('s'), saved(drawing(12, 6, asked)))).toMatchObject({ needsYou: true, next: { label: 'Next: answer the Director', destination: 'conversation' } });
+    // Published: the new summary, and an old one read by a list or by an older build of it.
+    const now = saved(drawing(12, 12, (doc) => { asked(doc); live(doc); }));
+    for (const row of [now, { ...now, attention: 'question' as const }]) {
+      const model = card(studio('s'), row);
+      expect(model.needsYou).toBe(false);
+      expect(model.next?.label ?? '').not.toMatch(/answer/i);
+      expect(model.canRead).toBe(true);
+    }
+  });
+
   it('a new comic: Story, and the next step opens the conversation; nothing to read yet', () => {
     const model = card(studio('s', { studioPages: 0, studioRendered: 0 }), saved(comic()));
     expect(model.stageWord).toBe('Story');
