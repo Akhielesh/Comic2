@@ -152,7 +152,10 @@ describe('the newest first, and what is new or retiring', () => {
     const today = sortPickerRows(on(at('2026-12-28')));
     expect(ids(today)[0]).toBe('nano-banana-3');
     expect(today[0]).toMatchObject({ isNew: true, isDefault: true, current: true, disabled: false });
-    expect(ids(easyPickerRows(today))).toContain('nano-banana-3');
+    // By date, though GPT Image 2.6 draws at one size: its row says so, and "Best fit" still puts it after the 2K ones.
+    expect(ids(easyPickerRows(today))).toEqual(['nano-banana-3', 'gpt-image-2.6-sunburst', 'gpt-image-2.6-flare']);
+    expect(today[1].warns.map((w) => w.code)).toContain('resolution');
+    expect(ids(easyPickerRows(sortPickerRows(on(at('2026-12-28')), 'fit')))).not.toContain('gpt-image-2.6-sunburst');
     expect(on(at('2027-02-10')).some((r) => r.id === 'nano-banana-3' && r.isNew)).toBe(false);
   });
 

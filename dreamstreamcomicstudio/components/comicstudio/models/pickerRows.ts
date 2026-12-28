@@ -2,9 +2,9 @@
 // user's caps, the catalog rows and a price book in; row models out. Every figure keeps its source (the catalog
 // row it came from) so the view can say where and when it was measured.
 //
-// Order: a model with a blocking reason drops to the bottom and one that cannot fit this comic's pages comes after
-// the ones that can; among the rest the newest comes first. "Best fit" (R2) orders them by quality (public edit
-// leaderboards), then price per page, then resilience (providers, then their 24 h uptime) instead. Easy shows the
+// Order: a model with a blocking reason drops to the bottom and one that cannot hold this comic's pages comes after the
+// ones that can; the rest come newest first. "Best fit" (R2) also counts a page size a model lacks, then orders by
+// quality (public edit leaderboards), price per page and resilience (providers, then their 24 h uptime). Easy shows the
 // first 3 a user may pick (the suggested and the current model are kept in view); "Compare all" / Pro shows every
 // listed row, sortable.
 // Listed (isListedRow): the models a user may pick and the gated experimental ones on their way; retired, legacy
@@ -178,8 +178,11 @@ const negated = (u: number | null) => (u === null ? null : -u);
 const resilience = (a: PickerRowModel, b: PickerRowModel) => b.providers - a.providers || byNumberAsc(negated(a.uptime1d), negated(b.uptime1d));
 const fitOrder = (a: PickerRowModel, b: PickerRowModel) => a.fitGroup - b.fitGroup || quality(a, b) || price(a, b) || resilience(a, b);
 
+// By date among the ones that can hold this comic's pages. A smaller page size alone is said on the row, never a reason
+// to put a newer model under an older one.
+const newestGroup = (r: PickerRowModel): number => (r.fitGroup === 1 && !r.warns.some((w) => FIT_WARN_CODES.has(w.code) && w.code !== 'resolution') ? 0 : r.fitGroup);
 const newest = (a: PickerRowModel, b: PickerRowModel) =>
-  a.fitGroup - b.fitGroup || byNewestModel({ releasedOn: a.spec?.releasedOn ?? '' }, { releasedOn: b.spec?.releasedOn ?? '' }) || fitOrder(a, b);
+  newestGroup(a) - newestGroup(b) || byNewestModel({ releasedOn: a.spec?.releasedOn ?? '' }, { releasedOn: b.spec?.releasedOn ?? '' }) || fitOrder(a, b);
 
 /** Rows in the requested order; rows that cannot be picked always come last. Stable. */
 export const sortPickerRows = (rows: readonly PickerRowModel[], sort: PickerSort = 'newest'): PickerRowModel[] => {

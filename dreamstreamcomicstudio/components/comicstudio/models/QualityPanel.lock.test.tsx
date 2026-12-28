@@ -58,6 +58,7 @@ describe('QualityPanel with a locked comic', () => {
   });
 
   it('the lock line names the model, labels the lock and its "Change…" opens the picker (closing the panel)', () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.parse('2027-06-01T12:00:00Z') }); // long after the last new model
     const onDone = vi.fn();
     const seen: unknown[] = [];
     const onOpen = (e: Event) => {
@@ -74,6 +75,7 @@ describe('QualityPanel with a locked comic', () => {
       expect(onDone).toHaveBeenCalled();
     } finally {
       window.removeEventListener(OPEN_MODEL_PICKER_EVENT, onOpen);
+      vi.useRealTimers();
     }
   });
 });

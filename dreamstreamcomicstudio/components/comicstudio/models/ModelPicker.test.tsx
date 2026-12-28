@@ -334,6 +334,9 @@ describe('network (no timers; AT-8)', () => {
       statusFetches.push([...ids]);
       return ids.map((id) => (id === 'nano-banana-2.1' ? { ...okHealth(id), state: 'down' as const } : okHealth(id)));
     });
+    // As the server serves it: a row for every model in the registry, the newest included.
+    const live = new Map(catalogRows().map((r) => [r.id, r]));
+    catalogFetch.mockImplementation(async () => registryCatalogRows().map((r) => live.get(r.id) ?? r));
     const doc = lakeDoc();
     const { rerender } = render(<ModelPicker open onClose={() => undefined} doc={doc} caps={PAID} byok={false} mode="easy" onPick={() => undefined} />);
     await act(async () => undefined);

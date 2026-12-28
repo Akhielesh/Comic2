@@ -36,13 +36,16 @@ export const LockLine: React.FC<LockLineProps> = ({ doc, onChange, onRequested, 
   const samePrice = !!newer && !!spec && imagePriceUsd(newer, '2K') === imagePriceUsd(spec, '2K');
   return (
     <div className={cx('flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5', className)} data-lock-line={locked ? 'locked' : 'unlocked'}>
-      {locked ? (
-        <Lock className="h-3.5 w-3.5 shrink-0 text-[var(--ds-muted)]" role="img" aria-label={LOCK_ICON_LABEL} />
-      ) : (
-        <Unlock className="h-3.5 w-3.5 shrink-0 text-[var(--ds-muted)]" aria-hidden />
-      )}
-      <span id={textId} className="min-w-0 text-[12px] leading-snug text-[var(--ds-ink)] [overflow-wrap:anywhere]">
-        {locked ? lockedLine(model) : unlockedLine(model)}
+      {/* The icon stays beside the words when they wrap on a phone. */}
+      <span className="flex min-w-0 max-w-full items-start gap-x-1.5">
+        {locked ? (
+          <Lock className="mt-px h-3.5 w-3.5 shrink-0 text-[var(--ds-muted)]" role="img" aria-label={LOCK_ICON_LABEL} />
+        ) : (
+          <Unlock className="mt-px h-3.5 w-3.5 shrink-0 text-[var(--ds-muted)]" aria-hidden />
+        )}
+        <span id={textId} className="min-w-0 text-[12px] leading-snug text-[var(--ds-ink)] [overflow-wrap:anywhere]">
+          {locked ? lockedLine(model) : unlockedLine(model)}
+        </span>
       </span>
       <button
         type="button"
