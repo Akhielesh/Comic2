@@ -8,8 +8,8 @@ final class WayInTests: XCTestCase {
     private let unfinished = LibrarySamples.comic(1)
 
     private func destination(_ way: WayIn, isSignedIn: Bool = false, open: String? = nil,
-                             unfinished: LibraryComic? = nil) -> WayIn.Destination {
-        way.destination(isSignedIn: isSignedIn, openComic: open, unfinished: unfinished)
+                             unfinished: LibraryComic? = nil, namesComic: Bool = false) -> WayIn.Destination {
+        way.destination(isSignedIn: isSignedIn, openComic: open, unfinished: unfinished, namesComic: namesComic)
     }
 
     func testAQuickActionComesBackByItsName() {
@@ -28,11 +28,15 @@ final class WayInTests: XCTestCase {
     func testContinueReadingOpensTheNewestPlaceOrTheLibrary() {
         XCTAssertEqual(destination(.continueReading, unfinished: unfinished), .comic(unfinished, aloud: false))
         XCTAssertEqual(destination(.continueReading), .library)
-        XCTAssertEqual(destination(.continueReading, open: unfinished.id, unfinished: unfinished), .stay,
+        XCTAssertEqual(destination(.continueReading, open: open, unfinished: unfinished), .stay,
                        "the comic being read stays")
-        XCTAssertEqual(destination(.continueReading, open: open), .stay)
-        XCTAssertEqual(destination(.continueReading, open: open, unfinished: unfinished),
-                       .comic(unfinished, aloud: false), "the comic the Home Screen names opens")
+    }
+
+    func testTheHomeScreenOpensTheComicItNames() {
+        XCTAssertEqual(destination(.continueReading, open: open, unfinished: unfinished, namesComic: true),
+                       .comic(unfinished, aloud: false))
+        XCTAssertEqual(destination(.continueReading, open: unfinished.id, unfinished: unfinished, namesComic: true), .stay)
+        XCTAssertEqual(destination(.continueReading, open: open, namesComic: true), .stay)
     }
 
     func testReadToMeReadsTheComicBeingRead() {

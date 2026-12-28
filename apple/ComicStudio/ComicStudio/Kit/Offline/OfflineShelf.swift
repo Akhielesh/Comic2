@@ -10,6 +10,8 @@ public struct OfflineSnapshot: Equatable, Sendable {
     public let files: [URL]
     /// Some of its lettering is drawn by the web's layout only, which needs a connection.
     public let lettersOnline: Bool
+    /// The studio took a page out of it for safety.
+    var withholdsPages: Bool { data.range(of: Data(#""withheld""#.utf8)) != nil }
 
     /// nil for a comic that is not kept: one the Library could not show, or one with a file from anywhere else.
     public init?(slug: String, title: String, rating: String?, data: Data, pictures: [URL], recordings: [URL],

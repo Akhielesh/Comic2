@@ -158,6 +158,17 @@ public actor OfflineStore {
         return false
     }
 
+    /// The answer about a comic nobody has opened. It takes out of the copy what the comic no longer shows. When the
+    /// comic has new pages instead, the copy stays as it is until the comic is opened: they are not here, so without a
+    /// connection there would be nothing in place of the old ones. A withheld page goes at once either way.
+    @discardableResult
+    public func check(_ snapshot: OfflineSnapshot, for owner: OfflineOwner) -> Bool {
+        guard self.owner == owner, let copy = shelf[snapshot.slug] else { return false }
+        let hasNewFiles = !Set(snapshot.files.compactMap(OfflineFile.name(of:))).isSubset(of: copy.wanted)
+        guard !hasNewFiles || snapshot.withholdsPages else { return false }
+        return offer(snapshot, for: owner)
+    }
+
     /// A page the reader has downloaded, as long as there is room for it.
     public func keep(_ data: Data, at url: URL, for owner: OfflineOwner) {
         guard self.owner == owner, let name = OfflineFile.name(of: url),

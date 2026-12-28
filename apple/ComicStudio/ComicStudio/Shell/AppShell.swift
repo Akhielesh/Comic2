@@ -58,7 +58,7 @@ struct AppShell: View {
             .onContinueUserActivity(publishedComicActivityType) { activity in
                 if let url = activity.webpageURL { openLink(url) }
             }
-            .answersWaysIn { way in answer(way) }
+            .answersWaysIn { ask in answer(ask) }
             .onChange(of: AccountSession.shared.phase) { startComicOnceSignedIn() }
             .onChange(of: presentations.letsAllClose) { _, isFree in
                 guard isFree else { return }
@@ -181,16 +181,17 @@ struct AppShell: View {
     // MARK: Quick actions and App Shortcuts (EXPERIENCE § 2.9)
 
     /// Opens what was asked for. Continue reading goes by the places this device keeps, and by nothing else.
-    private func answer(_ way: WayIn) {
+    private func answer(_ ask: WaysIn.Ask) {
         restoreOnce()
         waitingTab = nil
         startsComicOnceSignedIn = false
         let store = LibraryStore.shared
         store.noteReading()
-        let destination = way.destination(
+        let destination = ask.way.destination(
             isSignedIn: AccountSession.shared.phase == .signedIn,
             openComic: presentations.openComic.flatMap { PublishedComicLink($0.absoluteString)?.slug },
-            unfinished: store.reading.unfinished(in: store.catalog, now: Date()).first?.comic
+            unfinished: store.reading.unfinished(in: store.catalog, now: Date()).first?.comic,
+            namesComic: ask.namesComic
         )
         switch destination {
         case .stay:

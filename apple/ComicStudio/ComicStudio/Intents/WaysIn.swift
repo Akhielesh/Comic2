@@ -8,22 +8,28 @@ import UIKit
 final class WaysIn {
     static let shared = WaysIn()
 
-    private(set) var asked: WayIn?
+    struct Ask: Equatable {
+        let way: WayIn
+        /// Chosen on the Home Screen, where Continue reading shows the comic's title.
+        let namesComic: Bool
+    }
 
-    func ask(_ way: WayIn) {
-        asked = way
+    private(set) var asked: Ask?
+
+    func ask(_ way: WayIn, namesComic: Bool = false) {
+        asked = Ask(way: way, namesComic: namesComic)
     }
 
     /// False when the Home Screen's item is not one of ours.
     @discardableResult
     func ask(quickAction name: String) -> Bool {
         guard let way = WayIn(quickAction: name) else { return false }
-        ask(way)
+        ask(way, namesComic: true)
         return true
     }
 
     /// Takes what was asked for, once, in whichever window comes first.
-    func take() -> WayIn? {
+    func take() -> Ask? {
         defer { asked = nil }
         return asked
     }
@@ -32,21 +38,21 @@ final class WaysIn {
 extension View {
     /// Answers what quick actions and App Shortcuts ask for while this window is the one in use, and keeps the Home
     /// Screen's quick actions up to date as the person comes and goes.
-    func answersWaysIn(_ answer: @escaping @MainActor (WayIn) -> Void) -> some View {
+    func answersWaysIn(_ answer: @escaping @MainActor (WaysIn.Ask) -> Void) -> some View {
         modifier(WaysInAnswer(answer: answer))
     }
 }
 
 private struct WaysInAnswer: ViewModifier {
-    let answer: @MainActor (WayIn) -> Void
+    let answer: @MainActor (WaysIn.Ask) -> Void
     @State private var waysIn = WaysIn.shared
     @Environment(\.scenePhase) private var scenePhase
 
     func body(content: Content) -> some View {
         content
             .onChange(of: scenePhase == .active ? waysIn.asked : nil, initial: true) { _, asked in
-                guard asked != nil, let way = waysIn.take() else { return }
-                answer(way)
+                guard asked != nil, let ask = waysIn.take() else { return }
+                answer(ask)
             }
             .onChange(of: scenePhase, initial: true) { _, phase in
                 if phase != .inactive { HomeScreenActions.refresh() }

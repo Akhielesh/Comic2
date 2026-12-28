@@ -190,7 +190,7 @@ final class OfflineLibrary {
                 guard !Task.isCancelled, hasConnection, owner == access.owner else { return }
                 guard let address = DreamStreamHosts.publicComicLink(slug),
                       let link = PublishedComicLink(address.absoluteString) else { continue }
-                _ = await settle(await network.answer(link), for: slug, access)
+                _ = await settle(await network.answer(link), for: slug, access, isOpened: false)
             }
         }
     }
@@ -224,11 +224,15 @@ final class OfflineLibrary {
 
     // MARK: What an answer means for a copy
 
-    /// Carries out what the server's answer means for the copy. True when it was removed because the comic is gone.
-    func settle(_ answer: PublishedAnswer, for slug: String, _ access: OfflineAccess) async -> Bool {
+    /// Carries out what the server's answer means for the copy. True when it was removed because the comic is gone. A
+    /// comic that was not opened only loses what it no longer shows.
+    func settle(_ answer: PublishedAnswer, for slug: String, _ access: OfflineAccess, isOpened: Bool = true) async -> Bool {
         switch answer.verdict {
         case .listed:
-            if let copy = answer.copy, await access.store.offer(copy, for: access.owner) { renewal = Change(slug: slug) }
+            guard let copy = answer.copy else { return false }
+            let isRenewed = isOpened ? await access.store.offer(copy, for: access.owner)
+                : await access.store.check(copy, for: access.owner)
+            if isRenewed { renewal = Change(slug: slug) }
             return false
         case .unlisted:
             // It still opens from its link, but the Library does not have it any more.

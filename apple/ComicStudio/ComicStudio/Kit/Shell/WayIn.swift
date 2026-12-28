@@ -33,13 +33,13 @@ public enum WayIn: String, Sendable, CaseIterable {
     }
 
     /// Where this leads. `openComic` is the comic in the reader now, and `unfinished` the newest one this device keeps a
-    /// place in; without either, reading starts in the Library.
-    public func destination(isSignedIn: Bool, openComic: String?, unfinished: LibraryComic?) -> Destination {
+    /// place in; without either, reading starts in the Library. The Home Screen shows the title of `unfinished`
+    /// (`namesComic`), so that comic opens, also over another one; a shortcut names none, and the comic being read stays.
+    public func destination(isSignedIn: Bool, openComic: String?, unfinished: LibraryComic?,
+                            namesComic: Bool) -> Destination {
         switch self {
         case .continueReading:
-            // The Home Screen names the newest comic with a kept place. While another one shows its cover or its last
-            // page, that is not the comic on screen.
-            if let openComic, unfinished == nil || unfinished?.id == openComic { return .stay }
+            if let openComic, !namesComic || unfinished == nil || unfinished?.id == openComic { return .stay }
             return unfinished.map { .comic($0, aloud: false) } ?? .library
         case .readToMe:
             if let openComic { return .readOpenComicAloud(openComic) }

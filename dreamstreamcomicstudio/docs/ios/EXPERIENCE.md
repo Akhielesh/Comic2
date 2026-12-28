@@ -1656,7 +1656,8 @@ VoiceOver still reads the transcript.
 - Keep offline shows the size first, uses a background download session started by the person's tap, and respects
   "Download on Wi-Fi only". Nothing downloads on its own later.
 - Checked whenever the comic is next opened online and on the next online return: a withdrawn or held publication, or a
-  rating above the limit, removes the copy at once ("This comic is no longer available.").
+  rating above the limit, removes the copy at once ("This comic is no longer available."). The check on the online return
+  only takes away: a copy whose comic has new pages stays as it is until the comic is opened.
 - Withheld pages are never stored.
 - A comic whose lettering only the web's layout draws is kept as its art and its words. The question before the download
   and the line on its page say so, and each such page offers its transcript while there is no connection.

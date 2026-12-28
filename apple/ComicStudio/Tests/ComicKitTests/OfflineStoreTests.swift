@@ -142,6 +142,38 @@ final class OfflineStoreTests: XCTestCase {
         XCTAssertFalse(paths().contains { $0.hasSuffix("page-2.webp") })
     }
 
+    func testACheckOnlyTakesAwayWhatIsGone() async throws {
+        let store = await store()
+        let kept = OfflineFixture.snapshot()
+        await store.offer(kept, for: .reader)
+        for number in 0..<3 { await store.keep(OfflineFixture.picture(50), at: page(number), for: .reader) }
+        func snapshot(_ pages: [String], _ data: String) throws -> OfflineSnapshot {
+            try XCTUnwrap(OfflineSnapshot(slug: kept.slug, title: kept.title, rating: "PG", data: Data(data.utf8),
+                                          pictures: pages.map { OfflineFixture.url($0) }, recordings: []))
+        }
+        // Page 2 was drawn again. The new one is not here, so the copy stays whole until the comic is opened.
+        let edited = try snapshot(["page-0.webp", "page-1.webp", "page-2b.webp"], "{}")
+        let afterEdit = await store.check(edited, for: .reader)
+        var copy = await store.shelf(for: .reader)?[kept.slug]
+        XCTAssertFalse(afterEdit)
+        XCTAssertEqual([copy?.keptPageCount, copy?.pageCount], [3, 3])
+        let words = await store.publication(of: kept.slug, for: .reader)
+        XCTAssertEqual(words, kept.data)
+        // A page the author took out goes, and what is left is whole.
+        let afterCut = await store.check(try snapshot(["page-0.webp", "page-1.webp"], "{ }"), for: .reader)
+        copy = await store.shelf(for: .reader)?[kept.slug]
+        XCTAssertTrue(afterCut)
+        XCTAssertEqual([copy?.keptPageCount, copy?.pageCount], [2, 2])
+        // A withheld page goes even when another page is new.
+        let held = try snapshot(["page-0.webp", "page-3.webp"], #"{"render":{"withheld":"safety"}}"#)
+        let afterHold = await store.check(held, for: .reader)
+        XCTAssertTrue(afterHold)
+        XCTAssertFalse(paths().contains { $0.hasSuffix("page-1.webp") })
+        // Nothing is written down for a comic that is not here.
+        let elsewhere = await store.check(OfflineFixture.snapshot(1), for: .reader)
+        XCTAssertFalse(elsewhere)
+    }
+
     func testReadingAgainIsWrittenDownOnceAMinute() async {
         let store = await store()
         await store.offer(OfflineFixture.snapshot(), for: .reader)
