@@ -578,7 +578,8 @@ describe('App: system Back from a comic', { timeout: 40_000 }, () => {
 
     // Back then closes the reader, as it always does.
     await systemBack();
-    await waitFor(() => expect(screen.queryByTestId('reader')).toBeNull());
+    // The reader stays until the page under it is ready.
+    await waitFor(() => expect(screen.queryByTestId('reader')).toBeNull(), SLOW);
   });
 
   it('a profile opened from a reader has an entry of its own: system Back returns to the reader', async () => {

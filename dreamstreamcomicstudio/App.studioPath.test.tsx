@@ -5,7 +5,7 @@
 // real App on the main host with the real New comic form; auth is a stand-in the test switches. Synthetic data only.
 import React from 'react';
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ComicState, Project } from './types';
 
 const ALICE = { id: 'acct-path-alice', email: 'alice@example.invalid', user_metadata: { display_name: 'Alice Example' }, updated_at: 'x' };
@@ -94,6 +94,11 @@ import { resetBackStack } from './components/comicstudio/mobile/backStack';
 import { STUDIO_PATH_KEY, holdStudioPath } from './services/studioPaths';
 
 const SLOW = { timeout: 15_000 };
+// My comics and its start forms are lazy: their code first, so no test waits for it on its own clock.
+beforeAll(async () => {
+  await import('./components/ProjectDashboard');
+  await (await import('./components/comicstudio/start/startForms')).startForms.fetch();
+}, 120_000);
 const LIBRARY_PICK_KEY = 'comicstudio.library-look.v1';
 const NOW = Date.UTC(2026, 11, 1, 12);
 const project = (id: string, name: string): Project => ({ id, name, createdAt: NOW - 86_400_000, updatedAt: NOW, state: state() });
