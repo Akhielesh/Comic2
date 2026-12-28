@@ -162,7 +162,8 @@ const textAttachment = (text: string): ChatAttachment => ({
   dataUrl: `data:text/plain;base64,${encodeText(text)}`
 });
 
-export const ChatComposer: React.FC<ChatComposerProps> = ({
+// Memoized below: an answer streaming in must not redraw the box someone is typing in.
+const ChatComposerView: React.FC<ChatComposerProps> = ({
   busy,
   draftId,
   hasTurn,
@@ -880,3 +881,6 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
     </div>
   );
 };
+
+export const ChatComposer = React.memo(ChatComposerView);
+ChatComposer.displayName = 'ChatComposer';

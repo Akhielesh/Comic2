@@ -197,8 +197,8 @@ export const post = async <TReq, TRes>(path: string, body: TReq, options?: { sig
 };
 
 /** POST that returns the raw Response for streaming (SSE) reads. Throws ApiError on non-OK. */
-export const postStream = async <TReq>(path: string, body: TReq, options?: { signal?: AbortSignal }): Promise<Response> => {
-  const headers = await buildRequestHeaders(path);
+export const postStream = async <TReq>(path: string, body: TReq, options?: { signal?: AbortSignal; headers?: Record<string, string> }): Promise<Response> => {
+  const headers = { ...(await buildRequestHeaders(path)), ...(options?.headers ?? {}) };
   headers.Accept = 'text/event-stream';
   const res = await safeFetch(buildApiUrl(path), {
     method: 'POST',

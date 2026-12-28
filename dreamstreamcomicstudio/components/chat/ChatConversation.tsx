@@ -17,6 +17,8 @@ import { FollowUpChips } from './FollowUpChips';
 import type { ConnectedDataAction } from './connectorPrivacy';
 import { CHAT_COLUMN } from './chatColumn';
 import { useStickToBottom } from './useStickToBottom';
+import { useStableActions } from './useStableActions';
+import type { TurnFailureAction } from './TurnNotice';
 import { cn } from '../../lib/utils';
 import { IconButton } from '../ds/IconButton';
 import { LiveDot } from '../ds/LiveDot';
@@ -57,6 +59,8 @@ interface ChatConversationProps {
   onSelectVariant: (turnId: string, index: number) => void;
   /** An action on a calm connected-data notice turn (components/chat/connectorPrivacy.ts). */
   onNoticeAction?: (turnId: string, action: ConnectedDataAction) => void;
+  /** A way forward from a failed or slow answer other than a plain Retry (TurnNotice.tsx). */
+  onFailureAction?: (turnId: string, action: TurnFailureAction) => void;
   onReasoningChange: (level: ChatReasoningLevel) => void;
   onDreamstreamToggle: (on: boolean) => void;
   onToggleConnector: (connector: ChatConnector, on: boolean) => void;
@@ -72,6 +76,9 @@ interface ChatConversationProps {
    */
   headerAccessory?: React.ReactNode;
 }
+
+/** One empty list for every chat without its own servers (a new one each render would redraw the composer). */
+const NO_SERVERS: string[] = [];
 
 const SUGGESTIONS = [
   'Compare three options in a Markdown table',
@@ -172,9 +179,66 @@ export const generatingTurnOf = (turns: readonly ChatTurn[]): string | null => {
   return newest.id;
 };
 
+interface TurnRowActions {
+  branch: (turnId: string, chooseNewModel: boolean) => void;
+  regenerate: (turnId: string) => void;
+  edit: (turnId: string, newText: string) => void;
+  selectVariant: (turnId: string, index: number) => void;
+  notice: (turnId: string, action: ConnectedDataAction) => void;
+  failure: (turnId: string, action: TurnFailureAction) => void;
+  goOn: () => void;
+}
+
+/**
+ * One turn of the thread. Memoized on plain values and one set of actions that never changes, so an answer streaming
+ * in renders its own row and leaves the rest of a long chat alone.
+ */
+const TurnRow = React.memo<{
+  turn: ChatTurn;
+  sessionId: string;
+  busy: boolean;
+  isLast: boolean;
+  generating: boolean;
+  autoSpeak: boolean;
+  canUseAuto: boolean;
+  nextModelId?: string | null;
+  nextModelName?: string;
+  actions: TurnRowActions;
+}>(({ turn, actions, nextModelId, nextModelName, ...rest }) => {
+  const id = turn.id;
+  const handlers = useMemo(() => ({
+    onBranch: (chooseNew: boolean) => actions.branch(id, chooseNew),
+    onRegenerate: () => actions.regenerate(id),
+    onEdit: (text: string) => actions.edit(id, text),
+    onSelectVariant: (index: number) => actions.selectVariant(id, index),
+    onNoticeAction: (action: ConnectedDataAction) => actions.notice(id, action),
+    onFailureAction: (action: TurnFailureAction) => actions.failure(id, action)
+  }), [actions, id]);
+  const answer = turn.role === 'assistant';
+  return (
+    <ChatMessageView
+      {...rest}
+      turn={turn}
+      onBranch={answer && !turn.error ? handlers.onBranch : undefined}
+      onRegenerate={answer ? handlers.onRegenerate : undefined}
+      onEdit={answer ? undefined : handlers.onEdit}
+      onSelectVariant={handlers.onSelectVariant}
+      onNoticeAction={turn.notice ? handlers.onNoticeAction : undefined}
+      onFailureAction={answer ? handlers.onFailureAction : undefined}
+      onContinue={answer && rest.isLast ? actions.goOn : undefined}
+      nextModel={nextModelId ? { id: nextModelId, name: nextModelName } : null}
+    />
+  );
+});
+TurnRow.displayName = 'TurnRow';
+
+/** What "Continue" sends: a message like any other, there to read in the chat. */
+export const CONTINUE_MESSAGE = 'Continue from where you stopped.';
+
 /** An answer that finished normally (withAnswer gave it its response time): not stopped, cut off, failed or a notice. */
 const finishedAnswer = (t: ChatTurn): boolean =>
-  t.role === 'assistant' && !t.error && !t.notice && typeof t.durationMs === 'number' && Boolean(t.content.trim());
+  t.role === 'assistant' && !t.error && !t.notice && !t.failure && !t.interrupted &&
+  typeof t.durationMs === 'number' && Boolean(t.content.trim());
 
 export const ChatConversation: React.FC<ChatConversationProps> = ({
   session,
@@ -199,6 +263,7 @@ export const ChatConversation: React.FC<ChatConversationProps> = ({
   onEditUserMessage,
   onSelectVariant,
   onNoticeAction,
+  onFailureAction,
   onReasoningChange,
   onDreamstreamToggle,
   onToggleConnector,
@@ -225,6 +290,20 @@ export const ChatConversation: React.FC<ChatConversationProps> = ({
     pin();
     return onSend(...message);
   };
+
+  const actions = useStableActions({
+    branch: (turnId: string, chooseNewModel: boolean) => onBranch(turnId, chooseNewModel),
+    regenerate: (turnId: string) => { pin(); onRegenerate(turnId); },
+    edit: (turnId: string, text: string) => { pin(); onEditUserMessage(turnId, text); },
+    selectVariant: (turnId: string, index: number) => onSelectVariant(turnId, index),
+    notice: (turnId: string, action: ConnectedDataAction) => onNoticeAction?.(turnId, action),
+    failure: (turnId: string, action: TurnFailureAction) => {
+      if (action === 'faster' || action === 'use-auto') pin();
+      onFailureAction?.(turnId, action);
+    },
+    goOn: () => { send(CONTINUE_MESSAGE, []); },
+    send
+  });
 
   const modelLabel = lockedModel?.name || session.modelName || session.modelId || 'Auto (free)';
 
@@ -393,19 +472,18 @@ export const ChatConversation: React.FC<ChatConversationProps> = ({
           </div>
         ) : (
           session.turns.map((turn, i) => (
-            <ChatMessageView
+            <TurnRow
               key={turn.id}
               turn={turn}
               sessionId={session.id}
               busy={busy}
-              onBranch={turn.role === 'assistant' && !turn.error ? (chooseNew) => onBranch(turn.id, chooseNew) : undefined}
-              onRegenerate={turn.role === 'assistant' ? () => { pin(); onRegenerate(turn.id); } : undefined}
-              onEdit={turn.role === 'user' ? (text) => { pin(); onEditUserMessage(turn.id, text); } : undefined}
-              onSelectVariant={(index) => onSelectVariant(turn.id, index)}
-              onNoticeAction={turn.notice && onNoticeAction ? (action) => onNoticeAction(turn.id, action) : undefined}
               isLast={i === session.turns.length - 1}
               generating={turn.id === generatingTurnId}
               autoSpeak={turn.id === speakTurnId}
+              canUseAuto={!session.autoMode && !lockedModel}
+              nextModelId={lockedModel?.id ?? session.modelId}
+              nextModelName={lockedModel?.name ?? session.modelName}
+              actions={actions}
             />
           ))
         )}
@@ -447,12 +525,12 @@ export const ChatConversation: React.FC<ChatConversationProps> = ({
         enabledTools={session.tools}
         toolsSupported={session.source !== 'nvidia'}
         mcpServers={mcpServers}
-        enabledMcpServers={session.mcpServers || []}
+        enabledMcpServers={session.mcpServers || NO_SERVERS}
         onReasoningChange={onReasoningChange}
         onDreamstreamToggle={onDreamstreamToggle}
         onToggleConnector={onToggleConnector}
         onToggleMcpServer={onToggleMcpServer}
-        onSend={send}
+        onSend={actions.send}
         seedText={seedText}
         onSeedConsumed={onSeedConsumed}
         seedAttachment={seedAttachment}

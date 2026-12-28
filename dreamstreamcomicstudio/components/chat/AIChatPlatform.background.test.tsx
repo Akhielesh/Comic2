@@ -177,7 +177,7 @@ describe('a reply that finishes after the chat view unmounted is kept', () => {
 
     await mountChat();
     expect(screen.getByTestId('state').textContent).toBe('busy');
-    expect(screen.getByText('Monday:')).toBeTruthy(); // the partial answer, from the shared copy
+    expect(await screen.findByText('Monday:')).toBeTruthy(); // the partial answer, from the shared copy (its next frame)
     fireEvent.click(screen.getByRole('button', { name: 'send' }));
     await flush();
     expect(net.streams).toHaveLength(1); // no second reply racing the first

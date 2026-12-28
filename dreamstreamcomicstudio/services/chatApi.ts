@@ -1,5 +1,15 @@
 import { get, post, postStream, ApiError } from './apiClient';
-import { ChatInterruptedError } from './chatErrors';
+import { ChatFailureError, ChatInterruptedError } from './chatErrors';
+import {
+  CHAT_STREAM_HEADER,
+  CHAT_STREAM_V2,
+  type ChatArtifactEvent,
+  type ChatAttempt,
+  type ChatFailure,
+  type ChatFinalReceipt,
+  type ChatRefusedEvent,
+  type ChatStatusEvent
+} from '../shared/chatStream';
 import type { AgentActivityEvent, ChatArtifact, ChatMemoryResponse, ChatRequest, ChatResponse, SwarmTraceArtifact, SystemDashboard } from '../apiTypes';
 
 /**
@@ -275,8 +285,47 @@ export interface ChatStreamHandlers {
    * long tool-grounded window before the answer streams.
    */
   onAgentStep?: (event: AgentActivityEvent) => void;
+  /** Protocol version 2 (shared/chatStream.ts). A version 1 server sends none of these. */
+  onStatus?: (status: ChatStatusEvent) => void;
+  onAttempt?: (attempt: ChatAttempt) => void;
+  /** A card ready before the answer is. The final's list replaces these. */
+  onArtifact?: (event: ChatArtifactEvent) => void;
+  /** Every word has been sent; only the final receipt is still to come. */
+  onAnswerDone?: () => void;
   signal?: AbortSignal;
 }
+
+/** A finished reply, with what protocol version 2 adds to it. */
+export type ChatStreamResponse = ChatResponse & ChatFinalReceipt;
+
+/** The same error the JSON refusal of this status and body gives (services/apiClient.ts parseError). */
+const refusalError = (event: ChatRefusedEvent): ApiError => {
+  const body = (event.body ?? {}) as { error?: { message?: unknown; code?: unknown; details?: unknown }; retryAfterSeconds?: unknown };
+  const message = typeof body.error?.message === 'string' && body.error.message ? body.error.message : 'The request was refused.';
+  const err = new ApiError(message, Number(event.status) || 400, body.error?.details ?? body);
+  if (typeof body.error?.code === 'string') err.code = body.error.code;
+  return err;
+};
+
+/** A stream `error` event: version 2 carries the cause as data, version 1 only words. */
+const streamFailure = (parsed: Record<string, unknown>, fallback: string): Error => {
+  const message = String(parsed.message || fallback);
+  if (typeof parsed.code === 'string' && typeof parsed.action === 'string') {
+    return new ChatFailureError({ ...(parsed as unknown as ChatFailure), message });
+  }
+  return new Error(message);
+};
+
+/** The events both streams share. True when the event was one of them. */
+const dispatchCommon = (event: string, parsed: any, handlers: ChatStreamHandlers): boolean => {
+  if (event === 'status') handlers.onStatus?.(parsed as ChatStatusEvent);
+  else if (event === 'attempt') handlers.onAttempt?.(parsed as ChatAttempt);
+  else if (event === 'artifact') {
+    if (parsed?.artifact && typeof parsed.artifact.type === 'string') handlers.onArtifact?.(parsed as ChatArtifactEvent);
+  } else if (event === 'answer_done') handlers.onAnswerDone?.();
+  else return false;
+  return true;
+};
 
 // If the stream goes completely silent for this long, treat the connection as dead and
 // fail with an actionable error instead of "loading" forever. The server sends an SSE
@@ -443,18 +492,19 @@ const bufferedRecovery = async (req: ChatRequest, handlers: ChatStreamHandlers, 
 export const sendChatMessageStream = async (
   req: ChatRequest,
   handlers: ChatStreamHandlers = {}
-): Promise<ChatResponse> => {
+): Promise<ChatStreamResponse> => {
   // Whether actual ANSWER CONTENT reached the user. Reasoning ("thinking") tokens and tool steps do
   // not count: a high-reasoning turn can stream a long thought trace and end with no answer.
   // (Set inside the event callback: `as` keeps TypeScript from narrowing them to their initial value.)
   let receivedContent = false as boolean;
   // The server took the turn (`meta`): never re-run it behind the person's back.
   let accepted = false as boolean;
-  let final = null as ChatResponse | null;
-  let streamError = null as string | null;
+  let final = null as ChatStreamResponse | null;
+  let streamError = null as Error | null;
   try {
-    const res = await postStream('/api/chat/stream', req, { signal: handlers.signal });
+    const res = await postStream('/api/chat/stream', req, { signal: handlers.signal, headers: { [CHAT_STREAM_HEADER]: CHAT_STREAM_V2 } });
     await consumeEventStream(res, (event, parsed) => {
+      if (dispatchCommon(event, parsed, handlers)) return;
       if (event === 'meta') {
         accepted = true;
         handlers.onMeta?.(parsed as ChatStreamMeta);
@@ -477,13 +527,17 @@ export const sendChatMessageStream = async (
         // A card-only answer (a chart, an itinerary, a calendar draft) IS an answer: its text may be
         // empty by design. Counting only text here failed every widget-only turn as "no response".
         if (hasAnswerToShow(parsed as unknown as ChatResponse)) receivedContent = true;
-        final = parsed as ChatResponse;
+        final = parsed as ChatStreamResponse;
+      } else if (event === 'refused') {
+        // Refused after the stream opened: the server never ran the turn, and a second try would be refused too.
+        streamError = refusalError(parsed as ChatRefusedEvent);
       } else if (event === 'error') {
-        streamError = String(parsed.message || 'The request failed.');
+        streamError = streamFailure(parsed, 'The request failed.');
       }
     });
   } catch (err) {
     if (handlers.signal?.aborted) throw err; // the person stopped: the partial turn stays
+    if (streamError) throw streamError; // the server had already said why; the drop after it adds nothing
     // A whole `final` arrived and only the stream's closing bytes were lost: the turn is complete,
     // and is handled below exactly as if the stream had ended cleanly.
     if (!final) {
@@ -497,7 +551,11 @@ export const sendChatMessageStream = async (
       throw new ChatInterruptedError('connection-lost');
     }
   }
-  if (streamError) throw new Error(streamError);
+  const lightRetry = req.reasoningLevel === 'high' || req.reasoningLevel === 'medium';
+  if (streamError instanceof ChatFailureError && streamError.failure.code === 'EMPTY_ANSWER') {
+    throw new ChatInterruptedError('no-answer', { lightRetry });
+  }
+  if (streamError) throw streamError;
   // An answer: words reached the person, or the final carries what its tools made (an image, a chart).
   if (final && (receivedContent || hasAnswerToShow(final))) return final;
   if (!accepted) {
@@ -508,7 +566,7 @@ export const sendChatMessageStream = async (
   // show (the model finished, and was billed, without writing anything or making anything): say so;
   // Retry runs light on a medium/high-thinking turn.
   if (!final) throw new ChatInterruptedError('connection-lost');
-  throw new ChatInterruptedError('no-answer', { lightRetry: req.reasoningLevel === 'high' || req.reasoningLevel === 'medium' });
+  throw new ChatInterruptedError('no-answer', { lightRetry });
 };
 
 export interface SwarmStreamHandlers extends ChatStreamHandlers {
@@ -524,32 +582,35 @@ export interface SwarmStreamHandlers extends ChatStreamHandlers {
 export const runSwarmStream = async (
   req: ChatRequest,
   handlers: SwarmStreamHandlers = {}
-): Promise<ChatResponse> => {
+): Promise<ChatStreamResponse> => {
   // The server took the turn (`meta`): its planner, agents and synthesis are running and billed.
   let accepted = false as boolean;
-  let final = null as ChatResponse | null;
-  let streamError = null as string | null;
+  let final = null as ChatStreamResponse | null;
+  let streamError = null as Error | null;
   try {
-    const res = await postStream('/api/chat/swarm', { ...req, swarm: true }, { signal: handlers.signal });
+    const res = await postStream('/api/chat/swarm', { ...req, swarm: true }, { signal: handlers.signal, headers: { [CHAT_STREAM_HEADER]: CHAT_STREAM_V2 } });
     await consumeEventStream(res, (event, parsed) => {
+      if (dispatchCommon(event, parsed, handlers)) return;
       if (event === 'meta') {
         accepted = true;
         handlers.onMeta?.(parsed as ChatStreamMeta);
       } else if (event === 'delta' && typeof parsed.content === 'string') handlers.onDelta?.(parsed.content);
       else if (event === 'reasoning' && typeof parsed.reasoning === 'string') handlers.onReasoning?.(parsed.reasoning);
       else if (event === 'trace') handlers.onTrace?.(parsed as SwarmTraceArtifact);
-      else if (event === 'final') final = parsed as ChatResponse;
-      else if (event === 'error') streamError = String(parsed.message || 'The swarm failed.');
+      else if (event === 'final') final = parsed as ChatStreamResponse;
+      else if (event === 'refused') streamError = refusalError(parsed as ChatRefusedEvent);
+      else if (event === 'error') streamError = streamFailure(parsed, 'The agents did not finish.');
     });
   } catch (err) {
     if (handlers.signal?.aborted) throw err;
+    if (streamError) throw streamError;
     // A whole `final` arrived and only the stream's closing bytes were lost: handled below as usual.
     if (!final) {
       if (!accepted) throw err;
       throw new ChatInterruptedError('connection-lost');
     }
   }
-  if (streamError) throw new Error(streamError);
+  if (streamError) throw streamError;
   // A `final` with nothing to show is NOT a usable answer (reasoning consumed the budget, or the
   // agents produced nothing). One whose synthesis is empty but whose agents made cards is.
   if (!final || !hasAnswerToShow(final)) {
