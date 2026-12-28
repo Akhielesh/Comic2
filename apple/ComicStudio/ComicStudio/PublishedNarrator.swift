@@ -11,6 +11,10 @@ final class PublishedNarrator: NSObject, ObservableObject, AVAudioPlayerDelegate
     @Published private(set) var queue = NarrationQueue(speed: ReadToMePreferences.speed)
     @Published var problem: NarrationProblem?
 
+    /// The reading that has the sound. Every window's reader has a narrator of its own, but they share the audio session
+    /// and the lock screen, so a new reading ends the one before it.
+    private static weak var current: PublishedNarrator?
+
     /// The voice is reading now, not paused. `queue.isActive` is also true while it is paused.
     var isPlaying: Bool { queue.isPlaying }
 
@@ -22,6 +26,8 @@ final class PublishedNarrator: NSObject, ObservableObject, AVAudioPlayerDelegate
         var utterance: AVSpeechUtterance?
         /// Whether the synthesizer has the utterance; it is then paused and continued, not spoken again.
         var isSpoken = false
+        /// Heard to its end; a player that has ended is back at its start.
+        var hasEnded = false
     }
 
     private let sounds = NarrationLineSounds()
@@ -54,6 +60,8 @@ final class PublishedNarrator: NSObject, ObservableObject, AVAudioPlayerDelegate
         stop()
         problem = nil
         guard !reading.script.lines.isEmpty else { return }
+        if let other = Self.current, other !== self { other.stop() }
+        Self.current = self
         self.reading = reading
         timeline = NarrationTimeline(reading.script)
         sounds.open(loadAudio: source.loadAudio)
@@ -73,6 +81,7 @@ final class PublishedNarrator: NSObject, ObservableObject, AVAudioPlayerDelegate
                 ? NarrationTimeline(reading.script, keeping: timeline) : NarrationTimeline(reading.script)
         }
         self.reading = reading
+        nowPlaying.retitle(reading.title)
         send { queue in queue.replace(reading.script) + queue.pageShown(reading.page) }
     }
 
@@ -88,11 +97,17 @@ final class PublishedNarrator: NSObject, ObservableObject, AVAudioPlayerDelegate
 
     func pause() { send { $0.pause() } }
     func togglePlay() { queue.isPlaying ? pause() : play() }
-    func nextLine() { send { $0.nextLine() } }
-    func previousLine() { send { $0.previousLine() } }
-    func nextPage() { send { $0.nextPage() } }
-    func previousPage() { send { $0.previousPage() } }
+    func nextLine() { skip { $0.nextLine() } }
+    func previousLine() { skip { $0.previousLine() } }
+    func nextPage() { skip { $0.nextPage() } }
+    func previousPage() { skip { $0.previousPage() } }
     func stop() { send { $0.close() } }
+
+    private func skip(_ step: (inout NarrationQueue) -> [NarrationQueue.Command]) {
+        // A skip can end VoiceOver's pause, as Play does.
+        if !queue.isPlaying { ignoresVoiceOverUntil = Date().addingTimeInterval(1.5) }
+        send(step)
+    }
 
     func setSpeed(_ speed: NarrationSpeed) {
         ReadToMePreferences.speed = speed
@@ -121,7 +136,8 @@ final class PublishedNarrator: NSObject, ObservableObject, AVAudioPlayerDelegate
         switch command {
         case .turn(let page):
             ignoresVoiceOverUntil = Date().addingTimeInterval(2)
-            reading?.turn(page)
+            // Over the voice, VoiceOver's "Page 2" would be a second one; while the reading waits, it is the only answer.
+            reading?.turn(page, !queue.isPlaying)
         case .prepare(let indices):
             sounds.prepare(indices.map { queue.script.lines[$0] })
         case .speak(let index, let token):
@@ -209,7 +225,8 @@ final class PublishedNarrator: NSObject, ObservableObject, AVAudioPlayerDelegate
         guard let player = try? AVAudioPlayer(data: data), player.duration > 0 else { return nil }
         player.enableRate = true
         player.delegate = self
-        player.prepareToPlay()
+        // Preparing takes the sound, so not while a call or another app has it; `play` prepares by itself.
+        if queue.isPlaying, session?.isActive == true { player.prepareToPlay() }
         return player
     }
 
@@ -221,7 +238,15 @@ final class PublishedNarrator: NSObject, ObservableObject, AVAudioPlayerDelegate
     /// Plays or goes on with the line's sound unless the reading is on hold. A line whose sound is still on its way
     /// comes back here when it arrives.
     private func startVoice() {
-        guard queue.isPlaying, let voice, voice.player != nil || voice.utterance != nil else { return }
+        guard queue.isPlaying, let voice else { return }
+        guard voice.player != nil || voice.utterance != nil else {
+            // After an interruption the session comes back at once, with the silence that keeps the app going behind a
+            // locked screen until the sound arrives. Playing is left to `load`.
+            if session?.isActive != true {
+                Task { [weak self] in _ = await self?.openSession(for: voice.token) }
+            }
+            return
+        }
         if session?.isActive == true { return sound(voice) }
         loading = Task { [weak self] in
             guard let self, await self.openSession(for: voice.token), self.queue.isPlaying else { return }
@@ -342,9 +367,15 @@ final class PublishedNarrator: NSObject, ObservableObject, AVAudioPlayerDelegate
     private func updateNowPlaying() {
         guard queue.isActive else { return }
         let progress = queue.progress
-        nowPlaying.update(position: timeline.position(at: queue.stop, in: queue.script, elapsed: voice?.player?.currentTime ?? 0),
+        nowPlaying.update(position: timeline.position(at: queue.stop, in: queue.script, elapsed: elapsed),
                           duration: timeline.total, speed: queue.speed, isPlaying: queue.isPlaying,
                           line: progress.line, count: progress.count)
+    }
+
+    /// How far into the queue's line the voice is. As a page turns, the voice may still be the line before it.
+    private var elapsed: Double {
+        guard let voice, voice.line.id == queue.line?.id else { return 0 }
+        return voice.hasEnded ? .infinity : voice.player?.currentTime ?? 0
     }
 
     // MARK: What the system says
@@ -389,6 +420,7 @@ final class PublishedNarrator: NSObject, ObservableObject, AVAudioPlayerDelegate
         Task { @MainActor [weak self] in
             guard let self, let voice = self.voice, voice.player === player else { return }
             if successfully {
+                self.voice?.hasEnded = true
                 self.send { $0.lineFinished(voice.token, now: Date()) }
             } else {
                 self.voice?.player = nil
@@ -400,6 +432,7 @@ final class PublishedNarrator: NSObject, ObservableObject, AVAudioPlayerDelegate
     nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
         Task { @MainActor [weak self] in
             guard let self, let voice = self.voice, voice.utterance === utterance else { return }
+            self.voice?.hasEnded = true
             self.send { $0.lineFinished(voice.token, now: Date()) }
         }
     }

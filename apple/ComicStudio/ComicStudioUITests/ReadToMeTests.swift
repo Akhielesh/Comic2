@@ -17,10 +17,10 @@ final class ReadToMeTests: XCTestCase {
         XCTAssertEqual(readToMe.label, "Read to Me")
         XCTAssertTrue(readToMe.isHittable)
         readToMe.tap()
+        // Paused first: this is the last page, and the reading ends by itself if the simulator is slow to look.
+        pauseReading(in: app, timeout: Self.wait)
         let playing = app.buttons.matching(identifier: "reader.readToMe")
             .matching(NSPredicate(format: "label == %@", "Stop reading")).firstMatch
-        XCTAssertTrue(playing.waitForExistence(timeout: Self.wait))
-        pauseReading(in: app, timeout: Self.wait)
 
         // Page 1 is withheld from the narrator: the reading rests there rather than ending.
         app.buttons["Previous page"].tap()
@@ -55,7 +55,7 @@ extension XCTestCase {
         return String(decoding: try JSONSerialization.data(withJSONObject: fixture), as: UTF8.self)
     }
 
-    /// Sixteen seconds of silence: long enough for a slow simulator to reach Pause while the first line plays.
+    /// Thirty seconds of silence: long enough for a slow simulator to reach Pause while the first line plays.
     func silentRecording() throws -> Data {
         let wav = try XCTUnwrap(Bundle(for: type(of: self)).url(forResource: "silent-cast-line", withExtension: "wav"))
         return try Data(contentsOf: wav)

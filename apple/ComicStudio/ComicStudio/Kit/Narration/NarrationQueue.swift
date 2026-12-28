@@ -102,8 +102,9 @@ public struct NarrationQueue: Equatable, Sendable {
         }
     }
 
-    public var canGoToNextPage: Bool { isActive && script.page(of: stop) + 1 < script.pages.count }
-    public var canGoToPreviousPage: Bool { isActive && script.page(of: stop) > 0 }
+    // From the page shown: a reading that waits at the end of a page is already on the next page's first line.
+    public var canGoToNextPage: Bool { isActive && shownPage + 1 < script.pages.count }
+    public var canGoToPreviousPage: Bool { isActive && shownPage > 0 }
 
     // MARK: Starting and stopping
 
@@ -161,6 +162,7 @@ public struct NarrationQueue: Equatable, Sendable {
     /// Past the last line the reading ends while it plays, as the voice itself would.
     public mutating func nextLine() -> [Command] {
         guard isActive else { return [] }
+        endVoiceOverHold()
         guard let next = script.line(after: stop) else { return isPlaying ? end(.finish) : [] }
         return move(to: .line(next))
     }
@@ -168,17 +170,20 @@ public struct NarrationQueue: Equatable, Sendable {
     /// On the first line, that line again.
     public mutating func previousLine() -> [Command] {
         guard isActive else { return [] }
+        endVoiceOverHold()
         return move(to: script.line(before: stop).map { .line($0) } ?? stop)
     }
 
     public mutating func nextPage() -> [Command] {
         guard isActive else { return [] }
-        guard let next = script.start(of: script.page(of: stop) + 1) else { return isPlaying ? end(.finish) : [] }
+        endVoiceOverHold()
+        guard let next = script.start(of: shownPage + 1) else { return isPlaying ? end(.finish) : [] }
         return move(to: next)
     }
 
     public mutating func previousPage() -> [Command] {
-        guard isActive, let previous = script.start(of: max(0, script.page(of: stop) - 1)) else { return [] }
+        guard isActive, let previous = script.start(of: max(0, shownPage - 1)) else { return [] }
+        endVoiceOverHold()
         return move(to: previous)
     }
 
@@ -264,6 +269,12 @@ public struct NarrationQueue: Equatable, Sendable {
     }
 
     // MARK: Steps
+
+    /// Reaching a skip button with VoiceOver is what paused the reading, so pressing it reads on from where it lands.
+    /// A pause of the person's own stays.
+    private mutating func endVoiceOverHold() {
+        if holds == [.voiceOver] { holds = [] }
+    }
 
     /// The current line or restful page is over: the sleep timer, the next line, the breath before a turn, or the end.
     private mutating func pass(now: Date) -> [Command] {

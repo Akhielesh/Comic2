@@ -51,6 +51,11 @@ final class NarrationNowPlaying {
         }
     }
 
+    /// Another edition has its own title. The next `update` shows it.
+    func retitle(_ title: String) {
+        if !info.isEmpty { info[MPMediaItemPropertyTitle] = title }
+    }
+
     /// Seconds are at normal speed; the system moves the position on by itself at `speed` while `isPlaying`.
     func update(position: Double, duration: Double, speed: NarrationSpeed, isPlaying: Bool, line: Int, count: Int) {
         guard !info.isEmpty else { return }
