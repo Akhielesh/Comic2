@@ -1,7 +1,7 @@
 /**
  * Dashboards keep the backend sleepable (CLAUDE.md): no tile reads on a timer. A board left open for hours in a
  * visible tab reads nothing after its first view; each tile reads when it first comes on screen, on Refresh, and on a
- * return (focus, visibility) once its data is older than five minutes, only while that tile is on screen.
+ * return (focus, visibility) once its data is older than its tool's cadence (a price: one minute), only while on screen.
  */
 import React from 'react';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
@@ -72,17 +72,17 @@ describe('DashboardsView: sleepable tiles', () => {
     expect(api.refreshArtifact).toHaveBeenCalledTimes(2);
   });
 
-  it('a return reads again only once a tile is older than five minutes', async () => {
+  it('a return reads again only once a tile is older than its cadence (a price: one minute)', async () => {
     vi.stubGlobal('IntersectionObserver', undefined);
     board(['AAA']);
     render(<DashboardsView />);
     await flush();
     expect(api.refreshArtifact).toHaveBeenCalledTimes(1);
-    vi.setSystemTime(NOW + 4 * 60_000);
+    vi.setSystemTime(NOW + 59_000);
     await focus();
     expect(api.refreshArtifact).toHaveBeenCalledTimes(1);
     price = 2;
-    vi.setSystemTime(NOW + 5 * 60_000);
+    vi.setSystemTime(NOW + 60_000);
     await focus();
     await flush();
     expect(api.refreshArtifact).toHaveBeenCalledTimes(2);

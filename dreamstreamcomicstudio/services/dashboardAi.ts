@@ -1,16 +1,24 @@
 // Dashboard AI command router — turns a natural-language command from the sticky
-// dashboard bar into board creations or tile edits. Deterministic and local-first
-// (free, instant, works offline): a small grammar covers the common commands; the
-// full chat composer remains the heavyweight AI path. Pure parsing is exported
-// separately so it's unit-testable.
+// dashboard bar into board creations or tile edits.
+//  • Instant paths stay local (free, offline-safe): a video link, "directions from X to Y",
+//    "change weather to Tokyo", "add/pin rivian" when the resolver is sure.
+//  • Everything else goes to the AI planner (server: ai/dashboardPlanner.ts), which can build a
+//    board for any goal ("my Tokyo trip next month", "AI chip stocks + news") or EDIT the open
+//    board ("swap the S&P for the Nasdaq and add gold"). Its plan is validated server-side.
+//  • When the planner is unreachable (offline, no key, usage used up), the old keyword templates
+//    still build a sensible board, so the bar never dead-ends.
+// Pure parsing is exported separately so it's unit-testable.
 
 import {
   createDashboard,
+  updateDashboard,
   updateTile,
   addTile,
+  removeTile,
   type CustomDashboard,
   type DashboardTile
 } from './customDashboards';
+import { planDashboard, type DashboardPlanResponse } from './chatApi';
 import { resolveWidgetIntent } from './widgetIntent';
 import { resolveStockSymbol } from './symbolResolve';
 import { EMBED_TILE } from '../components/chat/widgetCatalog';
@@ -188,13 +196,51 @@ export const parseDashboardCommand = (raw: string): DashboardPlan => {
   };
 };
 
+type BoardRef = { id: string; name: string; tiles: { id: string; tool: string; args: Record<string, unknown>; label?: string }[] };
+
+/** Apply a validated AI plan to storage. */
+export const applyAiPlan = (plan: DashboardPlanResponse['plan'], board: BoardRef | null): DashboardCommandResult => {
+  if (plan.action === 'edit' && board) {
+    const changed: string[] = [];
+    for (const u of plan.update) {
+      const tile = board.tiles[u.index];
+      if (!tile) continue;
+      updateTile(board.id, tile.id, { ...(u.args ? { args: u.args } : {}), ...(u.label ? { label: u.label } : {}) });
+      changed.push(tile.id);
+    }
+    for (const index of plan.remove) {
+      const tile = board.tiles[index];
+      if (tile) removeTile(board.id, tile.id);
+    }
+    for (const t of plan.add) {
+      const added = addTile(board.id, { tool: t.tool, args: t.args, label: t.label, density: t.density });
+      changed.push(added.id);
+    }
+    if (plan.name && plan.name !== board.name) updateDashboard(board.id, { name: plan.name });
+    if (!changed.length && !plan.remove.length) return { kind: 'error', message: plan.message || 'Nothing to change on this board.' };
+    return { kind: 'updated', dashboardId: board.id, changedTileIds: changed, message: plan.message };
+  }
+  if (!plan.add.length) return { kind: 'error', message: plan.message || 'I couldn’t turn that into live widgets — try naming a topic, place or ticker.' };
+  const dash = createDashboard(plan.name || 'Live board', plan.icon || '✨', plan.add.map((t) => ({ tool: t.tool, args: t.args, label: t.label, density: t.density })));
+  if (plan.reason) updateDashboard(dash.id, { reason: plan.reason });
+  return { kind: 'created', dashboardId: dash.id, message: plan.message || `Built “${dash.name}” with ${dash.tiles.length} live widgets.` };
+};
+
 /** Execute a command against storage. Returns what the UI should do next. */
-export const runDashboardCommand = async (
-  command: string,
-  board: { id: string; name: string; tiles: { id: string; tool: string; args: Record<string, unknown>; label?: string }[] } | null
-): Promise<DashboardCommandResult> => {
+export const runDashboardCommand = async (command: string, board: BoardRef | null): Promise<DashboardCommandResult> => {
   const plan = parseDashboardCommand(command);
   if (plan.kind === 'error') return { kind: 'error', message: plan.message };
+
+  // Anything the instant grammar can't do precisely goes to the AI planner; the keyword template
+  // below is only the offline / no-key fallback.
+  if (plan.kind === 'create') {
+    try {
+      const res = await planDashboard(command, board ? { name: board.name, tiles: board.tiles.map(({ tool, args, label }) => ({ tool, args, label })) } : null);
+      return applyAiPlan(res.plan, board);
+    } catch {
+      /* fall through to the deterministic template */
+    }
+  }
 
   if (plan.kind === 'add') {
     const tile = { tool: plan.tool, args: plan.args, label: plan.label, density: plan.density };

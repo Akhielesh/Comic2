@@ -53,6 +53,7 @@ export const CONNECTOR_DATA_TOOL_NAMES: readonly string[] = Object.freeze([
   'gmail_compose',
   'drive_search',
   'calendar_agenda',
+  'calendar_find_free_time',
   'calendar_create_event',
   'calendar_create_events',
   'calendar_update_event',

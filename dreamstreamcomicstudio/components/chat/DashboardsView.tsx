@@ -7,8 +7,8 @@ import type { ChatArtifact } from '../../apiTypes';
 import { refreshArtifact, sendChatMessage } from '../../services/chatApi';
 import { ChatMarkdown } from './ChatMarkdown';
 import {
-  DASHBOARD_TEMPLATES, PINNED_TILE, addTile, createDashboard, listDashboards,
-  onDashboardsChanged, removeDashboard, removeTile, reorderTile, updateDashboard, updateTile,
+  DASHBOARD_TEMPLATES, PINNED_TILE, OPEN_DASHBOARD_EVENT, addTile, consumePendingOpenDashboard, createDashboard, getCachedTile,
+  listDashboards, onDashboardsChanged, putCachedTile, removeDashboard, removeTile, reorderTile, tileRefreshMs, updateDashboard, updateTile,
   type CustomDashboard, type DashboardTemplate, type DashboardTile
 } from '../../services/customDashboards';
 import { runDashboardCommand, type DashboardCommandResult } from '../../services/dashboardAi';
@@ -46,10 +46,10 @@ export { AI_CHAT_TILE, EMBED_TILE };
 // chosen density. No model round-trip — these are pure data tools.
 //
 // Keep it sleepable (CLAUDE.md): no tile reads on a timer. Each tile reads when it
-// first comes on screen, on its Refresh / edit, and — when its data is older than
-// TILE_STALE_AFTER_MS — when the window regains focus or the tab becomes visible
-// while the tile is on screen (useRefreshWhenStale). An open board nobody looks at
-// asks for nothing.
+// first comes on screen, on its Refresh / edit, and — when its data is older than its
+// tool's cadence (customDashboards tileRefreshMs: prices a minute, weather twenty) — when
+// the window regains focus or the tab becomes visible while the tile is on screen
+// (useRefreshWhenStale). An open board nobody looks at asks for nothing.
 //
 // The board doubles as the user's PULSE: a sticky AI command bar (greeting +
 // natural-language build/change commands via services/dashboardAi), smart picks
@@ -711,9 +711,6 @@ const TileResizeFrame: React.FC<{
   );
 };
 
-/** A tile's data older than this reads again when the person comes back to it (focus, visibility, scroll). */
-const TILE_STALE_AFTER_MS = 5 * 60_000;
-
 const TileCard: React.FC<{
   tile: DashboardTile;
   state?: TileState;
@@ -740,7 +737,7 @@ const TileCard: React.FC<{
   const menuRef = useRef<HTMLDivElement>(null);
   // Reads on first view, and on a return once stale, only while on screen. Never on a clock.
   const tileRef = useRef<HTMLDivElement>(null);
-  useRefreshWhenStale(tileRef, { lastAt: state?.asOf, staleAfterMs: TILE_STALE_AFTER_MS, refresh: onRefresh, enabled: !pinned });
+  useRefreshWhenStale(tileRef, { lastAt: state?.asOf, staleAfterMs: tileRefreshMs(tile.tool), refresh: onRefresh, enabled: !pinned });
 
   // Close on outside click / Escape while open.
   useEffect(() => {
@@ -1197,6 +1194,8 @@ const TemplateCard: React.FC<{ template: DashboardTemplate; onUse: () => void }>
 
 // ------------------------------------------------------------------- view -----
 
+/** Tiles that render themselves (no server refresh). */
+const SELF_FETCHING = new Set<string>([AI_CHAT_TILE, PINNED_TILE, EMBED_TILE, GAME_TILE, EMAIL_TILE, EMAIL_COMPOSE_TILE, CALENDAR_TILE]);
 
 /** "Good morning" / "Good afternoon" / "Good evening" by local hour. */
 const greeting = (): string => {
@@ -1208,10 +1207,10 @@ const greeting = (): string => {
 
 /** First-paint suggestion chips → the fuller command each prefills. */
 const COMMAND_CHIPS: Array<{ label: string; command: string }> = [
-  { label: 'Study sprint', command: 'Build a study sprint dashboard for machine learning — tutorial videos, AI news and quiet cafes to work from' },
-  { label: 'Cook tonight', command: 'Build a cook tonight dashboard — dinner recipe videos, grocery stores near me and tonight’s weather' },
-  { label: 'Markets snapshot', command: 'Build a markets snapshot dashboard — S&P 500, NVDA, bitcoin and business headlines' },
-  { label: 'Trip planner', command: 'Build a trip planner dashboard for Tokyo — weather, a map of the big sights and ramen near Shibuya' }
+  { label: 'Morning briefing', command: 'A morning briefing: weather here, my calendar, top headlines and how the markets are doing' },
+  { label: 'Markets snapshot', command: 'A markets snapshot: S&P 500, Nasdaq, NVDA, bitcoin and business headlines' },
+  { label: 'Trip planner', command: 'A board for my Tokyo trip: weather, a map of the big sights, yen rate and ramen near Shibuya' },
+  { label: 'Study sprint', command: 'A study sprint board for machine learning: tutorial videos, AI news and quiet cafes near me' }
 ];
 
 /** Sticky glass bar: greeting + a natural-language command line that builds or
@@ -1279,7 +1278,7 @@ const AiCommandBar: React.FC<{
             onChange={(e) => setInput(e.target.value)}
             disabled={pending}
             aria-label="Tell the AI what to build or change"
-            placeholder="Tell the AI what to build, add or change — “add rivian”, “pin bitcoin”, “study dashboard for ML”, “change weather to Tokyo”…"
+            placeholder="Ask for a board or a change — “my Lisbon trip next month”, “AI chip stocks + news”, “swap the S&P for gold”, “add NVDA”…"
             className="min-w-0 flex-1 rounded-xl border border-[var(--ds-hairline)] bg-[var(--ds-surface)] px-3 py-1.5 text-base text-[var(--ds-ink)] outline-none transition-colors placeholder:text-[var(--ds-muted)] focus:border-[var(--ds-accent)] disabled:opacity-60 sm:text-sm"
           />
           <span className="shrink-0 rounded-xl border border-[var(--ds-hairline)] bg-[var(--ds-surface)]">
@@ -1330,6 +1329,9 @@ const ACTIVE_BOARD_STORE = 'ds.dashboards.active.v1';
 
 const resolveInitialBoard = (): string | null => {
   const ids = new Set(listDashboards().map((d) => d.id));
+  // A chat card's "Open dashboard" wins over everything remembered.
+  const requested = consumePendingOpenDashboard();
+  if (requested && ids.has(requested)) return requested;
   const isKnown = (v: string): v is string => ids.has(v);
   const remembered = resolveInitialUiState('dashboards.board', 'board', isKnown, '');
   if (remembered) return remembered;
@@ -1410,20 +1412,25 @@ export const DashboardsView: React.FC<{ sidebarControl?: React.ReactNode; onAsk?
     }
   }, [active?.id]);
 
+  // The last good card of every tile on the open board, so it paints at once instead of a wall of skeletons.
+  // Read while rendering (not in an effect): a tile that already has a fresh card then never reads on mount.
+  const cachedStates = useMemo(() => {
+    const seeded: Record<string, TileState> = {};
+    for (const tile of active?.tiles ?? []) {
+      if (SELF_FETCHING.has(tile.tool)) continue;
+      const cached = getCachedTile(tile);
+      if (cached) seeded[tile.id] = { loading: false, artifact: cached.artifact as ChatArtifact, asOf: cached.asOf };
+    }
+    return seeded;
+  }, [active?.id, active?.tiles]);
+  const cachedStatesRef = useRef(cachedStates);
+  cachedStatesRef.current = cachedStates;
+
   const fetchTile = useCallback(async (tile: DashboardTile) => {
-    if (
-      tile.tool === AI_CHAT_TILE ||
-      tile.tool === PINNED_TILE ||
-      tile.tool === EMBED_TILE ||
-      tile.tool === GAME_TILE ||
-      tile.tool === EMAIL_TILE ||
-      tile.tool === EMAIL_COMPOSE_TILE ||
-      tile.tool === CALENDAR_TILE
-    )
-      return; // no live-data tool refresh (these self-render / self-fetch)
+    if (SELF_FETCHING.has(tile.tool)) return; // no live-data tool refresh (these self-render / self-fetch)
     if (inflight.current.has(tile.id)) return;
     inflight.current.add(tile.id);
-    setTileStates((prev) => ({ ...prev, [tile.id]: { ...prev[tile.id], loading: true } }));
+    setTileStates((prev) => ({ ...prev, [tile.id]: { ...(prev[tile.id] ?? cachedStatesRef.current[tile.id]), loading: true } }));
     try {
       const result = await refreshArtifact(tile.tool, tile.args);
       const want = EXPECTED_ARTIFACT[tile.tool];
@@ -1431,20 +1438,42 @@ export const DashboardsView: React.FC<{ sidebarControl?: React.ReactNode; onAsk?
       // Surface the tool's own reason (upstream block, bad symbol, missing key…)
       // instead of a generic shrug — "No data returned" hid real outages.
       if (!artifact) throw new Error(result.notice?.message || result.summary || 'No data returned — check the widget’s settings.');
+      const asOf = result.asOf ?? new Date().toISOString();
       setTileStates((prev) => ({
         ...prev,
-        [tile.id]: { loading: false, artifact, asOf: result.asOf ?? new Date().toISOString() }
+        [tile.id]: { loading: false, artifact, asOf }
       }));
+      // Remember the last good card so the board paints instantly next time.
+      putCachedTile(tile, { artifact: { type: artifact.type, data: artifact.data }, asOf });
     } catch (err) {
       const message = (err as Error)?.message || 'Couldn’t load live data.';
-      setTileStates((prev) => ({ ...prev, [tile.id]: { ...prev[tile.id], loading: false, error: message } }));
+      // A failed refresh keeps the last good card on screen, with its honest "Updated …" time and a
+      // line that says the refresh failed; the error fills the tile only when there is nothing to show.
+      setTileStates((prev) => ({
+        ...prev,
+        [tile.id]: { ...prev[tile.id], loading: false, error: message }
+      }));
     } finally {
       inflight.current.delete(tile.id);
     }
   }, []);
 
-  // No board-wide fetch and no refresh timer: each TileCard reads on first view and on a return once stale
-  // (useRefreshWhenStale), so a board left open in a visible tab asks for nothing until someone looks again.
+  // No board-wide fetch and no refresh timer: each TileCard reads on first view and on a return once its data is
+  // older than its tool's cadence (useRefreshWhenStale + tileRefreshMs), so a board left open in a visible tab asks
+  // for nothing until someone looks again. Until then it shows its last good card (cachedStates).
+
+  // A chat card asked to open a board while this view is already showing.
+  useEffect(() => {
+    const onOpen = (e: Event) => {
+      const id = (e as CustomEvent<{ id?: string }>).detail?.id;
+      if (!id) return;
+      consumePendingOpenDashboard();
+      setDashboards(listDashboards());
+      setActiveId(id);
+    };
+    window.addEventListener(OPEN_DASHBOARD_EVENT, onOpen);
+    return () => window.removeEventListener(OPEN_DASHBOARD_EVENT, onOpen);
+  }, []);
 
   // Tick every 30s so the relative "Updated …" labels keep up (a re-render only; it reads nothing).
   useEffect(() => {
@@ -1766,6 +1795,13 @@ export const DashboardsView: React.FC<{ sidebarControl?: React.ReactNode; onAsk?
       {/* ---- scrolling content: picks + tile grid ----------------------------- */}
       <div className="mx-auto w-full max-w-6xl px-3 py-3 sm:px-6 sm:py-4">
 
+        {active?.reason && (
+          <p className="mb-3 text-[12px] leading-5 text-[var(--ds-muted)]">
+            <Sparkles aria-hidden className="mr-1 inline h-3.5 w-3.5 align-[-2px] text-[var(--ds-accent)]" />
+            {active.reason}
+          </p>
+        )}
+
         {/* ------------------------------------------------------ pulse strip --- */}
         {/* Smart picks mined from the user's memory and recent chats (the greeting
             lives in the sticky AI bar). One tap pins a pick as a live tile. Shown only
@@ -1867,7 +1903,7 @@ export const DashboardsView: React.FC<{ sidebarControl?: React.ReactNode; onAsk?
                 ) : (
                 <TileCard
                   tile={tile}
-                  state={tileStates[tile.id]}
+                  state={tileStates[tile.id] ?? cachedStates[tile.id]}
                   locked={locked}
                   heightPx={tileHeight(tile)}
                   onToggleDensity={() =>

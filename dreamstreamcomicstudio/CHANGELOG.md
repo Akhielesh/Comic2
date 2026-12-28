@@ -6,6 +6,31 @@ All notable user-facing changes. Format loosely follows
 ## [Unreleased]
 
 ### Added
+- **Chat Studio: faster, steadier answers; dashboards that build and refresh themselves; real calendar planning (2026-12-02):**
+  - **Auto now really is automatic.** Auto used to pin a model per message from a keyword score that favoured
+    free, huge-context models — so most chats ran on slow, rate-limited free models (no connected accounts, no web
+    grounding), and a different one each message. Auto now lets the server route every turn: a fast model for quick
+    questions, a strong tool-using model for real work, with health-aware fallbacks.
+  - **Less waiting.** The web search grounds a turn once, only when the question needs fresh data (news, prices,
+    weather, "latest"), instead of on every message and every tool round; each call carries fewer, more relevant tools
+    and a much shorter rulebook. A timed-out answer is retried once, not three times.
+  - **No more flicker.** The "Let me look that up…" line that flashed and vanished before tool-using answers is gone,
+    and a reply that is only a card (a chart, an itinerary) no longer gets re-run and reported as "no response".
+  - **Cleaner replies.** One quiet row under each answer (model, time, Copy, Retry, More); thinking shows as one live
+    line instead of a grey block; "your pick was busy" appears only when you actually picked the model.
+  - **Live boards from chat.** When you're following something — a watchlist, a trip, a commute — the AI saves a live
+    dashboard for it (checked tile by tile first), and planning a trip saves its own board (weather, map, flight
+    status, currency, news). The card in the reply opens it or undoes it.
+  - **Dashboards keep themselves current.** Boards open instantly from their last data, then each tile refreshes on its
+    own pace (prices every minute, news every ten, weather every twenty), catch up when you come back, and pause when
+    you're away. The command bar plans with AI — "a board for my Tokyo trip next month", "swap the S&P for gold" —
+    and edits the open board instead of always making a new one.
+  - **Calendar planning.** "When am I free", "plan my week", "fit in three workouts" find real open slots in your
+    calendar's own time zone and show them on your week — tap a slot to book it. The calendar shows free time on demand,
+    and the AI sees event end times, so "am I free at 3?" is answered from the actual schedule.
+  - **Trips in one go.** Trip planning builds one complete itinerary (map, budget, tips, packing) in a single step
+    instead of a pile of separate widgets, and **Add to calendar** turns its flights, check-ins and timed plans into one
+    confirmation card.
 - **See what's free — and what goes through our servers (2026-10-23):** Stream Studio now shows
   how each thing travels. Before you start: "Direct between you and your guests — free" on
   Instant meeting, and a ready check with the path before any Go live. While live: a small

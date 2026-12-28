@@ -20,6 +20,7 @@ import { getValidAccessToken } from '../../connectors/credentials.js';
 import { retrieveItems } from '../../connectors/retrieval.js';
 import { ConnectorAuthError, type AccountConnector, type NormalizedItem } from '../../connectors/types.js';
 import { GoogleCalendarConnector } from '../../connectors/connectors/googleCalendar.js';
+import { findFreeSlots, describeSlot } from '../../../../shared/freeTime.js';
 
 interface DisplayItem {
   title?: string | null;
@@ -305,6 +306,9 @@ interface CalEventView {
   attendees?: { email?: string; name?: string; responseStatus?: string; self?: boolean }[];
 }
 
+/** The most events one agenda read returns (GoogleCalendarConnector caps maxResults at 50, no paging). */
+const AGENDA_PAGE = 50;
+
 const calendarAgendaWidget = async (
   ctx: ToolContext | undefined,
   opts: { q?: string; days?: number }
@@ -316,7 +320,7 @@ const calendarAgendaWidget = async (
       connection: toConnectionRef(r.connection),
       getAccessToken: () => getValidAccessToken(r.connection, r.connector),
       resource: 'agenda',
-      params: { q: opts.q || '', days: opts.days || 14 }
+      params: { q: opts.q || '', days: opts.days || 14, max: AGENDA_PAGE }
     })) as { events?: CalEventView[]; timezone?: string | null; window?: { timeMin: string; timeMax: string } };
     const events = data.events || [];
     const canWrite = GoogleCalendarConnector.hasWriteScope(r.connection.granted_scopes);
@@ -342,13 +346,21 @@ const calendarAgendaWidget = async (
         : { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', ...(tz ? { timeZone: tz } : {}) };
       try { return d.toLocaleString('en-US', optsFmt); } catch { return d.toISOString(); }
     };
-    const lines = events.slice(0, 25).map((e) => {
+    // End times matter: "am I free at 3?" can't be answered from start times alone.
+    const fmtEnd = (ev: CalEventView): string => {
+      if (ev.allDay || !ev.end) return '';
+      const d = new Date(ev.end);
+      if (!Number.isFinite(d.getTime())) return '';
+      try { return `–${d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', ...(tz ? { timeZone: tz } : {}) })}`; } catch { return ''; }
+    };
+    const lines = events.slice(0, 40).map((e) => {
       const rsvp = e.responseStatus && e.responseStatus !== 'accepted' ? ` [${e.responseStatus}]` : '';
       const loc = e.location ? ` @ ${e.location}` : '';
-      return `- ${fmtWhen(e)} — ${e.title}${loc}${rsvp} (id: ${e.id})`;
+      return `- ${fmtWhen(e)}${fmtEnd(e)}${e.allDay ? ' (all day)' : ''} — ${e.title}${loc}${rsvp} (id: ${e.id})`;
     });
+    const more = events.length >= AGENDA_PAGE ? ` (the first ${AGENDA_PAGE} in this window — there may be more after the last one; don't call later times free)` : '';
     const summary = events.length
-      ? `The user's calendar (${r.connection.account_identifier}) — ${events.length} event${events.length === 1 ? '' : 's'}${opts.q ? ` matching "${opts.q}"` : ''}. An interactive calendar widget is shown (agenda / week / month views; click an event for details${canWrite ? '; you can create/RSVP/edit from chat — those need the user to confirm a card' : ''}).\n\n${lines.join('\n')}\n\nAnswer the user's question from these events (next commitments, free time, conflicts). Reference events by their title/time, not the id.`
+      ? `The user's calendar (${r.connection.account_identifier}) — ${events.length} event${events.length === 1 ? '' : 's'}${more}${opts.q ? ` matching "${opts.q}"` : ''}. An interactive calendar widget is shown (agenda / week / month views; click an event for details${canWrite ? '; you can create/RSVP/edit from chat — those need the user to confirm a card' : ''}).\n\n${lines.join('\n')}\n\nAnswer the user's question from these events (next commitments, free time, conflicts). Reference events by their title/time, not the id.`
       : `No events${opts.q ? ` matching "${opts.q}"` : ''} in the next ${opts.days || 14} days on ${r.connection.account_identifier}. The user looks free in that window.`;
     return {
       content: summary,
@@ -485,12 +497,12 @@ const makeCalendarCreateEvent = (ctx?: ToolContext): ChatTool => ({
 const makeCalendarCreateEvents = (ctx?: ToolContext): ChatTool => ({
   name: 'calendar_create_events',
   description:
-    "Prepare SEVERAL new calendar events at once — e.g. a trip itinerary, a multi-day plan, recurring study/workout blocks, or events you parsed out of an email/booking. Shows ONE confirmation card listing them with an 'Add all' action; it does NOT create anything until the user confirms. Use this (instead of calling calendar_create_event repeatedly) whenever 2+ events are implied. Give each an ISO 8601 `start` (set `allDay` for date-only).",
+    "Prepare one or more new calendar events — a single meeting, a trip itinerary, a multi-day plan, recurring study/workout blocks, or events parsed out of an email/booking. Shows ONE confirmation card (with 'Add all' for several); it does NOT create anything until the user confirms. Use it instead of calling calendar_create_event repeatedly. Give each an ISO 8601 `start` (set `allDay` for date-only) and resolve relative dates with the user's local date.",
   parameters: obj(
     {
       events: {
         type: 'array',
-        description: 'The events to add (2 or more).',
+        description: 'The events to add (one or more).',
         items: {
           type: 'object',
           properties: {
@@ -669,6 +681,87 @@ const makeConnectedSearch = (ctx?: ToolContext): ChatTool => ({
   }
 });
 
+// Free time: the agenda for the window, then the free-slot finder shared with the calendar widget
+// (shared/freeTime.ts), in the calendar's own time zone. Emits the agenda widget in week view with
+// the free slots drawn on it — tap a slot to book it — and gives the model the exact slots, so
+// "plan my week / when can I fit 3 gym sessions" proposes real times instead of guessing.
+const makeCalendarFreeTime = (ctx?: ToolContext): ChatTool => ({
+  name: 'calendar_find_free_time',
+  description:
+    "Find the user's FREE time in their own Google Calendar: returns open slots inside working hours (their calendar's time zone), and shows their week with the free slots highlighted. Use for 'when am I free', 'find time for X', 'plan my week', 'fit in 3 workouts / study blocks', 'schedule a 1h call this week'. Then propose concrete slots and, when the user wants them booked, prepare them with calendar_create_events.",
+  parameters: obj({
+    days: { type: 'number', description: 'How many days ahead to search (default 7, max 30).' },
+    minMinutes: { type: 'number', description: 'Shortest useful slot in minutes (default 30; use the length of the thing being scheduled).' },
+    dayStart: { type: 'string', description: 'Start of the working day, wall clock "HH:MM" (default "09:00").' },
+    dayEnd: { type: 'string', description: 'End of the working day, wall clock "HH:MM" (default "18:00").' },
+    includeWeekends: { type: 'boolean', description: 'Also search Saturdays and Sundays (default false).' },
+    bufferMinutes: { type: 'number', description: 'Keep this many minutes clear around existing events (default 0).' }
+  }),
+  execute: async (args): Promise<ToolExecResult> => {
+    const r = await resolve(ctx, 'google_calendar', 'Calendar');
+    if ('fail' in r) return r.fail;
+    const days = Math.min(30, Math.max(1, Number(args.days) || 7));
+    try {
+      const data = (await r.connector.fetch({
+        connection: toConnectionRef(r.connection),
+        getAccessToken: () => getValidAccessToken(r.connection, r.connector),
+        resource: 'agenda',
+        params: { days, max: AGENDA_PAGE }
+      })) as { events?: CalEventView[]; timezone?: string | null; window?: { timeMin: string; timeMax: string } };
+      const events = data.events || [];
+      const tz = data.timezone || ctx?.timezone || 'UTC';
+      const now = Date.now();
+      // The agenda returns at most AGENDA_PAGE events (ordered by start, no paging). A full page means
+      // later events may be missing, so free time is only claimed up to the last event we actually
+      // saw — never advertised over meetings we didn't fetch.
+      const requestedTo = now + days * 24 * 3600_000;
+      const truncated = events.length >= AGENDA_PAGE;
+      const lastStart = truncated ? Date.parse(String(events[events.length - 1]?.start || '')) : NaN;
+      const to = truncated && Number.isFinite(lastStart) ? Math.min(requestedTo, lastStart) : requestedTo;
+      const slots = findFreeSlots(events, {
+        timeZone: tz,
+        from: now,
+        to,
+        dayStart: typeof args.dayStart === 'string' ? args.dayStart : undefined,
+        dayEnd: typeof args.dayEnd === 'string' ? args.dayEnd : undefined,
+        minMinutes: Number(args.minMinutes) > 0 ? Number(args.minMinutes) : undefined,
+        weekdaysOnly: args.includeWeekends !== true,
+        bufferMinutes: Number(args.bufferMinutes) > 0 ? Number(args.bufferMinutes) : undefined
+      });
+      const canWrite = GoogleCalendarConnector.hasWriteScope(r.connection.granted_scopes);
+      const totalMin = slots.reduce((n, s) => n + s.minutes, 0);
+      const coverage = truncated
+        ? ` The calendar is busy: only the first ${AGENDA_PAGE} events were read, so availability is known only up to ${new Date(to).toLocaleString('en-US', { timeZone: tz, weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })} — say so, and offer to look at a narrower or later window.`
+        : '';
+      const list = slots.slice(0, 30).map((s) => `- ${describeSlot(s, tz)} [start ${s.start}, end ${s.end}]`).join('\n');
+      return {
+        content: slots.length
+          ? `Free time in the next ${days} day${days === 1 ? '' : 's'} (${tz}, ${typeof args.dayStart === 'string' ? args.dayStart : '09:00'}–${typeof args.dayEnd === 'string' ? args.dayEnd : '18:00'}${args.includeWeekends === true ? ', weekends included' : ', weekdays'}): ${slots.length} slot${slots.length === 1 ? '' : 's'}, ${Math.round(totalMin / 60)}h in total. A week view with these slots highlighted is shown (the user can tap a slot to book it${canWrite ? '' : ' after reconnecting with edit access'}).\n\n${list}\n\nPropose the best concrete slots for what the user wants (spread sensibly, respect their stated preferences). To book them, call calendar_create_events with ISO start/end inside these slots.${coverage}`
+          : `No free slot of that length ${truncated ? 'in the part of the window that could be read' : `in the next ${days} days`} within working hours (${tz}). Suggest widening the hours, including weekends, or a shorter block.${coverage}`,
+        artifacts: [
+          {
+            type: 'calendar_agenda',
+            data: {
+              account: r.connection.account_identifier,
+              accountLabel: r.connection.account_label,
+              connectionId: r.connection.id,
+              canWrite,
+              timezone: tz,
+              window: truncated ? { timeMin: data.window?.timeMin ?? new Date(now).toISOString(), timeMax: new Date(to).toISOString() } : data.window,
+              events,
+              freeSlots: slots.slice(0, 60).map(({ start, end }) => ({ start, end })),
+              view: 'week'
+            }
+          }
+        ]
+      };
+    } catch (err) {
+      if (err instanceof ConnectorAuthError) return needsAuth('Calendar');
+      return { content: `Calendar request failed: ${(err as Error)?.message || 'unknown error'}.`, notice: { level: 'warn', message: 'Calendar error' } };
+    }
+  }
+});
+
 const FACTORIES: Record<string, (ctx?: ToolContext) => ChatTool> = {
   gmail_search: makeGmailSearch,
   gmail_inbox: makeGmailInbox,
@@ -676,6 +769,7 @@ const FACTORIES: Record<string, (ctx?: ToolContext) => ChatTool> = {
   gmail_compose: makeGmailCompose,
   drive_search: makeDriveSearch,
   calendar_agenda: makeCalendarAgenda,
+  calendar_find_free_time: makeCalendarFreeTime,
   calendar_create_event: makeCalendarCreateEvent,
   calendar_create_events: makeCalendarCreateEvents,
   calendar_update_event: makeCalendarUpdateEvent,
@@ -702,7 +796,9 @@ export const CONNECTOR_TOOL_NAMES = Object.keys(FACTORIES);
 const CONNECTOR_PRIMARY_TOOL: Record<string, string[]> = {
   gmail: ['gmail_search'],
   google_drive: ['drive_search'],
-  google_calendar: ['calendar_agenda', 'calendar_create_event', 'calendar_create_events'],
+  // create_events covers one event too, so the single-event spec stays keyword-routed; free time
+  // takes its always-on slot (that's what makes "plan my week" work without the right keyword).
+  google_calendar: ['calendar_agenda', 'calendar_find_free_time', 'calendar_create_events'],
   google_sheets: ['sheets_read'],
   google_maps: ['maps_lookup']
 };

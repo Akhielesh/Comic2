@@ -145,6 +145,7 @@ import type { Project } from '../../types';
 import { sendChatMessageStream, runSwarmStream, updateChatMemory, generateChatTitle, friendlyChatError, fetchFollowUps } from '../../services/chatApi';
 import { INTERRUPTED_PARTIAL_COPY, interruptedNoticeOf } from '../../services/chatErrors';
 import { buildMessages as followUpMessages, cleanFollowUps, isAnswerTurn, withFollowUps } from './followUps';
+import { OPEN_DASHBOARD_EVENT } from '../../services/customDashboards';
 import { runRecipe } from '../../services/recipes';
 import type { LibraryItem } from '../../services/chatLibrary';
 import { gatherClientContext } from '../../services/clientContext';
@@ -477,21 +478,12 @@ const settleLiveTrace = <T extends { type: string; data: unknown }>(artifacts?: 
     return a;
   });
 
-/** A turn that carries a picture (Auto then picks a model that can see it). */
-const turnHasImage = (turn: ChatTurn): boolean => (turn.attachments || []).some((a) => a.kind === 'image');
-
 /** The models Auto may pick from: in scope, and from the chat's locked source when it has one. */
 export const autoCandidatesOf = (catalog: Map<string, CatalogModel>, lockedSource?: string | null): CatalogModel[] =>
   Array.from(catalog.values()).filter((m) => {
     if (lockedSource && m.source !== lockedSource) return false;
     return isSourceInScope(m.source);
   });
-
-/** Auto's pick for a message: a turn with a picture goes to a model that can see it whenever one is in scope. */
-export const pickAutoModel = (text: string, candidates: CatalogModel[], images: boolean): CatalogModel | undefined => {
-  const seeing = images ? candidates.filter((m) => !m.supportsImageOutput && getCapabilities(m).imageInput) : [];
-  return recommendModels(text || 'general question', seeing.length ? seeing : candidates, 1, images ? { vision: true } : {})[0]?.model;
-};
 
 export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects }) => {
   const { user } = useAuth();
@@ -553,6 +545,12 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
   useEffect(() => {
     persistUiState('chat.view', 'cview', view === 'chat' ? null : view);
   }, [view]);
+  // A live-board card in a reply ("Open dashboard") switches to Dashboards on that board.
+  useEffect(() => {
+    const onOpen = () => setView('dashboards');
+    window.addEventListener(OPEN_DASHBOARD_EVENT, onOpen);
+    return () => window.removeEventListener(OPEN_DASHBOARD_EVENT, onOpen);
+  }, []);
   // Admin-only surfaces (Tools, System, Gallery). Default FALSE so non-admins never see
   // these options; confirmed admins get them after /api/admin/me resolves.
   const [isAdmin, setIsAdmin] = useState(false);
@@ -1327,19 +1325,20 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
 
   const resolveRequest = (
     text: string,
-    overrideModel?: CatalogModel,
-    /** `images`: the request carries a picture (this turn's or one in the history sent with it). */
-    opts: { images?: boolean } = {}
+    overrideModel?: CatalogModel
   ): { reqModel?: string; reqSource?: ModelSourceId; reqTools: string[] } => {
     let reqModel = overrideModel ? overrideModel.id : activeSession?.modelId || undefined;
     let reqSource: ModelSourceId | undefined = overrideModel ? overrideModel.source : activeSession?.source || undefined;
     let reqTools = activeSession?.tools || [];
     if (activeSession?.autoMode && !overrideModel) {
-      const best = pickAutoModel(text, autoCandidates(), Boolean(opts.images));
-      if (best) {
-        reqModel = best.id;
-        reqSource = best.source;
-      }
+      // Auto = the SERVER routes every turn (routes/chat.ts prepareChat): a fast model for quick
+      // questions, a strong tool-capable model for real work, health-aware fallbacks, the free chain
+      // under Free only. The client used to pin a model per message from a keyword scorer that
+      // rewarded "free" and "huge context" — so Auto silently ran most chats on slow, rate-limited
+      // free models (no connected accounts, no web grounding), a different one each message. That
+      // was the inconsistency. Now Auto sends no model; a locked source still scopes the pick.
+      reqModel = undefined;
+      reqSource = activeSession.lockedSource || undefined;
       // Auto-enable the relevant tools, but HONOR the user's explicit connector/tool
       // toggles: auto-detection ADDS tools it thinks are relevant, it never silently
       // discards the ones the user turned on. (Previously Auto mode overwrote the user's
@@ -1604,7 +1603,8 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
         }));
 
       // Three generation paths: a `/`-skill recipe, the agent swarm, or a normal stream.
-      const useSwarm = Boolean(session.swarm) && reqSource === 'openrouter';
+      // Auto sends no source (the server routes, OpenRouter first), so the swarm runs there too.
+      const useSwarm = Boolean(session.swarm) && (reqSource === 'openrouter' || !reqSource);
       const res = recipeRun
         ? await (async () => {
             const outcome = await runRecipe(
@@ -1815,8 +1815,7 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
     // The newest turns, not this render's: a card may have just recorded its outcome on its turn
     // (the clarify card records "sent" and then posts its answers in the same tick).
     const current = latestSession(sessionId) ?? activeSession;
-    const images = attachments.some((a) => a.kind === 'image') || current.turns.some(turnHasImage);
-    const { reqModel, reqSource, reqTools } = resolveRequest(text, overrideModel, { images });
+    const { reqModel, reqSource, reqTools } = resolveRequest(text, overrideModel);
 
     const userTurn: ChatTurn = {
       id: typeof opts.turnId === 'string' && opts.turnId ? opts.turnId : crypto.randomUUID(),
@@ -1914,7 +1913,7 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
     // The conversation up to (but excluding) this assistant turn is the prompt context.
     const baseTurns = turns.slice(0, idx);
     const lastUser = [...baseTurns].reverse().find((t) => t.role === 'user');
-    const { reqModel, reqSource, reqTools } = resolveRequest(lastUser?.content || '', overrideModel, { images: baseTurns.some(turnHasImage) });
+    const { reqModel, reqSource, reqTools } = resolveRequest(lastUser?.content || '', overrideModel);
     const reasoningLevel = target.interrupted?.kind === 'no-answer' && target.interrupted.lightRetry ? ('none' as ChatReasoningLevel) : undefined;
     await runGeneration({ sessionId: activeSession.id, baseTurns, reqModel, reqSource, reqTools, regenerateTurnId: turnId, reasoningLevel });
   };
@@ -1953,7 +1952,7 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
       autoMode: Boolean(activeSession.autoMode),
       sessionModelId: activeSession.modelId
     });
-    const { reqModel, reqSource } = resolveRequest(text, undefined, { images: activeSession.turns.slice(0, idx).some(turnHasImage) });
+    const { reqModel, reqSource } = resolveRequest(text);
     const plan = standardModelAction({
       freeOnly: isFreeOnly(),
       auto: Boolean(activeSession.autoMode) && !lock,
@@ -1986,7 +1985,7 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
     const baseTurns = [...turns.slice(0, idx), editedTurn];
     updateSession(sessionId, (s) => ({ ...s, turns: baseTurns, updatedAt: Date.now() }));
 
-    const { reqModel, reqSource, reqTools } = resolveRequest(text, undefined, { images: baseTurns.some(turnHasImage) });
+    const { reqModel, reqSource, reqTools } = resolveRequest(text);
     await runGeneration({ sessionId, baseTurns, reqModel, reqSource, reqTools });
   };
 
