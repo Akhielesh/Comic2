@@ -95,7 +95,7 @@ const Swatch: React.FC<{ colour: string; index: number; tall?: boolean; barHeigh
               style={{ background: HEX.test(colour) ? colour : 'var(--ds-well)', ...(barHeight ? { height: barHeight } : {}) }}
             />
             <span className={cn('mt-1.5 block truncate pr-1 text-[12px] font-medium leading-4', INK)}>{name}</span>
-            <span className={cn('block truncate pr-1 text-[11px] uppercase leading-4 tabular-nums', MUTED)}>{colour}</span>
+            <span className={cn('block truncate pr-1 text-[11px] leading-4 tabular-nums', MUTED)}>{colour.toUpperCase()}</span>
           </button>
         </PopoverTrigger>
         <PopoverContent align="start" aria-label={`${name}, colour ${index + 1}`} className="w-60 p-3">

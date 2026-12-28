@@ -4,6 +4,7 @@
 import { describe, expect, it } from 'vitest';
 import type { AssetRef, ComicDoc } from '../../../shared/comic/doc';
 import { makeSampleDoc } from '../board/__fixtures__/sampleDoc';
+import { STYLE_PRESETS } from '../../../shared/comic/stylePresets';
 import { colourName, mainColours, newColours } from './colours';
 import { bestPictures, comicPictures, drawnWords, letteringPageOf } from './comicArt';
 import { mosaicLayout } from './mosaic';
@@ -135,5 +136,13 @@ describe('colours', () => {
       '#808080': 'Grey'
     });
     expect(colourName('nope')).toBe('Colour');
+  });
+
+  it('gives the colours of one look different names, so two bars never read the same', () => {
+    expect([colourName('#f2cc8f'), colourName('#f4f1de')]).toEqual(['Sand', 'Cream']);
+    for (const { id, palette } of STYLE_PRESETS) {
+      const names = palette.map((c) => colourName(c));
+      expect(new Set(names).size, `${id}: ${names.join(', ')}`).toBe(names.length);
+    }
   });
 });

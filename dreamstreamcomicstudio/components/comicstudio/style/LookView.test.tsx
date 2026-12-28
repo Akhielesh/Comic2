@@ -57,7 +57,7 @@ describe('LookView', () => {
     expect(screen.queryAllByRole('img')).toEqual([]);
     expect(screen.queryByTestId('comic-wall')).toBeNull();
     expect(screen.getAllByRole('button', { name: /^Change .+, #/ })).toHaveLength(getStylePreset('cozy-anime')!.palette.length);
-    expect(screen.getByText(/it has no sample drawing/)).toBeInTheDocument();
+    expect(screen.getByText(/this look has no sample drawing/)).toBeInTheDocument();
   });
 
   it('pages drawn before the look changed are shown as the comic so far, with what the look is like beside them', () => {

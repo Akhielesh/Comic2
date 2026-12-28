@@ -22,7 +22,7 @@ describe('LookPageGallery', () => {
     expect(demo(/^Nothing drawn yet/).getByText(/^A sample of Storybook watercolor from another story/)).toBeInTheDocument();
     const bare = demo(/^Nothing drawn and no sample/);
     expect(bare.queryAllByRole('img')).toEqual([]);
-    expect(bare.getByText(/Nothing is drawn in this look yet/)).toBeInTheDocument();
+    expect(bare.getByText(/this look has no sample drawing/)).toBeInTheDocument();
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 

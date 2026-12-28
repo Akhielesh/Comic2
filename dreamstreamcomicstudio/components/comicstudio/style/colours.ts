@@ -63,10 +63,11 @@ export const colourName = (hex: string): string => {
   }
   // Browns, ochres and the like are what people call a dark or quiet orange and yellow.
   if (between(20, 105)) {
-    if (l > 0.86 && chroma < 0.09 && hue > 40) return 'Cream';
+    if (l > 0.86 && chroma < 0.06 && hue > 40) return 'Cream';
+    if (l > 0.8 && chroma < 0.1 && hue > 40) return 'Sand';
     if (l < 0.46 && (hue >= 38 || chroma < 0.1)) return 'Dark brown';
     if (hue >= 38 && l < 0.62 && chroma < 0.12) return 'Brown';
-    if (hue >= 38 && chroma < 0.11 && l < 0.86) return chroma < 0.08 ? 'Sand' : 'Tan';
+    if (hue >= 38 && chroma < 0.11 && l < 0.76) return chroma < 0.08 ? 'Sand' : 'Tan';
     if (between(36, 60) && l < 0.62) return 'Rust';
     if (hue >= 64 && l < 0.8) return chroma < 0.13 ? 'Ochre' : 'Gold';
   }
@@ -79,7 +80,7 @@ export const colourName = (hex: string): string => {
     if (l > 0.72 || chroma < 0.09) return 'Dusty pink';
     return l > 0.62 && chroma < 0.18 ? 'Coral' : 'Red';
   }
-  if (name === 'orange' && l > 0.82) return 'Peach';
+  if (name === 'orange' && (l > 0.82 || (l > 0.76 && chroma < 0.13))) return 'Peach';
   if (name === 'teal' && l > 0.7 && chroma > 0.09) return hue < 185 ? 'Mint' : hue < 200 ? 'Turquoise' : 'Cyan';
   if (name === 'sky blue' && l < 0.62 && chroma < 0.07) return 'Slate blue';
   if (l > 0.84 && chroma < 0.1) return say(`pale ${name}`);

@@ -516,7 +516,7 @@ describe('StyleTab', () => {
     render(<StyleTab studio={studio} doc={doc} />);
     fireEvent.click(screen.getByRole('tab', { name: 'Your look' }));
     const starters = screen.getByRole('region', { name: 'No look yet' });
-    const tiles = within(starters).getAllByRole('listitem');
+    const tiles = within(within(starters).getAllByRole('list')[0]).getAllByRole('listitem');
     expect(tiles).toHaveLength(6);
     for (const tile of tiles) expect(tile.querySelector('img')).not.toBeNull();
     fireEvent.click(within(starters).getByRole('button', { name: /^Noir ink/ }));

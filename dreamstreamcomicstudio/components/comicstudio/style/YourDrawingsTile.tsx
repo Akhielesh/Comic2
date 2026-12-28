@@ -198,7 +198,7 @@ export const YourDrawingsTile: React.FC<YourDrawingsTileProps> = ({ studio, vari
   const controls = (
     <div className={cn('flex min-w-0 gap-2', count > 0 && !wide ? 'flex-col' : 'flex-wrap items-center')}>
       {view.leads && !kids && (
-        <div className={cn('min-w-0', wide && 'w-full max-w-[22rem]')}>
+        <div className={cn('min-w-0', wide && 'w-full max-w-[18rem]')}>
           <Segmented<StyleStrength> label={DRAWINGS_COPY.strengthLabel} value={view.strength} onChange={strength} options={STRENGTH_OPTIONS} disabled={view.published} fullWidth />
         </div>
       )}

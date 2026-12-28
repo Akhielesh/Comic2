@@ -33,12 +33,12 @@ import { LookView } from '../style/LookView';
 import { SwitchLook, switchWords } from '../style/SwitchLook';
 import { YourDrawingsTile } from '../style/YourDrawingsTile';
 import { useStyleSwitch } from '../style/useStyleSwitch';
-import { EmptyIllustration, ImageFrame, VersionsButton, frameSources } from './ImageFrame';
+import { ImageFrame, VersionsButton, frameSources } from './ImageFrame';
 import { hasImage, isBusy, jobModel, quoteStyleOptions, sheetVisualStatus, studioByok } from './boardModel';
 import { useCostFormat, type CostFormat } from './costFormat';
 import { useStudioPrices } from '../usage/useStudioPrices';
 import { PageDesignRow } from './PageDesignEntry';
-import { EmptyHint, RenderOverlay, useClickGuard } from './ui';
+import { RenderOverlay, useClickGuard } from './ui';
 
 export const STYLE_DIRECTIONS = 3;
 const OPTION_ASPECT = '4 / 5';

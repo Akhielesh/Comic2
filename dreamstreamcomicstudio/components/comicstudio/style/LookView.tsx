@@ -132,119 +132,144 @@ export const LookView: React.FC<LookViewProps> = ({ studio, doc, edit, onChoose,
   // A short wall (a look's two sample pages) leaves room under it: the palette stands there, large, and the column of
   // words gets shorter. Otherwise the palette is in the column.
   const wallHeight = bare ? 0 : (mosaicLayout(wallPictures.map((p) => p.aspect), wallRoom)?.height ?? 0);
-  const under = beside && !bare && wallHeight < wallRoom.height * 0.62;
-  const barHeight = under ? Math.round(Math.min(208, Math.max(64, wallRoom.height - wallHeight - 150))) : undefined;
+  const under = beside && !bare && wallRoom.height - wallHeight >= 190;
+  // With no picture at all the colours take what the heading and the words leave of the screen.
+  const barHeight = under
+    ? Math.round(Math.min(208, Math.max(64, wallRoom.height - wallHeight - 150)))
+    : bare && beside
+      ? Math.round(Math.min(480, Math.max(128, room.height - 500)))
+      : undefined;
   const palette = <PaletteBars palette={style.palette ?? []} found={found} tall={bare} barHeight={barHeight} onChange={(next, what) => change({ palette: next }, what)} />;
+
+  const nothing = bare && style.palette?.length ? 'Nothing is drawn yet, and this look has no sample drawing. These are the colours it asks for.' : 'Nothing is drawn yet.';
+  const heading = (
+    <div className="min-w-0">
+      {/* The tab already says "Your look"; the name is the heading people see. */}
+      <h3 className="sr-only">Your look</h3>
+      <InlineField
+        label="Style name"
+        value={style.name || ''}
+        placeholder="Name this look"
+        multiline
+        rows={1}
+        submitOnEnter
+        maxLength={80}
+        onCommit={(name) => set({ name })}
+        className="-mx-2 -mt-1"
+        inputClassName={cn(FONT_DISPLAY, 'text-2xl font-semibold !leading-tight tracking-tight sm:text-3xl')}
+      />
+      {asPreset && <p className={cn('m-0 mt-0.5 text-[13.5px] leading-snug', INK)}>{preset.tagline}</p>}
+      <p className={cn('m-0 mt-1.5 text-[12.5px] leading-snug', MUTED)}>
+        {words ? `Drawn so far: ${words}.` : nothing}
+        {stale > 0 ? ` ${older ? 'All of it is from before your latest changes.' : stale === 1 ? '1 page is out of date.' : `${stale} pages are out of date.`} Nothing is redrawn until you ask.` : ''}
+      </p>
+      <div className="mt-3 flex flex-wrap items-center gap-2">
+        <Button variant="outline" onClick={onChoose}>
+          Change look
+        </Button>
+        {pages.length > 0 && (
+          <Button variant="ghost" onClick={() => studio.setTab('pages')}>
+            <Images aria-hidden />
+            All pages
+          </Button>
+        )}
+      </div>
+    </div>
+  );
+  const boardRow = style.board && board && (
+    <div className="flex min-w-0 items-center gap-3">
+      <div className="w-14 shrink-0">
+        <ImageFrame
+          url={board.url}
+          srcSet={board.srcSet}
+          sizes={board.sizes}
+          heavy={board.heavy}
+          asset={style.board}
+          aspect={style.board.w && style.board.h ? style.board.w / style.board.h : '4 / 5'}
+          alt={locked ? 'Locked style board' : 'Style board'}
+          tone="paper"
+          safety={{ rating }}
+        />
+      </div>
+      <p className={cn('m-0 min-w-0 text-[12.5px] leading-snug', MUTED)}>
+        {locked && <Lock className="mr-1 inline h-3.5 w-3.5 align-[-2px]" aria-hidden />}
+        {locked ? 'Locked to this board. Every character and page is matched to it.' : 'The style board this look came from.'}
+      </p>
+    </div>
+  );
+  // Pages from an earlier look say nothing about this one, so its sample stands beside the words.
+  const sampleRow = older && asPreset && !style.board && hasLookArt(preset.id) && (
+    <div className="flex min-w-0 items-center gap-3">
+      <span className={cn('relative block aspect-[6/5] w-28 shrink-0 overflow-hidden', RADIUS_CONTROL, HAIRLINE)}>
+        <LookArt presetId={preset.id} size="card" alt={`${preset.name} sample`} sizes="112px" className="absolute inset-0" />
+      </span>
+      <p className={cn('m-0 min-w-0 text-[12.5px] leading-snug', MUTED)}>What {preset.name} looks like, from a sample story.</p>
+    </div>
+  );
+  const direction = (
+    <Labelled label="Art direction">
+      <InlineField
+        label="Art direction"
+        multiline
+        rows={2}
+        value={style.spec || ''}
+        placeholder="Medium, line, colour, shading: what you would tell an artist."
+        onCommit={(spec) => set({ spec, ...(style.status === 'empty' ? { status: 'drafted' as const } : {}) })}
+        className="-mx-2"
+      />
+    </Labelled>
+  );
+  const linework = (
+    <Labelled label="Linework">
+      <InlineField label="Linework" multiline rows={1} submitOnEnter value={style.linework || ''} placeholder="Tapered brush inks" onCommit={(value) => set({ linework: value })} className="-mx-2" />
+    </Labelled>
+  );
+  const never = <NeverList avoid={style.avoid ?? []} onChange={(avoid, what) => change({ avoid }, what)} />;
 
   return (
     <section aria-label="Your look" ref={ref} className="min-w-0" data-testid="look-view">
-      <div className={cn('min-w-0', beside ? 'flex items-start' : 'space-y-5')} style={beside ? { gap: GAP } : undefined}>
-        {bare ? (
-          beside && (
-            <div className="min-w-0 flex-1 space-y-3">
-              {palette}
-              <p className={cn('m-0 max-w-[36rem] text-[13px] leading-snug', MUTED)}>Nothing is drawn in this look yet, and it has no sample drawing. These are the colours it asks for.</p>
+      {bare ? (
+        // No picture to show: the colours are the picture, across the whole page, with the words in columns under them.
+        <div className="min-w-0 space-y-5 [container-type:inline-size]">
+          {heading}
+          {palette}
+          <div className="grid min-w-0 gap-x-10 gap-y-5 [@container(min-width:40rem)]:grid-cols-2 [@container(min-width:64rem)]:grid-cols-3">
+            <div className="min-w-0 space-y-5">{direction}</div>
+            <div className="min-w-0 space-y-5">
+              {linework}
+              {never}
             </div>
-          )
-        ) : (
+            <div className="min-w-0 space-y-5">
+              {boardRow}
+              {foot}
+            </div>
+          </div>
+        </div>
+      ) : (
+        <div className={cn('min-w-0', beside ? 'flex items-start' : 'space-y-5')} style={beside ? { gap: GAP } : undefined}>
           <div className={cn('min-w-0 shrink-0', beside && 'sticky top-4')}>
             <ComicWall pictures={wallPictures} room={wallRoom} label={mine ? (older ? 'Your comic so far' : 'Your comic in this look') : `${preset?.name ?? 'This look'}, sample pages`} />
             {!mine && <p className={cn('m-0 mt-2 text-[12.5px] leading-snug', MUTED)}>A sample of {preset?.name ?? 'this look'} from another story. Yours appears here once a page is drawn.</p>}
             {under && <div className="mt-4">{palette}</div>}
           </div>
-        )}
-
-        <div className={cn('min-w-0 [container-type:inline-size]', beside && (bare ? 'shrink-0' : 'flex-1'))} style={beside ? { minWidth: column, ...(bare ? { width: column } : {}) } : undefined}>
-          <div className="grid min-w-0 gap-x-8 gap-y-5 [@container(min-width:44rem)]:grid-cols-2">
-            <div className="min-w-0 space-y-5">
-              <div className="min-w-0">
-                {/* The tab already says "Your look"; the name is the heading people see. */}
-                <h3 className="sr-only">Your look</h3>
-                <InlineField
-                  label="Style name"
-                  value={style.name || ''}
-                  placeholder="Name this look"
-                  multiline
-                  rows={1}
-                  submitOnEnter
-                  maxLength={80}
-                  onCommit={(name) => set({ name })}
-                  className="-mx-2 -mt-1"
-                  inputClassName={cn(FONT_DISPLAY, 'text-2xl font-semibold !leading-tight tracking-tight sm:text-3xl')}
-                />
-                {asPreset && <p className={cn('m-0 mt-0.5 text-[13.5px] leading-snug', INK)}>{preset.tagline}</p>}
-                <p className={cn('m-0 mt-1.5 text-[12.5px] leading-snug', MUTED)}>
-                  {words ? `Drawn so far: ${words}.` : 'Nothing is drawn yet.'}
-                  {stale > 0 ? ` ${older ? 'All of it is from before your latest changes.' : stale === 1 ? '1 page is out of date.' : `${stale} pages are out of date.`} Nothing is redrawn until you ask.` : ''}
-                </p>
-                <div className="mt-3 flex flex-wrap items-center gap-2">
-                  <Button variant="outline" onClick={onChoose}>
-                    Change look
-                  </Button>
-                  {pages.length > 0 && (
-                    <Button variant="ghost" onClick={() => studio.setTab('pages')}>
-                      <Images aria-hidden />
-                      All pages
-                    </Button>
-                  )}
-                </div>
+          <div className={cn('min-w-0 [container-type:inline-size]', beside && 'flex-1')} style={beside ? { minWidth: column } : undefined}>
+            <div className="grid min-w-0 gap-x-8 gap-y-5 [@container(min-width:44rem)]:grid-cols-2">
+              <div className="min-w-0 space-y-5">
+                {heading}
+                {sampleRow}
+                {boardRow}
+                {!under && palette}
               </div>
-
-              {older && asPreset && !style.board && hasLookArt(preset.id) && (
-                <div className="flex min-w-0 items-center gap-3">
-                  <span className={cn('relative block aspect-[6/5] w-28 shrink-0 overflow-hidden', RADIUS_CONTROL, HAIRLINE)}>
-                    <LookArt presetId={preset.id} size="card" alt={`${preset.name} sample`} sizes="112px" className="absolute inset-0" />
-                  </span>
-                  <p className={cn('m-0 min-w-0 text-[12.5px] leading-snug', MUTED)}>What {preset.name} looks like, from a sample story.</p>
-                </div>
-              )}
-
-              {style.board && board && (
-                <div className="flex min-w-0 items-center gap-3">
-                  <div className="w-14 shrink-0">
-                    <ImageFrame
-                      url={board.url}
-                      srcSet={board.srcSet}
-                      sizes={board.sizes}
-                      heavy={board.heavy}
-                      asset={style.board}
-                      aspect={style.board.w && style.board.h ? style.board.w / style.board.h : '4 / 5'}
-                      alt={locked ? 'Locked style board' : 'Style board'}
-                      tone="paper"
-                      safety={{ rating }}
-                    />
-                  </div>
-                  <p className={cn('m-0 min-w-0 text-[12.5px] leading-snug', MUTED)}>
-                    {locked && <Lock className="mr-1 inline h-3.5 w-3.5 align-[-2px]" aria-hidden />}
-                    {locked ? 'Locked to this board. Every character and page is matched to it.' : 'The style board this look came from.'}
-                  </p>
-                </div>
-              )}
-
-              {!under && !(bare && beside) && palette}
-            </div>
-
-            <div className="min-w-0 space-y-5">
-              <Labelled label="Art direction">
-                <InlineField
-                  label="Art direction"
-                  multiline
-                  rows={2}
-                  value={style.spec || ''}
-                  placeholder="Medium, line, colour, shading: what you would tell an artist."
-                  onCommit={(spec) => set({ spec, ...(style.status === 'empty' ? { status: 'drafted' as const } : {}) })}
-                  className="-mx-2"
-                />
-              </Labelled>
-              <Labelled label="Linework">
-                <InlineField label="Linework" multiline rows={1} submitOnEnter value={style.linework || ''} placeholder="Tapered brush inks" onCommit={(linework) => set({ linework })} className="-mx-2" />
-              </Labelled>
-              <NeverList avoid={style.avoid ?? []} onChange={(avoid, what) => change({ avoid }, what)} />
-              {foot}
+              <div className="min-w-0 space-y-5">
+                {direction}
+                {linework}
+                {never}
+                {foot}
+              </div>
             </div>
           </div>
         </div>
-      </div>
+      )}
 
       <TimelineDialog
         open={!!opened}
