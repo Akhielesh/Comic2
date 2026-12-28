@@ -51,6 +51,7 @@ describe('PagesTab: Same hand', () => {
     expect(word).toHaveTextContent('Drifting');
     expect(word.closest('header')).not.toBeNull();
     expect(word.querySelector('svg')).not.toBeNull();
+    fireEvent.click(within(tile).getByRole('button', { name: 'What drifted' }));
     expect(within(tile).getByText('Lines are thinner than yours; added shading; colours match.')).toBeInTheDocument();
     const usd = pageDrawUsd(doc, 'pg_1', true);
     const redraw = within(tile).getByRole('button', { name: /^Redraw closer to your drawings on page 1, ≈ \$/ });
@@ -75,6 +76,7 @@ describe('PagesTab: Same hand', () => {
     const doc = comic(MISS, 'inspired');
     render(<PagesTab studio={makeStudio(doc, { caps: ON })} doc={doc} />);
     expect(card(1).querySelector('[data-slot="page-style-word"]')).toHaveTextContent('Drifting');
+    fireEvent.click(within(card(1)).getByRole('button', { name: 'What drifted' }));
     expect(within(card(1)).getByText('Lines are thinner than yours; added shading; colours match.')).toBeInTheDocument();
     expect(within(card(1)).queryByRole('button', { name: /Redraw closer/ })).toBeNull();
   });
