@@ -4,12 +4,12 @@
 import { describe, expect, it } from 'vitest';
 import { asset, harbourComic, lakeStory, readyRender } from './__fixtures__/consistencyBooks';
 import type { ComicDoc, ImageModelLock, RefAsset } from './doc';
-import { PLATFORM_MARKUP, QC_USD_PER_PAGE, getImageModel } from './models';
+import { PLATFORM_MARKUP, QC_USD_PER_PAGE, defaultImageModelId, getImageModel, imagePriceUsd } from './models';
 import { partsOf } from './parts';
 import { REF_ALLOWANCE_USD, extraRefsUsd, missingAnchorsFor, quoteRenderPages, summarizeBook, type AnchorRunOptions } from './plan';
 
 const r4 = (n: number) => Math.round(n * 10000) / 10000;
-const NB21 = getImageModel('nano-banana-2.1')!;
+const EVERYDAY = getImageModel(defaultImageModelId())!;
 const PRO = getImageModel('nano-banana-pro')!;
 const PLACES: AnchorRunOptions = { mode: 'auto', kinds: { places: true } };
 const ALL: AnchorRunOptions = { mode: 'auto', kinds: { places: true, props: true, styleKey: true, sheetV2: true } };
@@ -51,15 +51,15 @@ describe('quoteRenderPages — counting anchors plus the reference allowance', (
     const doc = harbourComic();
     const plain = quoteRenderPages(doc, { byok: false, tier: 'standard' });
     const q = quoteRenderPages(doc, { byok: false, tier: 'standard', anchors: PLACES });
-    const page = (NB21.priceUsd['2K']! + QC_USD_PER_PAGE) * PLATFORM_MARKUP;
+    const page = (imagePriceUsd(EVERYDAY, '2K') + QC_USD_PER_PAGE) * PLATFORM_MARKUP;
     // Extra references (the anchors' additions over today's plan, sheets drawn first counted as attached):
     // p1 +2 (the guard's sheet, the gate), p2 +2 (the guard, the gate), p3–p6 +1 each (their place) = 8.
     expect(q.anchors).toMatchObject({ keys: ['char:c_guard', 'place:pl_gate', 'place:pl_market', 'place:pl_temple'], skipped: [], unused: [], extraRefs: 8 });
     expect(q.anchors!.missing.map((m) => m.key)).toEqual(q.anchors!.keys);
     expect(q.anchors!.missing.some((m) => m.unused)).toBe(false);
     expect(q.anchors!.lines).toEqual([
-      { label: 'recurring character sheets', count: 1, usd: r4(NB21.priceUsd['2K']! * PLATFORM_MARKUP), kind: 'sheet' },
-      { label: 'place sheets', count: 3, usd: r4(NB21.priceUsd['1K']! * 3 * PLATFORM_MARKUP), kind: 'place' },
+      { label: 'recurring character sheets', count: 1, usd: r4(imagePriceUsd(EVERYDAY, '2K') * PLATFORM_MARKUP), kind: 'sheet' },
+      { label: 'place sheets', count: 3, usd: r4(imagePriceUsd(EVERYDAY, '1K') * 3 * PLATFORM_MARKUP), kind: 'place' },
       { label: 'extra references', count: 8, usd: r4(8 * REF_ALLOWANCE_USD * PLATFORM_MARKUP), kind: 'refs' }
     ]);
     // One base line here ('pages': no missing lead/support sheet, no cover): the anchor lines follow it, never at a fixed index.
@@ -79,16 +79,16 @@ describe('quoteRenderPages — counting anchors plus the reference allowance', (
     expect(q.anchors!.keys).toEqual(['place:pl_gate', 'place:pl_market', 'prop:c_lantern']);
     expect(q.anchors!.skipped).toEqual(['char:c_guard', 'place:pl_temple']);
     const label = (l: string) => q.lines.find((x) => x.label === l);
-    expect(label('place sheets')).toEqual({ label: 'place sheets', count: 2, usd: r4(NB21.priceUsd['1K']! * 2) });
-    expect(label('prop sheets')).toEqual({ label: 'prop sheets', count: 1, usd: r4(NB21.priceUsd['1K']!) });
+    expect(label('place sheets')).toEqual({ label: 'place sheets', count: 2, usd: r4(imagePriceUsd(EVERYDAY, '1K') * 2) });
+    expect(label('prop sheets')).toEqual({ label: 'prop sheets', count: 1, usd: r4(imagePriceUsd(EVERYDAY, '1K')) });
     expect(label('recurring character sheets')).toBeUndefined();
     expect(label('extra references')!.usd).toBe(r4(label('extra references')!.count * REF_ALLOWANCE_USD));
   });
 
   it('a model with a published per-reference price is quoted at that price, not the allowance', () => {
     expect(extraRefsUsd(PRO, 10, true)).toBe(r4(10 * PRO.perRefUsd!));
-    expect(extraRefsUsd(NB21, 10, true)).toBe(r4(10 * REF_ALLOWANCE_USD));
-    expect(extraRefsUsd(NB21, 0, false)).toBe(0);
+    expect(extraRefsUsd(EVERYDAY, 10, true)).toBe(r4(10 * REF_ALLOWANCE_USD));
+    expect(extraRefsUsd(EVERYDAY, 0, false)).toBe(0);
     const doc = harbourComic((d) => {
       d.imageModel = { modelId: 'nano-banana-pro', lockedAt: 1, origin: 'user_change' };
     });
@@ -210,7 +210,7 @@ describe('summarizeBook — the consistency view', () => {
     expect(s.anchors!.extraRefs).toBe(8);
     expect(s.anchors!.missing.map((m) => m.key)).toEqual(q.anchors!.keys);
     const p1 = s.pages[0];
-    expect(p1.quoteUsd).toBe(r4(plain.pages[0].quoteUsd! + extraRefsUsd(NB21, 2, false)));
+    expect(p1.quoteUsd).toBe(r4(plain.pages[0].quoteUsd! + extraRefsUsd(EVERYDAY, 2, false)));
     expect(p1.anchors!.find((a) => a.key === 'place:pl_gate')).toEqual({ key: 'place:pl_gate', role: 'place', name: 'CHITRAKULAM GATE', source: 'sheet', pending: true });
   });
 

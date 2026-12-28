@@ -26,6 +26,7 @@ import type {
   ModelCatalogDetail,
   ModelCatalogRow,
   ModelTrends,
+  ModelWatch,
   PriceBasis,
   TrendRange
 } from '../../../../shared/comic/modelCatalog.js';
@@ -47,6 +48,7 @@ import {
   type PlatformStatRow,
   type ReliabilityEntry
 } from './observed.js';
+import { buildModelWatch } from './watch.js';
 
 // ── Row types (models.md §4.3) ────────────────────────────────────────────────
 
@@ -511,6 +513,8 @@ export interface ModelCatalog {
   rows(opts?: { userId?: string; doc?: ComicDoc; caps?: StudioCaps }): Promise<ModelCatalogRow[]>;
   model(id: string, opts?: { userId?: string; doc?: ComicDoc; caps?: StudioCaps }): Promise<ModelCatalogDetail | null>;
   trends(range: TrendRange, opts?: { userId?: string }): Promise<ModelTrends>;
+  /** New and retiring image models for the admin console, from the same six-hour list (watch.ts). */
+  watch(): Promise<ModelWatch>;
   /** What a PriceBook needs for this user: live prices (bounded wait) + observed medians + observed QC. */
   priceSources(userId?: string, opts?: { maxWaitMs?: number }): Promise<PriceBookSources>;
 }
@@ -939,5 +943,10 @@ export const createModelCatalog = (deps: ModelCatalogDeps = {}): ModelCatalog =>
     };
   };
 
-  return { rows, model, trends, priceSources };
+  const watch: ModelCatalog['watch'] = async () => {
+    const held = await list.get({ maxWaitMs: rowsWaitMs });
+    return buildModelWatch(held.value?.byId, { now: now(), ...(held.fetchedAt !== undefined ? { fetchedAt: iso(held.fetchedAt) } : {}), stale: held.stale });
+  };
+
+  return { rows, model, trends, watch, priceSources };
 };

@@ -156,7 +156,7 @@ describe('cadence (models.md §4.5): TTLs, single-flight, stale-while-error', ()
     fetch.failing.all = true;
     const { catalog } = setup({ fetch });
     const nb = row(await catalog.rows(), 'nano-banana-2.1');
-    expect(nb.price['1K']).toEqual({ usd: 0.0336, basis: 'registry', note: 'from our price list, 2026-10-22' });
+    expect(nb.price['1K']).toEqual({ usd: 0.0336, basis: 'registry', note: 'from our price list, 2026-12-28' });
     expect(nb.endpoints).toEqual([]);
     expect(nb.fetchedAt.catalog).toBeUndefined();
     expect(nb.fetchedAt.uptime).toBeUndefined();
@@ -454,7 +454,7 @@ describe('model detail', () => {
     expect(d.priceHistory.length).toBeGreaterThan(0);
     expect(await catalog.model('nope')).toBeNull();
     const legacy = (await catalog.model('nano-banana-legacy'))!;
-    expect(legacy.facts.replacement).toBe('nano-banana-2.1');
+    expect(legacy.facts.replacement).toBe('nano-banana-3');
   });
 
   it('a model on no public board says so instead of a number', async () => {

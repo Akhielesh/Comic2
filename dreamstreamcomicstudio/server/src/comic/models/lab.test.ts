@@ -132,7 +132,7 @@ describe('the checks and their quotes', () => {
     const items = o.checks.flatMap((c) => c.items);
     const d1 = items.find((i) => i.id === 'd1-nano-banana-2.1-4k')!;
     // The registry book (no live data in the test): the dated price list, and reference input is unpublished.
-    expect(d1.quote).toEqual({ usd: 0.113, source: 'pricebook', basis: 'price list from 2026-10-22 · reference cost unpublished', refsUnpriced: true });
+    expect(d1.quote).toEqual({ usd: 0.1205, source: 'pricebook', basis: 'price list from 2026-12-28 + about $0.0075 for thinking · reference cost unpublished', refsUnpriced: true });
     expect(d1).toMatchObject({ res: '4K', aspect: '2:3', refs: 4, canRun: true });
     expect(items.find((i) => i.id === 'd2-gpt-image-2.5-sunburst')!.quote!.usd).toBe(0.2107);
     // D2 is quoted at quality max and the transport now sends it (fixedQuality, models.md §3.4 item 8): the note says
@@ -163,7 +163,7 @@ describe('the checks and their quotes', () => {
   it('quoteLabItem: PriceBook first, the dated research number only when the book has none, never a made-up number', () => {
     const d1 = labItem('d1-nano-banana-2.1-4k')!;
     expect(quoteLabItem(d1, null, 4)).toBeNull(); // a registry model with no PriceBook and no research figure → no quote
-    expect(quoteLabItem(d1, registryPriceBook(), 4)!.usd).toBe(0.113);
+    expect(quoteLabItem(d1, registryPriceBook(), 4)!.usd).toBe(0.1205);
     const d3 = labItem('d3-seedream-5-pro-2k')!;
     expect(quoteLabItem(d3, registryPriceBook(), 0)!.usd).toBe(0.09);
     // A live price for 2K wins over the research estimate.
@@ -183,10 +183,10 @@ describe('the checks and their quotes', () => {
 describe('running a check', () => {
   it('no call without ack: nothing is read, reserved or sent', async () => {
     const h = harness();
-    expect(await labCodeOf(h.lab.run(ADMIN, { itemId: 'd1-nano-banana-2.1-4k', idempotencyKey: key(), quotedUsd: 0.113 }))).toBe('ACK_REQUIRED');
-    expect(await labCodeOf(h.lab.run(ADMIN, { itemId: 'd1-nano-banana-2.1-4k', idempotencyKey: key(), ack: 'yes', quotedUsd: 0.113 }))).toBe('ACK_REQUIRED');
+    expect(await labCodeOf(h.lab.run(ADMIN, { itemId: 'd1-nano-banana-2.1-4k', idempotencyKey: key(), quotedUsd: 0.1205 }))).toBe('ACK_REQUIRED');
+    expect(await labCodeOf(h.lab.run(ADMIN, { itemId: 'd1-nano-banana-2.1-4k', idempotencyKey: key(), ack: 'yes', quotedUsd: 0.1205 }))).toBe('ACK_REQUIRED');
     expect(await labCodeOf(h.lab.run(ADMIN, { itemId: 'd1-nano-banana-2.1-4k', idempotencyKey: key(), ack: true }))).toBe('ACK_REQUIRED');
-    expect(await labCodeOf(h.lab.run(ADMIN, { itemId: 'd1-nano-banana-2.1-4k', idempotencyKey: 'short', ack: true, quotedUsd: 0.113 }))).toBe('BAD_KEY');
+    expect(await labCodeOf(h.lab.run(ADMIN, { itemId: 'd1-nano-banana-2.1-4k', idempotencyKey: 'short', ack: true, quotedUsd: 0.1205 }))).toBe('BAD_KEY');
     expect(h.calls).toEqual([]);
     expect(h.store.runs).toEqual([]);
   });
@@ -204,7 +204,7 @@ describe('running a check', () => {
 
     expect(answer.replayed).toBe(false);
     const run = answer.run as LabRunView;
-    expect(run).toMatchObject({ status: 'ok', checkId: 'D1', quotedUsd: 0.113, costUsd: 0.0756, model: { id: 'nano-banana-2.1', nickname: 'Nano Banana 2.1' } });
+    expect(run).toMatchObject({ status: 'ok', checkId: 'D1', quotedUsd: 0.1205, costUsd: 0.0756, model: { id: 'nano-banana-2.1', nickname: 'Nano Banana 2.1' } });
     expect(run.facts).toMatchObject({
       callMade: true,
       endpoint: '/images',
@@ -257,7 +257,7 @@ describe('running a check', () => {
         model_version: 'google/gemini-nano-banana-2.1-20261006'
       }
     ]);
-    expect(h.store.runs[0]).toMatchObject({ status: 'ok', costUsd: 0.0756, quotedUsd: 0.113, refs: 4, providerModel: 'google/gemini-nano-banana-2.1' });
+    expect(h.store.runs[0]).toMatchObject({ status: 'ok', costUsd: 0.0756, quotedUsd: 0.1205, refs: 4, providerModel: 'google/gemini-nano-banana-2.1' });
     expect(answer.spentUsd).toBe(0.0756);
     expect(answer.remainingUsd).toBe(1.9244);
     expect(h.deps.audit).toHaveBeenCalledWith(expect.objectContaining({ actorId: ADMIN, action: 'comic_model_lab_run', detail: expect.objectContaining({ costUsd: 0.0756 }) }));
@@ -403,7 +403,7 @@ describe('running a check', () => {
     const h = harness();
     const k = key();
     const first = await runItem(h, 'd1-nano-banana-2.1-4k', k);
-    const again = await h.lab.run(ADMIN, { itemId: 'd1-nano-banana-2.1-4k', idempotencyKey: k, ack: true, quotedUsd: 0.113 });
+    const again = await h.lab.run(ADMIN, { itemId: 'd1-nano-banana-2.1-4k', idempotencyKey: k, ack: true, quotedUsd: 0.1205 });
     expect(again.replayed).toBe(true);
     expect((again.run as LabRunView).id).toBe((first.run as LabRunView).id);
     expect(h.calls).toHaveLength(1);
@@ -437,13 +437,13 @@ describe('running a check', () => {
     // Earlier today: $1.95 already counted (one finished run with its reported cost).
     const r = await h.store.reserve({ key: key(), adminId: ADMIN, checkId: 'D2', itemId: 'd2-gpt-image-2.5-flare', modelId: 'gpt-image-2.5-flare', providerModel: 'openai/gpt-image-2.5-flare', kind: 'page', res: '1K', aspect: '2:3', refs: 4, quotedUsd: 1.95, capUsd: 2 });
     expect(r.outcome).toBe('reserved');
-    const code = await labCodeOf(h.lab.run(ADMIN, { itemId: 'd1-nano-banana-2.1-4k', idempotencyKey: key(), ack: true, quotedUsd: 0.113 }));
+    const code = await labCodeOf(h.lab.run(ADMIN, { itemId: 'd1-nano-banana-2.1-4k', idempotencyKey: key(), ack: true, quotedUsd: 0.1205 }));
     expect(code).toBe('LAB_CAP_REACHED');
     expect(h.calls).toEqual([]);
     const o = await h.lab.overview(ADMIN);
     const d1 = o.checks[0].items[0];
     expect(d1.canRun).toBe(false);
-    expect(d1.reason).toBe("Today's lab budget can't cover this: $1.95 of $2 used (UTC day), and this check is quoted at $0.113. It resets at 00:00 UTC. Nothing was charged.");
+    expect(d1.reason).toBe("Today's lab budget can't cover this: $1.95 of $2 used (UTC day), and this check is quoted at $0.1205. It resets at 00:00 UTC. Nothing was charged.");
     // A cheap D4 sheet still fits.
     expect(o.checks[3].items.find((i) => i.id === 'd4-seedream-5-0-flash-sheet-1')!.canRun).toBe(true);
   });
@@ -471,7 +471,7 @@ describe('running a check', () => {
       err = e;
     }
     expect(isLabError(err) && err.labCode).toBe('QUOTE_CHANGED');
-    expect((err as { details: { quote: { usd: number } } }).details.quote.usd).toBe(0.113);
+    expect((err as { details: { quote: { usd: number } } }).details.quote.usd).toBe(0.1205);
     expect((err as Error).message).toMatch(/now \$0\.113 \(you confirmed \$0\.0756\).*Nothing was charged/);
     expect(h.calls).toEqual([]);
   });
@@ -481,7 +481,7 @@ describe('running a check', () => {
     h.health.forceRoute('openrouter', 'google/gemini-nano-banana-2.1', 'down', 'Our last 3 calls failed (RATE_LIMIT)');
     let err: unknown;
     try {
-      await h.lab.run(ADMIN, { itemId: 'd1-nano-banana-2.1-4k', idempotencyKey: key(), ack: true, quotedUsd: 0.113 });
+      await h.lab.run(ADMIN, { itemId: 'd1-nano-banana-2.1-4k', idempotencyKey: key(), ack: true, quotedUsd: 0.1205 });
     } catch (e) {
       err = e;
     }
@@ -545,13 +545,13 @@ describe('running a check', () => {
       })
     );
     // The row stays 'running' (then 'interrupted'): its quote keeps counting against the cap, as the 500 copy says.
-    expect(h.store.runs[0]).toMatchObject({ status: 'running', quotedUsd: 0.113 });
-    expect(await h.store.spent('2026-10-29')).toBe(0.113);
+    expect(h.store.runs[0]).toMatchObject({ status: 'running', quotedUsd: 0.1205 });
+    expect(await h.store.spent('2026-10-29')).toBe(0.1205);
     logged.mockRestore();
   });
 });
 
-const runItemUnchecked = (h: Harness) => h.lab.run(ADMIN, { itemId: 'd1-nano-banana-2.1-4k', idempotencyKey: key(), ack: true, quotedUsd: 0.113 });
+const runItemUnchecked = (h: Harness) => h.lab.run(ADMIN, { itemId: 'd1-nano-banana-2.1-4k', idempotencyKey: key(), ack: true, quotedUsd: 0.1205 });
 
 describe('D3 watermark and D4 blind test', () => {
   it('the owner ticks the watermark box on a D3 result', async () => {

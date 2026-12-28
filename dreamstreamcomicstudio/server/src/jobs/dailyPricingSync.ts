@@ -37,8 +37,7 @@ const REQUIRED_GEMINI_MODEL_IDS = new Set([
   'gemini-2.5-flash-lite',
   'gemini-2.5-flash-image',
   'gemini-3-flash-preview',
-  'gemini-3-pro-preview',
-  'gemini-3-pro-image-preview'
+  'gemini-3-pro-preview'
 ]);
 
 const hashModels = (models: ParsedModel[]) =>

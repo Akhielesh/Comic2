@@ -1,13 +1,8 @@
 import type { TokenEstimateRequest, TokenEstimateResponse, TokenBreakdownLine } from '../../../shared/types/billing.js';
 import { CT_USD, DEFAULT_MARKUP, resolveModelPricing } from './pricingCatalog.js';
 import { hasFreeSuffix } from '../../../shared/pricing.js';
+import { getImageModel, imagePriceUsd } from '../../../shared/comic/models.js';
 
-const NANO_BANANA_PRO_MODEL_ID = 'gemini-3-pro-image-preview';
-const IMAGE_RESOLUTION_MULTIPLIER: Record<'1K' | '2K' | '4K', number> = {
-  '1K': 1,
-  '2K': 2,
-  '4K': 4
-};
 
 const estimateTokensFromText = (text?: string) => {
   if (!text) return 0;
@@ -58,11 +53,11 @@ const resolveResolution = (request: TokenEstimateRequest): '1K' | '2K' | '4K' | 
 
 const resolveImageUnitPriceUsd = (request: TokenEstimateRequest, basePrice: number) => {
   if (!basePrice) return 0;
-  if (normalizeModelId(request.model) !== NANO_BANANA_PRO_MODEL_ID) {
-    return basePrice;
-  }
-  const resolution = resolveResolution(request) || '1K';
-  return Number((basePrice * IMAGE_RESOLUTION_MULTIPLIER[resolution]).toFixed(6));
+  // The catalog's row holds one price per model. Where the registry lists the size asked for, a bigger picture is never
+  // priced under it (4K costs more than twice 2K), thinking included.
+  const resolution = resolveResolution(request);
+  const spec = resolution ? getImageModel(normalizeModelId(request.model)) : undefined;
+  return resolution && typeof spec?.priceUsd[resolution] === 'number' ? Math.max(basePrice, imagePriceUsd(spec, resolution)) : basePrice;
 };
 
 export const buildEstimateFromRequestBody = (

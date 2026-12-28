@@ -19,6 +19,7 @@ import {
   TRUST_PROXY,
   validateRuntimeConfig
 } from './config.js';
+import { applyDefaultImageModel } from './comic/defaultModel.js';
 import { attachKeys } from './middleware/keys.js';
 import { attachAccountKeys } from './middleware/accountKeys.js';
 import { attachFreeOnly } from './middleware/freeOnly.js';
@@ -93,6 +94,8 @@ import { installProcessGuards, runtimeVersionsLine } from './lib/processGuards.j
 installProcessGuards();
 
 validateRuntimeConfig();
+// Which everyday image model new comics and new images start on (env COMIC_DEFAULT_IMAGE_MODEL).
+applyDefaultImageModel();
 
 const app = express();
 

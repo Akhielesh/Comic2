@@ -723,7 +723,7 @@ describe('Images-API transport (api.openrouter === images)', () => {
         prompt: 'Add a small compass to the marked area. Keep the rest of the page the same.',
         references: [ref('CURRENT PAGE'), ref('MARKED REGION', annotated)]
       }),
-      maxUsd: 0.0527
+      maxUsd: 0.0533
     });
     expect(fetchMock).toHaveBeenCalledOnce();
     expect(String((fetchMock.mock.calls[0] as unknown as [string])[0])).toMatch(/\/images$/);
@@ -746,7 +746,7 @@ describe('Images-API transport (api.openrouter === images)', () => {
     missingInput.pricing = missingInput.pricing!.filter((line) => line.billable !== 'input_text');
     for (const endpoints of [null, [missingInput], [tokenEndpoint(0.00004)], [tokenEndpoint(0.00003, 0.000009)]]) {
       const { generate, fetchMock } = imagesSetup(endpoints, []);
-      const error = await generate({ ...baseReq({ spec, resolution: '1K' }), maxUsd: 0.0527 }).catch((err) => err);
+      const error = await generate({ ...baseReq({ spec, resolution: '1K' }), maxUsd: 0.0533 }).catch((err) => err);
       expect(fetchMock).not.toHaveBeenCalled();
       expect(error).toMatchObject({ code: 'PROVIDER_ERROR', retryable: false, spentUsd: 0 });
     }

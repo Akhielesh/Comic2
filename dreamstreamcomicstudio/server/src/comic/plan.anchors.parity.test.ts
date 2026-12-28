@@ -118,10 +118,10 @@ describe('the PriceBook branch re-prices the anchor lines by kind, whatever the 
       const nb = getImageModel('nano-banana-2.1')!;
       const count = (kind: AnchorQuoteLine['kind']) => q.anchors!.lines.find((l) => l.kind === kind)!.count;
       expect(priced).toEqual([
-        { label: 'pages', count: 6, usd: r4((2 * nb.priceUsd['2K']! + QC_USD_PER_PAGE) * 6 * markup) },
-        { label: 'recurring character sheets', count: count('sheet'), usd: r4(2 * nb.priceUsd['2K']! * count('sheet') * markup) },
-        { label: 'place sheets', count: count('place'), usd: r4(2 * nb.priceUsd['1K']! * count('place') * markup) },
-        { label: 'prop sheets', count: count('prop'), usd: r4(2 * nb.priceUsd['1K']! * count('prop') * markup) },
+        { label: 'pages', count: 6, usd: r4((2 * imagePriceUsd(nb, '2K') + QC_USD_PER_PAGE) * 6 * markup) },
+        { label: 'recurring character sheets', count: count('sheet'), usd: r4(2 * imagePriceUsd(nb, '2K') * count('sheet') * markup) },
+        { label: 'place sheets', count: count('place'), usd: r4(2 * imagePriceUsd(nb, '1K') * count('place') * markup) },
+        { label: 'prop sheets', count: count('prop'), usd: r4(2 * imagePriceUsd(nb, '1K') * count('prop') * markup) },
         strip(q.anchors!.lines.filter((l) => l.kind === 'refs'))[0]
       ]);
       expect(count('place')).toBe(3);

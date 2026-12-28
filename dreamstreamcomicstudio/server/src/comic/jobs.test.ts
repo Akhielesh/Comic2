@@ -176,7 +176,7 @@ describe('estimateSpendAction', () => {
     const est = estimateSpendAction(doc, { type: 'render_pages' }, false);
     expect(est.imageCount).toBe(5);
     expect(est.usd).toBeCloseTo(3 * price('page') + 2 * price('sheet'), 3);
-    expect(est.model).toBe('Nano Banana 2.1');
+    expect(est.model).toBe('Nano Banana 3');
 
     // Page 1 drawn and current; page 3 drawn but stale; sheets ready for Maya.
     doc.cast[0].sheet = { ...emptyRender(), status: 'ready', asset: { path: 's.webp', source: 'generated', at: 1 } };
@@ -238,7 +238,7 @@ describe('runAction render_pages', () => {
     for (const page of doc.pages) {
       expect(page.render.status).toBe('ready');
       expect(page.render.asset?.path).toMatch(/gen-/);
-      expect(page.render.model).toBe('nano-banana-2.1');
+      expect(page.render.model).toBe('nano-banana-3');
       expect(page.render.attempts).toBe(1);
       expect(page.render.specHash).toBe(pageSpecHash(doc, page));
       // QC failed → layout-based balloons for every line, no QC report claimed.
@@ -251,7 +251,7 @@ describe('runAction render_pages', () => {
     expect(entries.filter((e) => e.kind === 'sheet')).toHaveLength(2);
     expect(entries.filter((e) => e.kind === 'page').map((e) => e.label).sort()).toEqual(['Page 1', 'Page 2', 'Page 3']);
     for (const e of entries.filter((x) => x.kind === 'page')) {
-      expect(e).toMatchObject({ usd: Math.round(0.05 * PLATFORM_MARKUP * 10000) / 10000, byok: false, estimated: false, model: 'nano-banana-2.1' });
+      expect(e).toMatchObject({ usd: Math.round(0.05 * PLATFORM_MARKUP * 10000) / 10000, byok: false, estimated: false, model: 'nano-banana-3' });
     }
     expect(doc.spend.totalUsd).toBeCloseTo(5 * 0.05 * PLATFORM_MARKUP, 4);
     expect(ctx.billingFake.reserves.filter((r) => r.operation === 'comic.image.page')).toHaveLength(3);
@@ -380,7 +380,7 @@ describe('runAction render_pages', () => {
     });
     const ctx = testContext(session, { images });
     await runAction(ctx, { type: 'render_pages' }, { confirmed: true });
-    for (const page of session.doc.pages) expect(page.render.model).toBe('nano-banana-2.1');
+    for (const page of session.doc.pages) expect(page.render.model).toBe('nano-banana-3');
   });
 
   it('cancel stops unstarted work and restores previous statuses; in-flight images are kept', async () => {
@@ -533,10 +533,10 @@ describe('spend gating', () => {
     const ctx = testContext(session);
     const started = await startAction(ctx, { type: 'render_cover' }, { confirmed: false });
     expect(started.outcome.status).toBe('gated');
-    expect(started.outcome.message).toMatch(/^Waiting for the user to approve ~\$0\.\d\d \(the cover on Nano Banana 2\.1\)\.$/);
+    expect(started.outcome.message).toMatch(/^Waiting for the user to approve ~\$0\.\d\d \(the cover on Nano Banana 3\)\.$/);
     expect(ctx.imagesFake.calls).toHaveLength(0);
     const gate = session.doc.gate!;
-    expect(gate).toMatchObject({ status: 'open', reason: 'policy', imageCount: 1, model: 'Nano Banana 2.1', action: { type: 'render_cover' } });
+    expect(gate).toMatchObject({ status: 'open', reason: 'policy', imageCount: 1, model: 'Nano Banana 3', action: { type: 'render_cover' } });
     expect(cardsOf(session.doc)).toContainEqual(expect.objectContaining({ type: 'gate', gateId: gate.id }));
 
     await runAction(ctx, { type: 'approve_gate', gateId: gate.id }, { confirmed: false });
@@ -1724,7 +1724,7 @@ describe('safety hooks', () => {
     expect(session.doc.pages[0].render).toMatchObject({ status: 'ready', note: 'Safer take' });
     // The image is billed once; the declined take is recorded as a failed $0 attempt (models.md §3.4 item 9).
     expect(session.doc.spend.entries.filter((e) => e.kind === 'page' && e.outcome !== 'failed')).toHaveLength(1);
-    expect(session.doc.spend.entries.filter((e) => e.kind === 'page' && e.outcome === 'failed')).toEqual([expect.objectContaining({ usd: 0, model: 'nano-banana-2.1' })]);
+    expect(session.doc.spend.entries.filter((e) => e.kind === 'page' && e.outcome === 'failed')).toEqual([expect.objectContaining({ usd: 0, model: 'nano-banana-3' })]);
     expect(session.doc.conversation.at(-1)!.text).toContain('a little tamer');
   });
 });
@@ -1792,7 +1792,7 @@ describe('provider rate limits', () => {
     expect(session.doc.pages[0].render.errorDetail!.text).toMatch(/^OpenRouter · 429 · upstream Google · \d\d:\d\d UTC$/);
     // The message is the calm §3.6 G copy (never the raw error), with what was already tried.
     const text = session.doc.conversation.at(-1)!.text;
-    expect(text).toMatch(/^Google is rate-limiting Nano Banana 2\.1 right now \(OpenRouter · 429 · upstream Google\)\. Page 1 wasn't drawn, and you weren't charged for it\. Your comic stays on Nano Banana 2\.1 so every page matches\./);
+    expect(text).toMatch(/^Google is rate-limiting Nano Banana 3 right now \(OpenRouter · 429 · upstream Google\)\. Page 1 wasn't drawn, and you weren't charged for it\. Your comic stays on Nano Banana 3 so every page matches\./);
     expect(text).toContain('I already waited for the provider and tried it once more.');
     expect(text).not.toMatch(/sk-|Bearer|failed —/);
   });
@@ -2137,7 +2137,7 @@ describe('own Gemini key beside the platform OpenRouter key', () => {
   /** Production shape: the platform OpenRouter key from env plus the user's own Gemini key. */
   const OWN_GEMINI: StudioKeys = { openrouter: { key: 'sk-or-platform', byok: false }, gemini: { key: 'AIza-own', byok: true } };
   const OWN_BOTH: StudioKeys = { openrouter: { key: 'sk-or-own', byok: true }, gemini: { key: 'AIza-own', byok: true } };
-  const spec = getImageModel('nano-banana-2.1')!;
+  const spec = getImageModel('nano-banana-3')!;
 
   /** Billing hooks that remember which provider each reserve was made for (the fake keeps only the model). */
   const billingRecordingProvider = (allow: (provider: string) => boolean = () => true) => {

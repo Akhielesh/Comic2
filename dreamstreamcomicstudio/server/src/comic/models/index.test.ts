@@ -59,12 +59,12 @@ describe('createPriceBook (shared PriceBook contract, models.md §2.3)', () => {
     ];
     const catalog = createModelCatalog({ fetch: fakeOpenRouterFetch(), baseUrl: FAKE_BASE, now: () => FIXTURE_NOW, calls: memoryImageCalls(rows), quality: createQualitySource({ fetch: null }) });
     const book = await createPriceBook({ userId: 'user-a', catalog });
-    expect(book.unit('nano-banana-2.1', '1K', 'page')).toEqual({ usd: 0.047, basis: 'your last 4 pages: $0.0428–$0.0538; list $0.0336' });
-    expect(book.unit('nano-banana-2.1', '2K', 'page').usd).toBe(0.0504);
+    expect(book.unit('nano-banana-2.1', '1K', 'page')).toEqual({ usd: 0.047, basis: 'your last 4 pages: $0.0428–$0.0538; list $0.0411' });
+    expect(book.unit('nano-banana-2.1', '2K', 'page').usd).toBe(0.0579); // 0.0504 + 0.0075 for thinking
     expect(book.qcUsd).toBe(0.0049);
     // Another user sees only the list price (their own calls only; the platform needs ≥ 5 users).
     const other = await createPriceBook({ userId: 'user-b', catalog });
-    expect(other.unit('nano-banana-2.1', '1K', 'page').usd).toBe(0.0336);
+    expect(other.unit('nano-banana-2.1', '1K', 'page').usd).toBe(0.0411);
   });
 
   it('works with the shared redrawQuote and never throws: a failing catalog falls back to the dated registry list', async () => {
@@ -79,7 +79,7 @@ describe('createPriceBook (shared PriceBook contract, models.md §2.3)', () => {
     expect(warn).toHaveBeenCalledWith('comic_price_book_fallback', expect.anything());
     const q = redrawQuote(makeLakeComic(), 'nano-banana-pro', 'pages_cover', book, true);
     expect(q.usd).toEqual(redrawQuote(makeLakeComic(), 'nano-banana-pro', 'pages_cover', registryPriceBook(), true).usd);
-    expect((await createPriceBook({ sources: { rows: [] } })).unit('nano-banana-2.1', '1K', 'page').basis).toBe('price list from 2026-10-22');
+    expect((await createPriceBook({ sources: { rows: [] } })).unit('nano-banana-2.1', '1K', 'page').basis).toBe('price list from 2026-12-28 + about $0.0075 for thinking');
     warn.mockRestore();
   });
 });

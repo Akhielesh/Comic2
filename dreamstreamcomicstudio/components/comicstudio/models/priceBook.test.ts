@@ -21,7 +21,7 @@ describe('clientPriceBook', () => {
 
   it('falls back to the registry with its date, and to no price at all (null, never a guess)', () => {
     const book = clientPriceBook([], { now: NOW });
-    expect(book.quote('nano-banana-2.1', '2K', 'page')).toMatchObject({ usd: 0.0504, source: 'registry', label: 'from our price list, 2026-10-22' });
+    expect(book.quote('nano-banana-2.1', '2K', 'page')).toMatchObject({ usd: 0.0579, source: 'registry', label: 'from our price list, 2026-12-28' }); // 0.0504 + 0.0075 thinking
     // GPT Image 2.5 has one fixed size: no 2K list anywhere.
     expect(book.quote('gpt-image-2.5', '2K', 'page')).toMatchObject({ usd: null, source: 'none' });
     expect(book.pagePrice('gpt-image-2.5', '2K', false)).toBeNull();
@@ -33,17 +33,17 @@ describe('clientPriceBook', () => {
   it('adds references to the list basis only, at the published per-reference price', () => {
     const book = clientPriceBook(catalogRows(), { now: NOW });
     expect(book.quote('seedream-5-pro', '1K', 'page', 4).usd).toBe(0.057); // 0.045 + 4 × 0.003
-    // Unpublished per-reference price: nothing is added (and nothing invented).
-    expect(book.quote('nano-banana-2.1', '1K', 'page', 4).usd).toBe(0.0336);
+    // Unpublished per-reference price: only the thinking is added (and nothing invented).
+    expect(book.quote('nano-banana-2.1', '1K', 'page', 4).usd).toBe(0.0411);
   });
 
   it('uses the observed median only from n ≥ 3 and never under the list', () => {
     const above = clientPriceBook(catalogRows({ observed: { n: 4, median: 0.0434, min: 0.043, max: 0.054 } }), { now: NOW });
-    expect(above.quote('nano-banana-2.1', '1K', 'page')).toMatchObject({ usd: 0.0434, source: 'observed', label: 'your last 4 pages', listUsd: 0.0336 });
+    expect(above.quote('nano-banana-2.1', '1K', 'page')).toMatchObject({ usd: 0.0434, source: 'observed', label: 'your last 4 pages', listUsd: 0.0411 });
     const few = clientPriceBook(catalogRows({ observed: { n: 2, median: 0.06, min: 0.05, max: 0.07 } }), { now: NOW });
-    expect(few.quote('nano-banana-2.1', '1K', 'page')).toMatchObject({ usd: 0.0336, source: 'list' });
+    expect(few.quote('nano-banana-2.1', '1K', 'page')).toMatchObject({ usd: 0.0411, source: 'list' });
     const below = clientPriceBook(catalogRows({ observed: { n: 7, median: 0.02, min: 0.019, max: 0.021 } }), { now: NOW });
-    expect(below.quote('nano-banana-2.1', '1K', 'page').usd).toBe(0.0336);
+    expect(below.quote('nano-banana-2.1', '1K', 'page').usd).toBe(0.0411);
   });
 
   it('a stale catalog says so in the label', () => {
@@ -53,8 +53,8 @@ describe('clientPriceBook', () => {
 
   it('pagePrice = (unit + QC) × markup unless BYOK', () => {
     const book = clientPriceBook(catalogRows(), { now: NOW });
-    expect(book.pagePrice('nano-banana-2.1', '1K', true)).toBe(0.0366);
-    expect(book.pagePrice('nano-banana-2.1', '1K', false)).toBe(Math.round((0.0336 + QC_USD_PER_PAGE) * 1.3 * 10000) / 10000);
+    expect(book.pagePrice('nano-banana-2.1', '1K', true)).toBe(0.0441);
+    expect(book.pagePrice('nano-banana-2.1', '1K', false)).toBe(Math.round((0.0336 + 0.0075 + QC_USD_PER_PAGE) * 1.3 * 10000) / 10000);
   });
 
   it('with shared redrawQuote: the f8312c86-shaped comic switching to Nano Banana Pro (§3.5 Example 1, default QC)', () => {
@@ -83,7 +83,7 @@ describe('clientPriceBook', () => {
     // redrawQuote (models.md §3.4 item 7.7), which rounds each line: 0.9054 + 0.1747 = 1.0801.
     expect(redrawQuote(doc, 'nano-banana-pro', 'pages_cover', book, true).usd).toBe(0.8309);
     expect(redrawQuote(doc, 'nano-banana-pro', 'pages_cover', book, false).usd).toBe(1.0801);
-    expect(book.pagePrice('nano-banana-2.1', '1K', true)).toBe(0.0385); // 0.0336 + 0.0049
+    expect(book.pagePrice('nano-banana-2.1', '1K', true)).toBe(0.046); // 0.0336 + 0.0075 thinking + 0.0049
     // Without a served figure (or a malformed one): the default.
     expect(clientPriceBook(catalogRows(), { now: NOW }).qcUsd).toBe(QC_USD_PER_PAGE);
     expect(clientPriceBook(catalogRows().map((r) => ({ ...r, qcUsd: -1 })), { now: NOW }).qcUsd).toBe(QC_USD_PER_PAGE);
@@ -105,7 +105,7 @@ describe('clientPriceBook', () => {
       usd: 0.0412,
       source: 'observed',
       label: 'your last 5 panels',
-      listUsd: 0.0336,
+      listUsd: 0.0411,
       observed: panelSeen,
       priceBasis: 'vendor_table'
     });
@@ -114,7 +114,7 @@ describe('clientPriceBook', () => {
     expect(shared.unit('nano-banana-2.1', '1K', 'panel')).toEqual({ usd: 0.0412, basis: 'your last 5 panels' });
     // No panel observations: a panel is priced on the list, never on a page's median.
     const pagesSeen = clientPriceBook(catalogRows({ observed: { n: 4, median: 0.0434, min: 0.043, max: 0.054 } }), { now: NOW });
-    expect(pagesSeen.quote('nano-banana-2.1', '1K', 'panel')).toMatchObject({ usd: 0.0336, source: 'list' });
+    expect(pagesSeen.quote('nano-banana-2.1', '1K', 'panel')).toMatchObject({ usd: 0.0411, source: 'list' });
     // A panel observation never prices anything else: every existing kind quotes exactly as without it.
     const plain = clientPriceBook(catalogRows(), { now: NOW });
     const kinds: ImageJobKind[] = ['style_option', 'sheet', 'place', 'page', 'edit', 'cover'];

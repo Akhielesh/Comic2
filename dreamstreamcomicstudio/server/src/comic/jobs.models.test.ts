@@ -95,7 +95,7 @@ describe('model lock (models.md §3.4)', () => {
     expect(batches).toHaveLength(1);
     // Same batch = same rev bump as the sheet's image.
     expect(batches[0].some((o) => o.op === 'render' && o.target.kind === 'sheet' && o.target.id === 'c_maya' && !!o.patch.asset)).toBe(true);
-    expect(session.doc.imageModel).toMatchObject({ modelId: 'nano-banana-2.1', providerModel: 'google/gemini-nano-banana-2.1', origin: 'first_render' });
+    expect(session.doc.imageModel).toMatchObject({ modelId: 'nano-banana-3', providerModel: 'google/gemini-nano-banana-3', origin: 'first_render' });
 
     // Later images never re-lock.
     await runAction(ctx, { type: 'render_sheets', characterIds: ['c_arjun'] }, UI);
@@ -105,7 +105,7 @@ describe('model lock (models.md §3.4)', () => {
   it('every job resolves through the lock — swatches, sheets, pages and the cover all draw on the locked model; the tier picks only the resolution', async () => {
     const doc = drawnDoc('nano-banana-pro');
     doc.cast[0].sheet = emptyRender();
-    doc.settings.quality = 'standard'; // the standard preset's model is Nano Banana 2.1: the lock must win
+    doc.settings.quality = 'standard'; // the standard preset's model is Nano Banana 3: the lock must win
     const { ctx } = setup(doc);
     await runAction(ctx, { type: 'render_style_options', directions: [{ name: 'Ink', spec: 'Bold ink lines.' }] }, UI);
     await runAction(ctx, { type: 'render_pages', pageIds: ['pg_1'], includeCover: true }, UI);
@@ -315,10 +315,10 @@ describe('per-attempt recording (models.md §3.4 item 9)', () => {
 // ── §2.3 real prices ─────────────────────────────────────────────────────────
 
 describe('quotes through the PriceBook (models.md §2.3)', () => {
-  const observedBook = () =>
+  const observedBook = (medianUsd = 0.07) =>
     priceBookFromSources({
       rows: [],
-      observed: [{ modelId: 'nano-banana-2.1', kind: 'page', res: '2K', n: 4, medianUsd: 0.07, minUsd: 0.06, maxUsd: 0.08, scope: 'you' }]
+      observed: [{ modelId: 'nano-banana-2.1', kind: 'page', res: '2K', n: 4, medianUsd, minUsd: 0.06, maxUsd: 0.1, scope: 'you' }]
     });
 
   it('a gate is quoted at the real price (observed median above the list) and says its basis, with no dollar figure in the phrase', async () => {
@@ -336,10 +336,10 @@ describe('quotes through the PriceBook (models.md §2.3)', () => {
 
   it('a list-price quote the real price outgrew by more than 15% + $0.01 is re-gated at the real price (never runs under-quoted)', async () => {
     const doc = drawnDoc('nano-banana-2.1');
-    const { session, ctx } = setup(doc, { prices: observedBook() });
+    const { session, ctx } = setup(doc, { prices: observedBook(0.09) });
     const action = { type: 'render_pages' as const, pageIds: ['pg_1'] };
     const quotedUsd = estimateSpendAction(session.doc, action, false).usd;
-    const real = estimateSpendAction(session.doc, action, false, observedBook()).usd;
+    const real = estimateSpendAction(session.doc, action, false, observedBook(0.09)).usd;
     expect(real).toBeGreaterThan(quotedUsd * 1.15 + 0.01);
     const started = await startAction(ctx, { ...action, quotedUsd }, UI);
     expect(started.outcome.status).toBe('gated');

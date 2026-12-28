@@ -8,7 +8,7 @@ import { render, screen, within } from '@testing-library/react';
 const getMock = vi.hoisted(() => vi.fn());
 vi.mock('../../../services/apiClient', () => ({ get: getMock }));
 
-import { getImageModel, QC_USD_PER_PAGE } from '../../../shared/comic/models';
+import { getImageModel, imagePriceUsd, QC_USD_PER_PAGE } from '../../../shared/comic/models';
 import { redrawQuote } from '../../../shared/comic/modelLock';
 import { byTarget } from '../../../shared/comic/modelInsights';
 import { LAKE_MODEL, makeLakeComic } from '../../../shared/comic/__fixtures__/lakeComic';
@@ -38,14 +38,14 @@ describe('Pages tab', () => {
 
   it('a redraw is quoted on the locked model from the registry list, never under this comic’s observed cost', () => {
     render(<PagesTab doc={makeLakeComic()} money={dollars} byok />);
-    // Page 2 is 1K: observed median $0.047 (n = 4) beats the $0.0336 list → $0.047 + QC.
+    // Page 2 is 1K: observed median $0.047 (n = 4) beats the $0.0411 list with thinking → $0.047 + QC.
     expect(QC_USD_PER_PAGE).toBe(0.003);
     expect(row('Page 2')).toHaveTextContent('Redraw now on Nano Banana 2.1: ≈$0.05');
     const spec = getImageModel(LAKE_MODEL)!;
     expect(document.body).toHaveTextContent(`from our price list, ${spec.factsAsOf}`);
     // Standard draws sheets at 2K whatever size is asked: no sheet calls at 2K → the list price.
     const book = insightsPriceBook(makeLakeComic((d) => { d.settings.quality = 'standard'; }), null);
-    expect(book.unit(LAKE_MODEL, '1K', 'sheet')).toEqual({ usd: spec.priceUsd['2K'], basis: 'registry' });
+    expect(book.unit(LAKE_MODEL, '1K', 'sheet')).toEqual({ usd: imagePriceUsd(spec, '2K'), basis: 'registry' });
   });
 
   it('a redraw is priced at the size this comic’s tier draws now, not the size the old image was drawn at', () => {
@@ -60,7 +60,7 @@ describe('Pages tab', () => {
       d.settings.quality = 'standard';
     });
     render(<PagesTab doc={doc} money={dollars} byok />);
-    // 2K pages: observed median $0.06 (n = 6) beats the $0.0504 list → $0.06 + QC $0.003.
+    // 2K pages: observed median $0.06 (n = 6) beats the $0.0579 list with thinking → $0.06 + QC $0.003.
     expect(row('Page 2')).toHaveTextContent('Redraw now on Nano Banana 2.1: ≈$0.063');
     const book = insightsPriceBook(doc, null);
     const pages = byTarget(doc, book).filter((r) => r.target.kind === 'page');

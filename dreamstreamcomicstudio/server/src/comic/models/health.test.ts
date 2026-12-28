@@ -40,6 +40,7 @@ import { fakeModelHealth } from './health.fakes.js';
 const T0 = 1_760_000_000_000;
 const NB21 = getImageModel('nano-banana-2.1')!;
 const PRO = getImageModel('nano-banana-pro')!;
+const NB3 = getImageModel('nano-banana-3')!;
 const FLARE = getImageModel('gpt-image-2.6-flare')!;
 const SUNBURST = getImageModel('gpt-image-2.6-sunburst')!;
 const OR_ID = NB21.routes.openrouter!;
@@ -502,8 +503,8 @@ describe('getModelHealth', () => {
     const pre = await h.preflightImageRun({ specs: [NB21], keys: mixed, doc: lockedDoc(), caps: resolveStudioCaps({ byok: true, isAdmin: false }) });
     expect(pre.ok).toBe(false);
     expect(pre.options.filter((o) => o.kind === 'switch_model')).toMatchObject([
-      { modelId: PRO.id, usdPerImage: imagePriceUsd(PRO, '2K') },
-      { modelId: FLARE.id, usdPerImage: Math.round(imagePriceUsd(FLARE, '1K') * PLATFORM_MARKUP * 10_000) / 10_000 }
+      { modelId: NB3.id, usdPerImage: imagePriceUsd(NB3, '2K') }, // the newer everyday model, at the same price
+      { modelId: PRO.id, usdPerImage: imagePriceUsd(PRO, '2K') }
     ]);
     const health = await h.getModelHealth(NB21, { keys: mixed });
     expect(health.routes.map((r) => `${r.route}:${r.state}`)).toEqual(['gemini:down']);
@@ -559,15 +560,15 @@ describe('preflightImageRun', () => {
     const sw = out.options.find((o) => o.kind === 'switch_model');
     expect(sw).toBeDefined();
     if (sw?.kind !== 'switch_model') throw new Error('no switch option');
-    const res = redrawResolution(doc, PRO.id, 'page');
-    expect(sw.modelId).toBe(PRO.id);
-    expect(sw.nickname).toBe(PRO.nickname);
+    const res = redrawResolution(doc, NB3.id, 'page');
+    expect(sw.modelId).toBe(NB3.id); // same family, and the least dear of it
+    expect(sw.nickname).toBe(NB3.nickname);
     expect(sw.consistency).toBe('same_family');
-    expect(sw.usdPerImage).toBeCloseTo(imagePriceUsd(PRO, res) * PLATFORM_MARKUP, 4);
+    expect(sw.usdPerImage).toBeCloseTo(imagePriceUsd(NB3, res) * PLATFORM_MARKUP, 4);
     const targets = drawnTargets(doc);
     expect(sw.redrawCount).toBe(targets.pages.length + 1); // 2 drawn pages + cover; the undrawn page is not counted
     expect(sw.redrawCount).toBe(3);
-    expect(sw.redrawUsd).toBeCloseTo(redrawQuote(doc, PRO.id, 'pages_cover', registryPriceBook(), false).usd!, 4);
+    expect(sw.redrawUsd).toBeCloseTo(redrawQuote(doc, NB3.id, 'pages_cover', registryPriceBook(), false).usd!, 4);
     expect(sw.redrawUsd).toBeGreaterThan(0);
     // The blocked model is never offered as its own alternative; nothing is duplicated for the repeated spec.
     expect(out.options.filter((o) => o.kind === 'switch_model' && o.modelId === NB21.id)).toHaveLength(0);
@@ -603,7 +604,7 @@ describe('preflightImageRun', () => {
     expect(both.options[0]).toEqual({ kind: 'wait_and_retry' });
   });
 
-  it('BYOK prices carry no markup; free-plan caps get no switch option; unknown never blocks', async () => {
+  it('BYOK prices carry no markup; free-plan caps are offered only an everyday model; unknown never blocks', async () => {
     const f = scriptedFetch();
     f.set(nb21Failing);
     const h = createModelHealth({ fetch: f.fetchImpl, now: () => T0 });
@@ -611,11 +612,11 @@ describe('preflightImageRun', () => {
     const byok = await h.preflightImageRun({ specs: [NB21], keys: { openrouter: { key: 'sk-or-user', byok: true } }, doc, caps: resolveStudioCaps({ byok: true, isAdmin: false }) });
     const sw = byok.options.find((o) => o.kind === 'switch_model');
     if (sw?.kind !== 'switch_model') throw new Error('no switch option');
-    expect(sw.usdPerImage).toBeCloseTo(imagePriceUsd(PRO, redrawResolution(doc, PRO.id, 'page')), 4);
-    expect(sw.redrawUsd).toBeCloseTo(redrawQuote(doc, PRO.id, 'pages_cover', registryPriceBook(), true).usd!, 4);
+    expect(sw.usdPerImage).toBeCloseTo(imagePriceUsd(NB3, redrawResolution(doc, NB3.id, 'page')), 4);
+    expect(sw.redrawUsd).toBeCloseTo(redrawQuote(doc, NB3.id, 'pages_cover', registryPriceBook(), true).usd!, 4);
     const free = await h.preflightImageRun({ specs: [NB21], keys: PLATFORM, doc });
     expect(free.ok).toBe(false);
-    expect(free.options.some((o) => o.kind === 'switch_model')).toBe(false);
+    expect(free.options.filter((o) => o.kind === 'switch_model').map((o) => (o as { modelId: string }).modelId)).toEqual([NB3.id]);
     expect(free.options[0]).toEqual({ kind: 'wait_and_retry' });
     // Unknown: the public fetch fails and nothing was observed → the run goes ahead (never blocked on no data).
     const g = scriptedFetch();
@@ -650,6 +651,7 @@ describe('process-wide port + fake', () => {
     const fake = fakeModelHealth({ now: T0 });
     __setModelHealthForTests(fake);
     fake.setPublic(OR_ID, failing);
+    fake.setPublic(NB3.routes.openrouter!, failing);
     fake.setPublic(PRO.routes.openrouter!, serving);
     fake.setPublic(FLARE.routes.openrouter!, serving);
     fake.setPublic(SUNBURST.routes.openrouter!, failing);
@@ -662,8 +664,8 @@ describe('process-wide port + fake', () => {
       { kind: 'switch_model', modelId: FLARE.id }
     ]);
     expect(fake.preflights).toHaveLength(1);
-    // The blocked model and all fitting candidates are checked, including the down candidate left out of the options.
-    expect(fake.fetches.map((f) => f.url)).toEqual([OR_ID, PRO.routes.openrouter!, SUNBURST.routes.openrouter!, FLARE.routes.openrouter!].map(openrouterEndpointsUrl));
+    // The blocked model and all fitting candidates are checked, including the down candidates left out of the options.
+    expect(fake.fetches.map((f) => f.url)).toEqual([OR_ID, NB3.routes.openrouter!, PRO.routes.openrouter!, SUNBURST.routes.openrouter!, FLARE.routes.openrouter!].map(openrouterEndpointsUrl));
     expect(fake.fetches.every((f) => Object.keys(f.headers).length === 0)).toBe(true);
     // Forced states skip the setup; the clock moves with setNow.
     fake.reset();

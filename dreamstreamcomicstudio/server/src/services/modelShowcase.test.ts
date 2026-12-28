@@ -78,7 +78,7 @@ describe('Models showcase evidence', () => {
     expect(out.rows.filter((row) => row.studioSupported)).toHaveLength(4);
     expect(out.rows.find((row) => row.modelId === 'flux-3')).toMatchObject({ studioSupported: false, catalogOnly: true });
     expect(out.rows[0]).toMatchObject({ factsAsOf: '2026-10-22', examples: [], metrics: [], sampleState: 'not_recorded', metricState: 'insufficient_data' });
-    expect(out.rows[0].listPrices).toContainEqual({ resolution: '1K', usd: 0.0336, basis: 'per_token_table' });
+    expect(out.rows[0].listPrices).toContainEqual({ resolution: '1K', usd: 0.0411, basis: 'per_token_table' }); // 0.0336 + 0.0075 thinking
     expect(out.windowStart).toBe('2026-10-14T12:00:00.000Z');
   });
 

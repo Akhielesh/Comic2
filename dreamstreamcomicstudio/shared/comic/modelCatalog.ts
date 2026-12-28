@@ -155,6 +155,34 @@ export interface ModelCatalogDetail extends ModelCatalogRow {
   qualityNote?: string;
 }
 
+// ── New and retiring models (the admin model console) ─────────────────────────
+
+/** One image model somebody should look at. Reported only: nothing here turns a model or a price on. */
+export interface WatchedImageModel {
+  id: string;
+  name: string;
+  /** 'new': OpenRouter lists it and we have no entry. 'retiring': ours, with a shutdown date, deprecated or delisted. */
+  status: 'new' | 'retiring';
+  /** YYYY-MM-DD OpenRouter first listed it ('new' only). */
+  listedOn?: string;
+  /** Facts we hold, in words. */
+  known: string[];
+  /** What a person has to find out before anything changes. */
+  check: string[];
+}
+
+export interface ModelWatch {
+  models: WatchedImageModel[];
+  /** Older models OpenRouter lists that we do not offer, by name. */
+  alsoListed: string[];
+  /** False when OpenRouter's list could not be read at all (then only our own dates are shown). */
+  read: boolean;
+  fetchedAt?: string;
+  stale: boolean;
+  /** The day the vendors' deprecation pages were last read (shared/imageModelLifecycle.ts). */
+  datesCheckedOn: string;
+}
+
 // ── Trends (models.md §4.4) ───────────────────────────────────────────────────
 
 export type TrendRange = '30d' | '90d';

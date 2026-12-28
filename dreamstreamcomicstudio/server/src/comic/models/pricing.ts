@@ -55,6 +55,8 @@ export const PER_TOKEN_NOTE = 'billed per token; tokens per image not published'
  * pricing page's (§1.6 #2), and say so with both numbers (§4.6).
  */
 export const GOOGLE_TOKENS_PER_IMAGE: Record<string, Partial<Record<Resolution, number>>> = {
+  // Its own page's figures (read 2026-12-28). 8K is 11,340 tokens; we do not offer it.
+  'google/gemini-nano-banana-3': { '1K': 1120, '2K': 1680, '4K': 3780 },
   'google/gemini-nano-banana-2.1': { '1K': 1120, '2K': 1680, '4K': 3780 },
   'google/gemini-3-pro-image': { '1K': 1120, '2K': 1120, '4K': 2000 },
   'google/gemini-3.1-flash-image': { '512': 750, '1K': 1120, '2K': 1680, '4K': 2520 },

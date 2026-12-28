@@ -372,7 +372,7 @@ describe('compilePage', () => {
   it('resolves model/resolution/aspect from the tier and format', () => {
     const doc = baseDoc();
     const job = compilePage(doc, page(1, [panel(1, ['maya'])]));
-    expect(job.spec.id).toBe('nano-banana-2.1');
+    expect(job.spec.id).toBe('nano-banana-3');
     expect(job.resolution).toBe('2K');
     expect(job.aspect).toBe('2:3');
     doc.settings.quality = 'draft';
@@ -1034,10 +1034,10 @@ describe('compilePlaceSheet', () => {
 });
 
 describe('compileStyleOption', () => {
-  it('always NB 2.1 @1K at 4:5, key moment from the logline, no references by default', () => {
+  it('always the everyday model @1K at 4:5, key moment from the logline, no references by default', () => {
     const doc = baseDoc((d) => (d.settings.quality = 'pro'));
     const job = compileStyleOption(doc, { id: 'o1', name: 'Noir', spec: 'High-contrast noir ink with rain-slick shadows', render: emptyRender() });
-    expect(job.spec.id).toBe('nano-banana-2.1');
+    expect(job.spec.id).toBe('nano-banana-3');
     expect(job.resolution).toBe('1K');
     expect(job.aspect).toBe('4:5');
     expect(job.references).toEqual([]);

@@ -117,7 +117,7 @@ function expectDayRules(slates: HouseSlate[], earlier: HouseSlate[][], registry:
     expect(spec.aspects, `${tag} ${s.model} ${s.aspect}`).toContain(s.aspect);
     if (s.family === 'openai') {
       expect(GPT_ASPECTS, tag).toContain(s.aspect);
-      expect(['5:4', '4:5', '1:4', '4:1', '1:8', '8:1'], tag).not.toContain(s.aspect);
+      expect(['1:4', '4:1', '1:8', '8:1'], tag).not.toContain(s.aspect);
     }
     expect(s.resolution, `${tag} no 4K by default`).not.toBe('4K');
     expect(s.blocked, tag).toBeUndefined();
@@ -294,19 +294,25 @@ describe('planDailySlate', () => {
           expect(s.tier).toBe('pro');
         }
         if (s.family === 'openai' && s.tier === 'standard') expect(s.model.startsWith('gpt-image-2.6')).toBe(true);
-        if (s.family === 'gemini') expect(s.model).toBe(s.tier === 'pro' ? 'nano-banana-pro' : 'nano-banana-2.1');
+        if (s.family === 'gemini') expect(s.model).toBe(s.tier === 'pro' ? 'nano-banana-pro' : s.model === 'nano-banana-2.1' ? 'nano-banana-2.1' : 'nano-banana-3');
       }
     });
     expect(used25).toBeGreaterThan(0);
   });
 
-  it('GPT aspects always come from the GPT list (5:4 → 4:3, 4:5 → 3:4)', () => {
+  it('GPT aspects always come from the model\'s own list: 2.6 draws 5:4 and 4:5, a model without them takes the nearest', () => {
     const all = simulate(60).flat();
     const gpt = all.filter((s) => s.family === 'openai');
     expect(gpt.length).toBeGreaterThan(0);
     for (const s of gpt) expect(GPT_ASPECTS).toContain(s.aspect);
-    for (const s of gpt.filter((x) => x.shape === 'short')) expect(s.aspect).toBe('4:3');
-    for (const s of gpt.filter((x) => x.shape === 'storybook')) expect(s.aspect).toBe('3:4');
+    // OpenRouter lists 5:4 and 4:5 for GPT Image 2.6 (2026-12-28), so these shapes keep their own aspect.
+    for (const s of gpt.filter((x) => x.shape === 'short')) expect(s.aspect).toBe('5:4');
+    for (const s of gpt.filter((x) => x.shape === 'storybook')) expect(s.aspect).toBe('4:5');
+    // GPT Image 2.5 lists neither.
+    const old = IMAGE_MODELS.map((m) => (m.vendor === 'openai' ? { ...m, pickable: m.id === 'gpt-image-2.5' } : m));
+    const on25 = simulate(60, { registry: old }).flat().filter((s) => s.family === 'openai');
+    for (const s of on25.filter((x) => x.shape === 'short')) expect(s.aspect).toBe('4:3');
+    for (const s of on25.filter((x) => x.shape === 'storybook')) expect(s.aspect).toBe('3:4');
     // Gemini keeps the shape's own aspect when it lists it.
     for (const s of all.filter((x) => x.family === 'gemini' && x.shape === 'short')) expect(s.aspect).toBe('5:4');
     for (const s of all.filter((x) => x.shape === 'webtoon')) expect(s.aspect).toBe('9:16');
@@ -327,7 +333,7 @@ describe('planDailySlate', () => {
   });
 
   it('swaps a paused model within its family and records the swap', () => {
-    const health = { 'nano-banana-2.1': 'down' } as const;
+    const health = { 'nano-banana-3': 'down', 'nano-banana-2.1': 'down' } as const;
     const slates = planDailySlate({ day: START, count: 10, health });
     const gemini = slates.filter((s) => s.family === 'gemini');
     expect(gemini.length).toBe(5);
@@ -338,14 +344,19 @@ describe('planDailySlate', () => {
     const swapped = gemini.filter((s) => s.swap);
     expect(swapped.length).toBeGreaterThan(0);
     for (const s of swapped) {
-      expect(s.swap).toEqual({ from: 'nano-banana-2.1', reason: 'paused' });
+      expect(['nano-banana-3', 'nano-banana-2.1']).toContain(s.swap!.from);
+      expect(s.swap!.reason).toBe('paused');
       expect(s.tier).toBe('standard'); // the slate keeps its tier; the model is an override, as recorded
     }
+    // One everyday model paused: its sibling at the same price takes the slot, not the dearer one.
+    const one = planDailySlate({ day: START, count: 10, health: { 'nano-banana-3': 'down' } }).filter((s) => s.family === 'gemini' && s.tier === 'standard');
+    expect(one.length).toBeGreaterThan(0);
+    for (const s of one) expect(s.model).toBe('nano-banana-2.1');
     // A paused GPT Image 2.6 Sunburst moves to Flare, never to Gemini.
     const gpt = planDailySlate({ day: START, count: 10, health: { 'gpt-image-2.6-sunburst': 'down' } }).filter((s) => s.family === 'openai');
     for (const s of gpt) expect(s.model).toBe('gpt-image-2.6-flare');
     // 'degraded' is not paused.
-    expect(planDailySlate({ day: START, count: 10, health: { 'nano-banana-2.1': 'degraded' } }).some((s) => s.swap)).toBe(false);
+    expect(planDailySlate({ day: START, count: 10, health: { 'nano-banana-3': 'degraded', 'nano-banana-2.1': 'degraded' } }).some((s) => s.swap)).toBe(false);
   });
 
   it('holds a slot whose whole family is paused instead of moving it to the other payer', () => {
@@ -469,8 +480,8 @@ describe('calibrationSlates', () => {
     }
     expect(slates.map((s) => [s.calibration!.story, s.model, s.aspect])).toEqual([
       ['last-tram', 'nano-banana-pro', '5:4'],
-      ['last-tram', 'gpt-image-2.6-sunburst', '4:3'],
-      ['paper-boat', 'nano-banana-2.1', '2:3'],
+      ['last-tram', 'gpt-image-2.6-sunburst', '5:4'],
+      ['paper-boat', 'nano-banana-3', '2:3'],
       ['paper-boat', 'gpt-image-2.6-flare', '2:3']
     ]);
     expect(slates.map((s) => s.slot)).toEqual([1, 2, 3, 4]);
@@ -486,7 +497,7 @@ describe('calibrationSlates', () => {
 
   it('swaps a paused calibration model within its family and records the swap; a hidden one moves without a record', () => {
     const paused = calibrationSlates({ day: START, health: { 'nano-banana-pro': 'down' } });
-    expect(paused[0].model).toBe('nano-banana-2.1');
+    expect(paused[0].model).toBe('nano-banana-3');
     expect(paused[0].swap).toEqual({ from: 'nano-banana-pro', reason: 'paused' });
     expect(paused[0].blocked).toBeUndefined();
     for (const s of paused.slice(1)) expect(s.swap, s.model).toBeUndefined();
@@ -495,7 +506,7 @@ describe('calibrationSlates', () => {
     expect(hidden[1].model).toBe('gpt-image-2.6-flare');
     expect(hidden[1].swap).toBeUndefined();
     // Every model of the family paused: held, not moved to the other family.
-    const held = calibrationSlates({ day: START, health: { 'nano-banana-pro': 'down', 'nano-banana-2.1': 'down' } });
+    const held = calibrationSlates({ day: START, health: { 'nano-banana-pro': 'down', 'nano-banana-3': 'down', 'nano-banana-2.1': 'down' } });
     expect(held[0].blocked).toBe('model_paused');
     expect(held[0].family).toBe('gemini');
   });

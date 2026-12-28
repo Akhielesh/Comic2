@@ -57,8 +57,9 @@ describe('Comic Studio v4 pricing rows', () => {
         expect(row!.outputPer1kUsd).toBe(0);
       }
     }
-    expect(find('openrouter', 'google/gemini-nano-banana-2.1')?.imagePerOutputUsd).toBe(0.0504);
-    expect(find('gemini', 'gemini-nano-banana-2.1')?.imagePerOutputUsd).toBe(0.0504);
+    expect(find('openrouter', 'google/gemini-nano-banana-3')?.imagePerOutputUsd).toBe(0.0579); // 0.0504 at 2K + 0.0075 for thinking
+    expect(find('openrouter', 'google/gemini-nano-banana-2.1')?.imagePerOutputUsd).toBe(0.0579);
+    expect(find('gemini', 'gemini-nano-banana-2.1')?.imagePerOutputUsd).toBe(0.0579);
     expect(find('openrouter', 'google/gemini-3-pro-image')?.imagePerOutputUsd).toBe(0.1344); // registry list price (1120 tokens × $120/M)
     expect(find('gemini', 'gemini-3-pro-image')?.imagePerOutputUsd).toBe(0.1344);
   });
@@ -92,7 +93,7 @@ describe('resolveModelPricing', () => {
   // No Supabase in unit tests → the fallback catalog is the live catalog.
   it('resolves registry image models exactly', async () => {
     const row = await resolveModelPricing('openrouter', 'google/gemini-nano-banana-2.1');
-    expect(row.imagePerOutputUsd).toBe(0.0504);
+    expect(row.imagePerOutputUsd).toBe(0.0579);
   });
 
   it('never prices an unknown image model from a $0-image text row', async () => {

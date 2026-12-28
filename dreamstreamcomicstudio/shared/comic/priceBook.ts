@@ -2,8 +2,8 @@
 //
 // `priceBookFromSources` turns a user's price sources — live list prices merged with the registry, that user's
 // observed medians, observed vision-QC cost and the observed text rates — into the PriceBook every quote reads:
-//   unit price      = max(list + perRefUsd × refs, observed median), the user's own median (n ≥ 3) before the
-//                     platform's; null = no basis at all ("can't price yet");
+//   unit price      = max(list + thinking + perRefUsd × refs, observed median), the user's own median (n ≥ 3) before
+//                     the platform's; null = no basis at all ("can't price yet");
 //   QC per page     = max(observed median (n ≥ 5), QC_USD_PER_PAGE);
 //   text rates      = the constants × max(1, observed factor) (server/src/comic/models/textRates.ts).
 // Never under the list price or the constant: the observed figure only ever raises a quote. The markup
@@ -27,8 +27,11 @@ import {
   QC_USD_PER_PAGE,
   READING_MODEL_DEFAULT,
   STYLE_DIRECTIONS_USD,
+  defaultImageModelId,
   getImageModel,
   imageTokensFor,
+  isEverydayImageModel,
+  thinkingUsd,
   type AnyImageJobKind,
   type ImageModelSpec,
   type SpendEstimate
@@ -289,8 +292,10 @@ export interface QuoteBasis {
   scope?: 'you' | 'platform';
   minUsd?: number;
   maxUsd?: number;
-  /** The list price including reference cost (what an observed median was compared with, or what was used). */
+  /** The list price including thinking and reference cost (what an observed median was compared with, or was used). */
   listUsd?: number;
+  /** The allowance for thinking inside `listUsd` (Nano Banana 2.1 and 3; our judgement, models.ts ImageThinking). */
+  thinkingUsd?: number;
   /** Registry: the price list's date. */
   factsAsOf?: string;
   /** Live list: when OpenRouter's price was fetched. */
@@ -387,7 +392,9 @@ export const priceBookFromSources = (src: PriceBookSources): SharedPriceBook => 
     const perRef = row?.perRefUsd ?? spec?.perRefUsd ?? null;
     const refsUnpriced = sent > 0 && !isFiniteNumber(perRef);
     const refsUsd = sent > 0 && isFiniteNumber(perRef) ? round4(perRef * sent) : 0;
-    const listTotal = isFiniteNumber(list.usd) ? round4(list.usd + refsUsd) : null;
+    // Thinking is billed on top of the per-image price, so the list alone would under-read.
+    const thinking = spec && isFiniteNumber(list.usd) ? thinkingUsd(spec) : 0;
+    const listTotal = isFiniteNumber(list.usd) ? round4(list.usd + thinking + refsUsd) : null;
 
     // 3. Observed median (n ≥ 3), the user's own first.
     const matches = observed.filter((o) => (o.modelId === modelId || o.modelId === spec?.id) && o.kind === kind && o.res === res && o.n >= OBSERVED_MIN_N);
@@ -403,7 +410,7 @@ export const priceBookFromSources = (src: PriceBookSources): SharedPriceBook => 
       usd = round4(obs.medianUsd);
       basis = listTotal === null ? obsText : `${obsText}; list ${money(listTotal)}`;
     } else if (listTotal !== null) {
-      basis = `${list.label}${refsUsd ? ` + ${money(refsUsd)} for ${sent} reference${sent === 1 ? '' : 's'}` : ''}${obs ? ` (${obsText})` : ''}`;
+      basis = `${list.label}${thinking ? ` + about ${money(thinking)} for thinking` : ''}${refsUsd ? ` + ${money(refsUsd)} for ${sent} reference${sent === 1 ? '' : 's'}` : ''}${obs ? ` (${obsText})` : ''}`;
     } else {
       basis = list.label;
     }
@@ -412,6 +419,7 @@ export const priceBookFromSources = (src: PriceBookSources): SharedPriceBook => 
       source: usedObserved ? 'observed' : listTotal === null ? 'none' : list.basis === 'registry' ? 'registry' : 'list',
       ...(usedObserved && obs ? { n: obs.n, scope: obs.scope, minUsd: obs.minUsd, maxUsd: obs.maxUsd } : {}),
       ...(listTotal !== null ? { listUsd: listTotal } : {}),
+      ...(thinking ? { thinkingUsd: thinking } : {}),
       ...(list.basis === 'registry' && spec ? { factsAsOf: spec.factsAsOf } : {}),
       ...(list.basis !== 'registry' && list.basis !== 'none' && row?.fetchedAt?.catalog ? { fetchedAt: row.fetchedAt.catalog } : {}),
       ...(sent > 0 ? { refs: sent, refsUsd, refsUnpriced } : {})
@@ -459,6 +467,11 @@ export interface PriceSheet {
   /** When the server built it (ms since epoch). */
   at: number;
   sources: PriceBookSources;
+  /**
+   * The model new comics and new images start on (the server's COMIC_DEFAULT_IMAGE_MODEL). With the prices, because a
+   * quote on one default and a drawing on another would be two different prices.
+   */
+  defaultModel?: string;
 }
 
 const BASES = new Set<string>(['openrouter_endpoint', 'vendor_table', 'derived_mp', 'registry']);
@@ -470,6 +483,7 @@ const MAX_SHEET_OBSERVED = 2000;
 export const priceSheetOf = (sources: PriceBookSources, at: number): PriceSheet => ({
   v: 1,
   at,
+  defaultModel: defaultImageModelId(),
   sources: {
     rows: (sources.rows ?? []).map((r) => ({
       id: r.id,
@@ -511,5 +525,6 @@ export const sanitizePriceSheet = (value: unknown): PriceSheet | null => {
     return [{ modelId: o.modelId, kind: o.kind, res: o.res as Resolution, n, medianUsd: med, minUsd: min, maxUsd: max, scope: o.scope === 'platform' ? 'platform' : 'you' }];
   });
   const qc = isObj(src.qc) && isFiniteNumber(src.qc.medianUsd) && isFiniteNumber(src.qc.n) ? { medianUsd: src.qc.medianUsd, n: src.qc.n } : null;
-  return { v: 1, at: value.at, sources: { rows, observed, qc, text: sanitizeTextRates(src.text) } };
+  const defaultModel = typeof value.defaultModel === 'string' && isEverydayImageModel(value.defaultModel) ? value.defaultModel : undefined;
+  return { v: 1, at: value.at, sources: { rows, observed, qc, text: sanitizeTextRates(src.text) }, ...(defaultModel ? { defaultModel } : {}) };
 };

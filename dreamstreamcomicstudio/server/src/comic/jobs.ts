@@ -159,6 +159,9 @@ import {
   PLATFORM_MARKUP,
   QC_USD_PER_PAGE,
   TIER_PRESETS,
+  defaultImageModelId,
+  isEverydayImageModel,
+  previousEverydayModel,
   aspectFromSize,
   aspectMatches,
   estimateJobs,
@@ -169,13 +172,14 @@ import {
   nearestAspect,
   nearestResolution,
   resolveImageJob,
+  thinkingUsd,
   type AnyImageJobKind,
   type ImageJobKind,
   type ImageModelSpec,
   type ImageRoute,
   type SpendEstimate
 } from '../../../shared/comic/models.js';
-import { FREE_PLAN_IMAGE_MODEL, deriveLock, lockOf, lockedSpecId, type PriceBook } from '../../../shared/comic/modelLock.js';
+import { deriveLock, lockOf, lockedSpecId, type PriceBook } from '../../../shared/comic/modelLock.js';
 import { FLOOR_TEXT_RATES, planUsd, recheckQuoteUsd, styleDirectionsQuoteUsd, textRatesOf, type TextRates } from '../../../shared/comic/priceBook.js';
 import { textOpTag, textRateSource, type TextOpTag } from './models/textRates.js';
 import { STYLE_PRESETS, getStylePreset, rankPresets, type RankAudience, type StylePreset } from '../../../shared/comic/stylePresets.js';
@@ -608,6 +612,10 @@ const quoteOverride = (pin: RunPin): string | undefined => pin.lock?.modelId ?? 
 /** models.md §3.6 H, exact copy. */
 export const modelUnavailableText = (model: string, reason: string): string =>
   `${model} isn't available for this comic right now (${reason.replace(/[.\s]+$/, '')}). Nothing was drawn. You can wait, or switch models. Switching can affect consistency.`;
+
+/** Said once when a comic starts on the everyday model before the newest one. */
+export const steppedBackText = (newest: string, used: string): string =>
+  `${newest} isn't available with this key yet, so this comic is drawn with ${used}. It costs no more.`;
 
 /** The chip under G and H: opens the picker (changing still needs the confirm). */
 export const SEE_OTHER_MODELS_STEP: NextStep = { label: 'See other models', client: { type: 'open_model_picker' } };
@@ -2296,14 +2304,14 @@ const qualityProblem = (ctx: StudioContext, opts: RunActionOptions, spec: ImageM
   if (caps) {
     // A locked comic's model is judged by the model access rule alone (models.md §3.4 item 10): the caller
     // turns this into the honest H notice — never a fallback to another model.
-    if (lockOf(doc) && spec.id !== FREE_PLAN_IMAGE_MODEL && !caps.modelOverride) return LOCKED_MODEL_ACCESS_REASON;
-    const overridden = !!doc.settings.imageModelOverride && spec.id !== TIER_PRESETS[doc.settings.quality]?.model;
+    if (lockOf(doc) && !isEverydayImageModel(spec.id) && !caps.modelOverride) return LOCKED_MODEL_ACCESS_REASON;
+    const overridden = !!doc.settings.imageModelOverride && spec.id !== TIER_PRESETS[doc.settings.quality]?.model && !isEverydayImageModel(spec.id);
     if (overridden && !caps.modelOverride) {
       return BILLING_ENABLED
         ? `${spec.nickname} is an advanced model for paid plans or your own key.`
         : `${spec.nickname} isn't part of your included usage yet — add your own Gemini/OpenRouter key in Settings → API keys to use it.`;
     }
-    if (!caps.qualityTiers.includes(doc.settings.quality) && spec.id !== TIER_PRESETS.standard.model) {
+    if (!caps.qualityTiers.includes(doc.settings.quality) && !isEverydayImageModel(spec.id)) {
       return BILLING_ENABLED ? `${capitalize(doc.settings.quality)} quality needs a paid plan or your own key.` : PRO_QUALITY_USAGE_MESSAGE;
     }
     return null;
@@ -2311,7 +2319,7 @@ const qualityProblem = (ctx: StudioContext, opts: RunActionOptions, spec: ImageM
   const qualityDenied = opts.qualityDenied ?? (ctx as OrchestratorContext).qualityDenied;
   // Anything other than the everyday model (Pro, or an advanced override such as
   // GPT Image / FLUX / Seedream) is a paid-plan feature on the platform key.
-  return qualityDenied && spec.id !== TIER_PRESETS.standard.model ? qualityDenied : null;
+  return qualityDenied && !isEverydayImageModel(spec.id) ? qualityDenied : null;
 };
 
 /** qualityProblem's answer when a LOCKED comic's model is outside this user's plan (models.md §3.9). */
@@ -3052,6 +3060,8 @@ interface ImageJob {
   landedOps?: () => DocOp[];
   /** Already re-queued once after a provider rate limit. */
   requeued?: boolean;
+  /** Already moved once from the newest everyday model to the one before it (stepBackModel). */
+  steppedBack?: boolean;
   /** What failed attempts before a re-queue were charged (carried into the final failure). */
   failedCharged?: number;
   // --- Ship 2 (pro plan §4.4, §10 K2b) ---
@@ -3119,7 +3129,10 @@ interface JobResult {
   chargedUsd?: number;
 }
 
-/** `reroute`: the job's key was refused for credit and the same model has a same-payer route left: draw it again there now. */
+/**
+ * `reroute`: draw the job again now. Its key was refused for credit and the same model has a same-payer route left, or
+ * the newest model is not served for this key yet and the comic stepped back to the everyday model before it.
+ */
 type DrawOutcome = { kind: 'done' } | { kind: 'requeue'; afterMs: number } | { kind: 'reroute' };
 
 const restoredStatus = (prev: ImageJob['prev']): RenderState['status'] =>
@@ -3234,7 +3247,7 @@ class RenderRun {
   constructor(
     private readonly ctx: StudioContext,
     private readonly estimate: SpendEstimate,
-    private readonly pinned: RunPin,
+    private pinned: RunPin,
     private readonly opts: RunActionOptions,
     private readonly byok: boolean,
     /** Real prices (live list + observed; listUsd on every spend entry). */
@@ -4351,6 +4364,34 @@ class RenderRun {
   }
 
   /**
+   * The newest everyday model is not known to this key's provider, or the key may not use it yet: draw this comic with
+   * the everyday model before it. Only for a comic with nothing drawn (a lock is never re-pointed), only when the comic
+   * was on the default and not on the person's own pick, only with a key of the same payer, and never at a higher price
+   * than the one approved. The comic keeps that model (its own preference), so its pages match and its quotes are right.
+   */
+  private stepBackModel(job: ImageJob, spec: ImageModelSpec, byok: boolean, raw: unknown): boolean {
+    if (!modelUnavailableReason(raw) || this.pinned.lock || lockOf(this.session.doc) || job.singleRequest) return false;
+    if (job.steppedBack) return false;
+    job.steppedBack = true;
+    if (this.specOf(job).id !== spec.id) return true; // a parallel job of this run already stepped back
+    if (this.pinned.imageModelOverride || spec.id !== defaultImageModelId()) return false;
+    const back = previousEverydayModel(spec.id);
+    const route = back ? this.routeFor(back) : null;
+    if (!back || !route || route.byok !== byok) return false;
+    const before = this.priceOf(job);
+    const was = this.pinned;
+    this.pinned = { ...was, imageModelOverride: back.id };
+    if (this.priceOf(job) > before) {
+      this.pinned = was;
+      return false;
+    }
+    this.commit([{ op: 'settings', patch: { imageModelOverride: back.id } }]);
+    this.continuedNotes.push(noticeCard('info', steppedBackText(spec.nickname, back.nickname)));
+    logger.warn('comic_image_model_stepped_back', { projectId: this.ctx.projectId, from: spec.id, to: back.id });
+    return true;
+  }
+
+  /**
    * The one card of a run that stopped on a key with no credit: what was drawn, what was not started (it cost nothing),
    * and "Draw the rest" priced fresh for exactly what did not start (top up first, or switch key).
    */
@@ -4873,6 +4914,9 @@ class RenderRun {
       if (lastError?.code === 'CANCELLED') {
         this.restore(job);
         return { outcome: { kind: 'done' }, asset: null };
+      }
+      if (owed === 0 && !this.signal.aborted && !this.stopReason && this.stepBackModel(job, prepared.compiled.spec, picked.byok, lastRaw)) {
+        return { outcome: { kind: 'reroute' }, asset: null };
       }
       const detail = this.failureDetail(lastRaw);
       logger.warn('comic_image_job_failed', {
@@ -5834,7 +5878,7 @@ class RenderRun {
       /* the registry below */
     }
     const list = compiled.spec.priceUsd[compiled.resolution];
-    return typeof list === 'number' && Number.isFinite(list) && list > 0 ? list : null;
+    return typeof list === 'number' && Number.isFinite(list) && list > 0 ? round4(list + thinkingUsd(compiled.spec)) : null;
   }
 
   /** The provider's list price for one image of this job right now (live list when the PriceBook has it, else the registry). */

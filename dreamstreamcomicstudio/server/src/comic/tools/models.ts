@@ -18,10 +18,11 @@
 
 import { isPageStale, type Card, type ComicDoc, type NextStep, type QualityTier, type RenderState, type RenderTarget, type Resolution } from '../../../../shared/comic/doc.js';
 import { DEFAULT_CAPS, type StudioCaps } from '../../../../shared/comic/capabilities.js';
-import { IMAGE_MODELS, TIER_PRESETS, estimateJobs, getImageModel, resolveImageJob, type ImageJobKind, type ImageModelSpec, type ImageRoute } from '../../../../shared/comic/models.js';
+import { IMAGE_MODELS, TIER_PRESETS, defaultImageModelId, estimateJobs, getImageModel, modelRetirement, resolveImageJob, type ImageJobKind, type ImageModelSpec, type ImageRoute } from '../../../../shared/comic/models.js';
 import { deriveLock, drawnTargets, modelFit, redrawQuote, redrawResolution, type DrawnTargets } from '../../../../shared/comic/modelLock.js';
 import type { HealthState, ModelHealth } from '../../../../shared/comic/modelHealth.js';
 import type { ModelCatalogRow, QualityBoard } from '../../../../shared/comic/modelCatalog.js';
+import { dayWords, isShutDown } from '../../../../shared/imageModelLifecycle.js';
 import { logger } from '../../lib/logger.js';
 import { costFormatterFor, type CostFormatter } from '../costText.js';
 import { outageCardText, outageOptionWords, outageReplyLine } from '../outageWords.js';
@@ -248,6 +249,8 @@ export const lockUnusable = (doc: ComicDoc, caps: StudioCaps = DEFAULT_CAPS): st
   if (!lock) return '';
   const spec = getImageModel(lock.modelId);
   if (!spec) return 'is no longer offered by the studio';
+  const retired = modelRetirement(spec);
+  if (retired) return `${isShutDown(retired.id) ? 'was' : 'will be'} shut down by its vendor on ${dayWords(retired.shutdownOn)}`;
   if (spec.lifecycle === 'deprecated') return 'is deprecated by its vendor';
   const blocks = modelFit(spec, doc, caps).filter((f) => f.severity === 'block' && (f.code === 'access' || f.code === 'transport'));
   return blocks.length ? `can't draw for this account (${lower1(blocks[0].text)})` : '';
@@ -265,6 +268,7 @@ const reachableRoutes = (spec: ImageModelSpec, keys: StudioKeys): { route: Image
 
 const normName = (s: string) => s.toLowerCase().replace(/[^a-z0-9.]+/g, ' ').replace(/\s+/g, ' ').trim();
 
+/** 'everyday' = whichever everyday model new comics start on today (a bare "nano banana" names no version). */
 const MODEL_ALIASES: [RegExp, string][] = [
   [/\bflare\b/, 'gpt-image-2.6-flare'],
   [/\b(?:gpt|openai|chatgpt|sunburst)\b/, 'gpt-image-2.6-sunburst'],
@@ -272,7 +276,7 @@ const MODEL_ALIASES: [RegExp, string][] = [
   [/\bflux\b/, 'flux-3'],
   [/\b(?:nano ?banana|gemini|banana)\b.*\bpro\b|\bpro\b.*\b(?:nano ?banana|gemini)\b/, 'nano-banana-pro'],
   [/\b(?:nano ?banana|gemini)\b.*\blite\b/, 'nano-banana-lite'],
-  [/\b(?:nano ?banana|gemini|banana)\b/, 'nano-banana-2.1']
+  [/\b(?:nano ?banana|gemini|banana)\b/, 'everyday']
 ];
 
 const BY_NAME_LENGTH = [...IMAGE_MODELS].sort((a, b) => b.nickname.length - a.nickname.length);
@@ -297,7 +301,7 @@ export const resolveModelName = (raw: unknown): ImageModelSpec | undefined => {
     if (version === '2.6') return getImageModel(flare ? 'gpt-image-2.6-flare' : 'gpt-image-2.6-sunburst');
     return undefined;
   }
-  for (const [re, id] of MODEL_ALIASES) if (re.test(q)) return getImageModel(id);
+  for (const [re, id] of MODEL_ALIASES) if (re.test(q)) return getImageModel(id === 'everyday' ? defaultImageModelId() : id);
   return undefined;
 };
 
