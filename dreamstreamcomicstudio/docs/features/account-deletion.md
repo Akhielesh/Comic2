@@ -153,7 +153,7 @@ and the account keeps being tried daily. Every step is idempotent: a crash halfw
 | Safety cases about the account's comics (reports, appeals, flags) | | deleted with the comics |
 | Reports it made about other people's comics | | kept for those comics' review, without its note and (once the auth user goes) without its name |
 | Safety check events (`comic_safety_events`: categories, decisions, hashes, no content) | | kept, without the user or the comic |
-| Chats (synced copies), memories, settings, saved keys, MCP servers, recipes, agents, saved characters, devices, notifications, likes, follows, comments | | deleted |
+| Chats and boards (synced copies), memories, settings, saved keys, MCP servers, recipes, agents, saved characters, devices, notifications, likes, follows, comments | | deleted |
 | Connectors | | provider tokens revoked, rows deleted |
 | Sign in with Apple (`apple_login_private`: the bound Apple account, its encrypted refresh tokens) | | authorization revoked with Apple, then deleted with the auth user |
 | Wallets, ledger, cost events, usage, budgets, billing prefs, payment profile | | deleted (payment records stay with Stripe) |
