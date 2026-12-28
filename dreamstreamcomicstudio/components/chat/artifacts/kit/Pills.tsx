@@ -26,7 +26,7 @@ export const TrendPill: React.FC<{
   const hasPercent = typeof changePercent === 'number';
   return (
     <span
-      className={`inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2 py-0.5 font-semibold tabular-nums ${size === 'sm' ? 'text-[11px] leading-4' : 'text-xs'}`}
+      className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 font-semibold tabular-nums ${size === 'sm' ? 'text-[11px] leading-4' : 'text-xs'}`}
       style={{ color, backgroundColor: withAlpha(color, 0.1) }}
     >
       <Icon aria-hidden="true" className={size === 'sm' ? 'size-3' : 'size-3.5'} />
