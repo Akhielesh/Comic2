@@ -595,6 +595,14 @@ const LISTEN_FIRST_BUTTON = cx(
 const REPLY_QUIET =
   'transition-opacity duration-[var(--ds-motion-medium)] ease-[var(--ds-ease)] motion-reduce:transition-none can-hover:opacity-0 can-hover:group-hover/reply:opacity-100 can-hover:group-focus-within/reply:opacity-100';
 
+/**
+ * What "Your book" already does: it shows the pages, and once everything is drawn its one button is Read it. The reply
+ * under it offers neither again.
+ */
+const onBookCard = (step: NextStep, doc: ComicDoc | null | undefined): boolean =>
+  (step.client?.type === 'open_tab' && step.client.tab === 'pages') ||
+  ((step.client?.type === 'open_reader' && !step.client.readAloud) || (step.client?.type === 'open_tab' && step.client.tab === 'read')) && !!doc && doc.pages.length > 0 && [...doc.pages, doc.cover].every((p) => p.render.status === 'ready');
+
 /** The next steps a translation card already carries as its own buttons (Review, Publish): never said twice. */
 const onTranslationCard = (step: NextStep): boolean => step.client?.type === 'open_share' || (step.client?.type === 'open_tab' && step.client.tab === 'languages');
 
@@ -627,7 +635,9 @@ export const AssistantMessage: React.FC<AssistantMessageProps> = ({ msg, draft, 
     ? chipPolicy(
         voiceChips(chipsFor(msg, studio.doc, { fallback: true }), sv.voice, studio.doc, (c) => c.step, (step) => ({ step })).filter((c) => canReadAloud || !isReadToMeStep(c.step)),
         { voice: sv.voice, cards: liveCards, doc: studio.doc, stepOf: (c) => c.step }
-      ).filter((c) => !(liveCards.some((card) => card.type === 'translation') && onTranslationCard(c.step)))
+      )
+        .filter((c) => !(liveCards.some((card) => card.type === 'translation') && onTranslationCard(c.step)))
+        .filter((c) => !(liveCards.some((card) => card.type === 'breakdown') && onBookCard(c.step, studio.doc)))
     : [];
   // A reply that only asked something the chat has moved past, with no words of its own, leaves nothing behind.
   if (assistantRowEmpty(msg, { draft, streaming, settles, showSuggestions, doc: studio.doc })) return null;

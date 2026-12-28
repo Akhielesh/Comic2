@@ -43,6 +43,40 @@ describe('clampSheetX / placeSheet (pure)', () => {
   });
 });
 
+describe('a menu opened from inside the message box', () => {
+  it('stays clear of the box, so it never covers the words being written', () => {
+    const at = (top: number, bottom: number, left = 380, right = 416) => ({ left, right, top, bottom, width: right - left, height: bottom - top, x: left, y: top, toJSON: () => ({}) }) as DOMRect;
+    const Probe: React.FC = () => {
+      const box = useRef<HTMLDivElement>(null);
+      const plus = useRef<HTMLButtonElement>(null);
+      const [open, setOpen] = useState(false);
+      return (
+        <div ref={box} data-box>
+          <button ref={plus} type="button" onClick={() => setOpen(true)}>
+            Add
+          </button>
+          <PopSheet open={open} onClose={() => undefined} label="Add to your message" anchorRef={plus} clearOfRef={box} placement="above" align="start" strategy="fixed">
+            <p>rows</p>
+          </PopSheet>
+        </div>
+      );
+    };
+    const spy = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      return this.hasAttribute('data-box') ? at(640, 740, 360, 1000) : at(700, 736);
+    });
+    try {
+      render(<Probe />);
+      fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+      const sheet = screen.getByRole('dialog', { name: 'Add to your message' });
+      const height = 240; // PopSheet's own guess where nothing is laid out
+      expect(parseFloat(sheet.style.top) + height).toBeLessThanOrEqual(640);
+      expect(parseFloat(sheet.style.left)).toBe(380); // still in line with the button that opened it
+    } finally {
+      spy.mockRestore();
+    }
+  });
+});
+
 describe('dual-screen devices: a popover stays on the screen of its anchor (sheets-span-the-fold)', () => {
   const SEGS = [
     { left: 0, right: 441 },

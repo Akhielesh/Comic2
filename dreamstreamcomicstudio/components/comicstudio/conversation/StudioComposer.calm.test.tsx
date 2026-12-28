@@ -1,5 +1,5 @@
 // The calmer composer for the young and simple voices (KID-3, docs/features/simple-creation.md § The right book): no
-// quality chip, the mic first among the tools, and the book's shape one row of + away ("Book shape", which opens the
+// quality chip, the same +, mic, Send as everyone, and the book's shape one row of + away ("Book shape", which opens the
 // Format panel as Shape tiles). Quality stays reachable from 1024 px, where its chip is its only home: a row of +.
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -57,14 +57,14 @@ const qualityChip = () => document.querySelector('[data-action="quality"]');
 const CALM_PLUS = 'Add images, a script or research, or change the book shape and style';
 
 describe('StudioComposer — the calm voices', () => {
-  it('a simple voice on a desktop: no quality chip, the mic before +, and Book shape and Quality in +', async () => {
+  it('a simple voice on a desktop: no quality chip, the mic right after +, and Book shape and Quality in +', async () => {
     const studio = makeFakeStudio({ doc: simpleDoc(), caps: SIMPLE });
     renderAt(DESKTOP, studio);
     expect(qualityChip()).toBeNull();
-    // The mic first among the tools, in the DOM (Tab follows what you see).
     const buttons = within(tools()).getAllByRole('button');
     const plus = screen.getByRole('button', { name: CALM_PLUS });
-    expect(buttons.indexOf(screen.getByTestId('mic'))).toBeLessThan(buttons.indexOf(plus));
+    // The order never flips with the voice: a tool stays where the hand left it.
+    expect(buttons.indexOf(screen.getByTestId('mic'))).toBeGreaterThan(buttons.indexOf(plus));
     expect(plus).toHaveAttribute('aria-haspopup', 'menu');
 
     fireEvent.click(plus);
@@ -80,12 +80,12 @@ describe('StudioComposer — the calm voices', () => {
     expect(within(panel).getByRole('radiogroup', { name: 'Kind' })).toBeInTheDocument();
   });
 
-  it('a young creator on a phone: no quality chip, the mic first, Book shape in + (no Quality row: the header has it)', () => {
+  it('a young creator on a phone: no quality chip, + then the mic, Book shape in + (no Quality row: the header has it)', () => {
     const studio = makeFakeStudio({ caps: YOUNG });
     renderAt(PHONE, studio);
     expect(qualityChip()).toBeNull();
     const buttons = within(tools()).getAllByRole('button');
-    expect(buttons[0]).toBe(screen.getByTestId('mic'));
+    expect(buttons.slice(0, 2)).toEqual([screen.getByRole('button', { name: CALM_PLUS }), screen.getByTestId('mic')]);
     fireEvent.click(screen.getByRole('button', { name: CALM_PLUS }));
     const options = within(screen.getByRole('menu', { name: 'Add to your message' })).getByRole('group', { name: 'Comic options' });
     expect(within(options).getByRole('menuitem', { name: /^Book shape/ })).toBeInTheDocument();

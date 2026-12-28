@@ -379,7 +379,7 @@ describe('actions and money', () => {
     doc.pages.push({ ...doc.pages[0], id: 'pg_4', n: 4, panels: [], render: { status: 'none', history: [] } });
     renderCard(bd(), makeFakeStudio({ doc }));
     expect(screen.queryByRole('button', { name: /Approve|Draw|Read it/ })).toBeNull();
-    expect(screen.getByText('Page 4 has no panels yet — add panels (free) before it can be drawn.')).toBeInTheDocument();
+    expect(screen.getByText('Page 4 has no panels yet. Add panels (free) before it can be drawn.')).toBeInTheDocument();
   });
 
   it('all pages drawn: Make the cover, then Read it', async () => {
@@ -514,7 +514,7 @@ describe('views', () => {
   it('flags missing references in the detail row with a free shortcut to add one', () => {
     renderCard(bd());
     const details = screen.getByRole('region', { name: 'Page 1 details' });
-    expect(details).toHaveTextContent('ARJUN has no reference — may vary between pages');
+    expect(details).toHaveTextContent('ARJUN has no reference picture and may vary between pages');
     let composed: unknown = null;
     const onCompose = (e: Event) => (composed = (e as CustomEvent).detail);
     window.addEventListener(COMPOSE_EVENT, onCompose);
@@ -684,11 +684,11 @@ describe('plan fit: marks on the planned pages', () => {
     fireEvent.click(tileOf(/^Page 2,/));
     const rows = rowsNow();
     expect(rows[0]).toHaveTextContent(`Fits (5 of ${s.panels[0].budget} words)`);
-    expect(rows[1]).toHaveTextContent(`Tight — 36 of ${s.panels[1].budget} words`);
-    expect(rows[2]).toHaveTextContent(`Too full — 60 words, fits about ${s.panels[2].budget}`);
+    expect(rows[1]).toHaveTextContent(`Tight (36 of ${s.panels[1].budget} words)`);
+    expect(rows[2]).toHaveTextContent(`Too full (60 words, fits about ${s.panels[2].budget})`);
     expect(fitWords('fits', 18, 32, { noun: 'word' })).toBe('Fits (18 of 32 words)');
-    expect(fitWords('tight', 30, 32, { noun: 'word' })).toBe('Tight — 30 of 32 words');
-    expect(fitWords('overfull', 29, 11, { noun: 'word' })).toBe('Too full — 29 words, fits about 11');
+    expect(fitWords('tight', 30, 32, { noun: 'word' })).toBe('Tight (30 of 32 words)');
+    expect(fitWords('overfull', 29, 11, { noun: 'word' })).toBe('Too full (29 words, fits about 11)');
   });
 });
 
@@ -797,11 +797,11 @@ describe('plan fit: held-back pages (PD-1)', () => {
     expect(held.heldBackIds).toEqual(['pg_2']);
     expect(held.usd).toBeLessThan(all.usd);
     const approve = screen.getByRole('button', { name: `Approve & render all · ≈${formatUsd(held.usd)}` });
-    expect(screen.getByText(/Page 2 is held back — a panel has more words than it can hold, so it isn’t in this price\./)).toBeInTheDocument();
+    expect(screen.getByText(/Page 2 is held back: a panel has more words than it can hold, so it isn’t in this price\./)).toBeInTheDocument();
     // the held-back page is the one shown, with the plan §6 sentence and the worst panel in words
     const group = screen.getByRole('group', { name: 'Page 2 is held back' });
     expect(group).toHaveTextContent('Page 2 isn’t drawn yet: panels 5 and 6 have more words than they can hold. Fix it free, or draw it anyway.');
-    expect(group).toHaveTextContent('Panel 6: Too full — 29 words, fits about 9');
+    expect(group).toHaveTextContent('Panel 6: Too full (29 words, fits about 9)');
     // free fixes first, then Draw anyway
     const names = within(fixesOf()).getAllByRole('button').map((b) => b.textContent);
     expect(names).toEqual(['Use the layout that fitsFree', 'Move or cut a lineFree', 'Split the page…', 'Shorten it…', expect.stringMatching(/^Draw anywayadds ≈\$/)]);
@@ -1079,7 +1079,7 @@ describe('plan fit: the cost view and the work per render', () => {
     // the card never calls the book drawn while page 2 is not: it names the held-back page and the free fix
     expect(screen.getByTestId('breakdown-held-back')).toHaveTextContent('1 page held back');
     expect(screen.queryByText(/all drawn/)).toBeNull();
-    expect(screen.getByText(/Page 2 is held back — a panel has more words than it can hold, so it isn’t in this price\. Fix it free, or draw it anyway\./)).toBeInTheDocument();
+    expect(screen.getByText(/Page 2 is held back: a panel has more words than it can hold, so it isn’t in this price\. Fix it free, or draw it anyway\./)).toBeInTheDocument();
     expect(screen.queryByText(/^Every page is drawn/)).toBeNull();
     // the cost view's "To draw now" row (insights owner, wave note): not "drawn and up to date"
     const row = screen.getByText('To draw now').parentElement!.parentElement!;

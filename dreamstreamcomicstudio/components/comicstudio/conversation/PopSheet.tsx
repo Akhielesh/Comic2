@@ -246,6 +246,11 @@ export interface PopSheetProps {
   /** 'absolute' (default): relative to the positioned parent. 'fixed': portalled, viewport-clamped (needs anchorRef). */
   strategy?: 'absolute' | 'fixed';
   /**
+   * 'fixed' only: an element the sheet stays clear of as well, above or below. The message box: a menu opened from a
+   * button inside it never covers the words being written.
+   */
+  clearOfRef?: React.RefObject<HTMLElement | null>;
+  /**
    * 'fixed' only: the viewport's side-by-side segments (a dual-screen device). The sheet stays on the
    * screen that holds its anchor instead of straddling the fold.
    */
@@ -265,6 +270,7 @@ export const PopSheet: React.FC<PopSheetProps> = ({
   className,
   children,
   strategy = 'absolute',
+  clearOfRef,
   segments
 }) => {
   const ref = useRef<HTMLDivElement>(null);
@@ -286,7 +292,9 @@ export const PopSheet: React.FC<PopSheetProps> = ({
       const vv = window.visualViewport;
       const viewport = { width: vv?.width || window.innerWidth, height: vv?.height || window.innerHeight };
       const bounds = segmentBoundsFor(r, segRef.current);
-      const next = placeSheet(r, { width: el.offsetWidth || 320, height: el.scrollHeight || el.offsetHeight || 240 }, viewport, placement, align, 8, SHEET_GUTTER, bounds);
+      const clear = clearOfRef?.current?.getBoundingClientRect();
+      const from = clear ? { left: r.left, right: r.right, top: Math.min(r.top, clear.top), bottom: Math.max(r.bottom, clear.bottom) } : r;
+      const next = placeSheet(from, { width: el.offsetWidth || 320, height: el.scrollHeight || el.offsetHeight || 240 }, viewport, placement, align, 8, SHEET_GUTTER, bounds);
       setPos((cur) =>
         cur && cur.left === next.left && cur.top === next.top && cur.maxHeight === next.maxHeight && cur.width === next.width && cur.maxWidth === next.maxWidth ? cur : next
       );
@@ -295,12 +303,16 @@ export const PopSheet: React.FC<PopSheetProps> = ({
     window.addEventListener('resize', place);
     window.addEventListener('scroll', place, true);
     window.visualViewport?.addEventListener('resize', place);
+    // What is inside can load or grow after the sheet opened (search results): it grows away from its anchor, not over it.
+    const grows = typeof ResizeObserver !== 'undefined' && ref.current ? new ResizeObserver(place) : null;
+    if (grows && ref.current) for (const child of [ref.current, ...ref.current.children]) grows.observe(child);
     return () => {
+      grows?.disconnect();
       window.removeEventListener('resize', place);
       window.removeEventListener('scroll', place, true);
       window.visualViewport?.removeEventListener('resize', place);
     };
-  }, [open, fixed, anchorRef, placement, align, segKey]);
+  }, [open, fixed, anchorRef, clearOfRef, placement, align, segKey]);
 
   if (!open) return null;
 

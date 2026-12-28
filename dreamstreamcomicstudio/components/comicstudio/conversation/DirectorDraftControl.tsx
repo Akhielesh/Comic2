@@ -38,9 +38,11 @@ interface SheetProps extends Props {
   anchorRef: React.RefObject<HTMLElement | null>;
   placement?: 'above' | 'below';
   presentation?: AdaptiveSheetProps['presentation'];
+  /** Kept in view while the sheet is open: the message box. */
+  clearOfRef?: AdaptiveSheetProps['clearOfRef'];
 }
 
-export function DraftingSheet({ studio, readComposerDraft, open, onClose, anchorRef, placement = 'below', presentation }: SheetProps) {
+export function DraftingSheet({ studio, readComposerDraft, open, onClose, anchorRef, placement = 'below', presentation, clearOfRef }: SheetProps) {
   const [idea, setIdea] = useState<string | null>(null);
   const [request, setRequest] = useState<'start' | 'takeover' | null>(null);
   const [problem, setProblem] = useState('');
@@ -101,7 +103,7 @@ export function DraftingSheet({ studio, readComposerDraft, open, onClose, anchor
   };
 
   return (
-    <AdaptiveSheet open={open} onClose={onClose} anchorRef={anchorRef} label="Drafting mode" title="Drafting mode" placement={placement} align="start" presentation={presentation} className="w-[min(25rem,calc(100vw-24px))]">
+    <AdaptiveSheet open={open} onClose={onClose} anchorRef={anchorRef} label="Drafting mode" title="Drafting mode" placement={placement} align="start" presentation={presentation} clearOfRef={clearOfRef} className="w-[min(25rem,calc(100vw-24px))]">
       <div className="space-y-3 p-4 text-[14px] leading-relaxed text-[var(--ds-ink)]">
         <h3 className="text-base font-semibold">{planning ? 'The Director is planning' : directorLed ? 'Your Director draft' : 'Draft with the Director'}</h3>
         {canStart && doc.handmade ? <>

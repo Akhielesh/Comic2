@@ -1666,8 +1666,7 @@ export const StudioComposer: React.FC<StudioComposerProps> = ({ studio, apiRef, 
     </button>
   );
 
-  // The mic. The calm voices get it first among the tools (talking is how many of them start); everyone else after +.
-  // Moved in the DOM, never by CSS order: Tab follows what you see.
+  // The mic, always right after +: the order never changes with the voice, which the studio reads from how you write.
   const mic = voiceOk ? (
     <DictationButton
       shape="round"
@@ -1729,6 +1728,7 @@ export const StudioComposer: React.FC<StudioComposerProps> = ({ studio, apiRef, 
         label="Add to your message"
         title="Add to your message"
         anchorRef={plusRef}
+        clearOfRef={composerBoxRef}
         placement="above"
         align="start"
         presentation={inSheet ? 'bottom' : 'auto'}
@@ -1782,7 +1782,7 @@ export const StudioComposer: React.FC<StudioComposerProps> = ({ studio, apiRef, 
         </div>
       </AdaptiveSheet>
 
-      {doc && <DraftingSheet studio={studio} open={draftingOpen} onClose={() => setDraftingOpen(false)} anchorRef={plusRef} placement="above" presentation={inSheet ? 'bottom' : 'auto'} readComposerDraft={() => textareaRef.current?.value ?? ''} />}
+      {doc && <DraftingSheet studio={studio} open={draftingOpen} onClose={() => setDraftingOpen(false)} anchorRef={plusRef} clearOfRef={composerBoxRef} placement="above" presentation={inSheet ? 'bottom' : 'auto'} readComposerDraft={() => textareaRef.current?.value ?? ''} />}
 
       {doc && styleSamplesOn(studio.caps) && (
         <SourceSheet open={sourceOpen} onClose={() => setSourceOpen(false)} studio={studio} anchorRef={plusRef} onPickFiles={() => pickPhotos('library')} />
@@ -1795,6 +1795,7 @@ export const StudioComposer: React.FC<StudioComposerProps> = ({ studio, apiRef, 
           label="From a chat"
           title="From a chat"
           anchorRef={plusRef}
+          clearOfRef={composerBoxRef}
           placement="above"
           align="start"
           presentation={inSheet ? 'bottom' : 'auto'}
@@ -1820,6 +1821,7 @@ export const StudioComposer: React.FC<StudioComposerProps> = ({ studio, apiRef, 
           label="Research for your comic"
           title="Research for your comic"
           anchorRef={plusRef}
+          clearOfRef={composerBoxRef}
           placement="above"
           align="start"
           presentation={inSheet ? 'bottom' : 'auto'}
@@ -1837,6 +1839,7 @@ export const StudioComposer: React.FC<StudioComposerProps> = ({ studio, apiRef, 
         label="Saved images"
         title="Saved images"
         anchorRef={plusRef}
+        clearOfRef={composerBoxRef}
         placement="above"
         align="start"
         presentation={inSheet ? 'bottom' : 'auto'}
@@ -2137,7 +2140,6 @@ export const StudioComposer: React.FC<StudioComposerProps> = ({ studio, apiRef, 
             />
             <input ref={scriptInputRef} type="file" accept={SCRIPT_ACCEPT} hidden onChange={(e) => e.target.files && void addFiles(e.target.files)} data-testid="composer-script-input" />
             <div data-composer-tools className="flex shrink-0 items-center gap-1">
-              {calm && mic}
               <button
                 ref={plusRef}
                 type="button"
@@ -2151,7 +2153,7 @@ export const StudioComposer: React.FC<StudioComposerProps> = ({ studio, apiRef, 
               >
                 <Plus className={calm ? 'h-[22px] w-[22px]' : 'h-5 w-5'} aria-hidden />
               </button>
-              {!calm && mic}
+              {mic}
             </div>
             {/* Never shrinks: Send is always whole on screen, and the quality chip's words give way first. */}
             <div data-composer-actions className="ml-auto flex min-w-0 max-w-full items-center gap-1.5">

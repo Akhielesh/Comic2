@@ -413,11 +413,13 @@ describe('TranslationCard', () => {
     expect(screen.getByRole('region', { name: 'Translated into 1 of 2 languages' })).toBeInTheDocument();
     expect(states()).toEqual([expect.stringMatching(/^Hindi.*Not started$/), expect.stringMatching(/^Telugu.*Ready$/)]);
     expect(screen.queryByRole('progressbar')).toBeNull();
-    expect(screen.queryByText(/\d+ of \d+ lines/)).toBeNull();
+    expect(screen.queryByText(/all \d+ lines/)).toBeNull();
     expect(screen.queryByRole('button', { name: 'Publish…' })).toBeNull(); // Hindi isn't ready
     fireEvent.click(screen.getByRole('button', { name: 'Details' }));
     const total = allLines(withTelugu()).length;
-    expect(screen.getByText(new RegExp(`^${total} of ${total} lines`))).toBeInTheDocument();
+    // Only a language with something to tell gets a line; the whole ones share a sentence.
+    expect(screen.getByText(`Telugu has all ${total} lines.`)).toBeInTheDocument();
+    expect(screen.getByText('Not added yet.')).toBeInTheDocument();
   });
 
   it('every language ready: the one action is Publish', () => {

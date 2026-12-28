@@ -243,7 +243,7 @@ load, and wait in the book's own colours (`breakdown/bookTint.ts` sets `--ds-art
 ### The composer is one row (fx-composer)
 The box, then one row at every width and on every device: **+**, the **mic**, then **Send** (Stop, or Stop and Queue,
 while the Director works). All of them are round and the same size: 36 px, 44 on touch, 44 everywhere for the young and
-simple voices, who get the mic first.
+simple voices. Their order is the same in every voice, and nothing opened from them covers the words in the box.
 - **+ holds everything else** and always opens: Photo library, Saved images, Take a photo (touch), Script or document,
   From a chat, Research for your comic; then the comic's own options, Format ("Book shape" for the calm voices), Art
   style, Drafting, each with its current value; then Voice typing and "Send when I tap Done". Its name says so.

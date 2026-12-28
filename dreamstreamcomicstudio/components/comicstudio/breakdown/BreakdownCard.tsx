@@ -33,7 +33,7 @@
 // Trends tabs — inline for Pro, "More details" for Easy — and the lock line).
 //
 // Plan fit (plan §4.1, §6; decision PD-1). A planned panel whose words are tight or too full is marked on its page
-// (amber ring, red diamond) and its row says it in words ("Tight — 30 of 32 words"); Pro also reads the ones that fit
+// (amber ring, red diamond) and its row says it in words ("Tight: 30 of 32 words"); Pro also reads the ones that fit
 // on a page still to be drawn. A page "Render all"
 // would draw with a panel too full for its words is HELD BACK: its tile is outlined in red, it is left out of the
 // quote and of the run (the server's gate does the same, jobs.ts planCheckGate), and its detail row lists the free
@@ -223,11 +223,11 @@ const TEXT_BTN = cx('inline-flex items-center gap-1 rounded text-[12px] font-med
  */
 export const paidAmount: (cost: CostFormat, usd: number, byok: boolean) => string = noticePrice;
 
-/** "Fits (18 of 32 words)" · "Tight — 30 of 32 words" · "Too full — 29 words, fits about 11" (plan §6 exact copy). */
+/** "Fits (18 of 32 words)" · "Tight: 30 of 32 words" · "Too full: 29 words, fits about 11" (plan §6 exact copy). */
 export const fitWords = (dot: FitDot, words: number, budget: number, unit: Pick<TextUnit, 'noun'>): string => {
   const u = unit as TextUnit;
-  if (dot === 'overfull') return `Too full — ${unitCount(words, u)}, fits about ${budget}`;
-  if (dot === 'tight') return `Tight — ${words} of ${unitCount(budget, u)}`;
+  if (dot === 'overfull') return `Too full (${unitCount(words, u)}, fits about ${budget})`;
+  if (dot === 'tight') return `Tight (${words} of ${unitCount(budget, u)})`;
   return `Fits (${words} of ${unitCount(budget, u)})`;
 };
 
@@ -632,7 +632,7 @@ export const BreakdownCard: React.FC<BreakdownCardProps> = ({ card, studio, comp
   if (!doc.pages.length) {
     return (
       <CardShell title={title} icon={icon} aria-label="Page breakdown" className="min-w-0 max-w-full">
-        <p className="text-[13px] text-[var(--ds-muted)]">There are no pages yet. Tell me about the story and I’ll plan them — you’ll see every page here before anything is drawn.</p>
+        <p className="text-[13px] text-[var(--ds-muted)]">There are no pages yet. Tell me about the story and I’ll plan them. You’ll see every page here before anything is drawn.</p>
         {!inGate && (
           <div className="mt-3">
             {doc.handmade?.text?.confirmedAt ? (
@@ -745,7 +745,7 @@ export const BreakdownCard: React.FC<BreakdownCardProps> = ({ card, studio, comp
         onScroll={measureStrip}
         ref={stripRef}
         className={cx(
-          '-mx-1 flex min-w-0 snap-x gap-1 overflow-x-auto overscroll-x-contain px-1 pb-1 pt-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden',
+          '-mx-2.5 flex min-w-0 snap-x scroll-px-1 gap-1 overflow-x-auto overscroll-x-contain px-1 pb-1 pt-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden',
           edgeFadeMask(stripClip)
         )}
       >
@@ -921,20 +921,20 @@ export const BreakdownCard: React.FC<BreakdownCardProps> = ({ card, studio, comp
   const heldNote = !heldNs.length
     ? ''
     : heldNs.length === 1
-      ? `Page ${heldNs[0]} is held back — a panel has more words than it can hold, so it isn’t in this price. Fix it free, or draw it anyway.`
-      : `Pages ${listNumbers(heldNs)} are held back — panels with more words than they can hold, so they aren’t in this price. Fix them free, or draw them anyway.`;
+      ? `Page ${heldNs[0]} is held back: a panel has more words than it can hold, so it isn’t in this price. Fix it free, or draw it anyway.`
+      : `Pages ${listNumbers(heldNs)} are held back: their panels have more words than they can hold, so they aren’t in this price. Fix them free, or draw them anyway.`;
   const baseNote = inGate
     ? null
     : quote.nothing && !allDrawn && drawing === 0 && noPanels.length
-      ? `${noPanels.length === 1 ? `Page ${noPanels[0]} has` : `Pages ${noPanels.join(', ')} have`} no panels yet — add panels (free) before ${noPanels.length === 1 ? 'it' : 'they'} can be drawn.`
+      ? `${noPanels.length === 1 ? `Page ${noPanels[0]} has` : `Pages ${noPanels.join(', ')} have`} no panels yet. Add panels (free) before ${noPanels.length === 1 ? 'it' : 'they'} can be drawn.`
       : drawing > 0
-      ? `Drawing ${plural(drawing, 'page')} — they appear here as they finish.`
+      ? `Drawing ${plural(drawing, 'page')}. They appear here as they finish.`
       : allDrawn
         ? coverNeeds && !coverBusy
           ? book.cover.status === 'stale'
-            ? 'Every page is drawn. The cover is out of date — the title, style or cast changed since it was drawn.'
+            ? 'Every page is drawn. The cover is out of date: the title, style or cast changed since it was drawn.'
             : 'Every page is drawn. The cover is the last step.'
-          : 'Every page is drawn. Ask for changes any time — only what you change is redrawn.'
+          : 'Every page is drawn. Ask for changes any time. Only what you change is redrawn.'
         : !quote.nothing
           ? `${approved ? '' : 'Nothing is drawn until you approve. '}${quote.model} · ${plural(quote.imageCount, 'image')}${byok ? ' · your own key' : ''}.`
           : null;
@@ -950,7 +950,7 @@ export const BreakdownCard: React.FC<BreakdownCardProps> = ({ card, studio, comp
     <CardShell title={title} icon={icon} right={controls} aria-label="Page breakdown" className="min-w-0 max-w-full">
       {meta}
       {scope.gone && (
-        <p className="mb-2 text-[12px] text-[var(--ds-muted)]">The pages this card showed are no longer in the book — here is the whole book.</p>
+        <p className="mb-2 text-[12px] text-[var(--ds-muted)]">The pages this card showed are no longer in the book. Here is the whole book.</p>
       )}
       {strip}
       {doc.pages.length > 10 && !subset && <StoryMap doc={doc} onPage={id => select(id, true)} />}
@@ -975,8 +975,8 @@ export const BreakdownCard: React.FC<BreakdownCardProps> = ({ card, studio, comp
         />
       )}
       {detail}
-      {(primary || (!inGate && pro) || readPlan) && (
-        <div className="mt-3 flex min-w-0 flex-wrap items-center gap-2">
+      {(primary || (!inGate && pro) || readPlan || note) && (
+        <div className="mt-4 flex min-w-0 flex-wrap items-center gap-2">
           {primary}
           {readPlan && (
             <GhostButton
@@ -999,9 +999,10 @@ export const BreakdownCard: React.FC<BreakdownCardProps> = ({ card, studio, comp
               Open in board
             </GhostButton>
           )}
+          {/* Beside the buttons where there is room for a line of it, under them otherwise. */}
+          {note && <p className={cx('min-w-0 flex-[1_1_16rem] text-[12px] leading-5', WRAP_TEXT, drawing > 0 || heldNs.length > 0 ? 'text-[var(--ds-ink)]' : 'text-[var(--ds-muted)]')}>{note}</p>}
         </div>
       )}
-      {note && <p className={cx('mt-2 break-words text-[11.5px]', drawing > 0 || heldNs.length > 0 ? 'text-[var(--ds-ink)]' : 'text-[var(--ds-muted)]')}>{note}</p>}
       {moments && (
         <p className="mt-1 flex min-w-0 flex-wrap items-center gap-x-1 text-[11.5px] text-[var(--ds-muted)]" data-testid="breakdown-moments">
           <span>Want more moments?</span>{' '}
@@ -1055,8 +1056,8 @@ const DetailToggle: React.FC<{ open: boolean; onToggle(): void; controls: string
  */
 const Spread: React.FC<{ label: string; picture: React.ReactNode; children: React.ReactNode }> = ({ label, picture, children }) => (
   <section aria-label={label} className="mt-3 min-w-0 [container-type:inline-size]">
-    <div className="grid min-w-0 gap-4 [@container(min-width:34rem)]:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] [@container(min-width:34rem)]:gap-6">
-      <div className="mx-auto w-full max-w-[18rem] [@container(min-width:34rem)]:max-w-[24rem]">{picture}</div>
+    <div className="grid min-w-0 gap-4 [@container(min-width:34rem)]:grid-cols-[min(21rem,40%)_minmax(0,1fr)] [@container(min-width:34rem)]:gap-6">
+      <div className="mx-auto w-full max-w-[21rem] [@container(min-width:34rem)]:max-w-none">{picture}</div>
       <div className="min-w-0">{children}</div>
     </div>
   </section>
@@ -1170,7 +1171,7 @@ const PageDetail: React.FC<{
           {missing.length > 0 && (
             <>
               <Chip icon={<TriangleAlert className="h-3 w-3" aria-hidden />}>
-                {listNames(missing.map((c) => c.name.toUpperCase()))} {missing.length === 1 ? 'has' : 'have'} no reference — may vary between pages
+                {listNames(missing.map((c) => c.name.toUpperCase()))} {missing.length === 1 ? 'has' : 'have'} no reference picture and may vary between pages
               </Chip>
               {/* Its own control beside the chip: a real 44 px target on touch (an inline 16 px link inside
                   the chip overlapped the rows around it — P1-QA breakdown-inline-links). */}
@@ -1186,7 +1187,7 @@ const PageDetail: React.FC<{
           {s.status === 'stale' && <Chip icon={<RotateCcw className="h-3 w-3" aria-hidden />}>The script changed since this was drawn</Chip>}
           {mismatch && (
             <Chip icon={<RectangleHorizontal className="h-3 w-3" aria-hidden />}>
-              Came back {mismatch.got}, the book is {mismatch.want} — fitting it is free in the board
+              Came back {mismatch.got}, the book is {mismatch.want}. Fitting it is free in the board
             </Chip>
           )}
           {lowQc && (

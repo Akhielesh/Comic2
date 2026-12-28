@@ -45,7 +45,8 @@ const bookOf = (show: StudioConversationShow): ComicDoc => {
   const base = makeQaDoc('chat-14');
   const doc: ComicDoc = {
     ...base,
-    style: { ...base.style, palette: ['#1f2a44', '#c8553d', '#e0a458', '#3d6b7d', '#5b4b8a'] },
+    // Nothing else is at work: the fixture's half-drawn look sample would read as a picture still on its way.
+    style: { ...base.style, options: [], palette: ['#1f2a44', '#c8553d', '#e0a458', '#3d6b7d', '#5b4b8a'] },
     pages: base.pages.map((p, i) => ({
       ...p,
       summary: SUMMARIES[i % SUMMARIES.length],

@@ -49,12 +49,14 @@ export const editionState = (s: Summary, working: boolean): { text: string; tone
   return { text: s.r.publishable ? 'Ready' : 'Translated', tone: 'ready' };
 };
 
-/** What Details says about one language: every line accounted for, what the review changed, and where to look. */
+const everyLine = (s: Summary): boolean => s.exists && s.p.done === s.p.total;
+
+/** What Details says about one language beyond "every line is there": missing lines, what the review changed, where to look. */
 const detailOf = (doc: ComicDoc, lang: string, s: Summary): string => {
   if (!s.exists) return 'Not added yet.';
   const corrected = Object.values(i18nOf(doc).editions[lang]?.lines ?? {}).filter((t) => t.issue?.note?.startsWith(AUTO_CORRECTED_NOTE)).length;
   const issues = lineIssues(s).map((i) => (i.where ? `${i.text.replace(/\.$/, '')} (${i.where}).` : i.text));
-  return [`${s.p.done} of ${plural(s.p.total, 'line')}.`, corrected ? `${plural(corrected, 'line')} corrected by the review.` : '', ...issues].filter(Boolean).join(' ');
+  return [everyLine(s) ? '' : `${s.p.done} of ${plural(s.p.total, 'line')}.`, corrected ? `${plural(corrected, 'line')} corrected by the review.` : '', ...issues].filter(Boolean).join(' ');
 };
 
 export const TranslationCard: React.FC<CardProps<TranslationCardData>> = ({ card, studio }) => {
@@ -65,7 +67,7 @@ export const TranslationCard: React.FC<CardProps<TranslationCardData>> = ({ card
   const langs = (card.languages || []).filter((l) => languageSpec(l));
   if (!langs.length) return null;
   const summaries = langs.map((lang) => ({ lang, s: editionSummary(doc, lang) }));
-  const working = studio.busy && summaries.some(({ s }) => s.exists && s.p.done < s.p.total);
+  const working = studio.busy && summaries.some(({ s }) => s.p.done < s.p.total);
   const rows = summaries.map((r) => ({ ...r, state: editionState(r.s, working) }));
   // What needs the person first, in the order the languages were asked for.
   const ordered = [...rows.filter((r) => r.state.tone === 'needs'), ...rows.filter((r) => r.state.tone !== 'needs')];
@@ -86,6 +88,10 @@ export const TranslationCard: React.FC<CardProps<TranslationCardData>> = ({ card
           ? `Translated into ${translated} of ${count} languages`
           : `${count} translations`;
   // The review opens at the first line that needs a look; a language with only missing lines opens the Languages tab.
+  // Details names only the languages with something to tell; the rest are one sentence.
+  const told = ordered.map((r) => ({ ...r, detail: detailOf(doc, r.lang, r.s) })).filter((r) => r.detail);
+  const whole = rows.filter((r) => everyLine(r.s));
+  const wholeNote = whole.length ? `${whole.length === count ? (count === 1 ? 'It has' : 'Every language has') : whole.length === 1 ? `${languageName(whole[0].lang)} has` : `${whole.length} languages have`} all ${plural(whole[0].s.p.total, 'line')}.` : '';
   const first = ordered.find((r) => toReview(r.s) > 0);
   const firstRef = first && lineIssues(first.s).find((i) => i.code !== 'missing')?.refs?.[0];
   const openReview = () =>
@@ -148,16 +154,17 @@ export const TranslationCard: React.FC<CardProps<TranslationCardData>> = ({ card
       </div>
       {open && (
         <div id={detailsId} className="mt-3 min-w-0">
-          <dl className="grid min-w-0 gap-y-2 text-[12px] leading-5 [@container(min-width:30rem)]:grid-cols-[auto_minmax(0,1fr)] [@container(min-width:30rem)]:gap-x-6 [@container(min-width:30rem)]:gap-y-1">
-            {ordered.map(({ lang, s }) => (
+          {wholeNote && <p className={cx('text-[12px] leading-5 text-[var(--ds-muted)]', WRAP_TEXT)}>{wholeNote}</p>}
+          {told.length > 0 && <dl className="mt-1 grid min-w-0 gap-y-2 text-[12px] leading-5 [@container(min-width:30rem)]:grid-cols-[auto_minmax(0,1fr)] [@container(min-width:30rem)]:gap-x-6 [@container(min-width:30rem)]:gap-y-1">
+            {told.map(({ lang, detail }) => (
               <React.Fragment key={lang}>
                 <dt className="font-medium text-[var(--ds-ink)]">{languageName(lang)}</dt>
-                <dd className={cx('min-w-0 tabular-nums text-[var(--ds-muted)]', WRAP_TEXT)}>{detailOf(doc, lang, s)}</dd>
+                <dd className={cx('min-w-0 tabular-nums text-[var(--ds-muted)]', WRAP_TEXT)}>{detail}</dd>
               </React.Fragment>
             ))}
-          </dl>
+          </dl>}
           {rows.some((r) => r.s.r.issues.some((i) => i.code === 'cover_in_art')) && (
-            <p className={cx('mt-2 text-[12px] leading-5 text-[var(--ds-muted)]', WRAP_TEXT)}>The cover title is painted in the original language.</p>
+            <p className={cx('mt-1 text-[12px] leading-5 text-[var(--ds-muted)]', WRAP_TEXT)}>The cover title is painted in the original language.</p>
           )}
         </div>
       )}
