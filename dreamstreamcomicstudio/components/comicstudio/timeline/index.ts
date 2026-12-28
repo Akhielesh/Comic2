@@ -4,9 +4,10 @@
 // editor (P2-EDITOR); VersionStack replaces ImageFrame's VersionStrip (P2-BOARD).
 
 import React from 'react';
-import { Images } from 'lucide-react';
+import { BookImage, Images } from 'lucide-react';
 import type { FeatureModule } from '../extensions';
 import { hasMedia } from './bookModel';
+import { CoverTab, coverTabVisible } from '../board/CoverTab';
 import { FinishingCard } from './FinishingCard';
 import { MediaTab } from './MediaTab';
 import { VersionsCard } from './VersionsCard';
@@ -19,6 +20,14 @@ export const feature: FeatureModule = {
     { type: 'finishing', Component: FinishingCard }
   ],
   tabs: [
+    {
+      id: 'cover',
+      label: 'Cover',
+      icon: React.createElement(BookImage, { className: 'h-4 w-4', 'aria-hidden': true }),
+      order: 450,
+      Component: CoverTab,
+      visible: (doc) => coverTabVisible(doc)
+    },
     {
       id: 'media',
       label: 'Assets',
