@@ -167,6 +167,10 @@ the same summary from `comic_docs.listing` instead, a small copy a trigger keeps
   under the header and its banners, before the workspace. **On a phone** it is the first thing in the board's scrolling
   panel (`BoardPane` `lead`; not in Read, where the reader owns the scroll), so it adds no fixed chrome: the
   conversation keeps its room (its activity line already reports drawing), and the row scrolls away with the work.
+- It is the studio's one status row. Where it is one row (from 768 px, not on a dual-screen fold) an open approval stands
+  in it, in place of the status and the next step (the board's own `GateBanner`, so its price, its budget warning and its
+  double-approve guards are the same), and from 1280 px the Pages tab puts its tools there too. The first page then starts
+  at most 112 px from the top at 1440 x 900 (`tests/e2e/studio.layout.spec.ts`).
 - A `nav` named "Comic stages" with an ordered list of five buttons. Ink only: the current stage is the heavier ink
   (`aria-current="step"`), a done stage gets a check (its name ends ", done"), the rest are muted. No hue, spark, wash
   or price.
