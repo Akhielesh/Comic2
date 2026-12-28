@@ -14,8 +14,8 @@ import { plainView, structureCard } from '../../../../../shared/comic/structure/
 import { layoutTakes } from '../../../../../shared/comic/structure/layouts';
 import { STRUCTURE_ITEM, type IdeasCard as IdeasData, type StructureChangeCard as StructureChangeData, type VariationsCard as VariationsData } from '../../../../../shared/comic/structure/card';
 import { ideasCard, ideasFor } from '../../../../../shared/comic/ideas/doctor';
-import { DESIGN_DEMO_ART, DESIGN_DEMO_IMAGES } from '../../../layout/designGalleryDoc';
 import { Demo, useGalleryStudio, type Who } from '../../../style/StyleSamplesGallery';
+import { STRUCTURE_DEMO_ART, STRUCTURE_DEMO_IMAGES } from './demoArt';
 import { IdeasCard } from './IdeasCard';
 import { StructureCard } from './StructureCard';
 import { VariationsCard } from './VariationsCard';
@@ -53,7 +53,7 @@ export const structureGalleryDoc = (counts: readonly number[]): ComicDoc => {
 };
 const withArt = (doc: ComicDoc, id: string): ComicDoc => ({
   ...doc,
-  pages: doc.pages.map((p) => (p.id === id ? ({ ...p, render: { ...emptyRender(), status: 'ready', asset: { path: DESIGN_DEMO_ART, model: 'demo', at: 1 } } } as unknown as Page) : p))
+  pages: doc.pages.map((p) => (p.id === id ? ({ ...p, render: { ...emptyRender(), status: 'ready', asset: { path: STRUCTURE_DEMO_ART, model: 'demo', at: 1 } } } as unknown as Page) : p))
 });
 
 let made = 0;
@@ -99,7 +99,7 @@ const ONE_IDEA = ideasCard('gl_idea', ideasFor(IDEAS_DOC, OPTIONS, 'young')) as 
 const onAct = (doc: ComicDoc, action: StudioAction): ComicDoc =>
   action.type === 'note_quiet' && action.hash ? { ...doc, settings: { ...doc.settings, notes: withSnoozed(doc.settings.notes, action.key, action.hash) } } : doc;
 const useDemo = (doc: ComicDoc, who?: Who) => {
-  const studio = useGalleryStudio(doc, who, onAct, DESIGN_DEMO_IMAGES);
+  const studio = useGalleryStudio(doc, who, onAct, STRUCTURE_DEMO_IMAGES);
   return React.useMemo(() => ({ ...studio, send: async () => 'sent' as const }), [studio]);
 };
 
