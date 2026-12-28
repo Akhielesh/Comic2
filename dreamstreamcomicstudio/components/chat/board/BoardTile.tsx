@@ -31,7 +31,14 @@ const OWN_CONTENT = new Set<string>([AI_CHAT_TILE, PINNED_TILE, EMBED_TILE, GAME
 export const isLiveTile = (tile: Pick<Tile, 'tool'>): boolean => !OWN_CONTENT.has(tile.tool);
 
 export const Card = memo<{ artifact: ChatArtifact; density: TileDensity }>(function Card({ artifact, density }) {
-  return <DensityProvider value={density}>{renderArtifactNode(artifact)}</DensityProvider>;
+  const card = renderArtifactNode(artifact);
+  if (card) return <DensityProvider value={density}>{card}</DensityProvider>;
+  // An empty tile looks broken; say what happened instead.
+  return (
+    <div className={PAD}>
+      <TileNotice title="Nothing to show" text="This kind of card cannot be shown on a board yet." />
+    </div>
+  );
 });
 
 /** Keeps a tile fresh: on first view, and on a return once it is older than its kind goes stale. Never on a clock. */
@@ -134,7 +141,7 @@ const LiveTile: React.FC<BoardTileProps> = ({ tile, size, w, h, cols, sections, 
       <div className={cn('flex min-h-0 flex-1 flex-col transition-opacity duration-[var(--ds-motion-slow)] motion-reduce:transition-none', known.previous && 'opacity-50')}>
         {face ? (
           <button type="button" onClick={() => actions.open(tile.id)} aria-label={`Open ${name}`} className={cn(PAD, 'cursor-pointer text-left', known.failure || known.change ? 'pb-1' : '', FOCUS_RING, 'focus-visible:-outline-offset-2')}>
-            <FaceView face={face} wide={wide} across={cols > 2 && w === cols} tall={h > 1} pulse={known.change ? known.changes : 0} />
+            <FaceView face={face} wide={wide} across={cols > 2 && w === cols} tall={h > 1} snug={!!known.change || !!known.failure} pulse={known.change ? known.changes : 0} />
           </button>
         ) : (
           <CardWindow scroll={size === 'xl'} name={name} onOpen={() => actions.open(tile.id)}>
@@ -145,8 +152,8 @@ const LiveTile: React.FC<BoardTileProps> = ({ tile, size, w, h, cols, sections, 
     );
   } else if (known?.phase === 'failed' && known.failure) {
     const { fix, text } = known.failure;
-    const retry = { label: 'Retry', onClick: () => actions.refresh(tile.id), primary: fix !== 'edit' };
-    const edit = { label: 'Edit', onClick: () => actions.edit(tile.id), primary: fix === 'edit' };
+    const retry = { label: 'Retry', onClick: () => actions.refresh(tile.id) };
+    const edit = { label: 'Edit', onClick: () => actions.edit(tile.id) };
     body = (
       <div className={PAD}>
         <TileNotice tone="alert" title={`Could not load ${name}`} text={text} actions={locked ? [retry] : fix === 'edit' ? [edit, retry] : [retry, edit]} />

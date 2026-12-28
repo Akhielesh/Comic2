@@ -13,7 +13,7 @@ import { getChatMemory, listChatSessions } from '../../../services/chatStorage';
 import { useAuth } from '../../../contexts/AuthContext';
 import { cn } from '../../../lib/utils';
 import { Button, IconButton, PRESENCE_EXIT_MS, announce, prefersReducedMotion, toast } from '../../ds';
-import { CANVAS_BG, CLIP_TEXT, DENSITY, FOCUS_RING, HEADING, MUTED, RADIUS_PANEL, RADIUS_PILL, WASH_HERO, Z } from '../studioDesign';
+import { CANVAS_BG, CLIP_TEXT, DENSITY, FOCUS_RING, HEADING, MUTED, RADIUS_PANEL, RADIUS_PILL, Z } from '../studioDesign';
 import { AddPanel, AddSheet } from './AddSheet';
 import { BoardAgentBar } from './agent/BoardAgentBar';
 import { BoardCanvas, type CanvasHandle } from './BoardCanvas';
@@ -431,7 +431,7 @@ export const BoardView: React.FC<BoardViewProps> = ({ boards, board, onSwitch, s
         <div className="flex h-12 items-center gap-1 px-2 sm:px-3">
           {sidebarControl}
           <div className="flex min-w-0 flex-1 items-center">{board ? <BoardSwitcher boards={boards} current={board} onPick={onSwitch} onNew={() => setPanel({ kind: 'new' })} /> : <span className={cn('px-1.5 text-sm leading-5', HEADING)}>Dashboards</span>}</div>
-          {board && (
+          {shown && (
             <>
               {!locked &&
                 (phone ? (
@@ -444,14 +444,14 @@ export const BoardView: React.FC<BoardViewProps> = ({ boards, board, onSwitch, s
                   </Button>
                 ))}
               <BoardMenu
-                board={board}
-                canRefresh={board.tiles.some(canRefreshTile)}
+                board={shown}
+                canRefresh={shown.tiles.some(canRefreshTile)}
                 onRename={() => setPanel({ kind: 'rename' })}
-                onRefresh={() => readAgain(board.tiles.map((t) => t.id))}
+                onRefresh={() => readAgain(shown.tiles.map((t) => t.id))}
                 onNewSection={() => setPanel({ kind: 'section' })}
-                onLock={(next) => setLocked(board.id, next)}
+                onLock={(next) => setLocked(shown.id, next)}
                 onTidy={(tidy) => change([{ op: 'board', tidy }], 'you', tidy === 'off' ? 'Tidying is off' : tidy === 'auto' ? 'Tidying is automatic' : 'Tidying suggests changes')}
-                onUndo={(entry: HistoryEntry) => undo(board.id, entry.id)}
+                onUndo={(entry: HistoryEntry) => undo(shown.id, entry.id)}
                 onDelete={() => setPanel({ kind: 'delete' })}
               />
             </>
@@ -461,14 +461,13 @@ export const BoardView: React.FC<BoardViewProps> = ({ boards, board, onSwitch, s
 
       {/* The bar for plain words: under the header on a desk, docked above the home indicator on a phone. */}
       <div className={cn('relative order-last shrink-0 pb-[env(safe-area-inset-bottom)] md:order-none md:pb-0', Z.chrome, CANVAS_BG)}>
-        <WithSummaries board={board}>
-          {(summaries) => <BoardAgentBar board={board} summaries={summaries} lastTouchedTileId={touched} onAsk={onAsk} onResult={onCommand} />}
+        <WithSummaries board={shown}>
+          {(summaries) => <BoardAgentBar board={shown} summaries={summaries} lastTouchedTileId={touched} onAsk={onAsk} onResult={onCommand} />}
         </WithSummaries>
       </div>
 
       <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain">
         <div className="relative min-h-full">
-          <div aria-hidden="true" className={cn('pointer-events-none absolute inset-x-0 top-0 [mask-image:linear-gradient(to_bottom,black_30%,transparent)]', shown ? 'h-28 md:h-52' : 'h-80', WASH_HERO)} />
           {!shown ? (
             <EmptyBoards onStart={start} onBlank={startEmpty} onCancel={board ? close : undefined} />
           ) : (
@@ -496,7 +495,7 @@ export const BoardView: React.FC<BoardViewProps> = ({ boards, board, onSwitch, s
                 </nav>
               )}
               {bare ? (
-                <div className="mx-auto max-w-3xl pb-6 pt-4">
+                <div className="max-w-3xl pb-6 pt-2">
                   <h2 className={cn('m-0 mb-3 text-[15px] leading-6', HEADING)}>What should this board keep an eye on?</h2>
                   <AddPanel focus={!phone && !panel} picks={picks} onAdd={add} onImport={() => setPanel({ kind: 'import' })} />
                 </div>

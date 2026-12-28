@@ -9,7 +9,7 @@ import type { Direction, FaceRow, TileFace } from './tileFace';
 const MOVE_INK: Record<Direction, string> = { up: TONE_TEXT.success, down: TONE_TEXT.danger, flat: MUTED };
 
 const Move: React.FC<{ move: NonNullable<TileFace['move']> }> = ({ move }) => (
-  <span className={cn('inline-flex shrink-0 items-center gap-0.5 text-xs font-medium tabular-nums', MOVE_INK[move.direction])}>
+  <span className={cn('inline-flex shrink-0 items-center gap-0.5 text-xs font-medium leading-5 tabular-nums', MOVE_INK[move.direction])}>
     {move.direction === 'up' && <ArrowUp className="size-3" aria-hidden="true" />}
     {move.direction === 'down' && <ArrowDown className="size-3" aria-hidden="true" />}
     {move.text}
@@ -79,11 +79,13 @@ export interface FaceViewProps {
   across?: boolean;
   /** Two rows or more. */
   tall: boolean;
+  /** A line sits under the face: the chart gives way to it. */
+  snug?: boolean;
   /** Changes when the number does, so it is seen to change. */
   pulse: number;
 }
 
-export const FaceView: React.FC<FaceViewProps> = ({ face, wide, across = false, tall, pulse }) => {
+export const FaceView: React.FC<FaceViewProps> = ({ face, wide, across = false, tall, snug = false, pulse }) => {
   if (face.value === undefined) {
     const rows = face.rows ?? [];
     if (rows.every((r) => r.value !== undefined)) return <Figures rows={rows.slice(0, tall ? 8 : wide ? 6 : 3)} columns={across ? 3 : wide && rows.length > 3 ? 2 : 1} />;
@@ -105,7 +107,7 @@ export const FaceView: React.FC<FaceViewProps> = ({ face, wide, across = false, 
           </span>
           {face.weather && <WeatherIcon code={face.weather.code} isDay={face.weather.isDay} size={28} className="shrink-0" />}
         </div>
-        <div className="flex min-w-0 items-baseline gap-1.5">
+        <div className="flex min-w-0 items-start gap-1.5">
           {face.move && <Move move={face.move} />}
           {face.caption && <span className={cn('text-xs leading-5', beside && !face.move ? TWO_LINE_TEXT : CLIP_TEXT, MUTED)}>{face.caption}</span>}
         </div>
@@ -113,7 +115,7 @@ export const FaceView: React.FC<FaceViewProps> = ({ face, wide, across = false, 
       </div>
       {chart ? (
         <div className={cn('min-w-0', beside ? 'flex-1 self-end' : 'mt-auto')} aria-hidden="true">
-          <Sparkline values={chart} height={tall ? 150 : beside ? 84 : 34} direction={direction} color={face.move ? (direction === 'down' ? 'var(--ds-danger-text)' : 'var(--ds-success-text)') : 'var(--ds-chart-1)'} />
+          <Sparkline values={chart} height={tall ? 150 : beside ? (snug ? 64 : 84) : snug ? 24 : 34} direction={direction} color={face.move ? (direction === 'down' ? 'var(--ds-danger-text)' : 'var(--ds-success-text)') : 'var(--ds-chart-1)'} />
         </div>
       ) : days && (wide || tall) ? (
         <Days rows={wide ? days : days.slice(0, 4)} tall={tall} />

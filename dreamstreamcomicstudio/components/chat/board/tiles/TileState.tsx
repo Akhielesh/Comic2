@@ -57,7 +57,7 @@ export interface TileNoticeProps {
 
 /** A short reason and what to do about it. */
 export const TileNotice: React.FC<TileNoticeProps> = ({ title, text, tone = 'plain', actions = [] }) => (
-  <div role={tone === 'alert' ? 'alert' : undefined} className="flex min-h-0 flex-1 flex-col items-start justify-center gap-2">
+  <div role={tone === 'alert' ? 'alert' : undefined} className="flex min-h-0 flex-1 flex-col items-start gap-2 pt-1">
     <div className="min-w-0">
       <p className={cn('m-0 text-[13px] font-medium leading-5 text-[var(--ds-ink)]', WRAP_TEXT)}>{title}</p>
       {text && <p className={cn('m-0 text-xs leading-4', MUTED, WRAP_TEXT)}>{text}</p>}

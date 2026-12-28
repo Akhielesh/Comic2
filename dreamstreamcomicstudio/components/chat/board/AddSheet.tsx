@@ -122,7 +122,7 @@ export const AddPanel: React.FC<AddPanelProps> = ({ focus, picks, initialText = 
     );
   return (
     <div className="flex flex-col gap-5">
-      <div className={cn(FIELD_GROUP, 'h-11 pl-3 pr-1')}>
+      <div className={cn(FIELD_GROUP, 'h-11 pl-3 pr-1 coarse:h-14')}>
         <Search className={cn('size-4 shrink-0', MUTED)} aria-hidden="true" />
         <input
           autoFocus={focus}

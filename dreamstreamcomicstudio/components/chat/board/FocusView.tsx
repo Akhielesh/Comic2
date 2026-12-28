@@ -54,7 +54,7 @@ export const FocusView: React.FC<{ tile: BoardTile; locked: boolean; actions: Bo
             </div>
           ) : live.failure ? (
             <div className="flex flex-1 flex-col px-5 pb-3">
-              <TileNotice tone="alert" title={`Could not load ${name}`} text={live.failure.text} actions={[{ label: 'Retry', onClick: () => actions.refresh(tile.id), primary: true }]} />
+              <TileNotice tone="alert" title={`Could not load ${name}`} text={live.failure.text} actions={[{ label: 'Retry', onClick: () => actions.refresh(tile.id) }]} />
             </div>
           ) : (
             <div className="flex min-h-64 flex-1 flex-col px-5 pb-3">

@@ -93,7 +93,7 @@ export const TileShell = React.forwardRef<HTMLElement, TileShellProps>(function 
             aria-label={`Move ${name}`}
             aria-describedby={DRAG_HELP_ID}
             onKeyDown={(event) => actions.grabKey(event, tile.id)}
-            className={cn('relative flex size-6 shrink-0 items-center justify-center fine:cursor-grab', RADIUS_CONTROL, MUTED, DENSITY.coarse, FOCUS_RING, narrow && 'sr-only focus-visible:not-sr-only')}
+            className={cn(narrow ? 'sr-only focus-visible:not-sr-only' : 'relative flex size-6 shrink-0 items-center justify-center fine:cursor-grab', RADIUS_CONTROL, MUTED, !narrow && DENSITY.coarse, FOCUS_RING)}
           >
             <Icon className="size-4 can-hover:group-hover/tile:opacity-0" aria-hidden="true" />
             <GripVertical className="absolute size-4 opacity-0 can-hover:group-hover/tile:opacity-100" aria-hidden="true" />
@@ -122,8 +122,8 @@ export const TileShell = React.forwardRef<HTMLElement, TileShellProps>(function 
       {note}
       {!locked && (
         <div aria-hidden="true" className="hidden fine:contents">
-          <span onPointerDown={(event) => actions.stretch(event, tile.id, 'right')} className="absolute inset-y-9 right-0 w-1.5 cursor-ew-resize" />
-          <span onPointerDown={(event) => actions.stretch(event, tile.id, 'bottom')} className="absolute inset-x-3 bottom-0 h-1.5 cursor-ns-resize" />
+          <span onPointerDown={(event) => actions.stretch(event, tile.id, 'right')} className="absolute inset-y-9 right-0 w-2 cursor-ew-resize" />
+          <span onPointerDown={(event) => actions.stretch(event, tile.id, 'bottom')} className="absolute inset-x-3 bottom-0 h-2 cursor-ns-resize" />
           <span
             data-grip="corner"
             onPointerDown={(event) => actions.stretch(event, tile.id, 'corner')}

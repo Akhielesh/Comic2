@@ -52,7 +52,7 @@ export const BoardHero: React.FC<BoardHeroProps> = ({ board, summaries, onFocusT
           <h1 className={cn('sr-only m-0 md:not-sr-only', HEADING, TEXT_2XL, WRAP_TEXT)}>{board.name}</h1>
           {board.reason && <p className={cn('m-0 max-w-2xl text-pretty text-sm leading-6', MUTED, WRAP_TEXT)}>{board.reason}</p>}
           <BoardBrief board={board} summaries={summaries} onFocusTile={onFocusTile} />
-          <div className={cn('mt-1 flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1 text-xs leading-5', MUTED)}>
+          <div className={cn('mt-1 flex min-h-5 min-w-0 flex-wrap items-center gap-x-4 gap-y-1 text-xs leading-5', MUTED)}>
             {dates && (
               <span className="flex items-center gap-1.5 text-[var(--ds-ink)]">
                 <CalendarDays className="size-3.5" aria-hidden="true" /> {dates}
