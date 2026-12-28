@@ -141,3 +141,21 @@ describe('undo that', () => {
     for (const say of ['undo the swap on page 2', 'go back to page 1', 'she goes back home', 'take back control']) expect(UNDO_SAYING_RE.test(say), say).toBe(false);
   });
 });
+
+describe('a page that lost or joined panels', () => {
+  const shapeAfter = (count: number, edit: Parameters<typeof planStructure>[1][number]): string => {
+    const doc = book([count, 3]);
+    const plan = planStructure(doc, [edit], opts());
+    if (plan.ok === false) throw new Error(plan.reason);
+    const after = applyOps(doc, plan.ops);
+    return rowShape(plainView(after, after.pages[0]));
+  };
+
+  it('keeps the other pictures where they were: a joined picture takes the room its parts had', () => {
+    // Two by two: the top two become one wide picture on top, the bottom two one wide picture below.
+    expect(shapeAfter(4, { do: 'merge_panels', page: 1, panels: [1, 2] })).toBe('1:4|2:4');
+    expect(shapeAfter(4, { do: 'merge_panels', page: 1, panels: [3, 4] })).toBe('2:4|1:4');
+    // Two, two, two: only the last row changes.
+    expect(shapeAfter(6, { do: 'merge_panels', page: 1, panels: [5, 6] })).toBe('2:2|2:2|1:2');
+  });
+});

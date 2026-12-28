@@ -56,6 +56,7 @@ function* layoutsFor(doc: ComicDoc, page: Page, opts: StructureOptions & { beat?
   }
 }
 
+const sentence = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
 /** The most pictures a named layout holds: a fuller page has other versions only with some of its pictures joined. */
 const MOST_PICTURES = Math.max(...COMPOSITIONS.map((c) => c.panels));
 
@@ -78,7 +79,7 @@ export function layoutTakes(doc: ComicDoc, page: Page, n: number, opts: Structur
       if (seen.has(shape)) continue;
       seen.add(shape);
       const name = compositionName(entry, opts.kids);
-      out.push({ id: entry.id, name, why: `${whyLine(entry, undefined, opts.kids).replace(`${name}: `, '')}${words}`, view, edits });
+      out.push({ id: entry.id, name, why: `${sentence(whyLine(entry, undefined, opts.kids).replace(`${name}: `, ''))}${words}`, view, edits });
     }
   };
   add(doc, page, [], '');

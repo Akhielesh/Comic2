@@ -15,7 +15,7 @@ import type { Balloon, Box, ComicDoc, CompositionParams, LayoutBeat, Line, Page,
 import { artModeOf, newId as makeId, resolveCharacter } from '../doc.js';
 import { DOC_LIMITS } from '../limits.js';
 import { applyOp, type DocOp } from '../ops.js';
-import { chooseCompositions, isDrawingNow } from '../composition/choose.js';
+import { candidatesFor, chooseCompositions, isDrawingNow } from '../composition/choose.js';
 import { compositionById, drawableFor } from '../composition/catalog.js';
 import { plannedCellsFor, solvedFor } from '../composition/ops.js';
 import { compositionName } from '../composition/why.js';
@@ -687,6 +687,45 @@ const askedLayout = (w: Work, page: Page, e: Extract<PlacedEdit, { do: 'set_layo
   return { ...solved, composition };
 };
 
+const overlap = (a: Box, b: Box): number => {
+  const w = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x);
+  const h = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y);
+  const both = w > 0 && h > 0 ? w * h : 0;
+  return both / (a.w * a.h + b.w * b.h - both || 1);
+};
+
+/** Two layouts this close move the pictures about as much. */
+const NEAR_ENOUGH = 0.2;
+
+/**
+ * A page that lost or joined panels and gained none: the layout where the pictures left move the least. A joined picture
+ * takes the room its parts had, so merging the top two gives one wide picture up there and leaves the rest alone.
+ */
+const nearestLayout = (w: Work, was: Page | undefined, before: ComicDoc, page: Page, opts: StructureOptions): Parameters<typeof layOut>[2] | null => {
+  if (!was || page.panels.length >= was.panels.length) return null;
+  const old = panelBoxesFor(before, was);
+  const homes: Box[] = [];
+  for (const p of page.panels) {
+    const boxes = origin(w, p.id).map((id) => old[was.panels.findIndex((x) => x.id === id)]);
+    if (!boxes.length || boxes.some((b) => !b)) return null;
+    const x = Math.min(...boxes.map((b) => b.x));
+    const y = Math.min(...boxes.map((b) => b.y));
+    homes.push({ x, y, w: Math.max(...boxes.map((b) => b.x + b.w)) - x, h: Math.max(...boxes.map((b) => b.y + b.h)) - y });
+  }
+  const score = (boxes: readonly Box[]): number => boxes.reduce((sum, b, i) => sum + overlap(b, homes[i]), 0);
+  const all = candidatesFor(w.doc, page.panels.length, { kids: opts.kids, cells: !!opts.composed && !!opts.cells, ...(opts.kids ? {} : { variety: 'bold' as const }) })
+    .map((c) => ({ c, score: score(c.boxes) }));
+  if (!all.length) return null;
+  // The plainest of the near ones: the catalog lists them in that order.
+  const top = Math.max(...all.map((x) => x.score));
+  const best = all.find((x) => x.score >= top - NEAR_ENOUGH)!;
+  const rows = plainLayout(w.doc, page);
+  const inRows = panelBoxesFor(w.doc, { layout: rows.layout, panels: page.panels.map((p, i) => ({ size: rows.sizes[i] })) } as Page);
+  if (score(inRows) > best.score + NEAR_ENOUGH) return rows;
+  const beat = was.composition?.beat;
+  return askedLayout(w, page, { do: 'set_layout', pageId: page.id, layout: best.c.entry.id, by: 'director', ...(best.c.params ? { params: best.c.params } : {}), ...(beat ? { beat } : {}) }, opts);
+};
+
 const layPagesOut = (w: Work, before: ComicDoc, opts: StructureOptions): void => {
   const again: string[] = [];
   for (const id of w.touched) {
@@ -716,8 +755,9 @@ const layPagesOut = (w: Work, before: ComicDoc, opts: StructureOptions): void =>
   );
   for (const id of again) {
     const page = w.doc.pages.find((p) => p.id === id)!;
-    const choice = choices.get(id);
-    layOut(w, page, choice ? { layout: choice.layout, sizes: choice.sizes, composition: choice.composition } : plainLayout(w.doc, page), opts);
+    const near = nearestLayout(w, before.pages.find((p) => p.id === id), before, page, opts);
+    const choice = near ?? choices.get(id);
+    layOut(w, page, choice ? { layout: choice.layout, sizes: choice.sizes, ...(choice.composition ? { composition: choice.composition } : {}) } : plainLayout(w.doc, page), opts);
   }
 };
 
