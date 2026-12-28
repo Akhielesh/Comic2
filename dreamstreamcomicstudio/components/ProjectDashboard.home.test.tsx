@@ -217,6 +217,30 @@ describe('ProjectDashboard in Comic Studio: the brand opens your comics', () => 
   });
 });
 
+describe('My comics on the way back to it', () => {
+  const shelf = Array.from({ length: 6 }, (_, i) => studioProject(`p${i}`, `Harbour ${i + 1}`, Date.now() - (i + 1) * HOUR));
+
+  it('has the search and the scroll it was left with; opened from a menu it starts fresh', async () => {
+    const first = renderDashboard(shelf, { comicWorkspace: true });
+    fireEvent.click(await screen.findByRole('button', { name: 'Search comics' }));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Search comics' }), { target: { value: 'harbour' } });
+    const scroller = first.container.querySelector('main')!;
+    scroller.style.overflowY = 'auto';
+    scroller.scrollTop = 640;
+    first.unmount();
+
+    const host = document.body.appendChild(document.createElement('div'));
+    host.style.overflowY = 'auto';
+    const back = render(<ProjectDashboard {...first.props} comingBack={() => true} />, { container: host });
+    expect(screen.getByRole('textbox', { name: 'Search comics' })).toHaveValue('harbour');
+    await vi.waitFor(() => expect(host.scrollTop).toBe(640));
+    back.unmount();
+
+    renderDashboard(shelf, { comicWorkspace: true, comingBack: () => false });
+    expect(screen.queryByRole('textbox', { name: 'Search comics' })).toBeNull();
+  });
+});
+
 describe('ProjectDashboard in Comic Studio: Continue, and no setup box', () => {
   it('does not mount the setup checklist in Comic Studio, and still does on the main dashboard', () => {
     const studio = renderDashboard([studioProject('a', 'Harbour Lights')], { comicWorkspace: true });

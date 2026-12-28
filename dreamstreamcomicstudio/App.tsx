@@ -5,6 +5,7 @@ import { assistantChrome } from './services/assistantChrome';
 import { HomePage } from './components/HomePage';
 import { lazyImportWithRetry } from './services/lazyImportWithRetry';
 import { prefetchIdle, registerView } from './services/viewPrefetch';
+import { forgetPlaces } from './services/scrollMemory';
 import { useAppNavigation } from './services/useAppNavigation';
 import { forgetAdminAccess } from './services/adminAccess';
 import { PendingViewContext, TopProgress } from './components/app/PendingView';
@@ -1473,6 +1474,7 @@ const App: React.FC = () => {
   const handlePasswordResetHandled = useCallback(() => setOpenSecurityPasswordReset(false), []);
 
   const handleSignedOut = () => {
+    forgetPlaces();
     forgetAdminAccess();
     moves.current += 1;
     setActiveProjectIdNow(null);
@@ -1800,6 +1802,8 @@ const App: React.FC = () => {
               nudge={user && needsDobCompletion ? <ProfileNudge key={user.id} userId={user.id} onAdd={() => openSettings('profile')} /> : undefined}
               projectsFailed={libraryState === 'offline'}
               onReloadProjects={() => void reloadProjects()}
+              // Back to My comics: the search and the place in the list are still there. From a menu it starts at the top.
+              comingBack={() => !!appHistory?.isWayBack(navRef.current, 'dashboard')}
               openingId={isHydratingProject || (pendingView && COMIC_VIEWS.has(pendingView)) ? openingId : null}
               openNewComic={newComicRequested}
               onNewComicOpened={consumeNewComicRequest}

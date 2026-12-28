@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useRef, Suspense } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useMemo, useRef, Suspense } from 'react';
 import { AlertTriangle, ArrowLeft, ArrowUpDown, Clock, Filter, Loader2, Plus, Search, Star, X } from 'lucide-react';
 import { AppStep, Project } from '../types';
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, Button, EmptyState, IconButton, Input, Menu, MenuContent, MenuRadioGroup, MenuRadioItem, MenuTrigger, Select, Skeleton, announce } from './ds';
@@ -67,6 +67,7 @@ import { NextIssueTransition, useStartNextIssue } from './comicstudio/sets/Start
 import { leaveSeries } from './comicstudio/sets/seriesApi';
 import { useOpenComicRequests } from './comicstudio/sets/openComic';
 import { prefetchProps } from '../services/viewPrefetch';
+import { keepPlace, keptPlace, scrollRootOf } from '../services/scrollMemory';
 
 /** How a new comic starts: the conversational Comic Studio (default) or a classic pipeline. */
 export type NewComicMode = 'studio' | 'classic' | 'pagestudio';
@@ -172,6 +173,8 @@ interface ProjectDashboardProps {
   /** The list could not be read: say so (and offer Retry) instead of showing an account with no comics. */
   projectsFailed?: boolean;
   onReloadProjects?: () => void;
+  /** This page is being shown on the way back to it (asked once, as it mounts): the search and the scroll are kept. */
+  comingBack?: () => boolean;
   /** The comic on its way to opening: its card is busy while this page stays. */
   openingId?: string | null;
   /** One quiet line above the comics (App's profile nudge); never over the New comic form. */
@@ -203,6 +206,21 @@ interface ProjectDashboardProps {
   /** Project info's Make private (an older public classic comic): settles once the save is answered. */
   onMakeProjectPrivate: (id: string) => Promise<void>;
   onNavigate?: (view: string, id?: string) => void;
+}
+
+/** What My comics was showing, kept for the way back to it. */
+interface ListView {
+  searchTerm: string;
+  sortOption: MyComicsSort;
+  filterFeatured: boolean;
+  filterRecent: boolean;
+  dateRange: 'all' | '7' | '30' | '90';
+  advancedOpen: boolean;
+  statusFilter: 'all' | 'generating' | 'completed' | 'draft';
+  hasCoverFilter: boolean;
+  hasCommentsFilter: boolean;
+  stepFilter: StepFilter;
+  visibleCount: number;
 }
 
 /** From this many comics the page has the full search and filter bar; below it, one search icon and a sort menu. */
@@ -242,7 +260,7 @@ const ComicsLoading: React.FC = () => (
 );
 
 export const ProjectDashboard: React.FC<ProjectDashboardProps> = ({
-  projects, projectsLoaded = true, projectsFailed = false, onReloadProjects, openingId = null, nudge, openNewComic = false, initialLookBrief, initialIdea, onNewComicOpened, onNewComicFormChange, comicWorkspace = false, accountId, onCreateProject, onOpenProject, onOpenStudioWork, onDeleteProject, onDuplicateProject, onReadProject, onUpdateProject, onMakeProjectPrivate, onNavigate
+  projects, projectsLoaded = true, projectsFailed = false, onReloadProjects, comingBack, openingId = null, nudge, openNewComic = false, initialLookBrief, initialIdea, onNewComicOpened, onNewComicFormChange, comicWorkspace = false, accountId, onCreateProject, onOpenProject, onOpenStudioWork, onDeleteProject, onDuplicateProject, onReadProject, onUpdateProject, onMakeProjectPrivate, onNavigate
 }) => {
   const [isCreating, setIsCreating] = useState(openNewComic || (comicWorkspace && projectsLoaded && !projectsFailed && !projects.length));
   const ff = useFormFactor();
@@ -324,17 +342,19 @@ export const ProjectDashboard: React.FC<ProjectDashboardProps> = ({
   const infoProject = infoProjectId ? projects.find((p) => p.id === infoProjectId) : undefined;
   const [deleteId, setDeleteId] = useState<string | null>(null);
   const deleteTarget = deleteId ? projects.find((p) => p.id === deleteId) : undefined;
-  const [searchTerm, setSearchTerm] = useState('');
+  const placeKey = `my-comics:${accountId ?? ''}`;
+  const [kept] = useState(() => (!openNewComic && comingBack?.() ? keptPlace<ListView>(placeKey) : undefined));
+  const [searchTerm, setSearchTerm] = useState(kept?.view.searchTerm ?? '');
   const [searchOpen, setSearchOpen] = useState(false);
-  const [sortOption, setSortOption] = useState<MyComicsSort>('updated');
-  const [filterFeatured, setFilterFeatured] = useState(false);
-  const [filterRecent, setFilterRecent] = useState(false);
-  const [dateRange, setDateRange] = useState<'all' | '7' | '30' | '90'>('all');
-  const [advancedOpen, setAdvancedOpen] = useState(false);
-  const [statusFilter, setStatusFilter] = useState<'all' | 'generating' | 'completed' | 'draft'>('all');
-  const [hasCoverFilter, setHasCoverFilter] = useState(false);
-  const [hasCommentsFilter, setHasCommentsFilter] = useState(false);
-  const [stepFilter, setStepFilter] = useState<StepFilter>('all');
+  const [sortOption, setSortOption] = useState<MyComicsSort>(kept?.view.sortOption ?? 'updated');
+  const [filterFeatured, setFilterFeatured] = useState(kept?.view.filterFeatured ?? false);
+  const [filterRecent, setFilterRecent] = useState(kept?.view.filterRecent ?? false);
+  const [dateRange, setDateRange] = useState<ListView['dateRange']>(kept?.view.dateRange ?? 'all');
+  const [advancedOpen, setAdvancedOpen] = useState(kept?.view.advancedOpen ?? false);
+  const [statusFilter, setStatusFilter] = useState<ListView['statusFilter']>(kept?.view.statusFilter ?? 'all');
+  const [hasCoverFilter, setHasCoverFilter] = useState(kept?.view.hasCoverFilter ?? false);
+  const [hasCommentsFilter, setHasCommentsFilter] = useState(kept?.view.hasCommentsFilter ?? false);
+  const [stepFilter, setStepFilter] = useState<StepFilter>(kept?.view.stepFilter ?? 'all');
 
   // Every card's stage and "Needs you" come from ONE read of the saved summaries (never a full comic, never a request
   // per card), made when the view opens and again when the list reloads; nothing refreshes on a timer.
@@ -441,11 +461,13 @@ export const ProjectDashboard: React.FC<ProjectDashboardProps> = ({
     );
   }, [projects, searchTerm, filterFeatured, filterRecent, dateRange, sortOption, statusFilter, hasCoverFilter, hasCommentsFilter, stepFilter, stages.rows, models]);
 
-  const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
+  const [visibleCount, setVisibleCount] = useState(kept?.view.visibleCount ?? PAGE_SIZE);
 
-  // Reset visible count when filters change
+  // Another search or filter starts a list of its own (not the first render, which may have come back to one).
+  const listShown = useRef(false);
   useEffect(() => {
-    setVisibleCount(PAGE_SIZE);
+    if (listShown.current) setVisibleCount(PAGE_SIZE);
+    listShown.current = true;
   }, [searchTerm, filterFeatured, filterRecent, dateRange, sortOption, statusFilter, hasCoverFilter, hasCommentsFilter, stepFilter]);
 
   // PUB-2: one stacked card per series; its issues fold under it (an issue whose series is not listed stays on its own).
@@ -490,6 +512,20 @@ export const ProjectDashboard: React.FC<ProjectDashboardProps> = ({
     seriesCards.current = kept;
     return out;
   }, [models, series, projects, stages.rows, kidsWords]);
+  // Leaving keeps the place; coming back returns to it before the page paints, once its cards are there.
+  const pageRef = useRef<HTMLDivElement>(null);
+  const listView = useRef<ListView | null>(null);
+  listView.current = { searchTerm, sortOption, filterFeatured, filterRecent, dateRange, advancedOpen, statusFilter, hasCoverFilter, hasCommentsFilter, stepFilter, visibleCount };
+  useLayoutEffect(() => () => {
+    if (pageRef.current && listView.current) keepPlace<ListView>(placeKey, { top: scrollRootOf(pageRef.current).scrollTop, view: listView.current });
+  }, [placeKey]);
+  const topToRestore = useRef(kept?.top ?? 0);
+  useLayoutEffect(() => {
+    if (!topToRestore.current || !pageRef.current || holdGrid || !listedProjects.length) return;
+    scrollRootOf(pageRef.current).scrollTop = topToRestore.current;
+    topToRestore.current = 0;
+  }, [holdGrid, listedProjects.length]);
+
   const displayedProjects = listedProjects.slice(0, visibleCount);
   const hasMore = visibleCount < listedProjects.length;
   const resetFilters = () => {
@@ -647,7 +683,7 @@ export const ProjectDashboard: React.FC<ProjectDashboardProps> = ({
 
   const dashboard = (
     // Inside the comics workspace its content keeps the safe areas; the main dashboard keeps its own.
-    <div className={cn('max-w-7xl mx-auto p-4 medium:p-8', !comicWorkspace && SAFE_AREA, RISE_IN)}>
+    <div ref={pageRef} className={cn('max-w-7xl mx-auto p-4 medium:p-8', !comicWorkspace && SAFE_AREA, RISE_IN)}>
       <DataRescue />
       {!isCreating && nudge}
       {/* Comic Studio members draw on the platform allowance: no setup checklist there (below, under the page's h1: the
