@@ -115,6 +115,7 @@ import { feature as handmadeFeature } from './handmade/index';
 import { feature as styleFeature } from './style/index';
 import { feature as layoutFeature } from './layout/index';
 import { feature as setsFeature } from './sets/index';
+import { feature as structureFeature } from './conversation/cards/structure/index';
 import { CARD_TYPES, CardRenderer } from './conversation/cards/CardRenderer';
 import { BoardPane } from './board/BoardPane';
 import { makeFakeStudio, makeSampleDoc } from './conversation/testing/fixtures';
@@ -153,13 +154,14 @@ describe('features registry', () => {
 
   it('W-M seams: models, insights and reliability are registered last (lowest precedence) with their real registrations', () => {
     const mods = featureModules();
-    // …followed only by Handmade Books, Your drawings lead, page layouts, series (the newest folders) and Comic History
+    // …followed only by Handmade Books, Your drawings lead, page layouts, series, structure by conversation (the newest folders) and Comic History
     // (versions plan §8), the very last module.
-    expect(mods.slice(-8, -5)).toEqual([modelsFeature, insightsFeature, reliabilityFeature]);
-    expect(mods[mods.length - 5]).toBe(handmadeFeature);
-    expect(mods[mods.length - 4]).toBe(styleFeature);
-    expect(mods[mods.length - 3]).toBe(layoutFeature);
-    expect(mods[mods.length - 2]).toBe(setsFeature);
+    expect(mods.slice(-9, -6)).toEqual([modelsFeature, insightsFeature, reliabilityFeature]);
+    expect(mods[mods.length - 6]).toBe(handmadeFeature);
+    expect(mods[mods.length - 5]).toBe(styleFeature);
+    expect(mods[mods.length - 4]).toBe(layoutFeature);
+    expect(mods[mods.length - 3]).toBe(setsFeature);
+    expect(mods[mods.length - 2]).toBe(structureFeature);
     expect(mods[mods.length - 1]).toBe(historyFeature);
     expect(layoutFeature.cards?.map((c) => c.type)).toEqual(['layout_change', 'change']);
     expect(setsFeature.cards?.map((c) => c.type)).toEqual(['next_issue', 'collection']);

@@ -723,7 +723,7 @@ const nearestLayout = (w: Work, was: Page | undefined, before: ComicDoc, page: P
   const inRows = panelBoxesFor(w.doc, { layout: rows.layout, panels: page.panels.map((p, i) => ({ size: rows.sizes[i] })) } as Page);
   if (score(inRows) > best.score + NEAR_ENOUGH) return rows;
   const beat = was.composition?.beat;
-  return askedLayout(w, page, { do: 'set_layout', pageId: page.id, layout: best.c.entry.id, by: 'director', ...(best.c.params ? { params: best.c.params } : {}), ...(beat ? { beat } : {}) }, opts);
+  return askedLayout(w, page, { do: 'set_layout', pageId: page.id, layout: best.c.entry.id, ...(best.c.params ? { params: best.c.params } : {}), ...(beat ? { beat } : {}) }, opts);
 };
 
 const layPagesOut = (w: Work, before: ComicDoc, opts: StructureOptions): void => {

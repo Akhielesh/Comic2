@@ -65,6 +65,9 @@ const openGate = { id: 'g1', action: { type: 'render_pages' as const }, title: '
 
 const pageView = { id: p1.id, n: 1, pictures: [{ id: 'pn_view', tag: '1', box: [0, 0, 1, 1] as [number, number, number, number] }] };
 
+/** A change to a drawn page, waiting for Approve. */
+const proposal: Card = { type: 'structure_change', id: 'k_prop', state: 'staged', words: 'Swap panels 1 and 2 on page 1', before: [pageView], after: [pageView], stamps: { [p1.id]: pageStamp(p1) }, edits: [{ do: 'swap_panels', pageId: p1.id, a: 'a', b: 'b' }] };
+
 interface KindCase {
   type: Card['type'];
   card: Card;
@@ -165,13 +168,12 @@ const KINDS: KindCase[] = [
     fresh: 'live',
     tap: { after: [laterTurn()], expect: { state: 'settled', outcome: 'passed' } }
   },
-  // Structure by conversation: a change that is made settles with the next turn; a proposal on a drawn page waits for its
-  // answer while its pages are as it shows them.
+  // Structure by conversation: a change that is made settles with the next turn (a proposal: STAYS_LIVE below).
   {
     type: 'structure_change',
-    card: { type: 'structure_change', id: 'k_str', state: 'staged', words: 'Swap panels 1 and 2 on page 1', before: [], after: [pageView], stamps: { [p1.id]: pageStamp(p1) }, edits: [{ do: 'swap_panels', pageId: p1.id, a: 'a', b: 'b' }] },
+    card: { type: 'structure_change', id: 'k_str', state: 'done', words: 'Swapped panels 1 and 2 on page 1.', before: [pageView], after: [pageView], stamps: {} },
     fresh: 'live',
-    tap: { doc: { settings: { ...base.settings, notes: { snoozed: { 'structure:k_str': 'not_now' } } } }, expect: { state: 'settled', outcome: 'passed' } }
+    tap: { after: [laterTurn()], expect: { state: 'settled', outcome: 'passed' } }
   },
   {
     type: 'variations',
@@ -270,6 +272,20 @@ describe('every card kind, from stored message sequences (Q-SETTLE)', () => {
 });
 
 describe('what stays live on purpose', () => {
+  it('a change to a drawn page waits for its answer after a later turn; Not now, or a newer proposal, settles it', () => {
+    const later = [user('u1', 'make it rain'), laterTurn()];
+    const doc = { ...base, conversation: [reply('a1', [proposal]), ...later] };
+    expect(settleIn(doc, 'k_prop').state).toBe('live');
+    const answered = { ...doc, settings: { ...base.settings, notes: { snoozed: { 'structure:k_prop': 'not_now' } } } };
+    expect(settleIn(answered, 'k_prop')).toMatchObject({ state: 'settled', outcome: 'passed' });
+    expect(summaryOf(proposal, answered, settleIn(answered, 'k_prop'), DOLLARS)).toMatchObject({ text: 'Not now · Swap panels 1 and 2 on page 1' });
+    const newer = { ...doc, conversation: [...doc.conversation, reply('a9', [{ ...proposal, id: 'k_prop2' } as Card], 99)] };
+    expect(settleIn(newer, 'k_prop').state).toBe('settled');
+    // The page changed since: the proposal is about pages that are no longer there.
+    const moved = { ...doc, pages: doc.pages.map((p) => (p.id === p1.id ? { ...p, panels: p.panels.slice(1) } : p)) };
+    expect(settleIn(moved, 'k_prop').state).toBe('settled');
+  });
+
   it('an open gate stays the one live approval after a typed reply or a later turn; it settles once it closes', () => {
     const card: Card = { type: 'gate', id: 'k_gate', gateId: 'g1' };
     const open = { ...base, gate: openGate };
@@ -470,6 +486,7 @@ describe('guard: every card type has a settle rule', () => {
       plain: { type: 'model_outage', id: 'k_out', modelId: 'nano-banana', options: [{ kind: 'wait_and_retry' }] as never, blockedAction: { type: 'render_cover' }, wait: { state: 'started', runAt: 5, at: 9 } }
     },
     work_plan: { card: workPlanCard, doc: { workPlan: workPlan('running') } },
+    structure_change: { card: proposal, plain: { ...proposal, state: 'done' } as Card },
     style_check: { card: { type: 'style_check', id: 'k_sc3', pageId: p1.id }, doc: { style: { ...base.style, pilot: { pageId: p1.id, verdict: 'miss', at: 5 } } } }
   };
 

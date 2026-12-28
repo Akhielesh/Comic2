@@ -3124,10 +3124,10 @@ const groupFailed = (ctx: StudioContext, id: string, stage: string, err: unknown
 
 /**
  * Seats that follow the book, not the words: with pages on the board, changing the panels, laying a page out, directing a
- * panel and undoing are always there ("I hate this page" names none of them). structure keeps its one seat even before
- * the groups the words name; the others come right after those.
+ * panel and undoing are always there ("I hate this page" names none of them), and so are the image model's own facts and
+ * prices. structure keeps its one seat even before the groups the words name; the others come right after those.
  */
-const STATE_SEATS: ReadonlySet<ToolGroup['id']> = new Set(['layout', 'direct', 'history']);
+const STATE_SEATS: ReadonlySet<ToolGroup['id']> = new Set(['layout', 'direct', 'history', 'models']);
 
 const seatRank = (g: ToolGroup, ctx: StudioContext, turn: DirectorTurn): number =>
   turn.loadedGroups?.includes(g.id) ? 0 : g.id === 'structure' ? 1 : groupRelevant(g, turn, ctx.session.doc) ? 2 : STATE_SEATS.has(g.id) ? 3 : 4;

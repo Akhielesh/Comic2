@@ -15,7 +15,8 @@ import { ideaNoteHash, ideaNoteKey, type IdeaRow, type IdeasCard as IdeasData } 
 import { stampsHold } from '../../../../../shared/comic/structure/stamp';
 import { cn } from '../../../../../lib/utils';
 import { MUTED, WRAP_TEXT } from '../../../../chat/studioDesign';
-import type { CardProps, StudioController } from '../../../extensions';
+import type { CardProps } from '../../../extensions';
+import type { StudioController } from '../../../types';
 import { CardShell, GhostButton, PrimaryButton } from '../../ui';
 import { changeThenDraw, DRAW_WORDS, useEdits } from './edits';
 import { PageStage } from './PageStage';

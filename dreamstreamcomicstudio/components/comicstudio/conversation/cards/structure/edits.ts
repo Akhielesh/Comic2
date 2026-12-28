@@ -10,7 +10,7 @@ import { composedPagesOn } from '../../../../../shared/comic/composition/family'
 import { cellsOn } from '../../../../../shared/comic/composition/cells';
 import { layoutAudienceOf } from '../../../../../shared/comic/composition/audience';
 import { planPlaced, type PlacedEdit, type StructureOptions, type StructureResult } from '../../../../../shared/comic/structure/edit';
-import type { StudioController } from '../../../extensions';
+import type { StudioController } from '../../../types';
 import { actOutcomeOf } from '../../../actOutcome';
 import { useStudioPrices } from '../../../usage/useStudioPrices';
 import { pageDrawUsd, studioByok } from '../../../board/boardModel';

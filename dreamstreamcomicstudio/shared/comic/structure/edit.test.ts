@@ -45,7 +45,7 @@ const plan = (doc: ComicDoc, edits: StructureEdit[], opts: Partial<Parameters<ty
 };
 const ok = (doc: ComicDoc, edits: StructureEdit[], opts: Partial<Parameters<typeof planStructure>[2]> = {}): { after: ComicDoc; plan: StructurePlan } => {
   const out = plan(doc, edits, opts);
-  if (!out.ok) throw new Error(out.reason);
+  if (out.ok === false) throw new Error(out.reason);
   const after = applyOps(doc, out.ops);
   // Every edit has an exact Undo.
   expect(isUndoable(doc, out.ops)).toBe(true);
