@@ -61,7 +61,7 @@ const Tile: React.FC<{ tile: MetricTile }> = ({ tile }) => {
           <div className="truncate text-[11px] font-medium leading-4 text-[var(--ds-muted)]">{tile.label}</div>
           <div className="mt-0.5 flex items-baseline gap-1">
             <span className="text-2xl font-semibold tracking-tight tabular-nums leading-none text-[var(--ds-ink)]">{formatTileValue(tile.value)}</span>
-            {tile.unit && <span className="text-xs font-medium text-[var(--ds-muted)]">{tile.unit}</span>}
+            {tile.unit && <span className="text-xs font-medium leading-none text-[var(--ds-muted)]">{tile.unit}</span>}
           </div>
           {hasTrend && (
             <div className="mt-1">
@@ -110,7 +110,7 @@ export const MetricBoard: React.FC<{ data: MetricBoardArtifact }> = ({ data }) =
                 <span className="truncate text-lg font-semibold tracking-tight tabular-nums leading-none text-[var(--ds-ink)]">
                   {formatTileValue(tile.value)}
                 </span>
-                {tile.unit && <span className="text-[11px] font-medium text-[var(--ds-muted)]">{tile.unit}</span>}
+                {tile.unit && <span className="text-[11px] font-medium leading-none text-[var(--ds-muted)]">{tile.unit}</span>}
               </div>
               {(typeof tile.delta === 'number' || typeof tile.deltaPercent === 'number') && (
                 <div className="mt-1">

@@ -335,7 +335,8 @@ export const WidgetFrame: React.FC<WidgetFrameProps> = ({ type, densityHint, den
                 <span aria-hidden="true" className={cn('h-1 w-9 rounded-full', dragging ? 'bg-[var(--ds-muted)]' : 'bg-[var(--ds-faint)]')} />
               </div>
             )}
-            <div className="flex flex-1 justify-end">
+            {/* On a phone the words get the row; with a mouse the handle sits in the middle of it. */}
+            <div className={cn('flex justify-end', coarse ? 'shrink-0' : 'flex-1')}>
               {coarse && !forcedDensity && (
                 <Menu
                   open={menuOpen}

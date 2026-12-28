@@ -133,6 +133,7 @@ const Peer: React.FC<{ peer: StockPeer; currency: string; busy: boolean; disable
 export const MarketCard: React.FC<{ data: StockQuoteArtifact }> = ({ data }) => {
   const compact = useCompact();
   const live = useLiveData();
+  const coarse = useCoarsePointer();
   const currency = data.currency ?? 'USD';
   const title = data.name || data.symbol;
 
@@ -173,7 +174,8 @@ export const MarketCard: React.FC<{ data: StockQuoteArtifact }> = ({ data }) => 
       ) : (
         <>
           {data.symbol}
-          {data.exchange ? ` · ${data.exchange}` : ''}
+          {/* On a phone the way back takes this room. */}
+          {data.exchange && !(coarse && live.back) ? ` · ${data.exchange}` : ''}
           {market && (
             <>
               {' · '}

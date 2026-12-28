@@ -2,9 +2,9 @@ import React, { useLayoutEffect, useRef } from 'react';
 import { cn } from '../../../../lib/utils';
 import { OVERLAY } from '../../studioDesign';
 
-// The reading that follows the pointer along a chart. It is centred on the crosshair and kept inside the plot; it sits
-// above the point, and at the top of the plot for a finger (which covers the point). Never the only place a value is:
-// the chart says the same to assistive tech.
+// The reading that follows the pointer along a chart, kept inside the plot. For a mouse it sits above the point; for a
+// finger, which covers the point, at the top of the plot and next to the crosshair, so a peak is never under it. Never
+// the only place a value is: the chart says the same to assistive tech.
 
 export interface TooltipRow {
   label?: string;
@@ -22,7 +22,7 @@ interface ChartTooltipProps {
   bounds: { width: number; height: number };
   heading?: string;
   rows: TooltipRow[];
-  /** 'top' pins it to the top of the plot. */
+  /** 'top' pins it to the top of the plot, next to the crosshair. */
   placement?: 'point' | 'top';
   /** Sit next to the crosshair instead of over it: for several rows, which would hide the lines they are about. */
   beside?: boolean;
@@ -42,8 +42,8 @@ export const ChartTooltip: React.FC<ChartTooltipProps> = ({ x, y, bounds, headin
     let left = Math.min(bounds.width - w - EDGE, Math.max(EDGE, x - w / 2));
     let top = EDGE;
     // Too narrow for either side: over the crosshair, inside the plot.
-    if (beside) left = x + GAP + w + EDGE <= bounds.width ? x + GAP : x - GAP - w >= EDGE ? x - GAP - w : left;
-    else if (placement === 'point' && typeof y === 'number') {
+    if (beside || placement === 'top') left = x + GAP + w + EDGE <= bounds.width ? x + GAP : x - GAP - w >= EDGE ? x - GAP - w : left;
+    else if (typeof y === 'number') {
       const above = y - h - GAP;
       if (above >= EDGE) top = above;
       // No room above: beside the crosshair, on whichever side has it.
