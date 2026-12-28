@@ -1,0 +1,87 @@
+import ComicKit
+import XCTest
+
+final class LibrarySearchTests: XCTestCase {
+    private func titles(_ query: String, _ comics: [LibraryComic]) -> [String] {
+        LibrarySearch.results(for: query, in: comics).map(\.title)
+    }
+
+    func testCaseAccentsAndWidthNeverMatter() {
+        let comics = [LibrarySamples.comic(1, "Café Lumière"), LibrarySamples.comic(2, "The Long Night")]
+        for query in ["cafe", "CAFÉ", "lumiere cafe", "ｃａｆｅ", "  café   lumière "] {
+            XCTAssertEqual(titles(query, comics), ["Café Lumière"], query)
+        }
+        XCTAssertEqual(titles("", comics), [])
+        XCTAssertEqual(titles("!?", comics), [])
+        XCTAssertEqual(titles("cafe night", comics), [], "Every word must match.")
+    }
+
+    func testTheTitleCountsMostThenCreatorStyleAndSynopsis() {
+        let comics = [
+            LibrarySamples.comic(1, "Low Water", summary: "A harbor at dawn."),
+            LibrarySamples.comic(2, "Six Bells", style: "Harbor risograph"),
+            LibrarySamples.comic(3, "The Kite", creator: "Harbor House"),
+            LibrarySamples.comic(4, "Under the Old Harbor Wall"),
+            LibrarySamples.comic(5, "Harbor Lights"),
+            LibrarySamples.comic(6, "Harbor")
+        ]
+        XCTAssertEqual(titles("harbor", comics), ["Harbor", "Harbor Lights", "Under the Old Harbor Wall", "The Kite",
+                                                   "Six Bells", "Low Water"])
+        XCTAssertEqual(titles("harb", comics).first, "Harbor Lights", "Typing finds a title from its first letters.")
+        XCTAssertEqual(titles("old wall", comics), ["Under the Old Harbor Wall"])
+    }
+
+    func testOneLetterAndPartsOfSynopsisWordsDoNotMatchEverything() {
+        let comics = [LibrarySamples.comic(1, "Heartland", summary: "A smart cart."), LibrarySamples.comic(2, "Art Class")]
+        XCTAssertEqual(titles("a", comics), ["Art Class"])
+        XCTAssertEqual(titles("art", comics), ["Art Class", "Heartland"])
+        XCTAssertEqual(titles("mart", comics), [])
+    }
+
+    func testFormatWordsFindABook() {
+        let comics = [LibrarySamples.comic(1, "One", readsRightToLeft: true), LibrarySamples.comic(2, "Two", isLandscape: true),
+                      LibrarySamples.comic(3, "Three", isOriginal: true)]
+        XCTAssertEqual(titles("right to left", comics), ["One"])
+        XCTAssertEqual(titles("landscape", comics), ["Two"])
+        XCTAssertEqual(titles("studio original", comics), ["Three"])
+    }
+
+    func testRecentSearchesKeepTheNewestOnce() {
+        var recent = RecentSearches()
+        for query in ["fox", "  Night   garden ", "x", "", "FOX"] { recent.add(query) }
+        XCTAssertEqual(recent.queries, ["FOX", "Night garden"])
+        for number in 1...9 { recent.add("query \(number)") }
+        XCTAssertEqual(recent.queries.count, RecentSearches.limit)
+        XCTAssertEqual(recent.queries.first, "query 9")
+        recent.remove("QUERY 9")
+        XCTAssertEqual(recent.queries.first, "query 8")
+        XCTAssertEqual(RecentSearches(queries: recent.queries), recent)
+        recent.clear()
+        XCTAssertTrue(recent.queries.isEmpty)
+    }
+
+    func testCoverFilesAreNamedOnlyForPublishedCovers() throws {
+        let storage = ComicCatalogAPI.origin.absoluteString + "/storage/v1/object/public/comic-assets/"
+        let cover = try XCTUnwrap(URL(string: storage + "pub/1234567890123456789012/m/cover.webp"))
+        XCTAssertEqual(CoverCacheLedger.fileName(for: cover), "1234567890123456789012_m_cover.webp")
+        for other in [storage + "users/draft.webp", storage + "pub/1234567890123456789012/../x.webp",
+                      "https://example.com/pub/1234567890123456789012/cover.webp"] {
+            XCTAssertNil(CoverCacheLedger.fileName(for: try XCTUnwrap(URL(string: other))), other)
+        }
+        XCTAssertEqual([100, 240, 241, 5_000].map(CoverCacheLedger.pixels), [240, 240, 480, 2_048])
+    }
+
+    func testTheCoversNotShownForLongestGoFirst() {
+        var ledger = CoverCacheLedger()
+        let start = Date(timeIntervalSince1970: 1_800_000_000)
+        for (offset, name) in ["a", "b", "c", "d"].enumerated() {
+            ledger.stored(name, bytes: 30, now: start.addingTimeInterval(Double(offset)))
+        }
+        XCTAssertEqual(ledger.trim(toFit: 120), [])
+        XCTAssertTrue(ledger.shown("a", now: start.addingTimeInterval(10)))
+        XCTAssertFalse(ledger.shown("z", now: start))
+        XCTAssertEqual(ledger.trim(toFit: 100), ["b", "c"])
+        XCTAssertEqual(ledger.names, ["a", "d"])
+        XCTAssertEqual(ledger.totalBytes, 60)
+    }
+}
