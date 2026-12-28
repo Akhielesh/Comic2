@@ -151,6 +151,7 @@ const labOnlySpec = (s: Pick<ImageModelSpec, 'id' | 'label' | 'nickname' | 'vend
   priceUsd: s.priceUsd,
   priceBasis: 'per_image',
   perRefUsd: s.perRefUsd,
+  releasedOn: '', // no release date on record; a lab candidate is never listed or called new
   factsAsOf: LAB_FACTS_AS_OF,
   pickable: false,
   api: { openrouter: 'images' },
@@ -249,11 +250,12 @@ const d4Items = (): LabItem[] => {
 export const LAB_CHECKS: readonly LabCheck[] = [
   {
     id: 'D1',
-    title: 'Pro tier → Nano Banana 2.1 at 4K',
-    decision: 'Turn on PRO_TIER_4K (Pro = Nano Banana 2.1 at 4K pages and cover) only if a real 4K page checks out.',
+    title: 'Pro tier → the everyday model at 4K',
+    decision: 'Turn on PRO_TIER_4K (Pro = Nano Banana 3 at 4K pages and cover) only if a real 4K page checks out.',
     answers: 'What a real 4K 2:3 page with 4 references costs (usage.cost), its pixel size, latency and file size.',
-    note: 'Google lists 4K as $0.076 in one place and $0.113 in another (models.md §1.6); this run settles it.',
+    note: 'Google lists 4K as $0.113 for both, and bills the thinking on top without saying how much an image takes. Our quotes allow $0.0075 for it; the cost this run reports shows whether that is enough.',
     items: [
+      { id: 'd1-nano-banana-3-4k', check: 'D1', title: 'Nano Banana 3 · 4K page', modelId: 'nano-banana-3', kind: 'page', res: '4K', aspect: '2:3', references: 'fixture', prompt: 'page-1' },
       { id: 'd1-nano-banana-2.1-4k', check: 'D1', title: 'Nano Banana 2.1 · 4K page', modelId: 'nano-banana-2.1', kind: 'page', res: '4K', aspect: '2:3', references: 'fixture', prompt: 'page-1' }
     ]
   },

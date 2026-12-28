@@ -5,6 +5,7 @@
 // `ack: true` with the quote the admin confirmed and the click's idempotency key.
 
 import { ApiError, get, post } from '../../../../services/apiClient';
+import type { ModelWatch, WatchedImageModel } from '../../../../shared/comic/modelCatalog';
 
 export const MODEL_LAB_PATH = '/api/comic/models/lab';
 
@@ -685,6 +686,35 @@ export async function fetchLabOverview(opts: { signal?: AbortSignal } = {}): Pro
   try {
     const out = asOverview(await get<unknown>(MODEL_LAB_PATH, { signal: opts.signal }));
     if (!out) throw new LabApiError("The Model Lab's answer couldn't be read.", 502);
+    return out;
+  } catch (err) {
+    throw toLabError(err);
+  }
+}
+
+const DAY_RE = /^20\d{2}-\d{2}-\d{2}/;
+const words = (v: unknown): string[] => (Array.isArray(v) ? v.map((x) => text(x, 200)).filter((x): x is string => !!x).slice(0, 200) : []);
+
+/** The new-and-retiring report, field by field (a malformed row is skipped). */
+export const asModelWatch = (v: unknown): ModelWatch | undefined => {
+  if (!isObject(v) || !Array.isArray(v.models)) return undefined;
+  const models = v.models.flatMap((m): WatchedImageModel[] => {
+    if (!isObject(m) || (m.status !== 'new' && m.status !== 'retiring')) return [];
+    const id = text(m.id, 160);
+    const name = text(m.name, 160);
+    const listedOn = text(m.listedOn, 10);
+    return id && name ? [{ id, name, status: m.status, ...(listedOn && DAY_RE.test(listedOn) ? { listedOn } : {}), known: words(m.known), check: words(m.check) }] : [];
+  });
+  const fetchedAt = text(v.fetchedAt, 40);
+  const datesCheckedOn = text(v.datesCheckedOn, 10);
+  if (!datesCheckedOn || !DAY_RE.test(datesCheckedOn)) return undefined;
+  return { models, alsoListed: words(v.alsoListed), read: v.read === true, ...(fetchedAt && DAY_RE.test(fetchedAt) ? { fetchedAt } : {}), stale: v.stale === true, datesCheckedOn };
+};
+
+export async function fetchModelWatch(opts: { signal?: AbortSignal } = {}): Promise<ModelWatch> {
+  try {
+    const out = asModelWatch(await get<unknown>(`${MODEL_LAB_PATH}/watch`, { signal: opts.signal }));
+    if (!out) throw new LabApiError("The model list couldn't be read.", 502);
     return out;
   } catch (err) {
     throw toLabError(err);
