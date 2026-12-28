@@ -87,6 +87,10 @@ final class CoverImageLoader {
             if let image = decode(kept, pixels: request.pixels) { return .image(image) }
             await files.remove(name)
         }
+        // The system may have emptied Caches; a comic that is kept on this device still has its cover.
+        if let kept = await OfflineReading.keptPicture(at: url), let image = decode(kept, pixels: request.pixels) {
+            return .image(image)
+        }
         var fetch = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20)
         fetch.httpShouldHandleCookies = false
         do {

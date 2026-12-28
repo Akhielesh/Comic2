@@ -1,0 +1,80 @@
+import XCTest
+
+/// Keep offline from a comic's page to the Downloads page in the Account sheet, with no network: the size comes first,
+/// nothing downloads before the person's yes, and Remove all asks before it removes. The catalog is
+/// LibraryOriginalsScenario.json and the comic the Seventh Parrot fixture.
+final class KeepOfflineTests: XCTestCase {
+    private let slug = "DSOriginalBird001"
+
+    @MainActor
+    func testKeepAComicOfflineAndRemoveItInDownloads() throws {
+        continueAfterFailure = false
+        let bundle = Bundle(for: KeepOfflineTests.self)
+        let book = try XCTUnwrap(bundle.url(forResource: "OriginalParrotPage", withExtension: "json"))
+        let page = try XCTUnwrap(bundle.url(forResource: "OriginalParrotPage", withExtension: "webp"))
+        let app = launchApp(environment: [
+            "COMIC_UI_TEST_SCENARIO": try libraryScenario(),
+            "COMIC_UI_TEST_PUBLICATION": try String(contentsOf: book, encoding: .utf8),
+            "COMIC_UI_TEST_ARTWORK": try Data(contentsOf: page).base64EncodedString()
+        ])
+        openComicsPage(in: app)
+
+        let keep = app.buttons["comic.offline.keep"]
+        bringIntoReach(keep, in: app)
+        keep.tap()
+        let question = app.alerts.firstMatch
+        XCTAssertTrue(question.waitForExistence(timeout: 15), "The size comes before the download.")
+        attachDesignScreenshot(app, named: "keep-offline-question")
+        question.buttons["Keep offline"].tap()
+        XCTAssertTrue(app.buttons["comic.offline.remove"].waitForExistence(timeout: 15), "The comic is kept.")
+        attachDesignScreenshot(app, named: "kept-offline")
+
+        // Back to the Library, whose bar has the account.
+        app.navigationBars.buttons.firstMatch.tap()
+        let account = app.buttons["shell.account"].firstMatch
+        XCTAssertTrue(waitUntil(account, isHittable: true))
+        account.tap()
+        let downloads = element("account.downloads", in: app)
+        XCTAssertTrue(downloads.waitForExistence(timeout: 15))
+        downloads.tap()
+        XCTAssertTrue(element("downloads.comic." + slug, in: app).waitForExistence(timeout: 15))
+        attachDesignScreenshot(app, named: "downloads")
+
+        let removeAll = app.buttons["downloads.removeAll"]
+        bringIntoReach(removeAll, in: app)
+        removeAll.tap()
+        let yes = app.buttons.matching(NSPredicate(format: "label == %@ AND identifier != %@", "Remove all",
+                                                   "downloads.removeAll")).firstMatch
+        XCTAssertTrue(yes.waitForExistence(timeout: 15), "Remove all asks first.")
+        yes.tap()
+        XCTAssertTrue(element("downloads.empty", in: app).waitForExistence(timeout: 15))
+    }
+
+    @MainActor
+    private func openComicsPage(in app: XCUIApplication) {
+        let library = app.tab("Library")
+        XCTAssertTrue(library.waitForExistence(timeout: 15))
+        library.tap()
+        let cover = app.buttons["library.comic." + slug].firstMatch
+        bringIntoReach(cover, in: app)
+        cover.tap()
+        XCTAssertTrue(app.buttons["comic.read"].waitForExistence(timeout: 15))
+    }
+
+    @MainActor
+    private func element(_ identifier: String, in app: XCUIApplication) -> XCUIElement {
+        app.descendants(matching: .any).matching(identifier: identifier).firstMatch
+    }
+
+    /// Scrolls until the middle of `element` is clear of the tab bar. Slow swipes carry no momentum.
+    @MainActor
+    private func bringIntoReach(_ element: XCUIElement, in app: XCUIApplication,
+                                file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertTrue(element.waitForExistence(timeout: 15), file: file, line: line)
+        for _ in 0..<8 {
+            if element.frame.midY < app.frame.maxY - 160 && element.isHittable { return }
+            app.swipeUp(velocity: .slow)
+        }
+        XCTAssertTrue(element.isHittable, "It never came into reach.", file: file, line: line)
+    }
+}
