@@ -71,6 +71,11 @@ final class PresentationStack {
         layers.entries.firstIndex { views[$0.id]?.route == .workspace && appeared.contains($0.id) }
     }
 
+    /// Whether somebody is signing in: only the sign-in sheet has a link wait until it is done (R33).
+    var showsSignIn: Bool {
+        layers.entries.contains { $0.linkPolicy == .routeAfter }
+    }
+
     /// Whether `closeAll` would close what is shown now.
     var letsAllClose: Bool {
         !layers.holdsLinks && layers.waiting == nil

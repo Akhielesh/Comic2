@@ -169,7 +169,9 @@ struct AppShell: View {
     private func openLink(_ url: URL) {
         restoreOnce()
         guard let link = PublishedComicLink(url.absoluteString) else { return }
+        // The newest of what was asked for wins.
         waitingTab = nil
+        startsComicOnceSignedIn = false
         if presentations.route(ReaderLayer(url: link.url)) != .held {
             show(.library)
         }
@@ -206,7 +208,10 @@ struct AppShell: View {
             openStudioStart()
         case .signInThenStudio:
             startsComicOnceSignedIn = true
-            presentations.route(SignInLayer(reason: .studio))
+            // A sign-in that still owes its code comes back by itself as the app opens, and is the one to finish.
+            if AccountSession.shared.phase == .owesCode { AccountSession.shared.windowIsActive(presentations) }
+            // A sign-in sheet that is up already serves; a second one would come up when that one closes.
+            if !presentations.showsSignIn { presentations.route(SignInLayer(reason: .studio)) }
         }
     }
 

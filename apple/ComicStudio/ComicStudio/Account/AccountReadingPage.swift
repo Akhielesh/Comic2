@@ -1,8 +1,8 @@
 import SwiftUI
 import UIKit
 
-/// Reading, in Account (EXPERIENCE § 4.6.25): forget where the person stopped in every comic on this device, and the
-/// reader's settings away from any comic.
+/// Reading, in Account (EXPERIENCE § 4.6.25): forget where the person stopped in every published comic, and the reader's
+/// settings away from any comic. The drafts and PDFs kept on this device have places of their own, which stay.
 struct AccountReadingPage: View {
     @State private var canClear = false
     @State private var hasCleared = false
@@ -48,12 +48,12 @@ struct AccountReadingPage: View {
             Button("Clear reading history", role: .destructive) { clearHistory() }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("Every comic opens at its beginning again on this device.")
+            Text("Every published comic opens at its beginning again on this device.")
         }
     }
 
     private var note: String {
-        if canClear { return "Forgets the page you stopped at in every comic. This device only." }
+        if canClear { return "Forgets the page you stopped at in every published comic. This device only." }
         return hasCleared ? "Your reading history is clear." : "There is nothing to clear on this device yet."
     }
 

@@ -39,6 +39,15 @@ final class ReadingHistoryTests: XCTestCase {
         XCTAssertEqual(defaults.string(forKey: "ComicStudio.reader.room"), "night", "the reader's settings stay")
     }
 
+    func testAComicKeptOnThisDeviceHasAPlaceOfItsOwn() throws {
+        let place = ComicFileRules.progressKey(for: try XCTUnwrap(UUID(uuidString: "6B1F2C3D-0000-4000-8000-000000000001")))
+        defaults.set(5, forKey: place)
+        let history = ReadingHistory(defaults: defaults)
+        XCTAssertTrue(history.isEmpty, "a draft or a PDF is not a published comic")
+        history.clear()
+        XCTAssertEqual(defaults.integer(forKey: place), 5)
+    }
+
     func testAFinishedComicIsPartOfTheHistory() {
         let places = ReadingPlaceStore(defaults: defaults)
         places.save(page: 12, edition: "en", for: LibrarySamples.slug(1))
