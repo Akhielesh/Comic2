@@ -1,9 +1,10 @@
-import React from 'react';
+import React, { useMemo, useRef } from 'react';
 import ReactMarkdown, { type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import rehypeSanitize, { defaultSchema } from 'rehype-sanitize';
 import { CodeBlock } from './CodeBlock';
 import { MarkdownTable } from './MarkdownTable';
+import { splitSettledMarkdown } from './settledMarkdown';
 
 // Same sanitize policy as MessageBody, plus <u>.
 const sanitizeSchema = {
@@ -52,22 +53,37 @@ const REHYPE_PLUGINS: React.ComponentProps<typeof ReactMarkdown>['rehypePlugins'
 interface ChatMarkdownProps {
   text: string;
   className?: string;
+  /** The answer is still arriving: finished blocks are parsed once, and only the last one again as it grows. */
+  streaming?: boolean;
 }
 
-// Memoized: the chat thread re-renders every turn on each streamed token, and without
-// this, react-markdown re-parses EVERY prior turn's full body per token (a 40-turn chat
-// re-parses ~40 documents per token). Props are two stable primitives (`text`,
-// `className`), so default shallow comparison is exactly right — a memo bail skips the
-// parse for every turn except the one whose text is actually streaming.
-export const ChatMarkdown = React.memo<ChatMarkdownProps>(({ text, className = '' }) => (
-  <div className={`message-body ${className}`}>
-    <ReactMarkdown
-      remarkPlugins={REMARK_PLUGINS}
-      rehypePlugins={REHYPE_PLUGINS}
-      components={components}
-    >
-      {text}
-    </ReactMarkdown>
-  </div>
+const MarkdownBlock = React.memo<{ text: string }>(({ text }) => (
+  <ReactMarkdown remarkPlugins={REMARK_PLUGINS} rehypePlugins={REHYPE_PLUGINS} components={components}>
+    {text}
+  </ReactMarkdown>
 ));
+MarkdownBlock.displayName = 'MarkdownBlock';
+
+const StreamedBlocks: React.FC<{ text: string }> = ({ text }) => {
+  const { settled, tail } = useMemo(() => splitSettledMarkdown(text), [text]);
+  return (
+    <>
+      {[...settled, tail].map((block, i) => <MarkdownBlock key={i} text={block} />)}
+    </>
+  );
+};
+
+// Memoized: the thread re-renders as an answer streams, and without this every earlier answer would be parsed again
+// each time. The props are primitives, so the default comparison is exactly right.
+export const ChatMarkdown = React.memo<ChatMarkdownProps>(({ text, className = '', streaming = false }) => {
+  // An answer that arrived here keeps its blocks when it is done: rendering it whole then would rebuild every node
+  // under the reader (a selection, an opened code block, a sorted table).
+  const inBlocks = useRef(streaming);
+  if (streaming) inBlocks.current = true;
+  return (
+    <div className={`message-body ${className}`}>
+      {inBlocks.current ? <StreamedBlocks text={text} /> : <MarkdownBlock text={text} />}
+    </div>
+  );
+});
 ChatMarkdown.displayName = 'ChatMarkdown';
