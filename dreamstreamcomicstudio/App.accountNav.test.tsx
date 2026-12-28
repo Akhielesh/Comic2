@@ -6,7 +6,7 @@ import React from 'react';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ComicState, Project } from './types';
 
 const USER = { id: 'acct-nav-user', email: 'reader@example.invalid', user_metadata: { display_name: 'Ada Example' }, updated_at: 'x' };
@@ -124,6 +124,9 @@ import { ACCOUNT_SETTINGS_EVENT, requestAccountSettings, settingsBackTarget } fr
 
 const realLocation = window.location;
 const goTo = (search: string) => window.history.replaceState({}, '', `/${search}`);
+
+// My comics is a lazy page: its code first, so no test waits for it on its own clock.
+beforeAll(() => import('./components/ProjectDashboard'), 120_000);
 
 beforeEach(() => {
   vi.stubGlobal('fetch', vi.fn(async () => new Response('{}', { status: 404, headers: { 'content-type': 'application/json' } })));

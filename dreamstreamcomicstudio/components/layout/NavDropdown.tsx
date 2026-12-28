@@ -1,6 +1,8 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
 import { ChevronDown } from 'lucide-react';
 import { cn } from '../../lib/utils';
+import { prefetchProps } from '../../services/viewPrefetch';
+import { usePendingView } from '../app/PendingView';
 import { CHIP, CHIP_VARIANT, FOCUS_ITEM, FOCUS_RING_FLUSH, OVERLAY, OVERLINE, SCALE_IN, SEGMENTED_ACTIVE_FILL, Z } from '../chat/studioDesign';
 
 export interface NavDropdownItem {
@@ -8,6 +10,8 @@ export interface NavDropdownItem {
   description?: string;
   icon?: React.ReactNode;
   onClick?: () => void;
+  /** The app view it opens: its code is fetched when the pointer or the focus reaches the row. */
+  view?: string;
   badge?: string;
   disabled?: boolean;
 }
@@ -69,6 +73,7 @@ export const NavDropdown: React.FC<NavDropdownProps> = ({ label, icon, items, ca
   const rootRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const menuId = useId();
+  const pendingView = usePendingView();
 
   useEffect(() => {
     if (!open) return undefined;
@@ -112,6 +117,7 @@ export const NavDropdown: React.FC<NavDropdownProps> = ({ label, icon, items, ca
         ref={triggerRef}
         type="button"
         onClick={() => setOpenedBy((by) => (by === 'click' ? null : 'click'))}
+        aria-busy={(pendingView !== null && items.some((item) => item.view === pendingView)) || undefined}
         aria-expanded={open}
         aria-controls={open ? menuId : undefined}
         data-variant={variant}
@@ -133,6 +139,7 @@ export const NavDropdown: React.FC<NavDropdownProps> = ({ label, icon, items, ca
                 key={i}
                 type="button"
                 disabled={item.disabled}
+                {...prefetchProps(item.view)}
                 onClick={() => {
                   item.onClick?.();
                   close();

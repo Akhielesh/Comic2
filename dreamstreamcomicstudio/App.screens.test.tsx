@@ -56,7 +56,7 @@ describe('ProductGateScreen', () => {
     const buttons = screen.getAllByRole('button');
     expect(buttons.map((b) => b.textContent)).toEqual(['Open Stream Studio', 'Back to home']);
     fireEvent.click(buttons[0]);
-    expect(openLiveApp).toHaveBeenCalledWith('/live.html');
+    expect(openLiveApp).toHaveBeenCalledWith('/live');
   });
 });
 
