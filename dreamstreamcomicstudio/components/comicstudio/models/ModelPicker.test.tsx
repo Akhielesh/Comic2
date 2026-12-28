@@ -92,27 +92,28 @@ describe('Easy', () => {
     expect(rows.map((r) => r.getAttribute('data-model'))).toEqual(['nano-banana-2.1', 'nano-banana-pro']);
     const nb = rowOf('nano-banana-2.1');
     expect(within(nb).getByText('Current')).toBeInTheDocument();
-    expect(within(nb).getByText('Default')).toBeInTheDocument();
-    expect(nb.querySelector('[data-line="price"]')).toHaveTextContent(/^≈\$0\.05 per page at 1K$/);
+    expect(within(nb).queryByText('Default')).toBeNull(); // new comics start on Nano Banana 3
+    expect(nb.querySelector('[data-line="blurb"]')!.textContent).toBeTruthy();
+    expect(nb.querySelector('[data-line="price"]')).toHaveTextContent(/^≈\$0\.06 per page at 1K$/);
     expect(nb.querySelector('[data-line="characters"]')).toHaveTextContent('Holds 4 characters per image');
     expect(nb.querySelector('[data-line="uptime"]')).toHaveTextContent('1 provider · 97.7% up (24 h) · OpenRouter, 5 min ago');
     expect(nb.querySelector('[data-line="leaderboards"]')).toHaveTextContent('Leaderboards: LMArena edit #5 · AA edit #4');
     const pro = rowOf('nano-banana-pro');
     expect(pro.querySelector('[data-line="uptime"]')).toHaveTextContent('2 providers · 100% up (24 h)');
-    expect(within(pro).getByText('About 4× the price of Nano Banana 2.1 per page')).toBeInTheDocument();
+    expect(within(pro).getByText('About 3.3× the price of Nano Banana 2.1 per page')).toBeInTheDocument();
     expect(screen.getByText('Prices: OpenRouter, 5 min ago · Rankings: LMArena (Oct 20, 2026), Artificial Analysis (Oct 22, 2026)')).toBeInTheDocument();
   });
 
   it('"Compare all models" opens the full table in place: hidden models listed with their reasons', () => {
     panel();
     fireEvent.click(screen.getByRole('button', { name: 'Compare all models' }));
-    expect(listRows()).toHaveLength(4);
-    expect(screen.getByLabelText('Sort models by')).toBeInTheDocument();
-    const gpt = rowOf('gpt-image-2.5');
-    expect(within(gpt).getByText("Can't draw 4:5 pages")).toBeInTheDocument();
-    expect(within(gpt).getByText('Not available in Comic Studio yet')).toBeInTheDocument();
-    expect(within(gpt).getByText('Experimental')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Show the best fits' }));
+    expect(listRows()).toHaveLength(3);
+    expect(screen.getByLabelText('Sort models by')).toHaveValue('newest');
+    expect(rowOf('gpt-image-2.5')).toBeNull(); // 2.6 took its place before it was offered
+    const seedream = rowOf('seedream-5-pro');
+    expect(within(seedream).getByText('Not available in Comic Studio yet')).toBeInTheDocument();
+    expect(within(seedream).getByText('Experimental')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Show fewer models' }));
     expect(listRows()).toHaveLength(2);
   });
 
@@ -120,12 +121,25 @@ describe('Easy', () => {
     panel({ mode: 'pro', catalog: view(registryCatalogRows()) });
     const listed = listRows().map((r) => r.getAttribute('data-model'));
     expect([...listed].sort()).toEqual([
-      'gpt-image-2.5', 'gpt-image-2.5-flare', 'gpt-image-2.6-flare', 'gpt-image-2.6-sunburst',
-      'nano-banana-2.1', 'nano-banana-pro', 'seedream-5-pro'
+      'gpt-image-2.6-flare', 'gpt-image-2.6-sunburst',
+      'nano-banana-2.1', 'nano-banana-3', 'nano-banana-pro', 'seedream-5-pro'
     ]);
     expect(screen.queryByText('FLUX.3')).toBeNull();
-    // Each gated experimental model says it is not available yet; the pickable ones do not.
-    expect(screen.getAllByText('Not available in Comic Studio yet')).toHaveLength(3);
+    // The gated experimental model says it is not available yet; the pickable ones do not.
+    expect(screen.getAllByText('Not available in Comic Studio yet')).toHaveLength(1);
+  });
+
+  it('leads with the newest model, marked New with what it is good at, until the mark ends by date', () => {
+    const rows = registryCatalogRows();
+    const { unmount } = panel({ mode: 'pro', catalog: view(rows), now: Date.parse('2026-12-28T12:00:00Z') });
+    expect(listRows()[0]).toHaveAttribute('data-model', 'nano-banana-3');
+    const nb3 = rowOf('nano-banana-3');
+    expect(within(nb3).getByText('New')).toBeInTheDocument();
+    expect(within(nb3).getByText('Default')).toBeInTheDocument();
+    expect(nb3.querySelector('[data-line="price"]')).toHaveTextContent(/≈\$0\.06 per page at 1K/);
+    unmount();
+    panel({ mode: 'pro', catalog: view(rows), now: Date.parse('2027-03-01T12:00:00Z') });
+    expect(within(rowOf('nano-banana-3')).queryByText('New')).toBeNull();
   });
 
   it('keeps a suggested model in view, highlighted, within the 3 rows', () => {
@@ -224,7 +238,7 @@ describe('prices', () => {
   it('Pro: per-resolution prices, the real cost with its n and range, our reliability; sortable', () => {
     const { container } = panel({ mode: 'pro', catalog: view(catalogRows({ observed: { n: 4, median: 0.0434, min: 0.043, max: 0.054 } })) });
     const nb = rowOf('nano-banana-2.1');
-    expect(nb.querySelector('[data-line="prices"]')).toHaveTextContent('Per page: 1K ≈$0.06 · 2K ≈$0.07 · 4K ≈$0.15');
+    expect(nb.querySelector('[data-line="prices"]')).toHaveTextContent('Per page: 1K ≈$0.06 · 2K ≈$0.08 · 4K ≈$0.16');
     expect(nb.querySelector('[data-line="observed"]')).toHaveTextContent('Real cost, your last 4 pages: ≈$0.06 ($0.06–$0.07)');
     expect(nb.querySelector('[data-line="reliability"]')).toHaveTextContent('Your last 24 h: 12 calls · 1 failed · 1 rate-limited');
     // The price line names its basis when it is our observed median.
@@ -241,12 +255,12 @@ describe('missing live data (§4.6)', () => {
   it('falls back to the registry with its date, no uptime, the registry citations; Try again asks once', () => {
     const refresh = vi.fn();
     panel({ catalog: view(null, { error: 'offline', refresh }) });
-    expect(screen.getByText("Couldn't load live prices or uptime right now, so these come from our price list, 2026-11-13.")).toBeInTheDocument();
+    expect(screen.getByText("Couldn't load live prices or uptime right now, so these come from our price list, 2026-12-28.")).toBeInTheDocument();
     const nb = rowOf('nano-banana-2.1');
-    expect(nb.querySelector('[data-line="price"]')).toHaveTextContent('≈$0.05 per page at 1K · from our price list, 2026-10-22');
+    expect(nb.querySelector('[data-line="price"]')).toHaveTextContent('≈$0.06 per page at 1K · from our price list, 2026-12-28');
     expect(nb.querySelector('[data-line="uptime"]')).toHaveTextContent(/^No uptime data right now$/);
     expect(nb.querySelector('[data-line="leaderboards"]')).toHaveTextContent('Leaderboards: AA Edit #4 · LMArena edit #5 (2026-10-22)');
-    expect(screen.getByText('Prices: from our price list, 2026-11-13')).toBeInTheDocument();
+    expect(screen.getByText('Prices: from our price list, 2026-12-28')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /Try again/ }));
     expect(refresh).toHaveBeenCalledTimes(1);
   });

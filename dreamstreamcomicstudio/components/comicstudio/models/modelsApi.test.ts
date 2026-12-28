@@ -89,7 +89,7 @@ describe('requests', () => {
 describe('registryCatalogRows', () => {
   it('every registry price carries its date; an unverified one is null with the §4.6 copy', () => {
     const nb = registryCatalogRows().find((r) => r.id === 'nano-banana-2.1')!;
-    expect(nb.price['1K']).toEqual({ usd: 0.0336, basis: 'registry', note: 'from our price list, 2026-10-22' });
+    expect(nb.price['1K']).toEqual({ usd: 0.0336, basis: 'registry', note: 'from our price list, 2026-12-28' });
     expect(nb.endpoints).toEqual([]);
   });
 });

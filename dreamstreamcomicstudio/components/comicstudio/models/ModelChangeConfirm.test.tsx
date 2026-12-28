@@ -82,7 +82,7 @@ describe('C — after the lock', () => {
     expect(priceOf('pages_cover')).toBe('≈$1.07');
     expect(priceOf('all')).toBe('≈$1.77');
     expect(screen.getByText('Nano Banana Pro: ≈$0.18 per page at 1K · holds up to 5 characters per image · 2 providers · 100% up (24 h)')).toBeInTheDocument();
-    expect(screen.getByText('Nano Banana 2.1: ≈$0.05 per page at 1K')).toBeInTheDocument();
+    expect(screen.getByText('Nano Banana 2.1: ≈$0.06 per page at 1K')).toBeInTheDocument();
     expect(document.querySelector('[data-confirm="fineprint"]')).toHaveTextContent('Prices: OpenRouter, 5 min ago. You can switch back the same way.');
   });
 
@@ -274,7 +274,7 @@ describe('D — before the lock', () => {
       'Every image in a comic uses one model so characters stay consistent. Nano Banana Pro will be locked for this comic when the first image is drawn. If you change it later, character consistency can be affected.'
     );
     expect(screen.queryByRole('radiogroup')).toBeNull();
-    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Keep Nano Banana 2.1' }));
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Keep Nano Banana 3' }));
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Use Nano Banana Pro' })));
     expect(patch).toHaveBeenCalledWith([{ op: 'settings', patch: { imageModelOverride: 'nano-banana-pro' } }]);
     expect(send).not.toHaveBeenCalled();
@@ -284,8 +284,8 @@ describe('D — before the lock', () => {
   it('choosing the tier’s own model clears the pre-lock choice', async () => {
     const doc = freshDoc();
     doc.settings = { ...doc.settings, imageModelOverride: 'nano-banana-pro' };
-    const { patch } = open({ doc, targetId: 'nano-banana-2.1' });
-    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Use Nano Banana 2.1' })));
+    const { patch } = open({ doc, targetId: 'nano-banana-3' });
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Use Nano Banana 3' })));
     expect(patch).toHaveBeenCalledWith([{ op: 'settings', patch: { imageModelOverride: null } }]);
   });
 });

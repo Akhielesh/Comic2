@@ -23,8 +23,8 @@ describe('QualityPanel with a locked comic', () => {
     expect(tierRadio(/^Standard/)).toHaveTextContent('Nano Banana 2.1 · 2K');
     expect(tierRadio(/^Pro/)).toHaveTextContent('Nano Banana 2.1 · 2K');
     expect(tierRadio(/^Pro/)).not.toHaveTextContent('Nano Banana Pro');
-    // (0.0504 + 0.003) × 1.3 = 0.069 → $0.07, not Nano Banana Pro's $0.18.
-    expect(tierRadio(/^Pro/)).toHaveTextContent('$0.07/page');
+    // (0.0504 + 0.0075 thinking + 0.003) × 1.3 = 0.079 → $0.08, not Nano Banana Pro's $0.18.
+    expect(tierRadio(/^Pro/)).toHaveTextContent('$0.08/page');
   });
 
   it('a tier change asks once (E) and applies only on "Use {Tier}"', () => {
@@ -82,7 +82,7 @@ describe('QualityPanel before the lock', () => {
   it('applies a tier at once and says which model the comic will lock to', () => {
     const patch = vi.fn();
     render(<QualityPanel doc={freshDoc()} patch={patch} />);
-    expect(screen.getByText('Will draw with Nano Banana 2.1 · locks when the first image is drawn')).toBeInTheDocument();
+    expect(screen.getByText('Will draw with Nano Banana 3 · locks when the first image is drawn')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Choose model…' })).toBeInTheDocument();
     fireEvent.click(tierRadio(/^Draft/));
     expect(screen.queryByRole('alertdialog')).toBeNull();

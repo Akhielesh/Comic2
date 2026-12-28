@@ -2,10 +2,11 @@
 // user's caps, the catalog rows and a price book in; row models out. Every figure keeps its source (the catalog
 // row it came from) so the view can say where and when it was measured.
 //
-// Order (R2): fit first (a model with a blocking reason drops to the bottom; one that cannot fit this comic's
-// pages comes after the ones that can), then quality (public edit leaderboards), then price per page, then
-// resilience (providers, then their 24 h uptime). Easy shows the 3 best-fitting models a user may pick (the
-// suggested and the current model are kept in view); "Compare all" / Pro shows every listed row, sortable.
+// Order: a model with a blocking reason drops to the bottom and one that cannot fit this comic's pages comes after
+// the ones that can; among the rest the newest comes first. "Best fit" (R2) orders them by quality (public edit
+// leaderboards), then price per page, then resilience (providers, then their 24 h uptime) instead. Easy shows the
+// first 3 a user may pick (the suggested and the current model are kept in view); "Compare all" / Pro shows every
+// listed row, sortable.
 // Listed (isListedRow): the models a user may pick and the gated experimental ones on their way; retired, legacy
 // and removed models only when the comic uses one, it is suggested, or it is the model just switched away from.
 
@@ -13,13 +14,14 @@ import type { ComicDoc, Resolution } from '../../../shared/comic/doc';
 import { styleSamplesOn, type StudioCaps } from '../../../shared/comic/capabilities';
 import type { ModelCatalogRow, QualityEntry } from '../../../shared/comic/modelCatalog';
 import { lockedModelId, modelFit, redrawResolution, type FitReason } from '../../../shared/comic/modelLock';
-import { TIER_PRESETS, getImageModel, resolveImageJob, type ImageModelSpec } from '../../../shared/comic/models';
+import { retirementWords } from '../../../shared/imageModelLifecycle';
+import { TIER_PRESETS, byNewestModel, getImageModel, isNewImageModel, modelRetirement, resolveImageJob, type ImageModelSpec } from '../../../shared/comic/models';
 import { samplesLed, samplesSent } from '../../../shared/comic/style/sampleSet';
 import type { ClientPriceBook, ClientQuote } from './priceBook';
 import { DISABLED, ago, dateLabel, fromPriceList, pricesOpenRouter, rankingAa, rankingLmarena } from './copy';
 
-export type PickerSort = 'fit' | 'price' | 'quality' | 'reliability';
-export const PICKER_SORTS: readonly PickerSort[] = ['fit', 'price', 'quality', 'reliability'];
+export type PickerSort = 'newest' | 'fit' | 'price' | 'quality' | 'reliability';
+export const PICKER_SORTS: readonly PickerSort[] = ['newest', 'fit', 'price', 'quality', 'reliability'];
 /** Easy shows at most this many models (models.md §3.7). */
 export const EASY_MAX_ROWS = 3;
 
@@ -41,6 +43,10 @@ export interface PickerRowModel {
   /** The tier's default model. */
   isDefault: boolean;
   experimental: boolean;
+  /** Came out in the last 60 days (the mark ends by date). */
+  isNew: boolean;
+  /** Its maker has set a shutdown date: "Google shuts it down on March 15, 2027." */
+  retiring?: string;
   suggested: boolean;
   pickable: boolean;
   /** The resolution the per-page price is quoted at (the tier's page size on this model; 1K for fixed-size models). */
@@ -81,9 +87,10 @@ export interface BuildRowsInput {
   prices: ClientPriceBook;
   byok: boolean;
   suggest?: string;
+  now?: number;
 }
 
-export const buildPickerRows = ({ doc, caps, rows, prices, byok, suggest }: BuildRowsInput): PickerRowModel[] => {
+export const buildPickerRows = ({ doc, caps, rows, prices, byok, suggest, now = Date.now() }: BuildRowsInput): PickerRowModel[] => {
   const currentId = currentModelId(doc);
   const tierDefault = TIER_PRESETS[doc.settings.quality]?.model;
   const suggestId = suggest ? getImageModel(suggest)?.id ?? suggest : undefined;
@@ -101,6 +108,7 @@ export const buildPickerRows = ({ doc, caps, rows, prices, byok, suggest }: Buil
     const uptimes = row.endpoints.map((e) => e.uptime1d).filter((u): u is number => typeof u === 'number');
     const lmarenaEdit = best(row.quality, 'lmarena_edit');
     const aaEdit = best(row.quality, 'aa_edit');
+    const retirement = spec ? modelRetirement(spec) : undefined;
     return {
       id,
       nickname: spec?.nickname || row.nickname,
@@ -113,6 +121,8 @@ export const buildPickerRows = ({ doc, caps, rows, prices, byok, suggest }: Buil
       current,
       isDefault: id === tierDefault,
       experimental: (spec?.lifecycle ?? row.lifecycle) === 'experimental',
+      isNew: spec ? isNewImageModel(spec, now) : false,
+      ...(retirement ? { retiring: retirementWords(retirement, now) } : {}),
       suggested: !!suggestId && id === suggestId && !current,
       pickable: spec ? spec.pickable : row.pickable,
       pageRes,
@@ -130,15 +140,16 @@ export const buildPickerRows = ({ doc, caps, rows, prices, byok, suggest }: Buil
 };
 
 /**
- * Taken out of the picker for good (models.md §2.2): FLUX.3 (unpinnable `latest`, ≤ 4 MP with references, and BFL's
- * terms allow training on inputs and outputs). The registry keeps its entry so comics drawn with it still resolve.
+ * Taken out of the picker for good: FLUX.3 (models.md §2.2: unpinnable `latest`, ≤ 4 MP with references, and BFL's
+ * terms allow training on inputs and outputs) and the GPT Image 2.5 pair, which 2.6 took the place of before they were
+ * ever offered. The registry keeps the entries so comics drawn with one still resolve.
  */
-export const REMOVED_FROM_PICKER: ReadonlySet<string> = new Set(['flux-3']);
+export const REMOVED_FROM_PICKER: ReadonlySet<string> = new Set(['flux-3', 'gpt-image-2.5', 'gpt-image-2.5-flare']);
 
 /**
  * Whether the picker lists a model (the catalog serves every registry model):
  *   - every model the user may pick (`pickable`);
- *   - the gated experimental models still on their way into Comic Studio (GPT Image 2.5 / Flare, Seedream), shown
+ *   - the gated experimental models still on their way into Comic Studio (Seedream), shown
  *     with "Not available in Comic Studio yet";
  *   - always the comic's own model, the suggested one and the model just switched away from (`changes[0].from`,
  *     which keeps "Switch back" possible — models.md §3.4 item 7.2).
@@ -167,9 +178,13 @@ const negated = (u: number | null) => (u === null ? null : -u);
 const resilience = (a: PickerRowModel, b: PickerRowModel) => b.providers - a.providers || byNumberAsc(negated(a.uptime1d), negated(b.uptime1d));
 const fitOrder = (a: PickerRowModel, b: PickerRowModel) => a.fitGroup - b.fitGroup || quality(a, b) || price(a, b) || resilience(a, b);
 
+const newest = (a: PickerRowModel, b: PickerRowModel) =>
+  a.fitGroup - b.fitGroup || byNewestModel({ releasedOn: a.spec?.releasedOn ?? '' }, { releasedOn: b.spec?.releasedOn ?? '' }) || fitOrder(a, b);
+
 /** Rows in the requested order; rows that cannot be picked always come last. Stable. */
-export const sortPickerRows = (rows: readonly PickerRowModel[], sort: PickerSort = 'fit'): PickerRowModel[] => {
+export const sortPickerRows = (rows: readonly PickerRowModel[], sort: PickerSort = 'newest'): PickerRowModel[] => {
   const cmp: Record<PickerSort, (a: PickerRowModel, b: PickerRowModel) => number> = {
+    newest,
     fit: fitOrder,
     price: (a, b) => price(a, b) || fitOrder(a, b),
     quality: (a, b) => quality(a, b) || fitOrder(a, b),
@@ -182,7 +197,7 @@ export const sortPickerRows = (rows: readonly PickerRowModel[], sort: PickerSort
 };
 
 /**
- * Easy: the best-fitting models the user may pick (at most EASY_MAX_ROWS), keeping the suggested model and the
+ * Easy: the first models the user may pick (at most EASY_MAX_ROWS), keeping the suggested model and the
  * comic's own model in view by replacing the lowest-ranked of the others.
  */
 export const easyPickerRows = (sorted: readonly PickerRowModel[], max = EASY_MAX_ROWS): PickerRowModel[] => {

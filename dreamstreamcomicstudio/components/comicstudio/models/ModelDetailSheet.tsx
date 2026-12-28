@@ -11,8 +11,9 @@ import React from 'react';
 import { ArrowLeft, RefreshCw } from 'lucide-react';
 import type { ComicDoc, Resolution } from '../../../shared/comic/doc';
 import type { ModelCatalogRow, QualityBoard, QualityEntry } from '../../../shared/comic/modelCatalog';
-import { PLATFORM_MARKUP, formatUsd, getImageModel } from '../../../shared/comic/models';
-import { HEADING, OVERLINE } from '../../chat/studioDesign';
+import { PLATFORM_MARKUP, formatUsd, getImageModel, modelRetirement, thinkingUsd } from '../../../shared/comic/models';
+import { retirementWords } from '../../../shared/imageModelLifecycle';
+import { HEADING, OVERLINE, TONE_TEXT } from '../../chat/studioDesign';
 import { AdaptiveSheet } from '../mobile/sheets/AdaptiveSheet';
 import { useCostFormat, type CostFormat } from '../conversation/cost';
 import type { StudioCaps } from '../../../shared/comic/capabilities';
@@ -44,7 +45,8 @@ export const BOARD_NAME: Record<QualityBoard, string> = {
 
 const RESOLUTION_ORDER: readonly Resolution[] = ['512', '1K', '2K', '4K'];
 const SECTION = 'min-w-0 space-y-1';
-const ROW = 'min-w-0 text-[12.5px] leading-snug text-[var(--ds-ink)] [overflow-wrap:anywhere]';
+const ROW_SHAPE = 'min-w-0 text-[12.5px] leading-snug [overflow-wrap:anywhere]';
+const ROW = `${ROW_SHAPE} text-[var(--ds-ink)]`;
 const MUTED = 'min-w-0 text-[11.5px] leading-snug text-[var(--ds-muted)] [overflow-wrap:anywhere]';
 
 /** A server note shown to this user: a governed user never sees one that names dollars. */
@@ -74,6 +76,7 @@ export const ModelDetailView: React.FC<ModelDetailViewProps> = ({ modelId, doc, 
   const nickname = data?.nickname || spec?.nickname || modelId;
   const markup = byok ? 1 : PLATFORM_MARKUP;
   const facts = view.detail?.facts;
+  const retirement = spec ? modelRetirement(spec) : undefined;
 
   const priceRows = data
     ? RESOLUTION_ORDER.filter((r) => data.price[r]).map((r) => {
@@ -107,6 +110,7 @@ export const ModelDetailView: React.FC<ModelDetailViewProps> = ({ modelId, doc, 
         </div>
       )}
       {spec?.blurb && <p className={ROW}>{spec.blurb}</p>}
+      {retirement && <p className={cx(ROW_SHAPE, TONE_TEXT.warning)}>{retirementWords(retirement, now)}</p>}
       {view.loading && !view.detail && (
         <p role="status" className={MUTED}>
           Loading what we know about {nickname}…
@@ -136,6 +140,7 @@ export const ModelDetailView: React.FC<ModelDetailViewProps> = ({ modelId, doc, 
           <p className={MUTED}>{PRICE_UNPUBLISHED}</p>
         )}
         {typeof data?.perRefUsd === 'number' && <p className={MUTED}>Each reference image adds {cost.badge(data.perRefUsd * markup)}.</p>}
+        {spec?.thinking && <p className={MUTED}>It thinks before it draws, which is billed on top. Our estimates allow {cost.badge(thinkingUsd(spec) * markup)} an image for that.</p>}
         {spec?.outputTokenEstimate !== undefined && <p className={MUTED}>The estimate covers image output. Prompts and reference images are billed separately.</p>}
       </section>
 

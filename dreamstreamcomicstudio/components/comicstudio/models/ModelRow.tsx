@@ -1,5 +1,5 @@
-// One model in the picker (models.md §3.6 B; Pro table §3.7): name and badges (Default · Experimental · Current,
-// plus Suggested when a chip or the outage card pointed here), "≈{$} per page at {res}", "Holds {k} characters per
+// One model in the picker (models.md §3.6 B; Pro table §3.7): name and badges (New · Default · Experimental · Current,
+// plus Suggested when a chip or the outage card pointed here), what it is good at, "≈{$} per page at {res}", "Holds {k} characters per
 // image", "{p} provider(s) · {u}% up (24 h)" with its source and time, the edit leaderboards, the live health dot,
 // and — when it cannot be picked — the reasons, in words. Prices are worded for this user (no "$" for a governed
 // user; never a number when there is no basis: the §4.6 copy instead).
@@ -175,6 +175,7 @@ export const ModelRow: React.FC<ModelRowProps> = ({ model, cost, byok, detailed,
             >
               <span className="min-w-0 text-[13.5px] font-semibold text-[var(--ds-ink)] [overflow-wrap:anywhere]">{model.nickname}</span>
               {/* The spaces keep the accessible name readable ("Nano Banana Pro Suggested"); flex layout ignores them. */}
+              {model.isNew && <> <Badge tone="new">{BADGE.isNew}</Badge></>}
               {model.current && <> <Badge tone="current">{BADGE.current}</Badge></>}
               {model.isDefault && <> <Badge tone="default">{BADGE.default}</Badge></>}
               {model.experimental && <> <Badge tone="experimental">{BADGE.experimental}</Badge></>}
@@ -185,6 +186,16 @@ export const ModelRow: React.FC<ModelRowProps> = ({ model, cost, byok, detailed,
             )}
           </div>
           <div id={linesId} className="min-w-0 space-y-0.5 pb-1">
+            {model.spec?.blurb && (
+              <span className={cx(LINE_SHAPE, 'text-[var(--ds-ink)]')} data-line="blurb">
+                {model.spec.blurb}
+              </span>
+            )}
+            {model.retiring && (
+              <span className={cx(LINE_SHAPE, TONE_TEXT.warning)} data-line="retiring">
+                {model.retiring}
+              </span>
+            )}
             <span className={cx(LINE_SHAPE, 'text-[12.5px] font-medium tabular-nums text-[var(--ds-ink)]')} data-line="price">
               {priceText(model, cost)}
               {basisNote && <span className="font-normal text-[var(--ds-muted)]"> · {basisNote}</span>}
