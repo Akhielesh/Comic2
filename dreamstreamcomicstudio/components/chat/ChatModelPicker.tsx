@@ -1,54 +1,28 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { Search, X, Loader2, Check, Sparkles, Globe, Eye, Brain, AlertTriangle, EyeOff, Wand2, Zap, Gauge, Key, ExternalLink } from 'lucide-react';
-import { ModalPortal } from '../modals/ModalPortal';
-import {
-  fetchModelCatalog,
-  sourceLabel,
-  sourceShortLabel,
-  providerOrigin,
-  type CatalogModel,
-  type ModelSource
-} from '../../services/modelCatalog';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Check, ChevronRight, CircleCheck, CircleDashed, KeyRound, TriangleAlert, Turtle, Wand2, type LucideIcon } from 'lucide-react';
+import { fetchModelCatalog, providerOrigin, sourceLabel, sourceShortLabel, type CatalogModel, type ModelSource } from '../../services/modelCatalog';
 import { chatModelPriceText, textPriceAnchor } from '../models/priceWords';
+import { focusedTextModels, recentModelsByMaker } from '../models/workspaceData';
 import { costContextFromAllowance } from '../../services/costDisplay';
 import { useUsageAllowance } from '../usage/useUsageAllowance';
 import { getCapabilities } from '../../services/modelCapabilities';
 import { searchModels } from '../../services/modelSearch';
 import { isProviderEnabled } from '../../services/sourceGovernance';
 import { isModelSourceUsable } from '../../services/apiKeys';
-import { getProviderDef, PROVIDERS_ORDERED } from '../../shared/providers';
+import { PROVIDERS_ORDERED } from '../../shared/providers';
 import { ProviderLogo, hasProviderLogo } from '../providerLogos';
-import { fetchModelSpeed, speedTier, speedLabel, isTimeoutProneFreeModel, type ModelSpeed } from '../../services/modelSpeed';
-import {
-  GLASS_STRONG, HAIRLINE, MUTED, INK, HEADING, TRANSITION, SHADOW_SOFT,
-  CONTROL_BTN, ACCENT_BG, ACCENT_BG_HOVER, ACCENT_TEXT, ACCENT_SOFT_BG, HOVER_LIFT,
-  STATUS_CHIP_TONE, STATUS_INK, STATUS_SURFACE, TONE_TEXT
-} from './studioDesign';
-
-// Whether a model can actually be used right now: platform-served providers (OpenRouter,
-// NVIDIA, Gemini) work on the platform key/allowance; the direct BYOK providers need the
-// user's own key. Returns the reason so the card can show "Add a key" with a link.
-const keyGate = (source: string): { ok: true } | { ok: false; needsKey: true } =>
-  isModelSourceUsable(source) ? { ok: true } : { ok: false, needsKey: true };
-
-// Measured-latency badge (from real chat telemetry) so slow models are obvious before
-// you pick one — the durable fix for getting stuck on a 60-250s free model.
-const SpeedBadge: React.FC<{ speed?: ModelSpeed }> = ({ speed }) => {
-  if (!speed) return null;
-  const tier = speedTier(speed.p50Ms);
-  const cls = tier === 'fast' ? STATUS_CHIP_TONE.healthy : tier === 'ok' ? `border-[var(--ds-hairline)] bg-[var(--ds-well-strong)] text-[var(--ds-muted)]` : STATUS_CHIP_TONE.attention;
-  const Icon = tier === 'slow' ? Gauge : Zap;
-  return (
-    <span
-      className={`text-[10px] font-semibold px-1.5 py-0.5 rounded-full border flex items-center gap-0.5 ${cls}`}
-      title={`Typical response time, measured from ${speed.samples} recent chats${tier === 'slow' ? ' — this model is slow' : ''}`}
-    >
-      <Icon className="w-2.5 h-2.5" /> {speedLabel(speed.p50Ms)}
-    </span>
-  );
-};
+import { fetchModelSpeed, isTimeoutProneFreeModel, type ModelSpeed } from '../../services/modelSpeed';
+import { fetchModelHealth, healthWords, type HealthTone } from '../../services/modelHealth';
+import type { ModelHealthReport } from '../../shared/chatStream';
+import { requestAccountSettings } from '../account/accountNav';
+import { useFormFactor } from '../comicstudio/mobile/useFormFactor';
+import { Button, Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, ErrorState, FilterChips, SearchField, Select, Skeleton } from '../ds';
+import { BottomSheet } from '../ds/sheet';
+import { cn } from '../../lib/utils';
+import { CLIP_TEXT, DENSITY, FOCUS_RING, HAIRLINE, HOVER_ROW, INK, MUTED, OVERLINE, RADIUS_CONTROL, RADIUS_PANEL, WRAP_TEXT } from './studioDesign';
 
 type LockSource = ModelSource | null;
+type Facet = 'all' | 'free' | 'reasoning' | 'vision';
 
 interface ChatModelPickerProps {
   selectedModelId: string | null;
@@ -58,302 +32,312 @@ interface ChatModelPickerProps {
   conversationHasImages?: boolean;
   autoMode?: boolean;
   lockedSource?: LockSource;
+  /** Models this person's other chats use, newest first. */
+  recentIds?: readonly string[];
   onSelect: (model: CatalogModel) => void;
   onSelectAuto: (lockedSource: LockSource) => void;
   onClose: () => void;
 }
 
-type Facet = 'all' | 'free' | 'reasoning' | 'vision' | 'web';
-
-const FACETS: { key: Facet; label: string }[] = [
-  { key: 'all', label: 'All' },
-  { key: 'free', label: 'Free' },
-  { key: 'reasoning', label: 'Reasoning' },
-  { key: 'vision', label: 'Vision' },
-  { key: 'web', label: 'Web-capable' }
+const FACETS: { value: Facet; label: string }[] = [
+  { value: 'all', label: 'All' },
+  { value: 'free', label: 'Free' },
+  { value: 'reasoning', label: 'Thinks first' },
+  { value: 'vision', label: 'Reads pictures' }
 ];
 
-const CapabilityChips: React.FC<{ model: CatalogModel; speed?: ModelSpeed }> = ({ model, speed }) => {
+const RECENT_SHOWN = 3;
+const RECOMMENDED_SHOWN = 5;
+const PAGE = 40;
+
+const TONE_ICON: Record<HealthTone, LucideIcon> = { working: CircleCheck, slow: Turtle, trouble: TriangleAlert, quiet: CircleDashed };
+
+/** The first sentence of a description, for one line. */
+const purposeOf = (model: CatalogModel): string => {
+  const text = (model.description ?? '').replace(/\s+/g, ' ').trim();
+  const end = text.search(/[.!?](\s|$)/);
+  return end > 0 ? text.slice(0, end) : text;
+};
+
+/** The chosen row: a neutral step, because the price sits on it. */
+const SELECTED_ROW = cn('bg-[var(--ds-well-strong)]', RADIUS_CONTROL);
+const ROW = cn('flex w-full min-w-0 items-start gap-3 px-3 py-2.5 text-left', RADIUS_CONTROL, DENSITY.coarse, FOCUS_RING);
+
+interface RowProps {
+  model: CatalogModel;
+  selected: boolean;
+  /** Why it cannot be chosen here; undefined when it can. */
+  blocked?: string;
+  needsKey: boolean;
+  price: string;
+  status: { text: string; Icon: LucideIcon } | null;
+  onSelect: () => void;
+  onAddKey: () => void;
+}
+
+/** One model: its name, what it is for, how it has been doing, and its price. Ink throughout: the price sits here. */
+const ModelRow: React.FC<RowProps> = ({ model, selected, blocked, needsKey, price, status, onSelect, onAddKey }) => {
   const caps = getCapabilities(model);
-  const timeoutProne = !speed && isTimeoutProneFreeModel(model.id, caps.isFree);
-  return (
-    <div className="flex flex-wrap items-center gap-1">
-      <SpeedBadge speed={speed} />
-      {timeoutProne && (
-        <span
-          className={`text-[10px] font-semibold px-1.5 py-0.5 rounded-full border flex items-center gap-0.5 ${STATUS_CHIP_TONE.attention}`}
-          title="Very large free model — it often queues on the free tier and can time out. Prefer a smaller/faster model, or use Auto."
-        >
-          <Gauge className="w-2.5 h-2.5" /> May time out
+  const purpose = purposeOf(model);
+  const facts = [caps.reasoning ? 'Thinks first' : null, caps.imageInput ? 'Reads pictures' : null].filter(Boolean).join(' · ');
+  const Status = needsKey ? KeyRound : status?.Icon;
+  const statusText = needsKey ? 'Needs your key' : blocked ?? status?.text;
+  const body = (
+    <>
+      <span className="mt-0.5 grid size-5 shrink-0 place-items-center">
+        {selected ? <Check aria-hidden className={cn('size-4', INK)} />
+          : hasProviderLogo(model.source) ? <ProviderLogo provider={model.source} className={cn('size-4', MUTED)} /> : null}
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="flex min-w-0 items-baseline justify-between gap-3">
+          <span className={cn('text-[length:var(--ds-text-base)] font-medium leading-5', INK, CLIP_TEXT)}>{model.name}</span>
+          <span className={cn('shrink-0 text-[length:var(--ds-text-sm)] tabular-nums leading-5', INK)}>{price}</span>
         </span>
-      )}
-      {caps.isFree && <span className={`text-[10px] font-semibold px-1.5 py-0.5 rounded-full ${HAIRLINE} bg-[var(--ds-well-strong)] text-[var(--ds-muted)]`}>Free</span>}
-      {caps.reasoning && (
-        <span className={`text-[10px] font-semibold px-1.5 py-0.5 rounded-full ${HAIRLINE} bg-[var(--ds-well-strong)] text-[var(--ds-muted)] flex items-center gap-0.5`}><Brain className="w-2.5 h-2.5" /> Reason</span>
-      )}
-      {caps.imageInput && (
-        <span className={`text-[10px] font-semibold px-1.5 py-0.5 rounded-full ${HAIRLINE} bg-[var(--ds-well-strong)] text-[var(--ds-muted)] flex items-center gap-0.5`}><Eye className="w-2.5 h-2.5" /> Vision</span>
-      )}
-      {model.source === 'openrouter' && (
-        <span className={`text-[10px] font-semibold px-1.5 py-0.5 rounded-full ${HAIRLINE} bg-[var(--ds-well-strong)] text-[var(--ds-muted)] flex items-center gap-0.5`}><Globe className="w-2.5 h-2.5" /> Web</span>
-      )}
-      {typeof model.contextLength === 'number' && model.contextLength > 0 && (
-        <span className={`text-[10px] font-semibold px-1.5 py-0.5 rounded-full ${HAIRLINE} bg-[var(--ds-well-strong)] text-[var(--ds-muted)]`}>{Math.round(model.contextLength / 1000)}K ctx</span>
-      )}
+        <span className={cn('block text-[length:var(--ds-text-sm)] leading-5', MUTED, CLIP_TEXT)}>
+          {sourceShortLabel(providerOrigin(model))}{purpose ? `. ${purpose}` : ''}
+        </span>
+        {statusText || facts ? (
+          <span className={cn('flex min-w-0 items-center gap-1.5 text-[length:var(--ds-text-sm)] leading-5', MUTED)}>
+            {statusText ? (
+              <span className={cn('inline-flex min-w-0 items-center gap-1.5', (needsKey || blocked) && INK)}>
+                {Status && !blocked ? <Status aria-hidden className="size-3.5 shrink-0" /> : null}
+                <span className={CLIP_TEXT}>{statusText}</span>
+              </span>
+            ) : null}
+            {facts ? <span className={cn('hidden sm:inline', CLIP_TEXT)}>{statusText ? '· ' : ''}{facts}</span> : null}
+          </span>
+        ) : null}
+      </span>
+    </>
+  );
+  if (needsKey) {
+    return (
+      <li className="flex items-center gap-2 pr-3">
+        <span className={cn(ROW, 'flex-1')}>{body}</span>
+        <Button type="button" variant="outline" size="sm" onClick={onAddKey} aria-label={`Add a ${sourceLabel(model.source)} key for ${model.name}`}>Add key</Button>
+      </li>
+    );
+  }
+  return (
+    <li>
+      <button type="button" onClick={onSelect} disabled={Boolean(blocked)} aria-current={selected ? 'true' : undefined} className={cn(ROW, selected ? SELECTED_ROW : HOVER_ROW, 'disabled:cursor-not-allowed disabled:opacity-60')}>
+        {body}
+      </button>
+    </li>
+  );
+};
+
+const Group: React.FC<{ title: string; children: React.ReactNode }> = ({ title, children }) => (
+  <section className="min-w-0">
+    <h3 className={cn('px-3 pb-1', OVERLINE)}>{title}</h3>
+    <ul className="m-0 list-none p-0">{children}</ul>
+  </section>
+);
+
+const PickerBody: React.FC<ChatModelPickerProps> = ({ selectedModelId, hasMessages, conversationHasImages, autoMode, lockedSource, recentIds, onSelect, onSelectAuto, onClose }) => {
+  const [models, setModels] = useState<CatalogModel[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  const [query, setQuery] = useState('');
+  const [facet, setFacet] = useState<Facet>('all');
+  const [service, setService] = useState<ModelSource | 'all'>('all');
+  const [shown, setShown] = useState(PAGE);
+  const [speed, setSpeed] = useState<Record<string, ModelSpeed>>({});
+  const [health, setHealth] = useState<ModelHealthReport | null>(null);
+  // The report's ages are told from the moment the picker opened: they do not tick.
+  const [now] = useState(() => Date.now());
+
+  useEffect(() => {
+    let on = true;
+    setError(null);
+    fetchModelCatalog({ modality: 'text' })
+      .then((res) => {
+        if (!on) return;
+        setModels(res.models || []);
+        if (res.degraded) setError(res.message || 'Some models could not be loaded.');
+      })
+      .catch(() => {
+        if (!on) return;
+        setModels([]);
+        setError('The list of models could not be loaded.');
+      });
+    return () => { on = false; };
+  }, [attempt]);
+  useEffect(() => {
+    let on = true;
+    void fetchModelSpeed().then((s) => { if (on) setSpeed(s); });
+    void fetchModelHealth().then((h) => { if (on) setHealth(h); });
+    return () => { on = false; };
+  }, []);
+  useEffect(() => setShown(PAGE), [query, facet, service]);
+
+  // Prices in this person's words: dollars only when no usage limit applies; otherwise no figure, compared with one
+  // named model (components/models/priceWords.ts). A status not read yet counts as governed.
+  const costs = costContextFromAllowance(useUsageAllowance());
+  const all = useMemo(() => (models ?? []).filter((m) => isProviderEnabled(m.source)), [models]);
+  const priceAnchor = useMemo(() => textPriceAnchor(models ?? []), [models]);
+  const services = useMemo(() => {
+    const present = new Set(all.map((m) => m.source));
+    return PROVIDERS_ORDERED.filter((d) => present.has(d.id));
+  }, [all]);
+  const usableServices = useMemo(() => PROVIDERS_ORDERED.filter((d) => isProviderEnabled(d.id) && isModelSourceUsable(d.id)), []);
+
+  const readsPictures = (m: CatalogModel) => !conversationHasImages || getCapabilities(m).imageInput;
+  const choosable = (m: CatalogModel) => isModelSourceUsable(m.source) && m.apiCallable !== false && readsPictures(m);
+  const inTrouble = (m: CatalogModel) => health?.models[m.id]?.state === 'trouble';
+
+  const recent = useMemo(() => {
+    const byId = new Map(all.map((m) => [m.id, m]));
+    return (recentIds ?? []).map((id) => byId.get(id)).filter((m): m is CatalogModel => Boolean(m)).slice(0, RECENT_SHOWN);
+  }, [all, recentIds]);
+  const recommended = useMemo(() => {
+    const skip = new Set(recent.map((m) => m.id));
+    return recentModelsByMaker(focusedTextModels(all).filter((m) => choosable(m) && !inTrouble(m) && !skip.has(m.id)), 1).slice(0, RECOMMENDED_SHOWN);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [all, recent, health, conversationHasImages]);
+  const found = useMemo(() => searchModels(all, query).filter((m) => {
+    if (service !== 'all' && m.source !== service) return false;
+    const caps = getCapabilities(m);
+    return facet === 'all' || (facet === 'free' ? caps.isFree : facet === 'reasoning' ? caps.reasoning : caps.imageInput);
+  }), [all, query, facet, service]);
+  const looking = Boolean(query.trim()) || facet !== 'all' || service !== 'all';
+  // Browsing, a model already named above is not named twice.
+  const listed = useMemo(() => {
+    if (looking) return found;
+    const above = new Set([...recent, ...recommended]);
+    return found.filter((m) => !above.has(m));
+  }, [found, looking, recent, recommended]);
+
+  const troubled = health ? Object.entries(health.providers).filter(([id, h]) => h.state === 'trouble' && isProviderEnabled(id as ModelSource)).map(([id]) => sourceLabel(id as ModelSource)) : [];
+
+  const row = (m: CatalogModel) => {
+    const words = healthWords(health?.models[m.id], { now, reported: health !== null, usualMs: speed[m.id]?.p50Ms });
+    const status = words && words.text !== 'Not used recently'
+      ? { text: words.text, Icon: TONE_ICON[words.tone] }
+      : isTimeoutProneFreeModel(m.id, m.isFree) ? { text: 'Very large free model, often slow', Icon: Turtle }
+      : words ? { text: words.text, Icon: TONE_ICON[words.tone] } : null;
+    return (
+      <ModelRow
+        key={`${m.source}:${m.id}`}
+        model={m}
+        selected={!autoMode && m.id === selectedModelId}
+        needsKey={!isModelSourceUsable(m.source)}
+        blocked={readsPictures(m) ? undefined : 'Cannot read the pictures in this chat'}
+        price={chatModelPriceText(m, priceAnchor, costs)}
+        status={status}
+        onSelect={() => onSelect(m)}
+        onAddKey={() => { onClose(); requestAccountSettings('settings'); }}
+      />
+    );
+  };
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <div className="space-y-3 pb-3">
+        <SearchField value={query} onChange={setQuery} label="Search models" placeholder="Search by name or what it is good at" />
+        <div className="flex flex-wrap items-center gap-2">
+          <FilterChips<Facet> value={facet} onChange={setFacet} options={FACETS} label="Filter models" />
+          {services.length > 1 ? (
+            <Select
+              aria-label="Service" size="sm" wrapperClassName="w-auto max-w-48"
+              value={service} onChange={(e) => setService(e.target.value as ModelSource | 'all')}
+              options={[{ value: 'all', label: 'Every service' }, ...services.map((d) => ({ value: d.id, label: d.label }))]}
+            />
+          ) : null}
+        </div>
+      </div>
+
+      <div className="-mx-3 min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain pb-3" data-model-list="">
+        {troubled.length ? (
+          <p role="status" className={cn('mx-3 flex items-start gap-2 px-3 py-2 text-[length:var(--ds-text-sm)] leading-5', HAIRLINE, RADIUS_PANEL, INK)}>
+            <TriangleAlert aria-hidden className="mt-0.5 size-4 shrink-0" />
+            <span className={WRAP_TEXT}>{troubled.join(' and ')} {troubled.length === 1 ? 'is' : 'are'} having trouble right now. {troubled.length === 1 ? 'Its' : 'Their'} models may be slow or fail.</span>
+          </p>
+        ) : null}
+
+        {!looking ? (
+          <section>
+            <ul className="m-0 list-none p-0">
+              <li>
+                <button type="button" onClick={() => onSelectAuto(lockedSource ?? null)} aria-current={autoMode ? 'true' : undefined} className={cn(ROW, autoMode ? SELECTED_ROW : HOVER_ROW)}>
+                  <span className="mt-0.5 grid size-5 shrink-0 place-items-center">
+                    {autoMode ? <Check aria-hidden className={cn('size-4', INK)} /> : <Wand2 aria-hidden className={cn('size-4', MUTED)} />}
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className={cn('block text-[length:var(--ds-text-base)] font-medium leading-5', INK)}>Auto</span>
+                    <span className={cn('block text-[length:var(--ds-text-sm)] leading-5', MUTED)}>Picks a model that suits each message</span>
+                  </span>
+                </button>
+              </li>
+            </ul>
+            {usableServices.length > 1 && autoMode ? (
+              <label className={cn('flex flex-wrap items-center gap-2 px-3 pl-11 pt-1 text-[length:var(--ds-text-sm)]', MUTED)}>
+                Only use models from
+                <Select
+                  size="sm" wrapperClassName="w-auto max-w-56"
+                  value={lockedSource ?? ''} onChange={(e) => onSelectAuto((e.target.value || null) as LockSource)}
+                  options={[{ value: '', label: 'any service' }, ...usableServices.map((d) => ({ value: d.id, label: d.label }))]}
+                />
+              </label>
+            ) : null}
+          </section>
+        ) : null}
+
+        {models === null ? (
+          <div className="space-y-2 px-3" aria-label="Loading models" role="status">
+            {[0, 1, 2, 3, 4].map((i) => <Skeleton key={i} className="h-14" />)}
+          </div>
+        ) : (
+          <>
+            {error ? (
+              <div className="px-3">
+                <ErrorState title={error} onRetry={() => { setModels(null); setAttempt((n) => n + 1); }} />
+              </div>
+            ) : null}
+            {costs.governed && priceAnchor ? <p className={cn('px-3 text-[length:var(--ds-text-sm)] leading-5', MUTED)}>Prices are compared with {priceAnchor.name}.</p> : null}
+            {!looking && recent.length ? <Group title="Recent">{recent.map(row)}</Group> : null}
+            {!looking && recommended.length ? <Group title="Recommended">{recommended.map(row)}</Group> : null}
+            {listed.length ? (
+              <Group title={looking ? `${listed.length} ${listed.length === 1 ? 'model' : 'models'}` : recent.length || recommended.length ? 'More models' : 'All models'}>
+                {listed.slice(0, shown).map(row)}
+              </Group>
+            ) : looking && !error ? (
+              <p className={cn('px-3 py-10 text-center text-[length:var(--ds-text-base)]', MUTED)}>No model matches that. Try fewer words, or another filter.</p>
+            ) : null}
+            {listed.length > shown ? (
+              <div className="px-3">
+                <Button type="button" variant="outline" size="sm" onClick={() => setShown((n) => n + PAGE)}>Show more <ChevronRight aria-hidden /></Button>
+              </div>
+            ) : null}
+          </>
+        )}
+      </div>
+      {hasMessages ? <p className={cn('border-t border-[var(--ds-hairline)] pt-3 text-[length:var(--ds-text-sm)] leading-5', MUTED)}>The model you choose carries on from this conversation.</p> : null}
     </div>
   );
 };
 
-export const ChatModelPicker: React.FC<ChatModelPickerProps> = ({ selectedModelId, hasMessages, conversationHasImages, autoMode, lockedSource, onSelect, onSelectAuto, onClose }) => {
-  const [models, setModels] = useState<CatalogModel[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [query, setQuery] = useState('');
-  const [facet, setFacet] = useState<Facet>('all');
-  const [providerFilter, setProviderFilter] = useState<ModelSource | 'all'>('all');
-  const [speed, setSpeed] = useState<Record<string, ModelSpeed>>({});
-  useEffect(() => { let on = true; fetchModelSpeed().then((s) => { if (on) setSpeed(s); }); return () => { on = false; }; }, []);
-  // Prices in this person's words: dollars only when no usage limit applies; otherwise no figure, compared with one
-  // named model (components/models/priceWords.ts). A status not read yet counts as governed.
-  const costs = costContextFromAllowance(useUsageAllowance());
-  const priceAnchor = useMemo(() => textPriceAnchor(models), [models]);
-
-  useEffect(() => {
-    let active = true;
-    setLoading(true);
-    fetchModelCatalog({ modality: 'text' })
-      .then((res) => {
-        if (!active) return;
-        setModels(res.models || []);
-        setError(res.degraded ? res.message || 'Catalog is degraded — showing what we could load.' : null);
-      })
-      .catch((err) => {
-        if (!active) return;
-        setError(err?.message || 'Failed to load the model catalog.');
-      })
-      .finally(() => { if (active) setLoading(false); });
-    return () => { active = false; };
-  }, []);
-
-  // The providers that actually have models in the catalog, in registry order — used for
-  // the provider filter row. A model whose source is turned off in Settings is excluded.
-  const providersPresent = useMemo(() => {
-    const present = new Set(models.map((m) => m.source).filter(isProviderEnabled));
-    return PROVIDERS_ORDERED.filter((d) => present.has(d.id));
-  }, [models]);
-
-  const filtered = useMemo(() => {
-    return searchModels(models, query).filter((model) => {
-      // Governance: a source turned off in Settings is hidden entirely.
-      if (!isProviderEnabled(model.source)) return false;
-      if (providerFilter !== 'all' && model.source !== providerFilter) return false;
-      const caps = getCapabilities(model);
-      if (facet === 'free' && !caps.isFree) return false;
-      if (facet === 'reasoning' && !caps.reasoning) return false;
-      if (facet === 'vision' && !caps.imageInput) return false;
-      if (facet === 'web' && model.source !== 'openrouter') return false;
-      return true;
-    });
-  }, [models, query, facet, providerFilter]);
-
+/** Choose who answers this chat: a dialog on a desktop, a sheet on a phone. */
+export const ChatModelPicker: React.FC<ChatModelPickerProps> = (props) => {
+  const phone = useFormFactor().width < 640;
+  // What opened it, read while it is still focused: focus goes back there on a phone too.
+  const opener = useRef<HTMLElement | null>(typeof document === 'undefined' ? null : (document.activeElement as HTMLElement | null));
+  if (phone) {
+    return (
+      <BottomSheet open onClose={props.onClose} label="Choose a model" title="Choose a model" detents={['full']} anchorRef={opener}>
+        <div className="flex h-full min-h-0 flex-col px-4"><PickerBody {...props} /></div>
+      </BottomSheet>
+    );
+  }
   return (
-    <ModalPortal>
-      <div className="fixed inset-0 z-[70] bg-black/30 backdrop-blur-sm flex items-center justify-center p-4" onClick={onClose}>
-        <div
-          className={`${GLASS_STRONG} ${HAIRLINE} ${SHADOW_SOFT} rounded-2xl w-full max-w-2xl max-h-[85vh] flex flex-col`}
-          onClick={(e) => e.stopPropagation()}
-        >
-          <div className="flex items-center justify-between px-5 py-3 border-b border-[var(--ds-hairline)] rounded-t-2xl">
-            <h2 className={`${HEADING} text-xl flex items-center gap-2`}><Sparkles className={`w-5 h-5 ${ACCENT_TEXT}`} /> Choose a model</h2>
-            <button onClick={onClose} className={`${CONTROL_BTN} p-1`}><X className="w-4 h-4" /></button>
-          </div>
-
-          <div className="p-4 border-b border-[var(--ds-hairline)] space-y-3">
-            <div className={`flex items-center gap-2 ${HAIRLINE} rounded-xl px-3 py-2 bg-[var(--ds-surface-soft)]`}>
-              <Search className="w-4 h-4 text-[var(--ds-muted)]" />
-              <input
-                autoFocus
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder="Search models (name, id, capability)…"
-                className="flex-1 outline-none text-sm font-sans bg-transparent"
-              />
-            </div>
-            <div className="flex flex-wrap gap-1.5">
-              {FACETS.map((f) => (
-                <button
-                  key={f.key}
-                  onClick={() => setFacet(f.key)}
-                  className={`text-[11px] font-semibold px-2.5 py-1 rounded-full ${TRANSITION} ${facet === f.key ? `${ACCENT_BG} ${ACCENT_BG_HOVER} text-white border border-transparent` : `${HAIRLINE} bg-[var(--ds-surface-soft)] ${MUTED} hover:bg-[var(--ds-hover)]`}`}
-                >
-                  {f.label}
-                </button>
-              ))}
-            </div>
-            {/* Provider filter — pick a provider to see only its models (or All). */}
-            {providersPresent.length > 1 && (
-              <div className="flex flex-wrap gap-1.5 items-center">
-                <span className="text-[10px] font-semibold uppercase tracking-wider text-[var(--ds-muted)] mr-0.5">Provider</span>
-                <button
-                  onClick={() => setProviderFilter('all')}
-                  className={`text-[11px] font-semibold px-2 py-0.5 rounded-full ${TRANSITION} ${providerFilter === 'all' ? `${ACCENT_BG} text-white border border-transparent` : `${HAIRLINE} bg-[var(--ds-surface-soft)] ${MUTED} hover:bg-[var(--ds-hover)]`}`}
-                >
-                  All
-                </button>
-                {providersPresent.map((d) => {
-                  const connected = keyGate(d.id).ok;
-                  return (
-                    <button
-                      key={d.id}
-                      onClick={() => setProviderFilter(d.id)}
-                      title={connected ? undefined : `No ${d.label} key — add one to use these models`}
-                      className={`text-[11px] font-semibold px-2 py-0.5 rounded-full flex items-center gap-1 ${TRANSITION} ${providerFilter === d.id ? `${ACCENT_BG} text-white border border-transparent` : `${HAIRLINE} bg-[var(--ds-surface-soft)] ${MUTED} hover:bg-[var(--ds-hover)]`}`}
-                    >
-                      {hasProviderLogo(d.id)
-                        ? <ProviderLogo provider={d.id} className="w-3 h-3" style={providerFilter === d.id ? undefined : { color: d.accent }} />
-                        : <span className="w-1.5 h-1.5 rounded-full" style={{ background: providerFilter === d.id ? '#fff' : d.accent }} />}
-                      {d.short}
-                      {!connected && <Key className="w-2.5 h-2.5 opacity-70" />}
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-
-          {hasMessages && (
-            <div className={`mx-4 mt-3 -mb-1 flex items-start gap-2 text-[11px] border rounded-xl px-3 py-2 ${STATUS_SURFACE.attention}`}>
-              <AlertTriangle className={`w-4 h-4 shrink-0 mt-0.5 ${STATUS_INK.attention}`} />
-              <span>
-                <span className="font-bold">Switching model mid-chat.</span> The new model picks up this same conversation, but tone, style and capabilities can change — and reasoning/web/vision options adjust to what it supports.
-                {conversationHasImages && ' Models without vision are disabled here because this chat contains images they can’t read.'}
-              </span>
-            </div>
-          )}
-
-          {/* Auto mode */}
-          <div className={`mx-4 mt-3 ${HAIRLINE} rounded-2xl p-3 ${autoMode ? ACCENT_SOFT_BG : 'bg-[var(--ds-surface-soft)]'}`}>
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2 min-w-0">
-                <Wand2 className={`w-4 h-4 shrink-0 ${ACCENT_TEXT}`} />
-                <div className="min-w-0">
-                  <div className={`font-semibold text-sm flex items-center gap-1.5 ${INK}`}>Auto {autoMode && <Check className={`w-3.5 h-3.5 ${ACCENT_TEXT}`} />}</div>
-                  <div className={`text-[11px] ${MUTED}`}>Best model + tools chosen per message.</div>
-                </div>
-              </div>
-            </div>
-            {/* Lock-source choices: only sources that are enabled AND usable right now (platform
-                or a key on file) can be a lock target. With a single one there's nothing to lock. */}
-            {(() => {
-              const lockable = PROVIDERS_ORDERED.filter((d) => isProviderEnabled(d.id) && keyGate(d.id).ok);
-              if (lockable.length < 2) return null;
-              const options: { key: LockSource; label: string }[] = [
-                { key: null, label: 'Any' },
-                ...lockable.map((d) => ({ key: d.id as LockSource, label: d.short }))
-              ];
-              return (
-                <div className="flex items-center gap-1.5 mt-2 flex-wrap">
-                  <span className="text-[10px] font-semibold uppercase tracking-wider text-[var(--ds-muted)]">Lock source:</span>
-                  {options.map((opt) => {
-                    const active = autoMode && (lockedSource ?? null) === opt.key;
-                    return (
-                      <button
-                        key={String(opt.key)}
-                        onClick={() => onSelectAuto(opt.key)}
-                        className={`text-[11px] font-semibold px-2 py-0.5 rounded-full ${TRANSITION} ${active ? `${ACCENT_BG} ${ACCENT_BG_HOVER} text-white border border-transparent` : `${HAIRLINE} bg-[var(--ds-surface-soft)] ${MUTED} hover:bg-[var(--ds-hover)]`}`}
-                      >
-                        {opt.label}
-                      </button>
-                    );
-                  })}
-                </div>
-              );
-            })()}
-          </div>
-
-          <div className="flex-1 overflow-y-auto p-4">
-            {loading ? (
-              <div className="flex items-center justify-center py-16 text-[var(--ds-muted)]"><Loader2 className="w-6 h-6 animate-spin" /></div>
-            ) : (
-              <>
-                {error && <p className={`text-xs font-semibold mb-3 ${TONE_TEXT.danger}`}>{error}</p>}
-                {costs.governed && priceAnchor && filtered.length > 0 && (
-                  <p className={`text-[11px] ${MUTED} mb-2`}>Prices are compared with {priceAnchor.name}.</p>
-                )}
-                {filtered.length === 0 ? (
-                  <p className={`text-sm ${MUTED} text-center py-10`}>No models match your search.</p>
-                ) : (
-                  <div className="grid gap-2">
-                    {filtered.map((model) => {
-                      const isSelected = model.id === selectedModelId;
-                      const visionIncompatible = Boolean(conversationHasImages) && !getCapabilities(model).imageInput;
-                      const gate = keyGate(model.source);
-                      const needsKey = !gate.ok;
-                      const def = getProviderDef(model.source);
-                      const incompatible = visionIncompatible || needsKey;
-                      return (
-                        <button
-                          key={`${model.source}:${model.id}`}
-                          onClick={() => !incompatible && onSelect(model)}
-                          disabled={incompatible}
-                          className={`text-left rounded-xl p-3 transition-all duration-200 ${
-                            incompatible
-                              ? `${HAIRLINE} bg-[var(--ds-well-strong)] opacity-60 cursor-not-allowed`
-                              : isSelected
-                                ? `border border-[color:color-mix(in_srgb,var(--ds-accent)_40%,transparent)] ${ACCENT_SOFT_BG} ${SHADOW_SOFT}`
-                                : `${HAIRLINE} bg-[var(--ds-surface-soft)] ${SHADOW_SOFT} hover:bg-[var(--ds-raised)] ${HOVER_LIFT}`
-                          }`}
-                          title={needsKey ? `Add a ${sourceLabel(model.source)} key in Settings → API Configuration to use this model` : visionIncompatible ? 'This model can’t read the images already in this chat' : undefined}
-                        >
-                          <div className="flex items-start justify-between gap-2">
-                            <div className="min-w-0">
-                              <div className="text-[10px] font-semibold uppercase tracking-wider text-[var(--ds-muted)] flex items-center gap-1">
-                                {hasProviderLogo(model.source)
-                                  ? <ProviderLogo provider={model.source} className="w-3 h-3" style={{ color: def?.accent }} />
-                                  : <span className="w-1.5 h-1.5 rounded-full" style={{ background: def?.accent || 'var(--ds-muted)' }} />}
-                                {sourceShortLabel(providerOrigin(model))}
-                              </div>
-                              <div className={`font-semibold leading-tight truncate flex items-center gap-1.5 ${INK}`}>
-                                {isSelected && <Check className={`w-4 h-4 ${ACCENT_TEXT} shrink-0`} />}
-                                {model.name}
-                              </div>
-                            </div>
-                            <span className={`text-[11px] font-semibold ${MUTED} shrink-0`}>{chatModelPriceText(model, priceAnchor, costs)}</span>
-                          </div>
-                          <div className="mt-2">
-                            <CapabilityChips model={model} speed={speed[model.id]} />
-                          </div>
-                          {model.description && (
-                            <p className={`text-[11px] ${MUTED} mt-1.5 line-clamp-2`}>{model.description}</p>
-                          )}
-                          {needsKey ? (
-                            <p className={`text-[11px] font-semibold mt-1.5 flex items-center gap-1 ${ACCENT_TEXT}`}>
-                              <Key className="w-3 h-3" /> Add a {sourceLabel(model.source)} key to use this
-                              {def?.keysUrl && (
-                                <a
-                                  href={def.keysUrl}
-                                  target="_blank"
-                                  rel="noreferrer"
-                                  onClick={(e) => e.stopPropagation()}
-                                  className="inline-flex items-center gap-0.5 underline hover:no-underline"
-                                >
-                                  Get key <ExternalLink className="w-2.5 h-2.5" />
-                                </a>
-                              )}
-                            </p>
-                          ) : visionIncompatible && (
-                            <p className={`text-[11px] font-semibold mt-1.5 flex items-center gap-1 ${STATUS_INK.error}`}><EyeOff className="w-3 h-3" /> No vision — can’t read this chat’s images</p>
-                          )}
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
-              </>
-            )}
-          </div>
-        </div>
-      </div>
-    </ModalPortal>
+    <Dialog open onOpenChange={(open) => { if (!open) props.onClose(); }}>
+      <DialogContent size="lg" className="flex h-[min(44rem,calc(100dvh-2rem))] flex-col gap-3 overflow-hidden pb-4">
+        <DialogHeader>
+          <DialogTitle>Choose a model</DialogTitle>
+          <DialogDescription className="sr-only">Pick who answers in this chat, or let Auto choose for each message.</DialogDescription>
+        </DialogHeader>
+        <PickerBody {...props} />
+      </DialogContent>
+    </Dialog>
   );
 };

@@ -1,10 +1,12 @@
 import React, { useEffect, useState } from 'react';
-import { Cpu, ChevronDown, KeyRound } from 'lucide-react';
+import { ChevronDown, KeyRound, Lock, Wand2 } from 'lucide-react';
 import { getProviderDef } from '../../shared/providers';
 import { ProviderLogo, hasProviderLogo } from '../providerLogos';
 import { sourceShortLabel } from '../../services/modelCatalog';
-import { getActiveKey, usageFraction, usageColor, isModelSourceUsable, API_KEYS_CHANGED, type ApiKeyProvider } from '../../services/apiKeys';
-import { CONTROL_BTN, INK, ACCENT_TEXT, STATUS_INK, DENSITY } from './studioDesign';
+import { getActiveKey, usageFraction, isModelSourceUsable, API_KEYS_CHANGED, type ApiKeyProvider } from '../../services/apiKeys';
+import { knownModelTrouble } from '../../services/modelHealth';
+import { cn } from '../../lib/utils';
+import { DENSITY, FOCUS_RING, INK, MUTED, TRANSITION } from './studioDesign';
 
 interface ChatModelChipProps {
   modelId: string | null;
@@ -12,6 +14,8 @@ interface ChatModelChipProps {
   source?: string | null;
   autoMode?: boolean;
   lockedSource?: string | null;
+  /** In Auto, the model that gave this chat's latest answer. */
+  lastAnsweredBy?: string;
   /**
    * The model locked in Settings when it answers THIS chat (applyLockedChatModel: an Auto chat, or one with no pinned
    * model). The chip then names it, never "Auto".
@@ -21,97 +25,68 @@ interface ChatModelChipProps {
 }
 
 /**
- * The chat header's model button — but instead of just the model name it surfaces, at a glance,
- * the three things a user actually needs to trust before they send a message:
- *   • SOURCE  — the provider logo + short label, so "which service is answering" is never a mystery.
- *   • KEY     — an explicit "no key" state when a pinned model's provider has no usable key
- *               (instead of silently failing at send time).
- *   • USAGE   — the active key's spend vs. its monthly limit, so you see how much room is left.
- * Stays live by re-reading the local key store on API_KEYS_CHANGED, window focus, and a slow tick.
+ * Who answers this chat, in the message box: the model's name, and beside it the one thing worth knowing before you
+ * send. A missing key or a model in trouble says so at every width; the rest gives way first on a narrow screen.
  */
-export const ChatModelChip: React.FC<ChatModelChipProps> = ({ modelId, modelName, source, autoMode, lockedSource, locked, onClick }) => {
+export const ChatModelChip: React.FC<ChatModelChipProps> = ({ modelId, modelName, source, autoMode, lockedSource, lastAnsweredBy, locked, onClick }) => {
   const [, setTick] = useState(0);
   useEffect(() => {
     const bump = () => setTick((t) => t + 1);
     window.addEventListener(API_KEYS_CHANGED, bump);
     window.addEventListener('focus', bump);
-    const id = window.setInterval(bump, 8000);
     return () => {
       window.removeEventListener(API_KEYS_CHANGED, bump);
       window.removeEventListener('focus', bump);
-      window.clearInterval(id);
     };
   }, []);
 
   const auto = !locked && (Boolean(autoMode) || !modelId);
   const name = locked ? locked.name || locked.id : auto ? 'Auto' : modelName || modelId || 'Auto';
-  const effSource = locked ? locked.source : auto ? lockedSource || null : source || null;
-  const def = effSource ? getProviderDef(effSource) : null;
+  const service = locked ? locked.source : auto ? lockedSource || null : source || null;
+  const def = service ? getProviderDef(service) : null;
+  const short = service ? sourceShortLabel(service) : '';
 
-  let status: React.ReactNode = null;
-  let titleHint = 'Switch model';
-  if (locked) {
-    // Settings answers this chat: say so, and say when that model's service has no key (it would fail at send).
-    const short = sourceShortLabel(locked.source);
-    if (isModelSourceUsable(locked.source)) {
-      titleHint = `Locked · ${name} (${def?.label || short}). Change it in Settings → General → Model, or pick a model for this chat.`;
-      status = <span className="text-[var(--ds-muted)]">Locked · {short}</span>;
+  let note = '';
+  let warning = '';
+  let title = 'Change model';
+  if (locked && service) {
+    if (isModelSourceUsable(service)) {
+      note = `Locked · ${short}`;
+      title = `Locked · ${name} (${def?.label || short}). Change it in Settings → General → Model, or pick a model for this chat.`;
     } else {
-      titleHint = `Locked · ${name}: no ${def?.label || short} key. Add one in Settings → API Configuration, or change the lock in Settings → General → Model.`;
-      status = (
-        <span className={`flex items-center gap-0.5 font-semibold ${STATUS_INK.attention}`}>
-          <KeyRound className="w-2.5 h-2.5 shrink-0" aria-hidden /> Locked · no key
-        </span>
-      );
+      warning = 'Locked · no key';
+      title = `Locked · ${name}: no ${def?.label || short} key. Add one in Settings → API Configuration, or change the lock in Settings → General → Model.`;
     }
   } else if (auto) {
-    status = <span className="text-[var(--ds-muted)]">{lockedSource ? `Auto · ${sourceShortLabel(lockedSource)}` : 'Auto · best per message'}</span>;
-  } else if (effSource) {
-    const short = sourceShortLabel(effSource);
-    const provider = effSource as ApiKeyProvider;
-    const platform = Boolean(def?.platformServed);
-    const usable = isModelSourceUsable(effSource);
-    if (!usable) {
-      titleHint = `No ${def?.label || short} key — add one in Settings → API Configuration to use this model`;
-      status = (
-        <span className={`flex items-center gap-0.5 font-semibold ${STATUS_INK.attention}`}>
-          <KeyRound className="w-2.5 h-2.5 shrink-0" /> {short} · no key
-        </span>
-      );
-    } else {
-      const key = getActiveKey(provider);
-      const hasLimit = Boolean(key && key.limitUsd && key.limitUsd > 0);
-      if (key && hasLimit) {
-        const frac = usageFraction(key);
-        const pct = Math.round(frac * 100);
-        titleHint = `${def?.label || short}: $${key.usedUsd.toFixed(2)} / $${key.limitUsd!.toFixed(2)} used this month`;
-        status = (
-          <span className="flex items-center gap-1 text-[var(--ds-muted)]">
-            {short} · <span className={`tabular-nums font-semibold ${usageColor(frac)}`}>{pct}%{frac >= 1 ? ' · blocked' : ''}</span>
-          </span>
-        );
-      } else {
-        status = <span className="text-[var(--ds-muted)]">{short}{platform ? ' · platform' : ''}</span>;
-      }
-    }
+    note = lastAnsweredBy ? `last answered by ${lastAnsweredBy}` : lockedSource ? `only ${short}` : 'best per message';
+  } else if (service && !isModelSourceUsable(service)) {
+    warning = 'no key';
+    title = `No ${def?.label || short} key. Add one in Settings → API Configuration to use this model.`;
+  } else if (service) {
+    const trouble = modelId ? knownModelTrouble(modelId) : null;
+    const key = getActiveKey(service as ApiKeyProvider);
+    const used = key?.limitUsd ? Math.round(usageFraction(key) * 100) : null;
+    if (trouble) warning = trouble;
+    else if (used !== null && used >= 100) warning = 'key limit reached';
+    else note = used !== null ? `${short}, ${used}% of your key's limit` : short;
   }
 
   return (
-    <button onClick={onClick} className={`flex items-center gap-2 ${CONTROL_BTN} px-3 py-1.5 min-w-0 ${DENSITY.coarse}`} title={titleHint}>
-      {effSource && hasProviderLogo(effSource) ? (
-        <ProviderLogo provider={effSource} className="w-4 h-4 shrink-0" style={{ color: def?.accent }} />
-      ) : (
-        <Cpu className={`w-4 h-4 shrink-0 ${ACCENT_TEXT}`} />
-      )}
-      {/* The two lines stretch to the chip's own width (capped at 120 / 170 px), so on a narrow header they take the room
-          that is really there and an ellipsis appears only when a name does not fit it. */}
-      <span className="flex flex-col items-stretch text-left leading-tight min-w-0">
-        <span className={`font-semibold text-sm truncate max-w-[120px] sm:max-w-[170px] ${INK}`}>{name}</span>
-        {/* Below 360 px the header has room for the name only: Auto's descriptive line ("Auto · best per message") is
-            dropped there rather than cut mid-word; a pinned model keeps its line (it can carry the no-key warning). */}
-        {status && <span className={`text-[10px] truncate max-w-[120px] sm:max-w-[170px] ${auto ? '[@media(max-width:359px)]:hidden' : ''}`}>{status}</span>}
-      </span>
-      <ChevronDown className="w-4 h-4 shrink-0 text-[var(--ds-muted)]" />
+    <button
+      type="button" onClick={onClick} title={title}
+      className={cn('flex h-9 min-w-0 max-w-full items-center gap-1.5 rounded-full px-2.5 text-[length:var(--ds-text-sm)] hover:bg-[var(--ds-hover)]', TRANSITION, FOCUS_RING, DENSITY.coarse)}
+    >
+      {locked ? <Lock aria-hidden className={cn('size-4 shrink-0', MUTED)} />
+        : service && hasProviderLogo(service)
+        ? <ProviderLogo provider={service} className={cn('size-4 shrink-0', MUTED)} />
+        : <Wand2 aria-hidden className={cn('size-4 shrink-0', MUTED)} />}
+      <span className={cn('min-w-0 truncate font-medium', INK)}>{name}</span>
+      {warning ? (
+        <span className={cn('inline-flex shrink-0 items-center gap-1', INK)}><KeyRound aria-hidden className={cn('size-3.5', !/key/.test(warning) && 'hidden')} /> {warning}</span>
+      ) : note ? (
+        <span className={cn('hidden min-w-0 truncate sm:inline', MUTED)}>{note}</span>
+      ) : null}
+      <ChevronDown aria-hidden className={cn('size-4 shrink-0', MUTED)} />
     </button>
   );
 };
