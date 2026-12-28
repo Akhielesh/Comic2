@@ -1,8 +1,8 @@
 import XCTest
 
 /// The Studio inside the app (docs/ios/README.md § 3): the page and the app agree on bridge version 2, a swipe from the
-/// edge closes the page's own dialog first and the workspace only at the Studio's start, the page's own way out closes
-/// the workspace, and opening it again shows the page as it was. The studio is `studio-bridge-fixture.html`, loaded at the
+/// edge closes the page's own dialog first and the workspace only at the Studio's start, the native Close steps aside only
+/// while the page shows a header of its own, the page's own way out closes the workspace, and opening it again shows the page as it was. The studio is `studio-bridge-fixture.html`, loaded at the
 /// comics origin without the network.
 final class StudioBridgeTests: XCTestCase {
     private static let pageWait: TimeInterval = 20
@@ -34,10 +34,17 @@ final class StudioBridgeTests: XCTestCase {
     }
 
     @MainActor
-    func testTheStudiosOwnWayOutClosesTheWorkspace() throws {
+    func testCloseStepsAsideOnlyForAHeaderOnScreenAndThePageCanLeave() throws {
         let app = try launchBridgePage()
+        let close = app.buttons["workspace.close"]
+        XCTAssertTrue(close.waitForExistence(timeout: Self.pageWait), "A header the page only keeps hides nothing.")
+        app.webViews.buttons["Show the header"].tap()
+        XCTAssertTrue(waitUntilGone(close), "A header on screen has its own way out.")
+        app.webViews.buttons["Hide the header"].tap()
+        XCTAssertTrue(close.waitForExistence(timeout: Self.pageWait), "Close comes back with the header out of sight.")
+
         app.webViews.buttons["Leave the studio"].tap()
-        XCTAssertTrue(waitUntilGone(app.buttons["workspace.close"]), "The page's own way out closes the workspace.")
+        XCTAssertTrue(waitUntilGone(close), "The page's own way out closes the workspace.")
     }
 
     @MainActor

@@ -71,24 +71,43 @@ final class StudioBridge: NSObject, WKScriptMessageHandlerWithReply {
     }
 }
 
-/// Knows when the Studio shows a header of its own, whose first button sits where the native Close floats. It runs apart
-/// from the page's scripts and only looks. When the Studio's markup changes and it finds none, Close simply stays.
+/// Knows when the Studio shows a header of its own, whose first button sits where the native Close floats. A header that is
+/// only kept in the page for later (not drawn, off screen, or closed to the person) does not count: Close must stay then.
+/// It runs apart from the page's scripts and only looks. When the Studio's markup changes and it finds none, Close simply
+/// stays.
 @MainActor
 private final class StudioHeaderWatcher: NSObject, WKScriptMessageHandler {
     private static let name = "studioHeader"
+    /// One look at most is waiting at a time, however much the page changes. The intersection observer also asks for one
+    /// when a header comes or goes without any of the watched attributes changing (a stylesheet, a slide, a turned phone).
     private static let script = """
         (() => {
           let last = null, queued = false;
-          const look = () => {
+          const known = new WeakSet();
+          const later = () => { if (!queued) { queued = true; setTimeout(look, 100); } };
+          const edges = new IntersectionObserver(later);
+          const visible = (header) => {
+            if (header.closest('[inert], [aria-hidden="true"]')) return false;
+            if (header.checkVisibility && !header.checkVisibility()) return false;
+            if (getComputedStyle(header).visibility !== 'visible') return false;
+            return Array.from(header.getClientRects()).some((box) => box.width > 0 && box.height > 0
+              && box.right > 0 && box.bottom > 0 && box.left < innerWidth && box.top < innerHeight);
+          };
+          function look() {
             queued = false;
-            const shown = document.querySelector('header[data-header]') !== null;
+            const headers = Array.from(document.querySelectorAll('header[data-header]'));
+            for (const header of headers) {
+              if (!known.has(header)) { known.add(header); edges.observe(header); }
+            }
+            const shown = headers.some(visible);
             if (shown === last) return;
             last = shown;
             window.webkit.messageHandlers.\(name).postMessage(shown);
-          };
-          new MutationObserver(() => {
-            if (!queued) { queued = true; setTimeout(look, 50); }
-          }).observe(document.documentElement, { childList: true, subtree: true });
+          }
+          new MutationObserver(later).observe(document.documentElement, {
+            childList: true, subtree: true,
+            attributeFilter: ['class', 'style', 'hidden', 'inert', 'aria-hidden']
+          });
           look();
         })();
         """
