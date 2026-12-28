@@ -491,9 +491,7 @@ describe('token contrast — the accent utilities paint the readable tokens', ()
     'hover:bg-[var(--ds-accent-hover)]': 'hover',
     'group-hover:bg-[var(--ds-accent-hover)]': 'hover'
   };
-  const DECORATIVE: Record<string, string> = {
-    'hover:bg-[var(--ds-accent)]': 'chat/AIChatPlatform.tsx: the pane resize handle'
-  };
+  const DECORATIVE: Record<string, string> = {};
 
   it('every solid accent fill in the tree is either routed (when it carries text) or a documented mark', () => {
     const found = classTokens(ACCENT_FILL_UTILITY);
