@@ -269,10 +269,10 @@ describe('My comics on a phone: the header', () => {
     while (!header.contains(create)) header = header.parentElement as HTMLElement;
 
     // As before on a wide screen: one row, title on the left, button on the right, centred on each other.
-    expect(tokens(header)).toEqual(expect.arrayContaining(['flex', 'items-center', 'justify-between', 'mb-8']));
+    expect(tokens(header)).toEqual(expect.arrayContaining(['flex', 'items-center', 'justify-between', 'medium:mb-8']));
     // New: the row may wrap, with a gap between its two lines (and between its two halves).
     expect(tokens(header)).toEqual(expect.arrayContaining(['flex-wrap', 'gap-4']));
-    expect([...tokens(header)].sort()).toEqual(['flex', 'flex-wrap', 'gap-4', 'items-center', 'justify-between', 'mb-8']);
+    expect([...tokens(header)].sort()).toEqual(['flex', 'flex-wrap', 'gap-4', 'items-center', 'justify-between', 'mb-4', 'medium:mb-8']);
 
     const root = await compile(tokens(header));
     expect(ruleFor(root, 'flex-wrap')).toMatchObject({ decls: { 'flex-wrap': 'wrap' }, touchOnly: false });

@@ -95,6 +95,12 @@ const renderDashboard = (projects: Project[], overrides: Partial<React.Component
   return { ...utils, props };
 };
 
+/** Enough comics for the full search and filter bar. */
+const shelf = (count: number, first: Project[] = []): Project[] => [
+  ...first,
+  ...Array.from({ length: count - first.length }, (_, i) => ({ ...classicProject(), id: `shelf-${i}`, name: `Shelf comic ${i + 1}`, updatedAt: NOW - 5000 - i }))
+];
+
 /** The card that holds a project's title. */
 /** A card's status line as it reads (its parts are kept whole, so it is several elements; no-break spaces read as spaces). */
 const statusOf = (el: ParentNode) => el.querySelector('[data-slot="card-status"]')?.textContent?.replace(/\s+/g, ' ');
@@ -423,7 +429,7 @@ describe('ProjectDashboard — Comic Studio v4 cards', () => {
   });
 
   it('the search bar is laid out by its own width: the search keeps 16 rem and the filters wrap under it', () => {
-    renderDashboard([studioProject(), classicProject()]);
+    renderDashboard(shelf(9, [studioProject(), classicProject()]));
     const search = screen.getByRole('textbox', { name: 'Search comics' });
     expect(search).toHaveAttribute('placeholder', 'Search comics…');
     // A container query, not the window: the frame's sidebar takes a share of a 1024 px window.
@@ -443,7 +449,7 @@ describe('ProjectDashboard — Comic Studio v4 cards', () => {
   });
 
   it('every filter reads in sentence case, and the recent filter says "Recently updated"', () => {
-    renderDashboard([studioProject()]);
+    renderDashboard(shelf(9, [studioProject()]));
     for (const name of ['Featured', 'Recently updated', 'More filters']) expect(screen.getByRole('button', { name })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Recent Changes/ })).toBeNull();
     const options = (label: string) => within(screen.getByRole('combobox', { name: label })).getAllByRole('option').map((o) => o.textContent);
@@ -453,6 +459,26 @@ describe('ProjectDashboard — Comic Studio v4 cards', () => {
     expect(options('Status')[0]).toBe('All statuses');
     expect(options('Step')[0]).toBe('All steps');
     for (const name of ['Has cover', 'Has comments', 'Reset filters']) expect(screen.getByRole('button', { name })).toBeInTheDocument();
+  });
+
+  it('a short list has no filter bar: one search icon and a sort menu, and one comic has neither', async () => {
+    const few = renderDashboard(shelf(3, [studioProject()]));
+    expect(screen.queryByRole('button', { name: 'More filters' })).toBeNull();
+    expect(screen.queryByRole('combobox', { name: 'Date range' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Search comics' }));
+    const search = screen.getByRole('textbox', { name: 'Search comics' });
+    expect(search).toHaveFocus();
+    fireEvent.change(search, { target: { value: 'Shelf comic 2' } });
+    expect(within(screen.getByRole('list', { name: 'Your comics' })).getAllByRole('article')).toHaveLength(1);
+    // Typing does not swap the row for the full bar under the person's hands; Escape puts everything back.
+    expect(search).toHaveFocus();
+    fireEvent.keyDown(search, { key: 'Escape' });
+    expect(screen.queryByRole('textbox', { name: 'Search comics' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Sort by: Needs you, then recent' })).toBeInTheDocument();
+    few.unmount();
+    renderDashboard([studioProject()]);
+    expect(screen.queryByRole('button', { name: 'Search comics' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Sort by/ })).toBeNull();
   });
 
   it('every card writes its edit time in the page’s language, as the Continue card does', () => {
@@ -640,92 +666,65 @@ describe('ProjectDashboard — rename', () => {
   });
 });
 
-describe('ProjectDashboard — new comic', () => {
+// The idea form is New comic on both sites: the title is optional, the words and an example come first.
+describe('ProjectDashboard — new comic on the main site', () => {
   const openForm = (title: string) => {
     fireEvent.click(screen.getByRole('button', { name: /new comic/i }));
-    fireEvent.change(screen.getByLabelText('Comic title'), { target: { value: title } });
+    fireEvent.change(screen.getByLabelText(/^Comic name/), { target: { value: title } });
   };
+  const startBlank = () => act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Start blank' })); });
 
-  it('opens a requested creation form once and waits for explicit submission before creating a draft', async () => {
+  it('opens the idea form once when asked to, creates nothing by itself, and My comics goes back', async () => {
     const onCreateProject = vi.fn().mockResolvedValue(undefined);
     const onNewComicOpened = vi.fn();
     const { props, rerender } = renderDashboard([], { openNewComic: true, onNewComicOpened, onCreateProject });
-    expect(screen.getByLabelText('Comic title')).toHaveFocus();
+    expect(screen.getByRole('heading', { level: 1, name: 'What comic are you making?' })).toBeInTheDocument();
     expect(onNewComicOpened).toHaveBeenCalledOnce();
     expect(onCreateProject).not.toHaveBeenCalled();
 
-    rerender(<ProjectDashboard {...props} openNewComic={false} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
-    expect(screen.queryByLabelText('Comic title')).toBeNull();
     rerender(<ProjectDashboard {...props} openNewComic={false} projects={[classicProject()]} />);
-    expect(screen.queryByLabelText('Comic title')).toBeNull();
-    expect(onCreateProject).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'My comics' }));
+    expect(screen.getByRole('heading', { level: 1, name: 'My comics' })).toBeInTheDocument();
+    expect(screen.queryByLabelText('Your comic idea or script')).toBeNull();
 
     rerender(<ProjectDashboard {...props} openNewComic projects={[classicProject()]} />);
     expect(onNewComicOpened).toHaveBeenCalledTimes(2);
-    fireEvent.change(screen.getByLabelText('Comic title'), { target: { value: 'Last light' } });
-    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Create' })));
-    expect(onCreateProject).toHaveBeenCalledExactlyOnceWith('Last light', 'studio');
+    fireEvent.change(screen.getByLabelText('Your comic idea or script'), { target: { value: 'A lighthouse that answers letters.' } });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Work step by step' })); });
+    expect(onCreateProject).toHaveBeenCalledExactlyOnceWith('', 'studio', 'A lighthouse that answers letters.');
   });
 
-  it('creates a studio comic by default', async () => {
-    const onCreateProject = vi.fn().mockResolvedValue(undefined);
-    renderDashboard([classicProject()], { onCreateProject });
-    openForm('  Moon Thieves ');
-    await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Create' }));
-    });
-    expect(onCreateProject).toHaveBeenCalledWith('Moon Thieves', 'studio');
-    await waitFor(() => expect(screen.queryByLabelText('Comic title')).toBeNull());
-  });
-
-  it('keeps the form open with a friendly error when creation fails', async () => {
+  it('keeps the form and its words, with a friendly error, when creation fails', async () => {
     const failure = Object.assign(new Error("Couldn't reach the studio server. It may be waking up — check your connection and try again in a moment."), {
       kind: 'network'
     });
-    const onCreateProject = vi.fn().mockRejectedValue(failure);
-    renderDashboard([classicProject()], { onCreateProject });
+    renderDashboard([classicProject()], { onCreateProject: vi.fn().mockRejectedValue(failure) });
     openForm('Moon Thieves');
-    await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Create' }));
-    });
+    await startBlank();
     expect(await screen.findByRole('alert')).toHaveTextContent("Couldn't reach the studio server.");
-    expect(screen.getByLabelText('Comic title')).toHaveValue('Moon Thieves');
-    expect(screen.getByRole('button', { name: 'Create' })).toBeEnabled();
+    expect(screen.getByLabelText(/^Comic name/)).toHaveValue('Moon Thieves');
+    expect(screen.getByRole('button', { name: 'Start blank' })).toBeEnabled();
   });
 
   it('hides technical errors behind a generic message', async () => {
-    const onCreateProject = vi.fn().mockRejectedValue(new TypeError('x is undefined'));
-    renderDashboard([classicProject()], { onCreateProject });
+    renderDashboard([classicProject()], { onCreateProject: vi.fn().mockRejectedValue(new TypeError('x is undefined')) });
     openForm('Moon Thieves');
-    await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Create' }));
-    });
+    await startBlank();
     expect(await screen.findByRole('alert')).toHaveTextContent("Couldn't create your comic. Check your connection and try again.");
   });
 
-  it('still offers the classic editor', async () => {
-    const onCreateProject = vi.fn().mockResolvedValue(undefined);
-    renderDashboard([classicProject()], { onCreateProject });
-    openForm('Old School');
-    await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Use the classic editor instead' }));
-    });
-    expect(onCreateProject).toHaveBeenCalledWith('Old School', 'classic');
-  });
-});
-
-describe('ProjectDashboard — new comic double submit', () => {
-  it('creates exactly one comic when Enter and Create fire together', async () => {
+  it('the classic editor keeps its own title form, and makes one comic when Enter and Create fire together', async () => {
     let resolve: () => void = () => undefined;
     const onCreateProject = vi.fn(() => new Promise<void>((r) => { resolve = r; }));
     renderDashboard([classicProject()], { onCreateProject });
-    fireEvent.click(screen.getByRole('button', { name: /new comic/i }));
+    openForm('Old School');
+    fireEvent.click(screen.getByRole('button', { name: 'Use the classic editor' }));
+    // The name typed on the first form came along.
     const input = screen.getByLabelText('Comic title');
-    fireEvent.change(input, { target: { value: 'Moon Thieves' } });
+    expect(input).toHaveValue('Old School');
     fireEvent.keyDown(input, { key: 'Enter' });
     fireEvent.click(screen.getByRole('button', { name: /creat/i }));
-    expect(onCreateProject).toHaveBeenCalledTimes(1);
+    expect(onCreateProject).toHaveBeenCalledExactlyOnceWith('Old School', 'classic');
     await act(async () => resolve());
   });
 });

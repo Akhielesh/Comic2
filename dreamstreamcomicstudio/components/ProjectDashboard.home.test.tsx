@@ -245,6 +245,33 @@ describe('ProjectDashboard in Comic Studio: Continue, and no setup box', () => {
     expect(props.onReadProject).toHaveBeenCalledExactlyOnceWith('newest');
   });
 
+  it('lists the Continue comic once: its card has the menu and the rename, and it joins the grid again in a search', async () => {
+    const { props } = renderDashboard(
+      [studioProject('newest', 'Harbour Lights', Date.now() - 2 * HOUR), studioProject('older', 'Older Tale', Date.now() - 30 * HOUR)],
+      { comicWorkspace: true }
+    );
+    const card = screen.getByRole('region', { name: 'Continue Harbour Lights' });
+    const grid = await screen.findByRole('list', { name: 'Your comics' });
+    expect(within(grid).getAllByRole('article').map((a) => a.getAttribute('aria-label') ?? within(a).getByRole('heading').textContent)).toHaveLength(1);
+    expect(within(grid).queryByRole('heading', { name: 'Harbour Lights' })).toBeNull();
+
+    const more = within(card).getByRole('button', { name: 'More for Harbour Lights' });
+    more.focus();
+    fireEvent.keyDown(more, { key: 'Enter' });
+    await flush();
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Rename' }));
+    await flush();
+    const input = within(card).getByRole('textbox', { name: 'Comic title' });
+    fireEvent.change(input, { target: { value: 'Harbour Nights' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(props.onUpdateProject).toHaveBeenCalledExactlyOnceWith('newest', { name: 'Harbour Nights' });
+    expect(props.onOpenProject).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Search comics' }));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Search comics' }), { target: { value: 'harbour' } });
+    expect(within(screen.getByRole('list', { name: 'Your comics' })).getByRole('heading', { name: 'Harbour Lights' })).toBeInTheDocument();
+  });
+
   it('shows no Continue card when nothing was edited in the last 14 days, or while the idea form is open', () => {
     const stale = renderDashboard([studioProject('old', 'Older Tale', Date.now() - 20 * 24 * HOUR)], { comicWorkspace: true });
     expect(screen.queryByRole('region', { name: /^Continue/ })).toBeNull();
@@ -278,12 +305,12 @@ describe('ProjectDashboard in Comic Studio: Continue, and no setup box', () => {
   it('starts the page outline at the h1 "My comics"; the Continue card and the key line come after it, above the filters', () => {
     addKey({ provider: 'openrouter', key: 'test-key-not-real', limitUsd: 5 });
     recordKeyUsage('openrouter', 5);
-    renderDashboard([studioProject('a', 'Harbour Lights')], { comicWorkspace: true });
+    renderDashboard([studioProject('a', 'Harbour Lights'), studioProject('b', 'Older Tale', Date.now() - 30 * HOUR)], { comicWorkspace: true });
     const h1 = screen.getByRole('heading', { level: 1, name: 'My comics' });
     expect(screen.getAllByRole('heading')[0]).toBe(h1);
     const card = screen.getByRole('region', { name: 'Continue Harbour Lights' });
     const line = screen.getByText('Your OpenRouter key reached its monthly limit.');
-    const search = screen.getByRole('textbox', { name: 'Search comics' });
+    const search = screen.getByRole('button', { name: 'Search comics' });
     expect(h1.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(card.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(line.compareDocumentPosition(search) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();

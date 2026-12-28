@@ -166,7 +166,7 @@ export function NextStep({ id, title, next, kind, onOpen, size = 'sm', className
 }
 
 /** Inline title editor: Enter saves, Escape cancels, leaving the field saves. Commits once; says how it ended. */
-function TitleRenameInput({ initial, onDone }: { initial: string; onDone: (value: string | null, byKey: boolean) => void }) {
+export function TitleRenameInput({ initial, onDone }: { initial: string; onDone: (value: string | null, byKey: boolean) => void }) {
   const [draft, setDraft] = useState(initial);
   const doneRef = useRef(false);
   const finish = (value: string | null, byKey: boolean) => {
@@ -232,6 +232,70 @@ function CardCover({ project, title, priority, needsYou }: { project: Project; t
   );
 }
 
+/** ⋯: everything a comic's card offers besides opening it. The Continue card carries the same one. */
+export function CardMenu({ id, model, actions }: { id: string; model: MyComicCardModel; actions: MyComicCardActions }) {
+  const renameChosen = useRef(false);
+  const { title } = model;
+  const studio = model.kind === 'studio';
+  return (
+    <Menu modal={false}>
+      {/* ⋯ is positioned, so it sits above the title's 44 px touch area where the two meet. */}
+      <MenuTrigger asChild>
+        <IconButton size="sm" label={`More for ${title}`} title="More" className={cn('relative -mr-1 -mt-0.5 shrink-0', MUTED, 'hover:text-[var(--ds-ink)]')}>
+          <MoreHorizontal />
+        </IconButton>
+      </MenuTrigger>
+      <MenuContent
+        align="end"
+        className="min-w-52"
+        // Rename moves focus into the title field; the menu must not pull it back to ⋯ as it closes.
+        onCloseAutoFocus={(event) => {
+          if (!renameChosen.current) return;
+          renameChosen.current = false;
+          event.preventDefault();
+        }}
+      >
+        <MenuItem
+          onSelect={() => {
+            renameChosen.current = true;
+            actions.startRename(id);
+          }}
+        >
+          <Pencil aria-hidden="true" />
+          Rename
+        </MenuItem>
+        {studio && model.nextIssue && actions.startIssue && (
+          <MenuItem onSelect={() => actions.startIssue?.(model.nextIssue!.from, model.nextIssue!.n)}>
+            <BookPlus aria-hidden="true" />
+            {startIssueLabel(model.nextIssue.n, model.nextIssue.kids === true)}
+          </MenuItem>
+        )}
+        <MenuItem onSelect={() => actions.toggleFeatured(id)}>
+          <Star aria-hidden="true" />
+          {model.featured ? 'Unmark as featured' : 'Mark as featured'}
+        </MenuItem>
+        <MenuItem onSelect={() => actions.details(id)}>
+          <Info aria-hidden="true" />
+          Details
+        </MenuItem>
+        {/* A studio comic's content lives server-side (comic_docs): copying the listing row would make a comic with no
+            document, so its menu offers no Duplicate (a row that can never be chosen is only noise). */}
+        {!studio && (
+          <MenuItem onSelect={() => actions.duplicate(id)}>
+            <Copy aria-hidden="true" />
+            Duplicate
+          </MenuItem>
+        )}
+        <MenuSeparator />
+        <MenuItem variant="destructive" onSelect={() => actions.askDelete(id)}>
+          <Trash2 aria-hidden="true" />
+          Delete…
+        </MenuItem>
+      </MenuContent>
+    </Menu>
+  );
+}
+
 export interface MyComicCardProps {
   project: Project;
   model: MyComicCardModel;
@@ -245,10 +309,8 @@ function MyComicCardImpl({ project, model, renaming, priority = false, actions }
   const id = project.id;
   const titleId = useId();
   const primaryRef = useRef<HTMLButtonElement>(null);
-  const renameChosen = useRef(false);
   const focusTitleAfterRename = useRef(false);
   const { title } = model;
-  const studio = model.kind === 'studio';
 
   // A rename ended from the keyboard puts focus back on the title; one ended by leaving the field leaves focus where the
   // person put it.
@@ -295,61 +357,7 @@ function MyComicCardImpl({ project, model, renaming, priority = false, actions }
           {/* Right after the title, for anyone who moves by heading: the reason this comic is listed first. */}
           {model.needsYou ? <span className="sr-only">Needs you</span> : null}
           {model.featured ? <Star role="img" aria-label="Featured" className="mt-1.5 size-3.5 shrink-0 fill-current text-[var(--ds-ink)]" /> : null}
-          <Menu modal={false}>
-            {/* ⋯ is positioned, so it sits above the title's 44 px touch area where the two meet. */}
-            <MenuTrigger asChild>
-              <IconButton size="sm" label={`More for ${title}`} title="More" className={cn('relative -mr-1 -mt-0.5 shrink-0', MUTED, 'hover:text-[var(--ds-ink)]')}>
-                <MoreHorizontal />
-              </IconButton>
-            </MenuTrigger>
-            <MenuContent
-              align="end"
-              className="min-w-52"
-              // Rename moves focus into the title field; the menu must not pull it back to ⋯ as it closes.
-              onCloseAutoFocus={(event) => {
-                if (!renameChosen.current) return;
-                renameChosen.current = false;
-                event.preventDefault();
-              }}
-            >
-              <MenuItem
-                onSelect={() => {
-                  renameChosen.current = true;
-                  actions.startRename(id);
-                }}
-              >
-                <Pencil aria-hidden="true" />
-                Rename
-              </MenuItem>
-              {studio && model.nextIssue && actions.startIssue && (
-                <MenuItem onSelect={() => actions.startIssue?.(model.nextIssue!.from, model.nextIssue!.n)}>
-                  <BookPlus aria-hidden="true" />
-                  {startIssueLabel(model.nextIssue.n, model.nextIssue.kids === true)}
-                </MenuItem>
-              )}
-              <MenuItem onSelect={() => actions.toggleFeatured(id)}>
-                <Star aria-hidden="true" />
-                {model.featured ? 'Unmark as featured' : 'Mark as featured'}
-              </MenuItem>
-              <MenuItem onSelect={() => actions.details(id)}>
-                <Info aria-hidden="true" />
-                Details
-              </MenuItem>
-              {/* A studio comic's content lives server-side (comic_docs): copying the listing row would make a comic with no
-                  document, so its menu offers no Duplicate (a row that can never be chosen is only noise). */}
-              {!studio && (
-                <MenuItem onSelect={() => actions.duplicate(id)}>
-                  <Copy aria-hidden="true" />
-                  Duplicate
-                </MenuItem>
-              )}
-              <MenuSeparator />
-              <MenuItem variant="destructive" onSelect={() => actions.askDelete(id)}>
-                <Trash2 aria-hidden="true" />
-                Delete…
-              </MenuItem>
-            </MenuContent>
-          </Menu>
+          <CardMenu id={id} model={model} actions={actions} />
         </div>
         <CardStageLine model={model} />
         <CardStatus text={model.status} />
