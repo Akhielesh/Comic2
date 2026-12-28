@@ -226,7 +226,7 @@ scrolling reader (Scroll, webtoon) answers from where the scroll comes to rest. 
 
 ### 3.3 IOS-2 Studio Back agreement
 
-Both teams have agreed on the following interface for IOS-2. The web half is built (§ 3.4); the iOS half is pending. For a native Back action in a first-party Studio with bridge v2 available, use `WKWebView.callAsyncJavaScript` in the page content world to run `return await window.dsStudio.back()` once. Each call resolves once. [Web confirmation](https://github.com/Akhielesh/Comic2/pull/337#issuecomment-7628167798)
+Both teams have agreed on the following interface for IOS-2. Both halves are built (the web's in § 3.4; the app's in `apple/ComicStudio/ComicStudio/Workspace`). For a native Back action in a first-party Studio with bridge v2 available, use `WKWebView.callAsyncJavaScript` in the page content world to run `return await window.dsStudio.back()` once. Each call resolves once. [Web confirmation](https://github.com/Akhielesh/Comic2/pull/337#issuecomment-7628167798)
 
 | Result | Web action | Native action |
 | --- | --- | --- |
