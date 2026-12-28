@@ -170,6 +170,8 @@ interface ProjectDashboardProps {
   /** The list could not be read: say so (and offer Retry) instead of showing an account with no comics. */
   projectsFailed?: boolean;
   onReloadProjects?: () => void;
+  /** One quiet line above the comics (App's profile nudge); never over the New comic form. */
+  nudge?: React.ReactNode;
   /** One-shot navigation intent: show the existing creation form without creating a draft. */
   openNewComic?: boolean;
   initialLookBrief?: string;
@@ -231,7 +233,7 @@ const ComicsLoading: React.FC = () => (
 );
 
 export const ProjectDashboard: React.FC<ProjectDashboardProps> = ({
-  projects, projectsLoaded = true, projectsFailed = false, onReloadProjects, openNewComic = false, initialLookBrief, initialIdea, onNewComicOpened, onNewComicFormChange, comicWorkspace = false, accountId, onCreateProject, onOpenProject, onOpenStudioWork, onDeleteProject, onDuplicateProject, onReadProject, onUpdateProject, onMakeProjectPrivate, onNavigate
+  projects, projectsLoaded = true, projectsFailed = false, onReloadProjects, nudge, openNewComic = false, initialLookBrief, initialIdea, onNewComicOpened, onNewComicFormChange, comicWorkspace = false, accountId, onCreateProject, onOpenProject, onOpenStudioWork, onDeleteProject, onDuplicateProject, onReadProject, onUpdateProject, onMakeProjectPrivate, onNavigate
 }) => {
   const [isCreating, setIsCreating] = useState(openNewComic || (comicWorkspace && projectsLoaded && !projectsFailed && !projects.length));
   const ff = useFormFactor();
@@ -629,6 +631,7 @@ export const ProjectDashboard: React.FC<ProjectDashboardProps> = ({
     // Inside the comics workspace its content keeps the safe areas; the main dashboard keeps its own.
     <div className={cn('max-w-7xl mx-auto p-4 medium:p-8', !comicWorkspace && SAFE_AREA, RISE_IN)}>
       <DataRescue />
+      {!isCreating && nudge}
       {/* Comic Studio members draw on the platform allowance: no setup checklist there (below, under the page's h1: the
           comic to continue and a line when their own key, if they added one, is over its limit). The main dashboard
           keeps the checklist. */}
