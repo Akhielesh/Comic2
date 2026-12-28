@@ -2,12 +2,12 @@
 // raster lines, crosshatch, paper grain, riso grain, speed and focus lines. Free and instant,
 // deterministic per seed, ≤ ~1.5 KB each. Two forms:
 //   - tiles: tiny SVG documents as `data:` URLs / CSS backgrounds (reader page mat, swatches);
-//   - geometry: plain numbers and path strings that React SVG (PresetThumb, BubblePreview) draws.
+//   - geometry: plain numbers and path strings that React SVG draws.
 // Colours here are ART content (preset palettes, ink and paper), not UI chrome; chrome uses --ds-*.
 //
 // Re-export shim (master plan §2.6, PE-FX): the seeds and the motion and atmosphere geometry now live in
 // shared/comic/fx/seed.ts, moved unchanged, so every output here is byte-identical. This file imports seed.ts only:
-// the reader (ComicReader) and the library thumbnails (PresetThumb) load it, and the Pro effect code (fx/draw.ts and
+// the reader (ComicReader) and the library load it, and the Pro effect code (fx/draw.ts and
 // the generators) stays in the lazy Pro chunk (registry.test.ts walks these imports). The tiles (halftone … risoGrain)
 // and the colour helpers stay below until PE-TONES (S3) ports the tones and paper to shared/comic/fx/{tones,paper}.ts.
 

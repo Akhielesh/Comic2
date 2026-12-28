@@ -2,7 +2,7 @@
 // textures.ts is a re-export shim (master plan §2.6, PE-FX; collisions A-8): the seeds and the motion and atmosphere
 // geometry moved to shared/comic/fx/seed.ts unchanged. These pin that the shim hands out the very same functions and that
 // their output is byte-identical to the implementation before the move (goldens captured from the pre-shim textures.ts
-// on 756b5a70), so the PresetThumb / procedural snapshots never move. Tones and paper stay here until PE-TONES (S3).
+// on 756b5a70), so the procedural snapshots never move. Tones and paper stay here until PE-TONES (S3).
 // That the shim reaches no Pro effect code (fx/draw.ts, the generators) is pinned by an import walk in
 // shared/comic/fx/registry.test.ts.
 

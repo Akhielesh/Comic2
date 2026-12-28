@@ -1,62 +1,17 @@
-// Procedural art (assets.md §6/§15): every preset thumbnail, layout glyph, balloon swatch and
-// empty-state drawing renders deterministic, NaN-free SVG at $0 — snapshotted so a visual change
+// Procedural art (assets.md §6/§15): every layout glyph, balloon swatch and empty-state drawing renders deterministic, NaN-free SVG at $0 — snapshotted so a visual change
 // is always a reviewed change.
 import React from 'react';
 import { render } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import { STYLE_PRESETS } from '../../../../shared/comic/stylePresets';
-import { hashString } from '../../../../shared/comic/doc';
 import { BUBBLE_SHAPES, LINE_KINDS } from '../../../../shared/comic/lettering/style';
 import { makeSampleDoc } from '../../conversation/testing/fixtures';
-import { PresetThumb } from './PresetThumb';
 import { LayoutGlyph, LAYOUT_GLYPH_NUMBERS_FROM } from './LayoutGlyph';
 import { BubblePreview } from './BubblePreview';
 import { EmptyArt, type EmptyArtVariant } from './EmptyArt';
 import { benDay, bokeh, crosshatch, focusLines, halftone, paperGrain, rainPath, rasterLines, risoGrain, screentone, seamlessDirection, speedLines } from './textures';
 
-/** Markup with React's per-render ids normalised (they depend on render order only). */
-const ID_RE = new RegExp(`pt-(${STYLE_PRESETS.map((p) => p.id).sort((a, b) => b.length - a.length).join('|')})-[A-Za-z0-9_]+`, 'g');
-const markup = (el: Element | null) => (el?.outerHTML || '').replace(ID_RE, 'pt-$1-ID');
+const markup = (el: Element | null) => el?.outerHTML || '';
 const VARIANTS: EmptyArtVariant[] = ['pages', 'cast', 'style', 'reader', 'studio', 'media'];
-
-describe('PresetThumb', () => {
-  it('renders a distinct, NaN-free scene for every preset over the gradient swatch', () => {
-    const digests: Record<string, string> = {};
-    for (const p of STYLE_PRESETS) {
-      const { container, unmount } = render(<PresetThumb preset={p} />);
-      const root = container.firstChild as HTMLElement;
-      expect(root.style.background).not.toBe(''); // tier-3 gradient under the art
-      expect(root).toHaveAttribute('aria-hidden');
-      const html = markup(root);
-      expect(html).not.toMatch(/NaN|undefined|Infinity/);
-      expect(container.querySelectorAll('path').length).toBeGreaterThan(15);
-      // Every url(#id) reference points at a def in the same SVG (no cross-instance leaks).
-      const ids = new Set([...container.querySelectorAll('[id]')].map((n) => n.id));
-      for (const ref of root.outerHTML.matchAll(/url\(#([^)]+)\)/g)) expect(ids.has(ref[1]), ref[1]).toBe(true);
-      digests[p.id] = hashString(html);
-      unmount();
-    }
-    expect(new Set(Object.values(digests)).size).toBe(STYLE_PRESETS.length);
-    expect(digests).toMatchSnapshot();
-  });
-
-  it('keeps instance ids unique when the same preset renders twice', () => {
-    const { container } = render(
-      <>
-        <PresetThumb preset={STYLE_PRESETS[0]} />
-        <PresetThumb preset={STYLE_PRESETS[0]} />
-      </>
-    );
-    const ids = [...container.querySelectorAll('[id]')].map((n) => n.id);
-    expect(new Set(ids).size).toBe(ids.length);
-  });
-
-  it('honours an explicit width; the noir scene snapshot', () => {
-    const { container } = render(<PresetThumb preset={STYLE_PRESETS.find((p) => p.id === 'noir-ink')!} size={120} />);
-    expect((container.firstChild as HTMLElement).style.width).toBe('120px');
-    expect(markup(container.firstChild as Element)).toMatchSnapshot();
-  });
-});
 
 describe('LayoutGlyph', () => {
   it('draws the page frame plus one tile per panel (from the shared page geometry)', () => {
