@@ -71,6 +71,32 @@ final class SignedInAPITests: XCTestCase {
         XCTAssertEqual(select?.contains("page:state->pageStudio->pages->0->>imageId"), true)
     }
 
+    func testAnOldQuestionOnAPublishedComicWaitsForNobody() async throws {
+        func waits(_ attention: String, done: String, stage: String, isPublished: Bool) async throws -> Bool? {
+            let projects = #"[{"id":"\#(Fixture.comicID)","name":"Paper Boat","updated_at":"2026-12-20T09:41:07+00:00"}]"#
+            let stages = """
+            [{"project_id":"\(Fixture.comicID)","listing":{"activity":{"v":1,"attention":"\(attention)","working":false,
+              "stage":{"v":1,"stage":"\(stage)","done":[\(done)],"pages":4,"planned":4,"drawn":4,"current":4,"outOfDate":0,
+                       "drawing":0,"withheld":0,"failed":0,"looks":0,"paused":false,"next":"answer_director"}}}}]
+            """
+            let transport = KeptRequestsTransport([
+                .init(host: Fixture.service, path: "/rest/v1/projects", steps: [.respond(200, json: projects)]),
+                .init(host: Fixture.service, path: "/rest/v1/comic_docs", steps: [.respond(200, json: stages)])
+            ])
+            let comic = try await Fixture.api(transport, MemoryTokenStore(Fixture.tokens())).myComics().first
+            XCTAssertEqual(comic?.stage?.isPublished, isPublished, "the stage reads")
+            return comic?.needsYou
+        }
+        let drawn = #""story","style","plan","draw""#
+        let published = drawn + #","publish""#
+        let old = try await waits("question", done: published, stage: "publish", isPublished: true)
+        XCTAssertEqual(old, false)
+        let open = try await waits("question", done: drawn, stage: "publish", isPublished: false)
+        XCTAssertEqual(open, true)
+        let approval = try await waits("approval", done: published, stage: "publish", isPublished: true)
+        XCTAssertEqual(approval, true, "a paid step still waits for its approval")
+    }
+
     func testARenewedSessionThatOwesItsCodeIsNotSignedIn() async throws {
         // The person removed the authenticator app this session was verified with, and kept another.
         let factor = #"[{"id":"factor-2","status":"verified","factor_type":"totp"}]"#

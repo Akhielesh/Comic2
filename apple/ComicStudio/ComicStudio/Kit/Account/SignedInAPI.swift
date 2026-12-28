@@ -118,7 +118,10 @@ public struct SignedInAPI: Sendable {
             if let activity = listing?.activity, activity.v == 1 {
                 stage = activity.stage
                 set = activity.set
-                needsYou = activity.attention != nil
+                // A question from before the comic came out waits for nobody, as on the web. What is saved with a comic
+                // nobody opens again still names it.
+                let isOldQuestion = activity.attention == "question" && activity.stage?.isPublished == true
+                needsYou = activity.attention != nil && !isOldQuestion
                 isWorking = activity.working ?? false
             } else {
                 // A comic saved before summaries: the same four facts the web reads "Needs you" from.
