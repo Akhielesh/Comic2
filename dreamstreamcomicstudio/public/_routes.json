@@ -4,7 +4,6 @@
     "/*"
   ],
   "exclude": [
-    "/assets/*",
     "/docs/*",
     "/stream-studio.svg",
     "/robots.txt",

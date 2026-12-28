@@ -42,8 +42,11 @@
  * The chat's Python runtime, `/pyodide/<version>/<file>` (Pyodide; services/pyodideRuntime.ts), is served the same
  * way, by the same code: only the pinned version's files, checked by their first bytes, a 404 for anything else.
  *
- * public/_routes.json keeps this function off every other static asset, so it runs for page loads, the voice
- * engine and the Python runtime. Detection lives in api-proxy/src/agent-gate.ts so the page and API halves never drift.
+ * The app's build files, `/assets/<name>-<hash>`, come through here too (serveBuildFile): kept for a year when they
+ * exist, a 404 nobody keeps when they are gone.
+ *
+ * public/_routes.json keeps this function off every other static asset, so it runs for page loads, the build files,
+ * the voice engine and the Python runtime. Detection lives in api-proxy/src/agent-gate.ts so the page and API halves never drift.
  */
 import { detectAgent } from '../api-proxy/src/agent-gate';
 import { injectHead, PROXIED_HOSTS, publicOrigin, renderShareHead, validateShareCardRpc } from './_shared/shareHead';
@@ -96,7 +99,7 @@ interface PagesContext {
  * ADR 0006, WS-1. Cloudflare does not promise to apply public/_headers to a Function's
  * response, and every page load runs through this middleware (public/_routes.json), so the
  * page headers are set here, on the way out — `set`, so they win over any _headers value that
- * does reach a page through next(). Static files (/assets/*, /live-sw.js, /models/*, …) get
+ * does reach a page through next(). Static files (/live-sw.js, /models/*, …) get
  * their baseline from public/_headers.
  *
  * Two policies:
@@ -683,6 +686,23 @@ export async function servePyodideRuntime(url: URL, next: () => Promise<Response
   });
 }
 
+/** A build file's name carries a hash of its contents (`/assets/App-B1x9k2Qe.js`), so the file never changes. */
+const HASHED_ASSET = /-[A-Za-z0-9_-]{8,}\.[a-z0-9]+(?:\.map)?$/;
+
+/**
+ * `/assets/<file>`, the app's own build files. A file that exists is kept for a year (its name changes when it does).
+ * One that is gone (a tab from before a deploy asking for its next page) is a plain 404 that nobody keeps: Pages would
+ * answer it with index.html and a 200, which is why public/_headers has no rule for /assets.
+ */
+export async function serveBuildFile(url: URL, next: () => Promise<Response>): Promise<Response> {
+  const res = await next();
+  if (!RUNTIME_FILE_STATUSES.has(res.status) || /^\s*text\/html\b/i.test(res.headers.get('content-type') || '')) {
+    void res.body?.cancel().catch(() => undefined);
+    return runtimeNotFound();
+  }
+  return HASHED_ASSET.test(url.pathname) ? withHeaders(res, { 'cache-control': 'public, max-age=31536000, immutable' }) : res;
+}
+
 export interface MiddlewareOptions {
   /** STREAM_HOST_ON — a parameter so tests can run both sides of the switch. */
   streamHostOn: boolean;
@@ -704,6 +724,8 @@ export function createOnRequest({ streamHostOn, enforceLive = ENFORCE_LIVE, fron
     const secured = async (pending: Promise<Response> | Response) =>
       withSecurityHeaders(await pending, url, { env, enforceLive });
     const isPage = request.method === 'GET' || request.method === 'HEAD';
+    // Build files are for every client on every host, before any redirect or the agent gate, as they always were.
+    if (isPage && url.pathname.startsWith('/assets/')) return secured(serveBuildFile(url, next));
     const movedLiveApp = streamHostOn && isPage && isLegacyLivePath(url.pathname) && url.searchParams.get('legacy') !== '1';
     // One site, one sign-in. Path and query are kept; browsers re-attach the #fragment
     // (host keys, guest keys, auth tokens) to a fragment-less Location (RFC 9110 §10.2.2).
