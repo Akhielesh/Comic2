@@ -198,7 +198,7 @@ describe('StudioComposer — option chips', () => {
     const panel = screen.getByRole('dialog', { name: 'Quality' });
     expect(within(panel).getByRole('radio', { name: /Standard/ })).toHaveAttribute('aria-checked', 'true');
     expect(within(panel).getByRole('radio', { name: /Pro/ })).toHaveTextContent('Nano Banana Pro');
-    expect(within(panel).getByRole('radio', { name: /Draft/ })).toHaveTextContent('$0.05/page');
+    expect(within(panel).getByRole('radio', { name: /Draft/ })).toHaveTextContent('$0.06/page'); // Nano Banana 3 at 1K with its thinking
     fireEvent.click(within(panel).getByRole('radio', { name: /Pro/ }));
     expect(studio.patch).toHaveBeenCalledWith([{ op: 'settings', patch: { quality: 'pro' } }]);
   });

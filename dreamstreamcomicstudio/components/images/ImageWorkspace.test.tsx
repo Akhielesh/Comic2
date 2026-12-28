@@ -348,7 +348,7 @@ it('starts on the everyday model, offers GPT Image with its one size, and a choi
   await waitFor(() => expect(api.loadStandaloneRoute).toHaveBeenCalledWith('first', 'gemini-nano-banana-3', expect.anything()));
   const model = screen.getByLabelText('Image model');
   expect(model).toHaveValue('nano-banana-3');
-  expect([...model.querySelectorAll('option')].map(o => (o as HTMLOptionElement).value)).toEqual(['nano-banana-3', 'nano-banana-2.1', 'gpt-image-2.6-sunburst', 'gpt-image-2.6-flare']);
+  expect([...model.querySelectorAll('option')].map(o => (o as HTMLOptionElement).value)).toEqual(['nano-banana-3', 'gpt-image-2.6-sunburst', 'gpt-image-2.6-flare', 'nano-banana-2.1']);
   // Nothing was chosen, so the draft names no model: it follows the everyday one if that changes.
   expect(JSON.parse(sessionStorage.getItem('dreamstream.image-draft.first')!).model).toBeUndefined();
   fireEvent.change(model, { target: { value: 'gpt-image-2.6-flare' } });

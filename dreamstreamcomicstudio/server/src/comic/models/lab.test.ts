@@ -472,7 +472,7 @@ describe('running a check', () => {
     }
     expect(isLabError(err) && err.labCode).toBe('QUOTE_CHANGED');
     expect((err as { details: { quote: { usd: number } } }).details.quote.usd).toBe(0.1205);
-    expect((err as Error).message).toMatch(/now \$0\.113 \(you confirmed \$0\.0756\).*Nothing was charged/);
+    expect((err as Error).message).toMatch(/now \$0\.1205 \(you confirmed \$0\.0756\).*Nothing was charged/);
     expect(h.calls).toEqual([]);
   });
 
@@ -487,7 +487,7 @@ describe('running a check', () => {
     }
     expect(isLabError(err) && err.labCode).toBe('PROVIDER_DOWN');
     expect((err as Error).message).toBe("Nano Banana 2.1 is paused right now — our last 3 calls failed (RATE_LIMIT). The lab didn't call it. Nothing was charged. Provider status shows when it's serving again.");
-    const d1 = (await h.lab.overview(ADMIN)).checks[0].items[0];
+    const d1 = (await h.lab.overview(ADMIN)).checks[0].items.find((i) => i.id === 'd1-nano-banana-2.1-4k');
     expect(d1).toMatchObject({ canRun: false, health: { state: 'down' } });
 
     const noKey = harness({ keys: () => null });

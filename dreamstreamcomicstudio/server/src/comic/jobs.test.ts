@@ -601,7 +601,7 @@ describe('spend gating', () => {
     const quoted = await startAction(ctx, { type: 'render_cover' }, { confirmed: false, forceGate: 'no_intent' });
     expect(quoted.outcome.status).toBe('gated');
     const first = session.doc.gate!;
-    expect(first).toMatchObject({ status: 'open', reason: 'no_intent', model: 'Nano Banana 2.1' });
+    expect(first).toMatchObject({ status: 'open', reason: 'no_intent', model: 'Nano Banana 3' });
     // The user switches quality to Pro (still under bigSpendUsd), then taps Approve on the old card.
     session.commit([{ op: 'settings', patch: { quality: 'pro' } }], { origin: 'user' });
     const proUsd = estimateSpendAction(session.doc, { type: 'render_cover' }, false).usd;

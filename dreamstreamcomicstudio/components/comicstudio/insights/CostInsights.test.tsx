@@ -78,7 +78,7 @@ describe('L1 — the cost card', () => {
     const label = within(card()).getByText('Real cost per page');
     const row = label.closest('div')!;
     expect(row).toHaveTextContent('≈$0.047');
-    expect(row).toHaveTextContent('(your last 4: $0.0428–$0.0538) · list $0.0336 (from our price list, 2026-10-22) · Nano Banana 2.1 at 1K');
+    expect(row).toHaveTextContent('(your last 4: $0.0428–$0.0538) · list $0.0336 (from our price list, 2026-12-28) · Nano Banana 2.1 at 1K');
     unmount();
     mount(makeLakeComic((d) => { d.spend.entries = d.spend.entries.filter((e) => !(e.res === '1K' && (e.label === 'Page 2' || e.label === 'Page 3'))); }));
     expect(within(card()).queryByText('Real cost per page')).toBeNull();
@@ -101,15 +101,15 @@ describe('L1 — the cost card', () => {
   it('the next page is priced like a quote: this comic’s observed median at n ≥ 3 (never under list), with its source', () => {
     const { unmount } = mount();
     const lockRow = within(card()).getByText('Drawn with Nano Banana 2.1 · locked for this comic').closest('div')!;
-    // 1K pages: observed median $0.047 (n = 4) beats the $0.0336 list → $0.047 + QC $0.003, own key, no markup.
+    // 1K pages: observed median $0.047 (n = 4) beats the $0.0411 list with thinking → $0.047 + QC $0.003, own key, no markup.
     expect(lockRow).toHaveTextContent('≈$0.05/page');
-    expect(lockRow).toHaveTextContent('Draft quality · 1K · a page ≈$0.05 (your last 4) · cover ≈$0.03 (from our price list, 2026-10-22) · no markup on your key');
+    expect(lockRow).toHaveTextContent('Draft quality · 1K · a page ≈$0.05 (your last 4) · cover ≈$0.04 (from our price list, 2026-12-28) · no markup on your key');
     expect(within(card()).getByText('Real cost per page').closest('div')!).toHaveTextContent('≈$0.047');
     unmount();
     // Below n = 3 the dated list price, × PLATFORM_MARKUP when the platform pays.
     mount(makeLakeComic((d) => { d.spend.entries = d.spend.entries.filter((e) => !(e.res === '1K' && (e.label === 'Page 2' || e.label === 'Page 3'))); }), { byok: false });
     const listRow = within(card()).getByText('Drawn with Nano Banana 2.1 · locked for this comic').closest('div')!;
-    expect(listRow).toHaveTextContent('Draft quality · 1K · a page ≈$0.05 · cover ≈$0.04 · from our price list, 2026-10-22');
+    expect(listRow).toHaveTextContent('Draft quality · 1K · a page ≈$0.06 · cover ≈$0.05 · from our price list, 2026-12-28');
     expect(listRow).not.toHaveTextContent('your last');
   });
 

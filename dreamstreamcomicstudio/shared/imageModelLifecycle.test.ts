@@ -128,9 +128,9 @@ describe('"New" and the quiet offer', () => {
 });
 
 describe('the thinking a quote allows for', () => {
-  it('is on both everyday models, at the level that is sent on purpose', () => {
+  it('is on both everyday models at the same level, sent on purpose with the newest', () => {
     for (const id of EVERYDAY_IMAGE_MODELS) {
-      expect(getImageModel(id)!.thinking).toMatchObject({ level: 'medium', send: true, perM: { text: 7.5, image: 30 } });
+      expect(getImageModel(id)!.thinking).toMatchObject({ level: 'medium', send: id === 'nano-banana-3', perM: { text: 7.5, image: 30 } });
       expect(thinkingUsd(getImageModel(id))).toBeCloseTo(0.0075, 6);
     }
     expect(IMAGE_MODELS.filter((m) => m.thinking).map((m) => m.id).sort()).toEqual([...EVERYDAY_IMAGE_MODELS].sort());
@@ -139,7 +139,7 @@ describe('the thinking a quote allows for', () => {
 
 describe('the Images workspace', () => {
   it('offers the everyday model first, then newest first, with GPT Image at its one size', () => {
-    expect(workspaceModels(CHECKED).map((m) => m.id)).toEqual(['nano-banana-3', 'nano-banana-2.1', 'gpt-image-2.6-sunburst', 'gpt-image-2.6-flare']);
+    expect(workspaceModels(CHECKED).map((m) => m.id)).toEqual(['nano-banana-3', 'gpt-image-2.6-sunburst', 'gpt-image-2.6-flare', 'nano-banana-2.1']);
     expect(workspaceSizes(getImageModel('nano-banana-3')!)).toEqual(['1K', '2K', '4K']);
     expect(workspaceSizes(getImageModel('gpt-image-2.6-flare')!)).toEqual(['1K']);
     expect(standaloneModelId(getImageModel('gpt-image-2.6-flare')!)).toBe('openai/gpt-image-2.6-flare');

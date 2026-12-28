@@ -7,7 +7,7 @@ import { DEFAULT_CAPS, type StudioCaps } from '../../../shared/comic/capabilitie
 import type { DocOp } from '../../../shared/comic/ops.js';
 import { logger } from '../lib/logger.js';
 import { castOpsForUncast, findUncastBeings } from './castScan.js';
-import { JOB_TIMINGS, MODEL_LOCKED, estimateSpendAction, lockOf, nextStepsFor, runAction, sanitizePatchOps, startAction, type RunActionOptions } from './jobs.js';
+import { JOB_TIMINGS, MODEL_LOCKED, estimateSpendAction, lockOf, nextStepsFor, runAction, sanitizePatchOps, startAction, steppedBackText, type RunActionOptions } from './jobs.js';
 import { createImageGenerator, __resetImageClientForTests, type GeminiModelsLike } from './imageClient.js';
 import { priceBookFromSources } from './models/pricing.js';
 import { fakeImageCalls, fakeImages, newSession, plannedDoc, testContext, type TestContext } from './orchestrator.fakes.js';
@@ -552,6 +552,37 @@ describe('locked model edge cases (models.md §3.9)', () => {
       imageFailure: { route: 'openrouter', status: 404 },
       modelUnavailable: reason
     });
+
+  it('a new comic whose newest model is refused for this key is drawn with the everyday model before it, at no higher price, and says so once', async () => {
+    const images = fakeImages((req) => (req.spec.id === 'nano-banana-3' ? gone() : undefined));
+    const { session, ctx } = setup(plannedDoc(), { images });
+    await runAction(ctx, { type: 'render_sheets' }, UI);
+    const sheets = session.doc.cast.map((c) => c.sheet);
+    expect(sheets.every((r) => r.status === 'ready' && r.model === 'nano-banana-2.1')).toBe(true);
+    // The comic keeps that model, so its pages match and its next quotes are its real ones.
+    expect(session.doc.settings.imageModelOverride).toBe('nano-banana-2.1');
+    expect(session.doc.imageModel).toMatchObject({ modelId: 'nano-banana-2.1', origin: 'first_render' });
+    const said = cardsOf(session.doc).filter((c) => c.type === 'notice' && c.text === steppedBackText('Nano Banana 3', 'Nano Banana 2.1'));
+    expect(said).toHaveLength(1);
+    // Nothing was paid for the refused calls.
+    expect(session.doc.spend.entries.some((e) => e.model === 'nano-banana-3' && e.usd > 0)).toBe(false);
+    images.calls.length = 0;
+    await runAction(ctx, { type: 'render_pages', pageIds: ['pg_1'] }, UI);
+    expect(new Set(images.calls.map((c) => c.spec.id))).toEqual(new Set(['nano-banana-2.1']));
+  });
+
+  it("the person's own pick is never swapped for another model, and a dearer one is never drawn with instead", async () => {
+    for (const picked of ['nano-banana-3', 'nano-banana-2.1', 'nano-banana-pro']) {
+      const doc = plannedDoc();
+      doc.settings.imageModelOverride = picked;
+      const images = fakeImages(() => gone());
+      const { session, ctx } = setup(doc, { images });
+      await runAction(ctx, { type: 'render_sheets', characterIds: ['c_maya'] }, UI);
+      expect(new Set(images.calls.map((c) => c.spec.id)), picked).toEqual(new Set([picked]));
+      expect(session.doc.settings.imageModelOverride, picked).toBe(picked);
+      expect(session.doc.imageModel, picked).toBeUndefined();
+    }
+  });
 
   it('the provider no longer serving the locked model ends with H — no other model is tried, no raw error line beside it', async () => {
     const images = fakeImages(() => gone());

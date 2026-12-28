@@ -820,7 +820,7 @@ describe('the Supabase store and the database rows', () => {
 
   it('labRunFromDb reads A/B rows', () => {
     const row = labRunFromDb({ id: 'r1', idempotency_key: 'k', check_id: 'P1', item_id: P2_ON, model_id: 'nano-banana-2.1', kind: 'page', status: 'ok', quoted_usd: '0.0534', cost_usd: '0.0635', result: { callMade: true, refsSent: 5 }, day: '2026-10-30' });
-    expect(row).toMatchObject({ checkId: 'P1', quotedUsd: 0.0609, costUsd: 0.0635 });
+    expect(row).toMatchObject({ checkId: 'P1', quotedUsd: 0.0534, costUsd: 0.0635 });
     expect(proPagesItem(row!.itemId)?.arm).toBe('on');
   });
 });
