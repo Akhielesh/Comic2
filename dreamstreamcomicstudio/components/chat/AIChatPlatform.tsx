@@ -1,5 +1,5 @@
 import { MAX_INLINE_ATTACHMENT_CHARS } from '../../shared/attachmentLimits';
-import React, { lazy, Suspense, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import React, { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { Code2, Loader2, Map as MapIcon, Maximize2, Minimize2, PanelLeftClose, PanelLeftOpen, X } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
 import { initTheme, syncThemeColorMeta } from '../../services/theme';
@@ -60,6 +60,9 @@ import {
 import { CHAT_OPEN_EVENT, chatAnswered, watchChatSeen } from '../../services/alerts/chatAlerts';
 import { setLooking } from '../../services/alerts/bus';
 
+import { StartScreenContext, type StartScreenData } from './StartScreen';
+import type { ChatHomeProps } from './ChatHome';
+
 const MapPanel = lazy(() => import('./MapPanel'));
 const MultiFilePlayground = lazy(() => import('./MultiFilePlayground'));
 
@@ -70,14 +73,6 @@ const MultiFilePlayground = lazy(() => import('./MultiFilePlayground'));
 
 type StudioView = 'chat' | 'home' | 'library' | 'dashboards' | 'gallery';
 
-interface ChatHomeProps {
-  userName?: string;
-  sessions: ChatSession[];
-  onResume: (sessionId: string) => void;
-  onStartChat: (seedText?: string) => void;
-  onOpenLibrary: () => void;
-  onOpenDashboards: () => void;
-}
 interface LibraryViewProps {
   sessions: ChatSession[];
   onOpenSource: (sessionId: string) => void;
@@ -152,7 +147,7 @@ import { gatherClientContext } from '../../services/clientContext';
 // Lightweight, read-only DreamStream workspace context (Comic Studio comics by their mirror facts).
 import { ChatComicsContext } from './artifacts/chatComicsContext';
 import { buildDreamStreamContext } from '../../services/assistantRows';
-import { toggleConnector, type ChatConnector } from '../../services/chatConnectors';
+import { CHAT_CONNECTORS, toggleConnector, type ChatConnector } from '../../services/chatConnectors';
 import { recommendModels, detectTools } from '../../services/chatSuggest';
 import { isSourceInScope } from '../../services/sourceGovernance';
 import type { ModelSourceId } from '../../services/modelSelection';
@@ -1126,6 +1121,19 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
     startFreshChat();
   };
 
+  // Home's message box writes in a blank chat: the untouched one, else a new one like the chat that was open. It joins
+  // the sidebar and is saved with its first message, like any new chat. Before paint, so Home never opens on an old chat.
+  const homeNeedsBlank = initialized && view === 'home' && (!activeSession || activeSession.turns.length > 0);
+  useLayoutEffect(() => {
+    if (!homeNeedsBlank) return;
+    const blank = sessionsRef.current.find((s) => s.turns.length === 0);
+    const session = blank ?? freshSessionFrom(openSession());
+    keepBlankRef.current.add(session.id);
+    if (!blank) commitSessions((prev) => [session, ...prev]);
+    setActiveId(session.id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [homeNeedsBlank]);
+
   /** The chat that is open now, from the newest list (safe inside a subscription made at mount). */
   const openSession = (): ChatSession | null =>
     (activeIdRef.current && sessionsRef.current.find((s) => s.id === activeIdRef.current)) || null;
@@ -2025,6 +2033,22 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
     user?.email?.split('@')[0] ||
     undefined;
 
+  // What the start screen (Home, an empty chat) reads and opens.
+  const startScreen: StartScreenData = {
+    userName: accountName,
+    sessions,
+    generatingIds: busyIds,
+    unseenIds,
+    comics: projects,
+    onOpenChat: (id) => { setActiveId(id); setView('chat'); },
+    onUseTools: (category) => {
+      const connector = CHAT_CONNECTORS.find((c) => c.category === category);
+      // A chat on a pinned model only: Auto picks its tools from the message.
+      if (!connector || !activeSession || activeSession.autoMode || activeSession.source === 'nvidia') return;
+      updateSession(activeSession.id, (s) => ({ ...s, tools: toggleConnector(connector, s.tools, true) }));
+    }
+  };
+
   const isPlayground = panel?.type === 'playground';
   const panelTitle = (panel?.data as { title?: string } | undefined)?.title
     || (panel?.type === 'map' ? 'Map' : 'Preview');
@@ -2081,8 +2105,8 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
   return (
     <ChatPanelContext.Provider value={setPanel}>
     <div className={`h-[100dvh] flex flex-col overflow-hidden ${CANVAS_BG} ${INK}`}>
-      {/* Platform-allowance alerts (30/70/90/100%) — slim strip above the whole shell;
-          renders nothing until a threshold is crossed (or while the backend is absent). */}
+      {/* The usage alert: a slim strip above the whole shell, only when usage is nearly gone or used up (the header's
+          chip shows how much is left the rest of the time). */}
       <AllowanceBanner />
       <div className="flex-1 min-h-0 flex overflow-hidden">
       {sidebarOpen && (() => {
@@ -2138,6 +2162,7 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
         );
       })()}
 
+      <StartScreenContext.Provider value={startScreen}>
       {resolvedView === 'chat' && activeSession ? (
       <ArtifactTurnsContext.Provider value={artifactTurns}>
       {/* dr-chatlink: a comic status card shows the same comic's cover and freshest status from this list. */}
@@ -2215,14 +2240,29 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
             }
           >
             {resolvedView === 'home' && (
-              <ChatHome
-                userName={accountName}
-                sessions={sessions}
-                onResume={(sessionId) => { setActiveId(sessionId); setView('chat'); }}
-                onStartChat={handleStartChat}
-                onOpenLibrary={() => setView('library')}
-                onOpenDashboards={() => setView('dashboards')}
-              />
+              <DraftOwnerContext.Provider value={draftOwner}>
+                <ChatHome
+                  composer={activeSession && activeSession.turns.length === 0 ? {
+                    draftId: activeSession.id,
+                    hasTurn: (turnId) => Boolean(latestSession(activeSession.id)?.turns.some((t) => t.id === turnId)),
+                    busy,
+                    features,
+                    reasoningLevel: activeSession.reasoningLevel,
+                    dreamstreamAccess: activeSession.dreamstreamAccess,
+                    enabledTools: activeSession.tools,
+                    toolsSupported: activeSession.source !== 'nvidia',
+                    mcpServers,
+                    enabledMcpServers: activeSession.mcpServers || [],
+                    onReasoningChange: (level) => updateSession(activeSession.id, (s) => ({ ...s, reasoningLevel: level, updatedAt: Date.now() })),
+                    onDreamstreamToggle: (on) => updateSession(activeSession.id, (s) => ({ ...s, dreamstreamAccess: on, updatedAt: Date.now() })),
+                    onToggleConnector: (connector, on) => updateSession(activeSession.id, (s) => ({ ...s, tools: toggleConnector(connector, s.tools, on), updatedAt: Date.now() })),
+                    onToggleMcpServer: handleToggleMcpServer,
+                    // The words go in the new chat, and the person goes with them.
+                    onSend: (text, attachments, opts) => { setView('chat'); return handleSend(text, attachments, opts); },
+                    onStop: handleStop
+                  } : undefined}
+                />
+              </DraftOwnerContext.Provider>
             )}
             {resolvedView === 'library' && (
               <LibraryView
@@ -2274,6 +2314,7 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
         </div>
       </div>
       )}
+      </StartScreenContext.Provider>
 
       {/* Resizable side panel — sibling on desktop (unless fullscreen), overlay on mobile. */}
       {panel && isDesktop && !panelFullscreen && (

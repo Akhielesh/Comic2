@@ -1,11 +1,9 @@
-// Chat's sidebar and home on touch (fx-chatcompose, ux-app-chat-touch-targets, ux-app-chathome-recent-flush): every
-// row and icon control is a 44 px target under a coarse pointer, the rename field ignores an IME commit, and Chat home's
-// recent-chats row snaps to the 16 px gutter.
+// Chat's sidebar on touch (fx-chatcompose, ux-app-chat-touch-targets): every row and icon control is a 44 px target
+// under a coarse pointer, and the rename field ignores an IME commit.
 import React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { ChatSidebar } from './ChatSidebar';
-import { ChatHome } from './ChatHome';
 import { createChatProject, createEmptySession, type ChatSession } from '../../services/chatStorage';
 
 const TOUCH = 'coarse:min-h-[var(--ds-density-touch)]';
@@ -100,20 +98,5 @@ describe('ChatSidebar on touch', () => {
     expect(screen.getByDisplayValue('たび')).toBeTruthy();
     fireEvent.keyDown(input, { key: 'Enter' });
     expect(onRename).toHaveBeenCalledWith(expect.any(String), 'たび');
-  });
-});
-
-describe('ChatHome on phones', () => {
-  it('the recent-chats row snaps to the 16 px gutter and the starter pills are 44 px on touch', () => {
-    const now = Date.now();
-    const sessions = [0, 1, 2].map((i) => ({ ...chat(`Chat ${i}`), updatedAt: now - i * 60_000 }));
-    render(<ChatHome userName="Rowan" sessions={sessions} onResume={() => undefined} onStartChat={() => undefined} onOpenLibrary={() => undefined} onOpenDashboards={() => undefined} />);
-    const card = screen.getByRole('button', { name: /Chat 0/ });
-    const row = card.parentElement as HTMLElement;
-    expect(row.className).toContain('snap-x');
-    expect(row.className).toContain('scroll-px-4');
-    expect(card.className).toContain('snap-start');
-    const starter = screen.getByRole('button', { name: /Plan my week/ });
-    expect(starter.className).toContain(TOUCH);
   });
 });
