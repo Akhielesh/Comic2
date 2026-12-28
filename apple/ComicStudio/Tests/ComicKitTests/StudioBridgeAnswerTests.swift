@@ -94,6 +94,19 @@ final class StudioBridgeAnswerTests: XCTestCase {
         XCTAssertEqual(answer.fields["pendingMedia"], .number(3))
     }
 
+    func testNothingComesUpForAStudioThatIsClosed() {
+        for action in [StudioBridgeAction.signIn, .pickMedia, .share, .account, .requestMic] {
+            XCTAssertTrue(action.needsWorkspace, "\(action) shows something of the app's.")
+        }
+        for action in [StudioBridgeAction.hello, .context, .handoff, .navState, .runState, .acknowledgeMedia] {
+            XCTAssertFalse(action.needsWorkspace, "\(action) goes on out of sight.")
+        }
+    }
+
+    func testOnlyChosenPhotosOutliveTheWorkspace() {
+        XCTAssertEqual(StudioBridgeAction.allCases.filter(\.outlivesWorkspace), [.pickMedia])
+    }
+
     // MARK: The context
 
     func testBuyingOnTheWebIsForTheUnitedStatesOnly() {
