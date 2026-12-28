@@ -3,7 +3,7 @@
 // picture is exact and costs nothing. A tile shows the style's name; its blurb is the tile's hint (the native title
 // and the accessible description), never printed. Two views:
 //   grid   ds/PresetGrid + PresetTile (Style › Lettering, the page editor's side panel, the Pro inspector's empty
-//          state): the drawing fills a 4:3 art box; columns follow the container (2 below 400 px, 3 below 640, else 4);
+//          state): the drawing fills a 4:3 art box; columns follow the container (presetColumns: 2 to 8);
 //          the arrow keys move and choose (radio semantics);
 //   chips  the Easy balloon panel's one row (56 px drawings, 12 px names never cut).
 // The honest states: a style id this build does not list is the first tile ("Custom style", drawn by the engine's

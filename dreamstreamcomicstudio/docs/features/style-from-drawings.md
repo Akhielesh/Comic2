@@ -84,8 +84,8 @@ do it), so the Director does not ask for a style, "Draw the character sheets" is
 ## 4. The Your drawings tile
 
 `components/comicstudio/style/YourDrawingsTile.tsx` (model in `drawingsModel.ts`), in the Style tab (hero, top of
-Your look; with no drawings yet, one quiet block beside the look), the Style panel (compact, above the looks) and the Style drawer of References (compact, without its
-own Add: the drawer has one). Flag off: it renders nothing, and the Style tab keeps its references strip.
+Your look; with no drawings yet, one quiet block beside the look), the Style panel (compact, above the looks) and the
+Style drawer of References (compact, without its own Add: the drawer has one). Flag off: it renders nothing, and the Style tab keeps its references strip.
 
 - **Not led:** "3 drawings in Style" and [Draw like these]. With drawn pages it says they will show out of date and
   that nothing is redrawn until you approve it (the page spec hash takes the lead, the strength and the look the page
@@ -121,8 +121,8 @@ own Add: the drawer has one). Flag off: it renders nothing, and the Style tab ke
 
 **Devices and access.** Phones (320-430): full width, the strip scrolls sideways with snap, every strip button 44 px
 (`h-11 w-11`), Segmented items take the touch density on coarse pointers. A phone on its side (`compact-h`, e.g.
-852×393): the strip sits beside the Segmented. Tablets (`md`): two columns. Desktop: the Style tab's hero, clamped
-(`max-w-[56rem]`). Keyboard: ★ and hide are `aria-pressed` buttons, the arrow keys move the Segmented, and a polite
+852×393): the strip sits beside the Segmented. Tablets (`md`): two columns. The Style tab's hero runs the tab's full
+width: the strip with its controls under it, and what was learned beside them from 56rem of its own width. Keyboard: ★ and hide are `aria-pressed` buttons, the arrow keys move the Segmented, and a polite
 live region reads the headline and strength after a change.
 
 ## 5. Drawing or Photo
@@ -181,9 +181,10 @@ studio's own style controls send it, because a tap there is the person's ask: th
 (`useStyleSwitch.tsx`), the chat's Styles that fit and style board cards, and a Picked preset tile. The Director sends
 it only when told to. The next-step chips leave out "Show me 3 styles" while the drawings lead.
 
-A preset or drawn look picked in the Style tab or panel while the drawings lead applies at once (the lead handed
-back in the same patch, `presetOps` → `style_lead null`) with a toast: "Now using “Modern heroic”. Your drawings are
-kept in Style. [Undo]". Undo makes the drawings lead again. The server's own message for a card says the same "kept in
+A preset or drawn look picked in the Style tab or panel while the drawings lead applies at once, or after the one
+question the Style page asks when pages are already drawn (`style/SwitchLook.tsx`). The lead is handed back in the same
+patch (`presetOps` → `style_lead null`), with a toast: "Now using “Modern heroic”. Your drawings are kept in Style.
+[Undo]". Undo makes the drawings lead again. The server's own message for a card says the same "kept in
 Style".
 
 ## 9. Measuring the hand ($0)
