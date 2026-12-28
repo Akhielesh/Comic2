@@ -82,7 +82,7 @@ function NewComicScene() {
   const [idea, setIdea] = useState('A ferry captain who only sails at night finds a passenger with no reflection.');
   const { theme } = useComicTheme();
   const material = param('material') === 'paper' ? 'paper' : theme;
-  const error = param('state') === 'error' ? { message: 'The comic could not be created.', onRetry: noop } : null;
+  const error = param('state') === 'error' ? { text: 'The comic could not be created.', onRetry: noop } : null;
   // The account menu's rows are answered here, so nothing navigates away from the scene.
   useAccountSettingsListener(noop);
 
