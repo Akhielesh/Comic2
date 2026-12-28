@@ -7,7 +7,7 @@ import { cleanPayee, monthView, parseAmount, parseQuickBill, parseQuickMoney, re
 import { blankData } from './shapes';
 import { dueCards, gradeCard, newCard, nextUp, parseQuickDeadline, parseSession, studyWeek } from './study';
 import { summarizeDataset } from './summarize';
-import { nextStop, parseQuickStop, stayOn, tripMoney } from './trip';
+import { nextStop, parseQuickExpense, parseQuickStop, parseQuickTrip, stayOn, tripGaps, tripMoney } from './trip';
 import type { Dataset, MoneyTx, TripData } from './types';
 
 const today = '2026-12-28'; // a Monday
@@ -132,6 +132,14 @@ describe('trip, habits, holdings, countdown', () => {
     expect(stayOn(trip, '2026-12-28')?.title).toBe('Hotel');
     expect(stayOn(trip, '2026-12-29')).toBeNull();
     expect(tripMoney(trip, today)).toMatchObject({ spent: 25, booked: 300, left: 675, other: [{ currency: 'EUR', total: 20 }] });
+  });
+  it('starts a trip from one line, and says which nights have no stay', () => {
+    expect(parseQuickTrip('Lisbon 9 to 14 Jan', today)).toEqual({ destination: 'Lisbon', start: '2027-01-09', end: '2027-01-14' });
+    expect(parseQuickTrip('trip to New York Mar 3 - Mar 12', today)).toEqual({ destination: 'New York', start: '2027-03-03', end: '2027-03-12' });
+    expect(parseQuickTrip('Tokyo Mar 3-12', today)).toEqual({ destination: 'Tokyo', start: '2027-03-03', end: '2027-03-12' });
+    expect([parseQuickTrip('Lisbon', today), parseQuickTrip('9 to 14 Jan', today)]).toEqual([null, null]);
+    expect(parseQuickExpense('18.50 dinner yesterday', today)).toEqual({ label: 'Dinner', amount: 18.5, kind: 'Food', date: '2026-12-27' });
+    expect(tripGaps(trip)).toEqual({ nights: ['2026-12-29'], emptyDays: ['2026-12-27', '2026-12-29', '2026-12-30'] });
   });
   it('counts weekly streaks by the goal, and this week only once it is met', () => {
     const days = ['2026-12-14', '2026-12-16', '2026-12-21', '2026-12-23', today];

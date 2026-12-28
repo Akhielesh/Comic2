@@ -56,8 +56,13 @@ export const relativeDay = (day: string, today: string, locale?: string): string
   if (n === 1) return 'Tomorrow';
   if (n === -1) return 'Yesterday';
   if (n > 1 && n < 7) return weekdayName(day, 'long', locale);
-  const year = day.slice(0, 4) !== today.slice(0, 4);
+  const year = day.slice(0, 4) !== today.slice(0, 4) && Math.abs(daysBetween(today, day)) > 180;
   return fmt(day, { weekday: year ? undefined : 'short', month: 'short', day: 'numeric', year: year ? 'numeric' : undefined }, locale);
+};
+/** The same inside a sentence: "today", but still "Friday". */
+export const dayWords = (day: string, today: string, locale?: string): string => {
+  const w = relativeDay(day, today, locale);
+  return Math.abs(daysBetween(today, day)) <= 1 ? w.toLowerCase() : w;
 };
 /** "in 12 days", "today", "3 days ago". */
 export const inDays = (day: string, today: string): string => {

@@ -126,6 +126,7 @@ const COMMON = new Set(['black', 'white', 'red', 'green', 'sea', 'hot', 'cold', 
 
 export const AISLES = ['Produce', 'Meat and fish', 'Dairy and eggs', 'Bakery', 'Pantry', 'Spices', 'Frozen', 'Drinks', 'Household', 'Other'] as const;
 const AISLE_WORDS: [string, RegExp][] = [
+  ['Household', /\b(foil|cling ?film|paper towels?|kitchen roll|toilet (?:paper|roll)|detergent|soap|bin bags|trash bags|sponges?|batteries|shampoo)\b/i],
   ['Frozen', /\bfrozen\b|\bice cream\b/i],
   ['Spices', /\b(?:ground|dried) (?:cumin|coriander|ginger|cinnamon|chilli|chili|oregano|thyme|basil|turmeric|nutmeg|black pepper)\b|\b(cumin|paprika|turmeric|cinnamon|nutmeg|oregano|curry powder|garam masala|chil[li]+ (?:flakes|powder)|bay lea(?:f|ves)|peppercorns?|black pepper|salt|vanilla|cardamom|cayenne|allspice|saffron|five[- ]spice)\b/i],
   ['Pantry', /\b(?:coconut milk|peanut butter|(?:chicken|beef|vegetable|fish) (?:stock|broth)|tomato (?:paste|puree|sauce)|(?:canned|tinned|chopped|crushed|plum) tomato(?:es)?|fish sauce|corn ?(?:starch|flour))\b/i],
@@ -134,7 +135,6 @@ const AISLE_WORDS: [string, RegExp][] = [
   ['Bakery', /\b(bread|baguette|buns?|rolls?|tortillas?|pita|naan|bagels?|croissants?|sourdough|breadcrumbs|wraps?)\b/i],
   ['Produce', /\b(onions?|garlic|shallots?|tomato(?:es)?|potato(?:es)?|carrots?|celery|peppers?|chill?i(?:es|s)?|spinach|kale|lettuce|cabbage|broccoli|cauliflower|courgettes?|zucchini|aubergine|eggplant|cucumbers?|mushrooms?|ginger|lemons?|limes?|oranges?|apples?|bananas?|berries|strawberr(?:y|ies)|blueberr(?:y|ies)|avocados?|basil|parsley|cilantro|coriander|mint|dill|thyme|rosemary|sage|chives|scallions?|spring onions?|leeks?|peas|green beans|corn|squash|pumpkin|beetroot|beets?|radish(?:es)?|asparagus|fennel|rocket|arugula|salad|herbs?|mangos?|mangoes|pears?|grapes?|sweet potato(?:es)?|bok choy|pak choi)\b/i],
   ['Drinks', /\b(wine|beer|juice|coffee|tea|soda|sparkling water|cola)\b/i],
-  ['Household', /\b(foil|cling ?film|paper towels?|kitchen roll|toilet (?:paper|roll)|detergent|soap|bin bags|trash bags|sponges?|batteries|shampoo)\b/i],
   ['Pantry', /\b(flour|sugar|rice|pasta|spaghetti|penne|noodles?|oil|vinegar|stock|broth|beans|lentils|chickpeas|oats|honey|syrup|soy sauce|mustard|ketchup|mayonnaise|yeast|baking (?:powder|soda)|cocoa|chocolate|nuts?|almonds?|walnuts?|cashews?|peanuts?|seeds?|quinoa|couscous|cereal|jam|olives|capers|raisins|tahini|miso|crackers|cornflour|polenta)\b/i]
 ];
 export const aisleOf = (item: string): string => AISLE_WORDS.find(([, re]) => re.test(item))?.[0] ?? 'Other';

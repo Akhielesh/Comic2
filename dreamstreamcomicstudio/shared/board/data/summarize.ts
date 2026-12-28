@@ -1,6 +1,6 @@
 // One view of a dataset in one line, for the board's brief and suggestions. Always private: never sent anywhere.
 import type { TileSummary } from '../types';
-import { clock, dayOf, daysBetween, inDays, monthOf, relativeDay, shortDay } from './dates';
+import { clock, dayOf, daysBetween, dayWords, inDays, monthOf, relativeDay, shortDay } from './dates';
 import { missingFor } from './kitchen';
 import { countdownLeft, habitView } from './life';
 import { monthView, money, nearLimit, upcomingCharges } from './money';
@@ -70,7 +70,7 @@ const read: { [K in keyof DatasetShapes]: (d: DatasetShapes[K], view: string | u
     if (first.kind === 'cards') return { headline: `${plural(first.count, 'card')} to review`, value: first.count, dates, urgency: 1 };
     const name = first.kind === 'deadline' ? first.deadline.title : `${first.course.name} exam`;
     const day = first.kind === 'deadline' ? first.deadline.due : first.course.exam!;
-    return { headline: first.days < 0 ? `${name} was due ${relativeDay(day, today)}` : `${name} ${relativeDay(day, today).toLowerCase()}`, dates, urgency: first.days <= 1 ? 3 : first.days <= 3 ? 2 : 1 };
+    return { headline: first.days < 0 ? `${name} was due ${relativeDay(day, today)}` : `${name} ${dayWords(day, today)}`, dates, urgency: first.days <= 1 ? 3 : first.days <= 3 ? 2 : 1 };
   },
   habits: (d, _view, _now, today) => {
     const views = d.habits.filter((h) => !h.archived).map((h) => habitView(d, h, today));

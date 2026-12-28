@@ -1,5 +1,5 @@
 // A trip, from the person's own stops, bags and spending.
-import { addDays, daysBetween, findDate, findTime, without } from './dates';
+import { addDays, daysBetween, findDate, findTime, makeDay, monthIndex, without } from './dates';
 import { parseAmount } from './money';
 import type { StopKind, TripData, TripStop } from './types';
 
@@ -150,3 +150,53 @@ const PACK_GROUPS: [string, RegExp][] = [
   ['Clothes', /\b(socks?|underwear|shirts?|tops?|t-?shirts?|jeans|trousers|pants|shorts|jacket|coat|hat|gloves|scarf|dress|shoes|boots|sandals|swim(?:suit|wear)?|pyjamas|pajamas|sweater|hoodie|umbrella|raincoat|belt)\b/i]
 ];
 export const packGroup = (text: string): string => PACK_GROUPS.find(([, re]) => re.test(text))?.[0] ?? 'Other';
+
+/** "Lisbon 9 to 14 Jan", "Tokyo Mar 3 - Mar 12". Null without a place and a day. */
+export const parseQuickTrip = (text: string, today: string): { destination: string; start: string; end: string } | null => {
+  const s = text.trim();
+  const short = /\b(\d{1,2})(?:st|nd|rd|th)?\s*(?:-|\u2013|to)\s*(\d{1,2})(?:st|nd|rd|th)?\s+([A-Za-z]{3,9})\b\.?(?:\s+(\d{4}))?/.exec(s) ?? null;
+  const flipped = /\b([A-Za-z]{3,9})\.?\s+(\d{1,2})(?:st|nd|rd|th)?\s*(?:-|\u2013|to)\s*(\d{1,2})(?:st|nd|rd|th)?\b(?:,?\s+(\d{4}))?(?!\s*[A-Za-z]{3,9}\s+\d)/.exec(s);
+  const m = short && monthIndex(short[3]) >= 0 ? { a: +short[1], b: +short[2], mo: monthIndex(short[3]) + 1, y: short[4], at: short } : flipped && monthIndex(flipped[1]) >= 0 ? { a: +flipped[2], b: +flipped[3], mo: monthIndex(flipped[1]) + 1, y: flipped[4], at: flipped } : null;
+  let start: string | undefined;
+  let end: string | undefined;
+  let place = '';
+  if (m) {
+    const on = (y: number, d: number) => makeDay(y, m.mo, d) ?? undefined;
+    let y = m.y ? +m.y : +today.slice(0, 4);
+    if (!m.y && (on(y, m.b) ?? '') < today) y++;
+    start = on(y, m.a);
+    end = on(y, m.b);
+    place = without(s, [{ start: m.at.index, end: m.at.index + m.at[0].length }]);
+  } else {
+    const a = findDate(s, { today, lean: 'future' });
+    if (!a) return null;
+    const rest = s.slice(a.end);
+    const b = findDate(rest, { today: a.day, lean: 'future' });
+    start = a.day;
+    end = b?.day ?? a.day;
+    place = without(s, [a, b && { start: a.end + b.start, end: a.end + b.end }]).replace(/\s*(?:to|until|till|-|\u2013)\s*$/i, '').replace(/^\s*(?:to)\s/i, '');
+  }
+  place = place.replace(/\b(?:trip|holiday|vacation)\b\s*(?:to|in)?/gi, ' ').replace(/^\s*(?:to|in)\s/i, '').replace(/\s+(?:from|to|on)?\s*$/i, '').replace(/\s+/g, ' ').trim();
+  if (!start || !end || end < start || !place || daysBetween(start, end) > 365) return null;
+  return { destination: place[0].toUpperCase() + place.slice(1, 60), start, end };
+};
+/** "18.50 dinner at Ramiro" in the trip's home currency. */
+export const parseQuickExpense = (text: string, today: string): { label: string; amount: number; kind: string; date: string } | null => {
+  const m = /(?:^|\s)[$\u20ac\u00a3\u00a5]?\s?(\d[\d.,]*)(?=\s|$)/.exec(text);
+  const amount = m && parseAmount(m[1]);
+  if (!m || !amount) return null;
+  const rest = `${text.slice(0, m.index)} ${text.slice(m.index + m[0].length)}`;
+  const date = findDate(rest, { today, lean: 'past' });
+  const label = without(rest, [date]);
+  return { label: label ? label[0].toUpperCase() + label.slice(1, 80) : 'Spending', amount: Math.abs(amount), kind: expenseKind(label), date: date?.day ?? today };
+};
+
+/** What the plan is still missing, worked out from the trip itself. */
+export const tripGaps = (t: TripData): { nights: string[]; emptyDays: string[] } => {
+  const days = tripDays(t).filter((d) => d.inside);
+  return {
+    // The last day has no night.
+    nights: days.slice(0, -1).filter((d) => !d.stay && !d.stops.some((s) => (s.kind === 'flight' || s.kind === 'train') && s.endDate && s.endDate > d.day)).map((d) => d.day),
+    emptyDays: days.filter((d) => !d.stops.some((s) => s.kind !== 'stay')).map((d) => d.day)
+  };
+};
