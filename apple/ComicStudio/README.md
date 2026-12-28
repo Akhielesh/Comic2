@@ -31,6 +31,17 @@ The app has three tabs: **Library**, **My comics** and **Search**. Each tab keep
 
 Public-book bookmarks stay on the device. The app offers Apple Handoff for a public page and edition on devices using the same Apple Account. Verify Handoff on signed devices. Native account sign-in, offline downloads and notifications are pending. Universal links also need the signed app’s associated-domain entitlement and the deployed Apple association file. A comic link that arrives while My comics shows a question or the Files picker, or while the Studio shows a Safari sheet, opens once that closes. The public URL paste flow works independently of this setup.
 
+## TestFlight
+
+`.github/workflows/testflight.yml` builds the Release app, has Apple sign it in its cloud, uploads it and shares it with an internal TestFlight group. It runs on every change to the app that reaches the production branch, and from **Actions → TestFlight → Run workflow**. No certificate, profile or Mac is needed. Set it up once, with an Apple Developer Program membership:
+
+1. In [App Store Connect → Users and Access → Integrations](https://appstoreconnect.apple.com/access/integrations/api), create a **Team key** with the **Admin** role. Download its `.p8` file; Apple offers it once.
+2. In this repository's **Settings → Secrets and variables → Actions**, add three repository secrets: `ASC_KEY_ID` (the key's ID), `ASC_ISSUER_ID` (the Issuer ID above the list of keys) and `ASC_KEY_P8` (the whole text of the `.p8` file).
+3. Run the workflow. It registers the identifier `ai.dreamstreamstudio.comicstudio`, then stops and asks for the app record, which Apple lets only a person create: in [Apps](https://appstoreconnect.apple.com/apps), **+ → New App**, platform iOS, bundle ID `ai.dreamstreamstudio.comicstudio`, SKU `dreamstream-ios`.
+4. Run it again. When Apple has processed the build, the account holder gets a TestFlight invitation. Later builds arrive on their own.
+
+`scripts/testflight.py` does the App Store Connect steps and prints what is missing. These builds are compiled without `COMIC_STUDIO_SIGNED` and carry no entitlements, so the signing-only features below stay hidden until their capabilities are set up on the App ID.
+
 ## Signing and capabilities
 
 The repository builds unsigned. Signing is one local file, so nothing about a team or its capabilities is committed:
