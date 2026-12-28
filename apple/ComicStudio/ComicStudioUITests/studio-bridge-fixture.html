@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Studio bridge test page</title>
+<style>
+  body { font: 17px -apple-system, system-ui, sans-serif; margin: 24px; padding-top: calc(env(safe-area-inset-top) + 56px); }
+  button { display: block; box-sizing: border-box; width: 100%; min-height: 44px; margin: 12px 0; font: inherit; }
+</style>
+</head>
+<body>
+<h1>Studio bridge test page</h1>
+<p id="hello">Loading</p>
+<p id="context"></p>
+<p id="count">Panels: 0</p>
+<p id="dialog">Dialog closed</p>
+<button id="add" type="button">Add a panel</button>
+<button id="open" type="button">Open a dialog</button>
+<button id="leave" type="button">Leave the studio</button>
+<script>
+  const say = (id, text) => { document.getElementById(id).textContent = text; };
+  let next = 0;
+  const ask = (type, fields = {}) =>
+    window.webkit.messageHandlers.dsBridge.postMessage({ ...fields, v: 1, id: 'r' + (next += 1), type });
+  let panels = 0;
+  let dialog = false;
+  const showDialog = async (open) => {
+    dialog = open;
+    await ask('nav.state', { canGoBack: false, modalOpen: open });
+    say('dialog', open ? 'Dialog open' : 'Dialog closed');
+  };
+  window.dsStudio = {
+    back: async () => {
+      if (!dialog) return { status: 'root' };
+      await showDialog(false);
+      return { status: 'consumed' };
+    },
+    receive: async () => ({ status: 'success' }),
+  };
+  document.getElementById('add').addEventListener('click', () => { say('count', 'Panels: ' + (panels += 1)); });
+  document.getElementById('open').addEventListener('click', () => showDialog(true));
+  document.getElementById('leave').addEventListener('click', () => ask('nav.leave'));
+  (async () => {
+    try {
+      const actions = ['bridge.hello', 'app.context', 'nav.state', 'nav.leave', 'notify.ask'];
+      const hello = await ask('bridge.hello', { version: 2, actions });
+      const context = await ask('app.context');
+      const refused = await ask('notify.ask', { reason: 'approved_run' });
+      await showDialog(false);
+      say('context', [context.storefront, context.canBuyLink, context.embedded, refused.status].join(' '));
+      say('hello', 'Bridge ' + hello.version + ': ' + hello.actions.length + ' actions');
+    } catch (error) {
+      say('hello', 'No bridge');
+    }
+  })();
+</script>
+</body>
+</html>
