@@ -62,7 +62,7 @@ const Cover: React.FC<{ studio: StudioController; doc: ComicDoc }> = ({ studio, 
     <BoardPage id={COVER_CARD_ID} label="Cover">
       <div
         ref={grid}
-        className="grid min-w-0 grid-cols-[minmax(0,1fr)] items-start gap-x-8 gap-y-6 [@container(min-width:620px)_and_(max-width:1319.9px)]:grid-cols-[minmax(0,min(46cqw,var(--cover-w)))_minmax(0,1fr)] [@container(min-width:1320px)]:grid-cols-[minmax(0,min(46cqw,var(--cover-w)))_minmax(0,1fr)_minmax(0,1fr)]"
+        className="grid min-w-0 grid-cols-[minmax(0,1fr)] items-start gap-x-8 gap-y-6 [@container(min-width:620px)_and_(max-width:1319.9px)]:grid-cols-[minmax(0,min(46cqw,var(--cover-w)))_minmax(0,1fr)] [@container(min-width:1320px)]:grid-cols-[minmax(0,min(46cqw,var(--cover-w)))_minmax(0,1fr)_minmax(0,1.35fr)]"
         // The cover is never taller than the pane: its column is only as wide as that height needs.
         style={{ ['--cover-w' as string]: `calc((100dvh - 11rem) * ${aspect.toFixed(4)})` }}
       >
