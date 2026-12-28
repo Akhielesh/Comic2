@@ -130,17 +130,16 @@ const dinnersDemo: DataTableArtifact = {
   title: 'Five quick dinners',
   subtitle: 'For 2 people, all under 35 minutes',
   columns: [
-    { label: 'Day', kind: 'badge' },
     { label: 'Dinner', kind: 'text' },
     { label: 'Minutes', kind: 'number' },
     { label: 'Protein (g)', kind: 'number' }
   ],
   rows: [
-    ['Mon', { value: 'Tomato and garlic pasta', sub: 'Spaghetti, cherry tomatoes, basil' }, 25, 16],
-    ['Tue', { value: 'Chickpea curry', sub: 'Chickpeas, coconut milk, spinach' }, 30, 18],
-    ['Wed', { value: 'Salmon rice bowls', sub: 'Salmon, cucumber, avocado' }, 25, 34],
-    ['Thu', { value: 'Egg fried rice', sub: 'Uses up the rice from Wednesday' }, 15, 17],
-    ['Fri', { value: 'Chicken tacos', sub: 'Chicken, peppers, lime' }, 30, 32]
+    [{ value: 'Tomato and garlic pasta', sub: 'Monday' }, 25, 16],
+    [{ value: 'Chickpea and spinach curry', sub: 'Tuesday' }, 30, 18],
+    [{ value: 'Salmon rice bowls', sub: 'Wednesday' }, 25, 34],
+    [{ value: 'Egg fried rice', sub: 'Thursday, with the rice left from Wednesday' }, 15, 17],
+    [{ value: 'Chicken tacos', sub: 'Friday' }, 30, 32]
   ]
 };
 const cookingRecipeDemo: DocumentArtifact = {
