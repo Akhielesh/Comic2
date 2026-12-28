@@ -2,13 +2,15 @@ import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'rea
 import { ArrowRight, Bike, Car, ExternalLink, Footprints, Loader2, TramFront } from 'lucide-react';
 import type * as Leaflet from 'leaflet';
 import type { DirectionsArtifact, DirectionsModeResult, DirectionsRoute } from '../../../apiTypes';
+import { addBasemap, openInMapsUrl } from '../../../services/basemap';
 import { Surface, SurfaceTitle, SurfaceSubtitle, useCompact } from './kit';
+import { MapNotice } from './kit/MapNotice';
 
 // Google-Maps-feeling directions card in the calm-studio glass language.
 //  • compact — a glance card: origin → destination, mode pills with per-mode ETAs,
 //    and the big "18 min" line. No map.
 //  • detailed — mode pills (drive/bike/walk + a Transit deep link), the primary
-//    route's big stat row, a lazy Leaflet map (CARTO basemap, Google-style origin
+//    route's big stat row, a lazy Leaflet map (Google-style origin
 //    dot + accent teardrop destination pin) where the primary route DRAWS ITSELF
 //    from origin to destination (~700 ms, eased rAF), muted clickable alternative
 //    polylines, an alternatives list, and an "Open in Google Maps" footer.
@@ -43,15 +45,6 @@ const bestMinutes = (m: DirectionsModeResult): number =>
 // ---------------------------------------------------------------- map (lazy) ----
 // Same lazy-Leaflet pattern as InlineMap/MapPanel: Leaflet ships as its own chunk
 // and only loads when the detailed card actually renders a map.
-
-const isDark = (): boolean =>
-  typeof document !== 'undefined' && document.documentElement.classList.contains('dark');
-
-const TILES = {
-  light: 'https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png',
-  dark: 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png'
-};
-const TILE_ATTRIBUTION = '© OpenStreetMap · © CARTO · OSRM';
 
 const cssVar = (name: string, fallback: string): string => {
   if (typeof document === 'undefined') return fallback;
@@ -107,17 +100,14 @@ const createDirectionsMap = (L: typeof Leaflet): React.FC<DirectionsMapProps> =>
     const rafRef = useRef(0);
     const onSelectRef = useRef(onSelect);
     onSelectRef.current = onSelect;
+    const [missing, setMissing] = useState(false);
 
     // Map + endpoint pins (rebuilt only when the endpoints change).
     useEffect(() => {
       if (!elRef.current) return;
       const map = L.map(elRef.current, { scrollWheelZoom: true, zoomControl: true, attributionControl: true });
       mapRef.current = map;
-      L.tileLayer(isDark() ? TILES.dark : TILES.light, {
-        attribution: TILE_ATTRIBUTION,
-        maxZoom: 20,
-        detectRetina: true
-      }).addTo(map);
+      const removeBasemap = addBasemap(L, map, { credit: 'OSRM', onMissing: setMissing });
 
       L.marker([origin.lat, origin.lng], { icon: originDot(cssVar('--ds-ink', '#3d3929')), zIndexOffset: 100 })
         .addTo(map)
@@ -133,6 +123,7 @@ const createDirectionsMap = (L: typeof Leaflet): React.FC<DirectionsMapProps> =>
       return () => {
         ro.disconnect();
         window.clearTimeout(t);
+        removeBasemap();
         map.remove();
         mapRef.current = null;
       };
@@ -199,7 +190,12 @@ const createDirectionsMap = (L: typeof Leaflet): React.FC<DirectionsMapProps> =>
       return () => cancelAnimationFrame(rafRef.current);
     }, [routes, selected]);
 
-    return <div ref={elRef} className="ds-map h-full w-full" />;
+    return (
+      <div className="relative h-full w-full">
+        <div ref={elRef} className="ds-map h-full w-full" />
+        {missing && <MapNotice href={openInMapsUrl(destination)} />}
+      </div>
+    );
   };
   return DirectionsMap;
 };

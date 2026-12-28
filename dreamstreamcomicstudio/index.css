@@ -833,11 +833,15 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 .comicstudio-md a { overflow-wrap: anywhere; }
 
 /* ==========================================================================
-   Leaflet map — restyled to the calm studio language (CARTO basemaps set in
-   MapPanel.tsx). Popups, zoom controls and attribution all use the --ds-*
+   Leaflet map — restyled to the calm studio language (the background comes from
+   services/basemap.ts). Popups, zoom controls and attribution all use the --ds-*
    tokens so the map matches the surrounding widgets in both themes.
    ========================================================================== */
 .ds-map { background: var(--ds-well); }
+/* The street map is drawn for daylight and is louder than the cards around it. Only the tile layer is filtered, so
+   pins and routes keep their colours. */
+.ds-map .leaflet-tile-pane { filter: saturate(0.55) contrast(0.96); }
+.ds-map .leaflet-tile-pane:has(.ds-map-dark) { filter: invert(1) hue-rotate(180deg) saturate(0.35) brightness(0.92) contrast(0.88); }
 .ds-map .leaflet-pane,
 .ds-map .leaflet-control { z-index: 1; }
 

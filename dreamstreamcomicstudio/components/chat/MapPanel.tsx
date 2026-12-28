@@ -2,29 +2,20 @@
 // peer issues; imported via React.lazy so Leaflet ships as its own chunk only when a
 // map is opened.
 //
-// Styling: the raw OpenStreetMap raster (busy, saturated) is replaced with CARTO's
-// minimal basemaps — Positron in light, Dark Matter in dark — so the map reads as part
-// of the calm studio language and flips with the theme. Markers are accent teardrop
-// pins (numbered for ordered trips), the route uses the terracotta accent, and the
+// The background comes from services/basemap.ts and follows the theme. Markers are accent teardrop
+// pins (numbered for ordered trips), the route uses the accent, and the
 // popups/zoom controls are restyled via the .ds-map-* rules in index.css.
 
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import type { MapArtifact } from '../../apiTypes';
+import { addBasemap, openInMapsUrl } from '../../services/basemap';
+import { MapNotice } from './artifacts/kit/MapNotice';
 import { placeKind, PLACE_KIND_GLYPHS } from './artifacts/placeKinds';
 
 const escapeHtml = (s: string): string =>
   s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-
-const isDark = (): boolean =>
-  typeof document !== 'undefined' && document.documentElement.classList.contains('dark');
-
-const TILES = {
-  light: 'https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png',
-  dark: 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png'
-};
-const TILE_ATTRIBUTION = '© OpenStreetMap · © CARTO';
 
 const accentColor = (): string => {
   if (typeof document === 'undefined') return '#1a1915';
@@ -154,22 +145,14 @@ const latestRadarPath = (): Promise<string | null> => {
 const MapPanel: React.FC<{ data: MapArtifact; radar?: boolean }> = ({ data, radar }) => {
   const elRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<L.Map | null>(null);
+  const [missing, setMissing] = useState(false);
 
   useEffect(() => {
     if (!elRef.current) return;
     const map = L.map(elRef.current, { scrollWheelZoom: true, zoomControl: true, attributionControl: true });
     mapRef.current = map;
 
-    const tiles = L.tileLayer(isDark() ? TILES.dark : TILES.light, {
-      attribution: TILE_ATTRIBUTION,
-      maxZoom: 20,
-      // CARTO serves @2x retina tiles via the {r} placeholder for crisp rendering.
-      detectRetina: true
-    }).addTo(map);
-
-    // Swap basemap live when the app theme flips (so an open map isn't stuck light-on-dark).
-    const themeObserver = new MutationObserver(() => tiles.setUrl(isDark() ? TILES.dark : TILES.light));
-    themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
+    const removeBasemap = addBasemap(L, map, { onMissing: setMissing });
 
     const accent = accentColor();
     const latlngs: [number, number][] = data.markers.map((m) => [m.lat, m.lng]);
@@ -305,7 +288,7 @@ const MapPanel: React.FC<{ data: MapArtifact; radar?: boolean }> = ({ data, rada
     const t = window.setTimeout(() => map.invalidateSize(), 200);
 
     return () => {
-      themeObserver.disconnect();
+      removeBasemap();
       ro.disconnect();
       window.clearTimeout(t);
       map.remove();
@@ -332,7 +315,12 @@ const MapPanel: React.FC<{ data: MapArtifact; radar?: boolean }> = ({ data, rada
     };
   }, [radar, data]);
 
-  return <div ref={elRef} className="ds-map w-full h-full" />;
+  return (
+    <div className="relative h-full w-full">
+      <div ref={elRef} className="ds-map h-full w-full" />
+      {missing && <MapNotice href={data.markers[0] && openInMapsUrl(data.markers[0])} />}
+    </div>
+  );
 };
 
 export default MapPanel;
