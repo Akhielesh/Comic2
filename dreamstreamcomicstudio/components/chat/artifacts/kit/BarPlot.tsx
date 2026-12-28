@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
-import { ChartTooltip } from './ChartTooltip';
+import { ChartTooltip, type TooltipRow } from './ChartTooltip';
 import { prefersReducedMotion } from './measure';
 import { Grid, PLOT_FOCUS, gridSignature, seriesKey, spreadMarks, usePlotBox, type PlotSize } from './plot';
 import type { PlotLine } from './MultiLineChart';
@@ -109,6 +109,12 @@ export const BarPlot: React.FC<
   const scrub = useScrub({ count: n, width: W, padL: box.padL, padR: box.padR, mode: 'band', label, valueText });
   const { clear } = scrub;
   useEffect(() => clear(), [key, clear]);
+  const rowsAt = (i: number): TooltipRow[] => {
+    const here = shown.filter(({ l }) => Number.isFinite(l.values[i]));
+    const rows: TooltipRow[] = here.map(({ l }) => ({ label: lines.length > 1 ? l.name : undefined, color: lines.length > 1 ? l.color : undefined, value: formatValue(l.values[i]) }));
+    if (stacked && here.length > 1) rows.push({ label: 'Total', value: formatValue(here.reduce((sum, { l }) => sum + l.values[i], 0)) });
+    return rows;
+  };
   // Two bars are read one at a time: a change between "Food" and "Rent" means nothing.
   const read = scrub.index !== null && scrub.index < n ? scrub.index : null;
 
@@ -144,7 +150,7 @@ export const BarPlot: React.FC<
                 y={Math.min(...bars.filter((b) => b.cat === read).map((b) => b.rect.y), zero)}
                 bounds={{ width: W, height: H }}
                 heading={labels[read]}
-                rows={shown.filter(({ l }) => Number.isFinite(l.values[read])).map(({ l }) => ({ label: lines.length > 1 ? l.name : undefined, color: lines.length > 1 ? l.color : undefined, value: formatValue(l.values[read]) }))}
+                rows={rowsAt(read)}
                 placement={scrub.touching ? 'top' : 'point'}
                 beside={shown.length > 1}
               />

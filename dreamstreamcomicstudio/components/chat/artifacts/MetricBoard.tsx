@@ -114,7 +114,8 @@ export const MetricBoard: React.FC<{ data: MetricBoardArtifact }> = ({ data }) =
               </div>
               {(typeof tile.delta === 'number' || typeof tile.deltaPercent === 'number') && (
                 <div className="mt-1">
-                  <TrendPill change={tile.delta} changePercent={tile.deltaPercent} size="sm" decimals={Number.isInteger(tile.delta) ? 0 : 2} goodWhen={tile.goodWhen ?? 'neutral'} />
+                  {/* A third of a phone's width holds one figure: the share when there is one. */}
+                  <TrendPill change={tile.deltaPercent === undefined ? tile.delta : undefined} changePercent={tile.deltaPercent} size="sm" decimals={Number.isInteger(tile.delta) ? 0 : 2} goodWhen={tile.goodWhen ?? 'neutral'} />
                 </div>
               )}
             </div>

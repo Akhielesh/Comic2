@@ -27,7 +27,8 @@ export const formatDatum = (n: number, unit?: string): string => {
           : `${Number(n.toPrecision(3))}`;
   if (!unit) return s;
   if (CURRENCY_PREFIX.has(unit)) return s.startsWith('-') ? `-${unit}${s.slice(1)}` : `${unit}${s}`;
-  return /^[a-z]/i.test(unit) ? `${s} ${unit}` : `${s}${unit}`;
+  // "162M" is one word; "82.4 kg" is two.
+  return /^[a-z]/i.test(unit) && !/^[KMBT]$/.test(unit) ? `${s} ${unit}` : `${s}${unit}`;
 };
 
 const nameOf = (x: number | string): string => String(x);

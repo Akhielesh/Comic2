@@ -107,6 +107,7 @@ describe('ChartCard', () => {
     expect(formatDatum(-1200, '$')).toBe('-$1,200');
     expect(formatDatum(82.4, 'kg')).toBe('82.4 kg');
     expect(formatDatum(12, '%')).toBe('12%');
+    expect(formatDatum(162, 'M')).toBe('162M');
   });
 });
 
