@@ -6,44 +6,25 @@
 // with the same artifact cards the chat uses. Pure client-side state — same
 // pattern as services/mcpServers.ts (local list + change event).
 
-export interface DashboardTile {
-  id: string;
-  /** Whitelisted live-data tool, e.g. 'get_stock' (see REFRESHABLE_TOOLS). */
-  tool: string;
-  /** Arguments for the tool call (e.g. { symbol: 'AAPL' }). */
-  args: Record<string, unknown>;
-  /** Friendly label shown in loading/error states ("AAPL", "Business news"). */
-  label?: string;
-  /** Which version of the widget card to render. */
-  density: 'compact' | 'detailed';
-  /** User-dragged tile height in px (undefined = natural height). */
-  heightPx?: number;
-  /** User-dragged tile width in grid columns (1–3; undefined = density default). */
-  colSpan?: 1 | 2 | 3;
-  /** Frozen artifact for non-refreshable cards pinned from chat (tool = 'pinned_artifact'):
-   *  the card renders this stored data forever instead of fetching live. */
-  snapshot?: { type: string; data: unknown };
-}
+import {
+  PURPOSE_KINDS,
+  isBy,
+  isTileSize,
+  type Board,
+  type BoardPurpose,
+  type BoardSection,
+  type BoardTile
+} from '../shared/board/types';
+import { tileIdentityOf } from '../shared/board/ops';
+
+/** One tile. The full shape (sizes, sections, datasets, who added it) lives in shared/board/types.ts. */
+export type DashboardTile = BoardTile;
 
 /** Tile tool id for a frozen chat card (no live-data fetch — renders `snapshot`). */
 export const PINNED_TILE = 'pinned_artifact';
 
-export interface CustomDashboard {
-  id: string;
-  name: string;
-  /** Small emoji shown next to the name in the switcher. */
-  icon?: string;
-  tiles: DashboardTile[];
-  createdAt: string;
-  /** Locked = view-only pulse mode: tile toolbars hidden, no move/remove/add. */
-  locked?: boolean;
-  /** Set on boards the AI built (a chat live board, a trip): re-pinning the same key updates this board. */
-  key?: string;
-  /** One line on what the board is for (shown under the name). */
-  reason?: string;
-  /** When the AI last rebuilt this board (ISO). */
-  updatedAt?: string;
-}
+/** One board. Change it through services/board/commit.ts so the change has a receipt and an Undo. */
+export type CustomDashboard = Board;
 
 /** A starter dashboard offered by the empty state's "Start from template". */
 export interface DashboardTemplate {
@@ -56,6 +37,8 @@ export interface DashboardTemplate {
 
 const STORAGE = 'ds.dashboards.v1';
 export const DASHBOARDS_CHANGED = 'dreamstream:dashboards-changed';
+
+const str = (v: unknown, max = 200): string | undefined => (typeof v === 'string' && v ? v.slice(0, max) : undefined);
 
 const isDensity = (v: unknown): v is DashboardTile['density'] => v === 'compact' || v === 'detailed';
 const isColSpan = (v: unknown): v is NonNullable<DashboardTile['colSpan']> => v === 1 || v === 2 || v === 3;
@@ -72,13 +55,42 @@ const sanitizeTile = (t: unknown): DashboardTile | null => {
     density: isDensity(tile.density) ? tile.density : 'detailed',
     ...(typeof tile.heightPx === 'number' && tile.heightPx > 0 ? { heightPx: Math.round(tile.heightPx) } : {}),
     ...(isColSpan(tile.colSpan) ? { colSpan: tile.colSpan } : {}),
+    ...(isTileSize(tile.size) ? { size: tile.size } : {}),
+    ...(str(tile.datasetId) ? { datasetId: tile.datasetId } : {}),
+    ...(str(tile.view) ? { view: tile.view } : {}),
+    ...(str(tile.why) ? { why: str(tile.why) } : {}),
+    ...(str(tile.sectionId) ? { sectionId: tile.sectionId } : {}),
+    ...(isBy(tile.by) ? { by: tile.by } : {}),
+    ...(str(tile.addedAt) ? { addedAt: tile.addedAt } : {}),
     ...(tile.snapshot && typeof tile.snapshot === 'object' && typeof (tile.snapshot as { type?: unknown }).type === 'string'
       ? { snapshot: { type: (tile.snapshot as { type: string }).type, data: (tile.snapshot as { data?: unknown }).data } }
       : {})
   };
 };
 
-const sanitizeDashboard = (d: unknown): CustomDashboard | null => {
+const sanitizePurpose = (p: unknown): BoardPurpose | undefined => {
+  if (!p || typeof p !== 'object') return undefined;
+  const v = p as Partial<BoardPurpose>;
+  if (!v.kind || !PURPOSE_KINDS.includes(v.kind)) return undefined;
+  return {
+    kind: v.kind,
+    ...(str(v.subject) ? { subject: str(v.subject) } : {}),
+    ...(str(v.start, 10) ? { start: str(v.start, 10) } : {}),
+    ...(str(v.end, 10) ? { end: str(v.end, 10) } : {}),
+    source: isBy(v.source) || v.source === 'inferred' ? v.source : 'inferred'
+  };
+};
+
+const sanitizeSections = (list: unknown): BoardSection[] | undefined => {
+  if (!Array.isArray(list)) return undefined;
+  const out = list
+    .filter((s): s is BoardSection => !!s && typeof s === 'object' && !!str((s as BoardSection).id) && !!str((s as BoardSection).title))
+    .map((s) => ({ id: s.id, title: s.title.slice(0, 60), ...(s.collapsed === true ? { collapsed: true } : {}) }));
+  return out.length ? out : undefined;
+};
+
+/** A board from storage or another device, with anything malformed dropped. */
+export const sanitizeDashboard = (d: unknown): CustomDashboard | null => {
   if (!d || typeof d !== 'object') return null;
   const dash = d as Partial<CustomDashboard>;
   if (typeof dash.id !== 'string' || !dash.id || typeof dash.name !== 'string' || !dash.name) return null;
@@ -91,7 +103,13 @@ const sanitizeDashboard = (d: unknown): CustomDashboard | null => {
     ...(dash.locked === true ? { locked: true } : {}),
     ...(typeof dash.key === 'string' && dash.key ? { key: dash.key.slice(0, 80) } : {}),
     ...(typeof dash.reason === 'string' && dash.reason ? { reason: dash.reason.slice(0, 200) } : {}),
-    ...(typeof dash.updatedAt === 'string' && dash.updatedAt ? { updatedAt: dash.updatedAt } : {})
+    ...(typeof dash.updatedAt === 'string' && dash.updatedAt ? { updatedAt: dash.updatedAt } : {}),
+    ...(sanitizePurpose(dash.purpose) ? { purpose: sanitizePurpose(dash.purpose) } : {}),
+    ...(sanitizeSections(dash.sections) ? { sections: sanitizeSections(dash.sections) } : {}),
+    ...(dash.tidy === 'off' || dash.tidy === 'suggest' || dash.tidy === 'auto' ? { tidy: dash.tidy } : {}),
+    ...(typeof dash.rev === 'number' && Number.isFinite(dash.rev) ? { rev: dash.rev } : {}),
+    ...(str(dash.editedAt) ? { editedAt: dash.editedAt } : {}),
+    ...(str(dash.ownerUserId) ? { ownerUserId: dash.ownerUserId } : {})
   };
 };
 
@@ -107,14 +125,16 @@ const read = (): CustomDashboard[] => {
   }
 };
 
-const write = (list: CustomDashboard[]) => {
-  if (typeof window === 'undefined') return;
+/** False when the browser refused the save (storage full or blocked), so the caller can say so. */
+const write = (list: CustomDashboard[]): boolean => {
+  if (typeof window === 'undefined') return false;
   try {
     window.localStorage.setItem(STORAGE, JSON.stringify(list));
-    window.dispatchEvent(new CustomEvent(DASHBOARDS_CHANGED));
   } catch {
-    /* storage unavailable (private mode) — dashboards just don't persist */
+    return false;
   }
+  window.dispatchEvent(new CustomEvent(DASHBOARDS_CHANGED));
+  return true;
 };
 
 const uuid = (prefix: string) =>
@@ -122,28 +142,38 @@ const uuid = (prefix: string) =>
     ? crypto.randomUUID()
     : `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
 
+export const newBoardId = uuid;
+
+/** A tile as saved: every known field kept, an id when it had none. */
+const newTile = (t: Omit<DashboardTile, 'id'> & { id?: string }): DashboardTile | null => sanitizeTile({ ...t, args: { ...t.args }, id: t.id || uuid('tile') });
+
 // ------------------------------------------------------------------ CRUD ------
 
 export const listDashboards = (): CustomDashboard[] => read();
 
+export const getDashboard = (id: string): CustomDashboard | undefined => read().find((d) => d.id === id);
+
+/** Replace one saved board whole. Only services/board/commit.ts and sync should call this. */
+export const saveBoard = (board: CustomDashboard): boolean => {
+  const list = read();
+  return write(list.some((d) => d.id === board.id) ? list.map((d) => (d.id === board.id ? board : d)) : [...list, board]);
+};
+
 export const createDashboard = (
   name: string,
   icon?: string,
-  tiles?: Array<Omit<DashboardTile, 'id'> & { id?: string }>
+  tiles?: Array<Omit<DashboardTile, 'id'> & { id?: string }>,
+  more?: Pick<CustomDashboard, 'purpose' | 'sections' | 'reason'>
 ): CustomDashboard => {
   const dash: CustomDashboard = {
     id: uuid('dash'),
     name: name.trim() || 'My dashboard',
     ...(icon && icon.trim() ? { icon: icon.trim() } : {}),
-    tiles: (tiles ?? []).map((t) => ({
-      id: t.id || uuid('tile'),
-      tool: t.tool,
-      args: { ...t.args },
-      ...(t.label ? { label: t.label } : {}),
-      density: isDensity(t.density) ? t.density : 'detailed',
-      ...(t.snapshot ? { snapshot: t.snapshot } : {})
-    })),
-    createdAt: new Date().toISOString()
+    tiles: (tiles ?? []).map(newTile).filter((t): t is DashboardTile => t !== null),
+    createdAt: new Date().toISOString(),
+    ...(more?.purpose ? { purpose: more.purpose } : {}),
+    ...(more?.sections?.length ? { sections: more.sections } : {}),
+    ...(more?.reason ? { reason: more.reason.slice(0, 200) } : {})
   };
   write([...read(), dash]);
   return dash;
@@ -168,14 +198,7 @@ export const removeDashboard = (id: string) => write(read().filter((d) => d.id !
 // ------------------------------------------------------------------ tiles -----
 
 export const addTile = (dashId: string, tile: Omit<DashboardTile, 'id'> & { id?: string }): DashboardTile => {
-  const entry: DashboardTile = {
-    id: tile.id || uuid('tile'),
-    tool: tile.tool,
-    args: { ...tile.args },
-    ...(tile.label ? { label: tile.label } : {}),
-    density: isDensity(tile.density) ? tile.density : 'detailed',
-    ...(tile.snapshot ? { snapshot: tile.snapshot } : {})
-  };
+  const entry = newTile(tile) ?? { id: uuid('tile'), tool: tile.tool, args: { ...tile.args }, density: 'detailed' as const };
   write(read().map((d) => (d.id === dashId ? { ...d, tiles: [...d.tiles, entry] } : d)));
   return entry;
 };
@@ -305,7 +328,7 @@ const markAutoSaved = (key: string, signature?: string) => {
 
 export const findDashboardByKey = (key: string): CustomDashboard | undefined => read().find((d) => d.key === key);
 
-const tileIdentity = (t: { tool: string; args: Record<string, unknown> }) => `${t.tool}:${JSON.stringify(t.args ?? {})}`;
+const tileIdentity = (t: { tool: string; args: Record<string, unknown> }) => tileIdentityOf(t);
 
 /**
  * Save (or update) an AI live board. An existing board with the same key keeps its id, lock and the
@@ -324,10 +347,18 @@ export const upsertLiveBoard = (input: LiveBoardInput): { board: CustomDashboard
       args: { ...t.args },
       ...(t.label ? { label: t.label } : {}),
       density: isDensity(t.density) ? t.density : 'detailed',
+      ...(t.why ? { why: t.why } : {}),
+      ...(prior?.size || t.size ? { size: prior?.size ?? t.size } : {}),
+      ...(prior?.sectionId ? { sectionId: prior.sectionId } : {}),
       ...(prior?.heightPx ? { heightPx: prior.heightPx } : {}),
-      ...(prior?.colSpan ? { colSpan: prior.colSpan } : {})
+      ...(prior?.colSpan ? { colSpan: prior.colSpan } : {}),
+      by: prior?.by ?? 'ai',
+      addedAt: prior?.addedAt ?? now
     };
   });
+  // What the person added themselves stays, after the AI's new set.
+  const kept = new Set(tiles.map((t) => t.id));
+  tiles.push(...(existing?.tiles ?? []).filter((t) => t.by === 'you' && !kept.has(t.id)));
   const board: CustomDashboard = existing
     ? {
         ...existing,
