@@ -2,7 +2,7 @@
 // showing "Working", and a refresh that failed said nothing. These are the ways a card meets new data.
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { ChatArtifact, StockQuoteArtifact } from '../../../apiTypes';
 import { ChatArtifacts } from './ChatArtifacts';
 
@@ -100,7 +100,10 @@ describe('refreshing a card', () => {
     await flush();
     view.rerender(show([quote('AAPL', 'Apple', 200)]));
     expect(view.container.textContent).toContain('Updated');
-    expect(view.container.querySelector('[data-widget-content]')?.textContent).not.toContain('200.00');
+    // The price rolls to its new value rather than jumping.
+    const card = () => view.container.querySelector('[data-widget-content]')?.textContent;
+    await waitFor(() => expect(card()).toContain('222.00'));
+    expect(card()).not.toContain('200.00');
   });
 
   it('says so when a refresh fails, keeps the old numbers, and tries again on request', async () => {

@@ -33,6 +33,9 @@ export const NumberRoll: React.FC<{
     const text = ref.current?.firstChild;
     if (!roll || from === value || !text || prefersReducedMotion() || typeof requestAnimationFrame !== 'function') {
       shown.current = value;
+      // A roll that was cut short left its own text behind, and React does not know about it.
+      const final = formatRef.current(value);
+      if (text && text.nodeValue !== final) text.nodeValue = final;
       return;
     }
     let started = 0;

@@ -134,7 +134,7 @@ const TreeMap: React.FC<{ groups: HeatmapGroup[]; unit: string; label: string }>
           );
         })}
       </div>
-      <div className="flex min-h-8 items-center justify-between gap-3 pt-2 text-[11px] text-[var(--ds-muted)] coarse:min-h-11" aria-live="polite">
+      <div className="flex min-h-8 items-center justify-between gap-3 pt-2 text-[11px] text-[var(--ds-muted)] coarse:min-h-11">
         {read ? (
           <>
             <span className="min-w-0 truncate">
