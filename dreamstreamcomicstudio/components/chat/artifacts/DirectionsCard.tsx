@@ -74,9 +74,9 @@ const createDirectionsMap = (L: typeof Leaflet): React.FC<DirectionsMapProps> =>
     L.divIcon({
       html:
         `<svg width="28" height="38" viewBox="0 0 28 38" xmlns="http://www.w3.org/2000/svg" style="filter:drop-shadow(0 2px 3px rgba(0,0,0,0.3))">` +
-        `<path d="M14 0C6.3 0 0 6.2 0 13.9 0 24.3 14 38 14 38s14-13.7 14-24.1C28 6.2 21.7 0 14 0z" fill="${color}"/>` +
-        `<circle cx="14" cy="14" r="8.5" fill="#fff"/>` +
-        `<circle cx="14" cy="14" r="3.5" fill="${color}"/>` +
+        `<path d="M14 0C6.3 0 0 6.2 0 13.9 0 24.3 14 38 14 38s14-13.7 14-24.1C28 6.2 21.7 0 14 0z" style="fill:${color}"/>` +
+        `<circle cx="14" cy="14" r="8.5" style="fill:var(--ds-surface)"/>` +
+        `<circle cx="14" cy="14" r="3.5" style="fill:${color}"/>` +
         `</svg>`,
       className: 'ds-map-pin',
       iconSize: [28, 38],
@@ -86,7 +86,7 @@ const createDirectionsMap = (L: typeof Leaflet): React.FC<DirectionsMapProps> =>
     L.divIcon({
       html:
         `<svg width="16" height="16" viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg" style="filter:drop-shadow(0 1px 2px rgba(0,0,0,0.3))">` +
-        `<circle cx="8" cy="8" r="6" fill="#fff" stroke="${ring}" stroke-width="3"/>` +
+        `<circle cx="8" cy="8" r="6" style="fill:var(--ds-surface);stroke:${ring}" stroke-width="3"/>` +
         `</svg>`,
       className: 'ds-map-pin',
       iconSize: [16, 16],
@@ -109,10 +109,10 @@ const createDirectionsMap = (L: typeof Leaflet): React.FC<DirectionsMapProps> =>
       mapRef.current = map;
       const removeBasemap = addBasemap(L, map, { credit: 'OSRM', onMissing: setMissing });
 
-      L.marker([origin.lat, origin.lng], { icon: originDot(cssVar('--ds-ink', '#3d3929')), zIndexOffset: 100 })
+      L.marker([origin.lat, origin.lng], { icon: originDot('var(--ds-ink)'), zIndexOffset: 100 })
         .addTo(map)
         .bindTooltip(escapeHtml(origin.label), { direction: 'top', offset: [0, -8], className: 'ds-map-label' });
-      L.marker([destination.lat, destination.lng], { icon: destinationPin(cssVar('--ds-accent', '#1a1915')), zIndexOffset: 200 })
+      L.marker([destination.lat, destination.lng], { icon: destinationPin('var(--ds-accent)'), zIndexOffset: 200 })
         .addTo(map)
         .bindTooltip(escapeHtml(destination.label), { direction: 'top', offset: [0, -34], className: 'ds-map-label' });
 
@@ -139,7 +139,8 @@ const createDirectionsMap = (L: typeof Leaflet): React.FC<DirectionsMapProps> =>
         [destination.lat, destination.lng]
       ];
       for (const r of routes) pts.push(...r.path);
-      map.fitBounds(L.latLngBounds(pts), { padding: [28, 28] });
+      // A pin stands 38 px above the place it marks.
+      map.fitBounds(L.latLngBounds(pts), { paddingTopLeft: [28, 48], paddingBottomRight: [28, 28] });
     }, [routes, origin.lat, origin.lng, destination.lat, destination.lng]);
 
     // Route layers: muted clickable alternatives under an animated accent primary
@@ -167,7 +168,7 @@ const createDirectionsMap = (L: typeof Leaflet): React.FC<DirectionsMapProps> =>
       if (!primary || primary.path.length < 2) return;
       const path = primary.path;
       // Soft halo under a solid accent line — reads on both light and dark tiles.
-      const halo = L.polyline([], { color: '#ffffff', weight: 7, opacity: 0.55, lineCap: 'round', lineJoin: 'round' }).addTo(map);
+      const halo = L.polyline([], { color: cssVar('--ds-surface', '#ffffff'), weight: 7, opacity: 0.55, lineCap: 'round', lineJoin: 'round' }).addTo(map);
       const line = L.polyline([], { color: accent, weight: 4, opacity: 0.95, lineCap: 'round', lineJoin: 'round' }).addTo(map);
       routeLayersRef.current.push(halo, line);
 

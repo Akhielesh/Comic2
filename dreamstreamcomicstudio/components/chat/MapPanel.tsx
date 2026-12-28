@@ -17,11 +17,12 @@ import { placeKind, PLACE_KIND_GLYPHS } from './artifacts/placeKinds';
 const escapeHtml = (s: string): string =>
   s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
-const accentColor = (): string => {
-  if (typeof document === 'undefined') return '#1a1915';
-  const v = getComputedStyle(document.documentElement).getPropertyValue('--ds-accent').trim();
-  return v || '#1a1915';
-};
+const cssVar = (name: string, fallback: string): string =>
+  (typeof document !== 'undefined' && getComputedStyle(document.documentElement).getPropertyValue(name).trim()) || fallback;
+
+/** A colour from the data goes into the drawing only if it reads as one. */
+const colourOr = (value: string | undefined, fallback: string): string =>
+  value && /^(#[0-9a-f]{3,8}|[a-z]{3,24}|(rgb|hsl)a?\([\d\s.,%/deg]{5,40}\)|var\(--[\w-]+\))$/i.test(value.trim()) ? value.trim() : fallback;
 
 // Accent teardrop pin as an inline-SVG divIcon — avoids bundler/asset issues with
 // Leaflet's default PNG markers and matches the design accent. Pins are numbered for
@@ -31,13 +32,13 @@ const makePin = (color: string, n?: number, glyph?: string): L.DivIcon =>
   L.divIcon({
     html:
       `<svg width="28" height="38" viewBox="0 0 28 38" xmlns="http://www.w3.org/2000/svg" style="filter:drop-shadow(0 2px 3px rgba(0,0,0,0.3))">` +
-      `<path d="M14 0C6.3 0 0 6.2 0 13.9 0 24.3 14 38 14 38s14-13.7 14-24.1C28 6.2 21.7 0 14 0z" fill="${color}"/>` +
-      `<circle cx="14" cy="14" r="8.5" fill="#fff"/>` +
+      `<path d="M14 0C6.3 0 0 6.2 0 13.9 0 24.3 14 38 14 38s14-13.7 14-24.1C28 6.2 21.7 0 14 0z" style="fill:${color}"/>` +
+      `<circle cx="14" cy="14" r="8.5" style="fill:var(--ds-surface)"/>` +
       (typeof n === 'number'
-        ? `<text x="14" y="18.5" text-anchor="middle" font-family="ui-sans-serif,system-ui,sans-serif" font-size="11" font-weight="700" fill="${color}">${n}</text>`
+        ? `<text x="14" y="18.5" text-anchor="middle" font-family="ui-sans-serif,system-ui,sans-serif" font-size="11" font-weight="700" style="fill:${color}">${n}</text>`
         : glyph
           ? `<text x="14" y="18" text-anchor="middle" font-size="10">${glyph}</text>`
-          : `<circle cx="14" cy="14" r="3.5" fill="${color}"/>`) +
+          : `<circle cx="14" cy="14" r="3.5" style="fill:${color}"/>`) +
       `</svg>`,
     className: 'ds-map-pin',
     iconSize: [28, 38],
@@ -112,7 +113,8 @@ const MODE_SPEEDS: Record<string, number> = { walk: 4.5, transit: 22, train: 80,
 const MODE_GLYPHS: Record<string, string> = { walk: '🚶', transit: '🚇', train: '🚆', bus: '🚌', drive: '🚗', car: '🚗', ferry: '⛴️', flight: '✈️' };
 
 const fmtDuration = (min: number): string => {
-  if (min < 60) return `${Math.round(min)}m`;
+  // "57m" beside "4.2 km" reads as metres.
+  if (min < 60) return `${Math.round(min)} min`;
   const h = Math.floor(min / 60);
   const m = Math.round(min % 60);
   return m ? `${h}h ${m}m` : `${h}h`;
@@ -154,11 +156,12 @@ const MapPanel: React.FC<{ data: MapArtifact; radar?: boolean }> = ({ data, rada
 
     const removeBasemap = addBasemap(L, map, { onMissing: setMissing });
 
-    const accent = accentColor();
+    const accent = cssVar('--ds-accent', '#1a1915');
+    const halo = cssVar('--ds-surface', '#ffffff');
     const latlngs: [number, number][] = data.markers.map((m) => [m.lat, m.lng]);
     const markers = data.markers.map((m) => {
       const marker = L.marker([m.lat, m.lng], {
-        icon: makePin(m.color || accent, leadingNumber(m.label), m.category ? PLACE_KIND_GLYPHS[placeKind(m.category)] : undefined)
+        icon: makePin(colourOr(m.color, 'var(--ds-accent)'), leadingNumber(m.label), m.category ? PLACE_KIND_GLYPHS[placeKind(m.category)] : undefined)
       })
         .addTo(map)
         .bindPopup(
@@ -192,7 +195,7 @@ const MapPanel: React.FC<{ data: MapArtifact; radar?: boolean }> = ({ data, rada
     if (data.route && data.route.length > 1) {
       const pts = data.route.map((p) => [p.lat, p.lng] as [number, number]);
       // Soft halo under a solid accent line — reads cleanly on both light and dark tiles.
-      L.polyline(pts, { color: '#ffffff', weight: 7, opacity: 0.55, lineCap: 'round', lineJoin: 'round' }).addTo(map);
+      L.polyline(pts, { color: halo, weight: 7, opacity: 0.55, lineCap: 'round', lineJoin: 'round' }).addTo(map);
       const line = L.polyline(pts, { color: accent, weight: 3.5, opacity: 0.95, lineCap: 'round', lineJoin: 'round' }).addTo(map);
       animateDraw(line, 0);
     }
@@ -207,9 +210,9 @@ const MapPanel: React.FC<{ data: MapArtifact; radar?: boolean }> = ({ data, rada
             ? buildArc(seg.points[0], seg.points[seg.points.length - 1])
             : seg.points.map((p) => [p.lat, p.lng] as [number, number]);
         if (pts.length < 2) return;
-        const color = seg.color || accent;
+        const color = colourOr(seg.color, accent);
         const dash = seg.dashed || seg.arc ? '6 8' : undefined;
-        L.polyline(pts, { color: '#ffffff', weight: 6, opacity: 0.4, lineCap: 'round', lineJoin: 'round' }).addTo(map);
+        L.polyline(pts, { color: halo, weight: 6, opacity: 0.4, lineCap: 'round', lineJoin: 'round' }).addTo(map);
         const line = L.polyline(pts, { color, weight: 3.5, opacity: 0.95, lineCap: 'round', lineJoin: 'round', dashArray: dash }).addTo(map);
         animateDraw(line, i * 220);
       });
@@ -217,7 +220,8 @@ const MapPanel: React.FC<{ data: MapArtifact; radar?: boolean }> = ({ data, rada
       const labeled = data.segments.filter((s) => s.label);
       if (labeled.length > 1) {
         const Legend = L.Control.extend({
-          options: { position: 'topright' as const },
+          // The top corners hold the zoom and the expand buttons.
+          options: { position: 'bottomright' as const },
           onAdd: () => {
             const el = L.DomUtil.create('div', 'ds-map-legend');
             el.setAttribute(
@@ -227,7 +231,7 @@ const MapPanel: React.FC<{ data: MapArtifact; radar?: boolean }> = ({ data, rada
             el.innerHTML = labeled
               .map(
                 (s) =>
-                  `<span style="display:flex;align-items:center;gap:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis"><i style="width:10px;height:10px;border-radius:9999px;background:${s.color || accent};display:inline-block;flex:none"></i>${escapeHtml(String(s.label))}</span>`
+                  `<span style="display:flex;align-items:center;gap:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis"><i style="width:10px;height:10px;border-radius:9999px;background:${colourOr(s.color, 'var(--ds-accent)')};display:inline-block;flex:none"></i>${escapeHtml(String(s.label))}</span>`
               )
               .join('');
             L.DomEvent.disableClickPropagation(el);
@@ -277,7 +281,8 @@ const MapPanel: React.FC<{ data: MapArtifact; radar?: boolean }> = ({ data, rada
     if (fitPts.length === 1) {
       map.setView(fitPts[0], 13);
     } else if (fitPts.length > 1) {
-      map.fitBounds(L.latLngBounds(fitPts).pad(0.2));
+      // A pin stands 38 px above the place it marks.
+      map.fitBounds(L.latLngBounds(fitPts).pad(0.05), { paddingTopLeft: [32, 48], paddingBottomRight: [32, 32] });
     } else {
       map.setView([20, 0], 2);
     }

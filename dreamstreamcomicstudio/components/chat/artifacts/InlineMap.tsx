@@ -1,6 +1,9 @@
 import React, { Suspense, lazy, useState } from 'react';
 import { Maximize2, Loader2 } from 'lucide-react';
 import type { MapArtifact } from '../../../apiTypes';
+import { cn } from '../../../lib/utils';
+import { IconButton } from '../../ds/IconButton';
+import { OVERLAY } from '../studioDesign';
 import { ExpandLightbox } from './kit/ExpandLightbox';
 
 // Leaflet ships as its own chunk and only loads when a map actually renders.
@@ -20,13 +23,11 @@ export const InlineMap: React.FC<{ data: MapArtifact; height?: number; radar?: b
       <Suspense fallback={<div className="flex h-full w-full items-center justify-center bg-[var(--ds-well)]"><Loader2 className="h-5 w-5 animate-spin text-[var(--ds-muted)]" /></div>}>
         <MapPanel data={data} radar={radar} />
       </Suspense>
-      <button
-        onClick={() => setExpanded(true)}
-        className="absolute right-1.5 top-1.5 z-[1000] rounded-lg border border-[var(--ds-hairline)] bg-[var(--ds-surface-strong)] p-1 text-[var(--ds-muted)] shadow-[0_1px_3px_rgba(0,0,0,0.1)] backdrop-blur-sm transition-colors duration-200 hover:bg-[var(--ds-raised)] hover:text-[var(--ds-ink)]"
-        title="Expand map"
-      >
-        <Maximize2 className="h-3.5 w-3.5" />
-      </button>
+      <div className={cn(OVERLAY, 'absolute right-2 top-2 rounded-[var(--ds-radius-control)]')}>
+        <IconButton label="Expand map" size="sm" onClick={() => setExpanded(true)}>
+          <Maximize2 className="size-3.5" />
+        </IconButton>
+      </div>
       {expanded && (
         <ExpandLightbox title={data.title || 'Map'} onClose={() => setExpanded(false)}>
           <div className="h-[78vh] overflow-hidden rounded-xl border border-[var(--ds-hairline)]">
