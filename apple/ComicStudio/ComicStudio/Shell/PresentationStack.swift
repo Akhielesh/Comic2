@@ -57,6 +57,37 @@ final class PresentationStack {
         layer(at: 0).flatMap { shownRoutes[$0.id] ?? $0.route }
     }
 
+    /// The comic in the topmost reader, wherever its link has moved to since.
+    var openComic: URL? {
+        for entry in layers.entries.reversed() {
+            if case .reader(let url)? = shownRoutes[entry.id] ?? views[entry.id]?.route { return url }
+        }
+        return nil
+    }
+
+    /// Where the workspace sits in the stack, once it has reached the screen. One restored a moment ago has not opened
+    /// its Studio yet.
+    var workspaceLevel: Int? {
+        layers.entries.firstIndex { views[$0.id]?.route == .workspace && appeared.contains($0.id) }
+    }
+
+    /// Whether somebody is signing in: only the sign-in sheet has a link wait until it is done (R33).
+    var showsSignIn: Bool {
+        layers.entries.contains { $0.linkPolicy == .routeAfter }
+    }
+
+    /// Whether `closeAll` would close what is shown now.
+    var letsAllClose: Bool {
+        !layers.holdsLinks && layers.waiting == nil
+    }
+
+    /// Back to the tabs, for a quick action or an App Shortcut that asks for one: every layer closes, under the same
+    /// rule as a link (R33). Call it only while `letsAllClose`.
+    func closeAll() {
+        guard letsAllClose, !layers.entries.isEmpty else { return }
+        dismiss(from: 0)
+    }
+
     /// The reader in layer `id` shows the comic at `url`, so a relaunch brings back that comic in that edition (R27).
     func reader(in id: UUID, shows url: URL) {
         guard views[id] != nil, let route = PresentationRoute.readerRoute(for: url),

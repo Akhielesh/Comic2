@@ -134,19 +134,40 @@ struct LibraryComicPage: View {
 
     private func actions(_ comic: LibraryComic) -> some View {
         let savedPage = store.reading.unfinishedPage(of: comic)
-        let readTitle = savedPage == nil ? "Read" : "Continue from page \(savedPage ?? 1)"
         return VStack(alignment: .leading, spacing: 10) {
-            Button { screen.read(comic, from: place, open: open) } label: {
-                LibraryPrimaryLabel(title: readTitle, systemImage: "book")
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 10) { readingActions(comic, savedPage: savedPage) }
+                VStack(alignment: .leading, spacing: 10) { readingActions(comic, savedPage: savedPage) }
             }
-            .buttonStyle(.plain)
-            .accessibilityHint("Opens the reader.")
-            .accessibilityInputLabels(["Read", "Continue"])
-            .accessibilityIdentifier("comic.read")
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 10) { secondaryActions(comic, savedPage: savedPage) }
                 VStack(alignment: .leading, spacing: 10) { secondaryActions(comic, savedPage: savedPage) }
             }
+        }
+    }
+
+    /// Read, and beside it Read to me once the comic is known to have words to read.
+    @ViewBuilder
+    private func readingActions(_ comic: LibraryComic, savedPage: Int?) -> some View {
+        Button { screen.read(comic, from: place, open: open) } label: {
+            LibraryPrimaryLabel(title: savedPage.map { "Continue from page \($0)" } ?? "Read", systemImage: "book")
+        }
+        .buttonStyle(.plain)
+        .accessibilityHint("Opens the reader.")
+        .accessibilityInputLabels(["Read", "Continue"])
+        .accessibilityIdentifier("comic.read")
+        if details?.readsAloud == true {
+            Button {
+                screen.read(comic, from: place, open: open)
+                ReadToMeRequest.shared.ask(for: comic.id)
+            } label: {
+                LibrarySecondaryLabel(title: "Read to me", systemImage: "speaker.wave.2.fill")
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint("Opens the reader and reads the comic aloud.")
+            .accessibilityInputLabels(["Read to me", "Read aloud"])
+            .accessibilityAddTraits(.startsMediaSession)
+            .accessibilityIdentifier("comic.readToMe")
         }
     }
 
@@ -191,9 +212,6 @@ struct LibraryComicPage: View {
         }
         if comic.readsRightToLeft || details?.readsRightToLeft == true {
             facts.append(Fact(name: "Reading", value: "Reads right to left"))
-        }
-        if details?.readsAloud == true {
-            facts.append(Fact(name: "Read to me", value: "In the reader, on every page with words"))
         }
         return facts
     }

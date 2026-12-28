@@ -10,6 +10,8 @@ struct ReadToMePlayerBar: View {
     @Binding var skipsSoundEffects: Bool
     let isRightToLeft: Bool
 
+    /// The speed can also be chosen in Reader settings, before or during the reading.
+    @AppStorage(ReadToMePreferences.speedKey) private var chosenSpeed = NarrationSpeed.normal.rawValue
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.verticalSizeClass) private var heightClass
 
@@ -32,6 +34,10 @@ struct ReadToMePlayerBar: View {
         .accessibilityLabel("Read to me")
         .accessibilityAction(.magicTap) { narrator.togglePlay() }
         .accessibilityIdentifier("readToMe.bar")
+        .onChange(of: chosenSpeed, initial: true) { _, chosen in
+            let speed = NarrationSpeed(nearest: chosen)
+            if speed != queue.speed { narrator.setSpeed(speed) }
+        }
     }
 
     @ViewBuilder

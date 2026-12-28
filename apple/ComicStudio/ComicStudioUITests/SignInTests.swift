@@ -48,9 +48,14 @@ final class SignInTests: XCTestCase {
         XCTAssertTrue(market.waitForExistence(timeout: 15), "Signed in, My comics shows the person's comics.")
 
         app.buttons["shell.account"].firstMatch.tap()
-        let signOut = app.buttons["account.signOut"]
-        XCTAssertTrue(signOut.waitForExistence(timeout: 15))
+        XCTAssertTrue(app.buttons["account.settings"].waitForExistence(timeout: 15))
         attachDesignScreenshot(app, named: "account-signed-in")
+        // At the end of a list whose rows exist only once they are near the screen.
+        let signOut = app.buttons["account.signOut"]
+        for _ in 0..<4 where !signOut.exists || !signOut.isHittable {
+            app.swipeUp(velocity: .slow)
+        }
+        XCTAssertTrue(signOut.waitForExistence(timeout: 15))
         signOut.tap()
         let confirm = app.buttons
             .matching(NSPredicate(format: "label == %@ AND identifier != %@", "Sign out", "account.signOut")).firstMatch
