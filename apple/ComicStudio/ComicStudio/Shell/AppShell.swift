@@ -83,11 +83,11 @@ struct AppShell: View {
                 DreamStreamLibrary(
                     onOpen: { url in _ = presentations.present(ReaderLayer(url: url)) },
                     onPaste: { openSharedLinkForm() },
-                    onCreate: { openWorkspace(from: .library) }
+                    onCreate: { startComic(from: .library) }
                 )
             case .myComics:
                 MyComicsView(
-                    onNewComic: { openWorkspace(from: .myComics) },
+                    onNewComic: { startComic(from: .myComics) },
                     onSignIn: { openWorkspace(from: .myComics) }
                 )
             case .search:
@@ -125,8 +125,13 @@ struct AppShell: View {
 
     // MARK: Presenting
 
-    private func openWorkspace(from section: AppSection) {
-        presentations.present(WorkspaceLayer(origin: section))
+    private func openWorkspace(from section: AppSection, destination: WebStudioDestination = .studio) {
+        presentations.present(WorkspaceLayer(origin: section, destination: destination))
+    }
+
+    /// New comic starts at the Studio's own beginning; the Studio otherwise opens as it was left.
+    private func startComic(from section: AppSection) {
+        openWorkspace(from: section, destination: .path("/?view=dashboard"))
     }
 
     private func openSharedLinkForm() {
@@ -151,10 +156,21 @@ struct AppShell: View {
         return ShellCommandActions(
             select: overTabs ? { section in show(section) } : nil,
             find: overTabs ? { focusSearch() } : nil,
-            newComic: overTabs ? { openWorkspace(from: selection) } : nil,
+            newComic: overTabs ? { startComic(from: selection) } : nil,
             openSharedLink: canOpenLinkForm ? { openSharedLinkForm() } : nil,
-            close: presentations.canCloseTopmost ? { presentations.closeTopmost() } : nil
+            close: closeAction(overWorkspace: overWorkspace)
         )
+    }
+
+    /// ⌘W and Escape: the topmost layer that closes on its own, or the workspace once the Studio is at its start.
+    private func closeAction(overWorkspace: Bool) -> (() -> Void)? {
+        if presentations.canCloseTopmost {
+            return { presentations.closeTopmost() }
+        }
+        if overWorkspace, presentations.acceptsPresentation, StudioSession.shared.closesOnCommand {
+            return { StudioSession.shared.closeWorkspace() }
+        }
+        return nil
     }
 
     private func focusSearch() {
