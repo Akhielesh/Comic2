@@ -4,7 +4,7 @@
 import type { Board, BoardOp, BoardTile, By, TileSummaries } from '../../shared/board/types';
 import type { BoardPlanResult, DroppedChange, PlannedBoard, PlannerBoard } from '../../shared/board/plan';
 import { applyOps } from '../../shared/board/ops';
-import { sendsContent, shareableArgs } from '../../shared/board/tileKinds';
+import { sendsReading, shareableArgs } from '../../shared/board/tileKinds';
 import { ApiError } from '../apiClient';
 import { planDashboard, type DashboardPlanResponse, type LegacyDashboardPlan } from '../chatApi';
 import { createDashboard, getDashboard, listDashboards, newBoardId, updateDashboard } from '../customDashboards';
@@ -106,12 +106,13 @@ const remember = (boardId: string, text: string) => recentCommands.set(boardId, 
 /** What the planner may see. The person's own data goes as a kind and a label, never its contents. */
 export const plannerBoardOf = (board: Board, summaries: TileSummaries): { board: PlannerBoard; ids: Record<string, string> } => {
   const ids: Record<string, string> = {};
-  const title = new Map((board.sections ?? []).map((s) => [s.id, s.title]));
+  const sections = (board.sections ?? []).map((x, i) => ({ ref: `s${i + 1}`, title: x.title, id: x.id }));
+  for (const x of sections) ids[x.ref] = x.id;
   const tiles = board.tiles.map((t, i) => {
     const ref = `t${i + 1}`;
     ids[ref] = t.id;
     const sum = summaries[t.id];
-    const open = sendsContent(t.tool);
+    const open = sendsReading(t.tool);
     return {
       ref,
       tool: t.tool,
@@ -119,13 +120,13 @@ export const plannerBoardOf = (board: Board, summaries: TileSummaries): { board:
       label: tileName(t),
       ...(t.view ? { view: t.view } : {}),
       ...(t.size ? { size: t.size } : {}),
-      ...(t.sectionId && title.has(t.sectionId) ? { section: title.get(t.sectionId) } : {}),
+      ...(sections.some((x) => x.id === t.sectionId) ? { section: sections.find((x) => x.id === t.sectionId)!.ref } : {}),
       ...(open && sum && !sum.private && sum.state === 'ok' && sum.headline ? { now: sum.headline.slice(0, 120) } : {})
     };
   });
   const p = board.purpose;
   return {
-    board: { name: board.name, ...(p ? { purpose: { kind: p.kind, ...(p.subject ? { subject: p.subject } : {}), ...(p.start ? { start: p.start } : {}), ...(p.end ? { end: p.end } : {}) } } : {}), tiles },
+    board: { name: board.name, ...(p ? { purpose: { kind: p.kind, ...(p.subject ? { subject: p.subject } : {}), ...(p.start ? { start: p.start } : {}), ...(p.end ? { end: p.end } : {}) } } : {}), ...(sections.length ? { sections: sections.map(({ ref, title }) => ({ ref, title })) } : {}), tiles },
     ids
   };
 };
@@ -171,6 +172,9 @@ const resolveRefs = (ops: readonly BoardOp[], ids: Record<string, string>): Boar
       case 'update':
       case 'size':
         return { ...op, tileId: real(op.tileId) };
+      case 'section_update':
+      case 'section_remove':
+        return { ...op, id: real(op.id) };
       default:
         return op;
     }
@@ -195,6 +199,7 @@ const causeOf = (e: unknown): string => {
   const status = e instanceof ApiError ? e.status : -1;
   if (status === 402) return 'That needs the AI, and your plan’s usage is used up for now.';
   if (status === 0 || (typeof navigator !== 'undefined' && navigator.onLine === false)) return 'You are offline, so the AI cannot help with that.';
+  if (e instanceof ApiError && e.code === 'PLAN_UNREADABLE') return 'I could not work that one out. Try saying it another way.';
   return 'The AI is not available right now.';
 };
 

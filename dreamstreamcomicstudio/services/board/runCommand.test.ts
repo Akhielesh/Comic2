@@ -151,7 +151,8 @@ describe('the planner', () => {
     const summaries: TileSummaries = {
       aapl: { headline: '$204.20, up 1.4%', state: 'ok', urgency: 0 },
       mail: { headline: '3 unread from your bank', state: 'ok', urgency: 2, private: true },
-      money: { headline: '$4,210 spent', state: 'ok', urgency: 1 }
+      money: { headline: '$4,210 spent', state: 'ok', urgency: 1 },
+      pf: { headline: 'Worth $48,900', state: 'ok', urgency: 1 }
     };
     expect(await run('is anything interesting happening', b, summaries)).toEqual({ kind: 'answer', text: 'Apple is up.', tileIds: ['aapl'] });
     const sent = planDashboard.mock.calls[0][1];
@@ -159,7 +160,7 @@ describe('the planner', () => {
     expect(sent.tiles[1]).toEqual({ ref: 't2', tool: 'email_inbox', args: {}, label: 'Inbox' });
     expect(sent.tiles[2]).toEqual({ ref: 't3', tool: 'my_money', args: {}, label: 'This month', view: 'month' });
     const wire = JSON.stringify(sent);
-    for (const secret of ['bank', 'Joint', '4,210', '120', 'ds-1']) expect(wire).not.toContain(secret);
+    for (const secret of ['bank', 'Joint', '4,210', '48,900', '120', 'ds-1']) expect(wire).not.toContain(secret);
   });
 
   it('applies its changes to the right tiles and reports only what took effect', async () => {

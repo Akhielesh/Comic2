@@ -53,7 +53,7 @@ import { recordUnreservedHelperUsage } from '../services/billingLedger.js';
 import { recordModelUsage } from '../services/modelStats.js';
 import { assistantContextJson, sanitizeAssistantContext } from '../ai/assistantPolicy.js';
 import { resolveTools, type ChatTool } from '../ai/tools/registry.js';
-import { parseDashboardPlan, plannerSystemPrompt, tileToolCheatsheet, type PlannerBoard } from '../ai/dashboardPlanner.js';
+import { boardBlock, coercePlannerBoard, parseBoardPlan, plannerSystemPrompt, tileToolCheatsheet, toLegacyPlan } from '../ai/dashboardPlanner.js';
 import { selectRelevantTools, ROUTABLE_TOOL_NAMES, PLATFORM_ROLLOUT_TOOL_NAMES } from '../../../toolCatalog.js';
 import { addressesPastedIn, addressesTypedIn, bindPlatformScope, platformDocsFor, platformToolContext } from '../ai/tools/platformDocs.js';
 import { buildMcpTools } from '../ai/tools/mcpClient.js';
@@ -2448,31 +2448,17 @@ chatRouter.post('/followups', async (req, res, next) => {
 });
 
 // Dashboards command bar → a validated board plan (ai/dashboardPlanner.ts). One fast, tool-less model
-// call; the plan is checked against the real tool specs before it is returned. No conversation
-// history is sent (only the command, the current board's tile list and the user's coarse context),
-// so no connected-account content can ride along.
+// call; the plan is checked against the real tool specs and the board before it is returned. No conversation
+// history is sent, only the command, the last few commands on this board, its tile list and the user's coarse
+// context. Tiles that hold the person's own data go as a kind and a label.
 chatRouter.post('/dashboard-plan', async (req, res, next) => {
   try {
-    const body = (req.body || {}) as { command?: unknown; board?: unknown; clientContext?: unknown; source?: string };
+    const body = (req.body || {}) as { command?: unknown; board?: unknown; recent?: unknown; v?: unknown; clientContext?: unknown; source?: string };
     const command = typeof body.command === 'string' ? body.command.trim().slice(0, 600) : '';
-    if (!command) return res.status(400).json({ error: { message: 'Tell me what to build or change.' } });
+    if (!command) return res.status(400).json({ error: { message: 'Say what to add or change.' } });
 
-    const rawBoard = body.board && typeof body.board === 'object' ? (body.board as { name?: unknown; tiles?: unknown }) : null;
-    const board: PlannerBoard | null =
-      rawBoard && typeof rawBoard.name === 'string' && Array.isArray(rawBoard.tiles)
-        ? {
-            name: rawBoard.name.slice(0, 60),
-            tiles: rawBoard.tiles
-              .slice(0, 24)
-              .map((t) => (t && typeof t === 'object' ? (t as Record<string, unknown>) : null))
-              .filter((t): t is Record<string, unknown> => !!t && typeof t.tool === 'string')
-              .map((t) => ({
-                tool: String(t.tool).slice(0, 60),
-                args: t.args && typeof t.args === 'object' && !Array.isArray(t.args) ? (t.args as Record<string, unknown>) : {},
-                ...(typeof t.label === 'string' ? { label: t.label.slice(0, 60) } : {})
-              }))
-          }
-        : null;
+    const board = coercePlannerBoard(body.board);
+    const recent = (Array.isArray(body.recent) ? body.recent : []).filter((x): x is string => typeof x === 'string' && !!x.trim()).slice(-3).map((x) => x.trim().slice(0, 200));
 
     const resolved = resolveChatProvider(req, body.source);
     if (!resolved) return res.status(503).json({ error: { message: 'The AI planner needs a provider key.', code: 'MISSING_CHAT_API_KEY' } });
@@ -2485,10 +2471,8 @@ chatRouter.post('/dashboard-plan', async (req, res, next) => {
       location: clientContext?.location
     };
     const system = plannerSystemPrompt(tileToolCheatsheet(resolveTools));
-    const boardBlock = board
-      ? `Current board "${board.name}":\n${board.tiles.map((t, i) => `[${i}] ${t.tool} ${JSON.stringify(t.args).slice(0, 160)}${t.label ? ` — ${t.label}` : ''}`).join('\n') || '(empty)'}`
-      : 'There is no current board.';
-    const content = `${buildContextBlock(clientContext).trim()}\n\n${boardBlock}\n\nCommand: ${command}`;
+    const before = recent.length ? `\n\nTheir last commands here, oldest first: ${recent.map((x) => JSON.stringify(x)).join(', ')}` : '';
+    const content = `${buildContextBlock(clientContext).trim()}\n\n${boardBlock(board)}${before}\n\nCommand: ${command}`;
 
     const model = helperModelFor(resolved.provider);
     const meter = { operation: 'chat.dashboard_plan', provider: resolved.provider, model };
@@ -2498,7 +2482,7 @@ chatRouter.post('/dashboard-plan', async (req, res, next) => {
       inputChars: system.length + content.length,
       maxTokens: 900
     });
-    if (!hold.run) return res.status(402).json({ error: { message: 'Your AI usage is used up for now — the quick commands ("add NVDA", "change weather to Tokyo") still work.', code: 'USAGE_LIMIT' } });
+    if (!hold.run) return res.status(402).json({ error: { message: 'Your AI usage is used up for now. Quick commands like "add NVDA" or "remove the weather" still work.', code: 'USAGE_LIMIT' } });
 
     const result = await runHeldHelper(hold, meter, () =>
       runChat({
@@ -2514,9 +2498,9 @@ chatRouter.post('/dashboard-plan', async (req, res, next) => {
         timeoutMs: Math.min(TEXT_REQUEST_TIMEOUT_MS, 25_000)
       })
     );
-    const plan = parseDashboardPlan(result.text || '', board, resolveTools, toolCtx);
-    if (!plan) return res.status(502).json({ error: { message: 'The planner returned something unreadable — try rephrasing.' } });
-    res.json({ plan, model: result.model });
+    const plan = await parseBoardPlan(result.text || '', board, resolveTools, toolCtx, { command });
+    if (!plan) return res.status(502).json({ error: { message: 'The planner sent back something unreadable. Try saying it another way.', code: 'PLAN_UNREADABLE' } });
+    res.json({ plan: body.v === 2 ? plan : toLegacyPlan(plan, board), model: result.model });
   } catch (err) {
     next(err);
   }

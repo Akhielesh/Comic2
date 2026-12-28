@@ -1,7 +1,7 @@
 // The tiles that hold the person's own data, in words the command bar and the planner both understand:
 // which view a phrase means, how big each tile starts, and which tiles must never send their contents.
-import type { BoardTile, NewTile, TileSize } from './types';
-import type { DatasetKind } from './data/types';
+import type { BoardTile, NewTile, TileSize } from './types.js';
+import type { DatasetKind } from './data/types.js';
 
 export interface PersonalView {
   label: string;
@@ -160,6 +160,9 @@ const PUBLIC_TOOLS = new Set([
   'get_flight_status', 'get_predictions', 'get_funding_rates', 'get_stablecoins', 'get_cot_positioning'
 ]);
 export const sendsContent = (tool: string): boolean => PUBLIC_TOOLS.has(tool);
+
+/** Whether what the tile says now may be sent. A portfolio's tickers are public; what it is worth is not. */
+export const sendsReading = (tool: string): boolean => sendsContent(tool) && tool !== 'build_portfolio';
 
 /** The arguments the planner may see: symbols from a portfolio, never share counts or costs. */
 export const shareableArgs = (tool: string, args: Record<string, unknown>): Record<string, unknown> => {

@@ -10,6 +10,7 @@ import {
   SceneContinuityBinding
 } from './types.js';
 import type { ProviderId } from './shared/providers.js';
+import type { BoardUpdate } from './shared/board/plan.js';
 import type {
   BillingSummaryResponse,
   LimitExceededDetails,
@@ -2319,6 +2320,8 @@ export interface LiveBoardArtifact {
   tiles: LiveBoardTile[];
   /** Labels of tiles the server left out because they returned no data. */
   dropped?: string[];
+  /** Set when chat changes a board the person already has: `tiles` is empty and the app applies these. */
+  update?: BoardUpdate;
 }
 
 // --- Generic data table ---

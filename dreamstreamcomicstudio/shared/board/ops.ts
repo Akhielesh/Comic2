@@ -1,6 +1,6 @@
 // Applying, undoing and describing board changes. Pure: no storage, no clock, no ids of its own making
 // (the caller passes `now` and `newId`), so the app, the server and the tests share one behaviour.
-import { BOARD_LIMITS, isTileSize, type Board, type BoardOp, type BoardSection, type BoardTile, type By, type RejectReason } from './types';
+import { BOARD_LIMITS, isTileSize, type Board, type BoardOp, type BoardSection, type BoardTile, type By, type RejectReason } from './types.js';
 
 export interface ApplyOptions {
   /** ISO time of the change. */
