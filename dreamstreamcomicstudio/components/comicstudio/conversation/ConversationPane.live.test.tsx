@@ -151,7 +151,8 @@ describe('a translation the director is still writing', () => {
     await flush();
     const slot = slotOf(container, 't_es');
     expect(slot.querySelector('[data-settled]')).toBeNull();
-    expect(within(slot).getByRole('progressbar', { name: /Spanish/ })).toBeInTheDocument();
+    expect(within(slot).getByRole('region', { name: 'Translating into Spanish' })).toBeInTheDocument();
+    expect(within(slot).getByRole('listitem')).toHaveTextContent(new RegExp(`Spanish.*${p.done ? `${p.done} of ${p.total} lines` : 'Waiting'}$`));
     rerender(<ConversationPane studio={{ ...studio, busy: false }} />);
     await flush();
     expect(slotOf(container, 't_es').querySelector('[data-settled]')).not.toBeNull();

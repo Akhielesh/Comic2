@@ -188,7 +188,7 @@ describe('background work and the newest ask (Q-SETTLE)', () => {
     const tail: Msg[] = Array.from({ length: 8 }, (_, i) => ({ id: `t${i}`, role: i % 2 ? 'assistant' : 'user', text: `n${i}`, at: 40 + i }) as Msg);
     const { container } = render(<ConversationPane studio={makeFakeStudio({ doc: makeSampleDoc({ conversation: [...filler, wordless, ...tail] }), caps: DEFAULT_CAPS })} />);
     const log = screen.getByRole('log');
-    const wrappers = [...log.querySelectorAll(':scope > .cv-auto')];
+    const wrappers = [...log.querySelectorAll('.cv-auto')];
     expect(wrappers.length).toBeGreaterThan(0);
     expect(wrappers.filter((w) => !w.firstElementChild)).toHaveLength(0);
     expect(slot(container, 'q_look')).toBeNull();
