@@ -112,7 +112,7 @@ and final. Comic Studio does not touch its box while you talk: the words heard s
 ## Settings
 
 `{ engine, model }` persist in localStorage key **`ds.dictation.v1`** (read through `loadDictationSettings`,
-written by `setSettings`). The settings (the caret next to the mic) offer "How it listens" (Private, on this
+written by `setSettings`). The settings (the caret next to the mic; in Comic Studio, + › Voice typing) offer "How it listens" (Private, on this
 device · Browser dictation, online) and, for the private model, "Accuracy" with the true download per size on
 this device (`downloadMb`). Choosing an engine also calls the caller's `onEngineChange`, so Comic Studio shows
 its "Send when I tap Done" setting only while browser dictation is chosen.
@@ -272,7 +272,13 @@ same-origin documents only, still denied to embedded third-party frames.
 
 ## UI — `components/chat/DictationButton.tsx`
 
-- **Idle:** a quiet mic and a settings caret. The mic's title names the engine that will listen ("Voice typing ·
+- **Two shapes:** `shape="split"` (the default, Chat) is the mic beside its settings caret. `shape="round"` (Comic
+  Studio) is one round button the size of the ones beside it, with no caret. The first time it is ever tapped
+  (`services/dictation/choice.ts dictationChosen`) it asks one short question, "How should it listen?" ("With your
+  browser" or "On this device", each with one plain line), keeps the answer and starts the take in the same tap; model
+  sizes stay in the settings, which the caller opens from its own menu with `controlRef.openSettings()`. Where only one
+  way exists it never asks.
+- **Idle:** a quiet mic (and, split, its settings caret). The mic's title names the engine that will listen ("Voice typing ·
   private, on this device" / "… browser dictation, online").
 - **Preparing:** "Getting voice typing ready… N%" and "Your microphone stays off until it's ready.", with Cancel;
   then "Opening your microphone…" and "Allow it if your browser asks." while the browser opens it.
@@ -289,7 +295,7 @@ same-origin documents only, still denied to embedded third-party frames.
   dictation"), since the caller's control may close. Chat's "Tap to talk" sheet (a voice entry,
   `chat-models-voice.md`) calls it inside its own tap, since the browser opens the microphone only from a gesture.
   Nothing focuses the mic on its own any more (the old `focusOnEntry` prop is gone). `start()` says whether a take
-  started: it refuses while one runs, while the mic is disabled (the box takes no words) and where there is no voice
+  started (or a round mic asked its first question): it refuses while one runs, while the mic is disabled (the box takes no words) and where there is no voice
   input. The control is registered in a layout effect, so a caller that mounts the mic inside a `flushSync` can start
   it in the same gesture: the phone's Director Dock (press, hold, let go) opens its ask sheet and starts the sheet
   box's mic inside the release, through `StudioComposerHandle.dictate()` (`director-dock.md` § 3). The words land in
@@ -481,9 +487,8 @@ shows.
 the count, as `hint.fixed` on the message the person sends anyway; the server reads it for that turn and never stores
 or logs it.
 
-**Voice first.** For the young and simple voices the mic in Comic Studio's box is a large one (`DictationButton
-size="large"`: a 56 px target, a 24 px glyph, its caret as tall), first in the row as KID-3 placed it; the chip row is
-KID-3's and unchanged. Listen comes first on replies (above), as a 48 px target.
+**Voice first.** For the young and simple voices the mic in Comic Studio's box is a 44 px round button on every
+device, first in the row as KID-3 placed it, the same size as + and Send beside it. Listen comes first on replies (above), as a 48 px target.
 
 Where to see it: Settings → Gallery → Comic Studio, "Typing help" (`typing/TypingHelpGallery.tsx`: the row after a
 pause, the list as a sheet and a popover, right to left, turned off, and a Try it box that runs the real thing on the

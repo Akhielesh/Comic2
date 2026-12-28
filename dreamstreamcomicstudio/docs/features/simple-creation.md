@@ -587,13 +587,13 @@ not in the page before).
 
 For the young and simple voices:
 
-- **The chips:** there is no Quality or Format chip; Style stays.
-- **The mic comes first** among the tools.
+- **The row:** the mic, then +, then Send, all 44 px, and no quality chip.
 - **+ holds the book's shape:**
-  - a **Book shape** row ("6-page comic") opens the Format panel as Shape tiles, titled "Book shape";
+  - a **Book shape** row ("6-page comic") opens the Format panel as Shape tiles, titled "Book shape", with **Art style**
+    under it;
   - where the composer is Quality's home (not a phone, 1024 px and up), a **Quality** row joins it;
   - below that width, Quality stays in the header as before.
-- **The + button names it:** "Add images or a script, or change the book shape".
+- **The + button names it:** "Add images, a script or research, or change the book shape and style".
 
 ### Picture starters
 

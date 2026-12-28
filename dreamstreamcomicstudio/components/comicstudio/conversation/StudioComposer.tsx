@@ -35,20 +35,17 @@
 //    limit, a hidden tab or Esc, never the private voice model, never a message that asks to remove
 //    something. That setting shows only while browser dictation is the chosen engine (the only one it acts
 //    for), and then the mic's Done reads Send. The mic sits at the left of the toolbar under the text box,
-//    so its boxes line up with its left edge and open above the whole composer box, keeping the text in view.
+//    so its boxes line up with its left edge and open above the whole composer box, keeping the text in view. Its
+//    first tap asks one short question; how it listens lives in + ("Voice typing").
 //  - Typing help (KID-5, voice-dictation.md § Typing help): after a 900 ms pause, small typos in the finished words
 //    are fixed on the device (never the comic's cast or places), with "Fixed 3 words · Undo" under the box; the count
-//    goes with the message as hint.fixed. The young and simple voices get the large mic (56 px), first among the tools.
-//  - Gemini-style option chips (format · style · quality) open anchored panels above the
-//    composer; changes there are instant doc patches. The young and simple voices get a calmer row (KID-3,
-//    simple-creation.md § The right book): no Quality or Format chip, the mic first among the tools, and the book's
-//    shape one row of + away ("Book shape", which opens the Format panel as Shape tiles; Quality joins it there from
-//    1024 px, where the composer chip was its only home).
-//  - Fit (composerFit.ts), by the COMPOSER's measured width, never the viewport's: under 420 px Research is a row of
-//    the + menu and the chips take their own row under the box; wider, the chips share the toolbar row only when they
-//    fit beside the tools and Send (measured), else they get their own row too. Stop / Queue / Send are one group that
-//    never sits inside the chips' scroller, so it is always whole on screen (the phone ask sheet inherits all of this).
-//    Chips that still overflow keep the edge fade; on a mouse, edge chevrons and the vertical wheel scroll them.
+//    goes with the message as hint.fixed.
+//  - One row of tools at every width, one shape: + and the mic (round, the same size as Send), then the quality chip and
+//    Send. Everything else is in +: photos, a script, a chat, research, the comic's options (format, art style, quality
+//    where its chip is not on screen) and voice typing. The panels open above the composer; changes there are instant
+//    doc patches. The young and simple voices get the mic first (talking is how many of them start), 44 px controls on
+//    every pointer, "Book shape" for Format, and no quality chip (KID-3, simple-creation.md § The right book).
+//  - Stop / Queue / Send are one group at the right, always whole on screen (the phone ask sheet inherits all of this).
 //  - While a director turn streams the send button becomes Stop ("Stop the director"). Once its
 //    reply lands Send comes back while the pages it started keep drawing; their Stop is the
 //    activity line's ("Stop drawing") above the docked composer, and beside Send in the phone
@@ -65,8 +62,8 @@
 //    message is about it (`focus: 'selection'`) unless the chip is dismissed.
 
 import React, { lazy, Suspense, useCallback, useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { AlertTriangle, ArrowUp, AudioLines, Camera, ChevronLeft, ChevronRight, Crosshair, FileText, Image as ImageIcon, Images as ImagesIcon, ListPlus, Lock, MessageSquare, Palette, Plus, Search, Sparkles, Square, Users, X } from 'lucide-react';
-import { SHORT_PHONE_PX, actionGroupReserve, composerFit, contentWidthOf, wheelToHorizontal, type ComposerFit } from './composerFit';
+import { AlertTriangle, ArrowUp, AudioLines, Camera, ChevronDown, Crosshair, Feather, FileText, Image as ImageIcon, Images as ImagesIcon, ListPlus, Lock, MessageSquare, Mic, Palette, Plus, Search, Sparkles, Square, Users, X } from 'lucide-react';
+import { composerRoomy } from './composerFit';
 import { composerIsQualityHome } from '../qualityHome';
 import { TIER_PRESETS, getImageModel, resolveImageJob } from '../../../shared/comic/models';
 import { deriveLock } from '../../../shared/comic/modelLock';
@@ -90,12 +87,13 @@ import { loadDictationSettings, voiceInputSupported, webSpeechSupported, type Di
 import { isEnglish, voiceAutoSend } from '../../../services/dictation/autoSend';
 import { stopSpeaking } from '../../../services/speech';
 import { insertSpoken } from './insertSpoken';
-import { CONTROL_BTN, FOCUS_RING, FOCUS_RING_FLUSH, GLASS_STRONG, HAIRLINE, MUTED, OVERLINE, PRESS, RADIUS_PANEL, SHADOW_SOFT, TONE_CHIP, TONE_CHIP_ON_ART, TRANSITION } from '../../chat/studioDesign';
+import { FOCUS_RING, FOCUS_RING_FLUSH, GLASS_STRONG, HAIRLINE, MUTED, PRESS, RADIUS_CONTROL, RADIUS_PANEL, SHADOW_SOFT, TONE_CHIP, TONE_CHIP_ON_ART, TRANSITION } from '../../chat/studioDesign';
 import { cn } from '../../../lib/utils';
 import { enterAction } from '../../ds/enterKey';
 import { sendOutcomeOf } from '../messageQueue';
 import { DraftOwnerContext, draftLostNotice, placedPrefill, useComposerDraft, withPrefill, type DraftCodec, type DraftLoss, type PlacedPrefill } from '../../../services/composerDrafts';
 import { QueuedMessages } from './QueuedMessages';
+import { DraftingSheet, draftingMode, draftingOffered } from './DirectorDraftControl';
 import type { PendingAttachment, SendOptions } from '../types';
 import type { ComicStudioController } from '../useStudio';
 import { COMPOSE_EVENT, type ComposeRequest } from './composerBus';
@@ -107,7 +105,7 @@ import { FormatPanel } from './panels/FormatPanel';
 import { StylePanel } from './panels/StylePanel';
 import { QualityPanel } from './panels/QualityPanel';
 import { AspectGlyph, cx } from './ui';
-import { edgeFadeMask, useEdgeClip, useElementSize } from '../board/ui';
+import { useElementSize } from '../board/ui';
 import { importScriptFile, scriptKindOf, ScriptImportError, SCRIPT_ACCEPT } from './scriptImport';
 import { bookWords } from '../../../shared/comic/bookShape';
 import { useVoice } from '../voice/useVoice';
@@ -120,18 +118,8 @@ import { PendingMediaRow } from '../media/PendingMediaRow';
 
 export const VOICE_AUTOSEND_KEY = 'comicstudio.voiceAutoSend';
 
-/** The + button's name: everything its menu holds, so neither a screen reader nor a hover hides a moved control. */
-export const plusName = (fit: Pick<ComposerFit, 'researchInMenu' | 'optionsInMenu'>, calm = false): string =>
-  `${fit.researchInMenu ? 'Add images, a script or research' : 'Add images or a script'}${
-    fit.optionsInMenu ? ', or change format and style' : calm ? ', or change the book shape' : ''
-  }`;
-/** Its tip when the menu holds more than attachments. */
-export const plusTitle = (fit: Pick<ComposerFit, 'researchInMenu' | 'optionsInMenu'>, calm = false): string =>
-  fit.optionsInMenu
-    ? `Attach an image or script${fit.researchInMenu ? ', research your comic' : ''}, or change its format and style`
-    : calm
-      ? `Attach an image or script${fit.researchInMenu ? ', research your comic' : ''}, or change the book shape`
-      : 'Attach an image or script, or research your comic';
+/** The + button's name: what its menu holds, so neither a screen reader nor a hover hides a control that lives there. */
+export const plusName = (calm = false): string => `Add images, a script or research, or change the ${calm ? 'book shape' : 'format'} and style`;
 /** The Format row's detail in +: the page shape and the length, as the chip shows them. */
 const formatSummary = (format: { pageAspect?: string; pageCount?: number } | undefined): string => {
   const pages = format?.pageCount ?? 6;
@@ -419,9 +407,6 @@ const revokeUrl = (url?: string) => {
 
 const NETWORK_COPY = 'Couldn’t upload yet — it will go with your message instead.';
 
-/** An edge chevron over the chips' faded edge (mouse only; the chips are the controls, so it is hidden from AT). */
-const CHEVRON = `absolute top-1/2 grid h-6 w-6 -translate-y-1/2 place-items-center rounded-full ${HAIRLINE} bg-[var(--ds-surface-strong)] text-[var(--ds-muted)] ${SHADOW_SOFT} ${TRANSITION} hover:text-[var(--ds-ink)]`;
-
 /** An upload error the user can't fix by trying again right now. */
 const errorInfo = (err: unknown): { kind: string; code: string; message: string; retryable: boolean; aborted: boolean } => {
   const e = (err && typeof err === 'object' ? err : {}) as { kind?: unknown; code?: unknown; message?: unknown; retryable?: unknown; name?: unknown };
@@ -590,6 +575,7 @@ export const StudioComposer: React.FC<StudioComposerProps> = ({ studio, apiRef, 
   const [sourceOpen, setSourceOpen] = useState(false);
   const [researchOpen, setResearchOpen] = useState(false);
   const [fromChatOpen, setFromChatOpen] = useState(false);
+  const [draftingOpen, setDraftingOpen] = useState(false);
   const [hint, setHint] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [dragOver, setDragOver] = useState(false);
@@ -617,38 +603,23 @@ export const StudioComposer: React.FC<StudioComposerProps> = ({ studio, apiRef, 
   const cameraInputRef = useRef<HTMLInputElement>(null);
   const scriptInputRef = useRef<HTMLInputElement>(null);
   const plusRef = useRef<HTMLButtonElement>(null);
-  const researchRef = useRef<HTMLButtonElement>(null);
-  const chipsRef = useRef<HTMLDivElement>(null);
-  /** The toolbar row, its tools (+, Research, mic, voice toggle) and its action group (Stop, Queue, Send). */
-  const toolbarRef = useRef<HTMLDivElement>(null);
-  const toolsRef = useRef<HTMLDivElement>(null);
-  const actionsRef = useRef<HTMLDivElement>(null);
+  const qualityRef = useRef<HTMLButtonElement>(null);
   const dragDepth = useRef(0);
   const noticeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Measured on the COMPOSER, not the window: a 290 px chat pane on a tablet is as tight as a phone (composerFit.ts).
-  // Not roomy: shorter placeholder; the quality chip lives in the header / ⋯ menu. Narrow: Research moves into +, and
-  // the chips get their own row; wider, they share the toolbar row only when their natural width fits there.
+  // Not roomy: a shorter placeholder, icons without their words, and the quality chip steps aside for the header's.
   const [rootSizeRef, rootSize] = useElementSize<HTMLDivElement>();
+  const roomy = composerRoomy(rootSize.width, phone);
   // Short windows (phones in landscape, `single-rail`): the box and the controls share one row.
   const inlineRow = ff.layout === 'single-rail';
-  // A phone in portrait under SHORT_PHONE_PX tall (the iPhone SE, most phones in a browser): the docked composer never
-  // gives Format and Style a row of their own; they are rows of + instead, so the message list keeps its 45 %. The
-  // height is the keyboard-less one (useFormFactor), so the layout never flips while you type.
-  const shortPhone = !inSheet && phone && !inlineRow && ff.height > 0 && ff.height < SHORT_PHONE_PX;
-  const [natural, setNatural] = useState<{ row: number; tools: number; chips: number }>({ row: 0, tools: 0, chips: 0 });
-  const fit = composerFit({ width: rootSize.width, phone, inlineRow, shortPhone, ...natural });
-  // While the chips live in + their strip is hidden and measures 0: their last width is kept (else they would read as
-  // fitting, come back, and leave again on the next measure).
-  const optionsInMenuRef = useRef(fit.optionsInMenu);
-  optionsInMenuRef.current = fit.optionsInMenu;
-  const roomy = fit.roomy;
+  // The young and simple voices (KID-3): no quality chip, the mic first, "Book shape" in +.
+  const { voice } = useVoice({ caps: studio.caps, doc });
+  const calm = !!doc && (voice === 'young' || voice === 'simple');
   // From 1024 px the header has no quality chip: this composer's chip is quality's one on-screen home (DC-1 #3, D10),
   // so it never hides, even in a composer narrower than ROOMY_PX (a compact "{Tier}" + lock there).
   const qualityHome = !inSheet && composerIsQualityHome(phone, ff.width);
-  // The young and simple voices (KID-3): no Quality or Format chip, the mic first, "Book shape" in +.
-  const { voice } = useVoice({ caps: studio.caps, doc });
-  const calm = !!doc && (voice === 'young' || voice === 'simple');
+  const qualityChip = !calm && (roomy || qualityHome);
   // Typing help (KID-5, voice-dictation.md § Typing help): small typos fixed on the device after a pause, never the
   // comic's own cast and place names; "Fix my typing" in Preferences turns it off. How many fixes a message carries
   // goes with it as hint.fixed (a count only: it shapes the Director's voice, nothing else).
@@ -660,73 +631,7 @@ export const StudioComposer: React.FC<StudioComposerProps> = ({ studio, apiRef, 
   const typing = useTypingHelp({ ref: textareaRef, enabled: typingOn && !!doc, protect: typingProtect, lang: doc?.format.language, value: text });
   const typingRef = useRef(typing);
   typingRef.current = typing;
-  // On touch, under ROOMY_PX (400: the voice toggle lives in it), under STACK_PX (420: Research lives in it) or with
-  // saved photos to offer, + opens the attach sheet; a mouse on a wider composer gets the file dialog directly.
   const savedPhotos = doc ? refInboxOf(doc).filter((photo) => canServeToOwner(photo)) : [];
-  const attachSheet = coarse || calm || fit.researchInMenu || fit.optionsInMenu || !roomy || savedPhotos.length > 0;
-  // The chip row scrolls sideways when even its own row is too narrow — fade the clipped edge so it reads as "more"
-  // (the board's edge-clip hook and fade: one implementation for every sideways strip).
-  const { clip: chipsClipped, measure: measureClip } = useEdgeClip(chipsRef, []);
-  // The action group at its widest in this mode (Stop + Queue while a turn runs with the queue on): the chips decide
-  // their row against it, so they do not jump to their own row on every send and back at the end of every turn.
-  const actionsReserve = actionGroupReserve({ queueMode: Array.isArray(studio.queue), coarse, roomy });
-  // The natural widths composerFit compares. Each is the same whichever row the chips sit on (the chips and the
-  // controls never shrink), and the action group counts at its widest, so the decision cannot flip back and forth.
-  const measureFit = useCallback(() => {
-    const row = toolbarRef.current;
-    const tools = toolsRef.current;
-    const actions = actionsRef.current;
-    if (!row || !tools || !actions) return;
-    const hidden = optionsInMenuRef.current;
-    const measured = {
-      row: row.clientWidth,
-      tools: tools.getBoundingClientRect().width + Math.max(actions.getBoundingClientRect().width, actionsReserve),
-      chips: hidden ? null : contentWidthOf(chipsRef.current)
-    };
-    setNatural((prev) => {
-      const next = { ...measured, chips: measured.chips ?? prev.chips };
-      return Math.abs(prev.row - next.row) < 0.5 && Math.abs(prev.tools - next.tools) < 0.5 && Math.abs(prev.chips - next.chips) < 0.5 ? prev : next;
-    });
-  }, [actionsReserve]);
-  const measureLayout = useCallback(() => {
-    measureClip();
-    measureFit();
-  }, [measureClip, measureFit]);
-  // Before the first paint (no flash of a clipped Send), then whenever the row, the tools or a chip changes size
-  // (a split drag, a rotation, a longer style name, a web font arriving).
-  useLayoutEffect(() => {
-    measureLayout();
-    if (typeof ResizeObserver === 'undefined') return;
-    const ro = new ResizeObserver(() => measureLayout());
-    const strip = chipsRef.current;
-    for (const el of [strip, toolbarRef.current, toolsRef.current, actionsRef.current, ...(strip ? Array.from(strip.children) : [])]) if (el) ro.observe(el);
-    return () => ro.disconnect();
-  }, [measureLayout]);
-  // Chip labels change width (style name, page count, tier) and the row moves when the chips stack or unstack.
-  useLayoutEffect(measureLayout, [measureLayout, roomy, calm, fit.stackChips, fit.researchInMenu, fit.optionsInMenu, doc?.style.name, doc?.style.status, doc?.settings.quality, doc?.format.pageAspect, doc?.format.pageCount]);
-  // A mouse wheel turned over the chips scrolls them sideways while they overflow (a trackpad swipe and Shift+wheel
-  // already do); at either end the wheel goes back to the page, and Ctrl/⌘ + wheel or a pinch still zooms it.
-  // Non-passive, so the page does not scroll as well.
-  useEffect(() => {
-    const el = chipsRef.current;
-    if (!el) return;
-    const onWheel = (e: WheelEvent) => {
-      const dx = wheelToHorizontal(e, el);
-      if (!dx) return;
-      e.preventDefault();
-      el.scrollLeft += dx;
-    };
-    el.addEventListener('wheel', onWheel, { passive: false });
-    return () => el.removeEventListener('wheel', onWheel);
-  }, []);
-  /** An edge chevron (mouse only): about a strip's width at a time, smoothly unless motion is reduced. */
-  const scrollChips = (dir: -1 | 1) => {
-    const el = chipsRef.current;
-    if (!el) return;
-    const left = dir * Math.max(80, Math.round(el.clientWidth * 0.7));
-    if (typeof el.scrollBy === 'function') el.scrollBy({ left, behavior: ff.reducedMotion ? 'auto' : 'smooth' });
-    else el.scrollLeft += left;
-  };
 
   const ready = !!doc;
   const hasContent = text.trim().length > 0 || attachments.length > 0;
@@ -1714,36 +1619,10 @@ export const StudioComposer: React.FC<StudioComposerProps> = ({ studio, apiRef, 
   // Phones: the box never grows past 30 % of the visible height, so the keyboard can't push the
   // conversation away (mobile.md §3.8); elsewhere the 240 px cap of today.
   const textareaMaxHeight = phone ? `min(${MAX_TEXTAREA_PX}px, calc(var(--app-h, 100dvh) * 0.3))` : `${MAX_TEXTAREA_PX}px`;
-  const showVoiceToggleInline = voiceOk && roomy;
-  const iconBtn = 'grid h-8 w-8 shrink-0 place-items-center rounded-full coarse:h-11 coarse:w-11';
+  // One shape and one size for the whole row: + , the mic, Stop, Queue and Send. The calm voices get 44 px everywhere.
+  const roundSize = calm ? 'h-11 min-w-11' : 'h-9 min-w-9 coarse:h-11 coarse:min-w-11';
+  const roundBtn = cn('inline-flex shrink-0 items-center justify-center gap-1.5 rounded-full disabled:opacity-40', roundSize, TRANSITION, FOCUS_RING);
 
-  // The chip's accessible name is its visible text with a spoken prefix ("Format: 2:3 · 6p"), so
-  // voice-control users can say what they see; the title keeps the longer description.
-  // `action`: the chip's data-action id when it is one home of an action with a control elsewhere (declutter C2).
-  const chip = (id: ComposerPanel, label: React.ReactNode, title: string, extra?: string, spoken?: string, action?: string) => (
-    <button
-      type="button"
-      aria-haspopup="dialog"
-      aria-expanded={panel === id}
-      title={title}
-      data-action={action}
-      disabled={!ready}
-      onClick={() => setPanel((p) => (p === id ? null : id))}
-      className={cx(
-        // Flush focus: the chips scroll inside a 2 px padded strip, which would clip an outline set 2 px off.
-        `inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border px-3 text-[12px] font-medium ${TRANSITION} disabled:opacity-40 ${FOCUS_RING_FLUSH} coarse:h-11 coarse:px-3.5 coarse:text-[13px]`,
-        panel === id
-          ? 'border-ds-accent/45 bg-[var(--ds-accent-soft)] text-[var(--ds-ink)]'
-          : 'border-[var(--ds-hairline)] bg-[var(--ds-surface-soft)] text-[var(--ds-muted)] hover:bg-[var(--ds-hover)] hover:text-[var(--ds-ink)]',
-        extra
-      )}
-    >
-      {spoken && <span className="sr-only">{spoken}: </span>}
-      {label}
-    </button>
-  );
-
-  /** A row of the attach sheet (44 px, 48 on touch); picking it opens the native picker in the same tap. */
   // Photos: inside the iOS app, its own photo picker or camera when it offers one (Studio bridge `media.pick`), else the
   // file picker exactly as before. Cancelling there adds nothing; a photo the Studio cannot take is named in the notice
   // line, as a refused file is here; an app that cannot hands over to the file picker.
@@ -1765,72 +1644,47 @@ export const StudioComposer: React.FC<StudioComposerProps> = ({ studio, apiRef, 
     });
   };
 
-  const attachRow = (key: string, icon: React.ReactNode, label: string, detail: string, onPick: () => void) => (
+  /** A row of the + menu (40 px, 48 on touch); picking it opens the native picker in the same tap. */
+  const menuRow = 'press flex min-h-10 w-full items-center gap-3 px-2.5 text-left text-[13.5px] text-[var(--ds-ink)] hover:bg-[var(--ds-hover)] focus-visible:bg-[var(--ds-hover)] focus-visible:outline-none coarse:min-h-12 coarse:text-[15px]';
+  const attachRow = (key: string, icon: React.ReactNode, label: string, detail: string | null, onPick: () => void, title?: string) => (
     <button
       key={key}
       type="button"
       role="menuitem"
+      title={title}
       onClick={() => {
         onPick();
         setAttachOpen(false);
       }}
-      className={`press flex min-h-[44px] w-full items-center gap-3 rounded-xl px-3 py-1.5 text-left ${TRANSITION} hover:bg-[var(--ds-hover)] focus-visible:bg-[var(--ds-hover)] focus-visible:outline-none coarse:min-h-[48px]`}
+      className={cn(menuRow, RADIUS_CONTROL, TRANSITION)}
     >
-      <span aria-hidden className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-[var(--ds-surface-soft)] text-[var(--ds-muted)]">
+      <span aria-hidden className={cn('grid w-5 shrink-0 place-items-center', MUTED)}>
         {icon}
       </span>
-      <span className="min-w-0 flex-1">
-        <span className="block truncate text-[14px] text-[var(--ds-ink)]">{label}</span>
-        <span className={`block truncate text-[11.5px] ${MUTED}`}>{detail}</span>
-      </span>
+      <span className="shrink-0">{label}</span>
+      {detail && <span className={cn('ml-auto min-w-0 truncate pl-2 text-right text-[12px]', MUTED)}>{detail}</span>}
     </button>
   );
 
-  // The mic and its Send-when-Done setting. The calm voices get it first among the tools (talking is how many of them
-  // start); everyone else after + and Research, as before. Moved in the DOM, never by CSS order: Tab follows what you see.
-  const micTools = voiceOk ? (
-    <>
-      {/* The shared dictation control keeps its desktop look; on touch the mic and its settings caret are real 44 px targets.
-          The calm voices get the large mic (56 px on every pointer, KID-5): the wrapper leaves its size alone. */}
-      <span className={calm ? 'contents' : 'contents coarse:[&_button]:min-h-[44px] coarse:[&_button]:min-w-[44px]'}>
-        <DictationButton
-          size={calm ? 'large' : 'default'}
-          disabled={!ready || (locked && !queueMode)}
-          align="start"
-          showHeard
-          // The mic must not hear a reply, a page or a set of choices being read aloud (services/speech.ts).
-          onStart={stopSpeaking}
-          onFinal={onDictationFinal}
-          onTypeInstead={focusEnd}
-          stackAboveRef={composerBoxRef}
-          onEngineChange={setVoiceEngine}
-          controlRef={dictationRef}
-          // Done reads Send exactly when a Done take will send (the mic also checks it is browser dictation).
-          sendsOnDone={autoSend && voiceSendOk && ready && (!locked || queueMode)}
-        />
-      </span>
-      {showVoiceToggleInline && voiceSendOk && (
-        <button
-          type="button"
-          onClick={toggleAutoSend}
-          aria-pressed={autoSend}
-          aria-label="Send when I tap Done"
-          title={
-            autoSend
-              ? 'On: browser dictation in English sends when you tap Done. The private voice model, and messages that ask to remove something, always wait for you. Click so your words always wait.'
-              : 'Off: your words wait in the box for you to read and send. Click to send browser dictation when you tap Done.'
-          }
-          className={cx(
-            // A quiet setting beside the mic, not a call to action: icon only, accent ink when on.
-            `relative ${iconBtn} ${TRANSITION} hover:bg-[var(--ds-hover)] ${FOCUS_RING}`,
-            autoSend ? 'text-[var(--ds-accent)]' : 'text-[var(--ds-muted)] hover:text-[var(--ds-ink)]'
-          )}
-        >
-          <AudioLines className="h-4 w-4" aria-hidden />
-          {autoSend && <span className="absolute bottom-1 right-1 h-1.5 w-1.5 rounded-full bg-[var(--ds-accent)] ring-2 ring-[var(--ds-surface)]" aria-hidden />}
-        </button>
-      )}
-    </>
+  // The mic. The calm voices get it first among the tools (talking is how many of them start); everyone else after +.
+  // Moved in the DOM, never by CSS order: Tab follows what you see.
+  const mic = voiceOk ? (
+    <DictationButton
+      shape="round"
+      size={calm ? 'large' : 'default'}
+      disabled={!ready || (locked && !queueMode)}
+      align="start"
+      showHeard
+      // The mic must not hear a reply, a page or a set of choices being read aloud (services/speech.ts).
+      onStart={stopSpeaking}
+      onFinal={onDictationFinal}
+      onTypeInstead={focusEnd}
+      stackAboveRef={composerBoxRef}
+      onEngineChange={setVoiceEngine}
+      controlRef={dictationRef}
+      // Done reads Send exactly when a Done take will send (the mic also checks it is browser dictation).
+      sendsOnDone={autoSend && voiceSendOk && ready && (!locked || queueMode)}
+    />
   ) : null;
 
   return (
@@ -1841,9 +1695,8 @@ export const StudioComposer: React.FC<StudioComposerProps> = ({ studio, apiRef, 
           onClose={() => setPanel(null)}
           label={panelLabel}
           title={panelLabel}
-          // Format and Style in + (a short phone), or Book shape and Quality in + (the calm voices): their sheet opens
-          // from + and gives focus back to it.
-          anchorRef={fit.optionsInMenu || (calm && panel !== 'style') ? plusRef : chipsRef}
+          // Each opens from the control that asked for it, and gives focus back to it.
+          anchorRef={panel === 'quality' && qualityChip ? qualityRef : plusRef}
           // Inside the phone sheet the panels stack as their own bottom sheet; elsewhere they pop above
           // the composer as before (popover), or become a bottom sheet on phones / with the keyboard up.
           presentation={inSheet ? 'bottom' : 'auto'}
@@ -1879,48 +1732,57 @@ export const StudioComposer: React.FC<StudioComposerProps> = ({ studio, apiRef, 
         placement="above"
         align="start"
         presentation={inSheet ? 'bottom' : 'auto'}
-        className="w-72 py-1"
+        className="w-80"
       >
         <div role="menu" aria-label="Add to your message" className="flex flex-col p-1.5">
-          {attachRow('photos', <ImageIcon className="h-4 w-4" />, 'Photo library', 'Character photos or style references', () => pickPhotos('library'))}
-          {savedPhotos.length > 0 && attachRow('saved', <ImageIcon className="h-4 w-4" />, 'Saved images', 'Reuse an image from this comic’s inbox', () => setSavedPhotosOpen(true))}
-          {doc && styleSamplesOn(studio.caps) && attachRow('mine', <ImagesIcon className="h-4 w-4" />, SOURCE_COPY.composerRow, SOURCE_COPY.composerDetail, () => setSourceOpen(true))}
-          {coarse && attachRow('camera', <Camera className="h-4 w-4" />, 'Take a photo', 'Use the camera — a person, a sketch, a place', () => pickPhotos('camera'))}
-          {attachRow('script', <FileText className="h-4 w-4" />, 'Script or document', '.txt · .md · .docx · .pdf · .fdx · .fountain', () => scriptInputRef.current?.click())}
-          {attachRow('chat', <MessageSquare className="h-4 w-4" />, 'From a chat', 'Bring a recent Chat conversation in as a script', () => setFromChatOpen(true))}
-          {/* A narrow composer keeps Send whole: Research lives here instead of beside the mic. */}
-          {fit.researchInMenu && doc && attachRow('research', <Search className="h-4 w-4" />, 'Research for your comic', 'Wikipedia and Wikimedia Commons', () => setResearchOpen(true))}
-          {/* A short phone keeps the toolbar to one row: the option chips are rows here, under the same name. The calm
-              voices keep their hidden Format chip here as "Book shape" (and Quality, where its chip was its only home). */}
-          {(fit.optionsInMenu || calm) && doc && (
-            <div role="group" aria-labelledby={optionsHeadingId} className="mt-1 border-t border-[var(--ds-hairline-soft)] pt-1" data-composer-options-menu>
-              <p id={optionsHeadingId} className={`px-3 pb-0.5 pt-1.5 ${OVERLINE}`}>
+          {attachRow('photos', <ImageIcon className="h-4 w-4" />, 'Photo library', null, () => pickPhotos('library'), 'Character photos or style references')}
+          {savedPhotos.length > 0 && attachRow('saved', <ImageIcon className="h-4 w-4" />, 'Saved images', `${savedPhotos.length}`, () => setSavedPhotosOpen(true), 'Reuse an image from this comic’s inbox')}
+          {doc && styleSamplesOn(studio.caps) && attachRow('mine', <ImagesIcon className="h-4 w-4" />, SOURCE_COPY.composerRow, null, () => setSourceOpen(true), SOURCE_COPY.composerDetail)}
+          {coarse && attachRow('camera', <Camera className="h-4 w-4" />, 'Take a photo', null, () => pickPhotos('camera'))}
+          {attachRow('script', <FileText className="h-4 w-4" />, 'Script or document', 'docx, pdf, fdx, txt', () => scriptInputRef.current?.click(), '.txt · .md · .docx · .pdf · .fdx · .fountain')}
+          {attachRow('chat', <MessageSquare className="h-4 w-4" />, 'From a chat', null, () => setFromChatOpen(true), 'Bring a recent Chat conversation in as a script')}
+          {doc && attachRow('research', <Search className="h-4 w-4" />, 'Research for your comic', null, () => setResearchOpen(true), 'Sources and images from Wikipedia and Wikimedia Commons')}
+          {doc && (
+            <div role="group" aria-labelledby={optionsHeadingId} className="mt-1.5 border-t border-[var(--ds-hairline-soft)] pt-1.5" data-composer-options-menu>
+              <p id={optionsHeadingId} className="sr-only">
                 Comic options
               </p>
-              {calm
-                ? attachRow('format', <AspectGlyph aspect={format?.pageAspect || '2:3'} size={14} />, 'Book shape', format ? bookWords(format.kind, format.pageCount) : formatSummary(format), () => setPanel('format'))
-                : attachRow('format', <AspectGlyph aspect={format?.pageAspect || '2:3'} size={14} />, 'Format', formatSummary(format), () => setPanel('format'))}
-              {fit.optionsInMenu && attachRow('style', <Palette className="h-4 w-4" />, 'Art style', styleName || 'Not chosen yet', () => setPanel('style'))}
+              {attachRow('format', <AspectGlyph aspect={format?.pageAspect || '2:3'} size={14} />, calm ? 'Book shape' : 'Format', calm && format ? bookWords(format.kind, format.pageCount) : formatSummary(format), () => setPanel('format'))}
+              {attachRow('style', <Palette className="h-4 w-4" />, 'Art style', styleName || 'Not chosen yet', () => setPanel('style'))}
+              {/* Where the chip is on screen (or the header has it), quality is not said twice. */}
               {calm && qualityHome && attachRow('quality', <Sparkles className="h-4 w-4" />, 'Quality', tierLabel, () => setPanel('quality'))}
+              {draftingOffered(doc) && attachRow('drafting', <Feather className="h-4 w-4" />, 'Drafting', draftingMode(doc), () => setDraftingOpen(true), 'Have the Director plan the whole comic, or take over from it')}
             </div>
           )}
-          {voiceOk && voiceSendOk && !showVoiceToggleInline && (
-            <button
-              type="button"
-              role="menuitemcheckbox"
-              aria-checked={autoSend}
-              onClick={toggleAutoSend}
-              className={`press mt-1 flex min-h-[44px] w-full items-center gap-3 rounded-xl border-t border-[var(--ds-hairline-soft)] px-3 py-1.5 text-left ${TRANSITION} hover:bg-[var(--ds-hover)] focus-visible:bg-[var(--ds-hover)] focus-visible:outline-none coarse:min-h-[48px]`}
-            >
-              <AudioLines className={cx('h-4 w-4 shrink-0', autoSend ? 'text-[var(--ds-accent)]' : MUTED)} aria-hidden />
-              <span className="min-w-0 flex-1">
-                <span className="block truncate text-[14px] text-[var(--ds-ink)]">Send when I tap Done</span>
-                <span className={`block truncate text-[11.5px] ${MUTED}`}>{autoSend ? 'On · browser dictation sends when you tap Done' : 'Off · your words wait in the box for you'}</span>
-              </span>
-            </button>
+          {pageVoiceOk && !appOwnsVoice && (
+            <div className="mt-1.5 border-t border-[var(--ds-hairline-soft)] pt-1.5">
+              {attachRow('voice', <Mic className="h-4 w-4" />, 'Voice typing', voiceEngine === 'webspeech' ? 'With your browser' : 'On this device', () => dictationRef.current?.openSettings(), 'How the mic listens')}
+              {voiceSendOk && (
+                <button
+                  type="button"
+                  role="menuitemcheckbox"
+                  aria-checked={autoSend}
+                  onClick={toggleAutoSend}
+                  title={
+                    autoSend
+                      ? 'On: browser dictation in English sends when you tap Done. Messages that ask to remove something always wait for you.'
+                      : 'Off: your words wait in the box for you to read and send.'
+                  }
+                  className={cn(menuRow, RADIUS_CONTROL, TRANSITION)}
+                >
+                  <span aria-hidden className={cn('grid w-5 shrink-0 place-items-center', MUTED)}>
+                    <AudioLines className="h-4 w-4" />
+                  </span>
+                  <span className="shrink-0">Send when I tap Done</span>
+                  <span className={cn('ml-auto pl-2 text-[12px]', autoSend ? 'text-[var(--ds-ink)]' : MUTED)}>{autoSend ? 'On' : 'Off'}</span>
+                </button>
+              )}
+            </div>
           )}
         </div>
       </AdaptiveSheet>
+
+      {doc && <DraftingSheet studio={studio} open={draftingOpen} onClose={() => setDraftingOpen(false)} anchorRef={plusRef} placement="above" presentation={inSheet ? 'bottom' : 'auto'} readComposerDraft={() => textareaRef.current?.value ?? ''} />}
 
       {doc && styleSamplesOn(studio.caps) && (
         <SourceSheet open={sourceOpen} onClose={() => setSourceOpen(false)} studio={studio} anchorRef={plusRef} onPickFiles={() => pickPhotos('library')} />
@@ -1957,8 +1819,9 @@ export const StudioComposer: React.FC<StudioComposerProps> = ({ studio, apiRef, 
           onClose={() => setResearchOpen(false)}
           label="Research for your comic"
           title="Research for your comic"
-          anchorRef={fit.researchInMenu ? plusRef : researchRef}
+          anchorRef={plusRef}
           placement="above"
+          align="start"
           presentation={inSheet ? 'bottom' : 'auto'}
           className="w-[min(28rem,calc(100vw-1.5rem))]"
         >
@@ -2035,10 +1898,9 @@ export const StudioComposer: React.FC<StudioComposerProps> = ({ studio, apiRef, 
         ref={composerBoxRef}
         data-composer-box
         className={cx(
-          `${GLASS_STRONG} ${HAIRLINE} ${inSheet ? '' : SHADOW_SOFT} ${RADIUS_PANEL} px-3 transition-shadow duration-[var(--ds-motion-slow)] focus-within:border-[var(--ds-focus)] focus-within:shadow-[shadow:var(--ds-shadow-panel)]`,
-          // Two rows of controls (the chips stacked), or a short phone: a little less padding above the box and below
-          // the tools, so the composer gives the message list all it can (P1-QA phone-content, 45 %).
-          fit.stackChips || fit.optionsInMenu ? 'pb-1.5 pt-1.5' : 'pb-2.5 pt-2',
+          `${GLASS_STRONG} ${HAIRLINE} ${inSheet ? '' : SHADOW_SOFT} ${RADIUS_PANEL} px-2 transition-shadow duration-[var(--ds-motion-slow)] focus-within:border-[var(--ds-focus)] focus-within:shadow-[shadow:var(--ds-shadow-panel)]`,
+          // The round tools sit as far from the box's corner at the side as they do at the foot.
+          'pb-2 pt-1.5',
           dragOver && 'border-ds-accent/60 ring-2 ring-ds-accent/30'
         )}
       >
@@ -2259,18 +2121,9 @@ export const StudioComposer: React.FC<StudioComposerProps> = ({ studio, apiRef, 
             </div>
           )}
 
-          {/* One toolbar row, in reading order: the option chips, the tools, then Stop / Queue / Send, and the screen
-              shows them in that same order (Tab follows what you see). Stacked (composerFit), the chips take the whole
-              first line under the box; inline, they lead the row and the tools sit beside the action group. Nothing
-              reorders or remounts between the two, so an open Format or Style panel keeps its anchor and its focus
-              return. flex-wrap is the last safety net: the action group wraps whole, never clipped. Stacked, the rows
-              sit 4 px apart (the strip keeps 2 px round the chips for their focus ring), so the two rows cost the
-              message list as little height as they can on a phone. */}
-          <div
-            ref={toolbarRef}
-            data-composer-toolbar
-            className={cx('flex min-w-0 flex-wrap items-center gap-x-1.5', fit.stackChips ? 'gap-y-1' : 'gap-y-1.5', inlineRow && 'max-w-[62%]')}
-          >
+          {/* One row at every width: the tools, then the quality chip and Stop / Queue / Send. flex-wrap is the last
+              safety net: the action group wraps whole, never clipped. */}
+          <div data-composer-toolbar className={cx('flex min-w-0 flex-wrap items-center gap-1', inlineRow && 'max-w-[62%]')}>
             <input ref={fileInputRef} type="file" accept={ACCEPT} multiple hidden onChange={(e) => e.target.files && void addFiles(e.target.files)} data-testid="composer-file-input" />
             <input ref={photoInputRef} type="file" accept={IMAGE_ACCEPT} multiple hidden onChange={(e) => e.target.files && void addFiles(e.target.files)} data-testid="composer-photo-input" />
             <input
@@ -2283,135 +2136,49 @@ export const StudioComposer: React.FC<StudioComposerProps> = ({ studio, apiRef, 
               data-testid="composer-camera-input"
             />
             <input ref={scriptInputRef} type="file" accept={SCRIPT_ACCEPT} hidden onChange={(e) => e.target.files && void addFiles(e.target.files)} data-testid="composer-script-input" />
-            <div
-              data-composer-chips={fit.optionsInMenu ? 'menu' : fit.stackChips ? 'stacked' : 'inline'}
-              // In + (a short phone): hidden, not unmounted, so the wheel and size observers stay attached.
-              className={cx('relative min-w-0', fit.optionsInMenu ? 'hidden' : fit.stackChips ? 'basis-full' : 'flex-1 basis-0')}
-            >
-              <div
-                ref={chipsRef}
-                onScroll={measureClip}
-                className={cx(
-                  // `relative`: the chips' screen-reader words (sr-only, absolutely placed) scroll and clip with the strip
-                  // instead of escaping it and widening the page (a phone in landscape scrolled sideways by 54 px).
-                  'relative flex w-full min-w-0 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden items-center gap-1.5 overflow-x-auto px-0.5 py-0.5',
-                  edgeFadeMask(chipsClipped)
-                )}
-                role="toolbar"
-                aria-label="Comic options"
-              >
-                {!calm && chip(
-                  'quality',
-                  <>
-                    <Sparkles className="h-3.5 w-3.5" aria-hidden />
-                    {/* The lock leads the words, so a narrow chip never cuts it off (DC-1 #3). */}
-                    {lock && <Lock className="h-3 w-3 shrink-0" aria-hidden data-testid="composer-quality-lock" />}
-                    <span className="whitespace-nowrap">{roomy && chipModel ? `${tierLabel} · ${chipModel}` : tierLabel}</span>
-                    {lock && <span className="sr-only">, locked for this comic</span>}
-                  </>,
-                  // Not roomy: the model name lives in the title and the sheet (a tier and a model, never a price).
-                  roomy || !chipModel ? 'Quality and price per page' : `Quality and price per page · ${tierLabel} · ${chipModel}${lock ? ', locked for this comic' : ''}`,
-                  roomy || qualityHome || panel === 'quality' ? undefined : 'hidden',
-                  'Quality',
-                  'quality'
-                )}
-                {!calm && chip(
-                  'format',
-                  <>
-                    <AspectGlyph aspect={format?.pageAspect || '2:3'} size={13} />
-                    <span className="tabular-nums">
-                      {/* Narrow: the glyph already shows the page shape. */}
-                      {roomy && <span>{format?.pageAspect || '2:3'} · </span>}
-                      {format?.pageCount ?? 6}p
-                    </span>
-                  </>,
-                  'Format: page shape, pages, panels, lettering',
-                  undefined,
-                  'Format'
-                )}
-                {chip(
-                  'style',
-                  <>
-                    <Palette className="h-3.5 w-3.5 shrink-0" aria-hidden />
-                    <span className={cx('truncate', roomy ? 'max-w-[9rem]' : 'max-w-[5.5rem]')}>{styleName || 'Style'}</span>
-                  </>,
-                  'Art style',
-                  undefined,
-                  'Art style'
-                )}
-              </div>
-              {/* Mouse only (Tab already reaches every chip, and touch swipes): a chevron on each clipped edge. */}
-              {!coarse && chipsClipped.start && (
-                <button
-                  type="button"
-                  tabIndex={-1}
-                  aria-hidden
-                  data-chips-chevron="start"
-                  title="Earlier options"
-                  onMouseDown={(e) => e.preventDefault()}
-                  onClick={() => scrollChips(-1)}
-                  className={cn(CHEVRON, 'left-0')}
-                >
-                  <ChevronLeft className="h-3.5 w-3.5" aria-hidden />
-                </button>
-              )}
-              {!coarse && chipsClipped.end && (
-                <button
-                  type="button"
-                  tabIndex={-1}
-                  aria-hidden
-                  data-chips-chevron="end"
-                  title="More options"
-                  onMouseDown={(e) => e.preventDefault()}
-                  onClick={() => scrollChips(1)}
-                  className={cn(CHEVRON, 'right-0')}
-                >
-                  <ChevronRight className="h-3.5 w-3.5" aria-hidden />
-                </button>
-              )}
-            </div>
-            <div ref={toolsRef} data-composer-tools className="flex shrink-0 items-center gap-1.5">
-              {calm && micTools}
+            <div data-composer-tools className="flex shrink-0 items-center gap-1">
+              {calm && mic}
               <button
                 ref={plusRef}
                 type="button"
-                onClick={() => (attachSheet ? setAttachOpen((o) => !o) : fileInputRef.current?.click())}
+                onClick={() => setAttachOpen((o) => !o)}
                 disabled={!ready}
-                // Research lives in this menu on a narrow composer, Format and Style on a short phone: the name says so,
-                // or nothing on the toolbar would.
-                aria-label={plusName(fit, calm)}
-                aria-haspopup={attachSheet ? 'menu' : undefined}
-                aria-expanded={attachSheet ? attachOpen : undefined}
-                title={
-                  fit.researchInMenu || fit.optionsInMenu || calm
-                    ? plusTitle(fit, calm)
-                    : attachSheet
-                      ? 'Attach an image or script'
-                      : 'Add character photos, style references or a script (.txt, .md)'
-                }
-                className={`${iconBtn} ${CONTROL_BTN} ${MUTED} hover:text-[var(--ds-ink)] disabled:opacity-40`}
+                aria-label={plusName(calm)}
+                aria-haspopup="menu"
+                aria-expanded={attachOpen}
+                title={plusName(calm)}
+                className={cn(roundBtn, MUTED, 'hover:bg-[var(--ds-hover)] hover:text-[var(--ds-ink)]')}
               >
-                <Plus className="h-4 w-4" />
+                <Plus className={calm ? 'h-[22px] w-[22px]' : 'h-5 w-5'} aria-hidden />
               </button>
-              {!fit.researchInMenu && (
+              {!calm && mic}
+            </div>
+            {/* Never shrinks: Send is always whole on screen, and the quality chip's words give way first. */}
+            <div data-composer-actions className="ml-auto flex min-w-0 max-w-full items-center gap-1.5">
+              {qualityChip && doc && (
                 <button
-                  ref={researchRef}
+                  ref={qualityRef}
                   type="button"
-                  disabled={!ready}
-                  aria-label="Research for your comic"
-                  aria-expanded={researchOpen}
-                  title="Find sources and images for your comic"
-                  onClick={() => setResearchOpen((open) => !open)}
-                  className={`${iconBtn} ${CONTROL_BTN} ${MUTED} hover:text-[var(--ds-ink)] disabled:opacity-40`}
+                  data-action="quality"
+                  aria-haspopup="dialog"
+                  aria-expanded={panel === 'quality'}
+                  // Tight: the model's name lives in the title and the sheet (a tier and a model, never a price).
+                  title={chipModel ? `Quality and price per page · ${tierLabel} · ${chipModel}${lock ? ', locked for this comic' : ''}` : 'Quality and price per page'}
+                  onClick={() => setPanel((p) => (p === 'quality' ? null : 'quality'))}
+                  className={cn(
+                    'inline-flex h-9 min-w-0 items-center gap-1.5 rounded-full px-2.5 text-[12.5px] font-medium coarse:h-11 coarse:text-[13px]',
+                    TRANSITION,
+                    FOCUS_RING_FLUSH,
+                    panel === 'quality' ? 'bg-[var(--ds-hover)] text-[var(--ds-ink)]' : 'text-[var(--ds-muted)] hover:bg-[var(--ds-hover)] hover:text-[var(--ds-ink)]'
+                  )}
                 >
-                  <Search className="h-4 w-4" aria-hidden />
+                  <span className="sr-only">Quality: </span>
+                  {lock && <Lock className="h-3 w-3 shrink-0" aria-hidden data-testid="composer-quality-lock" />}
+                  <span className="min-w-0 truncate">{roomy && chipModel ? `${tierLabel} · ${chipModel}` : tierLabel}</span>
+                  {lock && <span className="sr-only">, locked for this comic</span>}
+                  <ChevronDown className="h-3 w-3 shrink-0" aria-hidden />
                 </button>
               )}
-              {!calm && micTools}
-            </div>
-            {/* Stop / Queue / Send: one group that never shrinks and never sits inside the chips' scroller, so it is
-                always whole on screen (it wraps under the tools before anything would clip it). */}
-            <div ref={actionsRef} data-composer-actions className="ml-auto flex shrink-0 items-center gap-1.5">
               {stopDrawing && (
                 <button
                   type="button"
@@ -2419,10 +2186,7 @@ export const StudioComposer: React.FC<StudioComposerProps> = ({ studio, apiRef, 
                   disabled={cancelling}
                   aria-label={cancelling ? 'Stopping' : 'Stop drawing'}
                   title={cancelling ? 'Stopping…' : 'Stop drawing (images already drawing finish and are kept)'}
-                  className={cx(
-                    `inline-flex h-9 min-w-9 shrink-0 items-center justify-center gap-1.5 rounded-full border border-[var(--ds-hairline)] text-[12px] font-medium text-[var(--ds-ink)] ${TRANSITION} hover:bg-[var(--ds-hover)] disabled:opacity-50 coarse:h-11 coarse:min-w-11`,
-                    roomy ? 'px-3' : 'px-0'
-                  )}
+                  className={cn(roundBtn, 'border border-[var(--ds-hairline)] text-[12.5px] font-medium text-[var(--ds-ink)] hover:bg-[var(--ds-hover)]', roomy && 'px-3')}
                 >
                   <Square className="h-3 w-3 shrink-0 fill-current" aria-hidden />
                   {roomy && <span className="whitespace-nowrap">{cancelling ? 'Stopping…' : 'Stop drawing'}</span>}
@@ -2437,11 +2201,7 @@ export const StudioComposer: React.FC<StudioComposerProps> = ({ studio, apiRef, 
                       disabled={cancelling}
                       aria-label={cancelling ? 'Stopping' : 'Stop'}
                       title={cancelling ? 'Stopping…' : 'Stop the director (your queued notes wait)'}
-                      className={cn(
-                        'grid h-9 w-9 shrink-0 place-items-center rounded-full border border-[var(--ds-control-border)] text-[var(--ds-ink)] hover:bg-[var(--ds-hover)] disabled:opacity-50 coarse:h-11 coarse:w-11',
-                        TRANSITION,
-                        FOCUS_RING
-                      )}
+                      className={cn(roundBtn, 'border border-[var(--ds-control-border)] text-[var(--ds-ink)] hover:bg-[var(--ds-hover)]')}
                     >
                       <Square className="h-3 w-3 fill-current" aria-hidden />
                     </button>
@@ -2453,10 +2213,9 @@ export const StudioComposer: React.FC<StudioComposerProps> = ({ studio, apiRef, 
                     aria-label="Queue"
                     title={uploadsBusy ? 'Waiting for your photos to finish uploading' : 'Adds to Up next. The director reads it when it finishes this step'}
                     className={cn(
-                      'inline-flex h-9 min-w-9 shrink-0 items-center justify-center gap-1.5 rounded-full bg-[var(--ds-ink)] text-[13px] font-medium text-[var(--ds-canvas)] hover:opacity-85 disabled:bg-[var(--ds-well-strong)] disabled:text-[var(--ds-muted)] coarse:h-11 coarse:min-w-11',
-                      roomy ? 'px-3.5' : 'px-0',
-                      TRANSITION,
-                      FOCUS_RING,
+                      roundBtn,
+                      'bg-[var(--ds-ink)] text-[13px] font-medium text-[var(--ds-canvas)] hover:opacity-85 disabled:bg-[var(--ds-well-strong)] disabled:text-[var(--ds-muted)] disabled:opacity-100',
+                      roomy && 'px-3.5',
                       PRESS
                     )}
                   >
@@ -2471,7 +2230,7 @@ export const StudioComposer: React.FC<StudioComposerProps> = ({ studio, apiRef, 
                   disabled={cancelling}
                   aria-label={cancelling ? 'Stopping' : 'Stop'}
                   title={cancelling ? 'Stopping…' : 'Stop the director'}
-                  className={`grid h-9 w-9 shrink-0 place-items-center rounded-full bg-[var(--ds-ink)] text-[var(--ds-canvas)] ${TRANSITION} hover:opacity-85 disabled:opacity-50 coarse:h-11 coarse:w-11`}
+                  className={cn(roundBtn, 'bg-[var(--ds-ink)] text-[var(--ds-canvas)] hover:opacity-85')}
                 >
                   <Square className="h-3.5 w-3.5 fill-current" />
                 </button>
@@ -2482,9 +2241,13 @@ export const StudioComposer: React.FC<StudioComposerProps> = ({ studio, apiRef, 
                   disabled={!canSend}
                   aria-label="Send"
                   title={uploadsBusy ? 'Waiting for your photos to finish uploading' : coarse ? 'Send' : 'Send (Enter)'}
-                  className={`press grid h-9 w-9 shrink-0 place-items-center rounded-full bg-[var(--ds-accent-fill)] text-[var(--ds-on-accent)] ${TRANSITION} hover:bg-[var(--ds-accent-fill-hover)] disabled:bg-[var(--ds-well-strong)] disabled:text-[var(--ds-muted)] coarse:h-11 coarse:w-11`}
+                  className={cn(
+                    roundBtn,
+                    'bg-[var(--ds-accent-fill)] text-[var(--ds-on-accent)] hover:bg-[var(--ds-accent-fill-hover)] disabled:bg-[var(--ds-well-strong)] disabled:text-[var(--ds-muted)] disabled:opacity-100',
+                    PRESS
+                  )}
                 >
-                  <ArrowUp className="h-4 w-4" />
+                  <ArrowUp className={calm ? 'h-5 w-5' : 'h-[18px] w-[18px]'} aria-hidden />
                 </button>
               )}
             </div>

@@ -7,17 +7,34 @@ import { PLAN_WRITER_PASSES, planUsd } from '../../../shared/comic/priceBook';
 import { goldenBook } from '../../../shared/comic/handmade/__fixtures__/synthStory';
 import { OPEN_HANDMADE_EVENT } from '../handmade/openBench';
 import { makeFakeStudio, makeSampleDoc, resetUsageStatus, showUsagePrices } from './testing/fixtures';
-import { DirectorDraftControl } from './DirectorDraftControl';
+import { DirectorDraftControl, DraftingSheet, draftingMode, draftingOffered } from './DirectorDraftControl';
 
 const empty = () => createEmptyDoc('project-17', 'The Moon Ferry', 10);
-const open = () => fireEvent.click(screen.getByRole('button', { name: /^Drafting ·\s*(Hands-on|Director-led)$/ }));
+/** Director-led: the row at the top of the conversation opens the sheet. */
+const open = () => fireEvent.click(screen.getByRole('button', { name: /^Drafting ·\s*Director-led$/ }));
+/** Hands-on: the composer's + menu opens it ("Drafting"); here the sheet is rendered as that row leaves it. */
+const renderSheet = (studio: ReturnType<typeof makeFakeStudio>, words: string) =>
+  render(<DraftingSheet studio={studio} readComposerDraft={() => words} open onClose={() => undefined} anchorRef={{ current: null }} />);
 
 describe('project Director drafting control', () => {
+  it('a hands-on comic keeps the conversation’s room: no row at all, and + offers Drafting only while there is no plan', () => {
+    for (const doc of [empty(), { ...empty(), directorDraft: { status: 'hands_on' as const, idea: 'Quiet harbor.' } }]) {
+      const { container, unmount } = render(<DirectorDraftControl studio={makeFakeStudio({ doc })} readComposerDraft={() => ''} />);
+      expect(container).toBeEmptyDOMElement();
+      expect(draftingMode(doc)).toBe('Hands-on');
+      expect(draftingOffered(doc)).toBe(true);
+      unmount();
+    }
+    expect(draftingOffered(makeSampleDoc())).toBe(false);
+    const led = makeSampleDoc({ directorDraft: { status: 'review', idea: 'Existing plan' } });
+    expect(draftingMode(led)).toBe('Director-led');
+    expect(draftingOffered(led)).toBe(true);
+  });
+
   it('reuses the composed idea, charges only on the explicit action, and sends the displayed revision', async () => {
     const doc = { ...empty(), rev: 7 };
     const studio = makeFakeStudio({ doc });
-    render(<DirectorDraftControl studio={studio} readComposerDraft={() => 'A ferryman finds a second moon.'} />);
-    open();
+    renderSheet(studio, 'A ferryman finds a second moon.');
     expect(screen.getByLabelText('Idea for the Director')).toHaveValue('A ferryman finds a second moon.');
     expect(studio.send).not.toHaveBeenCalled();
     expect(studio.act).not.toHaveBeenCalled();
@@ -30,8 +47,7 @@ describe('project Director drafting control', () => {
   it('on a hands-on comic, Draft page plan is the creator handing it back: it confirms the switch', async () => {
     const doc = { ...empty(), rev: 3, directorDraft: { status: 'hands_on' as const, idea: 'Quiet harbor.' } };
     const studio = makeFakeStudio({ doc });
-    render(<DirectorDraftControl studio={studio} readComposerDraft={() => ''} />);
-    open();
+    renderSheet(studio, '');
     fireEvent.click(screen.getByRole('button', { name: 'Draft page plan' }));
     await waitFor(() => expect(studio.act).toHaveBeenCalledWith({ type: 'start_director_draft', idea: 'Quiet harbor.', expectedRev: 3, confirmSwitch: true }));
   });
@@ -42,8 +58,7 @@ describe('project Director drafting control', () => {
     const studio = makeFakeStudio({ doc });
     const opened = vi.fn();
     window.addEventListener(OPEN_HANDMADE_EVENT, opened);
-    render(<DirectorDraftControl studio={studio} readComposerDraft={() => 'A dragon who is afraid of the dark.'} />);
-    open();
+    renderSheet(studio, 'A dragon who is afraid of the dark.');
     expect(screen.queryByLabelText('Idea for the Director')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Draft page plan' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Open the Book bench' }));
@@ -54,8 +69,7 @@ describe('project Director drafting control', () => {
 
   it('never offers Draft page plan over a plan whose pages were all deleted (the server would refuse it)', () => {
     const doc = { ...empty(), planStatus: 'draft' as const, directorDraft: { status: 'hands_on' as const, idea: 'Quiet harbor.' } };
-    render(<DirectorDraftControl studio={makeFakeStudio({ doc })} readComposerDraft={() => ''} />);
-    open();
+    renderSheet(makeFakeStudio({ doc }), '');
     expect(screen.queryByRole('button', { name: 'Draft page plan' })).toBeNull();
     expect(screen.getByText(/page plan has no pages left/)).toBeTruthy();
   });
@@ -89,9 +103,10 @@ describe('project Director drafting control', () => {
     doc.pages = [doc.pages[0]];
     const studio = makeFakeStudio({ doc });
     render(<DirectorDraftControl studio={studio} readComposerDraft={() => ''} />);
-    expect(screen.getByLabelText('See the Director’s choices')).toHaveTextContent('Noir ink');
     fireEvent.click(screen.getByRole('button', { name: 'Read comic' }));
     expect(studio.runClientAction).toHaveBeenCalledWith({ type: 'open_reader', immersive: true });
+    open();
+    expect(screen.getByLabelText('See the Director’s choices')).toHaveTextContent('Noir ink');
     expect(studio.act).not.toHaveBeenCalled();
   });
 
@@ -107,8 +122,7 @@ describe('project Director drafting control', () => {
   it('retains an edited brief when another tab changes the comic and refreshes before retry', async () => {
     const studio = makeFakeStudio({ doc: { ...empty(), rev: 2 } });
     studio.act.mockResolvedValue({ ok: false, gated: false, aborted: false, error: 'This comic changed.' });
-    render(<DirectorDraftControl studio={studio} readComposerDraft={() => 'A first idea.'} />);
-    open();
+    renderSheet(studio, 'A first idea.');
     fireEvent.change(screen.getByLabelText('Idea for the Director'), { target: { value: 'Keep my revision.' } });
     fireEvent.click(screen.getByRole('button', { name: 'Draft page plan' }));
     await waitFor(() => expect(studio.refresh).toHaveBeenCalledTimes(1));
@@ -149,8 +163,7 @@ describe('Draft page plan states what planning uses', () => {
 
   it('own key: the price for the pages this idea plans and its repair bound, following a stated length', () => {
     const studio = makeFakeStudio({ doc: tenPages(), byok: true, caps: { ...DEFAULT_CAPS, byok: true } });
-    render(<DirectorDraftControl studio={studio} readComposerDraft={() => 'A ferryman finds a second moon.'} />);
-    open();
+    renderSheet(studio, 'A ferryman finds a second moon.');
     expect(costLine()).toHaveTextContent(ownKeyLine(10));
     fireEvent.change(screen.getByLabelText('Idea for the Director'), { target: { value: 'A 4 page comic: a ferryman finds a second moon.' } });
     expect(costLine()).toHaveTextContent(ownKeyLine(4));
@@ -163,8 +176,7 @@ describe('Draft page plan states what planning uses', () => {
   it('governed: a share of the usage, never dollars', () => {
     showUsagePrices(1);
     const studio = makeFakeStudio({ doc: tenPages(), byok: false });
-    const { container } = render(<DirectorDraftControl studio={studio} readComposerDraft={() => 'A ferryman finds a second moon.'} />);
-    open();
+    const { container } = renderSheet(studio, 'A ferryman finds a second moon.');
     expect(costLine()).toHaveTextContent(/^Planning 10 pages uses (?:about|less than) [\d.]+% of your usage(?:, up to [\d.]+% if the plan needs a repair)?\.$/);
     expect(document.body.textContent).not.toMatch(/\$|¢/);
     expect(container.textContent).not.toMatch(/\$/);

@@ -20,7 +20,7 @@ const mic = vi.hoisted(() => ({
 vi.mock('../../hooks/useDictation', () => ({ voiceInputSupported: () => mic.supported }));
 vi.mock('./DictationButton', () => ({
   DictationButton: (props: { controlRef?: React.MutableRefObject<DictationControl | null>; onStart?: () => void; onFinal: (t: string) => void }) => {
-    if (props.controlRef) props.controlRef.current = { start: mic.start };
+    if (props.controlRef) props.controlRef.current = { start: mic.start, openSettings: () => undefined };
     mic.onStart = props.onStart;
     mic.onFinal = props.onFinal;
     return <button type="button">Start voice dictation</button>;

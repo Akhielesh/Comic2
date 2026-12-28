@@ -9,7 +9,7 @@
 //
 // Composer (fx-composer), `@composer`: idle, queued, the error banner and the phone "Ask the Director" sheet (opened from the
 // Director Dock since dr-dock) with `clip`
-// added, every composer control whole on screen (44 px on touch), and a mouse wheel reaching every option chip — on the
+// added, every composer control whole on screen (44 px on touch), and the comic's options one tap away in + — on the
 // smoke viewports and smoke-320x568 (devices.ts smokeTags).
 //
 // App scenes (DS-1b; master plan §1.4), `@app`: every scene in qa/app/scenes, discovered at RUNTIME from the
@@ -45,7 +45,6 @@ import { setSafeAreas } from './helpers/safeArea';
 import { closeKeyboard, openKeyboard } from './helpers/keyboard';
 import type { CheckId } from './helpers/allowlist';
 import { markConversationScroller, openComposerOptions, openMoreMenu, openQuality, openSettings, openSpend, closeTopLayer, scrollEditorTools } from './helpers/scenes';
-import { SHORT_PHONE_PX } from '../../components/comicstudio/conversation/composerFit';
 
 const SMOKE_CHECKS: CheckId[] = [
   'overflow',
@@ -290,26 +289,19 @@ test.describe('layout smoke @smoke', () => {
 // smoke-320x568 (devices.ts smokeTags), with `clip` on top of the smoke checks: before fx-composer, Queue was cut 5 px
 // at 320 and the sheet's Send in half. On top of the page checks, every tool and action button must be whole inside the
 // composer box and the viewport, and on touch at least 44 px. The 45 % message-list floor (`phone-content`, phones
-// only) holds in every state too: the chips' own row costs about 50 px, which the stacked composer's tighter padding
-// and the one-line banner on touch give back at 360 × 740 (idle, queued); under 740 px tall (composerFit.ts
-// SHORT_PHONE_PX) Format and Style are rows of + instead, so at 320 × 568 idle keeps 47 % (45 % at production). What
-// stays under the floor is named in allowlist.json with its numbers, each above where production left it: the error
-// state at 360 (39 % before), and queued and error at 320 × 568 (36 % and 18 % before).
+// only) holds in every state too: the composer is one row at every width, with everything but the mic and Send in +.
+// What stays under the floor is named in allowlist.json with its numbers.
 
 const COMPOSER_CHECKS: CheckId[] = ['overflow', 'offscreen', 'clip', 'popover', 'spill', 'collision', 'input-clip', 'textarea-clip', 'phone-content', 'landmarks'];
 /** The banner's detail opened on purpose: the person chose to read it, so the list may give it room. */
 const DETAIL_CHECKS: CheckId[] = COMPOSER_CHECKS.filter((c) => c !== 'phone-content');
-/** The shared dictation split is allowlisted for its size on touch (allowlist.json composer-dictation-split). */
-const DICTATION_LABEL = /^(Start voice dictation|Stop voice dictation|Stop dictation|Dictation settings)$/;
-
 /** The composer's controls that are cut (by its box or the viewport) or, on touch, under 44 px. */
 const composerProblems = (page: Page, scope: string, coarse: boolean): Promise<string[]> =>
   page.evaluate(
-    ({ scope, coarse, dictation }) => {
+    ({ scope, coarse }) => {
       const out: string[] = [];
       const vw = document.documentElement.clientWidth;
       const vh = window.innerHeight;
-      const dictationRe = new RegExp(dictation);
       const nameOf = (el: Element) => el.getAttribute('aria-label') || (el.textContent || '').trim().slice(0, 30);
       for (const root of Array.from(document.querySelectorAll<HTMLElement>(scope))) {
         const box = root.querySelector<HTMLElement>('[data-composer-box]');
@@ -323,18 +315,15 @@ const composerProblems = (page: Page, scope: string, coarse: boolean): Promise<s
           if (r.left < b.left - 0.5 || r.right > b.right + 0.5 || r.left < -0.5 || r.right > vw + 0.5 || r.bottom > vh + 0.5) {
             out.push(`${nameOf(el)} cut: x ${Math.round(r.left)}–${Math.round(r.right)} in a box at ${Math.round(b.left)}–${Math.round(b.right)} (viewport ${vw}×${vh})`);
           }
-          if (coarse && !dictationRe.test(el.getAttribute('aria-label') || '') && (r.width < 43.5 || r.height < 43.5)) out.push(`${nameOf(el)} is ${Math.round(r.width)}×${Math.round(r.height)} on touch`);
+          if (coarse && (r.width < 43.5 || r.height < 43.5)) out.push(`${nameOf(el)} is ${Math.round(r.width)}×${Math.round(r.height)} on touch`);
         }
-        if (coarse) {
-          for (const chip of Array.from(root.querySelectorAll<HTMLElement>('[role="toolbar"][aria-label="Comic options"] > button'))) {
-            const r = chip.getBoundingClientRect();
-            if (r.width && r.height < 43.5) out.push(`chip ${nameOf(chip)} is ${Math.round(r.height)} px tall on touch`);
-          }
-        }
+        // One row of tools: + , the mic and Send share a line (Stop and Queue may wrap whole on the narrowest phone).
+        const tools = root.querySelector<HTMLElement>('[data-composer-tools]')?.getBoundingClientRect();
+        if (tools && tools.height > 60) out.push(`the tools take ${Math.round(tools.height)} px: more than one row`);
       }
       return out;
     },
-    { scope, coarse, dictation: DICTATION_LABEL.source }
+    { scope, coarse }
   );
 
 test.describe('composer fits @smoke @composer', () => {
@@ -371,23 +360,31 @@ test.describe('composer fits @smoke @composer', () => {
     });
   }
 
-  // A short phone in portrait never gives the chips a row of their own: Format and Style are rows of + ("Comic
-  // options"), + says so, and each still opens its sheet.
-  test('Format and Style live in + on a short phone', async ({ qa, page, device }) => {
-    const vp = page.viewportSize();
-    test.skip(device.kind !== 'phone' || !vp || vp.height >= SHORT_PHONE_PX || vp.width > vp.height, 'phones in portrait under 740 px tall');
+  // Everything about the comic is one tap away in + ("Comic options"), at every size, and each row opens its sheet whole:
+  // a sheet anchored to the small round + once shrank to its width (PopSheet STRETCH_MIN_PX).
+  test('Format, Art style and Research open whole from +', async ({ qa, page, device }) => {
     await qa.open({ surface: 'studio', fixture: 'heist-12p' });
     await qa.toChat();
     const composer = page.locator('[data-composer="docked"]');
-    await expect(composer.locator('[data-composer-chips]'), 'the chips have no row of their own').toHaveAttribute('data-composer-chips', 'menu');
-    await composer.getByRole('button', { name: /, or change format and style$/ }).click();
-    const options = page.getByRole('group', { name: 'Comic options' });
-    const format = options.getByRole('menuitem', { name: /^Format/ });
-    await expect(format, '+ holds Format').toBeVisible();
-    await expect(options.getByRole('menuitem', { name: /^Art style/ }), '+ holds Art style').toBeVisible();
-    await qa.check('studio', 'composer-options-menu', { checks: DETAIL_CHECKS });
-    await format.click();
-    await expect(page.getByRole('dialog', { name: 'Format' }), 'Format opens its sheet from +').toBeVisible();
+    const plus = composer.getByRole('button', { name: /^Add images/ });
+    for (const [row, sheetName] of [
+      ['Format', 'Format'],
+      ['Art style', 'Style'],
+      ['Research for your comic', 'Research for your comic']
+    ]) {
+      await plus.click();
+      const item = page.getByRole('menuitem', { name: new RegExp(`^${row}`) });
+      await expect(item, `+ holds ${row}`).toBeVisible();
+      if (row === 'Format') await qa.check('studio', 'composer-options-menu', { checks: DETAIL_CHECKS });
+      await item.click();
+      const sheet = page.getByRole('dialog', { name: sheetName });
+      await expect(sheet, `${row} opens from +`).toBeVisible();
+      await qa.settle(300);
+      const box = (await sheet.boundingBox())!;
+      expect(box.width, `${row} on ${device.name} is a sheet, never a sliver over its button`).toBeGreaterThanOrEqual(240);
+      await closeTopLayer(page);
+      await qa.settle(200);
+    }
   });
 
   test('the Ask the Director sheet (phones)', async ({ qa, page, device }) => {
@@ -490,40 +487,6 @@ test.describe('composer fits @smoke @composer', () => {
     qa.testInfo.annotations.push({ type: 'starters-grid', description: JSON.stringify(grid) });
     expect(grid.containerType, 'the empty state is the size container').toBe('inline-size');
     expect(grid.columns, `${grid.container} px column`).toBe(grid.container >= 352 ? 2 : 1);
-  });
-
-  test('a mouse reaches every option chip', async ({ qa, page, device }) => {
-    test.skip(device.coarse, 'touch swipes the chips; this is the mouse’s path');
-    // The stress fixture's style name is the longest the chip shows.
-    await qa.open({ surface: 'studio', fixture: 'stress' });
-    const strip = page.locator('[data-composer="docked"]').getByRole('toolbar', { name: 'Comic options' });
-    await expect(strip).toBeVisible();
-    const hiddenChips = () =>
-      strip.evaluate((el) => {
-        const s = el.getBoundingClientRect();
-        return Array.from(el.children)
-          .filter((c) => (c as HTMLElement).getClientRects().length > 0)
-          .filter((c) => {
-            const r = c.getBoundingClientRect();
-            return r.left < s.left - 1 || r.right > s.right + 1;
-          })
-          .map((c) => c.getAttribute('aria-label') || c.textContent || '');
-      });
-    const before = await hiddenChips();
-    qa.testInfo.annotations.push({ type: 'composer-chips', description: `${before.length} chip(s) past the strip's edge on ${qa.testInfo.project.name}` });
-    if (!before.length) return; // every chip is in view: nothing to reach
-    // Clipped: the end chevron is there for the mouse, and a plain vertical wheel over the strip brings the rest in.
-    await expect(page.locator('[data-chips-chevron="end"]')).toBeVisible();
-    const box = (await strip.boundingBox())!;
-    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-    await page.mouse.wheel(0, 1200);
-    await qa.settle(300);
-    const last = await strip.evaluate((el) => {
-      const s = el.getBoundingClientRect();
-      const r = (Array.from(el.children).filter((c) => (c as HTMLElement).getClientRects().length > 0).pop() as HTMLElement).getBoundingClientRect();
-      return { right: r.right, edge: s.right };
-    });
-    expect(last.right, 'the wheel scrolled the last chip into view').toBeLessThanOrEqual(last.edge + 1);
   });
 });
 
