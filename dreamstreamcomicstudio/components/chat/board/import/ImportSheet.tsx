@@ -321,7 +321,7 @@ const CheckStep: React.FC<{ source: Source; wanted?: DatasetKind; boardId: strin
             </ul>
           </Fold>
         )}
-        {result.skipped.length > 0 && askAi}
+        {(result.skipped.length > 0 || result.format === 'list') && askAi}
       </div>
       <Foot sent={sent}>
         <div className="ml-auto flex min-w-0 items-center gap-3">

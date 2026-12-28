@@ -22,12 +22,12 @@ describe('the AI read', () => {
   });
 
   it('leaves a row unticked and marked when a value is not in the text', () => {
-    const source = 'We fly out on January 9 at 8:35 am with TP 202 to Lisbon, code K3J-H7Q. Dinner at Zé da Mouraria on the 10th of January.';
+    const source = 'Our flight is TP 202 to Lisbon, it leaves January 9 at 8:35 am, code K3J-H7Q. Dinner at Zé da Mouraria on the 10th of January.';
     const result = fromAiRead({ kind: 'trip', stops: [
-      { date: '2027-01-09', time: '08:35', title: 'TP 202 to Lisbon', code: 'K3JH7Q' },
+      { date: '2027-01-09', time: '08:35', title: 'Flight TP 202 to Lisbon', code: 'K3JH7Q' },
       { date: '2027-01-10', time: '20:00', title: 'Dinner at Ze da Mouraria' }
     ] }, source, ctx);
-    expect(result.rows.map((r) => [r.cells[1], !!r.check, !!r.off])).toEqual([['TP 202 to Lisbon', false, false], ['Dinner at Ze da Mouraria', true, true]]);
+    expect(result.rows.map((r) => [r.cells[1], !!r.check, !!r.off])).toEqual([['Flight TP 202 to Lisbon', false, false], ['Dinner at Ze da Mouraria', true, true]]);
     const added = result.apply(blankData('trip')).data as TripData;
     expect(added.stops[0]).toMatchObject({ kind: 'flight', ref: 'K3JH7Q' });
     expect(added.stops[1]).not.toHaveProperty('check');
