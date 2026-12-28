@@ -15,7 +15,7 @@ public enum NarrationLineKind: String, Equatable, Sendable, CaseIterable {
 }
 
 /// Where a line's panel is on the page's artwork, as fractions of its width and height from the top left.
-public struct NarrationPlace: Equatable, Sendable {
+public struct NarrationPlace: Hashable, Sendable {
     public let x: Double
     public let y: Double
     public let width: Double
@@ -38,7 +38,7 @@ public struct NarrationPlace: Equatable, Sendable {
 }
 
 /// One spoken line of the book.
-public struct NarrationLine: Equatable, Sendable, Identifiable {
+public struct NarrationLine: Hashable, Sendable, Identifiable {
     /// The same for the same line in every edition, and unique in the book.
     public let id: String
     /// The position of the line's page in the script's pages.
