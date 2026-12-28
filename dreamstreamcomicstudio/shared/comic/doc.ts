@@ -2200,6 +2200,8 @@ export interface LayoutSnapshot {
    * layout's frames under another layout's name.
    */
   frames?: (Box | null)[];
+  /** Each panel's place in the drawing order (null: none of its own), only when some panel had one. */
+  z?: (number | null)[];
 }
 
 /** The layout tools' card (set_page_layout, shuffle_layout, arrange_book, set_page_design): before/after mini pages and one Undo. */

@@ -34,7 +34,8 @@ export const snapshotOf = (page: Page): LayoutSnapshot => ({
   layout: page.layout,
   sizes: page.panels.map((p) => p.size),
   ...(page.composition ? { composition: { ...page.composition, ...(page.composition.params ? { params: { ...page.composition.params } } : {}) } } : {}),
-  ...(page.panels.some((p) => !!p.frame?.box) ? { frames: page.panels.map((p) => (p.frame?.box ? { ...p.frame.box } : null)) } : {})
+  ...(page.panels.some((p) => !!p.frame?.box) ? { frames: page.panels.map((p) => (p.frame?.box ? { ...p.frame.box } : null)) } : {}),
+  ...(page.panels.some((p) => p.frame?.z !== undefined) ? { z: page.panels.map((p) => p.frame?.z ?? null) } : {})
 });
 
 /** A beat named in words ("action", "a quiet moment") or as the enum. */
@@ -160,6 +161,7 @@ export function undoLayoutChange(card: LayoutChangeCard): DocOp[] {
   const ops: DocOp[] = card.changes.map((c) => {
     const restore: NonNullable<CompositionOp['restore']> = { layout: c.before.layout, sizes: [...c.before.sizes] };
     if (c.before.frames || c.after.frames) restore.frames = c.before.frames ? c.before.frames.map((b) => (b ? { ...b } : null)) : c.before.sizes.map(() => null);
+    if (restore.frames && (c.before.z || c.after.z)) restore.z = c.before.z ? [...c.before.z] : c.before.sizes.map(() => null);
     return { op: 'page_composition', pageId: c.pageId, composition: c.before.composition ?? null, restore };
   });
   if (card.family) {

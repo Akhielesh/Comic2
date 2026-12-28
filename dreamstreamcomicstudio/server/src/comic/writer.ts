@@ -410,6 +410,7 @@ export const COMPOSED_PLAN_SCHEMA = obj({
       summary: str,
       beat: { type: 'string', enum: LAYOUT_BEATS },
       composition: str,
+      star: planPageProps.n,
       turnHook: str,
       panels: planPageProps.panels
     })

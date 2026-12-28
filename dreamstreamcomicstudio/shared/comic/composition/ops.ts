@@ -10,12 +10,15 @@
 // page's panel count is a re-crop: only the frames and the composition change; the sentence, the sizes, the cuts and
 // the drawing stay (free, never out of date: frames are not hashed).
 
-import { artModeOf, CUSTOM_COMPOSITION, normalizePageComposition, type Box, type CellEdge, type CellShape, type ComicDoc, type Page, type PageComposition, type PanelSize } from '../doc.js';
+import { artModeOf, CUSTOM_COMPOSITION, normalizePageComposition, type Box, type CellEdge, type CellShape, type ComicDoc, type Page, type PageComposition, type PanelFrame, type PanelSize } from '../doc.js';
 import type { DocOp } from '../ops.js';
 import { aspectValue } from './family.js';
 import { compositionById, drawableFor, isCellsEntry, suitsAspect, suitsKind, type CompositionEntry } from './catalog.js';
 import { cellsBook } from './cells.js';
 import { compositionBoxes, compositionCells, layoutFor } from './solve.js';
+
+/** Each panel's place in the drawing order; null: reading order. */
+type Order = readonly (number | null | undefined)[];
 
 export type CompositionOp = {
   op: 'page_composition';
@@ -24,9 +27,9 @@ export type CompositionOp = {
   composition: PageComposition | null;
   /**
    * The exact sentence and sizes to put back (an inverse); absent: solved from the catalog. LAY-2: `frames` puts each
-   * panel's frame box back (null: the panel had no frame).
+   * panel's frame box back (null: the panel had no frame) and `z` its place in the drawing order (null: none of its own).
    */
-  restore?: { layout: string; sizes: PanelSize[]; frames?: (Box | null)[] };
+  restore?: { layout: string; sizes: PanelSize[]; frames?: (Box | null)[]; z?: (number | null)[] };
   /**
    * LAY-3 (a hand edit): set the composition only; the sentence, sizes and frames stay as they are (the edit's own
    * page_frames op shapes them). Always the person's; the inverse is the restore form above.
@@ -71,7 +74,7 @@ export const plannedCellsFor = (
   page: Pick<Page, 'panels'>,
   entry: CompositionEntry,
   params?: PageComposition['params']
-): { boxes: Box[]; shapes?: Record<string, CellShape>; edges?: Record<string, CellEdge>; shadow?: PageComposition['shadow'] } | null => {
+): { boxes: Box[]; shapes?: Record<string, CellShape>; edges?: Record<string, CellEdge>; shadow?: PageComposition['shadow']; z?: (number | null)[] } | null => {
   if (!isCellsEntry(entry) || entry.panels !== page.panels.length) return null;
   const { boxes, shapes, edges } = compositionCells(entry, { rtl: doc.format?.readingDirection === 'rtl', kind: doc.format?.kind, aspect: aspectValue(doc.format?.pageAspect), params });
   const out: ReturnType<typeof plannedCellsFor> = { boxes };
@@ -84,6 +87,7 @@ export const plannedCellsFor = (
   if (Object.keys(s).length) out!.shapes = s;
   if (Object.keys(e).length) out!.edges = e;
   if (entry.shadow) out!.shadow = { ...entry.shadow };
+  if (entry.z?.some((v) => v !== undefined)) out!.z = page.panels.map((_, i) => entry.z?.[i] ?? null);
   return out;
 };
 
@@ -100,8 +104,17 @@ const withPage = (doc: ComicDoc, pageId: string, fn: (p: Page) => Page): ComicDo
 const usableBox = (b: unknown): b is Box =>
   !!b && typeof b === 'object' && [(b as Box).x, (b as Box).y, (b as Box).w, (b as Box).h].every((v) => typeof v === 'number' && Number.isFinite(v) && v >= -0.01 && v <= 1.01) && (b as Box).w > 0 && (b as Box).h > 0;
 
-/** Each panel's frame box set (a frame made when it had none) or, for null, its frame removed. */
-const withFrameBoxes = (page: Page, boxes: readonly (Box | null)[]): Page => ({
+/** A panel's frame on a planned box, drawn in the plan's order (a hand-set order belongs to the layout it replaces). */
+export const plannedFrame = (frame: PanelFrame | undefined, box: Box, z?: number | null): PanelFrame => {
+  const next: PanelFrame = { ...frame, box: { ...box } };
+  if (typeof z === 'number') next.z = z;
+  else delete next.z;
+  return next;
+};
+
+/** Each panel's frame box set (a frame made when it had none) or, for null, its frame removed. `z` absent: the drawing
+ *  order stays (an Undo from an older tab names boxes only). */
+const withFrameBoxes = (page: Page, boxes: readonly (Box | null)[], z?: Order): Page => ({
   ...page,
   panels: page.panels.map((panel, i) => {
     const box = boxes[i];
@@ -110,7 +123,7 @@ const withFrameBoxes = (page: Page, boxes: readonly (Box | null)[]): Page => ({
       const { frame: _gone, ...rest } = panel;
       return rest as typeof panel;
     }
-    return { ...panel, frame: { ...(panel.frame ?? {}), box: { ...box } } };
+    return { ...panel, frame: plannedFrame(panel.frame, box, z ? z[i] : panel.frame?.z) };
   })
 });
 
@@ -131,6 +144,7 @@ export const applyCompositionOp = (doc: ComicDoc, op: CompositionOp): ComicDoc =
   let layout = page.layout;
   let sizes: PanelSize[] | undefined;
   let frames: (Box | null)[] | undefined;
+  let order: Order | undefined;
   if (op.restore) {
     if (typeof op.restore.layout !== 'string') return doc;
     layout = op.restore.layout;
@@ -138,6 +152,8 @@ export const applyCompositionOp = (doc: ComicDoc, op: CompositionOp): ComicDoc =
     if (s.length === page.panels.length && s.every((v) => PANEL_SIZES.has(v))) sizes = s;
     const f = op.restore.frames;
     if (Array.isArray(f) && f.length === page.panels.length && f.every((b) => b === null || usableBox(b))) frames = f.map((b) => (b ? { ...b } : null));
+    const z = op.restore.z;
+    if (frames && Array.isArray(z) && z.length === page.panels.length && z.every((v) => v === null || Number.isInteger(v))) order = z;
   } else if (composition) {
     const entry = compositionById(composition.id)!;
     if (framesMode) {
@@ -149,6 +165,7 @@ export const applyCompositionOp = (doc: ComicDoc, op: CompositionOp): ComicDoc =
         ? planned.boxes
         : compositionBoxes(entry, { rtl: doc.format?.readingDirection === 'rtl', kind: doc.format?.kind, aspect: aspectValue(doc.format?.pageAspect), params: composition.params });
       if (frames.length !== page.panels.length) return doc;
+      order = planned?.z ?? [];
       composition = withCellsLook(composition, planned);
     } else {
       const solved = solvedFor(doc, page, composition);
@@ -158,6 +175,7 @@ export const applyCompositionOp = (doc: ComicDoc, op: CompositionOp): ComicDoc =
       const planned = plannedCellsFor(doc, page, entry, composition.params);
       if (planned) {
         frames = planned.boxes;
+        order = planned.z ?? [];
         composition = withCellsLook(composition, planned);
       } else if (leavesCells(page)) frames = page.panels.map(() => null);
       else composition = withCellsLook(composition, null);
@@ -168,7 +186,7 @@ export const applyCompositionOp = (doc: ComicDoc, op: CompositionOp): ComicDoc =
   return withPage(doc, page.id, (p) => {
     let next: Page = { ...p, layout };
     if (sizes) next.panels = p.panels.map((panel, i) => (panel.size === sizes![i] ? panel : { ...panel, size: sizes![i] }));
-    if (frames) next = withFrameBoxes(next, frames);
+    if (frames) next = withFrameBoxes(next, frames, order);
     if (composition) next.composition = composition;
     else delete next.composition;
     return next;
@@ -202,5 +220,7 @@ export const invertCompositionOp = (doc: ComicDoc, op: CompositionOp): DocOp[] |
   const entry = op.composition ? compositionById(op.composition.id) : undefined;
   const touches = artModeOf(page) === 'panels' || (!!entry && isCellsEntry(entry)) || leavesCells(page) || !!op.restore?.frames;
   if (touches) restore.frames = page.panels.map((p) => (p.frame?.box ? { ...p.frame.box } : null));
+  // The drawing order only when either layout has one, so every other page's Undo reads as it always did.
+  if (touches && (!!entry?.z || !!op.restore?.z || page.panels.some((p) => p.frame?.z !== undefined))) restore.z = page.panels.map((p) => p.frame?.z ?? null);
   return [{ op: 'page_composition', pageId: page.id, composition: page.composition ? { ...page.composition } : null, restore }];
 };

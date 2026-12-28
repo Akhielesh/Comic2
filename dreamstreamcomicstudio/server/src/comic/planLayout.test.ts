@@ -8,7 +8,9 @@ import { describe, expect, it } from 'vitest';
 import { createEmptyDoc, emptyRender, type ComicDoc, type Page } from '../../../shared/comic/doc.js';
 import { applyOp } from '../../../shared/comic/ops.js';
 import { framesShown } from '../../../shared/comic/editor/scene.js';
-import { withoutStaleComposition } from './planLayout.js';
+import { compositionBoxes, compositionById } from '../../../shared/comic/composition/index.js';
+import { composePlanPages, compositionRules, layoutHintOf, withoutStaleComposition } from './planLayout.js';
+import { COMPOSED_PLAN_SCHEMA, PAGE_PLAN_SCHEMA } from './writer.js';
 
 const ROWS = 'Row 1: one wide panel across the full width (panel 1). Row 2: one wide panel across the full width (panel 2).';
 const REFIT = 'Row 1: two panels side by side (panels 1 and 2).';
@@ -71,5 +73,48 @@ describe('withoutStaleComposition', () => {
     expect(withoutStaleComposition(doc, { ...hand, layout: REFIT })).toEqual({ ...hand, layout: REFIT });
     const lost: Page = { ...hand, layout: REFIT, panels: hand.panels.map((p, i) => (i === 0 ? { ...p, frame: undefined } : p)) };
     expect(withoutStaleComposition(doc, lost).composition).toBeUndefined();
+  });
+});
+
+describe('the star of a page, from the writer to the layout', () => {
+  it('is asked for in composed plans only', () => {
+    const props = (schema: object) => Object.keys((schema as { properties: { pages: { items: { properties: object } } } }).properties.pages.items.properties);
+    expect(props(COMPOSED_PLAN_SCHEMA)).toContain('star');
+    expect(props(PAGE_PLAN_SCHEMA)).not.toContain('star');
+  });
+
+  it('is read only when it is a panel of this page', () => {
+    expect(layoutHintOf({ beat: 'reveal', star: 3 }, 3)).toEqual({ beat: 'reveal', star: 3 });
+    for (const star of [0, 4, -1, 1.5, '2', null, undefined]) expect(layoutHintOf({ beat: 'reveal', star }, 3)).toEqual({ beat: 'reveal' });
+  });
+
+  it('gets the biggest picture of its page', () => {
+    const doc = createEmptyDoc('doc_star', 'Synthetic', 1);
+    doc.format = { ...doc.format, kind: 'comic', pageAspect: '2:3', layoutFamily: 'cinematic', layoutVariety: 'varied' };
+    const page = { ...pageAs('two-tiers').pages[0], composition: undefined, layout: '', panels: [1, 2, 3].map((k) => ({ id: `pn_${k}`, n: k, size: 'medium', shot: 'medium', action: 'a', castIds: [], lines: [] })) } as unknown as Page;
+    for (const star of [1, 3]) {
+      const [laid] = composePlanPages(doc, [page], { hints: new Map([[page.id, { beat: 'build' as const, star }]]) });
+      const areas = compositionBoxes(compositionById(laid.composition!.id)!, { aspect: 2 / 3, params: laid.composition!.params }).map((b) => b.w * b.h);
+      expect(areas.indexOf(Math.max(...areas)) + 1).toBe(star);
+    }
+  });
+});
+
+describe('the pacing lines of a composed plan', () => {
+  const rules = (format: Partial<ComicDoc['format']>) => {
+    const doc = createEmptyDoc('doc_rules', 'Synthetic', 1);
+    doc.format = { ...doc.format, kind: 'comic', layoutFamily: 'cinematic', layoutVariety: 'varied', ...format };
+    return compositionRules(doc).join('\n');
+  };
+
+  it('let the beat set the panel count, unless the comic fixed it', () => {
+    expect(rules({})).toContain('Vary the panel count with the beat');
+    expect(rules({ panelsPerPage: 3 })).not.toContain('Vary the panel count');
+    expect(rules({ kind: 'strip' })).not.toContain('Vary the panel count');
+  });
+
+  it('ask for one big panel a page, but not of a webtoon, whose pictures are all full width', () => {
+    expect(rules({})).toContain('At most one panel per page is large, tall or splash.');
+    expect(rules({ kind: 'webtoon' })).not.toContain('At most one panel');
   });
 });

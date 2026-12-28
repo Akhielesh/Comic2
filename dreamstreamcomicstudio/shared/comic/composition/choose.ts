@@ -4,9 +4,11 @@
 //   1. never overfull while any composition with the page's panel count fits its words;
 //   2. never the same page twice in a row (signature.ts `differs`, owner decision 14), and a rare composition (a
 //      splash, a montage burst) at most once in COMPOSE_LIMITS.rareEvery pages;
-//   3. a page that opens a new place starts on a full-width establishing slot;
+//   3. a page that opens a new place starts on a picture that fills the view (across the page, or nearly half of it);
 //   4. kids stay in the Picture book, Quiet and Classic families (and a strip's or webtoon's own family) at energy
 //      COMPOSE_LIMITS.kidsEnergy or less.
+// Below those, taste (pacing.ts): the page's star takes the biggest picture, each picture's shape suits its shot, a
+// layout does not come back while others are fresh, and after two plain pages the next one breaks the grid.
 // Pages the person chose, drawn pages, pages drawing now and pages laid out by hand are never changed: they only
 // constrain their neighbours (a page the person asks about again is reopened: ChooseOptions.reopen). Deterministic for
 // a doc id (the seed). Pure.
@@ -21,7 +23,8 @@ import { COMPOSITIONS, compositionById, drawableFor, inFamily, isCellsEntry, sui
 import { aspectValue, familiesFor, isComposed, kidsFamiliesFor } from './family.js';
 import { compositionFit } from './fit.js';
 import { differs } from './signature.js';
-import { plannedCellsFor } from './ops.js';
+import { plannedCellsFor, plannedFrame } from './ops.js';
+import { breaksGrid, fillsTheView, shapeOf, shotMismatch, starFor, starOf, type PageShape } from './pacing.js';
 import { cellsLayout, compositionBoxes, compositionLayout, layoutFor } from './solve.js';
 
 /** Hard-rule weights: each dominates everything below it over a whole book (≤ 40 pages × the soft scores). */
@@ -35,8 +38,8 @@ export interface ChooseOptions {
   kids?: boolean;
   /** Only these pages may change (default: every page the Director may change). */
   pageIds?: readonly string[];
-  /** The writer's beat and optional composition hint per page id. */
-  hints?: Readonly<Record<string, { beat?: LayoutBeat; id?: string }>>;
+  /** The writer's beat, optional composition hint and star panel (1-based: the panel the page is about) per page id. */
+  hints?: Readonly<Record<string, { beat?: LayoutBeat; id?: string; star?: number }>>;
   /** Override the book's family / variety (arrange_book, the family sheet's preview). */
   family?: LayoutFamilyId;
   variety?: LayoutVariety;
@@ -60,6 +63,8 @@ export interface CompositionChoice {
   sizes: PanelSize[];
   /** LAY-2: a cells entry's planned frames (one per panel); absent: a row-safe entry (no frames). */
   frames?: Box[];
+  /** Each planned frame's place in the drawing order, when the layout names one (null: reading order). */
+  z?: (number | null)[];
 }
 
 export interface Candidate {
@@ -117,15 +122,17 @@ export function candidatesFor(doc: ComicDoc, n: number, opts: Pick<ChooseOptions
     const kept = families.filter((f) => calmFamilies.includes(f));
     families = kept.length ? kept : [...calmFamilies];
   }
-  const base = COMPOSITIONS.filter((c) => drawableFor(c, !!opts.cells) && c.panels === n && suitsKind(c, kind) && suitsAspect(c, aspect));
+  const base = COMPOSITIONS.filter((c) => !c.hold && drawableFor(c, !!opts.cells) && c.panels === n && suitsKind(c, kind) && suitsAspect(c, aspect));
   const calm = (c: CompositionEntry) => !opts.kids || c.energy <= COMPOSE_LIMITS.kidsEnergy;
   let pool = base.filter((c) => calm(c) && families.some((f) => inFamily(c, f)));
   // A family with nothing for this panel count: Classic's (calm first for kids), then anything drawable.
   if (!pool.length) pool = base.filter((c) => calm(c) && inFamily(c, 'classic'));
   if (!pool.length) pool = base.filter((c) => inFamily(c, 'classic'));
   if (!pool.length) pool = base;
+  const plain = new Set(pool.filter((c) => c.twin).map((c) => c.fallback));
   const out: Candidate[] = [];
   for (const entry of pool) {
+    if (plain.has(entry.id)) continue;
     out.push({ entry, boxes: compositionBoxes(entry, { rtl, kind, aspect }) });
     if (entry.params.mirror) out.push({ entry, params: { mirror: true }, boxes: compositionBoxes(entry, { rtl, kind, aspect, params: { mirror: true } }) });
   }
@@ -151,7 +158,20 @@ export const opensNewPlace = (page: Page, prev: Page | undefined): boolean => {
   return !!here && !!before && here !== before;
 };
 
-const fullWidthFirst = (boxes: readonly Box[]): boolean => !!boxes[0] && boxes[0].w >= 0.9;
+/** The star in the page's biggest picture costs nothing; in a smaller one it costs more the smaller it is. */
+const starCost = (boxes: readonly Box[], star: number): number => {
+  if (star < 0 || boxes.length < 2 || !boxes[star]) return 0;
+  const areas = boxes.map((b) => b.w * b.h);
+  const top = Math.max(...areas);
+  if (areas[star] < top - 1e-6) return 2.5 + 2 * (1 - areas[star] / top);
+  return top > 1.25 * Math.min(...areas) ? 0 : 1;
+};
+
+/** The frames a laid-out page has, or undefined when no layout of the catalog's is on it. */
+const laidBoxes = (doc: ComicDoc, page: Page): Box[] | undefined => {
+  const entry = compositionOf(doc, page);
+  return entry ? compositionBoxes(entry, { rtl: doc.format?.readingDirection === 'rtl', kind: doc.format?.kind, aspect: aspectValue(doc.format?.pageAspect), params: page.composition?.params }) : undefined;
+};
 
 /** The page's beat: the writer's hint, else what the page already carries. */
 const beatOf = (page: Page, opts: ChooseOptions): LayoutBeat | undefined => {
@@ -162,11 +182,71 @@ const beatOf = (page: Page, opts: ChooseOptions): LayoutBeat | undefined => {
 
 const jitter = (seed: string, pageId: string, id: string, mirror: boolean): number => (parseInt(hashString(`${seed}|${pageId}|${id}|${mirror ? 'm' : ''}`).slice(0, 6), 16) / 0xffffff) * 0.35;
 
+interface Scored {
+  cand: Candidate | null;
+  boxes: Box[];
+  rare: boolean;
+  cost: number;
+  /** The layout's id ('' for a page laid out by hand or before layouts) and its shape at a glance. */
+  key: string;
+  shape: PageShape;
+}
+
 interface Layer {
   page: Page;
   fixed: boolean;
-  cands: { cand: Candidate | null; boxes: Box[]; rare: boolean; cost: number }[];
+  cands: Scored[];
 }
+
+/** One way through the book so far (its keys and shapes, oldest first). */
+interface Run {
+  cost: number;
+  ci: number;
+  since: number;
+  from: Run | null;
+  keys: readonly string[];
+  shapes: readonly PageShape[];
+}
+/** Histories kept per state. */
+const HISTORIES = 6;
+
+const runOf = (from: Run | null, cand: Scored, ci: number, since: number, cost: number): Run => ({
+  cost,
+  ci,
+  since,
+  from,
+  keys: [...(from?.keys ?? []), cand.key],
+  shapes: [...(from?.shapes ?? []), cand.shape]
+});
+
+/** What the pages before make of this one: the same layout again soon, the same shape again, and a grid that has run
+ *  long enough to break. Below every hard rule, above taste. */
+const memoryCost = (run: Run, key: string, shape: PageShape): number => {
+  const { keys, shapes } = run;
+  let cost = 0;
+  if (key) keys.forEach((k, i) => (cost += k === key ? (keys.length - i <= 4 ? 6 : 3) : 0));
+  const last = shapes[shapes.length - 1];
+  if (last === shape) cost += 3;
+  if (shapes.slice(-4).filter((s) => s === shape).length >= 2) cost += 2;
+  let plain = 0;
+  while (plain < shapes.length && !breaksGrid(shapes[shapes.length - 1 - plain])) plain += 1;
+  if (!breaksGrid(shape)) cost += plain >= 4 ? 5 : plain === 3 ? 2 : 0;
+  else if (plain >= 2) cost -= 2.5;
+  else if (breaksGrid(last)) cost += 1.2;
+  return cost;
+};
+
+/** A picture down the reading end beside a stack of others: the eye meets it before the stack is read. */
+const tallAtTheEnd = (e: CompositionEntry, params?: CompositionParams): boolean =>
+  e.id === 'tall-right-two' || (e.layout?.mode === 'rows' && e.layout.rows.some((r) => r.t === 'span' && r.stacked > 1 && (r.tall === 'end') !== !!params?.mirror));
+
+const fixedLayer = (doc: ComicDoc, page: Page): Layer => {
+  const boxes = drawnLayoutBoxes(doc, page);
+  const entry = compositionOf(doc, page);
+  const planned = entry ? plannedCellsFor(doc, page, entry, page.composition?.params) : null;
+  const shape = entry && planned ? shapeOf(planned.boxes, entry) : shapeOf(boxes);
+  return { page, fixed: true, cands: [{ cand: null, boxes, rare: isRareBoxes(page), cost: 0, key: entry?.id ?? '', shape }] };
+};
 
 /**
  * The compositions for the book's free pages, chosen together. Returns only pages whose layout, sizes or composition
@@ -181,16 +261,21 @@ export function chooseCompositions(doc: ComicDoc, opts: ChooseOptions = {}): Com
   const meter = opts.meter ?? needMeter(doc);
   const family = opts.family ?? doc.format.layoutFamily ?? 'classic';
   const seed = doc.id;
+  const aspect = aspectValue(doc.format.pageAspect);
   const reopen = new Set(opts.reopen ?? []);
   const free = (page: Page): boolean => !isStickyPage(page, reopen) && page.panels.length > 0 && (!allowed || allowed.has(page.id));
   const layers: Layer[] = pages.map((page, i) => {
-    if (!free(page)) return { page, fixed: true, cands: [{ cand: null, boxes: drawnLayoutBoxes(doc, page), rare: isRareBoxes(page), cost: 0 }] };
+    if (!free(page)) return fixedLayer(doc, page);
     const beat = beatOf(page, opts);
     const hint = opts.hints?.[page.id]?.id;
     const avoid = new Set(opts.avoid?.[page.id] ?? []);
     const newPlace = opensNewPlace(page, pages[i - 1]);
     const cands = candidatesFor(doc, page.panels.length, { kids: opts.kids, family: opts.family, variety: opts.variety, cells: opts.cells });
-    if (!cands.length) return { page, fixed: true, cands: [{ cand: null, boxes: drawnLayoutBoxes(doc, page), rare: isRareBoxes(page), cost: 0 }] };
+    if (!cands.length) return fixedLayer(doc, page);
+    const told = opts.hints?.[page.id]?.star;
+    // A page asked for another beat ("make page 3 feel like the reveal") finds its star for that beat afresh.
+    const retold = !!page.composition?.beat && !!beat && beat !== page.composition.beat;
+    const star = told && told >= 1 && told <= page.panels.length ? told - 1 : retold ? starFor(beat, page.panels.length) : starOf(page, beat, laidBoxes(doc, page));
     const scored = cands.map((cand) => {
       const e = cand.entry;
       const fit = compositionFit(doc, page, e, cand.params, meter);
@@ -199,59 +284,61 @@ export function chooseCompositions(doc: ComicDoc, opts: ChooseOptions = {}): Com
       if (fit) cost += Math.min(2, fit.worstFit * 4) + fit.small * 0.75;
       if (beat) {
         const at = e.beats.indexOf(beat);
-        cost += at === 0 ? 0 : at > 0 ? 1 : 4;
-        cost += Math.abs(BEAT_ENERGY[beat] - e.energy) * 0.4;
+        cost += at === 0 ? 0 : at > 0 ? 0.8 : 6;
+        cost += Math.abs(BEAT_ENERGY[beat] - e.energy) * 0.7;
       } else cost += 1;
-      cost += e.families[0] === family ? 0 : inFamily(e, family) ? 0.5 : 2;
+      cost += inFamily(e, family) ? 0 : 1.5;
+      // The writer's own word for the star counts for more than a guess from the sizes.
+      cost += starCost(cand.boxes, star) * (told ? 1.5 : 1);
+      cost += 1.5 * shotMismatch(page, cand.boxes, aspect);
+      if (tallAtTheEnd(e, cand.params)) cost += 5;
       if (hint && hint === e.id) cost -= 3;
       if (avoid.has(e.id)) cost += 50;
-      if (newPlace && !fullWidthFirst(cand.boxes)) cost += ESTABLISH;
+      if (newPlace && !fillsTheView(cand.boxes[0])) cost += ESTABLISH;
       cost += jitter(seed, page.id, e.id, !!cand.params?.mirror);
-      return { cand, boxes: cand.boxes, rare: !!e.rare, cost };
+      return { cand, boxes: cand.boxes, rare: !!e.rare, cost, key: e.id, shape: shapeOf(cand.boxes, e) };
     });
     return { page, fixed: false, cands: scored };
   });
 
-  // Viterbi over (candidate, pages since the last rare page, capped at rareEvery): state c * W + d.
+  // K-best Viterbi over (candidate, pages since the last rare page): each state keeps its few cheapest histories, so the
+  // book's memory (a layout or a shape that comes back too soon, a grid nobody breaks) can look past the last page.
   const CAP = COMPOSE_LIMITS.rareEvery;
-  const W = CAP + 1;
-  let prevCost: number[] = [];
-  const backs: Int32Array[] = [];
+  let front: Run[] = [];
   layers.forEach((layer, li) => {
-    const size = layer.cands.length * W;
-    const cost = new Array<number>(size).fill(Infinity);
-    const back = new Int32Array(size).fill(-1);
+    const states = new Map<number, Run[]>();
     layer.cands.forEach((cand, ci) => {
-      const step = (from: number, base: number, dPrev: number, prevBoxes: Box[] | null) => {
-        let c = base + cand.cost;
-        if (cand.rare && dPrev + 1 < CAP) c += RARE;
-        if (prevBoxes && !differs(prevBoxes, cand.boxes)) c += REPEAT;
-        const d = cand.rare ? 0 : Math.min(CAP, dPrev + 1);
-        const k = ci * W + d;
-        if (c < cost[k] - 1e-9) {
-          cost[k] = c;
-          back[k] = from;
+      const step = (from: Run | null) => {
+        const since = from?.since ?? CAP;
+        let cost = (from?.cost ?? 0) + cand.cost;
+        // The first page has no page before it: a rare page may open the book.
+        if (cand.rare && since + 1 < CAP) cost += RARE;
+        if (from) {
+          if (!differs(layers[li - 1].cands[from.ci].boxes, cand.boxes)) cost += REPEAT;
+          cost += memoryCost(from, cand.key, cand.shape);
         }
+        const next = cand.rare ? 0 : Math.min(CAP, since + 1);
+        const state = ci * (CAP + 1) + next;
+        const held = states.get(state);
+        if (!held) {
+          states.set(state, [runOf(from, cand, ci, next, cost)]);
+          return;
+        }
+        if (held.length >= HISTORIES && cost >= held[held.length - 1].cost - 1e-9) return;
+        const at = held.findIndex((r) => cost < r.cost - 1e-9);
+        held.splice(at < 0 ? held.length : at, 0, runOf(from, cand, ci, next, cost));
+        if (held.length > HISTORIES) held.pop();
       };
-      // The first page has no page before it: a rare page may open the book.
-      if (li === 0) step(-1, 0, CAP, null);
-      else
-        for (let s = 0; s < prevCost.length; s++) {
-          if (prevCost[s] === Infinity) continue;
-          step(s, prevCost[s], s % W, layers[li - 1].cands[Math.floor(s / W)].boxes);
-        }
+      if (!li) step(null);
+      else for (const from of front) step(from);
     });
-    backs.push(back);
-    prevCost = cost;
-  });
-  let at = -1;
-  prevCost.forEach((c, i) => {
-    if (c < Infinity && (at < 0 || c < prevCost[at] - 1e-9)) at = i;
+    front = [...states.values()].flat();
   });
   const picks: number[] = new Array(layers.length).fill(0);
-  for (let li = layers.length - 1; li >= 0 && at >= 0; li--) {
-    picks[li] = Math.floor(at / W);
-    at = backs[li][at];
+  let at = front.reduce<Run | null>((best, r) => (!best || r.cost < best.cost - 1e-9 ? r : best), null);
+  for (let li = layers.length - 1; li >= 0 && at; li--) {
+    picks[li] = at.ci;
+    at = at.from;
   }
 
   const rtl = doc.format.readingDirection === 'rtl';
@@ -279,8 +366,8 @@ export function chooseCompositions(doc: ComicDoc, opts: ChooseOptions = {}): Com
       page.layout === solved.layout &&
       page.panels.every((p, i) => p.size === solved.sizes[i]) &&
       JSON.stringify(page.composition ?? null) === JSON.stringify(composition) &&
-      (!planned || page.panels.every((p, i) => JSON.stringify(p.frame?.box ?? null) === JSON.stringify(planned.boxes[i])));
-    if (!same) out.push({ pageId: page.id, composition, layout: solved.layout, sizes: solved.sizes, ...(planned ? { frames: planned.boxes } : {}) });
+      (!planned || page.panels.every((p, i) => JSON.stringify(p.frame?.box ?? null) === JSON.stringify(planned.boxes[i]) && (p.frame?.z ?? null) === (planned.z?.[i] ?? null)));
+    if (!same) out.push({ pageId: page.id, composition, layout: solved.layout, sizes: solved.sizes, ...(planned ? { frames: planned.boxes, ...(planned.z ? { z: planned.z } : {}) } : {}) });
   });
   return out;
 }
@@ -317,7 +404,7 @@ export const withChoices = <P extends Page>(pages: readonly P[], choices: readon
       composition: c.composition,
       panels: p.panels.map((panel, i) => {
         let next = panel.size === c.sizes[i] ? panel : { ...panel, size: c.sizes[i] };
-        if (c.frames?.[i]) next = { ...next, frame: { ...(next.frame ?? {}), box: { ...c.frames[i] } } };
+        if (c.frames?.[i]) next = { ...next, frame: plannedFrame(next.frame, c.frames[i], c.z?.[i]) };
         else if (dropFrames && next.frame) {
           const { frame: _planned, ...rest } = next;
           next = rest as typeof next;

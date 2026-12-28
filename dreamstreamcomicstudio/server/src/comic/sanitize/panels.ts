@@ -840,13 +840,17 @@ const pageComposition: OpSanitizer<Op<'page_composition'>> = {
     if (keep && !composition) throw bad('Nothing to change in the layout.');
     if (undo) {
       if (!isObject(op.restore)) throw bad('Invalid layout.');
-      const { layout, sizes, frames } = op.restore as Record<string, unknown>;
+      const { layout, sizes, frames, z } = op.restore as Record<string, unknown>;
       if (typeof layout !== 'string' || layout.length > COMPOSE_LIMITS.restoreLayoutChars) throw bad('Invalid layout.');
       if (!Array.isArray(sizes) || sizes.length !== page.panels.length || !sizes.every((s) => PANEL_SIZES.includes(s as PanelSize))) throw conflict('The page changed: its panels are not the ones that layout had.');
       out.restore = { layout: clipText(storableText(layout), COMPOSE_LIMITS.restoreLayoutChars), sizes: sizes as PanelSize[] };
       if (frames !== undefined && frames !== null) {
         if (!Array.isArray(frames) || frames.length !== page.panels.length) throw conflict('The page changed: its panels are not the ones that layout had.');
         out.restore.frames = frames.map((f) => (f === null ? null : boxIn(f, PRO_PAGE_LIMITS.boxMin, 'panel frame')));
+        if (z !== undefined && z !== null) {
+          if (!Array.isArray(z) || z.length !== page.panels.length || !z.every((v) => v === null || (Number.isInteger(v) && Math.abs(v as number) <= PRO_PAGE_LIMITS.zMax))) throw bad('Invalid layout.');
+          out.restore.z = z as (number | null)[];
+        }
       }
     } else if (!composition) throw bad('Nothing to change in the layout.');
     return out;

@@ -8,6 +8,7 @@
 // edges; the editorial entries that need word zones wait for LAY-4 and are drawn as their fallback.
 
 import type { Box, CellEdge, CellShadow, CellShape, ComicKind, CompositionParams, LayoutBeat, LayoutFamilyId, PanelSize } from '../doc.js';
+import { GRAMMAR } from './grammar.js';
 
 /** One band of a row-safe page, in parseLayout's vocabulary. `tall: 'start'` puts a span's tall panel on the reading
  *  start side (left, or right in right-to-left books); `size` picks the row-weight word. */
@@ -54,6 +55,13 @@ export interface CompositionEntry {
   shapes?: readonly (CellShape | undefined)[];
   /** LAY-2 cells: per slot, how its sides meet the page (absent: straight). */
   edges?: readonly (CellEdge | undefined)[];
+  /** LAY-2 cells: per slot, its place in the drawing order when reading order is not it (a look read before the big
+   *  picture it sits on is painted after it). Absent: reading order. */
+  z?: readonly (number | undefined)[];
+  /** Its `fallback` is this same page drawn in plain rows: where both could be drawn, only this one is offered. */
+  twin?: true;
+  /** Not picked by the Director yet (its drawn cuts can't be measured well enough); a person can still choose it. */
+  hold?: true;
   /** LAY-2 cells: an offset shadow under every picture of the page. */
   shadow?: CellShadow;
   /** A splash or a burst: at most once in COMPOSE_LIMITS.rareEvery pages. */
@@ -497,7 +505,7 @@ export const COMPOSITIONS: readonly CompositionEntry[] = [
     families: ['action', 'cinematic'],
     name: 'Wind-up + hit',
     panels: 2,
-    beats: ['action', 'climax'],
+    beats: ['action', 'climax', 'reveal', 'turn', 'build'],
     energy: 5,
     kinds: PAGE_BOOKS,
     aspects: 'any',
@@ -1034,7 +1042,174 @@ export const COMPOSITIONS: readonly CompositionEntry[] = [
     params: {},
     why: 'four beats in a row, punchline last',
     kidWhy: 'four pictures in a row, the funny one last'
-  }
+  },
+
+  // ── Pages that land: each saves its biggest picture for the last panel ───────────────────────────────────────
+  {
+    id: 'rising-three',
+    families: ['cinematic', 'action', 'manga', 'classic'],
+    name: 'Short, wide, big',
+    kidName: 'A strip, a wide one, a big one',
+    panels: 3,
+    beats: ['build', 'action', 'turn', 'climax'],
+    energy: 4,
+    kinds: PAGE_BOOKS,
+    aspects: 'any',
+    rowSafe: true,
+    layout: rows({ t: 'one', size: 'short' }, { t: 'one' }, { t: 'one', size: 'dominant' }),
+    params: { hero: true },
+    why: 'each picture is bigger than the last, up to the landing',
+    kidWhy: 'each picture is bigger than the one before'
+  },
+  {
+    id: 'landing-four',
+    families: ['cinematic', 'action', 'manga', 'classic'],
+    name: 'Strip, two, big finish',
+    kidName: 'A strip, two small, a big one',
+    panels: 4,
+    beats: ['build', 'climax', 'reveal', 'turn', 'action'],
+    energy: 4,
+    kinds: PAGE_BOOKS,
+    aspects: 'any',
+    rowSafe: true,
+    layout: rows({ t: 'one', size: 'short' }, { t: 'row', k: 2, size: 'equal' }, { t: 'one', size: 'dominant' }),
+    params: { hero: true },
+    why: 'a strip, two quick beats, then the big picture',
+    kidWhy: 'a strip, two small pictures, then a big one'
+  },
+  {
+    id: 'landing-five',
+    families: ['cinematic', 'action', 'manga', 'classic'],
+    name: 'Two, two, big finish',
+    kidName: 'Four small, then a big one',
+    panels: 5,
+    beats: ['build', 'reveal', 'climax', 'turn'],
+    energy: 4,
+    kinds: PAGE_BOOKS,
+    aspects: 'any',
+    rowSafe: true,
+    layout: rows({ t: 'row', k: 2, size: 'small' }, { t: 'row', k: 2, size: 'equal' }, { t: 'one', size: 'dominant' }),
+    params: { hero: true },
+    why: 'four beats that gather, then the big picture',
+    kidWhy: 'four small pictures, then a big one'
+  },
+  {
+    id: 'landing-six',
+    families: ['cinematic', 'action', 'manga', 'classic'],
+    name: 'Two, three, big finish',
+    kidName: 'Five small, then a big one',
+    panels: 6,
+    beats: ['action', 'build', 'climax', 'reveal'],
+    energy: 4,
+    kinds: PAGE_BOOKS,
+    aspects: 'any',
+    rowSafe: true,
+    layout: rows({ t: 'row', k: 2, size: 'equal' }, { t: 'row', k: 3, size: 'small' }, { t: 'one', size: 'dominant' }),
+    params: { hero: true },
+    why: 'five quick beats, then the landing',
+    kidWhy: 'five small pictures, then a big one'
+  },
+  {
+    id: 'two-one-two',
+    families: ['cinematic', 'classic', 'manga', 'quiet', 'picturebook'],
+    name: 'Two, one, two',
+    kidName: 'Two, a wide one, two',
+    panels: 5,
+    beats: ['talk', 'build', 'montage', 'quiet'],
+    energy: 2,
+    kinds: PAGE_BOOKS,
+    aspects: 'any',
+    rowSafe: true,
+    layout: rows({ t: 'row', k: 2, size: 'equal' }, { t: 'one' }, { t: 'row', k: 2, size: 'equal' }),
+    params: {},
+    why: 'two beats, one wide hold, two beats back',
+    kidWhy: 'two pictures, a wide one, then two more'
+  },
+
+  // ── Six to nine pictures: three tiers, so a full page still has a biggest moment ─────────────────────────────
+  {
+    id: 'six-grid',
+    families: ['manga', 'classic', 'action'],
+    name: 'Three rows of two',
+    kidName: 'Six even pictures',
+    panels: 6,
+    beats: ['talk', 'montage'],
+    energy: 2,
+    kinds: PAGE_BOOKS,
+    aspects: 'any',
+    rowSafe: true,
+    layout: rows({ t: 'row', k: 2, size: 'equal' }, { t: 'row', k: 2, size: 'equal' }, { t: 'row', k: 2, size: 'equal' }),
+    params: {},
+    why: 'six even pictures, a steady rhythm',
+    kidWhy: 'six even pictures'
+  },
+  {
+    id: 'six-peak',
+    families: ['manga', 'classic', 'action'],
+    name: 'One wide, two, three',
+    kidName: 'A wide one, two, then three',
+    panels: 6,
+    beats: ['establish', 'open', 'montage', 'build'],
+    energy: 3,
+    kinds: PAGE_BOOKS,
+    aspects: 'any',
+    rowSafe: true,
+    layout: rows({ t: 'one', size: 'large' }, { t: 'row', k: 2, size: 'equal' }, { t: 'row', k: 3, size: 'small' }),
+    params: {},
+    why: 'one wide picture, then the pace picks up in twos and threes',
+    kidWhy: 'a wide picture, then two, then three little ones'
+  },
+  {
+    id: 'seven-tiers',
+    families: ['manga', 'classic', 'action'],
+    name: 'Two, three, two',
+    kidName: 'Seven pictures in three rows',
+    panels: 7,
+    beats: ['talk', 'montage', 'build', 'action'],
+    energy: 3,
+    kinds: PAGE_BOOKS,
+    aspects: 'any',
+    rowSafe: true,
+    layout: rows({ t: 'row', k: 2, size: 'equal' }, { t: 'row', k: 3, size: 'small' }, { t: 'row', k: 2, size: 'large' }),
+    params: {},
+    why: 'two pictures, three quick ones, then two with more room',
+    kidWhy: 'two pictures, three small ones, then two bigger ones'
+  },
+  {
+    id: 'eight-tiers',
+    families: ['manga', 'classic', 'action'],
+    name: 'Three, two, three',
+    kidName: 'Eight pictures in three rows',
+    panels: 8,
+    beats: ['montage', 'talk', 'action', 'build'],
+    energy: 3,
+    kinds: PAGE_BOOKS,
+    aspects: 'any',
+    rowSafe: true,
+    layout: rows({ t: 'row', k: 3, size: 'small' }, { t: 'row', k: 2, size: 'large' }, { t: 'row', k: 3, size: 'small' }),
+    params: {},
+    why: 'three quick pictures, two with room, three quick ones back',
+    kidWhy: 'three small pictures, two bigger ones, then three small ones'
+  },
+  {
+    id: 'nine-tiers',
+    families: ['manga', 'classic', 'action'],
+    name: 'Three rows of three',
+    kidName: 'Nine pictures in three rows',
+    panels: 9,
+    beats: ['montage', 'talk', 'action', 'build'],
+    energy: 3,
+    kinds: PAGE_BOOKS,
+    aspects: 'any',
+    rowSafe: true,
+    layout: rows({ t: 'row', k: 3, size: 'small' }, { t: 'row', k: 3, size: 'large' }, { t: 'row', k: 3, size: 'small' }),
+    params: {},
+    why: 'nine quick pictures, the middle row the tallest',
+    kidWhy: 'nine small pictures, the middle ones a bit taller'
+  },
+
+  // ── The page grammar: drawn into their own cells (grammar.ts) ─────────────────────────────────────────────────
+  ...GRAMMAR
 ];
 
 const BY_ID = new Map(COMPOSITIONS.map((c) => [c.id, c]));
