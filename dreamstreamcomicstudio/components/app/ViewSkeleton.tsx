@@ -1,8 +1,9 @@
 // The first sight of a view whose code is still downloading, when there is no older screen to keep: its own layout in
 // placeholder blocks, never a blank page with a spinner. In the entry chunk: keep it small.
 
-import React from 'react';
+import React, { useEffect } from 'react';
 import { cn } from '../../lib/utils';
+import { prefetchView } from '../../services/viewPrefetch';
 import { CANVAS_BG, FADE_IN } from '../chat/studioDesign';
 import { Skeleton } from '../ds/Skeleton';
 
@@ -71,6 +72,8 @@ interface ViewSkeletonProps {
 
 export function ViewSkeleton({ view, framed, header }: ViewSkeletonProps) {
   const Body = BODY[view] ?? Form;
+  // While the session is confirmed, the page that follows is already on its way.
+  useEffect(() => void prefetchView(view), [view]);
   const full = framed || FULL.has(view);
   const studio = view === 'comicstudio';
   return (

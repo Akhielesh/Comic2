@@ -23,6 +23,19 @@ describe('a view fetched before it is asked for', () => {
     expect(flaky).toHaveBeenCalledTimes(2);
   });
 
+  it('waits for the page on screen before fetching the next one', async () => {
+    let arrive: (module: object) => void = () => undefined;
+    registerView('images', () => new Promise((resolve) => { arrive = resolve; }));
+    const dashboard = vi.fn(() => Promise.resolve({}));
+    registerView('dashboard', dashboard);
+    prefetchIdle('images', true);
+    await vi.advanceTimersByTimeAsync(PREFETCH_SETTLE_MS * 3);
+    expect(dashboard).not.toHaveBeenCalled();
+    arrive({});
+    await vi.advanceTimersByTimeAsync(PREFETCH_SETTLE_MS * 3);
+    expect(dashboard).toHaveBeenCalledTimes(1);
+  });
+
   it('the likely next one after the page settles, never on a slow or metered connection', async () => {
     const studio = vi.fn(() => Promise.resolve({}));
     registerView('comicstudio', studio);

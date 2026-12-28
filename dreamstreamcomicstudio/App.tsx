@@ -1521,7 +1521,7 @@ const App: React.FC = () => {
     : isHydratingProject && currentView !== 'reader' && !!readerDeepLinkId(window.location.search);
   // This browser has a session: the page it is about to show, in outline, while the session is confirmed. Never anything
   // of the account's before then.
-  const bootOutline = authLoading && hadSession && !openingReaderLink && !comicsHost.leaving
+  const bootOutline = ((authLoading && hadSession) || comicsHost.toDashboard) && !openingReaderLink && !comicsHost.leaving
     ? currentView === 'home' ? (comicsHost.active && shouldBootToDashboard(window.location) ? 'dashboard' : null)
       : OUTLINED_AT_BOOT.has(currentView) ? currentView : null
     : null;
