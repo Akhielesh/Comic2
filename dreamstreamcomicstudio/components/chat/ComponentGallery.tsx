@@ -1,7 +1,5 @@
 import React from 'react';
 import { ChatMarkdown } from './ChatMarkdown';
-import { WidgetFrame } from './artifacts/WidgetFrame';
-import { DENSITY_AWARE_TYPES } from './artifacts/ChatArtifacts';
 import { WeatherStation } from './artifacts/WeatherStation';
 import { NewsDigest } from './artifacts/NewsDigest';
 import { MarketCard } from './artifacts/MarketCard';
@@ -94,6 +92,9 @@ import { ModelPopularityCard } from '../models/ModelPopularityPanel';
 import type { ModelPopularity } from '../../services/modelPopularity';
 import type { ClarifyArtifact } from '../../apiTypes';
 import { renderArtifactNode, type ArtifactTurn } from './artifacts/ChatArtifacts';
+import { WidgetWall } from './gallery/WidgetWall';
+import type { Need } from './gallery/widgetCopy';
+import { agoIso, relDate, relDay, relHours, relLabel, relMonth, relMonthYear, relWorkday } from './gallery/demoDates';
 import { Button } from '../ds/Button';
 import type {
   DashboardArtifact, LiveBoardArtifact, LearningPathArtifact, ItineraryArtifact,
@@ -122,6 +123,31 @@ const sqlExerciseDemo: SqlExerciseArtifact = {
   schema: "CREATE TABLE employees (id INTEGER, name TEXT, dept TEXT, salary INTEGER);\nINSERT INTO employees VALUES\n  (1,'Ann','Eng',120000),(2,'Bob','Sales',80000),\n  (3,'Cy','Eng',135000),(4,'Di','Sales',95000);",
   task: 'List the names and salaries of Engineering employees earning over 125k, highest first.',
   starterSql: 'SELECT name, salary\nFROM employees\nWHERE ...'
+};
+
+// What `find_recipe` sends: a dish as a document, ingredients first.
+const cookingRecipeDemo: DocumentArtifact = {
+  title: 'Tomato and garlic pasta',
+  subtitle: 'Serves 2 · 25 minutes',
+  filename: 'recipe-tomato-garlic-pasta',
+  content: [
+    '## Ingredients',
+    '',
+    '- 200 g spaghetti',
+    '- 400 g ripe cherry tomatoes, halved',
+    '- 3 cloves of garlic, thinly sliced',
+    '- 3 tbsp olive oil',
+    '- A small bunch of basil',
+    '- Parmesan, to serve',
+    '',
+    '## Instructions',
+    '',
+    '1. Boil a large pan of salted water and cook the pasta until it still has some bite. Keep a cup of the water.',
+    '2. Meanwhile, warm the oil over a low heat and cook the garlic for 2 minutes, until it smells sweet.',
+    '3. Add the tomatoes and a pinch of salt. Cook for 10 minutes, pressing them down as they soften.',
+    '4. Toss the pasta through the sauce with a splash of its water until glossy.',
+    '5. Tear in the basil and finish with parmesan.'
+  ].join('\n')
 };
 
 const flashcardsDemo: FlashcardsArtifact = {
@@ -228,17 +254,17 @@ const weather: WeatherArtifact = {
   coords: { lat: 40.7128, lng: -74.006 },
   current: { tempC: 22, tempF: 72, feelsLikeC: 23, code: 2, description: 'Partly cloudy', windKph: 12, windDir: 230, windGustKph: 28, humidity: 54, uvIndex: 5, precipProb: 10, pressureHpa: 1014, dewPointC: 12, visibilityKm: 16, cloudCover: 40, isDay: true },
   hourly: Array.from({ length: 12 }, (_, i) => ({ time: new Date(Date.now() + i * 3600_000).toISOString(), tempC: 22 - i * 0.4, code: i % 3, precipProb: i * 4 })),
-  daily: Array.from({ length: 5 }, (_, i) => ({ date: new Date(Date.now() + i * 86400_000).toISOString(), minC: 14 + i, maxC: 24 + i, code: [0, 2, 61, 3, 1][i], description: 'Sample', precipProb: i * 10, uvMax: 6, sunrise: new Date().toISOString(), sunset: new Date().toISOString() })),
+  daily: Array.from({ length: 5 }, (_, i) => ({ date: new Date(Date.now() + i * 86400_000).toISOString(), minC: 14 + i, maxC: 24 + i, code: [0, 2, 61, 3, 1][i], description: ['Clear', 'Partly cloudy', 'Light rain', 'Overcast', 'Mostly clear'][i], precipProb: [0, 10, 60, 20, 5][i], uvMax: 6, sunrise: relDate(i, '06:48'), sunset: relDate(i, '18:12') })),
   airQuality: { usAqi: 42, pm25: 9, category: 'Good' },
   pollen: { grass: 12, tree: 30, weed: 5, level: 'Moderate' }
 };
 
 const news: NewsResultsArtifact = {
   query: 'AI', items: [
-    { title: 'What is artificial intelligence? A primer on agentic systems', url: 'https://en.wikipedia.org/wiki/Artificial_intelligence', source: 'Wikipedia', publishedAt: new Date(Date.now() - 3600_000).toISOString(), snippet: 'Agentic systems add parallel tool use, larger context windows, and on-device inference — read the full primer in-app to see the reader mode.', sentiment: 'positive', readMinutes: 4 },
-    { title: 'Open models close the gap on closed ones', url: 'https://reuters.com/2', source: 'Reuters', publishedAt: new Date(Date.now() - 7200_000).toISOString(), snippet: 'Benchmarks show open-weight models trailing flagship systems by a narrowing margin.' },
-    { title: 'Chipmakers race to meet inference demand', url: 'https://bloomberg.com/3', source: 'Bloomberg', publishedAt: new Date(Date.now() - 5 * 3600_000).toISOString(), snippet: 'Capacity constraints push prices higher as data-center buildout accelerates.', sentiment: 'neutral', readMinutes: 6 },
-    { title: 'Regulators weigh new disclosure rules for AI systems', url: 'https://theverge.com/4', source: 'The Verge', publishedAt: new Date(Date.now() - 9 * 3600_000).toISOString(), sentiment: 'negative' }
+    { title: 'Artificial intelligence', url: 'https://en.wikipedia.org/wiki/Artificial_intelligence', source: 'Wikipedia', publishedAt: agoIso(60), snippet: 'What the field covers, how it started and where it is used. Open it to read the page without leaving the chat.', sentiment: 'positive', readMinutes: 4 },
+    { title: 'Smaller models catch up on everyday tasks', url: 'https://example.com/ai/models', source: 'The Daily Example', publishedAt: agoIso(120), snippet: 'New tests put compact models close behind the largest ones for writing and search.' },
+    { title: 'Chip makers add capacity as demand grows', url: 'https://example.com/ai/chips', source: 'Example Business', publishedAt: agoIso(300), snippet: 'Two new plants are due to open next year, and prices are expected to ease.', sentiment: 'neutral', readMinutes: 6 },
+    { title: 'What new labelling rules would mean for AI apps', url: 'https://example.com/ai/rules', source: 'Example Weekly', publishedAt: agoIso(540), sentiment: 'negative' }
   ]
 };
 
@@ -256,16 +282,28 @@ const walk = (n: number, start: number, drift: number, vol: number): number[] =>
 const dateOffset = (daysAgo: number): string => new Date(Date.now() - daysAgo * 86400_000).toISOString().slice(0, 10);
 const toSeries = (vals: number[]): { date: string; close: number }[] =>
   vals.map((close, i) => ({ date: dateOffset(vals.length - i), close }));
-const maxVals = walk(260, 150, 0.22, 5);
+/** Moves a series up or down so it ends on `last`: the chart agrees with the price above it. */
+const endingAt = (vals: number[], last: number): number[] => vals.map((v) => Number((v + last - vals[vals.length - 1]).toFixed(2)));
+const maxVals = endingAt(walk(260, 150, 0.22, 5), 204.2);
 const candleVals = maxVals.slice(-40);
-// Intraday 1D walk (78 5-min bars across a trading session).
-const intradayVals = walk(78, 202, 0.03, 1.1);
-const intraday = intradayVals.map((close, i) => ({ date: new Date(Date.now() - (intradayVals.length - i) * 5 * 60_000).toISOString(), close }));
+// One session in 5-minute steps: opens at 201.50, dips to the 199.80 low, touches the 205.10 high, ends at 204.20.
+const SESSION: [step: number, price: number][] = [[0, 201.5], [16, 199.8], [38, 202.9], [62, 205.1], [77, 204.2]];
+const intradayVals = Array.from({ length: 78 }, (_, i) => {
+  const to = Math.max(1, SESSION.findIndex(([step]) => step >= i));
+  const [[x0, y0], [x1, y1]] = [SESSION[to - 1], SESSION[to]];
+  const t = (i - x0) / (x1 - x0);
+  // Wobbles between the marks and never past the day's high or low.
+  return Number(Math.min(205.1, Math.max(199.8, y0 + (y1 - y0) * t + Math.sin(i * 1.9) * 0.45 * Math.sin(t * Math.PI))).toFixed(2));
+});
+/** The last full trading day, 9:30 to 15:55. */
+const SESSION_DAY = relWorkday(-1);
+const sessionOpen = new Date(`${SESSION_DAY}T09:30:00`).getTime();
+const intraday = intradayVals.map((close, i) => ({ date: new Date(sessionOpen + i * 5 * 60_000).toISOString(), close }));
 
 const stock: StockQuoteArtifact = {
-  symbol: 'AAPL', name: 'Apple Inc.', exchange: 'NASDAQ', currency: 'USD', marketState: 'open',
+  symbol: 'AAPL', name: 'Apple Inc.', exchange: 'NASDAQ', currency: 'USD', marketState: 'closed',
   price: 204.2, change: 2.8, changePercent: 1.39, open: 201.5, high: 205.1, low: 199.8,
-  volume: 51_000_000, previousClose: 201.4, asOf: '2026-06-03',
+  volume: 51_000_000, previousClose: 201.4, asOf: SESSION_DAY,
   series: toSeries(maxVals.slice(-30)),
   ranges: {
     '1D': intraday,
@@ -331,32 +369,33 @@ const legacyCodeStudioDemo = {
 };
 
 const reactComponentDemo: ReactComponentArtifact = {
-  title: 'Custom React component',
-  description: 'Agent-written TSX, run in a sandboxed iframe (tap to run).',
-  height: 280,
+  title: 'Tip calculator',
+  description: 'Split a bill between friends.',
+  height: 300,
   code: `import { useState } from 'react';
 
 export default function App() {
-  const [count, setCount] = useState(0);
-  const btn = { background: '#8b5cf6', color: '#fff', border: 'none', borderRadius: 10, padding: '8px 16px', fontSize: 18, cursor: 'pointer' };
+  const [bill, setBill] = useState(64);
+  const [tip, setTip] = useState(18);
+  const [people, setPeople] = useState(2);
+  const each = (bill * (1 + tip / 100)) / Math.max(1, people);
+  const row = { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 16, margin: '14px 0' };
   return (
-    <div style={{ fontFamily: 'system-ui, sans-serif', padding: 24, textAlign: 'center' }}>
-      <h2 style={{ margin: 0 }}>Custom counter</h2>
-      <p style={{ color: '#888', marginTop: 4 }}>A real React component, fully sandboxed.</p>
-      <div style={{ fontSize: 56, fontWeight: 700, margin: '12px 0' }}>{count}</div>
-      <div style={{ display: 'flex', gap: 8, justifyContent: 'center' }}>
-        <button style={btn} onClick={() => setCount((c) => c - 1)}>–</button>
-        <button style={{ ...btn, background: '#eee', color: '#333' }} onClick={() => setCount(0)}>reset</button>
-        <button style={btn} onClick={() => setCount((c) => c + 1)}>+</button>
-      </div>
+    <div style={{ fontFamily: 'system-ui, sans-serif', maxWidth: 360, margin: '0 auto', padding: 24 }}>
+      <label style={row}>Bill <input type="number" value={bill} onChange={(e) => setBill(+e.target.value)} style={{ width: 90, padding: 8 }} /></label>
+      <label style={row}>Tip {tip}% <input type="range" min="0" max="30" value={tip} onChange={(e) => setTip(+e.target.value)} /></label>
+      <label style={row}>People <input type="number" min="1" value={people} onChange={(e) => setPeople(+e.target.value)} style={{ width: 90, padding: 8 }} /></label>
+      <div style={{ fontSize: 34, fontWeight: 700, textAlign: 'center', marginTop: 20 }}>{each.toFixed(2)}</div>
+      <div style={{ textAlign: 'center', opacity: 0.6 }}>each</div>
     </div>
   );
 }`
 };
 
 const videos: VideoResultsArtifact = {
-  query: 'weather report', results: [
-    { title: 'Live storm tracker — DC region', url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ', thumbnail: 'https://i.ytimg.com/vi/dQw4w9WgXcQ/mqdefault.jpg', publisher: 'WX News', duration: 'LIVE' }
+  query: 'how neural networks work', results: [
+    { title: 'But what is a neural network? | Deep learning chapter 1', url: 'https://www.youtube.com/watch?v=aircAruvnKk', thumbnail: 'https://i.ytimg.com/vi/aircAruvnKk/mqdefault.jpg', publisher: '3Blue1Brown', duration: '18:40' },
+    { title: 'Transformers, the tech behind LLMs | Deep Learning Chapter 5', url: 'https://www.youtube.com/watch?v=wjZofJX0v4M', thumbnail: 'https://i.ytimg.com/vi/wjZofJX0v4M/mqdefault.jpg', publisher: '3Blue1Brown', duration: '27:14' }
   ]
 };
 
@@ -466,7 +505,7 @@ const heatmap: HeatmapArtifact = {
 };
 
 const terminal: FinanceTerminalArtifact = {
-  title: 'Markets Terminal', subtitle: 'US equities · session snapshot', asOf: '2026-06-03', palette: 'mono',
+  title: 'Markets Terminal', subtitle: 'US equities · session snapshot', asOf: relLabel(0), palette: 'mono',
   metrics: {
     title: undefined, columns: 4,
     tiles: [
@@ -485,7 +524,7 @@ const terminal: FinanceTerminalArtifact = {
   ],
   news: [
     { title: 'Megacap tech leads broad rally as yields ease', url: 'https://example.com/x', source: 'MarketWire', publishedAt: new Date(Date.now() - 3600_000).toISOString() },
-    { title: 'Energy outperforms on supply concerns', url: 'https://example.com/y', source: 'Reuters', publishedAt: new Date(Date.now() - 4 * 3600_000).toISOString() }
+    { title: 'Energy outperforms on supply concerns', url: 'https://example.com/y', source: 'Example Business', publishedAt: new Date(Date.now() - 4 * 3600_000).toISOString() }
   ]
 };
 
@@ -600,6 +639,18 @@ export interface GalleryDemo {
   /** Gallery section the demo is grouped under. */
   category?: GalleryCategory;
   node: React.ReactNode;
+  // The widget wall (gallery/): each is optional. Without them the wall uses gallery/widgetCopy.ts and EXAMPLE_PROMPT
+  // for the type, then the title and the category.
+  /** The tile's name, in plain words. */
+  label?: string;
+  /** One sentence on what it does. */
+  line?: string;
+  /** What to ask for one. */
+  prompt?: string;
+  /** What it helps with, the main one first. */
+  needs?: readonly [Need, ...Need[]];
+  /** A settled, blocked or error state of a widget shown elsewhere: kept in the Developer view, left off the wall. */
+  state?: true;
 }
 
 export type GalleryCategory =
@@ -734,7 +785,7 @@ const liveBoardDemo: LiveBoardArtifact = {
   key: 'trip-lisbon',
   name: 'Trip · Lisbon',
   icon: '🧳',
-  reason: 'Your Lisbon trip from Dec 20 — weather, map, flight and what’s happening, kept live.',
+  reason: 'Your Lisbon trip from ' + relLabel(12) + ': weather, map, flight and what’s happening, kept live.',
   tiles: [
     { tool: 'get_weather', args: { location: 'Lisbon, Portugal' }, label: 'Lisbon weather', density: 'detailed' },
     { tool: 'show_map', args: { places: ['Belém Tower, Lisbon', 'Alfama, Lisbon', 'LX Factory, Lisbon'] }, label: 'Trip map', density: 'detailed' },
@@ -754,7 +805,7 @@ const dashboardDemo: DashboardArtifact = {
     { id: 'w-globe', kind: 'globe', title: 'Flight path', size: 'md', globePoints: [{ label: 'JFK', lat: 40.64, lon: -73.78 }, { label: 'HND', lat: 35.55, lon: 139.78 }], globeArcs: [['JFK', 'HND']] },
     { id: 'w-prog', kind: 'progress', title: 'JLPT N5 prep', progress: { value: 34, max: 50, label: '34 of 50 lessons done' } },
     { id: 'w-list', kind: 'list', title: 'Before you fly', items: [{ text: 'Renew passport', done: true }, { text: 'Book Shinkansen seats', meta: 'Fri' }, { text: 'Travel insurance' }, { text: 'Download offline maps' }] },
-    { id: 'w-chart', kind: 'chart', title: 'Yen per dollar (30d)', size: 'md', chartVariant: 'area', points: [{ x: 'May 12', y: 151.2 }, { x: 'May 19', y: 152.8 }, { x: 'May 26', y: 154.1 }, { x: 'Jun 2', y: 153.4 }, { x: 'Jun 9', y: 155.0 }] },
+    { id: 'w-chart', kind: 'chart', title: 'Yen per dollar (30d)', size: 'md', chartVariant: 'area', points: [151.2, 152.8, 154.1, 153.4, 155.0].map((y, i) => ({ x: relLabel(-28 + i * 7), y })) },
     { id: 'w-note', kind: 'note', title: 'Note', text: 'Hotel check-in after 3pm. Ghibli Museum tickets release on the 10th — set an alarm.' }
   ]
 };
@@ -796,14 +847,14 @@ const learningPathDemo: LearningPathArtifact = {
 const itineraryDemo: ItineraryArtifact = {
   title: 'Tokyo in 3 days',
   destination: 'Tokyo, Japan',
-  startDate: '2026-07-10',
-  endDate: '2026-07-12',
+  startDate: relDay(12),
+  endDate: relDay(14),
   travelers: 2,
   currency: 'USD',
   budget: { total: 1400, lines: [{ label: 'Hotel (2 nights)', amount: 520 }, { label: 'Food', amount: 360 }, { label: 'Transit & passes', amount: 120 }, { label: 'Tickets & museums', amount: 180 }] },
   days: [
     {
-      label: 'Day 1 — Classic east side', date: '2026-07-10', summary: 'Land, drop bags, then Asakusa to the river and electric town.',
+      label: 'Day 1 — Classic east side', date: relDay(12), summary: 'Land, drop bags, then Asakusa to the river and electric town.',
       stops: [
         { time: '06:55', name: 'SFO → HND', kind: 'flight', cost: 940, durationMin: 660, transport: { mode: 'flight', from: 'San Francisco (SFO)', to: 'Tokyo Haneda (HND)', carrier: 'ANA', code: 'NH 7', depart: '06:55', arrive: '11:25' } },
         { time: '12:10', name: 'Haneda → Asakusa', kind: 'train', cost: 6, durationMin: 45, transport: { mode: 'train', from: 'Haneda Airport', to: 'Asakusa Stn', carrier: 'Keikyū + Toei Asakusa Line', depart: '12:10', arrive: '12:55' } },
@@ -813,7 +864,7 @@ const itineraryDemo: ItineraryArtifact = {
       ]
     },
     {
-      label: 'Day 2 — Shibuya & Harajuku', date: '2026-07-11', summary: 'Pop culture west side loop, evening bay cruise.',
+      label: 'Day 2 — Shibuya & Harajuku', date: relDay(13), summary: 'Pop culture west side loop, evening bay cruise.',
       stops: [
         { time: '09:00', name: 'Asakusa → Hinode Pier', kind: 'ferry', cost: 8, durationMin: 40, transport: { mode: 'ferry', from: 'Asakusa', to: 'Hinode Pier', carrier: 'Tokyo Cruise Sumida line', depart: '09:00', arrive: '09:40' } },
         { time: '09:30', name: 'Meiji Jingu Shrine', kind: 'sight', lat: 35.6764, lng: 139.6993, durationMin: 90 },
@@ -824,8 +875,8 @@ const itineraryDemo: ItineraryArtifact = {
     }
   ],
   tips: ['Get a Suica card in Apple/Google Wallet before landing', 'Most small izakaya are cash-only', 'Trains stop ~midnight — plan the last leg'],
-  packing: ['Compact umbrella (July showers)', 'Cash (¥20–30k)', 'Comfortable walking shoes'],
-  weather: { description: 'Partly cloudy', tempC: 28, tempF: 82, daily: [{ date: '2026-07-10', minC: 24, maxC: 31, description: 'Humid, afternoon shower risk', precipProb: 40 }, { date: '2026-07-11', minC: 24, maxC: 30, description: 'Partly cloudy', precipProb: 20 }] },
+  packing: ['Compact umbrella (afternoon showers)', 'Cash (¥20–30k)', 'Comfortable walking shoes'],
+  weather: { description: 'Partly cloudy', tempC: 28, tempF: 82, daily: [{ date: relDay(12), minC: 24, maxC: 31, description: 'Humid, afternoon shower risk', precipProb: 40 }, { date: relDay(13), minC: 24, maxC: 30, description: 'Partly cloudy', precipProb: 20 }] },
   palette: 'ocean'
 };
 
@@ -833,7 +884,7 @@ const itineraryDemo: ItineraryArtifact = {
 
 const tickerTapeDemo: TickerTapeArtifact = {
   title: 'Markets',
-  asOf: '2026-06-10T14:30:00Z',
+  asOf: agoIso(4),
   items: [
     { symbol: '^GSPC', name: 'S&P 500', price: 6712.4, change: 38.2, changePercent: 0.57, currency: 'USD', spark: [6630, 6655, 6648, 6674, 6661, 6690, 6705, 6712] },
     { symbol: '^IXIC', name: 'Nasdaq Composite', price: 22418.9, change: -54.1, changePercent: -0.24, currency: 'USD', spark: [22510, 22460, 22490, 22440, 22473, 22431, 22405, 22419] },
@@ -845,7 +896,7 @@ const tickerTapeDemo: TickerTapeArtifact = {
 };
 
 const sentimentDemo: MarketSentimentArtifact = {
-  asOf: '2026-06-10T14:30:00Z',
+  asOf: agoIso(4),
   gauges: [
     {
       market: 'stocks',
@@ -885,7 +936,7 @@ const sentimentDemo: MarketSentimentArtifact = {
 
 const yieldCurveDemo: YieldCurveArtifact = {
   latest: {
-    date: '2026-06-09',
+    date: relWorkday(-1),
     points: [
       { label: '1M', years: 1 / 12, yieldPct: 4.32 },
       { label: '3M', years: 0.25, yieldPct: 4.24 },
@@ -900,7 +951,7 @@ const yieldCurveDemo: YieldCurveArtifact = {
     ]
   },
   monthAgo: {
-    date: '2026-05-08',
+    date: relDay(-31),
     points: [
       { label: '1M', years: 1 / 12, yieldPct: 4.36 },
       { label: '3M', years: 0.25, yieldPct: 4.31 },
@@ -915,7 +966,7 @@ const yieldCurveDemo: YieldCurveArtifact = {
     ]
   },
   yearAgo: {
-    date: '2025-06-09',
+    date: relDay(-366),
     points: [
       { label: '1M', years: 1 / 12, yieldPct: 5.12 },
       { label: '3M', years: 0.25, yieldPct: 5.08 },
@@ -936,7 +987,7 @@ const yieldCurveDemo: YieldCurveArtifact = {
 const portfolioDemo: PortfolioArtifact = {
   title: 'Growth portfolio',
   currency: 'USD',
-  asOf: '2026-06-10T14:30:00Z',
+  asOf: agoIso(4),
   positions: [
     { symbol: 'NVDA', name: 'NVIDIA', shares: 24, costBasis: 96.5, price: 187.4, change: 4.1, changePercent: 2.24, value: 4497.6, dayPnl: 98.4, totalPnl: 2181.6, totalPnlPercent: 94.2, weightPct: 34.4, spark: [168, 172, 170, 176, 181, 178, 183, 187] },
     { symbol: 'AAPL', name: 'Apple', shares: 18, costBasis: 182.1, price: 224.7, change: -1.2, changePercent: -0.53, value: 4044.6, dayPnl: -21.6, totalPnl: 766.8, totalPnlPercent: 23.4, weightPct: 31.0, spark: [219, 221, 224, 222, 226, 225, 226, 225] },
@@ -949,12 +1000,12 @@ const portfolioDemo: PortfolioArtifact = {
 const whatsChangedDemo: WhatsChangedArtifact = {
   since: 'since yesterday',
   summary:
-    'Chips led the session — NVDA broke out on the hyperscaler capex headlines while crude slid on the inventory build. Your earnings calendar gets busy Thursday.',
+    'Chips led the session — NVDA broke out on the hyperscaler capex headlines while crude slid on the inventory build. Your earnings calendar gets busy next week.',
   changes: [
-    { kind: 'price', title: 'NVDA +4.2% — broke above its May high', detail: 'Volume 1.8× the 30-day average.', deltaPercent: 4.2, weight: 3 },
+    { kind: 'price', title: 'NVDA +4.2% — broke above its three-month high', detail: 'Volume 1.8× the 30-day average.', deltaPercent: 4.2, weight: 3 },
     { kind: 'news', title: 'Hyperscalers guide AI capex up again', detail: 'Three outlets corroborate; bullish for accelerators.', weight: 3, url: 'https://news.google.com' },
     { kind: 'price', title: 'Crude oil −1.5% on a surprise inventory build', deltaPercent: -1.5, weight: 2 },
-    { kind: 'event', title: 'AVGO earnings Thursday — implied move ±6%', weight: 2 },
+    { kind: 'event', title: 'ORCL reports next week, implied move ±6%', weight: 2 },
     { kind: 'metric', title: '10Y−2Y spread steepened to +0.35 pp', detail: 'Third straight week of steepening.', delta: 0.04, weight: 1 }
   ]
 };
@@ -962,8 +1013,8 @@ const whatsChangedDemo: WhatsChangedArtifact = {
 const boardingPassDemo: BoardingPassArtifact = {
   airline: 'United',
   flightNumber: 'UA 2402',
-  from: { code: 'SFO', city: 'San Francisco', time: '09:15', date: 'Jul 10', terminal: 'I' },
-  to: { code: 'HND', city: 'Tokyo Haneda', time: '13:05 +1', date: 'Jul 11' },
+  from: { code: 'SFO', city: 'San Francisco', time: '09:15', date: relLabel(3), terminal: 'I' },
+  to: { code: 'HND', city: 'Tokyo Haneda', time: '13:05 +1', date: relLabel(4) },
   gate: 'G92',
   seat: '21A',
   boardingGroup: '2',
@@ -985,13 +1036,11 @@ const currencyDemo: CurrencyConverterArtifact = {
   rate: 146.82,
   amount: 500,
   converted: 73410,
-  date: '2026-06-09',
-  series: [
-    { date: '2026-05-11', rate: 143.1 }, { date: '2026-05-13', rate: 143.8 }, { date: '2026-05-15', rate: 144.4 },
-    { date: '2026-05-18', rate: 143.9 }, { date: '2026-05-20', rate: 144.8 }, { date: '2026-05-22', rate: 145.3 },
-    { date: '2026-05-25', rate: 144.9 }, { date: '2026-05-27', rate: 145.6 }, { date: '2026-05-29', rate: 146.1 },
-    { date: '2026-06-02', rate: 145.8 }, { date: '2026-06-04', rate: 146.4 }, { date: '2026-06-09', rate: 146.82 }
-  ],
+  date: relWorkday(-1),
+  series: [143.1, 143.8, 144.4, 143.9, 144.8, 145.3, 144.9, 145.6, 146.1, 145.8, 146.4, 146.82].map((rate, i, all) => ({
+    date: relWorkday((i - all.length) * 2 + 1),
+    rate
+  })),
   avg30d: 145.2,
   vsAvgPct: 1.12
 };
@@ -1020,18 +1069,18 @@ const packingDemo: PackingListArtifact = {
 
 const tripCountdownDemo: TripCountdownArtifact = {
   destination: 'Kyoto, Japan',
-  startDate: '2026-07-10T09:15:00',
-  endDate: '2026-07-17',
-  title: 'Summer trip',
+  startDate: relDate(12, '09:15'),
+  endDate: relDay(19),
+  title: 'Kyoto trip',
   weather: {
     description: 'Partly cloudy',
     tempC: 28,
     daily: [
-      { date: '2026-06-10', minC: 22, maxC: 29, description: 'Partly cloudy', precipProb: 20 },
-      { date: '2026-06-11', minC: 23, maxC: 30, description: 'Humid, shower risk', precipProb: 55 },
-      { date: '2026-06-12', minC: 22, maxC: 28, description: 'Light rain', precipProb: 70 },
-      { date: '2026-06-13', minC: 21, maxC: 27, description: 'Clearing', precipProb: 30 },
-      { date: '2026-06-14', minC: 22, maxC: 29, description: 'Sunny', precipProb: 10 }
+      { date: relDay(0), minC: 22, maxC: 29, description: 'Partly cloudy', precipProb: 20 },
+      { date: relDay(1), minC: 23, maxC: 30, description: 'Humid, shower risk', precipProb: 55 },
+      { date: relDay(2), minC: 22, maxC: 28, description: 'Light rain', precipProb: 70 },
+      { date: relDay(3), minC: 21, maxC: 27, description: 'Clearing', precipProb: 30 },
+      { date: relDay(4), minC: 22, maxC: 29, description: 'Sunny', precipProb: 10 }
     ]
   },
   checklist: [
@@ -1073,17 +1122,17 @@ const goalDemo: GoalTrackerArtifact = {
   id: 'demo-goal-10k',
   title: 'Run a 10k under 60 minutes',
   why: 'Energy, sleep, and a finish line on the calendar.',
-  targetDate: '2026-10-04',
+  targetDate: relDay(98),
   cadence: '3 runs / week',
   metric: { label: 'Longest run', start: 3, target: 10, unit: 'km' },
   milestones: [
-    { id: 'm1', title: 'Run 3 km without stopping', due: '2026-06-21' },
-    { id: 'm2', title: 'Complete week 4 of the plan (4×/wk)', due: '2026-07-12' },
-    { id: 'm3', title: 'Run 6 km at conversational pace', due: '2026-08-02', notes: 'If knees complain, swap one run for cycling.' },
-    { id: 'm4', title: 'Run 8 km — long-run Sunday', due: '2026-08-30' },
-    { id: 'm5', title: '10k race day 🏁', due: '2026-10-04' }
+    { id: 'm1', title: 'Run 3 km without stopping', due: relDay(6) },
+    { id: 'm2', title: 'Complete week 4 of the plan (4×/wk)', due: relDay(27) },
+    { id: 'm3', title: 'Run 6 km at conversational pace', due: relDay(48), notes: 'If knees complain, swap one run for cycling.' },
+    { id: 'm4', title: 'Run 8 km — long-run Sunday', due: relDay(76) },
+    { id: 'm5', title: '10k race day 🏁', due: relDay(98) }
   ],
-  nextActions: ['Schedule the three runs in your calendar tonight', 'Register for the October 4 race (early-bird closes June 20)']
+  nextActions: ['Schedule the three runs in your calendar tonight', `Register for the ${relLabel(98)} race (early entry closes ${relLabel(10)})`]
 };
 
 const codeReviewDemo: CodeReviewArtifact = {
@@ -1135,7 +1184,7 @@ const liveMonitorDemo: LiveMonitorArtifact = {
   tool: 'get_stock',
   args: { symbol: 'AAPL' },
   intervalSec: 300,
-  asOf: '2026-06-10T14:30:00Z',
+  asOf: agoIso(4),
   artifact: { type: 'stock_quote', data: stock, origin: { tool: 'get_stock', args: { symbol: 'AAPL' } } }
 };
 
@@ -1144,63 +1193,63 @@ const liveMonitorDemo: LiveMonitorArtifact = {
 const macroTilesDemo: MacroTilesArtifact = {
   title: 'US macro at a glance',
   live: true,
-  asOf: '2026-06-10T14:30:00Z',
+  asOf: agoIso(4),
   tiles: [
-    { label: 'CPI (YoY)', seriesId: 'CPIAUCSL', value: 2.9, unit: '%', delta: -0.1, spark: [3.4, 3.3, 3.3, 3.2, 3.1, 3.1, 3.0, 2.9], nextRelease: '2026-06-11', source: 'FRED', asOf: '2026-05-31' },
-    { label: 'Unemployment', seriesId: 'UNRATE', value: 4.1, unit: '%', delta: 0.1, spark: [3.8, 3.9, 3.9, 4.0, 4.0, 4.0, 4.1, 4.1], nextRelease: '2026-07-02', source: 'FRED', asOf: '2026-05-31' },
-    { label: 'Fed funds (effective)', seriesId: 'FEDFUNDS', value: 3.83, unit: '%', delta: -0.25, spark: [4.58, 4.58, 4.33, 4.33, 4.08, 4.08, 3.83, 3.83], source: 'FRED', asOf: '2026-05-31' },
-    { label: 'GDP (QoQ ann.)', seriesId: 'GDP', value: 2.4, unit: '%', delta: 0.3, spark: [1.6, 2.8, 3.0, 2.1, 1.9, 2.4], nextRelease: '2026-06-26', source: 'FRED', asOf: '2026-03-31' },
-    { label: 'Payrolls (monthly Δ)', seriesId: 'PAYEMS', value: '+178K', delta: -22, spark: [256, 212, 190, 240, 200, 178], nextRelease: '2026-07-02', source: 'FRED' },
-    { label: '30Y mortgage', seriesId: 'MORTGAGE30US', value: 6.12, unit: '%', delta: -0.08, spark: [6.7, 6.6, 6.5, 6.4, 6.3, 6.3, 6.2, 6.12], source: 'FRED', asOf: '2026-06-04' }
+    { label: 'CPI (YoY)', seriesId: 'CPIAUCSL', value: 2.9, unit: '%', delta: -0.1, spark: [3.4, 3.3, 3.3, 3.2, 3.1, 3.1, 3.0, 2.9], nextRelease: relWorkday(1), source: 'FRED', asOf: relDay(-10) },
+    { label: 'Unemployment', seriesId: 'UNRATE', value: 4.1, unit: '%', delta: 0.1, spark: [3.8, 3.9, 3.9, 4.0, 4.0, 4.0, 4.1, 4.1], nextRelease: relWorkday(4), source: 'FRED', asOf: relDay(-10) },
+    { label: 'Fed funds (effective)', seriesId: 'FEDFUNDS', value: 3.83, unit: '%', delta: -0.25, spark: [4.58, 4.58, 4.33, 4.33, 4.08, 4.08, 3.83, 3.83], source: 'FRED', asOf: relDay(-10) },
+    { label: 'GDP (QoQ ann.)', seriesId: 'GDP', value: 2.4, unit: '%', delta: 0.3, spark: [1.6, 2.8, 3.0, 2.1, 1.9, 2.4], nextRelease: relWorkday(12), source: 'FRED', asOf: relDay(-70) },
+    { label: 'Payrolls (monthly Δ)', seriesId: 'PAYEMS', value: '+178K', delta: -22, spark: [256, 212, 190, 240, 200, 178], nextRelease: relWorkday(4), source: 'FRED' },
+    { label: '30Y mortgage', seriesId: 'MORTGAGE30US', value: 6.12, unit: '%', delta: -0.08, spark: [6.7, 6.6, 6.5, 6.4, 6.3, 6.3, 6.2, 6.12], source: 'FRED', asOf: relDay(-4) }
   ]
 };
 
 const econCalendarDemo: EconCalendarArtifact = {
   live: true,
-  asOf: '2026-06-10T14:30:00Z',
+  asOf: agoIso(4),
   events: [
-    { time: '2026-06-09T10:00:00', title: 'Wholesale inventories (MoM)', country: 'US', importance: 1, actual: 0.2, forecast: 0.1, previous: 0.1, unit: '%' },
-    { time: '2026-06-10T08:30:00', title: 'CPI (YoY)', country: 'US', importance: 3, actual: 2.9, forecast: 3.0, previous: 3.1, unit: '%' },
-    { time: '2026-06-11T14:00:00', title: 'FOMC rate decision', country: 'US', importance: 3, forecast: 4.0, previous: 4.0, unit: '%' },
-    { time: '2026-06-12T08:30:00', title: 'PPI (MoM)', country: 'US', importance: 2, forecast: 0.2, previous: 0.3, unit: '%' },
-    { time: '2026-06-13T10:00:00', title: 'UMich consumer sentiment', country: 'US', importance: 2, forecast: 72.5, previous: 71.8 },
-    { time: '2026-06-16T05:00:00', title: 'ZEW economic sentiment', country: 'EU', importance: 2, forecast: 38.0, previous: 35.1 },
-    { time: '2026-06-17T08:30:00', title: 'Retail sales (MoM)', country: 'US', importance: 3, forecast: 0.3, previous: -0.1, unit: '%' }
+    { time: `${relWorkday(-2)}T10:00:00`, title: 'Wholesale inventories (MoM)', country: 'US', importance: 1, actual: 0.2, forecast: 0.1, previous: 0.1, unit: '%' },
+    { time: `${relWorkday(-1)}T08:30:00`, title: 'CPI (YoY)', country: 'US', importance: 3, actual: 2.9, forecast: 3.0, previous: 3.1, unit: '%' },
+    { time: `${relWorkday(1)}T14:00:00`, title: 'FOMC rate decision', country: 'US', importance: 3, forecast: 4.0, previous: 4.0, unit: '%' },
+    { time: `${relWorkday(2)}T08:30:00`, title: 'PPI (MoM)', country: 'US', importance: 2, forecast: 0.2, previous: 0.3, unit: '%' },
+    { time: `${relWorkday(3)}T10:00:00`, title: 'UMich consumer sentiment', country: 'US', importance: 2, forecast: 72.5, previous: 71.8 },
+    { time: `${relWorkday(4)}T05:00:00`, title: 'ZEW economic sentiment', country: 'EU', importance: 2, forecast: 38.0, previous: 35.1 },
+    { time: `${relWorkday(5)}T08:30:00`, title: 'Retail sales (MoM)', country: 'US', importance: 3, forecast: 0.3, previous: -0.1, unit: '%' }
   ]
 };
 
 const earningsDemo: EarningsCalendarArtifact = {
   live: true,
-  asOf: '2026-06-10T14:30:00Z',
+  asOf: agoIso(4),
   items: [
-    { symbol: 'AVGO', name: 'Broadcom', date: '2026-06-09', session: 'after', epsEstimate: 1.85, epsActual: 1.92, impliedMovePct: 6.1, preview: 'Beat on AI networking strength.' },
-    { symbol: 'ORCL', name: 'Oracle', date: '2026-06-11', session: 'after', epsEstimate: 1.62, impliedMovePct: 7.4, preview: 'Watch OCI growth rate and capex guide.' },
-    { symbol: 'ADBE', name: 'Adobe', date: '2026-06-12', session: 'after', epsEstimate: 4.97, impliedMovePct: 5.2, preview: 'Firefly monetization vs seat growth.' },
-    { symbol: 'LEN', name: 'Lennar', date: '2026-06-16', session: 'after', epsEstimate: 2.1, impliedMovePct: 4.0, preview: 'Margins under rate-buydown pressure.' },
-    { symbol: 'KR', name: 'Kroger', date: '2026-06-18', session: 'pre', epsEstimate: 1.43, impliedMovePct: 3.5, preview: 'Grocery inflation pass-through read.' }
+    { symbol: 'AVGO', name: 'Broadcom', date: relWorkday(-1), session: 'after', epsEstimate: 1.85, epsActual: 1.92, impliedMovePct: 6.1, preview: 'Beat on AI networking strength.' },
+    { symbol: 'ORCL', name: 'Oracle', date: relWorkday(1), session: 'after', epsEstimate: 1.62, impliedMovePct: 7.4, preview: 'Watch OCI growth rate and capex guide.' },
+    { symbol: 'ADBE', name: 'Adobe', date: relWorkday(2), session: 'after', epsEstimate: 4.97, impliedMovePct: 5.2, preview: 'Firefly monetization vs seat growth.' },
+    { symbol: 'LEN', name: 'Lennar', date: relWorkday(4), session: 'after', epsEstimate: 2.1, impliedMovePct: 4.0, preview: 'Margins under rate-buydown pressure.' },
+    { symbol: 'KR', name: 'Kroger', date: relWorkday(6), session: 'pre', epsEstimate: 1.43, impliedMovePct: 3.5, preview: 'Grocery inflation pass-through read.' }
   ]
 };
 
 const centralBanksDemo: CentralBankWatchArtifact = {
-  asOf: '2026-06-10T14:30:00Z',
+  asOf: agoIso(4),
   banks: [
     {
       name: 'Federal Reserve', code: 'Fed', rateName: 'Fed funds target (upper)', ratePct: 4.0,
-      nextMeeting: '2026-06-11', lastChange: '−25 bps · Mar 2026',
-      impliedPath: [{ label: 'Jun', ratePct: 4.0 }, { label: 'Sep', ratePct: 3.75 }, { label: 'Dec', ratePct: 3.5 }],
-      summary: 'Powell: "policy is well positioned" — cuts contingent on shelter disinflation holding.'
+      nextMeeting: relWorkday(6), lastChange: `−25 bps · ${relMonthYear(-3)}`,
+      impliedPath: [{ label: relMonth(0), ratePct: 4.0 }, { label: relMonth(3), ratePct: 3.75 }, { label: relMonth(6), ratePct: 3.5 }],
+      summary: 'On hold. Further cuts depend on housing costs easing.'
     },
     {
       name: 'European Central Bank', code: 'ECB', rateName: 'Deposit facility', ratePct: 2.15,
-      nextMeeting: '2026-07-23', lastChange: '−25 bps · Apr 2026',
-      impliedPath: [{ label: 'Jul', ratePct: 2.15 }, { label: 'Oct', ratePct: 2.0 }, { label: 'Jan', ratePct: 2.0 }],
-      summary: 'Lagarde signals a pause; wage growth cooling faster than staff projections.'
+      nextMeeting: relWorkday(22), lastChange: `−25 bps · ${relMonthYear(-2)}`,
+      impliedPath: [{ label: relMonth(1), ratePct: 2.15 }, { label: relMonth(4), ratePct: 2.0 }, { label: relMonth(7), ratePct: 2.0 }],
+      summary: 'A pause is priced in while wage growth cools.'
     },
     {
       name: 'Bank of Japan', code: 'BoJ', rateName: 'Policy rate', ratePct: 0.75,
-      nextMeeting: '2026-06-16', lastChange: '+25 bps · Jan 2026',
-      impliedPath: [{ label: 'Jun', ratePct: 0.75 }, { label: 'Sep', ratePct: 1.0 }],
-      summary: 'Ueda keeps the hiking door open as shunto wage gains broaden.'
+      nextMeeting: relWorkday(12), lastChange: `+25 bps · ${relMonthYear(-5)}`,
+      impliedPath: [{ label: relMonth(0), ratePct: 0.75 }, { label: relMonth(3), ratePct: 1.0 }],
+      summary: 'Another rise is possible if wage gains keep spreading.'
     }
   ]
 };
@@ -1210,20 +1259,20 @@ const pnlDemo: PnlCalendarArtifact = {
   title: 'Daily P&L',
   currency: 'USD',
   days: Array.from({ length: 98 }, (_, i) => {
-    const d = new Date(Date.UTC(2026, 2, 2 + i)); // from Mar 2, 2026
-    const day = d.getUTCDay();
+    const date = relDay(i - 97);
+    const day = new Date(`${date}T12:00:00`).getDay();
     if (day === 0 || day === 6) return null;
     const value = Math.round(Math.sin(i * 1.7) * 420 + Math.cos(i * 0.9) * 180);
-    return { date: d.toISOString().slice(0, 10), value };
+    return { date, value };
   }).filter((d): d is { date: string; value: number } => d !== null)
 };
 
 const debtDemo: DebtClockArtifact = {
   label: 'US national debt',
   amount: 37_214_582_113_402,
-  asOf: '2026-06-09',
+  asOf: relWorkday(-1),
   perSecond: 48_950,
-  previous: { date: '2026-06-08', amount: 37_210_352_833_120 },
+  previous: { date: relWorkday(-2), amount: 37_210_352_833_120 },
   source: 'US Treasury · Debt to the Penny'
 };
 
@@ -1231,14 +1280,14 @@ const flightDemo: FlightStatusArtifact = {
   airline: 'United',
   flightNumber: 'UA2402',
   status: 'active',
-  departure: { code: 'SFO', city: 'San Francisco', scheduled: '2026-06-10T09:15:00', actual: '2026-06-10T09:32:00', terminal: 'I', gate: 'G92' },
-  arrival: { code: 'HND', city: 'Tokyo Haneda', scheduled: '2026-06-11T13:05:00', estimated: '2026-06-11T13:18:00', terminal: '3' },
+  departure: { code: 'SFO', city: 'San Francisco', scheduled: relHours(-7), actual: relHours(-6.75), terminal: 'I', gate: 'G92' },
+  arrival: { code: 'HND', city: 'Tokyo Haneda', scheduled: relHours(4), estimated: relHours(4.25), terminal: '3' },
   progressPct: 62,
   altitudeM: 10_600,
   speedKmh: 905,
-  delayMin: 17,
+  delayMin: 15,
   live: true,
-  asOf: '2026-06-10T14:30:00Z'
+  asOf: agoIso(4)
 };
 
 // No live flight data source: the flight number and a web link, never times.
@@ -1247,14 +1296,14 @@ const flightUnavailableDemo: FlightStatusArtifact = { airline: 'United', flightN
 const flightResultsDemo: FlightResultsArtifact = {
   origin: 'IAD',
   destination: 'BLR',
-  departureDate: '2026-07-07',
+  departureDate: relDay(21),
   adults: 1,
   live: true,
   searchUrl: 'https://www.google.com/travel/flights',
   offers: [
-    { airline: 'Virgin Atlantic', airlineCode: 'VS', price: 488, currency: 'USD', durationMinutes: 1710, stops: 1, layovers: ['11h 05m in LHR'], departTime: '2026-07-07T22:55:00', arriveTime: '2026-07-09T12:55:00', departCode: 'IAD', arriveCode: 'BLR' },
+    { airline: 'Virgin Atlantic', airlineCode: 'VS', price: 488, currency: 'USD', durationMinutes: 1710, stops: 1, layovers: ['11h 05m in LHR'], departTime: relDate(21, '22:55'), arriveTime: relDate(23, '12:55'), departCode: 'IAD', arriveCode: 'BLR' },
     { airline: 'Virgin Atlantic', airlineCode: 'VS', price: 745, currency: 'USD', durationMinutes: 1305, stops: 1, layovers: ['4h 20m in LHR'], departCode: 'IAD', arriveCode: 'BLR' },
-    { airline: 'Etihad', airlineCode: 'EY', price: 864, currency: 'USD', durationMinutes: 1155, stops: 1, layovers: ['2h 00m in AUH'], departTime: '2026-07-07T15:10:00', arriveTime: '2026-07-08T19:55:00', departCode: 'IAD', arriveCode: 'BLR' },
+    { airline: 'Etihad', airlineCode: 'EY', price: 864, currency: 'USD', durationMinutes: 1155, stops: 1, layovers: ['2h 00m in AUH'], departTime: relDate(21, '15:10'), arriveTime: relDate(22, '19:55'), departCode: 'IAD', arriveCode: 'BLR' },
     { airline: 'Lufthansa', airlineCode: 'LH', price: 924, currency: 'USD', durationMinutes: 1315, stops: 1, layovers: ['2h 15m in FRA'], departCode: 'IAD', arriveCode: 'BLR' }
   ]
 };
@@ -1264,8 +1313,8 @@ const tripBudgetDemo: TripBudgetArtifact = {
   currency: 'USD',
   total: 3000,
   spent: 1240,
-  startDate: '2026-06-06',
-  endDate: '2026-06-16',
+  startDate: relDay(-4),
+  endDate: relDay(6),
   categories: [
     { label: 'Food', spent: 420, budget: 600 },
     { label: 'Stay', spent: 520, budget: 1200 },
@@ -1301,14 +1350,14 @@ const loyaltyDemo: LoyaltyWalletArtifact = {
     {
       program: 'United MileagePlus', member: 'A. Traveler', number: '1234', points: 84_200, pointsLabel: 'miles',
       tier: 'Gold', tierProgress: { value: 8200, max: 12_000, nextTier: 'Platinum' }, accent: '#1414D2',
-      note: 'Enough for a one-way SFO→HND saver — 24k miles on the July dates.'
+      note: 'Enough for a one-way SFO→HND saver — 24k miles on your dates.'
     },
     {
       program: 'Marriott Bonvoy', member: 'A. Traveler', number: '5678', points: 61_500, pointsLabel: 'points',
       tier: 'Platinum', tierProgress: { value: 38, max: 75, nextTier: 'Titanium' }, accent: '#b45309',
       note: 'Kyoto Mon–Thu runs 38k/night — book with points, pay cash on the weekend.'
     },
-    { program: 'JR East', points: 3_180, pointsLabel: 'points', tier: 'Basic', accent: '#0f766e', expiry: '2027-03-31' }
+    { program: 'JR East', points: 3_180, pointsLabel: 'points', tier: 'Basic', accent: '#0f766e', expiry: relDay(120) }
   ]
 };
 
@@ -1346,7 +1395,7 @@ const emailDemoMessages: EmailInboxArtifact['emails'] = [
     html: '<div style="font-family:system-ui"><p>Hi —</p><p>Attaching the <strong>final board deck</strong>. The appendix now has the cohort retention curves you asked for, plus the updated ARR bridge.</p><p>Live preview: <a href="https://example.com/deck">open the deck</a>.</p><p>Thanks,<br>Dana</p></div>',
     attachments: [{ attachmentId: 'a1', filename: 'Q3-board-deck-v4.pdf', mimeType: 'application/pdf', size: 2_400_000 }]
   },
-  { id: 'm2', threadId: 't2', subject: 'Re: invoice #4471', from: { name: 'Billing · Vercel', email: 'billing@vercel.com' }, to: 'you@gmail.com', snippet: 'Your receipt for the Pro plan is attached. Next charge: Jul 1.', date: new Date(Date.now() - 3 * 3600_000).toISOString(), unread: true, category: 'updates', labels: ['INBOX', 'UNREAD', 'CATEGORY_UPDATES'], url: 'https://mail.google.com/mail/u/0/#all/m2' },
+  { id: 'm2', threadId: 't2', subject: 'Re: invoice #4471', from: { name: 'Billing · Vercel', email: 'billing@vercel.com' }, to: 'you@gmail.com', snippet: `Your receipt for the Pro plan is attached. Next charge: ${relLabel(14)}.`, date: new Date(Date.now() - 3 * 3600_000).toISOString(), unread: true, category: 'updates', labels: ['INBOX', 'UNREAD', 'CATEGORY_UPDATES'], url: 'https://mail.google.com/mail/u/0/#all/m2' },
   { id: 'm3', threadId: 't3', subject: 'Lunch Thursday?', from: { name: 'Marcus Lee', email: 'marcus@gmail.com' }, to: 'you@gmail.com', snippet: 'Free around 12:30 near the office? That new ramen place finally opened.', date: new Date(Date.now() - 26 * 3600_000).toISOString(), unread: false, category: 'primary', labels: ['INBOX', 'CATEGORY_PERSONAL'], url: 'https://mail.google.com/mail/u/0/#all/m3' },
   { id: 'm4', threadId: 't4', subject: '🔥 48h only: 40% off everything', from: { name: 'Acme Store', email: 'deals@acme.com' }, to: 'you@gmail.com', snippet: 'Our biggest sale of the season ends Sunday — shop now.', date: new Date(Date.now() - 2 * 24 * 3600_000).toISOString(), unread: false, category: 'promotions', labels: ['INBOX', 'CATEGORY_PROMOTIONS'], url: 'https://mail.google.com/mail/u/0/#all/m4' }
 ];
@@ -1463,7 +1512,7 @@ const calAt = (days: number, hh: number, mm = 0): string => {
 };
 const calDay = (days: number): string => calAt(days, 0).slice(0, 10);
 const calendarAgendaDemo: CalendarAgendaArtifact = {
-  account: 'you@gmail.com', accountLabel: 'you@gmail.com', connectionId: 'demo-connection', canWrite: true, timezone: 'America/New_York',
+  account: 'you@gmail.com', accountLabel: 'you@gmail.com', connectionId: 'demo-connection', canWrite: false, timezone: 'America/New_York', // read-only: a sample never writes to a calendar
   window: { timeMin: new Date().toISOString(), timeMax: calAt(14, 23) },
   events: [
     { id: 'e1', title: 'Morning standup', start: calAt(0, 9, 30), end: calAt(0, 9, 45), colorId: '7', responseStatus: 'accepted', hangoutLink: 'https://meet.google.com/abc-defg-hij', htmlLink: 'https://calendar.google.com/', attendees: [{ email: 'you@gmail.com', self: true, responseStatus: 'accepted' }, { email: 'team@northwind.co' }] },
@@ -1471,7 +1520,7 @@ const calendarAgendaDemo: CalendarAgendaArtifact = {
     { id: 'e3', title: 'Design review — Studio v2', start: calAt(0, 14, 0), end: calAt(0, 15, 0), colorId: '3', location: 'Room 4 / Meet', responseStatus: 'tentative', attendees: [{ email: 'you@gmail.com', self: true, responseStatus: 'tentative' }, { email: 'a@x.co' }, { email: 'b@x.co' }] },
     { id: 'e4', title: 'Dentist', start: calAt(1, 8, 0), end: calAt(1, 8, 45), colorId: '6', location: '5th Ave Dental' },
     { id: 'e5', title: 'Lunch w/ Marcus', start: calAt(1, 12, 30), end: calAt(1, 13, 30), colorId: '5', location: 'Ichiran Ramen', responseStatus: 'needsAction', attendees: [{ email: 'you@gmail.com', self: true, responseStatus: 'needsAction' }, { email: 'marcus@gmail.com', organizer: true }] },
-    { id: 'e6', title: 'Project Tarkan launch', start: calDay(3), allDay: true, colorId: '10', htmlLink: 'https://calendar.google.com/' },
+    { id: 'e6', title: 'Website launch', start: calDay(3), allDay: true, colorId: '10', htmlLink: 'https://calendar.google.com/' },
     { id: 'e7', title: 'Quarterly planning', start: calAt(5, 10, 0), end: calAt(5, 12, 0), colorId: '9', location: 'Boardroom', attendees: [{ email: 'you@gmail.com', self: true, responseStatus: 'accepted' }] }
   ]
 };
@@ -1505,7 +1554,7 @@ const demoTurn = (over: Partial<ArtifactTurn>): ArtifactTurn => ({
 export const GALLERY_DEMOS: GalleryDemo[] = [
   { title: 'Comic idea from a chat (title · logline · format and look · cast · Open in Comic Studio fills in New comic)', type: 'comic_idea', category: 'World & media', node: <ComicIdeaCard data={comicIdeaDemo} /> },
   { title: 'My comic status (cover · stage · pages drawn · what it waits on · Open)', type: 'comic_status', category: 'World & media', node: <ComicStatusCard data={comicStatusDemo} /> },
-  { title: 'Model popularity ranking (What DreamStream users run · share bars · req/user counts)', category: 'Data & charts', node: <ModelPopularityCard data={modelPopularityDemo} /> },
+  { title: 'Model popularity ranking (What DreamStream users run · share bars · req/user counts)', category: 'Data & charts', state: true, node: <ModelPopularityCard data={modelPopularityDemo} /> },
   { title: 'Guided learning path (modules · tracked progress · practice prompts)', type: 'learning_path', category: 'Learning', node: <LearningPathCard data={learningPathDemo} /> },
   { title: 'Travel itinerary (day tabs · map · budget · live weather)', type: 'itinerary', category: 'World & media', node: <ItineraryCard data={itineraryDemo} /> },
   { title: 'Weather station (animated · gauges · map)', type: 'weather', category: 'World & media', node: <WeatherStation data={weather} /> },
@@ -1519,25 +1568,25 @@ export const GALLERY_DEMOS: GalleryDemo[] = [
   { title: 'Email compose (editable draft · open in Gmail · mailto)', type: 'email_compose', category: 'News & knowledge', node: <EmailCompose data={emailComposeDemo} /> },
   { title: 'Email draft (AI-suggested address flagged until you add it · sandboxed preview · every link listed · no Send)', type: 'email_draft', category: 'News & knowledge', node: <EmailDraftCard data={emailDraftDemo} /> },
   { title: 'Slide deck (live slide previews · chart and table · Download .pptx built on your device)', type: 'deck_draft', category: 'News & knowledge', node: <DeckDraftCard data={deckDraftDemo} /> },
-  { title: 'Slide deck — overlap check (outlined elements · download blocked until fixed)', type: 'deck_draft', category: 'News & knowledge', node: <DeckDraftCard data={deckOverlapDemo} /> },
+  { title: 'Slide deck — overlap check (outlined elements · download blocked until fixed)', type: 'deck_draft', category: 'News & knowledge', state: true, node: <DeckDraftCard data={deckOverlapDemo} /> },
   { title: 'Calendar agenda (agenda · week · month views · click-to-detail · create/RSVP/edit)', type: 'calendar_agenda', category: 'News & knowledge', node: <CalendarAgenda data={calendarAgendaDemo} /> },
   { title: 'Calendar event draft (AI-prepared action · confirm to create/edit/delete/RSVP)', type: 'calendar_event_draft', category: 'News & knowledge', node: <CalendarEventDraft data={calendarDraftDemo} /> },
-  { title: 'Calendar batch draft (AI parsed an itinerary · review/remove · Add all)', type: 'calendar_event_draft', category: 'News & knowledge', node: <CalendarEventDraft data={calendarBatchDraftDemo} /> },
-  { title: 'Calendar draft · settled: added (recorded on the turn · never offered again after a reload)', type: 'calendar_event_draft', category: 'News & knowledge', node: <CalendarEventDraft data={calendarDraftDemo} turn={demoTurn({ passed: false, state: { status: 'done', at: 0, result: { htmlLink: 'https://calendar.google.com/' } } })} /> },
-  { title: 'Calendar draft · settled: the chat moved on (one line, no controls)', type: 'calendar_event_draft', category: 'News & knowledge', node: <CalendarEventDraft data={calendarDraftDemo} turn={demoTurn({})} /> },
-  { title: 'Calendar draft · settled: the answer never came back (may already be added)', type: 'calendar_event_draft', category: 'News & knowledge', node: <CalendarEventDraft data={calendarDraftDemo} turn={demoTurn({ passed: false, state: { status: 'pending', at: 0 } })} /> },
-  { title: 'Calendar batch · part-added, restored after a reload (only the rest can be added)', type: 'calendar_event_draft', category: 'News & knowledge', node: <CalendarEventDraft data={calendarBatchDraftDemo} turn={demoTurn({ passed: false, state: { status: 'pending', at: 0, result: { rows: ['done', 'done', 'idle', 'error'] } } })} /> },
-  { title: 'Calendar batch · still adding from an earlier view (its progress shows; no second Add all)', type: 'calendar_event_draft', category: 'News & knowledge', node: <CalendarEventDraft data={calendarBatchDraftDemo} turn={demoTurn({ passed: false, writing: true, state: { status: 'pending', at: 0, result: { rows: ['done', 'pending', 'idle', 'idle'] } } })} /> },
-  { title: 'Calendar batch · settled: the chat moved on after 3 of 4', type: 'calendar_event_draft', category: 'News & knowledge', node: <CalendarEventDraft data={calendarBatchDraftDemo} turn={demoTurn({ state: { status: 'pending', at: 0, result: { rows: ['done', 'done', 'done', 'idle'] } } })} /> },
+  { title: 'Calendar batch draft (AI parsed an itinerary · review/remove · Add all)', type: 'calendar_event_draft', category: 'News & knowledge', label: 'A trip on your calendar', line: 'Several events filled in at once. Take out any you do not want.', prompt: 'Put my Tokyo trip on my calendar', needs: ['work', 'travel'], node: <CalendarEventDraft data={calendarBatchDraftDemo} /> },
+  { title: 'Calendar draft · settled: added (recorded on the turn · never offered again after a reload)', type: 'calendar_event_draft', category: 'News & knowledge', state: true, node: <CalendarEventDraft data={calendarDraftDemo} turn={demoTurn({ passed: false, state: { status: 'done', at: 0, result: { htmlLink: 'https://calendar.google.com/' } } })} /> },
+  { title: 'Calendar draft · settled: the chat moved on (one line, no controls)', type: 'calendar_event_draft', category: 'News & knowledge', state: true, node: <CalendarEventDraft data={calendarDraftDemo} turn={demoTurn({})} /> },
+  { title: 'Calendar draft · settled: the answer never came back (may already be added)', type: 'calendar_event_draft', category: 'News & knowledge', state: true, node: <CalendarEventDraft data={calendarDraftDemo} turn={demoTurn({ passed: false, state: { status: 'pending', at: 0 } })} /> },
+  { title: 'Calendar batch · part-added, restored after a reload (only the rest can be added)', type: 'calendar_event_draft', category: 'News & knowledge', state: true, node: <CalendarEventDraft data={calendarBatchDraftDemo} turn={demoTurn({ passed: false, state: { status: 'pending', at: 0, result: { rows: ['done', 'done', 'idle', 'error'] } } })} /> },
+  { title: 'Calendar batch · still adding from an earlier view (its progress shows; no second Add all)', type: 'calendar_event_draft', category: 'News & knowledge', state: true, node: <CalendarEventDraft data={calendarBatchDraftDemo} turn={demoTurn({ passed: false, writing: true, state: { status: 'pending', at: 0, result: { rows: ['done', 'pending', 'idle', 'idle'] } } })} /> },
+  { title: 'Calendar batch · settled: the chat moved on after 3 of 4', type: 'calendar_event_draft', category: 'News & knowledge', state: true, node: <CalendarEventDraft data={calendarBatchDraftDemo} turn={demoTurn({ state: { status: 'pending', at: 0, result: { rows: ['done', 'done', 'done', 'idle'] } } })} /> },
   { title: 'Places (local) card', type: 'places_results', category: 'World & media', node: <PlacesResults data={places} /> },
   { title: 'Map (markers · route)', type: 'map', category: 'World & media', node: <MapArtifactCard data={mapArtifact} /> },
-  { title: 'Trip map (day-colored legs · flight arcs · sequential draw)', type: 'map', category: 'World & media', node: <MapArtifactCard data={tripMapDemo} /> },
+  { title: 'Trip map (day-colored legs · flight arcs · sequential draw)', type: 'map', category: 'World & media', label: 'Trip map', line: 'A trip across several cities, one colour per day.', prompt: 'Map a trip from San Francisco to Los Angeles to New York', needs: ['travel'], node: <MapArtifactCard data={tripMapDemo} /> },
   { title: 'Directions (drive/walk/bike toggle · animated route · alternatives)', type: 'directions', category: 'World & media', node: <DirectionsCard data={directionsDemo} /> },
   { title: 'Video results', type: 'video_results', category: 'World & media', node: <VideoResults data={videos} /> },
   { title: 'Agent swarm trace', type: 'swarm_trace', category: 'Agents & code', node: <SwarmTraceCard data={swarm} /> },
   { title: 'Agent activity (live tool-loop trace · search → read → fetch → synthesize)', type: 'agent_activity', category: 'Agents & code', node: <AgentActivityCard data={agentActivity} /> },
   { title: 'Chart — grouped bars (legend · hover)', type: 'chart', category: 'Data & charts', node: <ChartCard data={barChart} /> },
-  { title: 'Chart — donut', category: 'Data & charts', node: <ChartCard data={donutChart} /> },
+  { title: 'Chart — donut', type: 'chart', category: 'Data & charts', label: 'Ring chart', line: 'How a whole splits into parts.', prompt: 'Show my traffic by source as a ring chart: organic 42, direct 26, social 18, referral 14', needs: ['work'], node: <ChartCard data={donutChart} /> },
   { title: 'Metric board (KPIs · sparklines · rings)', type: 'metric_board', category: 'Data & charts', node: <MetricBoard data={board} /> },
   { title: 'Data table (typed cells · sortable · sparklines)', type: 'data_table', category: 'Data & charts', node: <DataTableCard data={dataTable} /> },
   { title: 'Generative UI (agent-composed layout · grid · metrics · chart · callout)', type: 'generative_ui', category: 'Data & charts', node: <GenerativeUICard data={generativeUiDemo} /> },
@@ -1550,12 +1599,13 @@ export const GALLERY_DEMOS: GalleryDemo[] = [
   { title: 'Research report (questions · sources read · grounded brief header)', type: 'research_report', category: 'News & knowledge', node: <ResearchReport data={researchReportDemo} /> },
   { title: 'Quiz (MCQ · multi-select · true/false · short answer · self-grading)', type: 'quiz', category: 'Learning', node: <Quiz data={quizDemo} /> },
   { title: 'Document (custom resource · download .md / .html / PDF)', type: 'document', category: 'News & knowledge', node: <DocumentCard data={documentDemo} /> },
+  { title: 'Recipe (ingredients · steps · download)', type: 'document', category: 'Travel & life', label: 'Recipe', line: 'Ingredients and steps for a dish, ready to keep or print.', prompt: 'Find me a recipe for tomato pasta', needs: ['cook'], node: <DocumentCard data={cookingRecipeDemo} /> },
   { title: 'Flashcards (flip · known/review · shuffle · progress)', type: 'flashcards', category: 'Learning', node: <Flashcards data={flashcardsDemo} /> },
   { title: 'SQL playground (real sandboxed execution · results · errors)', type: 'sql_exercise', category: 'Learning', node: <SqlPlayground data={sqlExerciseDemo} /> },
   { title: 'Code playground (run real JS · console + errors)', type: 'code_exercise', category: 'Learning', node: <CodePlayground data={codeExerciseDemo} /> },
-  { title: 'Code playground — Python (Pyodide · real tracebacks)', type: 'code_exercise', category: 'Learning', node: <CodePlayground data={pythonExerciseDemo} /> },
+  { title: 'Code playground — Python (Pyodide · real tracebacks)', type: 'code_exercise', category: 'Learning', label: 'Python practice', line: 'Real Python that runs here, errors and all.', prompt: 'Give me a Python exercise on list comprehensions', needs: ['study'], node: <CodePlayground data={pythonExerciseDemo} /> },
   { title: 'Resource bundle (per-file download + all as .zip)', type: 'resource_bundle', category: 'News & knowledge', node: <ResourceBundle data={resourceBundleDemo} /> },
-  { title: 'Markdown table (inline)', category: 'Data & charts', node: <ChatMarkdown text={tableMd} /> },
+  { title: 'Markdown table (inline)', category: 'Data & charts', state: true, node: <ChatMarkdown text={tableMd} /> },
   { title: 'Ticker tape (live scrolling market strip · pause on hover)', type: 'ticker_tape', category: 'Finance', node: <TickerTape data={tickerTapeDemo} /> },
   { title: 'Fear & Greed (live sentiment gauges · components · history)', type: 'market_sentiment', category: 'Finance', node: <MarketSentiment data={sentimentDemo} /> },
   { title: 'Yield curve (morphs today ↔ 1M ↔ 1Y ago · inversion flag)', type: 'yield_curve', category: 'Finance', node: <YieldCurveCard data={yieldCurveDemo} /> },
@@ -1567,8 +1617,8 @@ export const GALLERY_DEMOS: GalleryDemo[] = [
   { title: 'Packing list (check-off · saved progress · tips)', type: 'packing_list', category: 'Travel & life', node: <PackingListCard data={packingDemo} /> },
   { title: 'Trip countdown (live D/H/M/S · weather strip · prep list)', type: 'trip_countdown', category: 'Travel & life', node: <TripCountdown data={tripCountdownDemo} /> },
   { title: 'Clarifying questions (single · multi · text → auto-sent)', type: 'clarify', category: 'Travel & life', node: <ClarifyCard data={clarifyDemo} /> },
-  { title: 'Clarifying questions · settled: answered (never re-sent)', type: 'clarify', category: 'Travel & life', node: <ClarifyCard data={clarifyDemo} turn={demoTurn({ state: { status: 'sent', at: 0, result: { answered: 3 } } })} /> },
-  { title: 'Clarifying questions · settled: the chat moved on', type: 'clarify', category: 'Travel & life', node: <ClarifyCard data={clarifyDemo} turn={demoTurn({})} /> },
+  { title: 'Clarifying questions · settled: answered (never re-sent)', type: 'clarify', category: 'Travel & life', state: true, node: <ClarifyCard data={clarifyDemo} turn={demoTurn({ state: { status: 'sent', at: 0, result: { answered: 3 } } })} /> },
+  { title: 'Clarifying questions · settled: the chat moved on', type: 'clarify', category: 'Travel & life', state: true, node: <ClarifyCard data={clarifyDemo} turn={demoTurn({})} /> },
   { title: 'Goal tracker (/goal · milestones · saved progress)', type: 'goal_tracker', category: 'Travel & life', node: <GoalTracker data={goalDemo} /> },
   { title: 'Code review (/code-review · verdict · findings · fixes)', type: 'code_review', category: 'Agents & code', node: <CodeReviewCard data={codeReviewDemo} /> },
   { title: 'Live monitor (/loop · reads again when you come back after its cadence, or on Refresh)', type: 'live_monitor', category: 'Agents & code', node: <LiveMonitorCard data={liveMonitorDemo} renderEmbedded={renderArtifactNode} refreshOnReturn={false} /> },
@@ -1579,16 +1629,16 @@ export const GALLERY_DEMOS: GalleryDemo[] = [
   { title: 'National debt clock (live odometer · $/second drift)', type: 'debt_clock', category: 'Finance', node: <DebtClock data={debtDemo} /> },
   { title: 'Calendar heatmap (daily P&L · win rate · best/worst)', type: 'pnl_calendar', category: 'Data & charts', node: <PnlCalendar data={pnlDemo} /> },
   { title: 'Flight tracker (route arc · live progress · delays)', type: 'flight_status', category: 'Travel & life', node: <FlightStatus data={flightDemo} /> },
-  { title: 'Flight tracker (no live data source)', type: 'flight_status', category: 'Travel & life', node: <FlightStatus data={flightUnavailableDemo} /> },
+  { title: 'Flight tracker (no live data source)', type: 'flight_status', category: 'Travel & life', state: true, node: <FlightStatus data={flightUnavailableDemo} /> },
   { title: 'Flight deals (real fares · cheapest/fastest badges · layovers · Google Flights link)', type: 'flight_results', category: 'Travel & life', node: <FlightResults data={flightResultsDemo} /> },
   { title: 'Trip budget burn (fuel gauge · pace verdict · categories)', type: 'trip_budget', category: 'Travel & life', node: <TripBudget data={tripBudgetDemo} /> },
   { title: 'Destination cheat-sheet (emergency · plugs · phrases · scams)', type: 'local_cheatsheet', category: 'Travel & life', node: <LocalCheatsheet data={cheatsheetDemo} /> },
   { title: 'Loyalty wallet (stacked cards · tier progress · redemption tips)', type: 'loyalty_wallet', category: 'Travel & life', node: <LoyaltyWallet data={loyaltyDemo} /> },
   { title: 'Smart stack (auto-rotating live cards · per-card refresh)', type: 'widget_stack', category: 'Agents & code', node: <WidgetStack data={widgetStackDemo} renderEmbedded={renderArtifactNode} /> },
-  { title: 'Snake (canvas engine · rising speed · keyboard + swipe · S/M/L + fullscreen)', type: 'game', category: 'Games', node: <GameCard data={{ game: 'snake' }} /> },
-  { title: 'Brick breaker (paddle physics · brick collisions · lives · levels)', type: 'game', category: 'Games', node: <GameCard data={{ game: 'breakout' }} /> },
-  { title: '2048 (slide & merge · win + game over · animated tiles)', type: 'game', category: 'Games', node: <GameCard data={{ game: '2048' }} /> },
-  { title: 'Memory match (flip-card concentration · move counter · best score)', type: 'game', category: 'Games', node: <GameCard data={{ game: 'memory' }} /> }
+  { title: 'Snake (canvas engine · rising speed · keyboard + swipe · S/M/L + fullscreen)', type: 'game', category: 'Games', label: 'Snake', line: 'Eat, grow and do not bite your own tail.', prompt: "Let's play Snake", node: <GameCard data={{ game: 'snake' }} /> },
+  { title: 'Brick breaker (paddle physics · brick collisions · lives · levels)', type: 'game', category: 'Games', label: 'Brick breaker', line: 'Bounce the ball and clear the wall.', prompt: "Let's play Brick breaker", node: <GameCard data={{ game: 'breakout' }} /> },
+  { title: '2048 (slide & merge · win + game over · animated tiles)', type: 'game', category: 'Games', label: '2048', line: 'Slide the tiles and join them up to 2048.', prompt: "Let's play 2048", node: <GameCard data={{ game: '2048' }} /> },
+  { title: 'Memory match (flip-card concentration · move counter · best score)', type: 'game', category: 'Games', label: 'Memory match', line: 'Turn over two at a time and find the pairs.', prompt: "Let's play Memory match", node: <GameCard data={{ game: 'memory' }} /> }
 ];
 
 /** Artifact types that have a live demo in the gallery (used by the coverage test). */
@@ -2080,79 +2130,21 @@ export const ComicStudioGallerySection: React.FC = () => (
   </section>
 );
 
-const CATEGORY_ORDER: GalleryCategory[] = [
-  'Data & charts',
-  'Finance',
-  'News & knowledge',
-  'World & media',
-  'Travel & life',
-  'Learning',
-  'Games',
-  'Agents & code'
-];
+interface ComponentGalleryProps {
+  /** Opens a chat with this prompt in the message box. Without it the prompt waits in the next open chat. */
+  onTry?: (prompt: string) => void;
+  /** The person is leaving for the chat or a dashboard: close Settings. */
+  onLeave?: () => void;
+}
 
-// The live component library: every widget in both of its versions. The segmented
-// control switches the whole gallery between the compact (glance) and detailed
-// (expansive) builds, rendered through the same WidgetFrame the chat uses.
-export const ComponentGallery: React.FC = () => {
-  const [density, setDensity] = React.useState<'compact' | 'detailed'>('detailed');
-  return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="text-sm text-[var(--ds-muted)]">
-          Every rich-output widget, live with sample data. Each one ships in two versions — a compact glance card and a
-          detailed expansive view — and is resizable in chat.
-        </p>
-        <div className="inline-flex shrink-0 rounded-lg border border-[var(--ds-hairline)] bg-[var(--ds-well-strong)] p-0.5 text-[11px] font-semibold">
-          {(['compact', 'detailed'] as const).map((d) => (
-            <button
-              key={d}
-              onClick={() => setDensity(d)}
-              aria-pressed={density === d}
-              className={`rounded-md px-2.5 py-1 capitalize transition-all duration-200 ${
-                density === d ? 'bg-[var(--ds-raised)] text-[var(--ds-ink)] shadow-[0_1px_2px_rgba(0,0,0,0.12)]' : 'text-[var(--ds-muted)] hover:text-[var(--ds-ink)]'
-              }`}
-            >
-              {d}
-            </button>
-          ))}
-        </div>
-      </div>
-      {CATEGORY_ORDER.map((cat) => {
-        const demos = GALLERY_DEMOS.filter((d) => (d.category ?? 'Data & charts') === cat);
-        if (demos.length === 0) return null;
-        return (
-          <section key={cat}>
-            <h3 className="mb-2 border-b border-[var(--ds-hairline-soft)] pb-1.5 text-[11px] font-semibold uppercase tracking-wider text-[var(--ds-muted)]">
-              {cat}
-            </h3>
-            <div className="space-y-4">
-              {demos.map((d) => (
-                <div key={d.title}>
-                  <div className="mb-1 flex items-center gap-1.5 text-[11px] font-medium text-[var(--ds-muted)]">
-                    <span className="truncate">{d.title}</span>
-                    {d.type && (
-                      <code className="shrink-0 rounded bg-[var(--ds-well-strong)] px-1 py-px text-[10px] text-[var(--ds-muted)]">{d.type}</code>
-                    )}
-                  </div>
-                  {d.type ? (
-                    <WidgetFrame
-                      type={d.type}
-                      densityAware={DENSITY_AWARE_TYPES.has(d.type)}
-                      forcedDensity={density}
-                    >
-                      {d.node}
-                    </WidgetFrame>
-                  ) : (
-                    d.node
-                  )}
-                </div>
-              ))}
-            </div>
-          </section>
-        );
-      })}
-      <ComicStudioGallerySection />
+/** Settings → Gallery: the same wall as the Gallery page, then the Comic Studio's own pieces once they are reached. */
+export const ComponentGallery: React.FC<ComponentGalleryProps> = ({ onTry, onLeave }) => (
+  <div className="-mx-4 -mt-4 sm:-mx-6 sm:-mt-5">
+    <WidgetWall demos={GALLERY_DEMOS} onTry={onTry} onLeave={onLeave} stick="-top-4 sm:-top-5" />
+    <div className="px-4 sm:px-6">
+      <WhenNear label="Show the Comic Studio pieces">
+        <ComicStudioGallerySection />
+      </WhenNear>
     </div>
-  );
-};
+  </div>
+);
