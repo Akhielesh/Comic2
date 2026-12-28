@@ -1,29 +1,33 @@
 // Board tab "Languages" (i18n.md §10.1, as amended). Owner: P1-I18N.
 //
-//   header      "Written in English" + Change… (relabel for free / make a complete translation the source)
-//   lettering   overlay lettering is REQUIRED for translated editions: in-art pages get a quoted
-//               "redraw without text" (or a free switch before anything is drawn); a painted cover
-//               gets the one-time quoted textless cover with an editable title per language
-//   add         searchable list (endonym + English, "Popular in India" first) → live server quote →
+//   table       one line per language: its name, how much is translated, what needs a look, and Review; the comic's own
+//               language leads it
+//   beside it   the chosen language: whether it can be published and what holds it, the lines that need a look (each
+//               opens the review), "Translate missing · ≈ $X", voice, remove. For the comic's own language: relabel it
+//               for free, or make a complete translation the source
+//   adding      a searchable list in the same place (endonym + English, "Popular in India" first) → live server quote →
 //               "Translate · ≈ $X" (the price is on the button; the server re-checks it)
-//   editions    progress, stale/missing/flagged chips, readiness (publishable = translated + reviewed),
-//               Review, Translate missing · ≈ $X, register, remove
+//   lettering   overlay lettering is REQUIRED for translated editions: in-art pages get a quoted "redraw without text"
+//               (or a free switch before anything is drawn); a painted cover gets the one-time quoted textless cover
 //   glossary    drawer: terms × languages; a rename propagates for free
-// Quotes come from GET /translation-quote when the tab opens or the work changes — never on a timer.
+// Quotes come from GET /translation-quote when the tab opens or the work changes, never on a timer.
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { BookA, CheckCircle2, ChevronRight, Globe, Languages, LoaderCircle, Search, Trash2, TriangleAlert, X } from 'lucide-react';
-import type { ComicDoc, TranslationRegister } from '../../../shared/comic/doc';
-import { editionProgress, editionReadiness, i18nOf } from '../../../shared/comic/i18n';
+import { BookA, CheckCircle2, ChevronRight, Globe, LoaderCircle, Plus, Search, Trash2, TriangleAlert, X } from 'lucide-react';
+import type { ComicDoc, EditionTextField, TranslationRegister } from '../../../shared/comic/doc';
+import { editionProgress, editionReadiness, i18nOf, translationProblems } from '../../../shared/comic/i18n';
+import type { ProblemKind } from '../../../shared/comic/translationProblems';
 import { LANGUAGES, dirOf, languageSpec, sameLanguage, scriptOf, type LanguageSpec } from '../../../shared/comic/languages';
 import { estimateDocJobs } from '../../../shared/comic/plan';
+import { editionTextSource } from '../../../shared/comic/translationPlan';
 import type { PriceBook } from '../../../shared/comic/modelLock';
 import { useCostFormat } from '../conversation/cost';
 import { useStudioPrices } from '../usage/useStudioPrices';
 import { amountInSentence } from '../../../services/costDisplay';
 import { getTranslationQuote, type TranslationQuote } from '../studioApi';
-import { FOCUS_RING, OVERLINE, STATUS_EDGE, TONE_TEXT } from '../../chat/studioDesign';
-import { EmptyHint, GhostButton, PrimaryButton, SectionTitle, Surface, cx } from '../board/ui';
+import { FOCUS_RING, OVERLINE, TONE_TEXT } from '../../chat/studioDesign';
+import { BoardHead, BoardPage, Fact, FactList } from '../board/boardLayout';
+import { EmptyHint, GhostButton, IconButton, PrimaryButton, cx } from '../board/ui';
 import type { StudioController } from '../types';
 import { GlossaryDrawer } from './GlossaryDrawer';
 import { LanguageName } from './LanguageName';
@@ -110,7 +114,7 @@ function LanguagePicker({ doc, exclude, onPick }: { doc: ComicDoc; exclude: Set<
         <input
           value={q}
           onChange={(e) => setQ(e.target.value)}
-          placeholder="Search languages (Telugu, తెలుగు, Hindi…)"
+          placeholder="Telugu, తెలుగు, Hindi"
           aria-label="Search languages"
           className="h-10 w-full min-w-0 rounded-xl border border-[var(--ds-hairline)] bg-[var(--ds-surface-soft)] pl-8 pr-3 text-[14px] text-[var(--ds-ink)] placeholder:text-[var(--ds-faint)] focus:border-[var(--ds-focus)] focus:outline-none coarse:h-11 coarse:text-[16px]"
         />
@@ -131,9 +135,8 @@ export function shareInScript(doc: ComicDoc, code: string): number {
   return letters.filter((ch) => re.test(ch)).length / letters.length;
 }
 
-/** "Written in English · Change…": relabel (free) or make a complete translation the source (free). */
-function SourceLanguage({ studio, doc }: { studio: StudioController; doc: ComicDoc }) {
-  const [open, setOpen] = useState(false);
+/** The comic's own language: relabel it (free), or make a complete translation the source (free). */
+function SourceDetails({ studio, doc }: { studio: StudioController; doc: ComicDoc }) {
   const [target, setTarget] = useState('');
   const source = languageSpec(doc.format.language);
   const editions = Object.keys(i18nOf(doc).editions);
@@ -146,78 +149,55 @@ function SourceLanguage({ studio, doc }: { studio: StudioController; doc: ComicD
   // Relabelling says what the lines ARE: lines plainly in another script would be mislabelled, never translated.
   const otherScript = !!t && !hasEdition && shareInScript(doc, t.code) < 0.5;
   return (
-    <div className="min-w-0">
-      <div className="flex min-w-0 flex-wrap items-center gap-2">
-        <span className="inline-flex min-w-0 items-center gap-1.5 rounded-full border border-[var(--ds-hairline)] bg-[var(--ds-surface-soft)] px-3 py-1.5 text-[13px]">
-          <Globe className="h-3.5 w-3.5 shrink-0 text-[var(--ds-accent)]" aria-hidden />
-          <span className="min-w-0 truncate">
-            Written in <strong>{languageName(doc.format.language)}</strong>
-            {source && ownLanguageName(source.code) ? (
-              <>
-                {' ('}
-                <span lang={source.code} dir={dirOf(source.code)}>
-                  {ownLanguageName(source.code)}
-                </span>
-                {')'}
-              </>
-            ) : null}
-          </span>
-        </span>
-        <GhostButton size="sm" onClick={() => setOpen((o) => !o)} aria-expanded={open} className="coarse:h-11">
-          Change…
-        </GhostButton>
-      </div>
-      {open && (
-        <div className="mt-2 space-y-2 rounded-xl border border-[var(--ds-hairline)] bg-[var(--ds-well)] p-3 text-[13px]">
-          <label className="flex min-w-0 flex-wrap items-center gap-2">
-            <span className="text-[var(--ds-muted)]">The comic's language:</span>
-            <select
-              value={target}
-              onChange={(e) => setTarget(e.target.value)}
-              className="h-9 min-w-0 max-w-full rounded-lg border border-[var(--ds-hairline)] bg-[var(--ds-surface-soft)] px-2 coarse:h-11 coarse:text-[16px]"
-              aria-label="New comic language"
-            >
-              <option value="">Choose…</option>
-              {LANGUAGES.filter((l) => !sameLanguage(l.code, doc.format.language)).map((l) => (
-                <option key={l.code} value={l.code}>
-                  {ownLanguageName(l.code) ? `${languageName(l.code)} — ${ownLanguageName(l.code)}` : languageName(l.code)}
-                </option>
-              ))}
-            </select>
-          </label>
-          {t && (
-            <div className="flex flex-col gap-2">
-              <GhostButton
-                size="sm"
-                disabled={hasEdition || otherScript}
-                title={hasEdition ? `There is a ${languageName(t.code)} translation — make it the original instead.` : undefined}
-                onClick={() => {
-                  void studio.patch([{ op: 'format', patch: { language: t.code } }], { label: `Comic language: ${languageName(t.code)}` });
-                  setOpen(false);
-                }}
-                className="justify-start whitespace-normal text-left coarse:min-h-[44px]"
-              >
-                The lines are already in {languageName(t.code)} — just relabel (free)
-              </GhostButton>
-              {otherScript && (
-                <p className="text-[12px] leading-snug text-[var(--ds-muted)]">
-                  The lines are written in {source ? languageName(source.code) : 'another language'}, not {languageName(t.code)}. Add {languageName(t.code)} as a translation below, then make it the original — relabelling would only mislabel them.
-                </p>
-              )}
-              <GhostButton
-                size="sm"
-                disabled={!complete}
-                title={!complete ? `Translate everything into ${languageName(t.code)} first.` : undefined}
-                onClick={() => {
-                  void studio.act({ type: 'swap_source_language', lang: t.code });
-                  setOpen(false);
-                }}
-                className="justify-start whitespace-normal text-left coarse:min-h-[44px]"
-              >
-                Make the {languageName(t.code)} translation the original (free{complete ? '' : ' once it is complete'})
-              </GhostButton>
-            </div>
+    <div className="min-w-0 space-y-3">
+      <BoardHead title={<LanguageName code={doc.format.language} ownClassName="ml-1.5 text-[13px] font-normal text-[var(--ds-muted)]" />} note="The language it is written in" />
+      <label className="flex min-w-0 flex-wrap items-center gap-2 text-[13px]">
+        <span className="text-[var(--ds-muted)]">Change it to</span>
+        <select
+          value={target}
+          onChange={(e) => setTarget(e.target.value)}
+          className={cx('h-9 min-w-0 max-w-full rounded-lg border border-[var(--ds-hairline)] bg-[var(--ds-surface-soft)] px-2 text-[var(--ds-ink)] coarse:h-11 coarse:text-[16px]', FOCUS_RING)}
+          aria-label="New comic language"
+        >
+          <option value="">Choose…</option>
+          {LANGUAGES.filter((l) => !sameLanguage(l.code, doc.format.language)).map((l) => (
+            <option key={l.code} value={l.code}>
+              {ownLanguageName(l.code) ? `${languageName(l.code)} (${ownLanguageName(l.code)})` : languageName(l.code)}
+            </option>
+          ))}
+        </select>
+      </label>
+      {t && (
+        <div className="flex min-w-0 flex-col items-start gap-2">
+          <GhostButton
+            size="sm"
+            disabled={hasEdition || otherScript}
+            title={hasEdition ? `There is a ${languageName(t.code)} translation. Make it the original instead.` : undefined}
+            onClick={() => {
+              void studio.patch([{ op: 'format', patch: { language: t.code } }], { label: `Comic language: ${languageName(t.code)}` });
+              setTarget('');
+            }}
+            className="h-auto min-h-8 justify-start whitespace-normal py-1 text-left coarse:min-h-[44px]"
+          >
+            The lines are already in {languageName(t.code)}: just relabel (free)
+          </GhostButton>
+          {otherScript && (
+            <p className="text-[12.5px] leading-snug text-[var(--ds-muted)]">
+              The lines are written in {source ? languageName(source.code) : 'another language'}, not {languageName(t.code)}, so relabelling would only mislabel them. Add {languageName(t.code)} as a translation, then make it the original.
+            </p>
           )}
+          <GhostButton
+            size="sm"
+            disabled={!complete}
+            title={!complete ? `Translate everything into ${languageName(t.code)} first.` : undefined}
+            onClick={() => {
+              void studio.act({ type: 'swap_source_language', lang: t.code });
+              setTarget('');
+            }}
+            className="h-auto min-h-8 justify-start whitespace-normal py-1 text-left coarse:min-h-[44px]"
+          >
+            Make the {languageName(t.code)} translation the original (free{complete ? '' : ' once it is complete'})
+          </GhostButton>
         </div>
       )}
     </div>
@@ -252,7 +232,7 @@ function LetteringNotices({ studio, doc }: { studio: StudioController; doc: Comi
       notices.push(
         <div key="pages" className="space-y-2">
           <p>
-            <strong>Translated editions need overlay lettering.</strong> {pages.length === 1 ? 'Page' : `${pages.length} pages`} {pages.length === 1 ? 'has' : 'have'} the words painted into the art, so readers of a translation would still see the original words. Redrawing {pages.length === 1 ? 'it' : 'them'} without text costs {amountInSentence(cost.approx(usd))} once; after that every language — including this one — gets exact, editable balloons for free.
+            <strong>Translated editions need overlay lettering.</strong> {pages.length === 1 ? 'Page' : `${pages.length} pages`} {pages.length === 1 ? 'has' : 'have'} the words painted into the art, so readers of a translation would still see the original words. Redrawing {pages.length === 1 ? 'it' : 'them'} without text costs {amountInSentence(cost.approx(usd))} once; after that every language, this one included, gets exact, editable balloons for free.
           </p>
           {confirming === 'pages' ? (
             <div className="flex flex-wrap gap-2" role="group" aria-label="Confirm the redraw">
@@ -293,7 +273,7 @@ function LetteringNotices({ studio, doc }: { studio: StudioController; doc: Comi
     notices.push(
       <div key="cover" className="space-y-2">
         <p>
-          The cover title is painted in {languageSpec(doc.format.language) ? languageName(doc.format.language) : 'the original language'}. A textless cover with an editable title costs {amountInSentence(cost.approx(usd))} once; every language's title is free after that. (Optional — the reader shows the translated title either way.)
+          The cover title is painted in {languageSpec(doc.format.language) ? languageName(doc.format.language) : 'the original language'}. A textless cover with an editable title costs {amountInSentence(cost.approx(usd))} once; every language's title is free after that. The reader shows the translated title either way.
         </p>
         {confirming === 'cover' ? (
           <div className="flex flex-wrap gap-2" role="group" aria-label="Confirm the cover redraw">
@@ -321,95 +301,182 @@ function LetteringNotices({ studio, doc }: { studio: StudioController; doc: Comi
   }
   if (!notices.length) return null;
   return (
-    <div className="space-y-3 rounded-2xl border border-[var(--ds-hairline)] bg-[var(--ds-accent-soft)] p-3 text-[13px] leading-snug text-[var(--ds-ink)]" role="region" aria-label="Lettering for translations">
+    <div className="max-w-[72ch] space-y-3 rounded-xl border border-[var(--ds-hairline)] bg-[var(--ds-well)] p-3 text-[13px] leading-snug text-[var(--ds-ink)]" role="region" aria-label="Lettering for translations">
       {notices}
     </div>
   );
 }
 
-function EditionRow({ studio, doc, lang, quote, quoteLoading, onReview }: { studio: StudioController; doc: ComicDoc; lang: string; quote?: TranslationQuote['perLanguage'][number]; quoteLoading: boolean; onReview(): void }) {
-  const [removing, setRemoving] = useState(false);
-  const cost = useCostFormat(studio);
-  const spec = languageSpec(lang);
-  const edition = i18nOf(doc).editions[lang];
-  if (!spec || !edition) return null;
+/** What still stands between an edition and publishing, in a few words ("2 missing, 1 flagged"). */
+const lookWords = (doc: ComicDoc, lang: string): string => {
   const p = editionProgress(doc, lang);
-  const r = editionReadiness(doc, lang);
-  const pct = p.total ? Math.round((p.done / p.total) * 100) : 100;
-  const work = p.missing + p.stale + p.unreviewed;
-  const chips = [
+  return [
     p.missing ? `${p.missing} missing` : '',
     p.stale + p.staleEdited ? `${p.stale + p.staleEdited} changed` : '',
     p.unreviewed ? `${p.unreviewed} unreviewed` : '',
     p.flagged ? `${p.flagged} flagged` : ''
-  ].filter(Boolean);
-  const blocking = r.issues.filter((i) => i.blocking && i.code !== 'in_art_pages');
-  // Work only the author can settle (no translator, no reviewer) that BLOCKS publishing: lines the review
-  // flagged MAJOR ("Looks right" / edit / use the suggestion) and their own edits whose original changed.
-  // Minor notes never block, so they stay in the chips only — the button points at what holds the edition.
-  const majors = r.issues.find((i) => i.code === 'major_issue')?.count ?? 0;
-  const attention = [majors ? `${majors} flagged` : '', p.staleEdited ? `${p.staleEdited} changed` : ''].filter(Boolean);
+  ]
+    .filter(Boolean)
+    .join(', ');
+};
+
+const PROBLEM_WORD: Record<ProblemKind, string> = {
+  missing: 'Not translated',
+  stale: 'Original changed',
+  stale_edited: 'Original changed, your edit kept',
+  waiting: 'Waiting for review',
+  review_failed: 'The review stopped',
+  flagged: 'Flagged by the review',
+  note: 'A note from the review',
+  refused: 'The translator declined it',
+  timed_out: 'Took too long',
+  provider_failed: 'The translator stopped'
+};
+const FIELD_WORD: Record<EditionTextField, string> = { 'brief.title': 'Title', 'brief.logline': 'Logline', 'cover.title': 'Cover title', 'cover.tagline': 'Cover tagline' };
+/** Enough to know what is wrong without being the review itself. */
+const PROBLEMS_SHOWN = 6;
+/** Beside the table on a wide screen the lines stand in two columns, so twice as many fit in the same height. */
+const PROBLEMS_WIDE = 12;
+
+const CELL = 'py-2.5 pr-3 align-middle';
+
+function LanguageRow({ doc, lang, selected, onSelect, onReview }: { doc: ComicDoc; lang: string; selected: boolean; onSelect(): void; onReview?: () => void }) {
+  const source = !onReview;
+  const p = editionProgress(doc, lang);
+  const ready = !source && editionReadiness(doc, lang).publishable;
+  const pct = p.total ? Math.round((p.done / p.total) * 100) : 100;
+  const look = source ? '' : lookWords(doc, lang);
+  const words = source ? 'The original' : ready && !look ? 'Ready to publish' : look || 'Draft';
   return (
-    <li className="min-w-0 rounded-xl border border-[var(--ds-hairline)] bg-[var(--ds-surface)] p-3">
-      <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">
-        <div className="min-w-0 flex-1">
-          <p className="min-w-0 break-words text-[15px] font-semibold text-[var(--ds-ink)]">
-            <LanguageName code={lang} ownClassName="ml-1.5 text-[12.5px] font-normal text-[var(--ds-muted)]" />
-          </p>
-          <div className="mt-1.5 flex items-center gap-2">
-            <div className="h-1.5 min-w-0 flex-1 overflow-hidden rounded-full bg-[var(--ds-well-strong)]" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct} aria-label={`${languageName(spec.code)}: ${pct}% translated`}>
-              <div className="h-full rounded-full bg-[var(--ds-accent)]" style={{ width: `${pct}%` }} />
-            </div>
-            <span className="shrink-0 text-[12px] tabular-nums text-[var(--ds-muted)]">{p.done}/{p.total}</span>
-          </div>
-        </div>
-        <GhostButton size="sm" onClick={onReview} className="coarse:h-11">
-          Review
-          <ChevronRight className="h-3.5 w-3.5" aria-hidden />
-        </GhostButton>
-      </div>
-      <div className="mt-2 flex min-w-0 flex-wrap items-center gap-1.5 text-[12px]">
-        {r.publishable ? (
-          <span className={cx('inline-flex items-center gap-1 rounded-full border px-2 py-0.5 font-medium', STATUS_EDGE.healthy, TONE_TEXT.success)}>
-            <CheckCircle2 className="h-3.5 w-3.5" aria-hidden />
+    <tr className={cx('relative border-t border-[var(--ds-hairline-soft)]', selected ? 'bg-[var(--ds-accent-soft)]' : 'can-hover:hover:bg-[var(--ds-hover)]')}>
+      <th scope="row" className={cx(CELL, 'min-w-0 pl-3 text-left font-normal')}>
+        <button
+          type="button"
+          onClick={onSelect}
+          aria-pressed={selected}
+          className={cx("max-w-full rounded-md text-left text-[14px] font-semibold text-[var(--ds-ink)] after:absolute after:inset-0 after:content-[''] coarse:min-h-11", FOCUS_RING)}
+        >
+          <LanguageName code={lang} className="break-words" ownClassName="ml-1.5 text-[12.5px] font-normal text-[var(--ds-muted)]" />
+        </button>
+        {/* A narrow pane has no room for the third column: its words sit under the name. */}
+        <span className="block text-[12.5px] text-[var(--ds-muted)] [@container(min-width:520px)]:hidden" aria-hidden>
+          {words}
+        </span>
+      </th>
+      <td className={cx(CELL, 'whitespace-nowrap')}>
+        {source ? (
+          <span className="text-[12.5px] text-[var(--ds-muted)]">Written in this</span>
+        ) : (
+          <span className="flex items-center gap-2">
+            <span className="h-1.5 w-16 shrink-0 overflow-hidden rounded-full bg-[var(--ds-well-strong)] [@container(min-width:700px)]:w-24" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct} aria-label={`${languageName(lang)}: ${pct}% translated`}>
+              <span className="block h-full rounded-full bg-[var(--ds-accent)]" style={{ width: `${pct}%` }} />
+            </span>
+            <span className="text-[12.5px] tabular-nums text-[var(--ds-muted)]">
+              {p.done}/{p.total}
+            </span>
+          </span>
+        )}
+      </td>
+      <td className={cx(CELL, 'hidden text-[13px] text-[var(--ds-muted)] [@container(min-width:520px)]:table-cell')}>
+        {ready && !look ? (
+          <span className={cx('inline-flex items-center gap-1 font-medium', TONE_TEXT.success)}>
+            <CheckCircle2 className="h-3.5 w-3.5 shrink-0" aria-hidden />
             Ready to publish
           </span>
         ) : (
-          <span className="rounded-full border border-ds-accent/40 px-2 py-0.5 font-medium text-[var(--ds-ink)]">Draft</span>
+          words
         )}
-        {chips.map((c) => (
-          <span key={c} className="rounded-full bg-[var(--ds-well-strong)] px-2 py-0.5 text-[var(--ds-muted)]">
-            {c}
-          </span>
-        ))}
-      </div>
-      {!r.publishable && blocking.length > 0 && <p className="mt-1.5 text-[12px] leading-snug text-[var(--ds-muted)]">{blocking.map((i) => i.text).join(' ')}</p>}
-      <div className="mt-2.5 flex min-w-0 flex-wrap items-center gap-2">
-        {work > 0 && (
-          <PrimaryButton
-            size="sm"
-            className="coarse:h-11"
-            disabled={!quote || quoteLoading}
-            busy={quoteLoading && !quote}
-            onClick={() => quote && void studio.act({ type: 'translate', languages: [lang], quotedUsd: quote.usd })}
-          >
-            {p.missing || p.stale ? 'Translate missing' : 'Finish the review'}
-            {quote ? ` · ${cost.approx(quote.usd)}` : ''}
-          </PrimaryButton>
-        )}
-        {!r.publishable && attention.length > 0 && (
-          <GhostButton size="sm" className="coarse:h-11" onClick={onReview}>
-            Review {attention.join(' · ')}
+      </td>
+      <td className="relative z-[1] w-px whitespace-nowrap py-1.5 pr-3 text-right align-middle">
+        {onReview && (
+          <GhostButton size="sm" onClick={onReview} aria-label={`Review ${languageName(lang)}`} className="coarse:h-11">
+            Review
+            <ChevronRight className="h-3.5 w-3.5" aria-hidden />
           </GhostButton>
         )}
-        <label className="inline-flex min-w-0 items-center gap-1.5 text-[12px] text-[var(--ds-muted)]">
-          <span className="shrink-0">Voice</span>
+      </td>
+    </tr>
+  );
+}
+
+/** The chosen translation: can it be published, what holds it, and everything one can do to it. */
+function EditionDetails({ studio, doc, lang, quote, quoteLoading, onReview }: { studio: StudioController; doc: ComicDoc; lang: string; quote?: TranslationQuote['perLanguage'][number]; quoteLoading: boolean; onReview(): void }) {
+  const [removing, setRemoving] = useState(false);
+  const cost = useCostFormat(studio);
+  const edition = i18nOf(doc).editions[lang];
+  const lineText = useMemo(() => new Map(doc.pages.flatMap((p) => p.panels.flatMap((pn) => pn.lines.map((l) => [l.id, l.text] as const)))), [doc.pages]);
+  if (!edition) return null;
+  const name = languageName(lang);
+  const p = editionProgress(doc, lang);
+  const r = editionReadiness(doc, lang);
+  const work = p.missing + p.stale + p.unreviewed;
+  const blocking = r.issues.filter((i) => i.blocking && i.code !== 'in_art_pages');
+  // Work only the author can settle (no translator, no reviewer) that BLOCKS publishing: lines the review flagged MAJOR
+  // and their own edits whose original changed. Minor notes never block, so the button never points at them.
+  const majors = r.issues.find((i) => i.code === 'major_issue')?.count ?? 0;
+  const attention = [majors ? `${majors} flagged` : '', p.staleEdited ? `${p.staleEdited} changed` : ''].filter(Boolean);
+  const problems = translationProblems(doc, lang);
+  return (
+    <div className="min-w-0 space-y-4">
+      <div className="space-y-1">
+        <BoardHead title={<LanguageName code={lang} ownClassName="ml-1.5 text-[13px] font-normal text-[var(--ds-muted)]" />} note={r.publishable ? 'Ready to publish' : 'Draft'} />
+        {!r.publishable && blocking.length > 0 && <p className="text-[13px] leading-snug text-[var(--ds-muted)]">{blocking.map((i) => i.text).join(' ')}</p>}
+        {r.publishable && <p className="text-[13px] leading-snug text-[var(--ds-muted)]">Every line is translated and reviewed.</p>}
+      </div>
+
+      {(work > 0 || (!r.publishable && attention.length > 0)) && (
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          {work > 0 && (
+            <PrimaryButton
+              size="sm"
+              className="coarse:h-11"
+              disabled={!quote || quoteLoading}
+              busy={quoteLoading && !quote}
+              onClick={() => quote && void studio.act({ type: 'translate', languages: [lang], quotedUsd: quote.usd })}
+            >
+              {p.missing || p.stale ? 'Translate missing' : 'Finish the review'}
+              {quote ? ` · ${cost.approx(quote.usd)}` : ''}
+            </PrimaryButton>
+          )}
+          {!r.publishable && attention.length > 0 && (
+            <GhostButton size="sm" className="coarse:h-11" onClick={onReview}>
+              Review {attention.join(' · ')}
+            </GhostButton>
+          )}
+        </div>
+      )}
+
+      {problems.length > 0 && (
+        <ul aria-label="Lines that need a look" className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-x-6 border-b border-[var(--ds-hairline-soft)] [@container(min-width:760px)]:grid-cols-2">
+          {problems.slice(0, PROBLEMS_WIDE).map((problem, i) => (
+            <li key={problem.ref.lineId} className={cx('min-w-0 border-t border-[var(--ds-hairline-soft)]', i >= PROBLEMS_SHOWN && 'hidden [@container(min-width:760px)]:list-item')}>
+              <button type="button" onClick={onReview} className={cx('block w-full min-w-0 rounded-md px-1 py-2 text-left can-hover:hover:bg-[var(--ds-hover)] coarse:min-h-11', FOCUS_RING)}>
+                <span data-user-content className="line-clamp-2 text-[13.5px] leading-snug text-[var(--ds-ink)] [overflow-wrap:anywhere]">
+                  {problem.ref.field ? editionTextSource(doc, problem.ref.field) : lineText.get(problem.ref.lineId)}
+                </span>
+                <span className="mt-0.5 block text-[12px] text-[var(--ds-muted)]">
+                  {problem.ref.field ? FIELD_WORD[problem.ref.field] : `Page ${problem.ref.page}`} · {PROBLEM_WORD[problem.kind]}
+                </span>
+              </button>
+            </li>
+          ))}
+          {problems.length > PROBLEMS_SHOWN && (
+            <li className={cx('col-span-full border-t border-[var(--ds-hairline-soft)]', problems.length <= PROBLEMS_WIDE && '[@container(min-width:760px)]:hidden')}>
+              <button type="button" onClick={onReview} className={cx('w-full rounded-md px-1 py-2 text-left text-[12.5px] font-medium text-[var(--ds-ink)] can-hover:hover:bg-[var(--ds-hover)] coarse:min-h-11', FOCUS_RING)}>
+                See all {problems.length}
+              </button>
+            </li>
+          )}
+        </ul>
+      )}
+
+      <FactList>
+        <Fact label="Voice">
           <select
             value={edition.register}
             onChange={(e) => void studio.patch([{ op: 'edition', lang, patch: { register: e.target.value as TranslationRegister } }], { label: 'Translation voice' })}
-            aria-label={`${languageName(spec.code)} register (applies to new translations)`}
-            title="Applies to new translations"
-            className="h-8 min-w-0 max-w-[11rem] rounded-lg border border-[var(--ds-hairline)] bg-[var(--ds-surface-soft)] px-1.5 text-[12px] text-[var(--ds-ink)] coarse:h-11 coarse:text-[16px]"
+            aria-label={`${name} register (applies to new translations)`}
+            className={cx('h-8 min-w-0 max-w-full rounded-lg border border-transparent bg-transparent px-1.5 text-[13.5px] text-[var(--ds-ink)] hover:border-[var(--ds-hairline)] coarse:h-11 coarse:text-[16px]', FOCUS_RING)}
           >
             {REGISTERS.map((g) => (
               <option key={g.id} value={g.id}>
@@ -417,39 +484,101 @@ function EditionRow({ studio, doc, lang, quote, quoteLoading, onReview }: { stud
               </option>
             ))}
           </select>
-        </label>
-        {removing ? (
-          <span className="inline-flex flex-wrap items-center gap-2" role="group" aria-label={`Remove ${languageName(spec.code)}`}>
-            <span className="text-[12px]">Remove the {languageName(spec.code)} translation?</span>
-            <GhostButton size="xs" tone="danger" className="coarse:h-11" onClick={() => void studio.patch([{ op: 'edition', lang, patch: null }], { label: `Remove ${languageName(spec.code)}` })}>
-              Remove
-            </GhostButton>
-            <GhostButton size="xs" className="coarse:h-11" onClick={() => setRemoving(false)}>
-              Keep
-            </GhostButton>
-          </span>
-        ) : (
-          <button
-            type="button"
-            onClick={() => setRemoving(true)}
-            aria-label={`Remove the ${languageName(spec.code)} translation`}
-            className={`ml-auto inline-flex h-8 w-8 items-center justify-center rounded-lg text-[var(--ds-muted)] hover:bg-[var(--ds-hover)] hover:text-[var(--ds-ink)] ${FOCUS_RING} coarse:h-11 coarse:w-11`}
+          <p className="px-2 pb-1 text-[11.5px] leading-snug text-[var(--ds-muted)]">Used the next time lines are translated.</p>
+        </Fact>
+      </FactList>
+
+      {removing ? (
+        <div className="flex min-w-0 flex-wrap items-center gap-2" role="group" aria-label={`Remove ${name}`}>
+          <span className="text-[13px] text-[var(--ds-ink)]">Remove the {name} translation?</span>
+          <GhostButton size="sm" tone="danger" className="coarse:h-11" onClick={() => void studio.patch([{ op: 'edition', lang, patch: null }], { label: `Remove ${name}` })}>
+            Remove
+          </GhostButton>
+          <GhostButton size="sm" className="coarse:h-11" onClick={() => setRemoving(false)}>
+            Keep
+          </GhostButton>
+        </div>
+      ) : (
+        <GhostButton size="sm" className="-ml-2 border-transparent bg-transparent text-[var(--ds-muted)] coarse:h-11" onClick={() => setRemoving(true)} aria-label={`Remove the ${name} translation`}>
+          <Trash2 className="h-3.5 w-3.5" aria-hidden /> Remove
+        </GhostButton>
+      )}
+    </div>
+  );
+}
+
+/** Pick languages, see what they cost, and start. */
+function AddLanguages({ studio, doc, exclude, workKey, onDone }: { studio: StudioController; doc: ComicDoc; exclude: Set<string>; workKey: string; onDone(): void }) {
+  const [pending, setPending] = useState<string[]>([]);
+  const cost = useCostFormat(studio);
+  const { quote, loading, error, retry } = useQuote(doc.id, pending, `${workKey}#${pending.join(',')}`);
+  const taken = new Set([...exclude, ...pending]);
+  return (
+    <section aria-label="Add a language" className="min-w-0 space-y-3">
+      <BoardHead title="Add a language">
+        <IconButton size="sm" label="Close" onClick={onDone}>
+          <X className="h-4 w-4" />
+        </IconButton>
+      </BoardHead>
+      {pending.length > 0 && (
+        <div className="space-y-2 rounded-xl bg-[var(--ds-well)] p-3">
+          <div className="flex flex-wrap gap-1.5">
+            {pending.map((code) => {
+              const q = quote?.perLanguage.find((x) => x.lang === code);
+              return (
+                <span key={code} className="inline-flex max-w-full items-center gap-1.5 rounded-full bg-[var(--ds-raised)] py-1 pl-3 pr-1 text-[13px]">
+                  <span className="break-words">{languageName(code)}</span>
+                  {q && <span className="text-[11.5px] tabular-nums text-[var(--ds-muted)]">{cost.approx(q.usd)}</span>}
+                  <button type="button" aria-label={`Remove ${languageName(code)}`} onClick={() => setPending((p) => p.filter((x) => x !== code))} className={`inline-flex h-7 w-7 items-center justify-center rounded-full hover:bg-[var(--ds-hover)] ${FOCUS_RING} coarse:h-11 coarse:w-11`}>
+                    <X className="h-3.5 w-3.5" aria-hidden />
+                  </button>
+                </span>
+              );
+            })}
+          </div>
+          <p className="text-[12.5px] leading-snug text-[var(--ds-muted)]">
+            {loading && !quote ? (
+              <span className="inline-flex items-center gap-1">
+                <LoaderCircle className="h-3.5 w-3.5 animate-spin motion-reduce:animate-none" aria-hidden />
+                Pricing…
+              </span>
+            ) : quote ? (
+              `${quote.perLanguage.reduce((n, q) => n + q.lines, 0)} lines to translate, ${quote.perLanguage.reduce((n, q) => n + q.free, 0)} done free by software. Every line is reviewed. About ${Math.max(5, Math.max(...quote.perLanguage.map((q) => q.seconds)))} seconds${quote.byok ? ', on your key' : ''}.`
+            ) : error ? (
+              <span>
+                {error}{' '}
+                <button type="button" className="underline underline-offset-2" onClick={retry}>
+                  Try again
+                </button>
+              </span>
+            ) : null}
+          </p>
+          <PrimaryButton
+            size="sm"
+            className="coarse:h-11"
+            disabled={!quote || loading}
+            onClick={() => {
+              if (!quote) return;
+              void studio.act({ type: 'translate', languages: pending, quotedUsd: quote.usd });
+              onDone();
+            }}
           >
-            <Trash2 className="h-4 w-4" aria-hidden />
-          </button>
-        )}
-      </div>
-    </li>
+            Translate{quote ? ` · ${cost.approx(quote.usd)}` : ''}
+          </PrimaryButton>
+        </div>
+      )}
+      <LanguagePicker doc={doc} exclude={taken} onPick={(code) => setPending((p) => (p.includes(code) || p.length >= 19 ? p : [...p, code]))} />
+    </section>
   );
 }
 
 export const LanguagesTab: React.FC<{ studio: StudioController }> = ({ studio }) => {
   const doc = studio.doc;
   const [reviewLang, setReviewLang] = useState<string | null>(null);
-  const [pending, setPending] = useState<string[]>([]);
+  const [picked, setPicked] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
   const [glossaryOpen, setGlossaryOpen] = useState(false);
-  const glossaryAnchor = useRef<HTMLDivElement>(null);
+  const beside = useRef<HTMLDivElement>(null);
   const editions = useMemo(() => (doc ? Object.keys(i18nOf(doc).editions).filter((l) => languageSpec(l)) : []), [doc]);
   // Quote key: changes only when the translatable work changes (not on every keystroke elsewhere).
   const workKey = useMemo(() => {
@@ -465,166 +594,95 @@ export const LanguagesTab: React.FC<{ studio: StudioController }> = ({ studio })
   }) : []), [doc, editions]);
   const rowsQuote = useQuote(doc?.id, needingWork, workKey);
   const cost = useCostFormat(studio);
-  const addQuote = useQuote(doc?.id, pending, `${workKey}#${pending.join(',')}`);
 
   if (!doc) return null;
   if (reviewLang && editions.includes(reviewLang)) {
     return (
-      <div className="min-w-0 p-3 sm:p-4">
+      <BoardPage label="Languages">
         <TranslationReview studio={studio} lang={reviewLang} onBack={() => setReviewLang(null)} onLangChange={setReviewLang} />
-      </div>
+      </BoardPage>
     );
   }
+  const source = doc.format.language;
   const hasLines = doc.pages.some((p) => p.panels.some((pn) => pn.lines.some((l) => l.text.trim())));
-  const exclude = new Set([...editions, ...pending]);
-  const quoteFor = (lang: string) => rowsQuote.quote?.perLanguage.find((q) => q.lang === lang);
+  // The one that needs something first; the comic's own language when there is no other.
+  const chosen = picked && (picked === source || editions.includes(picked)) ? picked : (editions.find((l) => !editionReadiness(doc, l).publishable) ?? editions[0] ?? source);
+  const choose = (lang: string) => {
+    setAdding(false);
+    setPicked(lang);
+    // Under the table on a narrow pane: bring what was asked for into view.
+    requestAnimationFrame(() => beside.current?.scrollIntoView?.({ block: 'nearest', behavior: 'auto' }));
+  };
+  const AddButton = editions.length || doc.gate?.status === 'open' ? GhostButton : PrimaryButton;
 
   return (
-    <div className="min-w-0 space-y-4 p-3 sm:p-4">
-      <Surface className="space-y-3 p-3 sm:p-4">
-        <SectionTitle
-          icon={<Languages className="h-3.5 w-3.5" />}
-          right={
-            <div ref={glossaryAnchor} className="relative">
-              <GhostButton size="sm" onClick={() => setGlossaryOpen((o) => !o)} aria-expanded={glossaryOpen} className="coarse:h-11">
-                <BookA className="h-3.5 w-3.5" aria-hidden />
-                Glossary
-              </GhostButton>
-              <GlossaryDrawer studio={studio} open={glossaryOpen} onClose={() => setGlossaryOpen(false)} />
-            </div>
-          }
-        >
-          Languages
-        </SectionTitle>
-        <SourceLanguage studio={studio} doc={doc} />
-        <LetteringNotices studio={studio} doc={doc} />
-      </Surface>
-
-      {!editions.length && !adding && (
-        <EmptyHint
-          icon={<Globe className="h-5 w-5" />}
-          title="Readers in their own language"
-          action={
-            hasLines ? (
-              // While an approval is open its Approve is the one primary action on the screen.
-              doc.gate?.status === 'open' ? (
-                <GhostButton size="sm" className="coarse:h-11" onClick={() => setAdding(true)}>
-                  Add a language
-                </GhostButton>
-              ) : (
-                <PrimaryButton size="sm" className="coarse:h-11" onClick={() => setAdding(true)}>
-                  Add a language
-                </PrimaryButton>
-              )
-            ) : undefined
-          }
-        >
-          {hasLines
-            ? `Make this comic readable in Hindi, Telugu, Tamil and 16 more languages. Each character keeps their voice, a native-level review checks every line, and ${
-                // Governed users never see dollars (P1-LIMITS) — not even in a fixed estimate.
-                cost.governed ? 'each language of a 6-page comic takes only a small share of your usage' : 'a 6-page comic costs about $0.05 per language'
-              } — anything already translated is free.`
-            : 'Plan the pages first — once there is dialogue, it can be translated into Hindi, Telugu, Tamil and 16 more languages. To write the comic natively in another language, change its language above before planning.'}
-        </EmptyHint>
-      )}
-
-      {editions.length > 0 && (
-        <section aria-label="Translations">
-          <SectionTitle
-            right={
-              hasLines && !adding ? (
-                <GhostButton size="sm" className="coarse:h-11" onClick={() => setAdding(true)}>
-                  Add a language
-                </GhostButton>
-              ) : undefined
-            }
-          >
-            Translations
-          </SectionTitle>
+    <BoardPage label="Languages">
+      <BoardHead title="Languages" note={editions.length ? 'Readers pick theirs once a language is translated and reviewed.' : undefined}>
+        <GhostButton size="sm" onClick={() => setGlossaryOpen((o) => !o)} aria-expanded={glossaryOpen} className="coarse:h-11">
+          <BookA className="h-3.5 w-3.5" aria-hidden />
+          Glossary
+        </GhostButton>
+        {/* While an approval is open its Approve is the one primary action on the screen. */}
+        {hasLines && !adding && (
+          <AddButton size="sm" className="coarse:h-11" onClick={() => setAdding(true)}>
+            <Plus className="h-3.5 w-3.5" aria-hidden />
+            Add a language
+          </AddButton>
+        )}
+      </BoardHead>
+      <GlossaryDrawer studio={studio} open={glossaryOpen} onClose={() => setGlossaryOpen(false)} />
+      <LetteringNotices studio={studio} doc={doc} />
+      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] items-start gap-x-8 gap-y-6 [@container(min-width:860px)_and_(max-width:1299.9px)]:grid-cols-[minmax(0,1.3fr)_minmax(300px,1fr)] [@container(min-width:1300px)]:grid-cols-[minmax(0,42rem)_minmax(0,1fr)]">
+        <div className="min-w-0 space-y-4 [container-type:inline-size]">
+          <table aria-label="Translations" className="w-full border-collapse overflow-hidden rounded-xl">
+            <thead>
+              <tr className={cx('text-left', OVERLINE)}>
+                <th scope="col" className="pb-1.5 pl-3 pr-3 font-medium">Language</th>
+                <th scope="col" className="pb-1.5 pr-3 font-medium">Translated</th>
+                <th scope="col" className="hidden pb-1.5 pr-3 font-medium [@container(min-width:520px)]:table-cell">Needs a look</th>
+                <th scope="col" className="pb-1.5 pr-3">
+                  <span className="sr-only">Action</span>
+                </th>
+              </tr>
+            </thead>
+            <tbody className="border-b border-[var(--ds-hairline-soft)]">
+              <LanguageRow doc={doc} lang={source} selected={!adding && chosen === source} onSelect={() => choose(source)} />
+              {editions.map((lang) => (
+                <LanguageRow key={lang} doc={doc} lang={lang} selected={!adding && chosen === lang} onSelect={() => choose(lang)} onReview={() => setReviewLang(lang)} />
+              ))}
+            </tbody>
+          </table>
           {rowsQuote.error && needingWork.length > 0 && (
-            <p className="mb-2 flex flex-wrap items-center gap-2 text-[12px] text-[var(--ds-muted)]">
-              <TriangleAlert className="h-3.5 w-3.5 text-[var(--ds-accent)]" aria-hidden />
-              Couldn't get a price right now.
-              <button type="button" className="underline underline-offset-2" onClick={rowsQuote.retry}>
+            <p className="flex flex-wrap items-center gap-2 text-[12.5px] text-[var(--ds-muted)]">
+              <TriangleAlert className="h-3.5 w-3.5" aria-hidden />
+              Couldn’t get a price right now.
+              <button type="button" className={cx('rounded underline underline-offset-2', FOCUS_RING)} onClick={rowsQuote.retry}>
                 Try again
               </button>
             </p>
           )}
-          <ul className="space-y-2.5">
-            {editions.map((lang) => (
-              <EditionRow key={lang} studio={studio} doc={doc} lang={lang} quote={quoteFor(lang)} quoteLoading={rowsQuote.loading} onReview={() => setReviewLang(lang)} />
-            ))}
-          </ul>
-        </section>
-      )}
-
-      {adding && hasLines && (
-        <Surface className="space-y-3 p-3 sm:p-4" aria-label="Add a language">
-          <div className="flex items-center justify-between gap-2">
-            <h3 className="text-[14px] font-semibold text-[var(--ds-ink)]">Add a language</h3>
-            <button
-              type="button"
-              aria-label="Close"
-              onClick={() => {
-                setAdding(false);
-                setPending([]);
-              }}
-              className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[var(--ds-muted)] hover:bg-[var(--ds-hover)] coarse:h-11 coarse:w-11"
-            >
-              <X className="h-4 w-4" aria-hidden />
-            </button>
-          </div>
-          {pending.length > 0 && (
-            <div className="space-y-2 rounded-xl border border-[var(--ds-hairline)] bg-[var(--ds-well)] p-2.5">
-              <div className="flex flex-wrap gap-1.5">
-                {pending.map((code) => {
-                  const s = languageSpec(code)!;
-                  const q = addQuote.quote?.perLanguage.find((x) => x.lang === code);
-                  return (
-                    <span key={code} className="inline-flex max-w-full items-center gap-1.5 rounded-full bg-[var(--ds-raised)] py-1 pl-3 pr-1 text-[13px] shadow-sm">
-                      <span className="break-words">{languageName(code)}</span>
-                      {q && <span className="text-[11.5px] tabular-nums text-[var(--ds-muted)]">{cost.approx(q.usd)}</span>}
-                      <button type="button" aria-label={`Remove ${languageName(code)}`} onClick={() => setPending((p) => p.filter((x) => x !== code))} className={`inline-flex h-7 w-7 items-center justify-center rounded-full hover:bg-[var(--ds-hover)] ${FOCUS_RING} coarse:h-11 coarse:w-11`}>
-                        <X className="h-3.5 w-3.5" aria-hidden />
-                      </button>
-                    </span>
-                  );
-                })}
-              </div>
-              <p className="text-[12px] leading-snug text-[var(--ds-muted)]">
-                {addQuote.loading && !addQuote.quote ? (
-                  <span className="inline-flex items-center gap-1"><LoaderCircle className="h-3.5 w-3.5 animate-spin motion-reduce:animate-none" aria-hidden />Pricing…</span>
-                ) : addQuote.quote ? (
-                  `${addQuote.quote.perLanguage.reduce((n, q) => n + q.lines, 0)} lines for the translator, ${addQuote.quote.perLanguage.reduce((n, q) => n + q.free, 0)} done free by software · every line reviewed · about ${Math.max(5, Math.max(...addQuote.quote.perLanguage.map((q) => q.seconds)))} s${addQuote.quote.byok ? ' · on your key' : ''}`
-                ) : addQuote.error ? (
-                  <span>
-                    {addQuote.error}{' '}
-                    <button type="button" className="underline underline-offset-2" onClick={addQuote.retry}>Try again</button>
-                  </span>
-                ) : null}
-              </p>
-              <PrimaryButton
-                size="sm"
-                className="coarse:h-11"
-                disabled={!addQuote.quote || addQuote.loading}
-                onClick={() => {
-                  if (!addQuote.quote) return;
-                  void studio.act({ type: 'translate', languages: pending, quotedUsd: addQuote.quote.usd });
-                  setPending([]);
-                  setAdding(false);
-                }}
-              >
-                Translate{addQuote.quote ? ` · ${cost.approx(addQuote.quote.usd)}` : ''}
-              </PrimaryButton>
-            </div>
+          {!editions.length && !adding && (
+            <EmptyHint icon={<Globe className="h-5 w-5" />} title="Readers in their own language">
+              {hasLines
+                ? `Make this comic readable in Hindi, Telugu, Tamil and 16 more languages. Each character keeps their voice and every line is reviewed. ${
+                    // Governed users never see dollars (P1-LIMITS) — not even in a fixed estimate.
+                    cost.governed ? 'Each language of a 6-page comic takes only a small share of your usage.' : 'A 6-page comic costs about $0.05 per language.'
+                  } What is already translated is free.`
+                : 'Plan the pages first. Once there is dialogue, it can be translated into Hindi, Telugu, Tamil and 16 more languages. To write the comic itself in another language, change its language before planning.'}
+            </EmptyHint>
           )}
-          <LanguagePicker doc={doc} exclude={exclude} onPick={(code) => setPending((p) => (p.includes(code) || p.length >= 19 ? p : [...p, code]))} />
-        </Surface>
-      )}
-      <p className={cx('px-1 text-[11.5px] leading-snug text-[var(--ds-muted)]', !editions.length && 'hidden')}>
-        Readers pick their language when you publish: a language can be published once it is translated and reviewed.
-      </p>
-    </div>
+        </div>
+        <div ref={beside} className="min-w-0 [container-type:inline-size] [@container(min-width:860px)]:border-l [@container(min-width:860px)]:border-[var(--ds-hairline-soft)] [@container(min-width:860px)]:pl-8">
+          {adding && hasLines ? (
+            <AddLanguages studio={studio} doc={doc} exclude={new Set(editions)} workKey={workKey} onDone={() => setAdding(false)} />
+          ) : chosen === source ? (
+            <SourceDetails studio={studio} doc={doc} />
+          ) : (
+            <EditionDetails key={chosen} studio={studio} doc={doc} lang={chosen} quote={rowsQuote.quote?.perLanguage.find((q) => q.lang === chosen)} quoteLoading={rowsQuote.loading} onReview={() => setReviewLang(chosen)} />
+          )}
+        </div>
+      </div>
+    </BoardPage>
   );
 };
 
