@@ -1299,7 +1299,8 @@ const App: React.FC = () => {
         const fixes = typeof fixed === 'number' && fixed > 0 ? Math.floor(fixed) : 0;
         setFirstIdea({ accountId, projectId, id: projectId, text: initialIdea, send: { start: 'simple', ...(sent.inboxPaths.length ? { inboxPaths: sent.inboxPaths } : {}), ...(sent.dropped ? { dropped: sent.dropped } : {}), ...(fixes ? { fixed: fixes } : {}) } });
       } else {
-        setFirstIdea(initialIdea?.trim() ? { accountId, projectId, id: projectId, text: initialIdea } : null);
+        // An idea typed for a new comic goes out once on its own, whichever way it was started.
+        setFirstIdea(initialIdea?.trim() ? { accountId, projectId, id: projectId, text: initialIdea, send: {} } : null);
       }
       openComicStudio(projectId);
       // The server created the listing row; pick it up in the background so every way

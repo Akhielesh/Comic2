@@ -1,17 +1,18 @@
 // QA scene `new-comic` (navtheme NT-3; the scene contract is in qa/app/index.tsx): "Start creating" as App mounts it,
-// the real ComicWorkspaceFrame and ComicIdeaForm, so it can be shot beside the studio fixture
+// the real ComicWorkspaceFrame and StartComic, so it can be shot beside the studio fixture
 // (`?surface=studio&skin=atlas&fixture=heist-12p`): the header, the left column, the fields, the focus ring and the one
 // fill per view. Three frames, one page, one <main> (the frame's own):
-//   (default)     New comic: the idea form; Start is the view's one fill, New comic an outline;
+//   (default)     New comic: Make my comic is the view's one fill, New comic an outline;
 //   &view=all     My comics: the frame around a stand-in listing; New comic is the view's one fill;
 //   &drawer=1     below 900 px, the side panel's drawer opened on load (the scrim and sheet rungs, the overlay shadow);
-//   &state=error  the idea form with its create error;
+//   &state=error  New comic with a start that failed;
 //   &material=paper  Paper's materials on the frame (the drawer is portalled, so it keeps the page's).
 // The side panel's New comic and My comics switch the view in place. Invented comic names; nothing navigates,
 // reaches the network or spends.
 
 import React, { useEffect, useState } from 'react';
-import { ComicIdeaForm, ComicWorkspaceFrame, type ComicProjectNavigationProps } from '../../../components/comicstudio/ComicCreationWorkspace';
+import { ComicWorkspaceFrame, type ComicProjectNavigationProps } from '../../../components/comicstudio/ComicCreationWorkspace';
+import { StartComic } from '../../../components/comicstudio/start/StartComic';
 import { useComicTheme } from '../../../components/comicstudio/useComicTheme';
 import { cn } from '../../../lib/utils';
 import { HEADING, MUTED, RADIUS_PANEL, TEXT_3XL } from '../../../components/chat/studioDesign';
@@ -81,7 +82,7 @@ function NewComicScene() {
   const [idea, setIdea] = useState('A ferry captain who only sails at night finds a passenger with no reflection.');
   const { theme } = useComicTheme();
   const material = param('material') === 'paper' ? 'paper' : theme;
-  const error = param('state') === 'error' ? 'The comic could not be created. Try again in a moment.' : null;
+  const error = param('state') === 'error' ? { message: 'The comic could not be created.', onRetry: noop } : null;
   // The account menu's rows are answered here, so nothing navigates away from the scene.
   useAccountSettingsListener(noop);
 
@@ -104,7 +105,7 @@ function NewComicScene() {
     <div data-comic-theme={material} data-qa-new-comic={view} className="min-h-[100dvh] bg-[var(--ds-canvas)] text-[var(--ds-ink)]">
       <ComicWorkspaceFrame title={view === 'new' ? 'New comic' : 'My comics'} navigation={navigation} onHome={noop}>
         {view === 'new'
-          ? <ComicIdeaForm name={name} idea={idea} pending={false} error={error} onName={setName} onIdea={setIdea} onStart={noop} onDraft={noop} onStartBlank={noop} onClassic={noop} onLibrary={noop} />
+          ? <StartComic name={name} onName={setName} idea={idea} onIdea={setIdea} pending={false} error={error} onMake={noop} ways={{ onBlank: noop, onHandmade: noop, onClassic: noop, onImages: noop }} />
           : <AllComicsStandIn />}
       </ComicWorkspaceFrame>
     </div>

@@ -2,7 +2,7 @@
 // dr-chatlink: the App's side of Chat's comic cards. "Open in Comic Studio" on an idea card fills in New comic for this
 // account (comicIdeaDraft's sessionStorage, never the URL) and opens it as the comic workspace on the main host; "Open"
 // on a status card opens the person's own comic, and an id that is not theirs is refused. The real App, signed in, on
-// the main host, with the real My comics frame and the real New comic form; Chat is a stand-in whose two buttons send
+// the main host, with the real My comics frame and the real New comic screen; Chat is a stand-in whose two buttons send
 // the same requests its cards send. Nothing reaches the network. Synthetic comics only.
 import React from 'react';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
@@ -139,9 +139,11 @@ describe('App: Chat’s comic cards open Comic Studio', { timeout: 40_000 }, () 
   it('an idea card fills in New comic (title and idea) as the comic workspace, never through the URL', async () => {
     await openChat();
     fireEvent.click(screen.getByRole('button', { name: 'Open “Moon Fox” in Comic Studio' }));
-    const idea = (await screen.findByLabelText('Your comic idea or script', undefined, SLOW)) as HTMLTextAreaElement;
+    const idea = (await screen.findByRole('textbox', { name: 'Your story' }, SLOW)) as HTMLTextAreaElement;
     expect(idea.value.startsWith(`${CHAT_IDEA_LEAD} A fox chases the moon across a frozen lake.`)).toBe(true);
-    expect(idea.value).toContain('Look: Ink wash');
+    // The card's look is the Look chip, not a line in the box.
+    expect(idea.value).not.toContain('Look:');
+    expect(screen.getByRole('button', { name: 'Look: Ink wash' })).toBeTruthy();
     expect((screen.getByLabelText(/Comic name/) as HTMLInputElement).value).toBe('Moon Fox');
     expect(screen.queryByTestId('chat')).toBeNull();
     // Nothing was created, and the idea never rode the address bar.
@@ -162,7 +164,7 @@ describe('App: Chat’s comic cards open Comic Studio', { timeout: 40_000 }, () 
     await openChat();
     await waitFor(() => expect(screen.getByRole('button', { name: 'Open “Moon Fox” in Comic Studio' })).toBeTruthy());
     fireEvent.click(screen.getByRole('button', { name: 'Open “Moon Fox” in Comic Studio' }));
-    const idea = (await screen.findByLabelText('Your comic idea or script', undefined, SLOW)) as HTMLTextAreaElement;
+    const idea = (await screen.findByRole('textbox', { name: 'Your story' }, SLOW)) as HTMLTextAreaElement;
     expect(idea.value.startsWith(CHAT_IDEA_LEAD)).toBe(true);
     expect(idea.value.endsWith('Half an idea of my own')).toBe(true);
     expect((screen.getByLabelText(/Comic name/) as HTMLInputElement).value).toBe('My own title');

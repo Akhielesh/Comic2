@@ -1,0 +1,155 @@
+// New comic, wired (docs/features/simple-creation.md § Make my comic): StartComic with this account's draft, caps and
+// saved defaults, and the one place a start is sent from. One start at a time (Enter and a click in the same tick make one
+// comic), the draft is dropped only once the comic exists, and a start that fails is kept whole for Try again. The caps
+// are read once per page session while New comic shows (studioApi fetchCaps); nothing polls.
+
+import React, { useEffect, useRef, useState } from 'react';
+import { ArrowLeft } from 'lucide-react';
+import { youngCreatorOf, type StudioCaps } from '../../../shared/comic/capabilities';
+import { usualOf, type StartUsual } from '../../../shared/comic/startLines';
+import { Button } from '../../ds/Button';
+import type { ComicIdeaDraft } from '../comicIdeaDraft';
+import { SavedDefaultsLine, fetchComicDefaults } from '../creatorDefaults';
+import { PROJECT_NAME_MAX } from '../home/homeModel';
+import type { PreparedImage } from '../refs/downscale';
+import { fetchCaps, peekCaps } from '../studioApi';
+import type { DrawingTrayDeps } from './DrawingTray';
+import { StartComic, type StartMake } from './StartComic';
+
+/** App's one creator: a studio comic (with its first message, sent once it opens), or the classic editor. */
+export type CreateComic = (
+  name: string,
+  mode: 'studio' | 'classic',
+  idea?: string,
+  directorCreationId?: string,
+  start?: 'handmade' | 'simple',
+  drawings?: readonly PreparedImage[],
+  fixed?: number
+) => void | Promise<void>;
+
+/** Creation failures from the studio API carry user-safe messages; anything else gets ours. */
+export const friendlyCreateError = (err: unknown): string => {
+  const e = (err && typeof err === 'object' ? err : {}) as { kind?: unknown; message?: unknown };
+  if (typeof e.kind === 'string' && typeof e.message === 'string' && e.message.trim()) return e.message.trim();
+  return "Couldn't create your comic. Check your connection and try again.";
+};
+
+/** This account's caps once read (null: none; undefined: not yet), known in the first frame when this page read them. */
+function useStartCaps(accountId: string | undefined): StudioCaps | null | undefined {
+  const [read, setRead] = useState<{ id: string; caps: StudioCaps | null } | null>(null);
+  useEffect(() => {
+    if (!accountId) return;
+    let live = true;
+    void fetchCaps(accountId).then((caps) => live && setRead({ id: accountId, caps }));
+    return () => {
+      live = false;
+    };
+  }, [accountId]);
+  return !accountId ? null : read?.id === accountId ? read.caps : peekCaps(accountId);
+}
+
+/** The kind and look this person saved for their next comics. Never offered to a young creator. */
+function useStartUsual(accountId: string | undefined, on: boolean): StartUsual | undefined {
+  const [usual, setUsual] = useState<{ id: string; usual: StartUsual } | null>(null);
+  useEffect(() => {
+    if (!accountId || !on) return;
+    let live = true;
+    void fetchComicDefaults(accountId).then((rows) => live && setUsual({ id: accountId, usual: usualOf(rows) }));
+    return () => {
+      live = false;
+    };
+  }, [accountId, on]);
+  return on && usual?.id === accountId ? usual.usual : undefined;
+}
+
+export interface StartComicScreenProps {
+  accountId?: string;
+  draft: ComicIdeaDraft;
+  onCreate: CreateComic;
+  /** The comic exists (its studio or editor is opening). */
+  onCreated(): void;
+  /** A start is on its way: the page around holds still. */
+  onBusy(busy: boolean): void;
+  onImages?(): void;
+  /** The way back to My comics where no frame carries it. */
+  onBack?(): void;
+  trayDeps?: DrawingTrayDeps;
+}
+
+export const StartComicScreen: React.FC<StartComicScreenProps> = ({ accountId, draft, onCreate, onCreated, onBusy, onImages, onBack, trayDeps }) => {
+  const caps = useStartCaps(accountId);
+  const young = youngCreatorOf(caps);
+  const usual = useStartUsual(accountId, caps !== undefined && !young);
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<{ message: string; onRetry(): void } | null>(null);
+  const inFlight = useRef(false);
+  const live = useRef(true);
+  useEffect(() => {
+    live.current = true;
+    return () => {
+      live.current = false;
+    };
+  }, []);
+
+  const begin = async (create: () => void | Promise<void>, done?: () => void) => {
+    if (inFlight.current) return;
+    inFlight.current = true;
+    setError(null);
+    setPending(true);
+    onBusy(true);
+    try {
+      await create();
+      done?.();
+      onCreated();
+    } catch (err) {
+      if (live.current) setError({ message: friendlyCreateError(err), onRetry: () => void begin(create, done) });
+    } finally {
+      inFlight.current = false;
+      onBusy(false);
+      if (live.current) setPending(false);
+    }
+  };
+
+  const title = () => draft.name.trim().slice(0, PROJECT_NAME_MAX);
+  const make = ({ text, drawings, fixed }: StartMake) =>
+    void begin(
+      () => (fixed ? onCreate(title(), 'studio', text, undefined, 'simple', drawings, fixed) : onCreate(title(), 'studio', text, undefined, 'simple', drawings)),
+      draft.clear
+    );
+
+  return (
+    <>
+      {onBack && (
+        <div className="mx-auto flex w-full max-w-[920px] px-4 pt-4 medium:px-8">
+          <Button type="button" variant="ghost" size="sm" className="-ms-2" disabled={pending} onClick={onBack}>
+            <ArrowLeft aria-hidden className="rtl:rotate-180" />
+            My comics
+          </Button>
+        </div>
+      )}
+      <StartComic
+        idea={draft.idea}
+        onIdea={draft.setIdea}
+        name={draft.name}
+        onName={draft.setName}
+        onMake={make}
+        pending={pending}
+        error={error}
+        young={young}
+        maxPages={caps?.maxPages}
+        usual={usual}
+        trayDeps={trayDeps}
+        note={<SavedDefaultsLine accountId={accountId} young={young || caps === undefined} className="m-0" />}
+        ways={{
+          // These leave an unfinished idea where it is, for next time.
+          onBlank: () => void begin(() => onCreate(title(), 'studio')),
+          onHandmade: () => void begin(() => onCreate(title(), 'studio', undefined, undefined, 'handmade')),
+          onClassic: () => void begin(() => onCreate(title(), 'classic')),
+          onImages
+        }}
+      />
+    </>
+  );
+};
+
+export default StartComicScreen;

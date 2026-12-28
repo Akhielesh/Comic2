@@ -2,7 +2,7 @@
 // and Chat's own lines read as picks, and the words ask for a kind, a length or a feel only when the person does.
 import { describe, expect, it } from 'vitest';
 import { LAYOUT_LINE } from './draftLength.js';
-import { feelAsked, formatLine, formatOfLine, joinIdea, kindAsked, lookOfLines, readStart, scriptPages, splitIdea, startLengths, startFeels, startLooks, withFeel, withKind, withLook, withPages } from './startLines.js';
+import { feelAsked, formatLine, formatOfLine, joinIdea, kindAsked, lookOfLines, readStart, scriptPages, splitIdea, startLengths, startFeels, startLooks, usualOf, withFeel, withKind, withLook, withPages } from './startLines.js';
 import { STYLE_PRESETS } from './stylePresets.js';
 
 const ORIGINAL = 'Format: 8-page manga, portrait, right to left.\nArt direction: Black-and-white manga. Black ink and screentone, expressive close-ups and right-to-left panel order.\nLayout: manga\nPage shape: 3:4';
@@ -148,5 +148,15 @@ describe('the whole start', () => {
     const t = performance.now();
     readStart(script);
     expect(performance.now() - t).toBeLessThan(400);
+  });
+});
+
+describe('what this person usually makes', () => {
+  it('reads the kind and the look they saved, as picks', () => {
+    expect(usualOf([{ content: 'Comic look: Noir ink (preset noir-ink)' }, { content: 'Comic format: Manga · 2:3 pages · right to left' }])).toEqual({ kind: 'manga', look: 'Look: Noir ink.' });
+  });
+  it('keeps a look in their own words, and says nothing for rows it does not know', () => {
+    expect(usualOf([{ content: 'Comic look: Soft crayon on brown paper' }])).toEqual({ look: 'Look: Soft crayon on brown paper.' });
+    expect(usualOf([{ content: 'Prefers short answers' }, { content: 'Comic format: 2:3 pages' }])).toEqual({});
   });
 });

@@ -386,3 +386,28 @@ export const startFeels = (kids: boolean): readonly StartFeel[] => (kids ? START
 /** The lengths offered: a kids book's own three, else the grown-up list, with the current one always among them. */
 export const startLengths = (shape: Pick<BookShape, 'lengths'> | null, maxPages: number, current?: number): number[] =>
   [...new Set([...(shape ? shape.lengths : START_LENGTHS), ...(current ? [current] : [])])].filter((n) => n >= 1 && n <= maxPages).sort((a, b) => a - b);
+
+// ── What this person usually makes ──────────────────────────────────────────────────────────────
+
+/** The kind and look somebody saved with "Remember for my next comics" (creatorPrefs.ts), as picks a new comic opens with. */
+export interface StartUsual {
+  kind?: ComicKind;
+  /** The Look line it stands for. */
+  look?: string;
+}
+export const usualOf = (rows: readonly { content: string }[]): StartUsual => {
+  const usual: StartUsual = {};
+  for (const { content } of rows) {
+    const [, about, rest] = /^Comic (look|format):\s*(.+)$/i.exec(content.trim()) ?? [];
+    if (!rest) continue;
+    if (about.toLowerCase() === 'format') {
+      const kind = kindNamed(rest.split('·')[0]);
+      if (kind) usual.kind = kind;
+      continue;
+    }
+    const preset = getStylePreset(/\(preset ([a-z0-9_-]+)\)\s*$/i.exec(rest)?.[1]);
+    const name = (preset?.name ?? rest.replace(/\s*\(preset [^)]*\)\s*$/i, '')).trim();
+    if (name) usual.look = `Look: ${name.replace(/\.+$/, '')}.`;
+  }
+  return usual;
+};

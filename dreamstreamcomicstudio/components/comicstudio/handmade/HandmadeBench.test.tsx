@@ -1,4 +1,4 @@
-// The Book bench in the studio: the ways in (New comic's third start, the empty conversation's starter, the header
+// The Book bench in the studio: the ways in (New comic's Other ways, the empty conversation's starter, the header
 // slot that opens an empty book on arrival), the bench by device, the tray's words, the problem choices, the corner
 // editor's keys and labels, and My comics' contained cover. Synthetic data; no network, no worker.
 
@@ -14,7 +14,7 @@ import { DESKTOP_FORM_FACTOR, classifyViewport, type FormFactor } from '../mobil
 import { FormFactorProvider } from '../mobile/useFormFactor';
 import { makeFakeStudio } from '../conversation/testing/fixtures';
 import { EmptyConversation } from '../conversation/EmptyConversation';
-import { ComicIdeaForm } from '../ComicCreationWorkspace';
+import { StartComic } from '../start/StartComic';
 import { HandmadeBench, benchPresentationOf } from './HandmadeBench';
 import { CornerAdjust, containedRect } from './CornerAdjust';
 import { HandmadeSlot, OPEN_HANDMADE_EVENT } from './HandmadeSlot';
@@ -429,14 +429,14 @@ describe('Fix corners on a contained photo', () => {
 });
 
 describe('ways in', () => {
-  it('New comic offers “From a handmade book”, an ink start with no price', () => {
+  it('New comic offers “From my drawings” under Other ways, with no price', async () => {
     const onHandmade = vi.fn();
     const noop = () => undefined;
-    render(<ComicIdeaForm name="" idea="" pending={false} error={null} onName={noop} onIdea={noop} onStart={noop} onDraft={noop} onStartBlank={noop} onClassic={noop} onLibrary={noop} onHandmade={onHandmade} />);
-    const starts = screen.getAllByRole('button', { name: /From a handmade book/ });
-    expect(starts.length).toBeGreaterThan(0);
-    expect(starts[0].textContent).not.toMatch(/\$|%/);
-    fireEvent.click(starts[0]);
+    render(<StartComic name="" idea="" pending={false} onName={noop} onIdea={noop} onMake={noop} ways={{ onHandmade, onBlank: noop, onClassic: noop }} />);
+    fireEvent.keyDown(screen.getByRole('button', { name: 'Other ways' }), { key: 'Enter' });
+    const start = await screen.findByRole('menuitem', { name: /^From my drawings/ });
+    expect(start.textContent).not.toMatch(/\$|%/);
+    fireEvent.click(start);
     expect(onHandmade).toHaveBeenCalled();
   });
 

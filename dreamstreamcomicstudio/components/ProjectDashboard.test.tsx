@@ -10,7 +10,7 @@ const studioApi = vi.hoisted(() => ({
 }));
 
 vi.mock('./comicstudio/studioApi', () => ({ streamStudio: studioApi.streamStudio, fetchCaps: studioApi.fetchCaps, peekCaps: studioApi.peekCaps }));
-// The drawings tray's preparation (no canvas in jsdom): a drawing is ready as it came (STY-2's Full form tests).
+// The drawings tray's preparation (no canvas in jsdom): a drawing is ready as it came.
 vi.mock('./comicstudio/refs/downscale', async (importOriginal) => {
   const real = await importOriginal<typeof import('./comicstudio/refs/downscale')>();
   return {
@@ -30,7 +30,6 @@ vi.mock('../services/supabase', async () => ({ supabase: (await import('../servi
 import { ProjectDashboard, syncStudioTitle } from './ProjectDashboard';
 import { fakeSupabase } from '../services/projectRows.testkit';
 import { loadProjects } from '../services/db';
-import { setComicVoicePrefs } from '../services/comicVoicePrefs';
 import { clearOtherComicIdeaDrafts } from './comicstudio/comicIdeaDraft';
 import { FormFactorProvider, formFactorFor } from './comicstudio/mobile/useFormFactor';
 import { resetAnnouncer } from './ds';
@@ -132,216 +131,147 @@ beforeEach(() => {
   studioApi.peekCaps.mockReturnValue(null);
 });
 
-describe('Comic Studio idea workspace', () => {
+/** New comic's story box and its one button. */
+const story = () => screen.getByRole('textbox', { name: 'Your story' }) as HTMLTextAreaElement;
+const noStory = () => expect(screen.queryByRole('textbox', { name: 'Your story' })).toBeNull();
+const makeIt = () => screen.getByRole('button', { name: /Make my comic/ });
+const otherWay = async (name: string) => {
+  fireEvent.keyDown(screen.getByRole('button', { name: 'Other ways' }), { key: 'Enter' });
+  fireEvent.click(await screen.findByRole('menuitem', { name: new RegExp(`^${name}`) }));
+};
+
+describe('Comic Studio new comic', () => {
   const options = { comicWorkspace: true, accountId: 'author-a', openNewComic: true };
-  it('adds an illustrated premise to the current draft and waits for the author to start', () => {
+  it('adds a story idea under the words already there and waits for the author to start', () => {
     const { props } = renderDashboard([], options);
-    const script = screen.getByLabelText('Your comic idea or script');
-    const starter = screen.getByRole('button', { name: 'Add The night tram to your script' });
-    fireEvent.click(starter);
-    expect((script as HTMLTextAreaElement).value).toContain('A night tram stops');
-    expect(script).toHaveFocus();
-    fireEvent.change(script, { target: { value: 'Keep this opening.' } });
-    fireEvent.click(starter);
-    expect((script as HTMLTextAreaElement).value).toContain('Keep this opening.\n\nA night tram stops');
-    fireEvent.change(script, { target: { value: 'a'.repeat(200000) } });
-    expect(starter).toBeDisabled();
+    const idea = screen.getByRole('button', { name: 'The night tram' });
+    fireEvent.click(idea);
+    expect(story().value).toContain('A night tram stops');
+    expect(story()).toHaveFocus();
+    fireEvent.change(story(), { target: { value: 'Keep this opening.' } });
+    fireEvent.click(idea);
+    expect(story().value).toContain('Keep this opening.\n\nA night tram stops');
     expect(props.onCreateProject).not.toHaveBeenCalled();
     expect(studioApi.streamStudio).not.toHaveBeenCalled();
   });
 
   it('waits for the listing before choosing an empty-author entry', () => {
     const first = renderDashboard([], { comicWorkspace: true, projectsLoaded: false, accountId: 'author-a' });
-    expect(screen.queryByLabelText('Your comic idea or script')).toBeNull();
+    noStory();
     first.rerender(<ProjectDashboard {...first.props} projects={[studioProject()]} projectsLoaded />);
     expect(screen.getByRole('heading', { name: 'My comics' })).toBeVisible();
-    expect(screen.queryByLabelText('Your comic idea or script')).toBeNull();
+    noStory();
     first.unmount();
     const empty = renderDashboard([], { comicWorkspace: true, projectsLoaded: false, accountId: 'author-a' });
     empty.rerender(<ProjectDashboard {...empty.props} projectsLoaded />);
-    expect(screen.getByLabelText('Your comic idea or script')).toBeVisible();
-  });
-  it('retries a director request with the same project id after a reload, and accepts the submit shortcut', async () => {
-    const onCreateProject = vi.fn().mockRejectedValue(new Error('Network unavailable'));
-    const first = renderDashboard([studioProject()], { ...options, onCreateProject });
-    const brief = 'A courier follows a paper boat through a flooded town.';
-    fireEvent.change(screen.getByLabelText('Your comic idea or script'), { target: { value: brief } });
-    expect(onCreateProject).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: 'Draft it for me' }));
-    await screen.findByRole('alert');
-    const [, , submitted, id] = onCreateProject.mock.calls[0];
-    expect(submitted).toBe(brief);
-    expect(id).toMatch(/^[a-f0-9-]{36}$/i);
-    first.unmount();
-    renderDashboard([studioProject()], { ...options, onCreateProject });
-    const idea = screen.getByLabelText('Your comic idea or script');
-    expect(idea).toHaveValue(brief);
-    expect(onCreateProject).toHaveBeenCalledTimes(1);
-    fireEvent.keyDown(idea, { key: 'Enter', ctrlKey: true });
-    await screen.findByRole('alert');
-    expect(onCreateProject).toHaveBeenLastCalledWith('', 'studio', brief, id);
-    fireEvent.change(idea, { target: { value: 'A different story.' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Draft it for me' }));
-    await screen.findByRole('alert');
-    expect(onCreateProject.mock.calls[2][3]).not.toBe(id);
+    expect(story()).toBeVisible();
   });
 
-  it('keeps the entry local until explicit Start and prevents double creation', async () => {
+  it('is one screen for everyone: no Simple or Full switch, whatever the caps say or while they load', async () => {
+    studioApi.peekCaps.mockReturnValue(undefined);
+    for (const caps of [new Promise(() => {}), Promise.resolve(null), Promise.resolve({ simple: false }), Promise.resolve({ simple: true, youngCreator: true })]) {
+      studioApi.fetchCaps.mockReturnValue(caps as Promise<unknown>);
+      const { unmount } = renderDashboard([], options);
+      await flush();
+      expect(screen.getByRole('heading', { level: 1, name: 'What’s your story?' })).toBeInTheDocument();
+      expect(screen.queryByRole('radiogroup', { name: 'How to start' })).toBeNull();
+      expect(screen.queryByRole('button', { name: /Draft it for me|Work step by step/ })).toBeNull();
+      unmount();
+    }
+  });
+
+  it('the main site opens the same screen, with a way back to My comics', () => {
+    renderDashboard([studioProject()], { accountId: 'author-a' });
+    fireEvent.click(screen.getAllByRole('button', { name: /New comic/ })[0]);
+    expect(story()).toBeVisible();
+    fireEvent.change(story(), { target: { value: 'A later idea' } });
+    fireEvent.click(screen.getByRole('button', { name: 'My comics' }));
+    noStory();
+    expect(screen.getByRole('heading', { level: 1, name: 'My comics' })).toBeVisible();
+    fireEvent.click(screen.getAllByRole('button', { name: /New comic/ })[0]);
+    expect(story()).toHaveValue('A later idea');
+  });
+
+  it('makes nothing until Make my comic, then one comic, and the next New comic is empty', async () => {
     let resolve!: () => void;
     const onCreateProject = vi.fn(() => new Promise<void>((done) => { resolve = done; }));
     renderDashboard([studioProject()], { ...options, onCreateProject });
-    expect(screen.getByRole('button', { name: 'Work step by step' })).toBeDisabled();
-    fireEvent.change(screen.getByLabelText('Comic name (optional)'), { target: { value: ' Observatory ' } });
-    const idea = screen.getByLabelText('Your comic idea or script');
-    fireEvent.change(idea, { target: { value: 'A botanist finds a garden on the moon.' } });
+    expect(makeIt()).toBeDisabled();
+    fireEvent.change(screen.getByLabelText('Comic name'), { target: { value: ' Observatory ' } });
+    fireEvent.change(story(), { target: { value: 'A botanist finds a garden on the moon.' } });
     expect(onCreateProject).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: 'Work step by step' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Preparing…' }));
-    expect(onCreateProject).toHaveBeenCalledExactlyOnceWith('Observatory', 'studio', 'A botanist finds a garden on the moon.');
+    fireEvent.click(makeIt());
+    fireEvent.click(screen.getByRole('button', { name: 'Getting your book ready…' }));
+    expect(onCreateProject).toHaveBeenCalledExactlyOnceWith('Observatory', 'studio', 'A botanist finds a garden on the moon.', undefined, 'simple', []);
     await act(async () => resolve());
+    expect(studioApi.streamStudio).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'New comic' }));
-    expect(screen.getByLabelText('Your comic idea or script')).toHaveValue('');
+    expect(story()).toHaveValue('');
   });
 
-  it('retains the idea and optional name after a failed create, then allows retry', async () => {
+  it('keeps the idea and the title after a failed create, then Try again makes it', async () => {
     const onCreateProject = vi.fn().mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce(undefined);
     renderDashboard([], { ...options, onCreateProject });
-    fireEvent.change(screen.getByLabelText('Comic name (optional)'), { target: { value: 'Keep my name' } });
-    fireEvent.change(screen.getByLabelText('Your comic idea or script'), { target: { value: 'Keep my script' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Work step by step' }));
+    fireEvent.change(screen.getByLabelText('Comic name'), { target: { value: 'Keep my name' } });
+    fireEvent.change(story(), { target: { value: 'Keep my script' } });
+    fireEvent.keyDown(story(), { key: 'Enter', ctrlKey: true });
     expect(await screen.findByRole('alert')).toHaveTextContent("Couldn't create your comic");
-    expect(screen.getByLabelText('Your comic idea or script')).toHaveValue('Keep my script');
-    expect(screen.getByLabelText('Comic name (optional)')).toHaveValue('Keep my name');
-    fireEvent.click(screen.getByRole('button', { name: 'Work step by step' }));
+    expect(story()).toHaveValue('Keep my script');
+    expect(screen.getByLabelText('Comic name')).toHaveValue('Keep my name');
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
     await waitFor(() => expect(onCreateProject).toHaveBeenCalledTimes(2));
+    expect(onCreateProject.mock.calls[1]).toEqual(onCreateProject.mock.calls[0]);
   });
 
   it('restores an account-scoped entry after recent navigation and reload without serializing on each change', () => {
     const storageWrite = vi.spyOn(Storage.prototype, 'setItem');
     const first = renderDashboard([studioProject()], options);
     const script = 'A long scene. '.repeat(12000);
-    fireEvent.change(screen.getByLabelText('Your comic idea or script'), { target: { value: script } });
+    fireEvent.change(story(), { target: { value: script } });
     expect(storageWrite).not.toHaveBeenCalledWith(expect.stringContaining('comicstudio.new-idea.'), expect.anything());
     fireEvent.click(screen.getByRole('link', { name: /^Spice Market/ }));
     expect(first.props.onOpenProject).toHaveBeenCalledWith('studio-1');
     first.unmount();
     const second = renderDashboard([studioProject()], options);
-    expect(screen.getByLabelText('Your comic idea or script')).toHaveValue(script);
+    expect(story()).toHaveValue(script.trim());
     fireEvent.click(screen.getByRole('button', { name: 'Back to My comics' }));
     fireEvent.click(screen.getByRole('button', { name: 'New comic' }));
-    expect(screen.getByLabelText('Your comic idea or script')).toHaveValue(script);
+    expect(story()).toHaveValue(script.trim());
     fireEvent(window, new Event('pagehide'));
-    expect(JSON.parse(sessionStorage.getItem('comicstudio.new-idea.author-a')!).idea).toBe(script);
+    expect(JSON.parse(sessionStorage.getItem('comicstudio.new-idea.author-a')!).idea.trim()).toBe(script.trim());
     // Identity changes purge prior text, including a late cleanup from the old view.
     clearOtherComicIdeaDrafts('author-b');
     second.unmount();
     expect(sessionStorage.getItem('comicstudio.new-idea.author-a')).toBeNull();
     renderDashboard([], { ...options, accountId: 'author-b' });
-    expect(screen.getByLabelText('Your comic idea or script')).toHaveValue('');
+    expect(story()).toHaveValue('');
   });
 
-  it('Start blank is explicit and leaves the unfinished entry available', async () => {
+  it('blank pages and the classic editor are explicit and leave the unfinished entry available', async () => {
     const { props } = renderDashboard([], options);
-    fireEvent.change(screen.getByLabelText('Your comic idea or script'), { target: { value: 'An idea for later' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Start blank' }));
-    await waitFor(() => expect(props.onCreateProject).toHaveBeenCalledExactlyOnceWith('', 'studio', undefined));
+    fireEvent.change(story(), { target: { value: 'An idea for later' } });
+    await otherWay('Blank pages');
+    await waitFor(() => expect(props.onCreateProject).toHaveBeenCalledExactlyOnceWith('', 'studio'));
     fireEvent.click(screen.getByRole('button', { name: 'New comic' }));
-    expect(screen.getByLabelText('Your comic idea or script')).toHaveValue('An idea for later');
+    expect(story()).toHaveValue('An idea for later');
+    fireEvent.change(screen.getByLabelText('Comic name'), { target: { value: 'Classic title' } });
+    await otherWay('Classic editor');
+    await waitFor(() => expect(props.onCreateProject).toHaveBeenLastCalledWith('Classic title', 'classic'));
+    expect(props.onCreateProject).toHaveBeenCalledTimes(2);
   });
 
-  it('keeps classic creation explicit and lets Cancel return to the unfinished idea', async () => {
+  it('brings the ready drawings along with the first message', async () => {
     const { props } = renderDashboard([], options);
-    fireEvent.change(screen.getByLabelText('Your comic idea or script'), { target: { value: 'A later idea' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Use the classic editor' }));
-    expect(props.onCreateProject).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
-    expect(screen.getByLabelText('Your comic idea or script')).toHaveValue('A later idea');
-    fireEvent.click(screen.getByRole('button', { name: 'Use the classic editor' }));
-    fireEvent.change(screen.getByLabelText('Comic title'), { target: { value: 'Classic title' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Create' }));
-    await waitFor(() => expect(props.onCreateProject).toHaveBeenCalledExactlyOnceWith('Classic title', 'classic'));
-  });
-
-  it('uses a keyboard-accessible phone drawer and preserves the top context on entry', () => {
-    const props = { projects: [], ...options, onCreateProject: vi.fn(), onOpenProject: vi.fn(), onDeleteProject: vi.fn(), onDuplicateProject: vi.fn(), onReadProject: vi.fn(), onUpdateProject: vi.fn(), onMakeProjectPrivate: vi.fn(async () => undefined) };
-    render(<FormFactorProvider value={formFactorFor({ w: 320, h: 568, coarse: true })}><ProjectDashboard {...props} /></FormFactorProvider>);
-    expect(screen.getByLabelText('Your comic idea or script')).not.toHaveFocus();
-    const opener = screen.getByRole('button', { name: 'Open project navigation' });
-    opener.focus(); fireEvent.click(opener);
-    expect(screen.getByRole('dialog', { name: 'Project navigation' })).toBeVisible();
-    fireEvent.keyDown(document, { key: 'Escape' });
-    expect(screen.queryByRole('dialog')).toBeNull();
-    expect(opener).toHaveFocus();
-  });
-});
-
-// KID-4 (docs/features/simple-creation.md § Make my comic): New comic's Simple start, where the simple voices are on.
-describe('Comic Studio new comic: Simple | Full', () => {
-  const options = { comicWorkspace: true, accountId: 'author-a', openNewComic: true };
-  const SIMPLE_CAPS = { simple: true };
-  const YOUNG_CAPS = { simple: true, youngCreator: true };
-  beforeEach(() => {
-    localStorage.clear();
-    studioApi.peekCaps.mockReturnValue(undefined);
-  });
-
-  it('a young creator who never chose opens on the Simple start; Make my comic is the one tap that makes the comic', async () => {
-    studioApi.fetchCaps.mockResolvedValue(YOUNG_CAPS);
-    const { props } = renderDashboard([], options);
-    expect(await screen.findByRole('heading', { level: 1, name: 'What’s your story?' })).toBeInTheDocument();
-    expect(studioApi.fetchCaps).toHaveBeenCalledExactlyOnceWith('author-a');
-    const how = screen.getByRole('radiogroup', { name: 'How to start' });
-    expect(within(how).getByRole('radio', { name: 'Simple' })).toHaveAttribute('aria-checked', 'true');
-    fireEvent.change(screen.getByRole('textbox', { name: 'Your story' }), { target: { value: 'A dragon who is scared of the dark' } });
-    fireEvent.click(screen.getByRole('button', { name: /Make my comic/ }));
-    await waitFor(() => expect(props.onCreateProject).toHaveBeenCalledExactlyOnceWith('', 'studio', 'A dragon who is scared of the dark', undefined, 'simple', []));
-    expect(studioApi.streamStudio).not.toHaveBeenCalled();
-  });
-
-  it('a grown-up opens on Full, with the switch; Simple is one remembered choice and the words come along', async () => {
-    studioApi.fetchCaps.mockResolvedValue(SIMPLE_CAPS);
-    renderDashboard([], options);
-    const how = await screen.findByRole('radiogroup', { name: 'How to start' });
-    expect(within(how).getByRole('radio', { name: 'Full' })).toHaveAttribute('aria-checked', 'true');
-    fireEvent.change(screen.getByLabelText('Your comic idea or script'), { target: { value: 'A lighthouse keeper' } });
-    fireEvent.click(within(how).getByRole('radio', { name: 'Simple' }));
-    expect(screen.getByRole('textbox', { name: 'Your story' })).toHaveValue('A lighthouse keeper');
-    expect(JSON.stringify(localStorage)).toContain('startSimple');
-    fireEvent.click(within(screen.getByRole('radiogroup', { name: 'How to start' })).getByRole('radio', { name: 'Full' }));
-    expect(screen.getByLabelText('Your comic idea or script')).toHaveValue('A lighthouse keeper');
-  });
-
-  it('where the simple voices are off (or the caps cannot be read), New comic is as it was, with no switch', async () => {
-    studioApi.fetchCaps.mockResolvedValue({ simple: false, youngCreator: true });
-    renderDashboard([], options);
-    await flush();
-    expect(screen.queryByRole('radiogroup', { name: 'How to start' })).toBeNull();
-    expect(screen.getByLabelText('Your comic idea or script')).toBeInTheDocument();
-  });
-
-  it('before the caps arrive, a young creator with no choice sees a quiet hold, never the Full form, then the Simple start', async () => {
-    let answer!: (caps: unknown) => void;
-    studioApi.fetchCaps.mockReturnValue(new Promise((resolve) => (answer = resolve)));
-    renderDashboard([], options);
-    expect(screen.getByRole('region', { name: 'New comic, getting ready' })).toHaveAttribute('aria-busy', 'true');
-    expect(screen.queryByLabelText('Your comic idea or script')).toBeNull();
-    expect(screen.queryByRole('radiogroup', { name: 'How to start' })).toBeNull();
-    await act(async () => answer(YOUNG_CAPS));
-    expect(screen.getByRole('heading', { level: 1, name: 'What’s your story?' })).toBeInTheDocument();
-    expect(screen.queryByRole('region', { name: 'New comic, getting ready' })).toBeNull();
-  });
-
-  it('a stored choice opens its start at once, before the caps arrive; caps this page already read open the right start in the first frame', async () => {
-    studioApi.fetchCaps.mockReturnValue(new Promise(() => {}));
-    setComicVoicePrefs('author-a', { startSimple: false });
-    const full = renderDashboard([], options);
-    expect(screen.getByLabelText('Your comic idea or script')).toBeInTheDocument();
-    full.unmount();
-    localStorage.clear();
-    studioApi.peekCaps.mockReturnValue(YOUNG_CAPS);
-    renderDashboard([], options);
-    expect(screen.getByRole('heading', { level: 1, name: 'What’s your story?' })).toBeInTheDocument();
-    expect(screen.queryByRole('region', { name: 'New comic, getting ready' })).toBeNull();
+    fireEvent.change(story(), { target: { value: 'A lighthouse keeper' } });
+    const input = document.querySelector<HTMLInputElement>('[data-drawing-input="pick"]')!;
+    Object.defineProperty(input, 'files', { value: ['a.png', 'b.png'].map((n) => new File([n], n, { type: 'image/png' })), configurable: true });
+    fireEvent.change(input);
+    await waitFor(() => expect(screen.getAllByText('Ready')).toHaveLength(2));
+    fireEvent.click(makeIt());
+    await waitFor(() => expect(props.onCreateProject).toHaveBeenCalledOnce());
+    const [, , idea, creationId, start, drawings] = vi.mocked(props.onCreateProject).mock.calls[0] as unknown[];
+    expect([idea, creationId, start]).toEqual(['A lighthouse keeper', undefined, 'simple']);
+    expect((drawings as { name: string }[]).map((d) => d.name)).toEqual(['a.png', 'b.png']);
   });
 
   it('My comics alone reads no caps (only New comic asks)', async () => {
@@ -349,60 +279,17 @@ describe('Comic Studio new comic: Simple | Full', () => {
     await flush();
     expect(studioApi.fetchCaps).not.toHaveBeenCalled();
   });
-});
 
-// STY-2 (docs/features/style-from-drawings.md § New comic): with caps.styleSamples the Full form's idea box holds the one
-// drawings tray (up to 8), and both starts bring the ready drawings to the new comic, which App sends to its Style.
-describe('Comic Studio new comic: drawings on the Full form', () => {
-  const options = { comicWorkspace: true, accountId: 'author-a', openNewComic: true };
-  const pickDrawings = (names: string[]) => {
-    const input = document.querySelector<HTMLInputElement>('[data-drawing-input="pick"]')!;
-    Object.defineProperty(input, 'files', { value: names.map((n) => new File([n], n, { type: 'image/png' })), configurable: true });
-    fireEvent.change(input);
-  };
-  beforeEach(() => {
-    localStorage.clear();
-    studioApi.peekCaps.mockReturnValue(undefined);
-  });
-
-  it('Draft it for me brings the ready drawings along, after the idea and its draft id', async () => {
-    studioApi.fetchCaps.mockResolvedValue({ simple: false, styleSamples: true });
-    const { props } = renderDashboard([], options);
-    await screen.findByRole('button', { name: 'Add my drawings' });
-    fireEvent.change(screen.getByLabelText('Your comic idea or script'), { target: { value: 'A lighthouse keeper' } });
-    pickDrawings(['a.png', 'b.png']);
-    await waitFor(() => expect(screen.getAllByText('Ready')).toHaveLength(2));
-    expect(screen.getByText("We'll learn the style from your 2 drawings and draw every page that way.")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: /Draft it for me/ }));
-    await waitFor(() => expect(props.onCreateProject).toHaveBeenCalledOnce());
-    const [name, mode, idea, creationId, start, drawings] = vi.mocked(props.onCreateProject).mock.calls[0] as unknown[];
-    expect([name, mode, idea, start]).toEqual(['', 'studio', 'A lighthouse keeper', undefined]);
-    expect(typeof creationId).toBe('string');
-    expect((drawings as { name: string }[]).map((d) => d.name)).toEqual(['a.png', 'b.png']);
-  });
-
-  it('Work step by step brings them too (no draft id)', async () => {
-    studioApi.fetchCaps.mockResolvedValue({ simple: false, styleSamples: true });
-    const { props } = renderDashboard([], options);
-    await screen.findByRole('button', { name: 'Add my drawings' });
-    fireEvent.change(screen.getByLabelText('Your comic idea or script'), { target: { value: 'A lighthouse keeper' } });
-    pickDrawings(['a.png']);
-    await waitFor(() => expect(screen.getAllByText('Ready')).toHaveLength(1));
-    fireEvent.click(screen.getByRole('button', { name: 'Work step by step' }));
-    await waitFor(() => expect(props.onCreateProject).toHaveBeenCalledOnce());
-    const call = vi.mocked(props.onCreateProject).mock.calls[0] as unknown[];
-    expect(call.slice(0, 5)).toEqual(['', 'studio', 'A lighthouse keeper', undefined, undefined]);
-    expect(call[5]).toHaveLength(1);
-  });
-
-  it('without the flag the Full form has no tray, and its starts are as they were', async () => {
-    studioApi.fetchCaps.mockResolvedValue({ simple: false });
-    const { props } = renderDashboard([], options);
-    await flush();
-    expect(screen.queryByRole('button', { name: 'Add my drawings' })).toBeNull();
-    fireEvent.change(screen.getByLabelText('Your comic idea or script'), { target: { value: 'A lighthouse keeper' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Work step by step' }));
-    await waitFor(() => expect(props.onCreateProject).toHaveBeenCalledExactlyOnceWith('', 'studio', 'A lighthouse keeper'));
+  it('uses a keyboard-accessible phone drawer and preserves the top context on entry', () => {
+    const props = { projects: [], ...options, onCreateProject: vi.fn(), onOpenProject: vi.fn(), onDeleteProject: vi.fn(), onDuplicateProject: vi.fn(), onReadProject: vi.fn(), onUpdateProject: vi.fn(), onMakeProjectPrivate: vi.fn(async () => undefined) };
+    render(<FormFactorProvider value={formFactorFor({ w: 320, h: 568, coarse: true })}><ProjectDashboard {...props} /></FormFactorProvider>);
+    expect(story()).not.toHaveFocus();
+    const opener = screen.getByRole('button', { name: 'Open project navigation' });
+    opener.focus(); fireEvent.click(opener);
+    expect(screen.getByRole('dialog', { name: 'Project navigation' })).toBeVisible();
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(opener).toHaveFocus();
   });
 });
 

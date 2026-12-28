@@ -173,15 +173,15 @@ describe('App: the account menu opens the DreamStream settings in the app, and B
     projectsState.list = [project('p1', 'Salt Road', NOW)];
     goTo('?view=dashboard');
     render(<App />);
-    // With a comic in the list the frame opens on My comics; New comic opens the idea form.
+    // With a comic in the list the frame opens on My comics; New comic opens the story box.
     fireEvent.click(await screen.findByRole('button', { name: 'New comic' }, SLOW));
     fireEvent.change(await screen.findByLabelText(/Comic name/), { target: { value: 'The Lantern Ferry' } });
-    fireEvent.change(screen.getByLabelText('Your comic idea or script'), { target: { value: 'A ferry that only sails at night.' } });
+    fireEvent.change(screen.getByRole('textbox', { name: 'Your story' }), { target: { value: 'A ferry that only sails at night.' } });
     await openAccountRow('Profile');
     expect(await screen.findByText('Settings at profile')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Back' }));
     expect(await screen.findByLabelText(/Comic name/)).toHaveValue('The Lantern Ferry');
-    expect(screen.getByLabelText('Your comic idea or script')).toHaveValue('A ferry that only sails at night.');
+    expect(screen.getByRole('textbox', { name: 'Your story' })).toHaveValue('A ferry that only sails at night.');
   });
 
   it('image settings round-trip preserves the attached reference, prompt and retry identity', async () => {
