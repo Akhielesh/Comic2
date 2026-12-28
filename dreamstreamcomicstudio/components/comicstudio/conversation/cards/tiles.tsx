@@ -1,5 +1,5 @@
-// The picture tile's own look, the page-count picture and the direction its arrows follow, on their own so a small picker (New comic, the Book card) does not
-// load the whole options card. OptionsCard re-exports them.
+// The picture tile's own look, the page-count picture and the direction its arrows follow, on their own so a small picker
+// (New comic, the Book card) does not load the whole options card. OptionsCard re-exports the look and the picture.
 
 import React from 'react';
 import { FOCUS_RING } from '../../../chat/studioDesign';
