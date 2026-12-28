@@ -20,7 +20,7 @@ import React, { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { trayMayShow } from '../../../shared/comic/direct/trayGate';
 import { BookImage, BookOpen, ChevronDown, ChevronUp, CircleAlert, CircleCheck, Crop, Image as ImageIcon, LayoutGrid, LayoutTemplate, MoreHorizontal, PenLine, RotateCcw, ScrollText, Sparkles } from 'lucide-react';
 import { artModeOf, bookOf, newId, totalPanels, type BookSettings, type ComicDoc, type Page, type RenderTarget } from '../../../shared/comic/doc';
-import { composedPagesOn, isComposed } from '../../../shared/comic/composition/family';
+import { composedLayoutsOn, isComposed } from '../../../shared/comic/composition/family';
 import { cellsNoticeView, MAKE_EDITABLE, makeEditableView } from './cellsModel';
 import { CellsSweep } from './CellsSweep';
 import { layoutAudienceOf } from '../../../shared/comic/composition/audience';
@@ -294,7 +294,7 @@ export const PageCard: React.FC<{
   // a page whose frames were placed by hand on no drawing keeps them (no button).
   const [layoutOpen, setLayoutOpen] = useState(false);
   const layoutAnchor = useRef<HTMLSpanElement>(null);
-  const composedOn = composedPagesOn(studio.caps);
+  const composedOn = composedLayoutsOn(studio.caps);
   const canLayout = isComposed(doc) && composedOn && page.panels.length > 0 && (artModeOf(page) !== 'panels' || drawn) && !waiting && !busy && !blocked;
   // "Make panels editable" (free, everyone): a drawn page shown as one picture becomes its panels, looking the same.
   const editable = !waiting && !blocked ? makeEditableView(doc, page) : null;

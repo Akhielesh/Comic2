@@ -6,7 +6,7 @@ import { DOC_LIMITS } from '../../../shared/comic/limits.js';
 import { applyShapeOps, draftShape, type BookShape } from '../../../shared/comic/bookShape.js';
 import { LAYOUT_LINE, draftPageCount, formatUntouched, lastLine } from '../../../shared/comic/draftLength.js';
 import { LAYOUT_LINE_LABEL, draftDesignOf, draftLayoutOf } from '../../../shared/comic/composition/draftLines.js';
-import { composedPagesOn, defaultLayoutFormat } from '../../../shared/comic/composition/family.js';
+import { composedLayoutsOn, composedPagesOn, defaultLayoutFormat } from '../../../shared/comic/composition/family.js';
 import { layoutAudienceOf } from '../../../shared/comic/composition/audience.js';
 import { familyAllowed } from '../../../shared/comic/composition/change.js';
 import { designable } from '../../../shared/comic/composition/designs.js';
@@ -278,16 +278,18 @@ export async function runDirectorDraft(ctx: StudioContext, idea: string, screenN
   }
   // "Start a comic like this" (LAY-1): the Original's layout family and its exact page shape, while the idea still has
   // those lines. Only a known family and a known shape count (shared/comic/composition/draftLines.ts). Where composed
-  // pages are off for this person (composedPagesOn), the lines are ignored and the comic stays Classic, as before.
+  // layouts are off for this person (composedLayoutsOn), the lines are ignored and the comic stays Classic, as before.
   const fam = before.format;
   let designId: PageDesignId | undefined;
-  if (composedPagesOn(ctx.caps)) {
+  if (composedLayoutsOn(ctx.caps)) {
     const lines = draftLayoutOf(idea);
-    Object.assign(format, lines);
+    // A book's layouts come with room to vary: several Originals keep one page shape all the way through, and a comic
+    // started like one of them should not be held to it.
+    Object.assign(format, lines, lines.layoutFamily ? { layoutVariety: 'varied' as const } : {});
     // "Use this page design" (LAY-5): a catalog design on the pages, its words over the art (a design sets them in its
     // band), and an Original's own family, variety and page shape where no other Layout or Page shape line chose them.
     // Any other word on the line is ignored and never echoed; a webtoon has no pages to design.
-    designId = draftDesignOf(idea);
+    designId = composedPagesOn(ctx.caps) ? draftDesignOf(idea) : undefined;
     if (designId && !designable({ handmade: before.handmade, format: { ...fam, ...format } })) designId = undefined;
     const kids = !!shape || layoutAudienceOf(before, ctx.caps);
     if (designId) {

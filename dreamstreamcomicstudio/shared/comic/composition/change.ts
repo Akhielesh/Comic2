@@ -58,7 +58,7 @@ export const compositionOpFor = (doc: ComicDoc, page: Page, composition: PageCom
 export function pickComposition(doc: ComicDoc, page: Page, entry: CompositionEntry, params?: PageComposition['params'], cells = false): DocOp | null {
   if (!drawableFor(entry, cells) || entry.panels !== page.panels.length || !suitsBook(doc, entry)) return null;
   const beat = page.composition?.beat;
-  return compositionOpFor(doc, page, { id: entry.id, v: 1, by: 'person', ...(beat ? { beat } : {}), ...(params ? { params } : {}) });
+  return compositionOpFor(doc, page, { id: entry.id, v: 1, by: 'person', ...(beat ? { beat } : {}), ...(params ? { params } : {}), ...(cells ? {} : { plain: true as const }) });
 }
 
 /**

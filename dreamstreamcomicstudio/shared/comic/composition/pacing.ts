@@ -2,7 +2,7 @@
 // picture a page is about (its star), and whether a page's first picture is big enough to open a new place. The chooser
 // (choose.ts), the plan check (pagePlanCheck.ts) and the book strip read these, so they never disagree. Pure and light.
 
-import type { Box, CellEdge, CellShape, LayoutBeat, Page } from '../doc.js';
+import type { Box, CellEdge, CellShape, LayoutBeat, Page, PanelSize } from '../doc.js';
 
 /** What the eye sees first about a page: two pages can have different frames and still feel like the same page. */
 export type PageShape = 'splash' | 'tiers' | 'rows' | 'span' | 'inset' | 'bleed' | 'slant' | 'offset' | 'soft';
@@ -36,7 +36,7 @@ export const breaksGrid = (s: PageShape): boolean => s !== 'tiers' && s !== 'row
 /** Beats that land at the end of the page, and beats that start with the view. */
 const LANDS: ReadonlySet<LayoutBeat> = new Set(['reveal', 'turn', 'climax', 'action', 'build']);
 const OPENS: ReadonlySet<LayoutBeat> = new Set(['open', 'establish']);
-const SIZE_WEIGHT = { splash: 3, large: 2.2, wide: 1.8, tall: 1.8, medium: 1, small: 0.6 } as const;
+const SIZE_WEIGHT: Readonly<Record<PanelSize, number>> = { splash: 3, large: 2.2, wide: 1.8, tall: 1.8, medium: 1, small: 0.6 };
 
 /** The star a beat alone asks for: the last picture where it lands, the first where it opens, -1 for the rest. */
 export const starFor = (beat: LayoutBeat | undefined, panels: number): number => (beat && LANDS.has(beat) ? panels - 1 : beat && OPENS.has(beat) ? 0 : -1);

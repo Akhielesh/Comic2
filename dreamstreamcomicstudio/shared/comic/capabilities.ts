@@ -95,6 +95,9 @@ export interface StudioCaps {
   /** Composed pages: the Director's and the Layout sheet's compositions, drawn into borderless cells
    *  (COMIC_COMPOSED_PAGES, off | admins | all). */
   composedPages?: boolean;
+  /** Page layouts chosen for each page's moment, drawn from plain rows as ever: no guide picture, no extra cost
+   *  (COMIC_COMPOSED_LAYOUTS, off | admins | all). composedPages adds drawing into cells. */
+  composedLayouts?: boolean;
   // --- Point and say (direct.md § Point and say; VIS-3). Optional: absent = off (an older server) ---
   /** Doodles and pose pictures go to the drawing as guide images (COMIC_DRAW_GUIDES, off | admins | all). Off, pins,
    *  their words and numbered spots still work for everyone; only "Draw it" and the guide pictures wait. */
@@ -401,6 +404,16 @@ export const COMPOSED_PAGES_FLAG_DEFAULT: FlagStage = 'admins';
 /** caps.composedPages for one user, from the server env (access.ts studioCapsFor). */
 export const composedPagesCapsFromEnv = (env: Readonly<Record<string, string | undefined>>, isAdmin: boolean): Required<Pick<StudioCaps, 'composedPages'>> => ({
   composedPages: stageAllows(parseFlagStage(env[COMPOSED_PAGES_ENV], COMPOSED_PAGES_FLAG_DEFAULT), isAdmin)
+});
+
+/** The server env var behind page layouts for everyone: the family, the Director's choice, the Layout sheet and Shuffle. */
+export const COMPOSED_LAYOUTS_ENV = 'COMIC_COMPOSED_LAYOUTS';
+/** Unset = all: choosing among layouts the plain drawing path already draws is free. `off` is the kill switch. */
+export const COMPOSED_LAYOUTS_FLAG_DEFAULT: FlagStage = 'all';
+
+/** caps.composedLayouts for one user, from the server env (access.ts studioCapsFor). */
+export const composedLayoutsCapsFromEnv = (env: Readonly<Record<string, string | undefined>>, isAdmin: boolean): Required<Pick<StudioCaps, 'composedLayouts'>> => ({
+  composedLayouts: stageAllows(parseFlagStage(env[COMPOSED_LAYOUTS_ENV], COMPOSED_LAYOUTS_FLAG_DEFAULT), isAdmin)
 });
 
 // --- Guide pictures (direct.md § Point and say; VIS-3, VIS-4) ---

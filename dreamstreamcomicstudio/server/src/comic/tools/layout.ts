@@ -67,7 +67,7 @@ import {
   pickComposition,
   rechoosePages
 } from '../../../../shared/comic/composition/change.js';
-import { composedPagesOn, familyWords, kidsFamiliesFor, LAYOUT_FAMILIES, VARIETY_WORDS } from '../../../../shared/comic/composition/family.js';
+import { composedLayoutsOn, composedPagesOn, familyWords, kidsFamiliesFor, LAYOUT_FAMILIES, VARIETY_WORDS } from '../../../../shared/comic/composition/family.js';
 import { COMPOSE_LIMITS } from '../../../../shared/comic/limits.js';
 import { compositionFit, fitWord } from '../../../../shared/comic/composition/fit.js';
 import { isDesignTurn, isLayoutTurn } from '../../../../shared/comic/composition/hint.js';
@@ -214,7 +214,7 @@ export function setPageLayoutTool(ctx: StudioContext, turn: DirectorTurn): Direc
       required: ['pages']
     },
     (args) => {
-      if (!composedPagesOn(ctx.caps)) return LAYOUTS_OFF;
+      if (!composedLayoutsOn(ctx.caps)) return LAYOUTS_OFF;
       const doc = ctx.session.doc;
       const kids = layoutAudienceOf(doc, ctx.caps);
       const ns = pageNumbers(args);
@@ -268,7 +268,7 @@ export function shuffleLayoutTool(ctx: StudioContext, turn: DirectorTurn): Direc
     'Another layout for ONE undrawn page (the next best for its moment). Instant, with Undo.',
     { type: 'object', properties: { page: { type: 'integer', description: 'The page number.' } }, required: ['page'] },
     (args) => {
-      if (!composedPagesOn(ctx.caps)) return LAYOUTS_OFF;
+      if (!composedLayoutsOn(ctx.caps)) return LAYOUTS_OFF;
       const doc = ctx.session.doc;
       const kids = layoutAudienceOf(doc, ctx.caps);
       const page = pageByN(doc, intArg(args.page));
@@ -298,7 +298,7 @@ export function arrangeBookTool(ctx: StudioContext, turn: DirectorTurn): Directo
       }
     },
     (args) => {
-      if (!composedPagesOn(ctx.caps)) return LAYOUTS_OFF;
+      if (!composedLayoutsOn(ctx.caps)) return LAYOUTS_OFF;
       const doc = ctx.session.doc;
       const kids = layoutAudienceOf(doc, ctx.caps);
       const family = (LAYOUT_FAMILY_IDS as readonly string[]).includes(String(args.family)) ? (args.family as LayoutFamilyId) : undefined;
@@ -472,11 +472,11 @@ export function setPageDesignTool(ctx: StudioContext, turn: DirectorTurn): Direc
 
 /** A turn that names one panel of a drawn page. */
 const panelFixTurn = (doc: ComicDoc, text: string): boolean => hasDrawnPage(doc) && PANEL_FIX_HINT_RE.test(text);
-/** A turn about page layouts on a book that has some, with composed pages on (off, the sanitizer refuses every new layout,
+/** A turn about page layouts on a book that has some, with page layouts on (off, the sanitizer refuses every new layout,
  *  and a family committed through the guard would leave a book the person's own controls cannot change). */
-const layoutTurn = (ctx: StudioContext, text: string): boolean => composedPagesOn(ctx.caps) && layoutable(ctx.session.doc) && isLayoutTurn(text);
+const layoutTurn = (ctx: StudioContext, text: string): boolean => composedLayoutsOn(ctx.caps) && layoutable(ctx.session.doc) && isLayoutTurn(text);
 /** The layout half for a turn that names no half (the group seated some other way): the book's layouts, flag on. */
-const layoutHalfOn = (doc: ComicDoc, caps: StudioContext['caps'] | undefined): boolean => composedPagesOn(caps) && layoutable(doc);
+const layoutHalfOn = (doc: ComicDoc, caps: StudioContext['caps'] | undefined): boolean => composedLayoutsOn(caps) && layoutable(doc);
 /** A turn about the page design (or naming a Studio Original) on a book that can wear one, with composed pages on. */
 const designTurn = (ctx: StudioContext, text: string): boolean =>
   composedPagesOn(ctx.caps) && designable(ctx.session.doc) && (isDesignTurn(text) || !!kitTitleIn(text));

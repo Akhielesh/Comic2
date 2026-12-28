@@ -133,7 +133,12 @@ describe('the explicitly requested director draft', () => {
     doc.settings.confirm = 'never';
     const session = newSession(doc);
     await runDirectorDraft(testContext(session, { caps: { ...DEFAULT_CAPS, admin: true, composedPages: true } }), lines);
-    expect(vi.mocked(writePagePlan).mock.calls[1][0].doc.format).toMatchObject({ layoutFamily: 'quiet', pageAspect: '4:5' });
+    expect(vi.mocked(writePagePlan).mock.calls[1][0].doc.format).toMatchObject({ layoutFamily: 'quiet', layoutVariety: 'varied', pageAspect: '4:5' });
+    // The free layouts are enough: the family and the page shape come, and no page design with them.
+    const free = newSession(structuredClone(doc));
+    await runDirectorDraft(testContext(free, { caps: { ...DEFAULT_CAPS, composedLayouts: true } }), `${lines}\nDesign: harbor`);
+    expect(vi.mocked(writePagePlan).mock.calls[2][0].doc.format).toMatchObject({ layoutFamily: 'quiet', layoutVariety: 'varied', pageAspect: '4:5' });
+    expect(free.doc.pageDesign ?? null).toBeNull();
   });
 
   describe('"Use this page design" (LAY-5): the Design line', () => {

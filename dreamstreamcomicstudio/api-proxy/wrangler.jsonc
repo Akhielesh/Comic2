@@ -106,6 +106,10 @@
     // Composed pages (docs/features/page-compositions.md): compositions, drawing into borderless cells, re-crops.
     // Admins first (LAY-2); all after the owner's layout eval: off | admins | all; + deploy. Kill switch: "off".
     "COMIC_COMPOSED_PAGES": "admins",
+    // Page layouts for everyone (docs/features/page-compositions.md): the page family, the Director's choice for each page,
+    // the Layout sheet and Shuffle, over layouts plain rows already draw. Free: no guide picture, no extra call.
+    // off | admins | all; + deploy. Kill switch: "off" (books keep the layouts they have).
+    "COMIC_COMPOSED_LAYOUTS": "all",
     // Point and say (docs/features/direct.md § Point and say): the person's doodles for a pin go to the drawing as guide
     // pictures. Admins first (owner decision 22); all after the owner's directEval: off | admins | all; + deploy. Kill
     // switch: "off" (pins, their words and numbered spots keep working for everyone).

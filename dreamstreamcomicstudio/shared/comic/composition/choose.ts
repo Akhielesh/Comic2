@@ -52,7 +52,8 @@ export interface ChooseOptions {
   /** Avoid these composition ids on these pages (Shuffle: a different one). */
   avoid?: Readonly<Record<string, readonly string[]>>;
   meter?: NeedMeter;
-  /** LAY-2: the book's pages are drawn into cells for this person (cells.ts cellsOn): cells entries are candidates. */
+  /** LAY-2: the book's pages are drawn into cells for this person (cells.ts cellsOn): cells entries are candidates.
+   *  false: they are not, and the pages are marked to draw from their row sentence (PageComposition.plain). */
   cells?: boolean;
 }
 
@@ -360,7 +361,8 @@ export function chooseCompositions(doc: ComicDoc, opts: ChooseOptions = {}): Com
       ...(pick.params ? { params: { ...pick.params } } : {}),
       ...(planned?.shapes ? { shapes: planned.shapes } : {}),
       ...(planned?.edges ? { edges: planned.edges } : {}),
-      ...(planned?.shadow ? { shadow: planned.shadow } : {})
+      ...(planned?.shadow ? { shadow: planned.shadow } : {}),
+      ...(opts.cells === false ? { plain: true as const } : {})
     };
     const same =
       page.layout === solved.layout &&

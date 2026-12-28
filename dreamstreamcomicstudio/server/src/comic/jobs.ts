@@ -269,7 +269,7 @@ import type { LineKey } from './voice/lines/index.js';
 import { mergeRevisedPages, PLAN_WRITER_PASSES, proposeStyleDirections, REVISION_WRITER_PASSES, WRITER_SOURCE_LIMIT, writePagePlan } from './writer.js';
 import { planActivityLabel } from './planLayout.js';
 import { layoutAudienceOf } from '../../../shared/comic/composition/audience.js';
-import { composedPagesOn, isComposed } from '../../../shared/comic/composition/family.js';
+import { composedLayoutsOn, isComposed } from '../../../shared/comic/composition/family.js';
 import { cellsMode, cellsOn, cellsOf, guideCutOps, withoutCellsPlan, type Cell, type CellsVerdict } from '../../../shared/comic/composition/cells.js';
 import { compositionById, homeFamily } from '../../../shared/comic/composition/catalog.js';
 import { measureCells } from './panelize/cells.js';
@@ -7066,9 +7066,9 @@ export function sanitizePatchOps(doc: ComicDoc, ops: unknown, sanitizeCtx?: Sani
       }
       case 'format': {
         const patch = sanitizeFormatPatch(raw.patch);
-        // A book's first page family turns composed pages on for it (page-compositions.md § 11): with them off for the
+        // A book's first page family turns page layouts on for it (page-compositions.md § 11): with them off for the
         // account, only a family change on a book that already has one, or clearing it (an Undo), passes.
-        if (patch.layoutFamily && !working.format.layoutFamily && !composedPagesOn(sanitizeCtx?.caps)) throw new StudioError('FORBIDDEN', 'Page layouts are not on for this account yet.', { status: 403 });
+        if (patch.layoutFamily && !working.format.layoutFamily && !composedLayoutsOn(sanitizeCtx?.caps)) throw new StudioError('FORBIDDEN', 'Page layouts are not on for this account yet.', { status: 403 });
         out.push({ op: 'format', patch });
         break;
       }

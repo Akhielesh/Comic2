@@ -52,10 +52,11 @@ const everyFramed = (page: Pick<Page, 'panels'>): boolean => page.panels.length 
 
 /**
  * The page's composition is one whose cells are known: a row-safe entry with this page's panel count (its cells are the
- * layout as drawn), or a cells entry with every panel framed (its planned frames). Doc-derived, so the quote and the
- * runner read one rule.
+ * layout as drawn), or a cells entry with every panel framed (its planned frames). A layout chosen where drawing into
+ * cells is off (`plain`) never is. Doc-derived, so the quote and the runner read one rule.
  */
 export const cellsComposition = (page: Pick<Page, 'composition' | 'panels'>): boolean => {
+  if (page.composition?.plain) return false;
   // LAY-3: a page laid out by hand ('custom') draws into its own frames once every panel has one.
   if (page.composition?.id === CUSTOM_COMPOSITION) return everyFramed(page);
   const entry = page.composition ? compositionById(page.composition.id) : undefined;

@@ -237,8 +237,8 @@ export interface FamilyPreview {
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 /** What picking a family and variety would do (the same ops the Director's arrange_book commits). */
-export function familyPreview(doc: ComicDoc, family: LayoutFamilyId, variety: LayoutVariety, kids = false): FamilyPreview {
-  const { ops, choices } = familyChangeOps(doc, family, variety, kids);
+export function familyPreview(doc: ComicDoc, family: LayoutFamilyId, variety: LayoutVariety, kids = false, cells = false): FamilyPreview {
+  const { ops, choices } = familyChangeOps(doc, family, variety, kids, cells);
   const kept = keptPages(doc);
   const keep: string[] = [];
   if (kept.drawn) keep.push(plural(kept.drawn, 'drawn page'));

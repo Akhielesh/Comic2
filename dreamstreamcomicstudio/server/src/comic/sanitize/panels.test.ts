@@ -22,6 +22,7 @@ import { opSanitizerFor } from './index.js';
 import { CONSISTENCY_SANITIZERS } from './consistency.js';
 import { PANELS_SANITIZERS, __resetStampedCutsForTests } from './panels.js';
 import { COMPOSITIONS, drawableFor } from '../../../../shared/comic/composition/catalog.js';
+import { cellsMode, cellsPlanned } from '../../../../shared/comic/composition/cells.js';
 import { OUTSIDE_IMAGE_MESSAGE, UNPUBLISHABLE_IMAGE_MESSAGE } from './timeline.js';
 
 const NOW = 1_800_000_000_000;
@@ -581,6 +582,22 @@ describe('page_composition (LAY-2: who may pick, cells, Undo frames)', () => {
     const err = rejects(() => sanitize(doc, [opFor(doc, rowSafeTwo.id)]), 403, 'FORBIDDEN');
     expect(err.message).toBe('Page layouts are not on for this account yet.');
     expect(() => sanitize(doc, [opFor(doc, rowSafeTwo.id)], sctx({ caps: ON }))).not.toThrow();
+  });
+
+  it('page layouts for everyone: a row layout may be picked and is marked to draw from its rows; a cells layout may not', () => {
+    const doc = twoPanels();
+    const FREE = { ...DEFAULT_CAPS, composedLayouts: true };
+    const [op] = sanitize(doc, [opFor(doc, rowSafeTwo.id)], sctx({ caps: FREE })) as Extract<DocOp, { op: 'page_composition' }>[];
+    expect(op.composition).toMatchObject({ id: rowSafeTwo.id, plain: true });
+    // The page sends no layout guide and the quote counts none, whoever draws it.
+    const after = applyOps(doc, [op]);
+    expect(cellsPlanned(after, after.pages[0])).toBe(false);
+    expect(cellsMode(after, after.pages[0], ON)).toBe(false);
+    rejects(() => sanitize(doc, [opFor(doc, 'round-window')], sctx({ caps: FREE })), 400);
+    // The marker follows who is picking, not what was sent.
+    const sent = { ...opFor(doc, rowSafeTwo.id), composition: { id: rowSafeTwo.id, v: 1, by: 'person', plain: true } };
+    const [mine] = sanitize(doc, [sent], sctx({ caps: ON })) as Extract<DocOp, { op: 'page_composition' }>[];
+    expect(mine.composition).not.toHaveProperty('plain');
   });
 
   it('a layout drawn into cells needs a book that takes the guide: lettering over the art', () => {

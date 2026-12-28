@@ -68,7 +68,7 @@ import {
   X
 } from 'lucide-react';
 import { artModeOf, findPage, knownLayersOf, newId, type Balloon, type Box, type ComicDoc, type Line, type LineKind, type Page, type Panel, type RenderTarget } from '../../../shared/comic/doc';
-import { composedPagesOn, isComposed } from '../../../shared/comic/composition/family';
+import { composedLayoutsOn, isComposed } from '../../../shared/comic/composition/family';
 import { cellsNoticeView, MAKE_EDITABLE, makeEditableView } from './cellsModel';
 import { layoutModeOf } from '../../../shared/comic/editor/handLayout';
 import { dockMaxHeight, layoutWords, presentationFor, RAIL_PX } from './layoutPresentation';
@@ -956,7 +956,7 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
   // on no drawing stay as set.
   const [layoutOpen, setLayoutOpen] = useState(false);
   const layoutAnchor = useRef<HTMLSpanElement>(null);
-  const canLayout = isComposed(doc) && composedPagesOn(studio.caps) && sourcePage.panels.length > 0 && (artModeOf(sourcePage) !== 'panels' || drawn) && !busy;
+  const canLayout = isComposed(doc) && composedLayoutsOn(studio.caps) && sourcePage.panels.length > 0 && (artModeOf(sourcePage) !== 'panels' || drawn) && !busy;
   // Layout mode (LAY-3): the page's frames by hand, where its panels are its own (a drawn page in panels, or a page not
   // drawn yet while it draws into cells). Elsewhere there is no Layout button at all: the Layout sheet stays the way in.
   const layoutView = useMemo(() => layoutModeOf(doc, sourcePage, studio.caps), [doc, sourcePage, studio.caps]);
