@@ -639,11 +639,22 @@ describe('standalone images', () => {
     // The everyday model takes ten references as they are.
     expect((await post('/standalone', { referenceImages: refs })).status).toBe(200);
     expect(providers.gemini.mock.calls[0][4]).toEqual(refs);
-    // An older copy of the app still asks for Flash, which takes three: the ten go in three numbered sheets.
-    providers.gemini.mockClear();
-    expect((await post('/standalone', { referenceImages: refs, model: 'gemini-2.5-flash-image' })).status).toBe(200);
-    expect(providers.gemini).toHaveBeenCalledTimes(1);
-    const sheets = providers.gemini.mock.calls[0][4] as string[];
+    // An older copy of the app still asks for Flash, which takes three: the ten go in three numbered sheets. From the
+    // day Google shuts Flash down the same request draws with the everyday model, which takes them as they are.
+    let sheets: string[];
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.parse('2027-03-14T12:00:00Z') });
+    try {
+      providers.gemini.mockClear();
+      expect((await post('/standalone', { referenceImages: refs, model: 'gemini-2.5-flash-image' })).status).toBe(200);
+      expect(providers.gemini).toHaveBeenCalledTimes(1);
+      sheets = providers.gemini.mock.calls[0][4] as string[];
+      vi.setSystemTime(Date.parse('2027-03-15T12:00:00Z'));
+      providers.gemini.mockClear();
+      expect((await post('/standalone', { referenceImages: refs, model: 'gemini-2.5-flash-image' })).status).toBe(200);
+      expect(providers.gemini.mock.calls[0][4]).toEqual(refs);
+    } finally {
+      vi.useRealTimers();
+    }
     expect(sheets).toHaveLength(3);
     const observed: number[][] = [];
     for (const [i, sheet] of sheets.entries()) {
