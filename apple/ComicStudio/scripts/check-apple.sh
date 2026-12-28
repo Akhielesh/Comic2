@@ -86,6 +86,12 @@ cleanup() {
       [[ -e "$bundle" ]] || continue
       ditto -c -k --keepParent "$bundle" "$COMIC_RESULTS_DIR/$(basename "$bundle").zip" || true
     done
+    # A test only says that the app could not be launched or is gone; its crash report says why.
+    for report in "$HOME"/Library/Logs/DiagnosticReports/ComicStudio*.ips; do
+      [[ -e "$report" ]] || continue
+      echo "The app or its tests ended by themselves: $(basename "$report")"
+      ditto -c -k "$report" "$COMIC_RESULTS_DIR/$(basename "$report").zip" || true
+    done
   fi
   if [[ -n "$booted_by_script" ]]; then
     xcrun simctl shutdown "$booted_by_script" || true

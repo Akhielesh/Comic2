@@ -37,12 +37,14 @@ jobs:
       DEVELOPER_DIR: /Applications/Xcode_${{ matrix.xcode || '27.2' }}.app/Contents/Developer
     strategy:
       fail-fast: false
-      # Two Macs at a time is what GitHub has had for this repository lately, and a job that waits about half an hour for
-      # one is cancelled without running. Three at a time keeps one waiting, never ten.
-      max-parallel: 3
       matrix:
-        check: [package, duo, ipad, catalyst, release]
         include:
+          # GitHub's Macs are few, and a job that finds none is cancelled without running, so checks that take only
+          # minutes share one. Each still runs, and is reported, when one before it fails.
+          - check: builds
+            runs: package catalyst release
+          - check: devices
+            runs: duo ipad
           # The full offline UI suite on Xcode 27.2, split by scripts/ui_plan.py into two shards.
           - check: iphone
             part: '1'
@@ -80,7 +82,7 @@ jobs:
           xcodebuild -version
           xcrun --sdk iphonesimulator --show-sdk-version
       - name: Verify Duo compiler condition for the selected SDK
-        if: matrix.check == 'iphone-xcode16' || matrix.check == 'live-preview-26' || matrix.check == 'duo'
+        if: matrix.check == 'iphone-xcode16' || matrix.check == 'live-preview-26' || matrix.check == 'devices'
         run: |
           xcodebuild -project ComicStudio.xcodeproj -target ComicStudio -configuration Debug \
             -sdk iphonesimulator -showBuildSettings -json | python3 -c '
@@ -132,7 +134,17 @@ jobs:
           COMIC_SCREENSHOTS_DIR: ${{ runner.temp }}/ComicStudio-iPhone-Screens
           COMIC_SIMULATOR_ARCHIVE: ${{ runner.temp }}/ComicStudio-Simulator.zip
           COMIC_RESULTS_DIR: ${{ runner.temp }}/ComicStudio-Results
-        run: ./scripts/check-apple.sh "${{ matrix.check }}"
+          CHECKS: ${{ matrix.runs || matrix.check }}
+        run: |
+          failed=""
+          for check in $CHECKS; do
+            echo "== $check"
+            ./scripts/check-apple.sh "$check" || failed+=" $check"
+          done
+          if [[ -n "$failed" ]]; then
+            echo "::error::Failed:$failed"
+            exit 1
+          fi
       - name: Save the test results of a failed check
         if: failure() && !startsWith(matrix.check, 'live-preview')
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

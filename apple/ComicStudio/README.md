@@ -81,6 +81,8 @@ Declared Age Range is listed in `ComicStudio.entitlements` as a comment until th
 
 Run `swift test` for the kit, catalog, publication, narration, caption and fold recognizer tests, and `bash scripts/lint-swift.sh` for the source rules. On a Mac, `./scripts/check-apple.sh <mode>` runs one check, the same one CI runs in the cell of that name; `all` runs `package`, `iphone`, `duo`, `ipad`, `catalyst` and `release` (Xcode 27.1 or later).
 
+On CI, `package`, `catalyst` and `release` share one Mac (the `builds` job), and so do `duo` and `ipad` (the `devices` job); every other mode has its own.
+
 | Mode (CI cell) | Xcode and runtime | What it proves |
 | --- | --- | --- |
 | `package` | 27.2, macOS | The source lint and its self-test, the UI test plan's self-test, and the Swift package tests (ComicKit, the published-comic contract and the fold recognizer) |
