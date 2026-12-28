@@ -1983,6 +1983,8 @@ const applyPanelAdd = (doc: ComicDoc, op: Extract<DocOp, { op: 'panel_add' }>): 
     if (isObject(l.style)) created.style = l.style as LetterStylePatch;
     if (typeof l.lang === 'string' && l.lang) created.lang = l.lang;
     if (l.noTranslate === true) created.noTranslate = true;
+    // Its named style too, while the comic still has it (a panel carried to another page keeps its lettering).
+    if (typeof l.styleId === 'string' && doc.letterStyle?.named?.[l.styleId]) created.styleId = l.styleId;
     lines.push(created);
   }
   const panel: Panel = {
