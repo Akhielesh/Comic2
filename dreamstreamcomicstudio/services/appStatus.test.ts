@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import { appStatus, __resetAppStatus } from './appStatus';
+import { appStatus, __resetAppStatus, installAppStatusCapture } from './appStatus';
 
 beforeEach(() => __resetAppStatus());
 
@@ -69,5 +69,24 @@ describe('appStatus store', () => {
     expect(appStatus.getSnapshot().events).toHaveLength(0);
     for (let i = 0; i < 80; i++) appStatus.report('info', `event ${i}`);
     expect(appStatus.getSnapshot().events.length).toBeLessThanOrEqual(60);
+  });
+});
+
+describe('files the page could not load', () => {
+  const fail = (tag: 'link' | 'img', url: string) => {
+    const el = document.createElement(tag);
+    if (el instanceof HTMLLinkElement) el.href = url;
+    else (el as HTMLImageElement).src = url;
+    document.body.append(el);
+    el.dispatchEvent(new Event('error'));
+    el.remove();
+  };
+
+  it("reports a picture, never a page's code fetched ahead of its press", () => {
+    installAppStatusCapture();
+    fail('link', '/assets/ComicStudio-abc12345.js');
+    expect(appStatus.getSnapshot().events).toHaveLength(0);
+    fail('img', '/pictures/one.webp');
+    expect(appStatus.getSnapshot().events).toHaveLength(1);
   });
 });
