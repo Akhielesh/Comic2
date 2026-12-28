@@ -10,6 +10,7 @@ import { ChevronLeft, ChevronRight, SplitSquareHorizontal, Star } from 'lucide-r
 import { getRender, targetLabel, type RenderTarget } from '../../../shared/comic/doc';
 import type { StudioController } from '../types';
 import { byokFromDoc } from '../board/boardModel';
+import { Picture } from '../board/Picture';
 import {
   ORIGIN_LABEL,
   assetRatio,
@@ -96,11 +97,10 @@ export const VersionStack: React.FC<VersionStackProps> = ({ studio, target, comp
     if (v.current) return;
     void studio.patch([{ op: 'version_star', path: v.path, starred: !v.starred }], { label: v.starred ? 'Unstar a version' : 'Star a version' });
   };
-  const url = selected.blocked ? undefined : studio.urlFor(selected.asset, { width: compact ? 360 : 960 });
   const staleKind = target.kind === 'page' || target.kind === 'cover' ? target.kind : undefined;
   // A textless cover's typed title, as readers see it: on the current version only. An older version may be
   // a painted cover (from before the textless redraw), and its art would then carry the title twice.
-  const titleOn = target.kind === 'cover' && selected.current && !selected.blocked && !!url;
+  const titleOn = target.kind === 'cover' && selected.current && !selected.blocked;
 
   const thumbs = (
     <div
@@ -120,7 +120,6 @@ export const VersionStack: React.FC<VersionStackProps> = ({ studio, target, comp
     >
       {list.map((v) => {
         const on = v.path === selected.path;
-        const thumb = v.blocked ? undefined : studio.urlFor(v.asset, { width: 160 });
         return (
           <button
             key={v.path}
@@ -138,7 +137,7 @@ export const VersionStack: React.FC<VersionStackProps> = ({ studio, target, comp
             )}
             style={{ width: compact ? 44 : 52, aspectRatio: String(assetRatio(doc, v.asset)), maxHeight: compact ? 66 : 80 }}
           >
-            {v.blocked ? <BlockedTile compact /> : thumb ? <img src={thumb} alt="" loading="lazy" className="absolute inset-0 h-full w-full object-contain" draggable={false} /> : <span className="studio-shimmer absolute inset-0" aria-hidden />}
+            {v.blocked ? <BlockedTile compact /> : <Picture asset={v.asset} urlFor={studio.urlFor} alt="" canRetry={false} />}
             <span className={cx('absolute inset-x-0 bottom-0 py-px text-center text-[9px] font-semibold text-white', v.current ? 'bg-[var(--ds-accent)]' : 'bg-black/55')}>
               v{v.n}
               {v.starred ? ' ★' : ''}
@@ -208,13 +207,14 @@ export const VersionStack: React.FC<VersionStackProps> = ({ studio, target, comp
       <div className="min-w-0 space-y-2">
         <div className="flex min-w-0 items-start gap-3">
           <div className="relative w-24 shrink-0 overflow-hidden rounded-lg border border-[var(--ds-hairline)] bg-[var(--ds-well)]" style={{ aspectRatio: String(ratio), maxHeight: 150 }}>
-            {selected.blocked ? <BlockedTile compact /> : url ? <img src={url} alt={`${label}, version ${selected.n}`} className="absolute inset-0 h-full w-full object-contain" draggable={false} /> : <span className="studio-shimmer absolute inset-0" aria-hidden />}
+            {selected.blocked ? <BlockedTile compact /> : <Picture asset={selected.asset} urlFor={studio.urlFor} alt={`${label}, version ${selected.n}`} priority />}
             {titleOn && <CoverTitleLayer doc={doc} aspect={ratio} />}
           </div>
           <div className="min-w-0 flex-1 space-y-1.5">
             {badges}
             <p className="truncate text-[11.5px] text-[var(--ds-muted)]">{meta}</p>
-            {useButton}
+            {/* The badge above already says it is the current one. */}
+            {!selected.current && useButton}
           </div>
         </div>
         {thumbs}
@@ -248,7 +248,7 @@ export const VersionStack: React.FC<VersionStackProps> = ({ studio, target, comp
             }
           }}
         >
-          {selected.blocked ? <BlockedTile /> : url ? <img src={url} alt={`${label}, version ${selected.n}`} className="absolute inset-0 h-full w-full object-contain" draggable={false} /> : <span className="studio-shimmer absolute inset-0" aria-hidden />}
+          {selected.blocked ? <BlockedTile /> : <Picture asset={selected.asset} urlFor={studio.urlFor} alt={`${label}, version ${selected.n}`} priority />}
           {titleOn && <CoverTitleLayer doc={doc} aspect={ratio} />}
           <button
             type="button"

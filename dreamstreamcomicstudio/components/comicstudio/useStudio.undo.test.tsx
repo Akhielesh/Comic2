@@ -439,7 +439,8 @@ describe('signed URLs', () => {
     // The chat tiles read this to say "Preview unavailable" instead of a shimmer that never ends.
     expect(result.current.isUnsignable(VARIANT)).toBe(true);
     expect(result.current.isUnsignable('u/proj/pages/p1.png')).toBe(false);
-  });
+    // The second and third tries wait a moment (1 s, 2 s), so a dropped connection does not use them all at once.
+  }, 20_000);
 });
 
 describe('signed URLs: the give-up is final for a request already queued (dev 99b870c4, kept by A4 #6)', () => {

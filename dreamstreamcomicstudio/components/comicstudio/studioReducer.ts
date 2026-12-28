@@ -328,7 +328,7 @@ export type StudioReducerAction =
   | { type: 'load_start' }
   | { type: 'load_success'; doc: ComicDoc; urls?: Record<string, string>; now: number }
   /** The comic as this tab last saw it (live/studioSnapshot.ts), shown while the first read is on its way (RES-1). */
-  | { type: 'load_snapshot'; doc: ComicDoc }
+  | { type: 'load_snapshot'; doc: ComicDoc; urls?: Record<string, UrlEntry> }
   | { type: 'load_error'; message: string }
   | { type: 'refresh_start' }
   /**
@@ -1106,7 +1106,7 @@ export const studioReducer = (state: StudioState, action: StudioReducerAction): 
       // Shown at once while the first read revalidates it; that read (load_success) replaces it.
       // `refreshing` says the read that revalidates it is on its way (load_success or load_error ends it).
       if (!state.loading || state.base) return state;
-      return withView({ ...state, base: action.doc, loading: false, loadError: null, refreshing: true, behindRev: action.doc.rev });
+      return withView({ ...state, base: action.doc, loading: false, loadError: null, refreshing: true, behindRev: action.doc.rev, ...(action.urls ? { urls: { ...action.urls, ...state.urls } } : {}) });
     case 'refresh_success': {
       const current = state.base;
       // Never regress: a stream may have applied newer ops while the GET was in flight. A `since` read that found nothing
@@ -1192,7 +1192,7 @@ export const studioReducer = (state: StudioState, action: StudioReducerAction): 
       if (!action.paths.some((p) => state.urls[p])) return state;
       const urls = { ...state.urls };
       action.paths.forEach((p) => {
-        if (urls[p]) urls[p] = { ...urls[p], expiresAt: 0 };
+        if (urls[p]) urls[p] = { ...urls[p], expiresAt: 0, until: urls[p].until ?? urls[p].expiresAt };
       });
       return { ...state, urls };
     }

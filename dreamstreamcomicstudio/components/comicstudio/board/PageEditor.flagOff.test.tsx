@@ -49,6 +49,9 @@
 // VIS-3 (deliberate, flag-independent, refreshed): "Mark up" is "Point & say" (a pin icon) in the mode row and on the
 // phone toolbar, and a drawn page's tools open with a Point & say section (how to pin, "Pin a spot"). Pinned by
 // layout/direct/PinComposer.test.tsx and board/PageEditor.test.tsx.
+//
+// Pictures that load (deliberate, flag-independent, refreshed): the saved versions of a page show through board/Picture.tsx
+// (the comic's colour until the file is decoded, then the picture). Pinned by board/Picture.test.tsx.
 
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
