@@ -89,6 +89,8 @@ import { ORIGINAL_STYLE_KITS, isKitKey, type PublishableOriginalKey } from '../.
 import { findDraftOffer, pendingDraftOffer, stampDraftOffer } from '../comic/actions/draftOffer.js';
 import { recordOptionAnswer, runDirectorTurn, type OptionAnswerRef } from '../comic/director.js';
 import { settledCardsOn } from '../../../shared/comic/settle.js';
+import { actionMovesOn } from '../../../shared/comic/questions.js';
+import { askedNow, closeAsked } from '../comic/actions/questions.js';
 import { canFastPath, dialogueFastIntent, parseIntent, routeIntent } from '../comic/intents.js';
 import { ASPECT_RATIOS, budgetOf, directAskWaits, neverAskOffFor, offerDirectorDraftBook, pendingUsdOf, planPagesQuoteText, planPagesUsd, runAction, spendIsByok, startAction, suggestNextSteps, textRatesWithin } from '../comic/jobs.js';
 import { PLAN_WRITER_PASSES } from '../comic/writer.js';
@@ -541,7 +543,8 @@ export function parseOptionAnswer(raw: unknown): OptionAnswerRef | undefined {
     : [];
   const custom = typeof raw.custom === 'string' ? raw.custom.replace(/\s+/g, ' ').trim().slice(0, MAX_MESSAGE_CHARS) : '';
   if (!choiceIds.length && !custom) return undefined;
-  return { id: raw.id, ...(choiceIds.length ? { choiceIds } : {}), ...(custom ? { custom } : {}) };
+  // `reopened`: the person opened a question again that the chat had moved past (shared/comic/questions.ts).
+  return { id: raw.id, ...(choiceIds.length ? { choiceIds } : {}), ...(custom ? { custom } : {}), ...(raw.reopened === true ? { reopened: true as const } : {}) };
 }
 
 function draftIdea(value: unknown): string {
@@ -1928,6 +1931,8 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
             // An adapt verdict draws the edit (or the panel fix) as the safer take (softened wording + the safe-take line).
             if (screened.decision === 'adapt' && (action.type === 'edit_page' || action.type === 'fix_panel')) action = { ...action, safe: true };
           }
+          // Doing anything else on the comic ends a question they were being asked (shared/comic/questions.ts).
+          const asked = actionMovesOn(action) ? askedNow(session) : undefined;
           if (action.type === 'start_director_draft') {
             const { idea, expectedRev, offerId, confirmSwitch } = action;
             await session.runExclusive(() => startDelegatedDraft(turnCtx, session, idea, expectedRev, screenNote, () => turnAbort.abort(), { offerId, confirmSwitch: confirmSwitch === true }));
@@ -1940,6 +1945,7 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
               if (draft.status === 'planning' && session.directorDraftRunning) stopSessionWork(session);
               const { ownerBoot: _owner, ...kept } = draft;
               session.commit([{ op: 'director_draft', draft: { ...kept, status: 'hands_on' } }], { origin: 'user' });
+              closeAsked(session, asked);
             }
           } else {
             const runnable = action;
@@ -1960,6 +1966,7 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
               // the tap reports no success (no Undo toast). Its words are already in the chat or the sheet; never an
               // error banner.
               const outcome = started.outcome;
+              if (outcome.status !== 'blocked') closeAsked(session, asked);
               if (REFUSAL_REPORTED.has(runnable.type) && outcome.status === 'blocked') {
                 refused = { message: outcome.message, ...(outcome.code ? { code: outcome.code } : {}) };
               }

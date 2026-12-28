@@ -27,6 +27,7 @@ import { CONFLICT_ACTIONS } from './conflict.js';
 // --- Director drafts (comic-studio-v4.md, Draft it for me): "Not now" on the chat's draft offer ---
 import { DRAFT_OFFER_ACTIONS } from './draftOffer.js';
 import { FINISHING_ACTIONS } from './finishing.js';
+import { QUESTION_ACTIONS } from './questions.js';
 import { PICK_OPTION_ACTIONS } from './pickOption.js';
 // --- Handmade Books: free cleanup, the child's cover adopted as is, composer photos into the book ---
 import { HANDMADE_ACTIONS } from './handmade.js';
@@ -83,6 +84,7 @@ const registry = createKeyedRegistry<ActionHandler>({
     CONFLICT_ACTIONS,
     DRAFT_OFFER_ACTIONS,
     FINISHING_ACTIONS,
+    QUESTION_ACTIONS,
     PICK_OPTION_ACTIONS,
     HANDMADE_ACTIONS,
     WORK_PLAN_ACTIONS,

@@ -2282,6 +2282,8 @@ export const NON_SPEND_ACTION_TYPES: ReadonlySet<string> = new Set([
   'pick_option',
   // --- the finish line: Skip on the "While it draws" card (stamps it; changes nothing else) ---
   'skip_finishing',
+  // --- "Not now" on the Director's question (closes it; changes nothing else, no Director turn) ---
+  'close_question',
   // --- same hand: a figure from the drawings used exactly as drawn (software only), and Keep going after page 1's
   //     check (the rest of the run goes on under its approval; every paid step still meets its balance check) ---
   'adopt_figure', 'adopt_figure_undo', 'style_keep',
@@ -2330,6 +2332,11 @@ export interface Msg {
    * on replies that changed nothing.
    */
   receipt?: Receipt;
+  /**
+   * Questions on this reply the person closed without answering (questions.ts), by card id: "Not now", or something else
+   * they did on the comic after it was asked. Absent on older messages, where the chat itself says when a question is over.
+   */
+  closedAsks?: Record<string, { how: 'not_now' | 'acted'; at: number }>;
   /**
    * The key of the studio note this Director reply brought up (dr-eye, shared/comic/noticed.ts: its NOTICED line), with
    * its "Not now" chips or without them (a reply that also asks something carries none): the Director does not bring
@@ -3703,8 +3710,8 @@ export const renumberPages = (pages: Page[]): Page[] =>
  *  control, the draft_offer card, the work_plan card), never a chip or a fix the director wrote. */
 const DRAFT_CARD_ACTION_TYPES: ReadonlySet<string> = new Set([
   'start_director_draft', 'take_over_director_draft', 'decline_draft_offer', 'approve_work_plan', 'decline_work_plan',
-  // The "While it draws" card's own Skip.
-  'skip_finishing'
+  // The "While it draws" card's own Skip, and a question's own "Not now".
+  'skip_finishing', 'close_question'
 ]);
 
 /** Exactly ONE (or none) of say | action | client, and a non-empty label. */

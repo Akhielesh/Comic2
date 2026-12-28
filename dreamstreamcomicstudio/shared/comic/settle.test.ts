@@ -89,9 +89,9 @@ describe('flags', () => {
 describe('the heist-12p conversation (the QA studio scene)', () => {
   const doc = makeQaDoc('heist-12p');
 
-  it('o1 settles as skipped: "Noir ink, please" matches no choice, and the chat moved on; nothing chosen, so it shows nothing', () => {
-    expect(settleById(doc, 'o1')).toEqual({ state: 'settled', outcome: 'skipped' });
-    expect(summaryById(doc, 'o1')).toEqual({ text: '', tone: 'quiet', folded: true });
+  it('o1 settles as skipped: "Noir ink, please" matches no choice, and the chat moved on; its one quiet line says so', () => {
+    expect(settleById(doc, 'o1')).toEqual({ state: 'settled', outcome: 'skipped', closed: 'sent' });
+    expect(summaryById(doc, 'o1')).toMatchObject({ text: 'You moved on', tone: 'quiet' });
     // The same answer with the courtesy match (D7, off by default) would have picked Noir ink.
     const o1 = find(doc, 'o1').card as OptionsCard;
     expect(matchChoices(o1, 'Noir ink, please')).toEqual([]);
@@ -163,7 +163,7 @@ describe('the heist-12p conversation (the QA studio scene)', () => {
       })
     );
     expect(index.size).toBe(n);
-    expect(index.get(settleKey('a1', 'o1'))).toEqual({ state: 'settled', outcome: 'skipped' });
+    expect(index.get(settleKey('a1', 'o1'))).toEqual({ state: 'settled', outcome: 'skipped', closed: 'sent' });
   });
 });
 
@@ -181,17 +181,17 @@ describe('option cards', () => {
     const doc = withConv(conv);
     const index = buildSettleIndex(doc);
     for (let k = 0; k < 10; k += 1) {
-      expect(index.get(settleKey(`a${k}`, `o${k}`))).toEqual({ state: 'settled', outcome: 'skipped' });
-      expect(summaryById(doc, `o${k}`)).toEqual({ text: '', tone: 'quiet', folded: true });
+      expect(index.get(settleKey(`a${k}`, `o${k}`))).toEqual({ state: 'settled', outcome: 'skipped', closed: 'sent' });
+      expect(summaryById(doc, `o${k}`)).toEqual({ text: 'You moved on', tone: 'quiet', about: `Question ${k}?` });
     }
   });
 
   it('a tapped card is picked (the server wrote `answered`), with the choice in the line', () => {
     const doc = withConv([reply('a1', [{ ...look, answered: ['c1'] }])]);
     expect(settleById(doc, 'q_look')).toEqual({ state: 'settled', outcome: 'picked', picked: ['c1'] });
-    expect(summaryById(doc, 'q_look')).toEqual({ text: 'You picked Noir ink', tone: 'done' });
+    expect(summaryById(doc, 'q_look')).toMatchObject({ text: 'You chose Noir ink', tone: 'done' });
     const multi = withConv([reply('a1', [{ ...look, multi: true, answered: ['c1', 'c2'] }]), user('u1', 'Noir ink and Crayon')]);
-    expect(summaryById(multi, 'q_look')?.text).toBe('You picked Noir ink and Crayon');
+    expect(summaryById(multi, 'q_look')?.text).toBe('You chose Noir ink and Crayon');
     const custom = withConv([reply('a1', [{ ...look, answered: ['a quiet rooftop at dawn, with the whole city still asleep below the fog'] }])]);
     expect(settleById(custom, 'q_look').outcome).toBe('answered');
     expect(summaryById(custom, 'q_look')?.text).toBe('You answered “a quiet rooftop at dawn, with the whole city still asleep…”');
@@ -201,24 +201,24 @@ describe('option cards', () => {
     const doc = withConv([user('u0', 'hi'), reply('a1', [look])]);
     expect(settleById(doc, 'q_look')).toEqual({ state: 'open' });
     expect(settleById(doc, 'q_look', { pending: sendingMsg('  NOIR   ink ') })).toEqual({ state: 'settled', outcome: 'picked', pending: true, picked: ['c1'] });
-    expect(summaryById(doc, 'q_look', undefined, { pending: sendingMsg('Noir ink') })?.text).toBe('You picked Noir ink');
+    expect(summaryById(doc, 'q_look', undefined, { pending: sendingMsg('Noir ink') })?.text).toBe('You chose Noir ink');
     // The choice's reply text counts too (what the tap sends).
     expect(settleById(doc, 'q_look', { pending: sendingMsg('Crayon, the kid-drawn one') }).picked).toEqual(['c2']);
     // The tap names the card: picked by reference; a typed answer in its own field reads "You answered".
     expect(settleById(doc, 'q_look', { pending: sendingMsg('whatever', { id: 'q_look', choiceIds: ['c2'] }) })).toMatchObject({ outcome: 'picked', picked: ['c2'], pending: true });
     expect(settleById(doc, 'q_look', { pending: sendingMsg('a rooftop', { id: 'q_look', custom: 'a rooftop' }) })).toMatchObject({ outcome: 'answered', picked: ['a rooftop'] });
     // Free text: the user moved on.
-    expect(settleById(doc, 'q_look', { pending: sendingMsg('make it longer') })).toEqual({ state: 'settled', outcome: 'skipped', pending: true });
+    expect(settleById(doc, 'q_look', { pending: sendingMsg('make it longer') })).toEqual({ state: 'settled', outcome: 'skipped', closed: 'sent', pending: true });
     // A message that failed before the server took it passes nothing.
     expect(settleById(doc, 'q_look', { pending: { text: 'Noir ink', status: 'failed' } })).toEqual({ state: 'open' });
   });
 
   it('a sending answer never picks a card the chat already moved past (the server keeps it)', () => {
     const doc = withConv([reply('a1', [look]), user('u1', 'longer please'), reply('a2', [])]);
-    expect(settleById(doc, 'q_look', { pending: sendingMsg('Noir ink', { id: 'q_look', choiceIds: ['c1'] }) })).toEqual({ state: 'settled', outcome: 'skipped' });
+    expect(settleById(doc, 'q_look', { pending: sendingMsg('Noir ink', { id: 'q_look', choiceIds: ['c1'] }) })).toEqual({ state: 'settled', outcome: 'skipped', closed: 'sent' });
     // An old tab's tap on the passed card never lands on the newer card by its text either (the server keeps it).
     const newer = withConv([reply('a1', [look]), user('u1', 'longer please'), reply('a2', [{ ...look, id: 'q_new' }])]);
-    expect(settleById(newer, 'q_new', { pending: sendingMsg('Noir ink', { id: 'q_look', choiceIds: ['c1'] }) })).toEqual({ state: 'settled', outcome: 'skipped', pending: true });
+    expect(settleById(newer, 'q_new', { pending: sendingMsg('Noir ink', { id: 'q_look', choiceIds: ['c1'] }) })).toEqual({ state: 'settled', outcome: 'skipped', closed: 'sent', pending: true });
     // A card that is gone: the text is matched as the server would.
     expect(settleById(newer, 'q_new', { pending: sendingMsg('Noir ink', { id: 'q_gone', choiceIds: ['c1'] }) })).toMatchObject({ outcome: 'picked', picked: ['c1'] });
   });
@@ -466,7 +466,7 @@ describe('other cards', () => {
     const done = withConv([reply('a1', [cf([item('1', 'mine'), item('2', 'mine'), item('3', 'theirs')])])]);
     expect(summaryById(done, 'cf')?.text).toBe('Kept yours (2) · used the director’s (1)');
     const left = withConv([reply('a1', [cf([item('1')])]), user('u1', 'go on')]);
-    expect(settleById(left, 'cf')).toEqual({ state: 'settled', outcome: 'left' });
+    expect(settleById(left, 'cf')).toEqual({ state: 'settled', outcome: 'left', closed: 'sent' });
     expect(summaryById(left, 'cf')?.text).toBe('Left as yours');
   });
 

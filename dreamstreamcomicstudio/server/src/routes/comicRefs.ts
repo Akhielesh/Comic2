@@ -43,6 +43,7 @@ import { POSE_REFUSALS } from '../../../shared/comic/direct/pose/refusals.js';
 import { studioCapsFor } from '../comic/access.js';
 import { measureInBackground } from '../comic/style/measure.js';
 import { applyOps } from '../../../shared/comic/ops.js';
+import { questionStampOps } from '../../../shared/comic/questions.js';
 import type { ComicDoc } from '../../../shared/comic/doc.js';
 import { defaultRecipe, parseRecipe } from '../../../shared/comic/handmade/recipe.js';
 import { photoById } from '../../../shared/comic/handmade/book.js';
@@ -577,6 +578,8 @@ export function createComicRefsRouter(deps: ComicRefsRouterDeps = {}): Router {
             ];
           }
           // 7. Commit. Never a stale op on the sheet: a redraw is offered, never forced.
+          // Adding a picture to the comic ends a question they were being asked (a photo in the message box does not).
+          if (owner.kind !== 'inbox') ops = [...ops, ...questionStampOps(session.doc, 'acted', Date.now())];
           session.commit(ops, { origin: 'user', label: owner.kind === 'inbox' ? 'Attach photo' : handmade ? 'Add a page of the book' : pinNow ? 'Draw on a pin' : poseNow ? 'Pose from a drawing' : 'Add photo' });
         } catch (err) {
           // Stored but never committed (e.g. the doc-size guard refused it): nothing points at the file.

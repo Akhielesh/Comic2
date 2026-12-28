@@ -486,6 +486,8 @@ export type StudioAction =
   | { type: 'note_quiet'; key: string; hash?: string; how: 'snooze' | 'mute' }
   /** Skip on the "While it draws" card (fn-premiere): free, stamps the card skipped, changes nothing else. */
   | { type: 'skip_finishing'; cardId: string }
+  /** "Not now" on the Director's question (questions.ts): free, closes the question, changes nothing else. */
+  | { type: 'close_question'; cardId: string }
   /** Plan of work (docs/features/live-agent.md § Plan of work). Approve on its card: `quotedUsd` is the total the card
    *  showed (a fresh price over it by more than 15% + $0.01 posts a fresh card instead), `checkpoints` the ids of the
    *  rows the person ticked "Show me first" on. Not now is free. Resume continues a paused run under the same approval;
