@@ -641,10 +641,10 @@ export const TOOL_CATALOG: ToolMeta[] = [
     keywords: ['call api', 'proxy', 'fetch from', 'api request', 'get data from', 'post to', 'nango']
   },
   {
-    name: 'generate_image', label: 'Image generation', category: 'dev', kind: 'builtin', provider: 'Gemini · Ideogram · Flux (BYOK — your account)',
-    description: 'Generate a real image from a text prompt using your own image-generation account key (Gemini/Ideogram/Flux). For illustrations, hero/cover images, icons, OG/share images.',
+    name: 'generate_image', label: 'Image generation', category: 'dev', kind: 'builtin', provider: 'Gemini · OpenAI · OpenRouter · Ideogram · Flux · xAI (BYOK — your account)',
+    description: 'Generate a real image from a text prompt using your own account key (Gemini, OpenAI, OpenRouter, Ideogram, Flux or xAI). Name a model to pick one: Nano Banana 3, Nano Banana 2.1 or GPT Image 2.6. For illustrations, hero/cover images, icons, OG/share images.',
     auth: 'required', authEnv: 'GEMINI_API_KEY', rateLimit: "Your provider account's limits",
-    dataShape: 'An image (shown to the user) + a short confirmation.', docsUrl: 'https://ai.google.dev/gemini-api/docs/imagen',
+    dataShape: 'An image (shown to the user) + a short confirmation.', docsUrl: 'https://ai.google.dev/gemini-api/docs/image-generation',
     keywords: ['image', 'generate image', 'illustration', 'picture', 'art', 'hero image', 'icon', 'og image', 'cover', 'render image', 'imagen', 'ideogram', 'flux']
   },
   {

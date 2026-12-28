@@ -376,6 +376,15 @@ export const createOpenAICompatibleProvider = (cfg: OpenAICompatibleConfig): AIP
     }
   };
 
+  // OpenAI's reference: `response_format` is "unsupported for GPT image models", which always answer in base64.
+  const imageRequestBody = (req: GenerateImageRequest, prompt: string) => ({
+    model: req.model,
+    prompt,
+    ...(/^gpt-image-/.test(req.model) ? {} : { response_format: 'b64_json' }),
+    ...(req.size ? { size: req.size } : {}),
+    ...(req.quality ? { quality: req.quality } : {})
+  });
+
   const generateImage = async (req: GenerateImageRequest, ctx: ProviderContext): Promise<GenerateImageResult> => {
     if (!cfg.supportsImages) {
       throw new Error(`${cfg.label} is configured as a text provider — image generation isn’t available here.`);
@@ -383,7 +392,7 @@ export const createOpenAICompatibleProvider = (cfg: OpenAICompatibleConfig): AIP
     const timeoutMs = req.timeoutMs ?? cfg.timeoutMs;
     const prompt = req.negativePrompt ? `${req.prompt}\n\n${req.negativePrompt}` : req.prompt;
     const data = await withRetry(
-      () => doFetch<any>('/images/generations', { method: 'POST', body: JSON.stringify({ model: req.model, prompt, response_format: 'b64_json' }) }, timeoutMs, ctx),
+      () => doFetch<any>('/images/generations', { method: 'POST', body: JSON.stringify(imageRequestBody(req, prompt)) }, timeoutMs, ctx),
       req.retries ?? 1,
       1500,
       `${cfg.label} image`

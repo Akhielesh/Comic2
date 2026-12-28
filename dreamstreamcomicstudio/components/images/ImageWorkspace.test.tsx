@@ -18,7 +18,7 @@ beforeEach(() => {
   sessionStorage.clear();
   localStorage.removeItem('dreamstream:freeOnly');
   api.loadImageHistory.mockResolvedValue({ images: [], hasMore: false });
-  api.loadStandaloneRoute.mockResolvedValue({ provider: 'openrouter', payer: 'personal', model: 'gemini-2.5-flash-image' });
+  api.loadStandaloneRoute.mockResolvedValue({ provider: 'openrouter', payer: 'personal', model: 'gemini-nano-banana-3' });
 });
 afterEach(cleanup);
 
@@ -33,7 +33,7 @@ it('submits references and lets a failed submission retry without regenerating t
   expect(await screen.findByRole('alert')).toHaveTextContent('Connection lost');
   fireEvent.click(screen.getByRole('button', { name: 'Generate image' }));
   expect(await screen.findByAltText('Your generated image')).toHaveAttribute('src', result.imageUrl);
-  expect(api.renderStandalone.mock.calls[0]).toEqual(['first', 'An illustrated railway station', 'auto', ['data:image/png;base64,AAAA'], expect.any(String), 'native', expect.objectContaining({ allowPaidImage: false })]);
+  expect(api.renderStandalone.mock.calls[0]).toEqual(['first', 'An illustrated railway station', 'auto', ['data:image/png;base64,AAAA'], expect.any(String), { model: 'gemini-nano-banana-3', size: '1K' }, expect.objectContaining({ allowPaidImage: false })]);
   expect(api.renderStandalone.mock.calls[1].slice(0, 6)).toEqual(api.renderStandalone.mock.calls[0].slice(0, 6));
   fireEvent.click(screen.getByRole('button', { name: 'Download image' }));
   await waitFor(() => expect(api.downloadStandalone).toHaveBeenCalledWith(result));
@@ -70,7 +70,7 @@ it('lets the creator use a saved image as a reference for another generation', a
   await screen.findByRole('button', { name: 'Remove Generated image.webp' });
   fireEvent.change(screen.getByLabelText(/Describe your image/), { target: { value: 'Change the lighting' } });
   fireEvent.click(screen.getByRole('button', { name: 'Generate image' }));
-  await waitFor(() => expect(api.renderStandalone).toHaveBeenCalledWith('first', 'Change the lighting', 'auto', ['data:image/webp;base64,AAAA'], expect.any(String), 'native', expect.any(Object)));
+  await waitFor(() => expect(api.renderStandalone).toHaveBeenCalledWith('first', 'Change the lighting', 'auto', ['data:image/webp;base64,AAAA'], expect.any(String), { model: 'gemini-nano-banana-3', size: '1K' }, expect.any(Object)));
 });
 
 it('creates from a single brief and shows the automatic format before spending', async () => {
@@ -79,14 +79,14 @@ it('creates from a single brief and shows the automatic format before spending',
   render(<ImageWorkspace userId="first" onBack={() => {}} />);
   const prompt = screen.getByLabelText(/Describe your image/);
   fireEvent.change(prompt, { target: { value: 'A phone wallpaper of an owl under a full moon' } });
-  expect(screen.getByText('Automatic · 9:16')).toBeVisible();
+  expect(screen.getByText('Nano Banana 3 · 1K · Automatic · 9:16')).toBeVisible();
   expect(api.renderStandalone).not.toHaveBeenCalled();
   fireEvent.keyDown(prompt, { key: 'Enter' });
   expect(api.renderStandalone).not.toHaveBeenCalled();
   fireEvent.keyDown(prompt, { key: 'Enter', ctrlKey: true });
   fireEvent.keyDown(prompt, { key: 'Enter', ctrlKey: true, repeat: true });
   expect(api.renderStandalone).toHaveBeenCalledTimes(1);
-  expect(api.renderStandalone).toHaveBeenCalledWith('first', 'A phone wallpaper of an owl under a full moon', 'auto', [], expect.any(String), 'native', expect.any(Object));
+  expect(api.renderStandalone).toHaveBeenCalledWith('first', 'A phone wallpaper of an owl under a full moon', 'auto', [], expect.any(String), { model: 'gemini-nano-banana-3', size: '1K' }, expect.any(Object));
   await act(async () => complete(result));
 });
 
@@ -95,10 +95,10 @@ it('preserves the previous explicit format, including square, when restoring an 
   api.renderStandalone.mockResolvedValue(result);
   render(<ImageWorkspace userId="first" onBack={() => {}} />);
   expect(screen.getByLabelText(/Describe your image/)).toHaveValue('A phone wallpaper');
-  fireEvent.click(screen.getByText('Image format').closest('summary')!);
+  fireEvent.click(screen.getByText('Model and format').closest('summary')!);
   expect(screen.getByLabelText('Aspect ratio')).toHaveValue('1:1');
   fireEvent.click(screen.getByRole('button', { name: 'Generate image' }));
-  await waitFor(() => expect(api.renderStandalone).toHaveBeenCalledWith('first', 'A phone wallpaper', '1:1', [], expect.any(String), 'native', expect.any(Object)));
+  await waitFor(() => expect(api.renderStandalone).toHaveBeenCalledWith('first', 'A phone wallpaper', '1:1', [], expect.any(String), { model: 'gemini-nano-banana-3', size: '1K' }, expect.any(Object)));
 });
 
 it('keeps attached reference bytes while switching formats and waits for an explicit generation', async () => {
@@ -108,12 +108,12 @@ it('keeps attached reference bytes while switching formats and waits for an expl
   fireEvent.change(screen.getByLabelText(/Describe your image/), { target: { value: 'Make a variation' } });
   fireEvent.change(screen.getByLabelText('Reference image files'), { target: { files: [new File(['test'], 'reference.png', { type: 'image/png' })] } });
   await screen.findByRole('button', { name: 'Remove reference.png' });
-  fireEvent.click(screen.getByText('Image format').closest('summary')!);
+  fireEvent.click(screen.getByText('Model and format').closest('summary')!);
   fireEvent.change(screen.getByLabelText('Aspect ratio'), { target: { value: '16:9' } });
   fireEvent.change(screen.getByLabelText('Aspect ratio'), { target: { value: 'auto' } });
   expect(api.renderStandalone).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button', { name: 'Generate image' }));
-  await waitFor(() => expect(api.renderStandalone).toHaveBeenCalledWith('first', 'Make a variation', 'auto', ['data:image/png;base64,AQID'], expect.any(String), 'native', expect.any(Object)));
+  await waitFor(() => expect(api.renderStandalone).toHaveBeenCalledWith('first', 'Make a variation', 'auto', ['data:image/png;base64,AQID'], expect.any(String), { model: 'gemini-nano-banana-3', size: '1K' }, expect.any(Object)));
 });
 
 it('keeps the image draft visible and points a missing-key user to the account settings', async () => {
@@ -143,19 +143,18 @@ it('keeps earlier references and ten valid pictures when an unreadable file and 
   expect(screen.getAllByRole('button', { name: /^Remove / })).toHaveLength(10);
   expect(screen.getByRole('alert')).toHaveTextContent(/10 attachments/);
   expect(screen.queryByRole('button', { name: 'Remove 9.png' })).toBeNull();
-  expect(screen.getByText(/numbered reference sheets/)).toBeVisible();
 });
 
-it('uses the automatic OpenRouter route, exposes native reference resolution and shows the saved original', async () => {
+it('uses the automatic OpenRouter route, sends the chosen size and shows the saved original', async () => {
   api.renderStandalone.mockResolvedValue({...result, provider:'openrouter', byok:true});
   render(<ImageWorkspace userId="first" onBack={() => {}} />);
   expect(await screen.findByText('Selected route · OpenRouter · your key')).toBeVisible();
   fireEvent.change(screen.getByLabelText(/Describe your image/), {target:{value:'A full view of a railway bridge'}});
-  fireEvent.click(screen.getByText('Image format').closest('summary')!);
-  fireEvent.change(screen.getByLabelText('Rendering'), {target:{value:'2K'}});
+  fireEvent.click(screen.getByText('Model and format').closest('summary')!);
+  fireEvent.change(screen.getByLabelText('Size'), {target:{value:'2K'}});
   fireEvent.click(screen.getByRole('button', {name:'Generate image'}));
   await screen.findByAltText('Your generated image');
-  expect(api.renderStandalone.mock.calls[0][5]).toBe('2K');
+  expect(api.renderStandalone.mock.calls[0][5]).toEqual({ model: 'gemini-nano-banana-3', size: '2K' });
   fireEvent.click(screen.getByRole('button', {name:'View full size'}));
   expect(await screen.findByAltText('Full-resolution generated artwork')).toHaveAttribute('src', result.imageUrl);
   fireEvent.click(screen.getByRole('button', {name:'Actual pixels'}));
@@ -223,7 +222,7 @@ it('refresh clears a prior settings action and checks a transient outage without
   expect(api.renderStandalone).not.toHaveBeenCalled();
 });
 
-const routerAlternate = { provider:'openrouter', payer:'personal', model:'google/gemini-2.5-flash-image' } as const;
+const routerAlternate = { provider:'openrouter', payer:'personal', model:'google/gemini-nano-banana-3' } as const;
 const reselect = (alternate = routerAlternate) => Object.assign(new Error('The first provider declined before generating.'), {code:'IMAGE_ROUTE_RESELECT',status:409,details:alternate});
 
 it('refreshes a changed funding source without resubmitting the generation', async () => {
@@ -242,7 +241,7 @@ it('refreshes a changed funding source without resubmitting the generation', asy
 
 it('resubmits a definitively refused render once using the identical request ID, prompt and references, pinned to its payer', async () => {
   localStorage.setItem('dreamstream:freeOnly', '0');
-  api.loadStandaloneRoute.mockResolvedValue({provider:'gemini',payer:'personal',model:'gemini-2.5-flash-image'});
+  api.loadStandaloneRoute.mockResolvedValue({provider:'gemini',payer:'personal',model:'gemini-nano-banana-3'});
   api.loadReference.mockResolvedValue({name:'original.webp',data:'data:image/webp;base64,AAAA'});
   api.renderStandalone.mockRejectedValueOnce(reselect()).mockResolvedValueOnce({...result,provider:'openrouter',byok:true});
   render(<ImageWorkspace userId="first" onBack={() => {}} />);
@@ -261,7 +260,7 @@ it('resubmits a definitively refused render once using the identical request ID,
 });
 
 it('waits for explicit paid approval on a free-only rejection and retries under the original id', async () => {
-  api.loadStandaloneRoute.mockResolvedValue({provider:'gemini',payer:'personal',model:'gemini-2.5-flash-image'});
+  api.loadStandaloneRoute.mockResolvedValue({provider:'gemini',payer:'personal',model:'gemini-nano-banana-3'});
   api.renderStandalone.mockRejectedValueOnce(reselect()).mockResolvedValueOnce(result);
   render(<ImageWorkspace userId="first" onBack={() => {}} />);
   await screen.findByText('Selected route · Gemini · your key');
@@ -278,7 +277,7 @@ it('waits for explicit paid approval on a free-only rejection and retries under 
 
 it.each(['ambiguous','different payer','second rejection'] as const)('never automatically changes payer or loops after %s', async kind => {
   localStorage.setItem('dreamstream:freeOnly', '0');
-  api.loadStandaloneRoute.mockResolvedValue({provider:'gemini',payer:'personal',model:'gemini-2.5-flash-image'});
+  api.loadStandaloneRoute.mockResolvedValue({provider:'gemini',payer:'personal',model:'gemini-nano-banana-3'});
   api.renderStandalone.mockRejectedValue(kind === 'ambiguous' ? Object.assign(new Error('No confirmed result'),{code:'IMAGE_RESULT_UNCONFIRMED',status:409}) :
     kind === 'different payer' ? Object.assign(reselect(),{details:{...routerAlternate,payer:'platform'}}) : reselect());
   render(<ImageWorkspace userId="first" onBack={() => {}} />);
@@ -300,7 +299,7 @@ it('Generate is described by its price only while the price line is there (never
   // The route is not known yet: no price line, so nothing to point at.
   expect(document.getElementById('image-price')).toBeNull();
   expect(generate).not.toHaveAttribute('aria-describedby');
-  await act(async () => answer({ provider: 'openrouter', payer: 'personal', model: 'google/gemini-2.5-flash-image' }));
+  await act(async () => answer({ provider: 'openrouter', payer: 'personal', model: 'google/gemini-nano-banana-3' }));
   await waitFor(() => expect(generate).toHaveAttribute('aria-describedby', 'image-price'));
   expect(document.getElementById('image-price')).toHaveTextContent(/an image on your OpenRouter key/);
   __resetPriceSheetForTests();
@@ -337,8 +336,64 @@ it('a refocused window asks nothing again, and a refresh keeps the shown hint un
   act(() => { window.dispatchEvent(new Event('dreamstream:api-keys:changed')); });
   expect(api.loadStandaloneRoute).toHaveBeenCalledTimes(2);
   expect(screen.getByRole('link', { name: 'Open API keys and usage' })).toBeInTheDocument();
-  await act(async () => { answer({ provider: 'openrouter', payer: 'personal', model: 'google/gemini-2.5-flash-image' }); });
+  await act(async () => { answer({ provider: 'openrouter', payer: 'personal', model: 'google/gemini-nano-banana-3' }); });
   await screen.findByText('Selected route · OpenRouter · your key');
   expect(screen.queryByRole('link', { name: 'Open API keys and usage' })).toBeNull();
   expect(api.renderStandalone).not.toHaveBeenCalled();
+});
+
+it('starts on the everyday model, offers GPT Image with its one size, and a choice is remembered in the draft', async () => {
+  api.renderStandalone.mockResolvedValue(result);
+  const view = render(<ImageWorkspace userId="first" onBack={() => {}} />);
+  await waitFor(() => expect(api.loadStandaloneRoute).toHaveBeenCalledWith('first', 'gemini-nano-banana-3', expect.anything()));
+  const model = screen.getByLabelText('Image model');
+  expect(model).toHaveValue('nano-banana-3');
+  expect([...model.querySelectorAll('option')].map(o => (o as HTMLOptionElement).value)).toEqual(['nano-banana-3', 'nano-banana-2.1', 'gpt-image-2.6-sunburst', 'gpt-image-2.6-flare']);
+  // Nothing was chosen, so the draft names no model: it follows the everyday one if that changes.
+  expect(JSON.parse(sessionStorage.getItem('dreamstream.image-draft.first')!).model).toBeUndefined();
+  fireEvent.change(model, { target: { value: 'gpt-image-2.6-flare' } });
+  expect(screen.queryByLabelText('Size')).toBeNull();
+  await waitFor(() => expect(api.loadStandaloneRoute).toHaveBeenLastCalledWith('first', 'openai/gpt-image-2.6-flare', expect.anything()));
+  view.unmount();
+  render(<ImageWorkspace userId="first" onBack={() => {}} />);
+  expect(screen.getByLabelText('Image model')).toHaveValue('gpt-image-2.6-flare');
+  fireEvent.change(screen.getByLabelText(/Describe your image/), { target: { value: 'A lighthouse' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Generate image' }));
+  await waitFor(() => expect(api.renderStandalone.mock.calls[0][5]).toEqual({ model: 'openai/gpt-image-2.6-flare', size: '1K' }));
+});
+
+it('an old draft that names the retired Flash rendering opens on the everyday model at 1K', () => {
+  sessionStorage.setItem('dreamstream.image-draft.first', JSON.stringify({ prompt: 'A phone wallpaper', ratio: 'auto', quality: 'native' }));
+  render(<ImageWorkspace userId="first" onBack={() => {}} />);
+  expect(screen.getByLabelText('Image model')).toHaveValue('nano-banana-3');
+  expect(screen.getByLabelText('Size')).toHaveValue('1K');
+});
+
+const refused = () => Object.assign(new Error('This key cannot use it.'), { code: 'IMAGE_MODEL_ACCESS_DENIED', status: 422 });
+
+it('a key without the newest model draws with the one before it, once, and says so', async () => {
+  api.loadStandaloneRoute.mockResolvedValue({ provider: 'gemini', payer: 'personal', model: 'gemini-nano-banana-3' });
+  api.renderStandalone.mockRejectedValueOnce(refused()).mockResolvedValueOnce(result);
+  render(<ImageWorkspace userId="first" onBack={() => {}} />);
+  await screen.findByText('Selected route · Gemini · your key');
+  fireEvent.change(screen.getByLabelText(/Describe your image/), { target: { value: 'My station' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Generate image' }));
+  await screen.findByAltText('Your generated image');
+  const [first, second] = api.renderStandalone.mock.calls;
+  expect(first[5].model).toBe('gemini-nano-banana-3');
+  expect(second[5]).toEqual({ model: 'gemini-nano-banana-2.1', size: '1K' });
+  expect(second[4]).not.toBe(first[4]);
+  expect(screen.getByText(/Nano Banana 3 isn’t available with this key yet, so Nano Banana 2\.1 draws your images\. It costs no more\./)).toBeVisible();
+  expect(api.renderStandalone).toHaveBeenCalledTimes(2);
+});
+
+it('a model the person chose is never replaced when their key is refused it', async () => {
+  sessionStorage.setItem('dreamstream.image-draft.first', JSON.stringify({ prompt: 'My station', ratio: 'auto', model: 'nano-banana-3', size: '1K' }));
+  api.renderStandalone.mockRejectedValueOnce(refused());
+  render(<ImageWorkspace userId="first" onBack={() => {}} />);
+  await screen.findByText('Selected route · OpenRouter · your key');
+  fireEvent.click(screen.getByRole('button', { name: 'Generate image' }));
+  expect(await screen.findByText('This key cannot use it.')).toBeVisible();
+  expect(api.renderStandalone).toHaveBeenCalledTimes(1);
+  expect(screen.getByLabelText('Image model')).toHaveValue('nano-banana-3');
 });

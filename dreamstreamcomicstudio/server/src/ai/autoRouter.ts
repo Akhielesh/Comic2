@@ -13,12 +13,14 @@ import { getCatalog } from '../services/modelCatalog.js';
 import { loadScoreMap } from '../services/modelStats.js';
 import { getModelLatency } from '../services/telemetryAnalytics.js';
 import type { AnnotatedModel } from './catalogAnnotations.js';
+import { BUILT_IN_DEFAULT_IMAGE_MODEL, getImageModel } from '../../../shared/comic/models.js';
 
 // Last-resort fallbacks if the live catalog can't be reached. Kept to current,
 // widely-available, low-cost models (not the retired Gemini free experiment).
 // NOTE: these are PAID — never used under 'free-only' mode.
 export const TEXT_FALLBACK = 'openai/gpt-4o-mini';
-export const IMAGE_FALLBACK = 'google/gemini-2.5-flash-image';
+// The everyday image model, the comic studio's own default (shared/comic/models.ts).
+export const IMAGE_FALLBACK = getImageModel(BUILT_IN_DEFAULT_IMAGE_MODEL)!.routes.openrouter!;
 
 // --- Adaptive model health: skip recently-failed (404/429) models ----------------
 // Free models are frequently rate-limited; leading the fallback chain with one that's

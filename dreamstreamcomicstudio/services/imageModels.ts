@@ -1,9 +1,11 @@
 import type { ImageModelDefinition, ImageProviderId } from '../types';
+import { liveImageModelId } from '../shared/imageModelLifecycle';
 import { IMAGE_MODEL, isProPlanTier } from './modelPolicy';
 
 export const FLUX_SCHNELL_MODEL_ID = 'pixazo/flux-1-schnell';
 export const GEMINI_IMAGE_MODEL_ID = IMAGE_MODEL;
-export const NANO_BANANA_PRO_MODEL_ID = 'gemini-3-pro-image-preview';
+export const NANO_BANANA_21_MODEL_ID = 'gemini-nano-banana-2.1';
+export const NANO_BANANA_PRO_MODEL_ID = 'gemini-3-pro-image';
 export const IDEOGRAM_V2_MODEL_ID = 'ideogram/ideogram-v2';
 export const IDEOGRAM_V2_TURBO_MODEL_ID = 'ideogram/ideogram-v2-turbo';
 
@@ -17,7 +19,15 @@ export const DEFAULT_IMAGE_PROVIDER: ImageProviderId = 'gemini';
 export const IMAGE_MODELS: ImageModelDefinition[] = [
   {
     id: GEMINI_IMAGE_MODEL_ID,
-    label: 'Gemini 2.5 Flash Image (Nano Banana)',
+    label: 'Nano Banana 3',
+    provider: 'gemini',
+    supportsReferences: true,
+    supportsAspectRatio: true,
+    defaultSteps: 1
+  },
+  {
+    id: NANO_BANANA_21_MODEL_ID,
+    label: 'Nano Banana 2.1',
     provider: 'gemini',
     supportsReferences: true,
     supportsAspectRatio: true,
@@ -25,7 +35,7 @@ export const IMAGE_MODELS: ImageModelDefinition[] = [
   },
   {
     id: NANO_BANANA_PRO_MODEL_ID,
-    label: 'Gemini 3 Pro Image (Nano Banana Pro)',
+    label: 'Nano Banana Pro',
     provider: 'gemini',
     supportsReferences: true,
     supportsAspectRatio: true,
@@ -50,8 +60,20 @@ export const IMAGE_MODELS: ImageModelDefinition[] = [
   }
 ];
 
+/** No longer offered. A project or a saved setting that names one keeps it for as long as its vendor serves it. */
+const KEPT_IMAGE_MODELS: ImageModelDefinition[] = [
+  {
+    id: 'gemini-2.5-flash-image',
+    label: 'Gemini 2.5 Flash Image',
+    provider: 'gemini',
+    supportsReferences: true,
+    supportsAspectRatio: true,
+    defaultSteps: 1
+  }
+];
+
 export const isImageModelAllowedForPlan = (modelId: string, planTier?: string | null) => {
-  const model = IMAGE_MODELS.find((entry) => entry.id === modelId);
+  const model = getImageModelById(modelId);
   if (!model) return false;
   if (model.minimumPlanTier === 'pro') {
     return isProPlanTier(planTier);
@@ -72,8 +94,11 @@ export const getDefaultImageModelForPlan = (planTier?: string | null) => {
 export const getImageModelByProvider = (provider: ImageProviderId) =>
   IMAGE_MODELS.find((model) => model.provider === provider) || IMAGE_MODELS[0];
 
-export const getImageModelById = (modelId: string) =>
-  IMAGE_MODELS.find((model) => model.id === modelId);
+/** The model an id means today: one its vendor has shut down gives its replacement (shared/imageModelLifecycle.ts). */
+export const getImageModelById = (modelId: string) => {
+  const { id } = liveImageModelId(modelId);
+  return [...IMAGE_MODELS, ...KEPT_IMAGE_MODELS].find((model) => model.id === id);
+};
 
 export const getDefaultImageModelByProvider = (provider: ImageProviderId) =>
   IMAGE_MODELS.find((model) => model.provider === provider) || IMAGE_MODELS[0];

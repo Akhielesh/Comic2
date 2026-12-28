@@ -2,7 +2,9 @@ import type { RequestHandler } from 'express';
 import { COMIC_PRIVATE_BUCKET } from '../config.js';
 import { getSupabaseAdmin } from '../services/supabase.js';
 import { requireStudioProduct } from '../middleware/studioProduct.js';
-import { IMAGE_PROMPT_LIMIT, IMAGE_RATIOS, MAX_IMAGE_REFS, NATIVE_REFERENCE_MODEL, STANDALONE_MODEL, suggestedImageRatio } from '../../../shared/standaloneImage.js';
+import { DEFAULT_WORKSPACE_SIZE, IMAGE_PROMPT_LIMIT, IMAGE_RATIOS, MAX_IMAGE_REFS, standaloneModelId, standaloneReferenceSlots, standaloneSpec, suggestedImageRatio, workspaceSizes } from '../../../shared/standaloneImage.js';
+import { defaultImageModelId, getImageModel } from '../../../shared/comic/models.js';
+import { liveImageModelId, type LiveImageModel } from '../../../shared/imageModelLifecycle.js';
 
 import { prepareStandaloneReferences } from '../services/standaloneReferences.js';
 
@@ -12,10 +14,16 @@ const PAGE_SIZE = 24;
 
 export const requireImageWorkspace = requireStudioProduct('comic_studio', 'Comic Studio', 'your image workspace');
 
+/** The model a workspace request means today: the one it names (or its replacement once it is shut down), else the default. */
+export const standaloneModelOf = (requested: unknown): LiveImageModel =>
+  typeof requested === 'string' && requested ? liveImageModelId(requested) : { id: standaloneModelId(getImageModel(defaultImageModelId())!) };
+
 // Constrain the standalone request before opening a paid provider call. References are inline only.
 export const validateImageWorkspaceRequest: RequestHandler = async (req, res, next) => {
-  const { prompt, aspectRatio = 'auto', referenceImages = [], model = STANDALONE_MODEL, resolution = '1K' } = req.body ?? {};
-  if (typeof prompt !== 'string' || !prompt.trim() || prompt.length > IMAGE_PROMPT_LIMIT || (aspectRatio !== 'auto' && !IMAGE_RATIOS.includes(aspectRatio)) || ![STANDALONE_MODEL, NATIVE_REFERENCE_MODEL].includes(model) || (model === STANDALONE_MODEL ? resolution !== '1K' : !['1K','2K','4K'].includes(resolution))) {
+  const { prompt, aspectRatio = 'auto', referenceImages = [], resolution = DEFAULT_WORKSPACE_SIZE } = req.body ?? {};
+  const live = standaloneModelOf(req.body?.model);
+  const spec = standaloneSpec(live.id);
+  if (typeof prompt !== 'string' || !prompt.trim() || prompt.length > IMAGE_PROMPT_LIMIT || (aspectRatio !== 'auto' && !IMAGE_RATIOS.includes(aspectRatio)) || !spec || !workspaceSizes(spec).includes(resolution)) {
     return void res.status(400).json({ error: { message: 'Enter a description and choose a supported image format.' } });
   }
   const controller = new AbortController();
@@ -24,7 +32,7 @@ export const validateImageWorkspaceRequest: RequestHandler = async (req, res, ne
   if (res.destroyed) controller.abort();
   let prepared: string[];
   try {
-    prepared = await prepareStandaloneReferences(referenceImages, controller.signal, model === NATIVE_REFERENCE_MODEL ? MAX_IMAGE_REFS : 3);
+    prepared = await prepareStandaloneReferences(referenceImages, controller.signal, standaloneReferenceSlots(spec));
     if (controller.signal.aborted) return;
   } catch {
     if (controller.signal.aborted) return;
@@ -33,6 +41,7 @@ export const validateImageWorkspaceRequest: RequestHandler = async (req, res, ne
     res.off('close', disconnected);
   }
   res.locals.standaloneImage = true;
+  if (live.note) res.locals.imageModelNote = live.note;
   const automatic = aspectRatio === 'auto';
   const brief = prompt.trim();
   // This instruction rides in the one image request. Explicit choices in the brief always take priority.
@@ -40,7 +49,7 @@ export const validateImageWorkspaceRequest: RequestHandler = async (req, res, ne
     ? `Create one finished image from the following brief. Choose the composition, lighting and style wherever the creator has left them open. Honor the creator's specified format and visual choices.${referenceImages.length ? ' Use the attached references as directed by the brief.' : ''}\n\n${brief}`
     : brief;
   req.body = { prompt: prepared.length < referenceImages.length ? directedPrompt + "\n\nThe attached sheets contain numbered references in the creator’s original order. Use the referenced subjects and visual details. Omit the sheet grid and labels from the finished image." : directedPrompt, aspectRatio: automatic ? suggestedImageRatio(brief) ?? 'auto' : aspectRatio,
-    referenceImages: prepared, model, resolution, stage: 'standalone-image', storage: 'project' };
+    referenceImages: prepared, model: standaloneModelId(spec), resolution, stage: 'standalone-image', storage: 'project' };
   next();
 };
 

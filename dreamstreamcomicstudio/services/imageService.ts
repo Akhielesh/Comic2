@@ -1,7 +1,8 @@
 import { AspectRatio, ImageResolution } from "../types";
 import { ApiTimings } from "../apiTypes";
 import { IMAGE_TEXT_BLOCKER } from "./modelPolicy";
-import { getModelForTask } from "./appSettings";
+import { getModelForTask, getSavedImageModel } from "./appSettings";
+import { liveImageModelId } from "../shared/imageModelLifecycle";
 import { createSystemNotification } from "./db";
 import {
   GEMINI_IMAGE_MODEL_ID,
@@ -14,6 +15,7 @@ import { generateFluxImage } from "./fluxService";
 import { generateIdeogramImage } from "./ideogramService";
 import { generateImage as generateGeminiImage } from "./geminiService";
 import { ApiError } from "./apiClient";
+import { FLASH_IMAGE_MODEL } from "./pricingConfig";
 
 export type GenerateImageOptions = {
   abortSignal?: AbortSignal;
@@ -39,6 +41,9 @@ export type GenerateImageResult = {
   fallbackToModel?: string;
   referenceDropped?: boolean;
 };
+
+/** Said once a visit: the model somebody saved was shut down, and which one draws now. */
+const movedModelsSaid = new Set<string>();
 
 export const generateImage = async (
   prompt: string,
@@ -70,6 +75,12 @@ export const generateImage = async (
       console.warn("Failed to publish fallback notification", error);
     }
   };
+
+  const { note: movedNote } = liveImageModelId(options?.lockedModelId?.trim() || getSavedImageModel() || requestedModelId);
+  if (movedNote && !movedModelsSaid.has(movedNote)) {
+    movedModelsSaid.add(movedNote);
+    void notifyFallback(movedNote);
+  }
 
   const resolveInitialModel = () => {
     if (requestedModel) {
@@ -162,7 +173,8 @@ export const generateImage = async (
         }
       });
     }
-    const refs = stage === 'world' && modelId === GEMINI_IMAGE_MODEL_ID ? referenceImageIds.slice(0, 3) : referenceImageIds;
+    // Gemini 2.5 Flash takes three references at most; every newer model takes them all.
+    const refs = stage === 'world' && modelId === FLASH_IMAGE_MODEL ? referenceImageIds.slice(0, 3) : referenceImageIds;
     return generateGeminiImage(prompt, aspectRatio, resolution, refs, projectId, {
       ...options,
       meta,
@@ -191,8 +203,9 @@ export const generateImage = async (
     isKeyError(error) || isModelError(error) || isRateOrServerError(error);
 
   const primaryModel = resolveInitialModel();
+  // Never to the dearer Pro model by itself: somebody has to choose that one.
   let fallbackOrder = IMAGE_MODELS
-    .filter((model) => model.id !== primaryModel.id);
+    .filter((model) => model.id !== primaryModel.id && (!model.minimumPlanTier || Boolean(primaryModel.minimumPlanTier)));
   if (hasReferences || requiresReferenceCapableModel) {
     fallbackOrder = fallbackOrder.filter((model) => model.supportsReferences);
   }

@@ -1,3 +1,4 @@
+import { BUILT_IN_DEFAULT_IMAGE_MODEL, getImageModel } from '../shared/comic/models';
 import type { BillingPlanTier } from '../shared/types/billing';
 import {
   FREE_TEXT_PRE_ROLLOVER_MODEL,
@@ -32,7 +33,8 @@ export const TEXT_MODELS: TextModelDefinition[] = [
   { id: 'gemini-3-pro-preview', label: 'Gemini 3 Pro (Preview)', minimumPlanTier: 'pro' }
 ];
 
-export const IMAGE_MODEL = 'gemini-2.5-flash-image';
+/** The everyday image model (Google's id for it): the comic studio's own default, so both studios start on the same one. */
+export const IMAGE_MODEL = getImageModel(BUILT_IN_DEFAULT_IMAGE_MODEL)!.routes.gemini!;
 export const MAX_CONTINUITY_PANELS = 2;
 export const NO_TEXT_IN_IMAGE = true;
 
@@ -95,7 +97,7 @@ export const getDefaultTextModelForPlan = (
 export const GENERATION_BATCH_SIZE = 3;
 
 /** Model used for character sheet generation (Phase 0). */
-export const CHARACTER_SHEET_MODEL = 'gemini-2.5-flash-image';
+export const CHARACTER_SHEET_MODEL = IMAGE_MODEL;
 
 // ---------------------------------------------------------------------------
 // Feature flags — toggle each workstream independently

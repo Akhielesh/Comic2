@@ -2,12 +2,15 @@ import { type NextFunction, Request, Response, Router } from 'express';
 import crypto from 'node:crypto';
 import { requireGeminiKey, requirePixazoKey, requireOpenRouterKey, requireNvidiaKey, requireIdeogramKey } from '../middleware/keys.js';
 import { checkLimits } from '../middleware/limits.js';
-import { BILLING_ENABLED, FLUX_MODEL_ID, IDEMPOTENCY_TTL_MS, IMAGE_INCLUDE_DATA_URL_LEGACY, IMAGE_MODEL, OPENROUTER_IMAGE_MODEL, NVIDIA_IMAGE_MODEL, IDEOGRAM_MODEL_ID } from '../config.js';
+import { BILLING_ENABLED, FLUX_MODEL_ID, IDEMPOTENCY_TTL_MS, IMAGE_INCLUDE_DATA_URL_LEGACY, NVIDIA_IMAGE_MODEL, IDEOGRAM_MODEL_ID } from '../config.js';
 import { comicImageCapacity } from '../comic/generationCapacity.js';
+import { geminiImageModelId, openRouterImageModelId } from '../comic/defaultModel.js';
+import { createImageGenerator, modelUnavailableReason } from '../comic/imageClient.js';
+import { isRoutePausedError } from '../comic/models/health.js';
 import { StudioError } from '../comic/types.js';
 import { studioKeysFromRequest } from '../comic/keys.js';
 import { reportImageRouteRefusal, selectStandaloneRoute, type WorkspaceImageRoute } from '../services/standaloneImageRoute.js';
-import { NATIVE_REFERENCE_MODEL, STANDALONE_MODEL } from '../../../shared/standaloneImage.js';
+import { standaloneSpec, suggestedImageRatio } from '../../../shared/standaloneImage.js';
 import { generateGeminiImage } from '../ai/image.js';
 import { generateFluxImage } from '../ai/flux.js';
 import { generateIdeogramImage } from '../ai/ideogram.js';
@@ -31,10 +34,11 @@ import {
   tryConsumeFreeNanoBananaUsage
 } from '../services/modelAccessPolicy.js';
 import { getAllowanceStatus, isUsageExemptAdmin, meteringEnabled } from '../services/platformAllowance.js';
-import { IMAGE_MODELS } from '../../../shared/comic/models.js';
+import { IMAGE_MODELS, getImageModel, imagePriceUsd, nearestResolution } from '../../../shared/comic/models.js';
+import type { AspectRatio, Resolution } from '../../../shared/comic/doc.js';
 import type { BillingPlanTier, ReservationState } from '../../../shared/types/billing.js';
 
-import { listStandaloneImages, requireImageWorkspace, validateImageWorkspaceRequest } from './standaloneImage.js';
+import { listStandaloneImages, requireImageWorkspace, standaloneModelOf, validateImageWorkspaceRequest } from './standaloneImage.js';
 
 export const imageRouter = Router();
 imageRouter.use('/standalone', requireImageWorkspace);
@@ -43,7 +47,11 @@ imageRouter.get('/standalone/route', async (req, res, next) => {
   try {
     res.set('Cache-Control', 'private, no-store');
     res.vary('Authorization');
-    res.json(await selectStandaloneRoute(req.user!.id, studioKeysFromRequest(req), String(req.query.model ?? STANDALONE_MODEL), !!req.freeOnly));
+    const { id: model, note } = standaloneModelOf(typeof req.query.model === 'string' ? req.query.model : undefined);
+    const route = await selectStandaloneRoute(req.user!.id, studioKeysFromRequest(req), model, !!req.freeOnly);
+    // Say it before the person writes a prompt: a model outside their included usage is refused here, not after Generate.
+    if (route.payer === 'platform') assertImageModelAllowed(await resolveImageModelAccess(req, { byok: false }), openRouterImageGateId(route.model));
+    res.json(note ? { ...route, modelNote: note } : route);
   } catch (err) { next(err); }
 });
 imageRouter.post('/standalone', validateImageWorkspaceRequest);
@@ -172,6 +180,8 @@ function confirmedGeminiRefusal(error: unknown): 'invalid' | 'exhausted' | 'mode
   const status = (error as Error & { status?: number }).status;
   if (status === 401) return 'invalid';
   if (status === 402 || status === 429) return 'exhausted';
+  // Google answers 404 before it draws anything when it does not serve this model to this key.
+  if (status === 404) return 'model_denied';
   if (status !== 403 || error.message.length > 65_536) return;
 
   // @google/genai's ApiError serializes the Google error envelope into message.
@@ -388,6 +398,13 @@ export const resolveImageModelAccess = async (
 /** The honest refusal for a governed user asking for a model outside the included usage. */
 export const IMAGE_MODEL_USAGE_MESSAGE =
   "This image model isn't part of your included usage yet — Nano Banana works great, or add your own Gemini key in Settings → API keys to use it.";
+/** The same for a model only OpenRouter serves (GPT Image): a Gemini key would not help. */
+export const OPENROUTER_MODEL_USAGE_MESSAGE =
+  "This image model isn't part of your included usage yet. Nano Banana is included, or add your own OpenRouter key in Settings to use this one.";
+const usageMessageFor = (model: string): string => {
+  const spec = getImageModel(model);
+  return spec && !spec.routes.gemini ? OPENROUTER_MODEL_USAGE_MESSAGE : IMAGE_MODEL_USAGE_MESSAGE;
+};
 
 export const assertImageModelAllowed = (access: ImageModelAccess, requestedModel: string) => {
   if (access.mode === 'plan') {
@@ -398,7 +415,7 @@ export const assertImageModelAllowed = (access: ImageModelAccess, requestedModel
   } catch (err) {
     // No plans while billing is off: say what actually limits the user (no plan-tier wording).
     const original = err as Error & { status?: number; publicCode?: string; details?: Record<string, unknown> };
-    const error = new Error(IMAGE_MODEL_USAGE_MESSAGE) as Error & { status?: number; publicCode?: string; details?: Record<string, unknown> };
+    const error = new Error(usageMessageFor(requestedModel)) as Error & { status?: number; publicCode?: string; details?: Record<string, unknown> };
     error.status = original.status ?? 403;
     error.publicCode = original.publicCode ?? 'MODEL_NOT_ALLOWED_FOR_PLAN';
     error.details = {
@@ -547,6 +564,40 @@ const settleSpentQuietly = async (operation: string, settle: () => Promise<Settl
   }
 };
 
+/**
+ * The registry's price of one image at the size asked for, thinking included: a hold never starts under it. A model the
+ * registry does not know keeps the price catalog's figure.
+ */
+const listFloor = (model: string, resolution: unknown): { estimateFloorUsd?: number } => {
+  const spec = getImageModel(model);
+  if (!spec) return {};
+  const size: Resolution = resolution === '512' || resolution === '2K' || resolution === '4K' ? resolution : '1K';
+  return { estimateFloorUsd: imagePriceUsd(spec, nearestResolution(spec, size)) };
+};
+
+/**
+ * GPT Image answers on OpenRouter's Images API only, at a fixed quality and from the providers at or under our price:
+ * the comic studio's own client, held to one request (a workspace image is never retried behind the person's back).
+ */
+const drawOnImagesApi = async (
+  req: Request,
+  spec: (typeof IMAGE_MODELS)[number],
+  want: { prompt: string; referenceImages: unknown; aspect: string; signal: AbortSignal }
+): Promise<GenerateImageResult> => {
+  const images = (Array.isArray(want.referenceImages) ? want.referenceImages : []).filter((url): url is string => typeof url === 'string');
+  const drawn = await createImageGenerator({ openrouter: studioKeysFromRequest(req).openrouter })({
+    spec,
+    prompt: want.prompt,
+    aspect: want.aspect as AspectRatio,
+    resolution: nearestResolution(spec, '1K'),
+    references: images.map((dataUrl, i) => ({ label: `Reference ${i + 1}`, dataUrl })),
+    signal: want.signal,
+    singleRequest: true,
+    maxUsd: imagePriceUsd(spec, nearestResolution(spec, '1K'))
+  });
+  return { imageDataUrl: drawn.dataUrl, images: [drawn.dataUrl], model: drawn.model, usage: { costUsd: drawn.costUsd } as GenerateImageResult['usage'] };
+};
+
 // Resolve the payer and transport once, before any hold. A retry of an accepted
 // action replays even when a provider is down or the member has since changed keys.
 imageRouter.post(['/gemini', '/standalone'], async (req, res, next) => {
@@ -605,7 +656,9 @@ imageRouter.post(['/gemini', '/standalone'], async (req, res, next) => {
 
     const standalone = res.locals.standaloneImage === true;
     const payload = await withIdempotency(req, res, standalone ? 'image:standalone' : 'image:gemini', 'gemini', async (signal) => {
-      const effectiveModel = modelId || IMAGE_MODEL;
+      // A saved setting may still name a model its vendor has shut down: it moves, and the answer says so.
+      const { id: effectiveModel, note: movedNote } = geminiImageModelId(modelId);
+      const modelNote: string | undefined = res.locals.imageModelNote ?? movedNote;
       const access = await resolveImageModelAccess(req, { byok: hasByokForProvider(req, 'gemini') });
       assertImageModelAllowed(access, effectiveModel);
 
@@ -618,6 +671,7 @@ imageRouter.post(['/gemini', '/standalone'], async (req, res, next) => {
         provider: 'gemini',
         resolution,
         imageUnits: 1,
+        ...listFloor(effectiveModel, resolution),
         projectId: typeof projectId === 'string' ? projectId : undefined,
         comicId: typeof projectId === 'string' ? projectId : undefined,
         stage: typeof req.body?.stage === 'string' ? req.body.stage : 'generation',
@@ -699,7 +753,11 @@ imageRouter.post(['/gemini', '/standalone'], async (req, res, next) => {
         throw error;
       }
       const apiMs = generated.timings?.apiMs || 0;
-      let responsePayload: Record<string, unknown> = { ...generated };
+      // What Google's own token counts come to; the list price of this size when the answer does not say.
+      const listUsd = listFloor(effectiveModel, resolution).estimateFloorUsd;
+      const spentUsage = { ...generated.usage, ...(generated.usage?.providerCostUsd === undefined && listUsd ? { providerCostUsd: listUsd } : {}) };
+      const publicUsage = generated.usage ? { usage: publicImageUsage(generated.usage, reserve.reservation) } : {};
+      let responsePayload: Record<string, unknown> = { ...generated, ...publicUsage, ...(modelNote ? { modelNote } : {}) };
 
       // From here the provider has been paid: the spend is settled, never released.
       const settleSpend = () =>
@@ -708,10 +766,10 @@ imageRouter.post(['/gemini', '/standalone'], async (req, res, next) => {
             req,
             operation: 'image.gemini.generate',
             provider: 'gemini',
-            model: effectiveModel || generated.model || IMAGE_MODEL,
+            model: effectiveModel || generated.model,
             seed: {
               provider: 'gemini',
-              model: effectiveModel || generated.model || IMAGE_MODEL,
+              model: effectiveModel || generated.model,
               operation: 'image.gemini.generate',
               imageUnits: 1,
               resolution,
@@ -720,7 +778,7 @@ imageRouter.post(['/gemini', '/standalone'], async (req, res, next) => {
               stage: typeof req.body?.stage === 'string' ? req.body.stage : 'generation',
               byok: reserve.reservation.byokBypass
             },
-            usage: (generated as { usage?: { promptTokens?: number; candidatesTokens?: number; totalTokens?: number; estimatedTokens?: number } }).usage,
+            usage: spentUsage,
             imageUnits: 1,
             metadata: {
               route: '/api/image/gemini',
@@ -742,7 +800,7 @@ imageRouter.post(['/gemini', '/standalone'], async (req, res, next) => {
           });
 
           responsePayload = {
-            ...generated,
+            ...responsePayload,
             ...(standalone ? res.locals.imageRoute : {}),
             imageId: saved.imageId,
             imageUrl: saved.imageUrl,
@@ -1140,9 +1198,10 @@ imageRouter.post(['/openrouter', '/standalone'], async (req, res, next) => {
       // When free-only is OFF (the user explicitly opted into paid), image Auto is
       // free-FIRST — not 'quality' — so we never silently bill for a paid image model
       // when a free one exists; paid is used only as a last resort.
-      const requestedImageModel = typeof model === 'string' && model.trim() ? model.trim() : OPENROUTER_IMAGE_MODEL;
+      const { id: requestedImageModel, note: movedNote } = openRouterImageModelId(typeof model === 'string' ? model.trim() : undefined);
+      const modelNote: string | undefined = res.locals.imageModelNote ?? movedNote;
       const costPref = req.freeOnly ? 'free-only' : 'free';
-      const selected = standalone ? IMAGE_MODELS.find(spec => spec.routes.gemini === model) : undefined;
+      const selected = standalone ? standaloneSpec(model) : undefined;
       if (standalone && !selected?.routes.openrouter) {
         throw new StudioError('BAD_REQUEST', 'The selected model cannot run on OpenRouter.', { status: 400 });
       }
@@ -1165,6 +1224,7 @@ imageRouter.post(['/openrouter', '/standalone'], async (req, res, next) => {
         provider: 'openrouter',
         resolution: effectiveResolution,
         imageUnits: 1,
+        ...listFloor(effectiveModel, effectiveResolution),
         projectId: typeof projectId === 'string' ? projectId : undefined,
         comicId: typeof projectId === 'string' ? projectId : undefined,
         stage: typeof req.body?.stage === 'string' ? req.body.stage : 'generation',
@@ -1182,13 +1242,18 @@ imageRouter.post(['/openrouter', '/standalone'], async (req, res, next) => {
       let generated: GenerateImageResult;
       try {
         requireImageClient(signal);
-        generated = await getProvider('openrouter').generateImage(
+        generated = selected?.api?.openrouter === 'images' ? await drawOnImagesApi(req, selected, {
+          prompt, referenceImages, signal,
+          // GPT Image draws to a shape we name: the one the brief asks for, else a square.
+          aspect: aspectRatio === 'auto' ? suggestedImageRatio(prompt) ?? '1:1' : aspectRatio
+        }) : await getProvider('openrouter').generateImage(
           {
             model: effectiveModel,
             ...(standalone ? {
               retries: 1,
               aspectRatio: aspectRatio === 'auto' ? undefined : aspectRatio,
-              imageSize: model === NATIVE_REFERENCE_MODEL ? resolution : undefined
+              imageSize: selected?.resolutions.length ? resolution : undefined,
+              thinkingLevel: selected?.thinking?.send ? selected.thinking.level : undefined
             } : {}),
             prompt: promptWithHint,
             referenceImages: Array.isArray(referenceImages) ? referenceImages : [],
@@ -1197,7 +1262,10 @@ imageRouter.post(['/openrouter', '/standalone'], async (req, res, next) => {
           resolveProviderContext(apiKey)
         );
       } catch (error) {
-        if (standalone && uncertainImageDelivery(error)) {
+        // Nothing was sent when our own checks refused the call, whatever status that refusal carries.
+        const unsent = isRoutePausedError(error) || modelUnavailableReason(error) !== undefined;
+        const billed = Number((error as { spentUsd?: unknown })?.spentUsd) > 0;
+        if (standalone && (billed || (!unsent && uncertainImageDelivery(error)))) {
           res.locals.imageResultUnconfirmed = true;
           throw error;
         }
@@ -1232,7 +1300,8 @@ imageRouter.post(['/openrouter', '/standalone'], async (req, res, next) => {
         model: generated.model,
         usage: publicImageUsage(usage, reserve.reservation),
         timings: buildTimings(apiMs),
-        ...(downgradedFrom ? { modelDowngrade: { from: downgradedFrom, to: effectiveModel, reason: downgradeReason } } : {})
+        ...(downgradedFrom ? { modelDowngrade: { from: downgradedFrom, to: effectiveModel, reason: downgradeReason } } : {}),
+        ...(modelNote ? { modelNote } : {})
       };
 
       // From here the provider has been paid: the spend is settled, never released.

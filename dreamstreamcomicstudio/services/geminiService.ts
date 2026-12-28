@@ -685,6 +685,11 @@ export const generateImage = async (
       ).catch(() => { /* notification is best-effort */ });
     }
 
+    // The model it was asked for was shut down, so its replacement drew it. The server's sentence says so.
+    if (response.modelNote) {
+      void createSystemNotification(response.modelNote, projectId ? { projectId, stage: options?.stage } : undefined).catch(() => { /* best-effort */ });
+    }
+
     let imageId = response.imageId;
     let imageUrl = response.imageUrl;
 

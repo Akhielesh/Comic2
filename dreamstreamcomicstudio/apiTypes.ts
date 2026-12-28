@@ -284,6 +284,8 @@ export type ImageGenerateResponse = {
   billing?: ApiBillingInfo;
   /** Present when the server overrode the requested model (e.g. it lacked image output). */
   modelDowngrade?: { from: string; to: string; reason?: string };
+  /** One plain sentence when the model asked for was shut down and its replacement drew instead. */
+  modelNote?: string;
 };
 
 export type FluxGenerateRequest = {

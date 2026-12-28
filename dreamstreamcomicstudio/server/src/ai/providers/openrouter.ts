@@ -697,11 +697,12 @@ const generateImage = async (
         ...(req.imageSize ? { image_size: req.imageSize } : {})
       }
     } : {}),
+    ...(req.thinkingLevel ? { reasoning: { effort: req.thinkingLevel } } : {}),
     usage: { include: true }
   };
   // An image made inside a connected-account turn (its prompt may quote that content) follows the
-  // same data policy as the turn's text calls. Defence in depth only: no chat path reaches this today.
-  // Chat's generate_image tool (ai/tools/imageGen.ts) calls the Gemini, Ideogram, Pixazo, OpenAI and
+  // same data policy as the turn's text calls. Chat's generate_image tool (ai/tools/imageGen.ts) comes here for a
+  // person's own OpenRouter key; it calls the Gemini, Ideogram, Pixazo, OpenAI and
   // xAI image APIs directly, outside this policy (docs/DATA_CONNECTORS.md "Known gaps";
   // ai/privacy/providerPolicies.ts CONNECTOR_TURN_OTHER_EGRESS).
   const body = connectorPrivacyActive() ? withDataCollectionDenied(imageBody) : imageBody;

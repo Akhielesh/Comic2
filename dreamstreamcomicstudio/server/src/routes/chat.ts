@@ -880,7 +880,9 @@ export const prepareChat = async (req: any): Promise<PrepResult> => {
     pixazoKey: ak.pixazoKey,
     // OpenAI / xAI image keys come from the generic resolved provider map (BYOK only).
     openaiKey: ak.providerKeys?.openai?.byok ? ak.providerKeys.openai.key : undefined,
-    xaiKey: ak.providerKeys?.xai?.byok ? ak.providerKeys.xai.key : undefined
+    xaiKey: ak.providerKeys?.xai?.byok ? ak.providerKeys.xai.key : undefined,
+    // Their own OpenRouter key too, except while they are on free models only: these pictures are paid.
+    openrouterKey: ak.openRouterByok && !freeOnly ? ak.openRouterKey : undefined
   };
   const imageRequested = Array.isArray(body.tools) && body.tools.some((t) => t === 'generate_image');
   if (imageRequested) {
