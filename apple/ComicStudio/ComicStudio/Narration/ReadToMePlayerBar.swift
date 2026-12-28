@@ -36,14 +36,27 @@ struct ReadToMePlayerBar: View {
 
     @ViewBuilder
     private var layout: some View {
-        if typeSize.isAccessibilitySize {
+        if typeSize.isAccessibilitySize && heightClass == .compact {
+            // One row and one line: the full stack would leave a phone on its side no room for the comic.
+            HStack(spacing: 4) {
+                caption(lines: 1)
+                previousLineButton
+                playButton
+                nextLineButton
+                routeButton
+                moreMenu
+                closeButton
+            }
+        } else if typeSize.isAccessibilitySize {
             VStack(spacing: 4) {
-                caption
+                caption(lines: 2)
                 playButton
                 HStack(spacing: 0) {
                     previousLineButton
                     Spacer(minLength: 0)
                     nextLineButton
+                    Spacer(minLength: 0)
+                    routeButton
                     Spacer(minLength: 0)
                     moreMenu
                     Spacer(minLength: 0)
@@ -52,7 +65,7 @@ struct ReadToMePlayerBar: View {
             }
         } else if heightClass == .compact {
             HStack(spacing: 4) {
-                caption
+                caption(lines: 2)
                 transportRow(hasPageButtons: true).fixedSize(horizontal: true, vertical: false)
                 routeButton
                 closeButton
@@ -60,7 +73,7 @@ struct ReadToMePlayerBar: View {
         } else {
             VStack(spacing: 4) {
                 HStack(alignment: .top, spacing: 0) {
-                    caption
+                    caption(lines: 2)
                     routeButton
                     closeButton
                 }
@@ -101,37 +114,37 @@ struct ReadToMePlayerBar: View {
 
     // MARK: The line
 
-    /// Two lines tall whatever it says, so the page above never moves while the book is read; a longer line scrolls.
-    private var caption: some View {
+    /// As tall whatever it says, so the page above never moves while the book is read; a longer line scrolls.
+    private func caption(lines: Int) -> some View {
         Text(verbatim: " ")
             .font(.callout)
-            .lineLimit(2, reservesSpace: true)
+            .lineLimit(lines, reservesSpace: true)
             .frame(maxWidth: .infinity)
             .hidden()
             .overlay(alignment: .topLeading) {
-                ScrollView {
-                    words.font(.callout)
+                ScrollViewReader { scroll in
+                    ScrollView {
+                        words.font(.callout).id(Self.words)
+                    }
+                    .scrollBounceBehavior(.basedOnSize)
+                    .onChange(of: queue.line?.id) { scroll.scrollTo(Self.words, anchor: .top) }
                 }
-                .scrollBounceBehavior(.basedOnSize)
-                .id(queue.line?.id ?? "")
             }
             .padding(.leading, 8)
             .padding(.vertical, 2)
     }
 
-    @ViewBuilder
+    private static let words = "words"
+
+    /// One text for the whole reading, so VoiceOver stays on it from line to line. A new one for each line would move
+    /// VoiceOver, which reads as the person moving it and pauses the voice.
     private var words: some View {
-        if let line = queue.line {
-            Text(tagged(line))
-                .accessibilityIdentifier("readToMe.line")
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .environment(\.layoutDirection, isRightToLeftText(line.language) ? .rightToLeft : .leftToRight)
-        } else {
-            Text("No words on this page.")
-                .foregroundStyle(DSColor.muted)
-                .accessibilityIdentifier("readToMe.line")
-                .frame(maxWidth: .infinity, alignment: .leading)
-        }
+        let line = queue.line
+        return Text(line.map(tagged) ?? AttributedString("No words on this page."))
+            .foregroundStyle(line == nil ? DSColor.muted : DSColor.ink)
+            .accessibilityIdentifier("readToMe.line")
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .environment(\.layoutDirection, isRightToLeftText(line?.language ?? "en") ? .rightToLeft : .leftToRight)
     }
 
     private func tagged(_ line: NarrationLine) -> AttributedString {

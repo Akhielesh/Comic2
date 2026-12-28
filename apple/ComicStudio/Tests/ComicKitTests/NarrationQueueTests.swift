@@ -272,6 +272,69 @@ final class NarrationQueueTests: XCTestCase {
         XCTAssertTrue(queue.canGoToPreviousPage && queue.canGoToNextPage)
     }
 
+    func testPageSkipsCountFromThePageShownWhileTheReadingWaitsAtItsEnd() {
+        // Both wait on page 1's first line while page 0 still shows.
+        var asleep = NarrationQueue()
+        let first = asleep.start(book(), page: 0)
+        asleep.setSleep(.endOfPage, now: noon)
+        _ = read(&asleep, from: first)
+        var paused = NarrationQueue()
+        let line = paused.start(book(), page: 0)
+        let last = paused.lineFinished(token(line), now: noon)
+        XCTAssertEqual(summary(paused.lineFinished(token(last), now: noon)), ["wait \(breath)"])
+        _ = paused.pause()
+        for var queue in [asleep, paused] {
+            XCTAssertEqual(queue.line?.id, "p1:l1")
+            XCTAssertFalse(queue.canGoToPreviousPage)
+            XCTAssertEqual(summary(queue.nextPage()), ["silence", "turn 1"], "no page is passed over")
+        }
+    }
+
+    func testTheLastPageCanBeReachedWhileTheReadingWaitsAtTheEndOfThePageBeforeIt() {
+        var queue = NarrationQueue()
+        let first = queue.start(book(), page: 2)
+        queue.setSleep(.endOfPage, now: noon)
+        _ = queue.waitFinished(token(first), now: noon)
+        XCTAssertTrue(queue.canGoToNextPage)
+        XCTAssertEqual(summary(queue.nextPage()), ["silence", "turn 3"])
+        XCTAssertFalse(queue.canGoToNextPage)
+    }
+
+    func testASkipReadsOnAfterVoiceOverPausedTheReading() {
+        let skips: [(String, (inout NarrationQueue) -> [Command], [String])] = [
+            ("next line", { $0.nextLine() }, ["silence", "speak 3"]),
+            ("previous line", { $0.previousLine() }, ["silence", "turn 0", "wait \(settle)"]),
+            ("next page", { $0.nextPage() }, ["silence", "turn 2", "wait \(rest)"]),
+            ("previous page", { $0.previousPage() }, ["silence", "turn 0", "wait \(settle)"])
+        ]
+        for (name, skip, heard) in skips {
+            var queue = NarrationQueue()
+            _ = queue.start(book(), page: 1)
+            _ = queue.pause(.voiceOver)
+            XCTAssertEqual(summary(skip(&queue)), heard, name)
+            XCTAssertTrue(queue.isPlaying, name)
+
+            var paused = NarrationQueue()
+            _ = paused.start(book(), page: 1)
+            _ = paused.pause(.voiceOver)
+            _ = paused.pause()
+            _ = skip(&paused)
+            XCTAssertEqual(paused.status, .paused, "\(name): the person's own pause stays")
+        }
+        var last = NarrationQueue()
+        _ = last.start(book(), page: 3)
+        _ = last.pause(.voiceOver)
+        XCTAssertEqual(last.nextLine(), [.finish], "past the last line, as while it plays")
+    }
+
+    func testAPageThePersonTurnsToWaitsAfterVoiceOverPausedTheReading() {
+        var queue = NarrationQueue()
+        _ = queue.start(book(), page: 0)
+        _ = queue.pause(.voiceOver)
+        XCTAssertEqual(summary(queue.pageShown(1)), ["silence"])
+        XCTAssertEqual(queue.status, .paused)
+    }
+
     func testAPageThePersonTurnsToTakesOver() {
         var queue = NarrationQueue()
         let first = queue.start(book(), page: 0)

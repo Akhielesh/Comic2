@@ -1,4 +1,4 @@
-import Foundation
+import UIKit
 
 /// Everything the narrator needs to know about a book it reads: the words of the edition on screen, the page shown, how
 /// to turn to another, and what the lock screen may say.
@@ -10,7 +10,8 @@ struct NarrationReading {
     let script: NarrationScript
     /// The position of the page shown in the script's pages.
     let page: Int
-    let turn: @MainActor (Int) -> Void
+    /// Turns to a page, and says its name to VoiceOver when asked to.
+    let turn: @MainActor (_ page: Int, _ isAnnounced: Bool) -> Void
     /// The book is read to its end.
     let finished: (@MainActor () -> Void)?
 }
@@ -80,8 +81,13 @@ extension ReadToMeContext {
             script: NarrationScript(edition: language, pages: pages.map(\.narrationSource),
                                     skipsSoundEffects: ReadToMePreferences.skipsSoundEffects),
             page: index,
-            turn: { position in
-                if pages.indices.contains(position) { turn(pages[position]) }
+            turn: { position, isAnnounced in
+                guard pages.indices.contains(position) else { return }
+                turn(pages[position])
+                if isAnnounced {
+                    UIAccessibility.post(notification: .pageScrolled,
+                                         argument: pages[position].spokenLabel(lastNumber: pages.last?.number ?? 0))
+                }
             },
             finished: finished
         )
