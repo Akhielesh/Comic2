@@ -1,0 +1,110 @@
+import Foundation
+
+/// Where the session is kept between launches. The app uses the Keychain; tests use memory.
+public protocol AccountTokenStore: Sendable {
+    func load() -> AccountTokens?
+    /// nil removes it.
+    func save(_ tokens: AccountTokens?)
+}
+
+/// Holds the session and renews it. A refresh token works once, so there is one renewal at a time: everyone who asks
+/// while it runs waits for the same answer. The new session is stored before anyone uses it.
+public actor AccountKeeper {
+    public enum Ending: Error, Sendable, Equatable {
+        /// Nobody is signed in, or the session is over. Sign in again.
+        case signedOut
+    }
+
+    private let client: AccountServiceClient
+    private let store: any AccountTokenStore
+    private let now: @Sendable () -> Date
+    private var tokens: AccountTokens?
+    /// Counts sign-ins and sign-outs, so a renewal that ends after one of them is dropped.
+    private var generation = 0
+    private var renewal: Task<AccountTokens, Error>?
+
+    public init(client: AccountServiceClient, store: any AccountTokenStore,
+                now: @escaping @Sendable () -> Date = { Date() }) {
+        self.client = client
+        self.store = store
+        self.now = now
+        tokens = store.load()
+    }
+
+    /// A finished sign-in (or its next step) takes the place of whatever was kept.
+    public func adopt(_ tokens: AccountTokens) {
+        begin(with: tokens)
+    }
+
+    /// Forgets the session on this device and answers with it, so the caller can end it on the server too.
+    @discardableResult
+    public func forget() -> AccountTokens? {
+        let last = tokens
+        begin(with: nil)
+        return last
+    }
+
+    /// The session as it is kept, without renewing it.
+    public var kept: AccountTokens? { tokens }
+
+    /// A session whose access token is good to send. Throws `Ending.signedOut` when there is none any more; a passing
+    /// failure to renew uses the current token while it still works.
+    public func current() async throws -> AccountTokens {
+        guard let tokens else { throw Ending.signedOut }
+        guard TokenRenewal.isDue(tokens.expiresAt, now: now()) else { return tokens }
+        do {
+            return try await renewed()
+        } catch let ending as Ending {
+            throw ending
+        } catch {
+            guard let tokens = self.tokens else { throw Ending.signedOut }
+            guard TokenRenewal.isUsable(tokens.expiresAt, now: now()) else { throw error }
+            return tokens
+        }
+    }
+
+    /// Renews after a request was refused with `access`. If it has been renewed since, that session is the answer.
+    public func renew(after access: Redacted<String>) async throws -> AccountTokens {
+        guard let tokens else { throw Ending.signedOut }
+        guard tokens.access == access else { return tokens }
+        return try await renewed()
+    }
+
+    private func begin(with tokens: AccountTokens?) {
+        generation += 1
+        renewal = nil
+        self.tokens = tokens
+        store.save(tokens)
+    }
+
+    private func renewed() async throws -> AccountTokens {
+        if let renewal { return try await renewal.value }
+        guard let tokens else { throw Ending.signedOut }
+        let started = generation
+        // Its own task: a caller that goes away does not cancel a renewal the others wait for, or lose the new token.
+        let task = Task { try await self.renew(tokens, generation: started) }
+        renewal = task
+        return try await task.value
+    }
+
+    private func renew(_ old: AccountTokens, generation started: Int) async throws -> AccountTokens {
+        defer { if generation == started { renewal = nil } }
+        do {
+            let next = try await client.refresh(old.refresh)
+            guard generation == started else { return try newest() }
+            tokens = next
+            store.save(next)
+            return next
+        } catch {
+            guard generation == started else { return try newest() }
+            guard let failure = error as? AccountServiceFailure, failure.endsSession else { throw error }
+            begin(with: nil)
+            throw Ending.signedOut
+        }
+    }
+
+    private func newest() throws -> AccountTokens {
+        guard let tokens else { throw Ending.signedOut }
+        return tokens
+    }
+}
