@@ -1,6 +1,6 @@
 import React from 'react';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ComicState, Project } from '../types';
 
 vi.mock('./comicstudio/studioApi', () => ({ streamStudio: vi.fn(), fetchCaps: vi.fn(async () => null), peekCaps: vi.fn(() => null) }));
@@ -13,6 +13,7 @@ vi.mock('./modals/ProjectInfoModal', () => ({ ProjectInfoModal: () => null }));
 vi.mock('../services/supabase', async () => ({ supabase: (await import('../services/projectRows.testkit')).fakeSupabase.client }));
 
 import { ProjectDashboard } from './ProjectDashboard';
+import { startForms } from './comicstudio/start/startForms';
 import { clearOtherComicIdeaDrafts } from './comicstudio/comicIdeaDraft';
 import { HOME_START_HELP } from './comicstudio/home/homeModel';
 import { originalLook, originalDesign } from './comicstudio/library/originalLooks';
@@ -82,6 +83,9 @@ beforeEach(() => {
   clearAllKeys();
   clearOtherComicIdeaDrafts('author-home');
 });
+
+// As on the page once it has settled: the start forms are here before New comic is pressed.
+beforeAll(startForms.fetch, 120_000);
 
 describe('ProjectDashboard in Comic Studio: the brand opens your comics', () => {
   it('appends the selected public format to an existing private idea without creating or sending', () => {

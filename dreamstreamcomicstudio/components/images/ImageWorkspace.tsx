@@ -45,7 +45,7 @@ function readDraft(key: string): { prompt: string; ratio: ImageFormatChoice } {
 }
 
 /** The frame is loaded only on the comics host (components/comicstudio/ComicCreationWorkspace.tsx). */
-const ComicWorkspaceFrame = lazyImportWithRetry(() => import('../comicstudio/ComicCreationWorkspace').then((module) => ({ default: module.ComicWorkspaceFrame })));
+const ComicWorkspaceFrame = lazyImportWithRetry(() => import('../comicstudio/ComicWorkspaceFrame').then((module) => ({ default: module.ComicWorkspaceFrame })));
 
 /** Remount on an account switch so the previous account’s files, signed links and pending results never appear. */
 export const ImageWorkspace = (props: ImageWorkspaceProps) => {

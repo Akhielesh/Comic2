@@ -6,7 +6,7 @@
  */
 import React from 'react';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ComicState, Project } from '../types';
 import type { StageFacts } from '../shared/comic/stage';
 
@@ -20,6 +20,7 @@ vi.mock('./modals/ProjectInfoModal', () => ({ ProjectInfoModal: () => null }));
 vi.mock('../services/supabase', async () => ({ supabase: (await import('../services/projectRows.testkit')).fakeSupabase.client, isStoredSession: () => true }));
 
 import { ProjectDashboard } from './ProjectDashboard';
+import { startForms } from './comicstudio/start/startForms';
 import { fakeSupabase } from '../services/projectRows.testkit';
 import { STAGE_DOC_SELECT, STAGE_SELECT, type ComicStageRow } from '../services/comicWorkspaceActivity';
 import { ComicStagesSource, forgetComicStages, STAGE_READ_TIMEOUT_MS, STAGE_REFRESH_DELAY_MS, type ComicStagesLoader } from './comicstudio/home/useComicStages';
@@ -99,6 +100,9 @@ afterEach(() => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
+
+// As on the page once it has settled: the start forms are here before New comic is pressed.
+beforeAll(startForms.fetch, 120_000);
 
 describe('My comics: one stage read, Needs you first', () => {
   it('reads every stage in one narrow request, holds the grid briefly, then shows the cards with what needs you first', async () => {

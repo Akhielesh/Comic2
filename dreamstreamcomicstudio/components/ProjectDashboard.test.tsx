@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ComicState, Project } from '../types';
 
 const studioApi = vi.hoisted(() => ({
@@ -28,6 +28,7 @@ vi.mock('./modals/ProjectInfoModal', () => ({ ProjectInfoModal: () => null }));
 vi.mock('../services/supabase', async () => ({ supabase: (await import('../services/projectRows.testkit')).fakeSupabase.client, isStoredSession: () => true }));
 
 import { ProjectDashboard, syncStudioTitle } from './ProjectDashboard';
+import { startForms } from './comicstudio/start/startForms';
 import { fakeSupabase } from '../services/projectRows.testkit';
 import { loadProjects } from '../services/db';
 import { setComicVoicePrefs } from '../services/comicVoicePrefs';
@@ -137,6 +138,9 @@ beforeEach(() => {
   studioApi.peekCaps.mockReset();
   studioApi.peekCaps.mockReturnValue(null);
 });
+
+// As on the page once it has settled: the start forms are here before New comic is pressed.
+beforeAll(startForms.fetch, 120_000);
 
 describe('Comic Studio idea workspace', () => {
   const options = { comicWorkspace: true, accountId: 'author-a', openNewComic: true };

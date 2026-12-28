@@ -35,14 +35,18 @@ const roomForGuess = (): boolean => {
   return !document.hidden && !net?.saveData && !/(^|-)[23]g$/.test(net?.effectiveType ?? '');
 };
 
-/** The likely next view, once `current` has settled. Returns the way to call it off. */
-export const prefetchIdle = (current: string, signedIn: boolean): (() => void) => {
-  const next = current === 'home' ? (signedIn ? 'dashboard' : undefined) : NEXT_VIEW[current];
-  if (!next) return () => undefined;
+/** Fetch something once the page has settled and is idle. Returns the way to call it off. */
+export const whenSettled = (fetchIt: () => unknown): (() => void) => {
   const timer = setTimeout(() => {
     if (!roomForGuess()) return;
-    if (typeof requestIdleCallback === 'function') requestIdleCallback(() => void prefetchView(next), { timeout: 3000 });
-    else void prefetchView(next);
+    if (typeof requestIdleCallback === 'function') requestIdleCallback(() => void fetchIt(), { timeout: 3000 });
+    else void fetchIt();
   }, PREFETCH_SETTLE_MS);
   return () => clearTimeout(timer);
+};
+
+/** The likely next view, once `current` has settled. */
+export const prefetchIdle = (current: string, signedIn: boolean): (() => void) => {
+  const next = current === 'home' ? (signedIn ? 'dashboard' : undefined) : NEXT_VIEW[current];
+  return next ? whenSettled(() => prefetchView(next)) : () => undefined;
 };

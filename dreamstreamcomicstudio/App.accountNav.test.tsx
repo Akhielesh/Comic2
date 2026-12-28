@@ -126,7 +126,10 @@ const realLocation = window.location;
 const goTo = (search: string) => window.history.replaceState({}, '', `/${search}`);
 
 // My comics is a lazy page: its code first, so no test waits for it on its own clock.
-beforeAll(() => import('./components/ProjectDashboard'), 120_000);
+beforeAll(async () => {
+  await import('./components/ProjectDashboard');
+  await (await import('./components/comicstudio/start/startForms')).startForms.fetch();
+}, 120_000);
 
 beforeEach(() => {
   vi.stubGlobal('fetch', vi.fn(async () => new Response('{}', { status: 404, headers: { 'content-type': 'application/json' } })));

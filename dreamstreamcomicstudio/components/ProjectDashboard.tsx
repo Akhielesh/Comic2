@@ -30,8 +30,8 @@ import { ErrorState } from './ds/ErrorState';
 import { peekCaps, streamStudio } from './comicstudio/studioApi';
 import { audienceOf } from './comicstudio/share/shareModel';
 import { isStudioV4Project, studioPageProgress } from '../services/studioDeepLink';
-import { ComicIdeaForm, ComicWorkspaceFrame, WORKSPACE_NAV_DRAWER_BELOW } from './comicstudio/ComicCreationWorkspace';
-import { SimpleStart } from './comicstudio/start/SimpleStart';
+import { ComicWorkspaceFrame, WORKSPACE_NAV_DRAWER_BELOW } from './comicstudio/ComicWorkspaceFrame';
+import { ComicIdeaForm, SimpleStart, startForms } from './comicstudio/start/startForms';
 import { useSimpleStart } from './comicstudio/start/useSimpleStart';
 import type { PreparedImage } from './comicstudio/refs/downscale';
 import { Segmented } from './ds/Segmented';
@@ -66,7 +66,7 @@ import { NewCollectionMenu } from './comicstudio/sets/NewCollectionMenu';
 import { NextIssueTransition, useStartNextIssue } from './comicstudio/sets/StartIssue';
 import { leaveSeries } from './comicstudio/sets/seriesApi';
 import { useOpenComicRequests } from './comicstudio/sets/openComic';
-import { prefetchProps } from '../services/viewPrefetch';
+import { prefetchProps, whenSettled } from '../services/viewPrefetch';
 import { keepPlace, keptPlace, scrollRootOf } from '../services/scrollMemory';
 
 /** How a new comic starts: the conversational Comic Studio (default) or a classic pipeline. */
@@ -305,6 +305,7 @@ export const ProjectDashboard: React.FC<ProjectDashboardProps> = ({
   // Synchronous guard: Enter + click in the same tick must not create two comics.
   const createInFlightRef = useRef(false);
   const [createError, setCreateError] = useState<string | null>(null);
+  useEffect(() => whenSettled(startForms.fetch), []);
   const beginNewComic = () => { initialEntryChosen.current = true; setClassicForm(false); setIsCreating(true); };
   // The frame's brand opens the member's own comics, never the visitor landing ('home' keeps meaning the landing):
   // My comics when there are comics, the idea form when there are none. While the list is still loading it shows the
@@ -702,7 +703,7 @@ export const ProjectDashboard: React.FC<ProjectDashboardProps> = ({
             {!isCreating && (!comicWorkspace || ff.width < WORKSPACE_NAV_DRAWER_BELOW) && (
               <div className="flex flex-wrap items-center gap-2">
                 {comicWorkspace && onNavigate && <Button variant="outline" className="hidden medium:inline-flex" onClick={() => onNavigate('images')}>Create an image</Button>}
-                <Button variant={comicWorkspace ? 'outline' : 'default'} onClick={beginNewComic}><Plus aria-hidden /> New comic</Button>
+                <Button variant={comicWorkspace ? 'outline' : 'default'} onPointerEnter={startForms.fetch} onFocus={startForms.fetch} onClick={beginNewComic}><Plus aria-hidden /> New comic</Button>
               </div>
             )}
             {/* PUB-3: a collection of the person's own comics (Collection, Magazine, Family shelf). Free; it opens its studio. */}
@@ -1036,6 +1037,7 @@ export const ProjectDashboard: React.FC<ProjectDashboardProps> = ({
       </div>}
       {/* dr-chatlink: what the next comic starts with, when the person saved defaults (never for a young creator). */}
       {!simpleStart.pending && <SavedDefaultsLine accountId={accountId} young={youngCreatorOf(simpleStart.caps ?? undefined)} />}
+      <Suspense fallback={<NewComicStartHold />}>
       {simpleStart.pending ? <NewComicStartHold />
       : simpleStart.on ? <SimpleStart idea={draft.idea} onIdea={draft.setIdea} pending={!!createPending} error={createError} onMake={(make) => void startSimple(make)}
         ways={{ onDraft: () => void startIdea('director'), onStart: () => void startIdea(), onStartBlank: () => void startIdea('blank'), onClassic: () => setClassicForm(true),
@@ -1044,6 +1046,7 @@ export const ProjectDashboard: React.FC<ProjectDashboardProps> = ({
         onName={setNewProjectName} onIdea={draft.setIdea} onStart={(drawings) => void startIdea('hands-on', drawings)} onDraft={(drawings) => void startIdea('director', drawings)} onStartBlank={() => void startIdea('blank')}
         onImages={onNavigate && (() => onNavigate('images'))} onClassic={() => setClassicForm(true)} onLibrary={() => onNavigate?.('gallery')}
         onHandmade={() => void startHandmade()} caps={simpleStart.caps} />}
+      </Suspense>
     </>
   ) : null;
   // The apex dashboard paints its own canvas and ink across the full width, so the page reads in both themes.

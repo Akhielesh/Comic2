@@ -46,3 +46,25 @@ const load = async <M>(importer: () => Promise<M>, again: boolean): Promise<M> =
 
 export const lazyImportWithRetry = <T extends React.ComponentType<any>>(importer: () => Promise<{ default: T }>): React.LazyExoticComponent<T> =>
   React.lazy(() => load(importer, true));
+
+/**
+ * Code fetched before its button is pressed. `read` draws it in the same frame once it is here; until then the nearest
+ * Suspense waits. A fetch that failed ahead of time is forgotten, so the press asks again.
+ */
+export const codeAhead = <M>(importer: () => Promise<M>) => {
+  let here: M | undefined;
+  let request: Promise<M> | undefined;
+  let wanted = false;
+  const ask = () => (request ??= load(importer, true).then((module) => (here = module), (error: unknown) => {
+    if (!wanted) request = undefined;
+    throw error;
+  }));
+  return {
+    fetch: (): Promise<void> => ask().then(() => undefined, () => undefined),
+    read: (): M => {
+      if (here) return here;
+      wanted = true;
+      return React.use(ask());
+    }
+  };
+};

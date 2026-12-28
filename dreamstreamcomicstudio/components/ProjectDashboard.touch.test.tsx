@@ -20,7 +20,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import postcss from 'postcss';
 import { fireEvent, render, screen, within } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 import type { ComicState, Project } from '../types';
 
 vi.mock('./comicstudio/studioApi', () => ({ streamStudio: vi.fn(), fetchCaps: vi.fn(async () => null), peekCaps: vi.fn(() => null) }));
@@ -33,6 +33,7 @@ vi.mock('./modals/ProjectInfoModal', () => ({ ProjectInfoModal: () => null }));
 vi.mock('../services/supabase', async () => ({ supabase: (await import('../services/projectRows.testkit')).fakeSupabase.client }));
 
 import { ProjectDashboard } from './ProjectDashboard';
+import { startForms } from './comicstudio/start/startForms';
 
 const baseState = (): ComicState => ({
   step: 0,
@@ -188,6 +189,9 @@ const ruleFor = (root: postcss.Root, className: string): BuiltRule => {
   if (found.length !== 1) throw new Error(`Tailwind built ${found.length} rules for "${className}", expected 1`);
   return found[0];
 };
+
+// As on the page once it has settled: the start forms are here before New comic is pressed.
+beforeAll(startForms.fetch, 120_000);
 
 describe('My comics on a touch screen: every control always shown, every one a 44 px target', () => {
   it('a card never hides a control: nothing waits for hover, nothing is invisible and still takes a tap', () => {
