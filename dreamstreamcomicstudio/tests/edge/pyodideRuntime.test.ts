@@ -726,8 +726,7 @@ describe('public/_routes.json and public/_headers leave the folder to the Functi
     expect(routes.include).toContain('/*');
     for (const pathname of SAMPLE) expect(routes.exclude.filter((pattern) => matches(pattern, pathname)), pathname).toEqual([]);
     expect(routes.exclude.filter((pattern) => /pyodide/i.test(pattern))).toEqual([]);
-    // The worker itself is a hashed build file and stays static.
-    expect(routes.exclude).toContain('/assets/*');
+    // The worker itself is a hashed build file, served as every build file is (tests/edge/buildFiles.test.ts).
   });
 
   it('_headers has no rule for the folder, and no rule that reaches it sets a content type, caching or a CORS grant', () => {

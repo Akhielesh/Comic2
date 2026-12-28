@@ -40,8 +40,10 @@ describe('/assets on the main site', () => {
   });
 
   it('a file whose name says nothing about its contents keeps the asset server’s own caching', async () => {
-    const { res } = await get('/assets/logo.png', () => new Response('png', { headers: { 'content-type': 'image/png', 'cache-control': 'public, max-age=14400, must-revalidate' } }));
-    expect(res.headers.get('cache-control')).toBe('public, max-age=14400, must-revalidate');
+    for (const path of ['/assets/logo.png', '/assets/comic-sample/last-tram-page-1-1200.webp']) {
+      const { res } = await get(path, () => new Response('picture', { headers: { 'content-type': 'image/png', 'cache-control': 'public, max-age=14400, must-revalidate' } }));
+      expect(res.headers.get('cache-control'), path).toBe('public, max-age=14400, must-revalidate');
+    }
   });
 
   it('is served in place on the hosts whose pages move: an open tab there still gets its files', async () => {

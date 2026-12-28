@@ -686,8 +686,11 @@ export async function servePyodideRuntime(url: URL, next: () => Promise<Response
   });
 }
 
-/** A build file's name carries a hash of its contents (`/assets/App-B1x9k2Qe.js`), so the file never changes. */
-const HASHED_ASSET = /-[A-Za-z0-9_-]{8,}\.[a-z0-9]+(?:\.map)?$/;
+/**
+ * A build file's name carries a hash of its contents (`/assets/App-B1x9k2Qe.js`), so the file never changes. The
+ * folders under /assets hold pictures with names of their own: those keep the asset server's caching.
+ */
+const HASHED_ASSET = /^\/assets\/[^/]+-[A-Za-z0-9_-]{8}\.[a-z0-9]+(?:\.map)?$/;
 
 /**
  * `/assets/<file>`, the app's own build files. A file that exists is kept for a year (its name changes when it does).
