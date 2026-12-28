@@ -1,7 +1,8 @@
 import SwiftUI
 import UIKit
 
-/// After the last page (§ 5.7): the next story, the same one again, sharing it, and the way back to the Library.
+/// After the last page (§ 5.7): the next story, the same one again, sharing it, the way back to the Library, and under
+/// More, reporting or hiding it.
 /// Nothing on it spends.
 struct ReaderEndCard: View {
     let title: String
@@ -15,6 +16,7 @@ struct ReaderEndCard: View {
     let close: () -> Void
 
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.comicSafety) private var safety
 
     var body: some View {
         VStack(spacing: 24) {
@@ -37,6 +39,16 @@ struct ReaderEndCard: View {
                 ShareLink(item: shareURL) { label("Share", symbol: "square.and.arrow.up") }
                     .accessibilityHint("Shares a link to \(title).")
                 Button(action: close) { label("More from the Library", symbol: "books.vertical") }
+                if let safety {
+                    Menu {
+                        ComicSafetyItems(safety: safety)
+                    } label: {
+                        label("More", symbol: "ellipsis.circle")
+                    }
+                    .menuStyle(.button)
+                    .accessibilityHint(safety.canHide ? "Report or hide this comic." : "Report this comic.")
+                    .accessibilityIdentifier("reader.end.more")
+                }
             }
             .buttonStyle(.bordered)
             .controlSize(.large)

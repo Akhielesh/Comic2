@@ -1,0 +1,40 @@
+import Foundation
+import Observation
+
+/// The comics hidden on this device, for signed-in and signed-out people alike. Every window reads the same list, so a
+/// comic hidden in one leaves the others at once.
+@MainActor
+@Observable
+final class HiddenComicsStore {
+    static let shared = HiddenComicsStore()
+
+    private(set) var list: HiddenComics
+    var ids: Set<String> { list.ids }
+
+    /// Nil in a UI test, which starts with nothing hidden and leaves nothing behind.
+    @ObservationIgnored private let defaults: UserDefaults?
+    private static let key = "ComicStudio.hiddenComics"
+
+    private init() {
+        var defaults: UserDefaults? = .standard
+        #if DEBUG && targetEnvironment(simulator)
+        if DebugLaunchRoute.isUITestLaunch { defaults = nil }
+        #endif
+        self.defaults = defaults
+        list = HiddenComics(kept: defaults?.data(forKey: Self.key))
+    }
+
+    func isHidden(_ id: String) -> Bool {
+        list.entries.contains { $0.id == id }
+    }
+
+    func hide(_ comic: HiddenComics.Entry) {
+        list.hide(comic)
+        defaults?.set(list.kept, forKey: Self.key)
+    }
+
+    func show(_ id: String) {
+        list.show(id)
+        defaults?.set(list.kept, forKey: Self.key)
+    }
+}

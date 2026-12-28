@@ -260,6 +260,7 @@ struct ReaderThumbnail: View {
 /// The navigation bar's More menu.
 struct ReaderMoreMenu: View {
     let pageURL: URL
+    let safety: ComicSafety
     let openSettings: () -> Void
     let openWeb: () -> Void
 
@@ -268,6 +269,8 @@ struct ReaderMoreMenu: View {
             ShareLink(item: pageURL) { Label("Share this page", systemImage: "square.and.arrow.up") }
             Button("Reader settings", systemImage: "textformat.size", action: openSettings)
             Button("Open in browser", systemImage: "safari", action: openWeb)
+            Divider()
+            ComicSafetyItems(safety: safety)
         } label: {
             Label("More", systemImage: "ellipsis.circle")
         }

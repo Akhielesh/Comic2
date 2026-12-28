@@ -6,6 +6,7 @@ struct LibraryHero: View {
     let metrics: LibraryMetrics
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(LibraryScreen.self) private var screen
+    @Environment(PresentationStack.self) private var presentations
     @Environment(\.openLibraryComic) private var open
 
     private var place: String { "hero/" + comic.id }
@@ -24,6 +25,10 @@ struct LibraryHero: View {
         if isStacked { return isLandscape ? min(520, metrics.contentWidth) : min(220, metrics.contentWidth * 0.66) }
         if metrics.isWide { return metrics.contentWidth * (isLandscape ? 0.5 : 0.28) }
         return metrics.contentWidth * 0.4
+    }
+
+    private var actions: LibraryComicActions {
+        LibraryComicActions(comic: comic, place: place, screen: screen, open: open, presentations: presentations)
     }
 
     private var savedPage: Int? { LibraryStore.shared.reading.unfinishedPage(of: comic) }
@@ -49,7 +54,8 @@ struct LibraryHero: View {
                     .libraryZoomSource(comic, place: place)
             }
             .buttonStyle(LibraryCoverButtonStyle())
-            // About, below, says the same with words.
+            .contextMenu { actions.menu }
+            // About, below, says the same with words, and has the menu's actions.
             .accessibilityHidden(true)
             words
         }
@@ -94,7 +100,7 @@ struct LibraryHero: View {
     }
 
     private var readButton: some View {
-        Button { screen.read(comic, from: place, open: open) } label: {
+        Button { actions.read() } label: {
             LibraryPrimaryLabel(title: readTitle, systemImage: "book")
         }
         .buttonStyle(.plain)
@@ -111,6 +117,9 @@ struct LibraryHero: View {
         .buttonStyle(.plain)
         .accessibilityLabel("About \(comic.title)")
         .accessibilityHint("Shows the comic’s page.")
+        .accessibilityAction(named: "Copy link") { screen.copyLink(to: comic) }
+        .accessibilityAction(named: ComicSafetyItems.reportTitle) { actions.safety.report() }
+        .accessibilityAction(named: ComicSafetyItems.hideTitle) { actions.safety.hide() }
         .accessibilityIdentifier("library.featured.about")
     }
 }
