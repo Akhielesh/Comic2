@@ -190,7 +190,7 @@ export interface DirectorTurn {
   captured: string[];
   /** From userText or the tapped option reply (DRAW_RE / REDRAW_RE). */
   drawIntent: 'explicit' | 'redraw' | 'none';
-  /** plan_pages/revise_pages ran this turn: render_pages refuses same-turn draws unless SKIP_REVIEW_RE. */
+  /** plan_pages/revise_pages ran this turn: drawing it waits for Approve on the plan card, unless SKIP_REVIEW_RE. */
   plannedThisTurn: boolean;
   /** Current attachments + carried unassigned images (numbering continues). */
   images: RefAsset[];
@@ -588,12 +588,26 @@ export function forcedGateReason(doc: ComicDoc, turn: DirectorTurn, kind: SpendK
   if (never && kind !== 'pages') return undefined;
   if (kind === 'style') return turn.drawIntent !== 'none' || styleLooksAsk(turn.userText) ? 'policy' : 'no_intent';
   const skip = SKIP_REVIEW_RE.test(turn.userText);
-  if (kind === 'pages' && doc.planStatus === 'draft' && !skip) return 'plan_review';
+  // Pages written this turn are never drawn unseen: they wait on their card, a redraw included.
+  if (kind === 'pages' && (doc.planStatus === 'draft' || turn.plannedThisTurn) && !skip) return 'plan_review';
   if (kind === 'pages' && doc.settings.reviewFirstRender !== false && neverDrawn(doc) && !skip) return 'first_render';
   if (never) return undefined;
   if (turn.drawIntent === 'none') return 'no_intent';
   return undefined;
 }
+
+/** The one case with no plan card: "just draw it". The drawing they asked for then follows their own confirm setting. */
+const planReviewOf = (turn: DirectorTurn): { skipReview?: true } => (SKIP_REVIEW_RE.test(turn.userText) ? { skipReview: true } : {});
+
+/** A plan (or a rewrite) landed this turn. On its plan card it waits for Approve, so nothing else is started this turn. */
+const planned = (turn: DirectorTurn, outcome: Awaited<ReturnType<typeof planPages>>): void => {
+  turn.plannedThisTurn = true;
+  if (outcome.status !== 'done') return;
+  pushNextSteps(turn, (outcome.nextSteps ?? []).filter((s) => s.action?.type === 'plan_pages'));
+  if (!outcome.gate) return;
+  turn.gated = true;
+  turn.outcome = 'gated';
+};
 
 /** Handmade Books: the drawing's own offer (page 1 first, or the rest), which waits for Approve whatever the confirm setting. */
 type HandmadeDrawAction = Extract<StudioAction, { type: 'handmade_draw' }>;
@@ -628,7 +642,9 @@ async function spend(
 ): Promise<string> {
   // One approval per turn: once a spend is waiting on the user, stop starting more so a turn
   // can't slip many individually-small spends past the 'big' threshold while one is unapproved.
-  if (turn.gated) {
+  const waiting = ctx.session.doc.gate;
+  const planWaits = turn.plannedThisTurn && action.type === 'render_pages' && waiting?.status === 'open' && waiting.action.type === 'render_pages';
+  if (turn.gated || planWaits) {
     return 'Refused: a spend from this turn is already waiting for the user to approve it. Tell them the estimate and stop; continue after they approve.';
   }
   // Never beyond the approved plan: its own steps are its to run.
@@ -1574,13 +1590,12 @@ export function buildDirectorTools(ctx: StudioContext, turn?: DirectorTurn): Dir
           return 'Refused: the plan of work the user approved is running; re-planning now would change the pages it draws. Tell them it is under way (Stop pauses it). Nothing was spent.';
         }
         guardPaidText(ctx, state);
-        const outcome = await planPages(ctx, { instructions: text(args.instructions, 4000) }, { collectCard: (c) => state.cards.push(c) });
+        const outcome = await planPages(ctx, { instructions: text(args.instructions, 4000) }, { collectCard: (c) => state.cards.push(c), ...planReviewOf(state) });
         // A refused plan (budget cap, drawn pages) is not a plan: nothing for the user to review.
         if (outcome.status === 'blocked') return outcome.message;
-        state.plannedThisTurn = true;
-        pushNextSteps(state, (outcome.nextSteps ?? []).filter((s) => s.action?.type === 'plan_pages'));
+        planned(state, outcome);
         const cast = castUncastBeings(ctx);
-        return `${outcome.message}${cast} The user reviews the plan on the board before any page is drawn.`;
+        return `${outcome.message}${cast} The user reviews the plan before any page is drawn.`;
       }
     ),
 
@@ -1597,9 +1612,9 @@ export function buildDirectorTools(ctx: StudioContext, turn?: DirectorTurn): Dir
         const pages = pagesByNumbers(d, intList(args.pages));
         if (!pages.length) throw argError('Pass the page numbers to rewrite.');
         guardPaidText(ctx, state);
-        const outcome = await planPages(ctx, { instructions, pageIds: pages.map((p) => p.id) }, { collectCard: (c) => state.cards.push(c) });
+        const outcome = await planPages(ctx, { instructions, pageIds: pages.map((p) => p.id) }, { collectCard: (c) => state.cards.push(c), ...planReviewOf(state) });
         if (outcome.status === 'blocked') return outcome.message;
-        state.plannedThisTurn = true;
+        planned(state, outcome);
         return `${outcome.message}${castUncastBeings(ctx)}`;
       }
     ),
@@ -1898,9 +1913,6 @@ export function buildDirectorTools(ctx: StudioContext, turn?: DirectorTurn): Dir
         const d = doc();
         if (d.planStatus === 'none' || !d.pages.length) {
           return 'Refused: there is no page plan yet. Call plan_pages first and let the user review the plan before drawing.';
-        }
-        if (state.plannedThisTurn && !SKIP_REVIEW_RE.test(state.userText)) {
-          return "Refused: the user hasn't seen this plan yet — it is on the board now. Show it in one line and ask before drawing.";
         }
         const numbers = intList(args.pages);
         const pages = numbers.length ? pagesByNumbers(d, numbers) : [];

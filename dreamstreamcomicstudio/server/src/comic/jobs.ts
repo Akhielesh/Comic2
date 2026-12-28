@@ -126,7 +126,7 @@ import { measureAfter, measureSettled } from './style/measure.js';
 import { lookFitOptions, measurePageFit, pilotDecision, qcStyleFrom, styleCheckOn, styleSampleForCheck } from './style/pageCheck.js';
 import { driftWords, pilotFor, qcStyleOf, redrawFlagsOf, styleKeepAction, styleNoteOf } from '../../../shared/comic/style/check.js';
 import { STYLE_PASS, stylePasses } from '../../../shared/comic/style/thresholds.js';
-import { stopHeadline } from '../../../shared/comic/workPlan.js';
+import { isPlanLive, stopHeadline } from '../../../shared/comic/workPlan.js';
 import { hashString } from '../../../shared/comic/hash.js';
 // The studio's stage strip reads the same rule for "Publish your changes".
 import { publicationBehind } from '../../../shared/comic/stage.js';
@@ -1537,7 +1537,8 @@ const stampRunAt = (opts: Pick<RunActionOptions, 'runAt'>, msg: Msg): Msg =>
   typeof opts.runAt === 'number' && Number.isFinite(opts.runAt) ? { ...msg, runAt: opts.runAt } : msg;
 
 export type ActionOutcome =
-  | { status: 'done'; message: string; nextSteps?: NextStep[] }
+  /** `gate`: a page plan that is done and waits, quoted, on its own plan card (quotePlan). */
+  | { status: 'done'; message: string; nextSteps?: NextStep[]; gate?: Gate }
   | { status: 'started'; message: string; estimate: SpendEstimate }
   | { status: 'gated'; message: string; gate: Gate }
   | {
@@ -1824,8 +1825,9 @@ async function approveGate(ctx: StudioContext, gateId: string, opts: RunActionOp
   // 'declined' by startSpend), then put the card back if the spend never started —
   // so it never claims "drawing now" when a busy page / missing key / invalid-now blocked it.
   const ops: DocOp[] = [];
-  // Approving the plan review IS approving the plan.
-  if (gate.reason === 'plan_review' && doc.planStatus === 'draft' && doc.pages.length) ops.push({ op: 'plan_status', status: 'approved' });
+  // Approving the plan review IS approving the plan, and so is approving its first drawing or going over the budget for it.
+  const approvesPlan = gate.reason === 'plan_review' || (gated.type === 'render_pages' && (gate.reason === 'first_render' || gate.reason === 'budget'));
+  if (approvesPlan && doc.planStatus === 'draft' && doc.pages.length) ops.push({ op: 'plan_status', status: 'approved' });
   // The card is stamped with the quote it was approved at ("Approved · ≈ $0.42 · 6 images").
   commitGate(ctx, { ...gate, status: 'approved' }, origin, { kind: 'close', status: 'approved', by: 'user' }, { ops, label: 'Approve' });
   // Put back: the approval never ran, so its stamp goes too (it would read "Approved").
@@ -2359,6 +2361,40 @@ export async function offerDirectorDraftBook(ctx: StudioContext, assertActive: (
 }
 
 /**
+ * One plan card (docs/features/comic-studio-v4.md § One approval): a plan nobody has drawn from yet is quoted at once, on
+ * the one card that shows its pages, its price and Approve. A quote only, whatever the confirm setting: nothing here can
+ * start a spend. `gate` is set when the card is up; without it the cards say why nothing can be drawn yet (no key, a model
+ * that is down). Null: there is nothing to offer (a handmade book draws page 1 first, a plan of work carries its own
+ * approval, or something is drawn already).
+ */
+async function quotePlan(ctx: StudioContext, opts: RunActionOptions, assertActive?: () => void): Promise<{ cards: Card[]; steps: NextStep[]; gate?: Gate } | null> {
+  const prices = await priceBookFor(ctx);
+  assertActive?.();
+  const doc = ctx.session.doc;
+  if (doc.handmade || doc.planStatus !== 'draft' || !doc.pages.length || isPlanLive(doc.workPlan)) return null;
+  if (doc.pages.some((p) => hasArt(p) || isBusy(p.render))) return null;
+  // Another question is already waiting for its answer (looks, a cover, a translation): it is never pushed aside.
+  if (doc.gate?.status === 'open' && doc.gate.action.type !== 'render_pages') return null;
+  const cards: Card[] = [];
+  const steps: NextStep[] = [];
+  const decision = decideSpend(
+    ctx,
+    { type: 'render_pages', includeCover: true },
+    { ...opts, confirmed: false, budgetApproved: false, quoteBook: true, collectCard: (c) => cards.push(c), collectNextSteps: (s) => steps.push(...s) },
+    prices
+  );
+  const outcome = decision.kind === 'done' ? decision.started.outcome : null;
+  // The page breakdown stays beside the gate in the message (the comic list and older clients read it); the studio shows
+  // the two as one card.
+  if (outcome?.status === 'gated') {
+    // The card holds the only draw button. Beside it: what is free to do first (pick a look, change a page).
+    const free = nextStepsFor(ctx.session.doc, { byok: spendIsByok(ctx.keys), prices }).filter((s) => !s.action || s.action.type === 'patch');
+    return { cards: cards.map((c) => (c.type === 'breakdown' ? withPlanCounts({ ...c, view: 'plan' as const }, ctx.session.doc) : c)), steps: [...steps, ...free], gate: outcome.gate };
+  }
+  return outcome?.status === 'blocked' ? { cards, steps } : null;
+}
+
+/**
  * Handmade Books: the drawing of the book, on ONE approval card (docs/features/handmade-books.md § Draw). One
  * render_pages through decideSpend: page 1 first (`first`, the default while nothing is drawn) or every page still to
  * draw (`rest`), never the cover (the child's own drawing), sheets only for people who appear only in the words (the
@@ -2783,8 +2819,10 @@ async function startSpend(ctx: StudioContext, action: GatedSpend, opts: RunActio
   const doc = ctx.session.doc;
 
   // Proceeding: retire an open gate this spend makes moot (the same kind of spend covering everything it would draw).
+  // The plan card quotes the cover with the pages; every page started some other way answers it (the cover is offered next).
   const open = doc.gate;
-  if (open?.status === 'open' && gateMootedBy(doc, open.action, action)) {
+  const asked = open?.reason === 'plan_review' && open.action.type === 'render_pages' ? { ...open.action, includeCover: false } : open?.action;
+  if (open?.status === 'open' && asked && gateMootedBy(doc, asked, action)) {
     commitGate(ctx, { ...open, status: 'declined' }, 'job', { kind: 'close', status: 'superseded', by: 'system' });
   }
 
@@ -6356,7 +6394,10 @@ export async function planPages(
   ctx: StudioContext,
   args: { instructions?: string; pageIds?: string[]; mode?: 'verbatim'; pages?: number },
   opts: Pick<RunActionOptions, 'collectCard' | 'collectNextSteps' | 'origin' | 'runAt' | 'planStep' | 'signal'> & {
-    draft?: { assertActive(): void; writerSource?: string; signal?: AbortSignal; written?(plan: { title?: string }): void };
+    /** `landed`: the pages are on the comic, its price card is not up yet (an untitled comic takes its title here). */
+    draft?: { assertActive(): void; writerSource?: string; signal?: AbortSignal; written?(plan: { title?: string }): void; landed?(): void };
+    /** The person said to skip the review ("just draw it"): no plan card, the drawing they asked for follows their confirm setting. */
+    skipReview?: boolean;
   } = {}
 ): Promise<ActionOutcome> {
   const signal = opts.draft?.signal ?? opts.signal ?? ctx.session.abort.signal;
@@ -6393,10 +6434,11 @@ export async function planPages(
   void priceBookFor(ctx);
 
   if (!pageIds && !instructions && before.pages.length && before.planStatus !== 'none' && knownPlanHash(ctx.session) === planInputHashOf(before)) {
-    const steps = nextStepsFor(before, { byok, prices: await priceBookWithin(ctx) });
+    const offer = opts.planStep || opts.skipReview ? null : await quotePlan(ctx, runOpts);
+    const steps = offer ? offer.steps : nextStepsFor(before, { byok, prices: await priceBookWithin(ctx) });
     const text = `Nothing changed since the plan was written, so here it is again — ${plural(before.pages.length, 'page')}, no writer call (${costOf(ctx).governed ? 'free' : '$0'}).`;
-    deliver(ctx, runOpts, text, [withPlanCounts(breakdownCardFor(before, { view: 'plan' }), before)], steps);
-    return { status: 'done', message: `${planHeadline(before)} (unchanged inputs — returned the existing plan, $0)`, nextSteps: steps };
+    deliver(ctx, runOpts, text, offer?.gate ? offer.cards : [withPlanCounts(breakdownCardFor(before, { view: 'plan' }), before), ...(offer?.cards ?? [])], steps);
+    return { status: 'done', message: `${planHeadline(before)} (unchanged inputs — returned the existing plan, $0)${planCardNote(offer?.gate)}`, nextSteps: steps, ...(offer?.gate ? { gate: offer.gate } : {}) };
   }
 
   // The budget cap governs the writer like it governs image clicks (a click is the confirmation,
@@ -6494,6 +6536,12 @@ export async function planPages(
   }
 
   opts.draft?.written?.(result);
+  // Rewriting undrawn pages of an approved plan keeps the approval only while they cost no more to draw than before.
+  const approvedIds = revising && !rewroteAll && ctx.session.doc.planStatus === 'approved' ? pageIds!.filter((id) => { const p = findPage(ctx.session.doc, id); return !!p && !hasArt(p); }) : [];
+  const undrawn: SpendAction = { type: 'render_pages', pageIds: approvedIds };
+  const drawPrices = approvedIds.length ? await priceBookWithin(ctx) : undefined;
+  const drawUsd = () => (approvedIds.length ? estimateSpendAction(ctx.session.doc, undrawn, spendActionIsByok(ctx.session.doc, undrawn, ctx.keys), drawPrices).usd : 0);
+  const approvedUsd = drawUsd();
   const doc = ctx.session.doc;
   const changed = storyChanges(read, doc);
   const inputsHeld = planInputHashOf(read) === planInputHashOf(doc);
@@ -6555,6 +6603,11 @@ export async function planPages(
   // R5: remember what the writer read (server-only op; a reload keeps it, so an unchanged re-plan stays free). A story
   // changed meanwhile keeps the stamp of the one that was read: planning again then writes, it is never "unchanged".
   commitAs(ctx, [{ op: 'plan_input_hash', hash: planInputHashOf(inputsHeld ? ctx.session.doc : read) }], 'job');
+  opts.draft?.landed?.();
+  const dearer = drawUsd() > approvedUsd + 0.005;
+  if (dearer) commitAs(ctx, [{ op: 'plan_status', status: 'draft' }], 'job');
+  // One approval: a plan nobody has drawn from is quoted now, and its card is the plan, the price and Approve in one.
+  const offer = opts.planStep || opts.skipReview ? null : await quotePlan(ctx, runOpts, opts.draft?.assertActive);
   const after = ctx.session.doc;
   const headline = planHeadline(after, revising && !rewroteAll ? pageIds : undefined);
   // Counts stamped at creation (settled cards): a passed plan card reads "Page plan · 12 pages · 38 panels".
@@ -6568,24 +6621,30 @@ export async function planPages(
   const sourceNote = abbreviatedSource ? ' Your full source is saved. For this draft the writer used the beginning and end of the script and omitted part of the middle.' : '';
   // In this person's voice (simple-creation.md § Studio lines; the voices off: the original wording).
   const planSeed = card.id;
+  const priced = offer?.gate;
+  const priceLine = () => sayLine(ctx, after, priced!.reason === 'budget' ? 'gate_budget' : 'plan_next_price', { what: describeSpend(after, priced!.action as GatedSpend).what, price: costOf(ctx).approx(priced!.estimateUsd) }, planSeed);
   const planReview = opts.draft
-    ? `${sayLine(ctx, after, 'plan_next_draft', {}, planSeed)}${sourceNote}`
-    : sayLine(ctx, after, opts.planStep ? 'plan_next_step' : 'plan_next', {}, planSeed);
+    ? `${sayLine(ctx, after, 'plan_next_draft', {}, planSeed)}${priced?.reason === 'budget' ? ` ${priceLine()}` : ''}${sourceNote}`
+    : priced ? priceLine() : sayLine(ctx, after, opts.planStep ? 'plan_next_step' : 'plan_next', {}, planSeed);
   const planReady = sayLine(ctx, after, 'plan_ready', { pages: plural(after.pages.length, 'page'), cast: result.newCast.length ? `, plus ${plural(result.newCast.length, 'new character')}` : '' }, planSeed);
   // The story moved on while it was written: the edits are kept, and a fresh plan is one priced tap away.
   const behind = !revising || rewroteAll ? changed : [];
   const changedNote = behind.length ? ` ${storyChangedLine(behind)}` : '';
   const text = revising && !rewroteAll
-    ? `Rewrote ${plural(result.pages.length, 'page')}.${fitNote}${drawnNote}${castNote}`
+    ? `Rewrote ${plural(result.pages.length, 'page')}.${dearer ? ` ${result.pages.length === 1 ? 'It costs' : 'They cost'} more to draw now, so the plan waits for your OK again.` : ''}${priced ? ` ${priceLine()}` : ''}${fitNote}${drawnNote}${castNote}`
     : `${planReady} ${planReview}${fitNote}${drawnNote}${castNote}${changedNote}`;
   const prices = await priceBookWithin(ctx);
   const update: NextStep[] = behind.length ? [{ label: 'Update the plan', action: { type: 'plan_pages' }, usd: planPagesUsd(after, byok, prices) }] : [];
-  const steps = [...update, ...(opts.draft || opts.planStep ? [] : nextStepsFor(after, { byok, prices }))].slice(0, MAX_NEXT_STEPS);
-  opts.draft?.assertActive();
-  deliver(ctx, runOpts, text, [card], steps);
+  const steps = [...update, ...(offer ? offer.steps : opts.draft || opts.planStep ? [] : nextStepsFor(after, { byok, prices }))].slice(0, MAX_NEXT_STEPS);
+  if (!priced) opts.draft?.assertActive();
+  deliver(ctx, runOpts, text, priced ? offer!.cards : [card, ...(offer?.cards ?? [])], steps);
   const told = behind.length ? ` The user changed ${wordsList(behind)} while it was written; their edits are saved but not in this plan. Say so and offer to update the plan.` : '';
-  return { status: 'done', message: `${headline}${castNote}${fitNotes.length ? ` Plan-fit notes (tell the user): ${fitNotes.join(' ')}` : ''}${told}`, nextSteps: steps };
+  return { status: 'done', message: `${headline}${castNote}${fitNotes.length ? ` Plan-fit notes (tell the user): ${fitNotes.join(' ')}` : ''}${told}${planCardNote(priced)}`, nextSteps: steps, ...(priced ? { gate: priced } : {}) };
 }
+
+/** What the Director is told when its plan is up on the plan card. */
+const planCardNote = (gate: Gate | undefined): string =>
+  gate ? ' The plan card is in your reply: its pages, the price and one Approve. Say the plan in one line and stop; never call render_pages for it, nothing is drawn until the user approves.' : '';
 
 /** "Planned 6 pages: 1. Maya arrives (4 panels) · 2. …" — the tool result the director reads. */
 export const planHeadline = (doc: ComicDoc, onlyIds?: string[]): string => {

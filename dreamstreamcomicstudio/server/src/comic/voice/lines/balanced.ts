@@ -49,6 +49,11 @@ export const BALANCED_LINES: LinePool = {
 
   plan_ready: ["Here's the plan: {pages}{cast}.", 'The plan is ready: {pages}{cast}.', 'Planned: {pages}{cast}.'],
   plan_next: ['Read it here — edit anything, then draw the pages.', 'Look it over here; change anything, then draw.', 'Have a read — tweak any page, then draw it.'],
+  plan_next_price: [
+    'Drawing it is {price}: {what}. Approve it, or tell me what to change.',
+    'To draw it: {what}, {price}. Approve when it looks right, or tell me what to change.',
+    '{price} draws it: {what}. Approve, or change anything first.'
+  ],
   plan_next_draft: [
     'I’ve chosen the look, cast and page layouts. Review the drawing estimate to start the illustrations.',
     'The look, cast and layouts are chosen. Check the drawing estimate to start the illustrations.',

@@ -18,6 +18,7 @@ export const SIMPLE_LINES: LinePool = {
 
   plan_ready: ['The plan: {pages}{cast}.', 'Planned: {pages}{cast}.'],
   plan_next: ['Read it, change anything, then draw.', 'Look it over, then draw the pages.'],
+  plan_next_price: ['Drawing it is {price}: {what}. Approve, or tell me what to change.', 'To draw it: {what}, {price}. Approve, or change something first.'],
   plan_next_draft: ['I chose the look, cast and layouts. Check the drawing estimate to start.', 'Look, cast and layouts are picked. Review the estimate to start drawing.'],
   plan_next_step: ['Read it here; the plan moves on to the next step.', 'It’s here to read. The plan carries on.'],
   style_locked: ['Locked “{name}”. Every page follows it now.', '“{name}” is locked in for every page.'],

@@ -227,10 +227,13 @@ export async function runDirectorDraft(ctx: StudioContext, idea: string, screenN
   // The writer stops on Stop (the session) and on the draft's deadline (the turn): a queued writer call leaves the
   // text queue at once instead of waiting for a slot it no longer needs.
   const writerSignal = AbortSignal.any([ctx.signal, signal]);
-  const assertActive = () => {
+  const assertRunning = () => {
     if (signal.aborted || ctx.signal.aborted || session.doc.directorDraft?.status !== 'planning') {
       throw new StudioError('CANCELLED', 'AI-led drafting stopped.', { status: 409 });
     }
+  };
+  const assertActive = () => {
+    assertRunning();
     if (session.doc.gate?.status === 'open') {
       throw new StudioError('CONFLICT', 'Review the existing approval before starting a draft.', { status: 409 });
     }
@@ -380,26 +383,27 @@ export async function runDirectorDraft(ctx: StudioContext, idea: string, screenN
       writerTitle = typeof plan.title === 'string' ? plan.title.trim().slice(0, 100) : '';
     }
     : undefined;
-  const result = await planPages(ctx, { instructions }, { origin: 'director', draft: { assertActive, writerSource, signal: writerSignal, ...(written ? { written } : {}) } });
+  // An untitled comic takes the title the writer gave its plan (the creator's own title always stays). The plan's input
+  // fingerprint is restamped so an unchanged re-plan stays free (the writer chose this title itself); a plan whose
+  // story moved on while it was written keeps its stamp, so planning again writes.
+  const landed = () => {
+    if (!writerTitle || !untitled(session.doc.brief.title)) return;
+    const current = session.doc.planInputHash === planInputHashOf(session.doc);
+    session.commit([{ op: 'brief', patch: { title: writerTitle } }], { origin: 'director', label: 'Name the comic' });
+    if (current) session.commit([{ op: 'plan_input_hash', hash: planInputHashOf(session.doc) }], { origin: 'job' });
+  };
+  // The plan comes back on its one card: the pages, the price of drawing them and Approve (jobs.ts quotePlan), quoted on
+  // the pages as they are when the prices are in, so an edit made meanwhile is in the quote.
+  const result = await planPages(ctx, { instructions }, { origin: 'director', draft: { assertActive, writerSource, signal: writerSignal, landed, ...(written ? { written } : {}) } });
   // Not enough credit to plan (credit-safety.md §2): the "Not enough credit" card is already in the chat and nothing
   // was written or charged. The draft stops there, with the idea kept, so it can start again after a top-up.
   if (result.status === 'blocked' && result.code === 'BILLING_DENIED' && session.doc.directorDraft?.status === 'planning') {
     session.commit([{ op: 'director_draft', draft: { idea, status: 'interrupted', ...(opts.fromChat ? { fromChat: true as const } : {}) } }], { origin: 'job' });
     return {};
   }
-  assertActive();
+  assertRunning();
   if (result.status !== 'done') throw new StudioError(result.status === 'blocked' && result.code ? result.code : 'CONFLICT', result.message);
   const page = [...session.doc.pages].sort((a, b) => a.n - b.n)[0];
   if (!page) throw new StudioError('PROVIDER_ERROR', 'The writer returned no pages. Your idea was saved.');
-  // An untitled comic takes the title the writer gave its plan (the creator's own title always stays). The plan's input
-  // fingerprint is restamped so an unchanged re-plan stays free (the writer chose this title itself); a plan whose
-  // story moved on while it was written keeps its stamp, so planning again writes.
-  if (writerTitle && untitled(session.doc.brief.title)) {
-    const current = session.doc.planInputHash === planInputHashOf(session.doc);
-    session.commit([{ op: 'brief', patch: { title: writerTitle } }], { origin: 'director', label: 'Name the comic' });
-    if (current) session.commit([{ op: 'plan_input_hash', hash: planInputHashOf(session.doc) }], { origin: 'job' });
-  }
-  // Priced on the pages as they are when the prices are in, so an edit made meanwhile is in the quote.
-  await offerDirectorDraftBook(ctx, assertActive);
   return { pageId: page.id };
 }

@@ -64,7 +64,7 @@
           }
         }
       ],
-      "expect": { "replyIncludes": "Here's the plan — 1 page, 3 panels", "cards": ["breakdown"], "imageCalls": 0, "newSpendUsd": 0 }
+      "expect": { "replyIncludes": "Here's the plan — 1 page, 3 panels", "cards": ["breakdown", "gate"], "imageCalls": 0, "newSpendUsd": 0 }
     },
     {
       "action": { "type": "render_pages" },
