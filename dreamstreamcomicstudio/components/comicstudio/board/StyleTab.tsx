@@ -4,7 +4,7 @@
 //     (style/LookView.tsx), with the person's own drawings or reference pictures under it;
 //   • Choose a look: the looks (style/LookGallery.tsx), the boards drawn from this story above them, and one priced
 //     tap to have some drawn below them;
-//   • Lettering: the comic's balloon and caption look (free, undoable).
+//   • Lettering: the comic's balloon and caption look, on one of its own pages (style/LetteringView.tsx; free, undoable).
 //
 // Picking a look with pages already drawn asks once and says what changes (style/SwitchLook.tsx); nothing here redraws a
 // page. Boards keep the content check's veil, ≤ 480 px copies, calm failures and their versions; prices print through
@@ -16,7 +16,6 @@ import type { ComicDoc, StyleOption } from '../../../shared/comic/doc';
 import type { StylePreset } from '../../../shared/comic/stylePresets';
 import { capFor } from '../../../shared/comic/refs';
 import { effectiveRating, safetyStatusOf, type ContentRating } from '../../../shared/comic/safety';
-import type { LetteringPresetId } from '../../../shared/comic/lettering/style';
 import { IN_ART_LETTERING_NOTE } from '../../../shared/comic/pro/types';
 import type { StudioController } from '../types';
 import { cn } from '../../../lib/utils';
@@ -24,13 +23,12 @@ import { Button } from '../../ds/Button';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../../ds/Tabs';
 import { HAIRLINE, INK, MUTED, OVERLINE, RADIUS_CONTROL, RADIUS_PANEL, SECTION_TITLE, Z } from '../../chat/studioDesign';
 import { SelectPop } from '../../studio/kit/streamMotion';
-import { LETTERING_STYLE_UNDO, PresetGallery } from '../lettering/PresetGallery';
-import { presetOps as letteringPresetOps } from '../lettering/styleOps';
 import { RefStrip } from '../refs/RefStrip';
 import { RefsDrawer } from '../refs/RefsDrawer';
 import { styleSamplesOn } from '../../../shared/comic/capabilities';
 import { STYLE_OWNER } from '../style/drawingsModel';
-import { LookGallery } from '../style/LookGallery';
+import { LetteringView } from '../style/LetteringView';
+import { LookGallery, LookStarters } from '../style/LookGallery';
 import { LookView } from '../style/LookView';
 import { SwitchLook, switchWords } from '../style/SwitchLook';
 import { YourDrawingsTile } from '../style/YourDrawingsTile';
@@ -160,11 +158,14 @@ export const StyleTab: React.FC<{ studio: StudioController; doc: ComicDoc }> = (
   // The boards and the writer call that proposes their directions: the server's estimate for this action.
   const explorePrice = quoteStyleOptions(doc, STYLE_DIRECTIONS, byok, false, prices);
   const refs = style.refs?.length ?? 0;
-  const letterPreset = (doc.letterStyle?.presetId ?? 'classic') as LetteringPresetId;
   const chosenOption = (o: StyleOption) => !!style.board?.path && style.board.path === o.render.asset?.path;
 
   // With art already drawn (or a board locked) the switch is asked about once; otherwise it applies at once, with Undo.
-  const choose = (to: Asking) => (switchWords(doc) ? setAsking(to) : to.apply());
+  const choose = (to: Asking) => {
+    if (!switchWords(doc)) return to.apply();
+    setSection('looks'); // where the question is asked
+    return setAsking(to);
+  };
   const choosePreset = (p: StylePreset) =>
     choose({
       id: p.id,
@@ -193,10 +194,10 @@ export const StyleTab: React.FC<{ studio: StudioController; doc: ComicDoc }> = (
 
   const boards = style.options.length > 0 && (
     <section aria-labelledby="style-options-title">
-      <h3 id="style-options-title" className={cn('mb-3', SECTION_TITLE)}>
+      <h3 id="style-options-title" className={cn(SECTION_TITLE, 'mb-3')}>
         Drawn from your story
       </h3>
-      <ul className="m-0 grid list-none grid-cols-2 gap-3 p-0 [@container(min-width:46rem)]:grid-cols-3 [@container(min-width:46rem)]:gap-4">
+      <ul className="m-0 grid list-none grid-cols-1 gap-3 p-0 [@container(min-width:40rem)]:grid-cols-3 [@container(min-width:46rem)]:gap-4">
         {style.options.map((o) => (
           <li key={o.id} className="min-w-0">
             <OptionCard studio={studio} doc={doc} option={o} chosen={chosenOption(o)} byok={byok} cost={cost} rating={rating} onPick={chooseOption} />
@@ -247,12 +248,7 @@ export const StyleTab: React.FC<{ studio: StudioController; doc: ComicDoc }> = (
       <TabsContent value="look" className="space-y-5">
         {drawings && samplesOn && mine}
         {empty ? (
-          <EmptyHint icon={<EmptyIllustration variant="style" />} title="No look yet" className="py-10">
-            <p>Choose one to start from. You can change anything about it.</p>
-            <Button className="mt-3" onClick={() => go('looks')}>
-              Choose a look
-            </Button>
-          </EmptyHint>
+          <LookStarters doc={doc} onPick={choosePreset} onAll={() => go('looks')} />
         ) : (
           <LookView studio={studio} doc={doc} edit={sw.edit} onChoose={() => go('looks')} foot={drawings && samplesOn ? undefined : mine} />
         )}
@@ -278,20 +274,19 @@ export const StyleTab: React.FC<{ studio: StudioController; doc: ComicDoc }> = (
       </TabsContent>
 
       <TabsContent value="lettering">
-        <section aria-labelledby="style-lettering-title">
-          <h3 id="style-lettering-title" className={cn('mb-3', SECTION_TITLE)}>
-            Lettering style
-          </h3>
-          {/* Lettered into the art: a style would change nothing, so say so instead of offering one. A run of picks
-              (arrowing through the grid) is one undo entry (PresetGallery's LETTERING_STYLE_UNDO). */}
-          {doc.format.lettering === 'overlay' ? (
-            <PresetGallery value={letterPreset} lang={doc.format.language} onChange={(id) => void studio.patch(letteringPresetOps(id), LETTERING_STYLE_UNDO)} />
-          ) : (
+        {/* Lettered into the art: a style would change nothing, so say so instead of offering one. */}
+        {doc.format.lettering === 'overlay' ? (
+          <LetteringView studio={studio} doc={doc} />
+        ) : (
+          <section aria-labelledby="style-lettering-title">
+            <h3 id="style-lettering-title" className={cn(SECTION_TITLE, 'mb-3')}>
+              Lettering style
+            </h3>
             <div role="note" className={`${RADIUS_CONTROL} bg-[var(--ds-well)] px-3 py-2 text-[12.5px] leading-snug ${INK}`}>
               {IN_ART_LETTERING_NOTE}
             </div>
-          )}
-        </section>
+          </section>
+        )}
       </TabsContent>
       {samplesOn && <RefsDrawer studio={studio} owner={STYLE_OWNER} open={drawer} onClose={() => setDrawer(false)} />}
       {sw.toasts}

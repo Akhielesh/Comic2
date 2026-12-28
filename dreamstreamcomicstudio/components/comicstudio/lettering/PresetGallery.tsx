@@ -254,6 +254,8 @@ export interface PresetGalleryProps {
   disabled?: boolean;
   /** VIS-5: letter this page (its own lines and balloons over its art) instead of the built-in sample. */
   sample?: LetteringSample;
+  /** With `sample`: each tile takes the page's own shape, so the page fills it (a wide place; the panels keep 4:3). */
+  wholePage?: boolean;
   /** VIS-5: press and hold, hover or Space shows a style (no op); null when let go. */
   onPreview?(id: LetteringPresetId | null): void;
   /** Only these styles (the big-picture Words tab's four cards); the comic's own style stays first when not among them. */
@@ -365,7 +367,7 @@ function usePreviewGestures(ids: readonly LetteringPresetId[], onPreview: ((id: 
   };
 }
 
-export const PresetGallery: React.FC<PresetGalleryProps> = ({ value, onChange, variant = 'grid', lang = 'en', pro, disabled = false, sample, onPreview, only }) => {
+export const PresetGallery: React.FC<PresetGalleryProps> = ({ value, onChange, variant = 'grid', lang = 'en', pro, disabled = false, sample, wholePage = false, onPreview, only }) => {
   const writable = proFieldsWritable();
   const withPro = !!pro && writable;
   const allPro = useMemo(() => proLooks(), []);
@@ -446,7 +448,7 @@ export const PresetGallery: React.FC<PresetGalleryProps> = ({ value, onChange, v
     ...(rtl ? { checkSide: 'left' as const } : {}),
     disabled,
     art: sample ? (
-      <SampleArt sample={sample} id={id} measure={measure} className="p-1" />
+      <SampleArt sample={sample} id={id} measure={measure} className={wholePage ? undefined : 'p-1'} />
     ) : (
       <span className="block h-full w-full bg-[var(--ds-reader-paper-back)] p-1.5">
         <PlansPreview plans={plans.get(id) || []} fill />
@@ -456,7 +458,7 @@ export const PresetGallery: React.FC<PresetGalleryProps> = ({ value, onChange, v
   return (
     // Columns follow the CONTAINER, not the window (a 320 px side sheet on a landscape phone, a wide aside or tab).
     <div ref={sizeRef} className="min-w-0" {...preview}>
-      <PresetGrid<LetteringPresetId> label="Lettering style" options={options} value={value} onChange={pick} columns={presetColumns(size.width)} aspect="4 / 3" />
+      <PresetGrid<LetteringPresetId> label="Lettering style" options={options} value={value} onChange={pick} columns={presetColumns(size.width)} aspect={wholePage && sample ? String(sample.aspect) : '4 / 3'} />
     </div>
   );
 };

@@ -82,7 +82,7 @@ describe('StylePanel — library tiles', () => {
   it('every look is offered, the drawn ones first; with nothing drawn yet one tap applies it', () => {
     const doc = makeSampleDoc({ pages: [] });
     doc.style = { ...doc.style, status: 'drafted', board: undefined };
-    doc.cover = undefined as never;
+    doc.cover = { ...doc.cover, render: { status: 'none', history: [] } };
     const patch = vi.fn();
     render(<StylePanel doc={doc} patch={patch} act={vi.fn()} onDescribeOwn={vi.fn()} onDone={vi.fn()} />);
     const radios = within(screen.getByRole('radiogroup', { name: 'Style presets' })).getAllByRole('radio');

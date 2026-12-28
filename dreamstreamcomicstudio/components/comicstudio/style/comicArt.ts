@@ -2,7 +2,7 @@
 // the content check withholds or that is over the comic's rating is left out here (the Pages tab says so and offers what
 // to do); everything else is the person's own drawn art, current or out of date.
 
-import type { AssetRef, ComicDoc } from '../../../shared/comic/doc';
+import type { AssetRef, ComicDoc, Page } from '../../../shared/comic/doc';
 import { canServeToOwner, safetyStatusOf, type ContentRating } from '../../../shared/comic/safety';
 
 export interface ComicPicture {
@@ -72,4 +72,11 @@ export const drawnWords = (doc: ComicDoc): string => {
   if (cover && pages) return `the cover and ${plural(pages, 'page')}`;
   if (cover) return 'the cover';
   return pages ? plural(pages, 'page') : '';
+};
+
+/** The drawn page that shows lettering best: the one with the most kinds of line on it, the earliest of equals. */
+export const letteringPageOf = (doc: ComicDoc, rating: ContentRating): Page | undefined => {
+  const shown = new Set(comicPictures(doc, rating).map((p) => p.pageId));
+  const kinds = (p: Page) => new Set(p.panels.flatMap((panel) => panel.lines.filter((l) => l.text.trim()).map((l) => l.kind))).size;
+  return doc.pages.filter((p) => shown.has(p.id) && kinds(p) > 0).reduce<Page | undefined>((best, p) => (!best || kinds(p) > kinds(best) ? p : best), undefined);
 };

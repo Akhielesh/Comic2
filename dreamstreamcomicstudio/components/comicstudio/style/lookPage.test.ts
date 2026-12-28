@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import type { AssetRef, ComicDoc } from '../../../shared/comic/doc';
 import { makeSampleDoc } from '../board/__fixtures__/sampleDoc';
 import { colourName, mainColours, newColours } from './colours';
-import { bestPictures, comicPictures, drawnWords } from './comicArt';
+import { bestPictures, comicPictures, drawnWords, letteringPageOf } from './comicArt';
 import { mosaicLayout } from './mosaic';
 import { switchWords } from './SwitchLook';
 
@@ -87,6 +87,18 @@ describe('the comic’s own pictures', () => {
     expect(best[1].label).toBe('Page 4');
     expect(Number(best[5].label.slice(5))).toBeGreaterThan(16);
     expect(bestPictures(doc, all.slice(0, 4), 6)).toHaveLength(4);
+  });
+
+  it('lettering is shown on the drawn page with the most kinds of line, never on one that is not drawn', () => {
+    const doc = makeSampleDoc((d) => {
+      const [first, second, third] = d.pages;
+      // Page 1 is drawn with one kind only, page 5 with all of them; page 2 has all of them and is not drawn.
+      first.panels = first.panels.slice(0, 1);
+      expect(second.render.status).toBe('none');
+      expect(third.render.status).toBe('queued');
+    });
+    expect(letteringPageOf(doc, 'PG-13')?.id).toBe('pg_5');
+    expect(letteringPageOf(makeSampleDoc((d) => d.pages.forEach((p) => (p.render = { status: 'none', history: [] }))), 'PG-13')).toBeUndefined();
   });
 
   it('says what is drawn and what a new look does to it, and nothing when there is nothing', () => {

@@ -507,6 +507,23 @@ describe('StyleTab', () => {
     expect(screen.getByRole('button', { name: 'Heroic is your style' })).toBeDisabled();
   });
 
+  it('a comic with no look yet is offered the drawn looks, and one tap starts from one', () => {
+    const doc = makeSampleDoc((d) => {
+      d.pages = [];
+      d.style = { status: 'empty', refs: [], options: [] };
+    });
+    const studio = makeStudio(doc);
+    render(<StyleTab studio={studio} doc={doc} />);
+    fireEvent.click(screen.getByRole('tab', { name: 'Your look' }));
+    const starters = screen.getByRole('region', { name: 'No look yet' });
+    const tiles = within(starters).getAllByRole('listitem');
+    expect(tiles).toHaveLength(6);
+    for (const tile of tiles) expect(tile.querySelector('img')).not.toBeNull();
+    fireEvent.click(within(starters).getByRole('button', { name: /^Noir ink/ }));
+    expect(studio.patch).toHaveBeenCalledWith(presetOps(doc, getStylePreset('noir-ink')!), { label: 'look: Noir ink' });
+    expect(within(starters).getByRole('button', { name: /^See all \d+ looks$/ })).toBeInTheDocument();
+  });
+
   it('explores new directions with an honest price', () => {
     const doc = makeSampleDoc((d) => (d.style.options = []));
     const studio = dollarStudio(doc);

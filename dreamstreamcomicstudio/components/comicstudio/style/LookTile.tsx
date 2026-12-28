@@ -62,14 +62,14 @@ export const LookTile: React.FC<LookTileProps> = ({ preset, current, locked, rea
           <LookArt presetId={preset.id} size="card" alt="" sizes={sizes} className="absolute inset-0" />
           <span
             aria-hidden
-            className="absolute inset-x-2 bottom-2 hidden translate-y-1 rounded-[var(--ds-radius-control)] bg-[var(--ds-surface-strong)] p-2 opacity-0 transition-[opacity,transform] duration-[var(--ds-motion-medium)] can-hover:block can-hover:group-hover:translate-y-0 can-hover:group-hover:opacity-100 can-hover:group-focus-visible:translate-y-0 can-hover:group-focus-visible:opacity-100 motion-reduce:transition-none"
+            className={cn(asking && 'invisible', 'absolute inset-x-2 bottom-2 hidden translate-y-1 rounded-[var(--ds-radius-control)] bg-[var(--ds-surface-strong)] p-2 opacity-0 transition-[opacity,transform] duration-[var(--ds-motion-medium)] can-hover:block can-hover:group-hover:translate-y-0 can-hover:group-hover:opacity-100 can-hover:group-focus-visible:translate-y-0 can-hover:group-focus-visible:opacity-100 motion-reduce:transition-none')}
           >
             <ColourFields palette={preset.palette} className="h-5 rounded-[var(--ds-radius-chip)]" />
             <span className={cn('mt-1.5 block text-[11.5px] leading-4', INK)}>{best}</span>
           </span>
         </span>
       ) : (
-        <ColourFields palette={preset.palette} className={cn('shrink-0', compact ? 'h-14' : 'h-20')} />
+        <ColourFields palette={preset.palette} className={cn('shrink-0 border-b border-[var(--ds-hairline)]', compact ? 'h-14' : 'h-20')} />
       )}
       {art && <ColourFields palette={preset.palette} className="h-2 shrink-0 can-hover:hidden" />}
       {(current || asking) && (
@@ -79,7 +79,7 @@ export const LookTile: React.FC<LookTileProps> = ({ preset, current, locked, rea
         </span>
       )}
       <span className={cn('flex min-w-0 flex-1 flex-col', compact ? 'px-2.5 py-2' : 'px-3 pb-3 pt-2.5')}>
-        <span className={cn('block font-semibold [overflow-wrap:anywhere]', INK, art ? (compact ? 'text-[13px] leading-snug' : 'text-[15px] leading-snug') : cn(FONT_DISPLAY, 'tracking-tight leading-tight', compact ? 'text-[15px]' : 'text-[18px]'))}>
+        <span className={cn('block font-semibold [overflow-wrap:anywhere]', INK, art ? (compact ? 'text-[13px] leading-snug' : 'text-[15px] leading-snug') : cn(FONT_DISPLAY, compact ? 'text-[15px]' : 'text-[18px]', 'leading-tight tracking-tight'))}>
           {preset.name}
         </span>
         <span className={cn('mt-0.5 block leading-snug', MUTED, compact ? 'text-[11.5px]' : 'text-[12.5px]')}>{art ? preset.tagline : preset.linework}</span>

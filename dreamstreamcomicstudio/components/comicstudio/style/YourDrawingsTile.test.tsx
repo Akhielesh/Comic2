@@ -215,7 +215,7 @@ describe('YourDrawingsTile', () => {
     ['a desktop at 1440', 1440, 900],
     ['a phone on its side at 852×393', 852, 393]
   ])('%s', (_name, w, h) => {
-    it('full width and shrinkable, the strip scrolls sideways, 44 px targets, beside the controls on a tablet or sideways, never clamped as a hero', () => {
+    it('full width and shrinkable, the strip scrolls sideways, 44 px targets, its controls under it and what was learned beside where there is room, never clamped as a hero', () => {
       Object.defineProperty(window, 'innerWidth', { configurable: true, value: w });
       Object.defineProperty(window, 'innerHeight', { configurable: true, value: h });
       const { container } = render(<YourDrawingsTile studio={studioFor(comic({ refs: THREE, lead: 'samples' }))} variant="hero" />);
@@ -224,9 +224,9 @@ describe('YourDrawingsTile', () => {
       expect(section.className).not.toContain('max-w-');
       const strip = screen.getByRole('list', { name: 'Your drawings in Style' });
       for (const c of ['overflow-x-auto', 'snap-x', 'min-w-0']) expect(strip.className).toContain(c);
-      const grid = strip.parentElement!;
-      expect(grid.className).toContain('md:grid-cols-[minmax(0,1fr)_minmax(0,16rem)]');
-      expect(grid.className).toContain('compact-h:grid-cols-[minmax(0,1fr)_auto]');
+      const band = strip.parentElement!.parentElement!;
+      expect(band.className).toContain('[@container(min-width:56rem)]:grid-cols-2');
+      expect(strip.nextElementSibling).toContainElement(screen.getByRole('button', { name: 'Add drawings' }));
       for (const b of within(strip).getAllByRole('button')) {
         expect(b.className).toContain('h-11');
         expect(b.className).toContain('w-11');

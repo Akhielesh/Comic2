@@ -48,6 +48,33 @@ const ART_GRID = 'grid grid-cols-2 gap-3 [@container(min-width:46rem)]:grid-cols
 const SWATCH_GRID = 'grid grid-cols-2 gap-3 [@container(min-width:34rem)]:grid-cols-3 [@container(min-width:46rem)]:gap-4 [@container(min-width:62rem)]:grid-cols-6';
 const ART_SIZES = '(min-width: 1500px) 280px, (min-width: 900px) 380px, 46vw';
 
+/** A comic with no look yet: the drawn looks, best fit first, and the way to all of them. */
+export const LookStarters: React.FC<{ doc: ComicDoc; onPick(preset: StylePreset): void; onAll(): void }> = ({ doc, onPick, onAll }) => {
+  const looks = useMemo(() => looksFor(doc).filter((p) => hasLookArt(p.id)).slice(0, 6), [doc]);
+  return (
+    <section aria-labelledby="look-starters" className="min-w-0 [container-type:inline-size]" data-testid="look-starters">
+      <div className="mb-3 flex min-w-0 flex-wrap items-end justify-between gap-x-4 gap-y-2">
+        <div className="min-w-0">
+          <h3 id="look-starters" className={SECTION_TITLE}>
+            No look yet
+          </h3>
+          <p className={cn('m-0 mt-0.5 text-[13px] leading-snug', MUTED)}>Choose one to start from. You can change anything about it.</p>
+        </div>
+        <Button variant="outline" onClick={onAll}>
+          See all {STYLE_PRESETS.length} looks
+        </Button>
+      </div>
+      <ul className={cn('m-0 list-none p-0', ART_GRID)}>
+        {looks.map((p) => (
+          <li key={p.id} className="min-w-0">
+            <LookTile preset={p} current={false} reasons={fitReasons(p, doc)} onPick={() => onPick(p)} sizes={ART_SIZES} />
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+};
+
 export const LookGallery: React.FC<LookGalleryProps> = ({ doc, onPick, asking, lead, tail }) => {
   const [colour, setColour] = useState<Colour>('all');
   const [medium, setMedium] = useState<Medium>('all');

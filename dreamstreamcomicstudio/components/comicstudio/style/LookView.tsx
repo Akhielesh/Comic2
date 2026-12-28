@@ -25,6 +25,7 @@ import { NeverList } from './NeverList';
 import { PaletteBars } from './PaletteBars';
 import { coloursOf, newColours } from './colours';
 import { bestPictures, comicPictures, drawnWords, type ComicPicture } from './comicArt';
+import { mosaicLayout } from './mosaic';
 import { useRoom } from './useRoom';
 
 /** Beside the pictures from this width on; under them below it. */
@@ -80,7 +81,9 @@ export const LookView: React.FC<LookViewProps> = ({ studio, doc, edit, onChoose,
   const [open, setOpen] = useState<number | null>(null);
   const beside = room.width >= SIDE_BY_SIDE;
 
-  const drawn = useMemo(() => comicPictures(doc, rating), [doc, rating]);
+  const { isUnsignable } = studio;
+  // A file that is gone for good (the signer gave up on it) leaves the wall; the next page takes its place.
+  const drawn = useMemo(() => comicPictures(doc, rating).filter((p) => !isUnsignable?.(p.asset.path)), [doc, rating, isUnsignable]);
   // A wall holds about a dozen; more pages than that are taken evenly from the whole book.
   const wall = useMemo(() => bestPictures(doc, drawn, beside ? 11 : 5), [doc, drawn, beside]);
   const sample = useMemo(() => (preset ? lookSourcesOf(preset.id) : { pages: [] }), [preset]);
@@ -126,7 +129,12 @@ export const LookView: React.FC<LookViewProps> = ({ studio, doc, edit, onChoose,
   const opened = open === null ? null : pictures[Math.min(open, pictures.length - 1)];
   const bare = !pictures.length;
 
-  const palette = <PaletteBars palette={style.palette ?? []} found={found} tall={bare} onChange={(next, what) => change({ palette: next }, what)} />;
+  // A short wall (a look's two sample pages) leaves room under it: the palette stands there, large, and the column of
+  // words gets shorter. Otherwise the palette is in the column.
+  const wallHeight = bare ? 0 : (mosaicLayout(wallPictures.map((p) => p.aspect), wallRoom)?.height ?? 0);
+  const under = beside && !bare && wallHeight < wallRoom.height * 0.62;
+  const barHeight = under ? Math.round(Math.min(208, Math.max(64, wallRoom.height - wallHeight - 150))) : undefined;
+  const palette = <PaletteBars palette={style.palette ?? []} found={found} tall={bare} barHeight={barHeight} onChange={(next, what) => change({ palette: next }, what)} />;
 
   return (
     <section aria-label="Your look" ref={ref} className="min-w-0" data-testid="look-view">
@@ -139,13 +147,10 @@ export const LookView: React.FC<LookViewProps> = ({ studio, doc, edit, onChoose,
             </div>
           )
         ) : (
-          <div className="min-w-0 shrink-0">
+          <div className={cn('min-w-0 shrink-0', beside && 'sticky top-4')}>
             <ComicWall pictures={wallPictures} room={wallRoom} label={mine ? (older ? 'Your comic so far' : 'Your comic in this look') : `${preset?.name ?? 'This look'}, sample pages`} />
-            {(!mine || older) && (
-              <p className={cn('m-0 mt-2 text-[12.5px] leading-snug', MUTED)}>
-                {mine ? 'Drawn before your latest changes. They stay as they are until you redraw them.' : `A sample of ${preset?.name ?? 'this look'} from another story. Yours appears here once a page is drawn.`}
-              </p>
-            )}
+            {!mine && <p className={cn('m-0 mt-2 text-[12.5px] leading-snug', MUTED)}>A sample of {preset?.name ?? 'this look'} from another story. Yours appears here once a page is drawn.</p>}
+            {under && <div className="mt-4">{palette}</div>}
           </div>
         )}
 
@@ -169,8 +174,8 @@ export const LookView: React.FC<LookViewProps> = ({ studio, doc, edit, onChoose,
                 />
                 {asPreset && <p className={cn('m-0 mt-0.5 text-[13.5px] leading-snug', INK)}>{preset.tagline}</p>}
                 <p className={cn('m-0 mt-1.5 text-[12.5px] leading-snug', MUTED)}>
-                  {words ? `${words.charAt(0).toUpperCase()}${words.slice(1)} drawn.` : 'Nothing is drawn yet.'}
-                  {stale > 0 ? ` ${older ? (stale === 1 ? 'It is' : 'Every page is') : stale === 1 ? '1 page is' : `${stale} pages are`} out of date. Nothing is redrawn until you ask.` : ''}
+                  {words ? `Drawn so far: ${words}.` : 'Nothing is drawn yet.'}
+                  {stale > 0 ? ` ${older ? 'All of it is from before your latest changes.' : stale === 1 ? '1 page is out of date.' : `${stale} pages are out of date.`} Nothing is redrawn until you ask.` : ''}
                 </p>
                 <div className="mt-3 flex flex-wrap items-center gap-2">
                   <Button variant="outline" onClick={onChoose}>
@@ -216,7 +221,7 @@ export const LookView: React.FC<LookViewProps> = ({ studio, doc, edit, onChoose,
                 </div>
               )}
 
-              {!(bare && beside) && palette}
+              {!under && !(bare && beside) && palette}
             </div>
 
             <div className="min-w-0 space-y-5">

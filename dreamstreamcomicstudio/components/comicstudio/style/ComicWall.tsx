@@ -4,7 +4,7 @@
 
 import React, { useMemo, useState } from 'react';
 import { cn } from '../../../lib/utils';
-import { FOCUS_RING, HAIRLINE, RADIUS_CONTROL } from '../../chat/studioDesign';
+import { FOCUS_RING, HAIRLINE, MUTED, RADIUS_CONTROL } from '../../chat/studioDesign';
 import { mosaicLayout, type MosaicRoom } from './mosaic';
 
 export interface WallPicture {
@@ -22,7 +22,9 @@ const Picture: React.FC<{ picture: WallPicture; width: number; eager?: boolean }
   const [failed, setFailed] = useState<string | null>(null);
   const [ready, setReady] = useState<string | null>(null);
   const { src, srcSet, label } = picture;
-  if (!src || failed === src) return <span className={cn('block h-full w-full bg-[var(--ds-well)]', !src && 'studio-shimmer')} role="img" aria-label={src ? `${label} could not be loaded` : `Loading ${label.toLowerCase()}`} />;
+  if (!src) return <span className="studio-shimmer block h-full w-full" role="img" aria-label={`Loading ${label.toLowerCase()}`} />;
+  // The studio asks for a fresh link when a picture fails; until one comes, the place says which picture it is.
+  if (failed === src) return <span className={cn('grid h-full w-full place-items-center bg-[var(--ds-well)] p-2 text-center text-[12px] leading-snug', MUTED)}>{label} did not load</span>;
   return (
     <img
       src={src}

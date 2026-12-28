@@ -82,7 +82,7 @@ const ColourEditor: React.FC<{ start: string; action: string; onKeep(hex: string
   );
 };
 
-const Swatch: React.FC<{ colour: string; index: number; tall?: boolean; edges: string; onChange(hex: string): void; onRemove(): void }> = ({ colour, index, tall, edges, onChange, onRemove }) => {
+const Swatch: React.FC<{ colour: string; index: number; tall?: boolean; barHeight?: number; edges: string; onChange(hex: string): void; onRemove(): void }> = ({ colour, index, tall, barHeight, edges, onChange, onRemove }) => {
   const [open, setOpen] = useState(false);
   const name = colourName(colour);
   return (
@@ -92,7 +92,7 @@ const Swatch: React.FC<{ colour: string; index: number; tall?: boolean; edges: s
           <button type="button" aria-label={`Change ${name}, ${colour}`} data-colour={colour} className={cn('group block w-full min-w-0 text-left', RADIUS_CONTROL, FOCUS_RING)}>
             <span
               className={cn('block w-full border-y border-[color:color-mix(in_srgb,var(--ds-ink)_14%,transparent)] transition-[filter] duration-[var(--ds-motion-medium)] can-hover:group-hover:brightness-95 motion-reduce:transition-none', tall ? 'h-32 sm:h-52' : 'h-16 [@container(min-width:30rem)]:h-28', edges)}
-              style={{ background: HEX.test(colour) ? colour : 'var(--ds-well)' }}
+              style={{ background: HEX.test(colour) ? colour : 'var(--ds-well)', ...(barHeight ? { height: barHeight } : {}) }}
             />
             <span className={cn('mt-1.5 block truncate pr-1 text-[12px] font-medium leading-4', INK)}>{name}</span>
             <span className={cn('block truncate pr-1 text-[11px] uppercase leading-4 tabular-nums', MUTED)}>{colour}</span>
@@ -124,10 +124,12 @@ export interface PaletteBarsProps {
   found?: readonly string[];
   /** The palette is the picture here (a look with nothing drawn yet). */
   tall?: boolean;
+  /** The bars' own height in pixels, where the page around them knows how much room there is. */
+  barHeight?: number;
   className?: string;
 }
 
-export const PaletteBars: React.FC<PaletteBarsProps> = ({ palette, onChange, found = [], tall, className }) => {
+export const PaletteBars: React.FC<PaletteBarsProps> = ({ palette, onChange, found = [], tall, barHeight, className }) => {
   const [adding, setAdding] = useState(false);
   const room = palette.length < PALETTE_MAX;
   // Five or more: two bars, so every name keeps its room.
@@ -168,6 +170,7 @@ export const PaletteBars: React.FC<PaletteBarsProps> = ({ palette, onChange, fou
                     colour={colour}
                     index={at}
                     tall={tall}
+                    barHeight={barHeight}
                     edges={edges}
                     onChange={(hex) => !has(palette.filter((_, j) => j !== at), hex) && onChange(palette.map((c, j) => (j === at ? hex : c)), `${colourName(colour)} changed to ${colourName(hex).toLowerCase()}`)}
                     onRemove={() => onChange(palette.filter((_, j) => j !== at), `${colourName(colour)} removed from the palette`)}

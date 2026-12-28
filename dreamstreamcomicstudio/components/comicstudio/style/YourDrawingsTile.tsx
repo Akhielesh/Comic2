@@ -184,6 +184,65 @@ export const YourDrawingsTile: React.FC<YourDrawingsTileProps> = ({ studio, vari
   };
   const add = (files: File[]) => files.length && void uploads.add(files, STYLE_OWNER);
 
+  // In the Style tab, with drawings: the wide layout.
+  const wide = hero && count > 0;
+  const strip = count > 0 && (
+    <ul aria-label={DRAWINGS_COPY.stripName} className="-mx-1 flex min-w-0 snap-x gap-2 overflow-x-auto px-1 pb-1 [scrollbar-width:thin]">
+      {view.refs.map((r, i) => (
+        <DrawingItem key={r.path} studio={studio} refAsset={r} n={i + 1} rating={rating} studying={studying && !r.hidden && r.role !== 'inspiration'} onRemove={() => remove(r)} />
+      ))}
+    </ul>
+  );
+  // With drawings the controls are a column beside them (a row under them in the wide layout); with none, one row under
+  // the invitation.
+  const controls = (
+    <div className={cn('flex min-w-0 gap-2', count > 0 && !wide ? 'flex-col' : 'flex-wrap items-center')}>
+      {view.leads && !kids && (
+        <div className={cn('min-w-0', wide && 'w-full max-w-[22rem]')}>
+          <Segmented<StyleStrength> label={DRAWINGS_COPY.strengthLabel} value={view.strength} onChange={strength} options={STRENGTH_OPTIONS} disabled={view.published} fullWidth />
+        </div>
+      )}
+      {view.leads && !kids && view.published && <p className={cn('m-0 text-[12px] leading-snug', MUTED)}>{LOOK_COPY.strengthLocked}</p>}
+      {!view.leads && count > 0 && (
+        <>
+          <Button variant="outline" onClick={lead}>
+            <PenLine aria-hidden />
+            {DRAWINGS_COPY.drawLike}
+          </Button>
+          {view.drawnPages > 0 && <p className={cn('m-0 text-[12px] leading-snug', MUTED)}>{DRAWINGS_COPY.drawnPagesNote(view.drawnPages)}</p>}
+        </>
+      )}
+      {adds && (
+        <Button variant={count > 0 ? 'ghost' : 'outline'} disabled={full} onClick={() => pick.current?.click()}>
+          <ImagePlus aria-hidden />
+          {DRAWINGS_COPY.add}
+        </Button>
+      )}
+      {adds && full && <p className={cn('m-0 text-[12px] leading-snug', MUTED)}>{DRAWINGS_COPY.full(view.cap)}</p>}
+      <SourceOpener buttonRef={sourceBtn} onOpen={() => setSourceOpen(true)} />
+      <SourceSheet open={sourceOpen} onClose={() => setSourceOpen(false)} studio={studio} anchorRef={sourceBtn} onPickFiles={adds && !full ? () => pick.current?.click() : undefined} />
+      {onManage && count > 0 && (
+        <Button variant="ghost" onClick={onManage}>
+          <Images aria-hidden />
+          {DRAWINGS_COPY.manage}
+        </Button>
+      )}
+      <input
+        ref={pick}
+        type="file"
+        accept={ACCEPT_ATTR}
+        multiple
+        hidden
+        data-testid="drawings-picker"
+        onChange={(e) => {
+          add(imageFiles(e.target.files));
+          e.target.value = '';
+        }}
+      />
+    </div>
+  );
+  const learned = view.led ? <LookCard variant="panel" studio={studio} edit={edit} className={cn(!wide && 'mt-3', wide && '[@container(min-width:56rem)]:border-l [@container(min-width:56rem)]:border-t-0 [@container(min-width:56rem)]:pl-8 [@container(min-width:56rem)]:pt-0')} /> : null;
+
   return (
     <section
       aria-labelledby={titleId}
@@ -220,60 +279,26 @@ export const YourDrawingsTile: React.FC<YourDrawingsTileProps> = ({ studio, vari
       {count === 0 && <p className={cn('m-0 mt-2 text-[13px] leading-snug', MUTED)}>{DRAWINGS_COPY.empty}</p>}
       {view.leads && count > 0 && !view.led && <p className={cn('m-0 mt-2 text-[13px] leading-snug', MUTED)}>{DRAWINGS_COPY.allHidden}</p>}
 
-      <div className={cn('mt-3 grid min-w-0 items-start gap-3', count > 0 && 'md:grid-cols-[minmax(0,1fr)_minmax(0,16rem)] compact-h:grid-cols-[minmax(0,1fr)_auto]')}>
-        {count > 0 && (
-          <ul aria-label={DRAWINGS_COPY.stripName} className="-mx-1 flex min-w-0 snap-x gap-2 overflow-x-auto px-1 pb-1 [scrollbar-width:thin]">
-            {view.refs.map((r, i) => (
-              <DrawingItem key={r.path} studio={studio} refAsset={r} n={i + 1} rating={rating} studying={studying && !r.hidden && r.role !== 'inspiration'} onRemove={() => remove(r)} />
-            ))}
-          </ul>
-        )}
-        {/* With drawings the controls are a column beside them; with none, one row under the invitation. */}
-        <div className={cn('flex min-w-0 gap-2', count > 0 ? 'flex-col' : 'flex-wrap items-center')}>
-          {view.leads && !kids && (
-            <Segmented<StyleStrength> label={DRAWINGS_COPY.strengthLabel} value={view.strength} onChange={strength} options={STRENGTH_OPTIONS} disabled={view.published} fullWidth />
-          )}
-          {view.leads && !kids && view.published && <p className={cn('m-0 text-[12px] leading-snug', MUTED)}>{LOOK_COPY.strengthLocked}</p>}
-          {!view.leads && count > 0 && (
-            <>
-              <Button variant="outline" onClick={lead}>
-                <PenLine aria-hidden />
-                {DRAWINGS_COPY.drawLike}
-              </Button>
-              {view.drawnPages > 0 && <p className={cn('m-0 text-[12px] leading-snug', MUTED)}>{DRAWINGS_COPY.drawnPagesNote(view.drawnPages)}</p>}
-            </>
-          )}
-          {adds && (
-            <Button variant={count > 0 ? 'ghost' : 'outline'} disabled={full} onClick={() => pick.current?.click()}>
-              <ImagePlus aria-hidden />
-              {DRAWINGS_COPY.add}
-            </Button>
-          )}
-          {adds && full && <p className={cn('m-0 text-[12px] leading-snug', MUTED)}>{DRAWINGS_COPY.full(view.cap)}</p>}
-          <SourceOpener buttonRef={sourceBtn} onOpen={() => setSourceOpen(true)} />
-          <SourceSheet open={sourceOpen} onClose={() => setSourceOpen(false)} studio={studio} anchorRef={sourceBtn} onPickFiles={adds && !full ? () => pick.current?.click() : undefined} />
-          {onManage && count > 0 && (
-            <Button variant="ghost" onClick={onManage}>
-              <Images aria-hidden />
-              {DRAWINGS_COPY.manage}
-            </Button>
-          )}
-          <input
-            ref={pick}
-            type="file"
-            accept={ACCEPT_ATTR}
-            multiple
-            hidden
-            data-testid="drawings-picker"
-            onChange={(e) => {
-              add(imageFiles(e.target.files));
-              e.target.value = '';
-            }}
-          />
+      {wide ? (
+        // The drawings with their controls under them, and what was learned from them beside: one short band, not a tower.
+        <div className="mt-3 min-w-0 [container-type:inline-size]">
+          <div className={cn('grid min-w-0 items-start gap-x-8 gap-y-4', learned && '[@container(min-width:56rem)]:grid-cols-2')}>
+            <div className="min-w-0 space-y-3">
+              {strip}
+              {controls}
+            </div>
+            {learned}
+          </div>
         </div>
-      </div>
-
-      {view.led && <LookCard variant="panel" studio={studio} edit={edit} className="mt-3" />}
+      ) : (
+        <>
+          <div className={cn('mt-3 grid min-w-0 items-start gap-3', count > 0 && 'md:grid-cols-[minmax(0,1fr)_minmax(0,19rem)] compact-h:grid-cols-[minmax(0,1fr)_auto]')}>
+            {strip}
+            {controls}
+          </div>
+          {learned}
+        </>
+      )}
 
       {adds && (
         <UploadQueue
