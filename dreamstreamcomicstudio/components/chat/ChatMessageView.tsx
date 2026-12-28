@@ -538,7 +538,7 @@ export const ChatMessageView: React.FC<ChatMessageViewProps> = ({
                 </div>
               )}
             </div>
-            {!failure && !turn.stopped && (
+            {!failure && !interrupted && !turn.stopped && (
               <FeedbackButtons
                 targetType="chat_response"
                 targetId={turn.id}

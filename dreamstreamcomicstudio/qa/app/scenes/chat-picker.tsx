@@ -31,6 +31,7 @@ const MODELS: CatalogModel[] = [
   model('qwen/reef-72b', 'Reef 72B', 'Strong in many languages.', 0.6, { createdAt: 5 }),
   model('mistralai/gull-medium', 'Gull Medium', 'Short, direct answers in European languages.', 2, { createdAt: 4 }),
   model('qwen/reef-405b:free', 'Reef 405B with a very long name that has to end somewhere on a phone', 'A very large open model.', 0, { createdAt: 3 }),
+  model('nvidia/mole-70b', 'Mole 70B', 'An open model for long answers.', 0, { source: 'nvidia', createdAt: 2 }),
   model('openai/own-key-model', 'Own Key Model', 'Runs on your own account.', 8, { source: 'openai', createdAt: 2 }),
   ...Array.from({ length: 48 }, (_, i) => model(`other/buoy-${i + 1}`, `Buoy ${i + 1}`, 'A small open model.', 0.2))
 ];

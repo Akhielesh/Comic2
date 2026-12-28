@@ -129,8 +129,8 @@ comic's Read to me, a speaker on choices), and the mic stops it. Comic Studio's 
 
 - `services/chatFeatures.auto.test.ts`: Auto's vision, and the vision need with a picture.
 - `components/chat/ChatModelChip.locked.test.tsx`: "Locked · <service>" and "Locked · no key".
-- `tests/e2e/overflow.spec.ts` on the QA scene `chat-voice`: the locked chip's name and "Locked · <service>" are not
-  cut at 320 px (the chip stretches into the header's free room; a fixed 76 px cap cut both).
+- `tests/e2e/overflow.spec.ts` on the QA scene `chat-voice`: the locked chip's name is not cut at 320 px. A phone
+  shows a lock beside the name; "Locked · <service>" joins it from 640 px, and "Locked · no key" shows at every width.
 - `services/chatHandoff.test.ts`: the seed queue (order, once, storage blocked) and the voice flag read once.
 - `components/QuickFinder.menu.test.tsx`: a prevented right-click and `[data-no-quickfinder]` get no menu (the latter
   keeps the browser's), and "Ask the Director" in the studio. `components/ComicReader.studio.test.tsx`: a right-click

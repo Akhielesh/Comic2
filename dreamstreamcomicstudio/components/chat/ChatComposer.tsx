@@ -36,7 +36,7 @@ import {
 /** Something this chat may use that is switched on: tapping it turns it off. */
 const SourceChip: React.FC<{ Icon: LucideIcon; name: string; title?: string; onOff: () => void }> = ({ Icon, name, title, onOff }) => (
   <Button
-    type="button" variant="secondary" size="sm" onClick={onOff} title={title} aria-label={`${name}. Turn off for this chat`}
+    type="button" variant="outline" size="sm" onClick={onOff} title={title} aria-label={`${name}. Turn off for this chat`}
     className="max-w-full gap-1.5 px-2.5 font-medium"
   >
     <Icon aria-hidden /> <span className="min-w-0 truncate">{name}</span> <X aria-hidden className="text-[var(--ds-muted)]" />

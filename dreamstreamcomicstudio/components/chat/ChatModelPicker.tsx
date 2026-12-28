@@ -97,7 +97,7 @@ const ModelRow: React.FC<RowProps> = ({ model, selected, blocked, needsKey, pric
           {sourceShortLabel(providerOrigin(model))}{purpose ? `. ${purpose}` : ''}
         </span>
         {statusText || facts ? (
-          <span className={cn('flex min-w-0 items-center gap-1.5 text-[length:var(--ds-text-sm)] leading-5', MUTED)}>
+          <span className={cn('flex min-w-0 items-center gap-1 text-[length:var(--ds-text-sm)] leading-5', MUTED)}>
             {statusText ? (
               <span className={cn('inline-flex min-w-0 items-center gap-1.5', (needsKey || blocked) && INK)}>
                 {Status && !blocked ? <Status aria-hidden className="size-3.5 shrink-0" /> : null}
@@ -208,7 +208,12 @@ const PickerBody: React.FC<ChatModelPickerProps> = ({ selectedModelId, hasMessag
     return found.filter((m) => !above.has(m));
   }, [found, looking, recent, recommended]);
 
-  const troubled = health ? Object.entries(health.providers).filter(([id, h]) => h.state === 'trouble' && isProviderEnabled(id as ModelSource)).map(([id]) => sourceLabel(id as ModelSource)) : [];
+  const troubled = health ? Object.entries(health.providers).filter(([id, h]) => h.state === 'trouble' && isProviderEnabled(id as ModelSource) && all.some((m) => m.source === id)).map(([id]) => sourceLabel(id as ModelSource)) : [];
+
+  const notes = [
+    costs.governed && priceAnchor ? `Prices are compared with ${priceAnchor.name}.` : '',
+    hasMessages ? 'The model you choose carries on from this conversation.' : ''
+  ].filter(Boolean);
 
   const row = (m: CatalogModel) => {
     const words = healthWords(health?.models[m.id], { now, reported: health !== null, usualMs: speed[m.id]?.p50Ms });
@@ -235,11 +240,12 @@ const PickerBody: React.FC<ChatModelPickerProps> = ({ selectedModelId, hasMessag
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="space-y-3 pb-3">
         <SearchField value={query} onChange={setQuery} label="Search models" placeholder="Search by name or what it is good at" />
-        <div className="flex flex-wrap items-center gap-2">
-          <FilterChips<Facet> value={facet} onChange={setFacet} options={FACETS} label="Filter models" />
+        <div className="flex min-w-0 items-center gap-2">
+          <FilterChips<Facet> value={facet} onChange={setFacet} options={FACETS} label="Filter models" scroll />
+          {/* Not on a phone, where it would take a line of its own: the search finds a service by name there. */}
           {services.length > 1 ? (
             <Select
-              aria-label="Service" size="sm" wrapperClassName="w-auto max-w-48"
+              aria-label="Service" size="sm" wrapperClassName="hidden w-auto max-w-48 sm:inline-flex"
               value={service} onChange={(e) => setService(e.target.value as ModelSource | 'all')}
               options={[{ value: 'all', label: 'Every service' }, ...services.map((d) => ({ value: d.id, label: d.label }))]}
             />
@@ -294,7 +300,6 @@ const PickerBody: React.FC<ChatModelPickerProps> = ({ selectedModelId, hasMessag
                 <ErrorState title={error} onRetry={() => { setModels(null); setAttempt((n) => n + 1); }} />
               </div>
             ) : null}
-            {costs.governed && priceAnchor ? <p className={cn('px-3 text-[length:var(--ds-text-sm)] leading-5', MUTED)}>Prices are compared with {priceAnchor.name}.</p> : null}
             {!looking && recent.length ? <Group title="Recent">{recent.map(row)}</Group> : null}
             {!looking && recommended.length ? <Group title="Recommended">{recommended.map(row)}</Group> : null}
             {listed.length ? (
@@ -312,7 +317,11 @@ const PickerBody: React.FC<ChatModelPickerProps> = ({ selectedModelId, hasMessag
           </>
         )}
       </div>
-      {hasMessages ? <p className={cn('border-t border-[var(--ds-hairline)] pt-3 text-[length:var(--ds-text-sm)] leading-5', MUTED)}>The model you choose carries on from this conversation.</p> : null}
+      {notes.length ? (
+        <p className={cn('border-t border-[var(--ds-hairline)] py-3 text-[length:var(--ds-text-sm)] leading-5 sm:pb-0', MUTED)}>
+          {notes.map((note) => <span key={note}>{note} </span>)}
+        </p>
+      ) : null}
     </div>
   );
 };
@@ -325,7 +334,8 @@ export const ChatModelPicker: React.FC<ChatModelPickerProps> = (props) => {
   if (phone) {
     return (
       <BottomSheet open onClose={props.onClose} label="Choose a model" title="Choose a model" detents={['full']} anchorRef={opener}>
-        <div className="flex h-full min-h-0 flex-col px-4"><PickerBody {...props} /></div>
+        {/* The sheet itself takes the focus: a keyboard popping up over the list, or a ring on a filter, would be noise. */}
+        <div tabIndex={-1} data-autofocus="" className="flex h-full min-h-0 flex-col px-4 outline-none"><PickerBody {...props} /></div>
       </BottomSheet>
     );
   }
