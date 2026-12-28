@@ -66,7 +66,7 @@ describe('BoardPane', () => {
   it.each<[BoardTab, RegExp | string]>([
     ['story', 'Notes the comic follows'],
     ['cast', /Cast · 3/],
-    ['pages', 'Plan draft — review the scripts, then render'],
+    ['pages', 'Approve and draw all'],
     // The Read tab's own toolbar (the inline reader's counter text belongs to ComicReaderView).
     ['read', 'Read full screen']
   ])('renders the %s tab', (tab, marker) => {

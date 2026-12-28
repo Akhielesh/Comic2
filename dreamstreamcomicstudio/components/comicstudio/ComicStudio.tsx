@@ -68,7 +68,7 @@ import { COMIC_STUDIO_SKIN, isComicsHost } from '../../services/productHost';
 import { useComicThemeScope } from './useComicTheme';
 import { AppearanceSegmented } from '../account/AppearanceControl';
 import { headerShowsQualityChip } from './qualityHome';
-import { BoardPane } from './board/BoardPane';
+import { BoardPane, GateBanner } from './board/BoardPane';
 import { registerStudioRefresh } from './board/ui';
 import { hasReadablePage } from './reader/readerModel';
 import { SPEND_KIND_LABEL, pageProgress } from './board/boardModel';
@@ -134,7 +134,7 @@ import { INSIGHTS_KIND_ORDER } from '../../shared/comic/modelInsights';
 import { recentLabel } from './insights/copy';
 import { spendSummary } from './insights/insightsModel';
 import { SpendByKindList } from './insights/OverviewTab';
-import { StageStrip } from './stage/StageStrip';
+import { StageStrip, stageStripOneRow } from './stage/StageStrip';
 import { RemovePhotos } from './handmade/RemovePhotos';
 import { stageFacts, stageView, type StagePlace } from '../../shared/comic/stage';
 import { summarizeComicWork } from '../../shared/comic/workspaceActivity';
@@ -1072,6 +1072,15 @@ interface LookRequest {
   onInitialLookConsumed?: () => void;
 }
 
+/** A comic that knows nothing yet: no story, no cast, no look, no pages, and no book being brought in. */
+const nothingYet = (doc: ComicDoc): boolean =>
+  !doc.brief.logline?.trim() && !doc.brief.premise?.trim() && !doc.cast.length && !doc.pages.length && doc.style.status !== 'locked' && !doc.style.options?.length && !doc.handmade;
+
+/** Inside a comic the side panel starts as its icons below this width, so the pages get the room; a choice is kept. */
+const PANEL_OPEN_FROM = 1680;
+/** From this width the Pages tab's tools fit in the stage strip's row. */
+const STRIP_TOOLS_MIN = 1280;
+
 export const ComicStudioShell: React.FC<
   WorkspaceProps & {
     studio: ComicStudioController;
@@ -1091,9 +1100,10 @@ export const ComicStudioShell: React.FC<
   const navigationOverlay = !railDocked || !studioPanelDocksOpen(ff);
   // Docked open: open by default on a wide desktop, the viewer's choice remembered. Where it cannot dock, that choice is
   // neither restored nor written (an iPad keeps the rail however the same account left a desktop).
-  const [panelChoice, setNavigationExpanded] = usePanelOpen(user?.id, ff.width);
+  const [panelChoice, setNavigationExpanded] = usePanelOpen(user?.id, ff.width, PANEL_OPEN_FROM);
   const navigationExpanded = !navigationOverlay && panelChoice;
   const [navigationOpen, setNavigationOpen] = useState(false);
+  const [stageTools, setStageTools] = useState<HTMLElement | null>(null);
   const navigationButton = useRef<HTMLButtonElement | null>(null);
   const toggleNavigation = () => {
     if (navigationOverlay) setNavigationOpen((open) => !open);
@@ -1138,7 +1148,11 @@ export const ComicStudioShell: React.FC<
 
   // The pane switcher remembers its choice per window class (an iPad portrait and landscape can differ).
   useEffect(() => setPaneModeState(readPaneMode(ff.widthClass)), [ff.widthClass]);
-  const paneMode: PaneMode = showsPaneSwitcher(ff) ? paneModeState : 'both';
+  // Nothing to show yet: the conversation asks for the idea on its own, in one column, and the board comes in beside it
+  // with the first thing the comic knows (or as soon as the person asks for it).
+  const [boardWanted, setBoardWanted] = useState(false);
+  const ideaFirst = ff.layout === 'split' && !!doc && nothingYet(doc) && !boardWanted;
+  const paneMode: PaneMode = !showsPaneSwitcher(ff) ? 'both' : ideaFirst ? 'chat' : paneModeState;
 
   // The per-message hint (simple-creation.md § The hint): what is on screen when a message or an action goes, read at
   // that moment from the latest layout (no re-render, nothing sent on its own).
@@ -1172,6 +1186,7 @@ export const ComicStudioShell: React.FC<
   }, [hintSource, partStore]);
   const setPaneMode = useCallback(
     (mode: PaneMode) => {
+      if (mode !== 'chat') setBoardWanted(true);
       setPaneModeState(mode);
       writePaneMode(ff.widthClass, mode);
     },
@@ -1204,7 +1219,10 @@ export const ComicStudioShell: React.FC<
   const { setTab, openPage, runClientAction } = studio;
   const showBoard = useCallback(() => {
     if (phone) setView('board');
-    else if (paneMode === 'chat') setPaneModeState('both');
+    else if (paneMode === 'chat') {
+      setBoardWanted(true);
+      setPaneModeState('both');
+    }
   }, [phone, paneMode]);
   const showChat = useCallback(() => {
     if (phone) setView('chat');
@@ -1401,7 +1419,19 @@ export const ComicStudioShell: React.FC<
   };
   // From 768 px a row under the header; on a phone, the top of the board's panel (it scrolls away with the work and
   // adds no fixed chrome: the conversation keeps its room, and its activity line already reports drawing).
-  const stageStrip = <StageStrip doc={doc} behind={behind} young={youngReader} onGo={goToStage} />;
+  // The strip is the studio's one status row where it is one row: the open approval stands in it, and the Pages tab's
+  // tools do on a desktop, so the pages start right under it.
+  const gateInStrip = !phone && stageStripOneRow(ff) && doc.gate?.status === 'open';
+  const stageStrip = (
+    <StageStrip
+      doc={doc}
+      behind={behind}
+      young={youngReader}
+      onGo={goToStage}
+      gate={gateInStrip ? <GateBanner studio={studio} strip /> : undefined}
+      toolsRef={setStageTools}
+    />
+  );
 
   // A part of the comic (the parts tree, the breadcrumb): a page opens in the page editor; a character's card or the
   // cover's comes into view in its tab, with focus on it. Only navigates.
@@ -1583,7 +1613,13 @@ export const ComicStudioShell: React.FC<
       style={phone && !tabBar ? { paddingBottom: 'var(--sa-bottom-eff, 0px)' } : undefined}
     >
       <div className="min-h-0 min-w-0 flex-1 overflow-hidden">
-        <BoardPane studio={studio} navigation="external" lead={phone ? stageStrip : undefined} />
+        <BoardPane
+          studio={studio}
+          navigation="external"
+          lead={phone ? stageStrip : undefined}
+          gateAbove={gateInStrip}
+          toolsHost={!phone && !boardHiddenFromChat && ff.width >= STRIP_TOOLS_MIN ? stageTools : null}
+        />
       </div>
     </section>
   );

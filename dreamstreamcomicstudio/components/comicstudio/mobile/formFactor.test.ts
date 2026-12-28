@@ -91,10 +91,11 @@ describe('derived rules', () => {
     expect(minPanePx(1024)).toBe(360);
   });
 
-  it('default split per window (42/58 small tablets, 38/62 touch landscape, 40/60 otherwise)', () => {
+  it('default split per window (42/58 small tablets, 38/62 touch landscape, 29/71 on a desktop, 40/60 otherwise)', () => {
     expect(defaultSplitFor({ width: 744, orientation: 'portrait', coarse: true })).toEqual([42, 58]);
     expect(defaultSplitFor({ width: 1180, orientation: 'landscape', coarse: true })).toEqual([38, 62]);
-    expect(defaultSplitFor({ width: 1440, orientation: 'landscape', coarse: false })).toEqual([40, 60]);
+    expect(defaultSplitFor({ width: 1440, orientation: 'landscape', coarse: false })).toEqual([29, 71]);
+    expect(defaultSplitFor({ width: 1100, orientation: 'landscape', coarse: false })).toEqual([40, 60]);
   });
 
   it('header variant and pane switcher', () => {
