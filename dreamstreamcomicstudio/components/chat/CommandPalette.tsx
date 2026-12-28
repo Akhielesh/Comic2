@@ -1,333 +1,164 @@
-// CommandPalette — the global ⌘K search for Chat Studio. One box that finds
-// chat sessions and navigation targets, with full keyboard navigation
-// (↑↓ / Enter / Esc) and mouse-hover sync.
-//
-// Selection semantics:
-//   session  → onResume(id) + close
-//   nav      → onNavigate(view) + close
-//
-// Calm-studio language only: token vars (--ds-*), hairline, rounded-2xl,
-// soft ambient shadow. Works in light and dark (.dark on <html>).
+// The search box of the chat studio (Command K): chats, what can be done, every board and comic by name, and a new
+// chat with whatever was typed. Arrow keys move, Enter opens, and the best match is always first.
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Home, LayoutDashboard, Library, MessageSquare, Search, Sparkles } from 'lucide-react';
+import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { MessageSquare, MessageSquarePlus, Search, type LucideIcon } from 'lucide-react';
 import type { ChatSession } from '../../services/chatStorage';
 import { cn } from '../../lib/utils';
-import { OVERLAY, OVERLINE, SCRIM, Z } from './studioDesign';
+import { Dialog, DialogContent, DialogTitle } from '../ds/Dialog';
+import { isImeComposing } from '../ds/enterKey';
+import { commandActions, matchRank, type CommandContext, type CommandGroup } from './commandActions';
+import { CLIP_TEXT, DENSITY, INK, MUTED, OVERLINE, RADIUS_CONTROL } from './studioDesign';
 
-type NavView = 'home' | 'library' | 'dashboards';
-
-interface CommandPaletteProps {
+export interface CommandPaletteProps {
   open: boolean;
   onClose: () => void;
   sessions: ChatSession[];
   onResume: (id: string) => void;
-  onNavigate: (view: NavView) => void;
-  /** Escalate the typed text into a new chat (the "ask AI anything" path). */
+  /** Start a new chat with the typed words. */
   onAsk: (text: string) => void;
+  commands: CommandContext;
 }
 
-type PaletteItem =
-  | { kind: 'session'; session: ChatSession }
-  | { kind: 'nav'; view: NavView; label: string }
-  | { kind: 'ask'; text: string };
-
-interface PaletteGroup {
+interface Row {
+  id: string;
   label: string;
-  items: PaletteItem[];
+  note?: string;
+  Icon: LucideIcon;
+  run: () => void;
+}
+interface Group {
+  label: string;
+  best: number;
+  rows: Row[];
 }
 
-const NAV_ACTIONS: { view: NavView; label: string; keywords: string }[] = [
-  { view: 'home', label: 'Go to Home', keywords: 'home start landing greeting' },
-  { view: 'library', label: 'Open Library', keywords: 'library files images uploads media assets gallery' },
-  { view: 'dashboards', label: 'Open Dashboards', keywords: 'dashboards boards charts analytics pulse' }
-];
-
-// Fuzzy-ish ranking: startsWith on a primary string beats substring on a
-// primary, which beats substring on the secondary haystack. 0 = no match.
-const rank = (q: string, primaries: string[], secondary: string): number => {
-  if (!q) return 1;
-  for (const p of primaries) if (p.toLowerCase().startsWith(q)) return 3;
-  for (const p of primaries) if (p.toLowerCase().includes(q)) return 2;
-  if (secondary.toLowerCase().includes(q)) return 1;
-  return 0;
-};
-
-const relativeTime = (ts: number): string => {
-  const mins = Math.floor((Date.now() - ts) / 60000);
+const when = (ts: number): string => {
+  const mins = Math.floor((Date.now() - ts) / 60_000);
   if (mins < 1) return 'just now';
-  if (mins < 60) return `${mins}m ago`;
+  if (mins < 60) return `${mins} min ago`;
   const hours = Math.floor(mins / 60);
-  if (hours < 24) return `${hours}h ago`;
+  if (hours < 24) return `${hours} h ago`;
   const days = Math.floor(hours / 24);
   if (days === 1) return 'yesterday';
-  if (days < 7) return `${days}d ago`;
-  return new Date(ts).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+  return days < 7 ? `${days} days ago` : new Date(ts).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 };
 
-const NAV_ICONS: Record<NavView, React.ComponentType<{ className?: string }>> = {
-  home: Home,
-  library: Library,
-  dashboards: LayoutDashboard
-};
+const PER_GROUP = 6;
+const GROUPS: readonly CommandGroup[] = ['Actions', 'Go to', 'Boards', 'Comics'];
 
-export const CommandPalette: React.FC<CommandPaletteProps> = ({
-  open,
-  onClose,
-  sessions,
-  onResume,
-  onNavigate,
-  onAsk
-}) => {
+const PaletteBody: React.FC<Omit<CommandPaletteProps, 'open'>> = ({ onClose, sessions, onResume, onAsk, commands }) => {
   const [query, setQuery] = useState('');
   const [active, setActive] = useState(0);
-  const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
+  const listId = useId();
 
-  // Cheap per-session search haystack: first + last turn snippets (no full scan).
-  const sessionSearch = useMemo(() => {
-    const map = new Map<string, string>();
-    for (const s of sessions) {
-      const turns = s.turns || [];
-      const bits = [(turns[0]?.content || '').slice(0, 200), (turns[turns.length - 1]?.content || '').slice(0, 200)];
-      map.set(s.id, bits.join(' ').toLowerCase());
+  // The first and last words of each chat, so a chat is found by what was said in it, not only by its title.
+  const said = useMemo(() => new Map(sessions.map((s) => {
+    const turns = s.turns || [];
+    return [s.id, `${(turns[0]?.content || '').slice(0, 200)} ${(turns[turns.length - 1]?.content || '').slice(0, 200)}`] as const;
+  })), [sessions]);
+
+  const groups = useMemo<Group[]>(() => {
+    const typed = query.trim();
+    const q = typed.replace(/^\//, '').toLowerCase();
+    const ranked = <T,>(items: readonly T[], score: (item: T) => number): { item: T; rank: number }[] =>
+      items.map((item) => ({ item, rank: score(item) })).filter((x) => x.rank > 0).sort((a, b) => b.rank - a.rank).slice(0, PER_GROUP);
+
+    const chats = q
+      ? ranked(sessions, (s) => matchRank(q, s.title, said.get(s.id)))
+      : sessions.filter((s) => (s.turns?.length || 0) > 0).slice(0, 5).map((item) => ({ item, rank: 1 }));
+    const out: Group[] = [{
+      label: q ? 'Chats' : 'Recent chats',
+      best: chats[0]?.rank ?? 0,
+      rows: chats.map(({ item }) => ({ id: `chat:${item.id}`, label: item.title, note: when(item.updatedAt), Icon: MessageSquare, run: () => onResume(item.id) }))
+    }];
+    const actions = commandActions(commands);
+    for (const label of GROUPS) {
+      const hits = ranked(actions.filter((a) => a.group === label && (q || a.upFront)), (a) => matchRank(q, a.label, a.keywords));
+      out.push({ label, best: hits[0]?.rank ?? 0, rows: hits.map(({ item }) => ({ id: item.id, label: item.label, Icon: item.Icon, run: () => item.run(commands) })) });
     }
-    return map;
-  }, [sessions]);
+    const shown = out.filter((g) => g.rows.length);
+    if (q) shown.sort((a, b) => b.best - a.best);
+    // Always last: what was typed can be asked instead, and with no match it is the only row.
+    if (typed) shown.push({ label: 'Ask', best: 0, rows: [{ id: 'ask', label: `Ask “${typed}” in a new chat`, Icon: MessageSquarePlus, run: () => onAsk(typed) }] });
+    return shown;
+  }, [query, sessions, said, commands, onResume, onAsk]);
 
-  const groups = useMemo<PaletteGroup[]>(() => {
-    const raw = query.trim().toLowerCase();
-    // A leading "/" means "I'm typing a command" — match against the bare name.
-    const q = raw.startsWith('/') ? raw.slice(1) : raw;
+  const rows = groups.flatMap((g) => g.rows);
+  const at = Math.min(active, Math.max(0, rows.length - 1));
+  const optionId = (row: Row | undefined) => (row ? `${listId}-${row.id}` : undefined);
+  const choose = (row: Row | undefined) => {
+    if (!row) return;
+    onClose();
+    row.run();
+  };
 
-    const pick = <T,>(arr: T[], primaries: (t: T) => string[], secondary: (t: T) => string, limit: number): T[] =>
-      arr
-        .map((t) => ({ t, r: rank(q, primaries(t), secondary(t)) }))
-        .filter((x) => x.r > 0)
-        .sort((a, b) => b.r - a.r)
-        .slice(0, limit)
-        .map((x) => x.t);
-
-    const sessionHits: PaletteItem[] = (
-      q
-        ? pick(sessions, (s) => [s.title], (s) => sessionSearch.get(s.id) || '', 6)
-        : sessions.filter((s) => (s.turns?.length || 0) > 0).slice(0, 5)
-    ).map((session) => ({ kind: 'session' as const, session }));
-
-    const navHits: PaletteItem[] = pick(NAV_ACTIONS, (n) => [n.label, n.view], (n) => n.keywords, 3).map((n) => ({
-      kind: 'nav' as const,
-      view: n.view,
-      label: n.label
-    }));
-
-    const out: PaletteGroup[] = [];
-    if (sessionHits.length) out.push({ label: q ? 'Chats' : 'Recent chats', items: sessionHits });
-    // Anything typed can always be escalated to the AI — the "ask me anything" path.
-    const asked = query.trim();
-    if (asked) out.push({ label: 'Ask', items: [{ kind: 'ask', text: asked }] });
-    if (navHits.length) out.push({ label: 'Go to', items: navHits });
-    return out;
-  }, [query, sessions, sessionSearch]);
-
-  const flat = useMemo(() => groups.flatMap((g) => g.items), [groups]);
-
-  const select = useCallback(
-    (item: PaletteItem) => {
-      if (item.kind === 'session') onResume(item.session.id);
-      else if (item.kind === 'ask') onAsk(item.text);
-      else onNavigate(item.view);
-      onClose();
-    },
-    [onResume, onNavigate, onAsk, onClose]
-  );
-
-  // Reset state each time the palette opens; focus the input.
   useEffect(() => {
-    if (!open) return;
-    setQuery('');
-    setActive(0);
-    const t = window.setTimeout(() => inputRef.current?.focus(), 0);
-    return () => window.clearTimeout(t);
-  }, [open]);
+    listRef.current?.querySelector('[aria-selected="true"]')?.scrollIntoView?.({ block: 'nearest' });
+  }, [at]);
 
-  // Keep the highlight in range when results change.
-  useEffect(() => {
-    setActive((i) => (flat.length === 0 ? 0 : Math.min(i, flat.length - 1)));
-  }, [flat.length]);
+  const onKeyDown = (e: React.KeyboardEvent) => {
+    if (isImeComposing(e)) return;
+    const step = e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0;
+    if (step && rows.length) {
+      e.preventDefault();
+      setActive((at + step + rows.length) % rows.length);
+    } else if (e.key === 'Enter') {
+      e.preventDefault();
+      choose(rows[at]);
+    }
+  };
 
-  // Lock body scroll while open.
-  useEffect(() => {
-    if (!open) return;
-    const prev = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    return () => {
-      document.body.style.overflow = prev;
-    };
-  }, [open]);
-
-  // Global keyboard handling while open: Esc / ↑↓ / Enter.
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.isComposing) return;
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        onClose();
-      } else if (e.key === 'ArrowDown') {
-        e.preventDefault();
-        setActive((i) => (flat.length === 0 ? 0 : (i + 1) % flat.length));
-      } else if (e.key === 'ArrowUp') {
-        e.preventDefault();
-        setActive((i) => (flat.length === 0 ? 0 : (i - 1 + flat.length) % flat.length));
-      } else if (e.key === 'Enter') {
-        e.preventDefault();
-        const item = flat[active];
-        if (item) select(item);
-      }
-    };
-    document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
-  }, [open, flat, active, select, onClose]);
-
-  // Keep the active row visible while arrowing through results.
-  useEffect(() => {
-    if (!open) return;
-    listRef.current?.querySelector('[data-active="true"]')?.scrollIntoView({ block: 'nearest' });
-  }, [active, open]);
-
-  if (!open) return null;
-
-  // Running index across groups so keyboard + hover share one flat list.
-  let flatIndex = -1;
-
+  let index = -1;
   return (
-    <div
-      className={cn('fixed inset-0 flex items-start', Z.dialog, 'justify-center px-3 pb-6 pt-[max(4rem,env(safe-area-inset-top))] sm:pt-[16vh]')}
-      role="dialog"
-      aria-modal="true"
-      aria-label="Command palette"
-    >
-      {/* Backdrop: click to close */}
-      <div className={cn('absolute inset-0', SCRIM)} onClick={onClose} aria-hidden="true" />
-
-      <div
-        className={cn('relative flex w-full max-w-lg flex-col overflow-hidden', OVERLAY, 'transition-[border-color] duration-[var(--ds-motion-medium)] ease-[var(--ds-ease)] focus-within:border-[var(--ds-focus)]')}
-      >
-        {/* Search input */}
-        <div className="flex items-center gap-2.5 border-b border-[var(--ds-hairline-soft)] px-4 py-3">
-          <Search className="h-4 w-4 shrink-0 text-[var(--ds-muted)]" />
-          <input
-            ref={inputRef}
-            type="text"
-            value={query}
-            onChange={(e) => {
-              setQuery(e.target.value);
-              setActive(0);
-            }}
-            placeholder="Search chats and pages…"
-            // 16px on mobile so iOS doesn't zoom the page on focus.
-            className="w-full bg-transparent text-base text-[var(--ds-ink)] outline-none placeholder:text-[var(--ds-muted)] sm:text-sm"
-            autoFocus
-            spellCheck={false}
-            autoComplete="off"
-            aria-label="Search chats and pages"
-          />
-        </div>
-
-        {/* Results */}
-        <div ref={listRef} className="max-h-[min(60vh,22rem)] overflow-y-auto overscroll-contain py-1.5" role="listbox">
-          {flat.length === 0 ? (
-            <p className="px-4 py-8 text-center text-sm text-[var(--ds-muted)]">
-              No matches for “{query.trim()}”
-            </p>
-          ) : (
-            groups.map((group) => (
-              <div key={group.label} className="px-1.5 pb-1">
-                <div className={cn('px-2.5 pb-1 pt-2', OVERLINE)}>
-                  {group.label}
-                </div>
-                {group.items.map((item) => {
-                  flatIndex += 1;
-                  const i = flatIndex;
-                  const isActive = i === active;
-                  const key = item.kind === 'session' ? `s:${item.session.id}` : item.kind === 'ask' ? 'ask' : `n:${item.view}`;
-                  const rowClass = `flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left transition-colors duration-100 ${
-                    isActive ? 'bg-[var(--ds-accent-soft)] text-[var(--ds-ink)]' : 'text-[var(--ds-ink)] hover:bg-[var(--ds-hover)]'
-                  }`;
-                  if (item.kind === 'session') {
-                    return (
-                      <button
-                        key={key}
-                        type="button"
-                        role="option"
-                        aria-selected={isActive}
-                        data-active={isActive}
-                        onClick={() => select(item)}
-                        onMouseMove={() => setActive(i)}
-                        className={rowClass}
-                      >
-                        <MessageSquare className="h-4 w-4 shrink-0 text-[var(--ds-muted)]" />
-                        <span className="flex-1 truncate text-sm">{item.session.title}</span>
-                        <span className="shrink-0 text-[11px] text-[var(--ds-muted)]">
-                          {relativeTime(item.session.updatedAt)}
-                        </span>
-                      </button>
-                    );
-                  }
-                  if (item.kind === 'ask') {
-                    return (
-                      <button
-                        key={key}
-                        type="button"
-                        role="option"
-                        aria-selected={isActive}
-                        data-active={isActive}
-                        onClick={() => select(item)}
-                        onMouseMove={() => setActive(i)}
-                        className={rowClass}
-                      >
-                        <Sparkles className="h-4 w-4 shrink-0 text-[var(--ds-accent)]" />
-                        <span className="flex-1 truncate text-sm">
-                          Ask AI <span className="text-[var(--ds-muted)]">— “{item.text}”</span>
-                        </span>
-                        <span className="shrink-0 text-[10px] font-medium uppercase tracking-wider text-[var(--ds-muted)]">Enter</span>
-                      </button>
-                    );
-                  }
-                  const NavIcon = NAV_ICONS[item.view];
-                  return (
-                    <button
-                      key={key}
-                      type="button"
-                      role="option"
-                      aria-selected={isActive}
-                      data-active={isActive}
-                      onClick={() => select(item)}
-                      onMouseMove={() => setActive(i)}
-                      className={rowClass}
-                    >
-                      <NavIcon className="h-4 w-4 shrink-0 text-[var(--ds-muted)]" />
-                      <span className="flex-1 truncate text-sm">{item.label}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            ))
-          )}
-        </div>
-
-        {/* Footer hints */}
-        <div className="flex items-center gap-1.5 border-t border-[var(--ds-hairline-soft)] bg-[var(--ds-well)] px-4 py-2 text-[11px] text-[var(--ds-muted)]">
-          <kbd className="rounded border border-[var(--ds-hairline-soft)] bg-[var(--ds-raised)] px-1 font-sans">↑↓</kbd>
-          navigate
-          <span aria-hidden="true">·</span>
-          <kbd className="rounded border border-[var(--ds-hairline-soft)] bg-[var(--ds-raised)] px-1 font-sans">↵</kbd>
-          open
-          <span aria-hidden="true">·</span>
-          <kbd className="rounded border border-[var(--ds-hairline-soft)] bg-[var(--ds-raised)] px-1 font-sans">esc</kbd>
-          close
-        </div>
+    <>
+      <div className="flex items-center gap-2.5 border-b border-[var(--ds-hairline)] px-4">
+        <Search aria-hidden className={cn('size-4 shrink-0', MUTED)} />
+        <input
+          autoFocus
+          type="text" role="combobox" aria-label="Search chats, boards, comics and actions"
+          aria-expanded="true" aria-controls={listId} aria-activedescendant={optionId(rows[at])} aria-autocomplete="list"
+          value={query}
+          onChange={(e) => { setQuery(e.target.value); setActive(0); }}
+          onKeyDown={onKeyDown}
+          placeholder="Search or do something"
+          spellCheck={false} autoComplete="off"
+          className={cn('h-12 w-full min-w-0 bg-transparent text-base outline-none placeholder:text-[var(--ds-muted)] sm:text-[length:var(--ds-text-md)]', INK)}
+        />
       </div>
-    </div>
+      <div ref={listRef} id={listId} role="listbox" aria-label="Results" className="max-h-[min(60vh,26rem)] overflow-y-auto overscroll-contain p-2">
+        {groups.map((group) => (
+          <div key={group.label} role="group" aria-label={group.label} className="pb-1">
+            <div aria-hidden className={cn('px-2.5 pb-1 pt-2', OVERLINE)}>{group.label}</div>
+            {group.rows.map((row) => {
+              index += 1;
+              const i = index;
+              return (
+                <div
+                  key={row.id} id={optionId(row)} role="option" aria-selected={i === at}
+                  onClick={() => choose(row)}
+                  onMouseMove={() => { if (i !== at) setActive(i); }}
+                  className={cn('flex cursor-pointer items-center gap-3 px-2.5 py-2 text-[length:var(--ds-text-base)]', RADIUS_CONTROL, INK, DENSITY.coarse, i === at && 'bg-[var(--ds-overlay-hover)]')}
+                >
+                  <row.Icon aria-hidden className={cn('size-4 shrink-0', MUTED)} />
+                  <span className={cn('flex-1', CLIP_TEXT)}>{row.label}</span>
+                  {row.note ? <span className={cn('shrink-0 text-[length:var(--ds-text-sm)]', MUTED)}>{row.note}</span> : null}
+                </div>
+              );
+            })}
+          </div>
+        ))}
+      </div>
+    </>
   );
 };
+
+export const CommandPalette: React.FC<CommandPaletteProps> = ({ open, onClose, ...rest }) => (
+  <Dialog open={open} onOpenChange={(next) => { if (!next) onClose(); }}>
+    <DialogContent hideClose aria-describedby={undefined} className="flex max-w-xl flex-col gap-0 self-start overflow-hidden p-0 sm:mt-[12vh]">
+      <DialogTitle className="sr-only">Search and actions</DialogTitle>
+      <PaletteBody onClose={onClose} {...rest} />
+    </DialogContent>
+  </Dialog>
+);
