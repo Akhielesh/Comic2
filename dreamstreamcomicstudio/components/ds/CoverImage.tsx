@@ -135,6 +135,8 @@ export interface RevealImageProps {
   height?: number;
   /** Shown in place of the picture once it fails to load. */
   fallback: React.ReactNode;
+  /** A full-size original (no variants yet): marked `data-heavy-img` for the QA image budget. */
+  heavy?: boolean;
   className?: string;
 }
 
@@ -151,7 +153,7 @@ export function RevealImage(props: RevealImageProps) {
   return <RevealImageFrame key={props.revealKey} {...props} />;
 }
 
-function RevealImageFrame({ src, srcSet, sizes, alt, revealKey, priority = false, fit = 'cover', width, height, fallback, className }: RevealImageProps) {
+function RevealImageFrame({ src, srcSet, sizes, alt, revealKey, priority = false, fit = 'cover', width, height, fallback, heavy, className }: RevealImageProps) {
   const reveal = useImageReveal(revealKey);
   const imgRef = useRef<HTMLImageElement | null>(null);
   const setImg = useCallback(
@@ -190,6 +192,7 @@ function RevealImageFrame({ src, srcSet, sizes, alt, revealKey, priority = false
       decoding="async"
       draggable={false}
       data-reveal={reveal.phase}
+      {...(heavy ? { 'data-heavy-img': '' } : {})}
       className={cn('absolute inset-0 h-full w-full', fit === 'contain' ? 'object-contain' : 'object-cover', reveal.shown ? 'opacity-100' : 'opacity-0', className)}
     />
   );

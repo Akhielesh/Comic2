@@ -1,12 +1,21 @@
-// Page breakdown card: the book at a glance in the chat (contract §13.3; softwarefirst.md §2.6;
-// decisions-final #3). Owner: P1-BOOKMODEL.
+// Your book: the whole comic in the chat, as pictures (contract §13.3; softwarefirst.md §2.6; decisions-final #3).
+// Owner: P1-BOOKMODEL.
 //
-//   ┌ Your book ─────────────────────────────── [Plan | Status | Cost] ┐
-//   │ 3 pages · 9 panels · ≈$0.21 to draw (≈2% of your usage, governed) │
-//   │ [cover] [p1 ▦] [p2 ▦] [p3 ▦]  ← filmstrip (scroll-snap, ←/→)     │
-//   │ Page 2 · summary · panels (shot, cast, 💬, ▭) · warnings · acts │
-//   │ [Approve & render all · ≈$0.21]                                 │
-//   └─────────────────────────────────────────────────────────────────┘
+//   ┌ Your book ──────────────────────────────────── [Pages | Cost] ┐
+//   │ 3 pages · 9 panels · all drawn                                │
+//   │ [cover] [p1] [p2] [p3]   the strip: every page, ←/→ to move   │
+//   │ ┌─────────┐  Page 2 · what happens on it                      │
+//   │ │ page 2, │  1  The door slides open.  Wide shot · Mina       │
+//   │ │  large  │  2  She holds out the ticket.  Close-up · Mina    │
+//   │ └─────────┘  [Edit] [Ask AI to change…]                       │
+//   │ [Read it]                                                     │
+//   └───────────────────────────────────────────────────────────────┘
+//
+// A drawn page or cover is always shown as its picture; the plan's boxes stand in only for a page that is not drawn
+// yet. A tile says its status only when there is something to know (not drawn, drawing, out of date, failed, held
+// back), and its price only in the Cost view: the total is in the header line and on the button that spends it. The
+// chosen page is shown large beside its panels in words. In a narrow column the page comes first and its panels are
+// one tap away. The two views are Pages and Cost; the stored and posted values 'plan' and 'status' both mean Pages.
 //
 // LIVE like every card: it re-reads `studio.doc`; the payload only scopes it (pageIds, cover,
 // view, gateId). Legacy `{type:'plan'}` payloads render through the same component with defaults,
@@ -18,13 +27,14 @@
 // Every amount is printed for THIS user (conversation/cost.ts useCostFormat): governed users read a
 // share of their usage ("≈2% of your usage") and never a dollar figure — also before their usage
 // status has loaded; admins and comics on the user's own key read dollars.
-// Easy shows the filmstrip and ONE primary action (details one tap away); Pro adds the view
-// switcher, expanded details, word counts and QC.
+// Easy shows the pages and ONE primary action (what a page costs to redraw is one tap away); Pro adds the view
+// switcher, the per-page price, word counts and QC.
 // The Cost view is ../insights/CostInsights (models.md §4.1: the cost card, its Overview · Pages · Models ·
 // Trends tabs — inline for Pro, "More details" for Easy — and the lock line).
 //
-// Plan fit (plan §4.1, §6; decision PD-1). Every wireframe panel carries a fit dot (green fits, amber tight, red
-// too full — shapes differ too), and each panel row says it in words ("Fits (18 of 32 words)"). A page "Render all"
+// Plan fit (plan §4.1, §6; decision PD-1). A planned panel whose words are tight or too full is marked on its page
+// (amber ring, red diamond) and its row says it in words ("Tight — 30 of 32 words"); Pro also reads the ones that fit
+// on a page still to be drawn. A page "Render all"
 // would draw with a panel too full for its words is HELD BACK: its tile is outlined in red, it is left out of the
 // quote and of the run (the server's gate does the same, jobs.ts planCheckGate), and its detail row lists the free
 // fixes first — "Use the layout that fits" (shared ops.layoutFixOps: the blueprint plus panel sizes that agree with
@@ -42,18 +52,14 @@ import {
   BookOpen,
   ChevronDown,
   Coins,
-  Image as ImageIcon,
   LayoutTemplate,
-  MessageCircle,
-  MessageSquare,
   Pencil,
   PanelsTopLeft,
   RectangleHorizontal,
   RotateCcw,
   ShieldAlert,
   Sparkles,
-  TriangleAlert,
-  Zap
+  TriangleAlert
 } from 'lucide-react';
 import {
   findCharacter,
@@ -61,7 +67,7 @@ import {
   type Character,
   type ComicDoc,
   type Page,
-  type QualityTier
+  type ShotType
 } from '../../../shared/comic/doc';
 import {
   LOW_QC_SCORE,
@@ -79,17 +85,10 @@ import { needMeter } from '../../../shared/comic/density';
 import { letteringAspect } from '../../../shared/comic/lettering/layout';
 import { panelWords, textUnitFor, unitCount, type TextUnit } from '../../../shared/comic/panelRules';
 import { aspectMismatch, continuityHint } from '../../../shared/comic/book';
-import { effectiveRating, safetyStatusOf, type ContentRating, type SafetyVerdict } from '../../../shared/comic/safety';
-import { ACCENT_SOFT_BG, TONE_CHIP, TONE_FILL, TONE_SURFACE, TONE_TEXT, WRAP_TEXT } from '../../chat/studioDesign';
-import {
-  SHOT_LABEL,
-  SIZE_LABEL,
-  byokFromDoc,
-  cssAspect,
-  initials,
-  nameHue,
-  plural
-} from '../board/boardModel';
+import { canServeToOwner, effectiveRating } from '../../../shared/comic/safety';
+import { ACCENT_SOFT_BG, FOCUS_RING, FOCUS_RING_FLUSH, PRESS, RADIUS_CONTROL, RADIUS_PILL, TONE_CHIP, TONE_FILL, TONE_SURFACE, TONE_TEXT, TRANSITION, WRAP_TEXT } from '../../chat/studioDesign';
+import { byokFromDoc, cssAspect, plural } from '../board/boardModel';
+import { edgeFadeMask, useEdgeClip } from '../board/ui';
 import { composeInStudio } from '../conversation/composerBus';
 import { CardShell, ChipBadge, ChipButton, GhostButton, PrimaryButton, Segmented, cx } from '../conversation/ui';
 import { useAction } from '../conversation/cards/useAction';
@@ -99,7 +98,10 @@ import { useCostFormat, type CostFormat } from '../conversation/cost';
 import type { PriceBook } from '../../../shared/comic/modelLock';
 import { useStudioPrices } from '../usage/useStudioPrices';
 import { amountInSentence, compactUsageShare } from '../../../services/costDisplay';
+import { unsignableOf } from '../conversation/cards/renderTile';
 import type { CardProps } from '../extensions';
+import { PageArt, pageSources } from './PageArt';
+import { bookTint } from './bookTint';
 import { FIT_DOT_COLOR, PageWireframe, fitDotOf, wireframeFramesOf, type FitDot } from './PageWireframe';
 import { layoutCaptionOf } from '../../../shared/comic/composition/change';
 import { layoutAudienceOf } from '../../../shared/comic/composition/audience';
@@ -116,9 +118,9 @@ export type BreakdownView = 'plan' | 'status' | 'cost';
 /** localStorage key (contract §13.5): { [cardId]: view }, capped. */
 export const BREAKDOWN_VIEW_KEY = 'comicstudio.breakdown.view';
 const MAX_STORED_VIEWS = 60;
-const TILE_W = 132;
-const TILE_W_COMPACT = 96;
-const MAX_AVATARS = 3;
+/** The strip's pages: big enough to know a page by its picture, small enough that the chosen one is the large one. */
+const TILE_W = 108;
+const TILE_W_COMPACT = 84;
 
 const VIEWS: BreakdownView[] = ['plan', 'status', 'cost'];
 const isView = (v: unknown): v is BreakdownView => typeof v === 'string' && (VIEWS as string[]).includes(v);
@@ -209,8 +211,8 @@ const HeldPill: React.FC<{ className?: string }> = ({ className }) => (
 const isDrawnStatus = (s: Status) => s === 'ready' || s === 'custom';
 const isBusyStatus = (s: Status) => s === 'queued' || s === 'rendering';
 
-/** Focus ring for every control here (Atlas --ds-ring: ≥ 3:1 on paper, glass and wells). */
-const RING = 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ds-ring)]';
+/** A quiet text control inside a sentence or a row: a real 44 px target on touch. */
+const TEXT_BTN = cx('inline-flex items-center gap-1 rounded text-[12px] font-medium text-[var(--ds-muted)] hover:text-[var(--ds-ink)] coarse:min-h-11 coarse:px-1', TRANSITION, FOCUS_RING);
 
 // ── Plan fit (plan §4.1, §6) ─────────────────────────────────────────────────
 
@@ -300,48 +302,22 @@ const tileCost = (
   return undefined;
 };
 
-const TIER_LABEL: Record<QualityTier, string> = { draft: 'Draft', standard: 'Standard', pro: 'Pro' };
+/** Each shot in words anyone can picture. */
+export const SHOT_WORDS: Record<ShotType, string> = {
+  establishing: 'The whole place, from far off',
+  wide: 'From a distance',
+  full: 'Head to toe',
+  medium: 'From the waist up',
+  close_up: 'Close up',
+  extreme_close_up: 'Very close, one detail',
+  over_shoulder: 'Over a shoulder',
+  insert: 'A detail on its own',
+  pov: 'Through their eyes'
+};
 
 /** What a screen reader hears after the tile's visible label: ", about $0.07 to draw, not drawn, 2 panels". */
 const tileSpoken = (t: { status: Status; summary?: PageSummary; cost?: { spoken: string }; extra: string[] }): string =>
   `, ${[t.cost?.spoken, STATUS_LABEL[t.status].toLowerCase(), t.summary ? plural(t.summary.panels.length, 'panel') : '', ...t.extra].filter(Boolean).join(', ')}`;
-
-// ── Avatars ──────────────────────────────────────────────────────────────────
-
-/** Art the safety check holds (blocked, or above this comic's rating) is never shown as an image here. */
-const isHeld = (asset: { safety?: SafetyVerdict } | undefined, rating: ContentRating): boolean => {
-  const s = safetyStatusOf(asset?.safety, rating);
-  return s === 'blocked' || s === 'over_rating';
-};
-
-const CastAvatar: React.FC<{ character: Character; rating: ContentRating; urlFor: BreakdownCardProps['studio']['urlFor'] }> = ({ character, rating, urlFor }) => {
-  const [failed, setFailed] = useState(false);
-  const sheet = character.sheet.status === 'ready' ? character.sheet.asset : undefined;
-  const src = sheet && !failed && !isHeld(sheet, rating) ? urlFor(sheet, { width: 48 }) : undefined;
-  if (src) {
-    return (
-      <img
-        src={src}
-        alt=""
-        title={character.name}
-        loading="lazy"
-        decoding="async"
-        onError={() => setFailed(true)}
-        className="h-5 w-5 shrink-0 rounded-full object-cover ring-2 ring-[var(--ds-surface-soft)]"
-      />
-    );
-  }
-  const hue = nameHue(character.name);
-  return (
-    <span
-      title={character.name}
-      className="grid h-5 w-5 shrink-0 place-items-center rounded-full text-[8.5px] font-semibold text-white ring-2 ring-[var(--ds-surface-soft)]"
-      style={{ background: `linear-gradient(135deg, hsl(${hue} 55% 55%), hsl(${(hue + 40) % 360} 55% 42%))` }}
-    >
-      {initials(character.name)}
-    </span>
-  );
-};
 
 // ── Tiles ────────────────────────────────────────────────────────────────────
 
@@ -358,74 +334,102 @@ interface Tile {
   layout?: string;
   cost?: { text?: string; spoken: string };
   flag?: string;
+  /** This picture's wash in the book's colours, while it loads or waits to be drawn. */
+  tint?: string;
   /** Overfull and left out of "Render all" and its quote until fixed or drawn anyway (PD-1). */
   heldBack?: boolean;
 }
 
-const Thumb: React.FC<{
+/** Held by the safety check, or above the book's rating: never an image. */
+const isHeldTile = (tile: Tile, book: BookSummary): 'blocked' | 'over_rating' | undefined => {
+  const s = tile.kind === 'cover' ? book.cover.safety : tile.summary?.safety;
+  return s === 'blocked' || s === 'over_rating' ? s : undefined;
+};
+
+/** A cover that is not drawn yet: its title, set where the art will be. */
+const CoverFace: React.FC<{ title: string; large?: boolean }> = ({ title, large }) => (
+  <span className="flex h-full w-full items-end p-[9%]" aria-hidden>
+    <span className={cx('line-clamp-4 min-w-0 font-semibold leading-tight tracking-tight text-[var(--ds-ink)] [overflow-wrap:anywhere]', large ? 'text-[24px]' : 'text-[12px]')}>{title || 'Untitled'}</span>
+  </span>
+);
+
+/** The picture of a page or the cover: its art when drawn, else what is planned for it. Used small in the strip and large beside the panels. */
+const PagePicture: React.FC<{
   tile: Tile;
   doc: ComicDoc;
   book: BookSummary;
-  showArt: boolean;
-  width: number;
-  urlFor: BreakdownCardProps['studio']['urlFor'];
-}> = ({ tile, doc, book, showArt, width, urlFor }) => {
-  const [failed, setFailed] = useState<string | null>(null);
+  studio: BreakdownCardProps['studio'];
+  large?: boolean;
+  /** The panel being read about (large only). */
+  spot?: number | null;
+}> = ({ tile, doc, book, studio, large, spot }) => {
   const asset = tile.kind === 'cover' ? doc.cover.render.asset : tile.page?.render.asset;
-  const safety = tile.kind === 'cover' ? book.cover.safety : tile.summary?.safety;
-  const held = safety === 'blocked' || safety === 'over_rating';
-  const src = showArt && asset && !held ? urlFor(asset, { width }) : undefined;
-  const art = src && failed !== src;
+  const held = isHeldTile(tile, book);
+  // Phones say a smaller size than they show, so a chat on a phone never pulls the 1080 px file.
+  const sizes = large ? '(max-width: 640px) 180px, 400px' : `${TILE_W}px`;
+  const sources = held ? { heavy: false } : pageSources(studio.urlFor, asset, sizes, { large, isUnsignable: unsignableOf(studio) });
+  const title = book.cover.title;
+  // The drawn page's own measured panels: the only boxes that may be laid over its art.
+  const measured = tile.page?.render.qc?.boxesFrom !== 'estimate' && tile.page?.render.qc?.panelBoxes?.length === tile.summary?.panels.length;
+  const spotBox = large && spot && sources.url && measured ? tile.summary?.panels.find((p) => p.n === spot)?.box : undefined;
   return (
-    <div
-      data-held-back={tile.heldBack ? 'true' : undefined}
+    <PageArt
+      sources={sources}
+      asset={asset}
+      aspect={cssAspect(doc.format.pageAspect)}
+      tint={tile.tint}
+      data-held-back={tile.heldBack && !large ? 'true' : undefined}
       className={cx(
-        'relative w-full overflow-hidden rounded-lg border bg-[var(--ds-raised)]',
+        large ? RADIUS_CONTROL : RADIUS_PILL,
+        'border',
         tile.heldBack ? 'border-[var(--ds-danger)] ring-1 ring-[var(--ds-danger)]' : 'border-[var(--ds-hairline)]'
       )}
-      style={{ aspectRatio: cssAspect(doc.format.pageAspect) }}
+      fallback={
+        held || (asset?.path && canServeToOwner(asset)) ? (
+          // Drawn: its art is on the way (the wash alone) or can't be fetched. Never the plan's boxes.
+          <span className="grid h-full w-full place-items-center p-2 text-center text-[11px] leading-snug text-[var(--ds-muted)]" aria-hidden>
+            {!held && (sources.url || sources.unavailable) ? 'Preview unavailable' : null}
+          </span>
+        ) : tile.kind === 'cover' ? (
+          <CoverFace title={title} large={large} />
+        ) : (
+          <PageWireframe
+            panels={tile.summary?.panels ?? []}
+            aspect={doc.format.pageAspect}
+            scale={large ? 'page' : 'tile'}
+            activePanel={large && spot ? spot : undefined}
+            frames={tile.page ? wireframeFramesOf(tile.page) : undefined}
+            caption={tile.layout}
+          />
+        )
+      }
     >
-      {art ? (
-        <img src={src} alt="" loading="lazy" decoding="async" draggable={false} onError={() => setFailed(src!)} className="h-full w-full object-cover" />
-      ) : tile.kind === 'cover' ? (
-        <div className="flex h-full w-full flex-col items-center justify-center gap-1 bg-[var(--ds-well)] p-2 text-center" aria-hidden>
-          <span className="text-[9px] font-semibold uppercase tracking-wider text-[var(--ds-muted)]">Cover</span>
-          <span className="line-clamp-3 break-words text-[12px] font-semibold leading-tight text-[var(--ds-ink)]">{book.cover.title || 'Untitled'}</span>
-        </div>
-      ) : (
-        <PageWireframe
-          panels={tile.summary?.panels ?? []}
-          aspect={doc.format.pageAspect}
-          detail={width >= TILE_W}
-          frames={tile.page ? wireframeFramesOf(tile.page) : undefined}
-          caption={tile.layout}
+      {spotBox && (
+        <span
+          aria-hidden
+          className={cx('pointer-events-none absolute border-2 border-[var(--ds-accent)] ring-2 ring-[var(--ds-raised)]', TRANSITION)}
+          style={{ left: `${spotBox.x * 100}%`, top: `${spotBox.y * 100}%`, width: `${spotBox.w * 100}%`, height: `${spotBox.h * 100}%` }}
         />
       )}
       {held ? (
-        <span className="absolute inset-x-1 bottom-1 inline-flex items-center justify-center gap-1 rounded-md bg-[var(--ds-surface-strong)] px-1 py-0.5 text-[9.5px] text-[var(--ds-ink)]" aria-hidden>
-          <ShieldAlert className="h-3 w-3 shrink-0" aria-hidden /> <span className="truncate">{safety === 'blocked' ? 'Held for review' : 'Above rating'}</span>
-        </span>
-      ) : tile.heldBack ? (
-        <span
-          className={cx('absolute inset-x-1 bottom-1 inline-flex min-w-0 items-center justify-center gap-1 rounded-md bg-[var(--ds-surface-strong)] px-1 py-0.5 text-[9.5px] font-medium', TONE_TEXT.danger)}
-          aria-hidden
-        >
-          <TriangleAlert className="h-3 w-3 shrink-0" aria-hidden /> <span className="min-w-0 truncate">Too full</span>
-        </span>
+        <OnPicture icon={<ShieldAlert className="h-3 w-3 shrink-0" aria-hidden />}>{held === 'blocked' ? 'Held for review' : 'Above rating'}</OnPicture>
+      ) : isBusyStatus(tile.status) ? (
+        <OnPicture>{tile.status === 'queued' ? 'Queued' : 'Drawing…'}</OnPicture>
       ) : null}
-      {tile.flag && (
-        <span className={cx('absolute left-1 top-1 h-2 w-2 rounded-full ring-2 ring-[var(--ds-surface)]', TONE_FILL.warning)} title={tile.flag} aria-hidden />
+      {tile.flag && !large && (
+        <span className={cx('absolute left-1.5 top-1.5 h-2 w-2 rounded-full ring-2 ring-[var(--ds-surface)]', TONE_FILL.warning)} title={tile.flag} aria-hidden />
       )}
-      {isBusyStatus(tile.status) && (
-        <span className="absolute inset-0 grid place-items-center" aria-hidden>
-          <span className="rounded-full bg-[var(--ds-surface-strong)] px-2 py-0.5 text-[10px] font-medium text-[var(--ds-ink)] shadow-sm">
-            {tile.status === 'queued' ? 'Queued' : 'Drawing…'}
-          </span>
-        </span>
-      )}
-    </div>
+    </PageArt>
   );
 };
+
+/** A short label on the picture itself. */
+const OnPicture: React.FC<{ children: React.ReactNode; icon?: React.ReactNode }> = ({ children, icon }) => (
+  <span aria-hidden className={cx('absolute inset-x-1 bottom-1 flex min-w-0 items-center justify-center gap-1 bg-[var(--ds-surface-strong)] px-1 py-0.5 text-[10.5px] font-medium text-[var(--ds-ink)]', RADIUS_PILL)}>
+    {icon}
+    <span className="min-w-0 truncate">{children}</span>
+  </span>
+);
 
 // ── The card ─────────────────────────────────────────────────────────────────
 
@@ -483,8 +487,7 @@ export const BreakdownCard: React.FC<BreakdownCardProps> = ({ card, studio, comp
     [doc, scope.ids, byok, tier, override, drawAnyway, meter, priced]
   );
 
-  const anyDrawn = !!doc?.pages.some((p) => p.render.status === 'ready' && !!p.render.asset);
-  const [view, setViewState] = useState<BreakdownView>(() => readStoredView(card.id) ?? spec.view ?? (anyDrawn ? 'status' : 'plan'));
+  const [view, setViewState] = useState<BreakdownView>(() => readStoredView(card.id) ?? spec.view ?? 'plan');
   const setView = useCallback(
     (v: BreakdownView) => {
       setViewState(v);
@@ -496,13 +499,15 @@ export const BreakdownCard: React.FC<BreakdownCardProps> = ({ card, studio, comp
 
   // Kids read the plain layout names and reasons (the Layout sheet's and the plan card's words).
   const kidsLayouts = doc ? layoutAudienceOf(doc, studio.caps) : false;
+  // A page carries its own price only in the Cost view; elsewhere the total says it once.
+  const showCosts = view === 'cost';
   const tiles: Tile[] = useMemo(() => {
     if (!doc || !book) return [];
     const out: Tile[] = [];
     if (showCover) {
       const c = book.cover;
       const rc = doc.cover.render.costUsd;
-      const tc = tileCost({ status: c.status, spentUsd: c.spentUsd, costUsd: typeof rc === 'number' ? rc : undefined, quoteUsd: c.quoteUsd }, cost);
+      const tc = showCosts ? tileCost({ status: c.status, spentUsd: c.spentUsd, costUsd: typeof rc === 'number' ? rc : undefined, quoteUsd: c.quoteUsd }, cost) : undefined;
       const held = c.safety === 'blocked' ? 'held for review' : c.safety === 'over_rating' ? 'above rating' : '';
       out.push({
         key: 'cover',
@@ -510,6 +515,7 @@ export const BreakdownCard: React.FC<BreakdownCardProps> = ({ card, studio, comp
         label: 'Cover',
         status: c.status,
         cost: tc,
+        tint: bookTint(doc, 0),
         extra: [held].filter(Boolean)
       });
     }
@@ -518,7 +524,7 @@ export const BreakdownCard: React.FC<BreakdownCardProps> = ({ card, studio, comp
       if (!page) continue;
       const heldBack = !!s.planFit?.heldBack;
       // A held-back page is not in the price: its tile shows no "to draw" amount.
-      const tc = heldBack ? undefined : tileCost(s, cost);
+      const tc = heldBack || !showCosts ? undefined : tileCost(s, cost);
       const flags: string[] = [];
       if (s.aspectOk === false) flags.push(`Not ${doc.format.pageAspect}`);
       if (typeof s.qcScore === 'number' && s.qcScore < LOW_QC_SCORE) flags.push('Quality check flagged it');
@@ -541,6 +547,7 @@ export const BreakdownCard: React.FC<BreakdownCardProps> = ({ card, studio, comp
         page,
         summary: s,
         cost: tc,
+        tint: bookTint(doc, s.n),
         flag: flags.length ? flags.join(' · ') : undefined,
         extra: [held, fit, ...flags, layout ? `layout: ${layout}` : ''].filter(Boolean),
         ...(layout ? { layout } : {}),
@@ -548,7 +555,7 @@ export const BreakdownCard: React.FC<BreakdownCardProps> = ({ card, studio, comp
       });
     }
     return out;
-  }, [doc, book, showCover, cost, kidsLayouts]);
+  }, [doc, book, showCover, showCosts, cost, kidsLayouts]);
 
   // A held-back page opens first: its free fixes are the next thing to do (else the first page, as before).
   const firstPageKey = tiles.find((t) => t.heldBack)?.key ?? tiles.find((t) => t.kind === 'page')?.key ?? tiles[0]?.key ?? '';
@@ -580,6 +587,8 @@ export const BreakdownCard: React.FC<BreakdownCardProps> = ({ card, studio, comp
     setDetailsOpen(pro && !compact);
   }, [pro, compact]);
 
+  const stripRef = useRef<HTMLUListElement>(null);
+  const { clip: stripClip, measure: measureStrip } = useEdgeClip(stripRef, [tiles.length, compact]);
   const tileRefs = useRef(new Map<string, HTMLButtonElement>());
   const focusKey = useRef<string | null>(null);
   useEffect(() => {
@@ -617,7 +626,7 @@ export const BreakdownCard: React.FC<BreakdownCardProps> = ({ card, studio, comp
   if (!doc || !book || !quote) return null;
 
   const title = 'Your book';
-  const icon = <LayoutTemplate className="h-4 w-4" />;
+  const icon = <LayoutTemplate className="h-4 w-4" aria-hidden />;
   const tileW = compact ? TILE_W_COMPACT : TILE_W;
 
   if (!doc.pages.length) {
@@ -647,7 +656,6 @@ export const BreakdownCard: React.FC<BreakdownCardProps> = ({ card, studio, comp
   const allDrawn = book.pages.length > 0 && book.pages.every((p) => isDrawnStatus(p.status));
   const approved = doc.planStatus === 'approved';
   const subset = !!scope.ids;
-  const showArt = view !== 'plan';
   const coverNeeds = !subset && coverNeedsDraw(doc);
   const coverBusy = doc.cover.render.status === 'queued' || doc.cover.render.status === 'rendering';
   const starting = isPending('approve') || isPending('draw') || isPending('approve-only');
@@ -666,23 +674,22 @@ export const BreakdownCard: React.FC<BreakdownCardProps> = ({ card, studio, comp
   // ── Header meta (wraps; never widens the chat) ──
   const metaQuote = quote.nothing ? (
     heldBackPages.length ? null : <span>{allDrawn ? 'all drawn' : drawing ? `${drawing} drawing` : 'nothing to draw'}</span>
-  ) : pro || view === 'cost' ? (
+  ) : pro || showCosts ? (
     <span>{amountInSentence(cost.badge(quote.usd))} to draw</span>
   ) : (
-    // A real 44 px target on touch (not a 16 px inline link whose ::after hit area overlapped the
-    // rows around it — P1-QA breakdown-inline-links). Its name is its visible words, then the hint.
+    // Its name is its visible words, then the hint.
     <button
       type="button"
       onClick={() => setView('cost')}
       title="Show the cost breakdown"
-      className={cx('inline-flex items-center rounded underline decoration-dotted underline-offset-2 hover:text-[var(--ds-ink)] coarse:min-h-11 coarse:px-1', RING)}
+      className={cx('inline-flex items-center rounded underline decoration-dotted underline-offset-2 hover:text-[var(--ds-ink)] coarse:min-h-11 coarse:px-1', FOCUS_RING)}
     >
       {amountInSentence(cost.badge(quote.usd))} to draw
       <span className="sr-only">. Show the cost breakdown</span>
     </button>
   );
   const meta = (
-    <div className="-mt-1 mb-2 flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1 text-[12px] tabular-nums text-[var(--ds-muted)]">
+    <div className="-mt-2 mb-3 flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1 text-[12px] tabular-nums text-[var(--ds-muted)]">
       <span>
         {plural(book.pages.length, 'page')}
         {subset ? ` of ${doc.pages.length}` : ''} · {plural(panelTotal, 'panel')}
@@ -711,42 +718,21 @@ export const BreakdownCard: React.FC<BreakdownCardProps> = ({ card, studio, comp
     </div>
   );
 
-  // ── View controls: Pro gets Plan / Status / Cost; Easy gets an Art ⇄ Layout toggle once art exists ──
+  // ── View controls, in the card's header: Pages or Cost for Pro; Easy opens costs from the total and closes them here ──
   const controls = pro ? (
-    <Segmented<BreakdownView>
+    <Segmented<'plan' | 'cost'>
       label="Breakdown view"
-      value={view}
+      value={showCosts ? 'cost' : 'plan'}
       onChange={setView}
-      className="mb-2"
       options={[
-        { value: 'plan', label: <><PanelsTopLeft className="h-3.5 w-3.5" aria-hidden /> Plan</>, title: 'Panel layouts' },
-        { value: 'status', label: <><ImageIcon className="h-3.5 w-3.5" aria-hidden /> Status</>, title: 'Drawn art' },
+        { value: 'plan', label: <><PanelsTopLeft className="h-3.5 w-3.5" aria-hidden /> Pages</>, title: 'Every page as it stands' },
         { value: 'cost', label: <><Coins className="h-3.5 w-3.5" aria-hidden /> Cost</>, title: 'What was spent and what is left' }
       ]}
     />
-  ) : anyDrawn || view === 'cost' ? (
-    <div className="mb-2 flex flex-wrap items-center gap-1.5">
-      {anyDrawn && (
-        <button
-          type="button"
-          aria-pressed={showArt}
-          onClick={() => setView(showArt ? 'plan' : 'status')}
-          className="inline-flex h-7 items-center gap-1 rounded-full border border-[var(--ds-hairline)] bg-[var(--ds-surface-soft)] px-2.5 text-[11.5px] font-medium text-[var(--ds-ink)] hover:bg-[var(--ds-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ds-ring)] coarse:h-11 coarse:px-3.5"
-        >
-          {showArt ? <PanelsTopLeft className="h-3.5 w-3.5" aria-hidden /> : <ImageIcon className="h-3.5 w-3.5" aria-hidden />}
-          {showArt ? 'Show layouts' : 'Show art'}
-        </button>
-      )}
-      {view === 'cost' && (
-        <button
-          type="button"
-          onClick={() => setView(anyDrawn ? 'status' : 'plan')}
-          className="inline-flex h-7 items-center rounded-full px-2 text-[11.5px] text-[var(--ds-muted)] hover:text-[var(--ds-ink)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ds-ring)] coarse:h-11 coarse:px-3"
-        >
-          Hide costs
-        </button>
-      )}
-    </div>
+  ) : showCosts ? (
+    <button type="button" onClick={() => setView('plan')} className={TEXT_BTN}>
+      Hide costs
+    </button>
   ) : null;
 
   // ── Filmstrip ──
@@ -756,7 +742,12 @@ export const BreakdownCard: React.FC<BreakdownCardProps> = ({ card, studio, comp
         role="list"
         aria-label="Pages in this book. Use the left and right arrow keys to move between them."
         onKeyDown={onStripKeyDown}
-        className="-mx-1 flex min-w-0 snap-x snap-mandatory gap-2 overflow-x-auto overscroll-x-contain px-1 pb-2 pt-0.5 [scrollbar-width:thin]"
+        onScroll={measureStrip}
+        ref={stripRef}
+        className={cx(
+          '-mx-1 flex min-w-0 snap-x gap-1 overflow-x-auto overscroll-x-contain px-1 pb-1 pt-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden',
+          edgeFadeMask(stripClip)
+        )}
       >
         {tiles.map((t) => {
           const on = t.key === selected?.key;
@@ -779,14 +770,11 @@ export const BreakdownCard: React.FC<BreakdownCardProps> = ({ card, studio, comp
                 // breakdown-tile-names). The thumbnail's own text (wireframe numbers, overlays) is hidden.
                 title={t.cost?.text && cost.governed ? `${t.label}: ${t.cost.spoken}` : undefined}
                 onClick={() => select(t.key)}
-                className={cx(
-                  'block w-full rounded-xl p-1 text-left transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ds-ring)]',
-                  on ? `${ACCENT_SOFT_BG} ring-1 ring-[var(--ds-ring)]` : 'hover:bg-[var(--ds-hover)]'
-                )}
+                className={cx('block w-full p-1.5 text-left', RADIUS_CONTROL, TRANSITION, FOCUS_RING_FLUSH, on ? ACCENT_SOFT_BG : 'hover:bg-[var(--ds-hover)]')}
               >
-                <Thumb tile={t} doc={doc} book={book} showArt={showArt} width={tileW} urlFor={studio.urlFor} />
-                <span className="mt-1 flex min-w-0 items-baseline justify-between gap-1 px-0.5">
-                  <span className="min-w-0 truncate text-[11.5px] font-medium text-[var(--ds-ink)]">{t.label}</span>
+                <PagePicture tile={t} doc={doc} book={book} studio={studio} />
+                <span className="mt-1.5 flex min-w-0 items-baseline justify-between gap-1">
+                  <span className={cx('min-w-0 truncate text-[12px]', on ? 'font-semibold text-[var(--ds-ink)]' : 'font-medium text-[var(--ds-muted)]')}>{t.label}</span>
                   {t.cost?.text && (
                     <span className="shrink-0 text-[11px] tabular-nums text-[var(--ds-muted)]" aria-hidden>
                       {t.cost.text}
@@ -794,10 +782,12 @@ export const BreakdownCard: React.FC<BreakdownCardProps> = ({ card, studio, comp
                   )}
                   <span className="sr-only">{tileSpoken(t)}</span>
                 </span>
-                <span className="mt-0.5 flex min-w-0 items-center gap-1 px-0.5" aria-hidden>
-                  {t.heldBack ? <HeldPill /> : <StatusPill status={t.status} />}
-                  {t.summary && !compact && <span className="shrink-0 text-[11px] tabular-nums text-[var(--ds-muted)]">· {plural(t.summary.panels.length, 'panel')}</span>}
-                </span>
+                {/* Only what there is to know: a drawn page is its own picture. */}
+                {(t.heldBack || !isDrawnStatus(t.status)) && (
+                  <span className="mt-0.5 flex min-w-0" aria-hidden>
+                    {t.heldBack ? <HeldPill /> : <StatusPill status={t.status} />}
+                  </span>
+                )}
               </button>
             </li>
           );
@@ -837,6 +827,7 @@ export const BreakdownCard: React.FC<BreakdownCardProps> = ({ card, studio, comp
       <CoverDetail
         doc={doc}
         book={book}
+        picture={<PagePicture tile={selected} doc={doc} book={book} studio={studio} large />}
         byok={byok}
         inGate={inGate}
         open={detailsOpen}
@@ -859,8 +850,7 @@ export const BreakdownCard: React.FC<BreakdownCardProps> = ({ card, studio, comp
         inGate={inGate}
         open={detailsOpen}
         pro={pro}
-        rating={rating}
-        urlFor={studio.urlFor}
+        picture={(spot) => <PagePicture tile={selected} doc={doc} book={book} studio={studio} large spot={spot} />}
         cost={cost}
         prices={prices}
         unit={textUnitFor(doc.format.language)}
@@ -957,9 +947,8 @@ export const BreakdownCard: React.FC<BreakdownCardProps> = ({ card, studio, comp
   const lastPageN = doc.pages.reduce((n, p) => Math.max(n, p.n), 0);
 
   return (
-    <CardShell title={title} icon={icon} aria-label="Page breakdown" className="min-w-0 max-w-full">
+    <CardShell title={title} icon={icon} right={controls} aria-label="Page breakdown" className="min-w-0 max-w-full">
       {meta}
-      {controls}
       {scope.gone && (
         <p className="mb-2 text-[12px] text-[var(--ds-muted)]">The pages this card showed are no longer in the book — here is the whole book.</p>
       )}
@@ -1020,7 +1009,7 @@ export const BreakdownCard: React.FC<BreakdownCardProps> = ({ card, studio, comp
             type="button"
             title="Tell the director what happens on it — planning is free, nothing is drawn until you approve"
             onClick={() => composeInStudio({ text: `Add a page after page ${lastPageN}: `, focus: true })}
-            className={cx('inline-flex items-center rounded font-medium text-[var(--ds-ink)] underline decoration-dotted underline-offset-2 hover:text-[var(--ds-accent)] coarse:min-h-11 coarse:px-1', RING)}
+            className={cx('inline-flex items-center rounded font-medium text-[var(--ds-ink)] underline decoration-dotted underline-offset-2 hover:text-[var(--ds-accent)] coarse:min-h-11 coarse:px-1', FOCUS_RING)}
           >
             Add a page
           </button>{' '}
@@ -1031,7 +1020,7 @@ export const BreakdownCard: React.FC<BreakdownCardProps> = ({ card, studio, comp
         <button
           type="button"
           onClick={() => setWholeBook(true)}
-          className="mt-1.5 inline-flex items-center rounded text-[12px] font-medium text-[var(--ds-muted)] hover:text-[var(--ds-ink)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ds-ring)] coarse:min-h-11 coarse:px-1"
+          className={cx('mt-1.5', TEXT_BTN)}
         >
           Show the whole book
         </button>
@@ -1053,18 +1042,37 @@ const Chip: React.FC<{ children: React.ReactNode; icon?: React.ReactNode }> = ({
   </span>
 );
 
-const DetailToggle: React.FC<{ open: boolean; onToggle(): void; controls: string }> = ({ open, onToggle, controls }) => (
-  <button
-    type="button"
-    aria-expanded={open}
-    aria-controls={controls}
-    onClick={onToggle}
-    className="inline-flex items-center gap-1 rounded text-[12px] font-medium text-[var(--ds-muted)] hover:text-[var(--ds-ink)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ds-ring)] coarse:min-h-11 coarse:px-1"
-  >
+const DetailToggle: React.FC<{ open: boolean; onToggle(): void; controls: string; subject?: 'page' | 'cover' }> = ({ open, onToggle, controls, subject = 'page' }) => (
+  <button type="button" aria-expanded={open} aria-controls={controls} onClick={onToggle} className={TEXT_BTN}>
+    {open ? 'Less' : `More for this ${subject}`}
     <ChevronDown className={cx('h-3.5 w-3.5 transition-transform motion-reduce:transition-none', open && 'rotate-180')} aria-hidden />
-    {open ? 'Fewer details' : 'Panels & actions'}
   </button>
 );
+
+/**
+ * The chosen page or cover, large, with everything about it beside it (from 34rem of card; narrower, the picture comes
+ * first). One grid for both, so moving along the strip never moves the words.
+ */
+const Spread: React.FC<{ label: string; picture: React.ReactNode; children: React.ReactNode }> = ({ label, picture, children }) => (
+  <section aria-label={label} className="mt-3 min-w-0 [container-type:inline-size]">
+    <div className="grid min-w-0 gap-4 [@container(min-width:34rem)]:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] [@container(min-width:34rem)]:gap-6">
+      <div className="mx-auto w-full max-w-[18rem] [@container(min-width:34rem)]:max-w-[24rem]">{picture}</div>
+      <div className="min-w-0">{children}</div>
+    </div>
+  </section>
+);
+
+/** A panel's one line of detail: how close we are, who is in it, what is said. "Close up · Mina and Bo · 2 balloons" */
+const panelFacts = (p: PanelSummary, cast: string[]): string =>
+  [
+    SHOT_WORDS[p.shot] ?? '',
+    listNames(cast),
+    p.speech > 0 ? plural(p.speech, 'balloon') : '',
+    p.captions > 0 ? plural(p.captions, 'caption') : '',
+    p.sfx > 0 ? plural(p.sfx, 'sound') : ''
+  ]
+    .filter(Boolean)
+    .join(' · ');
 
 const PageDetail: React.FC<{
   doc: ComicDoc;
@@ -1074,8 +1082,8 @@ const PageDetail: React.FC<{
   inGate: boolean;
   open: boolean;
   pro: boolean;
-  rating: ContentRating;
-  urlFor: BreakdownCardProps['studio']['urlFor'];
+  /** The page itself, large; `spot` outlines the panel being read about. */
+  picture(spot: number | null): React.ReactNode;
   cost: CostFormat;
   /** What budgets count in this book: words, or characters for Japanese and Chinese. */
   unit: TextUnit;
@@ -1089,7 +1097,7 @@ const PageDetail: React.FC<{
   prices?: PriceBook;
   /** The page's layout and why (composed books), shown under its summary. */
   layout?: string;
-}> = ({ doc, page, s, byok, inGate, open, pro, rating, urlFor, cost, unit, fit, onToggle, pending, disabled, onDraw, onEdit, onBoard, prices, layout }) => {
+}> = ({ doc, page, s, byok, inGate, open, pro, picture, cost, unit, fit, onToggle, pending, disabled, onDraw, onEdit, onBoard, prices, layout }) => {
   const id = `bd-${useId().replace(/:/g, '')}`;
   const tier = doc.settings.quality;
   const override = doc.settings.imageModelOverride;
@@ -1109,22 +1117,33 @@ const PageDetail: React.FC<{
   const neighbors = pro && page.render.status === 'ready' && continuityHint(doc, page);
   const missing = s.missingRefCastIds.map((cid) => findCharacter(doc, cid)).filter((c): c is Character => !!c);
   const spent = s.spentUsd ?? s.costUsd;
+  // The panel under the pointer is outlined on the page. In a narrow column the panels wait for a tap.
+  const [spot, setSpot] = useState<number | null>(null);
+  const [panelsOpen, setPanelsOpen] = useState(false);
   return (
-    <section aria-label={`Page ${s.n} details`} className="mt-2 min-w-0 rounded-xl border border-[var(--ds-hairline-soft)] bg-[var(--ds-surface-soft)] p-3">
+    <Spread
+      label={`Page ${s.n} details`}
+      picture={
+        <button type="button" onClick={onEdit} title={`Open page ${s.n}`} className={cx('block w-full', RADIUS_CONTROL, PRESS, FOCUS_RING)}>
+          {picture(spot)}
+          <span className="sr-only">Open page {s.n}</span>
+        </button>
+      }
+    >
       <div className="flex min-w-0 items-center justify-between gap-2">
-        <h4 className="min-w-0 truncate text-[12.5px] font-semibold text-[var(--ds-ink)]">
+        <h4 className="min-w-0 truncate text-[15px] font-semibold tracking-tight text-[var(--ds-ink)]">
           Page {s.n}
           {s.chapterTitle ? <span className="font-normal text-[var(--ds-muted)]"> · {s.chapterTitle}</span> : null}
         </h4>
-        {fit.heldBack ? <HeldPill className="shrink-0" /> : <StatusPill status={s.status} className="shrink-0" />}
+        {fit.heldBack ? <HeldPill className="shrink-0" /> : s.status !== 'ready' ? <StatusPill status={s.status} className="shrink-0" /> : null}
       </div>
-      <p className="mt-1 line-clamp-2 break-words text-[13px] leading-snug text-[var(--ds-ink)]">{s.summary || 'No summary yet.'}</p>
+      <p className={cx('mt-1 line-clamp-4 text-[13.5px] leading-relaxed text-[var(--ds-ink)]', WRAP_TEXT)}>{s.summary || 'No summary yet.'}</p>
       {layout && (
-        <p data-line="layout" className={cx('mt-1 text-[11.5px] leading-snug text-[var(--ds-muted)]', WRAP_TEXT)}>
+        <p data-line="layout" className={cx('mt-1 text-[12px] leading-snug text-[var(--ds-muted)]', WRAP_TEXT)}>
           Layout: {layout}
         </p>
       )}
-      {pro && s.turnHook && <p className="mt-1 break-words text-[11.5px] text-[var(--ds-muted)]">Page turn: {s.turnHook}</p>}
+      {pro && s.turnHook && <p className={cx('mt-1 text-[12px] text-[var(--ds-muted)]', WRAP_TEXT)}>Page turn: {s.turnHook}</p>}
 
       {fit.heldBack && (
         <HeldBackFixes doc={doc} page={page} s={s} unit={unit} fit={fit} cost={cost} byok={byok} disabled={disabled} onEdit={onEdit} />
@@ -1158,7 +1177,7 @@ const PageDetail: React.FC<{
               <button
                 type="button"
                 onClick={() => composeInStudio({ text: `This is ${missing[0].name.toUpperCase()}: `, pickFiles: true, focus: true })}
-                className="inline-flex items-center rounded-lg px-1.5 py-1 text-[11.5px] font-medium text-[var(--ds-accent)] underline decoration-dotted underline-offset-2 hover:text-[var(--ds-accent-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ds-ring)] coarse:min-h-11 coarse:px-2.5"
+                className={cx('inline-flex items-center rounded px-1.5 py-1 text-[12px] font-medium text-[var(--ds-accent)] underline decoration-dotted underline-offset-2 hover:text-[var(--ds-accent-hover)] coarse:min-h-11 coarse:px-2.5', FOCUS_RING)}
               >
                 Add a photo (free)
               </button>
@@ -1180,81 +1199,54 @@ const PageDetail: React.FC<{
         </div>
       )}
 
+      {s.panels.length > 0 && (
+        <button
+          type="button"
+          aria-expanded={panelsOpen}
+          aria-controls={`${id}-panels`}
+          onClick={() => setPanelsOpen((v) => !v)}
+          className={cx('mt-2 [@container(min-width:34rem)]:hidden', TEXT_BTN)}
+        >
+          {panelsOpen ? 'Hide the panels' : `Read the ${plural(s.panels.length, 'panel')}`}
+          <ChevronDown className={cx('h-3.5 w-3.5 transition-transform motion-reduce:transition-none', panelsOpen && 'rotate-180')} aria-hidden />
+        </button>
+      )}
+      <ol id={`${id}-panels`} aria-label={`Panels on page ${s.n}`} className={cx('-mx-2 mt-3', !panelsOpen && 'hidden [@container(min-width:34rem)]:block')} onMouseLeave={() => setSpot(null)}>
+        {s.panels.map((p, i) => {
+          const cast = p.castIds.map((cid) => findCharacter(doc, cid)?.name).filter((n): n is string => !!n);
+          const dot = fitDotOf(p.fitState);
+          const action = page.panels[i]?.action?.trim();
+          // Words that fit are only worth saying to a professional, on a page that is still to be drawn.
+          const sayFit = !!dot && typeof p.budget === 'number' && (dot !== 'fits' || (pro && open && !isDrawnStatus(s.status)));
+          return (
+            <li key={p.n} data-fit={dot} onMouseEnter={() => setSpot(p.n)} className={cx('flex min-w-0 gap-2.5 px-2 py-1.5', RADIUS_CONTROL, spot === p.n && 'bg-[var(--ds-hover)]')}>
+              <span className="w-3.5 shrink-0 text-right text-[12px] font-semibold leading-5 tabular-nums text-[var(--ds-muted)]">{p.n}</span>
+              <div className="min-w-0 flex-1">
+                {action && <p className={cx('line-clamp-2 text-[13px] leading-5 text-[var(--ds-ink)]', WRAP_TEXT)}>{action}</p>}
+                <p className={cx('text-[12px] leading-5 text-[var(--ds-muted)]', WRAP_TEXT)}>{panelFacts(p, cast)}</p>
+                {sayFit && dot && (
+                  <p className={cx('flex min-w-0 items-center gap-1.5 text-[12px] leading-5', dot === 'fits' ? 'text-[var(--ds-muted)]' : TONE_TEXT[dot === 'tight' ? 'warning' : 'danger'])}>
+                    <FitGlyph dot={dot} />
+                    <span className={WRAP_TEXT}>{fitWords(dot, panelWords(page.panels[i] ?? { lines: [] }, unit), p.budget!, unit)}</span>
+                  </p>
+                )}
+              </div>
+            </li>
+          );
+        })}
+      </ol>
+      <div className="mt-3 flex min-w-0 flex-wrap items-center gap-2">
+        <GhostButton size="sm" className="tap-target" onClick={onEdit}>
+          <Pencil className="h-3.5 w-3.5" aria-hidden /> Edit
+        </GhostButton>
+        <GhostButton size="sm" className="tap-target" onClick={() => composeInStudio({ text: `Change page ${s.n}: `, focus: true })}>
+          Ask AI to change…
+        </GhostButton>
+        {(!pro || !open) && <DetailToggle open={open} onToggle={onToggle} controls={id} />}
+      </div>
       {open && (
-        <div id={id}>
-          <ol className="mt-2 divide-y divide-[var(--ds-hairline-soft)]" aria-label={`Panels on page ${s.n}`}>
-            {s.panels.map((p, i) => {
-              const cast = p.castIds.map((cid) => findCharacter(doc, cid)).filter((c): c is Character => !!c);
-              const dot = fitDotOf(p.fitState);
-              return (
-                <li key={p.n} className="min-w-0 py-1.5 text-[12px]" data-fit={dot}>
-                  <div className="flex min-w-0 items-center gap-2">
-                  <span className="w-4 shrink-0 text-right font-semibold tabular-nums text-[var(--ds-muted)]">{p.n}</span>
-                  <span className="min-w-0 flex-1 truncate text-[var(--ds-ink)]">
-                    {SHOT_LABEL[p.shot] ?? p.shot}
-                    <span className="text-[var(--ds-muted)]"> · {SIZE_LABEL[p.size] ?? p.size}</span>
-                  </span>
-                  {cast.length > 0 && (
-                    <span className="flex shrink-0 items-center -space-x-1.5">
-                      <span className="sr-only">Cast: {cast.map((c) => c.name).join(', ')}.</span>
-                      {cast.slice(0, MAX_AVATARS).map((c) => (
-                        <CastAvatar key={c.id} character={c} rating={rating} urlFor={urlFor} />
-                      ))}
-                      {cast.length > MAX_AVATARS && (
-                        <span className="grid h-5 min-w-5 place-items-center rounded-full bg-[var(--ds-well-strong)] px-1 text-[9px] font-semibold text-[var(--ds-ink)] ring-2 ring-[var(--ds-surface-soft)]" aria-hidden>
-                          +{cast.length - MAX_AVATARS}
-                        </span>
-                      )}
-                    </span>
-                  )}
-                  <span className="inline-flex shrink-0 items-center gap-1.5 tabular-nums text-[11px] text-[var(--ds-muted)]">
-                    {p.speech > 0 && (
-                      <span className="inline-flex items-center gap-0.5" title={plural(p.speech, 'balloon')}>
-                        <MessageCircle className="h-3 w-3" aria-hidden />
-                        {p.speech}
-                        <span className="sr-only"> {p.speech === 1 ? 'balloon' : 'balloons'}</span>
-                      </span>
-                    )}
-                    {p.captions > 0 && (
-                      <span className="inline-flex items-center gap-0.5" title={plural(p.captions, 'caption')}>
-                        <MessageSquare className="h-3 w-3" aria-hidden />
-                        {p.captions}
-                        <span className="sr-only"> {p.captions === 1 ? 'caption' : 'captions'}</span>
-                      </span>
-                    )}
-                    {p.sfx > 0 && (
-                      <span className="inline-flex items-center gap-0.5" title={plural(p.sfx, 'sound effect')}>
-                        <Zap className="h-3 w-3" aria-hidden />
-                        {p.sfx}
-                        <span className="sr-only"> sound {p.sfx === 1 ? 'effect' : 'effects'}</span>
-                      </span>
-                    )}
-                    {pro && p.words > 0 && !dot && <span title={plural(p.words, 'word')}>{p.words}w</span>}
-                  </span>
-                  </div>
-                  {dot && typeof p.budget === 'number' && (
-                    // The fit in words beside its dot (hue never alone): "Fits (18 of 32 words)".
-                    <div className={cx('mt-0.5 flex min-w-0 items-center gap-1.5 pl-6 text-[11px]', dot === 'fits' ? 'text-[var(--ds-muted)]' : TONE_TEXT[dot === 'tight' ? 'warning' : 'danger'])}>
-                      <FitGlyph dot={dot} />
-                      <span className="min-w-0 [overflow-wrap:anywhere]">{fitWords(dot, panelWords(page.panels[i] ?? { lines: [] }, unit), p.budget, unit)}</span>
-                    </div>
-                  )}
-                </li>
-              );
-            })}
-          </ol>
-          {pro && (s.model || typeof s.qcScore === 'number' || (typeof spent === 'number' && spent > 0)) && (
-            <p className="mt-1.5 break-words text-[11px] tabular-nums text-[var(--ds-muted)]">
-              {[
-                s.model ? `Drawn with ${s.model}` : '',
-                typeof spent === 'number' && spent > 0 ? `${amountInSentence(cost.exact(spent))} spent on this page` : '',
-                typeof s.qcScore === 'number' ? `QC ${Math.round(s.qcScore * 100)}/100` : ''
-              ]
-                .filter(Boolean)
-                .join(' · ')}
-            </p>
-          )}
-          <div className="mt-2.5 flex min-w-0 flex-wrap items-center gap-1.5">
+        <div id={id} className="mt-2 min-w-0">
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
             {!inGate && q && !q.nothing && (
               <GhostButton size="sm" className="tap-target" busy={pending} disabled={disabled} onClick={() => onDraw(false, q.usd)}>
                 Draw this page · {cost.badge(q.usd)}
@@ -1270,29 +1262,29 @@ const PageDetail: React.FC<{
                 Drawing…
               </GhostButton>
             )}
-            <GhostButton size="sm" className="tap-target" onClick={onEdit}>
-              <Pencil className="h-3.5 w-3.5" aria-hidden /> Edit
-            </GhostButton>
             <GhostButton size="sm" className="tap-target" onClick={onBoard}>
               Open in board
             </GhostButton>
-            <GhostButton size="sm" className="tap-target" onClick={() => composeInStudio({ text: `Change page ${s.n}: `, focus: true })}>
-              Ask AI to change…
-            </GhostButton>
           </div>
           {sheetQ && sheetQ.sheetIds.length > 0 && !inGate && (
-            <p className="mt-1.5 break-words text-[11px] text-[var(--ds-muted)]">
+            <p className={cx('mt-1.5 text-[12px] text-[var(--ds-muted)]', WRAP_TEXT)}>
               Includes {plural(sheetQ.sheetIds.length, 'character sheet')} ({sheetQ.sheetIds.map((cid) => findCharacter(doc, cid)?.name).filter(Boolean).join(', ')}) so the cast stays consistent.
+            </p>
+          )}
+          {pro && (s.model || typeof s.qcScore === 'number' || (typeof spent === 'number' && spent > 0)) && (
+            <p className={cx('mt-1.5 text-[12px] tabular-nums text-[var(--ds-muted)]', WRAP_TEXT)}>
+              {[
+                s.model ? `Drawn with ${s.model}` : '',
+                typeof spent === 'number' && spent > 0 ? `${amountInSentence(cost.exact(spent))} spent on this page` : '',
+                typeof s.qcScore === 'number' ? `Quality check ${Math.round(s.qcScore * 100)}/100` : ''
+              ]
+                .filter(Boolean)
+                .join(' · ')}
             </p>
           )}
         </div>
       )}
-      {!pro || !open ? (
-        <div className="mt-2">
-          <DetailToggle open={open} onToggle={onToggle} controls={id} />
-        </div>
-      ) : null}
-    </section>
+    </Spread>
   );
 };
 
@@ -1422,6 +1414,7 @@ const HeldBackFixes: React.FC<{
 const CoverDetail: React.FC<{
   doc: ComicDoc;
   book: BookSummary;
+  picture: React.ReactNode;
   byok: boolean;
   inGate: boolean;
   open: boolean;
@@ -1433,49 +1426,46 @@ const CoverDetail: React.FC<{
   onToggle(): void;
   onDraw(usd: number): void;
   prices?: PriceBook;
-}> = ({ doc, book, byok, inGate, open, pro, busy, pending, disabled, cost, onToggle, onDraw, prices }) => {
+}> = ({ doc, book, picture, byok, inGate, open, pro, busy, pending, disabled, cost, onToggle, onDraw, prices }) => {
   const id = `bd-${useId().replace(/:/g, '')}`;
   const c = book.cover;
   const usd = c.quoteUsd ?? unitPrice(doc, 'cover', { byok, ...(prices ? { prices } : {}) }).usd;
   const drawn = isDrawnStatus(c.status);
   return (
-    <section aria-label="Cover details" className="mt-2 min-w-0 rounded-xl border border-[var(--ds-hairline-soft)] bg-[var(--ds-surface-soft)] p-3">
+    <Spread label="Cover details" picture={picture}>
       <div className="flex min-w-0 items-center justify-between gap-2">
-        <h4 className="min-w-0 truncate text-[12.5px] font-semibold text-[var(--ds-ink)]">Cover</h4>
-        <StatusPill status={c.status} className="shrink-0" />
+        <h4 className="min-w-0 truncate text-[15px] font-semibold tracking-tight text-[var(--ds-ink)]">Cover</h4>
+        {c.status !== 'ready' && <StatusPill status={c.status} className="shrink-0" />}
       </div>
-      <p className="mt-1 line-clamp-2 break-words text-[13px] leading-snug text-[var(--ds-ink)]">{c.title || 'Untitled'}</p>
+      <p className={cx('mt-1 line-clamp-4 text-[13.5px] leading-relaxed text-[var(--ds-ink)]', WRAP_TEXT)}>{c.title || 'Untitled'}</p>
       {c.status === 'stale' && (
-        <p className="mt-1 break-words text-[11.5px] text-[var(--ds-ink)]">The title, style or cast changed since this cover was drawn.</p>
+        <p className={cx('mt-1 text-[12px] text-[var(--ds-ink)]', WRAP_TEXT)}>The title, style or cast changed since this cover was drawn.</p>
       )}
-      <p className="mt-0.5 text-[11.5px] text-[var(--ds-muted)]">
+      <p className={cx('mt-1 text-[12px] text-[var(--ds-muted)]', WRAP_TEXT)}>
         {c.lettering === 'overlay' ? 'Title as editable text — changing it later is free.' : 'Title painted into the art.'}
         {pro && c.model ? ` Drawn with ${c.model}.` : ''}
         {pro && c.spentUsd ? ` ${amountInSentence(cost.exact(c.spentUsd))} spent.` : ''}
       </p>
-      {open && (
-        <div id={id} className="mt-2.5 flex min-w-0 flex-wrap items-center gap-1.5">
-          {!inGate && !busy && (
+      <div className="mt-3 flex min-w-0 flex-wrap items-center gap-2">
+        <GhostButton size="sm" className="tap-target" onClick={() => composeInStudio({ text: 'Change the cover: ', focus: true })}>
+          Ask AI to change…
+        </GhostButton>
+        {!inGate && (!pro || !open) && <DetailToggle open={open} onToggle={onToggle} controls={id} subject="cover" />}
+      </div>
+      {open && !inGate && (
+        <div id={id} className="mt-2 flex min-w-0 flex-wrap items-center gap-2">
+          {busy ? (
+            <GhostButton size="sm" className="tap-target" disabled>
+              Drawing…
+            </GhostButton>
+          ) : (
             <GhostButton size="sm" className="tap-target" busy={pending} disabled={disabled} onClick={() => onDraw(usd)}>
               <Sparkles className="h-3.5 w-3.5" aria-hidden /> {drawn ? 'New cover' : c.status === 'stale' ? 'Redraw the cover' : c.status === 'failed' ? 'Try the cover again' : 'Make the cover'} · {cost.badge(usd)}
             </GhostButton>
           )}
-          {!inGate && busy && (
-            <GhostButton size="sm" className="tap-target" disabled>
-              Drawing…
-            </GhostButton>
-          )}
-          <GhostButton size="sm" className="tap-target" onClick={() => composeInStudio({ text: 'Change the cover: ', focus: true })}>
-            Ask AI to change…
-          </GhostButton>
         </div>
       )}
-      {!pro || !open ? (
-        <div className="mt-2">
-          <DetailToggle open={open} onToggle={onToggle} controls={id} />
-        </div>
-      ) : null}
-    </section>
+    </Spread>
   );
 };
 
