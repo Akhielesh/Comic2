@@ -1,5 +1,5 @@
-import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { PanelLeftOpen, PanelLeftClose, ChevronDown, Sparkles, Pencil, Check, X, Hash, Braces } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { ArrowDown, PanelLeftOpen, PanelLeftClose, ChevronDown, Sparkles, Pencil, Check, X, Hash, Braces } from 'lucide-react';
 import type { ChatSession, ChatAttachment, ChatTurn } from '../../services/chatStorage';
 import { serializeDebugBundle } from '../../services/chatDebug';
 import type { ChatReasoningLevel } from '../../apiTypes';
@@ -16,12 +16,15 @@ import { ChatModelChip } from './ChatModelChip';
 import { FollowUpChips } from './FollowUpChips';
 import type { ConnectedDataAction } from './connectorPrivacy';
 import { CHAT_COLUMN } from './chatColumn';
+import { useStickToBottom } from './useStickToBottom';
+import { cn } from '../../lib/utils';
 import { IconButton } from '../ds/IconButton';
+import { LiveDot } from '../ds/LiveDot';
 import { isImeComposing } from '../ds/enterKey';
 import type { ChatSendOptions, ChatSendResult } from './ChatComposer';
 import {
   CANVAS_BG, GLASS, HAIRLINE, MENU, MUTED, INK, TRANSITION, SHADOW_SOFT,
-  CONTROL_BTN, PILL, HEADING, ACCENT_TEXT, ACCENT_SOFT_BG, HOVER_LIFT, DENSITY, TONE_TEXT
+  CONTROL_BTN, HEADING, ACCENT_TEXT, ACCENT_SOFT_BG, HOVER_LIFT, DENSITY, TONE_TEXT, FADE_IN, FOCUS_RING, OVERLAY, RADIUS_ROUND
 } from './studioDesign';
 
 interface ChatConversationProps {
@@ -78,39 +81,6 @@ const SUGGESTIONS = [
   // real question on the live web by itself (OpenRouter turns, and the web_search tool is always on the table).
   'Summarize the latest on a topic'
 ];
-
-/**
- * Each chat's reading position for this tab: a scrollTop, or 'bottom' (follow the latest message).
- *
- * Why not components/ds/useScrollRestore: that hook remembers a number and waits for a list to grow into it. A chat's
- * position is mostly "the latest message", which no number can hold (the thread grows while the person is away, and a
- * stored offset would reopen above the new replies), and the 'bottom' it stores also drives "Jump to latest" and keeps
- * a reader on the newest reply as the pane changes height. The two share the rules that matter: restore in a layout
- * effect before anything listens, save only from real scroll events, at most once a frame, and flush on close.
- */
-export const CHAT_SCROLL_KEY = 'ds.chat.scroll.v1';
-type SavedScroll = number | 'bottom';
-const readScrollStore = (): Record<string, SavedScroll> => {
-  try {
-    const raw = JSON.parse(window.sessionStorage.getItem(CHAT_SCROLL_KEY) ?? '{}') as unknown;
-    return raw && typeof raw === 'object' ? (raw as Record<string, SavedScroll>) : {};
-  } catch {
-    return {};
-  }
-};
-const readSavedScroll = (id: string): SavedScroll | undefined => {
-  const v = readScrollStore()[id];
-  return v === 'bottom' || (typeof v === 'number' && Number.isFinite(v) && v >= 0) ? v : undefined;
-};
-const writeSavedScroll = (id: string, v: SavedScroll) => {
-  try {
-    const store = readScrollStore();
-    store[id] = v;
-    window.sessionStorage.setItem(CHAT_SCROLL_KEY, JSON.stringify(store));
-  } catch {
-    /* private mode — position just isn't remembered */
-  }
-};
 
 // Copy a chat handle for support/analysis. The PRIMARY action copies just the short
 // session ID (one click) — that alone is enough to look the chat up. The big JSON
@@ -239,100 +209,22 @@ export const ChatConversation: React.FC<ChatConversationProps> = ({
   onStartWithModel,
   headerAccessory
 }) => {
-  const scrollRef = useRef<HTMLDivElement>(null);
   // The newest turns, for a send that answers late (the box asks whether its turn is in the chat).
   const turnsRef = useRef(session.turns);
   turnsRef.current = session.turns;
   const hasTurn = React.useCallback((turnId: string) => turnsRef.current.some((t) => t.id === turnId), []);
   const [editingTitle, setEditingTitle] = useState(false);
   const [titleDraft, setTitleDraft] = useState(session.title);
-  const [atBottom, setAtBottom] = useState(true);
-  // Reading the latest message (within 120 px of the end), as of the last restore or scroll.
-  const pinnedRef = useRef(true);
-
-  // Consider "at bottom" when within 120px of the end, so we don't yank the view
-  // up while the user is reading scrollback.
-  const isNearBottom = (el: HTMLDivElement) => el.scrollHeight - el.scrollTop - el.clientHeight < 120;
-
-  const scrollToBottom = (behavior: ScrollBehavior = 'smooth') => {
-    const el = scrollRef.current;
-    // Optional call: environments without scrolling (jsdom: the QA harness test mounts every scene) have no scrollTo.
-    el?.scrollTo?.({ top: el.scrollHeight, behavior });
+  const lastTurn = session.turns[session.turns.length - 1];
+  const { scrollerRef, contentRef, atBottom, missed, pin, jump } = useStickToBottom(
+    session.id,
+    `${session.turns.length}:${lastTurn?.id ?? ''}:${lastTurn?.durationMs ?? ''}`
+  );
+  // Sending, retrying and editing always bring the new answer into view.
+  const send = (...message: Parameters<typeof onSend>): ChatSendResult => {
+    pin();
+    return onSend(...message);
   };
-
-  // Where I left off. On mount and on a session switch the saved reading position comes back BEFORE anything
-  // listens or paints (a layout effect, declared first): a saved number restores it; 'bottom', or nothing saved
-  // (a first open), lands on the latest message. Tab switches, Home and Library and reloads remount this view.
-  useLayoutEffect(() => {
-    const el = scrollRef.current;
-    if (!el) return;
-    const saved = readSavedScroll(session.id);
-    el.scrollTop = typeof saved === 'number' ? saved : el.scrollHeight;
-    pinnedRef.current = typeof saved !== 'number' || isNearBottom(el);
-    setAtBottom(pinnedRef.current);
-  }, [session.id]);
-
-  // Then only real scroll events save it (and toggle "Jump to latest"). Nothing is saved at mount: the 0 a fresh
-  // scroller starts at is not the person's position. A fling fires a scroll event every frame, so the store is written
-  // at most once a frame (the position as of the last event), and a position still waiting is written when this chat
-  // closes or another one opens. The value is taken at the event, never re-read at cleanup, when the scroller may
-  // already hold the next chat's restored position.
-  useEffect(() => {
-    const el = scrollRef.current;
-    if (!el) return;
-    const id = session.id;
-    let pending: SavedScroll | null = null;
-    let frame: number | null = null;
-    const flush = () => {
-      frame = null;
-      if (pending === null) return;
-      writeSavedScroll(id, pending);
-      pending = null;
-    };
-    const onScroll = () => {
-      const nearBottom = isNearBottom(el);
-      pinnedRef.current = nearBottom;
-      setAtBottom(nearBottom);
-      pending = nearBottom ? 'bottom' : el.scrollTop;
-      if (typeof window.requestAnimationFrame !== 'function') flush();
-      else if (frame === null) frame = window.requestAnimationFrame(flush);
-    };
-    el.addEventListener('scroll', onScroll, { passive: true });
-    // The thread's pane changes height under the reader (the composer grows with a long draft or attachments, the
-    // phone keyboard opens): someone reading the latest message stays on it. An observer, never a timer.
-    const resize = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => {
-      if (pinnedRef.current) el.scrollTop = el.scrollHeight;
-    });
-    resize?.observe(el);
-    return () => {
-      el.removeEventListener('scroll', onScroll);
-      resize?.disconnect();
-      if (frame !== null) window.cancelAnimationFrame(frame);
-      flush();
-    };
-  }, [session.id]);
-
-  // Auto-scroll on new content only when the user is already near the bottom.
-  const lastTurnContent = session.turns[session.turns.length - 1]?.content;
-  useEffect(() => {
-    const el = scrollRef.current;
-    if (el && isNearBottom(el)) scrollToBottom();
-  }, [session.turns.length, lastTurnContent, busy]);
-
-  // Keyboard handling (phones): when the on-screen keyboard opens/closes the visual
-  // viewport resizes — keep the thread pinned to the latest message if the user was
-  // already at the bottom, so the conversation doesn't end up "stuck" behind the
-  // keyboard mid-thread.
-  useEffect(() => {
-    const vv = window.visualViewport;
-    if (!vv) return;
-    const onResize = () => {
-      const el = scrollRef.current;
-      if (el && isNearBottom(el)) scrollToBottom('auto');
-    };
-    vv.addEventListener('resize', onResize);
-    return () => vv.removeEventListener('resize', onResize);
-  }, []);
 
   const modelLabel = lockedModel?.name || session.modelName || session.modelId || 'Auto (free)';
 
@@ -464,7 +356,7 @@ export const ChatConversation: React.FC<ChatConversationProps> = ({
           from bleeding into the page, overflow-x-hidden stops wide artifacts/code from
           causing page-level horizontal scroll on phones. */}
       <div
-        ref={scrollRef}
+        ref={scrollerRef}
         className={`absolute inset-0 overflow-y-auto overflow-x-hidden overscroll-contain [-webkit-overflow-scrolling:touch] px-3 sm:px-4 py-5 ${CANVAS_BG}`}
       >
         {/* The reading column: the composer's width from 1440 px (CHAT_COLUMN), so the two line up. An empty chat's
@@ -472,7 +364,7 @@ export const ChatConversation: React.FC<ChatConversationProps> = ({
             is taller than the thread (a 320×568 phone, a phone on its side) the column grows and it starts at the top,
             reachable by scrolling, instead of a centred box spilling its top above the scroller where nothing can reach
             it. */}
-        <div data-chat-column="" className={`${CHAT_COLUMN} space-y-5 ${session.turns.length === 0 ? 'flex min-h-full flex-col' : ''}`}>
+        <div ref={contentRef} data-chat-column="" className={`${CHAT_COLUMN} space-y-5 ${session.turns.length === 0 ? 'flex min-h-full flex-col' : ''}`}>
         {session.turns.length === 0 ? (
           <div data-chat-empty="" className="m-auto flex w-full max-w-md flex-col items-center text-center">
             <div className={`w-16 h-16 ${GLASS} ${HAIRLINE} ${SHADOW_SOFT} rounded-2xl flex items-center justify-center mb-4`}>
@@ -487,7 +379,7 @@ export const ChatConversation: React.FC<ChatConversationProps> = ({
               {SUGGESTIONS.map((s) => (
                 <button
                   key={s}
-                  onClick={() => onSend(s, [])}
+                  onClick={() => send(s, [])}
                   className={`text-left text-xs font-medium ${GLASS} ${HAIRLINE} ${SHADOW_SOFT} rounded-xl px-3 py-2 ${DENSITY.coarse} coarse:text-[13px] ${TRANSITION} hover:bg-[var(--ds-raised)] ${HOVER_LIFT}`}
                 >
                   {s}
@@ -507,8 +399,8 @@ export const ChatConversation: React.FC<ChatConversationProps> = ({
               sessionId={session.id}
               busy={busy}
               onBranch={turn.role === 'assistant' && !turn.error ? (chooseNew) => onBranch(turn.id, chooseNew) : undefined}
-              onRegenerate={turn.role === 'assistant' ? () => onRegenerate(turn.id) : undefined}
-              onEdit={turn.role === 'user' ? (text) => onEditUserMessage(turn.id, text) : undefined}
+              onRegenerate={turn.role === 'assistant' ? () => { pin(); onRegenerate(turn.id); } : undefined}
+              onEdit={turn.role === 'user' ? (text) => { pin(); onEditUserMessage(turn.id, text); } : undefined}
               onSelectVariant={(index) => onSelectVariant(turn.id, index)}
               onNoticeAction={turn.notice && onNoticeAction ? (action) => onNoticeAction(turn.id, action) : undefined}
               isLast={i === session.turns.length - 1}
@@ -520,21 +412,26 @@ export const ChatConversation: React.FC<ChatConversationProps> = ({
 
         {/* Proactive follow-up suggestions after the latest completed answer. */}
         {session.turns.length > 0 && (
-          <FollowUpChips session={session} busy={busy} onSend={(text) => onSend(text, [])} />
+          <FollowUpChips session={session} busy={busy} onSend={(text) => send(text, [])} />
         )}
         </div>
       </div>
 
-      {/* Jump-to-latest — a quiet arrow-only button; hidden whenever the user is
-          already reading the latest part of the thread. */}
       {!atBottom && session.turns.length > 0 && (
         <button
-          onClick={() => scrollToBottom()}
-          className={`absolute bottom-4 left-1/2 -translate-x-1/2 z-10 flex h-9 w-9 items-center justify-center rounded-full ${DENSITY.coarseSquare} ${PILL} ${SHADOW_SOFT} hover:bg-[var(--ds-raised)] animate-fade-in`}
+          type="button"
+          onClick={jump}
+          aria-label={busy ? 'Answering. Jump to latest' : missed ? 'New reply. Jump to latest' : 'Jump to latest'}
           title="Jump to latest"
-          aria-label="Jump to latest"
+          className={cn(
+            'absolute bottom-3 left-1/2 z-10 flex h-9 -translate-x-1/2 items-center justify-center gap-2 text-[13px] font-medium',
+            OVERLAY, RADIUS_ROUND, 'hover:bg-[var(--ds-overlay-hover)]', DENSITY.coarseSquare, FOCUS_RING, FADE_IN,
+            busy || missed ? 'px-3.5' : 'w-9'
+          )}
         >
-          <ChevronDown className="w-4 h-4" />
+          {busy ? <LiveDot className="text-[var(--ds-ink)]" /> : null}
+          {busy ? 'Answering' : missed ? 'New reply' : null}
+          <ArrowDown aria-hidden className="size-4" />
         </button>
       )}
       </div>
@@ -555,7 +452,7 @@ export const ChatConversation: React.FC<ChatConversationProps> = ({
         onDreamstreamToggle={onDreamstreamToggle}
         onToggleConnector={onToggleConnector}
         onToggleMcpServer={onToggleMcpServer}
-        onSend={onSend}
+        onSend={send}
         seedText={seedText}
         onSeedConsumed={onSeedConsumed}
         seedAttachment={seedAttachment}
