@@ -27,7 +27,7 @@ import { RevealImage } from './CoverImage';
 import { Dialog, DialogContent, DialogTitle } from './Dialog';
 import { IconButton } from './IconButton';
 import { clampView, DOUBLE_TAP_SCALE, FIT_VIEW, MAX_UPSCALE, maxScaleFor, wheelFactor, ZOOM_STEP, zoomAbout, zoomAt, type Point, type Size, type ZoomView } from './panZoom';
-import { CHIP, CHIP_VARIANT, FOCUS_RING, RADIUS_CONTROL, RADIUS_PANEL, SHADOW_SOFT } from './recipes';
+import { CHIP, FOCUS_RING, RADIUS_CONTROL, RADIUS_PANEL, SHADOW_SOFT } from './recipes';
 import { isRtl } from './roving';
 import { motionEase, motionMs, playEntrance, revealTokenFallbacks } from './useImageReveal';
 import { useReducedMotion } from './useReducedMotion';
@@ -561,7 +561,7 @@ export const Lightbox = /* @__PURE__ */ React.forwardRef<HTMLDivElement, Lightbo
               })}
             </div>
             {here === 'failed' && item.thumb ? (
-              <span className={cn(CHIP, CHIP_VARIANT.outline, 'absolute bottom-3 left-1/2 -translate-x-1/2 whitespace-normal bg-[var(--ds-raised)] text-center text-[var(--ds-ink)]')}>Small preview only. The full picture did not load.</span>
+              <span className={cn(CHIP, 'absolute bottom-3 left-1/2 -translate-x-1/2 whitespace-normal border-[var(--ds-hairline)] bg-[var(--ds-raised)] text-center text-[var(--ds-ink)]')}>Small preview only. The full picture did not load.</span>
             ) : null}
           </div>
           {item.caption ? <figcaption className={cn('min-w-0 text-[13px] leading-5 text-[var(--ds-muted)]', immersive ? 'px-4 pb-1 pt-2.5 medium:text-center' : 'truncate')}>{item.caption}</figcaption> : null}

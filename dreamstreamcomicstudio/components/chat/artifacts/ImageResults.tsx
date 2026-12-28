@@ -7,7 +7,7 @@ import { RevealImage } from '../../ds/CoverImage';
 import { LightboxDialog, type LightboxItem } from '../../ds/Lightbox';
 import { Skeleton } from '../../ds/Skeleton';
 import { PictureActions } from '../PictureActions';
-import { CHIP, CHIP_VARIANT, DENSITY, FOCUS_RING, RADIUS_CONTROL } from '../studioDesign';
+import { CHIP, DENSITY, FOCUS_RING, RADIUS_CONTROL } from '../studioDesign';
 import { Surface, SurfaceSubtitle, SurfaceTitle, safeHref, useCompact } from './kit';
 import { useMeasure } from './kit/Chart';
 import { justifiedRows, layoutRatio, readPictures, ROW_GAP, singleBox, singleRow, type CardPicture } from './imageResults.model';
@@ -108,7 +108,7 @@ const Tile: React.FC<{
           className={trimmed ? 'transition-transform duration-[var(--ds-motion-slow)] ease-[var(--ds-ease-enter)] motion-safe:can-hover:group-hover/picture:scale-[1.03]' : undefined}
         />
       </span>
-      {more ? <span aria-hidden="true" className={cn(CHIP, CHIP_VARIANT.outline, 'absolute bottom-1.5 end-1.5 bg-[var(--ds-raised)] tabular-nums text-[var(--ds-ink)]')}>{`+${more}`}</span> : null}
+      {more ? <span aria-hidden="true" className={cn(CHIP, 'absolute bottom-1.5 end-1.5 border-[var(--ds-hairline)] bg-[var(--ds-raised)] tabular-nums text-[var(--ds-ink)]')}>{`+${more}`}</span> : null}
     </button>
   );
 };
