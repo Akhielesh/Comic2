@@ -11,10 +11,18 @@ declare module 'express-serve-static-core' {
     }
 }
 
+/** The token optionalAuth already verified on this same request; it is never kept between requests. */
+const verifiedOn = new WeakMap<Request, string>();
+
 export const requireAuth = async (req: Request, res: Response, next: NextFunction) => {
     const token = extractBearerToken(req.headers.authorization);
     if (!token) {
         res.status(401).json({ error: { message: 'Missing Authorization header' } });
+        return;
+    }
+    // Asked of the auth provider a moment ago, further up this request's own chain.
+    if (req.user?.id && verifiedOn.get(req) === token) {
+        next();
         return;
     }
 
@@ -58,6 +66,7 @@ export const optionalAuth = async (req: Request, _res: Response, next: NextFunct
                 id: user.id,
                 email: user.email
             };
+            verifiedOn.set(req, token);
         }
     } catch {
         // Fail-open by design for optional auth routes; request proceeds as guest.
