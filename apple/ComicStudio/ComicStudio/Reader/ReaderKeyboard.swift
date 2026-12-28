@@ -1,18 +1,22 @@
 import SwiftUI
 
 /// The reader's keys on iPad and Mac (§ 5.2): arrows, Space and Shift-Space, Page Up and Page Down, Home and End. They
-/// are buttons nobody sees, so they work while the bars are hidden. While Read to Me plays, Space belongs to its bar.
+/// are buttons nobody sees, so they work while the bars are hidden. While Read to Me is on, playing or paused, the arrows
+/// and Space belong to its bar.
 @MainActor
 struct ReaderKeyboard: View {
     let rightToLeft: Bool
     let perform: (ReaderMove) -> Void
 
     @Environment(\.readToMeNarrator) private var narrator
+    @Environment(\.isReadingAloud) private var isReadingAloud
 
     var body: some View {
         ZStack {
-            key("Previous page", .leftArrow, .leftArrow)
-            key("Next page", .rightArrow, .rightArrow)
+            if !isReadingAloud {
+                key("Previous page", .leftArrow, .leftArrow)
+                key("Next page", .rightArrow, .rightArrow)
+            }
             key("Next page", .pageDown, .pageDown)
             key("Previous page", .pageUp, .pageUp)
             key("First page", .home, .home)
@@ -47,7 +51,7 @@ private struct ReaderSpaceKeys: View {
     let move: (ReaderKey) -> Void
 
     var body: some View {
-        if !narrator.isPlaying {
+        if !narrator.queue.isActive {
             Button("Next page") { move(.space) }
                 .keyboardShortcut(.space, modifiers: [])
             Button("Previous page") { move(.shiftSpace) }

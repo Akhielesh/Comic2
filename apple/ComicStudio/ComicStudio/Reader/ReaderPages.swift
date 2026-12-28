@@ -74,7 +74,9 @@ struct ReaderPages: View {
         // Read to Me turns pages through the reader's own page selection, as the Next button does.
         let readToMe = ReadToMeContext(book: book, pages: pages, index: position.page, language: language,
                                        isReading: isReading && !position.isAtEnd,
-                                       turn: { page in turn(to: page, by: .narration) })
+                                       turn: { page in turn(to: page, by: .narration) },
+                                       creator: facts.creator,
+                                       finished: { finishReading() })
         let arrangement = widthClass == .compact ? AnyLayout(VStackLayout(spacing: 0))
             : AnyLayout(HStackLayout(spacing: 0))
         arrangement {
@@ -176,7 +178,8 @@ struct ReaderPages: View {
         let size = geometry.size
         // With the transcript open the page ends at its panel, not at the edge of the screen.
         let trailing = isTranscriptBeside ? 0 : insets.trailing
-        let bottom = isTranscriptBelow ? 0 : insets.bottom
+        // Read to Me's bar takes its room from the page, so it never covers the art.
+        let bottom = isTranscriptBelow ? 0 : max(insets.bottom, geometry.safeAreaInsets.bottom)
         let area = CGRect(x: insets.leading, y: insets.top,
                           width: max(1, size.width - insets.leading - trailing),
                           height: max(1, size.height - insets.top - bottom))
@@ -231,6 +234,12 @@ struct ReaderPages: View {
         guard target != position else { return }
         movingForward = target.isAtEnd || target.page > position.page
         move(target, source)
+    }
+
+    /// The voice has read the last line: on to the End card.
+    private func finishReading() {
+        guard !pages.isEmpty else { return }
+        go(to: ReaderPosition(page: pages.count - 1, isAtEnd: true), by: .narration)
     }
 
     private func perform(_ key: ReaderMove) {

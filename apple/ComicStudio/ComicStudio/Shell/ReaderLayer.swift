@@ -14,6 +14,5 @@ struct ReaderLayer: Presentable {
             #if DEBUG && targetEnvironment(simulator)
             .environment(\.publicationContent, .simulatorSource)
             #endif
-            .readerZoomDestination(id: url.flatMap { PublishedComicLink($0.absoluteString)?.slug } ?? "reader")
     }
 }

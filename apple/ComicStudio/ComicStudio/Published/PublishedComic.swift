@@ -307,6 +307,9 @@ struct PublishedBook: Sendable {
     let selectedLanguage: String
     var isUnlisted: Bool { publication.visibility == "unlisted" }
     var isRightToLeft: Bool { doc.format?.readingDirection == "rtl" }
+    /// The creator's page turn as the document stores it. An old document can hold one nobody picked.
+    var storedTurn: String? { doc.reader?.turn }
+    var isTurnChosen: Bool { doc.reader?.turnChosen == true }
     /// The byline, when the author shows it.
     var creator: String? {
         let name = publication.card.creator?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
@@ -462,6 +465,7 @@ struct PublishedBook: Sendable {
 private struct Snapshot: Decodable, Sendable {
     struct Format: Decodable { let language, readingDirection, lettering, kind: String? }
     struct Book: Decodable { let castPage, firstPageRight: Bool? }
+    struct Reader: Decodable { let turn: String?; let turnChosen: Bool? }
     struct Brief: Decodable { let title, logline: String? }
     struct Character: Decodable { let id, name: String; let sheet: Render? }
     struct Asset: Decodable { let path: String }
@@ -632,6 +636,7 @@ private struct Snapshot: Decodable, Sendable {
         }
     }
     let format: Format?
+    let reader: Reader?
     let book: Book?
     let cover: Cover?
     let brief: Brief?
