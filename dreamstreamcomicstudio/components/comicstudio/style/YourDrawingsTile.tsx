@@ -17,7 +17,7 @@
 //     drawings · ≈X], every correction free with Undo), and a neutral ink scan line on each drawing while it is studied.
 //
 // Phones: full width, the strip scrolls, every target is 44 px. Phones on their side (compact-h): the strip sits beside the
-// controls. Tablets: two columns. The Style tab clamps it as its hero. Hidden when COMIC_STYLE_SAMPLES is off.
+// controls. Tablets: two columns. Hidden when COMIC_STYLE_SAMPLES is off.
 
 import React, { useEffect, useId, useRef, useState } from 'react';
 import { EyeOff, ImagePlus, Images, PenLine, Star, Trash2 } from 'lucide-react';
@@ -47,8 +47,11 @@ import '../handmade/handmade.css';
 
 export interface YourDrawingsTileProps {
   studio: StudioController;
-  /** 'hero': the Style tab's lead tile (clamped on desktops); 'compact': the Style panel and the drawer. */
-  variant?: 'hero' | 'compact';
+  /**
+   * 'hero': the Style tab's lead tile, full width; 'compact': the Style panel and the drawer; 'bare': an invitation with
+   * no card of its own, beside the look in the Style tab while there are no drawings yet.
+   */
+  variant?: 'hero' | 'compact' | 'bare';
   /** The caller's Undo bookkeeping (one toast for the whole surface); without it the tile shows its own. */
   edit?: TimelineEdit;
   className?: string;
@@ -146,6 +149,7 @@ export const YourDrawingsTile: React.FC<YourDrawingsTileProps> = ({ studio, vari
   const rating = effectiveRating(doc, studio.caps?.ratingCeiling).rating;
   const hero = variant === 'hero';
   const count = view.refs.length;
+  const bare = variant === 'bare';
   const studying = view.led && doc.style.profile?.status === 'reading';
 
   // Only a Library look in Style: it is named; mixed with the person's own pictures, only theirs are counted.
@@ -185,7 +189,7 @@ export const YourDrawingsTile: React.FC<YourDrawingsTileProps> = ({ studio, vari
       aria-labelledby={titleId}
       data-slot="your-drawings"
       data-led={view.led ? '' : undefined}
-      className={cn('min-w-0 bg-[var(--ds-surface)] p-3 sm:p-4', RADIUS_PANEL, HAIRLINE, hero && 'mx-auto w-full max-w-[56rem]', className)}
+      className={cn('min-w-0', !bare && ['bg-[var(--ds-surface)] p-3 sm:p-4', RADIUS_PANEL, HAIRLINE], className)}
       onPaste={(e) => {
         const files = imageFiles(e.clipboardData?.files);
         if (adds && files.length && !full) {
@@ -196,9 +200,10 @@ export const YourDrawingsTile: React.FC<YourDrawingsTileProps> = ({ studio, vari
     >
       <div className="flex min-w-0 flex-wrap items-start justify-between gap-x-3 gap-y-1">
         <div className="min-w-0 flex-1">
-          <p className={OVERLINE}>{DRAWINGS_COPY.overline}</p>
-          <h3 id={titleId} className={cn('m-0 mt-0.5 font-semibold leading-snug', INK, WRAP_TEXT, hero ? 'text-[length:var(--ds-text-lg)]' : 'text-[14px]')}>
-            <PenLine className={cn('mr-1.5 inline h-4 w-4 align-[-2px]', MUTED)} aria-hidden />
+          {/* The headline says the same words while there is nothing to name. */}
+          {count > 0 && <p className={OVERLINE}>{DRAWINGS_COPY.overline}</p>}
+          <h3 id={titleId} className={bare ? cn('m-0', OVERLINE) : cn('m-0 mt-0.5 font-semibold leading-snug', INK, WRAP_TEXT, hero ? 'text-[length:var(--ds-text-lg)]' : 'text-[14px]')}>
+            {!bare && <PenLine className={cn('mr-1.5 inline h-4 w-4 align-[-2px]', MUTED)} aria-hidden />}
             {headline}
           </h3>
         </div>
@@ -223,7 +228,8 @@ export const YourDrawingsTile: React.FC<YourDrawingsTileProps> = ({ studio, vari
             ))}
           </ul>
         )}
-        <div className="flex min-w-0 flex-col gap-2">
+        {/* With drawings the controls are a column beside them; with none, one row under the invitation. */}
+        <div className={cn('flex min-w-0 gap-2', count > 0 ? 'flex-col' : 'flex-wrap')}>
           {view.leads && !kids && (
             <Segmented<StyleStrength> label={DRAWINGS_COPY.strengthLabel} value={view.strength} onChange={strength} options={STRENGTH_OPTIONS} disabled={view.published} fullWidth />
           )}
@@ -238,7 +244,7 @@ export const YourDrawingsTile: React.FC<YourDrawingsTileProps> = ({ studio, vari
             </>
           )}
           {adds && (
-            <Button variant="ghost" disabled={full} onClick={() => pick.current?.click()}>
+            <Button variant={count > 0 ? 'ghost' : 'outline'} disabled={full} onClick={() => pick.current?.click()}>
               <ImagePlus aria-hidden />
               {DRAWINGS_COPY.add}
             </Button>
@@ -246,7 +252,7 @@ export const YourDrawingsTile: React.FC<YourDrawingsTileProps> = ({ studio, vari
           {adds && full && <p className={cn('m-0 text-[12px] leading-snug', MUTED)}>{DRAWINGS_COPY.full(view.cap)}</p>}
           <SourceOpener buttonRef={sourceBtn} onOpen={() => setSourceOpen(true)} />
           <SourceSheet open={sourceOpen} onClose={() => setSourceOpen(false)} studio={studio} anchorRef={sourceBtn} onPickFiles={adds && !full ? () => pick.current?.click() : undefined} />
-          {onManage && (
+          {onManage && count > 0 && (
             <Button variant="ghost" onClick={onManage}>
               <Images aria-hidden />
               {DRAWINGS_COPY.manage}

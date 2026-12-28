@@ -1,11 +1,11 @@
-// Style panel (composer chip "🎨 Style"): the curated preset grid, "explore 3 directions
-// for my story" (cheap style boards, gated like any spend) and "describe your own".
-// Picking a preset drafts the style bible instantly (a `style` patch, no LLM).
-// Preset tiles show each look's picture through LookArt: static art in the first render, with no
-// library index and no backend call (free either way). Under the grid, where COMIC_LIBRARY_PRESET_BOARD admits the
-// person, the six presets with sample art offer "Use this look": the words with the picture (style/PresetLookRow.tsx).
+// Style panel (the composer's Style chip): the looks to choose from, the same tiles in the same order as the Style tab
+// (best fit first, looks with a real drawing before the swatches), with "draw 3 looks from your story" (gated like any
+// spend) and "describe your own" above them. A look applies at once with Undo; with pages already drawn, or a locked
+// board, it is asked about once in the same words as the Style tab (style/SwitchLook.tsx). Pictures are static files
+// through LookArt: no library index and no backend call. Under them, where COMIC_LIBRARY_PRESET_BOARD admits the person,
+// the six presets with sample art offer "Use this look": the words with the picture (style/PresetLookRow.tsx).
 
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { Check, Lock, PenLine, Sparkles } from 'lucide-react';
 import type { ComicDoc } from '../../../../shared/comic/doc';
 import type { DocOp, StudioAction } from '../../../../shared/comic/ops';
@@ -13,16 +13,18 @@ import { STYLE_DIRECTIONS_USD } from '../../../../shared/comic/models';
 import { useStudioPrices } from '../../usage/useStudioPrices';
 import { presetOps, quoteStyleOptions } from '../../board/boardModel';
 import { styleSamplesOn, type StudioCaps } from '../../../../shared/comic/capabilities';
-import { STYLE_PRESETS, type StylePreset } from '../../../../shared/comic/stylePresets';
-import { LookArt } from '../../library/LookArt';
+import type { StylePreset } from '../../../../shared/comic/stylePresets';
+import { hasLookArt } from '../../library/lookSources';
 import { useCostFormat } from '../cost';
 import type { StudioActOutcome, StudioController } from '../../types';
-import { GhostButton, PrimaryButton, SectionLabel, cx } from '../ui';
+import { GhostButton, PrimaryButton, SectionLabel } from '../ui';
 import { YourDrawingsTile } from '../../style/YourDrawingsTile';
 import { useStyleSwitch } from '../../style/useStyleSwitch';
 import { PresetLookRow } from '../../style/PresetLookRow';
+import { looksFor } from '../../style/LookGallery';
+import { LookTile } from '../../style/LookTile';
+import { SwitchLook, switchWords } from '../../style/SwitchLook';
 
-import { FOCUS_RING, TWO_LINE_TEXT } from '../../../chat/studioDesign';
 /** Ops that make a preset the (drafted) style: one function, the board's (board/boardModel.ts). */
 export { presetOps };
 
@@ -47,8 +49,8 @@ export interface StylePanelProps {
   /** The user's caps (usage-terms prices for governed users; admins and own keys see dollars). */
   caps?: StudioCaps;
   /**
-   * The studio, for the person's drawings (COMIC_STYLE_SAMPLES): the "Your drawings" tile on top, and a preset picked
-   * while the drawings lead says so with an Undo toast. Without it (or with the flag off) the panel is as before.
+   * The studio: a look applies with an Undo toast, and where the person's drawings are on (COMIC_STYLE_SAMPLES) the
+   * "Your drawings" tile sits on top. Without it a look is the plain patch.
    */
   studio?: StudioController;
 }
@@ -62,17 +64,19 @@ interface StylePanelBodyProps extends StylePanelProps {
 }
 
 export const StylePanel: React.FC<StylePanelProps> = (props) =>
-  props.studio && styleSamplesOn(props.studio.caps) ? <StylePanelWithDrawings {...props} studio={props.studio} /> : <StylePanelBody {...props} />;
+  props.studio ? <StylePanelInStudio {...props} studio={props.studio} /> : <StylePanelBody {...props} />;
 
-const StylePanelWithDrawings: React.FC<StylePanelProps & { studio: StudioController }> = (props) => {
+/** In the studio a look applies with an Undo toast; the drawings tile and the presets' pictures where they are on. */
+const StylePanelInStudio: React.FC<StylePanelProps & { studio: StudioController }> = (props) => {
   const sw = useStyleSwitch(props.studio);
+  const samples = styleSamplesOn(props.studio.caps);
   return (
     <>
       <StylePanelBody
         {...props}
         applyPreset={(preset) => sw.applyPreset(props.doc, preset)}
-        top={<YourDrawingsTile studio={props.studio} variant="compact" edit={sw.edit} />}
-        below={<PresetLookRow studio={props.studio} />}
+        top={samples ? <YourDrawingsTile studio={props.studio} variant="compact" edit={sw.edit} /> : undefined}
+        below={samples ? <PresetLookRow studio={props.studio} /> : undefined}
       />
       {sw.toasts}
     </>
@@ -89,15 +93,18 @@ const StylePanelBody: React.FC<StylePanelBodyProps> = ({ doc, patch, act, onDesc
   const quote = quoteStyleOptions(doc, STYLE_DIRECTION_COUNT, byok, false, prices);
   const custom = style.status !== 'empty' && !style.presetId && (style.name || style.spec);
 
-  const choose = (preset: StylePreset) => {
-    if (preset.id === style.presetId && !locked) return;
-    if (locked && preset.id !== style.presetId) {
-      setConfirming(preset);
-      return;
-    }
-    apply(preset);
-  };
+  // Best fit first; the ones with a real drawing lead.
+  const looks = useMemo(() => {
+    const all = looksFor(doc);
+    return [...all.filter((p) => hasLookArt(p.id)), ...all.filter((p) => !hasLookArt(p.id))];
+  }, [doc]);
+  const isCurrent = (preset: StylePreset) => preset.id === style.presetId && style.status !== 'empty';
   const apply = (preset: StylePreset) => (applyPreset ? applyPreset(preset) : void patch(presetOps(doc, preset)));
+  const choose = (preset: StylePreset) => {
+    if (isCurrent(preset)) return;
+    if (switchWords(doc)) setConfirming(preset);
+    else apply(preset);
+  };
 
   return (
     <div className="space-y-4 p-4">
@@ -116,7 +123,7 @@ const StylePanelBody: React.FC<StylePanelBodyProps> = ({ doc, patch, act, onDesc
         >
           <Sparkles className="h-3.5 w-3.5 shrink-0" aria-hidden />
           <span className="min-w-0">
-            {exploring ? 'Drawing style options…' : `Explore ${STYLE_DIRECTION_COUNT} directions for my story`}
+            {exploring ? 'Drawing looks' : `Draw ${STYLE_DIRECTION_COUNT} looks from your story`}
             {!exploring && <span className="whitespace-nowrap font-normal opacity-80"> · {cost.approx(quote)}</span>}
           </span>
         </PrimaryButton>
@@ -128,33 +135,9 @@ const StylePanelBody: React.FC<StylePanelBodyProps> = ({ doc, patch, act, onDesc
           }}
         >
           <PenLine className="h-3.5 w-3.5 shrink-0" aria-hidden />
-          <span className="min-w-0">Describe your own…</span>
+          <span className="min-w-0">Describe your own</span>
         </GhostButton>
       </div>
-
-      {confirming && (
-        <div role="alertdialog" aria-label="Replace locked style" className="rounded-xl border border-[var(--ds-hairline)] bg-[var(--ds-accent-soft)] p-3 text-[12px] text-[var(--ds-ink)]">
-          <p>
-            Replace your locked style with <strong>{confirming.name}</strong>? Pages already drawn will be marked out of date (nothing is redrawn
-            until you ask).
-          </p>
-          <div className="mt-2 flex gap-2">
-            <PrimaryButton
-              size="sm"
-              data-autofocus
-              onClick={() => {
-                apply(confirming);
-                setConfirming(null);
-              }}
-            >
-              Replace style
-            </PrimaryButton>
-            <GhostButton size="sm" onClick={() => setConfirming(null)}>
-              Keep current
-            </GhostButton>
-          </div>
-        </div>
-      )}
 
       {custom && (
         <div className="flex items-start gap-2 rounded-xl border border-[var(--ds-hairline)] bg-[var(--ds-accent-soft)] px-3 py-2.5">
@@ -169,38 +152,29 @@ const StylePanelBody: React.FC<StylePanelBodyProps> = ({ doc, patch, act, onDesc
       )}
 
       <div>
-        <SectionLabel>Presets</SectionLabel>
-        <div role="radiogroup" aria-label="Style presets" className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-          {STYLE_PRESETS.map((preset) => {
-            const on = style.presetId === preset.id && style.status !== 'empty';
-            return (
-              <button
-                key={preset.id}
-                type="button"
-                role="radio"
-                aria-checked={on}
-                onClick={() => choose(preset)}
-                className={cx(
-                  `group relative overflow-hidden rounded-xl border text-left transition-all duration-[var(--ds-motion-medium)] ${FOCUS_RING}`,
-                  on ? 'border-ds-accent/60 ring-2 ring-ds-accent/30' : 'border-[var(--ds-hairline)] hover:-translate-y-px hover:border-ds-accent/35'
-                )}
-              >
-                <span data-preset-art="" className="relative block aspect-[16/9] w-full overflow-hidden bg-[var(--ds-well)]" aria-hidden>
-                  <LookArt presetId={preset.id} size="tile" alt="" className="absolute inset-0" />
-                </span>
-                <span className="block bg-[var(--ds-surface-strong)] px-2.5 py-2">
-                  <span className="flex items-start gap-1 text-[12px] font-semibold leading-snug text-[var(--ds-ink)]">
-                    <span className={TWO_LINE_TEXT} title={preset.name}>{preset.name}</span>
-                    {on && (locked ? <Lock className="h-3 w-3 shrink-0 text-[var(--ds-accent)]" aria-label="locked" /> : <Check className="h-3 w-3 shrink-0 text-[var(--ds-accent)]" aria-hidden />)}
-                  </span>
-                  <span className="mt-0.5 line-clamp-2 block text-[10.5px] leading-snug text-[var(--ds-muted)]">{preset.tagline}</span>
-                </span>
-              </button>
-            );
-          })}
-        </div>
+        <SectionLabel>Looks</SectionLabel>
+        <ul role="radiogroup" aria-label="Style presets" className="m-0 grid list-none grid-cols-2 gap-2 p-0 sm:grid-cols-3">
+          {looks.map((preset) => (
+            <li key={preset.id} role="none" className="min-w-0">
+              <LookTile preset={preset} role="radio" compact current={isCurrent(preset)} locked={locked} asking={confirming?.id === preset.id} onPick={() => choose(preset)} sizes="220px" />
+            </li>
+          ))}
+        </ul>
       </div>
       {below}
+      {confirming && (
+        <div className="sticky bottom-3">
+          <SwitchLook
+            doc={doc}
+            to={confirming}
+            onKeep={() => setConfirming(null)}
+            onSwitch={() => {
+              apply(confirming);
+              setConfirming(null);
+            }}
+          />
+        </div>
+      )}
     </div>
   );
 };

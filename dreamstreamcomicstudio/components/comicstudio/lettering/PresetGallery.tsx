@@ -235,8 +235,11 @@ const sampleFonts = (sample: LetteringSample, ids: readonly LetteringPresetId[])
 const HOLD_MS = 350;
 const HOVER_MS = 300;
 
-/** Columns by the container's width (PresetGrid's Up / Down step a row of this many). */
-export const presetColumns = (width: number): number => (width < 400 ? 2 : width < 640 ? 3 : 4);
+/**
+ * Columns by the container's width (PresetGrid's Up / Down step a row of this many). Four or eight on a wide screen: the
+ * styles come in eights, so the last row is always full.
+ */
+export const presetColumns = (width: number): number => (width < 400 ? 2 : width < 640 ? 3 : width < 1400 ? 4 : 8);
 
 export interface PresetGalleryProps {
   /** The comic's style id (at runtime possibly a Pro id or one a newer build stored). */

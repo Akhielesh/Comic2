@@ -78,10 +78,10 @@ describe('BoardPane', () => {
   it('renders the style tab with current style and look selection', () => {
     render(<BoardPane studio={makeStudio(makeSampleDoc(), { tab: 'style' })} />);
     const workspace = screen.getByRole('tabpanel', { name: /^Style/ });
-    expect(within(workspace).getByRole('heading', { name: /^Your style$/ })).toBeInTheDocument();
-    expect(within(workspace).getByRole('tab', { name: 'Current style' })).toHaveAttribute('aria-selected', 'true');
+    expect(within(workspace).getByRole('heading', { name: 'Your look' })).toBeInTheDocument();
+    expect(within(workspace).getByRole('tab', { name: 'Your look' })).toHaveAttribute('aria-selected', 'true');
     fireEvent.click(within(workspace).getByRole('tab', { name: 'Choose a look' }));
-    expect(within(workspace).getByRole('heading', { name: 'Quick presets' })).toBeInTheDocument();
+    expect(within(workspace).getByRole('heading', { name: /The same page, drawn in each look/ })).toBeInTheDocument();
   });
 
   it('answers an open spend gate right on the board', () => {

@@ -241,11 +241,14 @@ describe('StudioComposer — option chips', () => {
     const panel = screen.getByRole('dialog', { name: 'Style' });
     expect(within(panel).getByRole('radio', { name: /Noir ink/ })).toHaveAttribute('aria-checked', 'true');
     fireEvent.click(within(panel).getByRole('radio', { name: /^Manga/ }));
+    // Pages are drawn: it says what changes first.
+    expect(studio.patch).not.toHaveBeenCalled();
+    fireEvent.click(within(panel).getByRole('button', { name: 'Switch look' }));
     const ops = studio.patch.mock.calls[0][0];
     expect(ops[0]).toMatchObject({ op: 'style', patch: { status: 'drafted', presetId: 'manga-screentone', name: 'Manga' } });
     expect(ops[1]).toEqual({ op: 'format', patch: { colorMode: 'bw' } });
 
-    fireEvent.click(within(panel).getByRole('button', { name: /Explore 3 directions/ }));
+    fireEvent.click(within(panel).getByRole('button', { name: /Draw 3 looks from your story/ }));
     // The action carries the quote the user saw (P1-CONVERSATION's StylePanel).
     expect(studio.act).toHaveBeenCalledWith(expect.objectContaining({ type: 'render_style_options' }));
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
@@ -254,7 +257,7 @@ describe('StudioComposer — option chips', () => {
   it('exploring is disabled while style options are still drawing', () => {
     render(<StudioComposer studio={makeFakeStudio()} />);
     fireEvent.click(screen.getByRole('button', { name: /Art style/ }));
-    expect(screen.getByRole('button', { name: /Drawing style options/ })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /Drawing looks/ })).toBeDisabled();
   });
 
   it('a locked style asks before a preset replaces it', () => {
@@ -265,7 +268,7 @@ describe('StudioComposer — option chips', () => {
     fireEvent.click(screen.getByRole('button', { name: /Art style/ }));
     fireEvent.click(screen.getByRole('radio', { name: /Retro pop/ }));
     expect(studio.patch).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: 'Replace style' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Switch look' }));
     expect(studio.patch.mock.calls[0][0][0]).toMatchObject({ op: 'style', patch: { presetId: 'retro-pop', board: null } });
   });
 

@@ -215,14 +215,13 @@ describe('YourDrawingsTile', () => {
     ['a desktop at 1440', 1440, 900],
     ['a phone on its side at 852×393', 852, 393]
   ])('%s', (_name, w, h) => {
-    it('full width and shrinkable, the strip scrolls sideways, 44 px targets, beside the controls on a tablet or sideways, clamped as a hero', () => {
+    it('full width and shrinkable, the strip scrolls sideways, 44 px targets, beside the controls on a tablet or sideways, never clamped as a hero', () => {
       Object.defineProperty(window, 'innerWidth', { configurable: true, value: w });
       Object.defineProperty(window, 'innerHeight', { configurable: true, value: h });
       const { container } = render(<YourDrawingsTile studio={studioFor(comic({ refs: THREE, lead: 'samples' }))} variant="hero" />);
       const section = container.querySelector('[data-slot="your-drawings"]')!;
       expect(section.className).toContain('min-w-0');
-      expect(section.className).toContain('w-full');
-      expect(section.className).toContain('max-w-[56rem]');
+      expect(section.className).not.toContain('max-w-');
       const strip = screen.getByRole('list', { name: 'Your drawings in Style' });
       for (const c of ['overflow-x-auto', 'snap-x', 'min-w-0']) expect(strip.className).toContain(c);
       const grid = strip.parentElement!;

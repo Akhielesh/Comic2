@@ -84,7 +84,7 @@ do it), so the Director does not ask for a style, "Draw the character sheets" is
 ## 4. The Your drawings tile
 
 `components/comicstudio/style/YourDrawingsTile.tsx` (model in `drawingsModel.ts`), in the Style tab (hero, top of
-Current style), the Style panel (compact, above the presets) and the Style drawer of References (compact, without its
+Your look; with no drawings yet, one quiet block beside the look), the Style panel (compact, above the looks) and the Style drawer of References (compact, without its
 own Add: the drawer has one). Flag off: it renders nothing, and the Style tab keeps its references strip.
 
 - **Not led:** "3 drawings in Style" and [Draw like these]. With drawn pages it says they will show out of date and

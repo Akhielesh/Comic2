@@ -1,9 +1,9 @@
-// Picking a preset or a drawn look while the person's drawings lead (style-from-drawings.md): the look applies at once,
-// the drawings stay in Style, and an Undo toast says so ("Now using “Modern heroic”. Your drawings are kept in Style.").
+// Picking a preset or a drawn look: a preset applies with an Undo toast ("Now using “Modern heroic”."). While the person's
+// drawings lead (style-from-drawings.md) the drawings stay in Style and the toast says that too.
 // A preset is today's free patch (boardModel presetOps hands the lead back in the same batch), so its Undo is exact; a
-// drawn look is the server's pick_style with switchFrom 'samples', and its Undo makes the drawings lead again. Comics the
-// drawings do not lead behave exactly as before (no toast, the same patch and action). One shared hook for the Style tab
-// and the Style panel; the toasts are the timeline's UndoToast.
+// drawn look is the server's pick_style with switchFrom 'samples', and its Undo makes the drawings lead again (without
+// drawings leading it is the plain action, no toast). One shared hook for the Style tab and the Style panel; the toasts
+// are the timeline's UndoToast.
 
 import React, { useCallback, useEffect, useState } from 'react';
 import { styleSamplesOn } from '../../../shared/comic/capabilities';
@@ -22,7 +22,7 @@ export interface StyleSwitch {
   led: boolean;
   /** The surface's Undo bookkeeping (share it with YourDrawingsTile so one toast shows). */
   edit: TimelineEdit;
-  /** A preset: today's patch, or (while the drawings lead) the same ops with an Undo toast. */
+  /** A preset: one free patch with an Undo toast. */
   applyPreset(doc: ComicDoc, preset: StylePreset): void;
   /** A drawn look: pick_style (with switchFrom while the drawings lead), then the Undo toast when it was set. */
   pickLook(option: Pick<StyleOption, 'id' | 'name'>): Promise<StudioActOutcome | null>;
@@ -44,11 +44,8 @@ export function useStyleSwitch(studio: StudioController): StyleSwitch {
 
   const applyPreset = useCallback(
     (d: ComicDoc, preset: StylePreset) => {
-      if (!samplesLed(d, styleSamplesOn(studio.caps))) {
-        void studio.patch(presetOps(d, preset));
-        return;
-      }
-      edit.commit(presetOps(d, preset), DRAWINGS_COPY.nowUsing(preset.name), { label: `look: ${preset.name}` });
+      const kept = samplesLed(d, styleSamplesOn(studio.caps));
+      edit.commit(presetOps(d, preset), kept ? DRAWINGS_COPY.nowUsing(preset.name) : `Now using “${preset.name}”.`, { label: `look: ${preset.name}` });
     },
     [edit, studio]
   );

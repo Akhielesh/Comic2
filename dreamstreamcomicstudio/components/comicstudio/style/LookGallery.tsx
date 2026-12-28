@@ -1,0 +1,119 @@
+// "Choose a look": the looks to pick from. Those with a real drawing lead with it (the same page drawn in each, so they
+// compare at a glance); the rest follow as swatches that say what they are made with. Both are ordered by how well they
+// fit this comic (the shared ranker the Director uses), and narrow by colour and by medium.
+
+import React, { useMemo, useState } from 'react';
+import type { ComicDoc } from '../../../shared/comic/doc';
+import {
+  STYLE_COLOUR_LABELS,
+  STYLE_MEDIUM_LABELS,
+  STYLE_PRESETS,
+  fitReasons,
+  rankPresets,
+  type StyleColourTag,
+  type StyleMediumTag,
+  type StylePreset
+} from '../../../shared/comic/stylePresets';
+import { cn } from '../../../lib/utils';
+import { INK, MUTED, SECTION_TITLE } from '../../chat/studioDesign';
+import { Button } from '../../ds/Button';
+import { FilterChips } from '../../ds/FilterChips';
+import { hasLookArt } from '../library/lookSources';
+import { COLOUR_WORDS, LookTile } from './LookTile';
+
+type Colour = StyleColourTag | 'all';
+type Medium = StyleMediumTag | 'all';
+
+/** The looks that pass the filters, best fit first. */
+export const looksFor = (doc: ComicDoc, colour: Colour = 'all', medium: Medium = 'all'): StylePreset[] => {
+  const byId = new Map(STYLE_PRESETS.map((p) => [p.id, p]));
+  return rankPresets(doc)
+    .map((id) => byId.get(id))
+    .filter((p): p is StylePreset => !!p && (colour === 'all' || p.tags.colour === colour) && (medium === 'all' || p.tags.medium === medium));
+};
+
+export interface LookGalleryProps {
+  doc: ComicDoc;
+  onPick(preset: StylePreset): void;
+  /** The look waiting for "Switch to this look?" (style/SwitchLook.tsx). */
+  asking?: string;
+  /** Above the looks: boards already drawn from this story. */
+  lead?: React.ReactNode;
+  /** After them: have some drawn. */
+  tail?: React.ReactNode;
+}
+
+// Six drawn looks: two, three or six in a row, so the last row is never one tile and a hole.
+const ART_GRID = 'grid grid-cols-2 gap-3 [@container(min-width:46rem)]:grid-cols-3 [@container(min-width:46rem)]:gap-4 [@container(min-width:84rem)]:grid-cols-6';
+const SWATCH_GRID = 'grid grid-cols-2 gap-3 [@container(min-width:34rem)]:grid-cols-3 [@container(min-width:46rem)]:gap-4 [@container(min-width:62rem)]:grid-cols-6';
+const ART_SIZES = '(min-width: 1500px) 280px, (min-width: 900px) 380px, 46vw';
+
+export const LookGallery: React.FC<LookGalleryProps> = ({ doc, onPick, asking, lead, tail }) => {
+  const [colour, setColour] = useState<Colour>('all');
+  const [medium, setMedium] = useState<Medium>('all');
+  const { style } = doc;
+  const all = useMemo(() => looksFor(doc), [doc]);
+  const shown = all.filter((p) => (colour === 'all' || p.tags.colour === colour) && (medium === 'all' || p.tags.medium === medium));
+  const drawn = shown.filter((p) => hasLookArt(p.id));
+  const told = shown.filter((p) => !hasLookArt(p.id));
+  const isCurrent = (p: StylePreset) => p.id === style.presetId && style.status !== 'empty';
+
+  const tile = (p: StylePreset) => (
+    <li key={p.id} className="min-w-0">
+      <LookTile preset={p} current={isCurrent(p)} locked={style.status === 'locked'} asking={asking === p.id} reasons={fitReasons(p, doc)} onPick={() => !isCurrent(p) && onPick(p)} sizes={ART_SIZES} />
+    </li>
+  );
+  const colours = Object.entries(STYLE_COLOUR_LABELS) as [StyleColourTag, string][];
+  const media = Object.entries(STYLE_MEDIUM_LABELS) as [StyleMediumTag, string][];
+
+  return (
+    <div className="min-w-0 space-y-6 [container-type:inline-size]" data-testid="look-gallery">
+      {lead}
+      <div className="flex min-w-0 flex-wrap items-center gap-x-6 gap-y-2">
+        <FilterChips<Colour> label="Colour" value={colour} onChange={setColour} options={[{ value: 'all', label: 'Any colour' }, ...colours.map(([value, label]) => ({ value, label }))]} scroll className="max-w-full" />
+        <FilterChips<Medium> label="Medium" value={medium} onChange={setMedium} options={[{ value: 'all', label: 'Any medium' }, ...media.map(([value, label]) => ({ value, label }))]} scroll className="max-w-full" />
+      </div>
+
+      {drawn.length > 0 && (
+        <section aria-labelledby="looks-drawn">
+          <div className="mb-3 flex min-w-0 flex-wrap items-baseline gap-x-3">
+            <h3 id="looks-drawn" className={SECTION_TITLE}>
+              The same page, drawn in each look
+            </h3>
+            <p className={cn('m-0 text-[13px]', MUTED)}>A sample story, not yours.</p>
+          </div>
+          <ul className={cn('m-0 list-none p-0', ART_GRID)}>{drawn.map(tile)}</ul>
+        </section>
+      )}
+      {told.length > 0 && (
+        <section aria-labelledby="looks-told">
+          <div className="mb-3 flex min-w-0 flex-wrap items-baseline gap-x-3">
+            <h3 id="looks-told" className={SECTION_TITLE}>
+              {drawn.length ? 'More looks' : 'Looks'}
+            </h3>
+            <p className={cn('m-0 text-[13px]', MUTED)}>No sample drawn yet, so these show their colours and their line.</p>
+          </div>
+          <ul className={cn('m-0 list-none p-0', SWATCH_GRID)}>{told.map(tile)}</ul>
+        </section>
+      )}
+      {!shown.length && (
+        <div className="py-10 text-center">
+          <p className={cn('m-0 text-[14px] font-medium', INK)}>
+            No {medium === 'all' ? '' : `${STYLE_MEDIUM_LABELS[medium].toLowerCase()} `}look in {colour === 'all' ? 'any colour' : COLOUR_WORDS[colour]} yet
+          </p>
+          <Button
+            variant="outline"
+            className="mt-3"
+            onClick={() => {
+              setColour('all');
+              setMedium('all');
+            }}
+          >
+            Show every look
+          </Button>
+        </div>
+      )}
+      {tail}
+    </div>
+  );
+};

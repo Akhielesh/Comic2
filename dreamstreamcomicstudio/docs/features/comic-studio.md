@@ -384,7 +384,7 @@ the drawings' measured hand ($0, `server/src/comic/style/measure.ts`), never a p
   (`set_style {drawings:true}`, no question), the drawings card ("What should I do with this drawing?", leading with
   "This is how I draw"; young and simple voices keep the Picked card, which now makes them lead), and the tile's
   [Draw like these].
-- The **Your drawings** tile (`components/comicstudio/style/YourDrawingsTile.tsx`) leads the Style tab's Current style,
+- The **Your drawings** tile (`components/comicstudio/style/YourDrawingsTile.tsx`) leads the Style tab's Your look,
   sits above the Style panel's presets and opens the References drawer's Style section: "Led by your drawings (3)",
   the strip (★ first, hide, remove with Undo), [Add drawings], [Exactly like mine | Inspired by them] and Stop. With
   the flag on it replaces the Style tab's references strip; "All pictures in Style" opens the drawer.
