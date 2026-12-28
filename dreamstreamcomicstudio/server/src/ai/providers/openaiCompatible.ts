@@ -16,10 +16,10 @@
 // (shared/providers.ts), never follow a redirect, and fail with vendorHttpError (status,
 // vendor code and a redacted, capped detail; never the raw body).
 
-import { CHAT_STREAM_MAX_TOTAL_MS } from '../../config.js';
 import { withRetry } from '../utils.js';
 import { TurnStoppedError, followAbort, throwIfStopped } from '../abort.js';
-import { modelTimeoutError, vendorHttpError } from './errors.js';
+import { modelTimeoutError, retryAfterSeconds, vendorHttpError, withPartialResult } from './errors.js';
+import { watchStream } from './streamWatch.js';
 import { coerceJson, coerceJsonOrNull } from '../jsonCoerce.js';
 import { staticModelsFor } from './staticModels.js';
 import { getProviderDef } from '../../../../shared/providers.js';
@@ -222,6 +222,7 @@ export const createOpenAICompatibleProvider = (cfg: OpenAICompatibleConfig): AIP
       usage: parseUsage(data),
       reasoning: extractReasoning(data),
       toolCalls: extractToolCalls(data),
+      ...(data?.choices?.[0]?.finish_reason === 'length' ? { finishReason: 'length' as const } : {}),
       raw: data
     };
   };
@@ -245,17 +246,8 @@ export const createOpenAICompatibleProvider = (cfg: OpenAICompatibleConfig): AIP
     onDelta: (delta: { content?: string; reasoning?: string }) => void
   ): Promise<GenerateTextResult> => {
     const idleMs = req.timeoutMs ?? cfg.timeoutMs;
-    const overallDeadline = Date.now() + Math.max(CHAT_STREAM_MAX_TOTAL_MS, idleMs * 2);
     const controller = new AbortController();
-    let idleTimedOut = false;
-    let idleTimer: ReturnType<typeof setTimeout> | undefined;
-    const armIdle = () => {
-      if (idleTimer) clearTimeout(idleTimer);
-      idleTimer = setTimeout(() => {
-        idleTimedOut = true;
-        controller.abort();
-      }, idleMs);
-    };
+    const own = { byok: Boolean(ctx?.byok) };
 
     let text = '';
     let reasoning = '';
@@ -268,6 +260,10 @@ export const createOpenAICompatibleProvider = (cfg: OpenAICompatibleConfig): AIP
     // and hand out synthetic keys (far above any real index) so each call gets its own.
     let lastToolKey = -1;
     let synthToolKey = 1_000_000;
+    let finishReason: GenerateTextResult['finishReason'];
+    let filtered = false;
+    // A failure after the stream opened arrives as an `error` object on a 200.
+    let streamError: { code?: unknown; status?: unknown; type?: unknown; message?: unknown } | null = null;
 
     const buildResult = (): GenerateTextResult => {
       const toolCalls = Array.from(toolAcc.values())
@@ -279,6 +275,7 @@ export const createOpenAICompatibleProvider = (cfg: OpenAICompatibleConfig): AIP
         usage,
         reasoning: reasoning || undefined,
         toolCalls: toolCalls.length ? toolCalls : undefined,
+        ...(finishReason ? { finishReason } : {}),
         raw
       };
     };
@@ -288,7 +285,7 @@ export const createOpenAICompatibleProvider = (cfg: OpenAICompatibleConfig): AIP
     // yet, TurnStoppedError marked cut in flight (the vendor had the prompt; ai/abort.ts).
     throwIfStopped(req.signal);
     const unlink = followAbort(req.signal, controller);
-    armIdle();
+    const watch = watchStream(controller, { idleMs, firstTokenMs: req.firstTokenMs });
     try {
       const res = await fetch(`${baseFor(ctx)}/chat/completions`, {
         method: 'POST',
@@ -299,7 +296,10 @@ export const createOpenAICompatibleProvider = (cfg: OpenAICompatibleConfig): AIP
       });
       if (!res.ok || !res.body) {
         const errBody = await res.text().catch(() => '');
-        throw vendorHttpError(cfg.label, 'stream', res.status, res.statusText, errBody, { byok: Boolean(ctx?.byok) });
+        throw vendorHttpError(cfg.label, 'stream', res.status, res.statusText, errBody, {
+          ...own,
+          retryAfterSec: retryAfterSeconds(res.headers?.get?.('retry-after'))
+        });
       }
 
       const reader = (res.body as ReadableStream<Uint8Array>).getReader();
@@ -313,8 +313,13 @@ export const createOpenAICompatibleProvider = (cfg: OpenAICompatibleConfig): AIP
         raw = chunk;
         if (chunk.model) model = chunk.model;
         if (chunk.usage) usage = parseUsage(chunk);
+        if (chunk.error) streamError = typeof chunk.error === 'object' ? chunk.error : { message: chunk.error };
         const choice = chunk.choices?.[0];
+        if (choice?.finish_reason === 'length') finishReason = 'length';
+        else if (choice?.finish_reason === 'content_filter') filtered = true;
+        else if (choice?.finish_reason) finishReason ??= 'stop';
         const delta = choice?.delta;
+        if (delta?.content || delta?.reasoning || delta?.reasoning_content || delta?.tool_calls?.length) watch.token();
         if (delta?.content) { text += delta.content; onDelta({ content: delta.content }); }
         const dr = delta?.reasoning ?? delta?.reasoning_content;
         if (typeof dr === 'string' && dr) { reasoning += dr; onDelta({ reasoning: dr }); }
@@ -345,8 +350,7 @@ export const createOpenAICompatibleProvider = (cfg: OpenAICompatibleConfig): AIP
       while (true) {
         const { done, value } = await reader.read();
         if (done) break;
-        armIdle();
-        if (Date.now() > overallDeadline) { idleTimedOut = true; controller.abort(); break; }
+        if (!watch.bytes()) break;
         buffer += decoder.decode(value, { stream: true });
         const lines = buffer.split('\n');
         buffer = lines.pop() || '';
@@ -358,6 +362,15 @@ export const createOpenAICompatibleProvider = (cfg: OpenAICompatibleConfig): AIP
       const tail = buffer.trim();
       if (tail.startsWith('data:')) handle(tail.slice(5).trim());
 
+      if (streamError) {
+        const e = streamError as { code?: unknown; status?: unknown; type?: unknown; message?: unknown };
+        const status = Number(e.code) || Number(e.status) || (/rate.?limit/i.test(`${e.code} ${e.type}`) ? 429 : 500);
+        throw vendorHttpError(cfg.label, 'stream', status, '', JSON.stringify({ error: e }), own);
+      }
+      if (filtered && !text.trim() && !toolAcc.size) {
+        throw vendorHttpError(cfg.label, 'stream', 400, '', JSON.stringify({ error: { code: 'content_filter', message: 'refused' } }), own);
+      }
+      if (watch.expired()) throw watch.error();
       return buildResult();
     } catch (err) {
       if (req.signal?.aborted) {
@@ -365,13 +378,16 @@ export const createOpenAICompatibleProvider = (cfg: OpenAICompatibleConfig): AIP
         if (text.trim() || reasoning.trim() || toolAcc.size > 0) return buildResult();
         throw new TurnStoppedError({ cutInFlight: true });
       }
-      if (idleTimedOut || controller.signal.aborted) {
+      finishReason = 'cut';
+      if (watch.expired() || controller.signal.aborted) {
         if (text.trim() || toolAcc.size > 0) return buildResult();
-        throw new Error(`The model stopped responding (no output for ${Math.round(idleMs / 1000)}s). Please try again, or pick a faster model.`);
+        throw withPartialResult(watch.error(), buildResult());
       }
+      // Broken part-way: the words that arrived go along, so they are metered and shown.
+      if (err instanceof Error && (text.trim() || reasoning.trim() || toolAcc.size > 0)) throw withPartialResult(err, buildResult());
       throw err;
     } finally {
-      if (idleTimer) clearTimeout(idleTimer);
+      watch.clear();
       unlink();
     }
   };

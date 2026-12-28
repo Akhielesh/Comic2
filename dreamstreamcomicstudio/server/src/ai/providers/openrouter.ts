@@ -14,13 +14,13 @@ import {
   OPENROUTER_APP_URL,
   OPENROUTER_APP_TITLE,
   OPENROUTER_REQUEST_TIMEOUT_MS,
-  CHAT_STREAM_MAX_TOTAL_MS,
   REASONING_EFFORT
 } from '../../config.js';
 import { withRetry } from '../utils.js';
 import { TurnStoppedError, followAbort, throwIfStopped } from '../abort.js';
 import { reasoningBudget } from '../reasoning.js';
-import { modelTimeoutError, makeProviderError } from './errors.js';
+import { modelTimeoutError, makeProviderError, partialResultOf, retryAfterSeconds, withPartialResult } from './errors.js';
+import { watchStream } from './streamWatch.js';
 import { markSharedKeyCapped } from '../providerCircuit.js';
 import { coerceJson, coerceJsonOrNull } from '../jsonCoerce.js';
 import { classifyModel, hasFreeSuffix } from '../../../../shared/pricing.js';
@@ -78,6 +78,18 @@ const buildHeaders = (ctx?: ProviderContext): Record<string, string> => {
 const OWN_KEY_BASE_URL = PROVIDER_REGISTRY.openrouter.baseUrl;
 const baseFor = (ctx?: ProviderContext): string => (ctx?.byok ? OWN_KEY_BASE_URL : OPENROUTER_BASE_URL);
 
+/**
+ * An OpenRouter failure as a tagged error (a user-safe sentence, a code and the vendor's status).
+ * A capacity error on the PLATFORM key also opens the shared-key circuit breaker, so the next chat
+ * turn is planned on free models instead of hammering the capped key. A person's own capped key must
+ * never downgrade everyone else.
+ */
+const openRouterError = (status: number, log: string, ctx?: ProviderContext, retryAfter?: string | null) => {
+  const err = makeProviderError(status, log, { byok: Boolean(ctx?.byok), retryAfterSec: retryAfterSeconds(retryAfter) });
+  if (err.publicCode === 'PROVIDER_CAPACITY' && ctx && !ctx.byok) markSharedKeyCapped();
+  return err;
+};
+
 const openRouterFetch = async <T = any>(
   path: string,
   /**
@@ -102,21 +114,14 @@ const openRouterFetch = async <T = any>(
     });
     if (!res.ok) {
       const errBody = await res.text().catch(() => '');
-      // Tag with a server-safe status + user-safe publicMessage so a provider 403 spend-cap /
-      // 402 credits / 5xx isn't mislabeled as a generic 500 "Unexpected server error" and the
-      // raw provider JSON never leaks to the user. The original text stays as the log message
-      // (and keeps the existing message-based retriable detection working).
-      const err = makeProviderError(
+      // The original text stays as the log message (and keeps the message-based retriable detection
+      // working); the raw provider JSON never reaches the user.
+      throw openRouterError(
         res.status,
-        `OpenRouter ${path} failed: ${res.status} ${res.statusText} ${redactSecrets(errBody).slice(0, 500)}`
+        `OpenRouter ${path} failed: ${res.status} ${res.statusText} ${redactSecrets(errBody).slice(0, 500)}`,
+        ctx,
+        res.headers?.get?.('retry-after')
       );
-      // Open the shared-key circuit breaker on a capacity error so subsequent chat routes to
-      // free models instead of hammering the capped platform key. Scoped to the PLATFORM key —
-      // a BYOK user's own key cap must never downgrade everyone else.
-      if (err.publicCode === 'PROVIDER_CAPACITY' && ctx && !ctx.byok) {
-        markSharedKeyCapped();
-      }
-      throw err;
     }
     return (await res.json()) as T;
   } catch (err) {
@@ -457,6 +462,7 @@ const generateTextOnce = async (
     reasoning: extractReasoning(data),
     citations: extractCitations(data),
     toolCalls: extractToolCalls(data),
+    ...(data?.choices?.[0]?.finish_reason === 'length' ? { finishReason: 'length' as const } : {}),
     raw: data
   };
 };
@@ -478,7 +484,7 @@ const generateText = async (
     // Under free-only mode we deliberately do NOT retry on a paid fallbackModel —
     // that would defeat the whole point. Surface the error so the route can return
     // a Block + explain response instead of charging the caller's key.
-    if (!req.freeOnly && req.fallbackModel && req.fallbackModel !== req.model && retriable) {
+    if (!req.freeOnly && !req.callerSwitches && req.fallbackModel && req.fallbackModel !== req.model && retriable) {
       try {
         return await generateTextOnce({ ...req, model: req.fallbackModel, fallbackModel: undefined }, ctx);
       } catch (fallbackErr) {
@@ -500,17 +506,7 @@ const streamOnce = async (
   // instead of being killed at 60s (which surfaced as the dreaded "This operation was
   // aborted" and wiped the half-streamed reply). A separate hard cap guards a stuck upstream.
   const idleMs = req.timeoutMs ?? OPENROUTER_REQUEST_TIMEOUT_MS;
-  const overallDeadline = Date.now() + Math.max(CHAT_STREAM_MAX_TOTAL_MS, idleMs * 2);
   const controller = new AbortController();
-  let idleTimedOut = false;
-  let idleTimer: ReturnType<typeof setTimeout> | undefined;
-  const armIdle = () => {
-    if (idleTimer) clearTimeout(idleTimer);
-    idleTimer = setTimeout(() => {
-      idleTimedOut = true;
-      controller.abort();
-    }, idleMs);
-  };
 
   // Accumulators live outside the try so a mid-stream abort can still return the partial
   // answer that already streamed to the user (rather than throwing it all away).
@@ -525,6 +521,8 @@ const streamOnce = async (
   // Capture it so the turn fails instead of silently returning a truncated reply.
   let streamError: { code?: unknown; message?: string } | null = null;
   const toolAcc = new Map<number, { id: string; name: string; args: string }>();
+  let finishReason: GenerateTextResult['finishReason'];
+  let filtered = false;
 
   const buildResult = (): GenerateTextResult => {
     const toolCalls = Array.from(toolAcc.values())
@@ -537,6 +535,7 @@ const streamOnce = async (
       reasoning: reasoning || undefined,
       citations,
       toolCalls: toolCalls.length ? toolCalls : undefined,
+      ...(finishReason ? { finishReason } : {}),
       raw
     };
   };
@@ -546,7 +545,7 @@ const streamOnce = async (
   // yet, TurnStoppedError marked cut in flight (the vendor had the prompt; ai/abort.ts).
   throwIfStopped(req.signal);
   const unlink = followAbort(req.signal, controller);
-  armIdle();
+  const watch = watchStream(controller, { idleMs, firstTokenMs: req.firstTokenMs });
   try {
     const res = await fetch(`${baseFor(ctx)}/chat/completions`, {
       method: 'POST',
@@ -557,7 +556,12 @@ const streamOnce = async (
     });
     if (!res.ok || !res.body) {
       const errBody = await res.text().catch(() => '');
-      throw new Error(`OpenRouter stream failed: ${res.status} ${res.statusText} ${redactSecrets(errBody).slice(0, 300)}`);
+      throw openRouterError(
+        res.status,
+        `OpenRouter stream failed: ${res.status} ${res.statusText} ${redactSecrets(errBody).slice(0, 300)}`,
+        ctx,
+        res.headers?.get?.('retry-after')
+      );
     }
 
     const reader = (res.body as ReadableStream<Uint8Array>).getReader();
@@ -575,7 +579,11 @@ const streamOnce = async (
       if (chunk.error || choice?.finish_reason === 'error') {
         streamError = chunk.error || { message: 'stream error' };
       }
+      if (choice?.finish_reason === 'length') finishReason = 'length';
+      else if (choice?.finish_reason === 'content_filter') filtered = true;
+      else if (choice?.finish_reason) finishReason ??= 'stop';
       const delta = choice?.delta;
+      if (delta?.content || delta?.reasoning || delta?.tool_calls?.length) watch.token();
       if (delta?.content) { text += delta.content; onDelta({ content: delta.content }); }
       if (typeof delta?.reasoning === 'string' && delta.reasoning) { reasoning += delta.reasoning; onDelta({ reasoning: delta.reasoning }); }
       if (Array.isArray(delta?.tool_calls)) {
@@ -599,12 +607,7 @@ const streamOnce = async (
     while (true) {
       const { done, value } = await reader.read();
       if (done) break;
-      armIdle(); // activity → reset the idle window
-      if (Date.now() > overallDeadline) {
-        idleTimedOut = true;
-        controller.abort();
-        break;
-      }
+      if (!watch.bytes()) break;
       buffer += decoder.decode(value, { stream: true });
       const lines = buffer.split('\n');
       buffer = lines.pop() || '';
@@ -621,13 +624,21 @@ const streamOnce = async (
     // mark it `streamed` so generateTextStream does not re-run on the fallback model and
     // duplicate the deltas already sent to the user.
     if (streamError) {
-      const status = Number(streamError.code) || 502;
-      const err = new Error(
-        `OpenRouter stream failed: ${status} ${redactSecrets(String(streamError.message || 'stream error')).slice(0, 300)}`
+      const { code, message } = streamError as { code?: unknown; message?: string };
+      const err = openRouterError(
+        Number(code) || 502,
+        `OpenRouter stream failed: ${Number(code) || 502} ${redactSecrets(String(message || 'stream error')).slice(0, 300)}`,
+        ctx
       ) as Error & { streamed?: boolean };
       err.streamed = Boolean(text || toolAcc.size);
-      throw err;
+      finishReason = 'cut';
+      throw withPartialResult(err, buildResult());
     }
+    // The model's own safety stop with nothing written: a refusal, not an empty answer.
+    if (filtered && !text.trim() && !toolAcc.size) {
+      throw withPartialResult(openRouterError(400, 'OpenRouter stream failed: 400 content_filter', ctx), buildResult());
+    }
+    if (watch.expired()) throw watch.error();
 
     return buildResult();
   } catch (err) {
@@ -639,13 +650,23 @@ const streamOnce = async (
     // On our own timeout, keep whatever already streamed (partial answer / partial tool
     // call) rather than failing the whole turn — that's how a pro chat behaves when a
     // stream is interrupted. Only surface an error when nothing at all came through.
-    if (idleTimedOut || controller.signal.aborted) {
+    if (watch.expired() || controller.signal.aborted) {
+      finishReason = 'cut';
       if (text.trim() || toolAcc.size > 0) return buildResult();
-      throw new Error(`The model stopped responding (no output for ${Math.round(idleMs / 1000)}s). Please try again, or pick a faster model.`);
+      // Thinking alone was billed too: its size goes along for the meter.
+      throw withPartialResult(watch.error(), buildResult());
+    }
+    // The connection broke part-way: the words that arrived go along, so they are metered and shown.
+    if (text.trim() || reasoning.trim() || toolAcc.size > 0) {
+      if (partialResultOf(err)) throw err;
+      finishReason = 'cut';
+      const broken = err instanceof Error ? err : new Error(String(err));
+      (broken as Error & { streamed?: boolean }).streamed = Boolean(text || toolAcc.size);
+      throw withPartialResult(broken, buildResult());
     }
     throw err;
   } finally {
-    if (idleTimer) clearTimeout(idleTimer);
+    watch.clear();
     unlink();
   }
 };
@@ -664,7 +685,7 @@ const generateTextStream = async (
     // Never retry on the fallback model once deltas have already streamed to the user — a
     // mid-stream failure (err.streamed) would replay the whole answer and duplicate output.
     const streamed = Boolean((err as { streamed?: boolean })?.streamed);
-    if (!req.freeOnly && req.fallbackModel && req.fallbackModel !== req.model && retriable && !streamed) {
+    if (!req.freeOnly && !req.callerSwitches && req.fallbackModel && req.fallbackModel !== req.model && retriable && !streamed) {
       try {
         return await streamOnce({ ...req, model: req.fallbackModel, fallbackModel: undefined }, ctx, onDelta);
       } catch (fallbackErr) {
