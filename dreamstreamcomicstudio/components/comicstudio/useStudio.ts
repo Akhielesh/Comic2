@@ -69,6 +69,7 @@ import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'r
 import { useAuth } from '../../contexts/AuthContext';
 import { supabase } from '../../services/supabase';
 import { applyOps, CLIENT_PATCHABLE_OPS, type DocOp, type StudioAction } from '../../shared/comic/ops';
+import { undoLast, UNDO_SAYING_RE } from '../../shared/comic/structure/undoLast';
 import {
   STEER_LIMITS,
   STREAM_ATTACH,
@@ -1531,9 +1532,14 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
       if (!clean && !files.length && !inbox.length) return 'refused';
       tapsRef.current += 1;
       // A typed "undo" is the editor's job: instant, free, never sent to the director (contract §13.1).
-      if (!files.length && !inbox.length && TYPED_UNDO_RE.test(clean)) {
-        typedUndo();
-        return 'sent';
+      // "Go back", "take that back" too, while this tab has something to undo. With nothing here (a reload) but work of
+      // the Director's still in place, the chat undoes it, free (shared/comic/structure/undoLast.ts).
+      if (!files.length && !inbox.length && !o.card && UNDO_SAYING_RE.test(clean)) {
+        const here = undoRef.current.stacks().undo.length > 0;
+        if (here || (TYPED_UNDO_RE.test(clean) && undoLast(viewRef.current).status === 'nothing')) {
+          typedUndo();
+          return 'sent';
+        }
       }
       // Comic History typed intents ("show history", "undo the last AI change"): handled locally, free.
       if (!files.length && !inbox.length && historyEnabled(capsRef.current)) {
