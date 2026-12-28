@@ -159,13 +159,17 @@ export const opensNewPlace = (page: Page, prev: Page | undefined): boolean => {
   return !!here && !!before && here !== before;
 };
 
-/** The star in the page's biggest picture costs nothing; in a smaller one it costs more the smaller it is. */
-const starCost = (boxes: readonly Box[], star: number): number => {
+/** The star in the page's biggest picture costs nothing; in a smaller one it costs more the smaller it is. An inset is
+ *  for a glance, so a star tucked into a corner costs more than a few plain pages, and more than any run of them when
+ *  the writer named the star (`told`), whose word counts for more than a guess from the sizes. */
+const starCost = (boxes: readonly Box[], star: number, told: boolean): number => {
   if (star < 0 || boxes.length < 2 || !boxes[star]) return 0;
   const areas = boxes.map((b) => b.w * b.h);
   const top = Math.max(...areas);
-  if (areas[star] < top - 1e-6) return 2.5 + 2 * (1 - areas[star] / top);
-  return top > 1.25 * Math.min(...areas) ? 0 : 1;
+  const share = areas[star] / top;
+  const weight = told ? 1.5 : 1;
+  if (areas[star] < top - 1e-6) return weight * (2.5 + 2 * (1 - share)) + (share < 0.25 ? (told ? 60 : 14) : 0);
+  return top > 1.25 * Math.min(...areas) ? 0 : weight;
 };
 
 /** The frames a laid-out page has, or undefined when no layout of the catalog's is on it. */
@@ -289,8 +293,7 @@ export function chooseCompositions(doc: ComicDoc, opts: ChooseOptions = {}): Com
         cost += Math.abs(BEAT_ENERGY[beat] - e.energy) * 0.7;
       } else cost += 1;
       cost += inFamily(e, family) ? 0 : 1.5;
-      // The writer's own word for the star counts for more than a guess from the sizes.
-      cost += starCost(cand.boxes, star) * (told ? 1.5 : 1);
+      cost += starCost(cand.boxes, star, !!told);
       cost += 1.5 * shotMismatch(page, cand.boxes, aspect);
       if (tallAtTheEnd(e, cand.params)) cost += 5;
       if (hint && hint === e.id) cost -= 3;

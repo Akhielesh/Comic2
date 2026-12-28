@@ -18,7 +18,9 @@ describe('the strip', () => {
     expect(rhythmShown(rhythmDemoDoc({ older: true }), ON)).toBe(false);
     // One page in, eleven to come: the strip shows the plan arriving.
     expect(rhythmShown(rhythmDemoDoc({ arrived: 1 }), ON)).toBe(true);
-    expect(rhythmView(rhythmDemoDoc({ arrived: 5 })).coming).toBe(7);
+    // Nothing to re-pace until every page is planned.
+    expect(rhythmView(rhythmDemoDoc({ arrived: 5 }))).toMatchObject({ coming: 7, canRepace: false });
+    expect(rhythmView(doc)).toMatchObject({ coming: 0, canRepace: true });
   });
 
   it('names each page’s moment, or what keeps it as it is; kids read no beats', () => {

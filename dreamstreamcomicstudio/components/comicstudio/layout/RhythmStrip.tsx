@@ -159,7 +159,8 @@ export const RhythmStrip: React.FC<RhythmStripProps> = ({ studio, doc, byok, pri
       <ul
         ref={list}
         aria-describedby={keysId}
-        className="-mx-1.5 mb-0 mt-1.5 flex min-w-0 snap-x list-none gap-1 overflow-x-auto overscroll-x-contain scroll-px-0 p-0"
+        // The padding leaves a tile's focus ring room inside the scroller.
+        className="-mx-2.5 mb-0 mt-0.5 flex min-w-0 snap-x list-none gap-1 overflow-x-auto overscroll-x-contain scroll-px-1 p-1"
       >
         {shown.tiles.map((t, i) => {
           const isNew = !!preview?.changed.has(t.pageId);

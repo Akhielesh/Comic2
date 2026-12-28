@@ -366,3 +366,18 @@ describe('custom-page metrics on six books', () => {
     });
   }
 });
+
+describe('what the page is about', () => {
+  it('is never tucked into a corner, however long the plain pages have run', () => {
+    // Ten two-panel pages about their second picture: a big picture with a corner inset would break the grid, but the
+    // inset would be the page's own moment.
+    const doc = bookOf({ id: 'doc_star_corner', kind: 'comic', family: 'cinematic', variety: 'varied', pages: Array.from({ length: 10 }, () => ({ panels: 2, words: [6, 9], place: 1 })) });
+    const beats: LayoutBeat[] = ['build', 'climax', 'turn', 'action', 'reveal'];
+    const hints = Object.fromEntries(doc.pages.map((p, i) => [p.id, { beat: beats[i % beats.length], star: 2 }]));
+    const pages = withChoices(doc.pages, chooseCompositions(doc, { hints, cells: false }));
+    for (const p of pages) {
+      const [first, star] = boxesOn({ ...doc, pages }, p).map((b) => b.w * b.h);
+      expect(star, p.composition!.id).toBeGreaterThan(0.25 * first);
+    }
+  });
+});

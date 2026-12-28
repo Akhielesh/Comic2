@@ -31,7 +31,7 @@ export interface RhythmView {
   tiles: RhythmTile[];
   /** Pages the plan still owes (shown as empty pages while the Director writes). */
   coming: number;
-  /** Some page is open to the Director, so the book can be paced again. */
+  /** Every page is planned and some page is open to the Director, so the book can be paced again. */
   canRepace: boolean;
 }
 
@@ -76,7 +76,9 @@ export function rhythmView(doc: ComicDoc, opts: { kids?: boolean; waiting?: Read
     };
   });
   const open = pages.some((p) => !opts.waiting?.has(p.id) && layoutLockOf(p) === null && p.composition?.by !== 'person' && !isHandLaidOut(p));
-  return { tiles, coming: comingPages(doc), canRepace: open };
+  const coming = comingPages(doc);
+  // Half a book cannot be paced: the button comes once every page is planned.
+  return { tiles, coming, canRepace: open && coming === 0 };
 }
 
 export interface RepacePreview {

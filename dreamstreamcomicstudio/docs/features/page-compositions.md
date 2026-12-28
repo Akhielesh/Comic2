@@ -17,13 +17,21 @@ and `tools/layout.ts`, `components/comicstudio/layout/` (the sheets and the card
 ## 1. Which books
 
 - **Composed books.** A book is composed when `format.layoutFamily` is set and it is not a handmade book
-  (`isComposed`, `shared/comic/composition/family.ts`). Where composed pages are on for the person
-  (`composedPagesOn(caps)`, owner decisions 12 and 22: admins at release), a new comic gets its family when it is
-  created (`POST /api/comic/projects`, `defaultLayoutFormat(kind, kids)`). Where they are off, a new comic stays Classic
-  exactly as before (no family, today's plan and rows). The create waits only for the person's base caps (plan, role,
-  flags) before the store write; the usage read runs beside the write. Since LAY-2 the switch is its own cap,
-  `caps.composedPages` (COMIC_COMPOSED_PAGES, `off | admins | all`, admins at release;
-  `docs/infrastructure/ENV_MATRIX.md`), read by `composedPagesOn(caps)` everywhere LAY-1 read the admin gate.
+  (`isComposed`, `shared/comic/composition/family.ts`). A new comic gets its family when it is created
+  (`POST /api/comic/projects`, `defaultLayoutFormat(kind, kids)`) wherever page layouts are on for the person.
+- **Two switches, two halves** (`docs/infrastructure/ENV_MATRIX.md`):
+
+  | Cap (switch) | Who, at release | What it turns on |
+  |---|---|---|
+  | `caps.composedLayouts` (`COMIC_COMPOSED_LAYOUTS`) | everyone | the Director's free choice of layout per page, the Layout and family sheets, the book strip, Design these pages, and the layout tools in chat, over **row-safe** layouts only |
+  | `caps.composedPages` (`COMIC_COMPOSED_PAGES`) | admins | the same over every layout, **drawn into its cells** (§ 11), plus Layout mode (§ 12) and page designs (§ 16) |
+
+  `composedLayoutsOn(caps)` is true with either; `composedPagesOn(caps)` is the second alone. The first half costs
+  nothing: a page chosen without cells drawing is marked `composition.plain`, so it is drawn from its row sentence with
+  no guide picture, quotes exactly what plain rows quote, and stays that way if cells drawing is turned on later. With
+  both off a new comic stays Classic exactly as before (no family, plain rows).
+- The create waits only for the person's base caps (plan, role, flags) before the store write; the usage read runs
+  beside the write.
 
   | Kind | Family, variety |
   |------|-----------------|
@@ -34,7 +42,10 @@ and `tools/layout.ts`, `components/comicstudio/layout/` (the sheets and the card
   | storybook, or a kids book | Picture book, steady (a kids webtoon or strip keeps its own family, steady) |
 
 - **Older books, imports and handmade books** have no family. Their writer prompt, plan schema, layouts, page hashes,
-  drawing, export and publishing are exactly as before, and none of the new buttons appear on them.
+  drawing, export and publishing are exactly as before. An older or imported comic with pages shows one line, "Pages:
+  plain rows · **Design these pages**" (`BookLayoutRow`, `canDesignPages`): it opens the family sheet on the family a new
+  comic of its kind starts with, says "Lays out 10 pages. 2 drawn pages stay as they are.", and Use gives the book its
+  family in one free edit whose Undo takes it away again. A handmade book never shows it.
 - **Kids** (`layoutAudienceOf(doc, caps)`): a young creator, the simple voice, or a comic whose own voice is young or
   simple. They stay in the Picture book, Quiet and Classic families (a kids strip or webtoon also keeps its own Strip or
   Webtoon family, first: `kidsFamiliesFor(kind)`) at energy 3 or less, see three big cards and plain words, and are
@@ -45,17 +56,20 @@ and `tools/layout.ts`, `components/comicstudio/layout/` (the sheets and the card
 
 ## 2. The catalog and the families
 
-- **About fifty layouts in nine families** (`catalog.ts`): Classic, Editorial, Manga, Cinematic, Action, Quiet,
+- **Ninety-six layouts in nine families** (`catalog.ts`, `grammar.ts`): sixty row-safe and thirty-six drawn into cells. Classic, Editorial, Manga, Cinematic, Action, Quiet,
   Picture book, Webtoon and Strip. Each layout has a plain name (and a kids name where the name is jargon), its panel
   count, the moments it serves (`open`, `establish`, `talk`, `build`, `action`, `reveal`, `quiet`, `montage`, `turn`,
   `climax`, `close`), an energy from 1 (calm) to 5 (explosive), the kinds and page shapes it suits, and the reason the
   Director gives for it. A shape two families share is one entry, so a page never repeats under two names.
 - **Classic is the editor's fifteen page templates.** `editor/templates.ts` is now a view over the catalog, with the
   same ids and the same layout sentences.
-- **Only row-safe layouts are drawn or offered.** Their layout sentence goes through today's row blueprint
-  (`pageGeometry.ts`), so their frames are exactly what a person could already get. The other entries (the Originals'
-  editorial pages and a staggered pair) carry a row-safe `fallback`; until they can be drawn, only the Originals parity
-  test reads them.
+- **Row-safe layouts** go through the row blueprint (`pageGeometry.ts`) from their sentence, so their frames are exactly
+  what a person could already get. They include tiers that grow to a landing, a tall panel beside a stack, a small
+  picture in the corner of a big one, and pages of four to nine panels.
+- **The page grammar** (`grammar.ts`): twenty-seven pages a comic reader expects beyond rows of equal boxes. Uneven
+  tiers, pictures that run off the paper, a page-high picture, a close look set inside a big picture (`z` puts it on
+  top), leaning cuts, white space used on purpose, and six-panel pages. Each is drawn into its own cells and names a
+  row-safe `fallback` with the same panel count, so it is only a candidate where cells drawing is on.
 - **The Originals' frames** are measured from their pages by `scripts/ops/measureOriginalLayouts.ts` (local, $0; it
   only reads `server/assets/originals/`) into `shared/comic/composition/__fixtures__/originals.json`: numbers only, no
   pixels and no words. `originals.parity.test.ts` checks the editorial generators against them.
@@ -68,13 +82,21 @@ and `tools/layout.ts`, `components/comicstudio/layout/` (the sheets and the card
   `composition` from a MENU of at most 10 drawable layouts this book can use (`layoutMenu`). The family's pacing line
   takes the place of the row-vocabulary rule. Books without a family keep exactly the prompt they had (the legacy
   prompt hash is pinned in the writer tests).
-- **The chooser** (`chooseCompositions`, `choose.ts`) is one seeded pass over the book (deterministic for a comic). For
-  each undrawn page the Director may change, it picks the layout that best serves the page's beat and words, in the
-  book's family and variety, under four hard rules:
+- **The star.** The writer also names the panel each page is about (`star`, 1-based, in the composed plan's schema only).
+  Without one, the biggest panel it asked for is the star, and a page that lands (a reveal, a turn, a climax, action, a
+  build) leans to its last picture, a page that opens to its first (`pacing.ts` `starFor`).
+- **The chooser** (`chooseCompositions`, `choose.ts`) is one seeded pass over the whole book (deterministic for a
+  comic). For each undrawn page the Director may change, it picks the layout that best serves the page's beat and words,
+  in the book's family and variety, under four hard rules:
   1. never overfull while some layout with the page's panel count fits its words (the density meter);
   2. never the same page twice in a row, and a rare layout (a splash, a montage burst) at most once in 4 pages;
-  3. a page that opens a new place starts on a full-width establishing slot;
+  3. a page that opens a new place starts on a picture that fills the view: across the page, or nearly half of it;
   4. kids stay in their calm families (`kidsFamiliesFor(kind)`) at energy 3 or less.
+
+  Below those, taste (`pacing.ts`): the star gets the biggest picture, and is never tucked
+  into a corner inset when the writer named it; a picture's shape suits its shot (a wide view is
+  wide, a figure is tall); the book is remembered, so a layout does not come back while others are fresh; and after two
+  plain pages the next one breaks the grid (a bleed, an inset, a slant, white space, one big picture).
 - **Only layouts for the book.** Every pick suits the book's kind and page shape (`suitsBook`: a webtoon stacks, a
   strip is one row): the chooser, the sheet, `pickComposition`, the op's solver (`solvedFor`), the sanitizer (409 "That
   layout is not for this kind of book.") and `set_page_layout` (which names the layouts that do fit). An Undo's
@@ -109,7 +131,7 @@ and `tools/layout.ts`, `components/comicstudio/layout/` (the sheets and the card
 ## 5. The Layout sheet
 
 **Where it opens.** The **Layout** button on a page's card on the Pages tab, and **Layout** in the editor's Page
-actions. Both show only where composed pages are on for the person (LAY-2: before, any composed book showed them), on
+actions. Both show only where page layouts are on for the person (§ 1), on
 a composed book, for a page with panels that are not placed by hand on no drawing (a drawn page shown in its frames
 re-crops, § 11) and that is not drawing (a page that starts drawing while the sheet is open shows "Page 3 is drawing now, so its layout waits. Ask
 again when the drawing is done." and no cards). It is a popover under the button on tablets and desktops and a bottom sheet on phones (`AdaptiveSheet`), and
@@ -118,12 +140,15 @@ it loads on first use.
 **What it shows** (`layoutSheetView`, `components/comicstudio/layout/layoutModel.ts`):
 - A preview of the chosen layout with its name, why line and fit ("Fits", "Tight" or "Too full").
 - A radiogroup of cards: **The Director's pick** first, then the layout on the page now, then the rest of the book's
-  family for the page's panel count, each a small picture of its frames (`CompositionThumb`, ink only). A card that
+  family for the page's panel count, each a small picture of the page it makes (`CompositionThumb`, ink only: slants,
+  rounds, pictures to the page edge, insets in their ring of paper, open edges and the lifted shadow, `thumbShapes.ts`). A card that
   would repeat the page before or after it says **Same as page N** and its picture is dimmed (the words keep full
   strength, so they stay readable); it stays choosable. A card's name and its note wrap on a narrow card; none is cut
   with an ellipsis.
 - **More layouts (k)** adds every other drawable layout for the page's panel count. The layout on the page now and the
   Director's pick are always among the cards, even when they came from More layouts.
+- The preview **glides** from one layout to the next (transform and opacity only, `--ds-motion-enter`); a different panel
+  count fades across, and with reduced motion it changes at once. The book strip does the same.
 - **Shuffle** asks the chooser for the next best layout. **Mirror** and **Star picture** (which panel is the big one)
   are settings of the chosen card where the layout has them.
 
@@ -149,17 +174,34 @@ layouts.
 
 ## 6. The page family
 
-- On a composed book, where composed pages are on for the person, the Pages tab (under the plan header) shows one line:
+- On a composed book, where page layouts are on for the person, the Pages tab (under the plan header) shows one line:
   **Pages: Cinematic, varied · Change**. The plan card's plain page list (`PlanList`, used when the breakdown card is
-  not registered) ends with the same line. With composed pages off the line does not show (`BookLayoutRow`), so there
+  not registered) ends with the same line. With page layouts off the line does not show (`BookLayoutRow`), so there
   is no Change that would only be refused: a book that got its family earlier keeps it.
-- **Change** opens the family sheet (`FamilySheet`): the nine families as cards, each with a sample page, its blurb and
+- **Change** opens the family sheet (`FamilySheet`): the families this kind of book has pages for, as cards (a page
+  comic is not offered Webtoon), each with a sample page, its blurb and
   "now" on the current one (kids: Picture book, Quiet and Classic, after the book's own Strip or Webtoon family), and
   Steady / Varied / Bold (kids: no Bold). The current family is the selected, tabbable card; when it is not offered,
   the first card is.
 - Before **Use**, the sheet says what will happen: "Lays out 5 pages again. 2 drawn pages, 1 page drawing now and 1 you
   chose stay as they are." (a page laid out by hand counts as one the person chose). Use commits one patch, the format
   change and every page the Director laid out, with one Undo. Free.
+
+### The book strip
+
+`BookRhythm` (`board/BookLayoutRow.tsx`, mounted once in the Pages tab, loaded lazily) shows **The book, page by page**
+under the family line on a composed book with more than one page (`RhythmStrip.tsx`, `rhythmModel.ts`): each page's true
+thumb, or its art once it is drawn, with its number and its moment (Opening, Talk, Reveal, Quiet). A page that stays as
+it is says why instead: Drawn, Drawing, By hand, Waiting (in an open approval) or Yours. Held-back art is never shown.
+
+- Tap or Enter opens that page's Layout sheet. **S** shuffles the page (a pointer also gets a Shuffle button on the
+  tile). Arrows, Home and End move; the strip is one tab stop, and each tile speaks its page, moment, layout and state.
+- **Re-pace the book** runs the chooser again over the Director's pages and shows the result first: the pages that would
+  change say **New**, the rest dim, and one line says "Changes 2 pages. 2 drawn pages and 1 you chose stay as they are."
+  **Use these** is one free edit with Undo; **Keep as it is** puts the strip back. On a book just laid out it usually has
+  nothing to change, and says so. It is not offered while the plan is still arriving, or once every page is settled.
+- While the Director is still planning, the pages to come are empty sheets with "7 more pages are being planned".
+- Kids read "Your pages in order" and "Lay them out again", and no moments.
 
 ## 7. In chat
 
@@ -174,8 +216,8 @@ layouts.
   - `set_page_layout {pages, layout?, feel?}`: undrawn pages in a named layout, or the best layout for a feel.
   - `shuffle_layout {page}`: the next best layout for one undrawn page.
   - `arrange_book {family?, variety?}`: the book's page family and variety; every page the Director laid out follows.
-- **When they are offered.** Only where composed pages are on for the person (`composedPagesOn(ctx.caps)`): with them
-  off a layout turn gets no layout tool, no PAGE LAYOUTS rule and no "Page family" line, and a turn that names one
+- **When they are offered.** Only where page layouts are on for the person (`composedLayoutsOn(ctx.caps)`; the page
+  design tool needs `composedPagesOn`): with them off a layout turn gets no layout tool, no PAGE LAYOUTS rule and no "Page family" line, and a turn that names one
   panel still gets `fix_panel`. Then only on a turn about page layouts (`LAYOUT_HINT_RE`, `shared/comic/composition/hint.ts`:
   "lay out page 3 as one big picture", "shuffle page 2", "make the pages more cinematic", "make page 3 more dramatic",
   "page 4 should feel calmer") on a book with pages to lay out. Arrangement, composition, shuffle and splash words count
@@ -183,8 +225,8 @@ layouts.
   dramatic" is a story ask). A turn that names one panel of a drawn page gets `fix_panel` alone, and a layout turn gets the three layout tools
   alone, so neither ask uses up the other's tool seats. Every other turn's tools and prompt are as before.
 - **The second lock.** The tools commit through the conflict guard, which does not run the patch sanitizer, so each of
-  them (`set_page_layout`, `shuffle_layout`, `arrange_book`, `set_page_design`) also refuses on its own with composed
-  pages off and changes nothing: "Page layouts and page designs aren't on for this account yet, so the pages stay as
+  them (`set_page_layout`, `shuffle_layout`, `arrange_book`, `set_page_design`) also refuses on its own with its
+  switch off and changes nothing: "Page layouts and page designs aren't on for this account yet, so the pages stay as
   they are." (`LAYOUTS_OFF`). `set_format` never sets the page family: it drops `layoutFamily` and `layoutVariety`
   (that is `arrange_book`'s).
 - **What a change does.** Each tool commits `page_composition` (and a `format` op for a family) with origin
@@ -211,7 +253,7 @@ layouts.
   count, layouts that cannot be drawn, a new layout not for the book's kind or page shape (409), and any change to a
   page drawing now (409, Undo included: it waits until the drawing is done). The `format` sanitizer accepts `layoutFamily` and `layoutVariety` (enums).
 - **Card** `LayoutChangeCard {type: 'layout_change', changes: [{pageId, n, before, after}], family?}` with
-  before/after `{layout, sizes, composition?}`.
+  before/after `{layout, sizes, composition?, frames?, z?}` (a panel set on top keeps its order through Undo).
 - Limits (`COMPOSE_LIMITS`, `shared/comic/limits.ts`): the 8% edge, one rare layout in 4 pages, a MENU of 10, kids
   energy 3 and three cards, the split between tiers 0.3-0.7.
 - No SQL: everything lives in the comic document.
@@ -227,9 +269,9 @@ person chose, a drawn page, or a panel count with only one layout.
 
 A Studio Original's brief also carries `Layout: <family>` and `Page shape: <aspect>`
 (`library/originalLooks.ts`, measured from its pages). The draft (`directorDraft.ts`, `composition/draftLines.ts`)
-reads only a known family and a known page shape, sets `format.layoutFamily` and `pageAspect` where composed pages are
-on for the person (`composedPagesOn`; off, both lines are ignored and the comic stays Classic), and never echoes either
-line into the story. See `public-library.md`. "Use this page design" (LAY-5) brings a `Design: <key>` line with the
+reads only a known family and a known page shape, sets `format.layoutFamily` and `pageAspect` where page layouts are
+on for the person (`composedLayoutsOn`; off, both lines are ignored and the comic stays Classic) with the variety
+`varied`, so the new comic is not held to one page all the way through, and never echoes either line into the story. See `public-library.md`. "Use this page design" (LAY-5) brings a `Design: <key>` line with the
 book's own page shape instead (§ 17).
 
 ## 11. Drawn to the layout (LAY-2)
@@ -239,12 +281,14 @@ borderless cells and cut exactly to its frames. Each drawing is checked against 
 honestly how it went: ok, loose or off. "Make panels editable" is free for everyone.
 
 **The switch.** `COMIC_COMPOSED_PAGES` (`caps.composedPages`, `shared/comic/capabilities.ts`; `off | admins | all`,
-admins at release). Off: no new layout can be picked (the sanitizer refuses a new `page_composition` with 403; an
-Undo's `restore` still puts back exactly what the page had), and no first page family either (a `format` op that gives
-a book without one its `layoutFamily` gets the same 403; changing or clearing a family the book already has, and the
-variety alone, pass as before). The Director is offered none of the layout or design tools and each refuses on its own
-(§ 7). Drawing is today's byte for byte, and no Layout button, family line, "Use its layouts too", notice, sweep or
-re-crop shows. Pages already drawn keep their frames. "Make panels editable" is not behind it.
+admins at release). Off, with page layouts on (§ 1): only row-safe layouts are chosen and offered, each marked
+`plain`; the server marks a new pick itself, so an older app cannot ask for cells. Drawing is today's byte for byte,
+and no notice, sweep, re-crop, Layout mode or "Use its layouts too" shows. With both switches off, no new layout can be
+picked (the sanitizer refuses a new `page_composition` with 403; an Undo's `restore` still puts back exactly what the
+page had), and no first page family either (a `format` op that gives a book without one its `layoutFamily` gets the
+same 403; changing or clearing a family the book already has, and the variety alone, pass as before); the Director is
+offered none of the layout tools and each refuses on its own (§ 7); and no Layout button, family line or strip shows.
+Pages already drawn keep their frames either way. "Make panels editable" is behind neither.
 
 **Which pages** (`shared/comic/composition/cells.ts`). `cellsMode(doc, page, caps)` is the switch and `cellsPlanned`:
 a page whose composition is known for its panel count (a row-safe entry, whose cells are the layout as drawn, or a
@@ -254,7 +298,8 @@ of STY-1's order (guide, characters, samples, places, previous page, earlier art
 Every other page draws exactly as before.
 
 **Cells entries** (`catalog.ts` `isCellsEntry`): Stagger pair, Offset two + wide, Lone picture, Slanted pair, Slanted
-three, Edge to edge + corner, Wide + round window, One picture, lifted (a shadow) and Open memories. They can be drawn only in cells
+three, Edge to edge + corner, Wide + round window, One picture, lifted (a shadow), Open memories and the page grammar's
+twenty-seven (§ 2). A `plain` composition is never drawn into cells. They can be drawn only in cells
 mode (`drawableFor(entry, cells)`); each names a row-safe fallback with the same panel count, whose sentence the page
 keeps (the page hash and a page drawn without its guide read one sentence). A family listed in `CELLS_WITHDRAWN`
 (empty at release) draws from its fallbacks. Picking one (`page_composition`, `composition/ops.ts`) plans each panel's
@@ -490,6 +535,10 @@ frame keeps its panel, taking out and adding at once) and the Draw it cases (the
 - Gallery: Settings → Gallery → Comic Studio, "Page layouts" (`layout/LayoutGallery.tsx`): the sheet undrawn, drawn on
   the allowance and on an own key, for kids, the family sheet and the layout card; LAY-2: a page drawing into its cells
   (the sweep), the loose notice, and the off notice on the allowance and on an own key (`cellsDemoDoc`).
+- The same gallery demo opens with the true thumbs, the book strip (row layouts, cells, still planning, all drawn,
+  waiting for an approval, for kids) and an older comic's Design these pages (`rhythmDemoDoc.ts`).
+- QA scene `book-strip` (`qa/app/scenes/book-strip.tsx`): `?surface=app&scene=book-strip` with `cells=1`, `kids=1`,
+  `state=planning` and `state=older`. Edits are recorded in `window.__qaOps`.
 - QA scene `layout-sheet` (`qa/app/scenes/layout-sheet.tsx`): `?surface=app&scene=layout-sheet` with `page=drawn`,
   `who=key`, `kids=1`, `view=family`, `view=card` and `open=0`. Nothing reaches the network; taps are recorded in
   `window.__qaOps`.
@@ -510,6 +559,11 @@ frame keeps its panel, taking out and adding at once) and the Draw it cases (the
 - `shared/comic/composition/`: `catalog.test.ts` (catalog properties, the solver, `differs`), `choose.test.ts` (the
   chooser: hard rules, kids, sticky pages, determinism), `change.test.ts` (the change, its caption and Undo, draft
   lines), `originals.parity.test.ts` (the measured Originals).
+- The grammar, pacing and the free half: `composition/grammar.test.ts`, `choose.test.ts`, `letterBox.test.ts` (balloons
+  stay in their own slanted or round picture), `cells.test.ts` ("page layouts for everyone": the quote equals plain
+  rows), `server/src/comic/panelize/cellsDrift.test.ts` (a drawing two percent off its layout still follows it, and the
+  whole page's slide is found first), and in `components/comicstudio/layout/`: `CompositionThumb.test.tsx`,
+  `rhythmModel.test.ts`, `RhythmStrip.test.tsx` (keys, shuffle, Re-pace, older comics), `qa/app/scenes/book-strip.test.tsx`.
 - `shared/comic/`: `comic.contract.test.ts` (the op is in the contract), `undo.test.ts` (the op's exact inverse),
   `conflicts.test.ts` (`layout:<pageId>`), `settle.turns.test.ts` (the `layout_change` card), `pagePlanCheck.test.ts`
   (the rhythm note).
@@ -568,7 +622,9 @@ frame keeps its panel, taking out and adding at once) and the Draw it cases (the
 - A rough or brush border on a shaped cell draws as a plain outline; an open edge's feather is stacked strokes, not a
   true blur (the same in every renderer).
 - The chooser does not run again by itself after a page is added, split, merged or moved: those ops stay as they were.
-  The person can Shuffle or ask for the pages to be arranged again.
+  The person can Shuffle, use Re-pace the book, or ask for the pages to be arranged again.
+- Rows whose columns do not line up (brick rows) are cells layouts; the row sentence has no words for uneven columns, so
+  people without cells drawing get their row-safe fallbacks.
 - The preview lives in the sheet; nothing ghosts over the page itself on hover.
 - The phone editor's own toolbar has no separate Layout entry: the Page actions (which a phone shows in its Tools sheet)
   carry it.
