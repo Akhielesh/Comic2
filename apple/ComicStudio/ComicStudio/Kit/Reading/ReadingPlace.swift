@@ -33,7 +33,7 @@ public struct ReadingRecord: Codable, Equatable, Sendable {
 }
 
 /// Reading records in the app's defaults. The last page also stays under the key earlier builds used, as a plain
-/// number: they keep their place in both directions, and other screens (Continue reading) can read it.
+/// number: they keep their place in both directions, and Continue reading looks at it. A finished comic has none.
 public struct ReadingPlaceStore {
     private let defaults: UserDefaults
 
@@ -60,7 +60,15 @@ public struct ReadingPlaceStore {
         defaults.set(page, forKey: Self.pageKey(slug))
     }
 
+    /// The last page is on screen beside an earlier one, whose number was kept. The record goes on opening the comic at
+    /// that one; the plain number says how far the comic was read, so it leaves Continue reading.
+    public func sawLastPage(_ number: Int, of slug: String) {
+        guard let record = record(for: slug), !record.isFinished else { return }
+        defaults.set(number, forKey: Self.pageKey(slug))
+    }
+
     public func finish(_ slug: String) {
+        defaults.removeObject(forKey: Self.pageKey(slug))
         guard var record = record(for: slug) else { return }
         record.finish()
         write(record, for: slug)
