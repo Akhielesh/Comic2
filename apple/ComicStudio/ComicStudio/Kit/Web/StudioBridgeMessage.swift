@@ -28,6 +28,22 @@ public enum StudioBridgeAction: String, Sendable, CaseIterable {
             return 2
         }
     }
+
+    /// Whether it puts something of the app's on screen. The page can still be loading after the workspace closed, and
+    /// nothing may come up over the Library for a Studio the person has left.
+    public var needsWorkspace: Bool {
+        switch self {
+        case .pickMedia, .requestMic, .playHaptic, .share, .account, .signIn, .askToNotify, .openReader, .dictate:
+            return true
+        case .hello, .handoff, .context, .leave, .navState, .runState, .acknowledgeMedia:
+            return false
+        }
+    }
+
+    /// Whether a request goes on when the workspace closes before it is done, instead of ending as `cancelled`
+    /// (EXPERIENCE.md § 6.7). Only photos: closing the picker ends that request by itself, and once photos are chosen the
+    /// page, which stays, still gets them.
+    public var outlivesWorkspace: Bool { self == .pickMedia }
 }
 
 /// `bridge.hello`: the highest version the page speaks and every message it knows.

@@ -9,6 +9,8 @@ struct WorkspaceLayer: Presentable {
     var origin: AppSection = .myComics
     /// What to open: `.studio`, `.myComics` or a `.path`.
     var destination: WebStudioDestination = .studio
+    /// The shell brings the workspace back after a launch, at the place it was at.
+    var isRestored = false
 
     var style: PresentationStyle { .cover }
     /// R75: ⌘W and Escape belong to the studio's own dialogs and pages. Whether the studio has nothing left to go back
@@ -17,7 +19,7 @@ struct WorkspaceLayer: Presentable {
     var route: PresentationRoute? { .workspace }
 
     func makeContent() -> some View {
-        WorkspaceCover(origin: origin, destination: destination)
+        WorkspaceCover(origin: origin, destination: destination, isRestored: isRestored)
     }
 }
 
@@ -28,6 +30,7 @@ struct WorkspaceLayer: Presentable {
 struct WorkspaceCover: View {
     let origin: AppSection
     var destination: WebStudioDestination = .studio
+    var isRestored = false
     @Environment(\.dismiss) private var dismiss
     @Environment(PresentationStack.self) private var presentations
     /// Where the studio is while the workspace is open: when the system ends the app, the next launch opens the
@@ -49,8 +52,8 @@ struct WorkspaceCover: View {
         .modalForVoiceOverOnIOS17()
         .accessibilityAction(.escape) { session.escape() }
         .background(DSColor.paper.ignoresSafeArea())
-        .onChange(of: session.place, initial: true) { _, place in
-            if let place { savedPath = place.string }
+        .onChange(of: session.place, initial: true) { old, new in
+            if let saved = StudioRestore.saved(from: old, to: new) { savedPath = saved }
         }
         .task {
             if !announced, !session.web.painted {
@@ -69,8 +72,10 @@ struct WorkspaceCover: View {
         #if DEBUG && targetEnvironment(simulator)
         if DebugLaunchRoute.isUITestLaunch { return destination }
         #endif
-        guard case .studio = destination, !session.remembersPlace, !savedPath.isEmpty else { return destination }
-        return .path(savedPath)
+        guard case .studio = destination,
+              let place = StudioRestore.path(saved: savedPath, isRestored: isRestored,
+                                             remembersPlace: session.remembersPlace) else { return destination }
+        return .path(place.string)
     }
 
     private func leave() {

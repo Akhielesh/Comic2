@@ -65,6 +65,66 @@ final class StudioSessionRulesTests: XCTestCase {
         XCTAssertFalse(StudioPath.comic(id).isShown(at: nil))
     }
 
+    // MARK: Where a page comes back
+
+    private func address(_ path: String) throws -> URL {
+        try XCTUnwrap(URL(string: "https://comics.dreamstreamstudio.ai" + path))
+    }
+
+    func testAPageWhoseAddressIsGoneComesBackWhereItWas() throws {
+        var place = StudioAddress(surface: .studio)
+        XCTAssertNil(place.resume)
+        let pages = try address("/?view=studio&id=" + comic + "&task=pages")
+        place.asked(for: pages)
+        place.isAt(pages)
+        XCTAssertEqual(place.resume, pages, "Nobody has seen it yet, so its step is still asked for.")
+        place.settled()
+        place.isAt(nil)
+        XCTAssertEqual(place.resume, try address("/?view=studio&id=" + comic),
+                       "WebKit forgets the address of a page that ended; the comic is still the place.")
+    }
+
+    func testASignInAddressIsNoPlaceToComeBackTo() throws {
+        var place = StudioAddress(surface: .studio)
+        place.isAt(try address("/?view=studio&id=" + comic))
+        let callback = try address("/auth/callback?token_hash=x&type=magiclink")
+        place.movesOn(to: callback)
+        place.isAt(callback)
+        XCTAssertEqual(place.resume, try address("/?view=studio&id=" + comic))
+        place.settled()
+        XCTAssertEqual(place.resume, try address("/?view=studio&id=" + comic))
+    }
+
+    func testAMoveOfThePagesOwnIsWhereATryAgainGoes() throws {
+        var place = StudioAddress(surface: .studio)
+        place.isAt(try address("/?view=dashboard"))
+        place.movesOn(to: try address("/?view=settings"))
+        XCTAssertEqual(place.resume, try address("/?view=settings"))
+        place.asked(for: try address("/"))
+        place.movesOn(to: try address("/?view=gallery"))
+        XCTAssertEqual(place.resume, try address("/"), "What the app asked for comes first.")
+        var reader = StudioAddress(surface: .publication)
+        reader.isAt(try address("/c/harbor-lantern"))
+        reader.isAt(nil)
+        XCTAssertEqual(reader.resume, try address("/c/harbor-lantern"))
+    }
+
+    func testOnlyARestoredWorkspaceUsesTheKeptPlace() {
+        let kept = "/?view=studio&id=" + comic
+        XCTAssertEqual(StudioRestore.path(saved: kept, isRestored: true, remembersPlace: false)?.string, kept)
+        XCTAssertNil(StudioRestore.path(saved: kept, isRestored: false, remembersPlace: false),
+                     "A place left behind is nobody's wish, and may be another person's.")
+        XCTAssertNil(StudioRestore.path(saved: kept, isRestored: true, remembersPlace: true))
+        XCTAssertNil(StudioRestore.path(saved: "", isRestored: true, remembersPlace: false))
+    }
+
+    func testTheKeptPlaceFollowsTheStudioAndGoesWithTheAccount() {
+        XCTAssertEqual(StudioRestore.saved(from: nil, to: .newComic()), "/?view=dashboard")
+        XCTAssertEqual(StudioRestore.saved(from: .home, to: .newComic()), "/?view=dashboard")
+        XCTAssertEqual(StudioRestore.saved(from: .newComic(), to: nil), "", "Signing out leaves nothing.")
+        XCTAssertNil(StudioRestore.saved(from: nil, to: nil), "A launch keeps what a restore is about to read.")
+    }
+
     // MARK: Back
 
     func testBackAsksTheStudioUntilItIsAtItsStart() {

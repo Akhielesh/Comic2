@@ -43,7 +43,7 @@ final class StudioSession {
     @ObservationIgnored private var onLeave: (() -> Void)?
     @ObservationIgnored private var isInBackground = false
     @ObservationIgnored private var isGoingBack = false
-    @ObservationIgnored private var isSigningIn = false
+    @ObservationIgnored private var signingIn: Task<Bool, Never>?
     /// Counts the sign-outs, so photos chosen before one are never kept for the next person.
     @ObservationIgnored private var account = 0
     @ObservationIgnored private var isForgetting = false
@@ -86,7 +86,13 @@ final class StudioSession {
 
     /// The workspace is on screen. `.studio` shows the Studio as it was left; a path goes there, unless it is a plain
     /// place the Studio is already at.
+    /// The one Studio moves to the window that asks for it: a workspace another window still shows closes.
     func open(_ destination: WebStudioDestination, by key: UUID, onLeave: (() -> Void)?) {
+        if let holder, holder != key {
+            let leave = self.onLeave
+            close(by: holder)
+            leave?()
+        }
         holder = key
         self.onLeave = onLeave
         followStorefront()
@@ -105,7 +111,7 @@ final class StudioSession {
         } else if web.failure != nil {
             web.retry()
         } else if !web.started, let place {
-            // Its page was let go to free memory.
+            // Its page was let go while the workspace was closed.
             web.open(place.url)
         } else {
             web.startIfNeeded()
@@ -118,7 +124,7 @@ final class StudioSession {
         holder = nil
         onLeave = nil
         if web.started { web.webView.endEditing(true) }
-        bridge.cancelAll()
+        bridge.workspaceClosed()
         picker.cancel()
         shareSheet.cancel()
         updateShown()
@@ -192,7 +198,7 @@ final class StudioSession {
     /// Somebody signed in to the app: a Studio that is already there starts again as them. When the Studio itself asked
     /// (`auth.required`) it goes on by itself.
     func accountDidSignIn() {
-        guard web.started, !isSigningIn else { return }
+        guard web.started, signingIn == nil else { return }
         web.open((place ?? .home).url)
     }
 
@@ -205,6 +211,12 @@ final class StudioSession {
     func answer(_ message: StudioBridgeMessage) async -> StudioBridgeAnswer {
         if case .hello(let hello) = message { return await greet(hello) }
         guard agreement?.offers(message.action) == true else { return .unavailable }
+        guard holder != nil || !message.action.needsWorkspace else {
+            // A page that has been told no shows its own sign-in form for good. The next opening starts a new one, which
+            // asks the app again.
+            if message.action == .signIn { web.discard() }
+            return .cancelled
+        }
         switch message {
         case .hello, .askToNotify, .openReader, .dictate:
             return .unavailable
@@ -266,10 +278,12 @@ final class StudioSession {
 
     private func signIn() async -> StudioBridgeAnswer {
         guard let signIn = StudioAccountSeam.signIn else { return .unavailable }
-        guard !isSigningIn else { return .cancelled }
-        isSigningIn = true
-        defer { isSigningIn = false }
-        return await signIn() ? .success : .cancelled
+        // One sign-in, also for a page that started again while it was up: the new page waits for the same answer.
+        let task = signingIn ?? Task { await signIn() }
+        signingIn = task
+        let isSignedIn = await task.value
+        if signingIn == task { signingIn = nil }
+        return isSignedIn ? .success : .cancelled
     }
 
     private func pickMedia(_ request: StudioMediaRequest) async -> StudioBridgeAnswer {
@@ -277,7 +291,7 @@ final class StudioSession {
         if request.source == .pending {
             return holds ? StudioMediaFile.answer(await media.takePending(max: request.max)) : .unavailable
         }
-        guard holder != nil, !showsSystemSheet else { return .cancelled }
+        guard !showsSystemSheet else { return .cancelled }
         let account = account
         systemSheet(isShown: true)
         defer {
@@ -304,7 +318,7 @@ final class StudioSession {
     }
 
     private func share(_ request: StudioShareRequest) async -> StudioBridgeAnswer {
-        guard holder != nil, !showsSystemSheet else { return .cancelled }
+        guard !showsSystemSheet else { return .cancelled }
         systemSheet(isShown: true)
         defer { systemSheet(isShown: false) }
         return await shareSheet.open(request, over: web.webView) ? .success : .cancelled
@@ -399,11 +413,8 @@ final class StudioSession {
         follow(UIContentSizeCategory.didChangeNotification) { session in
             session.tell(StudioAppMessage.context(session.currentContext))
         }
-        follow(UIApplication.didReceiveMemoryWarningNotification) { session in
-            // With the workspace closed its page is the largest thing in memory, and it comes back at the same place.
-            guard session.holder == nil, session.web.started else { return }
-            session.web.discard()
-        }
+        // Nothing for a memory warning: the system ends a page nobody sees by itself when it needs the room, and the page
+        // then comes back with the words the person had not sent yet. Those live and die with the web view, so it stays.
     }
 
     private func follow(_ name: Notification.Name, _ act: @escaping @MainActor @Sendable (StudioSession) -> Void) {

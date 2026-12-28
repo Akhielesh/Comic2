@@ -12,7 +12,12 @@ final class StudioBridge: NSObject, WKScriptMessageHandlerWithReply {
     weak var session: StudioSession?
     private let header = StudioHeaderWatcher()
     private var requests = StudioBridgeRequests()
-    private var waiting: [String: CheckedContinuation<StudioBridgeAnswer, Never>] = [:]
+    private var waiting: [String: Waiting] = [:]
+    private struct Waiting {
+        let action: StudioBridgeAction
+        let continuation: CheckedContinuation<StudioBridgeAnswer, Never>
+    }
+
     /// Counts the pages, so late work for one page never answers a request of the next that has the same id.
     private var page = 0
 
@@ -24,15 +29,20 @@ final class StudioBridge: NSObject, WKScriptMessageHandlerWithReply {
 
     /// Another page took over, or none is there any more.
     func pageChanged() {
-        cancelAll()
+        cancel { _ in true }
         page += 1
         requests = StudioBridgeRequests()
     }
 
-    func cancelAll() {
-        let left = waiting
-        waiting = [:]
-        for continuation in left.values { continuation.resume(returning: .cancelled) }
+    func workspaceClosed() {
+        cancel { !$0.outlivesWorkspace }
+    }
+
+    private func cancel(_ ends: (StudioBridgeAction) -> Bool) {
+        for (key, request) in waiting where ends(request.action) {
+            waiting[key] = nil
+            request.continuation.resume(returning: .cancelled)
+        }
     }
 
     func userContentController(_ userContentController: WKUserContentController,
@@ -49,10 +59,10 @@ final class StudioBridge: NSObject, WKScriptMessageHandlerWithReply {
             guard let session, requests.begin(id) else { return (StudioBridgeAnswer.cancelled.wire(id: id), nil) }
             let key = "\(page)/\(id)"
             let answer = await withCheckedContinuation { continuation in
-                waiting[key] = continuation
+                waiting[key] = Waiting(action: request.action, continuation: continuation)
                 Task {
                     let answer = await session.answer(request)
-                    self.waiting.removeValue(forKey: key)?.resume(returning: answer)
+                    self.waiting.removeValue(forKey: key)?.continuation.resume(returning: answer)
                 }
             }
             if key.hasPrefix("\(page)/") { requests.end(id) }

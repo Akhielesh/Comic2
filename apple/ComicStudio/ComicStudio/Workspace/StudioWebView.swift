@@ -128,8 +128,8 @@ final class StudioWebController: NSObject, ObservableObject {
     private var made: WKWebView?
     private var address: NSKeyValueObservation?
     private var recovery = StudioRecovery()
-    /// The address asked for that no page has taken over yet: where a try again goes.
-    private var wanted: URL?
+    /// Where a try again and a quiet reload go.
+    private lazy var place = StudioAddress(surface: surface)
     private var needsReload = false
     private var processIsGone = false
     private var retryTask: Task<Void, Never>?
@@ -216,7 +216,7 @@ final class StudioWebController: NSObject, ObservableObject {
         loading = true
         failure = nil
         safariLink = nil
-        wanted = nil
+        place = StudioAddress(surface: surface)
         needsReload = false
         processIsGone = false
         recovery = StudioRecovery()
@@ -234,7 +234,7 @@ final class StudioWebController: NSObject, ObservableObject {
         stopWatchingConnection()
         let isAlive = !processIsGone
         processIsGone = false
-        wanted = url
+        place.asked(for: url)
         let webView = webView
         #if DEBUG && targetEnvironment(simulator)
         if surface == .studio, let page = StudioTestPage.html(inSheet: isInTestSheet) {
@@ -262,15 +262,8 @@ final class StudioWebController: NSObject, ObservableObject {
         url?.absoluteString.split(separator: "#", maxSplits: 1, omittingEmptySubsequences: false).first.map(String.init)
     }
 
-    /// Where to come back to: the address nobody has seen yet, else the place the page was at.
     private var resumeAddress: URL {
-        if let wanted { return wanted }
-        guard surface == .studio else { return made?.url ?? destination.url ?? DreamStreamHosts.comics }
-        return Self.resumable(made?.url)
-    }
-
-    private static func resumable(_ url: URL?) -> URL {
-        (url.flatMap { StudioPath(resuming: $0) } ?? .home).url
+        place.resume ?? destination.url ?? DreamStreamHosts.comics
     }
 
     private func reloadQuietly() {
@@ -367,6 +360,7 @@ final class StudioWebController: NSObject, ObservableObject {
         address = view.observe(\.url) { [weak self] _, _ in
             MainActor.assumeIsolated {
                 guard let self else { return }
+                self.place.isAt(self.made?.url)
                 self.onAddressChange?(self.made?.url)
             }
         }
@@ -478,12 +472,11 @@ extension StudioWebController: WKNavigationDelegate {
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
         loading = true
         failure = nil
-        // A page that moves on by itself: a try again goes where it was heading.
-        if wanted == nil { wanted = surface == .studio ? Self.resumable(webView.url) : webView.url }
+        place.movesOn(to: webView.url)
     }
 
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
-        wanted = nil
+        place.settled()
         onPageChange?()
     }
 
@@ -508,7 +501,7 @@ extension StudioWebController: WKNavigationDelegate {
         } else if retryTask == nil, failure == nil, made?.isLoading == false {
             // A load that was replaced or stopped on purpose: the page that was there is still there.
             loading = false
-            wanted = nil
+            place.settled()
         }
     }
 
