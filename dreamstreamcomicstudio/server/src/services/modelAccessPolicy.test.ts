@@ -59,10 +59,10 @@ describe('modelAccessPolicy', () => {
     expect(allowed).toEqual([
       'pixazo/flux-1-schnell',
       'gemini-2.5-flash-image',
-      'gemini-nano-banana-3',
       'google/gemini-nano-banana-3',
-      'gemini-nano-banana-2.1',
-      'google/gemini-nano-banana-2.1'
+      'gemini-nano-banana-3',
+      'google/gemini-nano-banana-2.1',
+      'gemini-nano-banana-2.1'
     ]);
   });
 });

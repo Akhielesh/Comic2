@@ -2,7 +2,7 @@ import type { TokenEstimateRequest, TokenEstimateResponse, TokenBreakdownLine } 
 import { CT_USD, DEFAULT_MARKUP, resolveModelPricing } from './pricingCatalog.js';
 import { hasFreeSuffix } from '../../../shared/pricing.js';
 import { getImageModel, imagePriceUsd } from '../../../shared/comic/models.js';
-
+import { liveImageModelId } from '../../../shared/imageModelLifecycle.js';
 
 const estimateTokensFromText = (text?: string) => {
   if (!text) return 0;
@@ -54,9 +54,10 @@ const resolveResolution = (request: TokenEstimateRequest): '1K' | '2K' | '4K' | 
 const resolveImageUnitPriceUsd = (request: TokenEstimateRequest, basePrice: number) => {
   if (!basePrice) return 0;
   // The catalog's row holds one price per model. Where the registry lists the size asked for, a bigger picture is never
-  // priced under it (4K costs more than twice 2K), thinking included.
+  // priced under it (4K costs more than twice 2K), thinking included. A name the vendor shut down is priced as the model
+  // that draws in its place.
   const resolution = resolveResolution(request);
-  const spec = resolution ? getImageModel(normalizeModelId(request.model)) : undefined;
+  const spec = resolution ? getImageModel(liveImageModelId(normalizeModelId(request.model)).id) : undefined;
   return resolution && typeof spec?.priceUsd[resolution] === 'number' ? Math.max(basePrice, imagePriceUsd(spec, resolution)) : basePrice;
 };
 
