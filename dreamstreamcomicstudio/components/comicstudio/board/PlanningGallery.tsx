@@ -93,7 +93,7 @@ const planDoc = (id: string, gate: Partial<NonNullable<ComicDoc['gate']>> = {}, 
     planStatus: 'draft',
     gate: {
       id: `${id}_gate`, reason: 'plan_review', title: 'Draw 8 pages and the cover?', summary: '8 pages, the cover and 2 character sheets.', estimateUsd: 0.88, imageCount: 11,
-      model: 'gemini-3.1-flash-image-preview', action: { type: 'render_pages', includeCover: true, pageIds: BEATS.map((_, i) => `gl_pg_${i + 1}`) }, status: 'open', createdAt: 1, ...gate
+      model: 'gemini-3.1-flash-image-preview', action: { type: 'render_pages', includeCover: true, pageIds: BEATS.map((_, i) => `gl_pg_${i + 1}`), quotedUsd: 0.88 }, status: 'open', createdAt: 1, ...gate
     }
   };
 };

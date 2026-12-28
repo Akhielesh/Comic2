@@ -171,7 +171,7 @@ export const PlanApprovalCard: React.FC<{ card: GateCardData; studio: ComicStudi
             <p className="min-w-0 flex-1 basis-[13rem] text-[12.5px] leading-snug text-[var(--ds-muted)] [overflow-wrap:anywhere]">
               {usageSafeSpendText(gate.summary, cost)} {heldBack ? `${plural(heldBack, 'page')} left out until the words fit. ` : ''}Nothing is drawn until you approve.
             </p>
-            <div className="min-w-0 max-w-full shrink-0 text-right">
+            <div className="ml-auto min-w-0 max-w-full shrink-0 text-right">
               {price}
               <div className="mt-1 max-w-[16rem] truncate text-[11px] text-[var(--ds-muted)]" title={gate.model || undefined}>
                 {[gate.imageCount > 0 ? plural(gate.imageCount, 'image') : '', modelName].filter(Boolean).join(' · ')}
