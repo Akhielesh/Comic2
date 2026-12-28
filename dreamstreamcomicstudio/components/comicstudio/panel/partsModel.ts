@@ -223,8 +223,11 @@ export interface CurrentInput {
   part?: BoardPart | null;
 }
 
-/** The tab a board part lives in. */
+/** The tab a board part is opened in. */
 export const partTab = (part: BoardPart): StudioTab => (part.kind === 'character' ? 'cast' : part.kind === 'cover' ? 'cover' : 'pages');
+
+/** Whether a part is a card in this tab: the pages keep a small card of the cover, and the Cover tab IS the cover. */
+export const partInTab = (part: BoardPart, tab: StudioTab): boolean => (part.kind === 'cover' ? tab === 'pages' : partTab(part) === tab);
 
 /**
  * The part the person is on: the page in the editor; else the card they are on in the open tab; else the open tab.
@@ -232,7 +235,7 @@ export const partTab = (part: BoardPart): StudioTab => (part.kind === 'character
  */
 export const currentPartKey = (index: Map<string, unknown>, { tab, focusedPageId, part }: CurrentInput): string | null => {
   if (focusedPageId && index.has(`page:${focusedPageId}`)) return `page:${focusedPageId}`;
-  if (part && partTab(part) === tab && index.has(partKey(part))) return partKey(part);
+  if (part && partInTab(part, tab) && index.has(partKey(part))) return partKey(part);
   if (tab === 'cover' && index.has('cover')) return 'cover';
   return index.has(`tab:${tab}`) ? `tab:${tab}` : null;
 };

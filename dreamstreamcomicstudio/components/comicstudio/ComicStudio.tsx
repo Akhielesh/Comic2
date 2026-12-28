@@ -113,7 +113,7 @@ import { useVoice } from './voice/useVoice';
 import { ComicSection } from './panel/ComicSection';
 import { studioPanelDocksOpen, usePanelOpen } from './panel/panelPreference';
 import { revealBoardTop, revealPart, useBoardPartTracker } from './board/boardPart';
-import { partLabelOf, partTab, type BoardPart } from './panel/partsModel';
+import { partInTab, partLabelOf, partTab, type BoardPart } from './panel/partsModel';
 import { boardTabsFor } from './board/boardNavigation';
 import { LiveStudioBreadcrumb, type StudioTrail, type StudioTrailSource } from './breadcrumb/StudioBreadcrumb';
 import { BREADCRUMB_TRAIL_MIN_WIDTH } from './breadcrumb/breadcrumbModel';
@@ -1484,7 +1484,7 @@ export const ComicStudioShell: React.FC<
   const areaLabel = boardHiddenFromChat ? undefined : boardTabsFor(doc, studio.caps, studio.tab).find((t) => t.id === studio.tab)?.label;
   const editorPage = studio.focusedPageId && studio.tab === 'pages' ? studio.focusedPageId : null;
   const buildTrail = (boardPart: BoardPart | null): StudioTrail => {
-    const crumbPart: BoardPart | null = editorPage ? { kind: 'page', id: editorPage } : boardPart && partTab(boardPart) === studio.tab ? boardPart : null;
+    const crumbPart: BoardPart | null = editorPage ? { kind: 'page', id: editorPage } : boardPart && partInTab(boardPart, studio.tab) ? boardPart : null;
     const crumbLabel = crumbPart ? partLabelOf(doc, crumbPart) : null;
     return {
       area: areaLabel

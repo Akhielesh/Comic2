@@ -26,6 +26,7 @@ vi.mock('./board/BoardPane', () => ({
               <input aria-label={`${c.name} name`} defaultValue={c.name} />
             </article>
           ))}
+        {studio.tab === 'cover' && <section id="board-cover-card" aria-label="Cover" />}
         {studio.tab === 'pages' && (
           <>
             <article id="board-cover-card" aria-label="Cover" />
@@ -209,13 +210,14 @@ describe('the parts tree in the studio', () => {
     expect(studio.act).not.toHaveBeenCalled();
   });
 
-  it('the cover opens Pages with focus on the cover’s card', async () => {
-    const studio = makeFakeStudio({ tab: 'pages' });
+  it('the cover opens its own tab, with focus on it', async () => {
+    const studio = makeFakeStudio({ tab: 'cover' });
     mountAt(DESK, studio);
     fireEvent.click(within(tree()).getByRole('treeitem', { name: /^Cover/ }));
-    expect(studio.setTab).toHaveBeenCalledWith('pages');
+    expect(studio.setTab).toHaveBeenCalledWith('cover');
     await waitFor(() => expect(document.getElementById('board-cover-card')).toHaveFocus());
-    expect(crumbNames()).toEqual(['My comics', 'title', 'Pages', 'Cover']);
+    // The tab is the cover: its name is there once.
+    expect(crumbNames()).toEqual(['My comics', 'title', 'Cover']);
   });
 
   it('in the drawer, Escape in Find a page clears it first; the next Escape closes the drawer', () => {
