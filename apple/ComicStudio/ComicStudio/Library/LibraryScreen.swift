@@ -1,0 +1,274 @@
+import Accessibility
+import SwiftUI
+import UIKit
+
+/// A screen pushed over the Library or Search. It holds ids only, so a tab's saved path stays small.
+enum LibraryRoute: Codable, Hashable {
+    /// A comic's own page, opened from the cover at `place`.
+    case comic(String, place: String)
+    /// Everything on one shelf.
+    case shelf(LibraryShelf.Kind, LibraryFilter)
+}
+
+/// What one tab's Library screens share: which cover the reader zooms out of, and the short note at the bottom.
+@MainActor
+@Observable
+final class LibraryScreen {
+    /// The same comic can be on several shelves, and a zoom needs exactly one source, so only the cover that was used
+    /// carries the comic's own id.
+    private(set) var zoomPlace: String?
+    private(set) var notice: String?
+    @ObservationIgnored private var noticeEnd: Task<Void, Never>?
+
+    /// Opens the reader at the person's saved page, or at the cover when they start over.
+    func read(_ comic: LibraryComic, from place: String?, startingOver: Bool = false, open: OpenLibraryComic) {
+        zoomPlace = place
+        LibraryStore.shared.opened(comic)
+        open(startingOver ? comic.link.appending(queryItems: [URLQueryItem(name: "p", value: "0")]) : comic.link)
+    }
+
+    func copyLink(to comic: LibraryComic) {
+        UIPasteboard.general.url = comic.link
+        show("Link copied")
+    }
+
+    private func show(_ text: String) {
+        notice = text
+        AccessibilityNotification.Announcement(text).post()
+        noticeEnd?.cancel()
+        noticeEnd = Task {
+            try? await Task.sleep(for: .seconds(2))
+            if !Task.isCancelled { notice = nil }
+        }
+    }
+}
+
+/// Opens a published comic's link in the reader.
+typealias OpenLibraryComic = @MainActor (URL) -> Void
+
+private struct OpenLibraryComicKey: EnvironmentKey {
+    static var defaultValue: OpenLibraryComic { { _ in } }
+}
+
+extension EnvironmentValues {
+    var openLibraryComic: OpenLibraryComic {
+        get { self[OpenLibraryComicKey.self] }
+        set { self[OpenLibraryComicKey.self] = newValue }
+    }
+}
+
+extension View {
+    /// Everything a tab's root needs to show the Library's covers: the comics' pages and See all lists it pushes, the
+    /// reader, and the short note.
+    func libraryScreens(_ screen: LibraryScreen, open: @escaping OpenLibraryComic) -> some View {
+        modifier(LibraryScreenSupport(screen: screen, open: open))
+            // A pushed screen takes its environment from the stack, not from this root, so it is given its own.
+            .navigationDestination(for: LibraryRoute.self) { route in
+                LibraryDestination(route: route)
+                    .modifier(LibraryScreenSupport(screen: screen, open: open))
+                    .modifier(LibraryPageZoom(route: route))
+            }
+    }
+
+    /// A cover's part in the zooms into the comic's page and into the reader.
+    func libraryZoomSource(_ comic: LibraryComic, place: String) -> some View {
+        modifier(LibraryZoomSource(comic: comic, place: place))
+    }
+}
+
+private struct LibraryScreenSupport: ViewModifier {
+    let screen: LibraryScreen
+    let open: OpenLibraryComic
+
+    func body(content: Content) -> some View {
+        content
+            .environment(screen)
+            .environment(\.openLibraryComic, open)
+            .overlay(alignment: .bottom) {
+                if let notice = screen.notice {
+                    Text(notice)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(DSColor.onInk)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 10)
+                        .background(DSColor.ink, in: Capsule())
+                        .padding(16)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                        .transition(.opacity)
+                }
+            }
+            .animation(.easeOut(duration: 0.2), value: screen.notice)
+    }
+}
+
+private struct LibraryDestination: View {
+    let route: LibraryRoute
+
+    var body: some View {
+        switch route {
+        case .comic(let id, _):
+            LibraryComicPage(id: id)
+        case .shelf(let kind, let filter):
+            LibraryShelfPage(kind: kind, filter: filter)
+        }
+    }
+}
+
+/// A comic's page grows out of its cover; a See all list slides in as usual. A pushed route never changes, so neither
+/// branch flips while the screen is shown.
+private struct LibraryPageZoom: ViewModifier {
+    let route: LibraryRoute
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if case .comic(_, let place) = route {
+            content.readerZoomDestination(id: LibraryZoomSource.pageID(place))
+        } else {
+            content
+        }
+    }
+}
+
+private struct LibraryZoomSource: ViewModifier {
+    let comic: LibraryComic
+    let place: String
+    @Environment(LibraryScreen.self) private var screen
+
+    static func pageID(_ place: String) -> String { "page|" + place }
+
+    func body(content: Content) -> some View {
+        content
+            .readerZoomSource(id: Self.pageID(place))
+            .readerZoomSource(id: screen.zoomPlace == place ? comic.id : "cover|" + place)
+    }
+}
+
+/// A cover or row that opens its comic: the comic's page, or on Continue reading the reader itself, at the saved
+/// page. A long press, a secondary click or VoiceOver's actions offer the rest.
+struct LibraryComicLink<Content: View>: View {
+    let comic: LibraryComic
+    let place: String
+    var continuesReading = false
+    @ViewBuilder let label: () -> Content
+    @Environment(LibraryScreen.self) private var screen
+    @Environment(\.openLibraryComic) private var open
+
+    var body: some View {
+        link
+            .buttonStyle(LibraryCoverButtonStyle())
+            .hoverEffect(.lift)
+            .accessibilityElement(children: .combine)
+            .accessibilityHint(hint)
+            .accessibilityIdentifier("library.comic." + comic.id)
+            .accessibilityAction(named: readTitle) { read() }
+            .accessibilityAction(named: "Copy link") { screen.copyLink(to: comic) }
+            .contextMenu {
+                Button { read() } label: { Label(readTitle, systemImage: "book") }
+                if savedPage != nil {
+                    Button { read(startingOver: true) } label: {
+                        Label("Start from the beginning", systemImage: "arrow.counterclockwise")
+                    }
+                }
+                LibraryShareLink(comic: comic)
+                Button { screen.copyLink(to: comic) } label: { Label("Copy link", systemImage: "link") }
+            }
+    }
+
+    @ViewBuilder private var link: some View {
+        if continuesReading {
+            Button { read() } label: { label() }
+        } else {
+            NavigationLink(value: LibraryRoute.comic(comic.id, place: place)) { label() }
+        }
+    }
+
+    private var hint: String { continuesReading ? "Opens the reader." : "Shows the comic’s page." }
+
+    private var savedPage: Int? { LibraryStore.shared.reading.unfinishedPage(of: comic) }
+
+    private var readTitle: String {
+        guard let savedPage else { return "Read" }
+        return "Continue from page \(savedPage)"
+    }
+
+    private func read(startingOver: Bool = false) {
+        screen.read(comic, from: place, startingOver: startingOver, open: open)
+    }
+}
+
+/// Share, always with the comic's public link.
+struct LibraryShareLink: View {
+    let comic: LibraryComic
+
+    var body: some View {
+        // Every Original's cover is in the app.
+        if comic.isOriginal {
+            ShareLink(item: comic.link, preview: SharePreview(comic.title, image: Image("Cover-" + comic.id)))
+        } else {
+            ShareLink(item: comic.link, preview: SharePreview(comic.title))
+        }
+    }
+}
+
+/// Covers answer a touch by settling back a little; with Reduce Motion they only dim.
+struct LibraryCoverButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        Pressed(configuration: configuration)
+    }
+
+    private struct Pressed: View {
+        let configuration: ButtonStyleConfiguration
+        @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+        var body: some View {
+            configuration.label
+                .contentShape(Rectangle())
+                .opacity(configuration.isPressed ? 0.8 : 1)
+                .scaleEffect(configuration.isPressed && !reduceMotion ? 0.97 : 1)
+                .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: configuration.isPressed)
+        }
+    }
+}
+
+/// The one filled control on a screen.
+struct LibraryPrimaryLabel: View {
+    let title: String
+    let systemImage: String
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: systemImage).accessibilityHidden(true)
+            Text(title).multilineTextAlignment(.leading)
+        }
+        .font(.headline)
+        .foregroundStyle(DSColor.onInk)
+        .padding(.horizontal, 18)
+        .padding(.vertical, 10)
+        .frame(minHeight: 48)
+        .background(DSColor.ink, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+    }
+}
+
+/// An outlined control beside or under it.
+struct LibrarySecondaryLabel: View {
+    let title: String
+    let systemImage: String?
+
+    var body: some View {
+        HStack(spacing: 8) {
+            if let systemImage { Image(systemName: systemImage).accessibilityHidden(true) }
+            Text(title).multilineTextAlignment(.leading)
+        }
+        .font(.subheadline.weight(.semibold))
+        .foregroundStyle(DSColor.ink)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 8)
+        .frame(minHeight: 48)
+        .overlay {
+            RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(DSColor.controlEdge, lineWidth: 1)
+        }
+        .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+    }
+}
