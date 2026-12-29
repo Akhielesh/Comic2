@@ -27,8 +27,9 @@ public struct PagePrefetchWindow: Equatable, Sendable {
     public let decoded: [Int]
     /// The ones of them that may be downloaded; the others are prepared only from data already held.
     public let mayFetch: Set<Int>
-    /// The file the pages on screen are shown from, and the one their neighbours are. Only Low Data Mode does without the
-    /// full one, and on screen only until somebody zooms or asks for a panel.
+    /// The file the pages on screen are asked for in, and the one their neighbours are; a full file on the device always
+    /// goes first. Low Data Mode does without the full one, on screen until somebody zooms or asks for a panel. Without a
+    /// connection no full file can come, and a page read in Low Data Mode may still have its medium one.
     public let visibleFile: PageFile
     public let neighbourFile: PageFile
 
@@ -43,8 +44,11 @@ public struct PagePrefetchWindow: Equatable, Sendable {
         }
         decoded = order
         mayFetch = connection == .lowData ? Set(visible + (movingForward ? next : previous)) : Set(order)
-        visibleFile = connection == .lowData && !isCloser ? .medium : .full
-        neighbourFile = connection == .lowData ? .small : .full
+        switch connection {
+        case .unmetered, .cellular: (visibleFile, neighbourFile) = (.full, .full)
+        case .lowData: (visibleFile, neighbourFile) = (isCloser ? .full : .medium, .small)
+        case .offline: (visibleFile, neighbourFile) = (.medium, .medium)
+        }
     }
 }
 

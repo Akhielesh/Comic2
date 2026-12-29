@@ -1604,7 +1604,8 @@ a low-power device. No haptic on a normal turn.
 - The list of pages and the page row's preview ask only for the 480-pixel copies.
 - Preload one page behind and two ahead. Cellular: one ahead. Low Data Mode: the page on screen in its 1080-pixel copy,
   the pages beside it as 480-pixel stand-ins, and the full file once somebody zooms, reads panel by panel or keeps the
-  comic. A comic kept offline keeps the full files only.
+  comic. A comic kept offline keeps the full files only. When the connection goes, a page is shown from the best copy
+  that is still here.
 - Images are downsampled with ImageIO to the screen's pixel size; a window of three decoded pages.
 
 ### 5.5 Spreads, orientation and webtoons

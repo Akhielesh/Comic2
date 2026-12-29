@@ -195,7 +195,10 @@ struct ReaderPages: View {
             if place != nil { sawLastPage() }
         }
         .onChange(of: connection) { old, new in
-            if old == .offline && new != .offline { images.retryMissing() }
+            guard old == .offline && new != .offline else { return }
+            // The pages are asked for in the files this connection gets.
+            prepare(preparation)
+            images.retryMissing()
         }
         .onReceive(NotificationCenter.default.publisher(for: .NSProcessInfoPowerStateDidChange)
             .receive(on: DispatchQueue.main)) { _ in

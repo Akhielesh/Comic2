@@ -54,9 +54,9 @@ final class ReaderLeavesTests: XCTestCase {
         XCTAssertEqual(PagePrefetchWindow(leaves: book, current: 2, connection: .lowData).mayFetch, [2, 3])
     }
 
-    func testOnlyLowDataModeGetsSmallerFilesAndOnScreenOnlyUntilSomebodyComesCloser() {
+    func testLowDataModeGetsSmallerFilesUntilSomebodyComesCloserAndNoConnectionTheMediumOne() {
         let book = ReaderLeaves(pageCount: 6, usesSpreads: false)
-        for connection in [ReadingConnection.unmetered, .cellular, .offline] {
+        for connection in [ReadingConnection.unmetered, .cellular] {
             for isCloser in [false, true] {
                 let window = PagePrefetchWindow(leaves: book, current: 2, connection: connection, isCloser: isCloser)
                 XCTAssertEqual(window.visibleFile, .full, "\(connection)")
@@ -69,6 +69,11 @@ final class ReaderLeavesTests: XCTestCase {
         let closer = PagePrefetchWindow(leaves: book, current: 2, connection: .lowData, isCloser: true)
         XCTAssertEqual(closer.visibleFile, .full)
         XCTAssertEqual(closer.neighbourFile, .small, "coming closer to one page says nothing about the next")
+        for isCloser in [false, true] {
+            let away = PagePrefetchWindow(leaves: book, current: 2, connection: .offline, isCloser: isCloser)
+            XCTAssertEqual(away.visibleFile, .medium, "no full file can come, and the medium one may be here")
+            XCTAssertEqual(away.neighbourFile, .medium)
+        }
         XCTAssertLessThan(PageFile.small, .medium)
         XCTAssertLessThan(PageFile.medium, .full)
     }

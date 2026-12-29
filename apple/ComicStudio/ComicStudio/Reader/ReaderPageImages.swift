@@ -222,7 +222,8 @@ final class ReaderPageImages {
     }
 
     /// Loads a page's small copy for the scrubber or the page chooser, without holding the full picture and without a
-    /// download of it, unless the page has no smaller file or that one did not come.
+    /// download of it, unless the page has no smaller file or that one did not come. That download is kept like any
+    /// other, because the page is read from it later.
     func loadStandIn(_ picture: ReaderPicture, from source: PublicationContentSource) async {
         if page(picture).hasOwnStandIn { return standIns.use(picture) }
         // It comes with the page itself.
@@ -232,7 +233,7 @@ final class ReaderPageImages {
             if let own = await ownFile(of: picture, from: source) {
                 file = own
             } else {
-                file = try await copy(.small, of: picture, from: source, orOwn: source.loadGlimpse).data
+                file = try await copy(.small, of: picture, from: source).data
             }
             let made = try await standIn(of: picture, from: file, pixels: LetteredPicture.smallPixels)
             // The page itself may have come first.
@@ -332,19 +333,22 @@ final class ReaderPageImages {
         tasks[picture] = (id, task)
     }
 
-    /// What to draw the page from: its own file when that is on the device, whatever was asked for. While another one is
-    /// downloaded the small copy stands in; nil when that is all the page is to have for now.
+    /// What to draw the page from: its own file when that is on the device, whatever was asked for. A page without a
+    /// picture takes its medium copy when that is in memory, and its own file follows where that is wanted. While another
+    /// one is downloaded the small copy stands in; nil when that is all the page is to have for now.
     private func bestFile(of picture: ReaderPicture, wanted: PageFile,
                           from source: PublicationContentSource) async throws -> (data: Data, kind: PageFile)? {
         if let own = await ownFile(of: picture, from: source) { return (own, .full) }
         try Task.checkCancellation()
+        if wanted == .medium || page(picture).picture == nil, let medium = picture.medium,
+           let held = files.object(forKey: medium as NSURL) { return (held as Data, .medium) }
         look(at: picture, from: source)
         // The small copy asks first.
         await Task.yield()
         try Task.checkCancellation()
         switch wanted {
         case .small: return nil
-        case .medium: return try await copy(.medium, of: picture, from: source, orOwn: source.loadArtwork)
+        case .medium: return try await copy(.medium, of: picture, from: source)
         case .full: return (try await file(at: picture.art, load: source.loadArtwork), .full)
         }
     }
@@ -464,7 +468,7 @@ final class ReaderPageImages {
         if page.picture != nil {
             // A picture that was only to be drawn anew stays as it is.
             page.place = place
-            if page.file < wanted(picture), problem != .offline { tryLater(picture) }
+            if page.file < wanted(picture) { tryLater(picture) }
         } else if looks[picture] != nil {
             page.trouble = problem
         } else {
@@ -479,8 +483,8 @@ final class ReaderPageImages {
         guard page.hasOwnStandIn else { return page.problem = problem }
         page.problem = nil
         page.restsOnStandIn = true
-        // `retryMissing` comes when there is a connection again.
-        if problem != .offline { tryLater(picture) }
+        // Also without a connection: `retryMissing` comes only when the system has said that there was none.
+        tryLater(picture)
     }
 
     /// A page on screen that is softer than it should be says nothing about it, so it is asked for again by itself, less
@@ -499,8 +503,8 @@ final class ReaderPageImages {
     }
 
     /// A smaller copy of a page. When there is none, or it does not come, the page's own file is asked for, once.
-    private func copy(_ kind: PageFile, of picture: ReaderPicture, from source: PublicationContentSource,
-                      orOwn load: @Sendable (URL) async throws -> Data) async throws -> (data: Data, kind: PageFile) {
+    private func copy(_ kind: PageFile, of picture: ReaderPicture,
+                      from source: PublicationContentSource) async throws -> (data: Data, kind: PageFile) {
         if picture.nearest(to: kind) == kind {
             do {
                 return (try await file(at: picture.url(of: kind), load: source.loadGlimpse), kind)
@@ -509,7 +513,7 @@ final class ReaderPageImages {
                 guard !PageLoadProblem.isCancellation(error), PageLoadProblem(error) != .offline else { throw error }
             }
         }
-        return (try await file(at: picture.art, load: load), .full)
+        return (try await file(at: picture.art, load: source.loadArtwork), .full)
     }
 
     private func file(at url: URL, load: @Sendable (URL) async throws -> Data) async throws -> Data {
@@ -519,7 +523,7 @@ final class ReaderPageImages {
             data = try await load(url)
         } catch {
             try Task.checkCancellation()
-            // Without any connection a second try is no use; `retryMissing` comes when it is back.
+            // Without any connection a second try at once is no use.
             guard !PageLoadProblem.isCancellation(error), PageLoadProblem(error) != .offline else { throw error }
             // One quiet second try: a dropped connection is common and says nothing about the page.
             try await Task.sleep(for: .milliseconds(700))
