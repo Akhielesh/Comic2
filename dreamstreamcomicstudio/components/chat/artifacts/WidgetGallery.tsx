@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
+import './widgetGallery.css';
 
 // Horizontal "scrolling gallery" for an assistant turn that produced MORE THAN ONE
 // rich card. Instead of a tall vertical stack (a "scroll wall"), the cards live on a

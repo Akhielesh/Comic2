@@ -1,13 +1,13 @@
-// The page flip's helper: the classes and the 0.45 s are index.css's own (the Classic reader's original swing), RTL
+// The page flip's helper: the classes and the 0.45 s are pageFlip.css's own (the Classic reader's original swing), RTL
 // mirrors the swing, and a swing restarts, lands and cleans up without any per-frame work.
 import fs from 'node:fs';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FLIP_MS, FLIP_NEXT, FLIP_PREV, flipClass, playFlip } from './pageFlip';
 
-const css = fs.readFileSync(path.resolve(__dirname, '../../../index.css'), 'utf8');
+const css = fs.readFileSync(path.resolve(__dirname, 'pageFlip.css'), 'utf8');
 
-describe('the original swing, from index.css', () => {
+describe('the original swing, from pageFlip.css', () => {
   it('reuses the Page Flip classes: 0.45 s on the same curve, from the left spine forward and the right going back', () => {
     const rule = (cls: string) => new RegExp(`\\.${cls}\\s*\\{([^}]*)\\}`).exec(css)?.[1] ?? '';
     expect(rule(FLIP_NEXT)).toMatch(/animation:\s*pageFlipNext 0\.45s cubic-bezier\(0\.22, 1, 0\.36, 1\) both/);

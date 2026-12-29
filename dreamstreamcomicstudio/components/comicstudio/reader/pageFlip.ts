@@ -1,14 +1,16 @@
 // The page flip: the Classic reader's "Page Flip", restored for every reader. The new page swings in from the spine.
 //
-// The swing is index.css's `pageFlipNext` / `pageFlipPrev` keyframes through `.animate-page-flip-next` (transform-origin
+// The swing is pageFlip.css's `pageFlipNext` / `pageFlipPrev` keyframes through `.animate-page-flip-next` (transform-origin
 // left center) and `.animate-page-flip-prev` (right center): perspective(1600px) rotateY(∓28deg) scale(0.96) at opacity
-// 0.35, landing flat over 0.45 s on cubic-bezier(0.22, 1, 0.36, 1). Transform and opacity only, and index.css turns it
+// 0.35, landing flat over 0.45 s on cubic-bezier(0.22, 1, 0.36, 1). Transform and opacity only, and pageFlip.css turns it
 // off under the OS reduced-motion setting. No per-frame JS: a class goes on and comes off once the page has landed.
 // Hosts never call this under reduced motion (the OS setting or the reader's own): the page then changes at once.
 
+import './pageFlip.css';
+
 export const FLIP_NEXT = 'animate-page-flip-next';
 export const FLIP_PREV = 'animate-page-flip-prev';
-/** The swing's length: index.css's 0.45 s (pageFlip.test.ts pins the two together). */
+/** The swing's length: pageFlip.css's 0.45 s (pageFlip.test.ts pins the two together). */
 export const FLIP_MS = 450;
 /**
  * How long a turn waits for the incoming page's pictures to decode before it goes anyway: the inline flip (PaperTurnSurface)

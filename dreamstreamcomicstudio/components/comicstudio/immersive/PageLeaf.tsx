@@ -8,6 +8,7 @@ import { BAND_REACH } from './flipGeometry';
 import type { LeafPart } from './leafEngine';
 import { CAST_GRADIENT, CURL_GRADIENT } from './ReaderSlot';
 import { PaperBack } from './PaperBack';
+import '../reader/readerPaper.css';
 
 export interface LeafExtraRefs {
   castBox: HTMLDivElement | null;

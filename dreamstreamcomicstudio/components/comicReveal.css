@@ -1,0 +1,8 @@
+/* Loaded with the reader; index.css is what every page waits for before it can paint. */
+/* Reader "comic feel": panels pop in as they scroll into view. */
+@keyframes comicPanelReveal { from { opacity: 0; transform: translateY(26px) scale(0.985); } to { opacity: 1; transform: none; } }
+.comic-reveal { opacity: 0; will-change: opacity, transform; }
+.comic-reveal.is-visible { animation: comicPanelReveal 0.5s cubic-bezier(0.22, 1, 0.36, 1) both; }
+@media (prefers-reduced-motion: reduce) {
+  .comic-reveal, .comic-reveal.is-visible { opacity: 1; animation: none; }
+}

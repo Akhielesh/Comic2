@@ -5,6 +5,7 @@ import rehypeSanitize, { defaultSchema } from 'rehype-sanitize';
 import { CodeBlock } from './CodeBlock';
 import { MarkdownTable } from './MarkdownTable';
 import { splitSettledMarkdown } from './settledMarkdown';
+import '../messageBody.css';
 
 // Same sanitize policy as MessageBody, plus <u>.
 const sanitizeSchema = {

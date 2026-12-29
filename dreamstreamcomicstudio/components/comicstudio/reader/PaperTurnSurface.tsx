@@ -7,7 +7,7 @@ import './paperTurnSurface.css';
 
 // The inline readers' page-turn stage (Classic ComicReader, ComicReaderView, the landing sample). One component for every
 // page-turn style (`turnStyle`):
-//   flip   the new page swings in from the spine (pageFlip.ts: index.css's classes, no per-frame JS). A turn first
+//   flip   the new page swings in from the spine (pageFlip.ts: pageFlip.css's classes, no per-frame JS). A turn first
 //          mounts the incoming page in a hidden layer and waits (≤ FLIP_DECODE_MS) until its pictures have decoded,
 //          so a slow phone never swings in a blank page; then the host commits and the new page swings in.
 //   paper  the drag-to-fold paper turn (TurnEngine); the only style that follows the finger.

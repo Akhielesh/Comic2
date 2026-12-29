@@ -9,6 +9,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
+import './map.css';
 import type { MapArtifact } from '../../apiTypes';
 import { addBasemap, openInMapsUrl } from '../../services/basemap';
 import { MapNotice } from './artifacts/kit/MapNotice';
