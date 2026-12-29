@@ -729,7 +729,7 @@ const ChatComposerView: React.FC<ChatComposerProps> = ({
       {/* Attachment previews. On touch each ✕ is a 44 px target centred near its corner, so the chips space out
           (and the row clears the pills above) far enough that no ✕ reaches a neighbour. */}
       {attachments.length > 0 && (
-        <div role="group" aria-label="Attachments" className="flex flex-wrap gap-2 mb-1 px-2 pt-2 coarse:gap-5 coarse:pt-2.5">
+        <div role="group" aria-label="Attachments" className="flex flex-wrap gap-2 mb-1 px-2 pt-2 coarse:gap-5 coarse:pt-4">
           {attachments.map((att) => (
             <div key={att.id} className="relative">
               {att.kind === 'text' ? (

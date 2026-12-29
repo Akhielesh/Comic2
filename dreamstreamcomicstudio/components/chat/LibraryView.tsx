@@ -212,7 +212,7 @@ const readDataUrl = (file: File): Promise<string> =>
   });
 
 const LayoutChoice: React.FC<{ icon: LucideIcon; name: string }> = ({ icon: Icon, name }) => (
-  <span className="flex">
+  <span className="flex px-0.5">
     <Icon aria-hidden className="size-4" />
     <span className="sr-only">{name}</span>
   </span>

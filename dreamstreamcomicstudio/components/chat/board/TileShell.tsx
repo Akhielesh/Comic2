@@ -93,7 +93,7 @@ export const TileShell = React.forwardRef<HTMLElement, TileShellProps>(function 
             aria-label={`Move ${name}`}
             aria-describedby={DRAG_HELP_ID}
             onKeyDown={(event) => actions.grabKey(event, tile.id)}
-            className={cn(narrow ? 'sr-only focus-visible:not-sr-only' : 'relative flex size-6 shrink-0 items-center justify-center fine:cursor-grab', RADIUS_CONTROL, MUTED, !narrow && DENSITY.coarse, FOCUS_RING)}
+            className={cn(narrow ? 'sr-only focus-visible:not-sr-only' : 'relative flex size-6 shrink-0 items-center justify-center fine:cursor-grab', RADIUS_CONTROL, MUTED, !narrow && cn(DENSITY.coarseSquare, 'coarse:-ml-2'), FOCUS_RING)}
           >
             <Icon className="size-4 can-hover:group-hover/tile:opacity-0" aria-hidden="true" />
             <GripVertical className="absolute size-4 opacity-0 can-hover:group-hover/tile:opacity-100" aria-hidden="true" />
