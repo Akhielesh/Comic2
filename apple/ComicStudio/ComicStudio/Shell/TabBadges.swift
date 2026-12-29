@@ -1,7 +1,8 @@
 import SwiftUI
 
-/// R21: the tab badges the shell shows. Only My comics carries one: the number of comics that need the person, set by a
-/// push or a foreground read once notifications are allowed (P21 writes it), never "new stuff". Zero shows nothing.
+/// R21: the tab badges the shell shows. Only My comics carries one: the number of comics that need the person, never "new
+/// stuff". `RunAccessoryHost` counts it from the list the app has; at launch that is the copy kept on this device, so it
+/// asks neither for notifications nor the network. Zero shows nothing.
 @MainActor
 @Observable
 final class TabBadges {

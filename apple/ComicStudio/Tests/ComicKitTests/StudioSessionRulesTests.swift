@@ -250,6 +250,27 @@ final class StudioSessionRulesTests: XCTestCase {
         XCTAssertEqual(runs.live?.runID, "n29")
     }
 
+    func testAComicIsWorkedOnUntilItsLastRunHasEnded() throws {
+        let market = try XCTUnwrap(UUID(uuidString: comic))
+        let other = UUID()
+        func run(_ id: UUID, _ name: String, _ phase: StudioRun.Phase) -> StudioRun {
+            StudioRun(comicID: id, runID: name, kind: .pages, phase: phase, done: 0, total: 4, needsYou: false)
+        }
+        var runs = StudioRuns()
+        XCTAssertFalse(runs.isLive(in: market))
+        runs.note(run(market, "a", .started))
+        runs.note(run(market, "b", .started))
+        runs.note(run(other, "c", .started))
+        XCTAssertTrue(runs.isLive(in: market), "Also when the latest news is of another comic.")
+        runs.note(run(market, "a", .settled))
+        XCTAssertTrue(runs.isLive(in: market))
+        runs.note(run(market, "b", .settled))
+        XCTAssertFalse(runs.isLive(in: market))
+        XCTAssertTrue(runs.isLive(in: other))
+        runs.clear(comic: other)
+        XCTAssertFalse(runs.isLive(in: other))
+    }
+
     // MARK: Coming back
 
     func testAWakingServerIsTriedAgainQuietly() {

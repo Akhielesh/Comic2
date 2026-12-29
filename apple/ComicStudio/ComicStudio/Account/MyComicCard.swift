@@ -4,7 +4,8 @@ import UIKit
 
 /// EXPERIENCE § 4.2 and § 4.6.19: one of the person's comics. Its title, "Needs you" when something in it waits for them,
 /// where it stands in the Studio's words and when it was edited, beside its cover; under them the next step and Read, as
-/// buttons of their own. VoiceOver reads the card as one button, with the rest as its actions.
+/// buttons of their own. VoiceOver reads the card as one button, with the rest as its actions. While the line over the
+/// tabs follows this comic, the card says the same as the line.
 struct MyComicCard: View {
     let comic: MyComic
     /// The moment the edit time is told from.
@@ -13,7 +14,10 @@ struct MyComicCard: View {
     /// Opens it in the studio, on one of its steps when one is named.
     let onOpen: (StudioPath.Task?) -> Void
     let onRead: (URL) -> Void
+    @State private var asksToDelete = false
     @Environment(ShortNotice.self) private var notice: ShortNotice?
+    @Environment(ComicDeletion.self) private var deletion: ComicDeletion?
+    @Environment(PresentationStack.self) private var presentations
     @Environment(\.dynamicTypeSize) private var textSize
     @Environment(\.accessibilityVoiceOverEnabled) private var hasVoiceOver
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -25,6 +29,18 @@ struct MyComicCard: View {
 
     /// Whether the words may say what the Studio does now: never from a kept copy.
     private var isCurrent: Bool { !isOffline && MyComicsStore.shared.isCurrent }
+
+    /// What the line over the tabs says of this comic, while it is the one being followed.
+    private var work: RunLine? { StudioRunFollower.shared.workLine(of: comic) }
+
+    /// The Studio's own words. The title is a string: it may hold anything, and is not read as Markdown.
+    private var question: String { "Delete “\(comic.title)”?" }
+
+    private var isGoing: Bool { MyComicsStore.shared.deleting.contains(comic.id) }
+
+    private var canDelete: Bool {
+        deletion != nil && isCurrent && comic.canBeDeleted && !StudioRunFollower.shared.isBusy(with: comic)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -42,16 +58,27 @@ struct MyComicCard: View {
         .contentShape([.contextMenuPreview, .hoverEffect], RoundedRectangle(cornerRadius: 14))
         .hoverEffect(.highlight)
         .contextMenu { menu }
+        .confirmationDialog(Text(question), isPresented: $asksToDelete, titleVisibility: .visible) {
+            Button("Delete comic", role: .destructive) { deletion?.delete(comic) }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("This can’t be undone.")
+        }
+        .holdsLinks(while: asksToDelete, key: "myComics.delete.\(comic.id)")
+        .opacity(isGoing ? 0.5 : 1)
+        .allowsHitTesting(!isGoing)
         // What a new read changed fades into what was there.
         .contentTransition(.opacity)
         .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: comic)
         .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: isCurrent)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: work)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: isGoing)
     }
 
     // MARK: Opening
 
     private var openButton: some View {
-        Button { onOpen(nil) } label: {
+        Button { open(on: nil) } label: {
             // Beside each other; at the accessibility text sizes the words come first, with the cover under them, so what
             // the comic needs is on the first screen.
             Group {
@@ -72,24 +99,39 @@ struct MyComicCard: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(comic.spokenLabel(isCurrent: isCurrent))
-        .accessibilityValue(comic.edited(now: now).capitalizedFirst)
+        .accessibilityLabel(spokenLabel)
+        .accessibilityValue(isGoing ? "Deleting" : comic.edited(now: now).capitalizedFirst)
         .accessibilityHint("Opens it in the studio.")
         .accessibilityInputLabels([comic.title])
         .accessibilityIdentifier("myComics.comic.\(comic.id)")
-        .accessibilityActions {
-            if comic.showsRead, let reading = comic.reading {
-                Button("Read") { read(reading) }
-            }
-            if let step = comic.nextStep {
-                Button(step.words) { take(step) }
-            }
-            if let link = comic.link {
-                Button("Copy link") { copy(link) }
-            } else if comic.canStartSharing, !isOffline {
-                Button("Share…") { onOpen(.share) }
-            }
+        .accessibilityActions { if !isGoing { actions } }
+    }
+
+    private var spokenLabel: String {
+        guard let work else { return comic.spokenLabel(isCurrent: isCurrent) }
+        return work.spoken + "." + (comic.needsYou ? " Needs you." : "")
+    }
+
+    @ViewBuilder
+    private var actions: some View {
+        if comic.showsRead, let reading = comic.reading {
+            Button("Read") { read(reading) }
         }
+        if let step = comic.nextStep {
+            Button(step.words) { take(step) }
+        }
+        if let link = comic.link {
+            Button("Share link") { share(link) }
+            Button("Copy link") { copy(link) }
+        } else if comic.canStartSharing, !isOffline {
+            Button("Share…") { open(on: .share) }
+        }
+        if canDelete { Button("Delete") { asksToDelete = true } }
+    }
+
+    /// Taps do not reach a card that is being deleted. The keyboard and VoiceOver still do.
+    private func open(on task: StudioPath.Task?) {
+        if !isGoing { onOpen(task) }
     }
 
     // MARK: The next step and Read
@@ -169,17 +211,18 @@ struct MyComicCard: View {
     private func take(_ step: ComicNextStep) {
         // Only VoiceOver's action gets here offline: the button is off.
         guard !isOffline else { return sayNeedsConnection() }
-        onOpen(step.task)
+        open(on: step.task)
     }
 
     private func read(_ reading: ComicReading) {
         guard canRead else { return sayNeedsConnection() }
+        guard !isGoing else { return }
         switch reading {
         case .published(let link):
             // It comes first on Continue reading, also when they stop on the same page.
             if let slug = comic.slug, let known = LibraryStore.shared.comic(slug) { LibraryStore.shared.opened(known) }
             onRead(link)
-        case .studio: onOpen(.read)
+        case .studio: open(on: .read)
         }
     }
 
@@ -200,16 +243,28 @@ struct MyComicCard: View {
             }
             .disabled(!canRead)
         }
-        Button { onOpen(nil) } label: { Label("Open", systemImage: "square.and.pencil") }
+        Button { open(on: nil) } label: { Label("Open", systemImage: "square.and.pencil") }
         if let link = comic.link {
             ComicShareLink(link: link, title: comic.title, cover: MyComicsStore.shared.readyCover(of: comic)) {
                 Label("Share link", systemImage: "square.and.arrow.up")
             }
             Button { copy(link) } label: { Label("Copy link", systemImage: "link") }
         } else if comic.canStartSharing {
-            Button { onOpen(.share) } label: { Label("Share…", systemImage: "square.and.arrow.up") }
+            Button { open(on: .share) } label: { Label("Share…", systemImage: "square.and.arrow.up") }
                 .disabled(isOffline)
         }
+        if canDelete {
+            Divider()
+            Button(role: .destructive) { asksToDelete = true } label: { Label("Delete…", systemImage: "trash") }
+                .accessibilityIdentifier("myComics.delete")
+        }
+    }
+
+    /// The system's share button only answers a tap, so VoiceOver's action opens the sheet itself.
+    private func share(_ link: URL) {
+        guard let view = presentations.window?.rootViewController?.view else { return }
+        let request = StudioShareRequest(title: comic.title, url: link, text: nil)
+        Task { _ = await StudioShareSheet().open(request, over: view) }
     }
 
     private func copy(_ link: URL) {
@@ -248,12 +303,12 @@ struct MyComicCard: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    /// "9 of 12 pages drawn", and under it "Edited 3 minutes ago". On one line they fit only the widest iPhones, and
-    /// there with nothing to spare.
+    /// "9 of 12 pages drawn", or the words of the line over the tabs, and under it "Edited 3 minutes ago". On one line
+    /// they fit only the widest iPhones, and there with nothing to spare.
     private var status: some View {
         VStack(alignment: .leading, spacing: 4) {
-            if let progress = comic.progress(isCurrent: isCurrent) { Text(progress) }
-            if let part = comic.drawnPart(isCurrent: isCurrent) { DrawnBar(part: part) }
+            if let words = work?.words ?? comic.progress(isCurrent: isCurrent) { Text(words) }
+            if let part = work.map(\.part) ?? comic.drawnPart(isCurrent: isCurrent) { DrawnBar(part: part) }
             Text(comic.edited(now: now).capitalizedFirst)
         }
         .font(.subheadline)
@@ -279,8 +334,8 @@ struct MyComicCard: View {
     }
 }
 
-/// How much is drawn while the Studio draws. It is still, because the list is read when the person comes back and not
-/// while they look; the words over it say the same.
+/// How much is drawn while the Studio draws; the words over it say the same. It moves only with the line over the tabs:
+/// the list is read when the person comes back and not while they look.
 private struct DrawnBar: View {
     let part: Double
 
@@ -332,6 +387,7 @@ struct MyComicCover: View {
     /// The last try ended without a picture.
     @State private var missed = false
     @State private var tries = 0
+    @Environment(\.displayScale) private var displayScale
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.redactionReasons) private var redaction
 
@@ -347,8 +403,8 @@ struct MyComicCover: View {
 
     var body: some View {
         ZStack(alignment: .topLeading) {
-            // The old picture stays until the new one is there.
-            if let picture = MyComicsStore.shared.readyCover(of: comic) ?? shown?.image {
+            // The old picture stays until the new one is there; one made for a smaller place stands in for its own.
+            if let picture = own ?? MyComicsStore.shared.readyCover(of: comic) ?? shown?.image {
                 let size = size(of: picture)
                 Image(uiImage: picture)
                     .resizable()
@@ -370,6 +426,9 @@ struct MyComicCover: View {
         .onChange(of: MyComicsStore.shared.coverRound) { _, _ in if missed { tries += 1 } }
     }
 
+    /// The picture this place asked for.
+    private var own: UIImage? { shown?.path == comic.cover ? shown?.image : nil }
+
     /// Plain paper while a picture is on its way, and on the card that stands in for the list's first read.
     private var paperTitle: String? {
         (comic.cover == nil || missed) && redaction.isEmpty ? comic.title : nil
@@ -389,7 +448,7 @@ struct MyComicCover: View {
         }
         guard shown?.path != path else { return }
         missed = false
-        let picture = await MyComicsStore.shared.cover(of: comic)
+        let picture = await MyComicsStore.shared.cover(of: comic, longEdge: width * 1.5 * displayScale)
         guard !Task.isCancelled else { return }
         // It comes after its place was on screen; one that is in memory was drawn in the first frame.
         withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) {

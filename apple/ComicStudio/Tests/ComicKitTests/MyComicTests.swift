@@ -234,6 +234,28 @@ final class MyComicTests: XCTestCase {
         XCTAssertFalse(canStart(drawn: 4, slug: "AbCdEfGhIjKlMnOp1"), "its link is offered instead")
     }
 
+    func testWhichComicsCanBeDeleted() throws {
+        func comic(set: ComicSet? = nil, isIssue: Bool? = false, needsYou: Bool = false, isWorking: Bool = false) -> MyComic {
+            MyComic(id: "a", name: "A", updatedAt: now, set: set, isIssue: isIssue, needsYou: needsYou, isWorking: isWorking)
+        }
+        XCTAssertTrue(comic().canBeDeleted)
+        XCTAssertTrue(comic(needsYou: true).canBeDeleted)
+        XCTAssertFalse(comic(isWorking: true).canBeDeleted)
+        XCTAssertFalse(comic(needsYou: true, isWorking: true).canBeDeleted)
+        XCTAssertFalse(comic(isIssue: true).canBeDeleted, "The Studio takes an issue out of its series first.")
+        XCTAssertFalse(comic(isIssue: nil).canBeDeleted, "Nobody knows whether it is one.")
+        for kind in ["series", "collection"] {
+            let set = try JSONDecoder().decode(ComicSet.self, from: Data(#"{"kind":"\#(kind)","count":0}"#.utf8))
+            XCTAssertFalse(comic(set: set).canBeDeleted, kind)
+        }
+    }
+
+    func testTheTabCountsWhatNeedsThePerson() {
+        let comics = [true, false, true].map { MyComic(id: "a", name: "A", updatedAt: now, needsYou: $0) }
+        XCTAssertEqual(MyComic.needingYou(comics), 2)
+        XCTAssertEqual(MyComic.needingYou([]), 0)
+    }
+
     func testTheFilterSortsComicsByWhatTheyNeed() throws {
         let set = try JSONDecoder().decode(ComicSet.self, from: Data(#"{"kind":"series","count":2}"#.utf8))
         let published = stage("publish", done: everyStep, pages: 4, planned: 4, drawn: 4, next: "read")
@@ -266,5 +288,6 @@ final class MyComicTests: XCTestCase {
         XCTAssertTrue(comic.needsYou)
         XCTAssertNil(comic.slug)
         XCTAssertNil(comic.attention)
+        XCTAssertFalse(comic.canBeDeleted, "It says nothing of a series, so the app does not offer it.")
     }
 }

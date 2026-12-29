@@ -21,6 +21,7 @@ final class ShellSmokeTests: XCTestCase {
         XCTAssertTrue(isShown(myComics))
         XCTAssertTrue(app.buttons["myComics.signIn"].waitToExist(timeout: 15))
         XCTAssertTrue(app.buttons["shell.account"].exists, "My comics' top bar carries the account avatar.")
+        XCTAssertFalse((myComics.value as? String ?? "").contains(where: \.isNumber), "Signed out, nothing waits.")
 
         app.tab("Search").tap()
         XCTAssertTrue(app.searchFields.first.waitToExist(timeout: 15), "The Search tab shows its field.")

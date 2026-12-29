@@ -17,6 +17,8 @@ public struct MyComic: Codable, Sendable, Equatable, Identifiable {
     public var stage: ComicStage?
     /// What it holds, when it is a series or a collection rather than a comic.
     public var set: ComicSet?
+    /// Whether it is an issue of a series; nil while the app does not know.
+    public var isIssue: Bool?
     /// Something in this comic waits for the person: an approval, a question, a plan to read.
     public var needsYou: Bool
     /// Which of them it is, when this version knows it.
@@ -26,7 +28,7 @@ public struct MyComic: Codable, Sendable, Equatable, Identifiable {
 
     public init(id: String, name: String, updatedAt: Date, isPublic: Bool = false, slug: String? = nil,
                 cover: String? = nil, pages: Int? = nil, drawn: Int? = nil, stage: ComicStage? = nil,
-                set: ComicSet? = nil, needsYou: Bool = false, attention: ComicAttention? = nil,
+                set: ComicSet? = nil, isIssue: Bool? = nil, needsYou: Bool = false, attention: ComicAttention? = nil,
                 isWorking: Bool = false) {
         self.id = id
         self.name = name
@@ -38,6 +40,7 @@ public struct MyComic: Codable, Sendable, Equatable, Identifiable {
         self.drawn = drawn
         self.stage = stage
         self.set = set
+        self.isIssue = isIssue
         self.needsYou = needsYou
         self.attention = attention
         self.isWorking = isWorking
@@ -128,6 +131,28 @@ public struct MyComic: Codable, Sendable, Equatable, Identifiable {
     /// Whether the Studio's share settings are offered instead: there is something to show, and no link yet.
     public var canStartSharing: Bool {
         link == nil && set == nil && (pagesDrawn ?? 0) > 0
+    }
+
+    /// Whether the app offers to delete it. Not while the Studio works on it, and not where other comics hang on it: a
+    /// series, a collection and an issue of a series are for the Studio, which puts the others right.
+    public var canBeDeleted: Bool { self.set == nil && isIssue == false && !isWorking }
+
+    /// How many comics wait for the person, for the number on My comics' tab.
+    public static func needingYou(_ comics: [MyComic]) -> Int { comics.filter(\.needsYou).count }
+
+    /// A list for which the stages could not be read. What waits for the person goes on waiting until a read says
+    /// otherwise, and a series stays one: a missing answer is not "nothing waits". Nothing else is taken from the list
+    /// before: its pages and its work under way may be over, and with `isIssue` unknown no comic is deleted on old news.
+    static func withoutStages(_ comics: [MyComic], after before: [MyComic]) -> [MyComic] {
+        let known = Dictionary(before.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        return comics.map { comic in
+            guard let old = known[comic.id] else { return comic }
+            var comic = comic
+            comic.needsYou = old.needsYou
+            comic.attention = old.attention
+            comic.set = old.set
+            return comic
+        }
     }
 
     /// The Studio page that opens it.

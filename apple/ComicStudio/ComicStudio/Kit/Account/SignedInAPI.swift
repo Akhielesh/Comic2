@@ -26,15 +26,20 @@ public struct SignedInAPI: Sendable {
 
     /// Every comic the person has, in My comics' order. There is no list route on the API: like the web's dashboard,
     /// this reads the listing columns through the data service, where row-level security returns the person's own rows.
-    /// The stages come from a second read; without it the cards say what the listing knows.
-    public func myComics() async throws -> [MyComic] {
+    /// The stages come from a second read; without it the cards say what the listing knows, and what waited for the person
+    /// in `before`, the last list, still does.
+    public func myComics(after before: [MyComic] = []) async throws -> [MyComic] {
         async let stages = try? await self.stages()
         var comics = try await listings()
-        let known = await stages ?? [:]
+        guard let known = await stages else { return MyComic.ordered(MyComic.withoutStages(comics, after: before)) }
         for index in comics.indices {
-            guard let row = known[comics[index].id] else { continue }
+            guard let row = known[comics[index].id] else {
+                comics[index].isIssue = false
+                continue
+            }
             comics[index].stage = row.stage
             comics[index].set = row.set
+            comics[index].isIssue = row.isIssue
             comics[index].needsYou = row.needsYou
             comics[index].attention = row.attention
             comics[index].isWorking = row.isWorking
@@ -84,8 +89,10 @@ public struct SignedInAPI: Sendable {
             let working: Bool?
             let stage: ComicStage?
             let set: ComicSet?
+            /// Nil when what it says of a series, or of being one, does not read.
+            let isIssue: Bool?
 
-            private enum Key: String, CodingKey { case v, attention, working, stage, set }
+            private enum Key: String, CodingKey { case v, attention, working, stage, set, series }
 
             init(from decoder: Decoder) throws {
                 let values = try decoder.container(keyedBy: Key.self)
@@ -94,6 +101,8 @@ public struct SignedInAPI: Sendable {
                 working = try? values.decodeIfPresent(Bool.self, forKey: .working)
                 stage = try? values.decodeIfPresent(ComicStage.self, forKey: .stage)
                 set = try? values.decodeIfPresent(ComicSet.self, forKey: .set)
+                func says(_ key: Key) -> Bool { values.contains(key) && (try? values.decodeNil(forKey: key)) != true }
+                isIssue = says(.set) && set == nil ? nil : says(.series)
             }
         }
 
@@ -108,6 +117,7 @@ public struct SignedInAPI: Sendable {
         let id: String
         let stage: ComicStage?
         let set: ComicSet?
+        let isIssue: Bool?
         let needsYou: Bool
         let attention: ComicAttention?
         let isWorking: Bool
@@ -121,6 +131,7 @@ public struct SignedInAPI: Sendable {
             if let activity = listing?.activity, activity.v == 1 {
                 stage = activity.stage
                 set = activity.set
+                isIssue = activity.isIssue
                 // A question from before the comic came out waits for nobody, as on the web. What is saved with a comic
                 // nobody opens again still names it.
                 let isOldQuestion = activity.attention == "question" && activity.stage?.isPublished == true
@@ -132,6 +143,7 @@ public struct SignedInAPI: Sendable {
                 // A comic saved before summaries: the same four facts the web reads "Needs you" from.
                 stage = nil
                 set = nil
+                isIssue = listing != nil && listing?.activity == nil ? false : nil
                 let isPlanToRead = listing?.plan == "draft"
                     && (listing?.lastCard == "plan" || listing?.lastCard == "breakdown" || listing?.draft == "review")
                 attention = listing?.gate == "open" ? .approval
@@ -180,6 +192,36 @@ public struct SignedInAPI: Sendable {
         let (data, response) = try await transport.send(URLRequest(url: url))
         guard response.statusCode == 200 else { throw APIFailure(response: response, body: Data()) }
         return data
+    }
+
+    /// The service deleted nothing.
+    public struct ComicNotDeleted: Error {}
+
+    /// Deletes one of the person's own comics for good, as the web does: that one row, and only while it is theirs. Sent
+    /// once, whatever comes of it. The service answers with what it deleted, and an empty answer means nothing was.
+    public func deleteComic(_ id: String, of person: String) async throws {
+        struct Row: Decodable { let id: String }
+        guard HandoffPath.isComicID(id) else { throw ComicNotDeleted() }
+        let data = try await send(policy: .once) { tokens in
+            // The session can be somebody else's by the time it is asked.
+            guard tokens.user.id == person else { throw AccountKeeper.Ending.signedOut }
+            var request = service.restRequest("projects", query: [
+                URLQueryItem(name: "id", value: "eq.\(id)"),
+                URLQueryItem(name: "user_id", value: "eq.\(person)"),
+                URLQueryItem(name: "select", value: "id")
+            ], access: tokens.access)
+            request.httpMethod = "DELETE"
+            request.setValue("return=representation", forHTTPHeaderField: "Prefer")
+            return request
+        }
+        let gone = try JSONDecoder().decode([Row].self, from: data)
+        guard gone.contains(where: { $0.id.lowercased() == id.lowercased() }) else { throw ComicNotDeleted() }
+    }
+
+    /// Whether `error` says for certain that nothing was deleted. An answer that was lost may have been a yes, and an empty
+    /// one can mean that the comic went from another device: then only the list can tell.
+    public static func isRefusedDeletion(_ error: any Error) -> Bool {
+        (error as? APIFailure).map { $0.status <= 500 } ?? false
     }
 
     // MARK: Account

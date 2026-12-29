@@ -1,7 +1,7 @@
 import Foundation
 
-/// One comic's work as the app follows it after the studio has closed (EXPERIENCE.md § 2.5): the run the studio told of
-/// (`run.state`), brought up to date by the comic's own stream. Its count never says more than the app knows. When
+/// One comic's work as the app follows it while the studio is closed (EXPERIENCE.md § 2.5): the run the studio told of
+/// (`run.state`), or the drawing My comics found under way, brought up to date by the comic's own stream. Its count never says more than the app knows. When
 /// something was missed, after a while in the background, there is no count until something says where the run is.
 public struct RunWatch: Sendable, Equatable {
     public private(set) var run: StudioRun
@@ -24,6 +24,12 @@ public struct RunWatch: Sendable, Equatable {
     private var left: Set<String> = []
     private var revision: Int?
     private var recordingHasEnded = false
+    /// Pages that were drawn when My comics found the work. Nil for a run the studio, or the stream, told of.
+    private var drawnWhenFound: Int?
+    /// The stream told of a picture or a line since then.
+    private var hasHeardWork = false
+    /// My comics does not say which run it found.
+    private var hasNoName = false
 
     /// `isCurrent` when the studio told of the run just now. Older news says what runs, and no longer how far it is.
     public init(_ run: StudioRun, isCurrent: Bool = true) {
@@ -31,6 +37,20 @@ public struct RunWatch: Sendable, Equatable {
         guard isCurrent else { return }
         told = run.done
         if run.kind.isPictures { before = run.done }
+    }
+
+    /// The drawing that My comics finds under way in `comic`: begun on another device, or before the app was started. Nil
+    /// for a comic with nothing being drawn, one that waits for the person, and a series or a collection.
+    public init?(foundIn comic: MyComic) {
+        guard comic.isWorkingNow(isCurrent: true), let id = UUID(uuidString: comic.id), let stage = comic.stage,
+              stage.waiting > 0 else { return nil }
+        // Either the whole comic is being drawn, or only the pages that wait.
+        let total = stage.current + stage.waiting == stage.pages ? stage.pages : stage.waiting
+        self.init(StudioRun(comicID: id, runID: "", kind: .pages, phase: .progress, done: 0, total: total,
+                            needsYou: false), isCurrent: false)
+        drawnWhenFound = stage.current
+        hasNoName = true
+        read(comic)
     }
 
     // MARK: What is heard
@@ -63,12 +83,20 @@ public struct RunWatch: Sendable, Equatable {
     private mutating func note(_ change: LiveWorkNews.Change) {
         switch change {
         case .picture(let picture, let standing):
+            hasHeardWork = true
             if pictures[picture] == nil, standing == .queued { queuedHere.insert(picture) }
             pictures[picture] = standing
         case .pictureRun(let id, let drawn):
             let drawn = Set(drawn)
             // An older message sent again names a run that is over: none of its pictures is waited for.
-            guard drawn.contains(where: { pictures[$0]?.isWaiting == true }) else { return }
+            let waiting = drawn.filter { pictures[$0]?.isWaiting == true }
+            guard !waiting.isEmpty else { return }
+            if hasNoName, waiting.isDisjoint(with: queuedHere) {
+                // Its pictures were waiting before the app listened: this is the run My comics found, and its name.
+                hasNoName = false
+                run = run.with(runID: id)
+                return
+            }
             if id == run.runID {
                 guard beganHere, targets == nil else { return }
             } else {
@@ -101,6 +129,7 @@ public struct RunWatch: Sendable, Equatable {
         guard news.comicID == run.comicID else { return }
         if news.runID == run.runID {
             told = max(told ?? 0, news.done)
+            drawnWhenFound = nil
             run = run.with(total: targets == nil ? news.total : nil, needsYou: news.needsYou)
         } else if news.phase != .settled, !left.contains(news.runID), news.kind.isPictures || !isDrawing {
             follow(news)
@@ -121,6 +150,8 @@ public struct RunWatch: Sendable, Equatable {
         targets = nil
         beganHere = true
         recordingHasEnded = false
+        drawnWhenFound = nil
+        hasNoName = false
     }
 
     /// My comics was read while the run goes on. After something was missed its counts say again where the run is; they
@@ -128,7 +159,7 @@ public struct RunWatch: Sendable, Equatable {
     public mutating func read(_ comic: MyComic) {
         pagesInComic = comic.stage?.pages ?? comic.pages
         guard run.kind == .pages, before == nil, let stage = comic.stage else { return }
-        let waiting = stage.drawing + stage.redrawing
+        let waiting = stage.waiting
         // More pages wait than this run has: another run draws too, and these counts are not this run's.
         guard waiting > 0, waiting <= run.total else { return }
         // The counts are of pages only. A cover in the run that the stream has not told of is taken as not drawn yet.
@@ -138,9 +169,12 @@ public struct RunWatch: Sendable, Equatable {
 
     // MARK: What is known
 
-    /// The run's own pictures, of those the stream has told of.
+    /// The run's own pictures, of those the stream has told of. My comics counts pages only, so a cover beside the pages it
+    /// found is not one of them.
     private var own: [RunPicture: LiveWorkNews.Standing] {
-        pictures.filter { targets?.contains($0.key) ?? !queuedHere.contains($0.key) }
+        pictures.filter { picture, _ in
+            targets?.contains(picture) ?? !(queuedHere.contains(picture) || (picture == .cover && !isToldOf))
+        }
     }
 
     /// The run's pictures that the stream saw finish, drawn or not.
@@ -179,6 +213,16 @@ public struct RunWatch: Sendable, Equatable {
 
     /// The run with the count the app has reached, for the studio's own list when it takes over again.
     public var known: StudioRun { run.with(done: max(run.done, done ?? 0)) }
+
+    /// The studio told of this run, or the stream did. The one My comics found is known by its comic alone.
+    public var isToldOf: Bool { drawnWhenFound == nil }
+
+    /// Whether there was work at all, for a run My comics found: its list can be older than the end of it. The stream told
+    /// of some, or the comic has moved on since.
+    public func hasNews(in comic: MyComic?) -> Bool {
+        guard let drawnWhenFound, !hasHeardWork else { return true }
+        return comic?.needsYou == true || (comic?.stage?.current ?? 0) > drawnWhenFound
+    }
 
     // MARK: How it ended
 
@@ -242,8 +286,8 @@ private extension StudioRun.Kind {
 }
 
 private extension StudioRun {
-    func with(done: Int? = nil, total: Int? = nil, needsYou: Bool? = nil) -> StudioRun {
-        StudioRun(comicID: comicID, runID: runID, kind: kind, phase: phase, done: done ?? self.done,
+    func with(runID: String? = nil, done: Int? = nil, total: Int? = nil, needsYou: Bool? = nil) -> StudioRun {
+        StudioRun(comicID: comicID, runID: runID ?? self.runID, kind: kind, phase: phase, done: done ?? self.done,
                   total: total ?? self.total, needsYou: needsYou ?? self.needsYou)
     }
 }

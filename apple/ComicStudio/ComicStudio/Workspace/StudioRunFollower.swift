@@ -5,9 +5,10 @@ import UIKit
 /// EXPERIENCE § 2.5: the work that goes on in a comic after the studio has closed, for the one line over the tabs.
 ///
 /// While the studio is open it says itself what runs (`StudioSession.runs`), and this is still. Once it has closed with a
-/// run alive, the app listens to that comic's stream until the server ends it: one long request, closed in the background
-/// and opened once more when the app comes back. It starts nothing, asks on no clock, and leaves without a word when the
-/// stream cannot be had twice in a row; My comics still says how the comic stands.
+/// run alive, or My comics was read and has a comic that is being drawn, the app listens to that comic's stream until the
+/// server ends it: one long request, closed in the background and opened once more when the app comes back. It starts
+/// nothing, asks on no clock, and leaves without a word when the stream cannot be had twice in a row; My comics still says
+/// how the comic stands.
 @MainActor
 @Observable
 final class StudioRunFollower {
@@ -23,9 +24,20 @@ final class StudioRunFollower {
     @ObservationIgnored private var hasGivenUp = false
     /// The end that VoiceOver has been told of.
     @ObservationIgnored private var announced: RunLine?
+    /// What My comics said of a comic that turned out to have nothing going on. Read again word for word, it is not
+    /// tried again.
+    @ObservationIgnored private var quiet: MyComic?
+    /// When the list came that was looked through last. Each is looked through once.
+    @ObservationIgnored private var lookedThrough: Date?
+    /// The studio since it opened.
+    @ObservationIgnored private var visit = StudioVisit()
+    /// The comic the studio was at when it closed, when it had told what goes on there.
+    @ObservationIgnored private var justLeft: (comic: String, at: ContinuousClock.Instant)?
 
     /// The server saves a comic a moment after its last change. Read sooner, My comics would still say "drawing".
     private static let saving: Duration = .milliseconds(1_500)
+    /// For this long after the studio has closed, what it showed is newer than what My comics reads.
+    private static let seen: Duration = .seconds(10)
 
     private init() {
         observe(UIApplication.didEnterBackgroundNotification) { follower in
@@ -45,6 +57,21 @@ final class StudioRunFollower {
     var shownLine: RunLine? {
         guard !isStudioOpen, !NetworkStatus.shared.isOffline, AccountSession.shared.phase == .signedIn else { return nil }
         return line
+    }
+
+    /// The line of this comic while it is being worked on, so that its card and the line over the tabs say the same.
+    func workLine(of comic: MyComic) -> RunLine? {
+        guard let line = shownLine, line.standing == .working,
+              line.comicID.uuidString.lowercased() == comic.id else { return nil }
+        return line
+    }
+
+    /// The comic is being worked on, as far as the app has heard, or is open in the studio, perhaps in another window.
+    func isBusy(with comic: MyComic) -> Bool {
+        // The studio may have gone on to another comic since it told of this one.
+        if let id = UUID(uuidString: comic.id), StudioSession.shared.runs.isLive(in: id) { return true }
+        if isStudioOpen { return StudioSession.shared.place?.comicID == comic.id }
+        return workLine(of: comic) != nil
     }
 
     func comic(_ id: UUID) -> MyComic? {
@@ -85,13 +112,44 @@ final class StudioRunFollower {
         listen()
     }
 
+    /// The person came to My comics, and its list is as new as it gets: read for them just now, or a moment ago for
+    /// another screen. After a launch, and for a run begun on another device, it is the first to know of a comic being
+    /// drawn: the first in the list is followed, when nothing else is. The reads this follower asks for itself do not come
+    /// here, or one end could lead to the next beginning.
+    func look(through comics: [MyComic], readAt moment: Date?) {
+        guard line == nil, following == nil, !isInBackground, moment != lookedThrough else { return }
+        lookedThrough = moment
+        let found = comics.lazy.filter { $0 != self.quiet && !self.wasJustSeen($0) }.compactMap(RunWatch.init(foundIn:)).first
+        guard let found else { return }
+        hasGivenUp = false
+        listen(orTo: found)
+    }
+
+    private func wasJustSeen(_ comic: MyComic) -> Bool {
+        guard let justLeft, justLeft.comic == comic.id else { return false }
+        return justLeft.at.duration(to: .now) < Self.seen
+    }
+
+    /// The comic was deleted: nothing more is said of it.
+    func forget(_ comic: UUID) {
+        visit.forget(comic)
+        guard (watch?.run.comicID ?? line?.comicID) == comic else { return }
+        stop()
+        line = nil
+        listen()
+    }
+
     // MARK: The studio
 
     /// From here on the studio itself says what goes on, starting from as far as the app has heard.
     func studioOpened() {
+        guard !isStudioOpen else { return }
         isStudioOpen = true
-        if let watch { StudioSession.shared.note(watch.known) }
-        stop()
+        // A run that only My comics has told of is not the studio's to go on with: it finds it by itself.
+        if let watch, watch.isToldOf { StudioSession.shared.note(watch.known) }
+        stopListening()
+        visit = StudioVisit(after: watch)
+        watch = nil
         // The person has come back to it.
         if line?.standing != .needsYou { line = nil }
     }
@@ -103,12 +161,17 @@ final class StudioRunFollower {
         // What waited for the person before is behind them: they were there, or they have something new under way.
         let place = StudioSession.shared.place?.comicID
         if StudioSession.shared.runs.live != nil || place == line?.comicID.uuidString.lowercased() { line = nil }
+        let hasTold = place.flatMap(UUID.init(uuidString:)).map(visit.hasTold) ?? false
+        justLeft = hasTold ? place.map { ($0, .now) } : nil
+        // What My comics had found goes on, unless the studio has told more of it, or of other work.
+        if line == nil, StudioSession.shared.runs.live == nil { watch = visit.goesOn }
+        visit = StudioVisit()
         listen(newsFrom: place)
     }
 
-    /// The studio's page goes on for a while after it has left the screen.
+    /// The studio tells of a run. Its page goes on for a while after it has left the screen.
     func hear(_ run: StudioRun) {
-        guard !isStudioOpen else { return }
+        guard !isStudioOpen else { return visit.hear(run) }
         if var watch, watch.run.comicID == run.comicID {
             watch.hear(run)
             self.watch = watch
@@ -134,19 +197,27 @@ final class StudioRunFollower {
         stop()
         line = nil
         announced = nil
+        quiet = nil
+        lookedThrough = nil
+        visit = StudioVisit()
+        justLeft = nil
         hasGivenUp = false
     }
 
     // MARK: Listening
 
-    /// Listens to the comic it follows, or else to the latest one with a run alive. Nothing happens while it already
-    /// does, or while the end of another comic still shows. `newsFrom` is the comic the studio has just told of.
-    private func listen(newsFrom current: String? = nil) {
+    /// Listens to the comic it follows, or else to the latest one with a run alive, or else to the one `found` in My
+    /// comics. Nothing happens while it already does, or while the end of another comic still shows. `newsFrom` is the
+    /// comic the studio has just told of.
+    private func listen(newsFrom current: String? = nil, orTo found: RunWatch? = nil) {
         guard following == nil, !isStudioOpen, !isInBackground, !hasGivenUp, !NetworkStatus.shared.isOffline,
               let person = AccountSession.shared.user, AccountSession.shared.phase == .signedIn else { return }
         if watch == nil {
-            guard line == nil, let run = StudioSession.shared.runs.live else { return }
-            watch = RunWatch(run, isCurrent: run.comicID.uuidString.lowercased() == current)
+            guard line == nil else { return }
+            watch = StudioSession.shared.runs.live.map {
+                RunWatch($0, isCurrent: $0.comicID.uuidString.lowercased() == current)
+            } ?? found
+            guard watch != nil else { return }
         }
         MyComicsStore.shared.open(for: person)
         show()
@@ -237,15 +308,23 @@ final class StudioRunFollower {
         if !Task.isCancelled { await MyComicsStore.shared.refresh(asked: true) }
         guard !Task.isCancelled, let watch else { return }
         let id = watch.run.comicID
-        let isRead = !MyComicsStore.shared.hasFailed
+        let now = MyComicsStore.shared.hasFailed ? nil : comic(id)
         StudioSession.shared.clearRuns(of: id)
         self.watch = nil
         following = nil
-        line = .ended(watch, comic: isRead ? comic(id) : nil, title: comic(id)?.title)
+        // The stream knows better than a list that still says it goes on.
+        quiet = now
+        guard watch.hasNews(in: now) else {
+            // It was over before the app came: there is no end to tell of.
+            line = nil
+            return listen()
+        }
+        line = .ended(watch, comic: now, title: comic(id)?.title)
     }
 
     /// The server says there is nothing to hear.
     private func leave(for comic: UUID) {
+        quiet = self.comic(comic)
         giveUp()
         watch = nil
         StudioSession.shared.clearRuns(of: comic)
@@ -256,6 +335,8 @@ final class StudioRunFollower {
         hasGivenUp = true
         following = nil
         watch?.stopListening()
+        // What My comics found it finds again, with counts of that moment.
+        if watch?.isToldOf == false { watch = nil }
         line = nil
     }
 

@@ -214,8 +214,10 @@ Tab rules:
 - Tabs are never hidden or disabled. Each tab keeps its own navigation stack and scroll position.
 - Tapping the selected tab first pops to the root; tapping it again at the root scrolls to the top, and on Search it
   also puts the cursor in the field. This is the system's order.
-- My comics carries a badge only with notifications allowed: the number of comics that need the person, set by a push or
-  a foreground read, never "new stuff" (the HIG keeps badges for what needs action).
+- My comics carries a badge: the number of comics that need the person, never "new stuff" (the HIG keeps badges for what
+  needs action). It is counted from the list the app has, at launch from the copy kept on the device, so it asks neither
+  for notifications nor the network. When a read cannot say what waits, the number stays as it was. Signed out there is
+  none.
 - The Library's tab bar minimises while scrolling down (`tabBarMinimizeBehavior(.onScrollDown)`), the system pattern for
   content-first tabs. My comics does not minimise: it is a task list.
 
@@ -276,7 +278,12 @@ When a person closes the workspace while work is running (pages, a cover, a Tabl
 bar carries a bottom accessory (`tabViewBottomAccessory`), the way Music shows what is playing: the cover thumbnail,
 "Drawing page 3 of 8" (or "Recording the table read"), and a tap returns to the workspace at the run. Before iOS 26.1,
 and on a Mac, the same line is a bar of the app's own over the tab bar; it takes its room from the page and covers
-nothing. It steps aside while a comic is being read.
+nothing. It steps aside while a comic is being read. While it follows a comic, that comic's card in My comics says the
+same words and its bar moves along.
+
+After a launch, and for a run begun on another device, the line starts once My comics is read because the person came to
+it: the first comic in the list that is being drawn and does not wait for them. Nothing is asked at launch. Such a line
+is there again after a visit to the studio, unless the studio itself has said how that comic stands.
 
 - **Who owns the stream.** Whoever is on screen: the web while the workspace is visible; the app's own attach
   (`POST /api/comic/projects/:id/stream` with `{"kind":"attach"}`, read as it arrives, as § 3.1 of the contract allows)
@@ -285,7 +292,7 @@ nothing. It steps aside while a comic is being read.
 - **When it ends.** Once the server ends the stream, one read of My comics says what came of it. The line reads
   "8 pages drawn" for 10 seconds in sight, then goes; "Your comic needs you" stays until tapped, or until My comics says
   that the comic no longer waits. The app never shows a number it does not know: "Drawing…" and "Drawing finished" stand
-  in for it.
+  in for it. A run that My comics found, and that the app neither heard nor sees any more pages of, goes without a word.
 - No buttons on it: Stop belongs to the studio, and nothing on it spends.
 - Signed out it is never shown; signing out ends it at once.
 
@@ -814,10 +821,14 @@ five stage marks and the stage word, two status lines ("9 of 12 pages drawn", "E
 says where it opens, "Opens the Pages tab") and **Read** once a page is drawn: a published comic in the reader, any
 other in the studio's own. While the studio draws, on a list read in this visit, the word is "Drawing now", the line
 counts the page being drawn, and a still bar shows how much is there; a kept list never says "now". Long press: Open,
-Read, and then either **Share link** and **Copy link**, shown only when a read-only link or a publication already exists
+Read, then either **Share link** and **Copy link**, shown only when a read-only link or a publication already exists
 (a card-model field from IOS-3, `existingLink`), or **Share…**, which opens the studio's share settings. The app never
 creates a link itself: creating one belongs to the studio, where a young creator's Family link defaults and the share
-settings live. Rename and Delete stay in the studio in M1, where their confirmations already live.
+settings live. Last, after a divider, stands **Delete…**: "Delete “Spice Market”?", "This can't be undone.", **Delete
+comic** and Cancel, as on the web. It is not there while the comic is worked on, offline, for a series or a collection,
+or for an issue of a series: those are deleted in the studio, which sees to the comics around them. The card is at half
+strength until the server has answered; if it could not be done, the card stays and an alert says so. Rename stays in the
+studio.
 
 - iPhone: a list of row cards under a masthead like the Library's: Needs you first, then the ones being worked on, then
   most recent. The top bar has a filter menu once there are more than five comics, **+** and the account. Pull to
@@ -946,7 +957,7 @@ is the app starting again with this screen restored. "Signed out" says what a si
 | Create account and Forgot password (Safari sheet) | n/a | Safari's own | The web's own words | Never opened offline: reachability is checked first and the sign-in sheet shows its offline line | The Safari sheet as it was | Not restored; the sign-in sheet with the email filled in if known | Signed-out screens |
 | Welcome-back gate | n/a | Buttons wait; nothing else shown until the read answers | Keep failed: "Your account is still set to be deleted. Try again." | "Connect to keep your account." | Shown again until answered | The owed read runs after the session is restored; the gate follows | n/a |
 | Before you create | n/a | Only Continue | "Couldn't save your answer. Try again." | "Connect to start creating." | Shown again until answered | Shown again until answered | n/a (signed in only) |
-| My comics | "No comics yet.", one sentence, **New comic**; the one warm empty-state wash the design allows | Placeholder rows of the same height for up to 1.2 s so a comic that needs the person is first from the start | "Couldn't load your comics. They're safe." with Try again; cached cards stay | Cached cards with the offline line; Read works for kept comics; Next step says it needs a connection | Last cards at once; one read if older than 30 s; pull to refresh reads once | Last cards at once; one read when the tab is shown (the backend's first wake) | One sentence ("Make comics, and keep them on every device."), **Sign in**, and a Studio Original to peek at |
+| My comics | "No comics yet.", one sentence, **New comic**; the one warm empty-state wash the design allows | Placeholder rows of the same height for up to 1.2 s so a comic that needs the person is first from the start | "Couldn't load your comics. They're safe." with Try again; cached cards stay. A read that takes more than 2 s says "Reconnecting…" over the cached cards until the answer comes; scrolled down, the list never moves for it | Cached cards with the offline line; Read works for kept comics; Next step says it needs a connection | Last cards at once; one read if older than 30 s; pull to refresh reads once | Last cards at once; one read when the tab is shown (the backend's first wake) | One sentence ("Make comics, and keep them on every device."), **Sign in**, and a Studio Original to peek at |
 | My comics detail column | "Choose a comic" with nothing selected | The cover at once from the card | Per action, as the card | Next step says it needs a connection | Same selection | Same selection | Not shown |
 | Workspace (native frame and placeholder) | The web's empty conversation | Native placeholder (cover, title, how far it is, "Opening…"), then the studio; a sign of progress only after 2 s, "Still opening." after 8 s | After quiet retries (1, 2, 4, 8, 15 s): "Couldn't open Spice Market just now" ("the studio" for no comic), "It's as you left it. Give it another try in a moment." with Try again; never a raw status code | The web's own offline line; native adds nothing on top | The web's seamless return; the app never reloads the page on return | The placeholder, then the web's "comic as you left it" | A studio deep link: the sign-in sheet first, then the workspace at that step |
 | Run accessory | Not shown | "Drawing…" until the first event | Removed quietly if the attach fails twice; My comics carries the state | Not shown | Attaches once more; the stream itself says whether work is live. After missed news, one read of My comics gives the count | Not shown until My comics' read says work is live; never a read of its own at launch | Never shown; ended at sign-out |
@@ -1252,14 +1263,14 @@ Tab moves between groups, the arrow keys move within one.
 | Line | Standard |
 | --- | --- |
 | HIG rule | Lists and tables; Refresh content controls; Tab bars |
-| VoiceOver | 1. **Filter** · "All". 2. **New comic** · — · "Asks what your story is about." 3. **Account** (as § 4.6.1). 4. **My comics** (header). 5. Each card, one element: **Spice Market. Needs you. Drawing, 9 of 12 pages.** · "Edited 3 minutes ago" · "Opens the next step." Actions: **Next step** (named by the card, "Next: review the plan"), **Read**, **Share link** or **Share…**, **Open in New Window** (iPad) |
+| VoiceOver | 1. **Filter** · "All". 2. **New comic** · — · "Asks what your story is about." 3. **Account** (as § 4.6.1). 4. **My comics** (header). 5. Each card, one element: **Spice Market. Needs you. Drawing, 9 of 12 pages.** · "Edited 3 minutes ago" · "Opens the next step." Actions: **Next step** (named by the card, "Next: review the plan"), **Read**, **Share link** and **Copy link** or **Share…**, **Delete**, **Open in New Window** (iPad). While the run accessory follows the comic: **Spice Market, drawing page 3 of 8.** A deleted comic: "Comic deleted" |
 | Rotors and actions | Headings; a custom **Needs you** rotor that jumps between comics that need the person; the card actions above |
 | AX5 | The card restacks: the words first, the cover under them, buttons full width; the stage marks become one line of words |
 | Voice Control | New comic: "New comic", "Plus", "Add". Filter: "Filter". Each card: its title; "Next", "Read" |
 | Keyboard | New comic → Filter → cards (↑ ↓, Return is Next step) → tab bar. ⌘N New comic |
 | Contrast | Titles K1; status and edited time K3; the "Needs you" tag K2 |
 | Motion | Cards change in place; reordering only after a read, never under the finger; Reduce Motion: no reordering animation |
-| Haptic | None |
+| Haptic | None; `.error` when a comic could not be deleted |
 | Primary | None in the list (a filled button per card would break B4); the Next step is a bordered ink button |
 
 #### 4.6.20 My comics detail column (iPad, Duo inner display, Mac)
@@ -1297,7 +1308,7 @@ Tab moves between groups, the arrow keys move within one.
 | Line | Standard |
 | --- | --- |
 | HIG rule | Tab bars (the bottom accessory) |
-| VoiceOver | One element: **Spice Market, drawing page 3 of 8** · — · "Returns to the studio." Settled: "Spice Market, 8 pages drawn", or "Spice Market needs you", announced politely once. No announcement per page |
+| VoiceOver | One element: **Spice Market, drawing page 3 of 8** · — · "Returns to the studio." Settled: "Spice Market, 8 pages drawn", or "Spice Market needs you", announced politely once. No announcement per page, and none for a run that goes without a word (§ 2.5) |
 | Rotors and actions | None |
 | AX5 | Two lines of text; the thumbnail hides above AX3 |
 | Voice Control | "Studio", and the comic's title |
@@ -2009,8 +2020,8 @@ Rules:
   and show their titles. Gate B18 checks it.
 - **No duplicate**: when the comic is on screen, `willPresent` shows nothing. While a Live Activity covers a run, the
   Ready push is folded into the Live Activity's final update (the HIG says not to send both).
-- **Badge**: the number of comics that need the person, set by the server with each push and corrected when the app
-  reads My comics. A switch in settings.
+- **Badge** on the app's icon: the number of comics that need the person, set by the server with each push and corrected
+  when the app reads My comics. A switch in settings. The number on My comics' tab (§ 2.2) does not depend on it.
 - **No marketing**, so no marketing opt-in is needed (App Review 4.5.4). Notifications are never required to use the app.
 
 **Asking** (Recommended):
