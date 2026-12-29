@@ -9,6 +9,7 @@ struct AccountReadingPage: View {
     @State private var asksToClear = false
 
     private var store: LibraryStore { .shared }
+    private var device: String { OnDeviceWords.deviceName }
 
     var body: some View {
         List {
@@ -35,10 +36,7 @@ struct AccountReadingPage: View {
 
     private var clear: some View {
         Button { asksToClear = true } label: {
-            Text("Clear reading history")
-                .foregroundStyle(canClear ? DSColor.ink : DSColor.muted)
-                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                .contentShape(Rectangle())
+            AccountRowLabel(title: "Clear reading history")
         }
         .disabled(!canClear)
         .accessibilityHint("Asks first.")
@@ -48,13 +46,13 @@ struct AccountReadingPage: View {
             Button("Clear reading history", role: .destructive) { clearHistory() }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("Every published comic opens at its beginning again on this device.")
+            Text("Every published comic opens at its beginning again on this \(device).")
         }
     }
 
     private var note: String {
-        if canClear { return "Forgets the page you stopped at in every published comic. This device only." }
-        return hasCleared ? "Your reading history is clear." : "There is nothing to clear on this device yet."
+        if canClear { return "Forgets the page you stopped at in every published comic. On this \(device) only." }
+        return hasCleared ? "Your reading history is clear." : "There is nothing to clear on this \(device) yet."
     }
 
     private func clearHistory() {

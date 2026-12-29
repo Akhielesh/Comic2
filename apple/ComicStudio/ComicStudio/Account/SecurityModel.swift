@@ -39,8 +39,11 @@ final class SecurityModel {
     @ObservationIgnored private var reading: Task<Void, Never>?
     @ObservationIgnored private let session = AccountSession.shared
 
-    static let changedWords = "Password updated successfully."
+    static let changedWords = "Your password is changed."
     static let othersWords = "All other devices have been signed out."
+
+    /// Both fields hold something.
+    var isFilledIn: Bool { !password.isEmpty && !confirmation.isEmpty }
 
     func problem(on field: PasswordRules.Field?) -> String? {
         fieldToFix == field ? problem : nil

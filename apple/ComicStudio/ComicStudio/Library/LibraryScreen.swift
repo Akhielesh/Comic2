@@ -376,15 +376,6 @@ struct LibrarySecondaryLabel: View {
             if let systemImage { Image(systemName: systemImage).accessibilityHidden(true) }
             Text(title).multilineTextAlignment(.leading)
         }
-        .font(.subheadline.weight(.semibold))
-        .foregroundStyle(DSColor.ink)
-        .padding(.horizontal, 14)
-        .padding(.vertical, 8)
-        .frame(minHeight: 48)
-        .overlay {
-            RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(DSColor.controlEdge, lineWidth: 1)
-        }
-        .contentShape([.interaction, .hoverEffect], RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .hoverEffect(.highlight)
+        .dsOutlined()
     }
 }

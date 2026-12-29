@@ -78,17 +78,11 @@ struct WelcomeBackGate: View {
                 .keyboardShortcut(.defaultAction)
                 .accessibilityInputLabels(["Keep my account", "Keep"])
                 .accessibilityIdentifier("welcomeBack.keep")
-            Button { leave() } label: {
-                Text("Continue deleting")
-                    .font(.headline)
-                    .foregroundStyle(DSColor.ink)
-                    .frame(maxWidth: .infinity, minHeight: 44)
-            }
-            .buttonStyle(.bordered)
-            .tint(DSColor.ink)
-            .disabled(isKeeping || isLeaving)
-            .accessibilityHint("Signs you out.")
-            .accessibilityIdentifier("welcomeBack.delete")
+            Button("Continue deleting") { leave() }
+                .buttonStyle(OutlineButtonStyle(fillsWidth: true))
+                .disabled(isKeeping || isLeaving)
+                .accessibilityHint("Signs you out.")
+                .accessibilityIdentifier("welcomeBack.delete")
             if let line = network.isOffline ? "Connect to keep your account." : problem {
                 Text(line)
                     .font(.subheadline)

@@ -63,6 +63,7 @@ struct ReaderSettingsForm: View {
             } footer: {
                 if reduceMotion {
                     Text("Reduce Motion is on, so pages change at once in every style.")
+                        .foregroundStyle(DSColor.muted)
                 }
             }
             Section {
@@ -77,6 +78,7 @@ struct ReaderSettingsForm: View {
                     .accessibilityIdentifier("reader.settings.keepScreenOn")
             } footer: {
                 Text("The room is the light around the page. The screen stays on only while a comic is open.")
+                    .foregroundStyle(DSColor.muted)
             }
             Section {
                 Picker("Read to me speed", selection: shownSpeed) {
@@ -97,6 +99,7 @@ struct ReaderSettingsForm: View {
             } footer: {
                 Text(reduceMotion ? "Reduce Motion is on, so the page stays still while it is read to you."
                      : "The page moves to each panel as it is read to you.")
+                    .foregroundStyle(DSColor.muted)
             }
         }
         .dsHaptic(.filterChosen, trigger: pageTurn + room.rawValue + String(speed))

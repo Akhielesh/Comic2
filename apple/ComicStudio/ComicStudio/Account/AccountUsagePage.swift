@@ -103,20 +103,18 @@ struct AccountUsagePage: View {
         Text(text)
             .foregroundStyle(color)
             .fixedSize(horizontal: false, vertical: true)
-            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var failure: some View {
         Section {
-            VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: 12) {
                 Text(problem)
                     .foregroundStyle(DSColor.ink)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("usage.problem")
                 Button("Try again") { Task { await read(.asked) } }
-                    .buttonStyle(.bordered)
-                    .tint(DSColor.ink)
-                    .controlSize(.large)
+                    .buttonStyle(OutlineButtonStyle())
                     .disabled(store.isReading)
                     .accessibilityIdentifier("usage.retry")
             }
@@ -231,10 +229,7 @@ private struct UsageOnTheWebButton: View {
                 presentations.present(WorkspaceLayer(origin: .myComics))
             }
         } label: {
-            Text(title)
-                .foregroundStyle(DSColor.ink)
-                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                .contentShape(Rectangle())
+            AccountRowLabel(title: title, opensOutside: true)
         }
         .accessibilityHint("Opens Settings in the studio.")
         .accessibilityInputLabels([title, "Usage"])

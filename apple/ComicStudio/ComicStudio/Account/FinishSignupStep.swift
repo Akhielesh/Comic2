@@ -118,9 +118,7 @@ struct FinishSignupStep: View {
                     model.profile.birthday = draftBirthday
                     picksBirthday = false
                 }
-                .buttonStyle(.bordered)
-                .tint(DSColor.ink)
-                .controlSize(.large)
+                .buttonStyle(OutlineButtonStyle(fillsWidth: true))
                 .accessibilityIdentifier("signup.birthday.use")
             }
             Text("We use this to set up the right studio for your age.")

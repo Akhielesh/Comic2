@@ -76,7 +76,7 @@ private struct SecurityForm: View {
 
     private var password: some View {
         Section {
-            heading("Change password").listRowSeparator(.hidden)
+            heading("Password").listRowSeparator(.hidden)
             if let email = person.email { account(email).listRowSeparator(.hidden) }
             AccountFieldBox(title: "New password", field: .password, note: Self.passwordNote,
                             problem: model.problem(on: .password), focus: $focus) {
@@ -112,7 +112,7 @@ private struct SecurityForm: View {
     /// off. So the words that are seen and read out wrap, and the field behind them is clear and only for the system.
     private func account(_ email: String) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text("Account")
+            Text("Email")
                 .font(.subheadline.weight(.medium))
                 .foregroundStyle(DSColor.ink)
             Text(verbatim: email)
@@ -122,7 +122,7 @@ private struct SecurityForm: View {
                 // The field behind gets the row's whole width: in one just as wide as its words they count as cut off.
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(alignment: .topLeading) {
-                    TextField("Account", text: .constant(email))
+                    TextField("Email", text: .constant(email))
                         .textContentType(.username)
                         .foregroundStyle(Color.clear)
                         .allowsHitTesting(false)
@@ -130,7 +130,7 @@ private struct SecurityForm: View {
                 }
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Account")
+        .accessibilityLabel("Email")
         .accessibilityValue(Text(verbatim: email))
         .accessibilityAddTraits(.isStaticText)
         .accessibilityIdentifier("security.account")
@@ -149,8 +149,10 @@ private struct SecurityForm: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("security.changed")
             }
-            SignInPrimaryButton(title: "Update password", isWorking: model.isChanging) { model.changePassword() }
-                .disabled(model.isChanging || network.isOffline)
+            // Off until there is something to send. Return in the second field still says what is missing.
+            SignInPrimaryButton(title: "Change password", isWorking: model.isChanging) { model.changePassword() }
+                .disabled(!model.isFilledIn || model.isChanging || network.isOffline)
+                .accessibilityHint(model.isFilledIn ? "" : "Fill in both fields first.")
                 .accessibilityIdentifier("security.update")
         }
         .padding(.vertical, 4)
@@ -161,14 +163,9 @@ private struct SecurityForm: View {
     private var twoStep: some View {
         let isOn = !person.factors.isEmpty
         return Section {
-            LabeledContent {
-                Text(isOn ? "On" : "Off").foregroundStyle(DSColor.muted)
-            } label: {
-                Text("Two-step sign-in").foregroundStyle(DSColor.ink)
-            }
-            .frame(minHeight: 44)
-            .accessibilityElement(children: .combine)
-            .accessibilityIdentifier("security.twoStep")
+            AccountRowLabel(title: "Two-step sign-in", value: isOn ? "On" : "Off")
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("security.twoStep")
         } footer: {
             if isOn {
                 Text("Signing in with your password also asks for a code from your authenticator app.")
@@ -182,10 +179,7 @@ private struct SecurityForm: View {
     private var others: some View {
         Section {
             Button { asksToSignOut = true } label: {
-                Text("Sign out other devices")
-                    .foregroundStyle(DSColor.ink)
-                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                    .contentShape(Rectangle())
+                AccountRowLabel(title: "Sign out other devices")
             }
             .disabled(model.isSigningOut)
             .accessibilityValue(model.isSigningOut ? "Working" : "")
@@ -225,7 +219,7 @@ private struct SecurityForm: View {
                         : "Loading devices…")
                     .foregroundStyle(DSColor.muted)
                     .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                     .accessibilityIdentifier("security.devices.loading")
             }
         } footer: {
@@ -246,21 +240,19 @@ private struct SecurityForm: View {
             }
         }
         .fixedSize(horizontal: false, vertical: true)
-        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier(id)
     }
 
     private var failure: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("Could not load devices.")
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Couldn’t load your devices.")
                 .foregroundStyle(DSColor.ink)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("security.devices.failed")
             Button("Try again") { Task { await model.refresh() } }
-                .buttonStyle(.bordered)
-                .tint(DSColor.ink)
-                .controlSize(.large)
+                .buttonStyle(OutlineButtonStyle())
                 .accessibilityIdentifier("security.devices.retry")
         }
         .padding(.vertical, 4)
