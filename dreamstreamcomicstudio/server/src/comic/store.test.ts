@@ -40,6 +40,8 @@ const makeDb = () => {
   const tables: Record<string, Row[]> = { projects: [], comic_docs: [], comic_publications: [] };
   const failures: { table: string; op: string; error: PgErr }[] = [];
   const calls: { table: string; op: string; payload?: unknown }[] = [];
+  /** The columns each read asked for. */
+  const columns: string[] = [];
 
   class Query {
     private op: 'select' | 'insert' | 'update' | 'delete' = 'select';
@@ -48,8 +50,9 @@ const makeDb = () => {
     private single = false;
     private returning = false;
     constructor(private table: string) {}
-    select() {
+    select(wanted = '*') {
       if (this.op !== 'select') this.returning = true;
+      else columns.push(wanted);
       return this;
     }
     insert(row: Row) {
@@ -134,6 +137,7 @@ const makeDb = () => {
     client,
     tables,
     calls,
+    columns,
     failNext: (table: string, op: string, error: PgErr) => failures.push({ table, op, error })
   };
 };
@@ -443,6 +447,42 @@ describe('createSupabaseDocStore', () => {
     expect(row.updated_at).toBe('2026-01-02T03:04:05.000Z');
     await open(later);
     expect(docWrites()).toBe(1);
+  });
+
+  it('a read that must write nothing gets the same comic and starts no fill', async () => {
+    const { db, store } = setup();
+    await store.create({ projectId: PID, userId: USER, doc: docWith({ rev: 4 }) });
+    const row = db.tables.comic_docs[0];
+    row.doc.workspaceActivity = { v: 1, attention: null, working: false, finished: [] };
+    const stored = JSON.stringify(row);
+    const before = db.calls.length;
+    const doc = await store.load(PID, USER, { fillListing: false });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(db.calls.slice(before)).toEqual([{ table: 'comic_docs', op: 'select', payload: undefined }]);
+    expect(JSON.stringify(row)).toBe(stored);
+    // An ordinary open still fills it, and reads the same comic.
+    expect(await store.load(PID, USER, {})).toEqual(doc);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(row.doc.workspaceActivity.stage).toMatchObject({ v: 1 });
+  });
+
+  it('exists answers for the owner alone, reads no comic, and never calls a store failure a missing comic', async () => {
+    const { db, store } = setup();
+    await store.create({ projectId: PID, userId: USER, doc: docWith() });
+    const before = db.calls.length;
+    expect(await store.exists!(PID, USER)).toBe(true);
+    expect(await store.exists!(PID, OTHER)).toBe(false);
+    expect(await store.exists!('77777777-7777-4777-8777-777777777777', USER)).toBe(false);
+    expect(await store.exists!('', USER)).toBe(false);
+    expect(await store.exists!(PID, '')).toBe(false);
+    expect(db.calls.slice(before).every((c) => c.table === 'comic_docs' && c.op === 'select')).toBe(true);
+    expect(db.columns.slice(-3)).toEqual(['project_id', 'project_id', 'project_id']);
+    db.failNext('comic_docs', 'select', { code: '22P02', message: 'invalid input syntax for type uuid' });
+    expect(await store.exists!('not-a-uuid', USER)).toBe(false);
+    db.failNext('comic_docs', 'select', { code: '57P01', message: 'terminating connection' });
+    await expect(store.exists!(PID, USER)).rejects.toMatchObject({ code: 'INTERNAL', status: 503 });
+    db.tables.comic_docs.length = 0;
+    expect(await store.exists!(PID, USER)).toBe(false);
   });
 
   it('the fill never touches a newer save, and a failed fill is only logged', async () => {
@@ -839,6 +879,8 @@ describe('createMemoryDocStore', () => {
     expect(store.saveCount).toBe(0);
     // A question that is over by now, still in the saved summary: put right the same way.
     (row.doc as Record<string, any>).workspaceActivity.attention = 'question';
+    await store.load(PID, USER, { fillListing: false }); // a read that must write nothing leaves it
+    expect((row.doc as Record<string, any>).workspaceActivity.attention).toBe('question');
     await store.load(PID, USER);
     expect((row.doc as Record<string, any>).workspaceActivity.attention).toBeNull();
     expect(store.saveCount).toBe(0);
@@ -853,6 +895,7 @@ describe('createMemoryDocStore', () => {
     loaded!.brief.title = 'mutated';
     expect((await store.load(PID, USER))?.brief.title).toBe('Spice Market'); // copies, not references
     expect(await store.load(PID, OTHER)).toBeNull();
+    expect([await store.exists!(PID, USER), await store.exists!(PID, OTHER), await store.exists!('missing', USER)]).toEqual([true, false, false]);
 
     await store.save({ projectId: PID, userId: USER, doc: docWith({ rev: 5, brief: { title: 'Five', notes: [] } }), summary: { title: 'Five' } });
     await store.save({ projectId: PID, userId: USER, doc: docWith({ rev: 4 }), summary: { title: 'Four' } });
@@ -876,6 +919,7 @@ describe('createMemoryDocStore', () => {
     expect(await store.loadLegacyState('legacy-1', USER)).toEqual({ name: 'Old comic', state: { script: 'x' } });
     expect(await store.loadLegacyState('legacy-1', OTHER)).toBeNull();
     expect(await store.load('legacy-1', USER)).toBeNull();
+    expect(await store.exists!('legacy-1', USER)).toBe(false); // not opened in the new studio yet: no comic to read
   });
 });
 

@@ -238,6 +238,13 @@ and `server/src/comic/publication/publication.test.ts` (English edition names).
   owner's next press, in the same tab, and a failing backend is never asked per press. A failing image asks nothing
   until a reload lands (each would reload the whole comic).
 
+- **The owner's reading** (`GET /api/comic/projects/:id/reading`, `server/src/routes/comicReading.ts`) is for the native
+  reader of the iOS app: the owner's own comic in the public snapshot's shape, every edition, with links that last
+  minutes. The web's readers do not use it, and it changes nothing here. It is held to this reader:
+  `reader/ownReading.test.ts` compares the pages, their order and Meet the cast, and says when that answer cannot carry
+  what this reader shows (`webOnly`: **Their page**, a page composed without a drawing). The contract is
+  [docs/ios/README.md § 2.1](../ios/README.md#21-the-owners-reading-ios-3).
+
 Proof: `reader/publicComicRoute.test.ts`, `PublicComicReader.test.tsx` ("legacy links, owner preview renewal"),
 `ComicReader.back.test.tsx` ("a legacy link moving to /c/<slug>"), `usePrivateUrlRenewal.test.tsx`.
 
