@@ -92,6 +92,107 @@ final class PublishedComicTests: XCTestCase {
         XCTAssertEqual(pages[1].imageURL?.host, "bdjfmxfmhqhzvgrhbbzm.supabase.co")
     }
 
+    // MARK: Smaller copies
+
+    private let storage = "https://bdjfmxfmhqhzvgrhbbzm.supabase.co/storage/v1/object/public/comic-assets/"
+    private let copiesKey = "pub/KKKKKKKKKKKKKKKKKKKKKK/"
+
+    /// The older document with other copies on its first page, and other addresses for them.
+    private func firstPage(copies: Any?,
+                           urls change: @escaping (inout [String: String]) -> Void = { _ in }) throws -> PublishedBookPage {
+        let data = try bookFixture("legacy-book") { root in
+            var doc = root["doc"] as! [String: Any], pages = doc["pages"] as! [[String: Any]]
+            var render = pages[0]["render"] as! [String: Any], asset = render["asset"] as! [String: Any]
+            asset["variants"] = copies
+            render["asset"] = asset
+            pages[0]["render"] = render
+            doc["pages"] = pages
+            root["doc"] = doc
+            var urls = root["urls"] as! [String: String]
+            change(&urls)
+            root["urls"] = urls
+        }
+        let book = try PublishedBook(data: data, for: XCTUnwrap(PublishedComicLink(canonical)))
+        return try XCTUnwrap(book.pages(in: "en").first { $0.id == "pg_1" })
+    }
+
+    private func copy(_ name: String, _ width: Any) -> [String: Any] { ["path": copiesKey + name, "w": width, "h": 720] }
+
+    func testAPageKnowsItsSmallerCopies() throws {
+        let book = try PublishedBook(data: bookFixture("legacy-book"), for: XCTUnwrap(PublishedComicLink(canonical)))
+        let pages = book.pages(in: "en")
+        XCTAssertEqual(pages.map { $0.smallImageURL?.absoluteString }, ["cover-e9b87b39ee7a", "page-d6a2f7ec9763", "page-b97a255be673"]
+            .map { storage + copiesKey + $0 + "-w480.webp" })
+        XCTAssertEqual(pages[1].mediumImageURL?.absoluteString, storage + copiesKey + "page-d6a2f7ec9763-w1080.webp")
+        XCTAssertEqual(pages[1].imageURL?.absoluteString, storage + copiesKey + "page-d6a2f7ec9763.webp")
+        // A comic that is kept has the pages' own files only.
+        XCTAssertEqual(book.pictures, pages.compactMap(\.imageURL))
+        XCTAssertFalse(book.pictures.contains { $0.absoluteString.contains("-w") })
+    }
+
+    func testTheNarrowestCopyThatIsWideEnoughIsTaken() throws {
+        let names = ["page-1-w240.webp", "page-1-w480.webp", "page-1-w720.webp", "page-1-w1080.webp", "page-1-w1600.webp"]
+        let widths = [240, 480, 720, 1_080, 1_600]
+        let copies = Array(zip(names, widths).map { copy($0, $1) }.reversed())
+        let page = try firstPage(copies: copies) { urls in
+            for name in names { urls[self.copiesKey + name] = self.storage + self.copiesKey + name }
+        }
+        XCTAssertEqual(page.smallImageURL?.lastPathComponent, "page-1-w480.webp")
+        XCTAssertEqual(page.mediumImageURL?.lastPathComponent, "page-1-w1080.webp")
+        let onlySmall = try firstPage(copies: [copy("page-d6a2f7ec9763-w480.webp", 480)])
+        XCTAssertNotNil(onlySmall.smallImageURL)
+        XCTAssertNil(onlySmall.mediumImageURL)
+    }
+
+    /// A copy only saves data, so with a wrong one the page has its full file, and the comic opens as it did before.
+    func testAPageWithoutAUsableCopyHasItsFullFile() throws {
+        let known = copy("page-d6a2f7ec9763-w480.webp", 480)
+        let path = copiesKey + "page-d6a2f7ec9763-w480.webp"
+        let foreign = "pub/LLLLLLLLLLLLLLLLLLLLLL/page-d6a2f7ec9763-w480.webp"
+        let cases: [(String, Any?, (inout [String: String]) -> Void)] = [
+            ("an older document", nil, { _ in }),
+            ("no copies", [Any](), { _ in }),
+            ("copies that are no list", "none", { _ in }),
+            ("a copy without a width", [["path": path]], { _ in }),
+            ("an address that is missing", [known], { $0[path] = nil }),
+            ("another address", [known], { $0[path] = "https://evil.test/" + path }),
+            ("another publication's", [["path": foreign, "w": 480]], { $0[foreign] = self.storage + foreign }),
+            ("a name no picture has", [copy("page-1-w480.svg", 480)],
+             { $0[self.copiesKey + "page-1-w480.svg"] = self.storage + self.copiesKey + "page-1-w480.svg" }),
+            ("a way out of the folder", [copy("../page-w480.webp", 480)],
+             { $0[self.copiesKey + "../page-w480.webp"] = self.storage + self.copiesKey + "../page-w480.webp" }),
+            ("a copy too small to use", [copy("page-d6a2f7ec9763-w480.webp", 399)], { _ in })
+        ]
+        for (name, copies, urls) in cases {
+            let page = try firstPage(copies: copies, urls: urls)
+            XCTAssertNil(page.smallImageURL, name)
+            XCTAssertNil(page.mediumImageURL, name)
+            XCTAssertEqual(page.imageURL?.lastPathComponent, "page-d6a2f7ec9763.webp", name)
+        }
+        // One that cannot be read does not take the others with it.
+        let mixed = try firstPage(copies: [["path": 7], known, "x"] as [Any])
+        XCTAssertEqual(mixed.smallImageURL?.lastPathComponent, "page-d6a2f7ec9763-w480.webp")
+    }
+
+    func testAWithheldPageHasNoCopiesEither() throws {
+        let data = try bookFixture("legacy-book") { root in
+            var doc = root["doc"] as! [String: Any], pages = doc["pages"] as! [[String: Any]]
+            var render = pages[0]["render"] as! [String: Any]
+            render["withheld"] = "safety"
+            pages[0]["render"] = render
+            doc["pages"] = pages
+            root["doc"] = doc
+        }
+        let link = try XCTUnwrap(PublishedComicLink(canonical))
+        let page = try XCTUnwrap(PublishedBook(data: data, for: link).pages(in: "en").first { $0.id == "pg_1" })
+        XCTAssertTrue(page.isWithheld)
+        XCTAssertNil(page.imageURL)
+        XCTAssertNil(page.smallImageURL)
+        XCTAssertNil(page.mediumImageURL)
+        let kept = try XCTUnwrap(PublishedCopy.withoutWithheldPages(data))
+        XCTAssertFalse(String(decoding: kept, as: UTF8.self).contains("page-d6a2f7ec9763"), "None of its addresses is kept.")
+    }
+
     func testEditionFallbackAndVisualPanelOrder() throws {
         let link = try XCTUnwrap(PublishedComicLink(canonical + "?lang=hi-IN&p=2"))
         let book = try PublishedBook(data: bookFixture("bilingual-book"), for: link)

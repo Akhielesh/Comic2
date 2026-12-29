@@ -358,6 +358,9 @@ struct PublishedBookPage: Identifiable, Equatable, Sendable {
     let storyPlate: PublishedStoryPlate?
     /// The letters that lie over the art, which the app draws itself; nil where the art has all there is.
     var letters: LetterSource?
+    /// The picture's smaller copies, for a first look and for few bytes; nil where the publication has none.
+    var smallImageURL: URL?
+    var mediumImageURL: URL?
 }
 
 /// The public reader consumes only the frozen response, without any account credentials or project ID.
@@ -365,7 +368,7 @@ struct PublishedBook: Sendable {
     private var link: PublishedComicLink
     private let publication: Publication
     private let doc: Snapshot
-    private let artwork: [String: URL]
+    private let artwork: [String: Artwork]
     private let recordings: [String: [String: URL]]
     /// The answer as it came, for a comic with letters over its art.
     private let letterBook: LetterBook?
@@ -423,7 +426,7 @@ struct PublishedBook: Sendable {
         // Never accept a direct URL in a document, foreign object origin, or arbitrary path from the map.
         let renders = [doc.cover?.render].compactMap { $0 } + doc.pages.compactMap(\.render)
         var key: Substring?
-        var resolved: [String: URL] = [:]
+        var resolved: [String: Artwork] = [:]
         for render in renders where render.withheld != "safety" {
             guard let path = render.asset?.path, !path.isEmpty else { continue }
             guard let value = payload.urls[path], value == PublicAsset.storage + path,
@@ -431,7 +434,7 @@ struct PublishedBook: Sendable {
             let candidate = path.split(separator: "/")[1]
             guard key == nil || key == candidate else { throw PublishedComicError.unavailable }
             key = candidate
-            resolved[path] = url
+            resolved[path] = Artwork(url: url, copies: render.asset?.copies ?? [], urls: payload.urls, key: candidate)
         }
         artwork = resolved
         let coverHasLetters = doc.cover?.hasLetters == true
@@ -489,13 +492,15 @@ struct PublishedBook: Sendable {
             let narration = cover.narration(brief: doc.brief, edition: edition, source: sourceLanguage, language: language,
                                             clips: clips)
             output.append(PublishedBookPage(id: "cover", number: 0,
-                                            imageURL: image(for: render), transcriptRuns: runs,
+                                            imageURL: image(for: render)?.url, transcriptRuns: runs,
                                             script: Snapshot.Cover.script(title: coverLines[0], tagline: coverLines[1],
                                                                           picture: coverLines[2], narration: narration),
                                             narrationLines: narration, panels: [],
                                             isWithheld: render.withheld == "safety",
                                             needsWebRenderer: hasCastPlate, storyPlate: nil,
-                                            letters: cover.hasLetters && !hasCastPlate ? letters(of: LetterSource.cover) : nil))
+                                            letters: cover.hasLetters && !hasCastPlate ? letters(of: LetterSource.cover) : nil,
+                                            smallImageURL: image(for: render)?.small,
+                                            mediumImageURL: image(for: render)?.medium))
         }
         let names = (doc.cast ?? []).reduce(into: [String: String]()) { $0[$1.id] = $1.name }
         var chapter = ""
@@ -525,7 +530,8 @@ struct PublishedBook: Sendable {
             let isTooMuch = plate == nil && !letteringInArt && !LetterSource.isLettered(words)
             let needsWeb = needsComposition || (plate == nil && hasDesign) || isTooMuch
             let hasLetters = !needsWeb && plate == nil && !letteringInArt && !lines.isEmpty
-            output.append(PublishedBookPage(id: page.id, number: page.n, imageURL: image(for: page.render),
+            let picture = image(for: page.render)
+            output.append(PublishedBookPage(id: page.id, number: page.n, imageURL: picture?.url,
                                             transcriptRuns: page.transcript(edition: edition, names: names, rtl: isRightToLeft,
                                                                             source: sourceLanguage, language: language),
                                             script: page.script(edition: edition, names: names, rtl: isRightToLeft,
@@ -534,19 +540,21 @@ struct PublishedBook: Sendable {
                                                                           source: sourceLanguage, language: language, clips: clips),
                                             panels: page.places(rtl: isRightToLeft),
                                             isWithheld: page.render?.withheld == "safety", needsWebRenderer: needsWeb, storyPlate: plate,
-                                            letters: hasLetters ? letters(of: page.id) : nil))
+                                            letters: hasLetters ? letters(of: page.id) : nil,
+                                            smallImageURL: picture?.small, mediumImageURL: picture?.medium))
         }
         return output
     }
 
-    private func image(for render: Snapshot.Render?) -> URL? {
+    private func image(for render: Snapshot.Render?) -> Artwork? {
         guard render?.withheld != "safety", let path = render?.asset?.path else { return nil }
         return artwork[path]
     }
 
-    /// Every picture the book shows, the cover first and the pages in reading order.
+    /// Every picture the book shows, the cover first and the pages in reading order. A kept comic has these files, never
+    /// their smaller copies.
     var pictures: [URL] {
-        ([doc.cover?.render] + doc.pages.sorted { $0.n < $1.n }.map(\.render)).compactMap { image(for: $0) }
+        ([doc.cover?.render] + doc.pages.sorted { $0.n < $1.n }.map(\.render)).compactMap { image(for: $0)?.url }
     }
 
     /// Every recorded line, in every edition.
@@ -575,13 +583,55 @@ struct PublishedBook: Sendable {
     }
 }
 
+/// A picture's file and its smaller copies.
+private struct Artwork: Sendable {
+    let url: URL
+    let small: URL?
+    let medium: URL?
+
+    /// A copy is used only where the answer names its public address and it belongs to the page's own publication. With
+    /// any other the page has its full file, as a comic published before there were copies.
+    init(url: URL, copies: [Snapshot.Asset.Copy], urls: [String: String], key: Substring) {
+        let usable = copies.compactMap { copy -> (width: Double, url: URL)? in
+            guard copy.path.hasPrefix("pub/\(key)/"), let value = urls[copy.path],
+                  value == PublicAsset.storage + copy.path, let address = URL(string: value),
+                  PublicAsset.artwork.accepts(address) else { return nil }
+            return (copy.w, address)
+        }
+        func narrowest(from width: Double) -> URL? {
+            usable.filter { $0.width >= width }.min { $0.width < $1.width }?.url
+        }
+        self.url = url
+        small = narrowest(from: 400)
+        medium = narrowest(from: 1_000)
+    }
+}
+
 private struct Snapshot: Decodable, Sendable {
     struct Format: Decodable { let language, readingDirection, lettering, kind: String? }
     struct Book: Decodable { let castPage, firstPageRight: Bool? }
     struct Reader: Decodable { let turn: String?; let turnChosen: Bool? }
     struct Brief: Decodable { let title, logline: String? }
     struct Character: Decodable { let id, name: String; let sheet: Render? }
-    struct Asset: Decodable { let path: String }
+    struct Asset: Decodable {
+        /// A smaller copy of the picture, by its width.
+        struct Copy: Decodable { let path: String; let w: Double }
+        let path: String
+        let copies: [Copy]
+        private enum CodingKeys: String, CodingKey { case path, variants }
+
+        // Copies only save data: the page is there without one that cannot be read.
+        init(from decoder: Decoder) throws {
+            let fields = try decoder.container(keyedBy: CodingKeys.self)
+            path = try fields.decode(String.self, forKey: .path)
+            let variants = try? fields.decode([Candidate<Copy>].self, forKey: .variants)
+            copies = (variants ?? []).compactMap(\.value)
+        }
+    }
+    struct Candidate<T: Decodable>: Decodable {
+        let value: T?
+        init(from decoder: Decoder) { value = try? T(from: decoder) }
+    }
     struct Box: Decodable {
         let x, y, w, h: Double
         var place: NarrationPlace? { NarrationPlace(x: x, y: y, width: w, height: h) }
@@ -637,10 +687,6 @@ private struct Snapshot: Decodable, Sendable {
 
     struct CastAudio: Decodable {
         private struct Clip: Decodable { let path: String; let ms: Double }
-        private struct Candidate<T: Decodable>: Decodable {
-            let value: T?
-            init(from decoder: Decoder) { value = try? T(from: decoder) }
-        }
         private enum CodingKeys: String, CodingKey { case editions }
         private let editions: [String: [String: Clip]]
 
