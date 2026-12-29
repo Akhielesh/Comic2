@@ -15,6 +15,7 @@ struct AccountLayer: Presentable {
 /// a native screen opens where it lives, in the Studio. Signed out, Sign in is the one filled button.
 struct AccountSheet: View {
     @State private var session = AccountSession.shared
+    @State private var network = NetworkStatus.shared
     @State private var webPage: SafariSheet.Link?
     @State private var asksToSignOut = false
     @State private var isSigningOut = false
@@ -153,8 +154,11 @@ struct AccountSheet: View {
     }
 
     private func webRow(_ title: String, url: URL, id: String) -> some View {
-        row(title, opensOutside: true, id: id) { webPage = SafariSheet.Link(url: url) }
-            .accessibilityHint("Opens a web page.")
+        row(title, note: network.isOffline ? "Needs a connection" : nil, opensOutside: true, id: id) {
+            webPage = SafariSheet.Link(url: url)
+        }
+        .disabled(network.isOffline)
+        .accessibilityHint(network.isOffline ? "" : "Opens a web page.")
     }
 
     /// Last, and apart from everything else.
@@ -212,9 +216,9 @@ struct AccountSheet: View {
         UIPasteboard.general.string = Self.version.line
     }
 
-    private func row(_ title: String, opensOutside: Bool = false, id: String,
+    private func row(_ title: String, note: String? = nil, opensOutside: Bool = false, id: String,
                      action: @escaping () -> Void) -> some View {
-        Button(action: action) { AccountRowLabel(title: title, opensOutside: opensOutside) }
+        Button(action: action) { AccountRowLabel(title: title, note: note, opensOutside: opensOutside) }
             .accessibilityIdentifier(id)
     }
 

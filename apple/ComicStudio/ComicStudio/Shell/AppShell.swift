@@ -172,6 +172,8 @@ struct AppShell: View {
             paths[section] = NavigationPath()
         case .scrollToTop(let section):
             scrollToTopRequests[section, default: 0] += 1
+            // As in the system's own apps, the second tap on Search is ready to type.
+            if section == .search { searchFocusRequested = true }
         }
     }
 

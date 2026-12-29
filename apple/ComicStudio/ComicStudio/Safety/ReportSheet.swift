@@ -118,6 +118,7 @@ struct ReportSheet: View {
             .onChange(of: noteHeight) { old, new in
                 if new > old { showNote(proxy) }
             }
+            .dsHaptic(.failureShown, trigger: model.failures)
             .onChange(of: model.failures) { _, _ in tellProblem(proxy) }
             .onChange(of: waitsForPerson) { _, waits in
                 if waits { withAnimation(reduceMotion ? nil : .default) { proxy.scrollTo(Place.check, anchor: .bottom) } }

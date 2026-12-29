@@ -16,6 +16,17 @@ extension View {
         }
     }
 
+    /// Moves the keyboard to the search field, also while the search is on already (`searchFocused`, iOS 18). On iOS 17
+    /// only `searchable(isPresented:)` can, as it turns on.
+    @ViewBuilder
+    func dsSearchFocused(_ focus: FocusState<Bool>.Binding) -> some View {
+        if #available(iOS 18.0, macCatalyst 18.0, *) {
+            searchFocused(focus)
+        } else {
+            self
+        }
+    }
+
     /// Marks the view a zoom starts from, such as a cover (`matchedTransitionSource`, iOS 18; nothing on iOS 17).
     @ViewBuilder
     func dsZoomSource(id: some Hashable, in namespace: Namespace.ID) -> some View {
