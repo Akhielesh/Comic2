@@ -1785,7 +1785,7 @@ export const StudioComposer: React.FC<StudioComposerProps> = ({ studio, apiRef, 
       {doc && <DraftingSheet studio={studio} open={draftingOpen} onClose={() => setDraftingOpen(false)} anchorRef={plusRef} clearOfRef={composerBoxRef} placement="above" presentation={inSheet ? 'bottom' : 'auto'} readComposerDraft={() => textareaRef.current?.value ?? ''} />}
 
       {doc && styleSamplesOn(studio.caps) && (
-        <SourceSheet open={sourceOpen} onClose={() => setSourceOpen(false)} studio={studio} anchorRef={plusRef} onPickFiles={() => pickPhotos('library')} />
+        <SourceSheet open={sourceOpen} onClose={() => setSourceOpen(false)} studio={studio} anchorRef={plusRef} clearOfRef={composerBoxRef} onPickFiles={() => pickPhotos('library')} />
       )}
 
       {fromChatOpen && (
