@@ -67,7 +67,7 @@ test.describe('composer above the on-screen keyboard', () => {
     if (rects.lastBottom !== null && rects.dockTop !== null) expect.soft(rects.lastBottom, 'last message ends above the composer').toBeLessThanOrEqual(rects.dockTop + 1);
 
     // A composer sheet opens ABOVE the keyboard.
-    const opener = page.getByRole('button', { name: /comic options|add images or a script/i }).first();
+    const opener = page.getByRole('button', { name: /^add images/i }).first();
     const canOpen = await opener.isVisible().catch(() => false);
     expect.soft(canOpen, 'a composer sheet opener is visible with the keyboard up').toBe(true);
     if (canOpen) {
