@@ -34,7 +34,7 @@ aside.comic-workspace-sidebar, .comic-workspace-rail { margin-left:var(--sa-left
   .comic-workspace-header .comic-workspace-header-brand { margin-inline: 0; }
   .comic-workspace-header-brand + .comic-workspace-title { padding-inline-start: 4px; font-size: var(--ds-text-sm); }
 }
-.comic-workspace-icon:hover { background:var(--ds-hover); }
+.comic-workspace-icon:hover { background:var(--ds-active); }
 /* FOCUS_RING: a 2 px outline in --ds-focus, 2 px off the control (3 px under "increase contrast"). */
 .comic-creation-workspace button:focus-visible, .comic-workspace-drawer button:focus-visible { outline:2px solid var(--ds-focus); outline-offset:2px; }
 @media (prefers-contrast: more) { .comic-creation-workspace button:focus-visible, .comic-workspace-drawer button:focus-visible { outline-width:3px; } }

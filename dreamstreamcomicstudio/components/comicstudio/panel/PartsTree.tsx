@@ -189,10 +189,10 @@ export function PartsTree({ doc, tabs, tab, focusedPageId, part, samplesOn, onOp
             onClick={() => activate(row)}
             className={cn(
               PANEL_ROW,
-              !top && PANEL_ROW_SHORT,
+              PANEL_ROW_SHORT,
               INDENT[Math.min(row.level, INDENT.length) - 1],
               'cursor-pointer select-none',
-              selected ? PANEL_ROW_CURRENT : onPath ? 'font-semibold text-[var(--ds-ink)] hover:bg-[var(--ds-hover)]' : PANEL_ROW_IDLE
+              selected ? PANEL_ROW_CURRENT : onPath ? 'font-semibold text-[var(--ds-ink)] hover:bg-[var(--ds-active)]' : PANEL_ROW_IDLE
             )}
           >
             {top && (

@@ -95,11 +95,8 @@ describe('Your comics: opening, clearing', () => {
     render(mount('owner'));
     expect(await link('Night ferry · Drawing · 6 of 12 pages drawn')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Old comic · Last reported in progress' })).toBeInTheDocument();
-    // The five stage marks are drawn for the comic whose stage reads, in ink, and hidden from screen readers.
-    const marks = screen.getByRole('link', { name: /^Night ferry/ }).querySelector('[data-stage-marks]')!;
-    expect(marks.getAttribute('aria-hidden')).toBe('true');
-    expect(Array.from(marks.querySelectorAll('[data-stage-mark]')).map((m) => m.getAttribute('data-stage-mark'))).toEqual(['done', 'done', 'done', 'current', 'upcoming']);
-    expect(screen.getByRole('link', { name: /^Old comic/ }).querySelector('[data-stage-marks]')).toBeNull();
+    // The row says it in the words its width holds, whole; the name (and so a screen reader) has the full line.
+    expect(screen.getByRole('link', { name: /^Night ferry/ })).toHaveTextContent('Night ferry Drawing · 6 of 12');
   });
 });
 
@@ -205,6 +202,14 @@ describe('Your comics: loading', () => {
       expect(shown.trim().split(' ').length).toBeGreaterThan(2);
       expect(wordsOf(row.getAttribute('aria-label'))).toContain(shown);
     }
+  });
+
+  it('every row reads from the start edge, a classic comic’s button as much as a studio comic’s link', async () => {
+    load.mockResolvedValue(result([row('c2', 'Salt Road')]));
+    const classic = { id: 'k1', name: 'Glass Harbour', createdAt: recently(), updatedAt: recently(), state: {} } as unknown as Project;
+    render(<PanelComics accountId="owner" projects={[classic]} onOpenStudio={vi.fn()} onOpenProject={vi.fn()} onAllComics={vi.fn()} />);
+    expect(await link(/^Salt Road/)).toHaveClass('text-start');
+    expect(screen.getByRole('button', { name: /^Glass Harbour · / })).toHaveClass('text-start');
   });
 
   it('without an account it lists the project list alone, and says so when there is nothing yet', () => {

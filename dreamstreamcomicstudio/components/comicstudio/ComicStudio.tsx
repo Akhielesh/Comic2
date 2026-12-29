@@ -1477,8 +1477,8 @@ export const ComicStudioShell: React.FC<
         // The Studio guide opens inside the comic (fn-coach), never leaving it for the landing page's tour.
         onGuide={closing(() => setGuideOpen(true))}
         compact={compact}
-        // The header's breadcrumb is the document's one current page.
-        hereInBreadcrumb
+        // Docked open or as a rail on a wide screen, the header's breadcrumb is the one way back to My comics.
+        backInHeader={!drawer && headerVariantFor(ff) === 'regular'}
         links={links}
         onMyComics={closing(onBack)}
         comic={{ id: doc.id, title: doc.brief.title || '', facts, summary }}
@@ -1488,11 +1488,9 @@ export const ComicStudioShell: React.FC<
               doc={doc}
               caps={studio.caps}
               tab={studio.tab}
-              facts={facts}
               compact={compact}
               onSelect={closing(openArea)}
               onConversation={closing(skipToComposer)}
-              onGo={closing(goToStage)}
               focusedPageId={studio.focusedPageId}
               partStore={partStore}
               onOpenPart={closing(openPart)}
