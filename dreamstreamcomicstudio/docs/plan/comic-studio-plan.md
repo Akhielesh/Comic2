@@ -4,7 +4,7 @@ This is the living plan for Comic Studio's current programme of work. It is upda
 production (`Dreamstrream-v1`), so a new session can pick the work up from here. The repository is public: this page
 holds no keys, no security details and no one's personal data.
 
-Last updated: 2026-12-29, with the fourth wave of the native iPhone and iPad app.
+Last updated: 2026-12-29, with the fifth wave of the native iPhone and iPad app.
 
 ## How work ships
 
@@ -60,8 +60,21 @@ Last updated: 2026-12-29, with the fourth wave of the native iPhone and iPad app
 | #358, #359 | The iPhone bridge's second version, the web side of IOS-2 (below), and the native app's second wave: the shell with Library, My comics and Search, comics kept on the device, the Studio's own web view and the reader split into parts. |
 | #360 | Read to me starts without a stutter: the sound session starts away from the main thread. |
 | #361 | The app's third wave (below), and the way onto a phone: every change to the app goes to TestFlight once Apple's key is set up, and a one-line Mac installer puts the app on an iPhone with a free Apple Account. |
+| #365 | The app's fourth wave (below): reading offline, Report and Hide, the account's pages, and Continue with Google in the copy a Mac installs. |
 
-## In this release (the native iPhone and iPad app, wave 4)
+## In this release (the native iPhone and iPad app, wave 5)
+
+The app meets somebody new, follows the story as it is read aloud, and uses the whole iPad. **A first visit**: Make
+your own comic, a card above the shelves with Get started, for people who have not signed in; it goes for good once
+used or dismissed. A server that is waking up or a connection that drops is asked again quietly before anything is
+said. **Read to me**: the page eases to the panel being read and on to the next, and is whole again before a turn; a
+zoom by hand takes over, Follow the panels switches it off, and Reduce Motion keeps the page still. Two short tips for
+the reader's gestures, each shown once. **Found by the phone**: the Studio Originals, the comics read on the device and
+the person's own comics come up in Spotlight, and Siri and Shortcuts open a comic or read it aloud by its name. **iPad**:
+a comic opens in a window of its own, the sidebar lists the Library's shelves, and every page fits in-between window
+sizes and answers the pointer. A long comic keeps far less in memory. No SQL and no change to the web app or the server.
+
+## Shipped in #365 (the native iPhone and iPad app, wave 4)
 
 Reading goes on without a connection, and each person decides what their Library shows. **Offline**: the comics being
 read keep themselves up to a limit the person sets; Keep offline takes a whole comic after saying its size; Downloads
@@ -111,7 +124,7 @@ given step, and can never send, spend or share. No SQL.
 ## Building now
 
 - **The native iPhone and iPad app, the rest of M1** (simulator only in CI until the Apple developer account is set
-  up): the first run on a real iPhone; Block a creator;
+  up): dictation on the device in the Studio, and scanning the pages of a handmade book with the camera; Block a creator;
   notifications; links that open the app; and the features that need a signed build (Google and Apple sign-in).
 
 Next for the iPhone app's web side, from `docs/ios/EXPERIENCE.md` § 11: My comics cards and the owner's reading list
