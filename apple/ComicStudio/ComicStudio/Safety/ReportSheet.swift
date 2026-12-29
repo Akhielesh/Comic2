@@ -19,13 +19,16 @@ struct ReportSheet: View {
     @State private var model: ReportModel
     @State private var network = NetworkStatus.shared
     @FocusState private var isWriting: Bool
+    /// What the keyboard and the Send bar leave of the form.
+    @State private var space: CGFloat = 0
+    @State private var noteHeight: CGFloat = 0
     @AccessibilityFocusState private var spoken: Place?
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private enum Place: Hashable {
-        case check, problem, thanks
+        case note, check, problem, thanks
     }
 
     init(subject: ReportSubject) {
@@ -82,6 +85,11 @@ struct ReportSheet: View {
                                 .accessibilityIdentifier("report.page")
                         }
                         note
+                            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { noteHeight = $0 }
+                            // The room between the note and the Send bar when the form scrolls to it.
+                            .padding(.bottom, 16)
+                            .id(Place.note)
+                            .padding(.bottom, -16)
                     }
                     .disabled(model.step == .sending)
                     // Offline the check has no page to load, and the line about that says enough.
@@ -100,12 +108,26 @@ struct ReportSheet: View {
                 .frame(maxWidth: .infinity)
             }
             .scrollDismissesKeyboard(.interactively)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height - $0.safeAreaInsets.bottom } action: { space = $0 }
             .safeAreaInset(edge: .bottom, spacing: 0) { sendBar }
+            // The note stays in sight above the Send bar: when writing starts, when the keyboard comes, and as it grows.
+            .onChange(of: isWriting) { _, _ in showNote(proxy) }
+            .onChange(of: space) { old, new in
+                if new < old { showNote(proxy) }
+            }
+            .onChange(of: noteHeight) { old, new in
+                if new > old { showNote(proxy) }
+            }
             .onChange(of: model.failures) { _, _ in tellProblem(proxy) }
             .onChange(of: waitsForPerson) { _, waits in
                 if waits { withAnimation(reduceMotion ? nil : .default) { proxy.scrollTo(Place.check, anchor: .bottom) } }
             }
         }
+    }
+
+    private func showNote(_ proxy: ScrollViewProxy) {
+        guard isWriting else { return }
+        withAnimation(reduceMotion ? nil : .default) { proxy.scrollTo(Place.note, anchor: .bottom) }
     }
 
     /// Send was tapped and the check still needs the person, whose page may be out of sight below the words.

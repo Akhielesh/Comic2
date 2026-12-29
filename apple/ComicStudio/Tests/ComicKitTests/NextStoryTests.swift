@@ -40,4 +40,92 @@ final class NextStoryTests: XCTestCase {
         XCTAssertNil(NextStory.choose(after: "fox", rating: "PG", in: []) { _ in false })
         XCTAssertNil(NextStory.choose(after: "fox", rating: "PG", in: [catalog[0]]) { _ in false })
     }
+
+    // MARK: The next issue
+
+    private let numbers = LibrarySeries(id: LibrarySamples.slug(90), title: "Moon Pirates", isCollection: false,
+                                        issues: [.init(comic: LibrarySamples.slug(4), number: 5),
+                                                 .init(comic: LibrarySamples.slug(1), number: 1),
+                                                 .init(comic: LibrarySamples.slug(2), number: 2),
+                                                 .init(comic: LibrarySamples.slug(3), number: 4)])
+    private let collection = LibrarySeries(id: LibrarySamples.slug(91), title: "Quiet stories", isCollection: true,
+                                           issues: [1, 6, 7, 8].enumerated().map {
+                                               .init(comic: LibrarySamples.slug($1), number: $0 + 1)
+                                           })
+
+    /// The next issue after the comic with `number`, of comics that are all rated PG but for `ratings`.
+    private func sequel(_ number: Int, in sets: [LibrarySeries], rating: String? = "PG", ratings: [Int: String] = [:],
+                        unlisted: Set<Int> = [], hidden: Set<Int> = []) -> NextStoryOffer? {
+        let listed = (1...8).filter { !unlisted.contains($0) }
+            .map { LibrarySamples.comic($0, "Story \($0)", rating: ratings[$0] ?? "PG") }
+        return NextStory.sequel(to: LibrarySamples.slug(number), rating: rating, in: sets,
+                                hidden: Set(hidden.map(LibrarySamples.slug))) { slug in
+            listed.first { $0.id == slug }
+        }
+    }
+
+    func testTheNextIssueIsTheNextHigherNumberThatIsListed() {
+        XCTAssertEqual(sequel(1, in: [numbers])?.issue, 2)
+        XCTAssertEqual(sequel(2, in: [numbers])?.issue, 4, "no issue 3")
+        XCTAssertEqual(sequel(2, in: [numbers], unlisted: [3])?.issue, 5, "issue 4 is not in the Library")
+        XCTAssertNil(sequel(4, in: [numbers]), "the last issue, although it is written first")
+        XCTAssertNil(sequel(6, in: [numbers]), "a comic of no series")
+    }
+
+    func testAHiddenOrTooGrownUpIssueEndsTheSeriesThere() {
+        XCTAssertNil(sequel(1, in: [numbers], hidden: [2]), "issue 4 would tell what happened in issue 2")
+        XCTAssertNil(sequel(1, in: [numbers], ratings: [2: "PG-13"]))
+        XCTAssertEqual(sequel(1, in: [numbers], rating: "PG-13", ratings: [2: "PG-13"])?.issue, 2)
+        XCTAssertNil(sequel(1, in: [numbers], rating: nil), "an unrated card counts as the mildest")
+        XCTAssertEqual(sequel(1, in: [numbers], rating: nil, ratings: [2: "G"])?.issue, 2)
+    }
+
+    func testACollectionGoesOnInItsOrderToAStoryThatSuits() {
+        XCTAssertEqual(sequel(1, in: [collection])?.comic.id, LibrarySamples.slug(6))
+        XCTAssertNil(sequel(1, in: [collection])?.issue, "a collection has no issue numbers")
+        XCTAssertEqual(sequel(1, in: [collection], hidden: [6])?.comic.id, LibrarySamples.slug(7))
+        XCTAssertEqual(sequel(1, in: [collection], ratings: [6: "PG-13"], unlisted: [7])?.comic.id,
+                       LibrarySamples.slug(8))
+        XCTAssertNil(sequel(8, in: [collection]))
+    }
+
+    func testASeriesComesBeforeACollectionAndACollectionAfterItsLastIssue() {
+        XCTAssertEqual(sequel(1, in: [collection, numbers])?.comic.id, LibrarySamples.slug(2))
+        XCTAssertEqual(sequel(1, in: [collection, numbers], unlisted: [2, 3, 4])?.comic.id, LibrarySamples.slug(6))
+    }
+
+    func testTheOfferIsTheNextIssueElseTheNextOnTheShelf() {
+        let originals = [LibrarySamples.comic(20, isOriginal: true), LibrarySamples.comic(21, isOriginal: true)]
+        let members = [1, 2, 3, 6].map { LibrarySamples.comic($0) }
+        func next(_ number: Int, others: [Int] = [], hidden: Set<Int> = [], finished: Set<Int> = []) -> NextStoryOffer? {
+            NextStory.offer(after: LibrarySamples.slug(number), rating: "PG", originals: originals, members: members,
+                            others: others.map { LibrarySamples.comic($0) }, sets: [numbers],
+                            hidden: Set(hidden.map(LibrarySamples.slug))) {
+                finished.map(LibrarySamples.slug).contains($0)
+            }
+        }
+        XCTAssertEqual(next(1)?.issue, 2)
+        XCTAssertEqual(next(1, finished: [2])?.issue, 2, "the next issue, also when it has been read")
+        XCTAssertEqual(next(3)?.comic.id, LibrarySamples.slug(6), "issue 5 is not known here")
+        XCTAssertEqual(next(3, others: [4])?.issue, 5)
+        XCTAssertEqual(next(1, hidden: [2])?.comic.id, LibrarySamples.slug(6), "not issue 4 from the shelf")
+        XCTAssertEqual(next(20)?.comic.id, LibrarySamples.slug(21))
+        XCTAssertNil(next(20)?.issue)
+    }
+
+    func testTheLaterIssuesToAskFor() {
+        XCTAssertEqual(NextStory.later(than: LibrarySamples.slug(1), in: [collection, numbers]),
+                       [2, 3, 4, 6, 7, 8].map(LibrarySamples.slug))
+        XCTAssertEqual(NextStory.later(than: LibrarySamples.slug(1), in: [collection, numbers], limit: 2),
+                       [2, 3].map(LibrarySamples.slug))
+        XCTAssertTrue(NextStory.later(than: LibrarySamples.slug(5), in: [collection, numbers]).isEmpty)
+    }
+
+    func testTheWordsForTheNextStory() {
+        let comic = LibrarySamples.comic(2, "The Second Tide")
+        XCTAssertEqual(NextStoryOffer(comic: comic).label, "Next: The Second Tide")
+        XCTAssertEqual(NextStoryOffer(comic: comic).spokenLabel, "Next: The Second Tide")
+        XCTAssertEqual(NextStoryOffer(comic: comic, issue: 3).label, "Next: Issue 3")
+        XCTAssertEqual(NextStoryOffer(comic: comic, issue: 3).spokenLabel, "Next: Issue 3, The Second Tide")
+    }
 }
