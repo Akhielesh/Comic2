@@ -729,6 +729,8 @@ describe('PagesTab', () => {
     expect(localStorage.getItem(DENSITY_KEY)).toBe('2');
     // Compact cards drop the long script view (the art / sketch stays).
     expect(within(card(2)).queryByText('“You owe me an explanation, Maya.”')).toBeNull();
+    // Small sketches look alike, so a planned page still says what it is about.
+    expect(within(card(2)).getByText('The spice market at dawn, stalls opening under striped awnings.')).toBeInTheDocument();
   });
 
   it('the select box sits over the art corner, beside the art and never inside its tap, on large and compact cards', () => {

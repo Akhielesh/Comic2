@@ -520,8 +520,9 @@ export const PageCard: React.FC<{
         </span>
       </header>
 
-      {sketched && !scriptView && !compact && (page.summary || layoutCaption) && (
-        <div className="mt-1 flex min-w-0 flex-col gap-0.5 px-0.5 text-[12.5px] leading-snug">
+      {/* What the page is about: small sketches look alike, so compact cards say it too. */}
+      {sketched && !scriptView && (page.summary || layoutCaption) && (
+        <div className={cx('mt-1 flex min-w-0 flex-col gap-0.5 px-0.5 leading-snug', compact ? 'text-[12px]' : 'text-[12.5px]')}>
           {page.summary && <p title={page.summary} className={cx('m-0 text-[var(--ds-ink)]', TWO_LINE_TEXT)}>{page.summary}</p>}
           {layoutCaption && <p data-line="layout" title={layoutCaption} className={cx('m-0 text-[11.5px] text-[var(--ds-muted)]', TWO_LINE_TEXT)}>{layoutCaption}</p>}
         </div>
