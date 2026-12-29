@@ -12,7 +12,7 @@
   Phone Number            an optional box on the web sign-up page that Create account opens
   User ID                 the DreamStream account, sent with every signed-in request, and the username
   Device ID               the Studio's list of signed-in devices: a random number, the kind of device, when last used
-  Photos or Videos        pictures the person adds to a comic in the Studio
+  Photos or Videos        pictures the person adds to a comic in the Studio, and a profile photo
   Other User Content      comics, scripts, captions and messages to the Comic Director
   Customer Support        Report this comic, feedback from the Studio and emails to support
   Other Data Types        date of birth, and a person's own AI provider key when they save one in the Studio

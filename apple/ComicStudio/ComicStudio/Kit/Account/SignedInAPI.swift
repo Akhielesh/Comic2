@@ -184,16 +184,21 @@ public struct SignedInAPI: Sendable {
 
     // MARK: Account
 
-    /// The @name, which lives in the public profile.
-    public func username() async throws -> String? {
-        struct Row: Decodable { let username: String? }
+    /// The @name and the photo, which live in the public profile; nil when the person has none yet.
+    public func publicProfile() async throws -> PublicProfile? {
+        struct Row: Decodable {
+            let username: String?
+            let avatar_url: String?
+        }
         let rows: [Row] = try await read { tokens in
             service.restRequest("profiles", query: [
-                URLQueryItem(name: "select", value: "username"),
+                URLQueryItem(name: "select", value: "username,avatar_url"),
                 URLQueryItem(name: "id", value: "eq.\(tokens.user.id)")
             ], access: tokens.access)
         }
-        return AccountUser.filled(rows.first?.username)
+        return rows.first.map {
+            PublicProfile(username: AccountUser.filled($0.username), avatarURL: AvatarAddress.own($0.avatar_url))
+        }
     }
 
     public func deletion() async throws -> AccountDeletion {

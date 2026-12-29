@@ -64,6 +64,7 @@ final class ProfileModel {
         if fields.username == saved.username { fields.username = fresh.username }
         saved = fresh
         await session.take(person)
+        await session.readPublicProfile()
     }
 
     // MARK: Saving

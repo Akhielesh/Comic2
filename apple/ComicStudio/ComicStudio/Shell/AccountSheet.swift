@@ -60,7 +60,7 @@ struct AccountSheet: View {
         .onChange(of: session.phase) { _, _ in asksToSignOut = false }
         .task(id: session.user?.id) {
             guard session.phase == .signedIn else { return }
-            await session.readUsername()
+            await session.readPublicProfile()
             await session.readDeletionOffer()
         }
     }
@@ -73,10 +73,8 @@ struct AccountSheet: View {
                 AccountProfilePage()
             } label: {
                 HStack(spacing: 14) {
-                    if let initials = person.initials {
-                        AccountInitials(text: initials, size: 48)
-                            .accessibilityHidden(true)
-                    }
+                    AvatarPicture(person: person, size: 48)
+                        .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(person.shownName ?? "Signed in")
                             .font(.headline)

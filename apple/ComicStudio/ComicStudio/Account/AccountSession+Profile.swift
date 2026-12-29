@@ -1,4 +1,5 @@
 import Foundation
+import UIKit
 
 /// The person's own facts, for the Profile and Security pages. An answer that comes after they signed out, or after
 /// somebody else signed in, is dropped.
@@ -24,6 +25,7 @@ extension AccountSession {
             let save = try await api.saveProfile(fields, over: saved, for: id)
             guard let person = user, person.id == id else { return nil }
             let now = save.fields
+            profileWasSaved()
             await take(person.with(name: now.name == saved.name ? nil : now.name,
                                    username: now.username == saved.username ? username : now.username))
             return save
@@ -33,5 +35,42 @@ extension AccountSession {
             // Only a cancel comes here, and a save is never cancelled.
         }
         return nil
+    }
+
+    /// A profile photo ready to be sent, and the same picture as it is drawn.
+    struct NewPhoto {
+        let jpeg: Data
+        let image: UIImage
+    }
+
+    /// Makes `photo` the person's own, or takes away the one they have (nil); every screen shows it at once. Throws an
+    /// `AvatarProblem`. False when nobody is left to tell.
+    func savePhoto(_ photo: NewPhoto?) async throws -> Bool {
+        guard phase == .signedIn, let id = user?.id else { return false }
+        do {
+            var url: URL?
+            if let photo {
+                url = try await api.uploadAvatar(photo.jpeg, named: Self.newPhotoName(), for: id)
+            }
+            try await api.saveAvatar(url: url, for: id)
+            guard user?.id == id else { return false }
+            if let photo, let url { AvatarPhotos.shared.keep(photo.image, for: url) }
+            profileWasSaved()
+            await take(photo: url)
+            return true
+        } catch is AccountKeeper.Ending {
+            await sessionMayHaveEnded()
+            return false
+        } catch {
+            guard let problem = try? AvatarProblem(error, isRemoving: photo == nil) else { return false }
+            throw problem
+        }
+    }
+
+    private static func newPhotoName() -> UUID {
+        #if DEBUG && targetEnvironment(simulator)
+        if let name = AccountUITestSeam.photoName { return name }
+        #endif
+        return UUID()
     }
 }

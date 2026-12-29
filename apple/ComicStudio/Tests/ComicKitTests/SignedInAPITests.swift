@@ -133,7 +133,7 @@ final class SignedInAPITests: XCTestCase {
         let transport = KeptRequestsTransport([refresh(.respond(200, json: Fixture.sessionJSON(factors: factor)))])
         let store = MemoryTokenStore(Fixture.tokens(aal: "aal2", endsIn: 10, factors: [.init(id: "factor-2")]))
         let api = Fixture.api(transport, store)
-        let error = await thrown { try await api.username() }
+        let error = await thrown { try await api.publicProfile() }
         XCTAssertEqual(error as? AccountKeeper.Ending, .signedOut)
         let kept = await api.keeper.kept
         XCTAssertEqual(kept?.owesCode, true, "the session is still there, and the code step can finish it")
@@ -159,7 +159,7 @@ final class SignedInAPITests: XCTestCase {
             .init(host: Fixture.service, path: "/rest/v1/profiles",
                   steps: [.respond(200, json: #"[{"username":"mira_draws"}]"#)])
         ])
-        let name = try await Fixture.api(transport, MemoryTokenStore(Fixture.tokens(endsIn: -5))).username()
+        let name = try await Fixture.api(transport, MemoryTokenStore(Fixture.tokens(endsIn: -5))).publicProfile()?.username
         XCTAssertEqual(name, "mira_draws")
         XCTAssertEqual(transport.requests.count, 4)
     }
@@ -170,7 +170,7 @@ final class SignedInAPITests: XCTestCase {
                   steps: [.respond(401, json: "{}"), .respond(200, json: #"[{"username":"mira_draws"}]"#)]),
             refresh(.respond(200, json: Fixture.sessionJSON()))
         ])
-        let name = try await Fixture.api(transport, MemoryTokenStore(Fixture.tokens())).username()
+        let name = try await Fixture.api(transport, MemoryTokenStore(Fixture.tokens())).publicProfile()?.username
         XCTAssertEqual(name, "mira_draws")
         XCTAssertEqual(transport.requests.count, 3)
     }
@@ -181,13 +181,13 @@ final class SignedInAPITests: XCTestCase {
         let gone = #"{"code":403,"error_code":"session_not_found","msg":"Session not found"}"#
         let ended = Fixture.api(KeptRequestsTransport([route, refresh(.respond(403, json: gone))]),
                                 MemoryTokenStore(Fixture.tokens()))
-        let first = await thrown { try await ended.username() }
+        let first = await thrown { try await ended.publicProfile() }
         XCTAssertEqual(first as? AccountKeeper.Ending, .signedOut)
 
         let store = MemoryTokenStore(Fixture.tokens())
         let troubled = Fixture.api(
             KeptRequestsTransport([route, refresh(.respond(200, json: Fixture.sessionJSON()))]), store)
-        let second = await thrown { try await troubled.username() }
+        let second = await thrown { try await troubled.publicProfile() }
         XCTAssertEqual((second as? APIFailure)?.status, 401)
         XCTAssertNotNil(store.load())
     }

@@ -1,8 +1,9 @@
 import SwiftUI
 import UIKit
 
-/// Profile, in Account (EXPERIENCE § 2.6): the name and @name, which can be changed here by the web's rules, and the
-/// email and way in, which are facts. Saving sends those two and nothing else of the profile.
+/// Profile, in Account (EXPERIENCE § 2.6): the photo, the name and the @name, which can be changed here by the web's
+/// rules, and the email and way in, which are facts. The photo is saved as soon as it is chosen; Save sends the name and
+/// the @name and nothing else of the profile.
 struct AccountProfilePage: View {
     var body: some View {
         AccountPersonPage { ProfileForm(person: $0) }
@@ -23,6 +24,11 @@ private struct ProfileForm: View {
 
     var body: some View {
         List {
+            Section {
+                ProfilePhotoRow(person: person)
+                    .listRowBackground(Color.clear)
+                    .listRowInsets(EdgeInsets())
+            }
             Section {
                 name.listRowSeparator(.hidden)
                 username.listRowSeparator(.hidden)

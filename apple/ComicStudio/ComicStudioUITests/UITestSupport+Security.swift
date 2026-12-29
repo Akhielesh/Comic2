@@ -26,6 +26,26 @@ enum SecurityScenario {
         ]
     }
 
+    /// The person has a photo. Taking it away is saved; the new one is refused at the first try and saved at the second.
+    static var photo: [[String: Any]] {
+        let folder = "comic-assets/11111111-2222-4333-8444-555555555555/"
+        let address = "https://" + service + "/storage/v1/object/public/" + folder + "avatar-1.jpeg"
+        return [
+            route("GET", service, "/rest/v1/profiles", [
+                answer(200, [["username": "mira_draws", "avatar_url": address]])
+            ]),
+            // The app gives a photo saved in a test this name (Account/AccountUITestSeam.swift).
+            route("POST", service, "/storage/v1/object/" + folder + "avatar-0c7c7f5e-1a2b-4c3d-8e4f-5a6b7c8d9e0f.jpeg", [
+                answer(200, ["Key": "avatar"])
+            ]),
+            route("PATCH", service, "/rest/v1/profiles", [
+                answer(200, [["avatar_url": NSNull()]]),
+                answer(403, ["message": "Not now"]),
+                answer(200, [["avatar_url": "saved"]])
+            ])
+        ]
+    }
+
     private static func route(_ method: String, _ host: String, _ path: String,
                               _ steps: [[String: Any]]) -> [String: Any] {
         ["method": method, "host": host, "path": path, "steps": steps]

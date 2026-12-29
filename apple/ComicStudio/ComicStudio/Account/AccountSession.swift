@@ -43,6 +43,9 @@ final class AccountSession {
     /// last.
     @ObservationIgnored weak var studioWindow: PresentationStack?
     @ObservationIgnored private var started = false
+    @ObservationIgnored private var hasReadProfile = false
+    /// Counts what was saved in the profile from here, so an answer from before it is not believed.
+    @ObservationIgnored private var profileSaves = 0
     @ObservationIgnored private var offeredCode = false
     @ObservationIgnored private var isReadingDeletion = false
     @ObservationIgnored private var isAskingAboutDeletion = false
@@ -130,6 +133,8 @@ final class AccountSession {
             stack.present(SignInLayer(reason: .finish))
         case .signedIn:
             Task { await answerOwedDeletion() }
+            // Read once after a launch: the photo or the @name may have been changed on the web.
+            if !hasReadProfile { Task { await readPublicProfile() } }
         }
     }
 
@@ -178,7 +183,7 @@ final class AccountSession {
         // The Studio may still be signed in on its own from before, perhaps as somebody else. Emptied, it asks the app
         // who is here. When the Studio itself is waiting it is signed out already, and its page keeps its place.
         if isSomebodyElse && studioWaits.isEmpty { await StudioSession.shared.forgetAccount() }
-        Task { await readUsername() }
+        Task { await readPublicProfile() }
         Task { await LibraryFilterStore.shared.signedIn(tokens.user.id) }
         ReadingSyncStore.shared.signedIn()
     }
@@ -276,6 +281,7 @@ final class AccountSession {
         phase = .signedOut
         user = nil
         username = nil
+        hasReadProfile = false
         deletion = nil
         canDeleteAccount = false
         signedOutNotice = doubtful ?? notice
@@ -285,6 +291,7 @@ final class AccountSession {
         ReadingSyncStore.shared.forget()
         LibraryFilterStore.shared.signedOut()
         NewComicDrafts.shared.forget()
+        AvatarPhotos.shared.forget()
     }
 
     /// Best effort: the session is already gone from this device.
@@ -303,25 +310,44 @@ final class AccountSession {
 
     // MARK: Account facts
 
-    func readUsername() async {
-        guard let person = user?.id else { return }
+    /// The @name and the photo, which the account service itself does not know.
+    func readPublicProfile() async {
+        guard phase == .signedIn, let person = user?.id else { return }
+        let before = profileSaves
         do {
-            let name = try await api.username()
-            // The kept session learns it too, so it is there at the next launch and offline.
-            if let user, user.id == person, let name { await take(user.with(username: name)) }
+            let profile = try await api.publicProfile()
+            guard let user, user.id == person else { return }
+            hasReadProfile = true
+            guard let profile, before == profileSaves else { return }
+            await keep(user.with(username: profile.username).with(avatarURL: profile.avatarURL))
         } catch is AccountKeeper.Ending {
             await sessionMayHaveEnded()
         } catch {
-            // The name from the sign-up stays.
+            // What the app knew stays.
         }
     }
 
-    /// The person signed in as they are now, after a save or a fresh read: for every screen, and in the kept session.
+    /// The person signed in as they are now, after a save or a fresh read. Their photo stays: the account service, which
+    /// a read asks, has none.
     func take(_ person: AccountUser) async {
+        await keep(person.with(avatarURL: user?.avatarURL))
+    }
+
+    func take(photo: URL?) async {
+        guard let user else { return }
+        await keep(user.with(avatarURL: photo))
+    }
+
+    /// For every screen, and in the kept session, so it is there at the next launch and offline.
+    private func keep(_ person: AccountUser) async {
         guard phase == .signedIn, user?.id == person.id else { return }
-        user = person
-        if let name = person.username { username = name }
+        if user != person { user = person }
+        if let name = person.username, name != username { username = name }
         await keeper.take(person)
+    }
+
+    func profileWasSaved() {
+        profileSaves += 1
     }
 
     /// Whether the account can be deleted from the app, read when the Account sheet opens.

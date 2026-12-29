@@ -294,7 +294,7 @@ analytics kit and shares nothing with data brokers.
 | **Contacts** | No | | | The address book is never opened |
 | **User content** | | | | |
 | Emails or text messages | No | | | Messages to the Comic Director are Other user content |
-| Photos or videos | Yes | App functionality | Yes | Pictures, drawings and camera photos added to a comic |
+| Photos or videos | Yes | App functionality | Yes | Pictures, drawings and camera photos added to a comic, and a profile photo |
 | Audio data | No, see [U2](#not-settled-by-the-code) | | | Talking instead of typing turns into words on the device by default |
 | Gameplay content | No | | | Not a game |
 | Customer support | Yes | App functionality | Yes | Report a comic, feedback sent from the Studio, and emails to support |

@@ -1,8 +1,10 @@
+import UIKit
 import XCTest
 
 /// Account's Profile and Security pages, with the account's answers scripted: a taken @name says so, a saved one shows in
-/// the Account sheet at once, one that is not saved is thrown away only after a question, a weak password says so and a
-/// good one is taken, and the other devices are signed out after a question. Account's pages are also opened at the largest text size.
+/// the Account sheet at once, one that is not saved is thrown away only after a question, a photo is taken away and
+/// another one saved, a weak password says so and a good one is taken, and the other devices are signed out after a
+/// question. Account's pages are also opened at the largest text size.
 final class ProfileAndSecurityTests: XCTestCase {
     private static let wait: TimeInterval = 15
 
@@ -23,6 +25,10 @@ final class ProfileAndSecurityTests: XCTestCase {
         XCTAssertEqual(name.value as? String, "Mira Vale")
         XCTAssertEqual(username.value as? String, "mira_draws")
         XCTAssertTrue(app.staticTexts["Shown in every studio. In Stream Studio, family and nursery members see it too."].exists)
+        XCTAssertEqual(element("profile.photo", in: app).label, "No photo yet")
+        XCTAssertEqual(app.buttons["profile.photo.change"].label, "Add photo")
+        XCTAssertFalse(app.buttons["profile.photo.remove"].exists)
+        reveal(element("profile.method", in: app), in: app)
         XCTAssertTrue(words(of: element("profile.email", in: app)).contains("mira@example.com"))
         XCTAssertTrue(words(of: element("profile.method", in: app)).contains("Email"))
         XCTAssertFalse(app.buttons["profile.save"].isEnabled, "Nothing has changed yet.")
@@ -61,6 +67,44 @@ final class ProfileAndSecurityTests: XCTestCase {
         discard.tap()
         XCTAssertTrue(waitUntil(row, isHittable: true))
         XCTAssertFalse(row.label.contains("II"), row.label)
+    }
+
+    @MainActor
+    func testAPhotoShowsIsTakenAwayAndAnotherOneIsSaved() throws {
+        continueAfterFailure = false
+        let picture = UIGraphicsImageRenderer(size: CGSize(width: 300, height: 200)).pngData { draw in
+            UIColor.systemBlue.setFill()
+            draw.fill(CGRect(x: 0, y: 0, width: 300, height: 200))
+            UIColor.white.setFill()
+            draw.fill(CGRect(x: 100, y: 50, width: 100, height: 100))
+        }
+        let app = try openAccount(answers: SecurityScenario.photo,
+                                  environment: ["COMIC_UI_TEST_PHOTO": picture.base64EncodedString()])
+        open("account.profile", titled: "Profile", in: app)
+        let photo = element("profile.photo", in: app)
+        XCTAssertTrue(comesTrue(within: Self.wait) { photo.exists && photo.label == "Your photo" })
+        let change = app.buttons["profile.photo.change"]
+        XCTAssertEqual(change.label, "Change photo")
+        attachDesignScreenshot(app, named: "account-profile-photo")
+
+        let remove = app.buttons["profile.photo.remove"]
+        remove.tap()
+        XCTAssertTrue(comesTrue(within: Self.wait) { photo.label == "No photo yet" })
+        XCTAssertFalse(remove.exists, "There is none left to take away.")
+        XCTAssertEqual(change.label, "Add photo")
+
+        XCTAssertTrue(comesTrue(within: Self.wait) { change.isEnabled })
+        change.tap()
+        let problem = element("profile.photo.problem", in: app)
+        XCTAssertTrue(problem.waitToExist(timeout: Self.wait), "A photo that is not saved says so.")
+        XCTAssertEqual(problem.label, "Couldn’t save your photo right now. Try again.")
+        XCTAssertEqual(photo.label, "No photo yet", "What was there before is back.")
+
+        XCTAssertTrue(comesTrue(within: Self.wait) { change.isEnabled })
+        change.tap()
+        XCTAssertTrue(comesTrue(within: Self.wait) { photo.label == "Your photo" })
+        XCTAssertFalse(problem.exists)
+        XCTAssertTrue(remove.exists)
     }
 
     @MainActor
@@ -145,11 +189,13 @@ final class ProfileAndSecurityTests: XCTestCase {
     }
 
     @MainActor
-    private func openAccount(arguments: [String] = []) throws -> XCUIApplication {
-        let app = launchApp(environment: [
-            "COMIC_UI_TEST_SCENARIO": try AccountScenario.json(SecurityScenario.routes + AccountScenario.comics),
-            AccountScenario.accountKey: "signedIn"
-        ], arguments: arguments)
+    private func openAccount(answers: [[String: Any]] = [], environment: [String: String] = [:],
+                             arguments: [String] = []) throws -> XCUIApplication {
+        // The first route that fits a request answers it.
+        let routes = answers + SecurityScenario.routes + AccountScenario.comics
+        let app = launchApp(environment: environment.merging([
+            "COMIC_UI_TEST_SCENARIO": try AccountScenario.json(routes), AccountScenario.accountKey: "signedIn"
+        ]) { _, scenario in scenario }, arguments: arguments)
         let avatar = app.buttons.matching(identifier: "shell.account").first
         XCTAssertTrue(waitUntil(avatar, isHittable: true))
         avatar.tap()

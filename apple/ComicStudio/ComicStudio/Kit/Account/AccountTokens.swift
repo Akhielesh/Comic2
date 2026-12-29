@@ -19,13 +19,16 @@ public struct AccountUser: Codable, Sendable, Equatable {
     public let lastName: String?
     /// The one name the person chose for every DreamStream studio, when they set one.
     public let displayName: String?
+    /// The photo in the public profile, only where `AvatarAddress` lets the app show one from. Kept with the session, so
+    /// it is known at the next launch; the account service itself does not know it.
+    public let avatarURL: URL?
     /// The ways in the account has, in the service's words ("email", "apple", "google").
     public let providers: [String]
     /// Verified authenticator apps. Any of them means a password alone does not finish a sign-in.
     public let factors: [Factor]
 
     public init(id: String, email: String? = nil, isEmailConfirmed: Bool = true, username: String? = nil,
-                firstName: String? = nil, lastName: String? = nil, displayName: String? = nil,
+                firstName: String? = nil, lastName: String? = nil, displayName: String? = nil, avatarURL: URL? = nil,
                 providers: [String] = [], factors: [Factor] = []) {
         self.id = id
         self.email = email
@@ -34,6 +37,7 @@ public struct AccountUser: Codable, Sendable, Equatable {
         self.firstName = firstName
         self.lastName = lastName
         self.displayName = displayName
+        self.avatarURL = avatarURL
         self.providers = providers
         self.factors = factors
     }
