@@ -11,7 +11,8 @@ final class ReaderTips {
     private(set) var shown: ReaderHint?
 
     @ObservationIgnored private var hadOne = false
-    @ObservationIgnored private lazy var hints = ReaderHints(
+    /// One memory for every window's reader, so a tip shown in one never comes again in another.
+    private static var hints = ReaderHints(
         stored: UserDefaults.standard.string(forKey: ReaderPreferenceKey.knownHints) ?? "")
 
     private static var isAllowed: Bool {
@@ -23,10 +24,10 @@ final class ReaderTips {
     }
 
     /// Whether there is anything left to point out in this visit.
-    var isDue: Bool { !hadOne && hints.next != nil && Self.isAllowed }
+    var isDue: Bool { !hadOne && Self.hints.next != nil && Self.isAllowed }
 
     func offer() {
-        guard isDue, let next = hints.next else { return }
+        guard isDue, let next = Self.hints.next else { return }
         hadOne = true
         know(next)
         // Not at launch: most launches have no tip to show.
@@ -49,8 +50,8 @@ final class ReaderTips {
     }
 
     private func know(_ hint: ReaderHint) {
-        guard hints.know(hint) else { return }
-        UserDefaults.standard.set(hints.stored, forKey: ReaderPreferenceKey.knownHints)
+        guard Self.hints.know(hint) else { return }
+        UserDefaults.standard.set(Self.hints.stored, forKey: ReaderPreferenceKey.knownHints)
     }
 }
 

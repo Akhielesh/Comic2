@@ -146,9 +146,9 @@ struct ReaderPages: View {
             guard !ahead.isEmpty, (try? await Task.sleep(for: .seconds(2))) != nil else { return }
             await content.keepAhead(ahead)
         }
-        .task(id: letsTipShow) {
+        .task(id: letsTipShow ? position : nil) {
             guard letsTipShow else { return tips.putAway() }
-            // The comic first: a tip comes only once the page has been still for a while.
+            // The comic first: a tip comes only once the reader has stayed on a page for a while.
             guard tips.isDue, (try? await Task.sleep(for: .seconds(1.5))) != nil else { return }
             tips.offer()
         }
