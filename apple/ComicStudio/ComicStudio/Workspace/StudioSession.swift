@@ -18,6 +18,7 @@ final class StudioSession {
     /// Where the Studio is, or is going, without anything of the person's but the comic's id. Nil until its first page.
     private(set) var place: StudioPath?
     /// A photo picker, the camera, the share sheet or dictation is up, or photos are being made ready: links wait.
+    /// So they do for a file from the page and for the words that it could not be saved.
     private(set) var showsSystemSheet = false
     private(set) var isAddingPhotos = false
     private(set) var selectionHaptics = 0
@@ -37,6 +38,7 @@ final class StudioSession {
     }
 
     @ObservationIgnored let web = StudioWebController(destination: .studio)
+    @ObservationIgnored let downloads = StudioDownloads()
     @ObservationIgnored private let bridge = StudioBridge()
     @ObservationIgnored private let media = StudioMediaStore()
     @ObservationIgnored private let picker = StudioMediaPicker()
@@ -58,8 +60,10 @@ final class StudioSession {
 
     private init() {
         bridge.session = self
+        downloads.session = self
         web.isShown = false
         web.configure = { [bridge] controller in bridge.attach(to: controller) }
+        web.onDownload = { [downloads] in downloads.take($0) }
         web.onPageChange = { [weak self] in self?.pageChanged() }
         web.onPutAside = { [weak self] isAside in self?.isOpening = isAside }
         web.onAddressChange = { [weak self] url in
@@ -72,6 +76,17 @@ final class StudioSession {
 
     /// Whether the Studio has a place to show again; false after a launch or a sign-out.
     var remembersPlace: Bool { web.started || place != nil }
+
+    /// Whether a workspace shows the Studio.
+    var isOpen: Bool { holder != nil }
+
+    /// Whether the person has the Studio in front of them, with nothing over it.
+    var isInFront: Bool {
+        isOpen && !isInBackground && !showsSystemSheet && WebUIPanels.isUncovered(web.webView)
+    }
+
+    /// A file from the page is still being saved.
+    var isPreparingFile: Bool { downloads.isPreparing }
 
     /// The native Close shows everywhere but under a Studio header that has its own way out.
     var showsClose: Bool {
@@ -99,7 +114,7 @@ final class StudioSession {
             close(by: holder)
             leave?()
             // The page that asked to sign in has been told no, and shows its own form for good: a new page asks again.
-            if wasAsking { web.discard() }
+            if wasAsking { discardPage() }
         }
         holder = key
         self.onLeave = onLeave
@@ -137,6 +152,7 @@ final class StudioSession {
         picker.cancel()
         shareSheet.cancel()
         dictation.cancel()
+        downloads.cancel()
         updateShown()
         // What ended meanwhile ended in front of the person.
         runs.clearSettled()
@@ -201,7 +217,7 @@ final class StudioSession {
     func forgetAccount() async {
         isForgetting = true
         account += 1
-        web.discard()
+        discardPage()
         // The last person's picker, scanner or share sheet: the new page could not show the sign-in sheet over it.
         picker.cancel()
         shareSheet.cancel()
@@ -236,7 +252,7 @@ final class StudioSession {
         guard holder != nil || !message.action.needsWorkspace else {
             // A page that has been told no shows its own sign-in form for good. The next opening starts a new one, which
             // asks the app again.
-            if message.action == .signIn { web.discard() }
+            if message.action == .signIn { discardPage() }
             return .cancelled
         }
         switch message {
@@ -408,8 +424,14 @@ final class StudioSession {
         showsStudioHeader = false
     }
 
+    /// Lets the page go, with the files it was giving.
+    private func discardPage() {
+        downloads.cancel()
+        web.discard()
+    }
+
     /// A page that ends while the person chooses photos comes back only once they are kept for it.
-    private func systemSheet(isShown: Bool) {
+    func systemSheet(isShown: Bool) {
         showsSystemSheet = isShown
         updateShown()
     }

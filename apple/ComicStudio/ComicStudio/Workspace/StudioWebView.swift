@@ -89,7 +89,8 @@ final class StudioWebContainer: UIView {
 /// - every navigation goes through `StudioNavigationPolicy` (a tapped page outside DreamStream in an in-app Safari sheet,
 ///   a top-up page opened in a new window to Safari on the United States storefront and silently nowhere else, a tapped
 ///   Mail, Phone or Messages link outside the app, a comic's reader link to `onOpenPublication`; a script, a form or a
-///   redirect never takes the page off the site), with no alert or "Open …?" confirmation;
+///   redirect never takes the page off the site), with no alert or "Open …?" confirmation; a file the Studio's page saves
+///   goes to the session (`StudioDownloads`);
 /// - the page's `alert`, `confirm` and `prompt` are native alerts from the topmost presented controller (`WebUIPanels`);
 /// - no back-forward swipe and no link previews; the view is see-through until its page has loaded, so whatever is
 ///   behind it (paper, the workspace's placeholder) shows instead of a white flash, and paper under the page. The
@@ -125,6 +126,8 @@ final class StudioWebController: NSObject, ObservableObject {
     var onPageChange: (() -> Void)?
     var onPutAside: ((Bool) -> Void)?
     var onAddressChange: ((URL?) -> Void)?
+    /// Takes a file the page asked to save (`StudioDownloads`). Without anybody to take it, it is dropped.
+    var onDownload: ((WKDownload) -> Void)?
     /// Whether anyone sees the page. A page that ended while nobody did comes back when they look again.
     var isShown = true {
         didSet { if isShown, !oldValue, needsReload { reloadQuietly() } }
@@ -468,11 +471,13 @@ final class StudioWebController: NSObject, ObservableObject {
         return view
     }
 
-    /// Carries out a decision; every answer but `allow` cancels WebKit's own navigation.
+    /// Carries out a decision; every answer but `allow` and `download` cancels WebKit's own navigation.
     private func perform(_ decision: StudioNavigationDecision, in webView: WKWebView) -> WKNavigationActionPolicy {
         switch decision {
         case .allow:
             return .allow
+        case .download:
+            return .download
         case .cancel:
             break
         case .loadInPlace(let url):
@@ -557,6 +562,14 @@ extension StudioWebController: WKNavigationDelegate {
             storefront = await StorefrontProvider.countryCode()
         }
         return perform(StudioNavigationPolicy.decide(request, surface: surface, storefront: storefront), in: webView)
+    }
+
+    func webView(_ webView: WKWebView, navigationAction: WKNavigationAction, didBecome download: WKDownload) {
+        if let onDownload {
+            onDownload(download)
+        } else {
+            download.cancel(nil)
+        }
     }
 
     func webView(_ webView: WKWebView, decidePolicyFor response: WKNavigationResponse) async -> WKNavigationResponsePolicy {

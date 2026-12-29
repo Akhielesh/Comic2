@@ -1762,6 +1762,12 @@ VoiceOver still reads the transcript.
 - **JavaScript panels**: `alert`, `confirm` and `prompt` from the studio's main frame become native alerts (confirm is
   built).
 - **`mailto:`, `tel:`, `sms:`** open the system composer or `openURL`; they are not silently cancelled.
+- **Files come out through the share sheet**: a PDF, zip, web page, GIF, QR picture or calendar file the studio saves
+  opens the system's share sheet under the comic's name (Save to Files, Print, AirDrop, Mail, and Save Image for a
+  picture), and closing it leaves the studio as it was. After 2 s of waiting a capsule says "Preparing your file…",
+  announced once. Files come one at a time in the order they were asked for, and wait while another system sheet is up.
+  A file that cannot be saved says "Couldn't save that file." with "Try again." The app keeps no copy: a file goes when
+  its sheet closes, and with it whatever is on its way when the workspace closes or its person signs out.
 - **The keyboard never covers the composer**: the web view resizes with the keyboard and the web keeps its composer in
   view.
 - **Drag and drop**: images dropped on the workspace reach the web's own drop handling.

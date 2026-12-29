@@ -44,6 +44,19 @@ enum WebUIPanels {
         present(alert, over: view, reply: reply)
     }
 
+    /// Words of the app's own over the page, until the person has closed them. `shown` gets the alert, to close it early.
+    static func tell(_ title: String, message: String?, over view: UIView,
+                     shown: (UIAlertController) -> Void) async {
+        guard let presenter = topmostController(over: view) else { return }
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            let reply = WebPanelReply<Void>(fallback: ()) { _ in continuation.resume() }
+            let alert = UIAlertController(title: title, message: message, preferredStyle: .alert)
+            alert.addAction(UIAlertAction(title: "OK", style: .default) { _ in reply.send(()) })
+            shown(alert)
+            presenter.present(alert, animated: true)
+        }
+    }
+
     /// Presents `alert` from the top of `view`'s window, or answers with the fallback when nothing can present it.
     private static func present<Value: Sendable>(_ alert: UIAlertController, over view: UIView,
                                                  reply: WebPanelReply<Value>) {
@@ -67,6 +80,12 @@ enum WebUIPanels {
             top = next
         }
         return top is UIAlertController ? nil : top
+    }
+
+    /// Whether nothing is over the screen `view` is on, nor on its way there or away.
+    static func isUncovered(_ view: UIView) -> Bool {
+        guard let top = topmostController(over: view) else { return false }
+        return top.presentedViewController == nil && !top.isBeingPresented && view.isDescendant(of: top.view)
     }
 }
 

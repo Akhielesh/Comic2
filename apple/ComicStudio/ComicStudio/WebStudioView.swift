@@ -1,3 +1,4 @@
+import Accessibility
 import SwiftUI
 
 /// What a web view shows, by trust level (D8): the signed-in Studio and its dashboard, or a comic's public reader in its
@@ -54,6 +55,7 @@ struct WebStudioView: View {
     @StateObject private var web: StudioWebController
     @State private var showsProgress = false
     @State private var showsAddingPhotos = false
+    @State private var showsPreparingFile = false
     @State private var opened = false
     /// Names this view to the session, and its Safari sheet to the presentation stack, apart from any other web view's.
     @State private var key = UUID()
@@ -92,10 +94,17 @@ struct WebStudioView: View {
             try? await Task.sleep(for: .seconds(2))
             if !Task.isCancelled { showsAddingPhotos = true }
         }
+        .task(id: isPreparingFile) {
+            showsPreparingFile = false
+            guard isPreparingFile, (try? await Task.sleep(for: .seconds(2))) != nil else { return }
+            showsPreparingFile = true
+            AccessibilityNotification.Announcement(Self.preparingFile).post()
+        }
+        .dsHaptic(.failureShown, trigger: isStudio ? session.downloads.failures : 0)
         .dsHaptic(.pageChosen, trigger: isStudio ? session.selectionHaptics : 0)
         .dsHaptic(.paperTurnCommitted, trigger: isStudio ? session.impactHaptics : 0)
         .safariSheet(item: $web.safariLink, url: \.url)
-        // The Safari sheet, the photo picker, the camera and the share sheet are modals outside the stack; in the
+        // The Safari sheet, the photo picker, the camera and the share sheets are modals outside the stack; in the
         // workspace they come from the controller that presents the next layer. While one is up, links wait for it to
         // close and nothing is presented over the workspace (R33, app-map bug 15).
         .holdsLinks(while: web.safariLink != nil || (isStudio && session.showsSystemSheet),
@@ -123,13 +132,19 @@ struct WebStudioView: View {
                 .background(.regularMaterial, in: Capsule())
                 .accessibilityLabel("Loading \(destination.title)")
         } else if showsAddingPhotos {
-            addingPhotos
+            atWork("Adding your photos…")
+        } else if showsPreparingFile {
+            atWork(Self.preparingFile)
         }
     }
 
     private var isStudio: Bool { destination.isStudio }
 
     private var isAddingPhotos: Bool { isStudio && session.isAddingPhotos }
+
+    private var isPreparingFile: Bool { isStudio && session.isPreparingFile }
+
+    private static let preparingFile = "Preparing your file…"
 
     /// Once for this view, however often SwiftUI says it appeared.
     private func open() {
@@ -153,10 +168,10 @@ struct WebStudioView: View {
         web.loading && showsProgress && (web.painted || !isStudio)
     }
 
-    private var addingPhotos: some View {
+    private func atWork(_ words: String) -> some View {
         HStack(spacing: 8) {
             ProgressView()
-            Text("Adding your photos…")
+            Text(words)
                 .font(.subheadline)
                 .foregroundStyle(DSColor.ink)
         }
