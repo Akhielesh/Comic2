@@ -241,7 +241,8 @@ const invertOne = (doc: ComicDoc, op: DocOp): DocOp[] | null => {
     case 'format':
       return [{ op: 'format', patch: prevValues(doc.format, op.patch) }];
     case 'settings':
-      return [{ op: 'settings', patch: prevValues(doc.settings, op.patch) }];
+      // Picking a model ends the studio's own step back (stepBack.ts), so its Undo brings that back too.
+      return [{ op: 'settings', patch: prevValues(doc.settings, 'imageModelOverride' in op.patch && doc.settings.imageModelStepBack ? { ...op.patch, imageModelStepBack: undefined } : op.patch) }];
     case 'source':
       return [{ op: 'source', patch: prevValues(doc.source, op.patch) }];
     case 'style':

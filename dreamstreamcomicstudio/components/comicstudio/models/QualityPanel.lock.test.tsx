@@ -99,3 +99,27 @@ describe('QualityPanel before the lock', () => {
     expect(tierRadio(/^Draft/)).toHaveTextContent('Nano Banana Pro · 1K');
   });
 });
+
+describe('QualityPanel after the studio stepped back to Nano Banana 2.1', () => {
+  const steppedBack = () => {
+    const doc = freshDoc();
+    doc.settings = { ...doc.settings, quality: 'standard', imageModelOverride: 'nano-banana-2.1', imageModelStepBack: { model: 'nano-banana-2.1', tiers: ['draft', 'standard'] } };
+    return doc;
+  };
+
+  it('Pro names and prices the model its own words describe; Draft and Standard the one they draw on', () => {
+    render(<QualityPanel doc={steppedBack()} patch={vi.fn()} />);
+    expect(tierRadio(/^Draft/)).toHaveTextContent('Nano Banana 2.1 · 1K');
+    expect(tierRadio(/^Standard/)).toHaveTextContent('Nano Banana 2.1 · 2K');
+    expect(tierRadio(/^Pro/)).toHaveTextContent('Nano Banana Pro · 2K');
+    const usd = (name: RegExp) => Number(/\$([\d.]+)\/page/.exec(tierRadio(name).textContent ?? '')![1]);
+    expect(usd(/^Pro/)).toBeGreaterThan(usd(/^Standard/));
+  });
+
+  it('a model the person picked is what every quality draws on', () => {
+    const doc = steppedBack();
+    delete doc.settings.imageModelStepBack;
+    render(<QualityPanel doc={doc} patch={vi.fn()} />);
+    expect(tierRadio(/^Pro/)).toHaveTextContent('Nano Banana 2.1 · 2K');
+  });
+});

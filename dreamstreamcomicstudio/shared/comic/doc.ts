@@ -1658,6 +1658,9 @@ export interface Settings {
   /** Advanced: force a specific registry image model id. PRE-LOCK preference only: ignored once
    *  doc.imageModel exists (the server rejects changes with MODEL_LOCKED; models.md §3.4 item 5). */
   imageModelOverride?: string;
+  /** The studio stepped back to `model` because the key is not served the newest everyday one (jobs.ts stepBackModel). It
+   *  is the override at these qualities only, and ends when the person picks a model (stepBack.ts). */
+  imageModelStepBack?: { model: string; tiers: QualityTier[] };
   /** The rating the author chose; clamped at use by effectiveRating() (audience + account ceilings). */
   rating?: ContentRating;
   /** Gate the first page render of a project (director-initiated spends only). Director may only tighten. */

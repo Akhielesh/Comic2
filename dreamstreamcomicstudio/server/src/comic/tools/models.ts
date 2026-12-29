@@ -20,6 +20,7 @@ import { isPageStale, type Card, type ComicDoc, type NextStep, type QualityTier,
 import { DEFAULT_CAPS, type StudioCaps } from '../../../../shared/comic/capabilities.js';
 import { IMAGE_MODELS, TIER_PRESETS, defaultImageModelId, estimateJobs, getImageModel, modelRetirement, resolveImageJob, successorOf, type ImageJobKind, type ImageModelSpec, type ImageRoute } from '../../../../shared/comic/models.js';
 import { deriveLock, drawnTargets, modelFit, redrawQuote, redrawResolution, type DrawnTargets } from '../../../../shared/comic/modelLock.js';
+import { overrideFor } from '../../../../shared/comic/stepBack.js';
 import type { HealthState, ModelHealth } from '../../../../shared/comic/modelHealth.js';
 import type { ModelCatalogRow, QualityBoard } from '../../../../shared/comic/modelCatalog.js';
 import { dayWords, isShutDown } from '../../../../shared/imageModelLifecycle.js';
@@ -460,7 +461,7 @@ function cheaperTier(doc: ComicDoc, cur: CurrentModel, current: ModelOptionFacts
   if (current.perPageUsd === null) return undefined;
   const byok = byokFor(cur.spec, keys);
   for (const tier of TIERS.slice(0, Math.max(0, at))) {
-    const job = resolveImageJob('page', tier, doc.settings.imageModelOverride, lock);
+    const job = resolveImageJob('page', tier, overrideFor(doc.settings, tier), lock);
     if (job.spec.id !== cur.spec.id || job.resolution === cur.res) continue;
     try {
       const usd = prices.jobQuote(cur.spec.id, job.resolution, 'page', { byok }).usd;
@@ -1160,7 +1161,7 @@ function suggestModelTool(ctx: StudioContext, turn: DirectorTurn): DirectorTool 
         if (TIERS.indexOf(tier) >= TIERS.indexOf(doc.settings.quality)) {
           throw toolArgError(`${TIER_PRESETS[tier].label} doesn't cost less than ${TIER_PRESETS[doc.settings.quality].label}. Only the user raises quality (the quality chip).`);
         }
-        const job = resolveImageJob('page', tier, doc.settings.imageModelOverride, deriveLock(doc));
+        const job = resolveImageJob('page', tier, overrideFor(doc.settings, tier), deriveLock(doc));
         if (job.spec.id !== cur.spec.id) {
           throw toolArgError(`${TIER_PRESETS[tier].label} would draw on ${job.spec.nickname}, not ${cur.name}: that changes the image model, which is the user's call (the quality chip shows it and asks first). Offer the picker instead.`);
         }

@@ -319,6 +319,7 @@ export function sanitizePublicDoc(doc: ComicDoc): ComicDoc {
   const settings = { ...doc.settings };
   delete settings.budgetUsd;
   delete settings.imageModelOverride;
+  delete settings.imageModelStepBack;
   const style = { ...doc.style, refs: [], options: [], spec: '' } as ComicDoc['style'];
   delete style.board;
   const brief = { ...doc.brief, notes: [] } as ComicDoc['brief'];

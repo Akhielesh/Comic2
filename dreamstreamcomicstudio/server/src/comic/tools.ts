@@ -67,6 +67,7 @@ import {
 } from '../../../shared/comic/lettering/style.js';
 import { estimateJobs, getImageModel, resolveImageJob } from '../../../shared/comic/models.js';
 import { deriveLock } from '../../../shared/comic/modelLock.js';
+import { overrideFor } from '../../../shared/comic/stepBack.js';
 import { REF_LIMITS } from '../../../shared/comic/refs.js';
 import { panelBoxesFor } from '../../../shared/comic/pageGeometry.js';
 import { layoutForKind } from '../../../shared/comic/composition/audience.js';
@@ -2147,7 +2148,7 @@ export function buildDirectorTools(ctx: StudioContext, turn?: DirectorTurn): Dir
             );
           }
           const tierModels = (tier: typeof current.quality) =>
-            (['page', 'cover', 'sheet'] as const).map((kind) => resolveImageJob(kind, tier, current.imageModelOverride).spec);
+            (['page', 'cover', 'sheet'] as const).map((kind) => resolveImageJob(kind, tier, overrideFor(current, tier)).spec);
           const before = tierModels(current.quality);
           const after = tierModels(patch.quality);
           const changed = after.findIndex((spec, i) => spec.id !== before[i].id);

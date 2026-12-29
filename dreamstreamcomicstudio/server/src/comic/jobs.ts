@@ -4554,7 +4554,9 @@ class RenderRun {
       this.swatchModelId = undefined;
       return false;
     }
-    if (comicMoves) this.commit([{ op: 'settings', patch: { imageModelOverride: back.id } }]);
+    // Only at the qualities that draw on the refused model: Pro stays Pro when the person chooses it (stepBack.ts).
+    const tiers = QUALITY_TIERS.filter((t) => resolveImageJob('page', t).spec.id === spec.id);
+    if (comicMoves) this.commit([{ op: 'settings', patch: { imageModelOverride: back.id, imageModelStepBack: { model: back.id, tiers } } }]);
     this.continuedNotes.push(noticeCard('info', (comicMoves ? steppedBackText : swatchSteppedBackText)(spec.nickname, back.nickname)));
     logger.warn('comic_image_model_stepped_back', { projectId: this.ctx.projectId, from: spec.id, to: back.id, scope: comicMoves ? 'comic' : 'style_tests' });
     return true;
@@ -7198,6 +7200,13 @@ export const sanitizeSettingsPatch = (raw: unknown): Partial<Settings> => {
       budgetUsd: (v) => (v === null ? null : num(v, 0, 100_000)),
       imageModelOverride: (v) =>
         v === null || v === '' ? null : typeof v === 'string' && IMAGE_MODELS.some((m) => m.id === v && m.lifecycle !== 'deprecated') ? v : undefined,
+      // The Undo of a picked model puts the studio's own step back in place again (stepBack.ts).
+      imageModelStepBack: (v) => {
+        if (v === null) return null;
+        const back = isObject(v) ? (v as { model?: unknown; tiers?: unknown }) : {};
+        const tiers = QUALITY_TIERS.filter((t) => Array.isArray(back.tiers) && back.tiers.includes(t));
+        return typeof back.model === 'string' && isEverydayImageModel(back.model) && tiers.length ? { model: back.model, tiers } : undefined;
+      },
       reviewFirstRender: (v) => (typeof v === 'boolean' ? v : undefined),
       // How the Director talks in this comic (simple-creation.md); null = Automatic again.
       voice: (v) => (v === null ? null : oneOf(v, VOICE_CHOICES)),
@@ -7209,6 +7218,8 @@ export const sanitizeSettingsPatch = (raw: unknown): Partial<Settings> => {
   // null clears an optional setting.
   if (out.budgetUsd === null || out.budgetUsd === 0) out.budgetUsd = undefined;
   if (out.imageModelOverride === null) out.imageModelOverride = undefined;
+  // It says whose choice the model beside it was, so it never travels alone.
+  if (out.imageModelStepBack === null || !('imageModelOverride' in out)) delete out.imageModelStepBack;
   if (out.voice === null) out.voice = undefined;
   if (out.notes === null) out.notes = undefined;
   return out as Partial<Settings>;

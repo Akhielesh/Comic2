@@ -609,6 +609,9 @@ tier only picks the resolution on the locked model.
   patch that would change the model is refused (409 `MODEL_LOCKED`). The director has no tool that changes the
   model and cannot change the tier of a locked comic; it explains options with `model_options` (real prices,
   characters held, redraw cost) and offers the picker chip (`suggest_model`).
+- **When the studio picks the model.** A key that is not served the newest everyday model yet gets the one before it, for
+  the qualities that draw on it (`settings.imageModelStepBack`, `shared/comic/stepBack.ts`). Pro still draws on the model
+  Pro names. A model the person picks holds at every quality.
 - **Preflight.** Before any spend reserves money, `preflightImageRun` (`server/src/comic/models/health.ts`)
   reads the process health port (OpenRouter's free public endpoint status, cached 3 min, plus our own outcomes).
   When the locked model is down on every route this account can use, nothing starts and nothing is charged: the

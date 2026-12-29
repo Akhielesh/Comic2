@@ -162,6 +162,7 @@ import { normalizeMemberOf, normalizeSet, type ComicSet, type PreviouslyPlate, t
 import { applyCollectionPatch, type CollectionPatch } from './release/collection.js';
 import { applyTableReadPatch, type TableReadPatch } from './tableReadState.js';
 import type { LookRestore } from './style/lookRestore.js';
+import { withSettingsPatch } from './stepBack.js';
 export type { SampleRole, StyleSampleOp, StyleStrength } from './style/ops.js';
 
 export type AssetMetaPatch = { safety?: SafetyVerdict | null; variants?: AssetVariant[] | null };
@@ -2365,7 +2366,7 @@ export const applyOp = (doc: ComicDoc, op: DocOp): ComicDoc => {
       return { ...doc, format };
     }
     case 'settings':
-      return { ...doc, settings: { ...doc.settings, ...op.patch } };
+      return { ...doc, settings: withSettingsPatch(doc.settings, op.patch) };
     case 'source':
       return { ...doc, source: { ...doc.source, ...op.patch } };
     case 'style': {
