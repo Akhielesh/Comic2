@@ -177,7 +177,7 @@ struct MyComicsSearch: View {
                 ForEach(comics) { comic in
                     MyComicCard(comic: comic, now: now, isOffline: network.isOffline,
                                 onOpen: { openStudioPath?(comic.studioPath(on: $0)) },
-                                onRead: { _ = presentations.present(ReaderLayer(url: $0)) })
+                                onRead: { presentations.present(ReaderLayer(url: $0)) })
                 }
             }
         }

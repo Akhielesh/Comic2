@@ -27,6 +27,8 @@ struct DownloadsPage: View {
         .navigationBarTitleDisplayMode(.inline)
         .keepsOffline()
         .holdsLinks(while: asksToRemoveAll, key: "downloads.removeAll")
+        // The question goes with the copies it is about, and with the row it hangs on.
+        .onChange(of: [shelf.copies.isEmpty, library.isAccount]) { _, _ in asksToRemoveAll = false }
         .onAppear { library.start() }
     }
 

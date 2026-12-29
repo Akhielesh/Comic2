@@ -14,7 +14,7 @@ final class StudioSession {
 
     /// The work the Studio has told the app about, for the shell to show.
     private(set) var runs = StudioRuns()
-    /// Where the Studio is, without anything of the person's but the comic's id. Nil until its first page.
+    /// Where the Studio is, or is going, without anything of the person's but the comic's id. Nil until its first page.
     private(set) var place: StudioPath?
     /// A photo picker, the camera or the share sheet is up, or photos are being made ready: links wait.
     private(set) var showsSystemSheet = false
@@ -24,6 +24,8 @@ final class StudioSession {
     private var agreement: StudioBridgeAgreement?
     private var navState: StudioNavState?
     private var showsStudioHeader = false
+    /// Another place is on its way, and the page that was here is hidden.
+    private var isOpening = false
 
     /// Shows the app's Account sheet over the Studio; true once it is up. Set by the account; until then the Studio
     /// keeps its own account page.
@@ -57,6 +59,7 @@ final class StudioSession {
         web.isShown = false
         web.configure = { [bridge] controller in bridge.attach(to: controller) }
         web.onPageChange = { [weak self] in self?.pageChanged() }
+        web.onPutAside = { [weak self] isAside in self?.isOpening = isAside }
         web.onAddressChange = { [weak self] url in
             if let place = url.flatMap({ StudioPath(resuming: $0) }), place != self?.place { self?.place = place }
         }
@@ -75,7 +78,7 @@ final class StudioSession {
 
     /// ⌘W and Escape close the workspace only when the Studio has nothing open and nothing to go back to (R75).
     var closesOnCommand: Bool {
-        navState?.isAtRoot == true
+        StudioBack.step(navState, isOpening: isOpening) == .closeWorkspace
     }
 
     /// Starts the web view's process ahead of the first opening, without loading anything.
@@ -109,7 +112,7 @@ final class StudioSession {
     }
 
     private func show(_ destination: WebStudioDestination) {
-        if let path = destination.studioPath, !(web.failure == nil && path.isShown(at: currentAddress)) {
+        if let path = destination.studioPath, !web.isShowing(path) {
             web.open(path.url)
         } else if web.failure != nil {
             web.retry()
@@ -136,7 +139,7 @@ final class StudioSession {
     /// Native Back (docs/ios/README.md § 3.3).
     func goBack() {
         guard web.failure == nil else { return }
-        switch StudioBack.step(navState) {
+        switch StudioBack.step(navState, isOpening: isOpening) {
         case .ignore:
             break
         case .closeWorkspace:
@@ -357,10 +360,6 @@ final class StudioSession {
     }
 
     // MARK: The page and the app
-
-    private var currentAddress: URL? {
-        web.started ? web.webView.url : nil
-    }
 
     private func pageChanged() {
         bridge.pageChanged()

@@ -20,7 +20,8 @@ struct AppShell: View {
     @State private var restored = false
     /// A tab asked for from outside the app while a screen that has to finish first is up.
     @State private var waitingTab: AppSection?
-    /// New comic was asked for from outside the app, and the sign-in sheet it needs is up.
+    /// New comic was asked for from outside the app, and the sign-in sheet it needs, or a screen that has to finish
+    /// first, is up. It starts once that has closed, if somebody is signed in then.
     @State private var startsComicOnceSignedIn = false
     @Namespace private var readerZoom
 
@@ -214,7 +215,8 @@ struct AppShell: View {
         case .search:
             goTo(.search)
         case .studio:
-            openStudioStart()
+            // Not held as a link is: after Delete my account the Studio would only ask to sign in.
+            if presentations.letsAllClose { openStudioStart() } else { startsComicOnceSignedIn = true }
         case .signInThenStudio:
             startsComicOnceSignedIn = true
             // A sign-in that still owes its code comes back by itself as the app opens, and is the one to finish.
@@ -254,7 +256,7 @@ struct AppShell: View {
             return
         }
         presentations.dismiss(from: level + 1)
-        if StudioSession.shared.place != start { StudioSession.shared.web.open(start.url) }
+        if !StudioSession.shared.web.isShowing(start) { StudioSession.shared.web.open(start.url) }
     }
 
     /// While the sign-in sheet is still up, the Studio is kept and opens once it has closed (R33).

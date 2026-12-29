@@ -54,28 +54,30 @@ struct AccountUsagePage: View {
     }
 
     var body: some View {
-        List {
-            if store.standing != nil {
-                standing
-            } else if !store.hasFailed {
-                Section {
-                    line("Checking…", color: DSColor.muted)
-                        .accessibilityIdentifier("usage.checking")
+        AccountPersonPage { _ in
+            List {
+                if store.standing != nil {
+                    standing
+                } else if !store.hasFailed {
+                    Section {
+                        line("Checking…", color: DSColor.muted)
+                            .accessibilityIdentifier("usage.checking")
+                    }
                 }
+                if store.hasFailed { failure }
             }
-            if store.hasFailed { failure }
+            .refreshable { await read(.asked) }
+            .onAppear {
+                isOnScreen = true
+                Task { await read(.opened) }
+            }
+            .onDisappear { isOnScreen = false }
+            .onChange(of: scenePhase) { _, phase in
+                if phase == .active { Task { await read(.cameBack) } }
+            }
         }
         .navigationTitle(words.pageTitle)
         .navigationBarTitleDisplayMode(.inline)
-        .refreshable { await read(.asked) }
-        .onAppear {
-            isOnScreen = true
-            Task { await read(.opened) }
-        }
-        .onDisappear { isOnScreen = false }
-        .onChange(of: scenePhase) { _, phase in
-            if phase == .active { Task { await read(.cameBack) } }
-        }
     }
 
     private var standing: some View {

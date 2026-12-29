@@ -37,6 +37,14 @@ final class MyComicsTests: XCTestCase {
         close.tap()
         waitForDismissal(of: close)
         XCTAssertTrue(waitUntil(market, isHittable: true))
+
+        lighthouse.tap()
+        XCTAssertTrue(close.waitForExistence(timeout: 15), "Another comic opens after the first.")
+        // The first comic's page is hidden while the second loads, and the studio is there again once it has.
+        XCTAssertTrue(app.webViews.staticTexts["The studio is open."].waitForExistence(timeout: 15))
+        close.tap()
+        waitForDismissal(of: close)
+        XCTAssertTrue(waitUntil(market, isHittable: true))
     }
 
     @MainActor
