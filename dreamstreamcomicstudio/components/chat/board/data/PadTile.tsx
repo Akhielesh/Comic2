@@ -148,7 +148,7 @@ const Countdowns: React.FC<{ p: Pad }> = ({ p }) => {
   return (
     <TileCard label="Countdowns" unsaved={p.unsaved}>
       <HeadWithAdd title="Counting down" add={isTall(p.size) ? undefined : countAdd(p)} />
-      {isTall(p.size) && <div className="min-w-0 shrink-0 px-3.5 pb-2"><EditableRow label={`${first.title}, ${when}. Edit`} className="block min-w-0" form={(close) => <CountForm p={p} c={first} close={close} />}><Figure className="text-4xl leading-[2.75rem]">{left.big}</Figure>{left.unit && <Quiet className="pl-2 text-sm">{left.past ? `${left.unit} ago` : left.unit}</Quiet>}<span className="block truncate text-[13px] leading-5"><span className={INK}>{first.title}</span><Quiet className="pl-2">{when}</Quiet></span></EditableRow></div>}
+      {isTall(p.size) && <div className="min-w-0 shrink-0 px-3.5 pb-2"><EditableRow label={`${first.title}, ${when}. Edit`} className="block min-w-0" form={(close) => <CountForm p={p} c={first} close={close} />}><Figure className="text-4xl leading-[2.75rem]">{left.big}</Figure>{left.unit && <Quiet className="pl-2 text-sm">{left.past ? `${left.unit} ago` : left.unit}</Quiet>}<span className="block truncate text-[13px] leading-5"><span className={INK}>{first.title}</span>{' '}<Quiet className="pl-1">{when}</Quiet></span></EditableRow></div>}
       <TileScroll className={isTall(p.size) ? '' : 'pb-1.5'}>
         <ul className="m-0 list-none p-0">
           {(isTall(p.size) ? list.slice(1) : list.slice(0, 3)).map((c) => {

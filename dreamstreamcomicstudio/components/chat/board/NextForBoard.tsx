@@ -10,7 +10,7 @@ const Offer: React.FC<{ icon: LucideIcon; title: string; text: string; label: st
   <button
     type="button"
     onClick={onClick}
-    aria-label={label}
+    title={label}
     className={cn('flex h-full w-full min-w-0 flex-col items-start gap-1.5 border border-dashed border-[var(--ds-control-border)] p-3 text-left transition-colors duration-[var(--ds-motion-medium)] hover:border-solid hover:bg-[var(--ds-hover)]', RADIUS_PANEL, FOCUS_RING)}
   >
     <span className="flex w-full min-w-0 items-center gap-2">

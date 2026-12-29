@@ -346,13 +346,13 @@ export const RowForm: React.FC<{
   );
 };
 
-/** A row that opens its own small form. */
+/** A row that opens its own small form. It is called what it shows; the whole line (words cut short too) is its title. */
 export const EditableRow: React.FC<{ label: string; className?: string; children: React.ReactNode; form: (close: () => void) => React.ReactNode; align?: 'start' | 'center' | 'end' }> = ({ label, className, children, form, align = 'start' }) => {
   const [open, setOpen] = useState(false);
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
-        <button type="button" aria-label={label} className={cn('-mx-1.5 w-[calc(100%+0.75rem)] min-w-0 px-1.5 text-left hover:bg-[var(--ds-hover)] data-[state=open]:bg-[var(--ds-hover)]', RADIUS_CONTROL, TRANSITION, DENSITY.coarse, FOCUS_ITEM, className)}>{children}</button>
+        <button type="button" title={label} className={cn('-mx-1.5 w-[calc(100%+0.75rem)] min-w-0 px-1.5 text-left hover:bg-[var(--ds-hover)] data-[state=open]:bg-[var(--ds-hover)]', RADIUS_CONTROL, TRANSITION, DENSITY.coarse, FOCUS_ITEM, className)}>{children}</button>
       </PopoverTrigger>
       <PopoverContent align={align} className="w-80">{open && form(() => setOpen(false))}</PopoverContent>
     </Popover>
