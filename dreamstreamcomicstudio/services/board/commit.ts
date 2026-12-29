@@ -24,6 +24,8 @@ export interface CommitResult {
   rejected: { op: BoardOp; reason: RejectReason }[];
   /** Tiles to read again now. */
   changedTileIds: string[];
+  /** Tiles the change was about, whether or not they need reading. */
+  touchedTileIds: string[];
 }
 
 const HISTORY = 'ds.board.history.v1';
@@ -54,33 +56,33 @@ const writeHistory = (all: HistoryEntry[]) => {
 export const boardHistory = (boardId: string): HistoryEntry[] => readHistory().filter((e) => e.boardId === boardId).reverse();
 
 export const commitOps = (boardId: string, ops: readonly BoardOp[], meta: { by: By; label?: string }): CommitResult => {
-  const empty = { receipt: '', applied: [], rejected: [], changedTileIds: [] };
+  const empty = { receipt: '', applied: [], rejected: [], changedTileIds: [], touchedTileIds: [] };
   const before = getDashboard(boardId);
   if (!before) return { ok: false, reason: 'missing', ...empty };
   const now = new Date().toISOString();
-  const { board, applied, rejected, changedTileIds } = applyOps(before, ops, { now, newId: newBoardId, by: meta.by });
+  const { board, applied, rejected, changedTileIds, touchedTileIds } = applyOps(before, ops, { now, newId: newBoardId, by: meta.by });
   if (!applied.length) return { ok: false, reason: rejected.some((r) => r.reason === 'locked') ? 'locked' : 'nothing', ...empty, rejected };
   const receipt = meta.label || describeOps(before, applied);
   const inverse = invertOps(before, applied);
   if (inverse.length && !saveBoard(board)) return { ok: false, reason: 'storage', ...empty, rejected };
-  if (!inverse.length) return { ok: true, receipt, applied, rejected, changedTileIds };
+  if (!inverse.length) return { ok: true, receipt, applied, rejected, changedTileIds, touchedTileIds };
   const entry: HistoryEntry = { id: newBoardId('change'), boardId, label: receipt, by: meta.by, at: now, inverse };
   const all = readHistory();
   const own = all.filter((e) => e.boardId === boardId);
   const drop = new Set(own.slice(0, Math.max(0, own.length - PER_BOARD + 1)).map((e) => e.id));
   writeHistory([...all.filter((e) => !drop.has(e.id)), entry]);
-  return { ok: true, entry, receipt, applied, rejected, changedTileIds };
+  return { ok: true, entry, receipt, applied, rejected, changedTileIds, touchedTileIds };
 };
 
 /** Undo one change (the latest by default). Later changes stay. Undoing leaves no entry of its own. */
 export const undoChange = (boardId: string, entryId?: string): CommitResult => {
-  const empty = { receipt: '', applied: [], rejected: [], changedTileIds: [] };
+  const empty = { receipt: '', applied: [], rejected: [], changedTileIds: [], touchedTileIds: [] };
   const entry = entryId ? readHistory().find((e) => e.id === entryId && e.boardId === boardId) : boardHistory(boardId)[0];
   const before = entry && getDashboard(boardId);
   if (!entry || !before) return { ok: false, reason: 'missing', ...empty };
-  const { board, applied, rejected, changedTileIds } = applyOps(before, entry.inverse, { now: new Date().toISOString(), newId: newBoardId });
+  const { board, applied, rejected, changedTileIds, touchedTileIds } = applyOps(before, entry.inverse, { now: new Date().toISOString(), newId: newBoardId });
   if (!applied.length) return { ok: false, reason: rejected.some((r) => r.reason === 'locked') ? 'locked' : 'nothing', ...empty, rejected };
   if (!saveBoard(board)) return { ok: false, reason: 'storage', ...empty, rejected };
   writeHistory(readHistory().filter((e) => e.id !== entry.id));
-  return { ok: true, receipt: `Undid: ${entry.label}`, applied, rejected, changedTileIds };
+  return { ok: true, receipt: `Undid: ${entry.label}`, applied, rejected, changedTileIds, touchedTileIds };
 };

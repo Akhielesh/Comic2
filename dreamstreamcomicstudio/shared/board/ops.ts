@@ -17,7 +17,12 @@ export interface ApplyResult {
   rejected: { op: BoardOp; reason: RejectReason }[];
   /** Tiles whose content must be read again: added, re-argued or asked to refresh. */
   changedTileIds: string[];
+  /** Tiles the change was about, moved and resized ones too: where to look for what happened. */
+  touchedTileIds: string[];
 }
+
+const touchedBy = (op: BoardOp): string[] =>
+  op.op === 'add' ? (op.tile.id ? [op.tile.id] : []) : 'tileId' in op ? [op.tileId] : op.op === 'refresh' ? op.tileIds : [];
 
 const stable = (v: unknown): string => {
   if (Array.isArray(v)) return `[${v.map(stable).join(',')}]`;
@@ -206,7 +211,8 @@ export const applyOps = (board: Board, ops: readonly BoardOp[], opts: ApplyOptio
   const structural = applied.some((o) => o.op !== 'refresh');
   if (structural) current = { ...current, rev: (board.rev ?? 0) + 1, editedAt: opts.now };
   const present = new Set(current.tiles.map((t) => t.id));
-  return { board: current, applied, rejected, changedTileIds: [...changed].filter((id) => present.has(id)) };
+  const here = (ids: Iterable<string>) => [...new Set(ids)].filter((id) => present.has(id));
+  return { board: current, applied, rejected, changedTileIds: here(changed), touchedTileIds: here(applied.flatMap(touchedBy)) };
 };
 
 const NOOP_OPTS: ApplyOptions = { now: '', newId: (p) => p };

@@ -93,7 +93,7 @@ export const BoardAgentBar: React.FC<BoardAgentBarProps> = ({ board, summaries, 
     (done: CommandResult, asked: string) => {
       switch (done.kind) {
         case 'applied':
-          if (done.changedTileIds.length === 1) touched.current = done.changedTileIds[0];
+          if (done.touchedTileIds.length === 1) touched.current = done.touchedTileIds[0];
           setPanel({ kind: 'receipt', text: done.receipt, entryId: done.entryId, boardId, dropped: done.dropped ?? [] });
           // Undo has no words of its own; anything half typed stays.
           if (asked) setDraft('');
@@ -182,7 +182,7 @@ export const BoardAgentBar: React.FC<BoardAgentBarProps> = ({ board, summaries, 
       setPanel({ kind: 'unavailable', message: res?.reason === 'storage' ? 'Not undone: this browser’s storage is full.' : 'That change can no longer be undone.', asked: '' });
       return;
     }
-    show({ kind: 'applied', receipt: res.receipt, changedTileIds: res.changedTileIds }, '');
+    show({ kind: 'applied', receipt: res.receipt, changedTileIds: res.changedTileIds, touchedTileIds: res.touchedTileIds }, '');
     field.current?.focus();
   };
 
@@ -208,7 +208,7 @@ export const BoardAgentBar: React.FC<BoardAgentBarProps> = ({ board, summaries, 
     [calm, board, summaries, busy, panel]
   );
   const wantIdeas = !draft && !busy && !panel && (focused || (!ideasOff && !board?.tiles.length));
-  const ideas = useMemo(() => (wantIdeas ? boardIdeas(board) : []), [wantIdeas, board]);
+  const ideas = useMemo(() => (wantIdeas ? boardIdeas(board, 4, summaries) : []), [wantIdeas, board, summaries]);
   const append = (spoken: string) => setDraft(dictationBase.current ? `${dictationBase.current} ${spoken}`.trim() : spoken);
   const close = () => setPanel(null);
 
@@ -364,7 +364,7 @@ const PanelBody: React.FC<{
     case 'answer':
       return (
         <div role="status" className="flex items-center gap-2">
-          <p className={cn(text, 'm-0 flex-1')}>{panel.text}</p>
+          <p className={cn(text, 'm-0 flex-1 whitespace-pre-line')}>{panel.text}</p>
           {dismiss}
         </div>
       );

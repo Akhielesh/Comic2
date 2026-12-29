@@ -78,10 +78,20 @@ describe('the parts of a board', () => {
     api.refreshArtifact.mockClear();
     const [tile] = tiles();
     const result = commitOps(id, [{ op: 'update', tileId: tile.id, args: { symbol: 'BBB' }, label: 'BBB' }], { by: 'ai' });
-    await act(async () => slots.bar.onResult({ kind: 'applied', receipt: 'Changed AAA to BBB', entryId: result.entry?.id, changedTileIds: [tile.id] }));
+    await act(async () => slots.bar.onResult({ kind: 'applied', receipt: 'Changed AAA to BBB', entryId: result.entry?.id, changedTileIds: [tile.id], touchedTileIds: [tile.id] }));
     expect(api.refreshArtifact.mock.calls.map((c) => (c[1] as { symbol: string }).symbol)).toEqual(['BBB']);
     expect(document.querySelector(`[data-tile-id="${tile.id}"]`)).toHaveAttribute('data-lit');
     expect(screen.queryByText('Changed AAA to BBB')).toBeNull();
+  });
+
+  it('shows where a tile was resized without reading it again', async () => {
+    api.refreshArtifact.mockClear();
+    const [tile] = tiles();
+    const result = commitOps(id, [{ op: 'size', tileId: tile.id, size: 'l' }], { by: 'you' });
+    expect(result).toMatchObject({ changedTileIds: [], touchedTileIds: [tile.id] });
+    await act(async () => slots.bar.onResult({ kind: 'applied', receipt: 'Resized AAA', entryId: result.entry?.id, changedTileIds: result.changedTileIds, touchedTileIds: result.touchedTileIds }));
+    expect(api.refreshArtifact).not.toHaveBeenCalled();
+    expect(document.querySelector(`[data-tile-id="${tile.id}"]`)).toHaveAttribute('data-lit');
   });
 
   it('outlines the tiles an answer is about', () => {

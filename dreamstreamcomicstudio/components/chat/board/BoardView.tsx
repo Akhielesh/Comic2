@@ -109,8 +109,15 @@ export const BoardView: React.FC<BoardViewProps> = ({ boards, board, onSwitch, s
   // ---------------------------------------------------------------- telling people what happened ----------
 
   const light = useCallback((ids: readonly string[], look = false) => {
+    // An outline around most of the board points at nothing.
+    if (ids.length > 4 && ids.length > (latest.current?.tiles.length ?? 0) / 2) return setLit(NONE);
     setLit(new Set(ids));
-    if (look && ids[0]) window.requestAnimationFrame(() => canvas.current?.tileElement(ids[0])?.scrollIntoView({ block: 'nearest', behavior: prefersReducedMotion() ? 'auto' : 'smooth' }));
+    if (!look || !ids[0]) return;
+    window.requestAnimationFrame(() => {
+      const el = canvas.current?.tileElement(ids[0]);
+      // A tile still gliding is measured where it was, so wait until it has landed.
+      void Promise.allSettled((el?.getAnimations?.() ?? []).map((a) => a.finished)).then(() => el?.scrollIntoView?.({ block: 'nearest', behavior: prefersReducedMotion() ? 'auto' : 'smooth' }));
+    });
   }, []);
   useEffect(() => {
     if (!flashed.size) return;
@@ -142,7 +149,7 @@ export const BoardView: React.FC<BoardViewProps> = ({ boards, board, onSwitch, s
     (id: string, entryId?: string) => {
       const result = undoChange(id, entryId);
       if (!result.ok) return refused(result, id);
-      light(result.changedTileIds);
+      light(result.touchedTileIds);
       toast({ title: result.receipt, duration: 3000 });
     },
     [light, refused]
@@ -302,7 +309,7 @@ export const BoardView: React.FC<BoardViewProps> = ({ boards, board, onSwitch, s
     (tile: NewTile, by: By = 'you') => {
       setPanel(null);
       const result = change([{ op: 'add', tile }], by);
-      if (result?.ok) light(result.changedTileIds, true);
+      if (result?.ok) light(result.touchedTileIds, true);
       else if (result?.rejected.some((r) => r.reason === 'duplicate')) {
         const twin = latest.current?.tiles.find((t) => tileKey({ ...t }) === tileKey(tile));
         if (twin) light([twin.id], true);
@@ -321,7 +328,7 @@ export const BoardView: React.FC<BoardViewProps> = ({ boards, board, onSwitch, s
         const result = commitOps(id, suggestion.ops, { by: 'suggestion' });
         if (!result.ok) return refused(result, id);
         readAgain(result.changedTileIds);
-        light(result.changedTileIds, true);
+        light(result.touchedTileIds, true);
       }
       if (suggestion.needsImport) setPanel({ kind: 'import', data: suggestion.needsImport as DatasetKind });
     },
@@ -337,7 +344,7 @@ export const BoardView: React.FC<BoardViewProps> = ({ boards, board, onSwitch, s
       if (result.kind === 'answer' && result.tileIds?.length) return light(result.tileIds, true);
       if (result.kind !== 'applied') return;
       readAgain(result.changedTileIds);
-      light(result.changedTileIds, true);
+      light(result.touchedTileIds, true);
     },
     [light, onSwitch, readAgain]
   );
@@ -419,7 +426,7 @@ export const BoardView: React.FC<BoardViewProps> = ({ boards, board, onSwitch, s
       const text = data?.getData('text/plain').trim() ?? '';
       const current = latest.current;
       if (!current || (!file && !text)) return false;
-      if (current.locked) refused({ ok: false, reason: 'locked', receipt: '', applied: [], rejected: [], changedTileIds: [] }, current.id);
+      if (current.locked) refused({ ok: false, reason: 'locked', receipt: '', applied: [], rejected: [], changedTileIds: [], touchedTileIds: [] }, current.id);
       else if (file) setPanel({ kind: 'import', file });
       else if (text.length > DATA_CHARS || /[\n\t]/.test(text)) setPanel({ kind: 'import', text });
       else setPanel({ kind: 'add', text });
