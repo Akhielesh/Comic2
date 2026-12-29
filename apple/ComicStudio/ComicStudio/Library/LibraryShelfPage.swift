@@ -11,6 +11,8 @@ struct LibraryShelfPage: View {
         // What is kept stays listed when the connection returns meanwhile.
         let shelf = LibraryShelves.shelf(kind, in: store.catalog, reading: store.reading, filter: filter,
                                          offline: store.keptOffline, now: Date())
+        // This page can be back on screen before the copies have been read, just after the app has started.
+        let isKnown = kind != .offline || OfflineLibrary.shared.isOffline != nil
         GeometryReader { geometry in
             let metrics = LibraryMetrics(width: geometry.size.width, isUnderTitle: true)
             ScrollView {
@@ -20,7 +22,7 @@ struct LibraryShelfPage: View {
                             .font(.subheadline)
                             .foregroundStyle(DSColor.muted)
                         LibraryGrid(items: shelf.items, metrics: metrics, place: "all/" + kind.name, shelf: kind)
-                    } else {
+                    } else if isKnown {
                         ContentUnavailableView("These comics aren’t here any more", systemImage: "books.vertical")
                             .frame(maxWidth: .infinity)
                     }
@@ -36,7 +38,7 @@ struct LibraryShelfPage: View {
         }
         .background(DSColor.paper.ignoresSafeArea())
         .tint(DSColor.ink)
-        .navigationTitle(shelf?.title ?? "Library")
+        .navigationTitle(shelf?.title ?? (isKnown ? "Library" : LibraryShelves.offlineTitle))
         .navigationBarTitleDisplayMode(.large)
         .toolbar(.visible, for: .navigationBar)
     }

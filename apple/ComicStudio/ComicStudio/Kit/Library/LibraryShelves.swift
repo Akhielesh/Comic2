@@ -59,6 +59,8 @@ public struct LibraryShelf: Equatable, Identifiable, Sendable {
 /// New comics, Kids-friendly, each series, each art style with enough comics, then every other community comic. A
 /// shelf that would be empty, or would only repeat the one above it, is not made.
 public enum LibraryShelves {
+    /// Also for its page while the copies are still to be read.
+    public static let offlineTitle = "Kept offline"
     static let newCount = 10
     static let kidsMinimum = 4
     static let styleMinimum = 3
@@ -140,7 +142,7 @@ public enum LibraryShelves {
         let items: [LibraryShelf.Item]
         switch kind {
         case .offline:
-            title = "Kept offline"
+            title = offlineTitle
             items = offline.compactMap { copy in
                 let known = catalog.comic(copy.slug) ?? reading.cards.first { $0.id == copy.slug }
                 return (known ?? copy.card).map { .init(comic: $0, caption: OfflineWords.pagesHere(copy)) }
