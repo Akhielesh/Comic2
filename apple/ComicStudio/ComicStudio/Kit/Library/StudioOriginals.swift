@@ -72,6 +72,13 @@ public enum StudioOriginals {
 
     public static func edition(_ slug: String) -> Edition? { bySlug[slug] }
 
+    /// The Originals in the order of `editions`. The server lists them in an order of its own, and the first one is the
+    /// Library's featured comic, so it would change under the person's finger when the first catalog arrives.
+    public static func inOrder(_ comics: [LibraryComic]) -> [LibraryComic] {
+        editions.compactMap { edition in comics.first { $0.id == edition.slug } }
+            + comics.filter { edition($0.id) == nil }
+    }
+
     /// The Library's first launch, before any catalog has been read. Their covers are in the app.
     public static let firstLaunch: [LibraryComic] = editions.compactMap { edition in
         guard let link = DreamStreamHosts.publicComicLink(edition.slug) else { return nil }

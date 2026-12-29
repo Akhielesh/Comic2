@@ -54,6 +54,8 @@ public enum LibrarySearch {
         let whole, start, inside: Int
     }
 
+    private static let titleWeight = Weight(whole: 100, start: 80, inside: 50)
+
     private static func points(_ word: String, in field: [String], _ weight: Weight) -> Int {
         var best = 0
         for candidate in field {
@@ -76,7 +78,7 @@ public enum LibrarySearch {
         let summary = query.count == 1 && query[0].count == 1 ? [] : words(comic.summary)
         var total = 0
         for word in query {
-            let best = max(points(word, in: title, Weight(whole: 100, start: 80, inside: 50)),
+            let best = max(points(word, in: title, titleWeight),
                            points(word, in: creator, Weight(whole: 45, start: 40, inside: 25)),
                            points(word, in: style, Weight(whole: 35, start: 30, inside: 18)),
                            points(word, in: format, Weight(whole: 16, start: 14, inside: 0)),
@@ -85,14 +87,36 @@ public enum LibrarySearch {
             guard best > 0 else { return nil }
             total += best
         }
-        if title == query {
-            total += 1_000
-        } else if title.starts(with: query) || title.joined(separator: " ").hasPrefix(query.joined(separator: " ")) {
-            total += 500
-        } else if title.joined(separator: " ").contains(query.joined(separator: " ")) {
-            total += 200
+        return total + phrasePoints(title, query)
+    }
+
+    /// More for a title that holds the words side by side, and most for one that is nothing else.
+    private static func phrasePoints(_ title: [String], _ query: [String]) -> Int {
+        if title == query { return 1_000 }
+        let title = title.joined(separator: " ")
+        let phrase = query.joined(separator: " ")
+        if title.hasPrefix(phrase) { return 500 }
+        return title.contains(phrase) ? 200 : 0
+    }
+
+    /// The person's own comics whose title holds every word, best first; ones that match equally keep their order.
+    public static func titles(for query: String, in comics: [MyComic]) -> [MyComic] {
+        let phrase = words(query)
+        guard !phrase.isEmpty else { return [] }
+        return comics.enumerated()
+            .compactMap { index, comic in titleScore(words(comic.title), phrase).map { (index, $0, comic) } }
+            .sorted { ($1.1, $0.0) < ($0.1, $1.0) }
+            .map(\.2)
+    }
+
+    private static func titleScore(_ title: [String], _ query: [String]) -> Int? {
+        var total = 0
+        for word in query {
+            let best = points(word, in: title, titleWeight)
+            guard best > 0 else { return nil }
+            total += best
         }
-        return total
+        return total + phrasePoints(title, query)
     }
 
     /// The web's search also finds a book by its shape.

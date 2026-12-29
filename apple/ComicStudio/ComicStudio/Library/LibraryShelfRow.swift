@@ -122,7 +122,7 @@ private struct LibraryCoverCell: View {
                     .font(.system(.subheadline, design: .serif, weight: .bold))
                     .foregroundStyle(DSColor.ink)
                     .lineLimit(2, reservesSpace: true)
-                Text(item.caption ?? item.comic.facts)
+                LibraryFacts(comic: item.comic, caption: item.caption)
                     .font(.caption)
                     .foregroundStyle(DSColor.muted)
                     .lineLimit(1)
@@ -157,7 +157,7 @@ struct LibraryListRow: View {
                         .font(.system(.headline, design: .serif, weight: .bold))
                         .foregroundStyle(DSColor.ink)
                         .fixedSize(horizontal: false, vertical: true)
-                    Text(item.caption ?? item.comic.facts)
+                    LibraryFacts(comic: item.comic, caption: item.caption)
                         .font(.subheadline)
                         .foregroundStyle(DSColor.muted)
                         .fixedSize(horizontal: false, vertical: true)
@@ -178,6 +178,24 @@ struct LibraryListRow: View {
 
     private var coverHeight: CGFloat {
         item.comic.isOriginal && item.comic.isLandscape ? coverWidth * 2 / 3 : coverWidth * 1.5
+    }
+}
+
+/// "15 pages · Rated PG", or how far the person is, after a small ink mark when the comic is kept offline. The mark is
+/// part of the text, so it grows with it and a shelf's cells stay one height.
+struct LibraryFacts: View {
+    let comic: LibraryComic
+    var caption: String?
+
+    var body: some View {
+        let facts = caption ?? comic.facts
+        if OfflineLibrary.shared.state(of: comic.id) == .kept {
+            // The space does not break, so the mark never stands alone at the end of a line.
+            (Text(Image(systemName: "arrow.down.circle.fill")).foregroundStyle(DSColor.ink) + Text("\u{00A0}" + facts))
+                .accessibilityLabel(facts + ". Kept offline")
+        } else {
+            Text(facts)
+        }
     }
 }
 
@@ -239,7 +257,7 @@ struct LibraryGrid: View {
                     .font(.system(.headline, design: .serif, weight: .bold))
                     .foregroundStyle(DSColor.ink)
                     .fixedSize(horizontal: false, vertical: true)
-                Text(item.caption ?? item.comic.facts)
+                LibraryFacts(comic: item.comic, caption: item.caption)
                     .font(.caption)
                     .foregroundStyle(DSColor.muted)
                     .fixedSize(horizontal: false, vertical: true)

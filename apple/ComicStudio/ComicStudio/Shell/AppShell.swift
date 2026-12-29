@@ -5,7 +5,8 @@ import SwiftUI
 /// with `tabItem`. Each tab keeps its own navigation stack, kept in scene storage; tapping the shown tab pops it to its
 /// root, and tapping it again at the root scrolls to the top. On iOS 26 the tab bar minimises while the Library
 /// scrolls down, and only there (R21). The shell presents the presentation stack's root layer, takes what arrives from
-/// outside (universal links, Handoff, quick actions, App Shortcuts), and offers the keyboard commands that act on it.
+/// outside (universal links, Handoff, quick actions, App Shortcuts), offers the keyboard commands that act on it, and
+/// tells the Library when the connection is back.
 struct AppShell: View {
     /// This window's own stack: what one window presents never shows in another, and each window restores its own.
     @State private var presentations = PresentationStack()
@@ -38,6 +39,10 @@ struct AppShell: View {
             .onChange(of: paths) { _, newPaths in save(newPaths) }
             .onChange(of: presentations.rootRoute) { _, route in
                 savedRoute = route?.encoded() ?? Data()
+            }
+            // Here rather than in the Library, which may be under another tab or a comic's page.
+            .onChange(of: NetworkStatus.shared.isOffline) { _, isOffline in
+                if !isOffline { LibraryStore.shared.connectionReturned() }
             }
             .accountWindow()
             .environment(\.openStudioPath, { path in openWorkspace(from: selection, destination: .path(path)) })

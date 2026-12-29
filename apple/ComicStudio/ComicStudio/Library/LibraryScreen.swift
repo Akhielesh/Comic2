@@ -197,8 +197,25 @@ struct LibraryComicActions {
         screen.read(comic, from: place, startingOver: startingOver, open: open)
     }
 
+    /// Only a comic whose page was opened is known to have no words. Asked to read another one that has none, the reader
+    /// opens it and stays quiet.
+    private var canReadToMe: Bool { LibraryStore.shared.details[comic.id]?.readsAloud != false }
+
+    private func readToMe() {
+        read()
+        ReadToMeRequest.shared.ask(for: comic.id, in: presentations)
+    }
+
+    /// Read to me among VoiceOver's actions.
+    @ViewBuilder var readToMeAction: some View {
+        if canReadToMe { Button("Read to me") { readToMe() } }
+    }
+
     @ViewBuilder var menu: some View {
         Button { read() } label: { Label(readTitle, systemImage: "book") }
+        if canReadToMe {
+            Button { readToMe() } label: { Label("Read to me", systemImage: "speaker.wave.2") }
+        }
         if savedPage != nil {
             Button { read(startingOver: true) } label: {
                 Label("Start from the beginning", systemImage: "arrow.counterclockwise")
@@ -219,6 +236,7 @@ struct LibraryComicLink<Content: View>: View {
     let place: String
     var continuesReading = false
     @ViewBuilder let label: () -> Content
+    @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(LibraryScreen.self) private var screen
     @Environment(PresentationStack.self) private var presentations
     @Environment(OfflineAsk.self) private var offlineAsk: OfflineAsk?
@@ -232,11 +250,16 @@ struct LibraryComicLink<Content: View>: View {
             .accessibilityHint(hint)
             .accessibilityIdentifier("library.comic." + comic.id)
             .accessibilityAction(named: actions.readTitle) { actions.read() }
+            .accessibilityActions { actions.readToMeAction }
             .accessibilityAction(named: actions.keepOffline.title) { actions.keepOffline.run() }
             .accessibilityAction(named: "Copy link") { screen.copyLink(to: comic) }
             .accessibilityAction(named: ComicSafetyItems.reportTitle) { actions.safety.report() }
             .accessibilityAction(named: ComicSafetyItems.hideTitle) { actions.safety.hide() }
-            .contextMenu { actions.menu }
+            .contextMenu {
+                actions.menu
+            } preview: {
+                LibraryCoverPreview(comic: comic, showsCoverOnly: typeSize.isAccessibilitySize)
+            }
     }
 
     @ViewBuilder private var link: some View {

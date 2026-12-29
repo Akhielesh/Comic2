@@ -57,6 +57,12 @@ public struct LibraryCatalog: Codable, Equatable, Sendable {
         return age >= Self.staleAfter || age < 0
     }
 
+    /// EXPERIENCE § 7.3: the connection coming back counts as a return, and a read that failed without it is made good
+    /// then, however new the catalog is.
+    public func isDueOnReconnecting(hasTrouble: Bool, now: Date) -> Bool {
+        hasTrouble || isStale(now: now)
+    }
+
     public var isEmpty: Bool { originals.isEmpty && members.isEmpty }
 
     /// Every comic once, the Originals first.
@@ -131,7 +137,9 @@ public struct LibraryCatalog: Codable, Equatable, Sendable {
               let kept = try? JSONDecoder().decode(Kept.self, from: data), kept.version == Self.keptVersion
         else { return nil }
         self = kept.catalog
-        originals = Self.unique(originals.filter { $0.isListable && !StudioOriginals.held.contains($0.id) })
+        originals = StudioOriginals.inOrder(
+            Self.unique(originals.filter { $0.isListable && !StudioOriginals.held.contains($0.id) })
+        )
         members = Self.unique(members.filter { $0.isListable && !StudioOriginals.held.contains($0.id) })
         if isEmpty { return nil }
     }

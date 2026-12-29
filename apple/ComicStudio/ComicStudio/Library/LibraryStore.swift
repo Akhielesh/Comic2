@@ -33,7 +33,8 @@ final class LibraryStore {
     /// Whether the catalog has been asked, and has answered or failed, since the app started.
     private(set) var hasAnswered = false
     private(set) var isLoadingMore = false
-    /// Goes up each time the catalog answers; the covers on screen that could not load try again then.
+    /// Goes up each time the catalog answers or the connection returns; the covers on screen that could not load try
+    /// again then.
     private(set) var coverRound = 0
     /// Comics a title search found that the loaded pages do not hold.
     private var found: [LibraryComic] = []
@@ -91,6 +92,17 @@ final class LibraryStore {
     func refreshIfNeeded() {
         guard refreshing == nil, !hasAnswered || whole.isStale(now: Date()) else { return }
         Task { await refresh(keepingLaterPages: hasAnswered) }
+    }
+
+    /// The connection is back: what failed without it is read once more, and the covers on screen that are missing try
+    /// again.
+    func connectionReturned() {
+        // Nothing has been asked for yet; the first screen that shows comics asks.
+        guard hasAnswered else { return }
+        coverRound += 1
+        let hasTrouble = originalsTrouble != nil || membersTrouble != nil
+        guard whole.isDueOnReconnecting(hasTrouble: hasTrouble, now: Date()) else { return }
+        Task { await refresh(keepingLaterPages: true) }
     }
 
     /// Reads the catalog again. The read is the store's own, so it finishes even when the view that asked goes away.

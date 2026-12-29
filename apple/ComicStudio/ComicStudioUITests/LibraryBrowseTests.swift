@@ -18,7 +18,7 @@ final class LibraryBrowseTests: XCTestCase {
         let read = app.buttons["comic.read"]
         XCTAssertTrue(read.waitForExistence(timeout: 15), "A cover opens the comic's page.")
         XCTAssertTrue(app.staticTexts["comic.title"].exists)
-        XCTAssertTrue(app.buttons["comic.share"].exists)
+        XCTAssertTrue(app.buttons["comic.share"].waitForExistence(timeout: 15), "Share is in the bar.")
         attachDesignScreenshot(app, named: "comic-page")
         read.tap()
         // The comic's page has the same title, so the reader's own controls show that the comic opened; they come only
@@ -34,7 +34,10 @@ final class LibraryBrowseTests: XCTestCase {
     func testContinueReadingShowsTheSavedPageAndOpensTheReader() throws {
         continueAfterFailure = false
         let app = try launchLibrary(environment: ["COMIC_UI_TEST_READING": #"{"DSOriginalBird001": 2}"#])
-        XCTAssertTrue(app.staticTexts["Continue reading"].waitForExistence(timeout: 15))
+        let heading = app.staticTexts["Continue reading"]
+        XCTAssertTrue(heading.waitForExistence(timeout: 15))
+        XCTAssertLessThan(heading.frame.minY, app.buttons["library.featured"].frame.minY,
+                          "The comic someone is in the middle of comes before the featured one.")
         XCTAssertTrue(app.staticTexts["Page 2 of 20"].exists)
         // Continue reading is above the Originals, so its card is the first of the two.
         let cover = app.buttons.matching(identifier: parrot).first

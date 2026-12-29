@@ -1,7 +1,8 @@
 import SwiftUI
 
-/// A comic before it is read: its cover, what it is about, its pages, rating and languages, and Read. It draws at once
-/// from the card the Library has; the languages come from the published comic itself.
+/// A comic before it is read: its cover, Read, what it is about, its pages, rating and languages. Share and the rest are
+/// in the bar, so the story starts near the top. It draws at once from the card the Library has; the languages come from
+/// the published comic itself.
 struct LibraryComicPage: View {
     let id: String
     let filter: LibraryFilter
@@ -16,6 +17,9 @@ struct LibraryComicPage: View {
     private var store: LibraryStore { .shared }
     private var place: String { "page/" + id }
     private var details: ComicDetails? { store.details[id] }
+
+    /// The comic was taken down: there is nothing to read or to share.
+    private var isGone: Bool { problem == .inactive }
 
     /// The Library's card, or, for a page brought back after its comic left the kept copy, the published comic's own.
     private var comic: LibraryComic? {
@@ -62,11 +66,22 @@ struct LibraryComicPage: View {
             ToolbarItem(placement: .principal) {
                 Color.clear.frame(width: 1, height: 1).accessibilityHidden(true)
             }
+            if let comic, !isGone {
+                ToolbarItem(placement: .primaryAction) {
+                    LibraryShareLink(comic: comic)
+                        .accessibilityLabel("Share")
+                        .accessibilityIdentifier("comic.share")
+                }
+            }
             ToolbarItem(placement: .primaryAction) {
                 if let comic { more(comic) }
             }
         }
         .task(id: attempt) { await loadDetails() }
+        // The connection is back, which counts as a return: what the page still lacks is read once more.
+        .onChange(of: NetworkStatus.shared.isOffline) { _, isOffline in
+            if !isOffline && details == nil { attempt += 1 }
+        }
     }
 
     private func loadDetails() async {
@@ -85,12 +100,16 @@ struct LibraryComicPage: View {
 
     private func more(_ comic: LibraryComic) -> some View {
         Menu {
+            if !isGone {
+                Button { screen.copyLink(to: comic) } label: { Label("Copy link", systemImage: "link") }
+                Divider()
+            }
             ComicSafetyItems(safety: LibraryComicActions(comic: comic, place: place, screen: screen, open: open,
                                                          presentations: presentations, offlineAsk: offlineAsk).safety)
         } label: {
             Label("More", systemImage: "ellipsis.circle")
         }
-        .accessibilityHint("Report or hide this comic.")
+        .accessibilityHint(isGone ? "Report or hide this comic." : "Copy the link, report or hide this comic.")
         .accessibilityIdentifier("comic.more")
     }
 
@@ -113,7 +132,7 @@ struct LibraryComicPage: View {
                 .frame(maxWidth: sideBySide ? nil : .infinity)
             VStack(alignment: .leading, spacing: 20) {
                 heading(comic)
-                if problem == .inactive {
+                if isGone {
                     Text("This comic is no longer available.")
                         .font(.headline)
                         .foregroundStyle(DSColor.ink)
@@ -149,24 +168,30 @@ struct LibraryComicPage: View {
         }
     }
 
+    /// Read first, then the others beside it, in a row under it, or each on a line of its own, as the width allows.
+    /// "Continue from page 12" leaves no room beside it on iPhone.
     private func actions(_ comic: LibraryComic) -> some View {
         let savedPage = store.reading.unfinishedPage(of: comic)
         return VStack(alignment: .leading, spacing: 10) {
             ViewThatFits(in: .horizontal) {
-                HStack(spacing: 10) { readingActions(comic, savedPage: savedPage) }
-                VStack(alignment: .leading, spacing: 10) { readingActions(comic, savedPage: savedPage) }
-            }
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 10) { secondaryActions(comic, savedPage: savedPage) }
-                VStack(alignment: .leading, spacing: 10) { secondaryActions(comic, savedPage: savedPage) }
+                HStack(spacing: 10) {
+                    readButton(comic, savedPage: savedPage)
+                    otherWaysToRead(comic, savedPage: savedPage)
+                }
+                VStack(alignment: .leading, spacing: 10) {
+                    readButton(comic, savedPage: savedPage)
+                    HStack(spacing: 10) { otherWaysToRead(comic, savedPage: savedPage) }
+                }
+                VStack(alignment: .leading, spacing: 10) {
+                    readButton(comic, savedPage: savedPage)
+                    otherWaysToRead(comic, savedPage: savedPage)
+                }
             }
             KeepOfflineControl(comic: comic)
         }
     }
 
-    /// Read, and beside it Read to me once the comic is known to have words to read.
-    @ViewBuilder
-    private func readingActions(_ comic: LibraryComic, savedPage: Int?) -> some View {
+    private func readButton(_ comic: LibraryComic, savedPage: Int?) -> some View {
         Button { screen.read(comic, from: place, open: open) } label: {
             LibraryPrimaryLabel(title: savedPage.map { "Continue from page \($0)" } ?? "Read", systemImage: "book")
         }
@@ -174,23 +199,27 @@ struct LibraryComicPage: View {
         .accessibilityHint("Opens the reader.")
         .accessibilityInputLabels(["Read", "Continue"])
         .accessibilityIdentifier("comic.read")
+    }
+
+    /// Read to me once the comic is known to have words to read; until then its place is kept, so nothing moves when it
+    /// comes. Then Start over, for a comic that was started.
+    @ViewBuilder
+    private func otherWaysToRead(_ comic: LibraryComic, savedPage: Int?) -> some View {
         if details?.readsAloud == true {
             Button {
                 screen.read(comic, from: place, open: open)
                 ReadToMeRequest.shared.ask(for: comic.id, in: presentations)
             } label: {
-                LibrarySecondaryLabel(title: "Read to me", systemImage: "speaker.wave.2.fill")
+                readToMeLabel
             }
             .buttonStyle(.plain)
             .accessibilityHint("Opens the reader and reads the comic aloud.")
             .accessibilityInputLabels(["Read to me", "Read aloud"])
             .accessibilityAddTraits(.startsMediaSession)
             .accessibilityIdentifier("comic.readToMe")
+        } else if details == nil && problem == nil {
+            readToMeLabel.hidden()
         }
-    }
-
-    @ViewBuilder
-    private func secondaryActions(_ comic: LibraryComic, savedPage: Int?) -> some View {
         if savedPage != nil {
             Button { screen.read(comic, from: place, startingOver: true, open: open) } label: {
                 LibrarySecondaryLabel(title: "Start over", systemImage: "arrow.counterclockwise")
@@ -198,15 +227,10 @@ struct LibraryComicPage: View {
             .buttonStyle(.plain)
             .accessibilityHint("Opens the comic at its cover.")
         }
-        ShareLink(item: comic.link, preview: SharePreview(comic.title)) {
-            LibrarySecondaryLabel(title: "Share", systemImage: "square.and.arrow.up")
-        }
-        .buttonStyle(.plain)
-        .accessibilityIdentifier("comic.share")
-        Button { screen.copyLink(to: comic) } label: {
-            LibrarySecondaryLabel(title: "Copy link", systemImage: "link")
-        }
-        .buttonStyle(.plain)
+    }
+
+    private var readToMeLabel: some View {
+        LibrarySecondaryLabel(title: "Read to me", systemImage: "speaker.wave.2.fill")
     }
 
     // MARK: Facts
