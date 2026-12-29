@@ -41,7 +41,7 @@ final class SignedInAPITests: XCTestCase {
         ])
         let comics = try await Fixture.api(transport, MemoryTokenStore(Fixture.tokens())).myComics()
         XCTAssertEqual(comics.map(\.title), ["Untitled comic", "Paper Boat"], "what needs the person comes first")
-        XCTAssertEqual(comics[0].spokenLabel, "Untitled comic. Drawing, 9 of 12 pages drawn. Needs you.")
+        XCTAssertEqual(comics[0].spokenLabel, "Untitled comic. Needs you. Drawing, 9 of 12 pages drawn.")
         XCTAssertEqual(comics[1].spokenLabel, "Paper Boat. Published, All 4 pages drawn.")
         XCTAssertEqual(comics[1].studioPath, "/?view=studio&id=\(Fixture.comicID)")
         XCTAssertEqual(comics[0].attention, .plan)

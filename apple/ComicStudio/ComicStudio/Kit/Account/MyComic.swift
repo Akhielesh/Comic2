@@ -53,12 +53,37 @@ public struct MyComic: Codable, Sendable, Equatable, Identifiable {
     }
 
     /// How far along it is, when that is known: "6 of 12 pages drawn".
-    public var progress: String? {
+    public var progress: String? { progress(isWorking: false) }
+
+    private func progress(isWorking: Bool) -> String? {
         if let set { return set.progress }
-        if let stage { return stage.progress }
+        if let stage { return isWorking ? stage.progressNow : stage.progress }
         guard let pages, let drawn else { return nil }
         return pages == 0 ? "No pages planned yet" : ComicStage.pagesDrawn(min(drawn, pages), of: pages)
     }
+
+    /// Whether the card says that the Studio is at work on it. Only a list read just now can know that, and what waits
+    /// for the person comes before it.
+    public func isWorkingNow(isCurrent: Bool) -> Bool { isCurrent && isWorking && !needsYou && set == nil }
+
+    /// Where it stands, with "now" while the Studio works on it: "Drawing now", or "Working now" before a page is drawn.
+    public func word(isCurrent: Bool) -> String {
+        guard isWorkingNow(isCurrent: isCurrent) else { return word }
+        return stage?.isDrawing == true ? "Drawing now" : "Working now"
+    }
+
+    /// The progress beside that word: "2 of 4 pages drawn, 1 being drawn".
+    public func progress(isCurrent: Bool) -> String? { progress(isWorking: isWorkingNow(isCurrent: isCurrent)) }
+
+    /// How much of it is drawn, from 0 to 1, for the bar under the words while the Studio draws.
+    public func drawnPart(isCurrent: Bool) -> Double? {
+        guard isWorkingNow(isCurrent: isCurrent), let stage, stage.isDrawing, stage.pages > 0 else { return nil }
+        return Double(stage.current) / Double(stage.pages)
+    }
+
+    /// Pages with a picture, as far as the list knows.
+    var pagesDrawn: Int? { stage?.drawn ?? drawn }
+    var pageCount: Int? { stage?.pages ?? pages }
 
     /// "edited 3 minutes ago", in the web's steps, never in the future.
     public func edited(now: Date) -> String {
@@ -75,10 +100,19 @@ public struct MyComic: Codable, Sendable, Equatable, Identifiable {
         return days < 730 ? "edited last year" : "edited \(days / 365) years ago"
     }
 
-    /// What VoiceOver reads for the card: "Spice Market. Drawing, 9 of 12 pages drawn. Needs you."
-    public var spokenLabel: String {
-        let standing = [word, progress?.replacingOccurrences(of: " · ", with: ", ")].compactMap { $0 }
-        return [title, standing.joined(separator: ", "), needsYou ? "Needs you" : nil]
+    /// The two in one line: "Drawing, 9 of 12 pages drawn".
+    public var standing: String { standing(isCurrent: false) }
+
+    public func standing(isCurrent: Bool) -> String {
+        [word(isCurrent: isCurrent), progress(isCurrent: isCurrent)?.replacingOccurrences(of: " · ", with: ", ")]
+            .compactMap { $0 }.joined(separator: ", ")
+    }
+
+    /// What VoiceOver reads for the card: "Spice Market. Needs you. Drawing, 9 of 12 pages drawn."
+    public var spokenLabel: String { spokenLabel(isCurrent: false) }
+
+    public func spokenLabel(isCurrent: Bool) -> String {
+        [title, needsYou ? "Needs you" : nil, standing(isCurrent: isCurrent)]
             .compactMap { $0 }.map { $0 + "." }.joined(separator: " ")
     }
 
@@ -93,16 +127,19 @@ public struct MyComic: Codable, Sendable, Equatable, Identifiable {
 
     /// Whether the Studio's share settings are offered instead: there is something to show, and no link yet.
     public var canStartSharing: Bool {
-        link == nil && set == nil && (stage?.drawn ?? drawn ?? 0) > 0
+        link == nil && set == nil && (pagesDrawn ?? 0) > 0
     }
 
     /// The Studio page that opens it.
     public var studioPath: String { "/?view=studio&id=\(id)" }
 
-    /// What needs the person first, then the newest edit; the same order each time for equal dates.
+    /// What needs the person first, then what the Studio is working on, then the newest edit; the same order each time
+    /// for equal dates.
     public static func ordered(_ comics: [MyComic]) -> [MyComic] {
         comics.sorted { a, b in
             if a.needsYou != b.needsYou { return a.needsYou }
+            let isWorking = (a.isWorking && !a.needsYou, b.isWorking && !b.needsYou)
+            if isWorking.0 != isWorking.1 { return isWorking.0 }
             if a.updatedAt != b.updatedAt { return a.updatedAt > b.updatedAt }
             return a.id < b.id
         }
@@ -164,17 +201,5 @@ enum ServerDate {
         let formatter = ISO8601DateFormatter()
         formatter.formatOptions = [.withInternetDateTime]
         return formatter.date(from: whole)
-    }
-}
-
-/// When My comics reads its list again.
-public enum MyComicsRefresh {
-    /// Coming back within this long of the last read shows the kept list without a new one.
-    public static let fresh: TimeInterval = 30
-
-    public static func isDue(lastRead: Date?, now: Date) -> Bool {
-        guard let lastRead else { return true }
-        let age = now.timeIntervalSince(lastRead)
-        return age < 0 || age > fresh
     }
 }
