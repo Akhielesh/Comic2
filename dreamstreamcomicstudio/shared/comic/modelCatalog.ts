@@ -123,7 +123,8 @@ export interface ModelCatalogRow {
   /** When a projectId is passed: this is the comic's locked (or migrated) model. */
   current?: boolean;
   /**
-   * When a projectId is passed and this is not the comic's model: this model's list price per page at the
+   * When a projectId is passed and this is not the comic's model: this model's list price per page (its
+   * thinking and the references a page usually sends included) at the
    * resolution it would draw this comic's pages at, divided by the current model's (models.md §5.1 acceptance
    * "Nano Banana Pro (warn: price)"). Absent when either price is unknown.
    */

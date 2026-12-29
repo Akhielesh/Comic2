@@ -4,7 +4,7 @@
 //   1. `mapEndpointPricing` turns OpenRouter's documented per-endpoint `pricing[]` lines into one price per
 //      resolution with a basis and, where a number cannot honestly be derived, `null` plus the exact copy.
 //   2. `priceBookFromSources` (shared/comic/priceBook.ts, re-exported here) implements the shared PriceBook contract:
-//      unit = max(list + perRefUsd × refs, observed median), where the observed median is the user's last ≤ 20 same
+//      unit = max(list + thinking + perRefUsd × refs, observed median), where the observed median is the user's last ≤ 20 same
 //      model/kind/resolution calls when n ≥ 3 (platform aggregate as a fallback when it has ≥ 5 distinct users);
 //      QC = max(observed median when n ≥ 5, QC_USD_PER_PAGE); text rates from textRates.ts. models/index.ts wraps
 //      it as `createPriceBook(deps)`, which loads the sources for one user first; the client builds the same book
@@ -215,7 +215,7 @@ const perReferenceUsd = (endpoints: OrImageEndpoint[], spec?: ImageModelSpec): n
   const lines = endpoints.flatMap((ep) => (Array.isArray(ep.pricing) ? ep.pricing : [])).filter((l) => l && l.billable === 'input_image');
   const perImage = lines.filter((l) => l.unit === 'image' && isFiniteNumber(l.cost_usd)).map((l) => l.cost_usd as number);
   if (perImage.length) return round6(pinsEndpoints(spec) ? Math.min(...perImage) : Math.max(...perImage));
-  if (isFiniteNumber(spec?.perRefUsd)) return spec!.perRefUsd as number; // Google's 560-token table (registry, dated)
+  if (isFiniteNumber(spec?.perRefUsd)) return spec!.perRefUsd as number; // the registry's figure for one reference (models.ts, dated)
   return null;
 };
 

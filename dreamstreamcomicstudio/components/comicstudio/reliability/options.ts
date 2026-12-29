@@ -11,7 +11,7 @@
 import type { ComicDoc } from '../../../shared/comic/doc';
 import type { StudioCaps } from '../../../shared/comic/capabilities';
 import { normalizeOutageOption, type ModelHealth, type OutageOption } from '../../../shared/comic/modelHealth';
-import { PLATFORM_MARKUP, QC_USD_PER_PAGE, getImageModel, imagePriceUsd, pickableImageModels } from '../../../shared/comic/models';
+import { PLATFORM_MARKUP, QC_USD_PER_PAGE, getImageModel, imageJobUsd, pickableImageModels } from '../../../shared/comic/models';
 import { drawnTargets, modelFit, redrawQuote, redrawResolution, spreadSwitches, type PriceBook } from '../../../shared/comic/modelLock';
 import type { Card } from '../../../shared/comic/doc';
 
@@ -51,10 +51,10 @@ const round4 = (n: number) => Math.round(n * 10000) / 10000;
 
 /** Registry list prices as a PriceBook (mirrors server health.ts registryPriceBook). */
 export const registryPriceBook = (): PriceBook => ({
-  unit: (modelId, res) => {
+  unit: (modelId, res, kind) => {
     const spec = getImageModel(modelId);
     if (!spec) return { usd: null, basis: 'unknown model' };
-    return { usd: imagePriceUsd(spec, res), basis: `list price from ${spec.factsAsOf}` };
+    return { usd: imageJobUsd(spec, res, kind), basis: `list price from ${spec.factsAsOf}` };
   },
   qcUsd: QC_USD_PER_PAGE
 });

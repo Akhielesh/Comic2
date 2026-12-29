@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { resolveStudioCaps } from '../../../shared/comic/capabilities';
 import type { ComicDoc, Msg } from '../../../shared/comic/doc';
 import type { HealthState, ModelHealth } from '../../../shared/comic/modelHealth';
-import { PLATFORM_MARKUP, defaultImageModelId, formatUsd, getImageModel, imagePriceUsd } from '../../../shared/comic/models';
+import { PLATFORM_MARKUP, defaultImageModelId, formatUsd, getImageModel, imageJobUsd } from '../../../shared/comic/models';
 import { redrawQuote } from '../../../shared/comic/modelLock';
 import { makeFakeStudio, makeSampleDoc, resetUsageStatus, showDollarPrices } from '../conversation/testing/fixtures';
 import { registeredHeaderSlots } from '../features';
@@ -128,7 +128,7 @@ describe('ModelStatusBanner', () => {
     expect(within(group).getByRole('button', { name: /Check now/ })).toBeInTheDocument();
     expect(text).not.toMatch(/every minute/);
     const older = getImageModel(NB21)!;
-    const unit = Math.round(imagePriceUsd(older, '2K') * PLATFORM_MARKUP * 10000) / 10000;
+    const unit = Math.round(imageJobUsd(older, '2K', 'page') * PLATFORM_MARKUP * 10000) / 10000;
     expect(buttons[0]).toHaveTextContent(`Try Nano Banana 2.1 instead· ≈ ${formatUsd(unit)} per image`);
     expect(buttons[1]).toHaveTextContent(/Try GPT Image 2\.6 Flare instead.*input costs vary/);
     const redraw = redrawQuote(doc, NB21, 'pages_cover', registryPriceBook(), false).usd!;

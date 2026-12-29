@@ -11,7 +11,7 @@ import React from 'react';
 import { ArrowLeft, RefreshCw } from 'lucide-react';
 import type { ComicDoc, Resolution } from '../../../shared/comic/doc';
 import type { ModelCatalogRow, QualityBoard, QualityEntry } from '../../../shared/comic/modelCatalog';
-import { PLATFORM_MARKUP, formatUsd, getImageModel, modelRetirement, thinkingUsd } from '../../../shared/comic/models';
+import { PLATFORM_MARKUP, REF_ALLOWANCE_USD, formatUsd, getImageModel, modelRetirement, thinkingUsd } from '../../../shared/comic/models';
 import { retirementWords } from '../../../shared/imageModelLifecycle';
 import { HEADING, OVERLINE, TONE_TEXT } from '../../chat/studioDesign';
 import { AdaptiveSheet } from '../mobile/sheets/AdaptiveSheet';
@@ -141,7 +141,7 @@ export const ModelDetailView: React.FC<ModelDetailViewProps> = ({ modelId, doc, 
         )}
         {typeof data?.perRefUsd === 'number' && <p className={MUTED}>Each reference image adds {cost.badge(data.perRefUsd * markup)}.</p>}
         {spec?.thinking && <p className={MUTED}>It thinks before it draws, which is billed on top. Our estimates allow {cost.badge(thinkingUsd(spec) * markup)} an image for that.</p>}
-        {spec?.outputTokenEstimate !== undefined && <p className={MUTED}>The estimate covers image output. Prompts and reference images are billed separately.</p>}
+        {spec?.outputTokenEstimate !== undefined && <p className={MUTED}>These prices cover the picture. Its maker publishes no price for a reference image, so our estimates allow {cost.badge(REF_ALLOWANCE_USD * markup)} for each.</p>}
       </section>
 
       <section className={SECTION} aria-label="Providers">

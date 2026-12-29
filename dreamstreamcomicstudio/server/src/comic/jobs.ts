@@ -171,6 +171,7 @@ import {
   jobUnitUsd,
   nearestAspect,
   nearestResolution,
+  referencesUsd,
   resolveImageJob,
   thinkingUsd,
   type AnyImageJobKind,
@@ -4752,7 +4753,8 @@ class RenderRun {
       model: picked.model,
       stage: job.spend,
       imageUnits: 1,
-      resolution: prepared.compiled.resolution
+      resolution: prepared.compiled.resolution,
+      ...(prepared.references.length ? { references: prepared.references.length } : {})
     });
     if (reserved.ok === false) {
       end(false);
@@ -4846,7 +4848,7 @@ class RenderRun {
         failedSpend += spent;
         const abandoned = !!(err as { abandoned?: boolean })?.abandoned;
         // Our own deadline fired after dispatch: the provider still bills it (registry price, estimated).
-        const owedNow = abandoned ? imagePriceUsd(prepared.compiled.spec, prepared.compiled.resolution) : 0;
+        const owedNow = abandoned ? this.unreportedUsd(prepared) : 0;
         abandonedUsd += owedNow;
         // models.md §3.4 item 9: EVERY attempt is recorded — a failed one with what the provider reported (usually $0).
         failedCharged = round4(
@@ -4969,7 +4971,7 @@ class RenderRun {
 
     const { compiled } = prepared;
     const providerUsd = typeof result.costUsd === 'number' && Number.isFinite(result.costUsd) ? result.costUsd : undefined;
-    const imageUsd = providerUsd ?? imagePriceUsd(compiled.spec, compiled.resolution);
+    const imageUsd = providerUsd ?? this.unreportedUsd(prepared);
     // Earlier paid-but-failed attempts of this same job are billed alongside the image.
     const settleUsd = failedSpend > 0 ? round4(imageUsd + failedSpend) : providerUsd;
     const success = (suffix: string) =>
@@ -5892,10 +5894,14 @@ class RenderRun {
     return paused ? 0 : usd;
   }
 
-  /** The provider price one image of this job was quoted at (the PriceBook's unit price, else the registry list). */
+  /**
+   * The provider price of the picture itself (the PriceBook's unit price with no references, else the registry list):
+   * the most an endpoint may charge for its output (imageClient.ts planImagesApi). References are billed as input on top,
+   * so counting their allowance here would let a dearer endpoint in.
+   */
   private unitQuoteUsd(compiled: CompiledImageJob, kind: ImageJobKind): number | null {
     try {
-      const usd = this.prices?.unit(compiled.spec.id, compiled.resolution, kind).usd;
+      const usd = this.prices?.unit(compiled.spec.id, compiled.resolution, kind, 0).usd;
       if (typeof usd === 'number' && Number.isFinite(usd) && usd > 0) return usd;
     } catch {
       /* the registry below */
@@ -5904,12 +5910,18 @@ class RenderRun {
     return typeof list === 'number' && Number.isFinite(list) && list > 0 ? round4(list + thinkingUsd(compiled.spec)) : null;
   }
 
+  /** What a call that reports no cost is taken to cost: the registry price with the references it sent, the figure the ledger settles. */
+  private unreportedUsd(prepared: { compiled: CompiledImageJob; references: ImageReference[] }): number {
+    const { spec, resolution } = prepared.compiled;
+    return round4(imagePriceUsd(spec, resolution) + referencesUsd(spec, prepared.references.length));
+  }
+
   /** The provider's list price for one image of this job right now (live list when the PriceBook has it, else the registry). */
   private listUnitUsd(compiled: CompiledImageJob, kind: ImageJobKind, refs: number): number | null {
     try {
-      const book = this.prices as (PriceBook & { quote?: (m: string, r: CompiledImageJob['resolution'], k: ImageJobKind, n?: number) => { list: { usd: number | null }; refsUsd: number } }) | undefined;
+      const book = this.prices as (PriceBook & { quote?: (m: string, r: CompiledImageJob['resolution'], k: ImageJobKind, n?: number) => { list: { usd: number | null }; refsUsd: number; refsUnpriced: boolean } }) | undefined;
       const q = book?.quote?.(compiled.spec.id, compiled.resolution, kind, refs);
-      if (q && typeof q.list.usd === 'number' && Number.isFinite(q.list.usd)) return round4(q.list.usd + (q.refsUsd || 0));
+      if (q && typeof q.list.usd === 'number' && Number.isFinite(q.list.usd)) return round4(q.list.usd + (q.refsUnpriced ? 0 : q.refsUsd || 0)); // our allowance is not a list price
     } catch {
       /* the registry below */
     }

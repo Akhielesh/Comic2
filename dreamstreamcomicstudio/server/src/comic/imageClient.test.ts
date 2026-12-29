@@ -1,10 +1,11 @@
 // @vitest-environment node
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { THINKING_LEVELS, getImageModel, type ImageModelSpec } from '../../../shared/comic/models.js';
+import { THINKING_LEVELS, expectedRefs, getImageModel, imageJobUsd, type ImageModelSpec } from '../../../shared/comic/models.js';
 import { __resetSharedKeyCircuit, isSharedKeyCapped } from '../ai/providerCircuit.js';
 import {
   __resetImageClientForTests,
   classifyImageError,
+  geminiCallUsd,
   planImagesApi,
   createImageGenerator,
   imageFailureDetail,
@@ -147,6 +148,42 @@ describe('prepareImageRequest / stripUnsupported', () => {
     expect(stripUnsupported(body, ['resolution'])).toEqual({ model: 'm', seed: 3, temperature: 1, image_config: { aspect_ratio: '2:3' } });
     expect(stripUnsupported({ imageConfig: { imageSize: '1K' } }, ['image_size'])).toEqual({});
     expect(body.seed).toBe(3); // input untouched
+  });
+});
+
+describe('a quote covers what a call can bill', () => {
+  // The shape of a Google answer to a comic page: the references it was sent at 1,120 input tokens each beside the
+  // prompt, some thinking, a line of text and one 1K or 2K picture (tokens per Google's price table).
+  const answer = (o: { refs: number; image: number; thoughts: number; text?: number }) => ({
+    promptTokenCount: o.refs * 1120 + 1_500,
+    promptTokensDetails: [{ modality: 'TEXT', tokenCount: 1_500 }, { modality: 'IMAGE', tokenCount: o.refs * 1120 }],
+    candidatesTokenCount: o.image + (o.text ?? 20),
+    candidatesTokensDetails: [{ modality: 'IMAGE', tokenCount: o.image }],
+    thoughtsTokenCount: o.thoughts,
+    totalTokenCount: 0
+  });
+
+  it('for a page with its references, for both everyday models, with the thinking we allow for', () => {
+    for (const id of ['nano-banana-3', 'nano-banana-2.1']) {
+      const spec = getImageModel(id)!;
+      const refs = expectedRefs(spec, 'page');
+      expect(refs).toBeGreaterThan(0);
+      for (const [size, image] of [['1K', 1120], ['2K', 1680]] as const) {
+        const billed = geminiCallUsd(spec, answer({ refs, image, thoughts: 600 }))!;
+        const quoted = imageJobUsd(spec, size, 'page');
+        expect(quoted, `${id} ${size}`).toBeGreaterThanOrEqual(billed);
+        // The picture's own price would not have covered it: the thinking and the references are what is added.
+        expect(spec.priceUsd[size]!, `${id} ${size}`).toBeLessThan(billed);
+        expect(quoted, `${id} ${size}`).toBeLessThan(billed * 1.25);
+      }
+    }
+  });
+
+  it('and a call that thinks longer than we allow is charged what it used, not what was quoted', () => {
+    const spec = getImageModel('nano-banana-3')!;
+    const long = geminiCallUsd(spec, answer({ refs: 5, image: 1120, thoughts: 4_000 }))!;
+    expect(long).toBeGreaterThan(imageJobUsd(spec, '1K', 'page'));
+    expect(long).toBeCloseTo((7_100 * 1.5 + 4_020 * 7.5 + 1120 * 30) / 1_000_000, 6);
   });
 });
 

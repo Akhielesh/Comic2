@@ -77,12 +77,12 @@ describe('C — after the lock', () => {
   it('prices are shared redrawQuote over the live price book; the facts name both models', () => {
     open();
     const book = clientPriceBook(catalogRows(), { now: NOW });
-    expect(redrawQuote(lakeDoc(), 'nano-banana-pro', 'pages_cover', book, false).usd).toBe(1.0678);
+    expect(redrawQuote(lakeDoc(), 'nano-banana-pro', 'pages_cover', book, false).usd).toBe(1.1108);
     expect(priceOf('none')).toBe('Free now');
-    expect(priceOf('pages_cover')).toBe('≈$1.07');
-    expect(priceOf('all')).toBe('≈$1.77');
-    expect(screen.getByText('Nano Banana Pro: ≈$0.18 per page at 1K · holds up to 5 characters per image · 2 providers · 100% up (24 h)')).toBeInTheDocument();
-    expect(screen.getByText('Nano Banana 2.1: ≈$0.06 per page at 1K')).toBeInTheDocument();
+    expect(priceOf('pages_cover')).toBe('≈$1.11');
+    expect(priceOf('all')).toBe('≈$1.82');
+    expect(screen.getByText('Nano Banana Pro: ≈$0.19 per page at 1K · holds up to 5 characters per image · 2 providers · 100% up (24 h)')).toBeInTheDocument();
+    expect(screen.getByText('Nano Banana 2.1: ≈$0.07 per page at 1K')).toBeInTheDocument();
     expect(document.querySelector('[data-confirm="fineprint"]')).toHaveTextContent('Prices: OpenRouter, 5 min ago. You can switch back the same way.');
   });
 
@@ -90,9 +90,9 @@ describe('C — after the lock', () => {
     open();
     expect(primary()).toHaveTextContent('Switch to Nano Banana Pro');
     fireEvent.click(radio(/Redraw the pages and cover/));
-    expect(primary()).toHaveTextContent('Switch and redraw · ≈$1.07');
+    expect(primary()).toHaveTextContent('Switch and redraw · ≈$1.11');
     fireEvent.click(radio(/Redraw everything/));
-    expect(primary()).toHaveTextContent('Switch and redraw · ≈$1.77');
+    expect(primary()).toHaveTextContent('Switch and redraw · ≈$1.82');
     fireEvent.click(radio(/Keep them as they are/));
     expect(primary()).toHaveTextContent('Switch to Nano Banana Pro');
   });
@@ -101,16 +101,16 @@ describe('C — after the lock', () => {
     const { act: send, onDone } = open();
     fireEvent.click(radio(/Redraw the pages and cover/));
     await act(async () => fireEvent.click(primary()));
-    expect(send).toHaveBeenCalledWith({ type: 'change_image_model', modelId: 'nano-banana-pro', redraw: 'pages_cover', quotedUsd: 1.0678, ack: true });
+    expect(send).toHaveBeenCalledWith({ type: 'change_image_model', modelId: 'nano-banana-pro', redraw: 'pages_cover', quotedUsd: 1.1108, ack: true });
     expect(onDone).toHaveBeenCalledTimes(1);
   });
 
   it('quotes QC at the figure the server serves, so the quote sent equals the server’s recomputation', async () => {
     const { act: send } = open({ rows: catalogRows().map((r) => ({ ...r, qcUsd: 0.0049 })) });
-    expect(priceOf('pages_cover')).toBe('≈$1.08');
+    expect(priceOf('pages_cover')).toBe('≈$1.12');
     fireEvent.click(radio(/Redraw the pages and cover/));
     await act(async () => fireEvent.click(primary()));
-    expect(send).toHaveBeenCalledWith({ type: 'change_image_model', modelId: 'nano-banana-pro', redraw: 'pages_cover', quotedUsd: 1.0801, ack: true });
+    expect(send).toHaveBeenCalledWith({ type: 'change_image_model', modelId: 'nano-banana-pro', redraw: 'pages_cover', quotedUsd: 1.1231, ack: true });
   });
 
   it('"keep" switches for free', async () => {
@@ -199,13 +199,13 @@ describe('C — after the lock', () => {
     open({ doc: lakeDoc({ budgetUsd: 1, spentUsd: 0.75 }) });
     expect(screen.queryByText(/over your budget/)).toBeNull();
     fireEvent.click(radio(/Redraw the pages and cover/));
-    expect(screen.getByText('This is over your budget by ≈$0.82.')).toBeInTheDocument();
+    expect(screen.getByText('This is over your budget by ≈$0.86.')).toBeInTheDocument();
   });
 
   it('a legacy lock the catalog no longer lists still shows its registry price (never "no price" by omission)', () => {
     open({ doc: lakeDoc({ model: 'nano-banana-2' }), targetId: 'nano-banana-2.1' });
     expect(screen.getByRole('alertdialog')).toHaveAccessibleName('Switch this comic to Nano Banana 2.1?');
-    // (0.067 + 0.003) × 1.3 = 0.091 → ≈$0.09 per 1K page, from the registry's dated list.
+    // (0.067 + 5 references × 0.0006 + 0.003) × 1.3 = 0.0949 → ≈$0.09 per 1K page, from the registry's dated list.
     expect(screen.getByText('Nano Banana 2: ≈$0.09 per page at 1K')).toBeInTheDocument();
     expect(document.querySelector('[data-confirm="fineprint"]')).toHaveTextContent('from our price list, 2026-10-21');
   });
@@ -219,9 +219,9 @@ describe('C — after the lock', () => {
     open({ mode: 'pro' });
     const details = document.querySelector('[data-confirm="details"]') as HTMLElement;
     expect(within(details).getByText('Details')).toBeInTheDocument();
-    expect(details).toHaveTextContent('Pages (5): ≈$0.89');
-    expect(details).toHaveTextContent('Cover (1): ≈$0.17');
-    expect(details).toHaveTextContent('Character sheets (4): ≈$0.70');
+    expect(details).toHaveTextContent('Pages (5): ≈$0.93');
+    expect(details).toHaveTextContent('Cover (1): ≈$0.18');
+    expect(details).toHaveTextContent('Character sheets (4): ≈$0.71');
   });
 });
 

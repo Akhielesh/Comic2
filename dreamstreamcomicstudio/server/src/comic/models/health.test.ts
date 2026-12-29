@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createEmptyDoc, emptyRender, type ComicDoc, type Page } from '../../../../shared/comic/doc.js';
 import { resolveStudioCaps } from '../../../../shared/comic/capabilities.js';
 import { HEALTH_THRESHOLDS, type ProviderHealth } from '../../../../shared/comic/modelHealth.js';
-import { PLATFORM_MARKUP, getImageModel, imagePriceUsd } from '../../../../shared/comic/models.js';
+import { PLATFORM_MARKUP, getImageModel, imageJobUsd } from '../../../../shared/comic/models.js';
 import { drawnTargets, redrawQuote, redrawResolution } from '../../../../shared/comic/modelLock.js';
 import { StudioError, type StudioKeys } from '../types.js';
 import { classifyImageError } from '../imageClient.js';
@@ -503,9 +503,9 @@ describe('getModelHealth', () => {
     const pre = await h.preflightImageRun({ specs: [NB21], keys: mixed, doc: lockedDoc(), caps: resolveStudioCaps({ byok: true, isAdmin: false }) });
     expect(pre.ok).toBe(false);
     expect(pre.options.filter((o) => o.kind === 'switch_model')).toMatchObject([
-      { modelId: NB3.id, usdPerImage: imagePriceUsd(NB3, '2K') }, // the newer everyday model, at the same price
+      { modelId: NB3.id, usdPerImage: imageJobUsd(NB3, '2K', 'page') }, // the newer everyday model, at the same price
       // ... and one from another maker, in case the whole family is out.
-      { modelId: FLARE.id, usdPerImage: Math.round(imagePriceUsd(FLARE, '1K') * PLATFORM_MARKUP * 10_000) / 10_000 }
+      { modelId: FLARE.id, usdPerImage: Math.round(imageJobUsd(FLARE, '1K', 'page') * PLATFORM_MARKUP * 10_000) / 10_000 }
     ]);
     const health = await h.getModelHealth(NB21, { keys: mixed });
     expect(health.routes.map((r) => `${r.route}:${r.state}`)).toEqual(['gemini:down']);
@@ -565,7 +565,7 @@ describe('preflightImageRun', () => {
     expect(sw.modelId).toBe(NB3.id); // same family, and the least dear of it
     expect(sw.nickname).toBe(NB3.nickname);
     expect(sw.consistency).toBe('same_family');
-    expect(sw.usdPerImage).toBeCloseTo(imagePriceUsd(NB3, res) * PLATFORM_MARKUP, 4);
+    expect(sw.usdPerImage).toBeCloseTo(imageJobUsd(NB3, res, 'page') * PLATFORM_MARKUP, 4);
     const targets = drawnTargets(doc);
     expect(sw.redrawCount).toBe(targets.pages.length + 1); // 2 drawn pages + cover; the undrawn page is not counted
     expect(sw.redrawCount).toBe(3);
@@ -613,7 +613,7 @@ describe('preflightImageRun', () => {
     const byok = await h.preflightImageRun({ specs: [NB21], keys: { openrouter: { key: 'sk-or-user', byok: true } }, doc, caps: resolveStudioCaps({ byok: true, isAdmin: false }) });
     const sw = byok.options.find((o) => o.kind === 'switch_model');
     if (sw?.kind !== 'switch_model') throw new Error('no switch option');
-    expect(sw.usdPerImage).toBeCloseTo(imagePriceUsd(NB3, redrawResolution(doc, NB3.id, 'page')), 4);
+    expect(sw.usdPerImage).toBeCloseTo(imageJobUsd(NB3, redrawResolution(doc, NB3.id, 'page'), 'page'), 4);
     expect(sw.redrawUsd).toBeCloseTo(redrawQuote(doc, NB3.id, 'pages_cover', registryPriceBook(), true).usd!, 4);
     const free = await h.preflightImageRun({ specs: [NB21], keys: PLATFORM, doc });
     expect(free.ok).toBe(false);

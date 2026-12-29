@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_CAPS, resolveStudioCaps } from '../../../shared/comic/capabilities';
 import type { Card, ComicDoc } from '../../../shared/comic/doc';
-import { PLATFORM_MARKUP, getImageModel, imagePriceUsd } from '../../../shared/comic/models';
+import { PLATFORM_MARKUP, getImageModel, imageJobUsd } from '../../../shared/comic/models';
 import { drawnTargets, redrawQuote } from '../../../shared/comic/modelLock';
 import { makeSampleDoc } from '../conversation/testing/fixtures';
 import type { PriceBook } from '../../../shared/comic/modelLock';
@@ -35,13 +35,13 @@ describe('registrySwitchOptions', () => {
     const [sw, flare] = options;
     expect(sw.modelId).toBe(NB3.id); // the least dear of the family, and one from another maker
     expect(sw.consistency).toBe('same_family');
-    expect(sw.usdPerImage).toBeCloseTo(imagePriceUsd(NB3, '2K') * PLATFORM_MARKUP, 4);
+    expect(sw.usdPerImage).toBeCloseTo(imageJobUsd(NB3, '2K', 'page') * PLATFORM_MARKUP, 4);
     const t = drawnTargets(doc);
     expect(sw.redrawCount).toBe(t.pages.length + 1);
     expect(sw.redrawCount).toBe(4); // 3 drawn pages + cover
     expect(sw.redrawUsd).toBeCloseTo(redrawQuote(doc, NB3.id, 'pages_cover', registryPriceBook(), false).usd!, 4);
     expect(flare).toMatchObject({ consistency: 'different', redrawCount: 4 });
-    expect(flare.usdPerImage).toBeCloseTo(imagePriceUsd(FLARE, '1K') * PLATFORM_MARKUP, 4);
+    expect(flare.usdPerImage).toBeCloseTo(imageJobUsd(FLARE, '1K', 'page') * PLATFORM_MARKUP, 4);
     expect(flare.redrawUsd).toBeCloseTo(redrawQuote(doc, FLARE.id, 'pages_cover', registryPriceBook(), false).usd!, 4);
   });
 
@@ -55,7 +55,7 @@ describe('registrySwitchOptions', () => {
 
   it('BYOK prices carry no markup; the free plan is offered only an everyday model; a down candidate is never offered', () => {
     const doc = drawnDoc();
-    expect(registrySwitchOptions({ doc, blockedModelId: 'nano-banana-2.1', caps: byokCaps })[0].usdPerImage).toBeCloseTo(imagePriceUsd(NB3, '2K'), 4);
+    expect(registrySwitchOptions({ doc, blockedModelId: 'nano-banana-2.1', caps: byokCaps })[0].usdPerImage).toBeCloseTo(imageJobUsd(NB3, '2K', 'page'), 4);
     expect(registrySwitchOptions({ doc, blockedModelId: 'nano-banana-2.1', caps: DEFAULT_CAPS }).map((o) => o.modelId)).toEqual([NB3.id]);
     const downOf = (id: string) => ({ modelId: id, state: 'down' as const, routes: [], checkedAt: 1 });
     expect(registrySwitchOptions({ doc, blockedModelId: 'nano-banana-2.1', caps: paid, health: { [NB3.id]: downOf(NB3.id) } }).map((o) => o.modelId)).toEqual([PRO.id, FLARE.id]);

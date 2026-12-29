@@ -94,13 +94,13 @@ describe('Easy', () => {
     expect(within(nb).getByText('Current')).toBeInTheDocument();
     expect(within(nb).queryByText('Default')).toBeNull(); // new comics start on Nano Banana 3
     expect(nb.querySelector('[data-line="blurb"]')!.textContent).toBeTruthy();
-    expect(nb.querySelector('[data-line="price"]')).toHaveTextContent(/^≈\$0\.06 per page at 1K$/);
+    expect(nb.querySelector('[data-line="price"]')).toHaveTextContent(/^≈\$0\.07 per page at 1K$/);
     expect(nb.querySelector('[data-line="characters"]')).toHaveTextContent('Holds 4 characters per image');
     expect(nb.querySelector('[data-line="uptime"]')).toHaveTextContent('1 provider · 97.7% up (24 h) · OpenRouter, 5 min ago');
     expect(nb.querySelector('[data-line="leaderboards"]')).toHaveTextContent('Leaderboards: LMArena edit #5 · AA edit #4');
     const pro = rowOf('nano-banana-pro');
     expect(pro.querySelector('[data-line="uptime"]')).toHaveTextContent('2 providers · 100% up (24 h)');
-    expect(within(pro).getByText('About 3.3× the price of Nano Banana 2.1 per page')).toBeInTheDocument();
+    expect(within(pro).getByText('About 2.8× the price of Nano Banana 2.1 per page')).toBeInTheDocument();
     expect(screen.getByText('Prices: OpenRouter, 5 min ago · Rankings: LMArena (Oct 20, 2026), Artificial Analysis (Oct 22, 2026)')).toBeInTheDocument();
   });
 
@@ -136,7 +136,7 @@ describe('Easy', () => {
     const nb3 = rowOf('nano-banana-3');
     expect(within(nb3).getByText('New')).toBeInTheDocument();
     expect(within(nb3).getByText('Default')).toBeInTheDocument();
-    expect(nb3.querySelector('[data-line="price"]')).toHaveTextContent(/≈\$0\.06 per page at 1K/);
+    expect(nb3.querySelector('[data-line="price"]')).toHaveTextContent(/≈\$0\.07 per page at 1K/);
     unmount();
     panel({ mode: 'pro', catalog: view(rows), now: Date.parse('2027-03-01T12:00:00Z') });
     expect(within(rowOf('nano-banana-3')).queryByText('New')).toBeNull();
@@ -214,7 +214,7 @@ describe('prices', () => {
     panel({ doc, mode: 'pro' });
     const s = rowOf('seedream-5-pro');
     expect(s.querySelector('[data-line="price"]')).toHaveTextContent("Price per image isn't published · you'll see the real cost after the first image");
-    expect(s.querySelector('[data-line="prices"]')).toHaveTextContent(/^Per page: 1K ≈\$0\.06$/);
+    expect(s.querySelector('[data-line="prices"]')).toHaveTextContent(/^Per page: 1K ≈\$0\.08$/);
     expect(s.querySelector('[data-line="prices-missing"]')).toHaveTextContent("2K: Price per image isn't published · you'll see the real cost after the first image");
     expect(s.textContent).not.toMatch(/not published/);
     // When OpenRouter lists no price for the model, the row says exactly that.
@@ -230,16 +230,16 @@ describe('prices', () => {
 
   it('a governed user sees usage shares, never dollars', () => {
     showUsagePrices(1);
-    const { container } = panel({ mode: 'pro', catalog: view(catalogRows({ observed: { n: 4, median: 0.0434, min: 0.043, max: 0.054 } })) });
+    const { container } = panel({ mode: 'pro', catalog: view(catalogRows({ observed: { n: 4, median: 0.0534, min: 0.053, max: 0.064 } })) });
     expect(container.textContent).not.toMatch(/\$/);
     expect(container.textContent).toMatch(/% of your usage per page at 1K/);
   });
 
   it('Pro: per-resolution prices, the real cost with its n and range, our reliability; sortable', () => {
-    const { container } = panel({ mode: 'pro', catalog: view(catalogRows({ observed: { n: 4, median: 0.0434, min: 0.043, max: 0.054 } })) });
+    const { container } = panel({ mode: 'pro', catalog: view(catalogRows({ observed: { n: 4, median: 0.0534, min: 0.053, max: 0.064 } })) });
     const nb = rowOf('nano-banana-2.1');
-    expect(nb.querySelector('[data-line="prices"]')).toHaveTextContent('Per page: 1K ≈$0.06 · 2K ≈$0.08 · 4K ≈$0.16');
-    expect(nb.querySelector('[data-line="observed"]')).toHaveTextContent('Real cost, your last 4 pages: ≈$0.06 ($0.06–$0.07)');
+    expect(nb.querySelector('[data-line="prices"]')).toHaveTextContent('Per page: 1K ≈$0.07 · 2K ≈$0.09 · 4K ≈$0.17');
+    expect(nb.querySelector('[data-line="observed"]')).toHaveTextContent('Real cost, your last 4 pages: ≈$0.07 ($0.07–$0.08)');
     expect(nb.querySelector('[data-line="reliability"]')).toHaveTextContent('Your last 24 h: 12 calls · 1 failed · 1 rate-limited');
     // The price line names its basis when it is our observed median.
     expect(nb.querySelector('[data-line="price"]')).toHaveTextContent('· your last 4 pages');
@@ -257,7 +257,7 @@ describe('missing live data (§4.6)', () => {
     panel({ catalog: view(null, { error: 'offline', refresh }) });
     expect(screen.getByText("Couldn't load live prices or uptime right now, so these come from our price list, 2026-12-28.")).toBeInTheDocument();
     const nb = rowOf('nano-banana-2.1');
-    expect(nb.querySelector('[data-line="price"]')).toHaveTextContent('≈$0.06 per page at 1K · from our price list, 2026-12-28');
+    expect(nb.querySelector('[data-line="price"]')).toHaveTextContent('≈$0.07 per page at 1K · from our price list, 2026-12-28');
     expect(nb.querySelector('[data-line="uptime"]')).toHaveTextContent(/^No uptime data right now$/);
     expect(nb.querySelector('[data-line="leaderboards"]')).toHaveTextContent('Leaderboards: AA Edit #4 · LMArena edit #5 (2026-10-22)');
     expect(screen.getByText('Prices: from our price list, 2026-12-28')).toBeInTheDocument();
@@ -290,7 +290,7 @@ describe('detail (L3) in place', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Details for GPT Image 2.6 Flare' }));
     await act(async () => undefined);
     expect(screen.getByText('Size: fixed 1K tier · PNG')).toBeInTheDocument();
-    expect(screen.getByText('The estimate covers image output. Prompts and reference images are billed separately.')).toBeInTheDocument();
+    expect(screen.getByText(/^These prices cover the picture\. Its maker publishes no price for a reference image, so our estimates allow .+ for each\.$/)).toBeInTheDocument();
   });
 
   it('Details opens the model view with sources; Back returns to the list', async () => {

@@ -121,6 +121,9 @@ describe('createBillingHooks', () => {
     // An unpriced text model adds no floor (the gate's own catalog estimate stands).
     await hooks.reserve({ operation: 'comic.text.director', provider: 'openrouter', model: 'unknown/text-model', stage: 'chat', inputTokens: 100, outputTokens: 100 });
     expect(reserve.mock.calls[3][0]).not.toHaveProperty('estimateFloorUsd');
+    // The reference pictures a page sends are held too: 5 × $0.0017 on Nano Banana 2.1.
+    await hooks.reserve({ ...pageArgs, resolution: '1K', references: 5 });
+    expect(reserve.mock.calls[4][0].estimateFloorUsd).toBeCloseTo(0.0411 + 0.0085, 6);
   });
 
   it('prices a text hold at the dearest model of its fallback chain and hands the chain to the ledger', async () => {

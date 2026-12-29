@@ -120,7 +120,7 @@ describe('resolveImageJob with a lock', () => {
   it('estimateJobs quotes the locked model', () => {
     const est = estimateJobs([{ kind: 'page', count: 2 }], 'draft', { byok: true, lock });
     expect(est.model).toBe('Nano Banana Pro');
-    expect(est.usd).toBeCloseTo((0.1344 + 0.003) * 2, 4); // the Google list figure, unrounded (never under-quotes)
+    expect(est.usd).toBeCloseTo((0.1344 + 5 * 0.0011 + 0.003) * 2, 4); // the Google list figure, unrounded, with its references (never under-quotes)
   });
 });
 

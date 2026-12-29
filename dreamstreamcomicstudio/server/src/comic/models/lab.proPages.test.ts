@@ -276,12 +276,12 @@ describe('costs first: the quote is 6 page jobs + QC from the PriceBook', () => 
       expect(arm).toMatchObject({ modelId: spec.id, res: resolution, refs: references.length, canRun: true });
       expected += page + book.qcUsd;
     }
-    expect(view.quote).toMatchObject({ arms: 6, pages: 6, checks: 6, refsUnpriced: true });
+    expect(view.quote).toMatchObject({ arms: 6, pages: 6, checks: 6, refsUnpriced: false });
     expect(view.quote.usd).toBeCloseTo(expected, 6);
-    // The numbers themselves (registry list, 2026-12-28): the courier pages are Standard (2K, $0.0504 + $0.0075 for thinking), the pond page is
-    // a Draft storybook; each adds QC $0.003, no markup (the platform pays the provider).
-    expect(armOf(view, P2_OFF).quote!.usd).toBe(0.0609);
-    expect(armOf(view, P2_ON).quote!.usd).toBe(0.0609);
+    // The numbers themselves (registry list, 2026-12-28): the courier pages are Standard (2K, $0.0504 + $0.0075 for thinking
+    // + $0.0017 for each reference: 4, and the guide makes 5), the pond page is a Draft storybook; each adds QC $0.003, no markup (the platform pays the provider).
+    expect(armOf(view, P2_OFF).quote!.usd).toBe(0.0677);
+    expect(armOf(view, P2_ON).quote!.usd).toBe(0.0694);
     expect(view.quote.usd).toBeLessThan(LAB_AB_HARD_CAP_USD);
   });
 
@@ -309,10 +309,10 @@ describe('costs first: the quote is 6 page jobs + QC from the PriceBook', () => 
 describe('nothing runs without the confirm and the switch', () => {
   it('no ack (or no quote): refused before the switch, the pages, the store or the network are touched', async () => {
     const h = harness();
-    expect(await labCodeOf(h.lab.run(ADMIN, { itemId: P2_ON, idempotencyKey: key(), quotedUsd: 0.0609 }))).toBe('ACK_REQUIRED');
-    expect(await labCodeOf(h.lab.run(ADMIN, { itemId: P2_ON, idempotencyKey: key(), ack: 'yes', quotedUsd: 0.0609 }))).toBe('ACK_REQUIRED');
+    expect(await labCodeOf(h.lab.run(ADMIN, { itemId: P2_ON, idempotencyKey: key(), quotedUsd: 0.0694 }))).toBe('ACK_REQUIRED');
+    expect(await labCodeOf(h.lab.run(ADMIN, { itemId: P2_ON, idempotencyKey: key(), ack: 'yes', quotedUsd: 0.0694 }))).toBe('ACK_REQUIRED');
     expect(await labCodeOf(h.lab.run(ADMIN, { itemId: P2_ON, idempotencyKey: key(), ack: true }))).toBe('ACK_REQUIRED');
-    expect(await labCodeOf(h.lab.run(ADMIN, { itemId: P2_ON, idempotencyKey: 'short', ack: true, quotedUsd: 0.0609 }))).toBe('BAD_KEY');
+    expect(await labCodeOf(h.lab.run(ADMIN, { itemId: P2_ON, idempotencyKey: 'short', ack: true, quotedUsd: 0.0694 }))).toBe('BAD_KEY');
     expect(h.calls).toEqual([]);
     expect(h.source.reads).toEqual([]);
     expect(h.store.runs).toEqual([]);
@@ -322,7 +322,7 @@ describe('nothing runs without the confirm and the switch', () => {
     const h = harness({}, labAbBudget({}));
     let err: unknown;
     try {
-      await h.lab.run(ADMIN, { itemId: P2_ON, idempotencyKey: key(), ack: true, quotedUsd: 0.0609 });
+      await h.lab.run(ADMIN, { itemId: P2_ON, idempotencyKey: key(), ack: true, quotedUsd: 0.0694 });
     } catch (e) {
       err = e;
     }
@@ -340,7 +340,7 @@ describe('nothing runs without the confirm and the switch', () => {
   it('a server without the A/B wiring leaves the section out and refuses a click unsent', async () => {
     const h = harness({ proPages: undefined });
     expect((await h.lab.overview(ADMIN)).proPages).toBeUndefined();
-    expect(await labCodeOf(h.lab.run(ADMIN, { itemId: P2_ON, idempotencyKey: key(), ack: true, quotedUsd: 0.0609 }))).toBe('AB_NOT_ENABLED');
+    expect(await labCodeOf(h.lab.run(ADMIN, { itemId: P2_ON, idempotencyKey: key(), ack: true, quotedUsd: 0.0694 }))).toBe('AB_NOT_ENABLED');
     expect(h.calls).toEqual([]);
   });
 });
@@ -370,7 +370,7 @@ describe('one click = one image call + its one page check', () => {
     // Cost = what the provider reported for the image and for the check.
     expect(run.costUsd).toBeCloseTo(0.0611 + 0.0024, 6);
     const row = h.store.runs[0];
-    expect(row).toMatchObject({ checkId: 'P1', itemId: P2_ON, status: 'ok', quotedUsd: 0.0609, kind: 'page', res: '2K', aspect: '2:3' });
+    expect(row).toMatchObject({ checkId: 'P1', itemId: P2_ON, status: 'ok', quotedUsd: 0.0694, kind: 'page', res: '2K', aspect: '2:3' });
     expect(row.result.proPages).toMatchObject({ golden: 'b4b5774f-p2', comic: 'b4b5774f', pageN: 2, arm: 'on', guide: true, withheld: 0, dropped: 0 });
     expect(row.result.proPages!.check).toMatchObject({ ok: true, callMade: true, costReported: true, costUsd: 0.0024, panelsPlanned: 6, panelsDrawn: 6, beatsMatched: 6, crosses: [1], boxesFrom: 'vision', score: 0.88 });
     expect(row.result.imagePath).toMatch(new RegExp(`^u/${ADMIN}/p/model-lab/ref/`));
@@ -456,7 +456,7 @@ describe('one click = one image call + its one page check', () => {
     const h = harness();
     const k = key();
     const first = await runArm(h, P2_ON, k);
-    const again = await h.lab.run(ADMIN, { itemId: P2_ON, idempotencyKey: k, ack: true, quotedUsd: 0.0609 });
+    const again = await h.lab.run(ADMIN, { itemId: P2_ON, idempotencyKey: k, ack: true, quotedUsd: 0.0694 });
     expect(again.replayed).toBe(true);
     expect(again.run.id).toBe(first.run.id);
     expect(h.images()).toHaveLength(1);
@@ -472,8 +472,8 @@ describe('one click = one image call + its one page check', () => {
     const k2 = key();
     const inflight = runArm(h, P2_OFF, k2);
     await vi.waitFor(() => expect(h.images()).toHaveLength(2));
-    const repeat = await h.lab.run(ADMIN, { itemId: P2_OFF, idempotencyKey: k2, ack: true, quotedUsd: 0.0609 });
-    expect(repeat).toMatchObject({ replayed: true, run: { status: 'running', quotedUsd: 0.0609 } });
+    const repeat = await h.lab.run(ADMIN, { itemId: P2_OFF, idempotencyKey: k2, ack: true, quotedUsd: 0.0677 });
+    expect(repeat).toMatchObject({ replayed: true, run: { status: 'running', quotedUsd: 0.0677 } });
     expect(await labCodeOf(h.lab.run(ADMIN, { itemId: 'p1-f8312c86-p1-guide-on', idempotencyKey: key(), ack: true, quotedUsd: 0.04 }))).toBe('LAB_BUSY');
     release();
     await inflight;
@@ -507,7 +507,7 @@ describe('blind until the vote', () => {
     // Neither arm can be redrawn while the pair waits for its vote.
     for (const id of [P2_OFF, P2_ON]) expect(armOf(view, id)).toMatchObject({ canRun: false, reason: 'Vote on b4b5774f · page 2 first — a new drawing now would show which side is which.' });
     const before = h.calls.length;
-    expect(await labCodeOf(h.lab.run(ADMIN, { itemId: P2_ON, idempotencyKey: key(), ack: true, quotedUsd: 0.0609 }))).toBe('NOT_RUNNABLE');
+    expect(await labCodeOf(h.lab.run(ADMIN, { itemId: P2_ON, idempotencyKey: key(), ack: true, quotedUsd: 0.0694 }))).toBe('NOT_RUNNABLE');
     expect(h.calls).toHaveLength(before);
 
     // The vote names the drawings it was cast on.
@@ -574,14 +574,14 @@ describe('the A/B cap: $1.20 over every day, shared with part 2', () => {
     expect(armOf(view, P2_ON)).toMatchObject({ canRun: false });
     const held = Math.round(armOf(view, P2_ON).refs! * LAB_AB_REF_ALLOWANCE_USD * 10_000) / 10_000;
     expect(armOf(view, P2_ON).reason).toBe(
-      `The A/B budget can't cover this: $1.16 of $1.20 used (every day, parts 1 and 2 together), and this drawing is quoted at $0.0609, with $${held} more held back for its attached images, whose price isn't published. Nothing was charged.`
+      `The A/B budget can't cover this: $1.16 of $1.20 used (every day, parts 1 and 2 together), and this drawing is quoted at $0.0694, with $${held} more held back for its attached images, whose price is an estimate. Nothing was charged.`
     );
-    expect(await labCodeOf(h.lab.run(ADMIN, { itemId: P2_ON, idempotencyKey: key(), ack: true, quotedUsd: 0.0609 }))).toBe('AB_CAP_REACHED');
+    expect(await labCodeOf(h.lab.run(ADMIN, { itemId: P2_ON, idempotencyKey: key(), ack: true, quotedUsd: 0.0694 }))).toBe('AB_CAP_REACHED');
     expect(h.calls).toEqual([]);
   });
 
-  it('each drawing holds $0.004 per attached image under the limit (unpriced reference input): a limit just above spent + quote is refused', async () => {
-    const quote = 0.0609;
+  it('each drawing holds $0.004 per attached image under the limit (what a reference costs is an estimate): a limit just above spent + quote is refused', async () => {
+    const quote = 0.0694;
     const probe = harness();
     const refs = armOf(await proOf(probe), P2_ON).refs!;
     expect(refs).toBeGreaterThan(1); // the stored references plus the guide
@@ -591,7 +591,7 @@ describe('the A/B cap: $1.20 over every day, shared with part 2', () => {
     const tight = harness({}, { enabled: true, limitUsd: quote + 0.001 });
     const arm = armOf(await proOf(tight), P2_ON);
     expect(arm.canRun).toBe(false);
-    expect(arm.reason).toMatch(/held back for its attached images, whose price isn't published/);
+    expect(arm.reason).toMatch(/held back for its attached images, whose price is an estimate/);
     expect(await labCodeOf(tight.lab.run(ADMIN, { itemId: P2_ON, idempotencyKey: key(), ack: true, quotedUsd: quote }))).toBe('AB_CAP_REACHED');
     expect(tight.calls).toEqual([]);
     expect(tight.store.runs).toEqual([]);
@@ -610,7 +610,7 @@ describe('the A/B cap: $1.20 over every day, shared with part 2', () => {
 
   it('a switch set below the cap is the limit; earlier days count too; the store never lets a limit pass $1.20', async () => {
     const low = harness({}, labAbBudget({ [LAB_AB_BUDGET_ENV]: '0.05' }));
-    expect(await labCodeOf(low.lab.run(ADMIN, { itemId: P2_ON, idempotencyKey: key(), ack: true, quotedUsd: 0.0609 }))).toBe('AB_CAP_REACHED');
+    expect(await labCodeOf(low.lab.run(ADMIN, { itemId: P2_ON, idempotencyKey: key(), ack: true, quotedUsd: 0.0694 }))).toBe('AB_CAP_REACHED');
     expect(low.calls).toEqual([]);
 
     let day = T0;
@@ -633,7 +633,7 @@ describe('the golden pages: the admin’s own comics, the studio’s reference g
     const other = await h.lab.overview(OTHER_ADMIN);
     for (const p of other.proPages!.pages) expect(p).toMatchObject({ available: false, arms: [], reason: expect.stringMatching(/isn't one of your comics/) });
     expect(other.proPages!.quote).toMatchObject({ usd: null, arms: 0 });
-    expect(await labCodeOf(h.lab.run(OTHER_ADMIN, { itemId: P2_ON, idempotencyKey: key(), ack: true, quotedUsd: 0.0609 }))).toBe('NOT_RUNNABLE');
+    expect(await labCodeOf(h.lab.run(OTHER_ADMIN, { itemId: P2_ON, idempotencyKey: key(), ack: true, quotedUsd: 0.0694 }))).toBe('NOT_RUNNABLE');
     expect(h.calls).toEqual([]);
     h.source.reads.length = 0;
     await h.lab.overview(ADMIN);
@@ -661,9 +661,11 @@ describe('the golden pages: the admin’s own comics, the studio’s reference g
     // A stored reference that can't be loaded: left out, the page recompiled without it, the count recorded.
     const lost = harness();
     lost.source.fail.add('u/golden/courier/sheets/dev.webp');
-    const quoted = armOf(await proOf(lost), P2_OFF).quote!.usd; // nano-banana-2.1 reference input is unpublished: same quote
+    const quoted = armOf(await proOf(lost), P2_OFF).quote!.usd;
     await lost.lab.run(ADMIN, { itemId: P2_OFF, idempotencyKey: key(), ack: true, quotedUsd: quoted });
     expect(lost.store.runs[0].result.proPages).toMatchObject({ dropped: 1 });
+    // One image fewer costs less than the price confirmed, so it runs without a second yes, held at the lower price.
+    expect(lost.store.runs[0].quotedUsd).toBeLessThan(quoted);
     expect(String(lost.images()[0].body.prompt)).not.toContain('CHARACTER SHEET: DEV');
   });
 
@@ -718,7 +720,7 @@ describe('the comic’s model lock', () => {
     expect(armOf(view, 'p1-f8312c86-p1-guide-on').canRun).toBe(true); // another comic is unaffected
     let refused: unknown;
     try {
-      await h.lab.run(ADMIN, { itemId: P2_ON, idempotencyKey: key(), ack: true, quotedUsd: 0.0609 });
+      await h.lab.run(ADMIN, { itemId: P2_ON, idempotencyKey: key(), ack: true, quotedUsd: 0.0694 });
     } catch (err) {
       refused = err;
     }
@@ -805,7 +807,7 @@ describe('the Supabase store and the database rows', () => {
       })
     });
     const store = createSupabaseLabStore({ db: db as never, enabled: true })!;
-    const base = { key: 'k-ab-ffffffffffffff', adminId: ADMIN, itemId: P2_ON, modelId: 'nano-banana-2.1', providerModel: 'google/gemini-nano-banana-2.1', kind: 'page', res: '2K', aspect: '2:3', refs: 5, quotedUsd: 0.0609, capUsd: 2 };
+    const base = { key: 'k-ab-ffffffffffffff', adminId: ADMIN, itemId: P2_ON, modelId: 'nano-banana-2.1', providerModel: 'google/gemini-nano-banana-2.1', kind: 'page', res: '2K', aspect: '2:3', refs: 5, quotedUsd: 0.0694, capUsd: 2 };
     expect(await store.reserve({ ...base, checkId: 'P1', ab: { capUsd: 0.6 } })).toEqual({ outcome: 'ab_cap', spentUsd: 1.18 });
     await store.reserve({ ...base, checkId: 'P1' });
     await store.reserve({ ...base, checkId: 'D1' });

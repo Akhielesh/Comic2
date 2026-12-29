@@ -39,11 +39,13 @@ import {
   HANDMADE_QC_EXTRA_USD,
   DIRECTED_CHECK_EXTRA_USD,
   PLATFORM_MARKUP,
+  REF_ALLOWANCE_USD,
   aspectMatches,
   estimateJobs,
   getImageModel,
   jobUnitUsd,
   nearestResolution,
+  referencesUsd,
   resolveImageJob,
   type ImageJobKind,
   type ImageModelSpec,
@@ -396,11 +398,11 @@ const withSampleLines = <Q extends SpendEstimate>(
 // ── Ship 2 (B4): consistency anchors in the run and its quote ──────────────────
 
 /**
- * Provider allowance per extra reference image while a model's per-reference price is unpublished (pro plan §7, §9:
- * $0.004 until 20 renders record SpendEntry.refs). A model with a published per-reference price (models.ts perRefUsd)
- * is quoted at that price instead. The Model Lab's LAB_AB_REF_ALLOWANCE_USD is the same number.
+ * Provider allowance per reference image while a model's per-reference price is unpublished (models.ts, where every
+ * quote reads it). A model with a price per reference (perRefUsd) is quoted at that price instead. The Model Lab's
+ * LAB_AB_REF_ALLOWANCE_USD is the same number.
  */
-export const REF_ALLOWANCE_USD = 0.004;
+export { REF_ALLOWANCE_USD };
 
 /** How a render_pages run treats consistency anchors (render_pages.anchors; the COMIC_CONSISTENCY_ANCHORS kinds). */
 export interface AnchorRunOptions {
@@ -467,9 +469,9 @@ export function missingAnchorsFor(doc: ComicDoc, pages: Page[], opts: { kinds?: 
   return [...found.values()].sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind));
 }
 
-/** The price of `count` extra reference images on `spec` (its published per-reference price, else the allowance). */
+/** The price of `count` extra reference images on `spec` (its price per reference, else the allowance). */
 export const extraRefsUsd = (spec: Pick<ImageModelSpec, 'perRefUsd'>, count: number, byok: boolean): number =>
-  count > 0 ? round4(count * (typeof spec.perRefUsd === 'number' && Number.isFinite(spec.perRefUsd) ? spec.perRefUsd : REF_ALLOWANCE_USD) * (byok ? 1 : PLATFORM_MARKUP)) : 0;
+  round4(referencesUsd(spec, count) * (byok ? 1 : PLATFORM_MARKUP));
 
 /** Why a missing anchor is not made (MissingAnchor.text). */
 const unusedAnchorText = (name: string): string =>
@@ -538,8 +540,8 @@ const anchorRunOf = (doc: ComicDoc, pages: Page[], sheets: Character[], run: Anc
 /**
  * Extra reference images the anchors add per page: the run's anchors-mode plan (anchorRunOf) minus planAnchors as
  * today (Ship-1), both assuming the sheets and pages the run draws first; never below 0 (a page that attaches fewer
- * references with anchors never lowers the quote). Today's quote prices no reference images, so only the anchors'
- * additions are counted.
+ * references with anchors never lowers the quote). A page's own quote already holds the references a page usually sends
+ * (models.ts expectedRefs), so only the anchors' additions are counted.
  */
 const extraRefsByPage = (doc: ComicDoc, pages: Page[], run: AnchorRun, at: AnchorRunAt & { layoutGuide?: boolean }): Map<string, number> => {
   const assumeDrawn = new Set(pages.map((p) => p.id));

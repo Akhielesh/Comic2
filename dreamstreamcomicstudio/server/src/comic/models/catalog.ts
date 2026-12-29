@@ -17,7 +17,7 @@
 
 import type { ComicDoc, Resolution } from '../../../../shared/comic/doc.js';
 import type { StudioCaps } from '../../../../shared/comic/capabilities.js';
-import { IMAGE_MODELS, getImageModel, thinkingUsd, type ImageModelSpec } from '../../../../shared/comic/models.js';
+import { IMAGE_MODELS, expectedRefs, getImageModel, referencesUsd, thinkingUsd, type ImageModelSpec } from '../../../../shared/comic/models.js';
 import { isAdminSpendCallKind } from '../../../../shared/comic/library.js';
 import { lockedModelId, modelFit, redrawResolution, type FitReason, type PriceBook } from '../../../../shared/comic/modelLock.js';
 import type {
@@ -766,10 +766,11 @@ export const createModelCatalog = (deps: ModelCatalogDeps = {}): ModelCatalog =>
     };
   };
 
-  /** What one image costs at the shown price: the list price and the thinking billed on top of it. */
-  const billedUsd = (spec: ImageModelSpec, res: Resolution, eps: KeyedView<OrImageEndpoint[]>): number | null => {
-    const usd = pricesFor(spec, eps).price[res]?.usd;
-    return typeof usd === 'number' ? usd + thinkingUsd(spec) : null;
+  /** What one page costs at the shown price: the list price, the thinking billed on top of it and the references a page usually sends. */
+  const pageUsd = (spec: ImageModelSpec, res: Resolution, eps: KeyedView<OrImageEndpoint[]>): number | null => {
+    const { price, perRefUsd } = pricesFor(spec, eps);
+    const usd = price[res]?.usd;
+    return typeof usd === 'number' ? usd + thinkingUsd(spec) + referencesUsd({ perRefUsd: perRefUsd ?? spec.perRefUsd }, expectedRefs(spec, 'page')) : null;
   };
 
   /** This model's price per page for the comic vs the comic's current model (null when either is unknown). */
@@ -778,17 +779,17 @@ export const createModelCatalog = (deps: ModelCatalogDeps = {}): ModelCatalog =>
     const current = currentId ? getImageModel(currentId) : undefined;
     if (!current || current.id === spec.id) return null;
     const res = redrawResolution(doc, spec.id, 'page');
-    const mine = billedUsd(spec, res, eps);
-    const theirs = billedUsd(current, redrawResolution(doc, current.id, 'page'), eps);
+    const mine = pageUsd(spec, res, eps);
+    const theirs = pageUsd(current, redrawResolution(doc, current.id, 'page'), eps);
     if (typeof mine !== 'number' || typeof theirs !== 'number' || !(theirs > 0)) return null;
     return { currentId: current.id, ratio: Math.round((mine / theirs) * 100) / 100, res };
   };
 
-  /** The prices this catalog shows, as a PriceBook: modelFit's 'price' warning agrees with priceVsCurrent. */
+  /** A page at the prices this catalog shows, as a PriceBook (modelFit asks it about pages only): modelFit's 'price' warning agrees with priceVsCurrent. */
   const shownPrices = (eps: KeyedView<OrImageEndpoint[]>): PriceBook => ({
     unit: (modelId, res) => {
       const model = getImageModel(modelId);
-      return { usd: model ? billedUsd(model, res, eps) : null, basis: 'catalog' };
+      return { usd: model ? pageUsd(model, res, eps) : null, basis: 'catalog' };
     },
     qcUsd: 0
   });

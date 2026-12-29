@@ -151,6 +151,6 @@ describe('the sheet itself', () => {
     expect(JSON.stringify(s)).not.toContain('note');
     const direct = priceBookFromSources(s.sources);
     expect(direct.unit('nano-banana-2.1', '1K', 'page').usd).toBe(0.05);
-    expect(direct.unit('nano-banana-2.1', '1K', 'sheet').usd).toBe(0.0411); // the list price + the thinking allowance
+    expect(direct.unit('nano-banana-2.1', '1K', 'sheet').usd).toBe(0.0417); // the list price + the thinking allowance + 2 references at the sheet's own $0.0003
   });
 });

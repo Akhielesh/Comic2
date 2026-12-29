@@ -66,7 +66,8 @@ export interface ImageModelSpec {
   outputTokenEstimate?: number;
   /** Known USD/token rates. Endpoints must publish rates at or below these limits. */
   tokenRateCeilings?: { input_image: number; input_text: number; output_image: number };
-  /** Vendor charge per reference image sent (USD). Absent = unpublished / UNVERIFIED (never 0 by assumption). */
+  /** Charge per reference image sent (USD): the vendor's own figure, or its tokens per image × its input rate where the
+   *  entry says "approximate". Absent = unpublished: comic quotes then add REF_ALLOWANCE_USD each (never 0 by assumption). */
   perRefUsd?: number;
   /** What `priceUsd` is: a published per-image price, a vendor tokens-per-image table × token price, derived
    *  from megapixels, or unverified (shown as "price list from {factsAsOf}"). */
@@ -169,6 +170,9 @@ export const IMAGE_MODELS: ImageModelSpec[] = [
     gradeSources: { text: 'our judgement', pages: 'our judgement', edit: 'our judgement' },
     priceUsd: { '1K': 0.0336, '2K': 0.0504, '4K': 0.113 },
     priceBasis: 'per_token_table',
+    // Approximate: Google's image guide says each reference is read as 1,120 input tokens, at $1.50 per 1M. Its pricing
+    // page gives no figure per image (read 2026-12-29).
+    perRefUsd: 0.0017,
     factsAsOf: '2026-12-28',
     releasedOn: '2026-12-08',
     // Google's own default, set on purpose so it can't move under us; OpenRouter lists no 'medium', so its default.
@@ -198,9 +202,12 @@ export const IMAGE_MODELS: ImageModelSpec[] = [
     edit: 'excellent',
     gradeSources: { text: 'AA text rendering #5 (2026-10-22)', pages: 'our judgement', edit: 'AA Edit #4 · LMArena edit #5 (2026-10-22)' },
     // Google pricing page: 1120 / 1680 tokens × $30/M. 4K is $0.113 on one Google page and $0.076 on another; we
-    // quote the higher (models.md §1.6). Reference input is billed per token; tokens per reference UNVERIFIED.
+    // quote the higher (models.md §1.6).
     priceUsd: { '1K': 0.0336, '2K': 0.0504, '4K': 0.113 },
     priceBasis: 'per_token_table',
+    // Approximate: the default image size on Google's media resolution page (1,120 tokens) at its $1.50 per 1M input
+    // (read 2026-12-29). No figure per image is published.
+    perRefUsd: 0.0017,
     factsAsOf: '2026-12-28',
     releasedOn: '2026-10-06',
     // No level is sent: the request stays exactly as it was, and each route draws at its own default.
@@ -258,6 +265,7 @@ export const IMAGE_MODELS: ImageModelSpec[] = [
     edit: 'good',
     gradeSources: { text: 'AA text rendering #11 (2026-10-22)', pages: 'our judgement', edit: 'AA Edit #12 · LMArena edit #14 (2026-10-22)' },
     priceUsd: { '512': 0.045, '1K': 0.067, '2K': 0.101, '4K': 0.151 },
+    perRefUsd: 0.0006, // approximate: 1,120 tokens at Google's $0.50 per 1M input (read 2026-12-29)
     priceBasis: 'per_token_table',
     factsAsOf: '2026-10-21',
     pickable: false, // existing comics only
@@ -283,6 +291,7 @@ export const IMAGE_MODELS: ImageModelSpec[] = [
     edit: 'basic',
     gradeSources: { text: 'AA text rendering #14 (2026-10-22)', pages: 'our judgement', edit: 'AA Edit #32 (2026-10-22)' },
     priceUsd: { '1K': 0.0336 },
+    perRefUsd: 0.0003, // approximate: 1,120 tokens at Google's $0.25 per 1M input (read 2026-12-29)
     priceBasis: 'per_token_table',
     factsAsOf: '2026-10-21',
     pickable: false, // not used by any default
@@ -445,6 +454,7 @@ export const IMAGE_MODELS: ImageModelSpec[] = [
     edit: 'good',
     gradeSources: { text: 'AA text rendering #56 (2026-10-22)', pages: 'our judgement', edit: 'our judgement (AA Edit #53; edits of old projects still work)' },
     priceUsd: { '1K': 0.039 },
+    perRefUsd: 0.0007, // approximate, at most: 258 tokens a 768 px tile at Google's $0.30 per 1M input (read 2026-12-29)
     priceBasis: 'per_token_table',
     factsAsOf: '2026-10-21',
     pickable: false, // existing comics only
@@ -767,6 +777,32 @@ export const imagePriceUsd = (spec: ImageModelSpec, resolution: Resolution): num
   return values.length ? Math.round((Math.max(...values) + thinkingUsd(spec)) * 1_000_000) / 1_000_000 : 0.1;
 };
 
+/**
+ * What one reference picture is taken to cost while its maker publishes no price for it (GPT Image: input tokens at $8
+ * per 1M, with no count per picture). Our judgement (pro plan §7, §9), not a price.
+ */
+export const REF_ALLOWANCE_USD = 0.004;
+
+/**
+ * About how many reference pictures each kind of drawing sends, for a quote that has no drawing to count yet. OUR
+ * JUDGEMENT, from what prompts.ts attaches: a page sends two or three character sheets, the style picture, the page
+ * before and its place; a cover the same cast and one drawn page; a sheet the person's photo and the style picture; an
+ * edit the page and its cast; a panel its crop, its page and its cast. A style test sends none unless the person added
+ * their own. Never more than the model takes (expectedRefs).
+ */
+const EXPECTED_REFS: Record<AnyImageJobKind, number> = { page: 5, cover: 5, sheet: 2, place: 1, edit: 3, panel: 4, style_option: 0 };
+export const expectedRefs = (spec: Pick<ImageModelSpec, 'refs'>, kind: AnyImageJobKind): number => Math.min(EXPECTED_REFS[kind] ?? 0, Math.max(0, spec.refs.total));
+
+/** What `count` reference pictures cost on `spec`: its price for one, else the allowance. Provider USD. */
+export const referencesUsd = (spec: Pick<ImageModelSpec, 'perRefUsd'>, count: number): number => {
+  const each = typeof spec.perRefUsd === 'number' && Number.isFinite(spec.perRefUsd) ? spec.perRefUsd : REF_ALLOWANCE_USD;
+  return count > 0 ? Math.round(each * count * 1_000_000) / 1_000_000 : 0;
+};
+
+/** The registry's price of one comic drawing of this kind: the image, its thinking and the references it usually sends. */
+export const imageJobUsd = (spec: ImageModelSpec, resolution: Resolution, kind: AnyImageJobKind): number =>
+  Math.round((imagePriceUsd(spec, resolution) + referencesUsd(spec, expectedRefs(spec, kind))) * 10_000) / 10_000;
+
 export interface SpendEstimate {
   usd: number;
   imageCount: number;
@@ -775,8 +811,9 @@ export interface SpendEstimate {
 }
 
 /**
- * One image's provider price: the book's unit (live list or observed median, never under the list; shared/comic/
- * priceBook.ts) when a book is given and has a number, else the registry's dated list.
+ * One image's provider price, with the references a drawing of this kind usually sends: the book's unit (live list or
+ * observed median, never under the list; shared/comic/priceBook.ts) when a book is given and has a number, else the
+ * registry's dated list.
  */
 export const jobUnitUsd = (spec: ImageModelSpec, resolution: Resolution, kind: AnyImageJobKind, prices?: PriceBook): number => {
   if (prices) {
@@ -788,7 +825,7 @@ export const jobUnitUsd = (spec: ImageModelSpec, resolution: Resolution, kind: A
     }
     if (typeof unit === 'number' && Number.isFinite(unit) && unit >= 0) return unit;
   }
-  return imagePriceUsd(spec, resolution);
+  return imageJobUsd(spec, resolution, kind);
 };
 
 /** QC per checked image: the book's figure when given, else the constant. */
@@ -1002,11 +1039,11 @@ export const libraryAssetCostUsd = (modelId: string, res: Resolution): number =>
 
 export const tierPagePrice = (tier: QualityTier, byok = false): number => {
   const { spec, resolution } = resolveImageJob('page', tier);
-  return (imagePriceUsd(spec, resolution) + QC_USD_PER_PAGE) * (byok ? 1 : PLATFORM_MARKUP);
+  return (imageJobUsd(spec, resolution, 'page') + QC_USD_PER_PAGE) * (byok ? 1 : PLATFORM_MARKUP);
 };
 
 /** Ship 2: per-panel display price for a tier (one panel one resolution step down + its QC; markup unless BYOK). */
 export const tierPanelPrice = (tier: QualityTier, byok = false): number => {
   const { spec, resolution } = resolveImageJob('panel', tier);
-  return (imagePriceUsd(spec, resolution) + QC_USD_PER_PAGE) * (byok ? 1 : PLATFORM_MARKUP);
+  return (imageJobUsd(spec, resolution, 'panel') + QC_USD_PER_PAGE) * (byok ? 1 : PLATFORM_MARKUP);
 };

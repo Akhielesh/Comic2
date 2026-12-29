@@ -231,7 +231,8 @@ describe('per-attempt recording (models.md §3.4 item 9)', () => {
       route: 'openrouter',
       outcome: 'ok',
       usd: Math.round(0.0386 * 1.3 * 10000) / 10000,
-      listUsd: Math.round(0.0504 * 1.3 * 10000) / 10000, // the list price, in the same (charged) unit as usd
+      // The list price with the references it sent, in the same (charged) unit as usd.
+      listUsd: Math.round((0.0504 + 0.0017 * ctx.imagesFake.calls[0].references.length) * 1.3 * 10000) / 10000,
       target: 'page:pg_1',
       estimated: false
     });

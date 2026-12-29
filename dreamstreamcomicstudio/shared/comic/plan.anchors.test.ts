@@ -4,13 +4,14 @@
 import { describe, expect, it } from 'vitest';
 import { asset, harbourComic, lakeStory, readyRender } from './__fixtures__/consistencyBooks';
 import type { ComicDoc, ImageModelLock, RefAsset } from './doc';
-import { PLATFORM_MARKUP, QC_USD_PER_PAGE, defaultImageModelId, getImageModel, imagePriceUsd } from './models';
+import { PLATFORM_MARKUP, QC_USD_PER_PAGE, defaultImageModelId, getImageModel, imageJobUsd } from './models';
 import { partsOf } from './parts';
 import { REF_ALLOWANCE_USD, extraRefsUsd, missingAnchorsFor, quoteRenderPages, summarizeBook, type AnchorRunOptions } from './plan';
 
 const r4 = (n: number) => Math.round(n * 10000) / 10000;
 const EVERYDAY = getImageModel(defaultImageModelId())!;
 const PRO = getImageModel('nano-banana-pro')!;
+const UNPRICED = getImageModel('gpt-image-2.6-flare')!; // its maker publishes no price per reference
 const PLACES: AnchorRunOptions = { mode: 'auto', kinds: { places: true } };
 const ALL: AnchorRunOptions = { mode: 'auto', kinds: { places: true, props: true, styleKey: true, sheetV2: true } };
 const LEGACY: ImageModelLock = { modelId: 'nano-banana-legacy', lockedAt: 1, origin: 'first_render' };
@@ -51,16 +52,16 @@ describe('quoteRenderPages — counting anchors plus the reference allowance', (
     const doc = harbourComic();
     const plain = quoteRenderPages(doc, { byok: false, tier: 'standard' });
     const q = quoteRenderPages(doc, { byok: false, tier: 'standard', anchors: PLACES });
-    const page = (imagePriceUsd(EVERYDAY, '2K') + QC_USD_PER_PAGE) * PLATFORM_MARKUP;
+    const page = (imageJobUsd(EVERYDAY, '2K', 'page') + QC_USD_PER_PAGE) * PLATFORM_MARKUP;
     // Extra references (the anchors' additions over today's plan, sheets drawn first counted as attached):
     // p1 +2 (the guard's sheet, the gate), p2 +2 (the guard, the gate), p3–p6 +1 each (their place) = 8.
     expect(q.anchors).toMatchObject({ keys: ['char:c_guard', 'place:pl_gate', 'place:pl_market', 'place:pl_temple'], skipped: [], unused: [], extraRefs: 8 });
     expect(q.anchors!.missing.map((m) => m.key)).toEqual(q.anchors!.keys);
     expect(q.anchors!.missing.some((m) => m.unused)).toBe(false);
     expect(q.anchors!.lines).toEqual([
-      { label: 'recurring character sheets', count: 1, usd: r4(imagePriceUsd(EVERYDAY, '2K') * PLATFORM_MARKUP), kind: 'sheet' },
-      { label: 'place sheets', count: 3, usd: r4(imagePriceUsd(EVERYDAY, '1K') * 3 * PLATFORM_MARKUP), kind: 'place' },
-      { label: 'extra references', count: 8, usd: r4(8 * REF_ALLOWANCE_USD * PLATFORM_MARKUP), kind: 'refs' }
+      { label: 'recurring character sheets', count: 1, usd: r4(imageJobUsd(EVERYDAY, '2K', 'sheet') * PLATFORM_MARKUP), kind: 'sheet' },
+      { label: 'place sheets', count: 3, usd: r4(imageJobUsd(EVERYDAY, '1K', 'place') * 3 * PLATFORM_MARKUP), kind: 'place' },
+      { label: 'extra references', count: 8, usd: r4(8 * EVERYDAY.perRefUsd! * PLATFORM_MARKUP), kind: 'refs' }
     ]);
     // One base line here ('pages': no missing lead/support sheet, no cover): the anchor lines follow it, never at a fixed index.
     expect(q.lines).toEqual([{ label: 'pages', count: 6, usd: r4(page * 6) }, ...q.anchors!.lines.map(({ kind: _k, ...l }) => l)]);
@@ -79,15 +80,16 @@ describe('quoteRenderPages — counting anchors plus the reference allowance', (
     expect(q.anchors!.keys).toEqual(['place:pl_gate', 'place:pl_market', 'prop:c_lantern']);
     expect(q.anchors!.skipped).toEqual(['char:c_guard', 'place:pl_temple']);
     const label = (l: string) => q.lines.find((x) => x.label === l);
-    expect(label('place sheets')).toEqual({ label: 'place sheets', count: 2, usd: r4(imagePriceUsd(EVERYDAY, '1K') * 2) });
-    expect(label('prop sheets')).toEqual({ label: 'prop sheets', count: 1, usd: r4(imagePriceUsd(EVERYDAY, '1K')) });
+    expect(label('place sheets')).toEqual({ label: 'place sheets', count: 2, usd: r4(imageJobUsd(EVERYDAY, '1K', 'place') * 2) });
+    expect(label('prop sheets')).toEqual({ label: 'prop sheets', count: 1, usd: r4(imageJobUsd(EVERYDAY, '1K', 'place')) });
     expect(label('recurring character sheets')).toBeUndefined();
-    expect(label('extra references')!.usd).toBe(r4(label('extra references')!.count * REF_ALLOWANCE_USD));
+    expect(label('extra references')!.usd).toBe(r4(label('extra references')!.count * EVERYDAY.perRefUsd!));
   });
 
-  it('a model with a published per-reference price is quoted at that price, not the allowance', () => {
+  it('a model with a price per reference is quoted at that price; one without, at the allowance', () => {
     expect(extraRefsUsd(PRO, 10, true)).toBe(r4(10 * PRO.perRefUsd!));
-    expect(extraRefsUsd(EVERYDAY, 10, true)).toBe(r4(10 * REF_ALLOWANCE_USD));
+    expect(extraRefsUsd(EVERYDAY, 10, true)).toBe(r4(10 * EVERYDAY.perRefUsd!));
+    expect(extraRefsUsd(UNPRICED, 10, true)).toBe(r4(10 * REF_ALLOWANCE_USD));
     expect(extraRefsUsd(EVERYDAY, 0, false)).toBe(0);
     const doc = harbourComic((d) => {
       d.imageModel = { modelId: 'nano-banana-pro', lockedAt: 1, origin: 'user_change' };
@@ -96,7 +98,7 @@ describe('quoteRenderPages — counting anchors plus the reference allowance', (
     const refs = q.lines.find((l) => l.label === 'extra references')!;
     expect(refs.usd).toBe(r4(refs.count * PRO.perRefUsd!));
     // Pro draws place sheets on the locked model.
-    expect(q.lines.find((l) => l.label === 'place sheets')!.usd).toBe(r4(PRO.priceUsd['1K']! * 3));
+    expect(q.lines.find((l) => l.label === 'place sheets')!.usd).toBe(r4(imageJobUsd(PRO, '1K', 'place') * 3));
   });
 
   it('a legacy-locked comic quotes no place or prop sheet it can never attach; those anchors stay in words and say why', () => {
@@ -167,7 +169,7 @@ describe('quoteRenderPages — counting anchors plus the reference allowance', (
     });
     const q = quoteRenderPages(doc, { byok: false, tier: 'standard', pageIds: ['pg_1', 'pg_2'], anchors: PLACES });
     expect(q.anchors!.extraRefs).toBe(2);
-    expect(q.anchors!.lines.find((l) => l.kind === 'refs')).toEqual({ label: 'extra references', count: 2, usd: r4(2 * REF_ALLOWANCE_USD * PLATFORM_MARKUP), kind: 'refs' });
+    expect(q.anchors!.lines.find((l) => l.kind === 'refs')).toEqual({ label: 'extra references', count: 2, usd: r4(2 * EVERYDAY.perRefUsd! * PLATFORM_MARKUP), kind: 'refs' });
     const p1Only = quoteRenderPages(doc, { byok: false, tier: 'standard', pageIds: ['pg_1'], anchors: PLACES });
     expect(p1Only.anchors!.extraRefs).toBe(0);
     expect(p1Only.usd).toBeGreaterThanOrEqual(quoteRenderPages(doc, { byok: false, tier: 'standard', pageIds: ['pg_1'] }).usd);

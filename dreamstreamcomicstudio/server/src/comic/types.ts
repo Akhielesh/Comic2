@@ -350,6 +350,8 @@ export interface BillingHooks {
     stage: SpendKind;
     imageUnits?: number;
     resolution?: Resolution;
+    /** Image calls: how many reference pictures are sent, so the hold covers them as the quote does. */
+    references?: number;
     inputTokens?: number;
     outputTokens?: number;
     /** Text calls: every model the call may be served by (the route's fallback chain, primary first). The hold covers the dearest. */

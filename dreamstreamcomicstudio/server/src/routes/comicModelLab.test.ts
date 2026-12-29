@@ -134,7 +134,7 @@ describe('admin-only', () => {
       ['POST', '/api/comic/models/lab/blind/d4-sheet-1/vote'],
       ['GET', '/api/comic/models/lab/anything']
     ] as const) {
-      const out = await call(path, { method, body: method === 'POST' ? { itemId: 'd1-nano-banana-2.1-4k', idempotencyKey: key(), ack: true, quotedUsd: 0.1205 } : undefined });
+      const out = await call(path, { method, body: method === 'POST' ? { itemId: 'd1-nano-banana-2.1-4k', idempotencyKey: key(), ack: true, quotedUsd: 0.1273 } : undefined });
       expect(out.status, `${method} ${path}`).toBe(401);
       expect(out.cache).toContain('no-store');
       const user = await call(path, { method, headers: { 'x-user': 'u-not-admin' }, body: method === 'POST' ? {} : undefined });
@@ -185,9 +185,9 @@ describe('running checks over HTTP', () => {
     const overview = o.body as LabOverview;
     expect(overview.checks.map((c) => c.id)).toEqual(['D1', 'D2', 'D3', 'D4']);
     const d1 = overview.checks[0].items[0];
-    expect(d1.quote!.usd).toBe(0.1205); // Nano Banana 3 at 4K: 0.113 + 0.0075 for thinking
+    expect(d1.quote!.usd).toBe(0.1273); // Nano Banana 3 at 4K: 0.113 + 0.0075 for thinking + 4 references × $0.0017
 
-    const noAck = await call('/api/comic/models/lab/runs', { method: 'POST', headers: admin, body: { itemId: d1.id, idempotencyKey: key(), quotedUsd: 0.1205 } });
+    const noAck = await call('/api/comic/models/lab/runs', { method: 'POST', headers: admin, body: { itemId: d1.id, idempotencyKey: key(), quotedUsd: 0.1273 } });
     expect(noAck).toMatchObject({ status: 400, body: { error: { code: 'ACK_REQUIRED' } } });
     expect(noAck.body.error.message).toMatch(/Nothing was charged/);
     expect(providerCalls).toEqual([]);
@@ -234,7 +234,7 @@ describe('running checks over HTTP', () => {
   it('an unexpected failure answers 500 with copy that promises only what a refresh shows', async () => {
     const quiet = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     lab = { ...makeLab(), run: async () => Promise.reject(new Error('comic_model_lab_runs unreachable')) };
-    const r = await call('/api/comic/models/lab/runs', { method: 'POST', headers: admin, body: { itemId: 'd1-nano-banana-2.1-4k', idempotencyKey: key(), ack: true, quotedUsd: 0.1205 } });
+    const r = await call('/api/comic/models/lab/runs', { method: 'POST', headers: admin, body: { itemId: 'd1-nano-banana-2.1-4k', idempotencyKey: key(), ack: true, quotedUsd: 0.1273 } });
     expect(r).toMatchObject({ status: 500, body: { error: { code: 'INTERNAL', message: LAB_INTERNAL_COPY } } });
     expect(LAB_INTERNAL_COPY).toBe(
       "The Model Lab couldn't finish that. If a check was running, refresh: it shows as running or interrupted, and its quote keeps counting against today's cap."

@@ -16,7 +16,7 @@ import {
 import type { SpendAction } from '../../../shared/comic/ops.js';
 import { canServeToOwner } from '../../../shared/comic/safety.js';
 import { cardSettle, isOpenQuestion } from '../../../shared/comic/settle.js';
-import { PLATFORM_MARKUP, QC_USD_PER_PAGE, TIER_PRESETS, estimateJobs, imagePriceUsd, resolveImageJob, type SpendEstimate } from '../../../shared/comic/models.js';
+import { PLATFORM_MARKUP, QC_USD_PER_PAGE, TIER_PRESETS, estimateJobs, imageJobUsd, imagePriceUsd, referencesUsd, resolveImageJob, type SpendEstimate } from '../../../shared/comic/models.js';
 import { logger } from '../lib/logger.js';
 import { DEFAULT_CAPS } from '../../../shared/comic/capabilities.js';
 import { castOpsForUncast, findUncastBeings } from './castScan.js';
@@ -149,7 +149,7 @@ describe('gateDecision', () => {
 describe('estimateSpendAction', () => {
   const price = (kind: 'page' | 'sheet' | 'style_option' | 'cover' | 'edit', byok = false) => {
     const { spec, resolution } = resolveImageJob(kind, 'standard');
-    return (imagePriceUsd(spec, resolution) + (kind === 'page' || kind === 'edit' ? QC_USD_PER_PAGE : 0)) * (byok ? 1 : PLATFORM_MARKUP);
+    return (imageJobUsd(spec, resolution, kind) + (kind === 'page' || kind === 'edit' ? QC_USD_PER_PAGE : 0)) * (byok ? 1 : PLATFORM_MARKUP);
   };
 
   it('style options: 3 by default, else the number of directions', () => {
@@ -2186,9 +2186,12 @@ describe('own Gemini key beside the platform OpenRouter key', () => {
     await runAction(ctx, { type: 'render_cover' }, { confirmed: true });
     expect(images.calls).toHaveLength(1);
     expect(reserves).toEqual([{ provider: 'gemini', model: spec.routes.gemini, operation: 'comic.image.cover' }]);
-    // Own key: the registry price, no platform markup — the same figure the ledger sees.
-    expect(quote.usd).toBeCloseTo(imagePriceUsd(spec, '2K'), 6);
-    expect(session.doc.spend.entries).toEqual([expect.objectContaining({ label: 'Cover', byok: true, usd: quote.usd })]);
+    // Own key: the registry price with the references a cover usually sends, no platform markup.
+    expect(quote.usd).toBeCloseTo(imageJobUsd(spec, '2K', 'cover'), 6);
+    // No cost came back, so the call is recorded at the same price for the references it really sent: never above the quote.
+    const drawn = imagePriceUsd(spec, '2K') + referencesUsd(spec, images.calls[0].references.length);
+    expect(session.doc.spend.entries).toEqual([expect.objectContaining({ label: 'Cover', byok: true, usd: Math.round(drawn * 10000) / 10000 })]);
+    expect(drawn).toBeLessThanOrEqual(quote.usd);
     expect(session.doc.cover.render.status).toBe('ready');
   });
 

@@ -30,7 +30,7 @@ describe('buildPickerRows', () => {
     expect(nb).toMatchObject({ current: true, isDefault: false, disabled: false, providers: 1, uptime1d: 97.72, pageRes: '1K' });
     expect(pro).toMatchObject({ current: false, suggested: true, disabled: false, providers: 2, characters: 5 });
     // The price warning against the comic's model (shared modelFit with the price book).
-    expect(pro.warns.map((w) => w.text)).toContain('About 3.3× the price of Nano Banana 2.1 per page'); // 0.1344 / (0.0336 + 0.0075 thinking)
+    expect(pro.warns.map((w) => w.text)).toContain('About 2.8× the price of Nano Banana 2.1 per page'); // 0.1399 / 0.0496, each with its thinking and 5 references
     expect(gpt.disabled).toBe(true);
     expect(gpt.experimental).toBe(true);
     expect(gpt.blocks.map((b) => b.text)).toEqual(expect.arrayContaining(['Not available in Comic Studio yet', "Can't draw 4:5 pages"]));

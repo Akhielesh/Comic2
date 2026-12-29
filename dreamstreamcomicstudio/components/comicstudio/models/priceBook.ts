@@ -109,10 +109,9 @@ export const clientPriceBook = (rows: readonly ModelCatalogRow[] | null | undefi
   const shared = priceBookFromSources(sources);
   const rowFor = (modelId: string) => byId.get(getImageModel(modelId)?.id ?? modelId) ?? byId.get(modelId);
 
-  const quote = (modelId: string, res: Resolution, kind: AnyImageJobKind, refs = 0): ClientQuote => {
+  const quote = (modelId: string, res: Resolution, kind: AnyImageJobKind, refs?: number): ClientQuote => {
     const spec = getImageModel(modelId);
     const row = rowFor(modelId);
-    const sent = isNum(refs) && refs > 0 ? Math.floor(refs) : 0;
 
     // 1. List price: the catalog (already merged with the registry) → the registry → none.
     let listUsd: number | null = null;
@@ -139,11 +138,9 @@ export const clientPriceBook = (rows: readonly ModelCatalogRow[] | null | undefi
       }
     }
 
-    // 2. References on the list basis only.
-    const perRef = isNum(row?.perRefUsd) ? row!.perRefUsd : isNum(spec?.perRefUsd) ? spec!.perRefUsd! : null;
-    const refsUsd = sent > 0 && perRef !== null ? round4(perRef * sent) : 0;
-    // Thinking is billed on top of the per-image price (models.ts ImageThinking), exactly as the shared book adds it.
-    const listTotal = listUsd === null ? null : round4(listUsd + thinkingUsd(spec) + refsUsd);
+    // 2. The shared book's quote: thinking and references on the list basis only.
+    const book = shared.quote(modelId, res, kind, refs);
+    const listTotal = listUsd === null ? null : round4(listUsd + thinkingUsd(spec) + book.refsUsd);
 
     // 3. Observed median, the user's own first.
     const want = observedKind(kind);
@@ -151,7 +148,7 @@ export const clientPriceBook = (rows: readonly ModelCatalogRow[] | null | undefi
     const obs = matches.find((o) => o.scope === 'you') ?? matches.find((o) => o.scope === 'platform');
 
     // 4. Never under-quote. The figure is the shared book's (the label is this module's).
-    const truth = shared.quote(modelId, res, kind, refs).usd;
+    const truth = book.usd;
     if (obs && (listTotal === null || obs.medianUsd >= listTotal)) {
       const who = obs.scope === 'platform' ? "DreamStream creators' last" : 'your last';
       return {
@@ -174,7 +171,7 @@ export const clientPriceBook = (rows: readonly ModelCatalogRow[] | null | undefi
   };
 
   return {
-    unit: (modelId: string, res: Resolution, kind: AnyImageJobKind, refs = 0) => {
+    unit: (modelId: string, res: Resolution, kind: AnyImageJobKind, refs?: number) => {
       const q = quote(modelId, res, kind, refs);
       return { usd: q.usd, basis: q.label };
     },

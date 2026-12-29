@@ -3,7 +3,9 @@
 // `priceBookFromSources` turns a user's price sources — live list prices merged with the registry, that user's
 // observed medians, observed vision-QC cost and the observed text rates — into the PriceBook every quote reads:
 //   unit price      = max(list + thinking + perRefUsd × refs, observed median), the user's own median (n ≥ 3) before
-//                     the platform's; null = no basis at all ("can't price yet");
+//                     the platform's; null = no basis at all ("can't price yet"). `refs` left out of a comic quote means
+//                     the number a drawing of that kind usually sends (models.ts expectedRefs), so every surface names
+//                     one price; a model with no published price per reference uses REF_ALLOWANCE_USD;
 //   QC per page     = max(observed median (n ≥ 5), QC_USD_PER_PAGE);
 //   text rates      = the constants × max(1, observed factor) (server/src/comic/models/textRates.ts).
 // Never under the list price or the constant: the observed figure only ever raises a quote. The markup
@@ -26,8 +28,10 @@ import {
   PLATFORM_MARKUP,
   QC_USD_PER_PAGE,
   READING_MODEL_DEFAULT,
+  REF_ALLOWANCE_USD,
   STYLE_DIRECTIONS_USD,
   defaultImageModelId,
+  expectedRefs,
   getImageModel,
   imageTokensFor,
   isEverydayImageModel,
@@ -300,7 +304,7 @@ export interface QuoteBasis {
   factsAsOf?: string;
   /** Live list: when OpenRouter's price was fetched. */
   fetchedAt?: string;
-  /** References sent, what they added to the list basis, and whether their price is unpublished. */
+  /** References counted, what they added to the list basis, and whether their price is unpublished (our allowance). */
   refs?: number;
   refsUsd?: number;
   refsUnpriced?: boolean;
@@ -314,9 +318,9 @@ export interface PriceQuote {
   basisDetail: QuoteBasis;
   list: { usd: number | null; basis: PriceBasis | 'none'; label: string; note?: string };
   observed?: ObservedMedian;
-  /** Reference cost added to the list basis (0 when none sent or unpublished). */
+  /** Reference cost added to the list basis (0 when none; for a standalone image also when unpublished). */
   refsUsd: number;
-  /** True when reference cost could not be added because the per-reference price is unpublished. */
+  /** True when the per-reference price is unpublished: a comic quote then holds our allowance, a standalone image none. */
   refsUnpriced: boolean;
 }
 
@@ -373,10 +377,11 @@ export const priceBookFromSources = (src: PriceBookSources): SharedPriceBook => 
   const qc = seen && seen.medianUsd >= QC_USD_PER_PAGE ? seen : null;
   const text = sanitizeTextRates(src.text);
 
-  const quote = (modelId: string, res: Resolution, kind: PricedKind, refs = 0): PriceQuote => {
+  const quote = (modelId: string, res: Resolution, kind: PricedKind, refs?: number): PriceQuote => {
     const spec = getImageModel(modelId);
     const row = rows.get(spec?.id ?? modelId) ?? rows.get(modelId);
-    const sent = Number.isFinite(refs) && refs > 0 ? Math.floor(refs) : 0;
+    const counted = refs ?? (spec && kind !== 'image' ? expectedRefs(spec, kind) : 0);
+    const sent = Number.isFinite(counted) && counted > 0 ? Math.floor(counted) : 0;
 
     // 1. List price: live catalog (merged with the registry) → registry → none.
     let list: PriceQuote['list'] = { usd: null, basis: 'none', label: 'no list price' };
@@ -389,9 +394,11 @@ export const priceBookFromSources = (src: PriceBookSources): SharedPriceBook => 
     } else if (live) list = { usd: null, basis: 'none', label: live.note || NO_OPENROUTER_PRICE_COPY };
 
     // 2. Reference cost on the list basis only (observed already includes it).
-    const perRef = row?.perRefUsd ?? spec?.perRefUsd ?? null;
-    const refsUnpriced = sent > 0 && !isFiniteNumber(perRef);
-    const refsUsd = sent > 0 && isFiniteNumber(perRef) ? round4(perRef * sent) : 0;
+    const published = row?.perRefUsd ?? spec?.perRefUsd ?? null;
+    const refsUnpriced = sent > 0 && !isFiniteNumber(published);
+    // A standalone image says "plus a little for your references" instead (components/images/ImagePrice.tsx).
+    const perRef = isFiniteNumber(published) ? published : kind === 'image' ? 0 : REF_ALLOWANCE_USD;
+    const refsUsd = sent > 0 ? round4(perRef * sent) : 0;
     // Thinking is billed on top of the per-image price, so the list alone would under-read.
     const thinking = spec && isFiniteNumber(list.usd) ? thinkingUsd(spec) : 0;
     const listTotal = isFiniteNumber(list.usd) ? round4(list.usd + thinking + refsUsd) : null;
@@ -410,11 +417,11 @@ export const priceBookFromSources = (src: PriceBookSources): SharedPriceBook => 
       usd = round4(obs.medianUsd);
       basis = listTotal === null ? obsText : `${obsText}; list ${money(listTotal)}`;
     } else if (listTotal !== null) {
-      basis = `${list.label}${thinking ? ` + about ${money(thinking)} for thinking` : ''}${refsUsd ? ` + ${money(refsUsd)} for ${sent} reference${sent === 1 ? '' : 's'}` : ''}${obs ? ` (${obsText})` : ''}`;
+      basis = `${list.label}${thinking ? ` + about ${money(thinking)} for thinking` : ''}${refsUsd ? ` + about ${money(refsUsd)} for ${sent} reference${sent === 1 ? '' : 's'}` : ''}${obs ? ` (${obsText})` : ''}`;
     } else {
       basis = list.label;
     }
-    if (refsUnpriced) basis += ' · reference cost unpublished';
+    if (refsUnpriced && usd !== null) basis += refsUsd ? ' (our allowance: no reference price is published)' : ' · reference cost unpublished';
     const basisDetail: QuoteBasis = {
       source: usedObserved ? 'observed' : listTotal === null ? 'none' : list.basis === 'registry' ? 'registry' : 'list',
       ...(usedObserved && obs ? { n: obs.n, scope: obs.scope, minUsd: obs.minUsd, maxUsd: obs.maxUsd } : {}),
@@ -422,14 +429,14 @@ export const priceBookFromSources = (src: PriceBookSources): SharedPriceBook => 
       ...(thinking ? { thinkingUsd: thinking } : {}),
       ...(list.basis === 'registry' && spec ? { factsAsOf: spec.factsAsOf } : {}),
       ...(list.basis !== 'registry' && list.basis !== 'none' && row?.fetchedAt?.catalog ? { fetchedAt: row.fetchedAt.catalog } : {}),
-      ...(sent > 0 ? { refs: sent, refsUsd, refsUnpriced } : {})
+      ...(sent > 0 && usd !== null ? { refs: sent, refsUsd, refsUnpriced } : {})
     };
     return { usd, basis, basisDetail, list, ...(obs ? { observed: obs } : {}), refsUsd, refsUnpriced };
   };
 
   const qcUsd = qc ? qc.medianUsd : QC_USD_PER_PAGE;
   const jobQuote: SharedPriceBook['jobQuote'] = (modelId, res, kind, opts = {}) => {
-    const q = quote(modelId, res, kind, opts.refs ?? 0);
+    const q = quote(modelId, res, kind, opts.refs);
     const markup = opts.byok ? 1 : PLATFORM_MARKUP;
     const qcAdd = checkedKind(kind) ? qcUsd : 0;
     const qcBasis = qcAdd ? (qc ? ` + QC ${money(qcAdd)} (your last ${qc.n} checks)` : ` + QC ${money(qcAdd)}`) : '';
@@ -444,7 +451,8 @@ export const priceBookFromSources = (src: PriceBookSources): SharedPriceBook => 
   };
 
   return {
-    unit: (modelId, res, kind, refs = 0) => {
+    // `refs` stays undefined when the caller has no count: the quote then uses the number that kind usually sends.
+    unit: (modelId, res, kind, refs) => {
       const q = quote(modelId, res, kind, refs);
       return { usd: q.usd, basis: q.basis };
     },

@@ -34,7 +34,7 @@ import {
   tryConsumeFreeNanoBananaUsage
 } from '../services/modelAccessPolicy.js';
 import { getAllowanceStatus, isUsageExemptAdmin, meteringEnabled } from '../services/platformAllowance.js';
-import { IMAGE_MODELS, getImageModel, imagePriceUsd, nearestResolution, thinkingLevelFor } from '../../../shared/comic/models.js';
+import { IMAGE_MODELS, getImageModel, imagePriceUsd, nearestResolution, referencesUsd, thinkingLevelFor } from '../../../shared/comic/models.js';
 import type { AspectRatio, Resolution } from '../../../shared/comic/doc.js';
 import type { BillingPlanTier, ReservationState } from '../../../shared/types/billing.js';
 
@@ -565,14 +565,16 @@ const settleSpentQuietly = async (operation: string, settle: () => Promise<Settl
 };
 
 /**
- * The registry's price of one image at the size asked for, thinking included: a hold never starts under it. A model the
- * registry does not know keeps the price catalog's figure.
+ * The registry's price of one image at the size asked for, thinking and the references it is sent included: a hold never
+ * starts under it. References add nothing while their price is unpublished, as beside Generate (ImagePrice.tsx). A model
+ * the registry does not know keeps the price catalog's figure.
  */
-const listFloor = (model: string, resolution: unknown): { estimateFloorUsd?: number } => {
+const listFloor = (model: string, resolution: unknown, references?: unknown): { estimateFloorUsd?: number } => {
   const spec = getImageModel(model);
   if (!spec) return {};
   const size: Resolution = resolution === '512' || resolution === '2K' || resolution === '4K' ? resolution : '1K';
-  return { estimateFloorUsd: imagePriceUsd(spec, nearestResolution(spec, size)) };
+  const refs = spec.perRefUsd === undefined || !Array.isArray(references) ? 0 : Math.min(references.length, spec.refs.total);
+  return { estimateFloorUsd: Math.round((imagePriceUsd(spec, nearestResolution(spec, size)) + referencesUsd(spec, refs)) * 10_000) / 10_000 };
 };
 
 /**
@@ -671,7 +673,7 @@ imageRouter.post(['/gemini', '/standalone'], async (req, res, next) => {
         provider: 'gemini',
         resolution,
         imageUnits: 1,
-        ...listFloor(effectiveModel, resolution),
+        ...listFloor(effectiveModel, resolution, referenceImages),
         projectId: typeof projectId === 'string' ? projectId : undefined,
         comicId: typeof projectId === 'string' ? projectId : undefined,
         stage: typeof req.body?.stage === 'string' ? req.body.stage : 'generation',
@@ -754,7 +756,7 @@ imageRouter.post(['/gemini', '/standalone'], async (req, res, next) => {
       }
       const apiMs = generated.timings?.apiMs || 0;
       // What Google's own token counts come to; the list price of this size when the answer does not say.
-      const listUsd = listFloor(effectiveModel, resolution).estimateFloorUsd;
+      const listUsd = listFloor(effectiveModel, resolution, referenceImages).estimateFloorUsd;
       const spentUsage = { ...generated.usage, ...(generated.usage?.providerCostUsd === undefined && listUsd ? { providerCostUsd: listUsd } : {}) };
       const publicUsage = generated.usage ? { usage: publicImageUsage(generated.usage, reserve.reservation) } : {};
       let responsePayload: Record<string, unknown> = { ...generated, ...publicUsage, ...(modelNote ? { modelNote } : {}) };
@@ -1224,7 +1226,7 @@ imageRouter.post(['/openrouter', '/standalone'], async (req, res, next) => {
         provider: 'openrouter',
         resolution: effectiveResolution,
         imageUnits: 1,
-        ...listFloor(effectiveModel, effectiveResolution),
+        ...listFloor(effectiveModel, effectiveResolution, referenceImages),
         projectId: typeof projectId === 'string' ? projectId : undefined,
         comicId: typeof projectId === 'string' ? projectId : undefined,
         stage: typeof req.body?.stage === 'string' ? req.body.stage : 'generation',

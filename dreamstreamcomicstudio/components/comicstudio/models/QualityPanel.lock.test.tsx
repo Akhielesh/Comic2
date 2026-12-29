@@ -23,8 +23,8 @@ describe('QualityPanel with a locked comic', () => {
     expect(tierRadio(/^Standard/)).toHaveTextContent('Nano Banana 2.1 · 2K');
     expect(tierRadio(/^Pro/)).toHaveTextContent('Nano Banana 2.1 · 2K');
     expect(tierRadio(/^Pro/)).not.toHaveTextContent('Nano Banana Pro');
-    // (0.0504 + 0.0075 thinking + 0.003) × 1.3 = 0.079 → $0.08, not Nano Banana Pro's $0.18.
-    expect(tierRadio(/^Pro/)).toHaveTextContent('$0.08/page');
+    // (0.0504 + 0.0075 thinking + 5 references × 0.0017 + 0.003) × 1.3 = 0.0902 → $0.09, not Nano Banana Pro's $0.18.
+    expect(tierRadio(/^Pro/)).toHaveTextContent('$0.09/page');
   });
 
   it('a tier change asks once (E) and applies only on "Use {Tier}"', () => {
