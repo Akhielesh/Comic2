@@ -14,7 +14,6 @@ const U = '55555555-5555-4555-8555-555555555555';
 
 vi.mock('../../contexts/AuthContext', () => ({ useAuth: () => ({ user: { id: U, email: 'tester@example.com' } }) }));
 vi.mock('../usage/useUsageAllowance', () => ({ useUsageAllowance: () => null }));
-vi.mock('./ChatModelSuggester', () => ({ ChatModelSuggester: () => null }));
 vi.mock('./FollowUpChips', () => ({ FollowUpChips: () => null, buildMessages: () => [] }));
 vi.mock('./DictationButton', () => ({ DictationButton: () => null }));
 vi.mock('../../services/billing', () => ({ getAdminAccess: async () => ({ isAdmin: false }) }));

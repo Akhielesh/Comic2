@@ -1,4 +1,4 @@
-// Chat's model picker and the "Describe your goal" suggester printed the catalog's price on every model row
+// Chat's model picker printed the catalog's price on every model row
 // ("$20.00/M out", "$0.039/img") to everyone, people on DreamStream's included usage among them. They now read the
 // Models workspace's words (components/models/priceWords.ts chatModelPriceText): a multiple of one named model, a
 // share per image, or "Free". Dollars stay for an account no usage limit applies to. Synthetic catalog; no requests.
@@ -7,7 +7,6 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { CatalogModel } from '../../services/modelCatalog';
 import type { AllowanceStatus } from '../../services/usageAllowance';
-import type { ModelSuggestion } from '../../services/chatSuggest';
 
 const usage = vi.hoisted(() => ({ status: null as AllowanceStatus | null }));
 const catalog = vi.hoisted(() => ({ models: [] as CatalogModel[] }));
@@ -20,13 +19,8 @@ vi.mock('../../services/modelSpeed', async (original) => ({
   ...(await original<typeof import('../../services/modelSpeed')>()),
   fetchModelSpeed: async () => ({})
 }));
-vi.mock('../../services/chatSuggest', async (original) => ({
-  ...(await original<typeof import('../../services/chatSuggest')>()),
-  recommendModels: (_goal: string, models: CatalogModel[]): ModelSuggestion[] => models.slice(0, 3).map((model) => ({ model, score: 1, reasons: ['Fits the goal'] }) as ModelSuggestion)
-}));
 
 const { ChatModelPicker } = await import('./ChatModelPicker');
-const { ChatModelSuggester } = await import('./ChatModelSuggester');
 
 const model = (id: string, name: string, input: number, output: number, patch: Partial<CatalogModel> = {}): CatalogModel => ({
   id, name, source: 'openrouter', createdAt: 1, inputModalities: ['text'], outputModalities: ['text'], supportedParameters: ['tools'],
@@ -55,12 +49,6 @@ const openPicker = async () => {
   render(<ChatModelPicker selectedModelId={null} onSelect={vi.fn()} onSelectAuto={vi.fn()} onClose={vi.fn()} />);
   await screen.findByText('Fixture Dear');
 };
-const suggest = () => {
-  render(<ChatModelSuggester models={MODELS} onStart={vi.fn()} />);
-  fireEvent.click(screen.getByRole('button', { name: /Describe your goal/ }));
-  fireEvent.change(screen.getByRole('textbox'), { target: { value: 'draft a short story' } });
-  fireEvent.click(screen.getByRole('button', { name: /Suggest models/ }));
-};
 
 describe("Chat's model prices for people on the included usage", () => {
   it('the picker names one comparison model and shows multiples of it, never dollars', async () => {
@@ -79,9 +67,11 @@ describe("Chat's model prices for people on the included usage", () => {
     expect(document.body.textContent).not.toMatch(MONEY);
   });
 
-  it('the suggester does the same', () => {
+  it('a need instead of a name lists what suits it, with the same prices', async () => {
     usage.status = GOVERNED;
-    suggest();
+    await openPicker();
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'draft a short story' } });
+    expect(await screen.findByRole('heading', { name: 'Good for that' })).toBeInTheDocument();
     expect(screen.getByText('Prices are compared with Fixture Mid.')).toBeInTheDocument();
     expect(screen.getByText('about 5×')).toBeInTheDocument();
     expect(document.body.textContent).not.toMatch(MONEY);
@@ -92,8 +82,5 @@ describe("Chat's model prices for people on the included usage", () => {
     await openPicker();
     expect(screen.getByText('$20.00/M out')).toBeInTheDocument();
     expect(screen.queryByText(/Prices are compared with/)).not.toBeInTheDocument();
-    cleanup();
-    suggest();
-    expect(screen.getByText('$20.00/M out')).toBeInTheDocument();
   });
 });

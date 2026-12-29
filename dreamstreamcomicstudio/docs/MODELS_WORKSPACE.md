@@ -44,7 +44,7 @@ Every price on the page goes through `components/models/priceWords.ts` with one 
   called, so every price cell (the language table and its phone rows, each image card's price and observed cost, the
   detail and compare dialogs, the comparison bars) calls it in place, with no local wrapper or generic
   `[label, value]` row in between; `tests/config/modelsPriceCells.test.ts` keeps it that way.
-- **Chat's model rows:** Chat's model picker and its "Describe your goal" suggester word each row's price with
+- **Chat's model rows:** Chat's model picker words each row's price with
   `chatModelPriceText` from the same module (docs/MODEL_PROVIDERS.md § Where models surface), so a governed person
   sees no dollar figure there either.
 - **A guest's notes:** a signed-out visitor has no results of their own, so the governed footnote says how prices are

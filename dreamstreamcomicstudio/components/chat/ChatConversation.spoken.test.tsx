@@ -7,7 +7,6 @@ import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen } from '@testing-library/react';
 
-vi.mock('./ChatModelSuggester', () => ({ ChatModelSuggester: () => null }));
 vi.mock('./FollowUpChips', () => ({ FollowUpChips: () => null }));
 vi.mock('../feedback/FeedbackButtons', () => ({ FeedbackButtons: () => null }));
 vi.mock('./DictationButton', () => ({ DictationButton: () => null }));

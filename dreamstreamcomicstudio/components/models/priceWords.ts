@@ -131,8 +131,7 @@ export const tokenPriceText = (model: CatalogModel, axis: 'input' | 'output', an
 };
 
 /**
- * One model's price on a row of Chat's model picker and suggester (components/chat/ChatModelPicker.tsx,
- * ChatModelSuggester.tsx). A dollar view keeps the catalog's `costLabel` ("$2.00/M out", "$0.039/img"). Anyone else
+ * One model's price on a row of Chat's model picker (components/chat/ChatModelPicker.tsx). A dollar view keeps the catalog's `costLabel` ("$2.00/M out", "$0.039/img"). Anyone else
  * keeps its words that name no money ("Free", "Pricing unavailable", "Token-billed image") and never a figure in
  * dollars: an image model reads as its share per image once that share is known ("≈0.4%/img", else "Uses your
  * usage"), a text model as its output price compared with `anchor` ("about 4×", "Baseline", "Paid" with nothing to
