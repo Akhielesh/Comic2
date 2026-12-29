@@ -38,17 +38,33 @@ final class StudioDownloads: NSObject {
         }
         running[id] = download
         download.delegate = self
+        watch(id)
         goOn()
+    }
+
+    /// WebKit waits without end for a server that does not answer, or stops halfway.
+    private func watch(_ id: UUID) {
+        Task {
+            var patience = StudioFilePatience()
+            while (try? await Task.sleep(for: .seconds(StudioFilePatience.lookEvery))) != nil, let download = running[id] {
+                guard patience.isOver(bytes: download.progress.completedUnitCount) else { continue }
+                stop(download)
+                finish(id, .failed)
+            }
+        }
+    }
+
+    /// Nothing more is heard of it.
+    private func stop(_ download: WKDownload) {
+        download.delegate = nil
+        download.cancel(nil)
     }
 
     /// The workspace closed, or its person signed out: nothing more comes, and nothing is said about it.
     func cancel() {
         handingOver?.cancel()
         handingOver = nil
-        for download in running.values {
-            download.delegate = nil
-            download.cancel(nil)
-        }
+        for download in running.values { stop(download) }
         running = [:]
         files = [:]
         queue = StudioFileQueue()
@@ -132,12 +148,9 @@ extension StudioDownloads: WKDownloadDelegate {
         if let id = id(of: download) { finish(id, .saved) }
     }
 
+    /// Every failure counts, whatever it is called: WebKit says "cancelled" for a file it cannot write, as on a full
+    /// iPhone. One the app has stopped itself is not reported here.
     func download(_ download: WKDownload, didFailWithError error: any Error, resumeData: Data?) {
-        guard let id = id(of: download) else { return }
-        if (error as? URLError)?.code == .cancelled {
-            forget(id)
-        } else {
-            finish(id, .failed)
-        }
+        if let id = id(of: download) { finish(id, .failed) }
     }
 }

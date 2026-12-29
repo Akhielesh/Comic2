@@ -44,8 +44,8 @@ final class StudioFileQueueTests: XCTestCase {
         XCTAssertFalse(queue.isPreparing, "The first one's sheet is up.")
         queue.remove(first)
         XCTAssertTrue(queue.isPreparing)
-        queue.remove(second)
-        XCTAssertFalse(queue.isPreparing, "It was cancelled.")
+        queue.finish(second, .failed)
+        XCTAssertFalse(queue.isPreparing, "It will not come.")
     }
 
     func testMoreThanFiveWaitingAreDropped() {
@@ -63,5 +63,21 @@ final class StudioFileQueueTests: XCTestCase {
         }
         XCTAssertNil(queue.next, "What was said about a dropped file is not kept.")
         XCTAssertTrue(queue.isPreparing)
+    }
+
+    func testAMinuteWithNothingOfAFileIsEnough() {
+        XCTAssertEqual(StudioFilePatience.lookEvery * StudioFilePatience.mostQuietLooks, 60)
+        var patience = StudioFilePatience()
+        for _ in 1..<StudioFilePatience.mostQuietLooks { XCTAssertFalse(patience.isOver(bytes: 0)) }
+        XCTAssertTrue(patience.isOver(bytes: 0))
+    }
+
+    func testAFileThatComesSlowlyIsWaitedForUntilItStops() {
+        var patience = StudioFilePatience()
+        for look in 1...100 { XCTAssertFalse(patience.isOver(bytes: Int64(look))) }
+        for _ in 1..<StudioFilePatience.mostQuietLooks { XCTAssertFalse(patience.isOver(bytes: 100)) }
+        XCTAssertFalse(patience.isOver(bytes: 101), "It goes on.")
+        for _ in 1..<StudioFilePatience.mostQuietLooks { XCTAssertFalse(patience.isOver(bytes: 101)) }
+        XCTAssertTrue(patience.isOver(bytes: 101))
     }
 }

@@ -193,9 +193,10 @@ Studio cannot take (not JPEG, PNG or WebP, or over 15 MB) is refused with a line
 **Files the Studio saves** (a PDF, a zip, a web page, a picture, a calendar file) need no bridge message. A link with a
 `download` attribute, clicked in the Studio's main frame, opens the app's share sheet with the file under the name the
 attribute gives. The address is a `blob:` of the comics site, a `data:` one, or one on the comics site itself; any other
-does nothing. Keep a `blob:` address for as long as the file takes to save, and give two files one after the other, not
-in the same moment: WebKit can drop a link it has not answered yet for the next one. The web half of the bridge is
-described in [features/ios-app-bridge.md](../features/ios-app-bridge.md).
+does nothing. A server has a minute to begin with the file, and no more than that between two parts of it; after that the
+app says that it could not save it. Keep a `blob:` address for as long as the file takes to save, and give two files one
+after the other, not in the same moment: WebKit can drop a link it has not answered yet for the next one. The web half
+of the bridge is described in [features/ios-app-bridge.md](../features/ios-app-bridge.md).
 
 **Session handoff.** When the embedded Studio needs a session, it generates and records its own nonce, then sends `auth.handoff` with `sn` and `path`. Native calls `POST /api/auth/handoff` with the native bearer credential, omits the `Origin` header, and sends `{"to":"comics","path":"<allowlisted Studio path>","sn":"<web nonce>"}`. On `{ok:true,url}`, native returns only the single-use URL to the Studio. The destination origin is fixed at `https://comics.dreamstreamstudio.ai`, independent of the Stream host switch. The Studio navigates to `/auth/callback` on that origin with `token_hash`, `type=magiclink`, `next` and the matching `sn`. Access and refresh tokens stay out of bridge messages. Native sign-out clears the Studio's website data in `WKWebsiteDataStore`. Switching accounts starts a fresh handoff. The Studio asks only on a page that started signed out: a sign-out on a signed-in page (Sign out, Delete my account, a session that ended) never asks the app to sign it straight back in, and after the web Studio's own Sign out it keeps a hold in its website data (`ds.appSignedOut`) and shows its sign-in page on later pages too, until someone signs in there or native sign-out clears the data.
 
