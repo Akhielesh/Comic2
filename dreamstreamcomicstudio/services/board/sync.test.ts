@@ -1,69 +1,20 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-// The account's side of the wire, in memory: revisions, conflicts and tombstones exactly as server/src/routes/spaceDocs.ts answers.
-interface Stored { id: string; kind: string; rev: number; updatedAt: string; deleted?: boolean; data: unknown }
-const cloud = vi.hoisted(() => ({
-  docs: new Map<string, Map<string, unknown>>(),
-  calls: [] as string[],
-  disabled: false,
-  fail: null as { status: number; code?: string } | null,
-  during: null as null | ((call: string) => void),
-  clock: 0
-}));
-vi.mock('../apiClient', () => {
-  class ApiError extends Error {
-    constructor(message: string, public status: number, public details?: unknown) {
-      super(message);
-    }
-  }
-  const mine = (o?: { expectedAccountId?: string }) => {
-    const id = o?.expectedAccountId ?? 'nobody';
-    if (!cloud.docs.has(id)) cloud.docs.set(id, new Map());
-    return cloud.docs.get(id) as Map<string, Stored>;
-  };
-  const answer = async <T,>(call: string, fn: () => T): Promise<T | { ok: false; reason: string }> => {
-    cloud.calls.push(call);
-    await Promise.resolve();
-    cloud.during?.(call);
-    if (cloud.fail) throw new ApiError('no', cloud.fail.status);
-    if (cloud.disabled) return { ok: false, reason: 'storage_disabled' };
-    return JSON.parse(JSON.stringify(fn())) as T;
-  };
-  const stamp = () => new Date(Date.UTC(2026, 11, 1) + (cloud.clock += 1000)).toISOString();
-  const id = (path: string) => decodeURIComponent(path.split('/').pop()!.split('?')[0]);
-  const conflict = (current?: Stored) => new ApiError('conflict', 409, { current: current ?? null, rev: current?.rev ?? 0 });
-  return {
-    ApiError,
-    get: (_p: string, o?: object) => answer('list', () => ({ ok: true, docs: [...mine(o).values()].reverse().map(({ data: _d, ...h }) => h) })),
-    post: (_p: string, b: { ids: string[] }, o?: object) => answer(`read ${b.ids.length}`, () => ({ ok: true, docs: b.ids.map((x) => mine(o).get(x)).filter(Boolean) })),
-    put: (p: string, b: { kind: string; baseRev: number; data: unknown }, o?: object) =>
-      answer(`save ${id(p)} ${b.baseRev}`, () => {
-        const now = mine(o).get(id(p));
-        if ((now?.rev ?? 0) !== b.baseRev) throw conflict(now);
-        mine(o).set(id(p), { id: id(p), kind: b.kind, rev: b.baseRev + 1, updatedAt: stamp(), data: b.data });
-        return { ok: true, rev: b.baseRev + 1 };
-      }),
-    del: (p: string, o?: object) =>
-      answer(`remove ${id(p)}`, () => {
-        const now = mine(o).get(id(p));
-        const rev = Number(p.split('rev=')[1]);
-        if (now?.rev !== rev) throw conflict(now);
-        mine(o).set(id(p), { ...now, rev: rev + 1, updatedAt: stamp(), deleted: true, data: null });
-        return { ok: true, rev: rev + 1 };
-      })
-  };
-});
+vi.mock('../apiClient', () => import('./testCloud'));
 
 import { addTile, claimBoards, createDashboard, getDashboard, listDashboards, removeDashboard, removeTile, saveBoard, updateDashboard } from '../customDashboards';
 import { __resetResumeForTests } from '../resume';
+import { saveToAccount, waitingForAccount } from './accountCopy';
+import { commitOps } from './commit';
 import { setBoardSessionUser } from './owner';
 import { PUSH_DELAY_MS, __resetBoardSyncForTests, startBoardSync } from './sync';
+import { cloud, resetCloud, storedFor, type Stored } from './testCloud';
 
 const A = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const B = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
 const stock = (symbol: string) => ({ tool: 'get_stock', args: { symbol }, density: 'detailed' as const });
 const names = () => listDashboards().map((d) => d.name).sort();
-const stored = (who = A) => [...((cloud.docs.get(who) ?? new Map()) as Map<string, Stored>).values()];
+const stored = (who = A) => storedFor(who);
 
 // One browser per name: its own storage, and a fresh page each time it is opened.
 const disks: Record<string, Record<string, string>> = {};
@@ -82,7 +33,7 @@ const settled = () => vi.advanceTimersByTimeAsync(PUSH_DELAY_MS + 50);
 
 beforeEach(() => {
   vi.useFakeTimers({ now: Date.UTC(2026, 11, 28, 12) });
-  Object.assign(cloud, { docs: new Map(), calls: [], disabled: false, fail: null, during: null, clock: 0 });
+  resetCloud();
   for (const k of Object.keys(disks)) delete disks[k];
   current = 'one';
   window.localStorage.clear();
@@ -182,6 +133,171 @@ describe('one person, two devices', () => {
     await settled();
     expect(getDashboard(id)!.tiles.map((t) => t.args.symbol)).toEqual(['NVDA', 'HERE', 'BEHIND']);
     expect((stored()[0].data as typeof doc.data).board.tiles).toHaveLength(3);
+  });
+});
+
+describe('what a page does by itself', () => {
+  const symbols = (id: string) => getDashboard(id)!.tiles.map((t) => t.args.symbol);
+  const flip = (id: string, auto?: boolean) => commitOps(id, [{ op: 'move', tileId: getDashboard(id)!.tiles[1].id, toIndex: 0 }], { by: 'suggestion', auto });
+  const made = async () => {
+    await on('one');
+    const { id } = createDashboard('Markets', undefined, [stock('A'), stock('B')]);
+    await settled();
+    return id;
+  };
+
+  it('travels like any other change while nobody else changed the board', async () => {
+    const id = await made();
+    const edited = getDashboard(id)!.editedAt;
+    expect(flip(id, true).ok).toBe(true);
+    expect(getDashboard(id)).toMatchObject({ rev: 2, editedAt: edited });
+    await settled();
+    await on('two');
+    expect(symbols(id)).toEqual(['B', 'A']);
+  });
+
+  it('gives way to what a person did on another device, however much later it ran', async () => {
+    const id = await made();
+    await on('two');
+    updateDashboard(id, { name: 'Tech' });
+    await settled();
+    // The older copy here tidies itself hours later, and only then hears from the account.
+    cloud.fail = { status: 500 };
+    await on('one');
+    vi.setSystemTime(Date.UTC(2026, 11, 28, 18));
+    flip(id, true);
+    cloud.fail = null;
+    await on('one');
+    expect(getDashboard(id)).toMatchObject({ name: 'Tech' });
+    expect(symbols(id)).toEqual(['A', 'B']);
+    await settled();
+    await on('two');
+    expect(getDashboard(id)).toMatchObject({ name: 'Tech' });
+    expect(symbols(id)).toEqual(['A', 'B']);
+  });
+
+  it('does not bring back a board that was removed, whichever side the page was on', async () => {
+    const first = await made();
+    await on('two');
+    removeDashboard(first);
+    await settled();
+    cloud.fail = { status: 500 };
+    await on('one');
+    flip(first, true);
+    cloud.fail = null;
+    await on('one');
+    expect(names()).toEqual([]);
+
+    const second = await made();
+    await on('two');
+    await on('one');
+    flip(second, true);
+    await settled();
+    cloud.fail = { status: 500 };
+    await on('two');
+    removeDashboard(second);
+    cloud.fail = null;
+    await on('two');
+    expect(names()).toEqual([]);
+    await on('one');
+    expect(names()).toEqual([]);
+  });
+
+  it('never replaces a person\'s change made on a device whose clock is behind', async () => {
+    const id = await made();
+    await on('two');
+    flip(id, true);
+    await settled();
+    cloud.fail = { status: 500 };
+    await on('one');
+    vi.setSystemTime(Date.UTC(2026, 11, 28, 9));
+    updateDashboard(id, { name: 'Mine' });
+    cloud.fail = null;
+    await on('one');
+    await on('two');
+    expect(getDashboard(id)!.name).toBe('Mine');
+  });
+
+  it('is told from an edit only by the time of that edit, so two edits still merge as before', async () => {
+    const id = await made();
+    await on('two');
+    addTile(id, stock('TWO'));
+    await settled();
+    cloud.fail = { status: 500 };
+    await on('one');
+    flip(id, true);
+    addTile(id, stock('ONE'));
+    cloud.fail = null;
+    await on('one');
+    expect(symbols(id).sort()).toEqual(['A', 'B', 'ONE', 'TWO']);
+  });
+});
+
+describe('what the page knows about the account', () => {
+  it('waits for the first read, and stops waiting when it fails or is refused', async () => {
+    expect(waitingForAccount()).toBe(false);
+    setBoardSessionUser(A);
+    expect(waitingForAccount()).toBe(true);
+    await startBoardSync(A);
+    expect(waitingForAccount()).toBe(false);
+    setBoardSessionUser(B);
+    expect(waitingForAccount()).toBe(true);
+    cloud.disabled = true;
+    await startBoardSync(B);
+    expect(waitingForAccount()).toBe(false);
+    setBoardSessionUser(null);
+    expect(waitingForAccount()).toBe(false);
+    cloud.fail = { status: 500 };
+    await on('two');
+    expect(waitingForAccount()).toBe(false);
+  });
+
+  it('says a board is in the account only once it is', async () => {
+    cloud.disabled = true;
+    await on('one');
+    const { id } = createDashboard('Markets');
+    expect(await saveToAccount(id)).toBe(false);
+    cloud.disabled = false;
+    cloud.fail = { status: 500 };
+    expect(await saveToAccount(id)).toBe(false);
+    cloud.fail = null;
+    expect(await saveToAccount(id)).toBe(true);
+    expect(stored()).toHaveLength(1);
+    cloud.fail = { status: 413 };
+    updateDashboard(id, { name: 'Huge' });
+    expect(await saveToAccount(id)).toBe(false);
+    cloud.fail = null;
+    setBoardSessionUser(null);
+    expect(await saveToAccount(id)).toBe(false);
+  });
+});
+
+describe('a page still open from before boards had sections and owners', () => {
+  const OLD = 'ds.dashboards.v1';
+  /** What such a page does with every save: all boards, in the shape it knows. */
+  const oldPageSaves = (change: (boards: { id: string; tiles: object[] }[]) => object[]) => {
+    const boards = JSON.parse(window.localStorage.getItem(OLD) ?? '[]') as { id: string; name: string; icon?: string; createdAt: string; tiles: Record<string, unknown>[] }[];
+    const known = boards.map(({ id, name, icon, createdAt, tiles }) => ({ id, name, icon, createdAt, tiles: tiles.map((t) => ({ id: t.id, tool: t.tool, args: t.args, label: t.label, density: t.density })) }));
+    window.localStorage.setItem(OLD, JSON.stringify(change(known)));
+  };
+
+  it('leaves the boards arranged here as they are, on this browser, in the account and on the next device', async () => {
+    window.localStorage.setItem(OLD, JSON.stringify([{ id: 'trip', name: 'Trip', tiles: [{ id: 't1', ...stock('NVDA') }], createdAt: '2026-11-01T00:00:00.000Z' }, { id: 'other', name: 'Other', tiles: [{ id: 't2', ...stock('AMD') }], createdAt: '2026-11-02T00:00:00.000Z' }]));
+    disks.one = { ...window.localStorage } as Record<string, string>;
+    await on('one');
+    claimBoards();
+    commitOps('trip', [{ op: 'size', tileId: 't1', size: 'xl' }, { op: 'section_add', id: 's1', title: 'Money', tileIds: ['t1'] }, { op: 'board', purpose: { kind: 'trip', subject: 'Lisbon', source: 'you' } }], { by: 'you' });
+    await settled();
+    const arranged = getDashboard('trip');
+    expect(arranged).toMatchObject({ sections: [{ id: 's1', title: 'Money' }], purpose: { subject: 'Lisbon' }, tiles: [{ size: 'xl', sectionId: 's1' }], ownerUserId: A });
+
+    oldPageSaves((boards) => boards.map((b) => (b.id === 'other' ? { ...b, tiles: [] } : b)));
+    expect(getDashboard('trip')).toEqual(arranged);
+    updateDashboard('other', { name: 'Others' });
+    await settled();
+    expect((stored().find((d) => d.id === 'trip')!.data as { board: object }).board).toMatchObject({ sections: [{ id: 's1', title: 'Money' }], tiles: [{ size: 'xl' }] });
+    await on('two');
+    expect(getDashboard('trip')).toMatchObject({ sections: [{ id: 's1', title: 'Money' }], purpose: { subject: 'Lisbon' }, tiles: [{ size: 'xl', sectionId: 's1' }] });
   });
 });
 

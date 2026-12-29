@@ -88,6 +88,20 @@ its tool's cadence (a price: one minute) while it is on screen. There is no boar
 in `board/tileStore.ts`, keyed by what the tile asks for, so an edit during a load is never answered by the old
 question; the last good card is kept in IndexedDB (`services/board/tileCache.ts`), apart from the saved boards.
 
+Where boards are kept (`services/customDashboards.ts`, `services/board/sync.ts`):
+
+- **In the browser** under `ds.dashboards.v2`. The older `ds.dashboards.v1` is read once per board and never written, so
+  a page still open from before keeps its own copy and cannot change the new one.
+- **In the account** once `server/sql/user_space_docs.sql` has been applied (with the current
+  `server/sql/account_deletion.sql`, both before the server that uses them). Until then boards stay in the browser, and
+  the board says so: "in your account" is only said after a save there has succeeded.
+- **By a person or by the page.** A board that tidies itself, or writes down a new tile's words, moves the board's
+  revision but not `editedAt`. A person's change or removal on any device wins over those, and they wait until the
+  account has been read once (`services/board/accountCopy.ts`).
+- **From chat** (`upsertLiveBoard`, `components/chat/artifacts/LiveBoardCard.tsx`): a board planned again changes only the
+  tiles marked `by: 'ai'`, leaves a locked board alone, and goes into the board's history, so Undo takes back that
+  answer only.
+
 How the board's parts are joined, all in `board/BoardView.tsx`:
 
 - **One line per tile** (`board/boardSummaries.ts`) feeds the brief, the suggestions and the command bar. Live tiles
