@@ -16,9 +16,12 @@ struct AccountReadingPage: View {
     @State private var isChanging = false
     @State private var waitsForSignIn = false
     @State private var couldNotSave = false
+    /// What the account was asked to forget when the person turned out to be signed out.
+    @State private var endedDuring: ReadingSyncAction?
     @State private var hasLooked = false
     @Environment(PresentationStack.self) private var presentations
 
+    private static let ended = "You were signed out, so your account’s copy may still be there."
     private static let consent = "Privately sync your place in up to 24 public comics across your DreamStream devices for 30 days."
 
     private var store: LibraryStore { .shared }
@@ -74,6 +77,7 @@ struct AccountReadingPage: View {
             if !isUp { signInClosed() }
         }
         .onChange(of: session.phase) { _, phase in
+            if phase == .signedIn { endedDuring = nil }
             // The question and the line are about somebody who has gone.
             guard phase != .signedIn, !waitsForSignIn else { return }
             asksToTurnOff = false
@@ -107,12 +111,14 @@ struct AccountReadingPage: View {
     }
 
     private var syncLine: String? {
+        if endedDuring == .disable { return Self.ended }
         if isOffline { return "Needs a connection." }
         return couldNotSave ? "Couldn’t save. Try again." : nil
     }
 
     private func switched(on: Bool) {
         couldNotSave = false
+        endedDuring = nil
         wish = on
         if !on {
             asksToTurnOff = true
@@ -139,9 +145,14 @@ struct AccountReadingPage: View {
             let isDone = await sync.change(action)
             isChanging = false
             wish = nil
-            guard !isDone, session.phase == .signedIn else { return }
-            couldNotSave = true
-            UIAccessibility.post(notification: .announcement, argument: "Couldn’t save. Try again.")
+            guard !isDone else { return }
+            if session.phase == .signedIn {
+                couldNotSave = true
+                UIAccessibility.post(notification: .announcement, argument: "Couldn’t save. Try again.")
+            } else if action == .disable {
+                endedDuring = action
+                UIAccessibility.post(notification: .announcement, argument: Self.ended)
+            }
         }
     }
 
@@ -165,6 +176,7 @@ struct AccountReadingPage: View {
     }
 
     private var note: String {
+        if endedDuring == .clear { return "Cleared on this \(device). " + Self.ended }
         if copyStays {
             return "Cleared on this \(device), but your account’s copy is still there. "
                 + (isOffline ? "Connect, then try again." : "Try again.")
@@ -186,14 +198,14 @@ struct AccountReadingPage: View {
         store.forgetReading()
         hasHere = false
         accountKeepsCopy = false
+        endedDuring = nil
         guard isSynced else { return cleared() }
         isChanging = true
         Task {
             let isDone = await sync.change(.clear)
             isChanging = false
-            // Signed out meanwhile: this device has nothing left of the account's.
-            guard !isDone, session.phase == .signedIn else { return cleared() }
-            accountKeepsCopy = true
+            guard !isDone else { return cleared() }
+            if session.phase == .signedIn { accountKeepsCopy = true } else { endedDuring = .clear }
             HomeScreenActions.refresh()
             UIAccessibility.post(notification: .announcement, argument: note)
         }
