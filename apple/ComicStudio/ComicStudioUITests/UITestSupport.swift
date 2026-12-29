@@ -51,8 +51,34 @@ extension XCTestCase {
             app.launchEnvironment[key] = value
         }
         app.launchArguments += arguments
-        app.launch()
+        startApp(app)
         return app
+    }
+
+    /// Launches the app, after closing the one that is open.
+    @MainActor
+    func startApp(_ app: XCUIApplication) {
+        if app.state != .notRunning && app.state != .unknown { quitApp(app) }
+        app.launch()
+    }
+
+    /// Closes the app. XCTest fails a test when it does not hear within a minute that the app has closed, also when it
+    /// closed at once: on a CI Mac that news once came only as XCTest asked after another app. So it is asked again here,
+    /// and an app that really stays open still fails the test.
+    @MainActor
+    func quitApp(_ app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
+        let goesOn = continueAfterFailure
+        continueAfterFailure = true
+        defer { continueAfterFailure = goesOn }
+        XCTExpectFailure("XCTest did not hear that the app has closed.", strict: false) {
+            app.terminate()
+        } issueMatcher: { issue in
+            issue.compactDescription.contains("Failed to terminate")
+        }
+        guard app.state != .notRunning else { return }
+        _ = XCUIApplication(bundleIdentifier: "com.apple.springboard").exists
+        XCTAssertTrue(comesTrue(within: 15) { app.state == .notRunning }, "The app should have closed.",
+                      file: file, line: line)
     }
 
     /// The scripted Library catalog (LibraryOriginalsScenario.json): four Studio Originals and no community comics.

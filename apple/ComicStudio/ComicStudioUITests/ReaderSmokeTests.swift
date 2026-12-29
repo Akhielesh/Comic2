@@ -18,7 +18,7 @@ final class ReaderSmokeTests: XCTestCase {
             draw.fill(CGRect(x: 0, y: 0, width: 96, height: 32))
         }
         app.launchEnvironment["COMIC_UI_TEST_ARTWORK"] = artwork.base64EncodedString()
-        app.launch()
+        startApp(app)
 
         let library = app.tabBars.buttons["Library"]
         XCTAssertTrue(library.waitToExist(timeout: 15))

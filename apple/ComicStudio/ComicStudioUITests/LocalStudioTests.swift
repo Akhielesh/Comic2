@@ -37,8 +37,7 @@ final class LocalStudioTests: XCTestCase {
         XCTAssertNotEqual(savedID, priorID)
         let saved = app.buttons[savedID]
 
-        app.terminate()
-        app.launch()
+        startApp(app)
         XCTAssertTrue(myComics.waitToExist(timeout: 15))
         myComics.tap()
         XCTAssertTrue(saved.waitToExist(timeout: 15))

@@ -25,19 +25,19 @@ final class OfflineReadingTests: XCTestCase {
         app.buttons["reader.nextPage"].tap()
         let end = app.descendants(matching: .any).matching(identifier: "reader.end").first
         XCTAssertTrue(end.waitToExist(timeout: 15))
-        app.terminate()
+        quitApp(app)
 
         app = open(["COMIC_UI_TEST_OFFLINE_COPIES": "keep", "COMIC_UI_TEST_NETWORK": "none"])
         assertReaderTitle(title, in: app, timeout: 15)
         XCTAssertTrue(artwork(in: app).waitToExist(timeout: 15), "The page that was read is there offline.")
         attachDesignScreenshot(app, named: "offline-reader")
-        app.terminate()
+        quitApp(app)
 
         app = open(["COMIC_UI_TEST_OFFLINE_COPIES": "keep", "COMIC_UI_TEST_PUBLICATION": "gone"])
         XCTAssertTrue(app.staticTexts["This comic isn’t available any more."].waitToExist(timeout: 15))
         XCTAssertTrue(app.buttons["Go to the Library"].exists)
         XCTAssertFalse(app.buttons["Enter another link"].exists, "Nobody typed this one.")
-        app.terminate()
+        quitApp(app)
 
         app = open(["COMIC_UI_TEST_OFFLINE_COPIES": "keep", "COMIC_UI_TEST_NETWORK": "none"])
         XCTAssertTrue(app.buttons["Try again"].waitToExist(timeout: 15), "Its copy was removed with it.")
