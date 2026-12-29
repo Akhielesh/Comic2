@@ -146,6 +146,7 @@ struct AccountSheet: View {
         Section {
             row("Terms", id: "account.terms") { webPage = SafariSheet.Link(url: AccountLinks.terms) }
             row("Privacy", id: "account.privacy") { webPage = SafariSheet.Link(url: AccountLinks.privacy) }
+            AccountPageRow(title: "Acknowledgements", id: "account.acknowledgements") { AcknowledgementsPage() }
         }
     }
 
