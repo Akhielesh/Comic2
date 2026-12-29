@@ -67,6 +67,17 @@ public struct ReaderLeaves: Equatable, Sendable {
     public func turning(forward: Bool, from current: ReaderPosition) -> ReaderPosition? {
         position(at: index(of: current) + (forward ? 1 : -1), from: current)
     }
+
+    /// The next entry of VoiceOver's Pages rotor: every page by itself, also the two of a spread, and after them The
+    /// End.
+    public func entry(forward: Bool, from current: ReaderPosition) -> ReaderPosition? {
+        let last = leaves.indices.reversed().map(pages(at:)).first { !$0.isEmpty }?.last
+        guard let last else { return nil }
+        if current.isAtEnd { return forward ? nil : ReaderPosition(page: last) }
+        if forward && current.page >= last { return ReaderPosition(page: last, isAtEnd: true) }
+        let page = current.page + (forward ? 1 : -1)
+        return page < 0 ? nil : ReaderPosition(page: min(page, last))
+    }
 }
 
 /// Whether two facing pages are worth it without a fold (§ 5.5). A spread needs both pages readable, and must not

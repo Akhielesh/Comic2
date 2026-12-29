@@ -3,6 +3,7 @@ import Foundation
 #if canImport(FoundationNetworking)
 import FoundationNetworking
 #endif
+import ComicKit
 @testable import PublishedComicContract
 
 final class PublishedComicTests: XCTestCase {
@@ -211,6 +212,38 @@ final class PublishedComicTests: XCTestCase {
         // This book reads right to left, so the panel on the right comes first.
         XCTAssertEqual(pages[1].map { $0.place?.x }, [0.55, 0.55, 0])
         XCTAssertTrue(pages[2].allSatisfy { $0.place == nil })
+    }
+
+    /// The transcript sets each line by itself, with who says it, and Read to me finds the same lines by their ids.
+    func testTheTranscriptIsAScriptWithItsSpeakers() throws {
+        let link = try XCTUnwrap(PublishedComicLink(canonical))
+        let book = try PublishedBook(data: bookFixture("bilingual-book"), for: link)
+        let pages = book.pages(in: "hi")
+        let cover = pages[0].script.panels.flatMap(\.lines)
+        XCTAssertEqual(cover.map(\.kind), [.spoken(.title), .spoken(.tagline), .picture])
+        XCTAssertEqual(cover.map(\.narrationID), ["cover:title", "cover:tagline", nil])
+
+        // Right to left: the panel on the right is the first.
+        XCTAssertEqual(pages[1].panels.map(\.x), [0.55, 0])
+        let spoken = pages[1].script.panels.filter { $0.number != nil }
+        XCTAssertEqual(spoken.map(\.number), [1, 2])
+        let lines = spoken.flatMap(\.lines).filter { $0.narrationID != nil }
+        XCTAssertEqual(lines.map(\.kind), [.spoken(.speech), .spoken(.caption), .spoken(.sfx)])
+        XCTAssertEqual(lines.map(\.name), [SpeakerName("Maya", language: "en"), nil, nil])
+        XCTAssertEqual(lines.map(\.manner), [nil, nil, "Sound effect"])
+        XCTAssertEqual(lines.map(\.text), ["चलो!", "भोर में।", "KRAK"])
+
+        let narration = NarrationScript(edition: "hi", pages: pages.map { page in
+            .init(id: page.id, lines: page.narrationLines.map {
+                .init(key: $0.key, text: $0.text, language: $0.language, kind: $0.kind, name: $0.name)
+            })
+        })
+        XCTAssertEqual(pages.flatMap { $0.script.panels.flatMap(\.lines).compactMap(\.narrationID) },
+                       narration.lines.map(\.id))
+        XCTAssertEqual(narration.lines.map { $0.name?.text }.prefix(4), [nil, nil, "Maya", nil])
+        XCTAssertTrue(pages.allSatisfy { page in
+            page.script.panels.flatMap(\.lines).allSatisfy { page.transcript.contains($0.text) }
+        }, "VoiceOver hears the same words on the page")
     }
 
     /// A busy studio counts by the minute: the quiet tries would all come too early, with nothing said meanwhile.

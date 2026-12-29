@@ -92,4 +92,20 @@ final class ReaderLeavesTests: XCTestCase {
         XCTAssertTrue(PageLoadProblem.isCancellation(URLError(.cancelled)))
         XCTAssertFalse(PageLoadProblem.isCancellation(URLError(.timedOut)))
     }
+
+    func testThePagesRotorGoesThroughEveryPageAlsoTwoToALeaf() {
+        for usesSpreads in [false, true] {
+            let leaves = ReaderLeaves(pageCount: 5, usesSpreads: usesSpreads)
+            var here = ReaderPosition(page: 0)
+            var seen = [here]
+            while let next = leaves.entry(forward: true, from: here) {
+                here = next
+                seen.append(next)
+            }
+            XCTAssertEqual(seen, (0..<5).map { ReaderPosition(page: $0) } + [ReaderPosition(page: 4, isAtEnd: true)])
+            XCTAssertEqual(leaves.entry(forward: false, from: here), ReaderPosition(page: 4), "back from The End")
+            XCTAssertNil(leaves.entry(forward: false, from: ReaderPosition(page: 0)))
+        }
+        XCTAssertNil(ReaderLeaves(pageCount: 0, usesSpreads: false).entry(forward: true, from: ReaderPosition(page: 0)))
+    }
 }

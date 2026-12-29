@@ -93,8 +93,10 @@ public enum PanelGuide {
     }
 
     /// Where the view belongs while `panel` is read, or with nil between panels: the whole page. Nil leaves it where it
-    /// is, which only a page that scrolls asks for. A box that cannot be a panel is treated as none.
-    public static func framing(for panel: NarrationPlace?, on page: Page, from current: LeafFraming) -> LeafFraming? {
+    /// is, which only a page that scrolls asks for. A box that cannot be a panel is treated as none. A panel the person
+    /// asked for comes closer also where the reading would find it large enough.
+    public static func framing(for panel: NarrationPlace?, on page: Page, from current: LeafFraming,
+                               isAskedFor: Bool = false) -> LeafFraming? {
         let box = panel.flatMap { trustedBox(of: $0, on: page) }
         if page.isLongerThanTheScreen {
             guard let box, current.scale < 1.01 else { return nil }
@@ -103,12 +105,12 @@ public enum PanelGuide {
                                       page: page.length)
                 .map { LeafFraming(scale: 1, x: 0, y: $0) }
         }
-        guard page.canZoom, let box, !isReadable(box, on: page) else { return .whole }
+        guard page.canZoom, let box, isAskedFor || !isReadable(box, on: page) else { return .whole }
         let across = (margin, Double(page.screen.width) - margin)
         let down = (page.above + margin, Double(page.screen.height) - page.below - margin)
         guard across.0 < across.1, down.0 < down.1 else { return .whole }
         let scale = min(largestZoom, (across.1 - across.0) / Double(box.width), (down.1 - down.0) / Double(box.height))
-        guard scale >= smallestZoom else { return .whole }
+        guard scale >= (isAskedFor ? 1.01 : smallestZoom) else { return .whole }
         return LeafFraming(
             scale: scale,
             x: offset(panel: (Double(box.minX), Double(box.maxX)), art: (Double(page.art.minX), Double(page.art.maxX)),
@@ -143,7 +145,8 @@ public enum PanelGuide {
 }
 
 /// Who moves a leaf while it is read aloud: the reading, until the person does. A zoom or a scroll by hand takes the
-/// leaf over at once, and it stays theirs until the reading is on another page.
+/// leaf over at once, and it stays theirs until the reading is on another page. A panel the person asks for by name
+/// (VoiceOver's Zoom to panel) goes before both.
 public struct PanelFollowing: Equatable, Sendable {
     public enum Wish: Equatable, Sendable {
         /// The page is not being read, or the view is to stay still.
@@ -151,6 +154,12 @@ public struct PanelFollowing: Equatable, Sendable {
         /// It is read, and no panel is: between panels and pages, or paused until Play.
         case wholePage
         case panel(NarrationPlace)
+        case asked(NarrationPlace)
+
+        var isAsked: Bool {
+            if case .asked = self { return true }
+            return false
+        }
     }
 
     /// The page being read on this leaf; a spread has two.
@@ -168,7 +177,7 @@ public struct PanelFollowing: Equatable, Sendable {
             guard page == self.page else { return }
             self.page = nil
             isTheirs = false
-        } else if page != self.page {
+        } else if page != self.page || (wish != self.wish && wish.isAsked) {
             self.page = page
             isTheirs = false
         }
@@ -193,12 +202,13 @@ public struct PanelFollowing: Equatable, Sendable {
             // A leaf that was zoomed before the reading came to it is the person's too.
             guard isLeading || current.scale < 1.01 else { return nil }
             panel = place
+        } else if case .asked(let place) = wish, !isTheirs {
+            panel = place
         } else if !isLeading {
             return nil
         }
-        guard let target = PanelGuide.framing(for: panel, on: page, from: current), !target.isNear(current) else {
-            return nil
-        }
+        guard let target = PanelGuide.framing(for: panel, on: page, from: current, isAskedFor: wish.isAsked),
+              !target.isNear(current) else { return nil }
         isLeading = true
         return target
     }

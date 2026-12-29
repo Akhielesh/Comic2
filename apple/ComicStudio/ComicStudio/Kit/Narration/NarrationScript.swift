@@ -51,7 +51,23 @@ public struct NarrationLine: Hashable, Sendable, Identifiable {
     public let kind: NarrationLineKind
     /// The character's id: it picks the voice and is never shown.
     public let speaker: String?
+    /// The character's name as the comic gives it, in the comic's own language. The narrator has none.
+    public let name: SpeakerName?
     public let place: NarrationPlace?
+}
+
+/// Who says a line.
+public struct SpeakerName: Hashable, Sendable {
+    public let text: String
+    public let language: String
+
+    /// Nil for a name with nothing to read.
+    public init?(_ text: String?, language: String) {
+        let text = text?.split(whereSeparator: \.isWhitespace).joined(separator: " ") ?? ""
+        guard !text.isEmpty else { return nil }
+        self.text = text
+        self.language = language
+    }
 }
 
 /// The whole book as spoken lines in reading order, for one edition. Pages with no words (also withheld ones) stay in
@@ -76,16 +92,19 @@ public struct NarrationScript: Equatable, Sendable {
         public let clip: URL?
         public let kind: NarrationLineKind
         public let speaker: String?
+        public let name: SpeakerName?
         public let place: NarrationPlace?
 
         public init(key: String? = nil, text: String, language: String, clip: URL? = nil,
-                    kind: NarrationLineKind = .caption, speaker: String? = nil, place: NarrationPlace? = nil) {
+                    kind: NarrationLineKind = .caption, speaker: String? = nil, name: SpeakerName? = nil,
+                    place: NarrationPlace? = nil) {
             self.key = key
             self.text = text
             self.language = language
             self.clip = clip
             self.kind = kind
             self.speaker = speaker
+            self.name = name
             self.place = place
         }
     }
@@ -125,9 +144,10 @@ public struct NarrationScript: Equatable, Sendable {
                     hasSoundEffects = true
                     if skipsSoundEffects { continue }
                 }
-                lines.append(NarrationLine(id: page.id + ":" + (line.key ?? "#\(ordinal)"), page: position, text: text,
-                                           language: line.language, clip: line.clip, kind: line.kind,
-                                           speaker: line.kind.isNarrators ? nil : line.speaker, place: line.place))
+                lines.append(NarrationLine(id: Self.lineID(page: page.id, key: line.key ?? "#\(ordinal)"),
+                                           page: position, text: text, language: line.language, clip: line.clip,
+                                           kind: line.kind, speaker: line.kind.isNarrators ? nil : line.speaker,
+                                           name: line.kind.isNarrators ? nil : line.name, place: line.place))
             }
             pages.append(Page(id: page.id, lines: first..<lines.count))
         }
@@ -136,6 +156,16 @@ public struct NarrationScript: Equatable, Sendable {
         self.lines = lines
         self.hasRecordings = lines.contains { $0.clip != nil }
         self.hasSoundEffects = hasSoundEffects
+    }
+
+    /// The id a line has here, from its page and its own name in the comic's document.
+    public static func lineID(page: String, key: String) -> String {
+        page + ":" + key
+    }
+
+    /// Where the line with this id is, when this script has it.
+    public func position(ofLine id: String) -> Int? {
+        lines.firstIndex { $0.id == id }
     }
 
     public func page(of stop: Stop) -> Int {

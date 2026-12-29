@@ -324,6 +324,8 @@ struct PublishedNarrationLine: Equatable, Sendable {
     var key: String?
     var kind = NarrationLineKind.caption
     var speaker: String?
+    /// The speaker as the comic names them.
+    var name: SpeakerName?
     /// Its panel on the artwork, when the page's panels are measured.
     var place: NarrationPlace?
 }
@@ -351,8 +353,13 @@ struct PublishedBookPage: Identifiable, Equatable, Sendable {
     let id: String
     let number: Int
     let imageURL: URL?
+    /// The words as VoiceOver reads them, on the page.
     let transcriptRuns: [PublishedTranscriptRun]
+    /// The same words as the transcript sets them.
+    let script: PageTranscript
     let narrationLines: [PublishedNarrationLine]
+    /// Where the panels are, in reading order; empty while they have not been measured.
+    let panels: [NarrationPlace]
     var transcript: String { transcriptRuns.map(\.text).joined() }
     let isWithheld: Bool
     let needsWebRenderer: Bool
@@ -459,10 +466,13 @@ struct PublishedBook: Sendable {
                               PublishedTranscriptRun(tagline, tagline == cover.tagline ? sourceLanguage : language),
                               PublishedTranscriptRun(cover.readerAlt ?? "", "en")]
             let runs = PublishedTranscriptRun.join(coverLines.filter { !$0.text.isEmpty }.map { [$0] }, separator: "\n")
+            let narration = cover.narration(brief: doc.brief, edition: edition, source: sourceLanguage, language: language,
+                                            clips: clips)
             output.append(PublishedBookPage(id: "cover", number: 0,
                                             imageURL: image(for: render), transcriptRuns: runs,
-                                            narrationLines: cover.narration(brief: doc.brief, edition: edition, source: sourceLanguage,
-                                                                            language: language, clips: clips),
+                                            script: Snapshot.Cover.script(title: coverLines[0], tagline: coverLines[1],
+                                                                          picture: coverLines[2], narration: narration),
+                                            narrationLines: narration, panels: [],
                                             isWithheld: render.withheld == "safety",
                                             needsWebRenderer: cover.lettering == "overlay" || hasCastPlate, storyPlate: nil))
         }
@@ -494,8 +504,11 @@ struct PublishedBook: Sendable {
             output.append(PublishedBookPage(id: page.id, number: page.n, imageURL: image(for: page.render),
                                             transcriptRuns: page.transcript(edition: edition, names: names, rtl: isRightToLeft,
                                                                             source: sourceLanguage, language: language),
-                                            narrationLines: page.narration(edition: edition, rtl: isRightToLeft, source: sourceLanguage,
-                                                                          language: language, clips: clips),
+                                            script: page.script(edition: edition, names: names, rtl: isRightToLeft,
+                                                                source: sourceLanguage, language: language),
+                                            narrationLines: page.narration(edition: edition, names: names, rtl: isRightToLeft,
+                                                                          source: sourceLanguage, language: language, clips: clips),
+                                            panels: page.places(rtl: isRightToLeft),
                                             isWithheld: page.render?.withheld == "safety", needsWebRenderer: needsWeb, storyPlate: plate))
         }
         return output
@@ -544,7 +557,10 @@ private struct Snapshot: Decodable, Sendable {
     struct Brief: Decodable { let title, logline: String? }
     struct Character: Decodable { let id, name: String; let sheet: Render? }
     struct Asset: Decodable { let path: String }
-    struct Box: Decodable { let x, y, w, h: Double }
+    struct Box: Decodable {
+        let x, y, w, h: Double
+        var place: NarrationPlace? { NarrationPlace(x: x, y: y, width: w, height: h) }
+    }
     struct QC: Decodable { let panelBoxes: [Box]? }
     struct Render: Decodable {
         let asset: Asset?
@@ -572,6 +588,18 @@ private struct Snapshot: Decodable, Sendable {
                 return PublishedNarrationLine(text: text, language: text == firstWords(original) ? source : language, clipURL: clips[key],
                                               key: key, kind: key == "title" ? .title : .tagline)
             }
+        }
+
+        /// The cover's own words, then what its picture shows.
+        static func script(title: PublishedTranscriptRun, tagline: PublishedTranscriptRun, picture: PublishedTranscriptRun,
+                           narration: [PublishedNarrationLine]) -> PageTranscript {
+            func line(_ id: String, _ kind: PageTranscript.Line.Kind, _ words: PublishedTranscriptRun) -> PageTranscript.Line {
+                let isRead = narration.contains { $0.key == id }
+                return PageTranscript.Line(id: id, kind: kind, text: words.text, language: words.language,
+                                       narrationID: isRead ? NarrationScript.lineID(page: "cover", key: id) : nil)
+            }
+            return PageTranscript(page: [line("title", .spoken(.title), title), line("tagline", .spoken(.tagline), tagline),
+                                     line("picture", .picture, picture)].filter { !$0.text.isEmpty }, panels: [])
         }
     }
     struct Translation: Decodable { let text: String }
@@ -614,6 +642,13 @@ private struct Snapshot: Decodable, Sendable {
         let speakerId, lang: String?
         let noTranslate: Bool?
 
+        var lineKind: NarrationLineKind { NarrationLineKind(rawValue: kind) ?? .speech }
+
+        /// Who says it; nobody by name for a caption or a sound, whoever the document gives them.
+        func name(in names: [String: String], language: String) -> SpeakerName? {
+            lineKind.isNarrators ? nil : SpeakerName(speakerId.flatMap { names[$0] }, language: language)
+        }
+
         func words(edition: Edition?, source: String, language: String) -> PublishedTranscriptRun {
             let translation = noTranslate == true ? nil : edition?.lines?[id]?.text
             let value = (translation ?? text).trimmingCharacters(in: .whitespacesAndNewlines)
@@ -651,24 +686,53 @@ private struct Snapshot: Decodable, Sendable {
         let layers: [ComposedElement]?
         let motion: ComposedElement?
 
-        func narration(edition: Edition?, rtl: Bool, source: String, language: String, clips: [String: URL]) -> [PublishedNarrationLine] {
+        func narration(edition: Edition?, names: [String: String], rtl: Bool, source: String, language: String,
+                       clips: [String: URL]) -> [PublishedNarrationLine] {
             guard render?.withheld != "safety" else { return [] }
             return orderedPanels(rtl: rtl).flatMap { panel, box in
-                let place = box.flatMap { NarrationPlace(x: $0.x, y: $0.y, width: $0.w, height: $0.h) }
+                let place = box.flatMap(\.place)
                 return (panel.lines ?? []).compactMap { line -> PublishedNarrationLine? in
                     let words = line.words(edition: edition, source: source, language: language)
                     let text = words.text.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
                     guard !text.isEmpty else { return nil }
                     return PublishedNarrationLine(text: text, language: words.language, clipURL: clips[line.id], key: line.id,
-                                                  kind: NarrationLineKind(rawValue: line.kind) ?? .speech,
-                                                  speaker: line.speakerId, place: place)
+                                                  kind: line.lineKind, speaker: line.speakerId,
+                                                  name: line.name(in: names, language: source), place: place)
                 }
             }
         }
 
+        /// Where the page's panels are, in reading order.
+        func places(rtl: Bool) -> [NarrationPlace] {
+            guard render?.withheld != "safety" else { return [] }
+            return orderedPanels(rtl: rtl).compactMap { $0.1?.place }
+        }
+
+        /// The same words as `transcript`, line by line.
+        func script(edition: Edition?, names: [String: String], rtl: Bool, source: String, language: String) -> PageTranscript {
+            func line(_ id: String, _ kind: PageTranscript.Line.Kind, _ text: String?) -> PageTranscript.Line? {
+                guard let text = text?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else { return nil }
+                return PageTranscript.Line(id: id, kind: kind, text: text, language: source)
+            }
+            let about = [line("chapter", .chapter, chapterTitle), line("picture", .picture, description)]
+            return PageTranscript(page: about.compactMap { $0 }, panels: orderedPanels(rtl: rtl).enumerated().map { number, ordered in
+                [line("panel \(number)", .picture, ordered.0.action)].compactMap { $0 }
+                    + (ordered.0.lines ?? []).compactMap { line -> PageTranscript.Line? in
+                        let words = line.words(edition: edition, source: source, language: language)
+                        guard !words.text.isEmpty else { return nil }
+                        return PageTranscript.Line(id: "line " + line.id, kind: .spoken(line.lineKind), text: words.text,
+                                               language: words.language, name: line.name(in: names, language: source),
+                                               narrationID: NarrationScript.lineID(page: id, key: line.id))
+                    }
+            })
+        }
+
+        /// What the picture shows, for somebody who cannot see it.
+        private var description: String? { readerAlt?.isEmpty == false ? readerAlt : summary }
+
         func transcript(edition: Edition?, names: [String: String], rtl: Bool,
                         source: String, language: String) -> [PublishedTranscriptRun] {
-            let descriptions = [chapterTitle, readerAlt?.isEmpty == false ? readerAlt : summary].compactMap { $0 }.filter { !$0.isEmpty }
+            let descriptions = [chapterTitle, description].compactMap { $0 }.filter { !$0.isEmpty }
             var paragraphs = descriptions.map { [PublishedTranscriptRun($0, source)] }
             for (i, (panel, _)) in orderedPanels(rtl: rtl).enumerated() {
                 var words = [[PublishedTranscriptRun("Panel \(i + 1).", "en")]]

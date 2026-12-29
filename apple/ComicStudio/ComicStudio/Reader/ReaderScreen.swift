@@ -49,6 +49,9 @@ struct ReaderScreen: View {
     /// What was asked for while the transcript's sheet was up: it shows once that sheet has gone.
     @State private var afterTranscript: (() -> Void)?
     @State private var hasChosenInitialLayout = false
+    /// Whether this window's transcript is open, and with which comic: a comic that comes back after the system ended
+    /// the app comes back with it.
+    @SceneStorage("reader.transcript") private var keptTranscript = ""
     /// This comic, just after it was hidden here, while Undo is offered.
     @State private var justHidden: HiddenComics.Entry?
     /// The reader opened on the link form, so there the person can enter another link.
@@ -80,10 +83,17 @@ struct ReaderScreen: View {
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
-                        Button("Close") { dismiss() }
-                            .accessibilityHint("Back to where you were.")
-                            .accessibilityInputLabels(["Close", "Done"])
-                            .accessibilityIdentifier("sharedLink.close")
+                        Button { dismiss() } label: {
+                            // The name shows large when the button is held at the accessibility text sizes.
+                            Label("Close", systemImage: "xmark")
+                                .labelStyle(.iconOnly)
+                                .font(.body.weight(.semibold))
+                        }
+                        .tint(barInk)
+                        .accessibilityLabel("Close")
+                        .accessibilityHint("Back to where you were.")
+                        .accessibilityInputLabels(["Close", "Done"])
+                        .accessibilityIdentifier("sharedLink.close")
                     }
                     if showsComicTitle {
                         ToolbarItem(placement: .principal) { comicTitle }
@@ -98,8 +108,15 @@ struct ReaderScreen: View {
         .sheet(item: browserPage(.original)) { page in originalLayout(page) }
         .safariSheet(item: browserPage(.browser), url: \.url)
         .keepsOffline(showsModal: showsModal || showsTranscriptSheet)
-        .onAppear { images.resume() }
-        .onDisappear { images.pause() }
+        .onAppear {
+            images.resume()
+            keepTranscript()
+        }
+        .onDisappear {
+            images.pause()
+            changeKeptTranscript { $0.readerClosed() }
+        }
+        .onChange(of: showsTranscript) { keepTranscript() }
         .task { connection.start() }
         .task(id: activeLookup) {
             guard let activeLookup else { return }
@@ -187,7 +204,7 @@ struct ReaderScreen: View {
     private var navigationTitle: String {
         switch phase {
         case .ready(let book): return book.title(in: language)
-        case .form: return "Open a shared comic"
+        case .form: return "Open shared link"
         case .loading: return knownComic?.title ?? ""
         case .failed: return ""
         }
@@ -199,6 +216,12 @@ struct ReaderScreen: View {
     }
 
     // MARK: The bars
+
+    /// The bar's buttons, on the reader's own paper once a comic is opening.
+    private var barInk: Color {
+        if case .form = phase { return DSColor.ink }
+        return palette.ink
+    }
 
     private var showsComicTitle: Bool {
         if case .form = phase { return false }
@@ -306,8 +329,10 @@ struct ReaderScreen: View {
                                      editions: book.languages, defaultEdition: book.selectedLanguage)
             language = start.edition
             pageNumber = start.page
-            // Lettering inside art cannot grow, so at the largest text sizes the words open with the page.
-            showsTranscript = typeSize.isAccessibilitySize
+            let comic = keptComic(book, link: link)
+            var opens = false
+            changeKeptTranscript { opens = $0.opens(comic, atLargeText: typeSize.isAccessibilitySize) }
+            showsTranscript = opens
         } else if !book.languages.contains(language) {
             language = book.selectedLanguage
         }
@@ -358,6 +383,24 @@ struct ReaderScreen: View {
         guard let link = lookup?.link else { return }
         phase = .loading
         lookup = Lookup(link: link)
+    }
+
+    // MARK: The transcript
+
+    private func keepTranscript() {
+        guard case .ready(let book) = phase, let link = lookup?.link else { return }
+        let comic = keptComic(book, link: link)
+        changeKeptTranscript { $0.turned(on: showsTranscript, with: comic, atLargeText: typeSize.isAccessibilitySize) }
+    }
+
+    private func changeKeptTranscript(_ change: (inout KeptTranscript) -> Void) {
+        var kept = KeptTranscript(stored: keptTranscript)
+        #if DEBUG && targetEnvironment(simulator)
+        // A UI test starts with a reader nobody has used.
+        if DebugLaunchRoute.isUITestLaunch { kept = KeptTranscript() }
+        #endif
+        change(&kept)
+        if kept.stored != keptTranscript { keptTranscript = kept.stored }
     }
 
     // MARK: Leaving
@@ -461,10 +504,14 @@ struct ReaderScreen: View {
             shareURL: book.webURL(page: pages[0].number, language: language),
             pages: pages, position: ReaderPosition(page: index, isAtEnd: isAtEnd), language: language,
             images: images, connection: connection.kind, nextStory: offeredStory, palette: palette,
-            colorScheme: roomScheme, isReading: isReading, showsChrome: showsChrome, barsStay: barsStay,
+            colorScheme: roomScheme, isReading: isReading, showsChrome: showsChrome,
+            keptComic: keptComic(book, link: link), barsStay: barsStay,
             transcriptPlace: transcriptPlace, showsTranscript: $showsTranscript,
             move: { move(to: $0, by: $1, in: book, link: link) },
             toggleChrome: { withAnimation(chromeMotion) { chrome.toggle() } },
+            readingChanged: { isOn, isPlaying in
+                withAnimation(chromeMotion) { chrome.reading(isOn: isOn, isPlaying: isPlaying) }
+            },
             sawLastPage: {
                 guard keepsPlace(book, link: link), let last = pages.last?.number else { return }
                 ReadingPlaceStore().sawLastPage(last, of: link.slug)
@@ -484,7 +531,8 @@ struct ReaderScreen: View {
                 if let next = PublishedComicLink(story.link.absoluteString) { open(next) }
             },
             goToLibrary: goToLibrary,
-            startLikeThis: startLikeThis(link)
+            startLikeThis: startLikeThis(link),
+            close: { dismiss() }
         )
         .environment(\.colorScheme, roomScheme)
         .environment(\.comicSafety, safety(for: book, link: link))
@@ -498,12 +546,14 @@ struct ReaderScreen: View {
                 ReaderEditionMenu(languages: book.languages, selection: language) { code in
                     choose(edition: code, in: book, link: link)
                 }
+                .tint(barInk)
             }
             ReaderMoreMenu(pageURL: pageURL, offlineSlug: offlineSlug(of: book, link: link),
                            safety: safety(for: book, link: link),
                            openSettings: { overPages { showsSettings = true } },
                            openWeb: { openBrowser(pageURL) },
                            overPages: overPages)
+                .tint(barInk)
         }
     }
 
@@ -556,8 +606,7 @@ struct ReaderScreen: View {
         } else {
             keepPlace(in: book, link: link)
         }
-        // Read to me says the page itself when its voice is not reading.
-        if source != .narration || target.isAtEnd {
+        if source.saysPage(isAtEnd: target.isAtEnd) {
             UIAccessibility.post(notification: .pageScrolled, argument: target.isAtEnd ? "The End"
                                  : page.spokenLabel(lastNumber: pages.last?.number ?? 0))
         }
@@ -578,6 +627,11 @@ struct ReaderScreen: View {
     /// An unlisted comic and one inside another page leave no place behind.
     private func keepsPlace(_ book: PublishedBook, link: PublishedComicLink) -> Bool {
         !book.isUnlisted && !link.isEmbed
+    }
+
+    /// The comic's id, where reading it may leave something on this device.
+    private func keptComic(_ book: PublishedBook, link: PublishedComicLink) -> String? {
+        keepsPlace(book, link: link) ? link.slug : nil
     }
 
     private func keepPlace(in book: PublishedBook, link: PublishedComicLink) {

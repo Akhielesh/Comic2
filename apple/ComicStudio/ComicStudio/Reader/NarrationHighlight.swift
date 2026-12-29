@@ -12,13 +12,15 @@ struct NarrationHighlight: ViewModifier {
     let covered: EdgeInsets
     /// Whether the view may come closer to a panel: not on a page whose words are set outside its art.
     let canZoom: Bool
+    /// The panel VoiceOver has asked for, which goes before the one being read.
+    let askedFor: NarrationPlace?
 
     @Environment(\.readToMeNarrator) private var narrator
 
     func body(content: Content) -> some View {
         content.overlay {
             if let narrator {
-                NarrationRing(narrator: narrator, pageID: page.id, covered: covered, canZoom: canZoom)
+                NarrationRing(narrator: narrator, pageID: page.id, covered: covered, canZoom: canZoom, askedFor: askedFor)
             }
         }
     }
@@ -30,6 +32,7 @@ private struct NarrationRing: View {
     let pageID: String
     let covered: EdgeInsets
     let canZoom: Bool
+    let askedFor: NarrationPlace?
 
     /// How close the view has come, so the ring is not drawn thicker for it.
     @State private var leafScale: CGFloat = 1
@@ -57,9 +60,10 @@ private struct NarrationRing: View {
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.3), value: place)
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.3), value: leafScale)
         .background {
-            // VoiceOver's three-finger swipe turns the page only while the page is whole.
-            PanelFollower(pageID: pageID, wish: wish, covered: covered, canZoom: canZoom && !voiceOver,
-                          leafScale: $leafScale)
+            // VoiceOver's three-finger swipe turns the page only while the page is whole, so with VoiceOver it comes
+            // closer only when that is asked for.
+            PanelFollower(pageID: pageID, wish: wish, covered: covered,
+                          canZoom: canZoom && (!voiceOver || askedFor != nil), leafScale: $leafScale)
         }
         // The place is measured from the artwork's left edge in every language.
         .environment(\.layoutDirection, .leftToRight)
@@ -68,7 +72,8 @@ private struct NarrationRing: View {
     }
 
     private var wish: PanelFollowing.Wish {
-        followsPanels && !reduceMotion ? narrator.queue.following(page: pageID) : .nothing
+        if let askedFor { return .asked(askedFor) }
+        return followsPanels && !reduceMotion ? narrator.queue.following(page: pageID) : .nothing
     }
 
     private var place: NarrationPlace? {
@@ -155,8 +160,9 @@ final class PanelFollowerView: UIView {
 }
 
 extension View {
-    /// The overlay that marks the panel Read to me is reading on `page`.
-    func narrationHighlight(page: PublishedBookPage, covered: EdgeInsets, canZoom: Bool) -> some View {
-        modifier(NarrationHighlight(page: page, covered: covered, canZoom: canZoom))
+    /// The overlay that marks the panel Read to me is reading on `page`, and brings a panel asked for by name closer.
+    func narrationHighlight(page: PublishedBookPage, covered: EdgeInsets, canZoom: Bool,
+                            askedFor: NarrationPlace?) -> some View {
+        modifier(NarrationHighlight(page: page, covered: covered, canZoom: canZoom, askedFor: askedFor))
     }
 }

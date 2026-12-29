@@ -55,6 +55,34 @@ final class ReaderInputTests: XCTestCase {
         XCTAssertTrue(chrome.isShown)
     }
 
+    func testReadToMeHasThePageToItselfUntilItEnds() {
+        var chrome = ReaderChromeState()
+        chrome.reading(isOn: true, isPlaying: true)
+        XCTAssertFalse(chrome.isShown)
+        chrome.toggle()
+        chrome.turned(by: .narration, isAtEnd: false)
+        XCTAssertTrue(chrome.isShown, "a tap keeps them up while it goes on")
+        chrome.toggle()
+        chrome.reading(isOn: false, isPlaying: false)
+        XCTAssertTrue(chrome.isShown)
+        // Back after a launch, paused: the reader looks as it did.
+        chrome.reading(isOn: true, isPlaying: false)
+        XCTAssertTrue(chrome.isShown)
+    }
+
+    func testAPageIsSaidOnceToVoiceOver() {
+        XCTAssertTrue(ReaderTurnSource.controls.saysPage(isAtEnd: false))
+        XCTAssertFalse(ReaderTurnSource.narration.saysPage(isAtEnd: false))
+        XCTAssertTrue(ReaderTurnSource.narration.saysPage(isAtEnd: true))
+        XCTAssertFalse(ReaderTurnSource.rotor.saysPage(isAtEnd: true), "the rotor reads the page it lands on")
+    }
+
+    func testATapOnThePageControlIsNoScrub() {
+        XCTAssertFalse(PageScrubber.begins(x: 5, y: 2))
+        XCTAssertFalse(PageScrubber.begins(x: 9, y: -30), "a swipe up from the bar")
+        XCTAssertTrue(PageScrubber.begins(x: -8, y: 3))
+    }
+
     func testTheTranscriptGoesWhereThereIsRoomForIt() {
         func place(narrow: Bool, low: Bool, large: Bool) -> TranscriptPlace {
             TranscriptPlace(isCompactWidth: narrow, isCompactHeight: low, isAccessibilitySize: large)
@@ -68,10 +96,10 @@ final class ReaderInputTests: XCTestCase {
     }
 
     func testTheBarsSayThePagesOwnNumber() {
-        XCTAssertEqual(PageCount.text(number: 0, lastNumber: 20, isAtEnd: false), "Cover")
-        XCTAssertEqual(PageCount.text(number: 3, lastNumber: 20, isAtEnd: false), "3 of 20", "the fourth of 21 leaves")
-        XCTAssertEqual(PageCount.text(number: 20, lastNumber: 20, isAtEnd: true), "The End")
-        XCTAssertEqual(PageCount.text(number: 5, lastNumber: 0, isAtEnd: false), "5 of 5", "never past the last")
+        XCTAssertNil(PageCount.text(number: 0, lastNumber: 20, isAtEnd: false), "Cover")
+        XCTAssertEqual(PageCount.text(number: 3, lastNumber: 20, isAtEnd: false), "of 20", "the fourth of 21 leaves")
+        XCTAssertNil(PageCount.text(number: 20, lastNumber: 20, isAtEnd: true), "The End")
+        XCTAssertEqual(PageCount.text(number: 5, lastNumber: 0, isAtEnd: false), "of 5", "never past the last")
     }
 
     func testTheScrubberRunsInTheReadingDirection() {

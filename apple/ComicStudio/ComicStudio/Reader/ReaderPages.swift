@@ -26,6 +26,8 @@ struct ReaderPages: View {
     /// No sheet covers the pages.
     let isReading: Bool
     let showsChrome: Bool
+    /// The comic's id, when reading it leaves a place on this device.
+    let keptComic: String?
     /// The bars never hide.
     let barsStay: Bool
     let transcriptPlace: TranscriptPlace
@@ -33,6 +35,8 @@ struct ReaderPages: View {
 
     let move: (ReaderPosition, ReaderTurnSource) -> Void
     let toggleChrome: () -> Void
+    /// Read to me has come on or gone.
+    let readingChanged: (_ isOn: Bool, _ isPlaying: Bool) -> Void
     /// The last page is on screen beside the one whose place is kept.
     let sawLastPage: () -> Void
     /// The transcript's sheet has gone, so another may come.
@@ -43,6 +47,7 @@ struct ReaderPages: View {
     let openNext: (LibraryComic) -> Void
     let goToLibrary: () -> Void
     let startLikeThis: (() -> Void)?
+    let close: () -> Void
 
     @State private var usesSpreads = false
     @State private var insets = EdgeInsets()
@@ -50,6 +55,8 @@ struct ReaderPages: View {
     @State private var controlsHeight: CGFloat = 0
     @State private var isZoomed = false
     @State private var isReadingAloud = false
+    /// The panel VoiceOver has asked to see closer.
+    @State private var panelAskedFor: ReaderPanelPlace?
     @State private var movingForward = true
     @State private var paperCommits = 0
     @State private var tips = ReaderTips()
@@ -73,6 +80,9 @@ struct ReaderPages: View {
         return PageTurnRendering(style: style, reduceMotion: reduceMotion, lowPower: isLowPower)
     }
 
+    /// Read to me's bar goes on under a transcript beside the page, where the row does not.
+    private var rowJoinsPlayer: Bool { isReadingAloud && showsChrome && !isTranscriptBeside }
+
     private var isTranscriptBeside: Bool { showsTranscript && transcriptPlace == .beside }
     private var isTranscriptBelow: Bool { showsTranscript && transcriptPlace == .below && !leavesOutTranscript }
 
@@ -91,7 +101,7 @@ struct ReaderPages: View {
         let readToMe = ReadToMeContext(book: book, pages: pages, index: position.page, language: language,
                                        isReading: isReading && !position.isAtEnd,
                                        turn: { page in turn(to: page, by: .narration) },
-                                       creator: facts.creator,
+                                       creator: facts.creator, keptComic: keptComic,
                                        finished: { finishReading() })
         let arrangement = transcriptPlace == .beside ? AnyLayout(HStackLayout(spacing: 0))
             : AnyLayout(VStackLayout(spacing: 0))
@@ -103,11 +113,12 @@ struct ReaderPages: View {
                     VStack(spacing: 0) {
                         ReaderTipPlace(tips: tips, palette: palette)
                         ReaderPageControls(book: book, pages: pages, position: position, leaves: leaves, images: images,
-                                           palette: palette, readToMe: readToMe,
+                                           palette: palette, readToMe: readToMe, joinsPlayer: rowJoinsPlayer,
                                            turn: { turn(forward: $0, by: .controls) },
                                            select: { select($0, by: .controls) },
                                            choosePage: choosePage,
-                                           showTranscript: leavesOutTranscript ? nil : { showsTranscript.toggle() })
+                                           showTranscript: leavesOutTranscript ? nil : { showsTranscript.toggle() },
+                                           close: close)
                             // Without the tip, which comes and goes: the page never moves for it.
                             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { controlsHeight = $0 }
                     }
@@ -139,7 +150,11 @@ struct ReaderPages: View {
                 .presentationBackgroundInteraction(.enabled(upThrough: .medium))
         }
         .dsHaptic(.paperTurnCommitted, trigger: paperCommits)
-        .readToMeLifecycle(readToMe, palette: palette, isOn: $isReadingAloud)
+        .readToMeLifecycle(readToMe, palette: palette, joinsRow: rowJoinsPlayer) { isOn, isPlaying in
+            isReadingAloud = isOn
+            readingChanged(isOn, isPlaying)
+        }
+        .onChange(of: position) { panelAskedFor = nil }
         .onChange(of: preparation, initial: true) { _, wanted in prepare(wanted) }
         .task(id: ahead) {
             // Pages turned quickly go first: only the place where the reader stays is prepared further.
@@ -169,7 +184,8 @@ struct ReaderPages: View {
 
     private var transcript: some View {
         ReaderTranscriptPanel(pages: visible.isEmpty ? [pages[position.page]] : visible.map { pages[$0] },
-                              language: language, close: { showsTranscript = false })
+                              language: language, coversPlayer: transcriptPlace == .sheet,
+                              close: { showsTranscript = false })
     }
 
     /// The place kept while the last page shows beside it; it changes whenever that place is kept again.
@@ -190,10 +206,16 @@ struct ReaderPages: View {
             showTranscript: { showsTranscript = true },
             openOriginal: openOriginal,
             openWeb: openWeb,
-            retry: { images.retry($0) }
+            retry: { images.retry($0) },
+            panel: panelAskedFor,
+            zoomToPanel: { zoomToPanel(of: $0) },
+            showWholePage: {
+                panelAskedFor = nil
+                UIAccessibility.post(notification: .announcement, argument: "Whole page")
+            }
         )
         return ReaderPager(
-            leaves: leaves, index: index, rendering: rendering, rightToLeft: book.isRightToLeft,
+            leaves: leaves, index: index, position: position, rendering: rendering, rightToLeft: book.isRightToLeft,
             colorScheme: colorScheme, paper: palette.surround,
             leaf: { leaf(at: $0, in: leaves, layout: layout, actions: actions) },
             hasControls: { leaf in
@@ -204,13 +226,16 @@ struct ReaderPages: View {
             onTurn: { leaf, source in
                 if let target = leaves.position(at: leaf, from: position) { go(to: target, by: source) }
             },
+            onRotor: { go(to: $0, by: .rotor) },
+            nameOfPage: { pages[$0].artworkIdentifier },
             onMiddleTap: { tappedMiddle() },
             onZoomChange: { zoomed in
                 isZoomed = zoomed
                 // While it is read aloud, the reading may have done the zooming.
                 if zoomed && !isReadingAloud { tips.learned(.doubleTap) }
             },
-            onPaperCommit: { paperCommits += 1 }
+            onPaperCommit: { paperCommits += 1 },
+            onEscape: close
         )
         // By the page, not the leaf: opening the fold makes leaves of two pages, which gives the same page another leaf.
         .foldPageTurning(page: position.isAtEnd ? pages.count : position.page,
@@ -244,7 +269,7 @@ struct ReaderPages: View {
         let covered = EdgeInsets(top: area.minY + (barsStay ? 0 : 52), leading: 0,
                                  bottom: size.height - area.maxY + (barsStay ? 0 : controlsHeight), trailing: 0)
         return ReaderLeafLayout(surface: size, area: area, regions: regions, roomAbove: barsStay ? 0 : 52,
-                                roomBelow: barsStay ? 12 : max(116, controlsHeight + 12), covered: covered)
+                                roomBelow: barsStay ? 12 : max(72, controlsHeight + 12), covered: covered)
     }
 
     private func leaf(at index: Int, in leaves: ReaderLeaves, layout: ReaderLeafLayout,
@@ -290,6 +315,15 @@ struct ReaderPages: View {
         guard target != position else { return }
         movingForward = target.isAtEnd || target.page > position.page
         move(target, source)
+    }
+
+    /// VoiceOver's Zoom to panel: the page's first panel, then each one after it, then the whole page again.
+    private func zoomToPanel(of page: PublishedBookPage) {
+        let next = panelAskedFor.flatMap { $0.page == page.id ? $0.index + 1 : nil } ?? 0
+        let place = page.panels.indices.contains(next) ? ReaderPanelPlace(page: page.id, index: next, place: page.panels[next]) : nil
+        panelAskedFor = place
+        UIAccessibility.post(notification: .announcement,
+                             argument: place == nil ? "Whole page" : "Panel \(next + 1) of \(page.panels.count)")
     }
 
     /// The voice has read the last line: on to the End card.

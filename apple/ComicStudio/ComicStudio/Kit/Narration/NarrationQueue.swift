@@ -120,17 +120,34 @@ public struct NarrationQueue: Equatable, Sendable {
 
     // MARK: Starting and stopping
 
-    /// Starts on the page shown. When neither it nor any page after it has words, from the book's first words.
-    public mutating func start(_ script: NarrationScript, page: Int) -> [Command] {
+    /// Starts on the page shown, or on the line with this id. When neither the page nor any after it has words, from the
+    /// book's first words.
+    public mutating func start(_ script: NarrationScript, page: Int, line id: String? = nil) -> [Command] {
         guard !script.lines.isEmpty, script.pages.indices.contains(page), let here = script.start(of: page) else { return [] }
+        open(script, page: page)
+        if let chosen = id.flatMap(script.position(ofLine:)) { return begin(.line(chosen)) }
+        var first = here
+        if case .page = here, script.line(after: here) == nil { first = .line(0) }
+        return begin(first)
+    }
+
+    /// Comes back to a reading that was on when the app was ended: on its line, and quiet until Play. Nothing comes back
+    /// when the reader shows another page than the reading had, or the line is gone. In the breath before a turn the
+    /// reading is on the next page's first line already.
+    public mutating func comeBack(to id: String, in script: NarrationScript, page: Int) {
+        guard !isActive, script.pages.indices.contains(page), let line = script.position(ofLine: id),
+              script.lines[line].page == page || script.start(of: page + 1) == .line(line) else { return }
+        open(script, page: page)
+        holds = [.person]
+        _ = rest(on: .line(line), turns: false)
+    }
+
+    private mutating func open(_ script: NarrationScript, page: Int) {
         self.script = script
         isActive = true
         holds = []
         sleep = .off
         shownPage = page
-        var first = here
-        if case .page = here, script.line(after: here) == nil { first = .line(0) }
-        return begin(first)
     }
 
     public mutating func close() -> [Command] {
@@ -170,6 +187,13 @@ public struct NarrationQueue: Equatable, Sendable {
     }
 
     // MARK: Moving
+
+    /// The person chose this line in the transcript: the voice goes on from there, also out of a pause.
+    public mutating func read(from id: String) -> [Command] {
+        guard isActive, let line = script.position(ofLine: id) else { return [] }
+        holds = []
+        return [.silence] + begin(.line(line))
+    }
 
     /// Past the last line the reading ends while it plays, as the voice itself would.
     public mutating func nextLine() -> [Command] {

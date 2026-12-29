@@ -302,4 +302,31 @@ final class PanelGuideTests: XCTestCase {
         leaf.following.personMoved()
         XCTAssertFalse(leaf.hears(.panel(second)))
     }
+
+    // MARK: A panel asked for by name
+
+    func testAPanelThatIsAskedForComesCloserEvenOnAPageThatCanBeRead() throws {
+        let panel = try XCTUnwrap(place(0, 0, 0.5, 0.5))
+        let tablet = PanelGuide.Page(art: CGRect(x: 100, y: 60, width: 640, height: 960),
+                                     screen: CGSize(width: 834, height: 1_194), above: 80, below: 80, length: 1_194,
+                                     canZoom: true)
+        XCTAssertEqual(framing(panel, on: tablet), .whole)
+        var leaf = Leaf(page: tablet)
+        XCTAssertTrue(leaf.hears(.asked(panel)))
+        XCTAssertGreaterThan(leaf.framing.scale, 1)
+        XCTAssertTrue(leaf.hears(.nothing))
+        XCTAssertEqual(leaf.framing, .whole)
+    }
+
+    func testAskingTakesThePageBackFromAZoomOfThePersons() throws {
+        let first = try XCTUnwrap(place(0, 0, 0.5, 0.5)), second = try XCTUnwrap(place(0.5, 0.5, 0.5, 0.5))
+        var leaf = Leaf(page: phone)
+        leaf.framing = LeafFraming(scale: 2.2, x: 200, y: 300)
+        leaf.following.personMoved()
+        XCTAssertTrue(leaf.hears(.asked(first)))
+        XCTAssertTrue(leaf.following.isLeading)
+        leaf.following.personMoved()
+        XCTAssertFalse(leaf.hears(.asked(first)), "they moved it away since")
+        XCTAssertTrue(leaf.hears(.asked(second)))
+    }
 }
