@@ -60,7 +60,10 @@ export const IMAGE_MODELS: ImageModelDefinition[] = [
   }
 ];
 
-/** No longer offered. A project or a saved setting that names one keeps it for as long as its vendor serves it. */
+/**
+ * No longer offered. A saved setting that names one keeps it for as long as its vendor serves it, and so does a project
+ * whose panels it drew (services/projectImageModel.ts reads that from the project's record; nothing else pins it).
+ */
 const KEPT_IMAGE_MODELS: ImageModelDefinition[] = [
   {
     id: 'gemini-2.5-flash-image',

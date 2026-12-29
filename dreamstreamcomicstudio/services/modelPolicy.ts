@@ -96,7 +96,7 @@ export const getDefaultTextModelForPlan = (
 /** Max panels generated concurrently in a single batch. */
 export const GENERATION_BATCH_SIZE = 3;
 
-/** Model used for character sheet generation (Phase 0). */
+/** Model used for character sheet generation (Phase 0) while a project has no drawn panels (projectImageModel.ts). */
 export const CHARACTER_SHEET_MODEL = IMAGE_MODEL;
 
 // ---------------------------------------------------------------------------

@@ -28,6 +28,8 @@ export type GenerateImageOptions = {
   continuitySensitive?: boolean;
   requiredReferences?: boolean;
   lockedModelId?: string;
+  /** `lockedModelId` is the model this project was drawn with (services/projectImageModel.ts), so every route is asked for it. */
+  keepsProjectModel?: boolean;
   /** Strict consistency: skip cross-model fallback on error so a run stays on one model
    *  (the failed panel surfaces a failureReason for same-model retry). Default: fallback on. */
   disableModelFallback?: boolean;

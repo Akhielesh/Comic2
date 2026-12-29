@@ -33,6 +33,7 @@ import { resolveAspectRatio } from '../../services/imageUtils';
 import { suggestCoverConcepts, type CoverConcept } from '../../services/geminiService';
 import { COVER_TEMPLATE_DEFINITIONS } from '../../services/coverTemplates';
 import { shouldAutoRunComicAgent } from '../../services/comicAgentSettings';
+import { keepProjectModel } from '../../services/projectImageModel';
 
 interface CoverDesignerProps {
   state: ComicState;
@@ -159,6 +160,8 @@ export const CoverDesigner: React.FC<CoverDesignerProps> = ({ state, projectId, 
       // 2) Render pass — one cover per concept.
       const ratioConfig = resolveAspectRatio(state, state.styleAspectRatio);
       const nextCandidates: CoverCandidate[] = [];
+      // A cover is drawn with the model that drew the project's panels, unless one was chosen in Settings.
+      const keptModel = await keepProjectModel('cover', { id: projectId, panels: state.panels, resolution: state.imageResolution });
       for (const [index, concept] of concepts.entries()) {
         setProgressLine(`Rendering "${concept.name}" (${index + 1}/${concepts.length})…`);
         const prompt = buildImagePrompt({
@@ -182,6 +185,7 @@ export const CoverDesigner: React.FC<CoverDesignerProps> = ({ state, projectId, 
             projectId,
             {
               stage: 'cover',
+              ...keptModel,
               cropToRatio: ratioConfig.cropRatio,
               meta: {
                 source: { type: 'cover', id: projectId, label: 'Cover' },
