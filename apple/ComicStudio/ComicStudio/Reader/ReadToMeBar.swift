@@ -134,10 +134,8 @@ private struct ReadToMeLifecycle: ViewModifier {
                         .accessibilityHidden(true)
                 }
             }
-            .onChange(of: Shown(pages: context.pages, index: context.index, language: context.language)) {
-                narrator.follow(context.reading)
-            }
-            .onChange(of: skipsSoundEffects) { narrator.follow(context.reading) }
+            .onChange(of: Shown(pages: context.pages, index: context.index, language: context.language)) { follow() }
+            .onChange(of: skipsSoundEffects) { follow() }
             .onChange(of: context.isReading) { narrator.cover(!context.isReading) }
             .readToMeOnRequest(context, narrator: narrator)
             .onDisappear { narrator.stop() }
@@ -149,6 +147,11 @@ private struct ReadToMeLifecycle: ViewModifier {
             } message: {
                 Text(narrator.problem?.message ?? "")
             }
+    }
+
+    private func follow() {
+        // The whole book's words are gathered for this, so not on every page turned in silence.
+        if narrator.queue.isActive { narrator.follow(context.reading) }
     }
 }
 

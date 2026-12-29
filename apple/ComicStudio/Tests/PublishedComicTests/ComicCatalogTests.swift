@@ -199,7 +199,7 @@ final class ComicCatalogTests: XCTestCase {
         let transport = try ScriptedTransport(routes: [
             .init(method: "POST", host: host, path: "/rest/v1/rpc/comic_originals_catalog",
                   steps: [.respond(200, json: "[]", headers: ["Content-Type": "text/html"])]),
-            .init(method: "GET", host: host, path: "/rest/v1/projects", steps: [.respond(503, json: "{}")])
+            .init(method: "GET", host: host, path: "/rest/v1/projects", steps: [.respond(503, json: "{}", headers: ["Retry-After": "2"])])
         ])
         do {
             _ = try await PublicCatalog.originals(transport: transport)
@@ -211,7 +211,7 @@ final class ComicCatalogTests: XCTestCase {
             _ = try await PublicCatalog.members(offset: 0, transport: transport)
             XCTFail("A 503 must not read as an empty catalog.")
         } catch {
-            XCTAssertEqual((error as? URLError)?.code, .badServerResponse)
+            XCTAssertEqual(RequestOutcome.classify(error), .transient(retryAfter: 2), "It is asked again.")
         }
     }
     #endif

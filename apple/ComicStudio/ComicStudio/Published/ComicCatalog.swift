@@ -63,9 +63,9 @@ enum PublicCatalog {
             request.httpBody = Data("{}".utf8)
         }
         let (data, http) = try await transport.send(request)
-        guard http.url == url,
-              http.statusCode == 200 || http.statusCode == 206,
-              http.mimeType == "application/json" else { throw URLError(.badServerResponse) }
+        // The status is told: a server that is waking or busy is asked again, and a refusal is not.
+        guard http.statusCode == 200 || http.statusCode == 206 else { throw APIFailure(response: http, body: Data()) }
+        guard http.url == url, http.mimeType == "application/json" else { throw URLError(.badServerResponse) }
         return data
     }
 

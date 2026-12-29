@@ -11,7 +11,7 @@ struct ReaderLeafLayout: Equatable {
     /// and buttons keep clear of them.
     let roomAbove: CGFloat
     let roomBelow: CGFloat
-    /// What covers the top and the bottom of the surface now.
+    /// What covers the top and the bottom of the surface while the bars show.
     let covered: EdgeInsets
 
     /// The page's place on the surface.
@@ -147,7 +147,7 @@ private struct ReaderPageView: View {
                 ReaderPageArt(page: page, image: images.page(url), fit: .whole,
                               limit: CGSize(width: size.width,
                                             height: max(120, size.height - 190 - layout.roomAbove - layout.roomBelow)),
-                              lastNumber: lastNumber, actions: actions, covered: layout.covered)
+                              lastNumber: lastNumber, actions: actions, covered: layout.covered, canZoom: false)
             }
             Group {
                 if isOffline {
@@ -171,7 +171,7 @@ private struct ReaderPageView: View {
 
     private func art(_ url: URL, fit: PageFit, noteRoom: EdgeInsets = EdgeInsets()) -> some View {
         ReaderPageArt(page: page, image: images.page(url), fit: fit, limit: size, lastNumber: lastNumber,
-                      actions: actions, covered: layout.covered, noteRoom: noteRoom)
+                      actions: actions, covered: layout.covered, canZoom: fit == .whole, noteRoom: noteRoom)
     }
 
     private func aspect(_ url: URL) -> Double {
@@ -191,6 +191,8 @@ private struct ReaderPageArt: View {
     let lastNumber: Int
     let actions: ReaderPageActions
     let covered: EdgeInsets
+    /// Whether Read to me may come closer to a panel. Words set outside the art would leave the screen.
+    let canZoom: Bool
     /// What the bars cover of the whole page. A page with words or buttons under its art keeps that room itself.
     var noteRoom = EdgeInsets()
 
@@ -201,7 +203,7 @@ private struct ReaderPageArt: View {
                 .resizable()
                 .aspectRatio(contentMode: .fit)
                 .accessibilityIgnoresInvertColors()
-                .narrationHighlight(page: page, covered: covered)
+                .narrationHighlight(page: page, covered: covered, canZoom: canZoom)
                 .modifier(ReaderArtFrame(fit: fit, limit: limit, aspect: picture.size.width / max(1, picture.size.height)))
                 .modifier(ReaderPageAccessibility(page: page, lastNumber: lastNumber, actions: actions))
         } else if let problem = image.problem {

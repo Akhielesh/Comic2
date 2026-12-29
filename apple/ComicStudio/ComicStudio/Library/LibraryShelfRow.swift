@@ -21,7 +21,7 @@ struct LibraryShelfRow: View {
             if typeSize.isAccessibilitySize {
                 VStack(alignment: .leading, spacing: 28) {
                     ForEach(shelf.rows(atMost: Self.rowsShown)) { item in
-                        LibraryListRow(item: item, place: coverPlace(item), coverWidth: metrics.contentWidth / 3,
+                        LibraryListRow(item: item, place: coverPlace(item), coverWidth: metrics.rowCoverWidth,
                                        continuesReading: continuesReading)
                     }
                 }
@@ -86,6 +86,7 @@ struct LibraryShelfRow: View {
                 .foregroundStyle(DSColor.ink)
                 .frame(minHeight: 44)
                 .contentShape(Rectangle())
+                .hoverEffect(.highlight)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("See all \(shelf.title)")
@@ -228,7 +229,7 @@ struct LibraryGrid: View {
         if typeSize.isAccessibilitySize {
             LazyVStack(alignment: .leading, spacing: 28) {
                 ForEach(items) { item in
-                    LibraryListRow(item: item, place: place + "/" + item.id, coverWidth: metrics.contentWidth / 3,
+                    LibraryListRow(item: item, place: place + "/" + item.id, coverWidth: metrics.rowCoverWidth,
                                    continuesReading: continuesReading)
                 }
             }

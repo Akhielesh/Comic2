@@ -80,6 +80,17 @@ final class LibraryCatalogTests: XCTestCase {
         XCTAssertEqual(catchUp(hasTrouble: false, hasLaterPageTrouble: true, at: late), .everything)
     }
 
+    func testBeingOfflineIsToldApartFromASilentCatalog() {
+        for code in [URLError.Code.notConnectedToInternet, .dataNotAllowed, .internationalRoamingOff] {
+            XCTAssertEqual(LibraryTrouble(URLError(code)), .offline)
+        }
+        XCTAssertEqual(LibraryTrouble(URLError(.networkConnectionLost)), .unavailable)
+        XCTAssertEqual(LibraryTrouble(APIFailure(status: 503)), .unavailable)
+        XCTAssertEqual(LibraryTrouble(LibraryTrouble.offline), .offline)
+        XCTAssertEqual(RequestOutcome.classify(LibraryTrouble.offline), .definite(status: nil, code: nil),
+                       "Known to be offline, a read is not asked again.")
+    }
+
     func testAFreshFirstPageKeepsTheLaterPagesItOverlaps() {
         var catalog = LibraryCatalog(members: comics(1...6), nextOffset: 6)
         catalog.replaceFirstPage([LibrarySamples.comic(0)] + comics(1...2), nextOffset: 3)

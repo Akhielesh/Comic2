@@ -106,6 +106,12 @@ final class StudioBridgeMessageTests: XCTestCase {
         }
     }
 
+    func testPicturesThatTookLongerThanThePageWaitsAreLate() {
+        XCTAssertFalse(StudioMediaRequest.isTooLate(after: .seconds(9 * 60)))
+        XCTAssertTrue(StudioMediaRequest.isTooLate(after: .seconds(10 * 60 - 1)), "The answer still has to get there.")
+        XCTAssertTrue(StudioMediaRequest.isTooLate(after: .seconds(60 * 60)))
+    }
+
     func testMicContextAndHaptics() {
         assertReads("mic.request", as: .requestMic)
         assertReads("app.context", as: .context)

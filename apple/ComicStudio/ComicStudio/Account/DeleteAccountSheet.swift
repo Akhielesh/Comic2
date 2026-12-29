@@ -26,6 +26,7 @@ struct DeleteAccountSheet: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private static let problemPlace = "problem"
+    private static let wordPlace = "word"
 
     var body: some View {
         NavigationStack {
@@ -67,28 +68,42 @@ struct DeleteAccountSheet: View {
     }
 
     private func form(_ words: DeletionWords) -> some View {
-        ScrollViewReader { proxy in
-            ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
-                    whatHappens(words)
-                    confirmation
-                    if typeSize.isAccessibilitySize {
-                        problemLine
-                            .id(Self.problemPlace)
+        GeometryReader { room in
+            ScrollViewReader { proxy in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 20) {
+                        whatHappens(words)
+                        confirmation
+                            .id(Self.wordPlace)
+                        if typeSize.isAccessibilitySize {
+                            problemLine
+                                .id(Self.problemPlace)
+                        }
                     }
+                    .padding(.horizontal, 24)
+                    .padding(.vertical, 16)
+                    .frame(maxWidth: 520, alignment: .leading)
+                    .frame(maxWidth: .infinity)
                 }
-                .padding(.horizontal, 24)
-                .padding(.vertical, 16)
-                .frame(maxWidth: 520, alignment: .leading)
-                .frame(maxWidth: .infinity)
-            }
-            .scrollDismissesKeyboard(.interactively)
-            .safeAreaInset(edge: .bottom, spacing: 0) { deleteBar }
-            .onChange(of: model.failures) { _, _ in
-                withAnimation(reduceMotion ? nil : .default) { proxy.scrollTo(Self.problemPlace, anchor: .bottom) }
-                isProblemSpoken = true
+                .scrollDismissesKeyboard(.interactively)
+                .safeAreaInset(edge: .bottom, spacing: 0) { deleteBar }
+                // The keyboard lifts the button over the field, and the system then leaves the field half under it.
+                .onChange(of: room.size.height) { old, new in
+                    if isTyping && new < old { show(Self.wordPlace, in: proxy) }
+                }
+                .onChange(of: isTyping) { _, isTyping in
+                    if isTyping { show(Self.wordPlace, in: proxy) }
+                }
+                .onChange(of: model.failures) { _, _ in
+                    show(Self.problemPlace, in: proxy)
+                    isProblemSpoken = true
+                }
             }
         }
+    }
+
+    private func show(_ place: String, in proxy: ScrollViewProxy) {
+        withAnimation(reduceMotion ? nil : .default) { proxy.scrollTo(place, anchor: .bottom) }
     }
 
     // MARK: The words
@@ -158,6 +173,7 @@ struct DeleteAccountSheet: View {
                 .accessibilityInputLabels(["Confirm", DeletionWords.confirmLabel])
                 .accessibilityIdentifier("deleteAccount.word")
         }
+        .padding(.bottom, 12)
         .disabled(model.isWorking)
     }
 

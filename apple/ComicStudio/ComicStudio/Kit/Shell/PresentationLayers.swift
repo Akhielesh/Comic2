@@ -163,6 +163,11 @@ public struct PresentationLayers<ID: Hashable & Sendable>: Sendable, Equatable {
         return replaceAll(with: entry)
     }
 
+    /// The held screen has nobody to open for any more.
+    public mutating func forgetHeld() {
+        held = nil
+    }
+
     /// The layer at `level` and every layer above it close (its Close button, a swipe, the system's dismiss, or the
     /// Close command). A link held only by the closed layers is routed now.
     public mutating func dismiss(from level: Int) {

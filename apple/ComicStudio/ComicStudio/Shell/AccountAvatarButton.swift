@@ -23,6 +23,7 @@ struct AccountAvatarButton: View {
             }
             .frame(minWidth: 44, minHeight: 44)
             .contentShape(Rectangle())
+            .hoverEffect(.highlight)
         }
         .buttonStyle(.plain)
         .foregroundStyle(DSColor.ink)

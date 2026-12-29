@@ -7,6 +7,8 @@ enum ReaderPreferenceKey {
     static let pageTurn = "ComicStudio.reader.pageTurn"
     static let room = "ComicStudio.reader.room"
     static let keepsScreenOn = "ComicStudio.reader.keepsScreenOn"
+    /// The tips that need no more showing (`ReaderHints`).
+    static let knownHints = "ComicStudio.reader.knownHints"
 }
 
 /// The light around the page.
@@ -73,8 +75,34 @@ extension PublishedBookPage {
 extension View {
     /// Keeps the screen on while `isOn`, and hands it back to the system when the view goes.
     func readerKeepsScreenOn(_ isOn: Bool) -> some View {
-        onChange(of: isOn, initial: true) { _, isOn in UIApplication.shared.isIdleTimerDisabled = isOn }
-            .onDisappear { UIApplication.shared.isIdleTimerDisabled = false }
+        modifier(ReaderScreenOn(isOn: isOn))
+    }
+}
+
+private struct ReaderScreenOn: ViewModifier {
+    let isOn: Bool
+    @State private var reader = UUID()
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: isOn, initial: true) { _, isOn in keep(isOn) }
+            .onDisappear { keep(false) }
+    }
+
+    private func keep(_ isOn: Bool) {
+        ScreenAwake.keep(isOn, for: reader)
+    }
+}
+
+/// Who wants the screen to stay on: a reader in each window, and a take of dictation. One that ends leaves it on for the
+/// others.
+@MainActor
+enum ScreenAwake {
+    private static var wanting: Set<UUID> = []
+
+    static func keep(_ isOn: Bool, for id: UUID) {
+        if isOn { wanting.insert(id) } else { wanting.remove(id) }
+        UIApplication.shared.isIdleTimerDisabled = !wanting.isEmpty
     }
 }
 

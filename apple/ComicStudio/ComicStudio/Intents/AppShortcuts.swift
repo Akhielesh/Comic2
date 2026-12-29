@@ -1,7 +1,8 @@
 import AppIntents
 
 // App Shortcuts (EXPERIENCE § 2.9), for Siri, Spotlight, the Shortcuts app and the Action button. Each one opens the app
-// and asks its window for a place, as the Home Screen's quick actions do. None spends, approves or publishes.
+// and asks its window for a place, as the Home Screen's quick actions do. None spends, approves or publishes. The two
+// that name a comic are in `ComicIntents.swift`.
 
 struct ContinueReadingIntent: AppIntent {
     static let title: LocalizedStringResource = "Continue reading"
@@ -67,6 +68,25 @@ struct ComicStudioShortcuts: AppShortcutsProvider {
             ],
             shortTitle: "Read to me",
             systemImageName: "speaker.wave.2"
+        )
+        AppShortcut(
+            intent: OpenComicIntent(),
+            phrases: [
+                "Open \(\.$target) in \(.applicationName)",
+                "Open a comic in \(.applicationName)"
+            ],
+            shortTitle: "Open a comic",
+            systemImageName: "book.closed"
+        )
+        AppShortcut(
+            intent: ReadComicToMeIntent(),
+            phrases: [
+                "Read \(\.$comic) to me in \(.applicationName)",
+                "Read \(\.$comic) aloud in \(.applicationName)",
+                "Read a comic to me in \(.applicationName)"
+            ],
+            shortTitle: "Read a comic to me",
+            systemImageName: "headphones"
         )
     }
 }

@@ -447,10 +447,10 @@ AI SERVICES
 What a person writes and the pictures they add are sent to AI services to write and draw their comic.
 
 PERMISSIONS
-Camera and microphone are asked for only when a person uses them in the Studio.
+Camera, microphone and speech recognition are asked for only when a person uses them in the Studio. Dictation is recognised on the device.
 ```
 
-**1,808 characters**, 1,814 bytes of 4,000.
+**1,867 characters**, 1,873 bytes of 4,000.
 
 ### Add these lines only once they are true
 

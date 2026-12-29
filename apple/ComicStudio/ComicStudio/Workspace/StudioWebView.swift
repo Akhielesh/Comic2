@@ -193,6 +193,12 @@ final class StudioWebController: NSObject, ObservableObject {
         load(resumeAddress)
     }
 
+    /// Starts the page on screen again at the same place, once somebody sees it.
+    func startAgain() {
+        guard started, failure == nil else { return }
+        reloadQuietly()
+    }
+
     /// Asks a page that should be alive whether it is: after a long time in the background its process can be gone
     /// without WebKit having said so.
     func checkPageIsAlive() {

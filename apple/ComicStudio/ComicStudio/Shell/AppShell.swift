@@ -5,24 +5,29 @@ import SwiftUI
 /// with `tabItem`. Each tab keeps its own navigation stack, kept in scene storage; tapping the shown tab pops it to its
 /// root, and tapping it again at the root scrolls to the top. On iOS 26 the tab bar minimises while the Library
 /// scrolls down, and only there (R21). The shell presents the presentation stack's root layer, takes what arrives from
-/// outside (universal links, Handoff, quick actions, App Shortcuts), offers the keyboard commands that act on it, and
-/// tells the Library when the connection is back.
+/// outside (universal links, Handoff, Spotlight, quick actions, App Shortcuts), offers the keyboard commands that act on
+/// it, and tells the Library when the connection is back.
 struct AppShell: View {
+    /// The comic this window was opened for (`ComicWindow`); nil for every other window.
+    var startsOn: ComicWindow?
     /// This window's own stack: what one window presents never shows in another, and each window restores its own.
     @State private var presentations = PresentationStack()
     @Environment(TabBadges.self) private var badges
     @SceneStorage("shell.section") private var selection: AppSection = .library
     @SceneStorage("shell.paths") private var savedPaths = Data()
     @SceneStorage("shell.presented") private var savedRoute = Data()
+    /// This window has shown the comic it was opened for. From then on it comes back as it was left.
+    @SceneStorage("shell.startedOnComic") private var startedOnComic = false
     @State private var paths: [AppSection: NavigationPath] = [:]
     @State private var scrollToTopRequests: [AppSection: Int] = [:]
     @State private var searchFocusRequested = false
     @State private var restored = false
     /// A tab asked for from outside the app while a screen that has to finish first is up.
     @State private var waitingTab: AppSection?
-    /// New comic was asked for from outside the app, and the sign-in sheet it needs, or a screen that has to finish
-    /// first, is up. It starts once that has closed, if somebody is signed in then.
-    @State private var startsComicOnceSignedIn = false
+    /// New comic, or one of the person's own comics, was asked for from outside the app, and the sign-in sheet it needs,
+    /// or a screen that has to finish first, is up. The Studio opens there once that has closed, if somebody is signed in
+    /// then.
+    @State private var studioOnceSignedIn: StudioPath?
     @Namespace private var readerZoom
 
     var body: some View {
@@ -33,6 +38,7 @@ struct AppShell: View {
             .task {
                 OfflineLibrary.shared.start()
                 restoreOnce()
+                ComicFinder.shared.start()
                 // Somebody signed in is likely to open the Studio: its web view is made once the first screen has settled.
                 guard AccountSession.shared.phase == .signedIn, (try? await Task.sleep(for: .seconds(2))) != nil else { return }
                 StudioSession.shared.warmUp()
@@ -66,13 +72,17 @@ struct AppShell: View {
             .onContinueUserActivity(publishedComicActivityType) { activity in
                 if let url = activity.webpageURL { openLink(url) }
             }
-            .answersWaysIn { ask in answer(ask) }
-            .onChange(of: AccountSession.shared.phase) { startComicOnceSignedIn() }
+            .onOpenFoundComic { comic in open(comic) }
+            .answersWaysIn(isShowing: isShowing) { ask in answer(ask) }
+            .onChange(of: AccountSession.shared.phase) { _, phase in
+                if phase == .signedOut { presentations.forgetHeldWorkspace() }
+                openStudioOnceSignedIn()
+            }
             .onChange(of: presentations.letsAllClose) { _, isFree in
                 guard isFree else { return }
-                startComicOnceSignedIn()
+                openStudioOnceSignedIn()
                 // The sheet closed without a sign-in: a later one, from elsewhere, opens no Studio.
-                startsComicOnceSignedIn = false
+                studioOnceSignedIn = nil
                 if let tab = waitingTab {
                     waitingTab = nil
                     goTo(tab, isUncovering: true)
@@ -100,6 +110,7 @@ struct AppShell: View {
                 }
             }
             .tabViewStyle(.sidebarAdaptable)
+            .tabViewSidebarFooter { SidebarShelves(open: showShelf) }
         } else {
             TabView(selection: tabSelection) {
                 ForEach(AppSection.allCases) { section in
@@ -120,7 +131,8 @@ struct AppShell: View {
                 DreamStreamLibrary(
                     onOpen: { url in _ = presentations.present(ReaderLayer(url: url)) },
                     onPaste: { openSharedLinkForm() },
-                    onCreate: { startComic(from: .library) }
+                    onCreate: { startComic(from: .library) },
+                    onGetStarted: { answer(.way(.newComic, namesComic: false)) }
                 )
             case .myComics:
                 MyComicsView(onNewComic: { startComic(from: .myComics) })
@@ -153,6 +165,14 @@ struct AppShell: View {
         selection = section
     }
 
+    /// A shelf from the sidebar: the Library's own See all page, one step from its root.
+    private func showShelf(_ shelf: LibraryRoute) {
+        var path = NavigationPath()
+        path.append(shelf)
+        paths[.library] = path
+        show(.library)
+    }
+
     private func path(for section: AppSection) -> Binding<NavigationPath> {
         Binding(get: { paths[section] ?? NavigationPath() }, set: { paths[section] = $0 })
     }
@@ -180,26 +200,47 @@ struct AppShell: View {
         guard let link = PublishedComicLink(url.absoluteString) else { return }
         // The newest of what was asked for wins.
         waitingTab = nil
-        startsComicOnceSignedIn = false
+        studioOnceSignedIn = nil
         if presentations.route(ReaderLayer(url: link.url)) != .held {
             show(.library)
         }
     }
 
-    // MARK: Quick actions and App Shortcuts (EXPERIENCE § 2.9)
+    // MARK: Spotlight, quick actions and App Shortcuts (EXPERIENCE § 2.9)
+
+    private func answer(_ ask: WaysIn.Ask) {
+        switch ask {
+        case .way(let way, let namesComic): answer(way, namesComic: namesComic)
+        case .comic(let comic, let aloud): open(comic, aloud: aloud)
+        }
+    }
+
+    /// Whether what is asked for is about the comic in this window's reader.
+    private func isShowing(_ ask: WaysIn.Ask) -> Bool {
+        switch ask {
+        case .way(.readToMe, _), .way(.continueReading, namesComic: false): return openSlug != nil
+        case .comic(.published(let slug), _): return openSlug == slug
+        case .way, .comic: return false
+        }
+    }
+
+    /// The comic in the reader now, by its slug.
+    private var openSlug: String? {
+        presentations.openComic.flatMap { PublishedComicLink($0.absoluteString)?.slug }
+    }
 
     /// Opens what was asked for. Continue reading goes by the places this device keeps, and by nothing else.
-    private func answer(_ ask: WaysIn.Ask) {
+    private func answer(_ way: WayIn, namesComic: Bool) {
         restoreOnce()
         waitingTab = nil
-        startsComicOnceSignedIn = false
+        studioOnceSignedIn = nil
         let store = LibraryStore.shared
         store.noteReading()
-        let destination = ask.way.destination(
+        let destination = way.destination(
             isSignedIn: AccountSession.shared.phase == .signedIn,
-            openComic: presentations.openComic.flatMap { PublishedComicLink($0.absoluteString)?.slug },
+            openComic: openSlug,
             unfinished: store.reading.unfinished(in: store.catalog, now: Date()).first?.comic,
-            namesComic: ask.namesComic
+            namesComic: namesComic
         )
         switch destination {
         case .stay:
@@ -216,13 +257,39 @@ struct AppShell: View {
             goTo(.search)
         case .studio:
             // Not held as a link is: after Delete my account the Studio would only ask to sign in.
-            if presentations.letsAllClose { openStudioStart() } else { startsComicOnceSignedIn = true }
+            openStudioOnceFree(at: .newComic())
         case .signInThenStudio:
-            startsComicOnceSignedIn = true
+            studioOnceSignedIn = .newComic()
             // A sign-in that still owes its code comes back by itself as the app opens, and is the one to finish.
             if AccountSession.shared.phase == .owesCode { AccountSession.shared.windowIsActive(presentations) }
             // A sign-in sheet that is up already serves; a second one would come up when that one closes.
             if !presentations.showsSignIn { presentations.route(SignInLayer(reason: .studio)) }
+        }
+    }
+
+    /// A comic the system found: a published one opens as any other link to it does, one of the person's own as My comics
+    /// opens it.
+    private func open(_ comic: FoundComic, aloud: Bool = false) {
+        restoreOnce()
+        waitingTab = nil
+        studioOnceSignedIn = nil
+        let session = AccountSession.shared
+        let person = session.phase == .signedIn ? session.user : nil
+        if let person { MyComicsStore.shared.open(for: person) }
+        let destination = comic.destination(aloud: aloud, openComic: openSlug, isSignedIn: person != nil,
+                                            own: MyComicsStore.shared.comics)
+        switch destination {
+        case .page(let slug):
+            guard let link = DreamStreamHosts.publicComicLink(slug) else { return }
+            if let known = LibraryStore.shared.comic(slug) { LibraryStore.shared.opened(known) }
+            openLink(link)
+            if aloud { ReadToMeRequest.shared.ask(for: slug, in: presentations) }
+        case .readOpenComicAloud(let slug):
+            ReadToMeRequest.shared.ask(for: slug, in: presentations)
+        case .studio(let path):
+            openStudioOnceFree(at: path)
+        case .myComics:
+            goTo(.myComics)
         }
     }
 
@@ -248,22 +315,28 @@ struct AppShell: View {
         }
     }
 
-    /// New comic, asked for from outside. There is one Studio, so while it is on screen it goes to its start in place.
-    private func openStudioStart() {
-        let start = StudioPath.newComic()
+    private func openStudioOnceFree(at path: StudioPath) {
+        if presentations.letsAllClose { openStudio(at: path) } else { studioOnceSignedIn = path }
+    }
+
+    /// New comic or one of their own, asked for from outside. There is one Studio, so while it is on screen it goes there
+    /// in place. Closing one of their own comics comes back to My comics.
+    private func openStudio(at path: StudioPath) {
+        let section = path.comicID == nil ? selection : .myComics
         guard presentations.letsAllClose, let level = presentations.workspaceLevel else {
-            presentations.route(WorkspaceLayer(origin: selection, destination: .path(start.string)))
+            presentations.route(WorkspaceLayer(origin: section, destination: .path(path.string)))
+            show(section)
             return
         }
         presentations.dismiss(from: level + 1)
-        if !StudioSession.shared.web.isShowing(start) { StudioSession.shared.web.open(start.url) }
+        if !StudioSession.shared.web.isShowing(path) { StudioSession.shared.web.open(path.url) }
     }
 
     /// While the sign-in sheet is still up, the Studio is kept and opens once it has closed (R33).
-    private func startComicOnceSignedIn() {
-        guard startsComicOnceSignedIn, AccountSession.shared.phase == .signedIn else { return }
-        startsComicOnceSignedIn = false
-        openStudioStart()
+    private func openStudioOnceSignedIn() {
+        guard let path = studioOnceSignedIn, AccountSession.shared.phase == .signedIn else { return }
+        studioOnceSignedIn = nil
+        openStudio(at: path)
     }
 
     private var commandActions: ShellCommandActions {
@@ -299,13 +372,14 @@ struct AppShell: View {
 
     // MARK: Restoration (R27)
 
-    /// Once per scene: each tab's stack and the presented workspace or reader come back from scene storage; then, in
-    /// a Debug simulator build, a UI test's launch route runs.
+    /// Once per scene: each tab's stack and the presented workspace or reader come back from scene storage, or a window
+    /// opened for a comic shows it; then, in a Debug simulator build, a UI test's launch route runs.
     private func restoreOnce() {
         guard !restored else { return }
         restored = true
         #if DEBUG && targetEnvironment(simulator)
-        let restores = !DebugLaunchRoute.isUITestLaunch
+        // A window opened for a comic is the test's own, never one that an earlier test left.
+        let restores = !DebugLaunchRoute.isUITestLaunch || startsOn != nil
         #else
         let restores = true
         #endif
@@ -320,7 +394,10 @@ struct AppShell: View {
                         paths[section] = NavigationPath(stored)
                     }
                 }
-                switch PresentationRoute(restoring: savedRoute) {
+                let route = ComicWindow.opening(of: startsOn, hasOpenedBefore: startedOnComic,
+                                                saved: PresentationRoute(restoring: savedRoute))
+                startedOnComic = startsOn != nil
+                switch route {
                 case .workspace?:
                     presentations.route(WorkspaceLayer(origin: selection, isRestored: true))
                 case .reader(let url)?:
@@ -341,6 +418,16 @@ struct AppShell: View {
                 // A test's Library starts empty; a person's starts from the copy on their device.
                 await LibraryStore.shared.refresh()
                 WaysIn.shared.ask(way)
+            }
+        } else if let comic = DebugLaunchRoute.foundComic {
+            Task {
+                await LibraryStore.shared.refresh()
+                if let person = AccountSession.shared.user {
+                    // The test's own list, not one an earlier test left on the device.
+                    MyComicsStore.shared.open(for: person)
+                    await MyComicsStore.shared.refresh(asked: true)
+                }
+                WaysIn.shared.ask(for: comic, aloud: false)
             }
         }
         #endif

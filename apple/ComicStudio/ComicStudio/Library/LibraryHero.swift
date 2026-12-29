@@ -4,11 +4,14 @@ import SwiftUI
 struct LibraryHero: View {
     let comic: LibraryComic
     let metrics: LibraryMetrics
+    /// False while the first-run card has the Library's one filled control.
+    var hasFilledControl = true
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(LibraryScreen.self) private var screen
     @Environment(PresentationStack.self) private var presentations
     @Environment(OfflineAsk.self) private var offlineAsk: OfflineAsk?
     @Environment(\.openLibraryComic) private var open
+    @OpenComicWindow private var openInNewWindow
 
     private var place: String { "hero/" + comic.id }
     private var isAccessibilitySize: Bool { typeSize.isAccessibilitySize }
@@ -36,7 +39,7 @@ struct LibraryHero: View {
 
     private var actions: LibraryComicActions {
         LibraryComicActions(comic: comic, place: place, screen: screen, open: open, presentations: presentations,
-                            offlineAsk: offlineAsk)
+                            offlineAsk: offlineAsk, openWindow: openInNewWindow)
     }
 
     private var savedPage: Int? { LibraryStore.shared.reading.unfinishedPage(of: comic) }
@@ -63,6 +66,7 @@ struct LibraryHero: View {
                     .libraryZoomSource(comic, place: place)
             }
             .buttonStyle(LibraryCoverButtonStyle())
+            .hoverEffect(.lift)
             .contextMenu {
                 actions.menu
             } preview: {
@@ -108,6 +112,7 @@ struct LibraryHero: View {
                     .font(.subheadline)
                     .foregroundStyle(DSColor.ink)
                     .lineLimit(isAccessibilitySize ? nil : (metrics.isWide ? 6 : 2))
+                    .libraryReadableWidth()
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -115,7 +120,7 @@ struct LibraryHero: View {
 
     private var readButton: some View {
         Button { actions.read() } label: {
-            LibraryPrimaryLabel(title: readTitle, systemImage: "book")
+            LibraryPrimaryLabel(title: readTitle, systemImage: "book", isFilled: hasFilledControl)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(readName)
@@ -131,7 +136,7 @@ struct LibraryHero: View {
         .buttonStyle(.plain)
         .accessibilityLabel("About \(comic.title)")
         .accessibilityHint("Shows the comic’s page.")
-        .accessibilityActions { actions.readToMeAction }
+        .accessibilityActions { actions.otherWaysToRead }
         .accessibilityAction(named: actions.keepOffline.title) { actions.keepOffline.run() }
         .accessibilityAction(named: "Copy link") { screen.copyLink(to: comic) }
         .accessibilityAction(named: ComicSafetyItems.reportTitle) { actions.safety.report() }

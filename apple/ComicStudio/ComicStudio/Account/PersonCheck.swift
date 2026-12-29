@@ -16,12 +16,13 @@ final class PersonCheck: NSObject {
     private(set) var state: State = .idle
     /// The view showing the page, for `PersonCheckArea` to hold.
     private(set) var page: WKWebView?
-    @ObservationIgnored private var token: Redacted<String>?
+    @ObservationIgnored private var token: (value: Redacted<String>, since: ContinuousClock.Instant)?
     @ObservationIgnored private var waiting: CheckedContinuation<Redacted<String>, Error>?
     @ObservationIgnored private var patience: Task<Void, Never>?
-
-    /// How long a check that shows nothing may take before it counts as failed.
-    private static let longestWait: Duration = .seconds(25)
+    @ObservationIgnored private var nextTry: Task<Void, Never>?
+    /// How often the page could not load or check since this check began.
+    @ObservationIgnored private var misses = 0
+    @ObservationIgnored private var isAway = false
 
     /// Loads the page unless one is already at work.
     func prepare() {
@@ -31,9 +32,9 @@ final class PersonCheck: NSObject {
     /// The token for this attempt, waiting for the check to finish. Throws `CancellationError` when the check is
     /// stopped, and `SignInProblem.checkFailed` when it could not run.
     func takeToken() async throws -> Redacted<String> {
-        if let token {
+        if let token, token.since.duration(to: .now) < .seconds(PersonCheckRules.tokenLasts) {
             self.token = nil
-            return token
+            return token.value
         }
         // A page still at work is waited for; one that is done, spent or failed is replaced.
         if state != .checking && state != .needsPerson { load() }
@@ -55,10 +56,34 @@ final class PersonCheck: NSObject {
         waiting = nil
     }
 
+    /// The app went to the background, where the page gets no time and may be ended. None of that is a failure.
+    func wentAway() {
+        isAway = true
+        patience?.cancel()
+        nextTry?.cancel()
+    }
+
+    /// A page that is still there goes on. One that is gone, or had failed, is loaded again.
+    func cameBack() {
+        guard isAway else { return }
+        isAway = false
+        switch state {
+        case .checking where page != nil: beginPatience()
+        case .checking, .failed: load()
+        case .idle, .needsPerson, .ready: break
+        }
+    }
+
     private func discard() {
         patience?.cancel()
         patience = nil
+        nextTry?.cancel()
+        nextTry = nil
         token = nil
+        discardPage()
+    }
+
+    private func discardPage() {
         if let page {
             page.stopLoading()
             page.navigationDelegate = nil
@@ -70,6 +95,25 @@ final class PersonCheck: NSObject {
 
     private func load() {
         discard()
+        misses = 0
+        state = .checking
+        beginPatience()
+        loadPage()
+    }
+
+    private func beginPatience() {
+        patience?.cancel()
+        // Time in the background does not count; `cameBack` starts it.
+        guard !isAway else { return }
+        patience = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(PersonCheckRules.longestWait))
+            guard !Task.isCancelled, let self, self.state == .checking else { return }
+            self.fail()
+        }
+    }
+
+    private func loadPage() {
+        discardPage()
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = .nonPersistent()
         configuration.userContentController.add(Listener(self), name: PersonCheckRules.handlerName)
@@ -81,12 +125,6 @@ final class PersonCheck: NSObject {
         view.backgroundColor = .clear
         view.underPageBackgroundColor = .dsPaper
         page = view
-        state = .checking
-        patience = Task { [weak self] in
-            try? await Task.sleep(for: Self.longestWait)
-            guard !Task.isCancelled, let self, self.state == .checking else { return }
-            self.fail()
-        }
         #if DEBUG && targetEnvironment(simulator)
         if let html = AccountUITestSeam.personCheckPage {
             view.loadHTMLString(html, baseURL: PersonCheckRules.page)
@@ -114,13 +152,32 @@ final class PersonCheck: NSObject {
                 self.waiting = nil
                 waiting.resume(returning: token)
             } else {
-                self.token = token
+                self.token = (token, .now)
             }
         case .expired:
             // It ran out before Sign in was tapped. A new page makes a new one, still out of sight.
             load()
         case .failed:
-            fail()
+            miss()
+        }
+    }
+
+    /// The page did not load, could not check, or was ended by the system. It gets a few quiet tries before anything is
+    /// said; one that has given its token is not needed any more.
+    private func miss() {
+        guard state == .checking || state == .needsPerson else { return }
+        discardPage()
+        if state == .needsPerson {
+            state = .checking
+            beginPatience()
+        }
+        guard !isAway else { return }
+        guard let wait = PersonCheckRules.wait(afterMiss: misses) else { return fail() }
+        misses += 1
+        nextTry = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(wait))
+            guard !Task.isCancelled, let self else { return }
+            self.loadPage()
         }
     }
 
@@ -158,22 +215,22 @@ extension PersonCheck: WKNavigationDelegate {
                  decidePolicyFor navigationResponse: WKNavigationResponse) async -> WKNavigationResponsePolicy {
         if navigationResponse.isForMainFrame, let answer = navigationResponse.response as? HTTPURLResponse,
            answer.statusCode != 200 {
-            if webView === page { fail() }
+            if webView === page { miss() }
             return .cancel
         }
         return .allow
     }
 
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
-        if webView === page { fail() }
+        if webView === page { miss() }
     }
 
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
-        if webView === page { fail() }
+        if webView === page { miss() }
     }
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
-        if webView === page { fail() }
+        if webView === page { miss() }
     }
 }
 
@@ -181,6 +238,7 @@ extension PersonCheck: WKNavigationDelegate {
 /// not run, one line and another try.
 struct PersonCheckArea: View {
     let check: PersonCheck
+    @State private var network = NetworkStatus.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// Room for the check's tall form too, which it takes on a narrow phone.
     @ScaledMetric(relativeTo: .body) private var pageHeight: CGFloat = 300
@@ -206,7 +264,8 @@ struct PersonCheckArea: View {
                     .accessibilityHidden(!isRevealed)
                     .allowsHitTesting(isRevealed)
             }
-            if check.state == .failed {
+            // Offline, the sheet says that and nothing else; the check starts again with the connection.
+            if check.state == .failed && !network.isOffline {
                 HStack(alignment: .firstTextBaseline, spacing: 12) {
                     Text(Self.failedLine)
                         .foregroundStyle(DSColor.ink)

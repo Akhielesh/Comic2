@@ -16,7 +16,7 @@ final class StudioSession {
     private(set) var runs = StudioRuns()
     /// Where the Studio is, or is going, without anything of the person's but the comic's id. Nil until its first page.
     private(set) var place: StudioPath?
-    /// A photo picker, the camera or the share sheet is up, or photos are being made ready: links wait.
+    /// A photo picker, the camera, the share sheet or dictation is up, or photos are being made ready: links wait.
     private(set) var showsSystemSheet = false
     private(set) var isAddingPhotos = false
     private(set) var selectionHaptics = 0
@@ -40,6 +40,7 @@ final class StudioSession {
     @ObservationIgnored private let media = StudioMediaStore()
     @ObservationIgnored private let picker = StudioMediaPicker()
     @ObservationIgnored private let shareSheet = StudioShareSheet()
+    @ObservationIgnored private let dictation = StudioDictation()
     /// The view that shows the workspace now, and how it closes.
     @ObservationIgnored private var holder: UUID?
     @ObservationIgnored private var onLeave: (() -> Void)?
@@ -133,6 +134,7 @@ final class StudioSession {
         bridge.workspaceClosed()
         picker.cancel()
         shareSheet.cancel()
+        dictation.cancel()
         updateShown()
     }
 
@@ -189,6 +191,9 @@ final class StudioSession {
         isForgetting = true
         account += 1
         web.discard()
+        // The last person's picker, scanner or share sheet: the new page could not show the sign-in sheet over it.
+        picker.cancel()
+        shareSheet.cancel()
         runs = StudioRuns()
         place = nil
         await media.forgetAll()
@@ -222,7 +227,7 @@ final class StudioSession {
             return .cancelled
         }
         switch message {
-        case .hello, .askToNotify, .openReader, .dictate:
+        case .hello, .askToNotify, .openReader:
             return .unavailable
         case .context:
             return StudioBridgeAnswer(.success, fields: await context().fields(version: agreement?.version ?? 1))
@@ -243,6 +248,8 @@ final class StudioSession {
             return play(style)
         case .share(let request):
             return await share(request)
+        case .dictate(let language):
+            return await dictate(in: language)
         case .navState(let state):
             navState = state
             return .success
@@ -262,6 +269,7 @@ final class StudioSession {
                                       signsIn: StudioAccountSeam.signIn != nil, opensAccount: openAccount != nil)
         let agreement = build.agree(with: hello)
         self.agreement = agreement
+        picker.follow(web.webView)
         let pending = agreement.version >= 2 ? await media.pageStarted() : 0
         if alertsMuted { Task { tell(StudioAppMessage.muteAlerts(true)) } }
         return agreement.answer(pendingMedia: pending)
@@ -297,26 +305,36 @@ final class StudioSession {
         }
         guard !showsSystemSheet else { return .cancelled }
         let account = account
+        // The clock the page's own timer runs on: it stands still while the device sleeps.
+        let clock = SuspendingClock()
+        let asked = clock.now
         systemSheet(isShown: true)
         defer {
             isAddingPhotos = false
             systemSheet(isShown: false)
         }
-        let photos: [StudioPickedPhoto]
+        let picked: StudioPickedPhotos
         if request.source == .camera, StudioMediaPicker.hasCamera {
-            switch await picker.takePhoto(over: web.webView, willPrepare: { isAddingPhotos = true }) {
-            case .photo(let photo): photos = [photo]
+            switch await picker.useCamera(room: request.max, over: web.webView, willPrepare: { isAddingPhotos = true }) {
+            case .photos(let photos): picked = photos
             case .cancelled: return .cancelled
             case .denied: return .denied
             }
         } else {
-            photos = await picker.choose(max: request.max, over: web.webView, willPrepare: { isAddingPhotos = true })
+            picked = StudioPickedPhotos(await picker.choose(max: request.max, over: web.webView,
+                                                            willPrepare: { isAddingPhotos = true }))
         }
         // Kept before they are handed over: when the page ended meanwhile, the next one is offered them.
         var files: [StudioMediaFile] = []
-        for photo in photos {
+        for index in 0..<picked.count {
+            let photo = await picked.photo(index)
             guard account == self.account else { return .cancelled }
             files.append(await media.deliver(photo, held: holds))
+        }
+        if holds, !files.isEmpty, StudioMediaRequest.isTooLate(after: asked.duration(to: clock.now)) {
+            // The page has stopped listening, and would neither show these nor ask again. A fresh start offers them.
+            web.startAgain()
+            return .cancelled
         }
         return StudioMediaFile.answer(files)
     }
@@ -326,6 +344,13 @@ final class StudioSession {
         systemSheet(isShown: true)
         defer { systemSheet(isShown: false) }
         return await shareSheet.open(request, over: web.webView) ? .success : .cancelled
+    }
+
+    private func dictate(in language: String?) async -> StudioBridgeAnswer {
+        guard !showsSystemSheet else { return .cancelled }
+        systemSheet(isShown: true)
+        defer { systemSheet(isShown: false) }
+        return .dictation(await dictation.take(language: language, over: web.webView))
     }
 
     private func play(_ style: StudioHaptic?) -> StudioBridgeAnswer {
@@ -363,6 +388,7 @@ final class StudioSession {
 
     private func pageChanged() {
         bridge.pageChanged()
+        dictation.cancel()
         agreement = nil
         navState = nil
         showsStudioHeader = false

@@ -55,9 +55,10 @@ Web asked for C1–C12 on Apple PR #337. The experience plan reached the product
 - **Read to me.** Reads the whole comic with cast recordings, then the best installed voice; lock screen, speed, sleep
   timer. A page turn no longer stops it.
 - **Studio.** One web view for the app's whole run. Bridge v2: `nav.state`, `nav.leave`, `media.pick` with held photos,
-  `media.ack`, `auth.handoff`, `auth.required`, sharing, haptics, microphone, `app.context`. Answered `unavailable` for
-  now: `notify.ask`, `reader.open` and `dictate`. The app does not offer its own account sheet to the page yet, because
-  Profile, Security and Delete my account still live only in the Studio's Settings.
+  `media.ack`, `auth.handoff`, `auth.required`, `dictate` (on the device only), sharing, haptics, microphone,
+  `app.context`. A `media.pick` for the camera with room for more than one picture also offers Scan pages. Answered
+  `unavailable` for now: `notify.ask` and `reader.open`. The app does not offer its own account sheet to the page yet,
+  because Profile, Security and Delete my account still live only in the Studio's Settings.
 - **Account.** Email sign-in with the hidden person check, two-step and recovery codes, the kept session, My comics,
   the Account sheet and the welcome-back screen. Google and Apple wait for a signed build. Create account and Forgot
   password open the web's pages in an in-app Safari sheet.
