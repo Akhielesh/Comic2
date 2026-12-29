@@ -82,9 +82,10 @@ const idsOf = (page: Page | undefined): string[] => (page?.panels ?? []).map((p)
  * the person moved, added or took out panels of such a page meanwhile, their arrangement stands and every panel takes
  * its new words where it is now: no panel is on two pages, and none they placed is lost. A panel they reworded, merged or
  * split keeps what they made of it, and so does a page being drawn, or drawn since with the words it had. `ids` are
- * the pages with new words, `note` what to tell the person when they changed the panels meanwhile. Pure.
+ * the pages with new words, `note` what to tell the person when they changed the panels meanwhile, and `nothing` why no
+ * page has new words. Pure.
  */
-export function landRewrite(now: ComicDoc, revised: Page[], read: Pick<ComicDoc, 'pages'>): { pages: Page[]; ids: string[]; note?: string } {
+export function landRewrite(now: ComicDoc, revised: Page[], read: Pick<ComicDoc, 'pages'>): { pages: Page[]; ids: string[]; note?: string; nothing?: string } {
   const wasOn = new Map(read.pages.map((p) => [p.id, idsOf(p)]));
   const asRead = new Map(read.pages.flatMap((p) => p.panels.map((x) => [x.id, x] as const)));
   // Somebody (or somewhere) taken out of the comic is gone from every panel: that is no change to the panel itself.
@@ -130,11 +131,15 @@ export function landRewrite(now: ComicDoc, revised: Page[], read: Pick<ComicDoc,
       balloons: page.balloons.filter((b) => lines.has(b.lineId))
     };
   });
-  return { pages: out, ids: out.filter((p) => told.has(p.id) || revised.some((r) => r.id === p.id && held(r))).map((p) => p.id), ...(told.size || kept ? { note: kept ? PANELS_CHANGED_LINE : PANELS_MOVED_LINE } : {}) };
+  const ids = out.filter((p) => told.has(p.id) || revised.some((r) => r.id === p.id && held(r))).map((p) => p.id);
+  if (!ids.length) return { pages: out, ids, nothing: kept ? PANELS_KEPT_LINE : out.some((p) => rearranged.some((r) => r.id === p.id)) ? PAGES_BUSY_LINE : PAGES_GONE_LINE };
+  return { pages: out, ids, ...(told.size || kept ? { note: kept ? PANELS_CHANGED_LINE : PANELS_MOVED_LINE } : {}) };
 }
 
 /** What a rewrite says when the person arranged its panels another way meanwhile. */
 const PANELS_MOVED_LINE = 'You moved panels while I was writing, so each one has its new words where you put it.';
 const PANELS_CHANGED_LINE = 'You changed panels while I was writing. Those stay as you made them, and the others have their new words.';
-/** What a rewrite says when every page it was for is gone. */
-export const PAGES_GONE_LINE = 'The pages I was rewriting were taken out while I was writing, so nothing was changed.';
+/** What a rewrite says when no page took it: they reworded every panel of it, it is being drawn, or it is gone. */
+const PANELS_KEPT_LINE = 'You changed those panels while I was writing, so they stay as you made them and nothing was rewritten.';
+const PAGES_BUSY_LINE = 'You changed those pages while I was writing, so they stay as they are and nothing was rewritten.';
+const PAGES_GONE_LINE = 'The pages I was rewriting were taken out while I was writing, so nothing was changed.';

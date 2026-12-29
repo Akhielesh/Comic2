@@ -3,10 +3,11 @@
 // writer step and the real patch action: no panel is in the comic twice, and what the person arranged stays.
 import { describe, expect, it } from 'vitest';
 import type { ComicDoc } from '../../../shared/comic/doc.js';
-import type { DocOp } from '../../../shared/comic/ops.js';
+import { applyOps, type DocOp } from '../../../shared/comic/ops.js';
 import { planPlaced, type PlacedEdit } from '../../../shared/comic/structure/edit.js';
 import { planPages, runAction } from './jobs.js';
 import { newSession, plannedDoc, scriptedLlm, testContext } from './orchestrator.fakes.js';
+import { landRewrite } from './planMerge.js';
 
 const rawPage = (n: number, panels: number) => ({
   n, summary: `New page ${n}.`, layout: '', turnHook: '',
@@ -104,6 +105,21 @@ describe('a page rewritten while the person arranges its panels', () => {
     expect(beats({ ...t.doc, pages: t.doc.trash!.map((x) => x.page) })).toEqual(beats(book()));
     expect(t.said).toContain('were taken out while I was writing, so nothing was changed.');
     expect(t.said).not.toContain('Rewrote');
+  });
+
+  it('every panel of the page reworded, or the page drawing by then: it stays, and the reply says why, not that it is gone', async () => {
+    const mine = await rewriteWhile((doc) => doc.pages[1].panels.map((x) => ({ op: 'panel', pageId: 'pg_2', id: x.id, patch: { action: `Mine ${x.n}.` } })));
+    expect(beats(mine.doc)).toEqual(beats(mine.mine));
+    expect(mine.said).toBe('You changed those panels while I was writing, so they stay as you made them and nothing was rewritten.');
+    expect(mine.out.message).toContain(mine.said);
+    expect(mine.out.message).not.toMatch(/taken out|new words/);
+
+    const read = book();
+    const placedNow = applyOps(read, placed({ do: 'swap_panels', pageId: 'pg_2', a: 'pn_2_1', b: 'pn_2_3' })(read));
+    const drawing = applyOps(placedNow, [{ op: 'render', target: { kind: 'page', id: 'pg_2' }, patch: { status: 'rendering' } }]);
+    const land = landRewrite(drawing, [{ ...read.pages[1], panels: read.pages[1].panels.map((x) => ({ ...x, action: 'New.' })) }], read);
+    expect(land.pages).toEqual(drawing.pages);
+    expect(land).toMatchObject({ ids: [], nothing: 'You changed those pages while I was writing, so they stay as they are and nothing was rewritten.' });
   });
 
   it('left alone, the page is rewritten whole, as ever', async () => {

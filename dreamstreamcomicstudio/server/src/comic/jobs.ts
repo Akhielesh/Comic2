@@ -278,7 +278,7 @@ import type { LineKey } from './voice/lines/index.js';
 import { mergeRevisedPages, PLAN_WRITER_PASSES, proposeStyleDirections, REVISION_WRITER_PASSES, WRITER_SOURCE_LIMIT, SINGLE_CALL_PAGES, MAX_PAGES, writePagePlan } from './writer.js';
 import { planActivityLabel } from './planLayout.js';
 import { planFlagOn } from './planFlags.js';
-import { fitPlanToNow, landRewrite, PAGES_GONE_LINE, storyChangedLine, storyChanges, wordsList } from './planMerge.js';
+import { fitPlanToNow, landRewrite, storyChangedLine, storyChanges, wordsList } from './planMerge.js';
 import { planReporter } from './planProgress.js';
 import { layoutAudienceOf } from '../../../shared/comic/composition/audience.js';
 import { composedLayoutsOn, isComposed } from '../../../shared/comic/composition/family.js';
@@ -6755,7 +6755,7 @@ export async function planPages(
   }
   let pages: Page[];
   // The pages with new words, and what to say when the person changed the panels of one meanwhile.
-  let landed: { ids: string[]; note?: string } = { ids: pageIds ?? [] };
+  let landed: { ids: string[]; note?: string; nothing?: string } = { ids: pageIds ?? [] };
   if (revising) {
     // By id: every returned page lands on the page with the same id (art stays with its beat), and a panel the person
     // moved meanwhile is rewritten where it is now.
@@ -6835,7 +6835,10 @@ export async function planPages(
   const fitNotes = (Array.isArray(result.notes) ? result.notes : []).filter((n): n is string => typeof n === 'string' && !!n.trim()).slice(0, 6);
   const fitNote = fitNotes.length ? ` ${fitNotes.join(' ')}` : '';
   const abbreviatedSource = opts.draft && (opts.draft.writerSource ?? before.source.script ?? '').trim().length > WRITER_SOURCE_LIMIT;
-  const movedNote = landed.note ? ` ${landed.note}` : '';
+  // A rewrite of chosen pages says it on its own when none of them took it; beside a new length or a whole plan it is a note.
+  const nothing = revising && !rewroteAll && !resize ? landed.nothing : undefined;
+  const heldNote = landed.note ?? (nothing ? undefined : landed.nothing);
+  const movedNote = heldNote ? ` ${heldNote}` : '';
   const sourceNote = abbreviatedSource ? ' Your full source is saved. For this draft the writer used the beginning and end of the script and omitted part of the middle.' : '';
   // In this person's voice (simple-creation.md § Studio lines; the voices off: the original wording).
   const planSeed = card.id;
@@ -6850,8 +6853,8 @@ export async function planPages(
   const changedNote = behind.length ? ` ${storyChangedLine(behind)}` : '';
   const text = resize
     ? `${resizedLine(seen, after, resize)}${movedNote}${priced ? ` ${priceLine()}` : ''}${fitNote}${castNote}`
-    : revising && !rewroteAll && !landed.ids.length
-    ? PAGES_GONE_LINE
+    : nothing
+    ? nothing
     : revising && !rewroteAll
     ? `Rewrote ${plural(landed.ids.length, 'page')}.${movedNote}${dearer ? ` ${landed.ids.length === 1 ? 'It costs' : 'They cost'} more to draw now, so the plan waits for your OK again.` : ''}${priced ? ` ${priceLine()}` : ''}${fitNote}${drawnNote}${castNote}`
     : `${planReady} ${planReview}${movedNote}${fitNote}${drawnNote}${castNote}${changedNote}`;
@@ -6861,7 +6864,7 @@ export async function planPages(
   if (!priced) opts.draft?.assertActive();
   deliver(ctx, runOpts, text, priced ? offer!.cards : [card, ...(offer?.cards ?? [])], steps);
   const told = behind.length ? ` The user changed ${wordsList(behind)} while it was written; their edits are saved but not in this plan. Say so and offer to update the plan.` : '';
-  return { status: 'done', message: `${resize ? `${resizedLine(seen, after, resize)} ` : ''}${revising && !rewroteAll && !landed.ids.length ? PAGES_GONE_LINE : headline}${movedNote}${castNote}${fitNotes.length ? ` Plan-fit notes (tell the user): ${fitNotes.join(' ')}` : ''}${told}${planCardNote(priced)}`, nextSteps: steps, ...(priced ? { gate: priced } : {}) };
+  return { status: 'done', message: `${resize ? `${resizedLine(seen, after, resize)} ` : ''}${nothing ?? headline}${movedNote}${castNote}${fitNotes.length ? ` Plan-fit notes (tell the user): ${fitNotes.join(' ')}` : ''}${told}${planCardNote(priced)}`, nextSteps: steps, ...(priced ? { gate: priced } : {}) };
 }
 
 // ── Reshape the book: another length (docs/features/comic-studio-v4.md § Reshape the book) ──

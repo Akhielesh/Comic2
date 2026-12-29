@@ -18,8 +18,8 @@ const idOf = (v: unknown, what: string): string => {
   if (typeof v !== 'string' || !SAFE_ID_RE.test(v)) throw bad(`Invalid ${what} id.`);
   return v;
 };
-const listOf = (v: unknown, max: number, what: string): unknown[] => {
-  if (!Array.isArray(v) || !v.length || v.length > max) throw bad(`Invalid ${what}.`);
+const listOf = (v: unknown, max: number, what: string, min = 1): unknown[] => {
+  if (!Array.isArray(v) || v.length < min || v.length > max) throw bad(`Invalid ${what}.`);
   return v;
 };
 const panelOf = (v: unknown): FlowPanel => {
@@ -44,6 +44,18 @@ const drawingOf = (v: unknown, now: number): FlowDrawing => {
   };
 };
 
+/** A page's continuity without somebody, or a scene, taken out of the comic since: their going is no reason to keep the
+ *  whole comic from going back. */
+const stillHere = (doc: ComicDoc, v: FlowPage['continuity']): FlowPage['continuity'] => {
+  if (!isObject(v)) return v;
+  const { sceneId, cast, ...rest } = v;
+  return {
+    ...rest,
+    ...(sceneId !== undefined && doc.scenes?.some((s) => s.id === sceneId) ? { sceneId } : {}),
+    ...(isObject(cast) ? { cast: Object.fromEntries(Object.entries(cast).filter(([id]) => doc.cast.some((c) => c.id === id))) } : cast === undefined ? {} : { cast })
+  };
+};
+
 const PAGE_WORDS = ['summary', 'layout', 'turnHook', 'chapterTitle', 'readerNote'] as const;
 
 /** `checked`: the same batch rules for the smaller ops (jobs.ts sanitizePatchOps), on the comic given. */
@@ -51,7 +63,8 @@ export function sanitizePagesFlow(doc: ComicDoc, raw: Record<string, unknown>, c
   if (doc.handmade) throw bad('A handmade book keeps the pages as they were drawn.');
   const entries = listOf(raw.pages, DOC_LIMITS.pages, 'pages').map((v) => {
     if (!isObject(v)) throw bad('Invalid page.');
-    return { ...v, id: idOf(v.id, 'page'), ...(v.panels !== undefined ? { panels: listOf(v.panels, DOC_LIMITS.panelsPerPage, 'panels').map(panelOf) } : {}) } as FlowPage;
+    // A page the person added and has not filled yet has no panels.
+    return { ...v, id: idOf(v.id, 'page'), ...(v.panels !== undefined ? { panels: listOf(v.panels, DOC_LIMITS.panelsPerPage, 'panels', 0).map(panelOf) } : {}) } as FlowPage;
   });
   const gone = raw.gone === undefined ? [] : listOf(raw.gone, DOC_LIMITS.pages, 'pages').map((v) => idOf(v, 'page'));
   if (entries.length > Math.max(pageCapFor(ctx), doc.pages.length)) throw new StudioError('LIMIT', `A comic can have up to ${pageCapFor(ctx)} pages.`, { status: 409 });
@@ -90,7 +103,7 @@ export function sanitizePagesFlow(doc: ComicDoc, raw: Record<string, unknown>, c
       for (const k of Object.keys(words)) (next as unknown as Record<string, unknown>)[k] = (patch as Record<string, unknown>)[k] ?? (k === 'summary' || k === 'layout' ? '' : null);
     }
     if (entry.continuity !== undefined) {
-      const { patch } = pass<'continuity'>({ op: 'continuity', pageId, patch: entry.continuity });
+      const { patch } = pass<'continuity'>({ op: 'continuity', pageId, patch: stillHere(doc, entry.continuity) });
       next.continuity = (patch && normalizePageContinuity(patch)) || null;
     }
     const framed = (entry.panels ?? []).filter((p): p is Exclude<FlowPanel, string> => typeof p !== 'string' && !!p.frame);

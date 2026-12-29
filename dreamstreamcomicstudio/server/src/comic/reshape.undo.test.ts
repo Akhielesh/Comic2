@@ -4,10 +4,12 @@
 import { describe, expect, it } from 'vitest';
 import { emptyRender, normalizeDoc, type AspectRatio, type ComicDoc, type ComicKind, type Format, type Page, type Panel } from '../../../shared/comic/doc.js';
 import { applyOps, type DocOp } from '../../../shared/comic/ops.js';
+import { COMPOSITIONS, isCellsEntry, suitsAspect, suitsKind } from '../../../shared/comic/composition/catalog.js';
 import { chooseCompositions } from '../../../shared/comic/composition/choose.js';
 import { compositionOpFor } from '../../../shared/comic/composition/change.js';
 import { receiptItemState } from '../../../shared/comic/receipt.js';
 import { STRUCTURE_ITEM } from '../../../shared/comic/structure/card.js';
+import { flowOutdated } from '../../../shared/comic/undo.js';
 import { undoIntent } from './intents.js';
 import { sanitizePatchOps } from './jobs.js';
 import { newSession, plannedDoc, scriptedLlm, testContext } from './orchestrator.fakes.js';
@@ -137,6 +139,13 @@ describe.each(Object.entries(WAYS))('undo after a reshape, by %s', (_way, undo) 
     expect(comicOf(t.session.doc)).toEqual(comicOf(t.before));
   });
 
+  it('a page added and not filled yet comes back too', async () => {
+    const doc = plain('comic', 4, 3);
+    const t = await reshape(book([...doc.pages.slice(0, 2), page(9, 0, { layout: 'Row 1: one tall panel on the left, two on the right.', summary: 'To come.' }), ...doc.pages.slice(2)].map((p, i) => ({ ...p, n: i + 1 })), { kind: 'comic', pageAspect: '2:3' }), { kind: 'manga', readingDirection: 'rtl' });
+    undo(t);
+    expect(comicOf(t.session.doc)).toEqual(comicOf(t.before));
+  });
+
   it('words rewritten in the meantime stay, on the page their panel came from', async () => {
     const t = await reshape(mixed('comic'), { kind: 'webtoon' });
     const moved = t.after.pages.find((p) => p.panels.some((x) => x.id === 'pn_5_3'))!;
@@ -178,6 +187,20 @@ describe('what a person did since is never taken away', () => {
   });
 });
 
+it("a page drawn since a new format that moved no panel: the studio's Undo says so, and does not pass over it", async () => {
+  const t = await reshape(plain('comic', 4, 3), { kind: 'webtoon' });
+  expect(t.after.pages.map((p) => [p.id, p.panels.length])).toEqual(t.before.pages.map((p) => [p.id, p.panels.length]));
+  expect(t.after.pages[0].layout).not.toBe(t.before.pages[0].layout);
+  expect(flowOutdated(t.session.doc, t.stack.inverse!)).toBe(false);
+  t.session.commit([{ op: 'render', target: { kind: 'page', id: 'pg_1' }, patch: { status: 'ready', asset: picture(99).asset } } as never], { origin: 'user' });
+  const now = comicOf(t.session.doc);
+  expect(flowOutdated(t.session.doc, t.stack.inverse!)).toBe(true);
+  expect(comicOf(applyOps(t.session.doc, t.stack.inverse!))).toEqual(now);
+  // Taken back already, then drawn: there is nothing left to undo, so nothing to refuse.
+  const drawn = applyOps(t.before, [{ op: 'render', target: { kind: 'page', id: 'pg_1' }, patch: { status: 'ready', asset: picture(99).asset } } as never]);
+  expect(flowOutdated(drawn, t.stack.inverse!)).toBe(false);
+});
+
 it('a page that only took a new layout: a panel added since stops the Undo, a page rewritten since keeps its words', async () => {
   const t = await reshape(mixed('comic'), { kind: 'webtoon' });
   expect(t.after.pages[0].panels).toHaveLength(3);
@@ -213,4 +236,22 @@ it('the comic is saved and opened again before the Undo', async () => {
   const row = opened.conversation.at(-1)!.receipt!.items[0];
   expect(receiptItemState(opened, row)).toBe('live');
   expect(comicOf(normalizeDoc(applyOps(opened, row.undo!)))).toEqual(comicOf(t.before));
+});
+
+it('pages with framed layouts, saved and opened again: the row still takes the new format back', async () => {
+  const entries = COMPOSITIONS.filter((c) => c.panels === 3 && isCellsEntry(c) && suitsKind(c, 'comic') && suitsAspect(c, 2 / 3));
+  let doc = plain('comic', entries.length, 3);
+  doc = normalizeDoc({ ...doc, format: { ...doc.format, lettering: 'overlay' } });
+  for (const [i, c] of entries.entries()) {
+    const op = compositionOpFor(doc, doc.pages[i], { v: 1, id: c.id, by: 'person' });
+    if (op) doc = applyOps(doc, [op]);
+  }
+  expect(doc.pages.some((p) => p.panels.some((x) => x.frame))).toBe(true);
+  // What a layout puts on a page is what a saved comic opens with.
+  expect(comicOf(normalizeDoc(doc)).pages).toEqual(comicOf(doc).pages);
+  const t = await reshape(normalizeDoc(doc), { aspect: '4:5' });
+  const opened = normalizeDoc(JSON.parse(JSON.stringify(t.session.doc)) as ComicDoc);
+  const row = opened.conversation.at(-1)!.receipt!.items[0];
+  expect(receiptItemState(opened, row)).toBe('live');
+  expect(comicOf(applyOps(opened, row.undo!))).toEqual(comicOf(t.before));
 });

@@ -10,7 +10,8 @@
 // page's panel count is a re-crop: only the frames and the composition change; the sentence, the sizes, the cuts and
 // the drawing stay (free, never out of date: frames are not hashed).
 
-import { artModeOf, CUSTOM_COMPOSITION, normalizePageComposition, type Box, type CellEdge, type CellShape, type ComicDoc, type Page, type PageComposition, type PanelFrame, type PanelSize } from '../doc.js';
+import { artModeOf, CUSTOM_COMPOSITION, normalizePageComposition, normalizeUnitBox, type Box, type CellEdge, type CellShape, type ComicDoc, type Page, type PageComposition, type PanelFrame, type PanelSize } from '../doc.js';
+import { EDITOR_LIMITS } from '../limits.js';
 import type { DocOp } from '../ops.js';
 import { aspectValue } from './family.js';
 import { compositionById, drawableFor, isCellsEntry, suitsAspect, suitsKind, type CompositionEntry } from './catalog.js';
@@ -104,9 +105,10 @@ const withPage = (doc: ComicDoc, pageId: string, fn: (p: Page) => Page): ComicDo
 const usableBox = (b: unknown): b is Box =>
   !!b && typeof b === 'object' && [(b as Box).x, (b as Box).y, (b as Box).w, (b as Box).h].every((v) => typeof v === 'number' && Number.isFinite(v) && v >= -0.01 && v <= 1.01) && (b as Box).w > 0 && (b as Box).h > 0;
 
-/** A panel's frame on a planned box, drawn in the plan's order (a hand-set order belongs to the layout it replaces). */
+/** A panel's frame on a planned box, drawn in the plan's order (a hand-set order belongs to the layout it replaces). The
+ *  box is the one a saved comic opens with, so an Undo still knows its own layout after a reload. */
 export const plannedFrame = (frame: PanelFrame | undefined, box: Box, z?: number | null): PanelFrame => {
-  const next: PanelFrame = { ...frame, box: { ...box } };
+  const next: PanelFrame = { ...frame, box: normalizeUnitBox(box, EDITOR_LIMITS.frameMin) ?? { ...box } };
   if (typeof z === 'number') next.z = z;
   else delete next.z;
   return next;

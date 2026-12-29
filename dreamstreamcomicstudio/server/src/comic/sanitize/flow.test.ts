@@ -45,6 +45,20 @@ describe('pages_flow from a tab', () => {
     expect(() => send(book(), op)).toThrow();
   });
 
+  it('a page nobody has filled yet moves along with the others', () => {
+    const doc = normalizeDoc({ ...plannedDoc(), pages: [page(1), { ...page(2), panels: [] }] });
+    const ops = send(doc, { pages: [{ id: 'pg_1' }, { id: 'pg_2', layout: 'Row 1: one wide panel.', panels: [] }] });
+    expect(applyOps(doc, ops).pages.map((p) => [p.layout, p.panels.length])).toEqual([['Row 1: two equal panels.', 2], ['Row 1: one wide panel.', 0]]);
+  });
+
+  it('somebody, or a scene, taken out of the comic since stays out, and the pages still go back', () => {
+    const doc = book();
+    const who = doc.cast[0].id;
+    const ops = send(doc, { pages: [{ id: 'pg_1', continuity: { sceneId: 'sc_gone', cast: { c_gone: { state: 'soaked' }, [who]: null }, notes: ['Night.'], by: 'writer' } }, { id: 'pg_2' }] });
+    expect(applyOps(doc, ops).pages[0].continuity).toMatchObject({ cast: { [who]: null }, notes: ['Night.'] });
+    expect(JSON.stringify(ops)).not.toContain('gone');
+  });
+
   it('a page put in Trash since is not made a second time', () => {
     const doc = applyOps(book(), [{ op: 'page_delete', id: 'pg_2', deletedAt: 3 } as DocOp]);
     expect(() => send(doc, { pages: [{ id: 'pg_1', panels: ['pn_1_1'] }, { id: 'pg_2', summary: 'x', layout: '', panels: ['pn_1_2'] }] })).toThrow(/already exists/);
