@@ -143,8 +143,7 @@ final class StudioPanelTests: XCTestCase {
     /// Whether `element` has gone within `timeout` seconds.
     @MainActor
     private func waitUntilGone(_ element: XCUIElement, timeout: TimeInterval) -> Bool {
-        let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: element)
-        return XCTWaiter().wait(for: [gone], timeout: timeout) == .completed
+        comesTrue(within: timeout) { !element.exists }
     }
 
     /// The Safari sheet's Done button; when a system version shows it differently, a drag down from the sheet's top

@@ -108,9 +108,7 @@ final class OnDeviceTests: XCTestCase {
 
     @MainActor
     private func waitUntilGone(_ element: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
-        let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: element)
-        XCTAssertEqual(XCTWaiter().wait(for: [gone], timeout: 15), .completed, "The removed comic is still shown.",
-                       file: file, line: line)
+        XCTAssertTrue(comesTrue(within: 15) { !element.exists }, "The removed comic is still shown.", file: file, line: line)
     }
 
     @MainActor

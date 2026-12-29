@@ -114,10 +114,17 @@ extension XCTestCase {
         let inNavigationBar = app.navigationBars[title]
         let ownTitle = app.descendants(matching: .any).matching(identifier: "reader.title")
             .matching(NSPredicate(format: "label == %@", title)).first
-        let shown = NSPredicate { _, _ in inNavigationBar.exists || ownTitle.exists }
-        let expectation = XCTNSPredicateExpectation(predicate: shown, object: nil)
-        let result = XCTWaiter().wait(for: [expectation], timeout: timeout)
-        XCTAssertEqual(result, .completed, "The reader's title should be \(title).", file: file, line: line)
+        XCTAssertTrue(comesTrue(within: timeout) { inNavigationBar.exists || ownTitle.exists },
+                      "The reader's title should be \(title).", file: file, line: line)
+    }
+
+    /// Whether `condition` holds within `timeout` seconds. One look at the screen has taken 15 seconds on a CI Mac
+    /// that other jobs keep busy, and XCTest's waiter gives up in the middle of a look, also of one that would have
+    /// found it. So when its time is up there is one more look, which is let finish. A quick Mac sees no difference.
+    @MainActor
+    func comesTrue(within timeout: TimeInterval, _ condition: @escaping () -> Bool) -> Bool {
+        let expectation = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in condition() }, object: nil)
+        return XCTWaiter().wait(for: [expectation], timeout: timeout) == .completed || condition()
     }
 
     /// Waits until `element` has gone (a sheet or cover closed). Just after a sheet or cover moves, a busy CI
@@ -125,9 +132,8 @@ extension XCTestCase {
     @MainActor
     func waitForDismissal(of element: XCUIElement, timeout: TimeInterval = 15,
                           file: StaticString = #filePath, line: UInt = #line) {
-        let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: element)
-        XCTAssertEqual(XCTWaiter().wait(for: [gone], timeout: timeout), .completed,
-                       "\(element) should have gone.", file: file, line: line)
+        XCTAssertTrue(comesTrue(within: timeout) { !element.exists }, "\(element) should have gone.",
+                      file: file, line: line)
     }
 
     /// Waits until `element` can be tapped (true) or no longer can (false), as when a pushed screen covers it. An
@@ -137,14 +143,12 @@ extension XCTestCase {
     @MainActor
     func waitUntil(_ element: XCUIElement, isHittable hittable: Bool, timeout: TimeInterval = 15) -> Bool {
         let screen = XCUIApplication().frame
-        let state = NSPredicate { _, _ in
+        return comesTrue(within: timeout) {
             guard element.exists else { return !hittable }
             let frame = element.frame
             guard !frame.isEmpty, screen.intersects(frame) else { return !hittable }
             return element.isHittable == hittable
         }
-        let expectation = XCTNSPredicateExpectation(predicate: state, object: nil)
-        return XCTWaiter().wait(for: [expectation], timeout: timeout) == .completed
     }
 
     /// Runs the system accessibility audit on what `app` shows (M1 plan § 3.1, critique 11). Issues on controls the
@@ -196,5 +200,13 @@ extension XCTestCase {
         }
         XCTAssertTrue(found.isEmpty, "The accessibility audit found:\n" + found.joined(separator: "\n"),
                       file: file, line: line)
+    }
+}
+
+extension XCUIElement {
+    /// `waitForExistence` with the last look `comesTrue` gives every wait: a busy CI Mac does not end it halfway.
+    @MainActor
+    func waitToExist(timeout: TimeInterval) -> Bool {
+        waitForExistence(timeout: timeout) || exists
     }
 }

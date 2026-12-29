@@ -72,7 +72,6 @@ final class StudioBridgeTests: XCTestCase {
 
     @MainActor
     private func waitUntilGone(_ element: XCUIElement) -> Bool {
-        let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: element)
-        return XCTWaiter().wait(for: [gone], timeout: Self.pageWait) == .completed
+        comesTrue(within: Self.pageWait) { !element.exists }
     }
 }

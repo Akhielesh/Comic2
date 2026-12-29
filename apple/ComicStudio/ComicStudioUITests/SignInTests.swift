@@ -36,9 +36,8 @@ final class SignInTests: XCTestCase {
         XCTAssertEqual(problem.label, "That email and password don’t match.")
         XCTAssertLessThanOrEqual(problem.frame.maxY, app.buttons["signIn.submit"].frame.minY,
                                  "It is said under the field, not after the last link.")
-        // With a hardware keyboard there is none on screen.
-        let keyboard = app.keyboards.first
-        if keyboard.exists {
+        // With a hardware keyboard there is none on screen, and this one may be leaving: one look says both.
+        if let keyboard = try? app.keyboards.first.snapshot() {
             XCTAssertLessThanOrEqual(problem.frame.maxY, keyboard.frame.minY, "The keyboard does not cover it.")
         }
         XCTAssertEqual(email.value as? String, "mira@example.com", "What was typed stays.")

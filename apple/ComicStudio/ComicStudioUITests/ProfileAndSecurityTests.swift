@@ -167,7 +167,7 @@ final class ProfileAndSecurityTests: XCTestCase {
     @MainActor
     private func assertGrown(_ element: XCUIElement, over height: CGFloat, in app: XCUIApplication,
                              line: UInt = #line) {
-        for _ in 0..<6 where !element.waitForExistence(timeout: 3) {
+        for _ in 0..<6 where !element.waitToExist(timeout: 3) {
             app.swipeUp(velocity: .slow)
         }
         XCTAssertTrue(element.exists, line: line)
