@@ -44,10 +44,8 @@ public struct StudioRuns: Sendable, Equatable {
 
     public init() {}
 
-    /// The run to show: the latest one still going, else the latest that settled and has not been cleared.
-    public var current: StudioRun? {
-        all.last { $0.phase != .settled } ?? all.last
-    }
+    /// The latest run still going, for the app to follow once the studio has closed.
+    public var live: StudioRun? { all.last { $0.phase != .settled } }
 
     public mutating func note(_ run: StudioRun) {
         all.removeAll { $0.id == run.id }
@@ -61,8 +59,13 @@ public struct StudioRuns: Sendable, Equatable {
         if all.count > Self.most { all.removeFirst(all.count - Self.most) }
     }
 
-    /// Forgets a run that was shown long enough or opened.
-    public mutating func clear(_ id: StudioRun.ID) {
-        all.removeAll { $0.id == id }
+    /// Forgets a comic's runs: nothing runs there any more, or the app cannot tell.
+    public mutating func clear(comic: UUID) {
+        all.removeAll { $0.comicID == comic }
+    }
+
+    /// Forgets what ended in front of the person, while the studio was open.
+    public mutating func clearSettled() {
+        all.removeAll { $0.phase == .settled }
     }
 }

@@ -63,6 +63,7 @@ struct AppShell: View {
             // The app's tint is ink: no colour in the navigation.
             .tint(DSColor.ink)
             .dsMinimizeTabBarOnScroll(selection == .library)
+            .runAccessory(isReading: isReadingOnDevice(selection))
             .presentsLayers(of: presentations, from: 0)
             .readerZoomNamespace(readerZoom)
             .onOpenURL(perform: openLink)
@@ -141,6 +142,12 @@ struct AppShell: View {
             }
         }
         .environment(\.shellScrollToTopRequests, scrollToTopRequests[section, default: 0])
+        .runAccessoryBar(isReading: isReadingOnDevice(section))
+    }
+
+    /// My comics pushes one page, the reader of a comic kept on the device.
+    private func isReadingOnDevice(_ section: AppSection) -> Bool {
+        section == .myComics && paths[.myComics]?.isEmpty == false
     }
 
     /// The tab bar's selection. A tap on the shown tab arrives here too, which is how reselecting pops to the root and

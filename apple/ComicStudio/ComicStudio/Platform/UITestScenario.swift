@@ -7,6 +7,8 @@ import Foundation
 /// binary.
 enum AppTransport {
     static let shared: any HTTPTransport = make()
+    /// For answers that are heard as they arrive, from the same scenario.
+    static let streams: any EventStreamTransport = shared as? any EventStreamTransport ?? URLSessionEventStreams.shared
 
     private static func make() -> any HTTPTransport {
         #if DEBUG && targetEnvironment(simulator)

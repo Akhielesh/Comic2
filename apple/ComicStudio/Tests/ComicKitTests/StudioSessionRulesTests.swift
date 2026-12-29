@@ -199,23 +199,27 @@ final class StudioSessionRulesTests: XCTestCase {
             StudioRun(comicID: id, runID: name, kind: .pages, phase: phase, done: done, total: 4, needsYou: needsYou)
         }
         var runs = StudioRuns()
-        XCTAssertNil(runs.current)
+        XCTAssertNil(runs.live)
         runs.note(run("a", .started, 0))
         runs.note(run("b", .started, 0))
         runs.note(run("a", .progress, 2))
         XCTAssertEqual(runs.all.count, 2)
-        XCTAssertEqual(runs.current?.done, 2)
+        XCTAssertEqual(runs.live?.done, 2)
         runs.note(run("a", .settled, 4, needsYou: true))
-        XCTAssertEqual(runs.current?.runID, "b", "A run still going comes before one that settled.")
+        XCTAssertEqual(runs.live?.runID, "b", "A run still going comes before one that settled.")
         XCTAssertTrue(runs.all.allSatisfy(\.needsYou), "The comic waits for the person, whichever run said so.")
+        runs.clearSettled()
+        XCTAssertEqual(runs.all.map(\.runID), ["b"])
         runs.note(run("b", .settled, 4))
-        XCTAssertEqual(runs.current?.runID, "b")
-        runs.clear(run("b", .settled, 4).id)
-        runs.clear(run("a", .settled, 4).id)
-        XCTAssertNil(runs.current)
-        for index in 0..<30 { runs.note(run("n\(index)", .settled, 4)) }
+        XCTAssertNil(runs.live)
+        runs.note(run("c", .started, 0))
+        let other = StudioRun(comicID: UUID(), runID: "z", kind: .cover, phase: .started, done: 0, total: 1, needsYou: false)
+        runs.note(other)
+        runs.clear(comic: id)
+        XCTAssertEqual(runs.all, [other])
+        for index in 0..<30 { runs.note(run("n\(index)", .started, 0)) }
         XCTAssertEqual(runs.all.count, StudioRuns.most)
-        XCTAssertEqual(runs.current?.runID, "n29")
+        XCTAssertEqual(runs.live?.runID, "n29")
     }
 
     // MARK: Coming back

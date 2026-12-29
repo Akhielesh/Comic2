@@ -5,14 +5,15 @@ import WebKit
 
 /// The app's one Studio (docs/ios/README.md § 3, EXPERIENCE.md § 6): a single web view that stays while the app runs, so
 /// opening the workspace again shows it as it was. It answers the bridge, runs native Back, keeps photos until the Studio
-/// has stored them, and brings the page back when the system ended it. The workspace shows it; the shell reads `runs` and
-/// `closesOnCommand`; the account calls `forgetAccount` and `accountDidSignIn` and sets `openAccount`.
+/// has stored them, and brings the page back when the system ended it. The workspace shows it; `StudioRunFollower` goes on
+/// from `runs` once it has closed; the shell reads `closesOnCommand`; the account calls `forgetAccount` and
+/// `accountDidSignIn` and sets `openAccount`.
 @MainActor
 @Observable
 final class StudioSession {
     static let shared = StudioSession()
 
-    /// The work the Studio has told the app about, for the shell to show.
+    /// The work the Studio has told the app about.
     private(set) var runs = StudioRuns()
     /// Where the Studio is, or is going, without anything of the person's but the comic's id. Nil until its first page.
     private(set) var place: StudioPath?
@@ -102,6 +103,7 @@ final class StudioSession {
         }
         holder = key
         self.onLeave = onLeave
+        StudioRunFollower.shared.studioOpened()
         followStorefront()
         if isForgetting {
             // The last person's sign-in is still being cleared; the Studio starts once it is gone.
@@ -136,6 +138,9 @@ final class StudioSession {
         shareSheet.cancel()
         dictation.cancel()
         updateShown()
+        // What ended meanwhile ended in front of the person.
+        runs.clearSettled()
+        StudioRunFollower.shared.studioClosed()
     }
 
     /// Native Back (docs/ios/README.md § 3.3).
@@ -179,9 +184,15 @@ final class StudioSession {
         onLeave?()
     }
 
-    /// Forgets a run the shell has shown.
-    func clearRun(_ id: StudioRun.ID) {
-        runs.clear(id)
+    // MARK: Runs
+
+    func note(_ run: StudioRun) {
+        runs.note(run)
+    }
+
+    /// Nothing runs in this comic any more, or the app cannot tell.
+    func clearRuns(of comic: UUID) {
+        runs.clear(comic: comic)
     }
 
     // MARK: The account
@@ -195,6 +206,7 @@ final class StudioSession {
         picker.cancel()
         shareSheet.cancel()
         runs = StudioRuns()
+        StudioRunFollower.shared.forget()
         place = nil
         await media.forgetAll()
         await WKWebsiteDataStore.default().removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(),
@@ -260,6 +272,7 @@ final class StudioSession {
             return leave == nil ? .unavailable : .success
         case .runState(let run):
             runs.note(run)
+            StudioRunFollower.shared.hear(run)
             return .success
         }
     }
