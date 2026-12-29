@@ -213,7 +213,7 @@ export const StyleTab: React.FC<{ studio: StudioController; doc: ComicDoc }> = (
         <h3 id="style-draw-title" className={SECTION_TITLE}>
           {style.options.length ? 'Draw more looks from your story' : 'See your own story in new looks'}
         </h3>
-        <p className={cn('m-0 mt-1 text-[13px] leading-snug', MUTED)}>{STYLE_DIRECTIONS} small pictures of one moment from your comic, each in a look made for it. Keep one and every page is matched to it.</p>
+        <p className={cn('m-0 mt-1 text-[13px] leading-snug', MUTED)}>{STYLE_DIRECTIONS} small pictures of one moment from your comic, each in a look made for it. Keep one and every page is matched to it.{style.options.some((o) => o.render.asset?.path) ? ' The looks you have stay.' : ''}</p>
       </div>
       <div className="flex min-w-0 flex-wrap items-center gap-3">
         {!exploring && (

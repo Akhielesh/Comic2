@@ -1562,6 +1562,8 @@ export type ActionOutcome =
   | {
       status: 'blocked';
       message: string;
+      /** The same for the person, where `message` is written for the Director: what a tap shows. */
+      say?: string;
       code?: StudioErrorCode;
       /** change_image_model: the server's fresh redraw quote when the confirmed one drifted (nothing was changed). */
       requote?: { usd: number | null; quotedUsd: number; lines: { label: string; count: number; usd: number | null }[] };
@@ -1766,7 +1768,7 @@ export async function planCreditShort(ctx: StudioContext, opts: RunActionOptions
   const words = shortCreditText(budget, step, costOf(ctx), undefined, { young: youngCreatorFor(ctx, ctx.session.doc) });
   deliver(ctx, opts, words.text, [shortCreditCard(budget, step)]);
   logger.info('comic_credit_short', { projectId: ctx.projectId, action: 'plan_pages', payer: budget.payer, fits: 0 });
-  return { status: 'blocked', message: words.outcome, code: 'BILLING_DENIED' };
+  return { status: 'blocked', message: words.outcome, say: words.text, code: 'BILLING_DENIED' };
 }
 
 /**
@@ -2202,7 +2204,7 @@ const validateSpendAction = (doc: ComicDoc, action: GatedSpend): string | null =
       }
       return null;
     case 'render_style_options':
-      // A second batch would replace options that are still being paid for.
+      // One batch at a time: a second would mix with looks that are still being paid for.
       if (doc.style.options.some((o) => isBusy(o.render))) return 'Style options are still drawing — pick one when they land, then ask for more if none fits.';
       return null;
     case 'render_cover':
@@ -2385,17 +2387,22 @@ export async function offerDirectorDraftBook(ctx: StudioContext, assertActive: (
  * that is down). Null: there is nothing to offer (a handmade book draws page 1 first, a plan of work carries its own
  * approval, or something is drawn already and its length did not change: `grown`).
  */
-async function quotePlan(ctx: StudioContext, opts: RunActionOptions, assertActive?: () => void, grown = false): Promise<{ cards: Card[]; steps: NextStep[]; gate?: Gate } | null> {
+async function quotePlan(
+  ctx: StudioContext,
+  opts: RunActionOptions,
+  assertActive?: () => void,
+  grown = false,
+  /** repricePlan: the open card this one replaces, and whether that one priced the cover. */
+  instead?: { gateId: string; includeCover: boolean }
+): Promise<{ cards: Card[]; steps: NextStep[]; gate?: Gate } | null> {
   const prices = await priceBookFor(ctx);
   assertActive?.();
   const doc = ctx.session.doc;
-  if (doc.handmade || doc.planStatus !== 'draft' || !doc.pages.length || isPlanLive(doc.workPlan)) return null;
+  if (doc.handmade || !doc.pages.length || isPlanLive(doc.workPlan)) return null;
+  if (instead ? doc.gate?.id !== instead.gateId || doc.gate.status !== 'open' : doc.planStatus !== 'draft') return null;
   // A comic that got more pages (or fewer) is quoted for the ones still to draw; its drawn pages are not part of it.
-  const partly = doc.pages.some((p) => hasArt(p) || isBusy(p.render));
-  if (partly && !grown) return null;
-  const undrawn = partly ? doc.pages.filter((p) => !hasArt(p) && !isBusy(p.render) && p.panels.length).map((p) => p.id) : [];
-  const fit = partly ? planCheckGate(doc, undrawn) : null;
-  const rest = undrawn.filter((id) => !fit?.heldBack.some((h) => h.pageId === id));
+  const { partly, fit, ids: rest } = planDraws(doc);
+  if (partly && !grown && !instead) return null;
   if (partly && !rest.length) return null;
   // Another question is already waiting for its answer (looks, a cover, a translation): it is never pushed aside.
   if (doc.gate?.status === 'open' && doc.gate.action.type !== 'render_pages') return null;
@@ -2404,7 +2411,7 @@ async function quotePlan(ctx: StudioContext, opts: RunActionOptions, assertActiv
   const held = fit ? heldBackNotice(doc, fit, spendIsByok(ctx.keys), prices) : null;
   const decision = decideSpend(
     ctx,
-    partly ? { type: 'render_pages', pageIds: rest } : { type: 'render_pages', includeCover: true },
+    { type: 'render_pages', ...(partly ? { pageIds: rest } : {}), ...((instead ? instead.includeCover : !partly) ? { includeCover: true } : {}) },
     { ...opts, confirmed: false, budgetApproved: false, quoteBook: true, collectCard: (c) => cards.push(c), collectNextSteps: (s) => steps.push(...s) },
     prices
   );
@@ -2418,6 +2425,68 @@ async function quotePlan(ctx: StudioContext, opts: RunActionOptions, assertActiv
     return { cards: cards.map((c) => (c.type === 'breakdown' ? withPlanCounts({ ...c, view: 'plan' as const }, ctx.session.doc) : c)), steps: [...steps, ...free], gate: outcome.gate };
   }
   return outcome?.status === 'blocked' ? { cards, steps } : null;
+}
+
+/** The pages a plan card prices: every page still to draw, without the ones whose words do not fit yet. */
+const planDraws = (doc: ComicDoc): { partly: boolean; fit: PlanGateResult | null; ids: string[] } => {
+  const partly = doc.pages.some((p) => hasArt(p) || isBusy(p.render));
+  if (!partly) return { partly, fit: null, ids: drawTargets(doc, { type: 'render_pages' }).map((p) => p.id) };
+  const undrawn = doc.pages.filter((p) => !hasArt(p) && !isBusy(p.render) && p.panels.length).map((p) => p.id);
+  const fit = planCheckGate(doc, undrawn);
+  return { partly, fit, ids: undrawn.filter((id) => !fit.heldBack.some((h) => h.pageId === id)) };
+};
+
+/**
+ * The open plan card, priced again after the book under it gained or lost pages without a new plan (a page split, joined,
+ * added or deleted, another format): its price and its Approve are for the pages of `before`. A quote only, on a new card
+ * that takes the old one's place. Null: no whole-plan card is open, or it already has the right pages.
+ */
+export async function repricePlan(ctx: StudioContext, before: ComicDoc, opts: RunActionOptions): Promise<{ cards: Card[]; steps: NextStep[]; gate: Gate; replaced: string; note: string } | null> {
+  const doc = ctx.session.doc;
+  const gate = doc.gate;
+  const was = new Set(before.pages.map((p) => p.id));
+  if (was.size === doc.pages.length && doc.pages.every((p) => was.has(p.id))) return null;
+  if (gate?.status !== 'open' || gate.action.type !== 'render_pages' || gate.action.force || !gate.action.pageIds?.length) return null;
+  if (gate.reason !== 'plan_review' && gate.reason !== 'first_render' && gate.reason !== 'budget') return null;
+  const priced = new Set(gate.action.pageIds);
+  // The card of the plan, not of one page somebody asked for.
+  const drawnThen = planDraws(before).ids;
+  const whole = doc.conversation.some((m) => m.cards?.some((c) => c.type === 'breakdown' && c.gateId === gate.id && c.view === 'plan')) || (drawnThen.length > 0 && drawnThen.every((id) => priced.has(id)));
+  if (!whole) return null;
+  const now = planDraws(doc).ids;
+  if (now.length === priced.size && now.every((id) => priced.has(id))) return null;
+  const offer = await quotePlan(ctx, opts, undefined, true, { gateId: gate.id, includeCover: gate.action.includeCover === true });
+  return offer?.gate ? { ...offer, gate: offer.gate, replaced: gate.id, note: planCardNote(offer.gate) } : null;
+}
+
+/** The words of a plan card priced again in a message of its own. */
+const repricedText = (pages: string): string => `Your comic has ${pages} now, so here is its new card to approve.`;
+
+/**
+ * repricePlan for a change made outside the Director's own tools (a page added, split or deleted by hand, an Undo). The
+ * new card takes the old one's place in the newest message, else it comes in one of its own. Never throws, spends nothing.
+ */
+export async function refreshPlanCard(ctx: StudioContext, before: ComicDoc, opts: Pick<RunActionOptions, 'runAt'> = {}): Promise<void> {
+  try {
+    const offer = await repricePlan(ctx, before, { confirmed: false, origin: 'job', ...(ctx.caps ? { caps: ctx.caps } : {}) });
+    if (!offer) return;
+    const doc = ctx.session.doc;
+    const pages = plural(doc.pages.length, 'page');
+    const msg = governMsg(ctx, assistantMessage(repricedText(pages), offer.cards, offer.steps));
+    const last = doc.conversation[doc.conversation.length - 1];
+    const old = last?.cards?.some((c) => c.type === 'gate' && c.gateId === offer.replaced) ? last : undefined;
+    if (!old) {
+      commitAs(ctx, [{ op: 'message', msg: stampRunAt(opts, msg) }], 'job');
+      return;
+    }
+    // The pages held back from the old price are named again beside the new one.
+    const heldNote = (c: Card) => c.type === 'notice' && !!c.fixes?.some((f) => f.action?.type === 'render_pages');
+    const kept = old.cards!.filter((c) => !((c.type === 'gate' || c.type === 'breakdown') && c.gateId === offer.replaced) && !heldNote(c));
+    const ours = old.text === repricedText(plural(before.pages.length, 'page'));
+    commitAs(ctx, [{ op: 'message_patch', id: old.id, patch: { ...(ours ? { text: msg.text } : {}), cards: [...kept, ...msg.cards!], ...(msg.nextSteps ? { nextSteps: msg.nextSteps, suggestions: msg.suggestions } : {}) } }], 'job');
+  } catch (err) {
+    logger.warn('comic_plan_reprice_failed', { projectId: ctx.projectId, message: (err as Error)?.message });
+  }
 }
 
 /**
@@ -2691,6 +2760,7 @@ const preflightBlocked = (ctx: StudioContext, opts: RunActionOptions, action: Ga
   return finished({
     status: 'blocked',
     code: 'PROVIDER_ERROR',
+    say: text,
     message: `Not started: ${spec.nickname} is down on every route this account can use (${lowerLead(reason)}). Nothing was drawn and nothing was charged; the outage card offers: ${options}. Do not say the drawing is under way.`
   });
 };
@@ -2801,7 +2871,7 @@ const notEnoughCredit = (
   const words = shortCreditText(budget, step, costOf(ctx), fits ?? undefined, { young: youngCreatorFor(ctx, doc) });
   deliver(ctx, opts, words.text, [card]);
   logger.info('comic_credit_short', { projectId: ctx.projectId, action: action.type, payer: budget.payer, fits: fits?.pages ?? 0 });
-  return finished({ status: 'blocked', message: words.outcome, code: 'BILLING_DENIED' });
+  return finished({ status: 'blocked', message: words.outcome, say: words.text, code: 'BILLING_DENIED' });
 };
 
 /**
@@ -3619,22 +3689,28 @@ class RenderRun {
       await this.post("I couldn't come up with style directions this time — pick a preset in Style instead.", [noticeCard('warn', 'No usable style directions came back.')]);
       return;
     }
-    // Another batch committed while we were proposing: never clear options being paid for.
+    // Another batch committed while we were proposing: one batch draws at a time.
     if (this.session.doc.style.options.some((o) => isBusy(o.render))) {
       await this.post('Another set of style options is already drawing — pick from those, then ask for more if none fits.', [noticeCard('info', 'Style options are already drawing.')]);
       return;
     }
     const at = Date.now();
-    // Per-option retry: every requested direction matches an existing not-ready option, so
-    // redraw those in place instead of clearing the whole board (and any paid, ready options).
+    // Per-option retry: every requested direction matches an existing not-ready option, so redraw those in place.
     const existing = this.session.doc.style.options;
     const matched = directions.map((d) => existing.find((o) => o.name === d.name && o.spec === d.spec && o.render.status !== 'ready'));
     const isRetry = matched.every((m): m is NonNullable<typeof m> => !!m) && new Set(matched.map((m) => m!.id)).size === matched.length;
     const options = isRetry
       ? matched.map((m, i) => ({ id: m!.id, name: directions[i].name, spec: directions[i].spec }))
       : directions.map((d) => ({ id: newId('so'), ...d }));
+    // New looks go after the ones that have a picture: those were paid for and stay to compare. Only boards that never
+    // drew make room.
+    const drawn = existing.filter((o) => !!o.render.asset?.path || !!o.render.history?.length);
+    const room: DocOp[] =
+      isRetry || drawn.length === existing.length
+        ? []
+        : [{ op: 'style_options_clear' }, ...drawn.map((o): DocOp => ({ op: 'style_option', id: o.id, patch: { name: o.name, spec: o.spec, render: o.render } }))];
     this.commit([
-      ...(isRetry ? [] : [{ op: 'style_options_clear' } as DocOp]),
+      ...room,
       ...options.map((o): DocOp => ({ op: 'style_option', id: o.id, patch: { name: o.name, spec: o.spec, render: { status: 'none', history: [], updatedAt: at } } }))
     ]);
     const jobs = options.map(
@@ -7316,13 +7392,16 @@ export function sanitizePatchOps(doc: ComicDoc, ops: unknown, sanitizeCtx?: Sani
       if (typeof v !== 'string' || !SAFE_ID.test(v)) throw badRequest(`Invalid ${what} id.`);
       return v;
     };
+    // Pages and panels as this batch has them by now: a split makes its new page first, then fills it. One the batch has
+    // already taken out is still known, so an op left over for it changes nothing instead of failing the save.
     const page = (pageId: unknown) => {
-      const p = findPage(doc, id(pageId, 'page'));
+      const p = findPage(working, id(pageId, 'page')) ?? findPage(doc, pageId as string);
       if (!p) throw badRequest('That page is no longer in the plan.');
       return p;
     };
     const panelOf = (p: Page, panelId: unknown) => {
-      const panel = p.panels.find((x) => x.id === id(panelId, 'panel'));
+      const wanted = id(panelId, 'panel');
+      const panel = p.panels.find((x) => x.id === wanted) ?? findPage(doc, p.id)?.panels.find((x) => x.id === wanted);
       if (!panel) throw badRequest('That panel is no longer on the page.');
       return panel;
     };
@@ -7546,7 +7625,8 @@ export function sanitizePatchOps(doc: ComicDoc, ops: unknown, sanitizeCtx?: Sani
         out.push(clean);
         // A line this batch creates (Undo of a delete) exists for the feature ops after it: its translations and
         // edition balloons come back in the same batch instead of failing it with "That line no longer exists."
-        if (!existing) working = applyOp(working, clean);
+        const stored = findPage(doc, p.id)?.panels.find((x) => x.id === panel.id)?.lines.some((l) => l.id === lineId);
+        if (!stored) working = applyOp(working, clean);
         break;
       }
       case 'line_move': {
@@ -7660,7 +7740,7 @@ export function sanitizePatchOps(doc: ComicDoc, ops: unknown, sanitizeCtx?: Sani
         else if (leadInBatch && (((clean.op === 'ref_add' || clean.op === 'ref_remove') && clean.owner.kind === 'style') || (clean.op === 'ref_transfer' && clean.to.kind === 'style'))) working = applyOp(working, clean);
         // Ship 2: later ops of the batch see the panels, overlays and scenes it has built (an undo re-adds a panel, then
         // its balloons, translations and clipped overlays; a scene is created, then a page's continuity names it).
-        else if (PRO_PAGE_PATCH_OP_SET.has(clean.op)) working = applyOp(working, clean);
+        else if (PRO_PAGE_PATCH_OP_SET.has(clean.op) || PAGE_SET_OPS.has(clean.op)) working = applyOp(working, clean);
       }
     }
   }
@@ -7671,6 +7751,8 @@ export function sanitizePatchOps(doc: ComicDoc, ops: unknown, sanitizeCtx?: Sani
 
 /** The Ship 2 client ops (pro plan §5.3): applied to the batch's working doc as they are sanitized. */
 const PRO_PAGE_PATCH_OP_SET: ReadonlySet<string> = new Set<string>(PRO_PAGE_PATCH_OPS);
+/** The ops that make, take out or bring back a page: later ops of the batch write on the pages it leaves. */
+const PAGE_SET_OPS: ReadonlySet<string> = new Set<string>(['page_insert', 'page_duplicate', 'page_delete', 'page_restore'] satisfies DocOp['op'][]);
 
 /** Patches validated without a request context (tools, tests): default caps, the doc's own rating. */
 const defaultSanitizeCtx = (doc: ComicDoc): SanitizeCtx => ({

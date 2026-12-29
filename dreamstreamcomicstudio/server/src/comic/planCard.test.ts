@@ -2,14 +2,18 @@
 // One approval (docs/features/comic-studio-v4.md § One approval): a finished plan comes back on one card with its price
 // and one Approve. The first half is the money proof: whatever the confirm setting, nothing is drawn from a plan until
 // somebody approves it.
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ComicDoc, Gate, Settings as ComicSettings } from '../../../shared/comic/doc.js';
 import { readStageFacts } from '../../../shared/comic/stage.js';
+import { planPlaced } from '../../../shared/comic/structure/edit.js';
+import { inverseOps } from '../../../shared/comic/undo.js';
 import { summarizeComicWork } from '../../../shared/comic/workspaceActivity.js';
 import { runDirectorDraft } from './directorDraft.js';
-import { planPages, runAction } from './jobs.js';
+import { planPages, refreshPlanCard, runAction } from './jobs.js';
 import { fakeImages, newSession, plannedDoc, scriptedLlm, testContext, type TestContext } from './orchestrator.fakes.js';
-import { buildDirectorTools, createDirectorTurn, type DirectorTurn } from './tools.js';
+import { buildDirectorTools, buildTurnToolset, createDirectorTurn, type DirectorTurn } from './tools.js';
+import { toolGroups } from './tools/index.js';
+import { editStructureTool } from './tools/structure.js';
 import type { LlmRequest } from './types.js';
 
 const rawPage = (n: number, panels = 3) => ({
@@ -210,5 +214,108 @@ describe('the comic list still reads every planning stage (summary version 1, st
     expect(waiting).toMatchObject({ v: 1, attention: 'approval', working: false, stage: { v: 1, stage: 'plan' } });
     expect(drawn).toMatchObject({ v: 1, attention: null, working: true, stage: { v: 1 } });
     expect(readStageFacts(waiting.stage)).toEqual(waiting.stage);
+  });
+});
+
+describe('the plan card follows the pages under it', () => {
+  beforeEach(() => vi.stubEnv('COMIC_BOOK_LENGTH', 'all'));
+  afterEach(() => vi.unstubAllEnvs());
+  /** A planned comic whose card is open. */
+  const offered = async (panels: number, pages = 3) => {
+    const doc = story({ confirm: 'never' });
+    doc.format = { ...doc.format, pageCount: pages };
+    const { ctx, images } = start(doc, { llm: scriptedLlm({ writer: [() => { const json = { title: 'Spice Run', pages: Array.from({ length: pages }, (_, i) => rawPage(i + 1, panels)), newCast: [] }; return { json, text: JSON.stringify(json) }; }] }) });
+    await runAction(ctx, { type: 'plan_pages' }, { confirmed: true });
+    await ctx.settled();
+    return { ctx, images, was: ctx.session.doc.gate! };
+  };
+  const pinned = (gate: Gate | null | undefined) => (gate?.action as { pageIds?: string[] }).pageIds;
+  const pageIds = (ctx: TestContext) => ctx.session.doc.pages.map((p) => p.id);
+  const gateCards = (ctx: TestContext) => ctx.session.doc.conversation.flatMap((m) => m.cards ?? []).filter((c) => c.type === 'gate');
+  /** The card in the turn's reply, its price and its Approve are all for the pages the comic has now. */
+  const isForEveryPage = async (ctx: TestContext, images: ReturnType<typeof fakeImages>, was: Gate) => {
+    const gate = ctx.session.doc.gate!;
+    expect(gate.id).not.toBe(was.id);
+    expect(gate).toMatchObject({ status: 'open', reason: 'plan_review', action: { type: 'render_pages', includeCover: true } });
+    expect(pinned(gate)).toEqual(pageIds(ctx));
+    expect(gate.estimateUsd).toBeGreaterThan(was.estimateUsd);
+    expect(images.calls).toHaveLength(0);
+    // The old card's Approve draws nothing.
+    await expect(runAction(ctx, { type: 'approve_gate', gateId: was.id }, { confirmed: true })).rejects.toMatchObject({ status: 409 });
+    await runAction(ctx, { type: 'approve_gate', gateId: gate.id }, { confirmed: true });
+    await ctx.settled();
+    expect(ctx.session.doc.pages.every((p) => p.render.status === 'ready')).toBe(true);
+    expect(ctx.session.doc.cover.render.status).toBe('ready');
+  };
+
+  it('another format that makes more pages is priced for all of them, in the same reply', async () => {
+    const { ctx, images, was } = await offered(6, 4);
+    const state = createDirectorTurn({ userText: 'make it a webtoon', attachments: [] });
+    const reply = await buildTurnToolset(ctx, state, toolGroups()).tools.find((t) => t.spec.function.name === 'reshape_book')!.execute({ kind: 'webtoon' });
+    expect(ctx.session.doc.pages.length).toBeGreaterThan(4);
+    expect(reply).toContain('priced again');
+    expect(state).toMatchObject({ gated: true, outcome: 'gated' });
+    expect(state.cards.filter((c) => c.type === 'gate')).toEqual([expect.objectContaining({ gateId: ctx.session.doc.gate!.id })]);
+    await isForEveryPage(ctx, images, was);
+  });
+
+  it('a page split by the Director is priced with the rest', async () => {
+    const { ctx, images, was } = await offered(4);
+    const state = createDirectorTurn({ userText: 'split page 2 at panel 3', attachments: [] });
+    expect(await editStructureTool(ctx, state).execute({ edits: [{ do: 'split_page', page: 2, panel: 3 }] })).toContain('The plan card is in your reply');
+    expect(ctx.session.doc.pages).toHaveLength(4);
+    expect(state.cards.map((c) => c.type)).toEqual(expect.arrayContaining(['structure_change', 'gate']));
+    await isForEveryPage(ctx, images, was);
+  });
+
+  it('a change inside a page keeps the card that is up', async () => {
+    const { ctx, was } = await offered(4);
+    const [a, b] = ctx.session.doc.pages[1].panels.map((p) => p.id);
+    await editStructureTool(ctx, createDirectorTurn({ userText: 'swap panels 1 and 2 on page 2', attachments: [] })).execute({ edits: [{ do: 'swap_panels', page: 2, panels: [1, 2] }] });
+    expect(ctx.session.doc.pages[1].panels.slice(0, 2).map((p) => p.id)).toEqual([b, a]);
+    expect(ctx.session.doc.gate).toEqual(was);
+  });
+
+  it('pages split and put back by hand change the card where it is; once the chat went on it comes again below', async () => {
+    const { ctx, images, was } = await offered(4);
+    const split = async () => {
+      const before = ctx.session.doc;
+      const plan = planPlaced(before, [{ do: 'split_page', pageId: before.pages[1].id, panelId: before.pages[1].panels[2].id }], { composed: false, now: 1, newId: (p) => `${p}_${before.rev}` });
+      if (plan.ok === false) throw new Error(plan.reason);
+      await runAction(ctx, { type: 'patch', ops: plan.ops }, { confirmed: false, origin: 'user' });
+      await refreshPlanCard(ctx, before);
+      return inverseOps(before, plan.ops);
+    };
+    const messages = ctx.session.doc.conversation.length;
+    const undo = await split();
+    expect(ctx.session.doc.conversation).toHaveLength(messages);
+    expect(pinned(ctx.session.doc.gate)).toEqual(pageIds(ctx));
+    expect(gateCards(ctx)).toEqual([expect.objectContaining({ gateId: ctx.session.doc.gate!.id })]);
+    expect(ctx.session.doc.conversation.at(-1)!.cards!.filter((c) => c.type === 'breakdown')).toHaveLength(1);
+
+    const before = ctx.session.doc;
+    await runAction(ctx, { type: 'patch', ops: undo }, { confirmed: false, origin: 'user' });
+    await refreshPlanCard(ctx, before);
+    expect(ctx.session.doc.pages).toHaveLength(3);
+    expect(ctx.session.doc.gate!.estimateUsd).toBeCloseTo(was.estimateUsd, 4);
+    expect(pinned(ctx.session.doc.gate)).toEqual(pageIds(ctx));
+
+    ctx.session.commit([{ op: 'message', msg: { id: 'm_later', role: 'user', text: 'nice', at: 5 } }]);
+    await split();
+    const last = ctx.session.doc.conversation.at(-1)!;
+    expect(last).toMatchObject({ role: 'assistant', text: 'Your comic has 4 pages now, so here is its new card to approve.' });
+    expect(gateCards(ctx)[0]).toMatchObject({ closed: { status: 'replaced' } });
+    await isForEveryPage(ctx, images, was);
+  });
+
+  it('one page somebody asked for stays that page', async () => {
+    const { ctx } = await offered(4);
+    await runAction(ctx, { type: 'render_pages', pageIds: [ctx.session.doc.pages[0].id] }, { confirmed: false, forceGate: 'plan_review' });
+    const asked = ctx.session.doc.gate!;
+    expect(pinned(asked)).toHaveLength(1);
+    const before = ctx.session.doc;
+    ctx.session.commit([{ op: 'page_delete', id: before.pages[2].id, deletedAt: 1 }]);
+    await refreshPlanCard(ctx, before);
+    expect(ctx.session.doc.gate).toEqual(asked);
   });
 });

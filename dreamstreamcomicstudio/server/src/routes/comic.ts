@@ -92,7 +92,7 @@ import { settledCardsOn } from '../../../shared/comic/settle.js';
 import { actionMovesOn } from '../../../shared/comic/questions.js';
 import { askedNow, closeAsked } from '../comic/actions/questions.js';
 import { canFastPath, dialogueFastIntent, parseIntent, routeIntent } from '../comic/intents.js';
-import { ASPECT_RATIOS, budgetOf, directAskWaits, neverAskOffFor, offerDirectorDraftBook, pendingUsdOf, planPagesQuoteText, planPagesUsd, runAction, spendIsByok, startAction, suggestNextSteps, textRatesWithin } from '../comic/jobs.js';
+import { ASPECT_RATIOS, budgetOf, directAskWaits, neverAskOffFor, offerDirectorDraftBook, pendingUsdOf, planPagesQuoteText, planPagesUsd, refreshPlanCard, runAction, spendIsByok, startAction, suggestNextSteps, textRatesWithin } from '../comic/jobs.js';
 import { PLAN_WRITER_PASSES } from '../comic/writer.js';
 import { resolveTextRoute } from '../comic/textModels.js';
 import { studioKeysFromRequest } from '../comic/keys.js';
@@ -164,11 +164,12 @@ const FOCUS_SURFACES: ReadonlyArray<NonNullable<StudioFocus['surface']>> = ['boa
 export const STREAM_ACTION_TYPES: ReadonlySet<string> = new Set([...SPEND_ACTION_TYPES, ...NON_SPEND_ACTION_TYPES]);
 /**
  * One-tap actions whose refusal the closing `done` reports (`refused`): a pick on a card, adopting a picture (STY-4), a
- * quick fix on a panel (fix_panel: the balance check, a missing key, a page that can't be fixed) and the Table read's
- * Approve and "Do these lines again" (TR-1: no voice key, the kill switch, a story not settled, not enough credit), so
- * the tap's own line (the sheet, the flags strip) says why instead of waiting on a recording that never starts.
+ * quick fix on a panel (fix_panel: the balance check, a missing key, a page that can't be fixed), drawing pages (the same
+ * checks: a change made for that drawing is put back) and the Table read's Approve and "Do these lines again" (TR-1: no
+ * voice key, the kill switch, a story not settled, not enough credit), so the tap's own line (the sheet, the flags strip)
+ * says why instead of waiting on a recording that never starts.
  */
-const REFUSAL_REPORTED: ReadonlySet<string> = new Set(['library_use', 'pick_option', 'fix_panel', 'table_read', 'table_read_redo']);
+const REFUSAL_REPORTED: ReadonlySet<string> = new Set(['library_use', 'pick_option', 'fix_panel', 'render_pages', 'table_read', 'table_read_redo']);
 
 // ── User-facing copy ─────────────────────────────────────────────────────────
 
@@ -1853,6 +1854,7 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
     if (sessionSignal.aborted) turnAbort.abort();
     else sessionSignal.addEventListener('abort', onSessionAbort, { once: true });
 
+    const startDoc = session.doc;
     const startSpend = session.doc.spend.totalUsd;
     const startEntries = new Set(session.doc.spend.entries.map((e) => e.id));
     // The closing allowance notice says when this request started (Msg.runAt): it lands after the reply and never moves
@@ -1968,7 +1970,7 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
               const outcome = started.outcome;
               if (outcome.status !== 'blocked') closeAsked(session, asked);
               if (REFUSAL_REPORTED.has(runnable.type) && outcome.status === 'blocked') {
-                refused = { message: outcome.message, ...(outcome.code ? { code: outcome.code } : {}) };
+                refused = { message: outcome.say ?? outcome.message, ...(outcome.code ? { code: outcome.code } : {}) };
               }
               // Its own action has started (or settled): now this request tries the waits it held back (`triesAfter`).
               // An approval that re-gated or was refused is open again, so a wait keeps waiting behind it.
@@ -1998,6 +2000,8 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
           send({ type: 'error', message: error?.userMessage || 'Something went wrong. Please try again.', code: error?.code ?? 'INTERNAL' });
         }
       }
+      // Pages added, split, joined or taken away while the plan's price card is open: the card is priced again (free).
+      await refreshPlanCard(turnCtx, startDoc, { runAt: requestAt });
       // Keep the stream open until every render this request started has settled.
       await turnCtx.settled();
       commitAllowanceNotices(req, session, requestAt);

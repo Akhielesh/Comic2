@@ -3,6 +3,7 @@
 import React from 'react';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { splitHeldBack } from '../../../../shared/comic/pagePlanCheck';
 import { emptyRender, type Card, type ComicDoc, type Gate, type Msg } from '../../../../shared/comic/doc';
 import { makeFakeStudio, makeSampleDoc, resetUsageStatus, showDollarPrices, showUsagePrices } from '../testing/fixtures';
 import { COMPOSE_EVENT } from '../composerBus';
@@ -53,10 +54,26 @@ describe('the plan card', () => {
     expect(studio.act).not.toHaveBeenCalled();
   });
 
+  const LEFT_OUT = gate({ action: { type: 'render_pages', includeCover: true, pageIds: ['pg_1', 'pg_3'] } });
+
   it('marks a page left out because its words do not fit, and says it is not in the price', () => {
-    show(planned(gate({ action: { type: 'render_pages', includeCover: true, pageIds: ['pg_1', 'pg_3'] } })));
+    const doc = planned(LEFT_OUT);
+    const words = 'We have to cross the whole market before the bell, past every stall and every guard who knows my face. ';
+    doc.pages = doc.pages.map((p) => (p.id === 'pg_2' ? { ...p, panels: p.panels.map((x) => ({ ...x, lines: [1, 2, 3, 4].map((i) => ({ id: `${x.id}_l${i}`, kind: 'speech' as const, text: words.repeat(3) })) })) } : p));
+    expect(splitHeldBack(doc, ['pg_2']).heldBack).toHaveLength(1);
+    show(doc);
     expect(screen.getByText('Too much text')).toBeInTheDocument();
     expect(screen.getByText(/1 page left out until the words fit/)).toBeInTheDocument();
+    expect(screen.queryByText('Not in this price')).toBeNull();
+  });
+
+  it('a page that came after the price says so, and never that its words do not fit', () => {
+    show(planned(LEFT_OUT));
+    expect(screen.getByText('Not in this price')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Page 2, .* Not in this price\.$/ })).toBeInTheDocument();
+    expect(screen.getByText(/1 page not in this price\. You can draw it after\./)).toBeInTheDocument();
+    expect(screen.queryByText('Too much text')).toBeNull();
+    expect(document.body.textContent).not.toMatch(/until the words fit/);
   });
 
   it('never shows a dollar to somebody on an included plan', () => {

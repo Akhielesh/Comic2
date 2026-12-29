@@ -3,12 +3,13 @@
 //   done     the pages before and after, and one Undo: the turn's own receipt item, so the card and the receipt never
 //            disagree about whether it can still be undone.
 //   staged   a page it touches is drawn. Nothing changed yet. Approve plans the edits again on the comic as it is now,
-//            makes them, then draws those pages again at the price on the button; a refused drawing puts the pages back.
+//            makes them, then draws those pages again at the price on the button; a refused drawing puts the pages back,
+//            one with no answer (a dropped connection) leaves them and says it may still be running.
 //            Not now sets it aside, free.
 //
 // Ink only: the Approve button spends.
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Redo2, Undo2 } from 'lucide-react';
 import { receiptItemState, receiptUndoLabel } from '../../../../../shared/comic/receipt';
 import { aspectValue } from '../../../../../shared/comic/composition/family';
@@ -18,7 +19,7 @@ import { cn } from '../../../../../lib/utils';
 import { MUTED, WRAP_TEXT } from '../../../../chat/studioDesign';
 import type { CardProps } from '../../../extensions';
 import { CardShell, GhostButton, PrimaryButton } from '../../ui';
-import { changeThenDraw, DRAW_WORDS, useEdits } from './edits';
+import { changeThenDraw, drawAnswered, useEdits } from './edits';
 import { PageStage, STAGE_ART_WIDTH, STAGE_PAGES } from './PageStage';
 
 const Notes: React.FC<{ notes?: readonly string[] }> = ({ notes }) =>
@@ -76,6 +77,8 @@ const Staged: React.FC<Props> = ({ card, studio }) => {
   const doc = studio.doc!;
   const [busy, setBusy] = useState<'approve' | 'not_now' | null>(null);
   const [note, setNote] = useState('');
+  // Approved, and no answer came back: the pictures those pages had. The card keeps its words until a new one lands.
+  const [waits, setWaits] = useState<Record<string, string | undefined> | null>(null);
   const { plan, usd, price, spoken } = useEdits(studio, doc, stampsHold(doc, card.stamps) ? card.edits : undefined);
   const answer = async (how: 'approved' | 'not_now') => {
     await studio.act({ type: 'note_quiet', key: structureNoteKey(card.id), hash: how, how: 'snooze' });
@@ -85,15 +88,23 @@ const Staged: React.FC<Props> = ({ card, studio }) => {
     setBusy('approve');
     setNote('');
     try {
+      const had = Object.fromEntries(plan.draw.map((id) => [id, doc.pages.find((p) => p.id === id)?.render.asset?.path]));
       const out = await changeThenDraw(studio, doc, plan.ops, plan.draw, usd, card.words);
-      setNote(DRAW_WORDS[out]);
-      if (out === 'done' || out === 'gated') await answer('approved');
+      setNote(out.words);
+      if (out.end === 'unknown') setWaits(had);
+      else if (drawAnswered(out.end)) await answer('approved');
     } catch {
       setNote('That didn’t go through. Try again in a moment.');
     } finally {
       setBusy(null);
     }
   };
+  const landed = !!waits && doc.pages.some((p) => p.id in waits && !!p.render.asset?.path && p.render.asset.path !== waits[p.id]);
+  useEffect(() => {
+    if (landed) void answer('approved');
+    // Once, when the picture lands.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [landed]);
   const notNow = async () => {
     if (busy) return;
     setBusy('not_now');
@@ -105,7 +116,7 @@ const Staged: React.FC<Props> = ({ card, studio }) => {
       setBusy(null);
     }
   };
-  if (!plan || plan.ok === false) {
+  if (waits || !plan || plan.ok === false) {
     return (
       <p role="status" className={cn('m-0 text-[12.5px] leading-snug', MUTED, WRAP_TEXT)}>
         {note || (plan && plan.ok === false ? plan.reason : 'These pages have changed since. Ask again and I’ll show it on the new ones.')}

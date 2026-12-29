@@ -219,8 +219,35 @@ describe('LayoutPicker: a drawn page', () => {
     const calls = patches(studio);
     expect(calls).toHaveLength(2);
     expect(calls[1][0]).toMatchObject({ op: 'page_composition', pageId: 'pg_2', restore: { layout: doc.pages[1].layout } });
-    expect((studio.patch as ReturnType<typeof vi.fn>).mock.calls[1][1]).toEqual({ undo: false });
+    expect((studio.patch as ReturnType<typeof vi.fn>).mock.calls[1][1]).toMatchObject({ undo: false });
     expect(screen.getByRole('status').textContent).toBe("Page 2 wasn't redrawn, so its layout is back as it was.");
+  });
+
+  it('a redraw with no answer keeps the new layout and says it may still be drawing', async () => {
+    for (const out of [{ lost: true }, { aborted: true }, { unanswered: true, error: "Couldn't reach the studio server." }]) {
+      const doc = drawn(bookOf(), 'pg_2');
+      const studio = studioFor(doc, DEFAULT_CAPS, vi.fn(async () => ({ ok: false, gated: false, retryable: true, ...out }) as never));
+      const { unmount } = render(<LayoutPicker studio={studio} pageId="pg_2" byok />);
+      fireEvent.click(radios().find((r) => r.getAttribute('aria-checked') !== 'true')!);
+      await act(async () => {
+        fireEvent.click(within(screen.getByTestId('layout-redraw')).getByRole('button'));
+      });
+      expect(patches(studio)).toHaveLength(1);
+      expect(screen.getByRole('status').textContent).toBe('The connection dropped. Page 2 may still be drawing. It shows here when it lands.');
+      unmount();
+    }
+  });
+
+  it('a redraw the server turns down says why, and that the old layout is back', async () => {
+    const doc = drawn(bookOf(), 'pg_2');
+    const studio = studioFor(doc, DEFAULT_CAPS, vi.fn(async () => ({ ok: false, gated: false, refused: true, code: 'BILLING_DENIED', error: 'Not enough credit.' }) as never));
+    render(<LayoutPicker studio={studio} pageId="pg_2" byok />);
+    fireEvent.click(radios().find((r) => r.getAttribute('aria-checked') !== 'true')!);
+    await act(async () => {
+      fireEvent.click(within(screen.getByTestId('layout-redraw')).getByRole('button'));
+    });
+    expect(patches(studio)).toHaveLength(2);
+    expect(screen.getByRole('status').textContent).toBe("Not enough left for this drawing. The chat says how to go on. Page 2 wasn't redrawn, so its layout is back as it was.");
   });
 
   it('a layout that fails to save never spends: no redraw, and the note says so', async () => {
@@ -367,12 +394,23 @@ describe('LayoutPicker: a drawn page made editable (LAY-2 re-crop)', () => {
       fireEvent.click(within(screen.getByTestId('layout-redraw-fit')).getByRole('button'));
     });
     const [ops, back] = patches(studio);
-    expect((studio.patch as ReturnType<typeof vi.fn>).mock.calls[1][1]).toEqual({ undo: false });
+    expect((studio.patch as ReturnType<typeof vi.fn>).mock.calls[1][1]).toMatchObject({ undo: false });
     const page = applyOps(applyOps(doc, ops), back).pages[1];
     expect(page.artMode).toBe('panels');
     expect(page.layout).toBe(doc.pages[1].layout);
     expect(page.panels.map((p) => p.frame)).toEqual(doc.pages[1].panels.map((p) => p.frame));
     expect(screen.getByRole('status').textContent).toBe("Page 2 wasn't redrawn, so its layout is back as it was.");
+  });
+
+  it('without cells, a redraw with no answer keeps the page as it was laid out and says it may still be drawing', async () => {
+    const { doc } = misfitNoCells();
+    const studio = studioFor(doc, COMPOSED, vi.fn(async () => ({ ok: false, gated: false, lost: true, retryable: true }) as never));
+    render(<LayoutPicker studio={studio} pageId="pg_2" byok />);
+    await act(async () => {
+      fireEvent.click(within(screen.getByTestId('layout-redraw-fit')).getByRole('button'));
+    });
+    expect(patches(studio)).toHaveLength(1);
+    expect(screen.getByRole('status').textContent).toBe('The connection dropped. Page 2 may still be drawing. It shows here when it lands.');
   });
 
   it('a save that fails spends nothing', async () => {

@@ -18,7 +18,7 @@ import { MUTED, WRAP_TEXT } from '../../../../chat/studioDesign';
 import type { CardProps } from '../../../extensions';
 import type { StudioController } from '../../../types';
 import { CardShell, GhostButton, PrimaryButton } from '../../ui';
-import { changeThenDraw, DRAW_WORDS, useEdits } from './edits';
+import { changeThenDraw, drawAnswered, useEdits } from './edits';
 import { PageStage, STAGE_ART_WIDTH } from './PageStage';
 
 type Done = 'applied' | 'asked' | 'set_aside';
@@ -55,8 +55,8 @@ const Idea: React.FC<{ idea: IdeaRow; studio: StudioController; doc: ComicDoc }>
       if (!plan || plan.ok === false) return;
       const undo = inverseOps(doc, plan.ops);
       const out = await changeThenDraw(studio, doc, plan.ops, plan.draw, usd, idea.title);
-      setNote(DRAW_WORDS[out]);
-      if (out !== 'done' && out !== 'gated') return;
+      setNote(out.words);
+      if (!drawAnswered(out.end)) return;
       setDone('applied');
       if (!plan.draw.length) setBack(undo);
     });

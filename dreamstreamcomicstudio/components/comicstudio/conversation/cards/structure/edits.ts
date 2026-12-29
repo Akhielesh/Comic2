@@ -6,12 +6,13 @@ import type { ComicDoc } from '../../../../../shared/comic/doc';
 import { newId } from '../../../../../shared/comic/doc';
 import { applyOps, type DocOp } from '../../../../../shared/comic/ops';
 import { inverseOps } from '../../../../../shared/comic/undo';
+import { youngCreatorOf } from '../../../../../shared/comic/capabilities';
 import { composedLayoutsOn } from '../../../../../shared/comic/composition/family';
 import { cellsOn } from '../../../../../shared/comic/composition/cells';
 import { layoutAudienceOf } from '../../../../../shared/comic/composition/audience';
 import { planPlaced, type PlacedEdit, type StructureOptions, type StructureResult } from '../../../../../shared/comic/structure/edit';
 import type { StudioController } from '../../../types';
-import { actOutcomeOf } from '../../../actOutcome';
+import { actOutcomeOf, mayBeDrawing, unsureWhy, whyNotDrawn } from '../../../actOutcome';
 import { useStudioPrices } from '../../../usage/useStudioPrices';
 import { pageDrawUsd, studioByok } from '../../../board/boardModel';
 import { useCostFormat } from '../../cost';
@@ -26,30 +27,42 @@ export const structureOptionsFor = (doc: ComicDoc, caps: StudioController['caps'
   newId
 });
 
-/** Make a change, then draw its pages again at the quoted price; a drawing that is refused puts the pages back. */
-export async function changeThenDraw(studio: StudioController, doc: ComicDoc, ops: DocOp[], draw: readonly string[], usd: number, label: string): Promise<'done' | 'gated' | 'unsaved' | 'refused'> {
+/** How a change and its drawing ended. 'unknown': no answer came, so the drawing may be running and the change stays. */
+export type DrawEnd = 'done' | 'gated' | 'unsaved' | 'refused' | 'unknown';
+
+/** What to say when a change and its drawing ended ('done' needs no words: the pages show it). */
+export const DRAW_WORDS: Record<DrawEnd, string> = {
+  done: '',
+  gated: 'The pages are changed. The drawing waits for your Approve in the chat.',
+  unsaved: 'That didn’t save, so nothing changed and nothing was drawn. Try again.',
+  refused: 'The drawing didn’t start, so the pages are back as they were.',
+  unknown: 'The drawing may still be running. It shows here when it lands.'
+};
+
+/** The change is made and its drawing is approved: the card asks for nothing more. */
+export const drawAnswered = (end: DrawEnd): boolean => end === 'done' || end === 'gated' || end === 'unknown';
+
+/**
+ * Make a change, then draw its pages again at the quoted price. The pages go back only when the server said no to the
+ * drawing: with no answer it may be running, and its picture belongs to the changed pages.
+ */
+export async function changeThenDraw(studio: StudioController, doc: ComicDoc, ops: DocOp[], draw: readonly string[], usd: number, label: string): Promise<{ end: DrawEnd; words: string }> {
+  const ended = (end: DrawEnd, words = DRAW_WORDS[end]) => ({ end, words });
   const back = inverseOps(doc, ops);
   let saved = true;
   await studio.patch(ops, { label, onFailed: () => (saved = false) });
   // It draws only what saved: a lost save never pays for the old pages.
-  if (!saved) return 'unsaved';
-  if (!draw.length) return 'done';
+  if (!saved) return ended('unsaved');
+  if (!draw.length) return ended('done');
   const out = actOutcomeOf(await studio.act({ type: 'render_pages', pageIds: [...draw], force: true, quotedUsd: usd }));
-  if (out?.gated) return 'gated';
-  if (out && !out.ok) {
-    await studio.patch(back, { undo: false });
-    return 'refused';
-  }
-  return 'done';
+  if (!out || out.gated || out.ok) return ended(out?.gated ? 'gated' : 'done');
+  if (mayBeDrawing(out)) return ended('unknown', `${unsureWhy(out)} ${DRAW_WORDS.unknown}`);
+  let putBack = true;
+  await studio.patch(back, { undo: false, onFailed: () => (putBack = false) });
+  const why = whyNotDrawn(out, youngCreatorOf(studio.caps));
+  if (!putBack) return ended('refused', `${why || 'The drawing didn’t start.'} The pages kept the change. Undo puts them back.`);
+  return ended('refused', why ? `${why} The pages are back as they were.` : undefined);
 }
-
-/** What to say when a change and its drawing ended ('done' needs no words: the pages show it). */
-export const DRAW_WORDS: Record<'done' | 'gated' | 'unsaved' | 'refused', string> = {
-  done: '',
-  gated: 'The pages are changed. The drawing waits for your Approve in the chat.',
-  unsaved: 'That didn’t save, so nothing changed and nothing was drawn. Try again.',
-  refused: 'The drawing didn’t start, so the pages are back as they were.'
-};
 
 export interface EditsNow {
   /** The edits on the comic as it is now; null when they no longer apply. */

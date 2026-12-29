@@ -21,7 +21,7 @@ import { cn } from '../../../../../lib/utils';
 import { FOCUS_RING, MUTED, RADIUS_CONTROL, TRANSITION, WRAP_TEXT } from '../../../../chat/studioDesign';
 import type { CardProps } from '../../../extensions';
 import { CardShell, GhostButton, PrimaryButton } from '../../ui';
-import { changeThenDraw, DRAW_WORDS, structureOptionsFor, useEdits } from './edits';
+import { changeThenDraw, drawAnswered, structureOptionsFor, useEdits } from './edits';
 import { PageStage, STAGE_ART_WIDTH } from './PageStage';
 
 type Props = Pick<CardProps<VariationsData>, 'card' | 'studio'>;
@@ -89,8 +89,8 @@ const Versions: React.FC<Props & { doc: ComicDoc }> = ({ card, studio, doc }) =>
     setNote('');
     try {
       const out = await changeThenDraw(studio, doc, now.plan.ops, now.plan.draw, now.usd, `Page ${page.n} layout`);
-      setNote(DRAW_WORDS[out]);
-      if (out === 'done' || out === 'gated') setPicked(null);
+      setNote(out.words);
+      if (drawAnswered(out.end)) setPicked(null);
     } catch {
       setNote('That didn’t go through. Try again in a moment.');
     } finally {

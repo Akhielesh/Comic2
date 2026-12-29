@@ -18,6 +18,7 @@ vi.mock('./studioApi', async (importOriginal) => {
 
 import { StudioApiError } from './studioApi';
 import { LOST_ACTION_COPY, actOutcomeOf, useStudio } from './useStudio';
+import { mayBeDrawing } from './actOutcome';
 import { stopsSequence } from './conversation/cards/useAction';
 import type { StudioActOutcome, StudioController } from './types';
 
@@ -387,6 +388,24 @@ describe('useStudio — act() resolves its outcome (P2-STUDIO-CORE)', () => {
     });
     await act(async () => lastStream().reject(new StudioApiError('billing', 'Out of credit.', { status: 402 })));
     expect(actOutcomeOf(await p)).toMatchObject({ ok: false, error: 'Out of credit.' });
+  });
+
+  it('no answer at all says so (it may be running); a refusal does not', async () => {
+    const { result } = await setup();
+    const ends = async (err: StudioApiError) => {
+      let p!: Promise<unknown>;
+      act(() => {
+        p = result.current.act({ type: 'render_cover' });
+      });
+      await act(async () => lastStream().reject(err));
+      return actOutcomeOf(await p)!;
+    };
+    const none = await ends(new StudioApiError('network', "Couldn't reach the studio server.", { retryable: true }));
+    expect(none).toMatchObject({ ok: false, unanswered: true });
+    expect(mayBeDrawing(none)).toBe(true);
+    const no = await ends(new StudioApiError('billing', 'Out of credit.', { status: 402 }));
+    expect(no).not.toHaveProperty('unanswered');
+    expect(mayBeDrawing(no)).toBe(false);
   });
 
   it('a duplicate click resolves skipped (no second stream); local edits resolve ok', async () => {

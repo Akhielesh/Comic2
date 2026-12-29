@@ -80,7 +80,8 @@ const MERGE = structureStory(structureGalleryDoc([4, 3]), [{ do: 'merge_panels',
 const SPLASH = structureStory(structureGalleryDoc([3, 4]), [{ do: 'make_splash', page: 2, panel: 1, rest: 'new_page' }], 'gl_splash');
 const DRAWN = structureStory(withArt(structureGalleryDoc([3, 4]), 'pg_1'), [{ do: 'swap_panels', page: 1, a: 1, b: 3 }], 'gl_drawn');
 
-const versionsOf = (doc: ComicDoc, id: string): VariationsData => ({
+/** Three ways to lay out page 1, as the Director's card offers them. */
+export const versionsOf = (doc: ComicDoc, id: string): VariationsData => ({
   type: 'variations',
   id,
   pageId: 'pg_1',

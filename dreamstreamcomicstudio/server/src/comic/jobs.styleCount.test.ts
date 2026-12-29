@@ -155,3 +155,41 @@ describe('gate copy', () => {
     expect((await gateOf({ type: 'render_style_options', presetIds: ['woodcut'] })).title).toBe('Draw 1 look of your comic?');
   });
 });
+
+describe('more looks beside the ones already drawn', () => {
+  const picture = (path: string) => ({ path, source: 'generated' as const, at: 1 });
+  const withBoards = (): ComicDoc => {
+    const doc = freshDoc();
+    doc.style.options = [
+      { id: 'so_1', name: 'Noir ink', spec: 'Heavy blacks.', render: { status: 'ready', history: [picture('older.webp')], asset: picture('noir.webp') } },
+      { id: 'so_2', name: 'Riso', spec: 'Two inks.', render: { status: 'failed', history: [], error: 'x' } },
+      { id: 'so_3', name: 'Watercolor', spec: 'Soft washes.', render: { status: 'ready', history: [], asset: picture('wash.webp') } }
+    ];
+    return doc;
+  };
+
+  it('every look with a picture stays, versions included, and the new ones come after; one that never drew makes room', async () => {
+    vi.mocked(proposeStyleDirections).mockImplementation(async ({ count }) => ({ options: looks(count), model: 'w' }));
+    const session = newSession(withBoards());
+    const [noir, , wash] = session.doc.style.options;
+    const ctx = testContext(session);
+    await runAction(ctx, { type: 'render_style_options' }, { confirmed: true });
+    const options = session.doc.style.options;
+    expect(options.map((o) => o.name)).toEqual(['Noir ink', 'Watercolor', 'Look 1', 'Look 2', 'Look 3']);
+    expect(options[0]).toEqual(noir);
+    expect(options[1]).toEqual(wash);
+    expect(options.every((o) => o.render.status === 'ready')).toBe(true);
+    // Only the new ones are drawn.
+    expect(ctx.imagesFake.calls).toHaveLength(3);
+
+    await runAction(ctx, { type: 'render_style_options', presetIds: ['woodcut'] }, { confirmed: true });
+    expect(session.doc.style.options.map((o) => o.name)).toEqual(['Noir ink', 'Watercolor', 'Look 1', 'Look 2', 'Look 3', 'Woodcut / linocut']);
+    expect(ctx.imagesFake.calls).toHaveLength(4);
+  });
+
+  it('a retry of one that failed draws it again where it is', async () => {
+    const session = newSession(withBoards());
+    await runAction(testContext(session), { type: 'render_style_options', directions: [{ name: 'Riso', spec: 'Two inks.' }] }, { confirmed: true });
+    expect(session.doc.style.options.map((o) => [o.id, o.render.status])).toEqual([['so_1', 'ready'], ['so_2', 'ready'], ['so_3', 'ready']]);
+  });
+});
