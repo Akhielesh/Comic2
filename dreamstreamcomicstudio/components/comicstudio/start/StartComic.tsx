@@ -370,7 +370,7 @@ export const StartComic: React.FC<StartComicProps> = ({ idea, onIdea, name, onNa
               </Button>
             </div>
           )}
-          <div className="flex min-w-0 items-center gap-2">
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
             <Button type="submit" size="lg" loading={pending} disabled={!pending && !canMake} aria-describedby={`${id}-help`} className={cn(phone && 'flex-1')}>
               {pending ? 'Getting your book ready…' : 'Make my comic'}
               {!pending && <ArrowRight aria-hidden />}
