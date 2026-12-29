@@ -11,7 +11,7 @@
 // Numbers in an edit are the book as it is now, before any of the edits (they are read into ids first), so "swap 1 and 2,
 // then delete page 4" means what the person sees.
 
-import type { Balloon, Box, ComicDoc, CompositionParams, LayoutBeat, Line, Page, PageComposition, Panel, PanelSize, ShotType } from '../doc.js';
+import type { Balloon, BalloonGeometryOverride, Box, ComicDoc, CompositionParams, LayoutBeat, Line, Page, PageComposition, Panel, PanelSize, ShotType } from '../doc.js';
 import { artModeOf, newId as makeId, resolveCharacter } from '../doc.js';
 import { DOC_LIMITS } from '../limits.js';
 import { applyOp, type DocOp } from '../ops.js';
@@ -689,6 +689,12 @@ const askedLayout = (w: Work, page: Page, e: Extract<PlacedEdit, { do: 'set_layo
   return { ...solved, composition };
 };
 
+/** The box around all of these. */
+const around = (boxes: readonly Box[]): Box => {
+  const x = Math.min(...boxes.map((b) => b.x));
+  const y = Math.min(...boxes.map((b) => b.y));
+  return { x, y, w: Math.max(...boxes.map((b) => b.x + b.w)) - x, h: Math.max(...boxes.map((b) => b.y + b.h)) - y };
+};
 const overlap = (a: Box, b: Box): number => {
   const w = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x);
   const h = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y);
@@ -710,9 +716,7 @@ const nearestLayout = (w: Work, was: Page | undefined, before: ComicDoc, page: P
   for (const p of page.panels) {
     const boxes = origin(w, p.id).map((id) => old[was.panels.findIndex((x) => x.id === id)]);
     if (!boxes.length || boxes.some((b) => !b)) return null;
-    const x = Math.min(...boxes.map((b) => b.x));
-    const y = Math.min(...boxes.map((b) => b.y));
-    homes.push({ x, y, w: Math.max(...boxes.map((b) => b.x + b.w)) - x, h: Math.max(...boxes.map((b) => b.y + b.h)) - y });
+    homes.push(around(boxes));
   }
   const score = (boxes: readonly Box[]): number => boxes.reduce((sum, b, i) => sum + overlap(b, homes[i]), 0);
   const all = candidatesFor(w.doc, page.panels.length, { kids: opts.kids, cells: !!opts.composed && !!opts.cells, ...(opts.kids ? {} : { variety: 'bold' as const }) })
@@ -768,33 +772,68 @@ const layPagesOut = (w: Work, before: ComicDoc, opts: StructureOptions): void =>
 const r4 = (n: number): number => Math.round(n * 10000) / 10000;
 const clamp = (n: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, n));
 
-/** Every balloon the person placed goes with its panel: the same spot in the panel's new place. */
+type BalloonPlace = Pick<BalloonGeometryOverride, 'x' | 'y' | 'w' | 'tailX' | 'tailY'>;
+
+/** Where a balloon goes when its panel's place changes: only what it had set (a translation may set part of it). `wide`:
+ *  its width when it has none of its own. */
+const placeIn = (b: BalloonPlace, from: Box, to: Box, wide = 0): BalloonPlace => {
+  const x = (v: number) => r4(to.x + ((v - from.x) / from.w) * to.w);
+  const y = (v: number) => r4(to.y + ((v - from.y) / from.h) * to.h);
+  const next: BalloonPlace = {};
+  if (typeof b.w === 'number') next.w = r4(clamp(b.w, 0.04, Math.max(0.08, to.w)));
+  if (typeof b.x === 'number') next.x = r4(clamp(x(b.x), 0, Math.max(0, 1 - (next.w ?? wide))));
+  if (typeof b.y === 'number') next.y = r4(clamp(y(b.y), 0, 0.98));
+  if (typeof b.tailX === 'number') next.tailX = r4(clamp(x(b.tailX), 0, 1));
+  if (typeof b.tailY === 'number') next.tailY = r4(clamp(y(b.tailY), 0, 1));
+  return next;
+};
+const movesIt = (b: BalloonPlace, next: BalloonPlace): boolean => (Object.keys(next) as (keyof BalloonPlace)[]).some((k) => next[k] !== b[k]);
+
+/**
+ * Every balloon the person placed goes with its panel, in the original language and in every translation: the same spot
+ * in the panel's new place. Panels that became one picture are read as the one box they filled together, so their
+ * balloons keep their places beside each other.
+ */
 const followBalloons = (w: Work, before: ComicDoc): void => {
-  const wasIn = new Map<string, Box>();
+  const editions = Object.values(before.i18n?.editions ?? {});
+  const placed = new Set([...before.pages.flatMap((p) => p.balloons.map((b) => b.lineId)), ...editions.flatMap((e) => Object.keys(e.balloons ?? {}))]);
+  const oldBox = new Map<string, { pageId: string; box: Box }>();
+  /** A line's id now → the panel it was in. */
+  const wasIn = new Map<string, string>();
   for (const page of before.pages) {
-    if (!page.balloons.length) continue;
+    if (!page.panels.some((panel) => panel.lines.some((l) => placed.has(l.id)))) continue;
     const boxes = panelBoxesFor(before, page);
-    page.panels.forEach((panel, i) => panel.lines.forEach((l) => boxes[i] && wasIn.set(w.renamed.get(l.id) ?? l.id, boxes[i])));
+    page.panels.forEach((panel, i) => {
+      if (!(boxes[i]?.w > 0) || !(boxes[i].h > 0)) return;
+      oldBox.set(panel.id, { pageId: page.id, box: boxes[i] });
+      for (const l of panel.lines) if (placed.has(l.id)) wasIn.set(w.renamed.get(l.id) ?? l.id, panel.id);
+    });
   }
   if (!wasIn.size) return;
   for (const id of w.touched) {
     const page = w.doc.pages.find((p) => p.id === id);
-    if (!page?.balloons.length) continue;
+    if (!page) continue;
     const boxes = drawnLayoutBoxes(w.doc, page);
-    const nowIn = new Map(page.panels.flatMap((panel, i) => panel.lines.map((l): [string, Box | undefined] => [l.id, boxes[i]])));
+    const moves = new Map<string, { from: Box; to: Box }>();
+    page.panels.forEach((panel, i) => {
+      const lines = panel.lines.filter((l) => wasIn.has(l.id));
+      if (!boxes[i] || !lines.length) return;
+      const parts = [...new Set([...origin(w, panel.id), ...lines.map((l) => wasIn.get(l.id)!)])].flatMap((x) => oldBox.get(x) ?? []);
+      const together = new Set(parts.map((p) => p.pageId)).size === 1 ? around(parts.map((p) => p.box)) : null;
+      for (const l of lines) moves.set(l.id, { from: together ?? oldBox.get(wasIn.get(l.id)!)!.box, to: boxes[i] });
+    });
     const balloons = page.balloons.map((b): Balloon => {
-      const from = wasIn.get(b.lineId);
-      const to = nowIn.get(b.lineId);
-      if (!from || !to || !(from.w > 0) || !(from.h > 0)) return b;
-      const x = (v: number) => r4(to.x + ((v - from.x) / from.w) * to.w);
-      const y = (v: number) => r4(to.y + ((v - from.y) / from.h) * to.h);
-      const bw = r4(clamp(b.w, 0.04, Math.max(0.08, to.w)));
-      const next: Balloon = { ...b, w: bw, x: r4(clamp(x(b.x), 0, Math.max(0, 1 - bw))), y: r4(clamp(y(b.y), 0, 0.98)) };
-      if (typeof b.tailX === 'number') next.tailX = r4(clamp(x(b.tailX), 0, 1));
-      if (typeof b.tailY === 'number') next.tailY = r4(clamp(y(b.tailY), 0, 1));
-      return next;
+      const m = moves.get(b.lineId);
+      return m ? { ...b, ...placeIn(b, m.from, m.to) } : b;
     });
     if (JSON.stringify(balloons) !== JSON.stringify(page.balloons)) run(w, [{ op: 'balloons', pageId: id, balloons }]);
+    for (const [lang, edition] of Object.entries(w.doc.i18n?.editions ?? {})) {
+      for (const [lineId, m] of moves) {
+        const own = edition.balloons?.[lineId];
+        const patch = own && placeIn(own, m.from, m.to, balloons.find((b) => b.lineId === lineId)?.w);
+        if (own && patch && movesIt(own, patch)) run(w, [{ op: 'edition_balloon', lang, lineId, patch }]);
+      }
+    }
   }
 };
 
