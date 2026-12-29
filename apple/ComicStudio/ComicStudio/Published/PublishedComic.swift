@@ -516,6 +516,12 @@ struct PublishedBook: Sendable {
         own?.webOnly == true || languages.contains { pages(in: $0).contains(where: \.needsWebRenderer) }
     }
 
+    /// How many pages of the person's own comic are drawn, of the ones it is to have; nil for a published one. A withheld
+    /// page was drawn as well, though the server counts only the pages it can show.
+    var progress: (drawn: Int, planned: Int)? {
+        own.map { ($0.drawnPages + doc.pages.filter { $0.render?.withheld == "safety" }.count, $0.pageCount) }
+    }
+
     /// The same book as another link to its comic opens it: at that link's page and in its edition. Nil when the link is
     /// not to this comic, or may not show it.
     func opened(by link: PublishedComicLink) -> PublishedBook? {

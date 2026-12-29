@@ -282,12 +282,12 @@ struct ReaderEndCard: View {
 }
 
 extension PublishedBook {
-    private var isWhole: Bool { own.map { $0.drawnPages >= $0.pageCount } ?? true }
+    private var isWhole: Bool { progress.map { $0.drawn >= $0.planned } ?? true }
 
     /// What the leaf after the last page says. The person's own comic can be read before all of it is drawn.
     var endWords: String {
-        guard !isWhole, let own else { return "The End" }
-        return "\(own.drawnPages) of \(own.pageCount) pages \(own.drawnPages == 1 ? "is" : "are") drawn"
+        guard !isWhole, let progress else { return "The End" }
+        return "\(progress.drawn) of \(progress.planned) pages \(progress.drawn == 1 ? "is" : "are") drawn"
     }
 
     /// Its name in the reader's bar.

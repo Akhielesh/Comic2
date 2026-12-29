@@ -30,7 +30,7 @@ final class OwnComicTests: XCTestCase {
     }
 
     /// A comic with pages 1, 2 and 5 of six, a Hindi draft, and a cast that has read the English words.
-    private func answer(version: String = "0011223344556677", round: Int = 1, webOnly: Bool = false,
+    private func answer(version: String = "0011223344556677", round: Int = 1, webOnly: Bool = false, planned: Int = 6,
                         without missing: [String] = [],
                         _ edit: (inout [String: Any]) -> Void = { _ in }) throws -> OwnComicManifest {
         var doc: [String: Any] = [
@@ -51,10 +51,12 @@ final class OwnComicTests: XCTestCase {
             }
         }
         for file in missing { urls[name(file)] = nil }
+        // As the server counts them: a withheld page has no picture to show.
+        let drawn = (doc["pages"] as? [[String: Any]] ?? []).filter { ($0["render"] as? [String: Any])?["asset"] != nil }
         let object: [String: Any] = [
             "v": 1, "version": version, "urls": urls, "linksLastSec": 150, "doc": doc,
             "comic": ["id": "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee", "title": "Paper Boat", "description": "A boat of paper.",
-                      "aspect": "2:3", "pageCount": 6, "drawnPages": 3, "languages": ["en", "hi"], "defaultLang": "en",
+                      "aspect": "2:3", "pageCount": planned, "drawnPages": drawn.count, "languages": ["en", "hi"], "defaultLang": "en",
                       "webOnly": webOnly] as [String: Any]
         ]
         return try XCTUnwrap(OwnComicManifest(answer: JSONSerialization.data(withJSONObject: object)))
@@ -68,7 +70,7 @@ final class OwnComicTests: XCTestCase {
 
     func testAPartlyDrawnComicOpensWithoutAnyWebAddress() throws {
         let book = try PublishedBook(own: answer())
-        XCTAssertEqual([book.own?.drawnPages, book.own?.pageCount], [3, 6])
+        XCTAssertEqual([book.progress?.drawn, book.progress?.planned], [3, 6])
         XCTAssertNil(book.webURL(page: 1, language: "en"))
         XCTAssertNil(book.creator)
         XCTAssertFalse(book.isUnlisted)
@@ -104,7 +106,7 @@ final class OwnComicTests: XCTestCase {
     }
 
     func testAWithheldPageAndAWithheldCoverKeepTheirPlace() throws {
-        let book = try PublishedBook(own: answer { doc in
+        let book = try PublishedBook(own: answer(planned: 3) { doc in
             var cover = doc["cover"] as? [String: Any] ?? [:]
             cover["render"] = self.withheld
             doc["cover"] = cover
@@ -118,6 +120,8 @@ final class OwnComicTests: XCTestCase {
         XCTAssertEqual(pages.map { $0.imageURL == nil }, [true, false, true, false])
         XCTAssertTrue(pages[0].transcript.contains("Paper Boat"), "The cover loses only its picture.")
         XCTAssertFalse(book.needsWebReader)
+        XCTAssertEqual(book.own?.drawnPages, 2)
+        XCTAssertEqual([book.progress?.drawn, book.progress?.planned], [3, 3], "It was drawn, so the comic is whole.")
     }
 
     func testALinkThatDidNotComeLosesNoPage() throws {
