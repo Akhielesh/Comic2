@@ -1,6 +1,6 @@
-// The words that make a turn about page layouts (LAY-1; docs/features/page-compositions.md § In chat): the layout tool
-// group's `when` (with PANEL_FIX_HINT_RE) and its GROUP_HINTS entry read this one list, so set_page_layout,
-// shuffle_layout and arrange_book are offered only on such a turn. Every other turn's toolset stays as it was. Pure.
+// The words that make a turn about page layouts (LAY-1; docs/features/page-compositions.md § In chat). Every book with
+// pages carries set_page_layout and try_variations whatever the words are; on these words the layout group also brings
+// shuffle_layout and arrange_book, and keeps its seats first (GROUP_HINTS reads the same list). Pure.
 
 /** A feel a page can be laid out for ("more dramatic", "calmer"): the words after "page 3 … more" or "page 3 … feel". */
 const FEEL = '(?:dramatic|calm|calmer|exciting|quiet|quieter|intense|tense|tenser|dynamic|epic|punchy|open|spacious|busy|cinematic|big|bigger)';
@@ -32,7 +32,24 @@ const LAYOUT_PHRASES: readonly string[] = [
   `pages? ?\\d+\\b[^.?!\\n]{0,40}?\\b(?:(?:more|less) ${FEEL}|feel (?:(?:more|less) )?${FEEL})`
 ];
 
-export const LAYOUT_HINT_RE = new RegExp(`\\b(?:${LAYOUT_PHRASES.map((p) => `(?:${p})`).join('|')})\\b`, 'i');
+/**
+ * How people say it without a layout word: "add a splash", "they all look the same", "the pages are boring", "more
+ * action", "make it a webtoon", "vertical scroll". These seat the layout tools; they never make a question to the person a
+ * layout question (isLayoutQuestion reads the list above only: "a webtoon or a comic?" is a fair thing to ask).
+ */
+const PLAIN_PHRASES: readonly string[] = [
+  '(?:add|insert|put in|want|need|make (?:it|this|that|page \\d+|panel \\d+)|turn (?:it|this|that|page \\d+|panel \\d+) into|do) (?:in )?(?:a |an |one |another )?(?:big |full |huge )?splash(?! (?:of|in|on|sound|word|sticker|effect))',
+  '(?:all |they |pages? |panels? )(?:all )?(?:look|feel|are|seem)s? (?:all )?(?:exactly |kind of |too |so |pretty much )?(?:the same|alike|samey|identical|repetitive|similar|boring|flat|plain|dull)',
+  '(?:boring|samey|flat|dull|repetitive) (?:pages?|panels?|layouts?)',
+  '(?:more|bigger|less) (?:action|drama|energy|punch|impact)',
+  '(?:more|different|another|other|two|three|four|[2-4]) (?:versions?|options?|takes?|ways) (?:of|for|to (?:lay out|show|do)) (?:the |this |that |my )?(?:pages?|layouts?|panels?)',
+  'webtoon',
+  'vertical[- ]scroll\\w*',
+  'scroll(?:s|ing)? (?:down|vertically)'
+];
+
+export const LAYOUT_HINT_RE = new RegExp(`\\b(?:${[...LAYOUT_PHRASES, ...PLAIN_PHRASES].map((p) => `(?:${p})`).join('|')})\\b`, 'i');
+const LAYOUT_WORD_RE = new RegExp(`\\b(?:${LAYOUT_PHRASES.map((p) => `(?:${p})`).join('|')})\\b`, 'i');
 
 /** A turn about page layouts (the words above). */
 export const isLayoutTurn = (text: string | undefined): boolean => !!text && LAYOUT_HINT_RE.test(text);
@@ -44,7 +61,7 @@ const LAYOUT_SUBJECT_RE = /\b(?:layouts?|laid out|pages?|panels?|spreads?)\b/i;
  * A question about page layouts (ask_user's refusal, replies.ts layoutAskRefusal): the turn words above, about pages,
  * panels or a layout. "How should Mara lay out the garden?" is a story question.
  */
-export const isLayoutQuestion = (text: string | undefined): boolean => isLayoutTurn(text) && LAYOUT_SUBJECT_RE.test(text ?? '');
+export const isLayoutQuestion = (text: string | undefined): boolean => !!text && LAYOUT_WORD_RE.test(text) && LAYOUT_SUBJECT_RE.test(text);
 
 /**
  * Words that make a turn about the page design (LAY-5; page-compositions.md § The Originals' designs): "a different page

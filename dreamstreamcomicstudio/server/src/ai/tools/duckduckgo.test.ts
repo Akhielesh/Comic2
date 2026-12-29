@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { parseDdgHtml } from './duckduckgo.js';
+import { parseDdgHtml, toImageResult } from './duckduckgo.js';
 
 // A trimmed but representative DuckDuckGo HTML results fragment.
 const SAMPLE = `
@@ -36,5 +36,28 @@ describe('parseDdgHtml', () => {
 
   it('returns an empty array for non-result HTML', () => {
     expect(parseDdgHtml('<html><body>no results</body></html>')).toEqual([]);
+  });
+});
+
+describe('toImageResult', () => {
+  it('keeps the size, the small copy and the page of a found picture', () => {
+    expect(toImageResult({ image: 'https://cdn.example.com/a.jpg', thumbnail: 'https://tse.example.com/a', title: 'A <b>red</b> fox &amp; cub', url: 'https://www.example.com/fox', width: 1600, height: '1067' })).toEqual({
+      url: 'https://cdn.example.com/a.jpg',
+      thumbnail: 'https://tse.example.com/a',
+      title: 'A red fox & cub',
+      source: 'https://www.example.com/fox',
+      pageUrl: 'https://www.example.com/fox',
+      width: 1600,
+      height: 1067
+    });
+  });
+
+  it('leaves out a size it cannot trust, and drops a row without a picture', () => {
+    const odd = toImageResult({ image: 'https://cdn.example.com/a.jpg', width: 0, height: 400, url: 'javascript:alert(1)' });
+    expect(odd).toMatchObject({ url: 'https://cdn.example.com/a.jpg', source: undefined, pageUrl: undefined });
+    expect(odd).not.toHaveProperty('width');
+    expect(odd).not.toHaveProperty('height');
+    expect(toImageResult({ image: 'data:text/html,x' })).toBeNull();
+    expect(toImageResult(null)).toBeNull();
   });
 });

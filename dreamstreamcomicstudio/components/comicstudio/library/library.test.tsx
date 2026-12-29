@@ -181,7 +181,7 @@ describe('StylePresetsCard', () => {
     fireEvent.click(radios[0]);
     await waitFor(() => expect(studio.act).toHaveBeenCalledWith({ type: 'use_preset', presetId: 'watercolor-storybook' }));
     await waitFor(() => expect(document.querySelector('img[src$="/watercolor-storybook-thumb.webp"]')).toBeInTheDocument());
-    expect(document.querySelector('[data-preset-thumb="cartoon-strip"]')).toBeInTheDocument();
+    expect(document.querySelector('[data-look-art="colours"][data-look="cartoon-strip"]')).toBeInTheDocument();
   });
 
   it('is one tab stop: arrow keys move between styles without picking, Enter picks', async () => {

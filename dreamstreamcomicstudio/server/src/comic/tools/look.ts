@@ -18,7 +18,7 @@
 //                 follow), with a receipt and its Undo.
 //   fix_panel     PAID — the layout group's tool (quoted, waits for Approve), when that group isn't offering it.
 //
-// Free fixes come first (the rule says which): words with set_line / edit_panel_text, balloons with arrange_balloons
+// Free fixes come first (the rule says which): words with dialogue_edit / edit_panel_text, balloons with arrange_balloons
 // (lettering group), a misfit drawing with fit_render (timeline group), the ledger with set_continuity. Paid fixes
 // (fix_panel, edit_page) are quoted and wait for the Approve or the plan.
 
@@ -48,7 +48,7 @@ export const LOOK_LIMIT = 2;
 export const LOOK_EDGE = 768;
 
 export const LOOK_RULE =
-  "LOOK: look_at_pages shows you a drawn page (at most 2 a turn) because the person asked how it looks. Look only at what they named (or the page they have open); never look again on your own. Say what you see in plain words, then fix: free first (set_line / edit_panel_text for words, arrange_balloons for balloons, fit_render for a drawing that doesn't fit its frame, set_continuity for what someone wears or carries), each with its receipt. A fix that redraws (fix_panel for one panel, edit_page for the page) is quoted and waits for their Approve: say its price and stop. Never claim you saw something the picture doesn't show.";
+  "LOOK: look_at_pages shows you a drawn page (at most 2 a turn) because the person asked how it looks. Look only at what they named (or the page they have open); never look again on your own. Say what you see in plain words, then fix: free first (dialogue_edit / edit_panel_text for words, arrange_balloons for balloons, fit_render for a drawing that doesn't fit its frame, set_continuity for what someone wears or carries), each with its receipt. A fix that redraws (fix_panel for one panel, edit_page for the page) is quoted and waits for their Approve: say its price and stop. Never claim you saw something the picture doesn't show.";
 
 // ── What a look costs ────────────────────────────────────────────────────────
 

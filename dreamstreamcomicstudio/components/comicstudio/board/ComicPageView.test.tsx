@@ -49,6 +49,18 @@ describe('ComicPageView', () => {
     expect(container.querySelectorAll('[data-testid="balloon"]').length).toBe(0);
   });
 
+  it('the plan sketch draws a slanted panel slanted, and keeps its words inside it', () => {
+    const doc = makeSampleDoc();
+    const page = doc.pages[1];
+    const [first] = page.panels;
+    const slanted = { ...page, composition: { id: 'shatter-four', v: 1 as const, by: 'person' as const, shapes: { [first.id]: { kind: 'poly' as const, pts: [0.2, 0, 1, 0, 0.8, 1, 0, 1] } } } };
+    render(<ComicPageView doc={doc} page={slanted} />);
+    const outlines = screen.getAllByTestId('sketch-shape');
+    expect(outlines).toHaveLength(1);
+    expect(outlines[0].querySelector('path')).toHaveAttribute('d', 'M20 0L100 0L80 100L0 100Z');
+    expect((outlines[0].nextElementSibling as HTMLElement).style.paddingLeft).toBe('25%');
+  });
+
   it('shows the plan sketch (panel numbers + action) when nothing is drawn', () => {
     const doc = makeSampleDoc();
     render(<ComicPageView doc={doc} page={doc.pages[1]} />);

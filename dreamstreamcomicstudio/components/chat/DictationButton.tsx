@@ -10,11 +10,13 @@ import {
 } from '../../hooks/useDictation';
 import { downloadMb, type WhisperModelSize } from '../../services/dictation/whisperEngine';
 import { DICTATION_ACTION_LABEL } from '../../services/dictation/errors';
+import { dictationChosen } from '../../services/dictation/choice';
 import { Button } from '../ds/Button';
 import { useDismissable } from '../ds/dismissStack';
 import { LiveDot } from '../ds/LiveDot';
 import { cn } from '../../lib/utils';
 import {
+  FOCUS_RING_FLUSH,
   HAIRLINE,
   MENU,
   MUTED,
@@ -41,6 +43,10 @@ import { columnBounds, placeVoiceBox, placeVoiceBoxClearOf, visibleBoundsOf } fr
 // clamped inside what the person can see — never off screen (dictationPlacement.ts). A caller whose mic sits
 // under its text box (Comic Studio) names that box (`stackAboveRef`), and the boxes open above it, so the words
 // and the caret stay in view during a take. The boxes come after the mic in the DOM, so Tab reaches them next.
+//
+// `shape="round"` (Comic Studio's composer): one round button like the ones beside it, with no caret. The first tap ever
+// asks one short question (on this device, or with the browser) and starts listening in the tap that answers it; the
+// settings open from the caller's own menu (controlRef.openSettings).
 //
 // Inside the DreamStream iOS app that takes dictation itself (bridge v2, `app.context.dictation` "native"), the mic
 // asks the app: its settings caret (how it listens, the model's size) is gone, the bar only says it is listening with
@@ -83,15 +89,23 @@ interface DictationButtonProps {
    * caret stretched as tall, on every pointer (talking is how many of them start). 'default' keeps the desktop look.
    */
   size?: 'default' | 'large';
+  /**
+   * 'split' (default): the mic beside its settings caret. 'round': one round button (36 px, 44 on touch; 44 everywhere
+   * when large) that asks how to listen on its first use; the caller opens the settings through `controlRef`.
+   */
+  shape?: 'split' | 'round';
 }
 
 /** What `controlRef` gives the caller. */
 export interface DictationControl {
   /**
    * Start a take, as a tap on the mic does, and move the focus to the mic. Ignored while one runs or while the mic is
-   * disabled (the caller's box cannot take words then); says whether a take started.
+   * disabled (the caller's box cannot take words then); says whether the mic took it from here (a take started, or a
+   * round mic asked its first-use question).
    */
   start: () => boolean;
+  /** Open the settings (how it listens, the model's size) next to the mic. Nothing in the app that takes dictation itself. */
+  openSettings: () => void;
 }
 
 const ENGINE_OPTIONS: { id: DictationEngine; label: string; hint: (mb: number) => string; icon: React.ReactNode; available: () => boolean }[] = [
@@ -119,8 +133,14 @@ const MODEL_OPTIONS: { id: WhisperModelSize; label: string; hint: string }[] = [
   { id: 'small', label: 'Accurate', hint: 'best quality' }
 ];
 
+/** The first-use question's two answers, in one line each. */
+const FIRST_USE: { id: DictationEngine; label: string; hint: (mb: number) => string }[] = [
+  { id: 'webspeech', label: 'With your browser', hint: () => 'Starts now. Your browser may send your voice to its speech service.' },
+  { id: 'whisper', label: 'On this device', hint: (mb) => `Private. Downloads a voice model once, up to about ${mb} MB.` }
+];
+
 /** The widths each box would like; it is narrowed to fit the screen. */
-const BOX_WIDTH = { menu: 256, bar: 336, error: 320 } as const;
+const BOX_WIDTH = { menu: 256, choice: 304, bar: 336, error: 320 } as const;
 
 const formatClock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 
@@ -268,9 +288,13 @@ export const DictationButton: React.FC<DictationButtonProps> = ({
   stackAboveRef,
   onEngineChange,
   controlRef,
-  size = 'default'
+  size = 'default',
+  shape = 'split'
 }) => {
-  const [menuOpen, setMenuOpen] = useState(false);
+  const round = shape === 'round';
+  /** The box a tap opened: the settings, or a round mic's first-use question. */
+  const [menu, setMenu] = useState<'settings' | 'choice' | null>(null);
+  const menuOpen = menu !== null;
   const [heard, setHeard] = useState('');
   const [detailsOpen, setDetailsOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -298,22 +322,29 @@ export const DictationButton: React.FC<DictationButtonProps> = ({
   const busy = status === 'starting' || status === 'recording' || status === 'transcribing';
   const showError = status === 'error' && !!errorInfo;
 
-  usePlacedBox(menuOpen, rootRef, menuRef, BOX_WIDTH.menu, align, stackAboveRef);
+  /** Closed by the person: the focus goes back to what opened it (the caret, or the round mic itself). */
+  const closeMenu = () => {
+    setMenu(null);
+    (caretRef.current ?? micRef.current)?.focus();
+  };
+  const closeMenuRef = useRef(closeMenu);
+  closeMenuRef.current = closeMenu;
+
+  usePlacedBox(menuOpen, rootRef, menuRef, menu === 'choice' ? BOX_WIDTH.choice : BOX_WIDTH.menu, align, stackAboveRef);
   usePlacedBox(busy, rootRef, barRef, BOX_WIDTH.bar, align, stackAboveRef);
   usePlacedBox(showError, rootRef, errorRef, BOX_WIDTH.error, align, stackAboveRef);
 
   useEffect(() => {
     if (!menuOpen) return;
     const onDown = (e: PointerEvent) => {
-      if (!rootRef.current?.contains(e.target as Node)) setMenuOpen(false);
+      if (!rootRef.current?.contains(e.target as Node)) setMenu(null);
     };
     // Esc closes the settings wherever focus is (the caret keeps it after a click), before a sheet underneath.
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape' || e.defaultPrevented) return;
       e.preventDefault();
       e.stopPropagation();
-      setMenuOpen(false);
-      caretRef.current?.focus();
+      closeMenuRef.current();
     };
     window.addEventListener('pointerdown', onDown);
     window.addEventListener('keydown', onKey, true);
@@ -323,12 +354,14 @@ export const DictationButton: React.FC<DictationButtonProps> = ({
     };
   }, [menuOpen]);
 
+  // A round mic has no caret to keep the focus: it goes to the box's first choice, as the menu that opened it had it.
+  useEffect(() => {
+    if (menuOpen && round) menuRef.current?.querySelector<HTMLElement>('button')?.focus({ preventScroll: true });
+  }, [menuOpen, round, menu]);
+
   // The settings are a pop-up of their own: the iOS app's Studio Back closes them first, through the close their Esc
   // runs (focus back on the caret), before the sheet under them (components/ds/dismissStack). No history entry.
-  useDismissable(menuOpen && !appOwns, () => {
-    setMenuOpen(false);
-    caretRef.current?.focus();
-  });
+  useDismissable(menuOpen && !appOwns, closeMenu);
 
   // Esc belongs to the take while it runs: it stops listening and keeps the words (never sends, never discards).
   // A window listener in the capture phase runs before a sheet's own Esc, so the sheet under the composer stays.
@@ -348,7 +381,7 @@ export const DictationButton: React.FC<DictationButtonProps> = ({
 
   // The settings close if the app takes over dictation while they are open (a fresh context from the app).
   useEffect(() => {
-    if (appOwns) setMenuOpen(false);
+    if (appOwns) setMenu(null);
   }, [appOwns]);
 
   useEffect(() => {
@@ -357,13 +390,22 @@ export const DictationButton: React.FC<DictationButtonProps> = ({
   }, [status]);
 
   const startTake = () => {
-    setMenuOpen(false);
+    setMenu(null);
     setHeard(''); // a new take never shows the last take's words (browser dictation goes straight to Listening)
     onStart?.();
     start();
   };
-  const startTakeRef = useRef(startTake);
-  startTakeRef.current = startTake;
+  /** The mic's own tap: a take, or the first time a round mic is used, the one question before it. */
+  const beginTake = () => {
+    if (round && !appOwns && webSpeechSupported() && !dictationChosen()) setMenu('choice');
+    else startTake();
+  };
+  const beginTakeRef = useRef(beginTake);
+  beginTakeRef.current = beginTake;
+  const chooseEngine = (engine: DictationEngine) => {
+    setSettings({ ...settings, engine });
+    onEngineChange?.(engine);
+  };
   const busyRef = useRef(busy);
   busyRef.current = busy;
   const disabledRef = useRef(!!disabled);
@@ -377,12 +419,15 @@ export const DictationButton: React.FC<DictationButtonProps> = ({
     controlRef.current = {
       start: () => {
         if (busyRef.current || disabledRef.current || !(voiceInputSupported() || appOwnsRef.current)) return false;
-        startTakeRef.current();
+        beginTakeRef.current();
         // Keyboard and screen-reader focus lands on the take's own control (it reads "Finish dictation" while
         // listening), never on the page body when the control that asked (the "Tap to talk" sheet, the phone's
         // Director Dock) goes.
         micRef.current?.focus();
         return true;
+      },
+      openSettings: () => {
+        if (!busyRef.current && !appOwnsRef.current) setMenu('settings');
       }
     };
     return () => {
@@ -436,34 +481,47 @@ export const DictationButton: React.FC<DictationButtonProps> = ({
   const tone = errorInfo?.tone ?? 'error';
   // The caret stretches to the mic's height (items-stretch), so a large mic needs nothing more on it.
   const large = size === 'large';
+  const micShape = round
+    ? `rounded-full ${large ? 'h-11 w-11' : 'h-9 w-9 coarse:h-11 coarse:w-11'} ${busy ? '' : 'hover:bg-[var(--ds-hover)]'}`
+    : `p-2.5 ${large ? 'min-h-14 min-w-14' : 'coarse:min-h-11 coarse:min-w-11'}`;
 
   return (
     <div ref={rootRef} data-voice-root className="relative shrink-0">
       {/* Split control: the mic and its settings caret. Each is its own target — ≥ 24 px with a mouse
           (WCAG 2.5.8; the caret was 21 px) and 44 px on touch (the mic was 36, the caret 21–26). */}
-      <div className={`flex items-stretch ${HAIRLINE} ${RADIUS_CONTROL} bg-[var(--ds-surface-soft)] ${TRANSITION} ${busy ? 'ring-1 ring-[var(--ds-ring)]' : ''}`}>
+      <div
+        className={cn(
+          'flex items-stretch',
+          TRANSITION,
+          round ? 'rounded-full' : [HAIRLINE, RADIUS_CONTROL, 'bg-[var(--ds-surface-soft)]'],
+          busy && (round ? 'bg-[var(--ds-accent-soft)]' : 'ring-1 ring-[var(--ds-ring)]')
+        )}
+      >
         <button
           ref={micRef}
           type="button"
           onClick={() => {
             if (appTake) return; // the app's take ends in the app (Discard in the bar drops it here)
             if (busy) stop(); // Done while listening; while preparing this cancels, so the mic never opens later
-            else startTake();
+            else if (menu === 'choice') closeMenu();
+            else beginTake();
           }}
           disabled={disabled && !busy}
           aria-pressed={status === 'recording'}
-          className={`grid place-items-center p-2.5 ${large ? 'min-h-14 min-w-14' : 'coarse:min-h-11 coarse:min-w-11'} ${TRANSITION} disabled:opacity-40 ${busy ? ACCENT_TEXT : `${MUTED} hover:text-[var(--ds-ink)]`}`}
+          aria-expanded={round && menuOpen ? true : undefined}
+          aria-controls={round && menuOpen ? menuId : undefined}
+          className={`grid shrink-0 place-items-center ${micShape} ${TRANSITION} disabled:opacity-40 ${busy ? ACCENT_TEXT : `${MUTED} hover:text-[var(--ds-ink)]`}`}
           title={micTitle}
           aria-label={micLabel}
           data-mic-size={size}
         >
-          <Mic className={large ? 'h-6 w-6' : 'h-4 w-4'} aria-hidden />
+          <Mic className={round ? (large ? 'h-5 w-5' : 'h-[18px] w-[18px]') : large ? 'h-6 w-6' : 'h-4 w-4'} aria-hidden />
         </button>
-        {!appOwns && (
+        {!appOwns && !round && (
         <button
           ref={caretRef}
           type="button"
-          onClick={() => setMenuOpen((v) => !v)}
+          onClick={() => setMenu((v) => (v ? null : 'settings'))}
           disabled={busy}
           aria-expanded={menuOpen}
           aria-controls={menuOpen ? menuId : undefined}
@@ -477,8 +535,30 @@ export const DictationButton: React.FC<DictationButtonProps> = ({
         )}
       </div>
 
+      {/* A round mic's first use: one question, and the answer starts listening in the same tap. */}
+      {menu === 'choice' && !appOwns && (
+        <div ref={menuRef} id={menuId} role="group" aria-label="How should it listen?" className={cn(BOX, MENU, 'p-1.5')} style={{ width: BOX_WIDTH.choice }}>
+          <p className="px-2.5 pb-1 pt-1.5 text-[13px] font-semibold text-[var(--ds-ink)]">How should it listen?</p>
+          {FIRST_USE.map((o) => (
+            <button
+              key={o.id}
+              type="button"
+              onClick={() => {
+                chooseEngine(o.id);
+                startTake();
+                micRef.current?.focus();
+              }}
+              className={cn('block min-h-11 w-full px-2.5 py-2 text-left hover:bg-[var(--ds-hover)]', RADIUS_CONTROL, TRANSITION, FOCUS_RING_FLUSH)}
+            >
+              <span className="block text-[13px] font-medium text-[var(--ds-ink)]">{o.label}</span>
+              <span className={`block text-[12px] leading-snug ${MUTED}`}>{o.hint(downloadMb(settings.model))}</span>
+            </button>
+          ))}
+        </div>
+      )}
+
       {/* Engine / model settings */}
-      {menuOpen && !appOwns && (
+      {menu === 'settings' && !appOwns && (
         <div
           ref={menuRef}
           id={menuId}
@@ -487,8 +567,7 @@ export const DictationButton: React.FC<DictationButtonProps> = ({
           onKeyDown={(e) => {
             if (e.key !== 'Escape') return;
             e.stopPropagation();
-            setMenuOpen(false);
-            caretRef.current?.focus();
+            closeMenu();
           }}
           className={cn(BOX, MENU)}
           style={{ width: BOX_WIDTH.menu }}
@@ -498,10 +577,7 @@ export const DictationButton: React.FC<DictationButtonProps> = ({
             <button
               key={o.id}
               type="button"
-              onClick={() => {
-                setSettings({ ...settings, engine: o.id });
-                onEngineChange?.(o.id);
-              }}
+              onClick={() => chooseEngine(o.id)}
               aria-pressed={settings.engine === o.id}
               className={`flex w-full items-start gap-2 px-3 py-2 text-left coarse:min-h-11 ${TRANSITION} ${settings.engine === o.id ? ACCENT_SOFT_BG : 'hover:bg-[var(--ds-hover)]'}`}
             >

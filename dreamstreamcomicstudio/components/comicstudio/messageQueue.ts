@@ -18,6 +18,7 @@ import { DOC_LIMITS } from '../../shared/comic/limits';
 import { STEER_LIMITS, type AttachmentTarget, type StudioFocus } from '../../shared/comic/events';
 import { CAST_KINDS, type ComicDoc } from '../../shared/comic/doc';
 import { isOpenQuestion, type SettlePending } from '../../shared/comic/settle';
+import { visitFromOf } from './questionVisit';
 
 export const QUEUE_LIMITS = {
   /** Notes waiting at once (plan §3 A1). */
@@ -248,15 +249,12 @@ export const noteFocusLabel = (doc: Pick<ComicDoc, 'pages'> | null | undefined, 
 // ── Holds ────────────────────────────────────────────────────────────────────
 
 /**
- * The last reply asks something the creator has not answered: an options card with no answer, or a conflict card
- * with an item not yet resolved. Its answer belongs to that question, so queued notes wait (plan §3 A1).
- *
- * Settled cards (PROGRAM3 SETTLE-UI; settle.md §5.10): the one rule is shared/comic/settle.ts isOpenQuestion. A card
- * the creator has moved past — their message committed after it, or this tab's message (`pending`) sending — is not
- * open, so it no longer holds the queue (a director turn that ended without a reply used to leave it holding forever).
- * On a reply nobody has answered or passed, it is exactly A1's rule.
+ * The Director's question is still the last thing between the person and the Director, so its answer goes first and
+ * queued notes wait (plan §3 A1). The one rule is shared/comic/questions.ts (through settle.ts isOpenQuestion): a
+ * question that was answered, passed by anything the person did or by work that finished, put off with "Not now", or
+ * asked before this visit to a published comic holds nothing.
  */
-export const openQuestion = (doc: ComicDoc | null | undefined, pending?: SettlePending | null): boolean => isOpenQuestion(doc, pending);
+export const openQuestion = (doc: ComicDoc | null | undefined, pending?: SettlePending | null): boolean => isOpenQuestion(doc, pending, visitFromOf(doc));
 
 export interface QueueHoldInput {
   doc: ComicDoc | null | undefined;

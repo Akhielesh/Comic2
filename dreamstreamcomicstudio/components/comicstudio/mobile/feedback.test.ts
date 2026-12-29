@@ -119,6 +119,21 @@ describe('off states', () => {
   });
 });
 
+describe('before the first tap', () => {
+  afterEach(() => {
+    delete (navigator as unknown as { userActivation?: unknown }).userActivation;
+  });
+  it('asks for no vibration: the browser refuses it and writes an error', () => {
+    const vibrate = vi.fn(() => true);
+    Object.defineProperty(navigator, 'vibrate', { value: vibrate, configurable: true, writable: true });
+    Object.defineProperty(navigator, 'userActivation', { value: { hasBeenActive: false }, configurable: true });
+    expect(feel('lift').vibrated).toBe(false);
+    expect(vibrate).not.toHaveBeenCalled();
+    Object.defineProperty(navigator, 'userActivation', { value: { hasBeenActive: true }, configurable: true });
+    expect(feel('lift').vibrated).toBe(true);
+  });
+});
+
 describe('on screen', () => {
   it('replays the one-shot class and takes it off when its animation ends', () => {
     const el = document.createElement('div');

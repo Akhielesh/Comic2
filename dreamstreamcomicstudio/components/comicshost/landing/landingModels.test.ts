@@ -5,15 +5,14 @@
 import { describe, expect, it } from 'vitest';
 import { DOC_LIMITS } from '../../../shared/comic/limits';
 import { LANGUAGES } from '../../../shared/comic/languages';
-import { FREE_PLAN_IMAGE_MODEL } from '../../../shared/comic/modelLock';
-import { IMAGE_MODELS, TIER_PRESETS, getImageModel, pickableImageModels } from '../../../shared/comic/models';
+import { IMAGE_MODELS, TIER_PRESETS, getImageModel, isEverydayImageModel, pickableImageModels } from '../../../shared/comic/models';
 import { STYLE_PRESETS } from '../../../shared/comic/stylePresets';
 import { DEFAULT_MODEL, LANDING_VALUES, LANGS, LOOKS, OTHER_MODELS, PAGES_MAX, QUALITY, listOf, statusNote } from './landingModels';
 
 describe('landingModels', () => {
   it('the default model is the one Draft, Standard and every account draw with, named as members see it', () => {
     expect(TIER_PRESETS.draft.model).toBe(TIER_PRESETS.standard.model);
-    expect(FREE_PLAN_IMAGE_MODEL).toBe(TIER_PRESETS.standard.model);
+    expect(isEverydayImageModel(TIER_PRESETS.standard.model)).toBe(true);
     const spec = getImageModel(TIER_PRESETS.standard.model)!;
     expect(DEFAULT_MODEL).toEqual({ name: spec.nickname, characters: spec.refs.characters });
     expect(spec.pickable).toBe(true);

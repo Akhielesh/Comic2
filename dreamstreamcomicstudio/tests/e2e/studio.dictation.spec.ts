@@ -218,13 +218,14 @@ test.describe('Comic Studio dictation: every voice box opens on screen', () => {
       const mic = await openStudio(page, qa);
 
       // Settings.
-      await page.getByRole('button', { name: 'Dictation settings' }).first().click();
+      await page.getByRole('button', { name: /^Add images/ }).first().click();
+      await page.getByRole('menuitem', { name: /^Voice typing/ }).click();
       await qa.settle(200);
       const settings = await boxOf(page, '[role="group"][aria-label="Dictation settings"]');
       expectOnScreen(settings, `${w}px settings`);
       await expectClearOfText(page, settings, `${w}px settings`);
       await shot(page, `settings-${w}`);
-      await page.keyboard.press('Escape'); // closes the settings with focus still on the caret
+      await page.keyboard.press('Escape'); // closes the settings and gives the focus back to the mic
       await qa.settle(150);
       await expect(page.locator('[role="group"][aria-label="Dictation settings"]')).toHaveCount(0);
 

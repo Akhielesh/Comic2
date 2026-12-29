@@ -58,13 +58,6 @@ const SOURCE_FILE = /\.(tsx?|jsx?|mjs)$/;
  * wordmark, tab labels and page numbers keep their own styles (as in Atlas wave 8).
  */
 const ALLOWLIST: Record<string, { lines: string[]; reason: string }> = {
-  'components/comicstudio/breakdown/BreakdownCard.tsx': {
-    lines: ['<span className="text-[9px] font-semibold uppercase tracking-wider text-[var(--ds-muted)]">Cover</span>'],
-    // The "Cover" word inside a cover TILE that has no art yet: an aria-hidden miniature of the cover
-    // page drawn at tile scale (9 px over a 12 px title in a ~100 px thumbnail), part of the page
-    // thumbnail like a page number, not a label in the chrome.
-    reason: 'aria-hidden stand-in for the cover inside a page thumbnail, drawn at tile scale'
-  },
   'components/comicstudio/board/PageScript.tsx': {
     lines: ['<span className="font-semibold uppercase tracking-wide text-[var(--ds-muted)]">{lineSpeakerLabel(doc, l)}:</span>{\' \'}'],
     // The speaker's name opening a line of the script ("ANNA: …"), in the line's own 12 px: script
@@ -182,13 +175,13 @@ describe('overline guard (components/comicstudio/**)', () => {
   });
 
   it('an allowlist entry permits its pinned lines only: a new eyebrow cannot take an allowed one\'s place', () => {
-    const rel = 'components/comicstudio/breakdown/BreakdownCard.tsx';
+    const rel = 'components/comicstudio/timeline/CompareView.tsx';
     const source = readFileSync(path.join(ROOT, rel), 'utf8');
     expect(overlineOffenders(rel, source)).toEqual({ offenders: [], stale: [] });
-    // The "Cover" word moves onto OVERLINE and, in the same edit, a hand-rolled eyebrow appears: still
+    // The table's header row moves onto OVERLINE and, in the same edit, a hand-rolled eyebrow appears: still
     // one hit in the file (a count-based allowlist passed this), now an offender plus a stale entry.
     const allowed = ALLOWLIST[rel].lines[0];
-    const swapped = `${source.replace(allowed, '<span className={OVERLINE}>Cover</span>')}\nconst PAGES_EYEBROW = 'text-[11px] font-semibold uppercase tracking-wider';\n`;
+    const swapped = `${source.replace(allowed, '<tr className={OVERLINE}>')}\nconst PAGES_EYEBROW = 'text-[11px] font-semibold uppercase tracking-wider';\n`;
     expect(findHandRolledOverlines(swapped)).toHaveLength(1);
     const { offenders, stale } = overlineOffenders(rel, swapped);
     expect(offenders).toHaveLength(1);

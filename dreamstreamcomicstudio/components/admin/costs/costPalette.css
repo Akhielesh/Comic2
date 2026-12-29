@@ -1,0 +1,14 @@
+/* The cost centre's category colours (costPalette.ts says how they were checked). Loads with the cost centre. */
+.cost-palette {
+  --cc-fixed: #898781;
+  --cc-ai: #2a78d6;
+  --cc-containers: #eb6834;
+  --cc-connectors: #1baf7a;
+  --cc-email: #eda100;
+}
+.dark .cost-palette {
+  --cc-ai: #3987e5;
+  --cc-containers: #d95926;
+  --cc-connectors: #199e70;
+  --cc-email: #c98500;
+}

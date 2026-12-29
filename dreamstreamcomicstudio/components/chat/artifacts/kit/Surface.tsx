@@ -29,7 +29,7 @@ interface SurfaceProps {
 }
 
 export const Surface: React.FC<SurfaceProps> = ({ header, right, footer, className = '', children }) => (
-  <div className={cn('my-2 animate-fade-in', SECTION_CARD, className)}>
+  <div data-surface="" className={cn('my-2 animate-fade-in', SECTION_CARD, className)}>
     {(header || right) && (
       <div className="flex items-start justify-between gap-2 p-3 pb-2">
         <div className="min-w-0">{header}</div>

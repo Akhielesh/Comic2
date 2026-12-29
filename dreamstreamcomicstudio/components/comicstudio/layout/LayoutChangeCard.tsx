@@ -75,11 +75,11 @@ export const LayoutChangeChatCard: React.FC<Pick<CardProps<LayoutChangeData>, 'c
             <li key={r.pageId} className="flex min-w-0 items-center gap-2 text-[12px]" aria-label={`Page ${r.n}: ${r.before.name} to ${r.after.name}`}>
               <span className="w-12 shrink-0 font-medium text-[var(--ds-ink)]">Page {r.n}</span>
               <span className="w-7 shrink-0 opacity-60">
-                <CompositionThumb boxes={r.before.boxes} aspect={aspect} />
+                <CompositionThumb cells={r.before.cells} shadow={r.before.shadow} aspect={aspect} />
               </span>
               <ArrowRight className={cn('h-3 w-3 shrink-0', MUTED)} aria-hidden />
               <span className="w-7 shrink-0">
-                <CompositionThumb boxes={r.after.boxes} aspect={aspect} />
+                <CompositionThumb cells={r.after.cells} shadow={r.after.shadow} aspect={aspect} />
               </span>
               <span className="min-w-0 truncate text-[var(--ds-ink)]" aria-hidden>
                 {r.after.name}

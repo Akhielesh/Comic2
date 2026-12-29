@@ -13,8 +13,9 @@ const bar = (layers?: { open: boolean; onToggle(): void }) =>
   render(
     <EditorToolbar
       orientation="horizontal"
-      mode="move"
-      onModeChange={() => undefined}
+      area="words"
+      onArea={() => undefined}
+      pins={{ on: false, onToggle: () => undefined }}
       canUndo
       canRedo
       onUndo={() => undefined}
@@ -28,13 +29,15 @@ const bar = (layers?: { open: boolean; onToggle(): void }) =>
 describe('EditorToolbar labels (DC-0 #10)', () => {
   it('every bar button takes its label’s width (flex-auto), never an equal flex-1 share', () => {
     bar();
-    for (const name of ['Move', 'Point & say', 'Undo', 'Redo', 'Lettering', 'Page tools']) {
-      const b = screen.getByRole(name === 'Move' || name === 'Point & say' ? 'radio' : 'button', { name });
+    for (const name of ['Point & say', 'Undo', 'Redo', 'Lettering', 'Page tools']) {
+      const b = screen.getByRole('button', { name });
       expect(b.className).toMatch(/\bflex-auto\b/);
       expect(b.className).not.toMatch(/\bflex-1\b/);
       expect(b.className).toMatch(/min-w-\[44px\]/);
     }
-    expect(screen.getByRole('radiogroup', { name: 'Editing mode' }).className).not.toMatch(/flex-\[2\]/);
+    // The modes have their own row above, a quarter of it each.
+    const modes = screen.getByRole('radiogroup', { name: 'Editing mode' });
+    expect([...modes.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Layout', 'Pictures', 'Words', 'Effects']);
   });
 });
 

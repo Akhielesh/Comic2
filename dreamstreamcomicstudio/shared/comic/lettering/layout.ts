@@ -18,6 +18,7 @@ import type { Balloon, Box, ComicDoc, Line, LineKind, Page } from '../doc.js';
 import { SCRIPTS, scriptOf, type ScriptId, type ScriptSpec } from '../languages.js';
 import { EDITOR_LIMITS, PRO_LETTER_LIMITS } from '../limits.js';
 import { panelBoxesFor } from '../pageGeometry.js';
+import { letterBoxesOn } from '../composition/letterBox.js';
 import { composeAspect, pageSpaceQc, type ComposePageShape } from '../panelize/space.js';
 import { PUBLIC_QC_CHECKED_AT } from '../publication.js';
 import { PANEL_LIMITS, panelWords, textBudget, textUnitFor } from '../panelRules.js';
@@ -202,7 +203,7 @@ const planOutline = (p: Pick<LetterPlan, 'x' | 'y' | 'geometry'>): Box => ({ x: 
 export function panelCoverage(doc: ComicDoc, page: Page, plans: readonly LetterPlan[], aspect?: number): number[] {
   const asp = Number.isFinite(aspect) && (aspect as number) > 0 ? (aspect as number) : letteringAspect(doc, page);
   const H = PLAN_W / asp;
-  const boxes = panelBoxesFor(doc, page);
+  const boxes = letterBoxesOn(page, panelBoxesFor(doc, page));
   const outlines = plans.map((p) => ({ outline: planOutline(p), fill: outlineFill(p.style.shape) }));
   return (page.panels || []).map((_p, i) => {
     const b = boxes[i];
@@ -832,7 +833,7 @@ export function planLettering(doc: ComicDoc, page: Page, aspect: number, measure
   const safeMargin = typeof ls.safeMargin === 'number' ? ls.safeMargin : DEFAULT_SAFE_MARGIN;
   const safeFrac = safeAreaBox(safeMargin, asp);
   const safe: Box = { x: safeFrac.x * PLAN_W, y: safeFrac.y * H, w: safeFrac.w * PLAN_W, h: safeFrac.h * H };
-  const boxes = panelBoxesFor(doc, page);
+  const boxes = letterBoxesOn(page, panelBoxesFor(doc, page));
   const rtl = doc.format?.readingDirection === 'rtl';
   const stored = new Map<string, Balloon>();
   for (const b of page.balloons || []) if (validBalloon(b) && !stored.has(b.lineId)) stored.set(b.lineId, b);

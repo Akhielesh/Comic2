@@ -1,6 +1,6 @@
 import React from 'react';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ComicState, Project } from '../types';
 
 vi.mock('./comicstudio/studioApi', () => ({ streamStudio: vi.fn(), fetchCaps: vi.fn(async () => null), peekCaps: vi.fn(() => null) }));
@@ -13,8 +13,9 @@ vi.mock('./modals/ProjectInfoModal', () => ({ ProjectInfoModal: () => null }));
 vi.mock('../services/supabase', async () => ({ supabase: (await import('../services/projectRows.testkit')).fakeSupabase.client }));
 
 import { ProjectDashboard } from './ProjectDashboard';
+import { startForms } from './comicstudio/start/startForms';
 import { clearOtherComicIdeaDrafts } from './comicstudio/comicIdeaDraft';
-import { HOME_START_HELP } from './comicstudio/home/homeModel';
+import { START_HELP } from './comicstudio/start/StartComic';
 import { originalLook, originalDesign } from './comicstudio/library/originalLooks';
 import { addKey, clearAllKeys, recordKeyUsage } from '../services/apiKeys';
 
@@ -67,6 +68,14 @@ const renderDashboard = (projects: Project[], overrides: Partial<React.Component
   return { ...utils, props };
 };
 
+/** New comic's story box: the person's words. The lines behind its chips are in the saved draft with them. */
+const box = () => screen.getByRole('textbox', { name: 'Your story' }) as HTMLTextAreaElement;
+const noBox = () => expect(screen.queryByRole('textbox', { name: 'Your story' })).toBeNull();
+const idea = (): string => {
+  fireEvent(window, new Event('pagehide'));
+  return JSON.parse(sessionStorage.getItem('comicstudio.new-idea.author-home') ?? '{"idea":""}').idea;
+};
+
 const brand = () => screen.getAllByRole('button', { name: 'DreamStream Comic Studio, home' })[0];
 const flush = () => act(async () => void (await new Promise((r) => setTimeout(r, 0))));
 
@@ -83,14 +92,17 @@ beforeEach(() => {
   clearOtherComicIdeaDrafts('author-home');
 });
 
+// As on the page once it has settled: the start forms are here before New comic is pressed.
+beforeAll(startForms.fetch, 120_000);
+
 describe('ProjectDashboard in Comic Studio: the brand opens your comics', () => {
   it('appends the selected public format to an existing private idea without creating or sending', () => {
     sessionStorage.setItem('comicstudio.new-idea.author-home', JSON.stringify({ name: 'My train story', idea: 'My mother drove a train.' }));
     const { props } = renderDashboard([], { comicWorkspace: true, openNewComic: true, initialLookBrief: 'Use a landscape woodcut format.' });
-    expect(screen.getByLabelText('Your comic idea or script')).toHaveValue('My mother drove a train.\n\nUse a landscape woodcut format.');
+    expect(box()).toHaveValue('My mother drove a train.\n\nUse a landscape woodcut format.');
     expect(props.onCreateProject).not.toHaveBeenCalled();
-    fireEvent.change(screen.getByLabelText('Your comic idea or script'), { target: { value: 'My own version' } });
-    expect(screen.getByLabelText('Your comic idea or script')).toHaveValue('My own version');
+    fireEvent.change(box(), { target: { value: 'My own version' } });
+    expect(box()).toHaveValue('My own version');
   });
 
   it('a second "Start a comic like this" replaces the first look’s Format and Art direction lines, never stacks them', () => {
@@ -98,7 +110,6 @@ describe('ProjectDashboard in Comic Studio: the brand opens your comics', () => 
     const manga = originalLook('DSOriginalMarg001')!.brief;
     sessionStorage.setItem('comicstudio.new-idea.author-home', JSON.stringify({ name: 'Keeper', idea: 'A lighthouse keeper finds a map.' }));
     const first = renderDashboard([], { comicWorkspace: true, openNewComic: true, initialLookBrief: harbor });
-    const idea = () => (screen.getByLabelText('Your comic idea or script') as HTMLTextAreaElement).value;
     expect(idea()).toBe(`A lighthouse keeper finds a map.\n\n${harbor}`);
     // Back to the Library, then another look's "Start a comic like this".
     first.rerender(<ProjectDashboard {...first.props} openNewComic={false} initialLookBrief={undefined} />);
@@ -119,7 +130,6 @@ describe('ProjectDashboard in Comic Studio: the brand opens your comics', () => 
     expect(design.split('\n').slice(1)).toEqual(['Design: glass-hills', 'Layout: cinematic', 'Page shape: 16:9']);
     sessionStorage.setItem('comicstudio.new-idea.author-home', JSON.stringify({ name: 'Riders', idea: 'Two riders cross the hills.' }));
     const first = renderDashboard([], { comicWorkspace: true, openNewComic: true, initialLookBrief: look });
-    const idea = () => (screen.getByLabelText('Your comic idea or script') as HTMLTextAreaElement).value;
     first.rerender(<ProjectDashboard {...first.props} openNewComic={false} initialLookBrief={undefined} />);
     first.rerender(<ProjectDashboard {...first.props} openNewComic initialLookBrief={design} />);
     expect(idea().startsWith('Two riders cross the hills.')).toBe(true);
@@ -134,21 +144,20 @@ describe('ProjectDashboard in Comic Studio: the brand opens your comics', () => 
     const look = originalLook('DSOriginalWest001')!.brief;
     const pathWords = 'A lighthouse keeper finds a map.\n\nArt direction: Noir ink. Heavy blacks.';
     const { props } = renderDashboard([], { comicWorkspace: true, openNewComic: true, initialIdea: pathWords, initialLookBrief: look });
-    const idea = (screen.getByLabelText('Your comic idea or script') as HTMLTextAreaElement).value;
-    expect(idea.startsWith('A lighthouse keeper finds a map.')).toBe(true);
-    expect(idea).toContain('Half an idea of my own.');
-    expect(idea.indexOf('A lighthouse keeper')).toBeLessThan(idea.indexOf('Half an idea of my own.'));
+    const now = idea();
+    expect(now.startsWith('A lighthouse keeper finds a map.')).toBe(true);
+    expect(now).toContain('Half an idea of my own.');
+    expect(now.indexOf('A lighthouse keeper')).toBeLessThan(now.indexOf('Half an idea of my own.'));
     // One Art direction line: the look's, never the path's beside it.
-    expect(idea.match(/^Art direction:/gm)).toHaveLength(1);
-    expect(idea).not.toContain('Art direction: Noir ink. Heavy blacks.');
-    expect(idea.match(/^Format:/gm)).toHaveLength(1);
+    expect(now.match(/^Art direction:/gm)).toHaveLength(1);
+    expect(now).not.toContain('Art direction: Noir ink. Heavy blacks.');
+    expect(now.match(/^Format:/gm)).toHaveLength(1);
     expect(props.onCreateProject).not.toHaveBeenCalled();
   });
 
   it('the same path opened twice does not stack its words', () => {
     sessionStorage.setItem('comicstudio.new-idea.author-home', JSON.stringify({ name: '', idea: 'A fox who paints.' }));
     const first = renderDashboard([], { comicWorkspace: true, openNewComic: true, initialIdea: 'A fox who paints.' });
-    const idea = () => (screen.getByLabelText('Your comic idea or script') as HTMLTextAreaElement).value;
     expect(idea()).toBe('A fox who paints.');
     first.rerender(<ProjectDashboard {...first.props} openNewComic={false} initialIdea={undefined} />);
     first.rerender(<ProjectDashboard {...first.props} openNewComic initialIdea="A fox who paints." />);
@@ -157,21 +166,18 @@ describe('ProjectDashboard in Comic Studio: the brand opens your comics', () => 
 
   it('from the idea form, the brand shows My comics when comics exist and never leaves for the landing', () => {
     const { props } = renderDashboard([studioProject('a', 'Harbour Lights')], { comicWorkspace: true, openNewComic: true });
-    expect(screen.getByLabelText('Your comic idea or script')).toBeInTheDocument();
+    expect(box()).toBeInTheDocument();
     fireEvent.click(brand());
     expect(props.onNavigate).not.toHaveBeenCalledWith('home');
     expect(props.onNavigate).not.toHaveBeenCalled();
-    expect(screen.queryByLabelText('Your comic idea or script')).toBeNull();
+    noBox();
     expect(screen.getByRole('heading', { level: 1, name: 'My comics' })).toBeInTheDocument();
   });
 
   it('with no comics, the brand shows the idea form', () => {
     const { props } = renderDashboard([], { comicWorkspace: true });
-    // The classic form is reachable from the idea form; the brand brings the member back to the idea.
-    fireEvent.click(screen.getByRole('button', { name: 'Use the classic editor' }));
-    expect(screen.getByLabelText('Comic title')).toBeInTheDocument();
     fireEvent.click(brand());
-    expect(screen.getByLabelText('Your comic idea or script')).toBeInTheDocument();
+    expect(box()).toBeInTheDocument();
     expect(props.onNavigate).not.toHaveBeenCalled();
   });
 
@@ -193,28 +199,81 @@ describe('ProjectDashboard in Comic Studio: the brand opens your comics', () => 
   it('while the list is still loading, the brand waits for it before choosing the idea form', () => {
     const first = renderDashboard([], { comicWorkspace: true, projectsLoaded: false, openNewComic: true });
     fireEvent.click(brand());
-    expect(screen.queryByLabelText('Your comic idea or script')).toBeNull();
+    noBox();
     first.rerender(<ProjectDashboard {...first.props} projects={[studioProject('a', 'Harbour Lights')]} projectsLoaded />);
     expect(screen.getByRole('heading', { level: 1, name: 'My comics' })).toBeInTheDocument();
-    expect(screen.queryByLabelText('Your comic idea or script')).toBeNull();
+    noBox();
   });
 
-  it('does nothing while a create runs: the idea form keeps its Preparing… and then shows the create error', async () => {
+  it('does nothing while a create runs: New comic keeps its place and then shows the create error', async () => {
     let fail!: (error: Error) => void;
     const onCreateProject = vi.fn(() => new Promise<void>((_resolve, reject) => { fail = reject; }));
     renderDashboard([studioProject('a', 'Harbour Lights')], { comicWorkspace: true, openNewComic: true, onCreateProject });
-    fireEvent.change(screen.getByLabelText('Your comic idea or script'), { target: { value: 'A lighthouse keeper finds a map.' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Work step by step' }));
+    fireEvent.change(box(), { target: { value: 'A lighthouse keeper finds a map.' } });
+    fireEvent.click(screen.getByRole('button', { name: /Make my comic/ }));
     expect(onCreateProject).toHaveBeenCalledOnce();
-    expect(screen.getByRole('button', { name: 'Preparing…' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Getting your book ready…' })).toBeInTheDocument();
     fireEvent.click(brand());
-    expect(screen.getByLabelText('Your comic idea or script')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Preparing…' })).toBeInTheDocument();
+    expect(box()).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Getting your book ready…' })).toBeInTheDocument();
     expect(screen.queryByRole('heading', { level: 1, name: 'My comics' })).toBeNull();
     await act(async () => fail(new Error('offline')));
     expect(screen.getByRole('alert')).toHaveTextContent("Couldn't create your comic.");
-    expect(screen.getByLabelText('Your comic idea or script')).toHaveValue('A lighthouse keeper finds a map.');
+    expect(box()).toHaveValue('A lighthouse keeper finds a map.');
   });
+});
+
+describe('My comics on the way back to it', () => {
+  const shelf = Array.from({ length: 6 }, (_, i) => studioProject(`p${i}`, `Harbour ${i + 1}`, Date.now() - (i + 1) * HOUR));
+
+  it('has the search and the scroll it was left with; opened from a menu it starts fresh', async () => {
+    const first = renderDashboard(shelf, { comicWorkspace: true });
+    fireEvent.click(await screen.findByRole('button', { name: 'Search comics' }));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Search comics' }), { target: { value: 'harbour' } });
+    const scroller = first.container.querySelector('main')!;
+    scroller.style.overflowY = 'auto';
+    scroller.scrollTop = 640;
+    first.unmount();
+
+    const host = document.body.appendChild(document.createElement('div'));
+    host.style.overflowY = 'auto';
+    const back = render(<ProjectDashboard {...first.props} comingBack={() => true} />, { container: host });
+    expect(screen.getByRole('textbox', { name: 'Search comics' })).toHaveValue('harbour');
+    await vi.waitFor(() => expect(host.scrollTop).toBe(640));
+    back.unmount();
+
+    renderDashboard(shelf, { comicWorkspace: true, comingBack: () => false });
+    expect(screen.queryByRole('textbox', { name: 'Search comics' })).toBeNull();
+  });
+});
+
+describe('Coming back from a comic', () => {
+  const shelf = Array.from({ length: 4 }, (_, i) => studioProject(`p${i}`, `Harbour ${i + 1}`, Date.now() - (i + 1) * HOUR));
+
+  it.each([
+    ['a card in the list', 'Harbour 3', (name: string) => within(screen.getByRole('heading', { level: 3, name }).closest('article')!).getAllByRole('button')[0]],
+    ['the Continue card', 'Harbour 1', () => screen.getByTestId('continue-card')]
+  ])('puts the focus on %s it was opened from', async (_what, name, card) => {
+    const first = renderDashboard(shelf, { comicWorkspace: true });
+    await screen.findByRole('heading', { level: 3, name: 'Harbour 3' });
+    fireEvent.click(card(name));
+    first.unmount();
+    (document.activeElement as HTMLElement | null)?.blur();
+    render(<ProjectDashboard {...first.props} comingBack={() => true} />);
+    const id = shelf.find((p) => p.name === name)!.id;
+    await vi.waitFor(() => expect(document.activeElement?.closest<HTMLElement>('[data-comic]')?.dataset.comic).toBe(id));
+    expect(document.activeElement).toHaveTextContent(name);
+  });
+});
+
+it('one comic has nothing to find, sort or collect: no tools row beside the docked side panel; two have one', async () => {
+  const one = renderDashboard([studioProject('a', 'Harbour Lights')], { comicWorkspace: true });
+  expect(await screen.findByRole('region', { name: 'Continue Harbour Lights' })).toBeInTheDocument();
+  expect(document.querySelector('[data-comics-toolbar]')).toBeNull();
+  one.unmount();
+  renderDashboard([studioProject('a', 'Harbour Lights'), studioProject('b', 'Salt Road')], { comicWorkspace: true });
+  expect(document.querySelector('[data-comics-toolbar]')).not.toBeNull();
+  expect(screen.getByRole('button', { name: 'New collection' })).toBeInTheDocument();
 });
 
 describe('ProjectDashboard in Comic Studio: Continue, and no setup box', () => {
@@ -245,6 +304,33 @@ describe('ProjectDashboard in Comic Studio: Continue, and no setup box', () => {
     expect(props.onReadProject).toHaveBeenCalledExactlyOnceWith('newest');
   });
 
+  it('lists the Continue comic once: its card has the menu and the rename, and it joins the grid again in a search', async () => {
+    const { props } = renderDashboard(
+      [studioProject('newest', 'Harbour Lights', Date.now() - 2 * HOUR), studioProject('older', 'Older Tale', Date.now() - 30 * HOUR)],
+      { comicWorkspace: true }
+    );
+    const card = screen.getByRole('region', { name: 'Continue Harbour Lights' });
+    const grid = await screen.findByRole('list', { name: 'Your comics' });
+    expect(within(grid).getAllByRole('article').map((a) => a.getAttribute('aria-label') ?? within(a).getByRole('heading').textContent)).toHaveLength(1);
+    expect(within(grid).queryByRole('heading', { name: 'Harbour Lights' })).toBeNull();
+
+    const more = within(card).getByRole('button', { name: 'More for Harbour Lights' });
+    more.focus();
+    fireEvent.keyDown(more, { key: 'Enter' });
+    await flush();
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Rename' }));
+    await flush();
+    const input = within(card).getByRole('textbox', { name: 'Comic title' });
+    fireEvent.change(input, { target: { value: 'Harbour Nights' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(props.onUpdateProject).toHaveBeenCalledExactlyOnceWith('newest', { name: 'Harbour Nights' });
+    expect(props.onOpenProject).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Search comics' }));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Search comics' }), { target: { value: 'harbour' } });
+    expect(within(screen.getByRole('list', { name: 'Your comics' })).getByRole('heading', { name: 'Harbour Lights' })).toBeInTheDocument();
+  });
+
   it('shows no Continue card when nothing was edited in the last 14 days, or while the idea form is open', () => {
     const stale = renderDashboard([studioProject('old', 'Older Tale', Date.now() - 20 * 24 * HOUR)], { comicWorkspace: true });
     expect(screen.queryByRole('region', { name: /^Continue/ })).toBeNull();
@@ -265,9 +351,9 @@ describe('ProjectDashboard in Comic Studio: Continue, and no setup box', () => {
   it('keeps the frame’s New comic as the only fill on My comics', () => {
     const { container } = renderDashboard([studioProject('a', 'Harbour Lights')], { comicWorkspace: true });
     const card = screen.getByRole('region', { name: 'Continue Harbour Lights' });
-    // The frame's own fills: the side panel marks its New comic fill (only on My comics, panelStyles.ts PANEL_FILL), and
-    // Start is always filled (comicCreationWorkspace.css). The rest of the app marks a fill with the class or the variant.
-    const FILLS = '.comics-primary-action, [data-variant="create"], [data-panel-fill], .comic-idea-start';
+    // The frame's own fills: the side panel marks its New comic fill (only on My comics, panelStyles.ts PANEL_FILL). The rest
+    // of the app marks a fill with the class or the variant.
+    const FILLS = '.comics-primary-action, [data-variant="create"], [data-panel-fill]';
     const fills = container.querySelectorAll(FILLS);
     expect(fills).toHaveLength(1);
     expect(fills[0]).toHaveAccessibleName('New comic');
@@ -275,28 +361,20 @@ describe('ProjectDashboard in Comic Studio: Continue, and no setup box', () => {
     expect(card.querySelector(`${FILLS}, [data-variant="default"]`)).toBeNull();
   });
 
-  it('starts the page outline at the h1 "My comics"; the Continue card and the key line come after it, above the filters', () => {
+  it('starts the page outline at the h1 "My comics"; then the tools row, the Continue card and the key line', () => {
     addKey({ provider: 'openrouter', key: 'test-key-not-real', limitUsd: 5 });
     recordKeyUsage('openrouter', 5);
-    renderDashboard([studioProject('a', 'Harbour Lights')], { comicWorkspace: true });
+    renderDashboard([studioProject('a', 'Harbour Lights'), studioProject('b', 'Older Tale', Date.now() - 30 * HOUR)], { comicWorkspace: true });
     const h1 = screen.getByRole('heading', { level: 1, name: 'My comics' });
     expect(screen.getAllByRole('heading')[0]).toBe(h1);
     const card = screen.getByRole('region', { name: 'Continue Harbour Lights' });
     const line = screen.getByText('Your OpenRouter key reached its monthly limit.');
-    const search = screen.getByRole('textbox', { name: 'Search comics' });
-    expect(h1.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const search = screen.getByRole('button', { name: 'Search comics' });
+    expect(h1.compareDocumentPosition(search) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(search.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(card.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(line.compareDocumentPosition(search) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  });
-
-  it('shows no Continue card while the classic form is open over My comics', () => {
-    renderDashboard([studioProject('a', 'Harbour Lights')], { comicWorkspace: true });
-    expect(screen.getByRole('region', { name: 'Continue Harbour Lights' })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'New comic' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Use the classic editor' }));
-    expect(screen.getByLabelText('Comic title')).toBeInTheDocument();
-    expect(screen.getByRole('heading', { level: 1, name: 'My comics' })).toBeInTheDocument();
-    expect(screen.queryByRole('region', { name: /^Continue/ })).toBeNull();
+    // The frame's bar shows the page's name, so the heading is for the page's outline only.
+    expect(h1).toHaveClass('sr-only');
   });
 
   it('keeps the Continue comic when another comic is starred, which stamps its updatedAt', async () => {
@@ -350,8 +428,8 @@ describe('ProjectDashboard in Comic Studio: Continue, and no setup box', () => {
     expect(screen.getByRole('region', { name: 'Continue Older Tale' })).toBeInTheDocument();
   });
 
-  it('the idea form’s help line is HOME_START_HELP, the one copy Home reads too', () => {
+  it('Make my comic says what happens next, and that nothing is drawn yet', () => {
     renderDashboard([], { comicWorkspace: true });
-    expect(screen.getByLabelText('Your comic idea or script')).toHaveAccessibleDescription(HOME_START_HELP);
+    expect(screen.getByRole('button', { name: /Make my comic/ })).toHaveAccessibleDescription(START_HELP);
   });
 });

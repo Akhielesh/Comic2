@@ -1,6 +1,5 @@
 import { useState, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { Project, ComicState, AppStep, ComicPanel, Character, Item, Location, StyleVariant, PageStudioPage } from '../types';
-import { startBackgroundGeneration, cancelGeneration } from '../services/generationManager';
 import { DEFAULT_PRICING_CONFIG } from '../services/pricingConfig';
 import { buildDefaultContinuityState, validateContinuityState } from '../services/continuity';
 import {
@@ -26,7 +25,19 @@ import { makeDefaultComicAgentSettings, normalizeComicAgentSettings } from '../s
 import { makeDefaultComicAgentRun, syncAgentRunWithState } from '../services/comicAgentRun';
 import { isStudioV4Project } from '../services/studioDeepLink';
 import { ProjectStateLoadError } from '../services/projectOpen';
+import { readLibraryCache, writeLibraryCache } from '../services/libraryCache';
 import { TOAST, Z } from '../components/chat/studioDesign';
+
+/**
+ * The classic drawing engine (prompts, layouts, image services) loads when a comic is drawn, not with every page. One
+ * load is shared by every press; one that failed is forgotten, so the next press tries again.
+ */
+let generationEngine: Promise<typeof import('../services/generationManager')> | undefined;
+const loadGeneration = () =>
+  (generationEngine ??= import('../services/generationManager').catch((error) => {
+    generationEngine = undefined;
+    throw error;
+  }));
 
 const SAVE_DEBOUNCE_MS = 500;
 const FLOW_VERSION = 4;
@@ -304,6 +315,8 @@ type QueuedUpdate = { updates: ProjectUpdate; card?: Project };
 
 export const STATE_LOAD_FAILED_SAVE = "Couldn't load this comic to save your change. Try again.";
 export const STATE_LOAD_FAILED = "Couldn't load this comic. Try again.";
+/** The drawing engine itself didn't arrive (offline, or a new version went live): nothing was drawn or charged. */
+export const DRAW_START_FAILED = "Couldn't start drawing. Check your connection and try again.";
 /** A change made on a comic shown from its library card after it failed to open: nothing of it is saved. */
 export const STATE_NOT_OPENED_SAVE = "This comic didn't open, so your change wasn't saved. Open it again to keep editing.";
 
@@ -418,14 +431,29 @@ const carryCardDisplayUrls = (card: ComicState, full: ComicState): ComicState =>
   return next;
 };
 
+/** Covers are signed for this many cards at a time, newest first: one request each (services/db.ts batches them). */
+const COVERS_AT_ONCE = 48;
+/** Covers that land together are committed together, so a page of them re-renders the list once. */
+const COVER_COMMIT_MS = 16;
+
+/**
+ * Where the library stands: `cached` is the list this device kept from last time, shown while the current one loads;
+ * `offline` is a list that could not be read (what is shown, if anything, is older).
+ */
+export type LibraryState = 'loading' | 'cached' | 'fresh' | 'offline';
+
 export const useProjectManager = () => {
   const { user, loading: authLoading } = useAuth();
   const owner = useMemo(() => ({ id: user?.id }), [user?.id]);
   const activeOwner = useRef(owner);
+  const generationPresses = useRef(new Map<string, symbol>());
   activeOwner.current = owner;
   const listSequence = useRef(0);
+  /** The account whose current list is in `projects`. */
+  const freshFor = useRef<typeof owner | null>(null);
   const [projects, setProjects] = useState<Project[]>([]);
   const [projectsLoaded, setProjectsLoaded] = useState(false);
+  const [libraryState, setLibraryState] = useState<LibraryState>('loading');
   const revisions = useRef(new Map<string, string>());
   const unsaved = useRef(new Map<string, { project: Project; conflict: boolean; copyId?: string }>());
   const recovering = useRef(new Set<string>());
@@ -534,6 +562,7 @@ export const useProjectManager = () => {
     // their original owner token even when A signs out and later signs in again.
     commitProjects([]);
     setProjectsLoaded(false);
+    setLibraryState('loading');
     setSaveIssue(null);
     revisions.current.clear();
     unsaved.current.clear();
@@ -840,6 +869,50 @@ export const useProjectManager = () => {
     return next;
   };
 
+  /**
+   * The cards' previews, after the cards are on screen: each is signed (a sleeping backend can take many seconds) and
+   * laid over its card as it lands. A preview for a card whose picture has changed since is dropped, one that cannot
+   * be signed leaves the card as it was, and a newer list or another account ends it.
+   */
+  const fillCovers = async (cards: Project[], shown: ReadonlyMap<string, ComicState>, isCurrent: () => boolean) => {
+    const signed = new Map<string, ComicState>();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const commit = () => {
+      timer = undefined;
+      if (!isCurrent() || !signed.size) return;
+      const landed = new Map(signed);
+      signed.clear();
+      commitProjects((prev) => prev.map((p) => {
+        const previews = landed.get(p.id);
+        if (!previews) return p;
+        // Still the card as it was listed: its previews are renewed. Changed since (opened, edited): only pictures it
+        // still points at, and has no link for yet, are filled in.
+        const state = p.state === shown.get(p.id) ? carryCardDisplayUrls(p.state, previews) : carryCardDisplayUrls(previews, p.state);
+        return { ...p, state };
+      }));
+    };
+    for (let at = 0; at < cards.length; at += COVERS_AT_ONCE) {
+      if (!isCurrent()) return;
+      await Promise.all(cards.slice(at, at + COVERS_AT_ONCE).map(async (card) => {
+        const filled = await hydrateCardThumbnails(card).catch(() => card);
+        if (filled.state === card.state) return;
+        signed.set(card.id, filled.state);
+        timer ??= setTimeout(commit, COVER_COMMIT_MS);
+      }));
+    }
+  };
+
+  /** The list this device kept, on screen until the current one is in. `listed()`: it is. */
+  const showKeptList = async (accountId: string, isCurrent: () => boolean, listed: () => boolean) => {
+    const kept = await readLibraryCache(accountId);
+    const wanted = () => isCurrent() && !listed();
+    if (!kept?.length || !wanted() || projectsRef.current.length) return;
+    kept.forEach((card) => markCardOnly(card.id));
+    commitProjects(kept);
+    setLibraryState((now) => (now === 'loading' ? 'cached' : now));
+    void fillCovers(kept, new Map(kept.map((card) => [card.id, card.state])), wanted);
+  };
+
   const loadAllProjects = async () => {
     if (owner !== activeOwner.current) return;
     const request = ++listSequence.current;
@@ -848,13 +921,17 @@ export const useProjectManager = () => {
       setProjectsLoaded(false);
       if (!user) {
         commitProjects([]);
+        setLibraryState('fresh');
         setProjectsLoaded(true);
         return;
       }
 
       const requestedAt = Date.now();
+      let listed = false;
+      if (!projectsRef.current.length) void showKeptList(user.id, currentRequest, () => listed);
       const cards = await loadProjectCards();
       if (!currentRequest()) return;
+      listed = true;
       // Synchronous from here until every listed id is flagged, so no update lands between a decision and its flag.
       // A full comic held in memory is never replaced by its card (a workspace may be showing it, and an edit made
       // there from a card would be computed from keys the card lacks). It stays full when the row has not changed
@@ -881,9 +958,7 @@ export const useProjectManager = () => {
         }
       }
 
-      const fresh = await Promise.all(cards.filter((card) => !fullHeld.has(card.id) && !staleHeld.has(card.id)).map(hydrateCardThumbnails));
-      if (!currentRequest()) return;
-      const freshById = new Map(fresh.map((card) => [card.id, card]));
+      const shown = new Map<string, ComicState>();
       commitProjects((prev) => {
         const live = new Map(prev.map((p) => [p.id, p]));
         const next: Project[] = [];
@@ -891,19 +966,26 @@ export const useProjectManager = () => {
           if (deletedIdsRef.current.has(card.id)) continue;
           const current = live.get(card.id);
           if (current && !isCardState(current.state)) {
-            // Full in memory (held, or loaded while the previews were signed): never a card over it.
-            // A copy the row had moved past takes the row's name and cover too, unless a change made here since
-            // (applied once its newer state loaded during the previews) is on its way to the row.
+            // Full in memory: never a card over it. A copy the row had moved past takes the row's name and cover too,
+            // unless a change made here since is on its way to the row.
             next.push(withRowColumns(current, card, requestedAt, staleHeld.has(card.id) && !hasLocalSaveSince(card.id, requestedAt)));
           } else {
-            next.push(freshById.get(card.id) ?? card);
+            // The previews already on screen stay while this list's are signed (same picture only).
+            const state = current ? carryCardDisplayUrls(current.state, card.state) : card.state;
+            shown.set(card.id, state);
+            next.push({ ...card, state });
           }
         }
         const listed = new Set(cards.map(card => card.id));
         return [...prev.filter(p => !listed.has(p.id) && !deletedIdsRef.current.has(p.id) && hasLocalSaveSince(p.id, requestedAt)), ...next];
       });
+      freshFor.current = owner;
+      setLibraryState('fresh');
+      setProjectsLoaded(true);
+      void fillCovers(cards.filter((card) => shown.has(card.id)), shown, currentRequest);
     } catch (e) {
       console.error("Failed to load projects", e);
+      if (currentRequest()) setLibraryState('offline');
     } finally {
       if (currentRequest()) setProjectsLoaded(true);
     }
@@ -913,6 +995,11 @@ export const useProjectManager = () => {
     if (authLoading) return;
     void loadAllProjects();
   }, [authLoading, user?.id]);
+
+  // What is listed now is what the next visit starts from: a comic made or deleted here included.
+  useEffect(() => {
+    if (owner.id && freshFor.current === owner) writeLibraryCache(owner.id, projects);
+  }, [projects, owner]);
 
   const createProject = (name: string): Project => {
     const newProject: Project = {
@@ -1185,6 +1272,16 @@ export const useProjectManager = () => {
   };
 
   const startGeneration = async (projectId: string) => {
+    // The latest press wins: a Stop, or a second Start, while this one is still loading takes its place.
+    const press = Symbol(projectId);
+    generationPresses.current.set(projectId, press);
+    let generation: Awaited<ReturnType<typeof loadGeneration>>;
+    try {
+      generation = await loadGeneration();
+    } catch {
+      if (generationPresses.current.get(projectId) === press) showProjectNotice(DRAW_START_FAILED);
+      return;
+    }
     // A generation reads and writes the whole comic: never from a card.
     let project: Project | undefined;
     try {
@@ -1193,7 +1290,7 @@ export const useProjectManager = () => {
       showProjectNotice(STATE_LOAD_FAILED);
       return;
     }
-    if (!project) return;
+    if (!project || generationPresses.current.get(projectId) !== press) return;
     const { state: repairedState, resolution, changed } = applyStyleLockResolution(project.state);
     if (!resolution.resolved) {
       updateProject(projectId, {
@@ -1215,7 +1312,7 @@ export const useProjectManager = () => {
 
     // Start the background process
     const projectName = project.name;
-    startBackgroundGeneration(
+    generation.startBackgroundGeneration(
       generationProject,
       updateProject, // Pass the updater
       (pid, panels) => {
@@ -1225,7 +1322,9 @@ export const useProjectManager = () => {
   };
 
   const stopGeneration = (projectId: string) => {
-    cancelGeneration(projectId);
+    generationPresses.current.delete(projectId);
+    // Already here when something is being drawn; when it never loaded there is nothing to stop.
+    void loadGeneration().then((generation) => generation.cancelGeneration(projectId), () => undefined);
   };
 
   const recoverSave = async (id: string) => {
@@ -1279,6 +1378,7 @@ export const useProjectManager = () => {
   return {
     projects,
     projectsLoaded,
+    libraryState,
     saveIssue,
     recoverSave,
     createProject,

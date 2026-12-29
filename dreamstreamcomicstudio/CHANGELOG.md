@@ -6,6 +6,102 @@ All notable user-facing changes. Format loosely follows
 ## [Unreleased]
 
 ### Added
+- **A deep pass over the whole app: comics, boards, chat and moving around (2026-12-29):**
+  - **Comic pages are laid out for their moment, for everyone.** The panel a page is about gets the big picture, the same
+    layout does not come straight back, and a run of plain pages gets broken up. The Pages tab shows the book page by
+    page with true small pictures; tap a page for its layouts, shuffle it, or see what Re-pace the book would change
+    before you use it. Older comics can be laid out with Design these pages. Drawn pages and pages you chose keep their
+    layouts, and every layout change is free with Undo.
+  - **Change how a comic is built by saying it.** Swap, move, add, remove, merge or split panels and pages, or give one
+    moment the whole page: free, instant, every word kept, with the pages before and after and one Undo. A drawn page
+    waits for your Approve with its price. "Undo that" takes back the Director's last work, and "show me three versions
+    of page 1" lays out different shapes to pick from.
+  - **Watch the plan being written.** Each page's idea and then its wireframe appear as they are written. A finished plan
+    is one card with every page, the price and one Approve. Pacing for each kind of story, and longer or shorter books,
+    are on for admins first.
+  - **The studio puts your pages first.** One status row, a book strip that starts closed, page cards that lead with the
+    art, and a page editor with four modes (Layout, Pictures, Words, Effects). New comic is one screen. A finished book
+    says Published once, under its name, and gives the rest of the space back to your pages.
+    Planned pages look like pages: each panel in its place, with what happens in it and who says what.
+  - **Every layout, drawn with your page's own pictures.** Layout in the page editor shows them in groups, from the best
+    for this page to one big moment. Pick a panel to make it bigger or smaller, move the camera, swap, join or split it.
+    A page not drawn yet changes at once, free, with Undo. A drawn page shows before and after with the price, and waits
+    for your approval.
+  - **A new Style page.** It opens on your own cover and pages, with the look's name, colours, art direction, linework and
+    never list edited beside them. Colours are large named bars, and colours found in your pages can be added. Choosing a
+    look shows real drawings first and honest colour cards for the rest. The made-up look pictures are gone.
+  - **Pictures no longer disappear while you work.** The private links behind a comic's pictures run out every few minutes,
+    and every page used to go blank while they were renewed. Now what is on screen stays there, comes back at once when
+    you return, and a file that is really missing says so once and offers Try again.
+  - **Story, Cast, Cover, Assets and Languages, redesigned.** Cast is a wall of large pictures with a page for each character
+    and place, Story reads like a page with its acts beside it, the cover has its own tab, Assets holds only this comic's
+    pictures, and Languages is one compact table.
+  - **The newest image models.** New comics and new images start on Nano Banana 3, Google's newest, and GPT Image 2.6 from
+    OpenAI can be picked in comics, in Images and in chat. A comic already drawn keeps its model until you change it. The
+    picker shows the newest first with one line on what each is good at. Estimates now count the model's thinking and the
+    reference pictures a drawing sends, so they read one or two cents a page higher and closer to what is charged. Models
+    being shut down show their last day; ones already gone are no longer offered.
+  - **Questions know when they are over.** A question from the Director closes when you answer it, tap Not now, or carry on
+    with something else. A finished or published comic no longer asks you to answer an old question, and the Director
+    avoids asking the same thing twice.
+  - **A calmer studio conversation.** The message box is one row with everything else under plus, menus no longer cover what
+    you are writing, "Your book" shows your drawn pages, and a finished translation is a short sentence and a tidy list.
+  - **Dashboards are living boards.** Each opens with what matters now and what changed since your last visit. New tiles for
+    money, trips, kitchen, study, notes, habits, holdings and mail add up only the rows you give them; type "12.50 coffee",
+    or drop in a bank file, a booking or a recipe, and check every row before it is added. Type "swap Apple for NVIDIA" or
+    "make this about Lisbon" and the open board changes, with a receipt and Undo. Tiles pack without holes, move by mouse,
+    long press or keyboard, and say why a refresh failed. Boards follow your account to your other devices; money and
+    holdings stay on the device you added them on. Ask "what is due this week" and the answer comes from your own rows,
+    also without a connection.
+  - **Chat says which model is answering, and keeps going when one does not.** One line shows the model, what it is doing and
+    when it is slow or was switched; the picker shows how each model has been doing. If a model does not start, the next
+    one answers instead. Stopped and failed answers say what happened and offer the step that helps, and you can write the
+    next message while an answer is coming. The model picker says which models are working, slow, too busy or not
+    answering and when that was last seen, and can show only the ones that just answered.
+  - **Pictures, cards and charts.** Picture results sit in tidy rows and nothing jumps while they load; press one to open it
+    full screen, then swipe or pinch. Every chart can be read with a finger, a mouse or the arrow keys, and changing the
+    range moves the line smoothly.
+  - **Chat Home, Library and Gallery.** Home is a place to start and brings back what is waiting. The Library is one wall of
+    your pictures, files, boards and comics. The Gallery, now for everyone, is a wall of live widgets to try.
+  - **Moving around is faster.** My comics shows your comics before their covers and no longer waits for a sleeping server.
+    Every page opens with less to download, because the drawing tools only load when you draw.
+    The page you are on stays on screen until the next one is ready, Back returns to your place, and one broken part no
+    longer takes down the page.
+  - **What you did stands.** Panels you move, add or reword while the Director rewrites a page stay as you left them, and the
+    panel you picked stays picked when it moves. Undo on a format change brings back every page and picture, Undo on an
+    idea takes back only that idea, and Undo on a new layout brings back the crops and borders you set by hand. The price
+    on a button is what the drawing costs, to the cent. A board you changed wins over one that tidied itself on another
+    device, and planning a trip again keeps the tiles you added.
+  - **Boards keep your own details on your device.** "Add 10 AAPL at 150 to my holdings" writes the row itself. A note or an
+    amount you type is not sent to the AI, and when a request cannot be done without it, the board asks first. Two people
+    who share a browser each see only their own timers, notes and history.
+  - **An event you confirmed is added once.** It is not offered again after a retry or a reload, and it lands at the hour the
+    card showed. The hour could be wrong before when the event was in another time zone than the server.
+- **Chat Studio: faster, steadier answers; dashboards that build and refresh themselves; real calendar planning (2026-12-02):**
+  - **Auto now really is automatic.** Auto used to pin a model per message from a keyword score that favoured
+    free, huge-context models — so most chats ran on slow, rate-limited free models (no connected accounts, no web
+    grounding), and a different one each message. Auto now lets the server route every turn: a fast model for quick
+    questions, a strong tool-using model for real work, with health-aware fallbacks.
+  - **Less waiting.** The web search grounds a turn once, only when the question needs fresh data (news, prices,
+    weather, "latest"), instead of on every message and every tool round; each call carries fewer, more relevant tools
+    and a much shorter rulebook. A timed-out answer is retried once, not three times.
+  - **No more flicker.** The "Let me look that up…" line that flashed and vanished before tool-using answers is gone,
+    and a reply that is only a card (a chart, an itinerary) no longer gets re-run and reported as "no response".
+  - **Cleaner replies.** One quiet row under each answer (model, time, Copy, Retry, More); thinking shows as one live
+    line instead of a grey block; "your pick was busy" appears only when you actually picked the model.
+  - **Live boards from chat.** When you're following something — a watchlist, a trip, a commute — the AI saves a live
+    dashboard for it (checked tile by tile first), and planning a trip saves its own board (weather, map, flight
+    status, currency, news). The card in the reply opens it or undoes it.
+  - **Dashboards keep themselves current.** Boards open instantly from their last data, then each tile refreshes on its
+    own pace (prices every minute, news every ten, weather every twenty), catch up when you come back, and pause when
+    you're away. The command bar plans with AI — "a board for my Tokyo trip next month", "swap the S&P for gold" —
+    and edits the open board instead of always making a new one.
+  - **Calendar planning.** "When am I free", "plan my week", "fit in three workouts" find real open slots in your
+    calendar's own time zone and show them on your week — tap a slot to book it. The calendar shows free time on demand,
+    and the AI sees event end times, so "am I free at 3?" is answered from the actual schedule.
+  - **Trips in one go.** Trip planning builds one complete itinerary (map, budget, tips, packing) in a single step
+    instead of a pile of separate widgets, and **Add to calendar** turns its flights, check-ins and timed plans into one
+    confirmation card.
 - **See what's free — and what goes through our servers (2026-10-23):** Stream Studio now shows
   how each thing travels. Before you start: "Direct between you and your guests — free" on
   Instant meeting, and a ready check with the path before any Go live. While live: a small

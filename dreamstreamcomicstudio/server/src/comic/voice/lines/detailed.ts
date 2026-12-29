@@ -33,6 +33,10 @@ export const DETAILED_LINES: LinePool = {
 
   plan_ready: ["Here's the plan: {pages}{cast}.", 'Page plan done: {pages}{cast}.'],
   plan_next: ['Read the breakdown here — revise any page, then render.', 'The breakdown is here; adjust any beat or layout, then render.'],
+  plan_next_price: [
+    'Rendering it is {price}: {what}. Approve it, or revise any beat, layout or line first.',
+    'To render it as planned: {what}, {price}. Approve, or tell me which page to rework.'
+  ],
   plan_next_draft: [
     'I’ve set the style, cast and page layouts. Review the render estimate to start the illustrations.',
     'Style, cast and layouts are locked in as a first pass. Review the render estimate to start the art.'

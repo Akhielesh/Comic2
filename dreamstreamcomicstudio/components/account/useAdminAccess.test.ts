@@ -1,12 +1,15 @@
 // The admin flag belongs to one account: switching accounts never carries roles over while the
 // new account's /api/admin/me check is in flight, and a failed check means no access.
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, renderHook, waitFor } from '@testing-library/react';
 
 const h = vi.hoisted(() => ({ getAdminAccess: vi.fn() }));
 vi.mock('../../services/billing', () => ({ getAdminAccess: h.getAdminAccess }));
 
 const { useAdminAccess } = await import('./useAdminAccess');
+const { adminAccessFor, forgetAdminAccess } = await import('../../services/adminAccess');
+
+beforeEach(forgetAdminAccess);
 
 describe('useAdminAccess', () => {
   it('signed out: no access, settled', () => {
@@ -45,5 +48,16 @@ describe('useAdminAccess', () => {
     expect(result.current).toMatchObject({ isAdmin: false, isModerator: true, checked: true });
     // Not even one render of the other account saw the previous account's admin flag.
     expect(renders.filter(([id, admin]) => id === 'other-user' && admin)).toEqual([]);
+  });
+
+  it('one account is asked about once, however many ask; a failed check is asked again', async () => {
+    h.getAdminAccess.mockReset();
+    h.getAdminAccess.mockRejectedValueOnce(new Error('network')).mockResolvedValue({ isAdmin: true, isModerator: false });
+    await expect(Promise.all([adminAccessFor('user-a'), adminAccessFor('user-a')])).rejects.toThrow('network');
+    expect(h.getAdminAccess).toHaveBeenCalledTimes(1);
+    await adminAccessFor('user-a');
+    const { result } = renderHook(() => useAdminAccess('user-a'));
+    expect(result.current).toMatchObject({ isAdmin: true, checked: true });
+    expect(h.getAdminAccess).toHaveBeenCalledTimes(2);
   });
 });

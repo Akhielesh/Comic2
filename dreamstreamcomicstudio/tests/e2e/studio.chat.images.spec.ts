@@ -5,6 +5,8 @@
 // the bytes every image in the conversation log really transferred, after the log is scrolled end to end so
 // every lazy tile had its chance to load: ≤ 0.6 MB, every decoded image ≤ 480 px wide, no `data-heavy-img`.
 // (Before PF-2 the renders card alone pulled ≈ 1.7 MB of originals here; in production ≈ 4.6 MB.)
+// A finished run is one line in the chat ("15 images drawn · View"), so of the 14 objects eight load: the four cast
+// sheets and the four pages of the book card.
 // Memory (perf F2 "decoded memory"): the decoded pixels of every image in the log (w × h × 4 bytes, what the
 // browser holds per bitmap) stay ≤ 24 MB — 14 tiles at 480w are ≈ 16 MB, the same 14 originals 90–190 MB. When the
 // page is cross-origin isolated, performance.measureUserAgentSpecificMemory() is recorded beside it (annotation).
@@ -114,7 +116,8 @@ test.describe('chat images on a mid-range phone', () => {
     });
 
     // Something must have loaded, or "small and few" would pass on an empty (or broken) log.
-    expect(urls.length, 'the chat shows decoded art: all 14 objects of the f8312c86 shape').toBeGreaterThanOrEqual(14);
+    const shown = urls.map((u) => (u.split('/').pop() ?? '').replace(/-\d+x\d+\.\w+$/, '')).sort();
+    expect(shown, 'the four cast sheets and the pages of the book card').toEqual(['chat14-p1', 'chat14-p2', 'chat14-p3', 'chat14-p4', 'chat14-sheet0', 'chat14-sheet1', 'chat14-sheet2', 'chat14-sheet3']);
     expect(urls.filter((u) => bytesOf(u) === 0), 'every image was measured').toEqual([]);
     expect(art.filter((i) => i.heavy).map((i) => i.src), 'no full-size original in the chat').toEqual([]);
     expect(files.filter((f) => !(f.w > 0 && f.h > 0)).map((f) => f.src), 'every file was sized').toEqual([]);

@@ -115,6 +115,7 @@ import { feature as handmadeFeature } from './handmade/index';
 import { feature as styleFeature } from './style/index';
 import { feature as layoutFeature } from './layout/index';
 import { feature as setsFeature } from './sets/index';
+import { feature as structureFeature } from './conversation/cards/structure/index';
 import { CARD_TYPES, CardRenderer } from './conversation/cards/CardRenderer';
 import { BoardPane } from './board/BoardPane';
 import { makeFakeStudio, makeSampleDoc } from './conversation/testing/fixtures';
@@ -125,9 +126,10 @@ describe('features registry', () => {
     // credit is the real usage feature's money card (credit-safety.md); model_outage is the real W-M reliability card;
     // handmade_plan is Handmade Books' storyboard card; look is the Look card, source_note the "Can't use that one" note
     // and style_check the Style check (Your drawings lead); layout_change the layout card (page layouts, LAY-1) and change
-    // the chat's Change card for a directed take (the same module, VIS-5); next_issue the series card (PUB-2); history is
+    // the chat's Change card for a directed take (the same module, VIS-5); next_issue the series card (PUB-2); structure_change, variations
+    // and ideas are structure by conversation's; history is
     // Comic History's (registered last, lowest precedence).
-    expect(registeredCardTypes()).toEqual(['breakdown', 'refs', 'credit', 'model_outage', 'handmade_plan', 'look', 'source_note', 'style_check', 'layout_change', 'change', 'next_issue', 'collection', 'history']);
+    expect(registeredCardTypes()).toEqual(['breakdown', 'refs', 'credit', 'model_outage', 'handmade_plan', 'look', 'source_note', 'style_check', 'layout_change', 'change', 'next_issue', 'collection', 'structure_change', 'variations', 'ideas', 'history']);
     expect(registeredCard('notice')).toBeUndefined();
     expect(BUILTIN_CARD_TYPES.has('recap')).toBe(true);
     // history (real, 510) sits right after the mocked media tab (500).
@@ -152,13 +154,14 @@ describe('features registry', () => {
 
   it('W-M seams: models, insights and reliability are registered last (lowest precedence) with their real registrations', () => {
     const mods = featureModules();
-    // …followed only by Handmade Books, Your drawings lead, page layouts, series (the newest folders) and Comic History
+    // …followed only by Handmade Books, Your drawings lead, page layouts, series, structure by conversation (the newest folders) and Comic History
     // (versions plan §8), the very last module.
-    expect(mods.slice(-8, -5)).toEqual([modelsFeature, insightsFeature, reliabilityFeature]);
-    expect(mods[mods.length - 5]).toBe(handmadeFeature);
-    expect(mods[mods.length - 4]).toBe(styleFeature);
-    expect(mods[mods.length - 3]).toBe(layoutFeature);
-    expect(mods[mods.length - 2]).toBe(setsFeature);
+    expect(mods.slice(-9, -6)).toEqual([modelsFeature, insightsFeature, reliabilityFeature]);
+    expect(mods[mods.length - 6]).toBe(handmadeFeature);
+    expect(mods[mods.length - 5]).toBe(styleFeature);
+    expect(mods[mods.length - 4]).toBe(layoutFeature);
+    expect(mods[mods.length - 3]).toBe(setsFeature);
+    expect(mods[mods.length - 2]).toBe(structureFeature);
     expect(mods[mods.length - 1]).toBe(historyFeature);
     expect(layoutFeature.cards?.map((c) => c.type)).toEqual(['layout_change', 'change']);
     expect(setsFeature.cards?.map((c) => c.type)).toEqual(['next_issue', 'collection']);

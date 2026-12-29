@@ -10,13 +10,13 @@
  * WAI-ARIA tabs with automatic activation: the arrow keys (mirrored right-to-left) move to the next
  * enabled tab and select it, Home / End jump; only the selected tab is in the tab order, and its panel
  * (role tabpanel, labelled by the tab, focusable) follows it. Inactive panels are not rendered. Controlled
- * (`value` + `onValueChange`) or not (`defaultValue`).
+ * (`value` + `onValueChange`) or not (`defaultValue`). Tabs that do not fit side by side scroll, as Segmented's do.
  */
 import React, { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { cn } from '../../lib/utils';
 import { DENSITY, FOCUS_RING, FOCUS_RING_FLUSH, SEGMENTED_ITEM, SEGMENTED_PILL, SEGMENTED_TRACK } from './recipes';
 import { isRtl, nextRovingIndex } from './roving';
-import { SEGMENTED_ITEM_EDGE, SEGMENTED_SIZE, type SegmentedSize } from './Segmented';
+import { SEGMENTED_ITEM_EDGE, SEGMENTED_ITEM_FIT, SEGMENTED_SIZE, SEGMENTED_TRACK_SCROLL, type SegmentedSize } from './Segmented';
 import { useGlidingPill } from './useGlidingPill';
 
 interface TabsContextValue {
@@ -104,7 +104,7 @@ export function TabsList({ label, size = 'default', fullWidth = false, className
       data-slot="tabs-list"
       data-size={size}
       onKeyDown={onKeyDown}
-      className={cn(SEGMENTED_TRACK, fullWidth ? 'flex w-full' : 'w-fit', className)}
+      className={cn(SEGMENTED_TRACK, SEGMENTED_TRACK_SCROLL, fullWidth ? 'flex w-full' : 'w-fit', className)}
     >
       {rect ? (
         <span
@@ -143,7 +143,7 @@ export const TabsTrigger = React.forwardRef<HTMLButtonElement, TabsTriggerProps>
         onClick?.(e);
         if (!e.defaultPrevented && !selected) tabs.select(value);
       }}
-      className={`${cn(SEGMENTED_ITEM, SEGMENTED_SIZE[size], SEGMENTED_ITEM_EDGE, DENSITY.coarse, className)} ${FOCUS_RING_FLUSH}`}
+      className={`${cn(SEGMENTED_ITEM, SEGMENTED_SIZE[size], SEGMENTED_ITEM_EDGE, SEGMENTED_ITEM_FIT, DENSITY.coarse, className)} ${FOCUS_RING_FLUSH}`}
     >
       {children}
     </button>

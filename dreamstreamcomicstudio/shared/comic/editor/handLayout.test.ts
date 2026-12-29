@@ -8,7 +8,9 @@ import { CUSTOM_COMPOSITION, normalizePageComposition, type Box, type CellShape,
 import { COMPOSE_LIMITS, EDITOR_LIMITS } from '../limits.js';
 import { cellsComposition, cellsMode, cellsOf, RECROP_KEEP } from '../composition/cells.js';
 import { isStickyPage } from '../composition/choose.js';
+import { invertCompositionOp } from '../composition/ops.js';
 import { plannedFrameBoxes } from '../pageGeometry.js';
+import { inverseOps } from '../undo.js';
 import { cropReach, extendBox, reachHoldOf } from '../panelize/reach.js';
 import { apply, baseDoc, drawnPage, pageOf, panel, undrawnPage, withPages } from './__fixtures__/editorDoc.js';
 import { splitFrameEdit } from './frames.js';
@@ -324,6 +326,26 @@ describe('frames.ts edits made by hand', () => {
     const moved = roundTrip(doc, handGutterDragEdit(doc, page, handGuttersOf(doc, page)[0], -0.1, { detents: false }));
     expect(pageOf(moved, 'pg_u').composition?.id).toBe(CUSTOM_COMPOSITION);
     expect(straightFramesOf(moved, pageOf(moved, 'pg_u'))[0].w).toBeCloseTo(0.5, 3);
+  });
+
+  it('another layout picked and undone brings back each panel’s own crop, border and lock, not only its place', () => {
+    const framed = withPages(baseDoc(), [
+      {
+        ...undrawnPage('pg_u', 1, [
+          panel('p1', 1, [], { frame: { box: { x: 0.02, y: 0.02, w: 0.96, h: 0.47 }, fit: { s: 1.4, x: 0.1, y: 0 }, border: { w: 0.006, color: '#111111' }, z: 2 } }),
+          panel('p2', 2, [], { frame: { box: { x: 0.02, y: 0.51, w: 0.96, h: 0.47 }, locked: true } })
+        ]),
+        composition: { id: CUSTOM_COMPOSITION, v: 1, by: 'person' }
+      }
+    ]);
+    const op = { op: 'page_composition', pageId: 'pg_u', composition: { id: 'two-tiers', v: 1, by: 'person' } } as const;
+    const after = apply(framed, [op]);
+    expect(pageOf(after, 'pg_u').panels.map((p) => p.frame)).toEqual([undefined, undefined]);
+    const undo = invertCompositionOp(framed, op)!;
+    expect(strip(apply(after, undo))).toEqual(strip(framed));
+    // The Undo's own Undo is the layout again.
+    const redo = inverseOps(after, undo);
+    expect(strip(apply(apply(after, undo), redo))).toEqual(strip(after));
   });
 });
 

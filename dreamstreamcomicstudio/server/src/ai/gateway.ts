@@ -172,6 +172,8 @@ export const getProvider = (id?: string): AIProvider =>
  */
 export const resolveProviderContext = (userKey?: string | null, providerId?: string): ProviderContext => {
   const trimmed = (userKey || '').trim();
-  if (trimmed) return { apiKey: trimmed, byok: true };
+  // A route that resolved the key itself hands the platform's own key back here (routes/chat.ts resolveChatProvider).
+  // It is still the platform's: its limits are nobody's personal key, and they count for model health.
+  if (trimmed && trimmed !== platformKeyFor(providerId)) return { apiKey: trimmed, byok: true };
   return { apiKey: platformKeyFor(providerId), byok: false };
 };

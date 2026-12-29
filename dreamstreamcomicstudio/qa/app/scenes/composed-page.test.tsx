@@ -89,7 +89,8 @@ describe('composed-page QA scene', () => {
     expect(patch.ops).toEqual([expect.objectContaining({ op: 'page_cuts', pageId: 'pg_3', cuts: null })]);
     expect(patch.opts.label).toBe('Undo keep page 3 as drawn');
 
-    fireEvent.click(within(cardOf(3)).getByTestId('make-editable'));
+    fireEvent.click(within(cardOf(3)).getByRole('button', { name: 'Page 3 actions' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: /^Make panels editable/ }));
     await waitFor(() => expect(acts().some((a) => a.type === 'panelize_page')).toBe(true));
     expect(acts().find((a) => a.type === 'panelize_page')!.pageId).toBe('pg_3');
   });

@@ -241,16 +241,21 @@ export const soundWordOps = (doc: Pick<ComicDoc, 'format'>, page: Page, panelId:
 
 /** The sound itself, as people type it ("add a POW", "a CRASH in panel 3"). Never plural-tolerant: "bangs" is hair. */
 const ONOMATOPOEIA: readonly string[] = [
-  'boom', 'kaboom', 'kapow', 'pow', 'bam', 'blam', 'bang', 'crash', 'smash', 'splash', 'splat', 'zap', 'wham', 'whack',
+  'boom', 'kaboom', 'kapow', 'pow', 'bam', 'blam', 'bang', 'crash', 'smash', 'splat', 'zap', 'wham', 'whack',
   'thwack', 'thud', 'bonk', 'crack', 'krak', 'whoosh', 'swoosh', 'zing', 'vroom'
 ];
+/** "Splash" is a page to most people ("add a splash", "make it a splash page"): it is an effect only beside water, or named
+ *  as a sound, a word or a sticker (composition/hint.ts reads the page). */
+const SPLASH_NEAR = '(?:water|puddles?|sea|ocean|waves?|river|pond|lake|pool|sounds?|words?|stickers?|sfx|letters|noise)';
+const SPLASH_EFFECT = `splash(?:es)?\\b(?! ?(?:pages?|panels?|spreads?))[^.?\\n]{0,24}?\\b${SPLASH_NEAR}|${SPLASH_NEAR}\\b[^.?\\n]{0,24}?\\bsplash(?:es)?(?! ?(?:pages?|panels?|spreads?))`;
 /** Words for effects that no tile carries ("an effect", "sound words", "ripped edges"). */
 const HINT_EXTRA: readonly string[] = ['effect', 'sound effect', 'sound word', 'sfx', 'onomatopoeia', 'angry mark', 'ripped edge'];
 /** Tile words too everyday to offer the effects tools alone ("make it more dramatic", "she's in love", "ripped jeans");
  *  the tools still read them once offered (effectTileByWords). */
 const HINT_SKIPS: ReadonlySet<string> = new Set([
   'magic', 'shine', 'fast', 'zoom', 'rush', 'speed', 'focus', 'dramatic', 'shock', 'reveal', 'impact', 'ring', 'nervous',
-  'worried', 'love', 'in love', 'crush', 'anger', 'angry', 'cross', 'furious', 'vein', 'winter', 'torn', 'ripped', 'collage'
+  'worried', 'love', 'in love', 'crush', 'anger', 'angry', 'cross', 'furious', 'vein', 'winter', 'torn', 'ripped', 'collage',
+  'splash'
 ]);
 const escapeRe = (w: string): string => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 /** A word and its plural, with or without its space ("heart" → hearts; "speed lines" → speed line, speedlines, speed-lines). */
@@ -268,7 +273,7 @@ export const EFFECT_HINT_RE = new RegExp(
     ...ONOMATOPOEIA.map(escapeRe)
   ]
     .sort((a, b) => b.length - a.length)
-    .join('|')})\\b`,
+    .join('|')}|${SPLASH_EFFECT})\\b`,
   'i'
 );
 

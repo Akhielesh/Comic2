@@ -42,7 +42,7 @@ export interface ChipModel {
   legacy?: boolean;
 }
 
-const TABS: ReadonlySet<string> = new Set<StudioTab>(['story', 'cast', 'style', 'pages', 'media', 'languages', 'read']);
+const TABS: ReadonlySet<string> = new Set<StudioTab>(['story', 'cast', 'style', 'pages', 'cover', 'media', 'languages', 'read']);
 
 /** v4 `SuggestionChip` objects ({ label, action?, tab?, say? }) → NextStep. */
 const upgradeLegacyObject = (s: unknown): NextStep | null => {

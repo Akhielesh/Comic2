@@ -8,6 +8,7 @@
 import { DEFAULT_FORMAT, type AspectRatio, type Card, type ComicDoc, type ComicKind, type Format, type OptionChoice } from './doc.js';
 import { GROWN_LENGTHS, LAYOUT_LINE, UNASKED_MAX, YOUNG_ASK_MAX, formatUntouched, lastLine, lengthWordOf, statedPageCount, youngAsk } from './draftLength.js';
 import { DEFAULT_LETTERING, type LetteringPresetId } from './lettering/style.js';
+import { defaultLayoutFormat, hasStartingFamily } from './composition/family.js';
 import { PRO_EDIT_OPS_PATCHABLE, type DocOp } from './ops.js';
 import { isKidsAudience, isLittleKidsAudience } from './safety.js';
 import type { Voice } from './voice.js';
@@ -282,6 +283,11 @@ export const applyShapeOps = (doc: Pick<ComicDoc, 'brief' | 'format' | 'letterSt
   if (shape.kind === 'storybook' && f.pageAspect !== shape.aspect) format.pageAspect = shape.aspect;
   if (shape.kind === 'manga' && f.readingDirection !== 'rtl') format.readingDirection = 'rtl';
   if (f.pageCount !== shape.pages) format.pageCount = shape.pages;
+  // A kids book lays out like one, unless somebody chose how its pages look.
+  if (f.layoutFamily && hasStartingFamily(f)) {
+    const next = defaultLayoutFormat(shape.kind, true);
+    if (next.layoutFamily !== f.layoutFamily || next.layoutVariety !== f.layoutVariety) Object.assign(format, next);
+  }
   if (Object.keys(format).length) ops.push({ op: 'format', patch: format });
   const ls = doc.letterStyle ?? DEFAULT_LETTERING;
   // A Pro look ('kids') travels as a LetteringPresetId at runtime (lettering/style.ts); shapeLettering returns it only

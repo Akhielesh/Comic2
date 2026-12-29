@@ -1326,6 +1326,7 @@ export const ComicReaderView: React.FC<ComicReaderViewProps> = ({
             contentAspect={slot.contentAspect}
             img={img}
             prio={preview ? 'next' : 'now'}
+            reduced={reduced}
             paper={eff.paper}
             letteringAriaHidden={preview}
             onImageError={onImageError}

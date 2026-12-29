@@ -1,7 +1,7 @@
 // The one price book (docs/features/pricing.md): never under the list price or the constants, the wire sheet carries
 // numbers and bases only, and a malformed sheet never reaches a quote. Synthetic prices only.
 import { describe, expect, it } from 'vitest';
-import { PLAN_USD_PER_PAGE, QC_USD_PER_PAGE, STYLE_DIRECTIONS_USD, estimateJobs } from './models';
+import { IMAGE_MODELS, PLAN_USD_PER_PAGE, QC_USD_PER_PAGE, REF_ALLOWANCE_USD, STYLE_DIRECTIONS_USD, estimateJobs, expectedRefs, getImageModel, imageJobUsd, imagePriceUsd, nearestResolution, tierPagePrice } from './models';
 import {
   FLOOR_TEXT_RATES,
   planUsd,
@@ -50,6 +50,57 @@ describe('never under the list or the constants', () => {
     const jobs = [{ kind: 'page' as const, count: 3 }, { kind: 'cover' as const, count: 1 }];
     const registry = estimateJobs(jobs, 'standard', { byok: false });
     expect(estimateJobs(jobs, 'standard', { byok: false, prices: priceBookFromSources({ rows: [] }) })).toEqual(registry);
+  });
+});
+
+describe('the references a drawing sends are in its quote', () => {
+  const book = priceBookFromSources({ rows: [] });
+
+  it('both everyday models: page, cover and sheet quotes hold their references, and a style test none', () => {
+    for (const id of ['nano-banana-3', 'nano-banana-2.1']) {
+      const spec = getImageModel(id)!;
+      expect(spec.perRefUsd, id).toBe(0.0017);
+      for (const [kind, refs] of [['page', 5], ['cover', 5], ['sheet', 2], ['style_option', 0]] as const) {
+        const bare = imagePriceUsd(spec, '1K');
+        const unit = book.unit(id, '1K', kind).usd!;
+        expect(unit, `${id} ${kind}`).toBeCloseTo(bare + refs * 0.0017, 6);
+        // With no book the registry quote is the same figure.
+        expect(imageJobUsd(spec, '1K', kind), `${id} ${kind}`).toBeCloseTo(unit, 6);
+      }
+      const q = book.quote(id, '1K', 'page');
+      expect(q).toMatchObject({ refsUsd: 0.0085, refsUnpriced: false });
+      expect(q.basis).toContain('for 5 references');
+    }
+    expect(tierPagePrice('draft', true)).toBeCloseTo(0.0336 + 0.0075 + 0.0085 + QC_USD_PER_PAGE, 6);
+  });
+
+  it('a model whose maker publishes no price per reference is quoted with our allowance, and the basis says so', () => {
+    const unpublished = IMAGE_MODELS.filter((m) => m.perRefUsd === undefined);
+    expect(unpublished.map((m) => m.id)).toEqual(expect.arrayContaining(['gpt-image-2.6-sunburst', 'gpt-image-2.6-flare']));
+    for (const spec of unpublished) {
+      const refs = expectedRefs(spec, 'page');
+      const res = nearestResolution(spec, '1K');
+      const q = book.quote(spec.id, res, 'page');
+      expect(q.refsUnpriced, spec.id).toBe(refs > 0);
+      expect(q.refsUsd, spec.id).toBeCloseTo(refs * REF_ALLOWANCE_USD, 6);
+      if (refs) expect(q.basis, spec.id).toContain('our allowance: no reference price is published');
+    }
+  });
+
+  it('never counts more references than the model takes', () => {
+    for (const spec of IMAGE_MODELS) for (const kind of ['page', 'cover', 'sheet', 'edit', 'panel'] as const) expect(expectedRefs(spec, kind), spec.id).toBeLessThanOrEqual(spec.refs.total);
+  });
+
+  it('an observed median already includes them: nothing is added to it', () => {
+    const seen = priceBookFromSources({ rows: [], observed: [{ modelId: 'nano-banana-3', kind: 'page', res: '1K', n: 5, medianUsd: 0.09, minUsd: 0.08, maxUsd: 0.1, scope: 'you' }] });
+    expect(seen.unit('nano-banana-3', '1K', 'page').usd).toBe(0.09);
+  });
+
+  it('a standalone image counts exactly the pictures it is sent', () => {
+    expect(book.quote('nano-banana-3', '1K', 'image').refsUsd).toBe(0);
+    expect(book.quote('nano-banana-3', '1K', 'image', 2).refsUsd).toBeCloseTo(0.0034, 6);
+    // No price to add: the line under Generate says "plus a little for your references" instead.
+    expect(book.quote('gpt-image-2.6-flare', '1K', 'image', 2)).toMatchObject({ refsUsd: 0, refsUnpriced: true });
   });
 });
 

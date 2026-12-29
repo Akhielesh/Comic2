@@ -599,6 +599,24 @@ export const presetFitScore = (p: StylePreset, doc: Pick<ComicDoc, 'brief' | 'fo
   return s;
 };
 
+/** The words a look's best-for tags are said with, where the tag itself is not plain English on its own. */
+const FIT_WORDS: Readonly<Record<string, string>> = { indian: 'Indian stories', surreal: 'dreamlike stories', strips: 'comic strips', humor: 'humour' };
+const KIND_FIT_WORDS: Readonly<Partial<Record<ComicKind, string>>> = { manga: 'manga', webtoon: 'webtoons', strip: 'comic strips', storybook: 'picture books' };
+
+/**
+ * Why a look fits this comic, in the comic's own terms: the best-for tags that its genre, tone or audience names (at most
+ * `max`), and its kind when the look is made for it. Only what the ranker scored it up for, so an empty list means there
+ * is no honest reason to give. The premise's words are left out: they are hints, and "a case of cold milk" is no mystery.
+ */
+export const fitReasons = (p: StylePreset, doc: Pick<ComicDoc, 'brief' | 'format'>, max = 2): string[] => {
+  const brief = doc.brief || ({} as ComicDoc['brief']);
+  const said = lowerText(brief.genre, brief.tone, brief.audience);
+  if (GRIM_FOR_KIDS.has(p.id) && youngReaders(doc, lowerText(brief.genre, brief.tone), lowerText(brief.audience))) return [];
+  const kind = p.kind && p.kind === doc.format?.kind ? KIND_FIT_WORDS[p.kind] : undefined;
+  const tags = p.bestFor.filter((tag) => (TAG_SYNONYMS[tag] || [tag]).some((w) => hasWord(said, w))).map((tag) => FIT_WORDS[tag] ?? tag);
+  return [...new Set([...(kind ? [kind] : []), ...tags])].slice(0, max);
+};
+
 /** Who a kids book is for, as the ranker's tie-break reads it (shared/comic/bookShape.ts names the same two). */
 export type RankAudience = 'littleKids' | 'kids';
 /** When kid looks tie, the audience decides: little kids get the picture-book watercolour, kids the clear-line look. */

@@ -14,6 +14,7 @@
 import { GoogleOAuthConnector } from '../base.js';
 import { googleApiFetch } from '../googleClient.js';
 import { CONNECTORS_SYNC_PAGE_SIZE } from '../../config.js';
+import { zonedToUtc } from '../../../../shared/freeTime.js';
 import type { ConnectorMetadata, FetchInput, MutateInput, NormalizedItem, SyncContext, SyncResult } from '../types.js';
 
 const CAL_BASE = 'https://www.googleapis.com/calendar/v3/calendars/primary/events';
@@ -94,10 +95,20 @@ const toView = (e: CalEvent): CalendarEventView => {
   };
 };
 
+const WALL_TIME = /^(\d{4})-(\d\d)-(\d\d)[T ](\d\d):(\d\d)(?::\d\d(?:\.\d+)?)?$/;
+
+/** The moment a start or end names. Without an offset it is the time on the clock in the event's own zone. */
+const momentOf = (iso: string, timeZone?: string): Date => {
+  const wall = timeZone ? WALL_TIME.exec(iso) : null;
+  if (!wall || !timeZone) return new Date(iso);
+  const [y, m, d, hh, mm] = wall.slice(1).map(Number);
+  return new Date(zonedToUtc(y, m, d, hh, mm, timeZone));
+};
+
 /** Build a Calendar API time object from an ISO string (`allDay` → date, else dateTime). */
 const toCalTime = (iso: string, allDay?: boolean, timeZone?: string): CalEventTime => {
   if (allDay) return { date: iso.slice(0, 10) };
-  return { dateTime: new Date(iso).toISOString(), ...(timeZone ? { timeZone } : {}) };
+  return { dateTime: momentOf(iso, timeZone).toISOString(), ...(timeZone ? { timeZone } : {}) };
 };
 
 /** The day after a YYYY-MM-DD date (Google all-day `end.date` is EXCLUSIVE). */
@@ -221,7 +232,7 @@ export class GoogleCalendarConnector extends GoogleOAuthConnector {
       if (typeof p.end === 'string' && p.end) body.end = toCalTime(p.end, allDay, tz);
       else if (typeof p.start === 'string' && p.start && !p.end) {
         // No end given → default a 1-hour timed block (or the same all-day day).
-        body.end = allDay ? toCalTime(p.start, true) : toCalTime(new Date(new Date(p.start).getTime() + 3600_000).toISOString(), false, tz);
+        body.end = allDay ? toCalTime(p.start, true) : toCalTime(new Date(momentOf(p.start, tz).getTime() + 3600_000).toISOString(), false, tz);
       }
       // Google all-day events use an EXCLUSIVE end date — bump end to at least start+1 day.
       const bStart = body.start as CalEventTime | undefined;

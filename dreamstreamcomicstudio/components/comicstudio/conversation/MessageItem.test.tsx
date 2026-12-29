@@ -158,6 +158,22 @@ describe('AssistantMessage — next-step chips', () => {
     expect(chips.map((c) => c.textContent)).toEqual([expect.stringContaining('Make the cover'), expect.stringContaining('Read it')]);
   });
 
+  it('under a finished "Your book", whose own button is Read it, the reply does not offer Read it again', () => {
+    const base = makeSampleDoc();
+    const drawn = base.pages.find((p) => p.render.status === 'ready')!.render;
+    const book: Msg = msg('Here it is.', { nextSteps: [steps[1], { label: 'Share it', client: { type: 'open_share' } }], cards: [{ type: 'breakdown', id: 'b1' }] });
+    const chipsOf = (doc: ReturnType<typeof makeSampleDoc>) => {
+      const { unmount } = render(<AssistantMessage msg={book} showSuggestions studio={dispatchingStudio({ doc })} />);
+      const names = within(screen.getByRole('group', { name: 'Next steps' })).getAllByRole('button').map((c) => c.textContent || '');
+      unmount();
+      return names;
+    };
+    const pages = base.pages.map((p) => ({ ...p, render: drawn }));
+    expect(chipsOf({ ...base, cover: { ...base.cover, render: drawn }, pages }).some((n) => /Read it/.test(n))).toBe(false);
+    // The cover is still to draw: that is the card's button, so Read it stays on the reply.
+    expect(chipsOf({ ...base, pages }).some((n) => /Read it/.test(n))).toBe(true);
+  });
+
   it('chips only show on the latest reply', () => {
     render(<AssistantMessage msg={msg('Old reply', { nextSteps: steps })} studio={makeFakeStudio()} />);
     expect(screen.queryByRole('group', { name: 'Next steps' })).toBeNull();

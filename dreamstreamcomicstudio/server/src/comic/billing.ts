@@ -26,7 +26,7 @@
 import type { Request } from 'express';
 import type { LimitExceededDetails } from '../../../shared/types/billing.js';
 import type { Resolution } from '../../../shared/comic/doc.js';
-import { getImageModel, imagePriceUsd, type ImageJobKind, type ImageRoute } from '../../../shared/comic/models.js';
+import { getImageModel, imagePriceUsd, referencesUsd, type ImageJobKind, type ImageRoute } from '../../../shared/comic/models.js';
 import { METERING_ENABLED } from '../config.js';
 import { logger } from '../lib/logger.js';
 import { recordModelUsage } from '../services/modelStats.js';
@@ -126,11 +126,11 @@ export const billingDenialMessage = (details?: Partial<LimitExceededDetails> | n
 const toLedgerResolution = (resolution?: Resolution): '1K' | '2K' | '4K' | undefined =>
   resolution === '2K' || resolution === '4K' ? resolution : resolution ? '1K' : undefined;
 
-/** Registry list price for an image op, used when the provider reports no cost (Gemini direct). */
-const registryImageCostUsd = (model: string, resolution: Resolution | undefined, units: number): number | undefined => {
+/** Registry list price for an image op, its references included, used when the provider reports no cost (Gemini direct). */
+const registryImageCostUsd = (model: string, resolution: Resolution | undefined, units: number, references = 0): number | undefined => {
   const spec = getImageModel(model);
   if (!spec || units <= 0) return undefined;
-  return Math.round(imagePriceUsd(spec, resolution || '1K') * units * 1_000_000) / 1_000_000;
+  return Math.round((imagePriceUsd(spec, resolution || '1K') + referencesUsd(spec, references)) * units * 1_000_000) / 1_000_000;
 };
 
 const finite = (n: unknown): number | undefined => (typeof n === 'number' && Number.isFinite(n) && n >= 0 ? n : undefined);
@@ -185,7 +185,7 @@ export function createBillingHooks(req: Request, projectId: string, deps: Billin
     // on a fallback chain may be served by any of its models: the floor is the dearest of them.
     const textModels = isImage ? [] : [args.model, ...(args.models || [])].filter((m, i, all) => !!m && all.indexOf(m) === i);
     const estimateFloorUsd = isImage
-      ? registryImageCostUsd(args.model, args.resolution, args.imageUnits || 0)
+      ? registryImageCostUsd(args.model, args.resolution, args.imageUnits || 0, args.references)
       : textModels.reduce<number | undefined>((best, m) => {
           const usd = estimateTextCostUsd(m, args.inputTokens || 0, args.outputTokens || 0);
           return usd === undefined ? best : best === undefined || usd > best ? usd : best;
@@ -236,7 +236,7 @@ export function createBillingHooks(req: Request, projectId: string, deps: Billin
         const reported = result.estimated ? undefined : finite(result.costUsd);
         // Gemini direct reports no cost: settle image ops at the registry list price for
         // the resolution actually rendered, not a single flat catalog row.
-        const providerCostUsd = reported ?? (result.estimated ? finite(result.costUsd) : undefined) ?? (isImage ? registryImageCostUsd(args.model, args.resolution, imageUnits) : undefined);
+        const providerCostUsd = reported ?? (result.estimated ? finite(result.costUsd) : undefined) ?? (isImage ? registryImageCostUsd(args.model, args.resolution, imageUnits, args.references) : undefined);
         const promptTokens = finite(result.promptTokens);
         const completionTokens = finite(result.completionTokens);
         const usage: UsagePayload = {

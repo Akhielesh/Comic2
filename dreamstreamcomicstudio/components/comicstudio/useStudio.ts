@@ -69,6 +69,7 @@ import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'r
 import { useAuth } from '../../contexts/AuthContext';
 import { supabase } from '../../services/supabase';
 import { applyOps, CLIENT_PATCHABLE_OPS, type DocOp, type StudioAction } from '../../shared/comic/ops';
+import { undoLast, UNDO_SAYING_RE } from '../../shared/comic/structure/undoLast';
 import {
   STEER_LIMITS,
   STREAM_ATTACH,
@@ -131,6 +132,7 @@ import {
 import {
   ATTACH_ACTION,
   assetPath,
+  followTab,
   initialStudioState,
   isDirectUrl,
   isMessageBusy,
@@ -143,18 +145,18 @@ import {
   renderingCount,
   replyLandedBeyond,
   studioReducer,
-  tabForOps,
   urlIsFresh,
   visibleStreams,
   type PendingUserMessage,
   type StreamKind,
   type StudioState
 } from './studioReducer';
+import { boardInUse, onBoardTyping } from './board/boardWriting';
 import { useStudioMode } from './useStudioMode';
 import { requestOpenSettings, settingsSectionOf } from './openSettings';
 import { requestNewComic } from './newComic';
 import { API_KEYS_HREF } from '../usage/links';
-import { explicitUndoEntry, isNoopOn, makeUndoEntry, renderPairCurrent, useUndo, waitsOnDrawing, type UndoEntry } from './useUndo';
+import { explicitUndoEntry, flowOutdated, isNoopOn, makeUndoEntry, renderPairCurrent, useUndo, waitsOnDrawing, type UndoEntry } from './useUndo';
 // --- history (versions plan §8, §6.1; H0 seams — the intents are stubs until H5) ---
 import { handleHistoryIntent, historyUndoFallback, matchHistoryIntent, type HistoryIntentHost } from './history/intents';
 import { requestOpenHistory } from './history/index';
@@ -185,6 +187,7 @@ import { unlockSpeech } from '../../services/speech';
 import { hideSignal, isQuiet, isWakeError, onPageHidden, onReturn, pageAway, quietRetry } from '../../services/resume';
 import { awayLine } from './live/awayLine';
 import { forgetStudio, persistStudio, recallStudio, rememberStudio } from './live/studioSnapshot';
+import { dropLoaded, forgetLinks, pictureLinksChanged, providePictureLinks, recallLinks, rememberLinks } from './live/pictureLinks';
 import { openTabSync, type TabSync } from './live/tabSync';
 // --- the iPhone app (bridge v2): its run accessory and its one notification ask ---
 import { useAppRuns } from './live/appRuns';
@@ -240,6 +243,8 @@ export interface OptionCardAnswer {
   id: string;
   choiceIds?: string[];
   custom?: string;
+  /** The person reopened a question that was over and answered it now (shared/comic/questions.ts). */
+  reopened?: boolean;
 }
 
 /** send()'s options: SendOptions plus the option card the message answers. */
@@ -370,8 +375,14 @@ export const OFFLINE_GOES_FIRST_COPY = 'You’re offline — it goes first when 
 
 /** Don't auto-switch the board tab within this long of the user picking one. */
 export const MANUAL_TAB_HOLD_MS = 20_000;
-/** Debounce for signing paths the stream hasn't delivered URLs for yet. */
-const SIGN_DEBOUNCE_MS = 600;
+/** Paths asked for in one render are signed together, a moment later: a screen full of pictures is one request. */
+const SIGN_COALESCE_MS = 30;
+/** While a stream is open its own `urls` event follows a new picture: wait for it before asking for the same path. */
+const SIGN_STREAM_WAIT_MS = 600;
+/** The first quiet retry of a request for links that failed; the next waits four times as long. */
+const SIGN_RETRY_MS = 2_000;
+/** A file whose fresh link would not load either waits this long before the next try, then twice as long. */
+const LOAD_RETRY_MS = 1_000;
 /** Give up re-signing a path after this many failed attempts (until reload). */
 const MAX_SIGN_ATTEMPTS = 3;
 /** More than MAX_SIGN_ATTEMPTS image load failures of one path within this window = a broken file. */
@@ -431,7 +442,7 @@ export const OPEN_MODEL_PICKER_REQUEST = 'ds:open-model-picker';
 /** A suggestion from a chip, the outage card or the banner: a registry id only (a route id maps to its registry id). */
 const pickerSuggestion = (value: unknown): string | undefined => (typeof value === 'string' && value ? getImageModel(value.slice(0, 160))?.id : undefined);
 /** Every built-in board tab (an `open_tab` chip naming anything else — but History, below — is ignored). */
-const STUDIO_TABS: ReadonlySet<string> = new Set<BoardTab>(['story', 'cast', 'style', 'pages', 'media', 'languages', 'read']);
+const STUDIO_TABS: ReadonlySet<string> = new Set<BoardTab>(['story', 'cast', 'style', 'pages', 'cover', 'media', 'languages', 'read']);
 /**
  * Comic History's board tab (history/index.ts HISTORY_TAB_ID; a local literal so a module cycle can never see it
  * uninitialized). It is opened, kept and shown only while caps.history is on: with History off, setTab('history') and
@@ -741,6 +752,7 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
       drafts: snap.drafts,
       activity: snap.activity,
       presence: snap.presence,
+      planPreview: snap.planPreview,
       doc: snap.doc,
       urls: snap.urls,
       pendingMessage: snap.pendingMessage,
@@ -801,7 +813,8 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
     // (the read always wins). Only for a signed-in account, and only this account's copy of this comic.
     const recalled = accountId ? recallStudio(accountId, projectId) : null;
     if (recalled) {
-      dispatch({ type: 'load_snapshot', doc: recalled.doc });
+      // With the links that still work, so its pictures show with it instead of after the read.
+      dispatch({ type: 'load_snapshot', doc: recalled.doc, urls: recallLinks(accountId, projectId) });
       if (recalled.tab) {
         setTabState(recalled.tab);
         // Counts as chosen (the first-doc tab pick keeps it), but long ago (the work may still move the board).
@@ -852,6 +865,7 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
           const gone = kind === 'not_found' || kind === 'forbidden' || kind === 'auth';
           if (!recalled || gone) {
             if (recalled && accountId) forgetStudio(accountId, projectId);
+            if (accountId) forgetLinks(accountId, projectId);
             d({ type: 'load_error', message });
             return;
           }
@@ -1036,6 +1050,7 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
       let refused = false;
       let aborted = false;
       let lost = false;
+      let unanswered = false;
       /** It dropped without being anyone's failure (RES-1): no error line, the catch-up reads what became of it. */
       let quietLost = false;
       const sent = request.kind === 'attach' ? request : withTimeZone(withActionHint(request, depsRef.current), capsRef.current);
@@ -1078,6 +1093,7 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
           code = e.code;
           retryable = e.retryable;
           lost = e.kind === 'connection_lost';
+          unanswered = e.kind === 'network' || e.kind === 'server';
           // A dropped connection is normal, never an error to the person (owner decision 25): the server took the
           // request and carries on (a Stop is the only thing that stops a turn), and the catch-up reattaches. A message
           // whose request failed while the browser was waking up waits for that read too ("sending" until it says).
@@ -1101,7 +1117,8 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
         ...(finalCode ? { code: finalCode } : {}),
         aborted,
         retryable: aborted || (error ? retryable : reported ? !reportedCode || RETRYABLE_CODES.has(reportedCode) : false),
-        ...(refused && !error ? { refused: true } : {})
+        ...(refused && !error ? { refused: true } : {}),
+        ...(unanswered ? { unanswered: true } : {})
       };
     },
     [guarded]
@@ -1307,6 +1324,14 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
           say({ kind: 'info', text: `That image is still drawing — ${dir === 'undo' ? 'undo' : 'redo'} it once the drawing finishes.` });
           return false;
         }
+        // The whole comic changed format, and pages were drawn, added or changed after it: all of it goes back or none of
+        // it. Said, not skipped: skipping would undo something older instead.
+        if (flowOutdated(doc, ops)) {
+          api.discard(pending[i].id);
+          feel('refuse', at);
+          say({ kind: 'info', text: `You changed these pages since, so this can’t be ${dir === 'undo' ? 'undone' : 'redone'} on its own.` });
+          return false;
+        }
         if (!isNoopOn(doc, ops)) {
           // VIS-2: a server-named pair (a paid take, a fit) switches drawings only while its own drawing is on screen;
           // after a later drawing landed it would throw that one off the page, so it goes, and says why.
@@ -1393,6 +1418,19 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
     if (aiAt !== undefined && (!top || top.at < aiAt) && historyUndoFallback(historyHost())) return;
     historyStep('undo', true, { onNothing: () => historyUndoFallback(historyHost()) });
   }, [historyStep, historyHost]);
+
+  /** What a typed "undo that" means now: `here`, the last change in this tab (typedUndo); else the Director's newest
+   *  reply, which the chat undoes from its receipt or answers for by name (shared/comic/structure/undoLast.ts). */
+  const undoMeans = useCallback((): { here: boolean; reply: ReturnType<typeof undoLast> } => {
+    const top = undoRef.current.stacks().undo.at(-1);
+    const doc = viewRef.current;
+    const reply = undoLast(doc);
+    if (!top || reply.status === 'nothing') return { here: !!top, reply };
+    const landed = stateRef.current.repliesLanded?.find((r) => r.id === reply.messageId);
+    const at = landed?.at ?? doc?.conversation.find((m) => m.id === reply.messageId)?.at ?? 0;
+    // The reply's own changes are on the stack too: they landed after the message it answers.
+    return { here: top.at >= (landed && top.origin === 'director' ? landed.asked : at), reply };
+  }, []);
 
   // An incoming `history_restore` replaced content under the undo stack: its inverses were computed against the old
   // doc and would misapply, so the stack starts over (the restore's own Undo is the before-restore moment).
@@ -1531,9 +1569,17 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
       if (!clean && !files.length && !inbox.length) return 'refused';
       tapsRef.current += 1;
       // A typed "undo" is the editor's job: instant, free, never sent to the director (contract §13.1).
-      if (!files.length && !inbox.length && TYPED_UNDO_RE.test(clean)) {
-        typedUndo();
-        return 'sent';
+      // "Go back", "take that back" too, while the newest change is one this tab made. When the Director's newest reply
+      // is newer (or this tab has nothing: a reload), the chat answers, free: it undoes that reply, or names what it did
+      // and says why it can't, and an older change here is never undone in its place.
+      if (!files.length && !inbox.length && !o.card && UNDO_SAYING_RE.test(clean)) {
+        const { here, reply } = undoMeans();
+        if (here || (TYPED_UNDO_RE.test(clean) && reply.status === 'nothing')) {
+          typedUndo();
+          return 'sent';
+        }
+        // Comic History can put back what a drawing or a rewrite replaced, so it is offered first.
+        if (reply.status === 'cannot' && historyEnabled(capsRef.current) && historyUndoFallback(historyHost())) return 'sent';
       }
       // Comic History typed intents ("show history", "undo the last AI change"): handled locally, free.
       if (!files.length && !inbox.length && historyEnabled(capsRef.current)) {
@@ -1621,7 +1667,7 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
       void startMessage({ ...message, ...(note ? { requeue: { notes: [note], at: 'tail' as const } } : {}) });
       return 'sent';
     },
-    [startMessage, typedUndo, historyHost, say]
+    [startMessage, typedUndo, undoMeans, historyHost, say]
   );
 
   const retryPendingMessage = useCallback(() => {
@@ -1808,6 +1854,11 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
     if (accountId && snapshotBase && snapshotBase.id === projectId) rememberStudio(accountId, projectId, snapshotBase, tabRef.current);
   }, [accountId, snapshotBase, projectId, shownTab]);
   useEffect(() => (accountId ? onPageHidden(persistStudio) : undefined), [accountId]);
+  // Its links too, in memory only (live/pictureLinks.ts).
+  const linksNow = state.urls;
+  useEffect(() => {
+    if (accountId && snapshotBase && snapshotBase.id === projectId) rememberLinks(accountId, projectId, linksNow);
+  }, [accountId, projectId, snapshotBase, linksNow]);
 
   // ── Signed URLs ────────────────────────────────────────────────────────────
 
@@ -1830,6 +1881,11 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
   const signTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   /** Bumped when the signer gives up on a path, so isUnsignable readers render again (no state of its own). */
   const [unsignableSeq, bumpUnsignable] = useReducer((n: number) => n + 1, 0);
+  /** Paths whose request for a link failed, waiting for their quiet retry (one timer for all of them). */
+  const retryRef = useRef<{ timer: ReturnType<typeof setTimeout> | null; paths: Set<string> }>({ timer: null, paths: new Set() });
+  const requestSignRef = useRef<(path: string) => void>(() => undefined);
+  /** Files that would not load twice: not asked for again before this moment, whatever renders meanwhile. */
+  const coolingRef = useRef(new Map<string, ReturnType<typeof setTimeout>>());
 
   const flushSigning = useCallback(async () => {
     signTimerRef.current = null;
@@ -1857,6 +1913,8 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
     });
     /** A path was given up on in this round (isUnsignable turns true for it). */
     let gaveUp = false;
+    // These paths are being asked for now: a retry still waiting for them has nothing left to do.
+    paths.forEach((p) => retryRef.current.paths.delete(p));
     try {
       const signed = await transportOf(depsRef.current).signStudioUrls(projectRef.current, paths);
       if (generation !== generationRef.current) return;
@@ -1871,10 +1929,31 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
       });
     } catch (err) {
       if (generation === generationRef.current && signingAccessDenied(err)) {
-        for (const path of paths) if (isProtectedStudioPath(path)) unsignableRef.current.add(path);
+        for (const path of paths) {
+          if (!isProtectedStudioPath(path)) continue;
+          unsignableRef.current.add(path);
+          dropLoaded(path);
+        }
+        if (accountId) forgetLinks(accountId, projectRef.current);
         gaveUp = true;
+      } else if (generation === generationRef.current) {
+        // Nothing else renders after a failed ask, so the pictures would wait for ever: ask again, quietly, while the
+        // tries last. An early renewal is left to usePrivateUrlRenewal (its link still works).
+        const again = paths.filter((p) => !early.has(p) && (signAttemptsRef.current.get(p) || 0) < MAX_SIGN_ATTEMPTS);
+        again.forEach((p) => retryRef.current.paths.add(p));
+        if (again.length) {
+          if (retryRef.current.timer) clearTimeout(retryRef.current.timer);
+          const tries = Math.max(1, ...again.map((p) => signAttemptsRef.current.get(p) || 1));
+          retryRef.current.timer = setTimeout(() => {
+            retryRef.current.timer = null;
+            const due = [...retryRef.current.paths];
+            retryRef.current.paths.clear();
+            // Hidden: the person's return looks at every link (usePrivateUrlRenewal) and the next render asks.
+            if (mountedRef.current && !pageAway()) due.forEach((p) => requestSignRef.current(p));
+            else due.forEach((p) => retryRef.current.paths.add(p));
+          }, SIGN_RETRY_MS * 4 ** (tries - 1));
+        }
       }
-      /* the placeholder stays; the next render or image error asks again (bounded) */
       // The last allowed try failed: that path is given up on now.
       gaveUp ||= generation === generationRef.current && paths.some((p) => (signAttemptsRef.current.get(p) || 0) >= MAX_SIGN_ATTEMPTS);
     } finally {
@@ -1882,21 +1961,74 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
     }
     // Renew isUnsignable's identity so the panes reading it render again: a failed try dispatches nothing else. After
     // the in-flight marks are gone, so that render reads true.
-    if (gaveUp && mountedRef.current) bumpUnsignable();
-  }, [guarded]);
+    if (gaveUp && mountedRef.current) {
+      bumpUnsignable();
+      pictureLinksChanged();
+    }
+  }, [guarded, accountId]);
 
   const requestSign = useCallback(
     (path: string) => {
-      if (unsignableRef.current.has(path) || signingRef.current.has(path) || (signAttemptsRef.current.get(path) || 0) >= MAX_SIGN_ATTEMPTS) return;
+      if (unsignableRef.current.has(path) || signingRef.current.has(path) || coolingRef.current.has(path) || (signAttemptsRef.current.get(path) || 0) >= MAX_SIGN_ATTEMPTS) return;
       wantedRef.current.add(path);
-      if (!signTimerRef.current) signTimerRef.current = setTimeout(() => void flushSigning(), SIGN_DEBOUNCE_MS);
+      const wait = Object.keys(stateRef.current.streams).length ? SIGN_STREAM_WAIT_MS : SIGN_COALESCE_MS;
+      if (!signTimerRef.current) signTimerRef.current = setTimeout(() => void flushSigning(), wait);
     },
     [flushSigning]
+  );
+  requestSignRef.current = requestSign;
+
+  /** Try again, asked for by the person: forget why these files were given up on and ask for them now. */
+  const retryPictures = useCallback(
+    (paths: string[]) => {
+      for (const path of paths) {
+        unsignableRef.current.delete(path);
+        signAttemptsRef.current.delete(path);
+        loadErrorsRef.current.delete(path);
+        clearTimeout(coolingRef.current.get(path));
+        coolingRef.current.delete(path);
+        requestSign(path);
+      }
+      bumpUnsignable();
+      pictureLinksChanged();
+    },
+    [requestSign]
+  );
+  // The frames on screen ask the studio about their file (live/pictureLinks.ts), so every picture has the same states.
+  useEffect(
+    () =>
+      providePictureLinks({
+        trouble: (path) =>
+          unsignableRef.current.has(path)
+            ? 'denied'
+            : !signingRef.current.has(path) && (signAttemptsRef.current.get(path) || 0) >= MAX_SIGN_ATTEMPTS
+              ? 'gave_up'
+              : undefined,
+        retry: retryPictures
+      }),
+    [retryPictures]
+  );
+  // Back at the tab, or back online: files given up on because nothing answered get their tries back.
+  useEffect(
+    () =>
+      onReturn(
+        () => {
+          const lost = [...retryRef.current.paths];
+          for (const [path, tries] of signAttemptsRef.current) if (tries >= MAX_SIGN_ATTEMPTS && !unsignableRef.current.has(path)) lost.push(path);
+          retryRef.current.paths.clear();
+          if (lost.length) retryPictures(lost);
+        },
+        { lane: 'soon' }
+      ),
+    [retryPictures]
   );
 
   useEffect(
     () => () => {
       if (signTimerRef.current) clearTimeout(signTimerRef.current);
+      if (retryRef.current.timer) clearTimeout(retryRef.current.timer);
+      coolingRef.current.forEach((t) => clearTimeout(t));
+      coolingRef.current.clear();
     },
     []
   );
@@ -1910,7 +2042,17 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
     loadErrorsRef.current.clear();
     viewedPrivate.current.clear();
     earlyRef.current.clear();
+    if (retryRef.current.timer) clearTimeout(retryRef.current.timer);
+    retryRef.current = { timer: null, paths: new Set() };
+    coolingRef.current.forEach((t) => clearTimeout(t));
+    coolingRef.current.clear();
+    pictureLinksChanged();
   }, [projectId, accountId]);
+  // A link that arrived any other way (a read of the comic, a stream) ends the count: its next renewal may ask again.
+  useEffect(() => {
+    const now = Date.now();
+    for (const path of [...signAttemptsRef.current.keys()]) if (!unsignableRef.current.has(path) && urlIsFresh(state.urls[path], now, path)) signAttemptsRef.current.delete(path);
+  }, [state.urls]);
 
   /** Path → AssetRef with variants, rebuilt lazily once per doc (for urlFor(pathString, {width})). */
   const variantIndexRef = useRef<{ doc: ComicDoc | null; map: Map<string, AssetRef> }>({ doc: null, map: new Map() });
@@ -2016,7 +2158,23 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
         const fresh = !unsignableRef.current.has(path);
         unsignableRef.current.add(path);
         signAttemptsRef.current.set(path, MAX_SIGN_ATTEMPTS);
-        if (fresh) bumpUnsignable();
+        if (fresh) {
+          dropLoaded(path);
+          bumpUnsignable();
+          pictureLinksChanged();
+        }
+        return;
+      }
+      if (rec.n > 1) {
+        // The fresh link failed too: a connection that dropped, or a file that is gone. Give it a moment between tries.
+        clearTimeout(coolingRef.current.get(path));
+        coolingRef.current.set(
+          path,
+          setTimeout(() => {
+            coolingRef.current.delete(path);
+            requestSign(path);
+          }, LOAD_RETRY_MS * (rec.n - 1))
+        );
         return;
       }
       requestSign(path);
@@ -2047,17 +2205,30 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
     }
   }, []);
 
-  // Follow the work: show the board area the latest server ops touched, unless the user
-  // picked a tab recently, is reading, or has a page open.
+  // Follow the work: show the board area the latest server ops touched, unless the user picked a tab (or typed on one)
+  // recently, is reading, has a page open, or is writing on the board or in a sheet over it (board/boardWriting.ts).
+  const follow = useCallback((target: BoardTab | null) => {
+    if (!target || target === tabRef.current || tabRef.current === 'read' || focusedRef.current) return;
+    if (Date.now() - manualTabAtRef.current < MANUAL_TAB_HOLD_MS || boardInUse()) return;
+    setTabState(target);
+  }, []);
+  useEffect(
+    () =>
+      onBoardTyping(() => {
+        manualTabAtRef.current = Date.now();
+      }),
+    []
+  );
   const lastOps = state.lastOps;
   useEffect(() => {
-    if (!lastOps || lastOps.echo) return;
-    const target = tabForOps(lastOps.ops);
-    if (!target || target === tabRef.current) return;
-    if (Date.now() - manualTabAtRef.current < MANUAL_TAB_HOLD_MS) return;
-    if (tabRef.current === 'read' || focusedRef.current) return;
-    setTabState(target);
-  }, [lastOps]);
+    if (lastOps && !lastOps.echo) follow(followTab(lastOps.ops, tabRef.current));
+  }, [lastOps, follow]);
+
+  // A plan being written shows on the Pages tab from its first moment, by the same rule.
+  const planId = state.planPreview?.id;
+  useEffect(() => {
+    if (planId) follow('pages');
+  }, [planId, follow]);
 
   // A focused page that disappeared from the plan closes.
   const pageIds = state.doc?.pages.map((p) => p.id).join('|');
@@ -2528,6 +2699,8 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
       ...(state.lastHistoryVersion ? { lastHistoryVersion: state.lastHistoryVersion } : {}),
       // Live agent, presence (A4): where the director is editing right now, or null.
       presence,
+      // The page plan as it is written (plan_progress), or null.
+      planPreview: state.planPreview ?? null,
       // Coming back (RES-1): the quiet line (reconnecting, offline, what changed while away).
       resumeLine,
       // Live queue (plan §3 A1): present only while caps.liveAgent.queue is on (absent = today's behaviour).
@@ -2609,6 +2782,7 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
       readerRequest,
       state.lastHistoryVersion,
       presence,
+      state.planPreview,
       resumeLine,
       queueOn,
       queueNotes,

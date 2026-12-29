@@ -135,6 +135,10 @@ export interface RevealImageProps {
   height?: number;
   /** Shown in place of the picture once it fails to load. */
   fallback: React.ReactNode;
+  /** `no-referrer` for a picture on someone else's site: it neither learns where it is shown nor refuses to be. */
+  referrerPolicy?: React.HTMLAttributeReferrerPolicy;
+  /** A full-size original (no variants yet): marked `data-heavy-img` for the QA image budget. */
+  heavy?: boolean;
   className?: string;
 }
 
@@ -151,7 +155,7 @@ export function RevealImage(props: RevealImageProps) {
   return <RevealImageFrame key={props.revealKey} {...props} />;
 }
 
-function RevealImageFrame({ src, srcSet, sizes, alt, revealKey, priority = false, fit = 'cover', width, height, fallback, className }: RevealImageProps) {
+function RevealImageFrame({ src, srcSet, sizes, alt, revealKey, priority = false, fit = 'cover', width, height, fallback, referrerPolicy, heavy, className }: RevealImageProps) {
   const reveal = useImageReveal(revealKey);
   const imgRef = useRef<HTMLImageElement | null>(null);
   const setImg = useCallback(
@@ -179,6 +183,7 @@ function RevealImageFrame({ src, srcSet, sizes, alt, revealKey, priority = false
   return (
     <img
       ref={setImg}
+      referrerPolicy={referrerPolicy}
       src={src}
       srcSet={srcSet || undefined}
       sizes={srcSet ? sizes : undefined}
@@ -190,6 +195,7 @@ function RevealImageFrame({ src, srcSet, sizes, alt, revealKey, priority = false
       decoding="async"
       draggable={false}
       data-reveal={reveal.phase}
+      {...(heavy ? { 'data-heavy-img': '' } : {})}
       className={cn('absolute inset-0 h-full w-full', fit === 'contain' ? 'object-contain' : 'object-cover', reveal.shown ? 'opacity-100' : 'opacity-0', className)}
     />
   );

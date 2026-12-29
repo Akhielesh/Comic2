@@ -13,7 +13,7 @@ import { del, get, patch as apiPatch, post, postStream } from '../../services/ap
 import { buildApiUrl } from '../../services/clientConfig';
 import { readSSEStream } from '../../services/sse';
 import { REDRAW_SCOPES, normalizeDoc, type ComicDoc, type QualityTier, type RedrawScope, type RefAsset, type RefLabel, type RefOwner, type RenderTarget } from '../../shared/comic/doc';
-import { STREAM_EVENT_NAMES, hasLiveWork, helloDraftsOf, liveWorkOf, type SteerRequest, type SteerResponse, type StreamAttachRequest, type StreamRequest, type StudioEvent, type StudioLive } from '../../shared/comic/events';
+import { STREAM_EVENT_NAMES, hasLiveWork, helloDraftsOf, liveWorkOf, planProgressOf, type SteerRequest, type SteerResponse, type StreamAttachRequest, type StreamRequest, type StudioEvent, type StudioLive } from '../../shared/comic/events';
 import { getImageModel, type ImageModelSpec, type TierPreset } from '../../shared/comic/models';
 import type { DocOp, StudioAction } from '../../shared/comic/ops';
 import type { StudioActOutcome } from './types';
@@ -352,6 +352,8 @@ export const asCaps = (v: unknown): StudioCaps | undefined => {
   if (v.presetBoard === true) caps.presetBoard = true;
   // Composed pages (page-compositions.md; LAY-2): only a literal `true` offers compositions, re-crops and their notices.
   if (v.composedPages === true) caps.composedPages = true;
+  // Page layouts from plain rows (COMIC_COMPOSED_LAYOUTS): only a literal `true` offers the family, the sheet and Shuffle.
+  if (v.composedLayouts === true) caps.composedLayouts = true;
   // Scheduled releases (PUB-5): only a literal `true` (the server found the release column) shows the When step.
   if (v.releaseScheduling === true) caps.releaseScheduling = true;
   // The first-comic coach (fn-coach): only a literal `true` shows the trail line and the one-time tips.
@@ -729,6 +731,10 @@ export const parseStudioEvent = (eventName: string, data: string): StudioEvent |
     }
     case 'urls':
       return { type: 'urls', urls: asUrls(parsed.urls) };
+    case 'plan_progress': {
+      const progress = planProgressOf(parsed);
+      return progress ? { type: 'plan_progress', ...progress } : null;
+    }
     case 'error': {
       // Coded refusals get calm copy; a raw/technical message never reaches the UI.
       const code = str(parsed.code) && CODE_RE.test(str(parsed.code)!) ? str(parsed.code) : undefined;

@@ -105,7 +105,7 @@ export interface RunRecipeResult {
 // answer and governed status, so a recipe that lists email_draft / deck_create builds them for THAT user (and its
 // connector tools stop losing the user). Nothing is read from the object's own properties; off: no change.
 const toolCtxFrom = (ctx?: ChatClientContext): ToolContext | undefined =>
-  ctx ? { timezone: ctx.timezone, locale: ctx.locale, units: ctx.units, location: ctx.location, ...platformToolContext(ctx) } : undefined;
+  ctx ? { timezone: ctx.timezone, locale: ctx.locale, units: ctx.units, location: ctx.location, savesBoards: ctx.savesBoards, ...platformToolContext(ctx) } : undefined;
 
 const jsonDirective = (schema: Record<string, unknown>): string =>
   `\n\nIMPORTANT — return your final answer as a single JSON object that conforms to this JSON Schema, with no prose or code fences around it:\n${JSON.stringify(schema)}`;

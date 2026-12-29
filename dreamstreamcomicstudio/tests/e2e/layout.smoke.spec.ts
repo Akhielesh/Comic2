@@ -9,7 +9,7 @@
 //
 // Composer (fx-composer), `@composer`: idle, queued, the error banner and the phone "Ask the Director" sheet (opened from the
 // Director Dock since dr-dock) with `clip`
-// added, every composer control whole on screen (44 px on touch), and a mouse wheel reaching every option chip — on the
+// added, every composer control whole on screen (44 px on touch), and the comic's options one tap away in + — on the
 // smoke viewports and smoke-320x568 (devices.ts smokeTags).
 //
 // App scenes (DS-1b; master plan §1.4), `@app`: every scene in qa/app/scenes, discovered at RUNTIME from the
@@ -45,7 +45,6 @@ import { setSafeAreas } from './helpers/safeArea';
 import { closeKeyboard, openKeyboard } from './helpers/keyboard';
 import type { CheckId } from './helpers/allowlist';
 import { markConversationScroller, openComposerOptions, openMoreMenu, openQuality, openSettings, openSpend, closeTopLayer, scrollEditorTools } from './helpers/scenes';
-import { SHORT_PHONE_PX } from '../../components/comicstudio/conversation/composerFit';
 
 const SMOKE_CHECKS: CheckId[] = [
   'overflow',
@@ -97,62 +96,42 @@ test.describe('layout smoke @smoke', () => {
     });
   }
 
-  // ux-studio-media-group-header-target: Board › Assets group headers ("PAGE 1 2", "MAYA SHEET 2") were 24 px rows whose
-  // 44 px ::after zone reached under the thumbnails; the grid comes later in the DOM, so the probe 21 px below the
-  // header's centre landed on an image at 320, 360 and 390. Each header must own all eight probes, at the top of the
-  // tab and at its bottom, and the whole board must pass the hit-target scan.
-  test('board: Assets group headers are 44 px touch targets at 320, 360 and 390', async ({ qa, page, device }) => {
-    test.skip(!device.coarse, 'coarse pointers only: the 44 px probe is a touch rule');
+  // Assets is one wall: every picture at its own shape, the pictures of a row the same height, and each row ending at the
+  // wall's edge, so no width leaves a hole. The last row may stop short.
+  test('board: the Assets wall fills its rows at 390, 1024 and 1440', async ({ qa, page }, testInfo) => {
+    test.skip(testInfo.project.name !== 'smoke-1440x900', 'set viewports; once');
     for (const [width, height] of [
-      [320, 568],
-      [360, 740],
-      [390, 844]
+      [390, 844],
+      [1024, 768],
+      [1440, 900]
     ] as const) {
       await page.setViewportSize({ width, height });
       await qa.open({ surface: 'studio', fixture: 'heist-12p', tab: 'media' });
       await qa.toBoard();
-      const headers = page.locator('#board-panel section > h3 > button[aria-expanded]');
-      await expect(headers.first(), `${width}: the Assets tab lists its groups`).toBeVisible();
-      for (const where of ['top', 'bottom'] as const) {
-        if (where === 'bottom') await qa.scroll('#board-panel', 'bottom');
-        const misses = await headers.evaluateAll((els) => {
-          const out: string[] = [];
-          for (const el of els) {
-            const r = el.getBoundingClientRect();
-            const label = (el.textContent || '').replace(/\s+/g, ' ').trim();
-            if (r.height < 44) out.push(`${label}: ${Math.round(r.width)}x${Math.round(r.height)}`);
-            const cx = r.left + r.width / 2;
-            const cy = r.top + r.height / 2;
-            // Only a header fully on screen, fully inside the board's scroller (one half scrolled under the Book dock or
-            // the tab bar is scrolled into view first, as the detector rules) and on top at its centre is probed.
-            if (r.top < 0 || r.bottom > window.innerHeight) continue;
-            const scroller = el.closest('#board-panel')?.getBoundingClientRect();
-            if (scroller && (r.top + r.height / 2 - 22 < scroller.top - 1 || r.top + r.height / 2 + 22 > scroller.bottom + 1)) continue;
-            const centre = document.elementFromPoint(cx, cy);
-            if (!centre || !(centre === el || el.contains(centre))) continue;
-            for (const [dx, dy] of [[-21, 0], [21, 0], [0, -21], [0, 21], [-15, -15], [15, -15], [-15, 15], [15, 15]]) {
-              const x = cx + dx;
-              const y = cy + dy;
-              if (x < 0 || y < 0 || x >= document.documentElement.clientWidth || y >= window.innerHeight) continue;
-              const hit = document.elementFromPoint(x, y);
-              if (!hit || !(hit === el || el.contains(hit))) {
-                out.push(`${label}: probe (${dx},${dy}) → ${hit ? hit.tagName.toLowerCase() : 'nothing'}`);
-                break;
-              }
-            }
-          }
-          return out;
-        });
-        expect(misses, `${width}x${height} ${where}: every Assets group header owns its 44 px`).toEqual([]);
-        await qa.check('board', `media-${where}-${width}`, { checks: ['hit-target'] });
-      }
+      const wall = page.locator('#board-panel ul[aria-label="Pictures in book order"]');
+      await expect(wall, `${width}: the wall renders`).toBeVisible();
+      const rows = await wall.evaluate((ul) => {
+        const right = ul.getBoundingClientRect().right;
+        const byTop = new Map<number, { right: number; heights: number[] }>();
+        for (const li of Array.from(ul.querySelectorAll('li:not([aria-hidden])'))) {
+          const box = li.querySelector('button > span')!.getBoundingClientRect();
+          const row = byTop.get(Math.round(box.top)) ?? { right: 0, heights: [] };
+          row.right = Math.max(row.right, box.right);
+          row.heights.push(box.height);
+          byTop.set(Math.round(box.top), row);
+        }
+        return [...byTop.values()].map((r) => ({ gap: right - r.right, spread: Math.max(...r.heights) - Math.min(...r.heights) }));
+      });
+      expect(rows.length, `${width}: more than one row`).toBeGreaterThan(1);
+      for (const row of rows) expect(row.spread, `${width}: one height per row`).toBeLessThanOrEqual(2);
+      for (const row of rows.slice(0, -1)) expect(row.gap, `${width}: the row ends at the edge`).toBeLessThanOrEqual(2);
+      await qa.check('board', `assets-wall-${width}`, opts);
     }
   });
 
   // ux-studio-story-tab-unbounded-width: at 2560x1440 the Story board is about 1500 px wide and every card ran edge to
-  // edge (Genre, Tone and Audience 500 px apart). The cards stop at 60rem, left-aligned, and the Brief takes two columns
-  // (the words, then Genre · Tone · Audience and the rating beside them) once it is wide enough. Desktop sizes, once.
-  test('board: the Story cards keep a readable width at 1920 and 2560', async ({ qa, page }, testInfo) => {
+  // edge. The words keep a line one can read (42rem at most) and the pages take the space beside them.
+  test('board: the Story words keep a readable width at 1920 and 2560, with the pages beside them', async ({ qa, page }, testInfo) => {
     test.skip(testInfo.project.name !== 'smoke-1440x900', 'set desktop viewports; once');
     for (const [width, height] of [
       [1920, 1080],
@@ -160,20 +139,13 @@ test.describe('layout smoke @smoke', () => {
     ] as const) {
       await page.setViewportSize({ width, height });
       await qa.open({ surface: 'studio', fixture: 'heist-12p', tab: 'story' });
-      const story = page.locator('#board-panel [data-story-board]');
-      await expect(story, `${width}: the Story board renders`).toBeVisible();
-      const sizes = await story.evaluate((root) => ({
-        root: root.getBoundingClientRect().width,
-        board: root.parentElement?.getBoundingClientRect().width ?? 0,
-        cards: Array.from(root.children).map((c) => Math.round(c.getBoundingClientRect().width)),
-        rootLeft: root.getBoundingClientRect().left,
-        boardLeft: root.parentElement?.getBoundingClientRect().left ?? 0
-      }));
-      expect(sizes.board, `${width}: the board is wider than the cap, so the cap is what is measured`).toBeGreaterThan(960);
-      expect(sizes.root, `${width}: the Story board stops at 60rem`).toBeLessThanOrEqual(960.5);
-      expect(Math.abs(sizes.rootLeft - sizes.boardLeft), `${width}: left-aligned in the board`).toBeLessThanOrEqual(1);
-      for (const w of sizes.cards) expect(w, `${width}: a Story card`).toBeLessThanOrEqual(920.5);
-      await expect(page.locator('#board-panel [data-brief-layout]'), `${width}: the Brief is two columns`).toHaveAttribute('data-brief-layout', 'two-column');
+      const words = page.locator('#board-panel section[aria-label="Brief"]');
+      const pages = page.locator('#board-panel aside[aria-label="Pages"]');
+      await expect(words, `${width}: the story renders`).toBeVisible();
+      await expect(pages, `${width}: its pages render`).toBeVisible();
+      const [w, p] = [(await words.boundingBox())!, (await pages.boundingBox())!];
+      expect(w.width, `${width}: a line one can read`).toBeLessThanOrEqual(672.5);
+      expect(p.x, `${width}: the pages are beside the words`).toBeGreaterThan(w.x + w.width);
       await qa.check('board', `story-${width}`, opts);
     }
   });
@@ -290,26 +262,19 @@ test.describe('layout smoke @smoke', () => {
 // smoke-320x568 (devices.ts smokeTags), with `clip` on top of the smoke checks: before fx-composer, Queue was cut 5 px
 // at 320 and the sheet's Send in half. On top of the page checks, every tool and action button must be whole inside the
 // composer box and the viewport, and on touch at least 44 px. The 45 % message-list floor (`phone-content`, phones
-// only) holds in every state too: the chips' own row costs about 50 px, which the stacked composer's tighter padding
-// and the one-line banner on touch give back at 360 × 740 (idle, queued); under 740 px tall (composerFit.ts
-// SHORT_PHONE_PX) Format and Style are rows of + instead, so at 320 × 568 idle keeps 47 % (45 % at production). What
-// stays under the floor is named in allowlist.json with its numbers, each above where production left it: the error
-// state at 360 (39 % before), and queued and error at 320 × 568 (36 % and 18 % before).
+// only) holds in every state too: the composer is one row at every width, with everything but the mic and Send in +.
+// What stays under the floor is named in allowlist.json with its numbers.
 
 const COMPOSER_CHECKS: CheckId[] = ['overflow', 'offscreen', 'clip', 'popover', 'spill', 'collision', 'input-clip', 'textarea-clip', 'phone-content', 'landmarks'];
 /** The banner's detail opened on purpose: the person chose to read it, so the list may give it room. */
 const DETAIL_CHECKS: CheckId[] = COMPOSER_CHECKS.filter((c) => c !== 'phone-content');
-/** The shared dictation split is allowlisted for its size on touch (allowlist.json composer-dictation-split). */
-const DICTATION_LABEL = /^(Start voice dictation|Stop voice dictation|Stop dictation|Dictation settings)$/;
-
 /** The composer's controls that are cut (by its box or the viewport) or, on touch, under 44 px. */
 const composerProblems = (page: Page, scope: string, coarse: boolean): Promise<string[]> =>
   page.evaluate(
-    ({ scope, coarse, dictation }) => {
+    ({ scope, coarse }) => {
       const out: string[] = [];
       const vw = document.documentElement.clientWidth;
       const vh = window.innerHeight;
-      const dictationRe = new RegExp(dictation);
       const nameOf = (el: Element) => el.getAttribute('aria-label') || (el.textContent || '').trim().slice(0, 30);
       for (const root of Array.from(document.querySelectorAll<HTMLElement>(scope))) {
         const box = root.querySelector<HTMLElement>('[data-composer-box]');
@@ -323,18 +288,15 @@ const composerProblems = (page: Page, scope: string, coarse: boolean): Promise<s
           if (r.left < b.left - 0.5 || r.right > b.right + 0.5 || r.left < -0.5 || r.right > vw + 0.5 || r.bottom > vh + 0.5) {
             out.push(`${nameOf(el)} cut: x ${Math.round(r.left)}–${Math.round(r.right)} in a box at ${Math.round(b.left)}–${Math.round(b.right)} (viewport ${vw}×${vh})`);
           }
-          if (coarse && !dictationRe.test(el.getAttribute('aria-label') || '') && (r.width < 43.5 || r.height < 43.5)) out.push(`${nameOf(el)} is ${Math.round(r.width)}×${Math.round(r.height)} on touch`);
+          if (coarse && (r.width < 43.5 || r.height < 43.5)) out.push(`${nameOf(el)} is ${Math.round(r.width)}×${Math.round(r.height)} on touch`);
         }
-        if (coarse) {
-          for (const chip of Array.from(root.querySelectorAll<HTMLElement>('[role="toolbar"][aria-label="Comic options"] > button'))) {
-            const r = chip.getBoundingClientRect();
-            if (r.width && r.height < 43.5) out.push(`chip ${nameOf(chip)} is ${Math.round(r.height)} px tall on touch`);
-          }
-        }
+        // One row of tools: + , the mic and Send share a line (Stop and Queue may wrap whole on the narrowest phone).
+        const tools = root.querySelector<HTMLElement>('[data-composer-tools]')?.getBoundingClientRect();
+        if (tools && tools.height > 60) out.push(`the tools take ${Math.round(tools.height)} px: more than one row`);
       }
       return out;
     },
-    { scope, coarse, dictation: DICTATION_LABEL.source }
+    { scope, coarse }
   );
 
 test.describe('composer fits @smoke @composer', () => {
@@ -371,23 +333,31 @@ test.describe('composer fits @smoke @composer', () => {
     });
   }
 
-  // A short phone in portrait never gives the chips a row of their own: Format and Style are rows of + ("Comic
-  // options"), + says so, and each still opens its sheet.
-  test('Format and Style live in + on a short phone', async ({ qa, page, device }) => {
-    const vp = page.viewportSize();
-    test.skip(device.kind !== 'phone' || !vp || vp.height >= SHORT_PHONE_PX || vp.width > vp.height, 'phones in portrait under 740 px tall');
+  // Everything about the comic is one tap away in + ("Comic options"), at every size, and each row opens its sheet whole:
+  // a sheet anchored to the small round + once shrank to its width (PopSheet STRETCH_MIN_PX).
+  test('Format, Art style and Research open whole from +', async ({ qa, page, device }) => {
     await qa.open({ surface: 'studio', fixture: 'heist-12p' });
     await qa.toChat();
     const composer = page.locator('[data-composer="docked"]');
-    await expect(composer.locator('[data-composer-chips]'), 'the chips have no row of their own').toHaveAttribute('data-composer-chips', 'menu');
-    await composer.getByRole('button', { name: /, or change format and style$/ }).click();
-    const options = page.getByRole('group', { name: 'Comic options' });
-    const format = options.getByRole('menuitem', { name: /^Format/ });
-    await expect(format, '+ holds Format').toBeVisible();
-    await expect(options.getByRole('menuitem', { name: /^Art style/ }), '+ holds Art style').toBeVisible();
-    await qa.check('studio', 'composer-options-menu', { checks: DETAIL_CHECKS });
-    await format.click();
-    await expect(page.getByRole('dialog', { name: 'Format' }), 'Format opens its sheet from +').toBeVisible();
+    const plus = composer.getByRole('button', { name: /^Add images/ });
+    for (const [row, sheetName] of [
+      ['Format', 'Format'],
+      ['Art style', 'Style'],
+      ['Research for your comic', 'Research for your comic']
+    ]) {
+      await plus.click();
+      const item = page.getByRole('menuitem', { name: new RegExp(`^${row}`) });
+      await expect(item, `+ holds ${row}`).toBeVisible();
+      if (row === 'Format') await qa.check('studio', 'composer-options-menu', { checks: DETAIL_CHECKS });
+      await item.click();
+      const sheet = page.getByRole('dialog', { name: sheetName });
+      await expect(sheet, `${row} opens from +`).toBeVisible();
+      await qa.settle(300);
+      const box = (await sheet.boundingBox())!;
+      expect(box.width, `${row} on ${device.name} is a sheet, never a sliver over its button`).toBeGreaterThanOrEqual(240);
+      await closeTopLayer(page);
+      await qa.settle(200);
+    }
   });
 
   test('the Ask the Director sheet (phones)', async ({ qa, page, device }) => {
@@ -490,40 +460,6 @@ test.describe('composer fits @smoke @composer', () => {
     qa.testInfo.annotations.push({ type: 'starters-grid', description: JSON.stringify(grid) });
     expect(grid.containerType, 'the empty state is the size container').toBe('inline-size');
     expect(grid.columns, `${grid.container} px column`).toBe(grid.container >= 352 ? 2 : 1);
-  });
-
-  test('a mouse reaches every option chip', async ({ qa, page, device }) => {
-    test.skip(device.coarse, 'touch swipes the chips; this is the mouse’s path');
-    // The stress fixture's style name is the longest the chip shows.
-    await qa.open({ surface: 'studio', fixture: 'stress' });
-    const strip = page.locator('[data-composer="docked"]').getByRole('toolbar', { name: 'Comic options' });
-    await expect(strip).toBeVisible();
-    const hiddenChips = () =>
-      strip.evaluate((el) => {
-        const s = el.getBoundingClientRect();
-        return Array.from(el.children)
-          .filter((c) => (c as HTMLElement).getClientRects().length > 0)
-          .filter((c) => {
-            const r = c.getBoundingClientRect();
-            return r.left < s.left - 1 || r.right > s.right + 1;
-          })
-          .map((c) => c.getAttribute('aria-label') || c.textContent || '');
-      });
-    const before = await hiddenChips();
-    qa.testInfo.annotations.push({ type: 'composer-chips', description: `${before.length} chip(s) past the strip's edge on ${qa.testInfo.project.name}` });
-    if (!before.length) return; // every chip is in view: nothing to reach
-    // Clipped: the end chevron is there for the mouse, and a plain vertical wheel over the strip brings the rest in.
-    await expect(page.locator('[data-chips-chevron="end"]')).toBeVisible();
-    const box = (await strip.boundingBox())!;
-    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-    await page.mouse.wheel(0, 1200);
-    await qa.settle(300);
-    const last = await strip.evaluate((el) => {
-      const s = el.getBoundingClientRect();
-      const r = (Array.from(el.children).filter((c) => (c as HTMLElement).getClientRects().length > 0).pop() as HTMLElement).getBoundingClientRect();
-      return { right: r.right, edge: s.right };
-    });
-    expect(last.right, 'the wheel scrolled the last chip into view').toBeLessThanOrEqual(last.edge + 1);
   });
 });
 
@@ -877,6 +813,7 @@ test.describe('page editor on a touch tablet in portrait @smoke', () => {
     await page.keyboard.press('+');
     const zoomOut = dialog.getByRole('button', { name: 'Zoom out' });
     await expect(zoomOut).toBeVisible();
+    await dialog.getByRole('radio', { name: 'Words' }).click();
     await dialog.getByRole('button', { name: 'Add speech balloon' }).click();
     const pill = dialog.locator('[data-testid="editor-canvas-hint"] [role="status"]');
     await expect(pill).toBeVisible();

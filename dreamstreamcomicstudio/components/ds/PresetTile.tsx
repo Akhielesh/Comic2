@@ -1,6 +1,6 @@
 /**
  * PresetTile — one choice with a picture (redesign plan §4; styles.md §7.3 M5, amendment A2 to DS-R9): a style, a
- * format, a lettering look. The art is passed in (a LibraryImage, a PresetThumb, a page wireframe), so the tile is
+ * format, a lettering look. The art is passed in (a LibraryImage, a look's picture, a page wireframe), so the tile is
  * the same chrome everywhere: the art box (MediaTile, built from spans: a button holds phrasing content only, so
  * the art passed in must be phrasing content too — an <img>, an <svg>, a span), the label under it, an optional
  * one-line description and a badge ("Free", "New"). It replaces the three hand-built style tiles and the lettering

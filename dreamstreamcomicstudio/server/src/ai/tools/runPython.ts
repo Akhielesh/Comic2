@@ -41,7 +41,7 @@ export const makeRunPythonTool = (ctx?: ToolContext): ChatTool => ({
     },
     required: ['code']
   },
-  execute: async (args) => {
+  execute: async (args, signal) => {
     const code = typeof args?.code === 'string' ? args.code : '';
     if (!code.trim()) return { content: 'No Python code was provided to run.' };
 
@@ -62,11 +62,18 @@ export const makeRunPythonTool = (ctx?: ToolContext): ChatTool => ({
 
     let res;
     try {
-      res = await runPython({ code: codeWithFiles, files, timeoutMs: 15_000 });
+      res = await runPython({ code: codeWithFiles, files, timeoutMs: 15_000, signal });
     } catch (err) {
       return {
         content: `The Python runtime could not start: ${(err as Error)?.message || 'unknown error'}.`,
         notice: { level: 'error', message: 'Python runtime unavailable' }
+      };
+    }
+
+    if (res.busy) {
+      return {
+        content: 'The script was not run: Python is busy with other scripts right now. Say so in one line, and do not guess its result.',
+        notice: { level: 'warn', message: 'Python is busy, so the script was not run. Try again in a minute.' }
       };
     }
 

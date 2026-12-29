@@ -378,11 +378,22 @@ The editor's focus trap (`useFocusTrap`, `board/ui.tsx`) wraps only at controls 
 tablet's Page tools, collapsed under their handle, stay mounted but `hidden` and `inert`, so Tab from "Show page tools"
 wraps to the header and never leaves the modal editor.
 
-Tablet chrome (fx-editor): on tablets in portrait and on any touch layout above a phone the chrome is one line. The tools
-(the mode switch, Hide lettering, + Speech … Tidy, Easy | Pro) scroll sideways in `editor-tool-line`, never under 40 % of
+**The four modes** (`board/EditorAreas.tsx`): the editor opens on **Layout** (a page with something already picked opens
+on that thing's mode) and has one row of four, in Easy and in Pro: Layout (the panel handles on the page, Make panels
+editable, the rows in words), Pictures (Point & say, Edit with AI, the page's actions, checks and versions), Words (the
+lettering tools and styles, the script) and Effects (the overlays). The tools beside the page are the mode's own. The mode
+follows what is in hand: a balloon taken in any mode goes to Words, an overlay to Effects, a pin to Pictures. A page that
+is not drawn yet keeps its one priced draw action in every mode. The mode is the editor's own state, never a step in the
+browser's history, so Back still closes the editor. In Pro the dock follows the mode: Pictures is the AI tab; Layout and
+Effects take Properties' place until something is picked. The zoom control (minus, the drawing's own percent, plus, Fit)
+stands at the canvas's foot, except on a phone at fit. On a phone the modes have a row above the toolbar, and in Layout
+the tools sheet waits until it is asked for, because the panel bar stands there.
+
+Chrome above a phone (fx-editor): it is one line of one height in every mode, so a change of mode never moves the page. The tools
+(the four modes, Hide lettering, + Speech … Tidy, Easy | Pro) scroll sideways in `editor-tool-line`, never under 40 % of
 the line, with the "there is more" fade on a clipped edge (`useEdgeClip`, `edgeFadeMask`); the warning chips, Fix edges,
 undo / redo and the language switch hold a fixed slot at its end (`editor-tool-status`) that never scrolls away (the chips
-truncate first). A mouse keeps the wrapping row. A touch tablet in portrait opens with the Page tools collapsed to
+truncate first). A touch tablet in portrait opens with the Page tools collapsed to
 their handle unless the person opened them last time (`cs.editor.tools`), so the page keeps at least 60 % of a 768 × 1024
 screen. The touch hint is one line inside the canvas (never above the stage, so it moves nothing), and the hint for the
 current mode (+ Speech, Point & say) shows there too. It lets every tap and drag through to the page under it (only "Got it"
@@ -572,8 +583,9 @@ drawn page every change re-crops the drawing at once and says honestly whether t
 redraw costs anything, and that is the person's own direct ask with its price. The words, the fit rules and the redraws
 are in [page-compositions.md § Shape it by hand](page-compositions.md#12-shape-it-by-hand-lay-3).
 
-**Where it shows** (shared `layoutModeOf`, `shared/comic/editor/handLayout.ts`): a third segment, **Layout**, beside
-Lettering and Point & say, in Easy and in Pro, only where the page's panels are its own to shape:
+**Where it shows** (shared `layoutModeOf`, `shared/comic/editor/handLayout.ts`): the handles are on the page in the
+editor's **Layout** mode, in Easy and in Pro, only where the page's panels are its own to shape (elsewhere Layout says what
+the page is and offers what it can: Make panels editable, a new layout):
 
 | Page | Layout mode |
 |---|---|

@@ -4,14 +4,23 @@ import { clearReaderUrlParams, readerDeepLinkId, setReaderUrlParams } from './se
 import { assistantChrome } from './services/assistantChrome';
 import { HomePage } from './components/HomePage';
 import { lazyImportWithRetry } from './services/lazyImportWithRetry';
+import { prefetchIdle, registerView } from './services/viewPrefetch';
+import { forgetPlaces } from './services/scrollMemory';
+import { focusShownView } from './services/viewFocus';
+import { useAppNavigation } from './services/useAppNavigation';
+import { forgetAdminAccess } from './services/adminAccess';
+import { PendingViewContext, TopProgress } from './components/app/PendingView';
+import { RevealHeader } from './components/app/RevealHeader';
+import { ViewSkeleton } from './components/app/ViewSkeleton';
+import { ViewBoundary } from './components/app/ViewBoundary';
 // Lazy Load Heavy Components
-const ProjectDashboard = lazyImportWithRetry(() => import('./components/ProjectDashboard').then(module => ({ default: module.ProjectDashboard })));
-const ComicEditor = lazyImportWithRetry(() => import('./components/ComicEditor').then(module => ({ default: module.ComicEditor })));
-const ComicReader = lazyImportWithRetry(() => import('./components/ComicReader').then(module => ({ default: module.ComicReader })));
+const ProjectDashboard = lazyImportWithRetry(registerView('dashboard', () => import('./components/ProjectDashboard').then(module => ({ default: module.ProjectDashboard }))));
+const ComicEditor = lazyImportWithRetry(registerView('editor', () => import('./components/ComicEditor').then(module => ({ default: module.ComicEditor }))));
+const ComicReader = lazyImportWithRetry(registerView('reader', () => import('./components/ComicReader').then(module => ({ default: module.ComicReader }))));
 const LearnHub = lazyImportWithRetry(() => import('./components/LearnHub').then(module => ({ default: module.LearnHub })));
-const PublicGallery = lazyImportWithRetry(() => import('./components/PublicGallery').then(module => ({ default: module.PublicGallery })));
+const PublicGallery = lazyImportWithRetry(registerView('gallery', () => import('./components/PublicGallery').then(module => ({ default: module.PublicGallery }))));
 const PublicProfile = lazyImportWithRetry(() => import('./components/PublicProfile').then(module => ({ default: module.PublicProfile })));
-const AccountSettings = lazyImportWithRetry(() => import('./components/AccountSettings').then(module => ({ default: module.AccountSettings })));
+const AccountSettings = lazyImportWithRetry(registerView('settings', () => import('./components/AccountSettings').then(module => ({ default: module.AccountSettings }))));
 // Signing back in during a deletion's 30 days: the Keep my account / Continue deleting screen (loaded only when signed in).
 const AccountDeletionGate = lazyImportWithRetry(() => import('./components/account/AccountDeletionGate'));
 // Inside the iOS app only: the sign-in page asks a v2 app that hosts the studio to sign in natively first (auth.required).
@@ -19,12 +28,12 @@ const AppSignInGate = lazyImportWithRetry(() => import('./components/auth/AppSig
 const PrivacyPolicy = lazyImportWithRetry(() => import('./components/PrivacyPolicy').then(module => ({ default: module.PrivacyPolicy })));
 const TermsOfService = lazyImportWithRetry(() => import('./components/TermsOfService').then(module => ({ default: module.TermsOfService })));
 const SharedViewer = lazyImportWithRetry(() => import('./components/SharedViewer').then(module => ({ default: module.SharedViewer })));
-const PageStudio = lazyImportWithRetry(() => import('./components/pagestudio/PageStudio').then(module => ({ default: module.PageStudio })));
+const PageStudio = lazyImportWithRetry(registerView('pagestudio', () => import('./components/pagestudio/PageStudio').then(module => ({ default: module.PageStudio }))));
 // Comic Studio v4 — the conversational studio (docs/features/comic-studio-v4.md).
-const ComicStudio = lazyImportWithRetry(() => import('./components/comicstudio/ComicStudio').then(module => ({ default: module.ComicStudio })));
-const ImageWorkspace = lazyImportWithRetry(() => import('./components/images/ImageWorkspace').then(module => ({ default: module.ImageWorkspace })));
-const ModelLibrary = lazyImportWithRetry(() => import('./components/ModelLibrary').then(module => ({ default: module.ModelLibrary })));
-const AIChatPlatform = lazyImportWithRetry(() => import('./components/chat/AIChatPlatform').then(module => ({ default: module.AIChatPlatform })));
+const ComicStudio = lazyImportWithRetry(registerView('comicstudio', () => import('./components/comicstudio/ComicStudio').then(module => ({ default: module.ComicStudio }))));
+const ImageWorkspace = lazyImportWithRetry(registerView('images', () => import('./components/images/ImageWorkspace').then(module => ({ default: module.ImageWorkspace }))));
+const ModelLibrary = lazyImportWithRetry(registerView('models', () => import('./components/ModelLibrary').then(module => ({ default: module.ModelLibrary }))));
+const AIChatPlatform = lazyImportWithRetry(registerView('chat', () => import('./components/chat/AIChatPlatform').then(module => ({ default: module.AIChatPlatform }))));
 const OperatorConsoleView = lazyImportWithRetry(() => import('./components/ventures/OperatorConsole').then(module => ({ default: module.OperatorConsole })));
 // Comic Studio's own front page on comics.dreamstreamstudio.ai (components/comicshost).
 const ComicsLanding = lazyImportWithRetry(() => import('./components/comicshost/ComicsLanding').then(module => ({ default: module.ComicsLanding })));
@@ -36,12 +45,11 @@ const FontLab = import.meta.env.DEV
   : null;
 
 import { useProjectManager } from './hooks/useProjectManager';
-import { checkSystemDiagnostics, checkSystemStatus } from './services/geminiService';
-import { getFluxKeyInfo } from './services/appSettings';
 import { useAuth } from './contexts/AuthContext';
 import { useIsAdmin } from './hooks/useIsAdmin';
 import { useAdminAccess } from './components/account/useAdminAccess';
 import { AccountProvider, accountPersonOf, type AccountContextValue } from './components/account/AccountContext';
+import { ProfileNudge } from './components/account/ProfileNudge';
 import { settingsBackTarget, useAccountSettingsListener, type AccountResume } from './components/account/accountNav';
 import { useProductAccess, PRODUCT_LABELS, type ProductId } from './services/productAccess';
 import { AuthPage } from './components/AuthPage';
@@ -50,6 +58,7 @@ import { AuthCallbackPage } from './components/AuthCallbackPage';
 import { getPrivateProfile, getPublicProject, incrementViewCount } from './services/db';
 import { queueChatSeed, setPendingChatModel } from './services/chatStorage';
 import { getLocalOwner } from './services/localOwner';
+import { getStoredSessionOwnerId } from './services/supabase';
 import { captureInviteCodeFromUrl, clearPendingInviteCode, getPendingInviteCode, redeemInvite } from './services/invites';
 import { appleSignInAvailable } from './services/appleSignInStatus';
 import { persistUiState } from './services/viewState';
@@ -72,10 +81,11 @@ import { StudioErrorBoundary } from './components/studio/kit/ErrorBoundary';
 import { Project } from './types';
 import { Lock } from 'lucide-react';
 import { cn } from './lib/utils';
-import { CANVAS_BG, INK, Z } from './components/chat/studioDesign';
+import { CANVAS_BG, INK } from './components/chat/studioDesign';
 import { Button } from './components/ds/Button';
 import { EmptyState } from './components/ds/EmptyState';
 import { ErrorState } from './components/ds/ErrorState';
+import { KeptView } from './components/ds/viewActive';
 import { LoadingState } from './components/ds/LoadingState';
 import { toast, ToastHost, TOAST_DURATION_MS } from './components/ds/Toast';
 import { AlertsHost } from './components/alerts/AlertsHost';
@@ -89,7 +99,7 @@ import { LegalMicroLinks } from './components/layout/LegalMicroLinks';
 import { FeedbackWidget } from './components/feedback/FeedbackWidget';
 import { useComicsHost } from './components/comicshost/useComicsHost';
 import { resolveProjectOpen } from './services/projectOpen';
-import { comicsChromeFor } from './components/comicshost/hostRouting';
+import { comicsChromeFor, shouldBootToDashboard } from './components/comicshost/hostRouting';
 import { isPublicComicPath, parsePublicComicPath, type PublicComicRoute } from './components/comicstudio/reader/publicComicRoute';
 import { subscribeKeyboardInset } from './components/comicstudio/mobile/useKeyboardInset';
 import { STREAM_HOST_ON, STREAM_ORIGIN, isStreamUrl } from './shared/streamHost';
@@ -182,7 +192,29 @@ const bootStudioTarget = (): PendingStudioTarget | null => {
   return target ? { id: target.id, view: target.view, source: target.source } : null;
 };
 
+/**
+ * Where this address lands, before anything has been asked of a server. An open comic's address starts in the studio
+ * when this browser holds a session (its comic loads by id; the server decides who may open it) and at sign-in when it
+ * does not, so a reload or a link never shows the front page first.
+ */
+export const initialViewFromLocation = (url: URL, hasStoredSession: boolean): { view: AppView; studioId?: string } => {
+  if (parsePublicComicPath(url.pathname)) return { view: 'publiccomic' };
+  if (!pathRestoresView(url.pathname)) return { view: 'home' };
+  const target = resolveStudioDeepLink(url.searchParams);
+  if (target) {
+    if (!hasStoredSession) return { view: 'auth' };
+    // A classic comic needs its row first: My comics is on screen until it opens.
+    return target.view === 'comicstudio' ? { view: 'comicstudio', studioId: target.id } : { view: 'dashboard' };
+  }
+  const view = url.searchParams.get('view') as AppView | null;
+  return { view: view && RESTORABLE_VIEWS.has(view) ? view : 'home' };
+};
+
 // Studio and creation views need an account; signed out they show the sign-in page (effectiveView below).
+/** Signed-in views a page load can land on. */
+const OUTLINED_AT_BOOT: ReadonlySet<string> = new Set(['dashboard', 'comicstudio', 'chat', 'images', 'settings']);
+/** The views a comic's card opens. */
+const COMIC_VIEWS: ReadonlySet<string> = new Set(['comicstudio', 'editor', 'pagestudio']);
 const PROTECTED_VIEWS: ReadonlySet<string> = new Set(['dashboard', 'editor', 'learn', 'settings', 'pagestudio', 'comicstudio', 'images', 'chat', 'ventures']);
 
 // Which product each gated view belongs to. Views not listed here (home, gallery,
@@ -207,7 +239,7 @@ export const ProductGateScreen: React.FC<{ productLabel: string; canStream: bool
       icon={<Lock />}
       title={`This account doesn’t include ${productLabel}`}
       description={`Your account is set up for specific studios. Ask your admin to enable ${productLabel} for you.`}
-      action={canStream ? { label: 'Open Stream Studio', onClick: () => { void openLiveApp('/live.html'); } } : { label: 'Back to home', onClick: onGoHome }}
+      action={canStream ? { label: 'Open Stream Studio', onClick: () => { void openLiveApp('/live'); } } : { label: 'Back to home', onClick: onGoHome }}
       secondaryAction={canStream ? { label: 'Back to home', onClick: onGoHome } : undefined}
     />
   </div>
@@ -302,6 +334,8 @@ const ViewTitle: React.FC<{ view: string; ctx: ViewTitleContext; tabKey: string 
   const latest = useRef({ view, ctx });
   latest.current = { view, ctx };
   useEffect(() => nameTab(latest.current.view, latest.current.ctx), [tabKey]);
+  // After the view's own effects, which may have put the focus somewhere (a card, a message box).
+  useEffect(() => focusShownView(latest.current.view), [view]);
   return null;
 };
 
@@ -319,9 +353,8 @@ const App: React.FC = () => {
   // Per-account studio confinement (product_access). null = unrestricted/unknown → allow.
   const allowedProducts = useProductAccess();
   const streamOnlyRedirectedRef = useRef(false);
-  const { projects, projectsLoaded, saveIssue, recoverSave, createProject, updateProject, makeProjectPrivate, deleteProject, duplicateProject, getProject, startGeneration, stopGeneration, hydrateProjectAssets, reloadProjects } = useProjectManager();
+  const { projects, projectsLoaded, libraryState, saveIssue, recoverSave, createProject, updateProject, makeProjectPrivate, deleteProject, duplicateProject, getProject, startGeneration, stopGeneration, hydrateProjectAssets, reloadProjects } = useProjectManager();
 
-  const [isCheckingKey, setIsCheckingKey] = useState(true);
   const [systemDiagnostics, setSystemDiagnostics] = useState<SystemDiagnosticsResponse | null>(null);
   const [isHydratingProject, setIsHydratingProject] = useState(false);
   const [settingsTab, setSettingsTab] = useState<SettingsTab>('profile');
@@ -335,7 +368,6 @@ const App: React.FC = () => {
   // Where Back resumes inside the view it returns to (the New comic form), from the account menu's request.
   const [settingsResume, setSettingsResume] = useState<AccountResume | null>(null);
   const [needsDobCompletion, setNeedsDobCompletion] = useState(false);
-  const [hasPromptedDobThisSession, setHasPromptedDobThisSession] = useState(false);
   const [openSecurityPasswordReset, setOpenSecurityPasswordReset] = useState(false);
   // A Library pick for New comic: the book's look ("Start a comic like this") or its page design ("Use this page design",
   // LAY-5), read once from the address or this tab; and the look the new comic starts in, which a page design picked
@@ -390,10 +422,17 @@ const App: React.FC = () => {
   // Simple routing state. A /c/<slug> share link is decided before the first paint (no flash of the
   // home page under the reader's boot card).
   const [publicComicRoute] = useState<PublicComicRoute | null>(() => (typeof window === 'undefined' ? null : parsePublicComicPath(window.location.pathname)));
-  const [currentView, setCurrentView] = useState<AppView>(() => (publicComicRoute ? 'publiccomic' : 'home'));
+  const [boot] = useState<ReturnType<typeof initialViewFromLocation>>(() =>
+    typeof window === 'undefined' ? { view: 'home' } : initialViewFromLocation(new URL(window.location.href), !!getStoredSessionOwnerId())
+  );
+  const [hadSession] = useState(() => typeof window !== 'undefined' && !!getStoredSessionOwnerId());
+  // A navigation keeps the old screen until the new one is ready; the state that belongs to a view (the open comic, the
+  // profile) changes with it. Sign-in, sign-out and boot show their view at once (setViewNow).
+  const { view: currentView, pendingView, navigate: setCurrentView, setViewNow, withView, moves } = useAppNavigation<AppView>(boot.view);
+  useEffect(() => (pendingView ? undefined : prefetchIdle(currentView, !!user)), [currentView, pendingView, user]);
   // comics.dreamstreamstudio.ai = Comic Studio's own host: signed-in visitors boot into their comics,
   // signed-out ones see the Comic Studio landing, other products open on the main site. Inert elsewhere.
-  const comicsHost = useComicsHost({ view: currentView, setView: setCurrentView, signedIn: !!user, ready: !authLoading && !isCheckingKey });
+  const comicsHost = useComicsHost({ view: currentView, setView: setViewNow, signedIn: !!user, ready: !authLoading });
   // Full-screen surfaces size to the visible height (--app-h) and keep sheets above the keyboard (--kb).
   // App only needs the CSS variables, so it attaches the shared store without subscribing to its
   // value: a keyboard animation or a viewport pan never re-renders the whole app tree.
@@ -437,7 +476,7 @@ const App: React.FC = () => {
       streamOnlyRedirectedRef.current = true;
       // A pending ?next= hand-back takes them where they asked to go (two at once would race).
       if (hasPendingNext()) return;
-      void openLiveApp('/live.html', { replace: true });
+      void openLiveApp('/live', { replace: true });
     }
   }, [authLoading, user, isAdmin, allowedProducts]);
 
@@ -485,11 +524,12 @@ const App: React.FC = () => {
       else window.location.replace(dest);
     }
   }, [user]);
-  // Which tab the auth page opens on: existing users sign in; everyone else can
-  // open public account creation directly.
-  const [authInitialMode, setAuthInitialMode] = useState<'signin' | 'signup'>(() => {
+  // Which step the auth page opens on: existing users sign in; everyone else can
+  // open public account creation, or the password reset, directly.
+  const [authInitialMode, setAuthInitialMode] = useState<'signin' | 'signup' | 'forgot'>(() => {
     const params = new URLSearchParams(window.location.search);
-    return params.get('view') === 'auth' && params.get('mode') === 'signup' ? 'signup' : 'signin';
+    const step = params.get('view') === 'auth' ? params.get('mode') : null;
+    return step === 'signup' ? 'signup' : step === 'reset' ? 'forgot' : 'signin';
   });
   // Bumped by every goToAuth(): AuthPage reads its mode once, at mount, so a header "Sign in" / "Sign up"
   // pressed while the sign-in page is already open remounts it on the step asked for (an invite still wins there).
@@ -511,7 +551,7 @@ const App: React.FC = () => {
     if (!user) {
       // Invited visitor without a session → straight to the auth page, where the
       // invite banner explains that creating an account claims the invite.
-      if (currentView !== 'auth-callback' && currentView !== 'shared') setCurrentView('auth');
+      if (currentView !== 'auth-callback' && currentView !== 'shared') setViewNow('auth');
       return;
     }
     if (inviteRedeemInFlightRef.current) return;
@@ -568,7 +608,7 @@ const App: React.FC = () => {
     appSignInAsked.current = true;
     if (signedOutInApp()) {
       // Signed out on purpose in this web view: its own sign-in page, never the app's account behind the person's back.
-      setCurrentView((view) => (view === 'home' ? 'auth' : view));
+      setViewNow((view) => (view === 'home' ? 'auth' : view));
       return;
     }
     setAppSignIn('asking');
@@ -579,13 +619,18 @@ const App: React.FC = () => {
         if (result === 'navigating') return;
         setAppSignIn('idle');
         // In the app a signed-out Studio is the sign-in page, never the marketing landing.
-        setCurrentView((view) => (view === 'home' ? 'auth' : view));
+        setViewNow((view) => (view === 'home' ? 'auth' : view));
       });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [authLoading, user, comicsHost.active]);
-  const [activeProjectId, setActiveProjectId] = useState<string | null>(null);
-  const [publicProject, setPublicProject] = useState<Project | null>(null);
-  const [viewedProfile, setViewedProfile] = useState<string | null>(null); // username
+  const [activeProjectId, setActiveProjectIdNow] = useState<string | null>(boot.studioId ?? null);
+  const setActiveProjectId = useCallback((id: string | null) => withView(() => setActiveProjectIdNow(id)), [withView]);
+  const [publicProject, setPublicProjectNow] = useState<Project | null>(null);
+  const setPublicProject = useCallback((project: Project | null) => withView(() => setPublicProjectNow(project)), [withView]);
+  const [viewedProfile, setViewedProfileNow] = useState<string | null>(null); // username
+  const setViewedProfile = useCallback((username: string | null) => withView(() => setViewedProfileNow(username)), [withView]);
+  // The comic being opened: its card says so while My comics stays on screen.
+  const [openingId, setOpeningId] = useState<string | null>(null);
   const [systemError, setSystemError] = useState<string | null>(null);
   const [pendingReaderTarget, setPendingReaderTarget] = useState<PendingReaderTarget | null>(null);
   // A shared reader link opened cold (?view=read&id=…): held until the reader deep-link effect below has read it,
@@ -658,6 +703,7 @@ const App: React.FC = () => {
       setReaderUrlParams(id);
       return;
     }
+    const asked = ++moves.current;
     if (local) {
       setIsHydratingProject(true);
       void resolveProjectOpen(() => hydrateProjectAssets(id), () => local)
@@ -665,6 +711,7 @@ const App: React.FC = () => {
           // The comic's full state did not load: stay where the reader was asked for (the hook has said
           // "Couldn't load this comic. Try again."), never a reader on the library card.
           if (opened.outcome === 'stayed') return;
+          if (moves.current !== asked) return;
           setPublicProject(null);
           setActiveProjectId(id);
           setCurrentView('reader');
@@ -677,6 +724,7 @@ const App: React.FC = () => {
     setIsHydratingProject(true);
     try {
       const project = await getPublicProject(id);
+      if (moves.current !== asked) return;
       if (!project) {
         setSystemError('Comic not found or private.');
         setCurrentView('gallery');
@@ -697,35 +745,18 @@ const App: React.FC = () => {
   };
 
   useEffect(() => {
-    // Surface backend/config problems to the console only — never block entry with a
-    // full-screen error. Admins still get actionable details via checkSystemDiagnostics.
-    // Not on a share link: its whole read path runs at the edge, and a console-only status
-    // probe must not wake the backend container for every reader (sharing.md §1.4–1.5).
-    if (publicComicRoute) return;
-    checkSystemStatus()
-      .then((res) => {
-        if (res.status === 'error') {
-          console.warn('System status check returned an error:', res.message || 'Unknown Error');
-        }
-      })
-      .catch((err) => {
-        console.warn('System status check failed:', err?.message || err);
-      });
-  }, []);
-
-  useEffect(() => {
 
     // Check for share URL: /share/:token
     const path = window.location.pathname;
     const shareMatch = path.match(/^\/share\/([^/]+)$/);
     if (shareMatch && shareMatch[1]) {
       setShareToken(shareMatch[1]);
-      setCurrentView('shared');
+      setViewNow('shared');
     } else if (path === '/models') {
       // Public, shareable model catalog — reachable logged-out (no auth gate on 'models').
-      setCurrentView('models');
+      setViewNow('models');
     } else if (import.meta.env.DEV && new URLSearchParams(window.location.search).get('view') === 'fontlab') {
-      setCurrentView('fontlab');
+      setViewNow('fontlab');
     }
   }, []);
 
@@ -752,7 +783,7 @@ const App: React.FC = () => {
       return;
     }
     if (v && RESTORABLE_VIEWS.has(v as AppView)) {
-      setCurrentView(v as AppView);
+      setViewNow(v as AppView);
       // Deep continuity: ?view=settings&tab=admin restores the exact settings tab too,
       // so a reload (or Chrome discarding the background tab) doesn't bounce the user
       // back to the first tab. AccountSettings keeps ?tab= in sync from then on.
@@ -779,6 +810,8 @@ const App: React.FC = () => {
     layerMarkRef.current = layerMark();
   }, [currentView, activeProjectId]);
   syncUrlRef.current = (force = false) => {
+    // The address follows the screen: nothing is written while the next view is on its way (this runs again then).
+    if (pendingView) return;
     if (!appHistory) {
       // (A chunk that failed to load is asked for again by the next step, never in a loop.)
       void loadAppHistory().then(() => appHistory && syncUrlRef.current(force));
@@ -792,6 +825,7 @@ const App: React.FC = () => {
       // An older comic's full state is loading (handleOpenProject): its workspace's address is written once it shows.
       opening: isHydratingProject,
       signup: authInitialMode === 'signup',
+      reset: authInitialMode === 'forgot',
       readerLinkWaiting: !!readerDeepLinkRef.current,
       layerMark: layerMarkRef.current,
       again: (again) => syncUrlRef.current(again)
@@ -801,7 +835,7 @@ const App: React.FC = () => {
   };
   useEffect(() => {
     syncUrlRef.current();
-  }, [currentView, activeProjectId, viewedProfile, pendingStudioTarget, isHydratingProject, authInitialMode]);
+  }, [currentView, pendingView, activeProjectId, viewedProfile, pendingStudioTarget, isHydratingProject, authInitialMode]);
 
   useEffect(() => {
     // Never from an email address (anyone can sign up with any address): only the server's
@@ -811,7 +845,9 @@ const App: React.FC = () => {
       return;
     }
 
-    checkSystemDiagnostics()
+    // Asked for by an admin only, so its module is not part of everybody's first load.
+    import('./services/geminiService')
+      .then((m) => m.checkSystemDiagnostics())
       .then((res) => {
         setSystemDiagnostics(res);
         if (res.status === 'error') {
@@ -829,26 +865,12 @@ const App: React.FC = () => {
       });
   }, [user?.id, diagnosticsAdmin]);
 
-  useEffect(() => {
-    const checkKey = async () => {
-      try {
-        getFluxKeyInfo();
-        localStorage.getItem('dreamstream_api_key');
-      } catch (e) {
-        console.error('Error checking API key:', e);
-      } finally {
-        setIsCheckingKey(false);
-      }
-    };
-    checkKey();
-  }, [systemDiagnostics?.geminiKeyPresent, systemDiagnostics?.pixazoKeyPresent]);
-
   // Sign-in links (/auth/callback, or the Site URL fallback '/'): a link this browser asked for
   // completes at once; any other link asks "Finish signing in?" first (hooks/useAuthLinkCallback).
   // The hook reads links on those two paths only, so a share link (/c/<slug>) carrying
   // auth-looking params — pasted, tracked or crafted — stays the comic, never an auth screen.
   const authLink = useAuthLinkCallback({
-    onOpen: () => setCurrentView('auth-callback'),
+    onOpen: () => setViewNow('auth-callback'),
     // "Not now": the link is dropped and whoever was signed in stays signed in.
     onDecline: () => setCurrentView(user ? 'dashboard' : 'home'),
   });
@@ -857,7 +879,6 @@ const App: React.FC = () => {
     const userId = user?.id;
     if (!userId) {
       setNeedsDobCompletion(false);
-      setHasPromptedDobThisSession(false);
       hasWarnedDobProfileCheckRef.current = false;
       return;
     }
@@ -886,27 +907,21 @@ const App: React.FC = () => {
     };
   }, [user?.id]);
 
-  // Open shared links (?view=read&id=...) straight into the reader — no login required.
+  // Open a shared link (?view=read&id=…) straight into the reader: no login required. Only the link the page arrived on:
+  // later the address can still be a reader's for a moment after the person has left it (its sheets' entries are popped
+  // first), and Back onto a reader's entry has its own way in (services/appHistory.ts followPopState).
   useEffect(() => {
-    if (authLoading || isCheckingKey) return;
-    // The deep link has been read (opened below, or the URL no longer asks for the reader): the URL-sync effect may run.
+    if (authLoading) return;
+    const id = readerDeepLinkRef.current;
     readerDeepLinkRef.current = null;
-    if (publicComicRoute) return; // /c/<slug> is its own reader; ?view=read on it means nothing
-
-    const params = new URLSearchParams(window.location.search);
-    const view = params.get('view');
-    const id = params.get('id');
-    if (view !== 'read' || !id) return;
-
-    if (currentView === 'reader' && activeProjectId === id) return;
-    if (!user && currentView === 'auth' && pendingReaderTarget?.id === id) return;
-
+    if (!id || publicComicRoute) return; // /c/<slug> is its own reader; ?view=read on it means nothing
+    if (readerDeepLinkId(window.location.search) !== id) return;
     void navigateToReader(id, 'home');
-  }, [authLoading, isCheckingKey, user, currentView, activeProjectId, pendingReaderTarget]);
+  }, [authLoading]);
 
   // Ensure public reader fallback still hydrates if needed.
   useEffect(() => {
-    if (authLoading || isCheckingKey) return;
+    if (authLoading) return;
     if (currentView !== 'reader' || !activeProjectId) return;
 
     const localProject = projects.find((project) => project.id === activeProjectId);
@@ -936,45 +951,26 @@ const App: React.FC = () => {
     };
 
     void loadPublic();
-  }, [currentView, activeProjectId, projects, authLoading, isCheckingKey, publicProject]);
+  }, [currentView, activeProjectId, projects, authLoading, publicProject]);
 
   // Resume pending reader target right after successful login.
   useEffect(() => {
-    if (authLoading || isCheckingKey) return;
+    if (authLoading) return;
     if (!user || currentView !== 'auth' || !pendingReaderTarget) return;
 
     const target = pendingReaderTarget;
     setPendingReaderTarget(null);
     void navigateToReader(target.id, target.returnView);
-  }, [user, currentView, pendingReaderTarget, authLoading, isCheckingKey]);
+  }, [user, currentView, pendingReaderTarget, authLoading]);
 
   // Default auth redirect when no pending comic intent exists.
   useEffect(() => {
     if (!user || currentView !== 'auth' || pendingReaderTarget || isHydratingProject) return;
-    setCurrentView('dashboard');
+    setViewNow('dashboard');
   }, [user, currentView, pendingReaderTarget, isHydratingProject]);
 
   // Reading is free for everyone — a logged-out reader session is allowed to stay open.
   // Login is only required for creating/saving and for social actions (like, comment, share).
-
-  // Prompt existing users to complete DOB in profile settings (non-blocking).
-  // Never interrupts immersive work surfaces — losing an in-progress chat/canvas to a
-  // forced settings redirect is worse than a delayed DOB nag.
-  useEffect(() => {
-    if (!user || authLoading || isCheckingKey) return;
-    if (!needsDobCompletion || hasPromptedDobThisSession) return;
-    const immersive = ['auth', 'auth-callback', 'settings', 'chat', 'editor', 'pagestudio', 'comicstudio', 'images', 'reader', 'ventures', 'publiccomic'];
-    if (immersive.includes(currentView)) return;
-
-    setHasPromptedDobThisSession(true);
-    openSettings('profile');
-  }, [user?.id, authLoading, isCheckingKey, needsDobCompletion, hasPromptedDobThisSession, currentView]);
-
-  useEffect(() => {
-    if (!needsDobCompletion) {
-      setHasPromptedDobThisSession(false);
-    }
-  }, [needsDobCompletion]);
 
   const handleAuthCallbackContinue = () => {
     if (authLink.status === 'error') {
@@ -1059,7 +1055,7 @@ const App: React.FC = () => {
         return;
       }
       // Already there: no duplicate entry.
-      if (view === currentView) return;
+      if (view === currentView && !pendingView) return;
       // One new entry for the view, written by the URL sync once it shows (with a reader's ?view=read&id= gone, and the
       // entries of sheets that closed on the way popped first). It used to push twice (clearReaderUrlParams + pushState).
       navRef.current.pushFor = view;
@@ -1115,8 +1111,8 @@ const App: React.FC = () => {
   });
 
   // A Studio path, once someone is signed in (held in this tab while signed out, with a Library pick, which
-  // rememberOriginalLook keeps). New comic opens with the path's words in it (never sent: Draft it for me or Make my comic
-  // is the person's tap); a comic's step held over the sign-in opens when that comic does. Only a path not yet used is
+  // rememberOriginalLook keeps). New comic opens with the path's words and chips in it (never sent: Make my comic is the
+  // person's tap); a comic's step held over the sign-in opens when that comic does. Only a path not yet used is
   // held: a sign-out after it was applied holds nothing and clears this tab's hold, so a shared device's next account
   // (a new page after Google's redirect, or this one) never gets the last person's idea, look or step.
   useEffect(() => {
@@ -1173,6 +1169,7 @@ const App: React.FC = () => {
   // its document through /api/comic, so nothing is hydrated client-side first; the server
   // enforces ownership and the studio shows a friendly not-found when the id isn't ours.
   const openComicStudio = (id: string) => {
+    setOpeningId(id);
     setPublicProject(null);
     setActiveProjectId(id);
     setCurrentView('comicstudio');
@@ -1299,7 +1296,8 @@ const App: React.FC = () => {
         const fixes = typeof fixed === 'number' && fixed > 0 ? Math.floor(fixed) : 0;
         setFirstIdea({ accountId, projectId, id: projectId, text: initialIdea, send: { start: 'simple', ...(sent.inboxPaths.length ? { inboxPaths: sent.inboxPaths } : {}), ...(sent.dropped ? { dropped: sent.dropped } : {}), ...(fixes ? { fixed: fixes } : {}) } });
       } else {
-        setFirstIdea(initialIdea?.trim() ? { accountId, projectId, id: projectId, text: initialIdea } : null);
+        // An idea typed for a new comic goes out once on its own, whichever way it was started.
+        setFirstIdea(initialIdea?.trim() ? { accountId, projectId, id: projectId, text: initialIdea, send: {} } : null);
       }
       openComicStudio(projectId);
       // The server created the listing row; pick it up in the background so every way
@@ -1331,6 +1329,8 @@ const App: React.FC = () => {
       return;
     }
     setIsHydratingProject(true);
+    setOpeningId(id);
+    const asked = ++moves.current;
     // Stored projects may carry legacy pipeline modes (e.g. the retired 'comicforge'
     // engine) — resolveProjectView coerces anything unknown to the classic editor so old
     // projects still open.
@@ -1345,6 +1345,8 @@ const App: React.FC = () => {
         // the hook has said "Couldn't load this comic. Try again.", and a workspace on a card would show a comic
         // with pieces missing and refuse every change. Opening it again retries.
         if (opened.outcome === 'stayed') return;
+        // The person went somewhere else while it loaded: they are not pulled back.
+        if (moves.current !== asked) return;
         if (opened.outcome === 'opened' && activeProjectId && !projects.find((project) => project.id === activeProjectId)) {
           setPublicProject(null);
         }
@@ -1377,10 +1379,10 @@ const App: React.FC = () => {
       }
     }
     if (!target) return;
-    if (authLoading || isCheckingKey) return;
+    if (authLoading) return;
 
     if (!user) {
-      if (currentView !== 'auth') setCurrentView('auth');
+      if (currentView !== 'auth') setViewNow('auth');
       return;
     }
 
@@ -1389,6 +1391,13 @@ const App: React.FC = () => {
       return;
     }
 
+    // A studio link opens by its id at once: the comic loads itself, and a classic comic behind such a link goes to its
+    // own editor when the list names it (the workspace guard below).
+    if (target.view === 'comicstudio' && !projectsLoaded) {
+      setPendingStudioTarget(null);
+      openComicStudio(target.id);
+      return;
+    }
     if (!projectsLoaded) return;
 
     setPendingStudioTarget(null);
@@ -1403,14 +1412,24 @@ const App: React.FC = () => {
     }
     handleOpenProject(route.project.id, route.pipelineMode);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pendingStudioTarget, authLoading, isCheckingKey, user?.id, projectsLoaded, projects, currentView, activeProjectId]);
+  }, [pendingStudioTarget, authLoading, user?.id, projectsLoaded, projects, currentView, activeProjectId]);
 
   // Workspace guards. 'comicstudio' needs a project id (nothing to show without one), and a
   // v4 comic must never sit in the classic editor/Page Studio: they would render an empty
   // wizard over it and their autosave would rewrite the server-mirrored listing state.
   useEffect(() => {
     if (currentView === 'comicstudio' && !activeProjectId) {
-      setCurrentView(user ? 'dashboard' : 'home');
+      setViewNow(user ? 'dashboard' : 'home');
+      return;
+    }
+    if (currentView === 'comicstudio' && activeProjectId) {
+      // A classic comic behind a studio link: its own editor, from My comics (where it stays if it cannot open).
+      const listed = projects.find((project) => project.id === activeProjectId);
+      if (listed && !isStudioV4Project(listed)) {
+        setActiveProjectId(null);
+        setCurrentView('dashboard');
+        handleOpenProject(listed.id);
+      }
       return;
     }
     if ((currentView === 'editor' || currentView === 'pagestudio') && activeProjectId) {
@@ -1463,13 +1482,15 @@ const App: React.FC = () => {
   const handlePasswordResetHandled = useCallback(() => setOpenSecurityPasswordReset(false), []);
 
   const handleSignedOut = () => {
-    setActiveProjectId(null);
-    setPublicProject(null);
-    setViewedProfile(null);
+    forgetPlaces();
+    forgetAdminAccess();
+    moves.current += 1;
+    setActiveProjectIdNow(null);
+    setPublicProjectNow(null);
+    setViewedProfileNow(null);
     setReturnView('home');
     setSettingsReturnView('home');
     setNeedsDobCompletion(false);
-    setHasPromptedDobThisSession(false);
     setOpenSecurityPasswordReset(false);
     authLink.reset();
     setPendingReaderTarget(null);
@@ -1478,7 +1499,7 @@ const App: React.FC = () => {
     // or the next) and a signed-out Studio is its sign-in page, not the marketing landing.
     const inApp = inAppWebView();
     if (inApp) noteAppSignOut();
-    setCurrentView(inApp ? 'auth' : 'home');
+    setViewNow(inApp ? 'auth' : 'home');
     clearReaderUrlParams();
   };
 
@@ -1502,8 +1523,19 @@ const App: React.FC = () => {
   // The share reader paints at once from its boot card; it never waits for auth or key checks
   // (owner detection catches up through identityReady).
   const publicComicActive = currentView === 'publiccomic' && !!publicComicRoute;
-  if (!publicComicActive && (isCheckingKey || isHydratingProject || authLoading || comicsHost.leaving || appSignIn === 'asking')) {
-    return <AppLoader label={comicsHost.leaving ? 'Opening DreamStream…' : isHydratingProject ? 'Opening project…' : appSignIn === 'asking' ? 'Signing you in…' : 'Loading…'} />;
+  // A reader's link has no screen to keep while its comic loads; everywhere else the screen stays (TopProgress says so).
+  const openingReaderLink = currentView === 'home'
+    ? !!readerDeepLinkRef.current || pendingView === 'reader' || (isHydratingProject && !!readerDeepLinkId(window.location.search))
+    : isHydratingProject && currentView !== 'reader' && !!readerDeepLinkId(window.location.search);
+  // This browser has a session: the page it is about to show, in outline, while the session is confirmed. Never anything
+  // of the account's before then.
+  const bootOutline = ((authLoading && hadSession) || comicsHost.toDashboard) && !openingReaderLink && !comicsHost.leaving
+    ? currentView === 'home' ? (comicsHost.active && shouldBootToDashboard(window.location) ? 'dashboard' : null)
+      : OUTLINED_AT_BOOT.has(currentView) ? currentView : null
+    : null;
+  if (bootOutline) return <ViewSkeleton view={bootOutline} framed={comicsHost.active && bootOutline === 'dashboard'} header />;
+  if (!publicComicActive && (openingReaderLink || authLoading || comicsHost.leaving || appSignIn === 'asking')) {
+    return <AppLoader label={comicsHost.leaving ? 'Opening DreamStream…' : openingReaderLink ? 'Opening project…' : appSignIn === 'asking' ? 'Signing you in…' : 'Loading…'} />;
   }
 
   // Protection: studio/creation views require an authenticated user. Reading stays open to all.
@@ -1555,7 +1587,7 @@ const App: React.FC = () => {
   const publicComicIdentityReady = !authLoading && (!user || projectsLoaded);
   // The Comic Studio side panel's destinations, the same inside a comic and around Images (components/comicstudio/panel).
   // The project list is the panel's list once it has loaded; a reload (leaving a comic) keeps the one it had.
-  const comicPanelLinks = { projects, projectsLoaded: projectsLoaded || projects.length > 0, accountId: user?.id, onOpenStudioWork: openComicStudio,
+  const comicPanelLinks = { projects, projectsLoaded: projectsLoaded || projects.length > 0, projectsFailed: libraryState === 'offline', accountId: user?.id, onOpenStudioWork: openComicStudio,
     onNewComic: handleStartCreating, onImages: () => handleNavigate('images'), onChat: () => handleNavigate('chat'), onLibrary: handleBrowseComicsLibrary,
     onOpenProject: handleOpenProject };
 
@@ -1568,6 +1600,8 @@ const App: React.FC = () => {
   return (
     <ErrorBoundary>
       <AccountProvider value={account}>
+      <PendingViewContext.Provider value={pendingView}>
+      <TopProgress active={pendingView !== null || isHydratingProject} />
       {/* The comics host's own views sit on the skin's paper and own their ink (appRootClass), as the landing does. */}
       <div data-slot="app-root" className={appRootClass(effectiveView, Boolean(gatedProductLabel), comicsChrome || comicsDashboard)}>
         {/* The app's one toast slot: every app toast renders here (portalled to <body>, above the tab bar). */}
@@ -1603,17 +1637,7 @@ const App: React.FC = () => {
           );
           // On the full-screen chat product, the global header auto-hides to reclaim
           // space and slides back down when the cursor reaches the top edge.
-          if (effectiveView === 'chat') {
-            return (
-              <div className={cn('group sticky top-0 h-0', Z.header)}>
-                <div className="absolute inset-x-0 top-0 h-3" />
-                <div className="absolute inset-x-0 top-0 -translate-y-full shadow-[shadow:var(--ds-shadow-panel)] transition-transform duration-[var(--ds-motion-medium,200ms)] ease-[var(--ds-ease,cubic-bezier(0.4,0,0.2,1))] focus-within:translate-y-0 group-hover:translate-y-0 motion-reduce:transition-none">
-                  {header}
-                </div>
-              </div>
-            );
-          }
-          return header;
+          return effectiveView === 'chat' ? <RevealHeader>{header}</RevealHeader> : header;
         })()}
         {/* The public Comic Studio journey keeps its header before and after sign-in. The landing renders its own. */}
         {chrome.header && (
@@ -1636,9 +1660,16 @@ const App: React.FC = () => {
             onGoHome={handleBackToHome}
           />
         ) : (
-        <Suspense fallback={<AppLoader />}>
+        <Suspense fallback={<ViewSkeleton key={effectiveView} view={effectiveView} framed={comicsDashboard} />}>
           {/* The tab's name, once the view on screen has committed (keyed: every view change). */}
           <ViewTitle key={titleView} view={titleView} ctx={titleContext} tabKey={tabKey} />
+          <ViewBoundary
+            resetKeys={[effectiveView, activeProjectId, user?.id]}
+            workIsSaved={!saveIssue}
+            back={effectiveView === 'home' ? undefined : user && effectiveView !== 'dashboard'
+              ? { label: 'Back to My comics', onClick: () => setCurrentView('dashboard') }
+              : { label: 'Back to home', onClick: handleBackToHome }}
+          >
           {/* Views */}
           {effectiveView === 'home' && (comicsHost.active ? (
             <ComicsLanding
@@ -1750,7 +1781,9 @@ const App: React.FC = () => {
           {effectiveView === 'chat' && (
             // Keyed by account: a session for another account (another tab, a confirmed link)
             // remounts the chat with THAT account's rows and memory — never A's chats under B.
-            <AIChatPlatform key={user?.id ?? 'signed-out'} projects={projects} onBack={() => setCurrentView(user ? 'dashboard' : 'home')} />
+            <main>
+              <AIChatPlatform key={user?.id ?? 'signed-out'} projects={projects} onBack={() => setCurrentView(user ? 'dashboard' : 'home')} />
+            </main>
           )}
 
           {effectiveView === 'ventures' && (
@@ -1776,6 +1809,12 @@ const App: React.FC = () => {
               initialIdea={newComicRequested ? newComicIdea : undefined}
               projects={projects}
               projectsLoaded={projectsLoaded}
+              nudge={user && needsDobCompletion ? <ProfileNudge key={user.id} userId={user.id} onAdd={() => openSettings('profile')} /> : undefined}
+              projectsFailed={libraryState === 'offline'}
+              onReloadProjects={() => void reloadProjects()}
+              // On the way back here, the search and the place in the list are still there. Opened afresh, it starts at the top.
+              comingBack={() => !!appHistory?.isWayBack(navRef.current, 'dashboard')}
+              openingId={isHydratingProject || (pendingView && COMIC_VIEWS.has(pendingView)) ? openingId : null}
               openNewComic={newComicRequested}
               onNewComicOpened={consumeNewComicRequest}
               onNewComicFormChange={setNewComicForm}
@@ -1793,10 +1832,10 @@ const App: React.FC = () => {
 
           {(effectiveView === 'images' || (effectiveView === 'settings' && settingsReturnView === 'images')) && user && (
             // Keep private reference images and the generation retry key in memory during a trip to API settings.
-            <div hidden={effectiveView !== 'images'}>
+            <KeptView active={effectiveView === 'images'}>
               {/* On the comics host Images sits in the same frame and side panel as My comics and New comic. */}
               <ImageWorkspace key={user.id} userId={user.id} onBack={() => handleNavigate('dashboard')} panel={comicsHost.active ? comicPanelLinks : undefined} />
-            </div>
+            </KeptView>
           )}
 
           {effectiveView === 'learn' && (
@@ -1858,6 +1897,7 @@ const App: React.FC = () => {
           )}
 
           {effectiveView === 'settings' && (
+            <main>
             <AccountSettings
               // Keyed by account: settings held from mount are never saved into another account.
               key={user?.id ?? 'signed-out'}
@@ -1883,6 +1923,7 @@ const App: React.FC = () => {
               onPasswordResetHandled={handlePasswordResetHandled}
               onNavigate={handleNavigate}
             />
+            </main>
           )}
 
           {effectiveView === 'publiccomic' && publicComicRoute && (
@@ -1910,6 +1951,7 @@ const App: React.FC = () => {
               onOpenFaq={handleOpenFaq}
             />
           )}
+          </ViewBoundary>
         </Suspense>
         )}
 
@@ -1957,8 +1999,9 @@ const App: React.FC = () => {
           </Suspense>
         )}
 
-        <AppStatusBar />
+        <AppStatusBar technical={diagnosticsAdmin} />
       </div>
+      </PendingViewContext.Provider>
       </AccountProvider>
     </ErrorBoundary>
   );

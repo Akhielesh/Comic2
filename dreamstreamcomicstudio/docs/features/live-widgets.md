@@ -82,9 +82,44 @@ A monitor in an old chat, scrolled away or in a background tab asks for nothing.
 clock is visual: a 30 s re-render keeps "Updated …" honest. The Gallery demo passes
 `refreshOnReturn={false}`, so opening the Gallery makes no call.
 
-Custom dashboards (`components/chat/DashboardsView.tsx`) follow the same rule per tile: a
-tile reads when it first comes on screen, on Refresh or edit, and on focus or visibility once
-its data is older than five minutes while it is on screen. There is no board-wide refresh timer.
+Custom dashboards (`components/chat/DashboardsView.tsx`, `components/chat/board/`) follow the same rule per tile: a
+tile reads when it first comes on screen, on Refresh or edit, and on focus or visibility once its data is older than
+its tool's cadence (a price: one minute) while it is on screen. There is no board-wide refresh timer. Tile state lives
+in `board/tileStore.ts`, keyed by what the tile asks for, so an edit during a load is never answered by the old
+question; the last good card is kept in IndexedDB (`services/board/tileCache.ts`), apart from the saved boards.
+
+Where boards are kept (`services/customDashboards.ts`, `services/board/sync.ts`):
+
+- **In the browser** under `ds.dashboards.v2`. The older `ds.dashboards.v1` is read once per board and never written, so
+  a page still open from before keeps its own copy and cannot change the new one.
+- **In the account** once `server/sql/user_space_docs.sql` has been applied (with the current
+  `server/sql/account_deletion.sql`, both before the server that uses them). Until then boards stay in the browser, and
+  the board says so: "in your account" is only said after a save there has succeeded.
+- **By a person or by the page.** A board that tidies itself, or writes down a new tile's words, moves the board's
+  revision but not `editedAt`. A person's change or removal on any device wins over those, and they wait until the
+  account has been read once (`services/board/accountCopy.ts`).
+- **From chat** (`upsertLiveBoard`, `components/chat/artifacts/LiveBoardCard.tsx`): a board planned again changes only the
+  tiles marked `by: 'ai'`, leaves a locked board alone, and goes into the board's history, so Undo takes back that
+  answer only.
+
+How the board's parts are joined, all in `board/BoardView.tsx`:
+
+- **One line per tile** (`board/boardSummaries.ts`) feeds the brief, the suggestions and the command bar. Live tiles
+  come from the tile store, the person's own tiles (`my_*`) from their datasets, and mail or priced holdings from what
+  the tile itself says while it is on screen (`board/data/tileSays.ts`, memory only). A tile that is still loading is
+  left out.
+- **What each of the person's own tiles is** (views, names, sizes, dataset) is one list: `shared/board/tileKinds.ts`.
+  Their view is `tile.view`; a view in the arguments is moved there when the tile is added.
+- **What was said when a tile was asked for** ("a note: buy milk", "a trip to Lisbon") goes into the person's data once,
+  when the tile first shows (`services/board/seeds.ts`), and leaves the tile's arguments.
+- **Signals** (`services/board/signals.ts`): an open, a refresh of one tile, a change made inside one of the person's own
+  tiles, and a failure that is the tile's own. Being offline or signed out never counts against a tile.
+- **What is due**: "what is due this week" or "what's next" in the command bar is answered on the device from the dates
+  of every tile (`services/board/agenda.ts`), so the person's own dates never leave it and it works offline.
+- **Receipts**: the command bar and the suggestion strip show their own, with Undo. The board only shows one for changes
+  made on the board itself.
+- The grid has 2, 4, 6 or 12 columns by the board's own width; 12 from 1536 px, so a wide screen shows three large tiles
+  across. A tile the packing grew to close a gap is drawn for the room it got (`roomSize`), not for its saved size.
 
 Settings → Tools (admins) reads provider usage on mount, on Refresh, and on focus or visibility once the reading is
 older than 30 s. A failed read keeps the last reading and says `Couldn't refresh · showing the reading from …`; a

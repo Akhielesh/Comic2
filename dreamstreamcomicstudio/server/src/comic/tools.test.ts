@@ -7,7 +7,7 @@ import { estimateJobs, formatUsd, resolveImageJob } from '../../../shared/comic/
 import { newSession, plannedDoc, testContext, type TestContext } from './orchestrator.fakes.js';
 import { costFormatterFor } from './costText.js';
 import { panelCountNote } from '../../../shared/comic/panelRules.js';
-import { GROUP_HINTS, buildDirectorTools, buildTurnToolset, createDirectorTurn, type DirectorTool, type DirectorTurn } from './tools.js';
+import { GROUP_HINTS, RETIRED_CORE_TOOLS, buildDirectorTools, buildTurnToolset, createDirectorTurn, type DirectorTool, type DirectorTurn } from './tools.js';
 import type { ToolGroup } from './extensions.js';
 import { analyzeSource, writePagePlan } from './writer.js';
 
@@ -243,9 +243,12 @@ describe('plan tools', () => {
     vi.mocked(writePagePlan).mockResolvedValue({ pages: fresh, newCast: [], model: 'w' });
     const out = await call('plan_pages', { instructions: 'snappy' });
     expect(out).toMatch(/^Planned 3 pages: 1\. Beat 1 \(3 panels\)/);
-    expect(turn.cards).toHaveLength(1);
-    expect(['plan', 'breakdown']).toContain(turn.cards[0].type);
+    // The pages, the price of drawing them and Approve (one card in the studio). It waits, so the turn starts nothing else.
+    const gateId = ctx.session.doc.gate!.id;
+    expect(turn.cards).toMatchObject([{ type: 'breakdown', view: 'plan', gateId }, { type: 'gate', gateId }]);
+    expect(ctx.session.doc.gate).toMatchObject({ status: 'open', reason: 'plan_review', action: { type: 'render_pages', includeCover: true } });
     expect(turn.plannedThisTurn).toBe(true);
+    expect(turn.gated).toBe(true);
   });
 
   it('caps paid writer runs per turn', async () => {
@@ -639,7 +642,10 @@ describe('render_pages semantics (bug: re-render of a ready page)', () => {
     vi.mocked(writePagePlan).mockResolvedValue({ pages: plannedDoc().pages, newCast: [], model: 'w' });
     setup(plannedDoc(), [], { userText: 'plan and draw it', drawIntent: 'explicit' });
     await call('plan_pages', {});
-    expect(await call('render_pages', {})).toMatch(/^Refused: the user hasn't seen this plan yet/);
+    // The plan is on its card already, with its price: a draw in the same turn adds nothing and starts nothing.
+    expect(await call('render_pages', {})).toMatch(/^Refused: a spend from this turn is already waiting for the user to approve it/);
+    expect(ctx.session.doc.gate).toMatchObject({ status: 'open', reason: 'plan_review' });
+    expect(ctx.imagesFake.calls).toHaveLength(0);
     setup(plannedDoc(), [], { userText: 'plan it and just draw it now', drawIntent: 'explicit' });
     await call('plan_pages', {});
     expect(await call('render_pages', {})).toMatch(/^Started drawing/);
@@ -865,7 +871,7 @@ describe('per-turn tool trimming tuned on the golden set', () => {
 
   it('keeps the group the user is talking about when the cap must drop one', () => {
     const doc = plannedDoc();
-    const coreCount = buildDirectorTools(testContext(newSession(doc)), createDirectorTurn()).length;
+    const coreCount = buildDirectorTools(testContext(newSession(doc)), createDirectorTurn()).filter((t) => !RETIRED_CORE_TOOLS.has(t.spec.function.name)).length;
     const max = coreCount + 3;
     const plain = buildTurnToolset(testContext(newSession(doc)), createDirectorTurn({ userText: 'next' }), groups(), { maxTools: max });
     expect(plain.groups).toEqual(['timeline']);

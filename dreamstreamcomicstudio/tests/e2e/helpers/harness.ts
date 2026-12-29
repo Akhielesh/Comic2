@@ -58,6 +58,8 @@ export type QaQuery = Partial<{
   byok: boolean;
   /** surface=app scenes that have a kids version (`layout-mode`, `layout-sheet`): '1' shows it. */
   kids: '0' | '1';
+  /** surface=app, `board-personal`: which of the person's own boards. */
+  space: 'day' | 'money' | 'trip' | 'kitchen' | 'study' | 'habits' | 'inbox' | 'investing';
 }>;
 
 /** One app scene as the harness publishes it (window.__QA_APP_SCENES__). */

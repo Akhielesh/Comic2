@@ -14,6 +14,8 @@ import remarkParse from 'remark-parse';
 import { unified } from 'unified';
 import { describe, expect, it } from 'vitest';
 import {
+  COMPOSED_LAYOUTS_ENV,
+  COMPOSED_LAYOUTS_FLAG_DEFAULT,
   COMPOSED_PAGES_ENV,
   COMPOSED_PAGES_FLAG_DEFAULT,
   DRAW_GUIDES_ENV,
@@ -27,6 +29,7 @@ import {
   STYLE_PAUSE_FLAG_DEFAULT,
   STYLE_SAMPLES_ENV,
   STYLE_SAMPLES_FLAG_DEFAULT,
+  composedLayoutsCapsFromEnv,
   composedPagesCapsFromEnv,
   liveCapsFromEnv,
   presetBoardCapsFromEnv,
@@ -34,7 +37,7 @@ import {
   stylePauseCapsFromEnv,
   styleSamplesCapsFromEnv
 } from '../../shared/comic/capabilities';
-import { composedPagesOn } from '../../shared/comic/composition/family';
+import { composedLayoutsOn, composedPagesOn } from '../../shared/comic/composition/family';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const FILE = 'docs/infrastructure/ENV_MATRIX.md';
@@ -267,6 +270,38 @@ describe('Composed pages (LAY-2): COMIC_COMPOSED_PAGES', () => {
     expect(row).toContain('Kill switch');
     expect(row).toContain('extra references');
     expect(row).toContain('page-compositions.md');
+  });
+});
+
+describe('Page layouts for everyone: COMIC_COMPOSED_LAYOUTS', () => {
+  const vars = wranglerVars();
+  const rowOf = (name: string) => text.split('\n').find((l) => l.startsWith(`| \`${name}\` |`)) ?? '';
+
+  it('is on for everyone in code and in production, and brings the layouts without drawing into cells', () => {
+    expect(COMPOSED_LAYOUTS_ENV).toBe('COMIC_COMPOSED_LAYOUTS');
+    expect(COMPOSED_LAYOUTS_FLAG_DEFAULT).toBe('all');
+    expect(vars.COMIC_COMPOSED_LAYOUTS).toBe('all');
+    for (const admin of [true, false]) {
+      expect(composedLayoutsCapsFromEnv({}, admin).composedLayouts).toBe(true);
+      expect(composedLayoutsCapsFromEnv({ COMIC_COMPOSED_LAYOUTS: 'admins' }, admin).composedLayouts).toBe(admin);
+      expect(composedLayoutsCapsFromEnv({ COMIC_COMPOSED_LAYOUTS: 'off' }, admin).composedLayouts).toBe(false);
+    }
+    const everyone = { ...composedLayoutsCapsFromEnv(vars, false), ...composedPagesCapsFromEnv(vars, false) };
+    expect(composedLayoutsOn(everyone)).toBe(true);
+    expect(composedPagesOn(everyone)).toBe(false);
+    // Drawing into cells brings the layouts with it, whatever this switch says.
+    expect(composedLayoutsOn({ composedLayouts: false, composedPages: true })).toBe(true);
+    expect(composedLayoutsOn({ composedLayouts: false })).toBe(false);
+    expect(composedLayoutsOn(undefined)).toBe(false);
+  });
+
+  it('has exactly one matrix row, which names the stages, that it is free, and the kill switch', () => {
+    expect(firstCells.filter((c) => c.split(/[\s/→,`]+/).includes('COMIC_COMPOSED_LAYOUTS'))).toHaveLength(1);
+    const row = rowOf('COMIC_COMPOSED_LAYOUTS');
+    for (const stage of ['`off`', '`admins`', '`all`']) expect(row).toContain(stage);
+    expect(row).toContain('**Production: `all`**');
+    expect(row).toContain('no guide picture');
+    expect(row).toContain('Kill switch');
   });
 });
 

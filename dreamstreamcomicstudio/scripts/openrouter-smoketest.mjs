@@ -43,7 +43,7 @@ const BASE_URL = process.env.OPENROUTER_BASE_URL || 'https://openrouter.ai/api/v
 // stays off the user-serving DREAMSTREAMSTUDIO_ALL key); falls back to the legacy var.
 const API_KEY = process.env.DREAMSTREAMSTUDIO_MODELTEST || process.env.dreamstreamstudio_modeltest || process.env.OPENROUTER_API_KEY;
 const TEXT_MODEL = process.env.OPENROUTER_TEXT_MODEL || 'google/gemini-2.0-flash-exp:free';
-const IMAGE_MODEL = process.env.OPENROUTER_IMAGE_MODEL || 'google/gemini-2.5-flash-image';
+const IMAGE_MODEL = process.env.OPENROUTER_IMAGE_MODEL || 'google/gemini-nano-banana-3';
 
 const args = new Set(process.argv.slice(2));
 const wantModels = args.has('--models');

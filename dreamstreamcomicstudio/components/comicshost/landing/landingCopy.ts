@@ -71,7 +71,7 @@ export const HOW = {
   eyebrow: 'How it works',
   title: 'Three steps to a finished comic',
   steps: [
-    { title: 'Tell the Director your idea', body: 'Describe a scene or paste your script. Choose “Draft it for me” for a first pass, or work through the story with the Director.' },
+    { title: 'Tell the Director your idea', body: 'Describe a scene, paste your script or add a drawing, then choose “Make my comic”. You can talk it through with the Director at any point.' },
     { title: 'Agree the plan and the look', body: 'Review the panels and the chosen look. Change the pacing, dialogue or cast before you approve the first drawing.' },
     { title: 'Draw, letter and share', body: 'Approve the drawing, fix any words in the editor, then publish a link or export it.' }
   ]

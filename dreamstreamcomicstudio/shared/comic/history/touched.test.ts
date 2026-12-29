@@ -1,7 +1,8 @@
 // touchedKeys / opActor (versions plan §4.1–§4.2) and describeChanges (§4.3) on real ops (H0).
 import { describe, expect, it } from 'vitest';
-import { normalizeDoc, type ComicDoc } from '../doc';
+import { emptyRender, normalizeDoc, type ComicDoc } from '../doc';
 import { applyOps, type DocOp } from '../ops';
+import { reflowBook, reflowOps } from '../reshape';
 import { historyV5Doc } from './__fixtures__/books';
 import { changeItemsFromDiff, describeChanges, pageRangeText } from './describe';
 import { diffBooks } from './diff';
@@ -30,6 +31,22 @@ describe('touchedKeys', () => {
       const changed = [...new Set([...Object.keys(a), ...Object.keys(b)])].filter((k) => a[k] !== b[k]).sort();
       const keys = touchedKeys(op, doc);
       for (const k of changed) expect(keys, `${op.op} must name ${k}`).toContain(k);
+    }
+  });
+
+  it('a comic put in another format names every page it regroups, makes or takes away, with their translations', () => {
+    const drawn = v5();
+    const doc = { ...drawn, format: { ...drawn.format, kind: 'webtoon' as const }, pages: drawn.pages.map((p) => ({ id: p.id, n: p.n, summary: p.summary, layout: p.layout, panels: p.panels.slice(0, 2).map((x) => ({ ...x, frame: undefined, lines: x.lines.map(({ styleId: _s, src: _r, ...l }) => l) })), render: emptyRender(), balloons: [] })) };
+    let n = 0;
+    const { forward, inverse } = reflowOps(doc, reflowBook(doc, { kind: 'comic' }, () => `pg_new${++n}`)!);
+    const after = applyOps(doc, forward, 5);
+    expect(after.pages.map((p) => p.panels.length)).not.toEqual(doc.pages.map((p) => p.panels.length));
+    for (const [from, op] of [[doc, forward[0]], [after, inverse[0]]] as const) {
+      const a = sectionSignatures(from);
+      const b = sectionSignatures(applyOps(from, [op], 5));
+      const keys = touchedKeys(op, from);
+      for (const k of [...new Set([...Object.keys(a), ...Object.keys(b)])].filter((key) => a[key] !== b[key])) expect(keys, k).toContain(k);
+      expect(Object.keys(a).some((k) => k.startsWith('edp:te:') && a[k] !== b[k]), 'a translation moved with its panel').toBe(true);
     }
   });
 

@@ -67,9 +67,9 @@ describe('when set_page_design is offered', () => {
   });
 
   it("the chat's context names the page design and the page family only on a turn that offers their tools", () => {
-    // Composed pages off: a layout turn that also says "page design" gets neither the layout tools nor set_page_design,
-    // and the context names neither (the release review: a family set in chat left a book its Change button could not
-    // change).
+    // Composed pages off: laying one page out still works in words (plain rows and sizes), but nothing that sets the
+    // book's family or design is offered, and the context names neither (the release review: a family set in chat left a
+    // book its Change button could not change).
     const lines = (caps: StudioCaps) => {
       const ctx = testContext(newSession(bookDoc()), { caps });
       const turn = createDirectorTurn({ userText: 'shuffle page 2 and change the page design' });
@@ -77,7 +77,8 @@ describe('when set_page_design is offered', () => {
       return { names: set.tools.map((t) => t.spec.function.name), lines: set.summaryLines };
     };
     const off = lines(DEFAULT_CAPS);
-    expect(off.names).not.toContain('shuffle_layout');
+    expect(off.names).toContain('set_page_layout');
+    expect(off.names).not.toContain('arrange_book');
     expect(off.names).not.toContain('set_page_design');
     expect(off.lines.some((l) => l.startsWith('Page design: '))).toBe(false);
     expect(off.lines.some((l) => l.startsWith('Page family: '))).toBe(false);

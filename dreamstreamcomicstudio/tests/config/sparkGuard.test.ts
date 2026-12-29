@@ -461,7 +461,7 @@ describe('spark guard — the detector', () => {
       COST_MICROS_HEADER: 'an HTTP header name',
       usdToMicros: 'a number',
       microsToUsd: 'a number',
-      IMAGE_PRICE_ANCHOR_ID: 'a model id',
+      imagePriceAnchorId: 'a model id',
       imagePriceAnchor: 'a comparison point (an object), not text',
       textPriceAnchor: 'a comparison point (an object), not text'
     };

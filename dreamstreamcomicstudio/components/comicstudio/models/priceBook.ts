@@ -4,9 +4,9 @@
 // a redraw quoted here is the quote the server recomputes for change_image_model (it re-quotes when they drift > 15%
 // + $0.01); this module only adds the picker's dollar-free labels. The rule, models.md §2.3:
 //   1. list price: the row's price at that resolution, else the registry's dated price, else none;
-//   2. reference cost (perRefUsd × refs) is added to the LIST basis only;
+//   2. the thinking allowance and the reference cost (perRefUsd × refs) are added to the LIST basis only;
 //   3. observed median (n ≥ 3, the user's own before the platform's) of page/sheet/cover calls;
-//   4. unit = max(list + refs, observed) — never under-quotes; null = no basis at all ("can't price yet").
+//   4. unit = max(list + thinking + refs, observed) — never under-quotes; null = no basis at all ("can't price yet").
 // QC per page: the figure the server's own PriceBook uses (its observed QC median at n ≥ 5, never under
 // QC_USD_PER_PAGE) when the catalog serves it on its rows (`qcUsd`, see ServedCatalogRow), else QC_USD_PER_PAGE — so a
 // quote the user agrees to equals the server's recomputation instead of sitting a fraction of a cent per page under it.
@@ -18,7 +18,7 @@
 import type { Resolution } from '../../../shared/comic/doc';
 import type { CatalogPrice, ModelCatalogRow, ObservedEntry } from '../../../shared/comic/modelCatalog';
 import type { PriceBook } from '../../../shared/comic/modelLock';
-import { PLATFORM_MARKUP, QC_USD_PER_PAGE, getImageModel, type AnyImageJobKind, type ImageModelSpec } from '../../../shared/comic/models';
+import { PLATFORM_MARKUP, QC_USD_PER_PAGE, getImageModel, thinkingUsd, type AnyImageJobKind, type ImageModelSpec } from '../../../shared/comic/models';
 import { QC_OBSERVED_MIN_N, priceBookFromSources, type PriceBookSources } from '../../../shared/comic/priceBook';
 import { ago, asOfCouldntRefresh, fromPriceList } from './copy';
 
@@ -60,7 +60,7 @@ export interface ClientQuote {
   source: 'observed' | 'list' | 'registry' | 'none';
   /** A dollar-free label: "your last 4 pages", "OpenRouter, 5 min ago", "from our price list, 2026-10-22". */
   label: string;
-  /** The list price including references (what an observed median was compared with). */
+  /** The list price including thinking and references (what an observed median was compared with). */
   listUsd?: number;
   observed?: ObservedEntry;
   /** The live price's basis (OpenRouter endpoint, vendor table, per-megapixel) when the list came from the catalog. */
@@ -109,10 +109,9 @@ export const clientPriceBook = (rows: readonly ModelCatalogRow[] | null | undefi
   const shared = priceBookFromSources(sources);
   const rowFor = (modelId: string) => byId.get(getImageModel(modelId)?.id ?? modelId) ?? byId.get(modelId);
 
-  const quote = (modelId: string, res: Resolution, kind: AnyImageJobKind, refs = 0): ClientQuote => {
+  const quote = (modelId: string, res: Resolution, kind: AnyImageJobKind, refs?: number): ClientQuote => {
     const spec = getImageModel(modelId);
     const row = rowFor(modelId);
-    const sent = isNum(refs) && refs > 0 ? Math.floor(refs) : 0;
 
     // 1. List price: the catalog (already merged with the registry) → the registry → none.
     let listUsd: number | null = null;
@@ -139,10 +138,9 @@ export const clientPriceBook = (rows: readonly ModelCatalogRow[] | null | undefi
       }
     }
 
-    // 2. References on the list basis only.
-    const perRef = isNum(row?.perRefUsd) ? row!.perRefUsd : isNum(spec?.perRefUsd) ? spec!.perRefUsd! : null;
-    const refsUsd = sent > 0 && perRef !== null ? round4(perRef * sent) : 0;
-    const listTotal = listUsd === null ? null : round4(listUsd + refsUsd);
+    // 2. The shared book's quote: thinking and references on the list basis only.
+    const book = shared.quote(modelId, res, kind, refs);
+    const listTotal = listUsd === null ? null : round4(listUsd + thinkingUsd(spec) + book.refsUsd);
 
     // 3. Observed median, the user's own first.
     const want = observedKind(kind);
@@ -150,7 +148,7 @@ export const clientPriceBook = (rows: readonly ModelCatalogRow[] | null | undefi
     const obs = matches.find((o) => o.scope === 'you') ?? matches.find((o) => o.scope === 'platform');
 
     // 4. Never under-quote. The figure is the shared book's (the label is this module's).
-    const truth = shared.quote(modelId, res, kind, refs).usd;
+    const truth = book.usd;
     if (obs && (listTotal === null || obs.medianUsd >= listTotal)) {
       const who = obs.scope === 'platform' ? "DreamStream creators' last" : 'your last';
       return {
@@ -173,7 +171,7 @@ export const clientPriceBook = (rows: readonly ModelCatalogRow[] | null | undefi
   };
 
   return {
-    unit: (modelId: string, res: Resolution, kind: AnyImageJobKind, refs = 0) => {
+    unit: (modelId: string, res: Resolution, kind: AnyImageJobKind, refs?: number) => {
       const q = quote(modelId, res, kind, refs);
       return { usd: q.usd, basis: q.label };
     },

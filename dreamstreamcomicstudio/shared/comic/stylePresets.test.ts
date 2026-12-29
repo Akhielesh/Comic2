@@ -15,6 +15,7 @@ import {
   AUDIENCE_TIE_LOOK,
   STYLE_PRESETS,
   briefWantsSpotColour,
+  fitReasons,
   getStylePreset,
   isNeutralHex,
   presetFitScore,
@@ -64,6 +65,26 @@ describe('rankPresets', () => {
     const odd = docWith({ genre: '(((', audience: '???' });
     expect(rankPresets(odd)).toEqual(rankPresets(odd));
     expect(() => presetFitScore(STYLE_PRESETS[0], { brief: {} as ComicDoc['brief'], format: {} as ComicDoc['format'] })).not.toThrow();
+  });
+});
+
+describe('fitReasons: why a look fits, only when it is true', () => {
+  const of = (id: string, brief: Partial<ComicDoc['brief']>, format: Partial<ComicDoc['format']> = {}) => fitReasons(getStylePreset(id)!, docWith(brief, format));
+
+  it('names what the comic itself says, at most two', () => {
+    expect(of('watercolor-storybook', { genre: 'bedtime story', audience: 'kids 2-6' })[0]).toBeTruthy();
+    expect(of('manga-screentone', {}, { kind: 'manga' })[0]).toBe('manga');
+    for (const p of STYLE_PRESETS) expect(fitReasons(p, docWith({ genre: 'fantasy adventure mystery romance', tone: 'funny, dark', audience: 'kids' })).length).toBeLessThanOrEqual(2);
+  });
+
+  it('says nothing for a comic with no brief, or for a grim look on a book for young children', () => {
+    for (const p of STYLE_PRESETS) expect(fitReasons(p, docWith({})), p.id).toEqual([]);
+    expect(of('dark-fantasy', { genre: 'dark fantasy', audience: 'kids 4-6' })).toEqual([]);
+  });
+
+  it('never gives a reason the ranker does not count', () => {
+    const doc = docWith({ genre: 'crime noir', tone: 'hard-boiled' });
+    for (const p of STYLE_PRESETS) if (fitReasons(p, doc).length) expect(presetFitScore(p, doc), p.id).toBeGreaterThan(0);
   });
 });
 

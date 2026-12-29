@@ -106,7 +106,8 @@ describe('My comics', () => {
     const { top, groups } = groupSeries([{ id: 'c' }, { id: 'a' }], rows);
     expect(top.map((p) => p.id)).toEqual(['c', 'a']);
     expect(groups.size).toBe(0);
-    const model = collectionCardModel({ stage: {}, pending: true, stageWord: '', status: '', next: null, canRead: true }, { count: 3, family: true });
+    const model = collectionCardModel({ stage: {}, pending: true, stageWord: '', status: '', brief: 'No pages planned yet', next: null, canRead: true }, { count: 3, family: true });
+    expect(model.brief).toBe(model.status);
     expect(model).toMatchObject({ stageWord: 'Family shelf', status: '3 stories', canRead: false, series: { count: 3 } });
   });
 });

@@ -31,18 +31,21 @@ import {
 export const planActivityLabel = (rewriting: boolean, composed: boolean): string =>
   rewriting ? (composed ? 'Rewriting pages and their layouts' : 'Rewriting pages') : composed ? 'Writing the page plan and its layouts' : 'Writing the page plan';
 
-export type LayoutHint = { beat?: LayoutBeat; id?: string };
+/** `star`: the panel the page is about (1-based). */
+export type LayoutHint = { beat?: LayoutBeat; id?: string; star?: number };
 
 const clean = (v: unknown): string => (typeof v === 'string' ? v.trim() : '');
 
-/** The writer's beat and composition hint for one raw page: a known beat; a drawable catalog id with its panel count. */
+/** The writer's beat, composition hint and star panel for one raw page: a known beat; a drawable catalog id with its
+ *  panel count; a panel of this page (0, or anything else: none leads). */
 export const layoutHintOf = (raw: Record<string, unknown>, panels: number, cells = false): LayoutHint => {
   const beat = clean(raw.beat).toLowerCase();
   const id = clean(raw.composition).toLowerCase();
   const entry = id ? compositionById(id) : undefined;
   return {
     ...((LAYOUT_BEATS as readonly string[]).includes(beat) ? { beat: beat as LayoutBeat } : {}),
-    ...(entry && drawableFor(entry, cells) && entry.panels === panels ? { id: entry.id } : {})
+    ...(entry && drawableFor(entry, cells) && entry.panels === panels ? { id: entry.id } : {}),
+    ...(Number.isInteger(raw.star) && (raw.star as number) >= 1 && (raw.star as number) <= panels ? { star: raw.star as number } : {})
   };
 };
 
@@ -80,16 +83,26 @@ export const layoutMenu = (doc: ComicDoc, kids = false, cells = false): Composit
   return menu;
 };
 
+/** The beat sets how many panels a page has, in books where the count is the writer's to choose. */
+const pacingRule = (doc: ComicDoc): string[] =>
+  panelCountRule(doc.format).exact === undefined && (doc.format.kind === 'comic' || doc.format.kind === 'manga')
+    ? ['- Vary the panel count with the beat: a reveal 1 or 2, a quiet page 2, a conversation 3 or 4, action 4 or 5 with almost no words. Never the same count three pages running.']
+    : [];
+
 /** The composition-mode lines of the writer's PAGES section (they replace the row-vocabulary rule). */
 export const compositionRules = (doc: ComicDoc, kids = false, cells = false): string[] => {
   const fam = LAYOUT_FAMILIES[doc.format.layoutFamily ?? 'classic'];
   const menu = layoutMenu(doc, kids, cells);
+  // A webtoon's pictures are all full width and a strip has one row, so only pages choose one picture to be big.
+  const onePage = doc.format.kind !== 'webtoon' && doc.format.kind !== 'strip';
   return [
     `- beat: the page's moment, one of ${LAYOUT_BEATS.join(', ')}. The Director lays out every page for its beat; ${fam.name} pages: ${fam.pacing}.`,
     `- composition: "" (usual: the Director chooses), or one MENU id when the page plainly needs that shape and has its panel count. MENU: ${menu
       .map((e) => `${e.id} (${e.panels}, ${e.name})`)
       .join('; ')}.`,
-    '- Panel sizes: wide or large = needs the full width, tall = a long vertical moment, small/medium = shares a row, splash = one dominant panel.'
+    '- star: the number of the one panel this page is about (the reveal, the hit, the face that matters); 0 when no panel leads. It gets the page\'s biggest picture.',
+    `- Panel sizes say how much room the moment needs: small = a glance, medium = a beat, wide = a view or a group, tall = a long vertical moment, large = the moment that matters, splash = the whole page.${onePage ? ' At most one panel per page is large, tall or splash.' : ''}`,
+    ...pacingRule(doc)
   ];
 };
 

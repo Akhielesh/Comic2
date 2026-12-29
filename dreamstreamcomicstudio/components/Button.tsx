@@ -1,6 +1,6 @@
 import React from 'react';
 import { Loader2 } from 'lucide-react';
-import { buttonClasses, labelChildren, type ButtonSize, type ButtonVariant } from './ds/Button';
+import { buttonClasses, labelChildren, namesPrice, type ButtonSize, type ButtonVariant } from './ds/Button';
 
 interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
   variant?: 'primary' | 'secondary' | 'outline' | 'danger';
@@ -42,7 +42,7 @@ export const Button: React.FC<ButtonProps> = ({
   return (
     <button
       type={type}
-      className={buttonClasses({ variant: VARIANT[variant], size: SIZE[size], className: `relative flex ${className}` })}
+      className={buttonClasses({ variant: VARIANT[variant], size: SIZE[size], priced: namesPrice(children), className: `relative flex ${className}` })}
       disabled={disabled || isLoading}
       {...props}
     >

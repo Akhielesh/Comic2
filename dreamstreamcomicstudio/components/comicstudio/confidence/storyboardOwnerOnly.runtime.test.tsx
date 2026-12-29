@@ -76,6 +76,7 @@ describe('Storyboard is the owner’s alone (run time)', () => {
     const props: SlotContentProps = {
       doc,
       content: { kind: 'item', index },
+      reduced: false,
       items,
       width: 300,
       height: 450,

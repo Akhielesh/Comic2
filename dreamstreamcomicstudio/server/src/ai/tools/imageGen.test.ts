@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from 'vitest';
+import { beforeEach, describe, it, expect, vi } from 'vitest';
 
 vi.mock('../image.js', () => ({
   generateGeminiImage: vi.fn(async () => ({ dataUrl: 'data:image/png;base64,GEMINI', mimeType: 'image/png', prompt: 'x' })),
@@ -6,9 +6,21 @@ vi.mock('../image.js', () => ({
 vi.mock('../ideogram.js', () => ({ generateIdeogramImage: vi.fn(async () => ({ dataUrl: 'data:image/png;base64,IDEO' })) }));
 vi.mock('../flux.js', () => ({ generateFluxImage: vi.fn(async () => ({ dataUrl: 'data:image/png;base64,FLUX' })) }));
 const gatewayFailure = vi.hoisted(() => ({ next: null as unknown }));
+const gatewayCalls = vi.hoisted(() => [] as { id: string; request: Record<string, unknown>; ctx: unknown }[]);
+const privacy = vi.hoisted(() => ({ active: false }));
+const imagesApi = vi.hoisted(() => ({ calls: [] as Record<string, unknown>[] }));
+vi.mock('../privacy/scope.js', async (original) => ({ ...(await original<object>()), connectorPrivacyActive: () => privacy.active }));
+vi.mock('../../comic/imageClient.js', async (original) => ({
+  ...(await original<object>()),
+  createImageGenerator: () => async (request: Record<string, unknown>) => {
+    imagesApi.calls.push(request);
+    return { dataUrl: 'data:image/png;base64,IMAGESAPI' };
+  }
+}));
 vi.mock('../gateway.js', () => ({
   getProvider: (id: string) => ({
-    generateImage: vi.fn(async () => {
+    generateImage: vi.fn(async (request: Record<string, unknown>, ctx: unknown) => {
+      gatewayCalls.push({ id, request, ctx });
       if (gatewayFailure.next) {
         const err = gatewayFailure.next;
         gatewayFailure.next = null;
@@ -116,6 +128,81 @@ describe('imageGen (BYOK)', () => {
     it('a picture blocked for safety reads as refused', async () => {
       vi.mocked(generateGeminiImage).mockRejectedValueOnce(new Error('Image generation returned no image. finishReason=SAFETY'));
       expect((await makeImageTool({ geminiKey: 'k' }).execute({ prompt: 'x' })).content).toBe(sentence('Google', 'it was refused'));
+    });
+  });
+
+  describe('the models it draws with', () => {
+    beforeEach(() => {
+      gatewayCalls.length = 0;
+      imagesApi.calls.length = 0;
+      privacy.active = false;
+      vi.mocked(generateGeminiImage).mockClear();
+    });
+    const draw = (keys: Parameters<typeof makeImageTool>[0], args: Record<string, unknown> = {}) => makeImageTool(keys).execute({ prompt: 'a fox', ...args });
+
+    it('OpenAI: GPT Image 2.6 Flare at a stated size and quality, never the vendor\'s own choice', async () => {
+      await draw({ openaiKey: 'k' }, { aspectRatio: '2:3' });
+      expect(gatewayCalls[0]).toMatchObject({ id: 'openai', request: { model: 'gpt-image-2.6-flare', quality: 'medium', size: expect.stringMatching(/^\d+x\d+$/) } });
+    });
+
+    it('a server setting that names a shut-down OpenAI model moves, and the answer says so', async () => {
+      vi.stubEnv('OPENAI_IMAGE_MODEL', 'gpt-image-1');
+      try {
+        const r = await draw({ openaiKey: 'k' });
+        expect(gatewayCalls[0].request.model).toBe('gpt-image-2.6-flare');
+        expect(r.content).toContain('GPT Image 1 was shut down on October 23, 2026. New images use GPT Image 2.6 Flare.');
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    });
+
+    it('an OpenRouter key alone draws, once, with the everyday model at a thinking level OpenRouter lists', async () => {
+      expect(imageGenAvailable({ openrouterKey: 'k' })).toBe(true);
+      expect((await draw({ openrouterKey: 'k' })).images).toHaveLength(1);
+      expect(gatewayCalls).toHaveLength(1);
+      expect(gatewayCalls[0]).toMatchObject({ id: 'openrouter', request: { model: 'google/gemini-nano-banana-3', imageSize: '1K', thinkingLevel: 'minimal', retries: 1 } });
+    });
+
+    it('a direct key still wins over OpenRouter, so adding one changes nobody\'s provider', async () => {
+      await draw({ openrouterKey: 'k', xaiKey: 'x' });
+      expect(gatewayCalls.map((c) => c.id)).toEqual(['xai']);
+    });
+
+    it('a named model runs where its key is: Google, OpenAI direct, or OpenRouter\'s Images API', async () => {
+      await draw({ geminiKey: 'g', openaiKey: 'o' }, { model: 'nano-banana-2.1' });
+      expect(vi.mocked(generateGeminiImage).mock.calls[0][5]).toBe('gemini-nano-banana-2.1');
+      await draw({ geminiKey: 'g', openaiKey: 'o' }, { model: 'gpt-image-2.6-sunburst' });
+      expect(gatewayCalls[0]).toMatchObject({ id: 'openai', request: { model: 'gpt-image-2.6-sunburst' } });
+      await draw({ geminiKey: 'g', openrouterKey: 'r' }, { model: 'gpt-image-2.6-sunburst' });
+      expect(imagesApi.calls[0]).toMatchObject({ spec: { id: 'gpt-image-2.6-sunburst' }, resolution: '1K', singleRequest: true });
+    });
+
+    it('a named model without its key says which key it needs and draws nothing else instead', async () => {
+      const r = await draw({ geminiKey: 'g' }, { model: 'gpt-image-2.6-flare' });
+      expect(r.content).toMatch(/GPT Image 2\.6 Flare needs an OpenAI or OpenRouter key/);
+      expect(r.images).toBeUndefined();
+      expect(generateGeminiImage).not.toHaveBeenCalled();
+    });
+
+    it('while a chat reads connected accounts, GPT Image never goes to OpenRouter\'s Images API', async () => {
+      privacy.active = true;
+      const r = await draw({ openrouterKey: 'r' }, { model: 'gpt-image-2.6-flare' });
+      expect(imagesApi.calls).toHaveLength(0);
+      expect(r.content).toMatch(/connected accounts/);
+    });
+
+    it('a Google key without Nano Banana 3 gets the picture from 2.1, and the answer says so', async () => {
+      vi.mocked(generateGeminiImage).mockRejectedValueOnce(Object.assign(new Error('models/gemini-nano-banana-3 is not found for API version v1beta'), { status: 404 }));
+      const r = await draw({ geminiKey: 'g' });
+      expect(vi.mocked(generateGeminiImage).mock.calls.map((c) => c[5])).toEqual([undefined, 'gemini-nano-banana-2.1']);
+      expect(r.images).toHaveLength(1);
+      expect(r.content).toContain("Nano Banana 3 isn't available with this key yet, so Nano Banana 2.1 drew it. It costs no more.");
+    });
+
+    it('a refused key or an empty balance is never answered with another model', async () => {
+      vi.mocked(generateGeminiImage).mockRejectedValueOnce(Object.assign(new Error('API key not valid. Please pass a valid API key.'), { status: 400 }));
+      await draw({ geminiKey: 'g' });
+      expect(generateGeminiImage).toHaveBeenCalledTimes(1);
     });
   });
 });

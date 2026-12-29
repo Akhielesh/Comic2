@@ -92,9 +92,9 @@ describe('StreamCard', () => {
   it('switches top consumers between nurseries, accounts and events', () => {
     render(<StreamCard stream={stream()} days={30} />);
     expect(screen.getByRole('table', { name: 'Top nurseries by Stream Studio usage' })).toHaveTextContent('Aria’s room');
-    fireEvent.click(screen.getByRole('button', { name: 'Accounts' }));
+    fireEvent.click(screen.getByRole('radio', { name: 'Accounts' }));
     expect(screen.getByRole('table', { name: 'Top accounts by Stream Studio usage' })).toHaveTextContent('caller@example.com');
-    fireEvent.click(screen.getByRole('button', { name: 'Events' }));
+    fireEvent.click(screen.getByRole('radio', { name: 'Events' }));
     expect(screen.getByText('No events used anything in this period.')).toBeInTheDocument();
   });
 
@@ -242,7 +242,7 @@ describe('CostCentre — Stream Studio tab', () => {
     expect(badge).toHaveTextContent('1 security alert');
     fireEvent.click(badge);
     expect(await screen.findByTestId('security-card')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Security' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('radio', { name: 'Security' })).toHaveAttribute('aria-checked', 'true');
   });
 
   it('opens the Stream Studio tab from the alert badge', async () => {
@@ -252,6 +252,6 @@ describe('CostCentre — Stream Studio tab', () => {
     expect(badge).toHaveTextContent('2 Stream Studio alerts');
     fireEvent.click(badge);
     expect(await screen.findByTestId('stream-card')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Stream Studio' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('radio', { name: 'Stream Studio' })).toHaveAttribute('aria-checked', 'true');
   });
 });

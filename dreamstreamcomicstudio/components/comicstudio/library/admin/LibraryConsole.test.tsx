@@ -60,7 +60,7 @@ describe('LibraryConsole', () => {
     expect(screen.getByRole('region', { name: 'Empty states' })).toBeInTheDocument();
     // A style entry not built yet shows the look's picture (LookArt: the bundled sample art for noir-ink).
     expect(document.querySelector('img[src="/assets/comic-sample/noir-ink-thumb.webp"]')).not.toBeNull();
-    expect(document.querySelector('[data-preset-thumb="noir-ink"]')).toBeNull();
+    expect(document.querySelector('[data-look-art="colours"][data-look="noir-ink"]')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: /Get a quote/ }));
     expect(await screen.findByText(/2 images · about \$0.07/)).toBeInTheDocument();
     expect(screen.getByText(/nothing is generated until you confirm/)).toBeInTheDocument();

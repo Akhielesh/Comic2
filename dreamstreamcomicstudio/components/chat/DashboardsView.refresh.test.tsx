@@ -1,10 +1,10 @@
 /**
  * Dashboards keep the backend sleepable (CLAUDE.md): no tile reads on a timer. A board left open for hours in a
  * visible tab reads nothing after its first view; each tile reads when it first comes on screen, on Refresh, and on a
- * return (focus, visibility) once its data is older than five minutes, only while that tile is on screen.
+ * return (focus, visibility) once its data is older than its tool's cadence (a price: one minute), only while on screen.
  */
 import React from 'react';
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { installInViewObserver } from '../ds/ds.testkit';
 
@@ -20,6 +20,8 @@ vi.mock('./artifacts/ChatArtifacts', () => ({
 }));
 
 import { createDashboard } from '../../services/customDashboards';
+import { clearTileCache } from '../../services/board/tileCache';
+import { tileStore } from './board/tileStore';
 import { DashboardsView } from './DashboardsView';
 
 const NOW = Date.parse('2026-11-26T12:00:00Z');
@@ -35,14 +37,16 @@ const board = (symbols: string[]) =>
   createDashboard(
     'Desk',
     undefined,
-    symbols.map((symbol) => ({ tool: 'get_stock', args: { symbol }, label: symbol, density: 'compact' as const }))
+    symbols.map((symbol) => ({ tool: 'get_stock', args: { symbol }, label: symbol, density: 'detailed' as const, size: 'l' as const }))
   );
 
 const nativeScroll = Element.prototype.scrollIntoView;
 beforeEach(() => {
-  // jsdom has no scrollIntoView (the board strip scrolls its active pill into view).
+  // jsdom has no scrollIntoView (a tile that was just added is brought into view).
   Element.prototype.scrollIntoView = vi.fn();
   window.localStorage.clear();
+  void clearTileCache();
+  tileStore.reset();
   vi.useFakeTimers();
   vi.setSystemTime(NOW);
   price = 1;
@@ -72,17 +76,17 @@ describe('DashboardsView: sleepable tiles', () => {
     expect(api.refreshArtifact).toHaveBeenCalledTimes(2);
   });
 
-  it('a return reads again only once a tile is older than five minutes', async () => {
+  it('a return reads again only once a tile is older than its cadence (a price: one minute)', async () => {
     vi.stubGlobal('IntersectionObserver', undefined);
     board(['AAA']);
     render(<DashboardsView />);
     await flush();
     expect(api.refreshArtifact).toHaveBeenCalledTimes(1);
-    vi.setSystemTime(NOW + 4 * 60_000);
+    vi.setSystemTime(NOW + 59_000);
     await focus();
     expect(api.refreshArtifact).toHaveBeenCalledTimes(1);
     price = 2;
-    vi.setSystemTime(NOW + 5 * 60_000);
+    vi.setSystemTime(NOW + 60_000);
     await focus();
     await flush();
     expect(api.refreshArtifact).toHaveBeenCalledTimes(2);
@@ -95,7 +99,7 @@ describe('DashboardsView: sleepable tiles', () => {
     render(<DashboardsView />);
     await flush();
     expect(api.refreshArtifact).not.toHaveBeenCalled();
-    const tiles = screen.getAllByLabelText(/^Loading /).map((el) => el.parentElement as HTMLElement);
+    const tiles = screen.getAllByRole('article');
     act(() => io.report(tiles[0], true));
     act(() => io.report(tiles[1], false));
     await flush();
@@ -116,11 +120,11 @@ describe('DashboardsView: sleepable tiles', () => {
     render(<DashboardsView />);
     await flush();
     api.refreshArtifact.mockRejectedValueOnce(new Error('upstream down'));
-    fireEvent.click(screen.getByRole('button', { name: 'Widget options' }));
-    fireEvent.click(within(screen.getByTestId('card-AAA').closest('.group\\/tile') as HTMLElement).getByRole('button', { name: /Refresh/ }));
+    fireEvent.keyDown(screen.getByRole('button', { name: 'Options for AAA' }), { key: 'Enter' });
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Refresh' }));
     await flush();
     expect(api.refreshArtifact).toHaveBeenCalledTimes(2);
     expect(screen.getByTestId('card-AAA')).toHaveTextContent('price 1');
-    expect(screen.getByText(/Couldn’t refresh — showing last data/)).toBeInTheDocument();
+    expect(screen.getByText(/Couldn’t refresh/)).toBeInTheDocument();
   });
 });

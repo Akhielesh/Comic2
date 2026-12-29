@@ -43,7 +43,7 @@ import { canServeToOwner } from '../../../../shared/comic/safety';
 import { ImageDevelop } from '../../../studio/kit/streamMotion';
 import { LiveDot } from '../../../ds/LiveDot';
 import { useInViewPause } from '../../../ds/useInViewPause';
-import { FOCUS_RING, TONE_CHIP_ON_ART, TONE_TEXT } from '../../../chat/studioDesign';
+import { ART_PLACEHOLDER, FOCUS_RING, TONE_CHIP_ON_ART, TONE_TEXT } from '../../../chat/studioDesign';
 import { THUMB_MAX_W, frameSources, variantCssWidth, type FrameSources } from '../../board/ImageFrame';
 import { formatElapsed, jobModel } from '../../board/boardModel';
 import { isStuck, SLOW_FACTOR, studioRefresh } from '../../board/ui';
@@ -393,7 +393,9 @@ export const RenderThumb: React.FC<RenderThumbProps> = ({
   const modelLine = status === 'rendering' && !stuck && pulsing ? model : undefined;
   const pillLabel = status === 'queued' ? 'Queued' : stuck ? 'Still drawing' : 'Drawing…';
   const frame = cx(
-    'relative w-full overflow-hidden rounded-xl border border-[var(--ds-hairline)] bg-[var(--ds-well)]',
+    'relative w-full overflow-hidden rounded-xl border border-[var(--ds-hairline)]',
+    // The book's own colours while the picture loads (the conversation sets them), the neutral well anywhere else.
+    ART_PLACEHOLDER,
     selected && 'ring-2 ring-[var(--ds-accent)] ring-offset-1 ring-offset-[var(--ds-surface)]'
   );
 

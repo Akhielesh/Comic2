@@ -6,6 +6,7 @@ import { mutateEvent, type CalendarAction } from '../../../services/calendarApi'
 import { beginArtifactWrite, endArtifactWrite, isArtifactWriteInFlight } from '../../../services/chatStreams';
 import type { ChatArtifactState } from '../../../services/chatStorage';
 import type { ArtifactTurn } from './ChatArtifacts';
+import { batchEvents, isBatch } from './cardOutcomes';
 import { DANGER_FILL, DANGER_FILL_HOVER, FOCUS_RING, TONE_TEXT } from '../studioDesign';
 
 // The confirmation card a calendar WRITE tool emits. The model prepared an action;
@@ -16,8 +17,10 @@ import { DANGER_FILL, DANGER_FILL_HOVER, FOCUS_RING, TONE_TEXT } from '../studio
 // ChatTurn.artifactState), not in component state: before the write a `pending` mark, after it the
 // outcome. So a reload, a remounted chat or another device shows the outcome instead of Confirm /
 // Add all again. A write whose answer never came back (the page went away mid-request) is shown as
-// "may already be in your calendar", never offered again. Once the conversation moves on, an
-// untouched card settles too (lead decision D3): one line, no controls.
+// "may already be in your calendar", never offered again. The record belongs to the event, not to the
+// card's place (cardOutcomes.ts): a card that moved, or another answer that proposes the same event,
+// shows it too. Once the conversation moves on, an untouched card settles as well (lead decision D3):
+// one line, no controls.
 
 const ACTION_META: Record<CalendarAction, { label: string; verb: string; Icon: React.FC<{ className?: string }>; danger?: boolean }> = {
   create: { label: 'Create event', verb: 'Create', Icon: CalendarPlus },
@@ -112,11 +115,6 @@ export const SettledArtifactLine: React.FC<{
     </div>
   );
 };
-
-const isBatch = (data: CalendarEventDraftArtifact): boolean =>
-  data.action === 'create' && Array.isArray(data.events) && data.events.length > 1;
-
-const batchEvents = (data: CalendarEventDraftArtifact) => (data.events || []).filter((e) => e && e.title);
 
 /** Each listed row's recorded outcome (`busy` never survives: an unanswered write reads `pending`). */
 const storedRows = (data: CalendarEventDraftArtifact, state?: ChatArtifactState): RowStatus[] =>
@@ -224,7 +222,8 @@ const BatchEventDraft: React.FC<{ data: CalendarEventDraftArtifact; turn?: Artif
   const rowsNow: RowStatus[] = turn && !running ? storedRows(data, turn.state) : statuses;
   // Removal only grows: rows removed here before a run (not recorded yet) plus the recorded ones.
   const removed = turn ? new Set([...localRemoved, ...storedRemoved(turn.state)]) : localRemoved;
-  // A write for this card that this card did not start (an earlier view's Add all) is in flight.
+  // A write for this card that this card did not start is in flight: an earlier view's Add all, or another card of
+  // the answer adding one of these events.
   const elsewhere = !running && !!turn?.writing;
   const adding = running || elsewhere;
   const shown = events.map((e, i) => ({ e, i })).filter(({ i }) => !removed.has(i));
@@ -251,11 +250,15 @@ const BatchEventDraft: React.FC<{ data: CalendarEventDraftArtifact; turn?: Artif
   const addAll = async () => {
     if (!data.connectionId || blocked || adding) return;
     // The registry, not this render: a write started a moment ago elsewhere counts too.
-    if (turn && isArtifactWriteInFlight(turn.writeKey)) return;
+    if (turn && [turn.writeKey, ...(turn.rowKeys ?? [])].some(isArtifactWriteInFlight)) return;
     const queue = toAdd;
     if (!queue.length) return;
     setRunning(true); setError(undefined);
     if (turn) beginArtifactWrite(turn.writeKey);
+    // Every event of this run is taken from the start, not when its turn comes: until then another card that proposes
+    // it would still offer to add it.
+    const held = new Set(queue.flatMap(({ i }) => turn?.rowKeys?.[i] ?? []));
+    held.forEach(beginArtifactWrite);
     // Local copy of what is shown (inside a chat: the turn's record), since React state lags in this loop.
     const rows = [...rowsNow];
     const gone = removed;
@@ -287,11 +290,14 @@ const BatchEventDraft: React.FC<{ data: CalendarEventDraftArtifact; turn?: Artif
         if (next) rows[next.i] = 'busy';
         setStatuses([...rows]);
         record(rows, gone);
+        const key = turn?.rowKeys?.[i];
+        if (key && held.delete(key)) endArtifactWrite(key);
       }
       // The card settles from its own action when nothing is left to add: its line takes focus.
       const live = rows.filter((_, i) => !gone.has(i));
       if (turn && mounted.current && live.every((r) => r === 'done' || r === 'pending')) requestSettleFocus(turn.writeKey);
     } finally {
+      held.forEach(endArtifactWrite);
       if (turn) endArtifactWrite(turn.writeKey);
       setRunning(false);
     }
@@ -407,6 +413,7 @@ const SingleEventDraft: React.FC<{ data: CalendarEventDraftArtifact; turn?: Arti
 
   const confirm = async () => {
     if (!data.connectionId || blocked || busy) return;
+    if (turn && isArtifactWriteInFlight(turn.writeKey)) return;
     setStatus('busy'); setError(undefined);
     // Recorded BEFORE the write: if the answer never comes back here, the card must not offer the
     // write again. The registry tells a remounted card the write is still in flight.

@@ -581,6 +581,28 @@ function fitRenderTool(ctx: StudioContext, turn: DirectorTurn): DirectorTool {
 
 const hasVersions = (doc: ComicDoc) => versionedTargets(doc).length > 0;
 
+/**
+ * The page tools (move, insert, copy, delete) are the group; the rest join on the words that ask for them, so moving a
+ * page never costs a drawn book the seats of its layout tools. With no such words but the group loaded (more_tools), all.
+ */
+interface TimelineParts {
+  trash: boolean;
+  versions: boolean;
+  book: boolean;
+  shape: boolean;
+}
+const ALL_PARTS: TimelineParts = { trash: true, versions: true, book: true, shape: true };
+const TRASH_RE = /\b(?:deleted?|removed?|trash|restore|bring (?:it|that|them|page \d+) back|get (?:it|that|them|page \d+) back|undelete)\b/i;
+const VERSIONS_RE = /\b(?:versions?|earlier|previous|original|restore|revert|undo|go back|old(?:er)?|first one|before|last (?:one|take)|redraw|re-?do|another (?:take|try)|try again)\b/i;
+const BOOK_RE = /\b(?:books?|title page|the end|back cover|end ?papers?|credits?|dedication|matter|square|print)\b/i;
+const SHAPE_RE = /\b(?:fits?|fitted|shapes?|crop\w*|cut off|bars?|square|aspect|size|stretched|edges?|borders?)\b/i;
+const partsFor = (turn: DirectorTurn): TimelineParts => {
+  if (turn?.loadedGroups?.includes('timeline')) return ALL_PARTS;
+  const said = turn?.userText || '';
+  return { trash: TRASH_RE.test(said), versions: VERSIONS_RE.test(said) || turn?.drawIntent === 'redraw', book: BOOK_RE.test(said), shape: SHAPE_RE.test(said) };
+};
+const partsByTurn = new WeakMap<StudioContext, TimelineParts>();
+
 export const timelineToolGroup: ToolGroup = {
   id: 'timeline',
   priority: 30,
@@ -594,25 +616,28 @@ export const timelineToolGroup: ToolGroup = {
   tools: (ctx, turn) => {
     const doc = ctx.session.doc;
     const tools: DirectorTool[] = [];
+    const part = partsFor(turn);
+    partsByTurn.set(ctx, part);
     if (doc.pages.length) {
       if (doc.pages.length > 1) tools.push(movePageTool(ctx));
       tools.push(insertPageTool(ctx, turn), duplicatePageTool(ctx), deletePageTool(ctx));
     }
-    if (trashOf(doc).length) tools.push(restorePageTool(ctx));
-    if (hasVersions(doc)) tools.push(listVersionsTool(ctx, turn), useVersionTool(ctx));
-    if (doc.pages.length) tools.push(setBookTool(ctx));
-    if (offShape(doc).length) tools.push(fitRenderTool(ctx, turn));
+    if (part.trash && trashOf(doc).length) tools.push(restorePageTool(ctx));
+    if (part.versions && hasVersions(doc)) tools.push(listVersionsTool(ctx, turn), useVersionTool(ctx));
+    if (part.book && doc.pages.length) tools.push(setBookTool(ctx));
+    if (part.shape && offShape(doc).length) tools.push(fitRenderTool(ctx, turn));
     // "While it draws" (fn-premiere): title ideas and a blurb on the free finishing card, on a turn that draws new
     // pages or asks for title ideas.
     if (finishingOffered(doc, turn)) tools.push(offerFinishingTool(ctx, turn));
     return tools;
   },
-  promptRules: (doc) => {
+  promptRules: (doc, ctx) => {
+    const part = (ctx ? partsByTurn.get(ctx) : undefined) ?? ALL_PARTS;
     const rules = [
-      'TIMELINE: page moves, inserts, copies and deletes are free (move_page, insert_page, duplicate_page, delete_page); a deleted page waits in Media → Deleted (restore_page). Title page, “The End” and back cover are free software pages (set_book).'
+      `TIMELINE: page moves, inserts, copies and deletes are free (move_page, insert_page, duplicate_page, delete_page); a deleted page waits in Media → Deleted${part.trash ? ' (restore_page)' : ''}.${part.book ? ' Title page, “The End” and back cover are free software pages (set_book).' : ''}`
     ];
-    if (hasVersions(doc)) rules.push('Before redrawing anything, check its versions (list_versions): picking an earlier version is free and instant (use_version, v1 = oldest). A redraw is only for a new take the user asked for.');
-    if (offShape(doc).length) rules.push('A page or cover at the wrong shape is fixed free with fit_render — never redraw just for the shape unless the user asks.');
+    if (part.versions && hasVersions(doc)) rules.push('Before redrawing anything, check its versions (list_versions): picking an earlier version is free and instant (use_version, v1 = oldest). A redraw is only for a new take the user asked for.');
+    if (part.shape && offShape(doc).length) rules.push('A page or cover at the wrong shape is fixed free with fit_render — never redraw just for the shape unless the user asks.');
     return rules.join(' ');
   },
   summaryLines: (doc) => {

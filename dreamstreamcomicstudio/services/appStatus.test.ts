@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import { appStatus, __resetAppStatus } from './appStatus';
+import { appStatus, __resetAppStatus, installAppStatusCapture } from './appStatus';
 
 beforeEach(() => __resetAppStatus());
 
@@ -69,5 +69,48 @@ describe('appStatus store', () => {
     expect(appStatus.getSnapshot().events).toHaveLength(0);
     for (let i = 0; i < 80; i++) appStatus.report('info', `event ${i}`);
     expect(appStatus.getSnapshot().events.length).toBeLessThanOrEqual(60);
+  });
+
+  it('keeps browser internals out of what people see, and counts them only for the people who run the app', () => {
+    appStatus.report('warn', 'Failed to load img', { detail: 'https://example.test/a.png', source: 'resource' });
+    appStatus.report('error', 'x is not a function', { source: 'window' });
+    appStatus.report('error', 'rejected', { source: 'promise' });
+    let snap = appStatus.getSnapshot();
+    expect(snap.unseen).toBe(3);
+    expect(snap.person).toEqual({ events: [], unseen: 0, worstUnseen: null });
+
+    appStatus.report('error', "Couldn't reach the server", { detail: 'Failed to fetch · https://api.example.test/api/x', source: 'network' });
+    appStatus.report('error', "Couldn't connect Drive", { detail: 'Sign in again', source: 'connectors' });
+    snap = appStatus.getSnapshot();
+    expect(snap.person.unseen).toBe(2);
+    expect(snap.person.worstUnseen).toBe('error');
+    expect(snap.person.events.map((e) => [e.message, e.detail])).toEqual([
+      ["Couldn't connect Drive", 'Sign in again'],
+      ["Couldn't reach the server", undefined]
+    ]);
+    // The full record stays for useOnline and for the people who run the app.
+    expect(snap.events[1].detail).toContain('api.example.test');
+
+    appStatus.markSeen();
+    expect(appStatus.getSnapshot().person.unseen).toBe(0);
+  });
+});
+
+describe('files the page could not load', () => {
+  const fail = (tag: 'link' | 'img', url: string) => {
+    const el = document.createElement(tag);
+    if (el instanceof HTMLLinkElement) el.href = url;
+    else (el as HTMLImageElement).src = url;
+    document.body.append(el);
+    el.dispatchEvent(new Event('error'));
+    el.remove();
+  };
+
+  it("reports a picture, never a page's code fetched ahead of its press", () => {
+    installAppStatusCapture();
+    fail('link', '/assets/ComicStudio-abc12345.js');
+    expect(appStatus.getSnapshot().events).toHaveLength(0);
+    fail('img', '/pictures/one.webp');
+    expect(appStatus.getSnapshot().events).toHaveLength(1);
   });
 });

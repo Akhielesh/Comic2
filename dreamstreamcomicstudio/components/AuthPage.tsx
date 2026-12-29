@@ -43,8 +43,8 @@ interface AuthPageProps {
     onLoginSuccess: () => void;
     onOpenPrivacy: () => void;
     onOpenTerms: () => void;
-    initialMode?: 'signin' | 'signup';
-    onModeChange?: (mode: 'signin' | 'signup') => void;
+    initialMode?: 'signin' | 'signup' | 'forgot';
+    onModeChange?: (mode: 'signin' | 'signup' | 'forgot') => void;
     returnToWorkspace?: AuthWorkspace;
     returnToOriginal?: string;
     checkGoogleAvailability?: typeof googleSignInAvailable;
@@ -465,6 +465,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({ onLoginSuccess, onOpenPrivac
                 if (viaApi.status === 'unreachable') throw new Error(EMAIL_SERVICE_DOWN);
                 setMessage("Password reset link sent! Check your email.");
                 setMode('signin');
+                onModeChange?.('signin');
             }
         } catch (err: any) {
             setError(err?.message || "Authentication failed.");
@@ -737,7 +738,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({ onLoginSuccess, onOpenPrivac
                                         <button type="button" onClick={() => { setMode('magic-link'); resetNotices(); }} className={quietAction}>
                                             Email me a sign-in link
                                         </button>
-                                        <button type="button" onClick={() => { setMode('forgot'); resetNotices(); }} className={quietAction}>
+                                        <button type="button" onClick={() => { setMode('forgot'); onModeChange?.('forgot'); resetNotices(); }} className={quietAction}>
                                             Forgot password?
                                         </button>
                                     </div>

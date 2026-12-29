@@ -23,8 +23,8 @@
 import { DOC_LIMITS } from '../../../../shared/comic/limits.js';
 import { DEFAULT_CAPS } from '../../../../shared/comic/capabilities.js';
 import { REDRAW_SCOPES, type ComicDoc, type ImageModelLock, type NextStep, type RedrawScope } from '../../../../shared/comic/doc.js';
-import { FREE_PLAN_IMAGE_MODEL, drawnTargets, modelFit, redrawQuote, type PriceBook, type RedrawQuote } from '../../../../shared/comic/modelLock.js';
-import { IMAGE_MODELS, type ImageModelSpec } from '../../../../shared/comic/models.js';
+import { drawnTargets, modelFit, redrawQuote, type PriceBook, type RedrawQuote } from '../../../../shared/comic/modelLock.js';
+import { IMAGE_MODELS, isEverydayImageModel, type ImageModelSpec } from '../../../../shared/comic/models.js';
 import type { SpendAction, StudioAction } from '../../../../shared/comic/ops.js';
 import { BILLING_ENABLED } from '../../config.js';
 import { logger } from '../../lib/logger.js';
@@ -131,7 +131,7 @@ async function changeImageModel(ctx: StudioContext, action: ChangeImageModel, op
   // 3. Access: the plan (or the user's own key drawing it).
   const route = imageRouteFor(spec, ctx.keys);
   const current = prior ? modelName(prior.modelId) : undefined;
-  if (!caps.modelOverride && spec.id !== FREE_PLAN_IMAGE_MODEL && !route?.byok) {
+  if (!caps.modelOverride && !isEverydayImageModel(spec.id) && !route?.byok) {
     const stays = current ? ` Your comic stays on ${current}.` : '';
     throw new StudioError(
       'FORBIDDEN',

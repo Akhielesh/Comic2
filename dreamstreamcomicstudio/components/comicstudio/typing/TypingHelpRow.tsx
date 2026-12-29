@@ -12,7 +12,7 @@ import { cn } from '../../../lib/utils';
 import { CHIP, CHIP_VARIANT } from '../../chat/studioDesign';
 import { Button } from '../../ds/Button';
 import { PicturePicker } from '../simple/PicturePicker';
-import { isRtl } from '../conversation/cards/OptionsCard';
+import { isRtl } from '../conversation/cards/tiles';
 import type { TypingHelp } from './useTypingHelp';
 
 /** The row's two controls: a quiet pill (CHIP outline), 44 px under a coarse pointer. */

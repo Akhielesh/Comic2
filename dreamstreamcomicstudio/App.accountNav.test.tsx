@@ -6,7 +6,7 @@ import React from 'react';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ComicState, Project } from './types';
 
 const USER = { id: 'acct-nav-user', email: 'reader@example.invalid', user_metadata: { display_name: 'Ada Example' }, updated_at: 'x' };
@@ -125,6 +125,12 @@ import { ACCOUNT_SETTINGS_EVENT, requestAccountSettings, settingsBackTarget } fr
 const realLocation = window.location;
 const goTo = (search: string) => window.history.replaceState({}, '', `/${search}`);
 
+// My comics is a lazy page: its code first, so no test waits for it on its own clock.
+beforeAll(async () => {
+  await import('./components/ProjectDashboard');
+  await (await import('./components/comicstudio/start/startForms')).startForms.fetch();
+}, 120_000);
+
 beforeEach(() => {
   vi.stubGlobal('fetch', vi.fn(async () => new Response('{}', { status: 404, headers: { 'content-type': 'application/json' } })));
   projectsState.list = [];
@@ -173,15 +179,15 @@ describe('App: the account menu opens the DreamStream settings in the app, and B
     projectsState.list = [project('p1', 'Salt Road', NOW)];
     goTo('?view=dashboard');
     render(<App />);
-    // With a comic in the list the frame opens on My comics; New comic opens the idea form.
+    // With a comic in the list the frame opens on My comics; New comic opens the story box.
     fireEvent.click(await screen.findByRole('button', { name: 'New comic' }, SLOW));
     fireEvent.change(await screen.findByLabelText(/Comic name/), { target: { value: 'The Lantern Ferry' } });
-    fireEvent.change(screen.getByLabelText('Your comic idea or script'), { target: { value: 'A ferry that only sails at night.' } });
+    fireEvent.change(screen.getByRole('textbox', { name: 'Your story' }), { target: { value: 'A ferry that only sails at night.' } });
     await openAccountRow('Profile');
     expect(await screen.findByText('Settings at profile')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Back' }));
     expect(await screen.findByLabelText(/Comic name/)).toHaveValue('The Lantern Ferry');
-    expect(screen.getByLabelText('Your comic idea or script')).toHaveValue('A ferry that only sails at night.');
+    expect(screen.getByRole('textbox', { name: 'Your story' })).toHaveValue('A ferry that only sails at night.');
   });
 
   it('image settings round-trip preserves the attached reference, prompt and retry identity', async () => {
@@ -202,6 +208,20 @@ describe('App: the account menu opens the DreamStream settings in the app, and B
     const [first, retry] = standalone.render.mock.calls;
     expect(first[4]).toEqual(expect.any(String));
     expect(retry.slice(0, 5)).toEqual(first.slice(0, 5));
+  });
+
+  it('the page that opens takes the focus the pressed link left behind, and so does the page Back returns to', async () => {
+    projectsState.list = [project('p1', 'Salt Road', NOW)];
+    goTo('?view=dashboard');
+    render(<App />);
+    await findTrigger();
+    const link = screen.getAllByRole('button', { name: 'Images' })[0];
+    link.focus();
+    fireEvent.click(link);
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('heading', { level: 1, name: 'Create an image' })), SLOW);
+    act(() => window.history.back());
+    await waitFor(() => expect(document.activeElement).toHaveTextContent('My comics'), SLOW);
+    expect(document.activeElement?.closest('main')).not.toBeNull();
   });
 
   it('My comics → Preferences → Back → My comics', async () => {

@@ -26,7 +26,7 @@ describe('registry ↔ catalogue consistency', () => {
     const META = new Set<string>(['run_agent_swarm', 'generate_image', ...PLATFORM_CHAT_TOOL_NAMES]);
     expect(resolveTools([...PLATFORM_CHAT_TOOL_NAMES])).toEqual([]);
     const resolvable = KNOWN_TOOL_NAMES.filter((n) => !META.has(n));
-    const tools = resolveTools(resolvable);
+    const tools = resolveTools(resolvable, { savesBoards: true });
     expect(tools.length).toBe(resolvable.length);
     for (const t of tools) {
       const spec = toToolSpec(t);
@@ -35,5 +35,11 @@ describe('registry ↔ catalogue consistency', () => {
       expect(typeof t.execute).toBe('function');
       expect(spec.function.parameters).toBeTruthy();
     }
+  });
+
+  it('leaves out the board tool, and nothing else, for a page that does not save boards', () => {
+    const everywhere = resolveTools([...KNOWN_TOOL_NAMES]).map((t) => t.name);
+    const withBoards = resolveTools([...KNOWN_TOOL_NAMES], { savesBoards: true }).map((t) => t.name);
+    expect(withBoards.filter((n) => !everywhere.includes(n))).toEqual(['pin_live_board']);
   });
 });

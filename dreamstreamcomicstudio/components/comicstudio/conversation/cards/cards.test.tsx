@@ -76,6 +76,7 @@ describe('OptionsCard', () => {
 
   it('accepts a custom answer', () => {
     const studio = renderCard({ ...card, allowCustom: true });
+    fireEvent.click(screen.getByRole('button', { name: 'Something else' }));
     fireEvent.change(screen.getByLabelText('Your own answer'), { target: { value: '  Bittersweet ' } });
     fireEvent.click(screen.getByRole('button', { name: 'Send answer' }));
     // A typed answer is recorded on the card too (DIR-8), not only matched by its text.
@@ -127,6 +128,7 @@ describe('OptionsCard', () => {
     expect(studio.send).toHaveBeenCalledTimes(1);
     await waitFor(() => expect(screen.getByRole('button', { name: /Epic/ })).toBeEnabled());
     expect(screen.getByRole('button', { name: /Playful/ })).toHaveAttribute('aria-pressed', 'false');
+    fireEvent.click(screen.getByRole('button', { name: 'Something else' }));
     fireEvent.change(screen.getByLabelText('Your own answer'), { target: { value: 'Bittersweet' } });
     fireEvent.click(screen.getByRole('button', { name: 'Send answer' }));
     await waitFor(() => expect(screen.getByLabelText('Your own answer')).toHaveValue('Bittersweet'));
@@ -352,7 +354,7 @@ describe('PlanCard', () => {
   it('renders the page breakdown ABOVE the kept approve-all button (decisions-final #3)', async () => {
     const studio = renderCard(card);
     const breakdown = screen.getByRole('region', { name: 'Page breakdown' });
-    const filmstrip = within(breakdown).getByRole('list');
+    const filmstrip = within(breakdown).getByRole('list', { name: /Pages in this book/ });
     const approve = within(breakdown).getByRole('button', { name: /Approve & (draw|render) all/ });
     // the filmstrip comes first in reading order, then the button
     expect(filmstrip.compareDocumentPosition(approve) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();

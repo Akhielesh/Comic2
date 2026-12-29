@@ -5,7 +5,7 @@
  * no Tailwind directive, every token it reads exists, entrances fill backwards and land on `transform: none`,
  * the loops pause under data-inview="false", and ONE reduced-motion block stops every one of them.
  */
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { APP_ROOT, indexCss, parseRules, stripComments, tokenBlocks, topLevelSplit } from './cssTokens';
@@ -17,15 +17,24 @@ const REDUCE = '@media (prefers-reduced-motion: reduce)';
 const reduced = rules.filter((r) => r.parents.includes(REDUCE));
 const reducedBody = (selector: string) => reduced.filter((r) => topLevelSplit(r.selector).map((s) => s.trim()).includes(selector)).map((r) => r.body).join(' ');
 
-const ENTRANCES = ['ds-rise-in', 'ds-fade-in', 'ds-scale-in', 'ds-slide-in-right', 'ds-blur-in', 'ds-pop', 'ds-draw', 'ds-flash'];
+const ENTRANCES = ['ds-rise-in', 'ds-fade-in', 'ds-scale-in', 'ds-blur-in', 'ds-pop', 'ds-draw', 'ds-flash'];
 const CLASSES = [
-  ...ENTRANCES, 'ds-stagger', 'ds-reveal', 'ds-disclosure', 'ds-lift', 'ds-link', 'ds-skeleton', 'ds-shimmer-text', 'ds-progress-indeterminate',
-  'ds-live-dot', 'ds-caret', 'ds-marquee', 'ds-fade-edge-x', 'ds-fade-edge-y', 'ds-grid-backdrop', 'ds-overline', 'ds-overline-display', 'ds-display',
+  ...ENTRANCES, 'ds-stagger', 'ds-reveal', 'ds-disclosure', 'ds-link', 'ds-skeleton', 'ds-shimmer-text', 'ds-progress-indeterminate',
+  'ds-live-dot', 'ds-caret', 'ds-fade-edge-x', 'ds-grid-backdrop', 'ds-overline-display',
   // The colour layer's two hand-written classes (CL-0 #3).
   'ds-making-sweep', 'ds-benday',
   // Studio feel (fn-feel): the lift, the settle, the develop's glow pass and the refuse nudge.
   'ds-lifted', 'ds-settle', 'ds-develop', 'ds-refuse'
 ];
+/** What ships: the source of these files and folders, tests and comments left out. */
+const sourceText = (at: readonly string[]): string =>
+  at
+    .flatMap((rel) => {
+      const full = path.join(APP_ROOT, rel);
+      const files = statSync(full).isDirectory() ? readdirSync(full, { recursive: true, encoding: 'utf8' }).map((f) => path.join(full, f)) : [full];
+      return files.filter((f) => /\.(?:tsx?|html)$/.test(f) && !/\.test\.|testkit|__scenes__|[\\/]specimens[\\/]/.test(f)).map((f) => stripComments(readFileSync(f, 'utf8')));
+    })
+    .join('\n');
 /** Every class name a selector in the file defines. */
 const defined = new Set([...CODE.matchAll(/\.(ds-[\w-]+)/g)].map((m) => m[1]));
 
@@ -41,7 +50,11 @@ describe('styles/ds-motion.css', () => {
 
   it('defines every class of the catalogue', () => {
     expect(CLASSES.filter((c) => !defined.has(c))).toEqual([]);
-    expect(defined.has('ds-marquee-track')).toBe(true);
+  });
+
+  it('defines nothing that no screen uses: every page waits for this sheet', () => {
+    const shown = sourceText(['components', 'services', 'App.tsx', 'index.html', 'live.html']);
+    expect(CLASSES.filter((c) => !new RegExp(`(?<![-\\w.])${c}(?![-\\w])`).test(shown))).toEqual([]);
   });
 
   it('collides with nothing index.css already defines (.studio-*, .animate-*, .press, .ds-gallery-*, .ds-map*, the skin classes)', () => {
@@ -70,7 +83,7 @@ describe('styles/ds-motion.css', () => {
       expect(rule?.body, c).toMatch(/animation: [\w-]+ .*backwards;/);
     }
     expect(rules.find((r) => r.selector === '.ds-stagger > *')?.body).toContain('animation-delay: calc(var(--ds-i, 12) * var(--ds-motion-stagger))');
-    for (const k of ['ds-rise-in', 'ds-scale-in', 'ds-slide-in-right', 'ds-pop']) {
+    for (const k of ['ds-rise-in', 'ds-scale-in', 'ds-pop']) {
       const frames = rules.filter((r) => r.parents.includes(`@keyframes ${k}`));
       expect(frames.at(-1)?.body, k).toContain('transform: none');
     }
@@ -93,36 +106,29 @@ describe('styles/ds-motion.css', () => {
     expect(reveal?.body).toMatch(/animation-range:\s*entry 0% entry min\(200px,\s*100%\);/);
   });
 
-  it('the live dot, caret, marquee, skeleton, shimmer-text, making sweep and indeterminate bar pause while their host is off screen', () => {
+  it('the live dot, caret, skeleton, shimmer-text, making sweep and indeterminate bar pause while their host is off screen', () => {
     const pause = rules.find((r) => /animation-play-state: paused/.test(r.body) && r.selector.includes('[data-inview="false"]'));
     const selectors = pause ? topLevelSplit(pause.selector).map((s) => s.trim()) : [];
     // The progress bar pauses on its own data-inview too (renderTile's DrawingBar carries no arbitrary class for it: PF-2 #3).
-    for (const s of ['[data-inview="false"] .ds-marquee-track', '[data-inview="false"] .ds-live-dot::after', '.ds-live-dot[data-inview="false"]::after', '[data-inview="false"] .ds-caret', '[data-inview="false"] .ds-skeleton', '[data-inview="false"] .ds-shimmer-text', '[data-inview="false"] .ds-making-sweep::after', '[data-inview="false"] .ds-progress-indeterminate::after', '.ds-progress-indeterminate[data-inview="false"]::after']) {
+    for (const s of ['[data-inview="false"] .ds-live-dot::after', '.ds-live-dot[data-inview="false"]::after', '[data-inview="false"] .ds-caret', '[data-inview="false"] .ds-skeleton', '[data-inview="false"] .ds-shimmer-text', '[data-inview="false"] .ds-making-sweep::after', '[data-inview="false"] .ds-progress-indeterminate::after', '.ds-progress-indeterminate[data-inview="false"]::after']) {
       expect(selectors, s).toContain(s);
     }
   });
 
-  it('ONE reduced-motion block stops every entrance and loop, wraps the marquee and makes shimmer-text plain text', () => {
+  it('ONE reduced-motion block stops every entrance and loop and makes shimmer-text plain text', () => {
     expect(SOURCE.match(/@media \(prefers-reduced-motion: reduce\)/g)).toHaveLength(1);
-    for (const s of ['.ds-rise-in', '.ds-fade-in', '.ds-scale-in', '.ds-slide-in-right', '.ds-blur-in', '.ds-pop', '.ds-draw :is(path, polyline, line)', '.ds-flash', '.ds-stagger > *', '.ds-reveal', '.ds-skeleton', '.ds-live-dot::after', '.ds-caret', '.ds-progress-indeterminate::after', '.ds-disclosure[open] > :not(summary)']) {
+    for (const s of ['.ds-rise-in', '.ds-fade-in', '.ds-scale-in', '.ds-blur-in', '.ds-pop', '.ds-draw :is(path, polyline, line)', '.ds-flash', '.ds-stagger > *', '.ds-reveal', '.ds-skeleton', '.ds-live-dot::after', '.ds-caret', '.ds-progress-indeterminate::after', '.ds-disclosure[open] > :not(summary)']) {
       expect(reducedBody(s), s).toContain('animation: none');
     }
-    const marquee = reducedBody('.ds-marquee-track');
-    expect(marquee).toContain('animation: none');
-    expect(marquee).toContain('flex-wrap: wrap');
-    expect(marquee).toContain('width: auto');
     const shimmer = reducedBody('.ds-shimmer-text');
     expect(shimmer).toContain('animation: none');
     expect(shimmer).toContain('background: none');
     expect(shimmer).toContain('-webkit-text-fill-color: currentColor');
-    expect(reducedBody('.ds-lift')).toContain('transition: none');
-    expect(reducedBody('.ds-lift:hover')).toContain('transform: none');
+    expect(reducedBody('.ds-link')).toContain('transition: none');
     // The edge fades are scroll-linked, but document.getAnimations() still lists them (the layout smoke's
     // reduced-motion rule): under reduced motion they stop and the scroller shows its content with no mask.
-    for (const s of ['.ds-fade-edge-x', '.ds-fade-edge-y']) {
-      expect(reducedBody(s), s).toContain('animation: none');
-      expect(reducedBody(s), s).toContain('mask-image: none');
-    }
+    expect(reducedBody('.ds-fade-edge-x')).toContain('animation: none');
+    expect(reducedBody('.ds-fade-edge-x')).toContain('mask-image: none');
     // Every class that animates or transitions outside the block is covered inside it.
     const moving = rules.filter((r) => !r.parents.includes(REDUCE) && !r.parents.some((p) => p.startsWith('@keyframes')) && /(?:^|;\s*)(?:animation|transition)\s*:/.test(r.body))
       
@@ -154,17 +160,8 @@ describe('styles/ds-motion.css', () => {
     expect(reducedBody('.ds-lifted')).toContain('transition: none');
   });
 
-  it('the lift answers only a pointer that really hovers', () => {
-    const hover = rules.find((r) => r.selector === '.ds-lift:hover' && !r.parents.includes(REDUCE));
-    expect(hover?.parents).toEqual(['@media (hover: hover) and (pointer: fine)']);
-    expect(hover?.body).toContain('transform: translateY(-2px)');
-    expect(hover?.body).toContain('box-shadow: var(--ds-shadow-lift)');
-  });
-
-  it('type: the overline is 11 px / 600 / 0.12em / muted, the display overline 12 px / 0.18em, .ds-display the display face', () => {
-    expect(rules.find((r) => r.selector === '.ds-overline')?.body).toMatch(/font-size: 11px;[\s\S]*font-weight: 600;[\s\S]*letter-spacing: 0\.12em;[\s\S]*color: var\(--ds-muted\)/);
+  it('type: the display overline is 12 px / 0.18em', () => {
     expect(rules.find((r) => r.selector === '.ds-overline-display')?.body).toMatch(/font-size: 12px;[\s\S]*letter-spacing: 0\.18em/);
-    expect(rules.find((r) => r.selector === '.ds-display')?.body).toBe('font-family: var(--ds-font-display);');
     expect(rules.find((r) => r.selector === '.ds-grid-backdrop')?.body).toContain('radial-gradient(var(--ds-grid-dot) 1px, transparent 1px)');
   });
 });

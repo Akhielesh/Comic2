@@ -30,8 +30,9 @@
 // its guides) and `plain` hosts draw the page as drawn; a comic without a design renders exactly as before.
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useHeldUrl } from './Picture';
 import { EyeOff } from 'lucide-react';
-import { mapAssetRefs, type AssetRef, type Balloon, type ComicDoc, type LineKind, type Page } from '../../../shared/comic/doc';
+import { mapAssetRefs, type AssetRef, type Balloon, type CellShape, type ComicDoc, type LineKind, type Page } from '../../../shared/comic/doc';
 import type { DocOp } from '../../../shared/comic/ops';
 import { canServeToOwner, ratingRank, safetyStatusOf, type ContentRating, type SafetyStatus } from '../../../shared/comic/safety';
 import { composePage, pageComposes, type PageComposition } from '../../../shared/comic/panelize/compose';
@@ -45,10 +46,11 @@ import { BalloonLayer } from './BalloonLayer';
 import { ComposedArt } from './ComposedArt';
 import { fitPlate, PlateLayer, usePagePlate } from './PagePlate';
 import { pageAspectOf } from './balloonGeometry';
-import { SHOT_LABEL, isFreshRender } from './boardModel';
+import { SHOT_LABEL, isFreshRender, castName } from './boardModel';
 import { panelBoxesFor } from './pageLayout';
 import { cx, useElementSize } from './ui';
 import { feel } from '../mobile/feedback';
+import '../reader/readerPaper.css';
 
 export interface ComicPageViewProps {
   doc: ComicDoc;
@@ -224,10 +226,24 @@ const clip = (text: string, max: number) => {
   return t.length > max ? `${t.slice(0, max - 1).trimEnd()}…` : t;
 };
 
+/** A shaped panel's outline in a 100 by 100 box, and how far its slanted sides eat into the left and right (0..1). */
+const sketchShape = (shape: CellShape | undefined): { d: string; left: number; right: number } | undefined => {
+  if (shape?.kind === 'ellipse') return { d: 'M0 50A50 50 0 1 1 100 50A50 50 0 1 1 0 50Z', left: 0.15, right: 0.15 };
+  if (shape?.kind !== 'poly' || shape.pts.length < 6) return undefined;
+  const xs = shape.pts.filter((_, i) => i % 2 === 0);
+  const ys = shape.pts.filter((_, i) => i % 2 === 1);
+  return {
+    d: `M${xs.map((x, i) => `${x * 100} ${ys[i] * 100}`).join('L')}Z`,
+    left: Math.max(0, ...xs.filter((x) => x < 0.5)),
+    right: 1 - Math.min(1, ...xs.filter((x) => x >= 0.5))
+  };
+};
+
 /** The planned page as a sketch: panel boxes with numbers and the first beat of each action. */
 export const PlanSketch: React.FC<{ doc: ComicDoc; page: Page; width: number }> = ({ doc, page, width }) => {
   const boxes = panelBoxesFor(doc, page);
-  const fontPx = Math.max(9, Math.min(15, width * 0.024));
+  // On a card in the grid the words are read, not only seen; smaller sketches keep the numbers.
+  const fontPx = Math.max(width > 260 ? 11 : 9, Math.min(15, width * 0.024));
   if (!page.panels.length) {
     return (
       <div className="absolute inset-0 grid place-items-center p-4 text-center text-[12px] text-[var(--ds-muted)]">
@@ -240,14 +256,24 @@ export const PlanSketch: React.FC<{ doc: ComicDoc; page: Page; width: number }> 
       {page.panels.map((panel, i) => {
         const box = boxes[i];
         if (!box) return null;
-        const lines = panel.lines.filter((l) => l.text.trim()).length;
+        const lines = panel.lines.filter((l) => l.text.trim());
+        const said = width > 260 ? lines[0] : undefined;
+        const shape = sketchShape(page.composition?.shapes?.[panel.id]);
         return (
           <div
             key={panel.id}
-            className="absolute overflow-hidden rounded-[3px] border border-dashed border-[var(--ds-faint)] bg-[var(--ds-well)]"
+            className={cx('absolute overflow-hidden', !shape && 'rounded-[3px] border border-dashed border-[var(--ds-faint)] bg-[var(--ds-well)]')}
             style={{ left: `${box.x * 100}%`, top: `${box.y * 100}%`, width: `${box.w * 100}%`, height: `${box.h * 100}%` }}
           >
-            <div className="flex h-full flex-col gap-1 p-[6%]" style={{ fontSize: fontPx }}>
+            {shape && (
+              <svg aria-hidden className="absolute inset-0 h-full w-full" viewBox="0 0 100 100" preserveAspectRatio="none" data-testid="sketch-shape">
+                <path d={shape.d} vectorEffect="non-scaling-stroke" strokeDasharray="3 3" className="fill-[var(--ds-well)] stroke-[var(--ds-faint)]" />
+              </svg>
+            )}
+            <div
+              className={cx('flex h-full flex-col gap-1 p-[6%]', shape && 'relative')}
+              style={{ fontSize: fontPx, ...(shape ? { paddingLeft: `${(shape.left + 0.05) * 100}%`, paddingRight: `${(shape.right + 0.04) * 100}%` } : {}) }}
+            >
               <div className="flex items-center gap-1.5">
                 <span
                   className="grid shrink-0 place-items-center rounded-full bg-[var(--ds-surface-strong)] font-semibold text-[var(--ds-ink)] shadow-sm"
@@ -260,11 +286,17 @@ export const PlanSketch: React.FC<{ doc: ComicDoc; page: Page; width: number }> 
               {width > 160 && panel.action && (
                 <p className="line-clamp-4 leading-snug text-[var(--ds-ink)] opacity-80">{clip(panel.action, 140)}</p>
               )}
-              {width > 220 && lines > 0 && (
-                <p className="mt-auto text-[0.85em] text-[var(--ds-muted)]">
-                  {lines} {lines === 1 ? 'line' : 'lines'}
+              {said ? (
+                <p className="mt-auto line-clamp-2 leading-snug text-[var(--ds-muted)]" data-sketch-line="">
+                  {said.kind !== 'caption' && said.kind !== 'sfx' && said.speakerId ? <span className="font-medium">{castName(doc, said.speakerId)}: </span> : null}
+                  {said.kind === 'caption' || said.kind === 'sfx' ? clip(said.text, 90) : `“${clip(said.text, 90)}”`}
+                  {lines.length > 1 ? ` +${lines.length - 1}` : ''}
                 </p>
-              )}
+              ) : width > 220 && lines.length > 0 ? (
+                <p className="mt-auto text-[0.85em] text-[var(--ds-muted)]">
+                  {lines.length} {lines.length === 1 ? 'line' : 'lines'}
+                </p>
+              ) : null}
             </div>
           </div>
         );
@@ -394,7 +426,10 @@ export const ComicPageView: React.FC<ComicPageViewProps> = ({
   // A variant that fails to load falls back to the original image (never to the sketch while the
   // original is fine).
   const pickedUrl = srcWidth && artBoxWidth > 0 ? srcWidth(framed ? Math.round(artBoxWidth * zoom) : artBoxWidth) : undefined;
-  const src = pickedUrl && variantFailed !== pickedUrl ? pickedUrl : imageUrl;
+  // A picture already on screen keeps its own link while a newer one for the same file is on its way.
+  const held = useHeldUrl(assetPath, pickedUrl && variantFailed !== pickedUrl ? pickedUrl : imageUrl);
+  const [, redraw] = useState(0);
+  const src = held.src;
   // Frames that show only other pictures need no drawing.
   const needsDrawing = !framed || composition!.pieces.some((p) => p.raster && !p.empty);
   const showImage = needsDrawing ? !!src && failed !== src : true;
@@ -428,6 +463,10 @@ export const ComicPageView: React.FC<ComicPageViewProps> = ({
   const description = page.readerAlt || page.summary;
   const pageLabel = alt || `Page ${page.n}${description ? ` — ${description}` : ''}`;
   const onDrawingError = () => {
+    if (held.failed()) {
+      redraw((n) => n + 1);
+      return;
+    }
     if (pickedUrl && src === pickedUrl && pickedUrl !== imageUrl) {
       setVariantFailed(pickedUrl);
       return;
@@ -449,6 +488,7 @@ export const ComicPageView: React.FC<ComicPageViewProps> = ({
       className="absolute inset-0 h-full w-full select-none object-contain"
       onLoad={(e) => {
         const el = e.currentTarget;
+        held.loaded(el);
         if (assetPath && el.naturalWidth > 0 && el.naturalHeight > 0) {
           setNatural({ path: assetPath, w: el.naturalWidth, h: el.naturalHeight });
           onAspectChange?.(el.naturalWidth / el.naturalHeight);
@@ -620,7 +660,9 @@ export const ComicCoverView: React.FC<ComicCoverViewProps> = ({ doc, imageUrl, s
   const known = render.asset?.w && render.asset?.h ? render.asset.w / render.asset.h : 0;
   const aspect = (natural && natural.path === assetPath ? natural.aspect : 0) || known || pageAspectOf(doc, { render });
   const pickedUrl = srcWidth && size.width > 0 ? srcWidth(size.width) : undefined;
-  const src = pickedUrl && variantFailed !== pickedUrl ? pickedUrl : imageUrl;
+  const held = useHeldUrl(assetPath, pickedUrl && variantFailed !== pickedUrl ? pickedUrl : imageUrl);
+  const [, redraw] = useState(0);
+  const src = held.src;
   const showImage = !!src && failed !== src;
   const withheld = !!render.withheld;
   const blocked = !withheld && !safety && !!render.asset && !canServeToOwner(render.asset);
@@ -638,9 +680,14 @@ export const ComicCoverView: React.FC<ComicCoverViewProps> = ({ doc, imageUrl, s
           className="absolute inset-0 h-full w-full select-none object-contain"
           onLoad={(e) => {
             const el = e.currentTarget;
+            held.loaded(el);
             if (assetPath && el.naturalWidth > 0 && el.naturalHeight > 0) setNatural({ path: assetPath, aspect: el.naturalWidth / el.naturalHeight });
           }}
           onError={() => {
+            if (held.failed()) {
+              redraw((n) => n + 1);
+              return;
+            }
             if (pickedUrl && src === pickedUrl && pickedUrl !== imageUrl) {
               setVariantFailed(pickedUrl);
               return;

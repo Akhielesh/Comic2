@@ -9,6 +9,7 @@
 import React from 'react';
 import { AlertCircle, ArrowLeft, ChevronRight, RefreshCw, RotateCcw } from 'lucide-react';
 import { cn } from '../../../lib/utils';
+import { isChunkLoadFailure } from '../../../services/lazyImportWithRetry';
 import { FOCUS_RING, RADIUS_PANEL, STATUS_SURFACE } from '../../chat/studioDesign';
 import { Button } from '../../ds/Button';
 import { ErrorBoundary as DsErrorBoundary } from '../../ds/ErrorBoundary';
@@ -76,6 +77,13 @@ interface StudioErrorBoundaryProps {
   label?: string;
 }
 
+/** Code that could not be fetched (a new version is out, or the connection dropped) is not a crash: trying again asks
+ *  for the same missing file. It goes on to the page's own boundary, which says so and offers Refresh (ViewBoundary). */
+const studioFallback = (error: Error, shown: React.ReactNode): React.ReactNode => {
+  if (isChunkLoadFailure(error)) throw error;
+  return shown;
+};
+
 const logStudioError = (error: Error, info: React.ErrorInfo): void => {
   // eslint-disable-next-line no-console
   console.error('[studio] render error:', error, info?.componentStack);
@@ -86,7 +94,7 @@ export class StudioErrorBoundary extends React.Component<StudioErrorBoundaryProp
     return (
       <DsErrorBoundary
         onError={logStudioError}
-        fallback={({ error, reset }) => <StudioErrorFallback error={error} onReset={reset} onBack={this.props.onBack} label={this.props.label} />}
+        fallback={({ error, reset }) => studioFallback(error, <StudioErrorFallback error={error} onReset={reset} onBack={this.props.onBack} label={this.props.label} />)}
       >
         {this.props.children}
       </DsErrorBoundary>

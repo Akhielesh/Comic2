@@ -16,10 +16,11 @@ import { geocodePlaces } from './maps.js';
 import { getDirections } from './directions.js';
 import { fetchNews } from './news.js';
 import { getStockQuote } from './stocks.js';
-import { findPlaces, osmFilters } from './places.js';
+import { PLACES_BUDGET_MS, findPlaces, osmFilters } from './places.js';
 import { foursquareEnabled, findPlacesFoursquare } from './foursquare.js';
 import { learningPathTool } from './learningPath.js';
-import { planTripTool } from './travel.js';
+import { makePlanTripTool } from './travel.js';
+import { makeLiveBoardTool, LIVE_BOARD_TOOL_NAME } from './liveBoard.js';
 import type { ChatTool, ToolExecResult, ToolContext } from './types.js';
 // Free-API tool packs (see services/toolCatalog metadata). Each is a list of
 // keyless (or key-optional) public-API ChatTools grouped by domain.
@@ -40,7 +41,7 @@ import { MARKET_INTEL_TOOLS } from './marketIntel.js';
 import { TRAVEL_WIDGET_TOOLS } from './travelWidgets.js';
 import { FLIGHT_TOOLS } from './flights.js';
 import { PRODUCTIVITY_TOOLS } from './productivity.js';
-import { REFRESHABLE_TOOLS, type ChatArtifact } from '../../../../apiTypes.js';
+import { REFRESHABLE_TOOLS, type ChatArtifact, type ImageResultsArtifact } from '../../../../apiTypes.js';
 import { currentAccountId } from '../../lib/accountContext.js';
 import { generativeUiTool, renderReactTool } from './generativeUi.js';
 import { convertDataTool } from './convertData.js';
@@ -112,10 +113,27 @@ const webSearchTool: ChatTool = {
   }
 };
 
+/** The card for found pictures. `images` still goes out beside it: the Library and older apps read that list. */
+export const imageResultsArtifact = (query: string, results: ImageResult[]): ChatArtifact => {
+  const data: ImageResultsArtifact = {
+    query,
+    images: results.map((r) => ({
+      url: r.url,
+      thumbnail: r.thumbnail,
+      title: r.title,
+      source: r.pageUrl ? hostOf(r.pageUrl) : undefined,
+      pageUrl: r.pageUrl,
+      width: r.width,
+      height: r.height
+    }))
+  };
+  return { type: 'image_results', data };
+};
+
 const imageSearchTool: ChatTool = {
   name: 'image_search',
   description:
-    'Find images on the web via DuckDuckGo. Use ONLY when the user explicitly wants to see images/pictures/photos of something. Returns image URLs which will be shown to the user; reference them naturally in your answer.',
+    'Find images on the web via DuckDuckGo. Use ONLY when the user explicitly wants to see images/pictures/photos of something. The pictures are shown to the user as a card with their sources, so do not repeat them as links or markdown images; keep your text brief.',
   parameters: {
     type: 'object',
     properties: {
@@ -137,7 +155,7 @@ const imageSearchTool: ChatTool = {
       const content = `Found ${results.length} images for "${query}":\n${results
         .map((r, i) => `[${i + 1}] ${r.title || 'image'} — ${r.url}`)
         .join('\n')}`;
-      return { content, images: results };
+      return { content, images: results, artifacts: [imageResultsArtifact(query, results)] };
     } catch (err) {
       return {
         content: `Image search failed: ${(err as Error)?.message || 'unknown error'}.`,
@@ -433,6 +451,7 @@ const makePlacesTool = (ctx?: ToolContext): ChatTool => ({
         ? { lat: ctx.location.lat, lng: ctx.location.lng }
         : undefined;
     if (!query) return { content: 'No place type was provided to search for.' };
+    const startedAt = Date.now();
     try {
       // Prefer Foursquare (rich: ratings, price, photos) when configured; fall back
       // to keyless OpenStreetMap on absence or any Foursquare failure.
@@ -454,7 +473,7 @@ const makePlacesTool = (ctx?: ToolContext): ChatTool => ({
         }
       }
       if (!data) {
-        data = await findPlaces({ query, near: near || undefined, userLocation }, signal);
+        data = await findPlaces({ query, near: near || undefined, userLocation }, signal, PLACES_BUDGET_MS - (Date.now() - startedAt));
       }
       // Be honest about degraded mode — and don't misreport a Foursquare OUTAGE as "no matches".
       const notice = !usedFsq
@@ -511,6 +530,7 @@ const chartTool: ChatTool = {
       xLabel: { type: 'string' },
       yLabel: { type: 'string' },
       palette: { type: 'string', enum: ['brand', 'ocean', 'sunset', 'violet', 'bull', 'bear', 'mono'], description: 'Optional color theme.' },
+      yFromZero: { type: 'boolean', description: 'Line and area only: start the scale at zero, when the size matters more than the change. Bars always do.' },
       series: {
         type: 'array',
         description: 'One or more data series. For pie/donut, provide exactly one series whose points are the slices.',
@@ -547,17 +567,18 @@ const chartTool: ChatTool = {
           ? (so.points as unknown[])
               .map((p) => {
                 const po = p as Record<string, unknown>;
-                const y = Number(po?.y);
-                return { x: typeof po?.x === 'number' ? po.x : String(po?.x ?? ''), y: Number.isFinite(y) ? y : 0 };
+                const y = po?.y === null || po?.y === '' ? NaN : Number(po?.y);
+                return { x: typeof po?.x === 'number' ? po.x : String(po?.x ?? ''), y };
               })
-              .filter((p) => p.x !== '')
+              // A missing value is left out, never drawn as a zero nobody measured.
+              .filter((p) => p.x !== '' && Number.isFinite(p.y))
           : [];
         return { name: typeof so?.name === 'string' ? so.name : undefined, color: typeof so?.color === 'string' ? so.color : undefined, points };
       })
       .filter((s) => s.points.length > 0);
     if (!series.length) return { content: 'No usable chart data was provided (need at least one series with points).' };
     const str = (k: string) => (typeof args?.[k] === 'string' ? (args[k] as string) : undefined);
-    const data = { variant, title: str('title'), subtitle: str('subtitle'), unit: str('unit'), xLabel: str('xLabel'), yLabel: str('yLabel'), palette: str('palette'), series };
+    const data = { variant, title: str('title'), subtitle: str('subtitle'), unit: str('unit'), xLabel: str('xLabel'), yLabel: str('yLabel'), palette: str('palette'), yFromZero: args?.yFromZero === true ? true : undefined, series };
     return { content: `Rendered a ${variant} chart${data.title ? ` ("${data.title}")` : ''} with ${series.length} series. A chart card is shown to the user.`, artifacts: [{ type: 'chart', data }] };
   }
 };
@@ -650,10 +671,11 @@ const metricsTool: ChatTool = {
             label: { type: 'string' },
             value: { type: 'string', description: 'The headline value (a number or a preformatted string like "$72").' },
             unit: { type: 'string' },
-            delta: { type: 'number', description: 'Absolute change vs. a baseline (drives a green/red trend pill).' },
+            delta: { type: 'number', description: 'Absolute change vs. a baseline (drives the trend pill; say which way is good with goodWhen).' },
             deltaPercent: { type: 'number' },
             spark: { type: 'array', items: { type: 'number' }, description: 'Recent values for an inline sparkline.' },
             progress: { type: 'object', properties: { value: { type: 'number' }, max: { type: 'number' } }, description: 'Renders a progress ring.' },
+            goodWhen: { type: 'string', enum: ['up', 'down', 'neutral'], description: 'Which way is good news for this tile: "up" for revenue or scores, "down" for errors, cost or latency. Leave it out when neither is.' },
             status: { type: 'string', enum: ['good', 'warn', 'bad', 'neutral'] }
           },
           required: ['label', 'value']
@@ -678,6 +700,7 @@ const metricsTool: ChatTool = {
           deltaPercent: num('deltaPercent'),
           spark: Array.isArray(to?.spark) ? (to.spark as unknown[]).map(Number).filter(Number.isFinite) : undefined,
           progress: prog && typeof prog.value === 'number' && typeof prog.max === 'number' ? { value: prog.value, max: prog.max } : undefined,
+          goodWhen: ['up', 'down', 'neutral'].includes(String(to?.goodWhen)) ? (to.goodWhen as 'up' | 'down' | 'neutral') : undefined,
           status: ['good', 'warn', 'bad', 'neutral'].includes(String(to?.status)) ? (to.status as 'good' | 'warn' | 'bad' | 'neutral') : undefined
         };
       })
@@ -1219,7 +1242,6 @@ const STATIC_TOOLS: Record<string, ChatTool> = {
   sql_exercise: sqlExerciseTool,
   code_exercise: codeExerciseTool,
   create_learning_path: learningPathTool,
-  plan_trip: planTripTool,
   create_monitor: monitorTool,
   create_widget_stack: stackTool,
   play_game: playGameTool,
@@ -1229,7 +1251,7 @@ const STATIC_TOOLS: Record<string, ChatTool> = {
 };
 
 /** Names of tools that are built per-request with situational context. */
-const CONTEXTUAL_TOOL_NAMES = ['get_news', 'find_places', 'comic_status'] as const;
+const CONTEXTUAL_TOOL_NAMES = ['get_news', 'find_places', 'comic_status', 'plan_trip', LIVE_BOARD_TOOL_NAME] as const;
 
 // Meta-tools built outside resolveTools (they need provider creds / user keys), but still part
 // of the client allowlist. `run_agent_swarm` and `generate_image` are wired in by the routes.
@@ -1271,6 +1293,16 @@ export const resolveTools = (names: string[] | undefined, ctx?: ToolContext): Ch
     if (name === 'comic_status') {
       // dr-chatlink: the person's own comics, read only while this chat's DreamStream switch is on (ctx.dreamstream).
       tools.push(buildComicStatusTool(ctx));
+      continue;
+    }
+    if (name === LIVE_BOARD_TOOL_NAME) {
+      // Preflights its tiles with the same context (location, timezone) the board will refresh with. Left out when
+      // the page that asked does not save boards.
+      if (ctx?.savesBoards) tools.push(makeLiveBoardTool(ctx, resolveTools));
+      continue;
+    }
+    if (name === 'plan_trip') {
+      tools.push(makePlanTripTool(ctx));
       continue;
     }
     if (name === 'run_python') {

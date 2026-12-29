@@ -246,8 +246,8 @@ describe("change_image_model 'all': sheets first, pages only on new-model sheets
     expect(notice.nextSteps?.[0]).toMatchObject({ label: expect.stringMatching(/^Redraw 5 pages and the cover · /), action: { type: 'render_pages', force: true, includeCover: true, quotedUsd: expect.any(Number) } });
   });
 
-  it('a question the Director asks while the sheets draw stays open after the pages and cover are redrawn', async () => {
-    // The run that starts once the sheets are ready was confirmed with the switch: it settles nothing asked since.
+  it('a question the Director asks while the sheets draw is over once the pages and cover are redrawn under it', async () => {
+    // Finished work closes a question (questions.ts): it folds to one line the person can open again.
     let clock = 1_800_000_000_000;
     vi.spyOn(Date, 'now').mockImplementation(() => clock);
     let release!: () => void;
@@ -282,15 +282,15 @@ describe("change_image_model 'all': sheets first, pages only on new-model sheets
     expect(pageRuns(ctx)).toHaveLength(1);
     const conversation = session.doc.conversation;
     const at = conversation.findIndex((m) => m.id === 'msg_q');
-    expect(cardSettle(session.doc, at, conversation[at].cards![0]).state).toBe('open');
-    expect(needsYouOf(session.doc)).toEqual({ why: 'question', key: 'card:msg_q:card_q' });
+    expect(cardSettle(session.doc, at, conversation[at].cards![0])).toMatchObject({ state: 'settled', closed: 'work' });
+    expect(needsYouOf(session.doc)?.why).not.toBe('question');
     // Everything the redraw posted after the question says when the switch was confirmed.
     const after = conversation.slice(at + 1);
     expect(after.length).toBeGreaterThan(0);
     for (const m of after) expect(m.runAt).toBe(switchedAt);
   });
 
-  it('the chain’s own notices carry the switch time, so a question asked meanwhile stays open', async () => {
+  it('the chain’s own notices carry the switch time', async () => {
     let clock = 1_800_000_000_000;
     vi.spyOn(Date, 'now').mockImplementation(() => clock);
     let release!: () => void;
@@ -310,7 +310,8 @@ describe("change_image_model 'all': sheets first, pages only on new-model sheets
     await started.done;
     const notice = session.doc.conversation.find((m) => /so I didn't start 5 pages and the cover/.test(m.text));
     expect(notice?.runAt).toBe(switchedAt);
-    expect(needsYouOf(session.doc)).toEqual({ why: 'question', key: 'card:msg_q:card_q' });
+    // The work ended under the question, so it no longer leads (questions.ts).
+    expect(needsYouOf(session.doc)?.why).not.toBe('question');
   });
 
   it('a sheet that fails upstream → the pages do not start; one honest notice offers them as a priced chip', async () => {

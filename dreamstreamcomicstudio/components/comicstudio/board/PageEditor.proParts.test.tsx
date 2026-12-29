@@ -81,7 +81,7 @@ const open = (o: {
   render(
     <FormFactorProvider value={o.ff ?? DESKTOP}>
       <ProPartsContext.Provider value={reader(o.parts ?? {})}>
-        <PageEditor studio={studio} doc={doc} pageId="pg_1" />
+        <PageEditor studio={studio} doc={doc} pageId="pg_1" initialArea="words" />
       </ProPartsContext.Provider>
     </FormFactorProvider>
   );

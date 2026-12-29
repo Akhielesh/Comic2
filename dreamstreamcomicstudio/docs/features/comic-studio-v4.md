@@ -73,8 +73,7 @@ Mobile: one column with a `Chat | Board` segmented switch; the composer stays do
 
 ### The flow (nothing is a mandatory step)
 1. **Empty state**: "What's your comic about?" + starter chips, "Paste a script",
-   "Add character photos". The composer's option chips are visible from the start (on a phone under 740 px tall,
-   Format and Style are rows of + under "Comic options", see "The composer fits its own width").
+   "Add character photos". The comic's format and style are rows of the composer's + ("The composer is one row").
 2. User talks. The director **immediately writes what it understood** into the doc
    (brief, cast, places, format, style direction) and replies briefly with what it
    captured + the single most useful next question, as tappable option chips.
@@ -95,13 +94,110 @@ Mobile: one column with a `Chat | Board` segmented switch; the composer stays do
    2 make it night". Versions are kept; restore any time. Edit balloons by dragging.
 8. **Cover**, **Read**, **Export** (print-quality PDF via print view, PNG pages ZIP, motion comic video).
 
+### Watch the plan
+
+Writing a whole page plan takes a minute or more. The Pages tab shows it as it happens (`board/PlanProgress.tsx`): one
+row per page from the first moment, in page order. A row starts as an empty page shape, takes its one-sentence beat once
+the story is paced (books over six pages are paced first), and its panel wireframe takes the empty shape's place when the
+page is written. Rows never move. The line above says "Pacing the story over 12 pages", "Writing page 4 of 12", then
+"Checking that every page fits its words"; the Director's activity line says the same. After ten seconds the wait is
+counted, on the device's own clock.
+
+- **Previews only.** The writer's callbacks (`writer.ts` `watch`: `onOutline`, `onPages`) become `plan_progress` events
+  (`planProgress.ts`, `shared/comic/events.ts`): a page's number, one sentence, and each panel's box, shot and how much is
+  said. A preview has no id and is never committed. The plan lands whole, in one `ops` event, so a plan that fails or is
+  stopped leaves the comic exactly as it was and takes its previews back. A client that does not know the event ignores it.
+- **Streaming** (`COMIC_PLAN_STREAM`): the writer's reply is read as it arrives, so a page shows the moment it is whole.
+  Off, pages show when each of the writer's replies is in (every page at once for a short book, five at a time for a long
+  one). Either way the plan itself is read from the finished reply, checked and repaired as always.
+- **Joining half-way**: the server keeps the running plan's latest state beside the session (never saved); a tab that
+  attaches gets every page written so far. Nothing polls.
+- **Edits are kept** (`planMerge.ts`). Whatever the person changes while the plan is written stays theirs and never
+  cancels it: a new look, a changed character, a new title, a page they made (it follows the plan). A character the writer
+  introduced whom the person has just added by name is that character. When the *story* changed (the premise, the script,
+  the brief, the page count, the format, who is in it) the plan still lands and says so: "You changed the premise while I
+  was writing. Your changes are saved, and this plan doesn't use them yet. Update the plan?", with **Update the plan** at
+  its price. Planning again then writes (the plan is stamped with the story it was made from).
+- **Panels moved while a page is rewritten** stay where the person put them (`landRewrite`): each takes its new words there,
+  so no panel is in the comic twice and none is lost. A panel merged, split or reworded meanwhile keeps what they made of
+  it, a deleted one stays away, and the reply says so.
+- **Planning again** over a plan shows a strip above the pages. They stay in use until the new plan is finished.
+
+### Story shapes
+
+A gag strip, a horror story and a how-to are not paced alike. `shared/comic/storyShape.ts` holds one table: how many
+panels a page takes, how often a splash comes, where a page has to pull the reader on, when the place must be shown, and
+two or three lines of rhythm. The shapes are Classic, Gag strip, Slice of life, Action, Horror, Manga, Silent, How-to,
+Picture book and Webtoon.
+
+- **It follows the story by itself** (`inferStoryShape`): the format first, then the genre and tone, then a plain ask in
+  the premise or notes ("without words", "how to…"). Unsure means Classic. A children's comic is never paced for dread.
+- **The person can pick another**: "Paced as" on the plan card, or by saying so (`set_format{storyShape}`). Picking is free
+  and changes no page. "Plan again this way" writes the pages to it, at the price on the button.
+- **In the prompt** only the pacing lines change (`writer.ts` `arcRule`, `hookRules`, `panelsRule`, `splashRule`). What
+  makes a page drawable (lettering budget, identity slots, one moment per panel), language, rating and safety are the same
+  words for every shape. Classic is the prompt from before shapes, byte for byte (`LEGACY_PROMPT_SHA256`).
+- **The checks agree**: a plan is stamped with its shape (`format.storyShape`), and `panelCountRule` and `splashIssues`
+  judge it by that shape. A panel count the author fixed still wins, and the words still have to fit.
+- **Length**: a page count somebody stated (the Format panel, the brief, the chat, the instructions) is exact. One nobody
+  stated is a target: a first plan may land up to a fifth either side (6 pages: 5 to 7; four or fewer: exact), and the
+  message says so. The comic's page count and the price follow the real plan. Writing a plan again keeps its length.
+
+Flag: `COMIC_STORY_SHAPES` (`off`, `admins`, `all`). Off, nothing about the ask changes and a stamped shape is dropped with
+the next plan.
+
+### One approval
+
+A finished plan and the price of drawing it are one card with one Approve (`conversation/cards/PlanApprovalCard.tsx`).
+It shows every page as a wireframe with its sentence (a tap opens the page), the price, **Approve and draw · price**,
+**Change something** and **Not now**.
+
+- `planPages` ends by quoting the book (`jobs.ts` `quotePlan` → `decideSpend` with `quoteBook`), so the card is a real
+  approval in every confirm setting: **nothing is drawn, and nothing is charged for drawing, before a tap on Approve**.
+  `server/src/comic/planCard.test.ts` proves it for every setting. Approve approves the plan and the drawing together.
+- The Director does not draw in the turn that planned. Somebody who said to skip the review ("just draw it") gets no plan
+  card, and the drawing they asked for follows their confirm setting, as before.
+- A page whose words do not fit yet is on the card, marked, and not in the price.
+- The card follows the pages under it. When pages are split, joined, added, taken out or put back while it waits
+  (by the Director, by hand or by an Undo), `repricePlan` replaces it with one for the pages there are now, in the same
+  place when it is in the newest message. The old Approve no longer draws. A page the price does not cover says so.
+- The server posts the breakdown beside the gate, as the comic list and older clients read them. The studio shows the two
+  as one card.
+- No card: a handmade book (page 1 first), a plan of work (its own approval), a comic with something drawn, or another
+  question already waiting. The Director then offers the drawing the usual way.
+- Pages of an approved plan that are rewritten and now cost more to draw wait for an OK again.
+
+### Reshape the book
+
+"Make it a webtoon", "read it right to left", "make it longer", "cut it to 6 pages": one Director tool, `reshape_book`
+(`tools/reshape.ts`), over a pure planner (`shared/comic/reshape.ts`). It is offered when the words ask for the whole
+comic (`RESHAPE_HINT_RE`). **A drawn page, a page being drawn and a page worked on by hand (balloons placed, layers, a
+marked spot) keep their id, panels, words and picture whatever is asked.**
+
+- **Another format is free**, applies at once and is one Undo; no model is called. The format and the pages change in one
+  op, `pages_flow` (`shared/comic/pagesFlow.ts`): every page in order with what it says about itself, the pages taken
+  away, and every panel by its id. Its inverse is the same op saying what the comic was, so "undo that", the row on the
+  reply's receipt and the studio's own Undo each bring back every page, panel, line and picture as it was. Words
+  rewritten in the meantime stay with their panel. It is all or nothing: once a page or panel was added, or a regrouped
+  page was drawn, lettered or deleted, the op changes nothing and Undo says that these pages changed since. Panels keep their ids, words and order
+  and only move between pages: a scroll takes them as stacked segments of two to four, cut where scenes change; a paged
+  comic takes a scroll's panels by weight, inside what its kind holds and with the words fitting where they can; a new
+  reading direction turns the layouts over. The page shape and the pace follow the kind. When drawn pages would no longer
+  match, the first call only says so with the price of redrawing; going ahead keeps their pictures.
+- **Another length** (`COMIC_BOOK_LENGTH`: `off`, `admins`, `all`). Longer: empty pages go in after the page named (or the
+  last one) and the writer is asked for those alone, with every other page as fixed context; more than five are written in
+  order, each batch reading the one before. Shorter: pages that are not drawn are taken out (to Media → Deleted) and the
+  ones beside them are rewritten to carry their beats; it never goes below the drawn pages and says so. Nothing lands
+  unless the writer answers. The plan then waits for an OK with one price, for the pages still to draw. Written pages have
+  no one-step Undo (`useUndo.ts makeUndoEntry` records none rather than half of one); a page can be deleted or restored.
+- A number past the limit is said: "Comics here go up to 40 pages, so I set 40."
+- `plan_pages` at another page count over drawn pages takes the same path instead of refusing.
+
 ### Draft it for me (the Director drafts the whole comic)
 
 The Director can plan a whole first draft: the look, the cast and every page, then one drawing estimate the creator
-approves. It starts three ways, and **only an explicit tap ever starts the writer** (the planning call is paid):
+approves. It starts two ways, and **only an explicit tap ever starts the writer** (the planning call is paid):
 
-- **New comic → Draft it for me** (the dashboard, a Library Original's "Start a comic like this"): the typed idea is the
-  draft's input and fills an empty source script.
 - **The Drafting mode sheet** (`conversation/DirectorDraftControl.tsx`) → Draft page plan.
 - **Typing "you decide" in chat** (`delegatesComic`: "U decide", "you pick", "take it from here", "make the whole comic
   for me"…). With no pages yet this never runs anything: the studio answers, free and with no model call, "Draft the
@@ -207,13 +303,79 @@ The whole rule, the stops and the tests: `docs/features/live-agent.md` § 13.
 
 ### Make my comic (kids-make KID-4)
 
-Two taps from an idea to a whole book being drawn (`docs/features/simple-creation.md` §15). Where the simple voices are
-on, New comic shows **Simple | Full** (one remembered choice; a young creator starts Simple). The Simple start asks
-"What’s your story?" with one box, the mic, up to six drawings (made ready on the device) and the picture starters.
-**Make my comic** makes the comic, uploads the ready drawings to its inbox and opens the studio, where the first message
-sends itself with `hint.start: 'simple'`. That turn sets the book up for free (the shape and the best sample look, or the
-drawings as the look and the hero, on the receipt with its Undo) and ends on the Book card, whose **Make it!** is the
-one Approve. Nothing is drawn or spent before it.
+Two taps from an idea to a whole book being drawn (`docs/features/simple-creation.md` §15). New comic is one screen for
+everyone: "What’s your story?" with one box (words, a script, the mic, up to six drawings), four picture chips (Format,
+Length, Feel, Look) that fill in from the words, and six picture ideas. **Make my comic** makes the comic, uploads the
+ready drawings to its inbox and opens the studio, where the first message sends itself with `hint.start: 'simple'`. That
+turn sets the book up for free from the chips' lines and the words (on the receipt with its Undo) and ends on the Book
+card, whose **Make it!** is the one Approve. Nothing is drawn or spent before it. Blank pages, a handmade book, the
+classic editor and a single image are under **Other ways**.
+
+### Change the structure
+
+Say how the pages should be built and they change: "swap panels 1 and 2", "move the last panel to page 3", "add a panel
+where the gull lands", "delete panel 3", "merge the first two", "split page 2", "combine pages 2 and 3", "make this one
+big picture", "add a splash after page 2".
+
+- **One tool.** `edit_structure {edits: [1 to 6]}` (`server/src/comic/tools/structure.ts`), free, over a pure planner
+  (`shared/comic/structure/edit.ts`). Numbers in one call are the book as it was before the call. It uses only ops the
+  comic already had, so Undo is exact. No writer runs.
+- **Words are kept.** Every line, translation and balloon is still in the comic after a change, or the change is refused
+  with the reason. The one exception: "delete panel 3 and its words".
+- **A drawn page is never changed quietly.** Pages with no drawing change at once, with one Undo. A page with a drawing
+  waits on the card: before, after, and Approve with today's price. Approve plans the edits again on the comic as it is,
+  makes them, then draws; if the server says no to the drawing, the page is put back and the card says why. If no
+  answer comes (the connection dropped), the change stays and the card says the drawing may still be running. Not now
+  costs nothing. A page drawing now waits. The price is one quote for all the pages, the one the server gives
+  (`edits.ts useEdits`): a character sheet two of them need counts once.
+- **No Undo takes newer work with it.** The card, an idea and a version offer Undo only while it takes back their own
+  change and nothing else (`edits.ts useMadeChange`, the receipt's own proof), and say so when it no longer does. The
+  put-back after a refused drawing follows the same rule: pages the person changed meanwhile keep the change.
+- **The card** (`structure_change`): both sides as small pages whose pictures keep the number they had, and travel once
+  from the old place to the new (still under reduced motion). A drawn page shows its own pictures. Ink only.
+- **The rest stays put.** After a panel is joined or removed, the page takes the layout where the pictures left move the
+  least, and a joined picture gets the room its parts had. A page that gained a panel gets the chooser's pick.
+- **Layouts by saying it.** `set_page_layout {pages, layout?, feel?, panels?}` works on every book, drawn pages through
+  the same card. A layout with fewer pictures merges the lightest neighbours and keeps the words; one with more asks
+  what the new picture shows. `try_variations {page, n}` puts 2 to 4 differently shaped layouts of one page on a card
+  (`variations`): a tap lays an undrawn page out, free; on a drawn page it picks, then Approve shows the price.
+
+### Which tools the Director has on a turn
+
+At most 30 (`MAX_TOOLS_PER_TURN`), in this order (`buildTurnToolset`): the core; a group `more_tools` loaded;
+`edit_structure`; the groups the words name; then the seats that follow the book, whatever the words (page layouts,
+`direct_panel`, undo); then the rest by priority. What doesn't fit is named in the prompt, and `more_tools {group}` brings
+it for the next round of the same turn, twice a turn at most. A group that needs a permission or a photo is not
+loadable. The rating rules are in the prompt on every turn, seated or not. `add_notes`, `remove_character`,
+`remove_place` and `set_line` are folded into `update_brief`, `remove_from_book` and `dialogue_edit`: the model no longer
+sees them, and a call by the old name still works. "Splash" is a page unless water, a sound, a word or a sticker is near.
+
+### Undo by saying it
+
+"Undo", "undo that", "go back" and "take that back" take back the Director's newest work that is still in place, from
+its receipt (`shared/comic/structure/undoLast.ts`), free and with no model call. Said again, it goes one reply further.
+What the person changed since is never undone with it: it says what they changed and offers "Undo the rest". Inside a
+longer sentence the Director has `undo_last`. In a tab with its own edits to undo, those come first, as with ⌘Z, while
+they are newer than the Director's last reply that changed something. When that reply has no Undo (it drew a page, or
+wrote pages again), the answer names what it did and says why it stays; an older change is never undone in its place. A
+change that adds a page has its Undo too: it takes the page out again, as long as nobody drew or wrote on it since.
+
+### What the Director would change
+
+The page doctor (`shared/comic/ideas/doctor.ts`) reads the pages and says what an editor would: more words than room,
+no full-page picture in six pages, an ending that stops mid-scene, a climax as busy as its neighbours, the same layout
+three pages running, someone who is never seen again, no quiet page in a long book, one camera distance throughout. It
+is deterministic and free, and each idea it can show carries edits the planner already accepted.
+
+- **The card** (`ideas`): up to three (a young creator: one), each with its reason, the pages before and after, Apply and
+  Not now. Apply is free with Undo; on a drawn page it reads Approve and the price; an idea that needs new words is sent
+  to the Director. Not now is remembered (`settings.notes`) until those pages change.
+- **When**: right after a plan lands, when the first page is drawn, when every page is drawn, and when the person asks
+  ("what would you change?"). Never on a timer, never after a redraw, never with a question open or a run that failed.
+- The best idea is also a chip on a plan that isn't approved yet, in place of a fixed suggestion. Tapping it, or typing
+  its name, makes the change before the Director says a word.
+- The Director's prompt asks for a point of view: after a plan or a big change, one sentence on what works and one
+  specific alternative.
 
 ### Option panels (Gemini-style, pop above the composer)
 - **Format**: kind (Comic/Manga/Webtoon/Strip/Storybook), page aspect (a storybook's include "Picture book", 3:4),
@@ -234,41 +396,29 @@ one Approve. Nothing is drawn or spent before it.
 The director can also *open* a panel for the user by emitting an `options` card.
 Changing a panel = a `patch` action (instant, no LLM), and the director sees it next turn.
 
-### The composer fits its own width (fx-composer)
-The composer lays out by the width it is given, measured on its own root (`conversation/composerFit.ts`, a
-ResizeObserver), never the viewport's: the studio's chat column is 287 px on a 768 px iPad, 352 px at 1024, 387 px at
-1280 and 451 px at 1440, narrower than most phones.
-- **From 400 px (roomy):** the long placeholder, the quality chip's "{Tier} · {Model}", the voice toggle beside the mic.
-- **Under 420 px (narrow):** Research is a row of the **+** menu ("Research for your comic", "Wikipedia and Wikimedia
-  Commons"), so + always opens the menu there and says so: its name is "Add images, a script or research" and its tip
-  "Attach an image or script, or research your comic". The option chips (Quality, Format, Style) take **their own row
-  under the box** (on a short phone they are rows of + instead, below); with two rows of controls the box keeps a little less padding above and below and the rows sit 4 px
-  apart, so on a phone the chips' row costs the message list as little as it can.
-- **From 420 px:** the chips share the toolbar row only when their natural width fits beside the tools and the action
-  group (both measured; the action group counts at its widest for the mode, Stop + Queue with the queue on, so a turn
-  starting or ending never moves the chips). The measured widths do not depend on the row the chips sit on, so the
-  layout never flips back and forth, and the chips never remount (an open Format or Style panel keeps its place and
-  gives focus back to its chip). The chips come first, then the tools, then the actions, in the DOM and on screen in
-  both layouts, so Tab follows what you see.
-- **Stop / Queue / Send / Stop drawing** are one group that never shrinks and never sits inside the chips' scroller, so
-  they are always whole on screen, at 320 px with notes queued and in the phone board's "Ask the Director" sheet too
-  (it is the same composer). The toolbar wraps as a last resort; nothing is clipped.
-- Chips that still overflow their row keep the faded edge; with a mouse, a chevron sits on each clipped edge
-  (mouse-only: hidden from assistive tech and out of the Tab order, since Tab already reaches every chip), and a
-  vertical wheel over the row scrolls it sideways until an end, where the wheel goes back to the page (Ctrl/⌘ + wheel
-  and a trackpad pinch still zoom the page). The fade and the clipped-edge measure are the board's (`useEdgeClip`,
-  `edgeFadeMask` in `board/ui.tsx`).
-- **Short phones** (portrait, a window under `SHORT_PHONE_PX` = 740 px tall: the iPhone SE and most phones inside a
-  browser's own bars) never give the chips a row of their own: Format and Style are rows of the **+** menu under a
-  "Comic options" heading ("Format · 2:3 · 12 pages", "Art style · {style}"), each opening its usual sheet from +, which
-  gets focus back. + says so: its name is "Add images, a script or research, or change format and style" and its tip
-  "Attach an image or script, research your comic, or change its format and style". The toolbar is one row, so the
-  message list keeps its 45 % (at 360 x 740 the chips' own row leaves exactly 45 % with notes queued, so any shorter
-  window would fall under it). The height is the keyboard-less one (`useFormFactor`), so the layout never flips while
-  you type; the Ask sheet's composer keeps the stacked row (its sheet has the height). Quality is the header's chip on
-  a phone, as before.
+### The conversation's two widths
+Words, questions and the composer sit on one centred measure of 46rem; cards made of pictures (the book, looks, cast,
+pages) grow to 64rem (`conversation/measure.ts`). The list fades out at its top edge once it is scrolled and at its foot
+while there is more below, so a line or a card is never cut by a hard edge, and "Jump to latest" is a round arrow in
+that cleared foot, never over words. Pictures ask for a file the size they are shown, keep their space before they
+load, and wait in the book's own colours (`breakdown/bookTint.ts` sets `--ds-art` on the list) instead of a grey box.
+
+### The composer is one row (fx-composer)
+The box, then one row at every width and on every device: **+**, the **mic**, then **Send** (Stop, or Stop and Queue,
+while the Director works). All of them are round and the same size: 36 px, 44 on touch, 44 everywhere for the young and
+simple voices. Their order is the same in every voice, and nothing opened from them covers the words in the box.
+- **+ holds everything else** and always opens: Photo library, Saved images, Take a photo (touch), Script or document,
+  From a chat, Research for your comic; then the comic's own options, Format ("Book shape" for the calm voices), Art
+  style, Drafting, each with its current value; then Voice typing and "Send when I tap Done". Its name says so.
+- **The quality chip** sits before Send from 1024 px, where the header has none ("{Tier} · {Model}" from 400 px of
+  composer, the tier alone under it), and in any roomy composer below that. The calm voices have a Quality row in +.
+- A panel opened from + is anchored to +, keeps its own width (`PopSheet` STRETCH_MIN_PX: a sheet takes its anchor's
+  width only from a real field, never from a small button) and gives the focus back to it.
+- `composerFit.ts` keeps one question, `composerRoomy`: is the composer at least 400 px wide (measured on its own root,
+  never the viewport's). It decides the long placeholder and the words on the quality chip, Queue and Stop drawing.
+- **Drafting** is a row of + in hands-on mode, the normal state. A slim line above the conversation appears only while
+  the Director leads, is planning or is paused (`DirectorDraftControl.tsx`).
 - Phones in landscape (`single-rail`) keep the box and every control on one row (height is the scarce thing there).
-- Touch keeps 44 px targets for every control and chip.
 - Cards in the conversation size to the column as well: the "Styles that fit" tiles are two across, three once the
   card is 22rem wide, and the empty conversation's starters go two across from 22rem (CSS container queries on the
   card and on the empty state; Tailwind arbitrary `[@container(min-width:…)]` variants). Next-step chips wrap their
@@ -284,17 +434,17 @@ ResizeObserver), never the viewport's: the studio's chat column is 287 px on a 7
   plain words with no disclosure. Opening and folding change only the clamp, never the alert's words, so a screen
   reader is not read the alert again and always has the whole message.
 Checked by `composerFit.test.ts`, the composer, banner and card tests, and `tests/e2e/layout.smoke.spec.ts` `@composer`
-(idle, queued, error and the Ask sheet with the `clip` and `phone-content` checks on every smoke viewport and
-smoke-320x568, where Format and Style must be rows of + and open their sheet from it; the states still under the
-45 % message-list floor are named in `tests/e2e/allowlist.json`, each above where production left it: at 320 x 568
-idle keeps 47 % and passes, queued 38 % (36 % before) and the error banner 34 % (18 %); at 360 x 740 the error banner
-43 % (39 %)).
+(idle, queued, error and the Ask sheet with the `clip` and `phone-content` checks, and every row of + opening its sheet
+whole, on every smoke viewport and smoke-320x568; the states still under the 45 % message-list floor are named in
+`tests/e2e/allowlist.json`).
 
 ### Voice
 Mic in the composer reuses `hooks/useDictation` (private on-device Whisper, or the browser's online dictation).
 While you talk, the words heard so far show in the mic's bar (the newest two lines); when the take ends they land
 in the box at the cursor (replacing a selection), for you to read and send. **Nothing sends by itself by
-default.** Text you type during a take is kept. "Send when I tap Done" (off by default; shown only while browser
+default.** Text you type during a take is kept. The first tap ever asks one short question, "How should it listen?":
+"With your browser" or "On this device"; the answer is kept on this device and starts the take. After that the mic just
+listens, and + › Voice typing opens the settings. "Send when I tap Done" (off by default, in +; shown only while browser
 dictation is the chosen engine, the browser has it and the language is English) sends a take only when you tap
 Done with browser dictation, and never a message that asks to remove something (`services/dictation/autoSend.ts`);
 while it is armed, Done reads Send. A pause, the 2-minute limit, a hidden tab, Esc, a disconnected mic and a take
@@ -351,7 +501,7 @@ Client: `services/sse.ts readSSEStream` + `postStream`. 45 s idle watchdog.
 | POST | `/projects/:id/cancel` | → `{ok}` |
 | POST | `/projects/:id/urls` | `{paths}` → `{urls}` (owner; paths must belong to the doc) |
 | GET | `/models` | → `{models, tiers, presets}` |
-| GET | `/caps` | → `{caps}`: the signed-in person's own caps before any comic is open (New comic's Simple start, Settings); `Cache-Control: private, no-store` |
+| GET | `/caps` | → `{caps}`: the signed-in person's own caps before any comic is open (New comic); `Cache-Control: private, no-store` |
 | GET | `/public/:id` (mounted before requireAuth, optionalAuth) | → `{doc (sanitized: no conversation/spend/gate/memory/source), urls}` when `projects.is_public && !is_forced_private` |
 
 ### Persistence
@@ -406,11 +556,12 @@ Registry: `shared/comic/models.ts`. Tiers:
 
 | Tier | Pages | Sheets | Cover | Price/page (provider) |
 |---|---|---|---|---|
-| Draft | Nano Banana 2.1 @1K | 1K | NB 2.1 @1K | $0.034 |
-| Standard (default) | Nano Banana 2.1 @2K | 2K | NB 2.1 @2K | $0.050 |
+| Draft | Nano Banana 3 @1K | 1K | NB 3 @1K | $0.034 + thinking |
+| Standard (default) | Nano Banana 3 @2K | 2K | NB 3 @2K | $0.050 + thinking |
 | Pro | Nano Banana Pro @2K | 2K | Pro @2K | $0.134 |
 
-Style options always NB 2.1 @1K. Text roles (`server/src/comic/textModels.ts`, env
+Draft and Standard follow the default model (`COMIC_DEFAULT_IMAGE_MODEL`, Nano Banana 3); quotes allow $0.0075 an image
+for its thinking. Style options are always the default model @1K. Text roles (`server/src/comic/textModels.ts`, env
 overridable): director `COMIC_DIRECTOR_MODEL` = `google/gemini-3.8-flash` (fallbacks
 `anthropic/claude-sonnet-5.5`, `openai/gpt-6-luna`); writer `COMIC_WRITER_MODEL` =
 `anthropic/claude-sonnet-5.5` (fallbacks `google/gemini-4-argon`, `google/gemini-3.8-flash`);
@@ -419,7 +570,7 @@ strip the `google/` prefix. **The client's `X-Text-Model` is ignored** for these
 (it is what put planning on free/coding models before).
 
 Reference budget per page job (from `refs` caps):
-- characters ≤ `refs.characters` (NB 2.1: 4, Pro: 5) — the page's lead/support cast
+- characters ≤ `refs.characters` (NB 3 and 2.1: 4, Pro: 5) — the page's lead/support cast
   ranked by panel appearances. Extras are described in words until they have a sheet; an on-page extra (not a
   prop) with a ready sheet or photo is attached within the character slots on every page it appears on. The cast
   card says "Described in text" / "Sheet ready · used on pages" ("Sheet ready" for a prop, whose sheet is never
@@ -458,6 +609,9 @@ tier only picks the resolution on the locked model.
   patch that would change the model is refused (409 `MODEL_LOCKED`). The director has no tool that changes the
   model and cannot change the tier of a locked comic; it explains options with `model_options` (real prices,
   characters held, redraw cost) and offers the picker chip (`suggest_model`).
+- **When the studio picks the model.** A key that is not served the newest everyday model yet gets the one before it, for
+  the qualities that draw on it (`settings.imageModelStepBack`, `shared/comic/stepBack.ts`). Pro still draws on the model
+  Pro names. A model the person picks holds at every quality.
 - **Preflight.** Before any spend reserves money, `preflightImageRun` (`server/src/comic/models/health.ts`)
   reads the process health port (OpenRouter's free public endpoint status, cached 3 min, plus our own outcomes).
   When the locked model is down on every route this account can use, nothing starts and nothing is charged: the
@@ -504,7 +658,7 @@ tier only picks the resolution on the locked model.
     the $2 day cap.
   - A/B runs reserve only through `comic_model_lab_reserve_ab` (`server/sql/comic_model_lab_pro_pages.sql`, applied
     after `comic_model_lab.sql`; that file's check-id list includes P1/P2 and its `comic_model_lab_reserve` refuses
-    them). The reservation leaves headroom for the unquoted reference cost: it reserves against
+    them). The reservation leaves headroom because the quoted reference cost is approximate: it reserves against
     `limit − images × LAB_AB_REF_ALLOWANCE_USD` ($0.004 per image).
   - Before the paid call the arm asserts the comic's model lock, withholds blocked, quarantined and not-yet-checked
     uploads (`shared/comic/sendable.ts`, the same helpers as the runner), and skips the page check when the drawing
@@ -793,7 +947,7 @@ acting entry is about 30–40 tokens):
   with its panels (count, format, sizes), else the blueprint synthesized from the panel sizes. It lives in
   `shared/comic/pageGeometry.ts` with `harmonizePanelSizes` and `layoutConflicts` (one implementation; `prompts.ts`
   re-exports them under the same names, and `ops.ts layoutFixOps` uses them). The page-plan check
-  (`pagePlanCheck.ts planBoxes`), the Render-all hold-back and its quote, the breakdown card's fit dots
+  (`pagePlanCheck.ts planBoxes`), the Render-all hold-back and its quote, the breakdown card's fit marks
   (`summarizeBook` planFit; `drawnPanelBoxes` for a drawn page without measured boxes) and the director's line-edit
   budget all measure that layout. So a stored page whose layout text contradicts its panel sizes is held back exactly
   when it would be drawn overfull, and never because of layout text the prompt does not draw. The prompt's own panel
@@ -820,10 +974,15 @@ acting entry is about 30–40 tokens):
   pages wait and why; when every page left is held back the header has no draw button or price, only that line, the
   free layout fix when one exists (`shared/comic/layoutFit.ts`, shared with the breakdown card) and "Open page N"
   (`board/HeldBackNote.tsx`; pricing.md § 2).
-- **Plan fit in the UI** (Ship 1 A5). Every wireframe panel carries a fit dot: green fits, amber tight, red too
-  full, in the readable status tones (`--ds-success-text`, `--ds-warning-text`, `--ds-danger-text`, `FIT_DOT_COLOR`)
-  and in different shapes (a filled dot, a ring, a diamond), and the tile and its detail row say it in words
-  ("Fits (12 of 18 words)", "Tight — …", "Too full — 34 words, fits about 32"). A held-back page is a red tile, left
+- **Your book in the chat** (`breakdown/BreakdownCard.tsx`). A drawn page and a drawn cover are always shown as their
+  art; a page still to draw shows its planned panels as plain numbered boxes. The strip is the whole book in small; the
+  chosen page stands large beside its panels in plain words (what happens, "From the waist up", who is in it, how much
+  is said). Two views: **Pages** and **Cost**; no page carries a price outside Cost, and the total stays on the button
+  that spends it. A stored or posted `'status'` view opens Pages.
+- **Plan fit in the UI** (Ship 1 A5). A planned panel in trouble carries a mark: amber tight, red too full, in the
+  readable status tones (`--ds-warning-text`, `--ds-danger-text`, `FIT_DOT_COLOR`) and in different shapes (a ring, a
+  diamond with a red outline); a panel that fits carries none. The tile and its panel row say it in words
+  ("Tight — …", "Too full — 34 words, fits about 32"; "Fits (12 of 18 words)" in Pro). A held-back page is a red tile, left
   out of the quote and the run. Its free fixes come first: the layout that fits (`layoutFixOps`), the page editor,
   then "Split the page…" / "Shorten it…", which only prefill the composer for the director. "Draw anyway" outside a
   gate is a toggle that adds the page to `drawOverfull` and re-quotes (`summarizeBook(…, { drawOverfull })`). Inside
@@ -894,7 +1053,7 @@ acting entry is about 30–40 tokens):
     (`recheck_page`) quoted in the user's terms. A face-aware check stores its `keepOut`/`heads` even when it
     found no faces, so a page re-checked once is not offered the paid re-check again (`busyGrid.ts hasFaceData`).
   - The board's page script shows each lettered panel's "N words / fits about M", with "too full" said in words on
-    an overfull panel. It is measured on the same boxes as the breakdown's dots, the Render-all gate and the
+    an overfull panel. It is measured on the same boxes as the breakdown's marks, the Render-all gate and the
     director's line-edit budget (`pagePlanCheck fitBoxesFor`): a page Render all would draw (undrawn, failed or out
     of date) on the layout it will be drawn on, a drawn, current page on the panels it was drawn with — so a free
     "Use the layout that fits" shows in the script at once.
@@ -932,7 +1091,7 @@ Everything else ("add a dragon on page 2") never sees it. There is no timer and 
 - **Free fixes first.** `set_continuity {page, who, field, value}` (free, through the conflict guard, with its receipt
   and Undo) sets what someone wears, carries or is marked with from a page on, the ledger the next drawings follow
   (`shared/comic/pageCorrection.ts`, the same op as Continuity review). The rule (`LOOK_RULE`) points the Director at
-  set_line / edit_panel_text for words, arrange_balloons for balloons and fit_render for a drawing that doesn't fit.
+  dialogue_edit / edit_panel_text for words, arrange_balloons for balloons and fit_render for a drawing that doesn't fit.
   Paid fixes stay quoted behind Approve: the group brings `fix_panel` (the layout group's tool) unless the turn names
   one panel (then the layout group offers it), and `edit_page` is core.
 
@@ -1004,19 +1163,27 @@ BalloonLayer), `export/*` (print view, PNG ZIP, motion comic video). Design: cal
 (`components/chat/studioDesign.ts`, `--ds-*`). The comic *content* (pages, balloons)
 uses comic lettering (`font-comic`); chrome never does.
 
-**Story on wide screens.** The Story tab's cards (Brief, Notes, Format, Your script, Spend) sit in one column that
-stops at 60rem (960 px), left-aligned in the board, so a 1920 or 2560 px screen keeps readable lines instead of
-stretching the rating control, the note field and the script edge to edge. The Brief measures its own width
-(`useElementSize`; `STORY_BRIEF_TWO_COLUMN_PX`, 760 px): from there it takes two columns, the story's words (Title,
-Logline, Premise, Setting, Themes) on the left and Genre, Tone, Audience and the content rating in a 17rem column
-beside them; narrower it is the single column it always was. Measuring the card, not the viewport, keeps it right in
-the split, with the side panel open and in board-only mode. The DOM order is the same in both layouts, so the tab and
-reading order never change. Checked in the layout smoke at 1920×1080 and 2560×1440.
+**Story on wide screens.** Story is read, so its words (title, logline, premise, then the facts, notes and script) keep
+a line one can read, 42rem at most, and the pages take the space beside them under their acts, each with its picture and
+what happens on it. In a pane under 860 px the pages come after the words. What the comic cost is in the header, not
+here. Checked in the layout smoke at 1920×1080 and 2560×1440.
 
-**Assets group headers.** Each group's fold button (Board › Assets, "PAGE 1 2", "MAYA SHEET 2") is a real 44 px box
-(`min-h-11`), and the thumbnails start 8 px under it (`mt-2`). It used to be a 24 px row with a 44 px `::after` zone
-that the thumbnail grid, later in the DOM, covered, so a tap under the words opened an image. The layout smoke probes
-every header at 320, 360 and 390 px.
+**A character's and a place's own page.** Cast is a wall of pictures; a card opens the person's page in the same tab
+(`board/SubjectPage.tsx`): the sheet beside the facts, versions, photos and the pages they are on. The side panel and
+"Edit character" open it too (`board/openSubject.ts`), and Back returns to the card that was left.
+
+**Assets is one wall.** Every picture at its own shape, in book order, the pictures of a row the same height and each
+row ending at the wall's edge; the caption says whose picture it is. It holds this comic's own pictures only. The
+layout smoke measures the rows at 390, 1024 and 1440 px.
+
+**Cover has its own tab** (`board/CoverTab.tsx`): the cover as large as the window allows, its words, its title look and
+every version beside it. While an open approval already draws the cover, this page shows no second price for it.
+
+**Pictures and their links.** A screen of pictures asks for its links in one request, about 30 ms after they are asked
+for (a comic with an open stream waits 600 ms, since the stream brings them). A request that fails is made again after 2
+and 8 s, then once the person returns or taps Try again. Links that still work are kept in memory per account and comic,
+so coming back starts with pictures (`live/pictureLinks.ts`); a picture on screen stays when its link runs out, and a
+new link for the same file downloads nothing. Which size is asked for follows the box it is shown in.
 
 **Continuity review: where focus goes** (`consistency/ContinuityReview.tsx`, "Continuity · Page N"). Dismissing or
 restoring a review note moves it to the other list, so the pressed button goes away. While the free save runs, every

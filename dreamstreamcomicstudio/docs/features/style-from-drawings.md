@@ -84,8 +84,8 @@ do it), so the Director does not ask for a style, "Draw the character sheets" is
 ## 4. The Your drawings tile
 
 `components/comicstudio/style/YourDrawingsTile.tsx` (model in `drawingsModel.ts`), in the Style tab (hero, top of
-Current style), the Style panel (compact, above the presets) and the Style drawer of References (compact, without its
-own Add: the drawer has one). Flag off: it renders nothing, and the Style tab keeps its references strip.
+Your look; with no drawings yet, one quiet block beside the look), the Style panel (compact, above the looks) and the
+Style drawer of References (compact, without its own Add: the drawer has one). Flag off: it renders nothing, and the Style tab keeps its references strip.
 
 - **Not led:** "3 drawings in Style" and [Draw like these]. With drawn pages it says they will show out of date and
   that nothing is redrawn until you approve it (the page spec hash takes the lead, the strength and the look the page
@@ -121,8 +121,8 @@ own Add: the drawer has one). Flag off: it renders nothing, and the Style tab ke
 
 **Devices and access.** Phones (320-430): full width, the strip scrolls sideways with snap, every strip button 44 px
 (`h-11 w-11`), Segmented items take the touch density on coarse pointers. A phone on its side (`compact-h`, e.g.
-852×393): the strip sits beside the Segmented. Tablets (`md`): two columns. Desktop: the Style tab's hero, clamped
-(`max-w-[56rem]`). Keyboard: ★ and hide are `aria-pressed` buttons, the arrow keys move the Segmented, and a polite
+852×393): the strip sits beside the Segmented. Tablets (`md`): two columns. The Style tab's hero runs the tab's full
+width: the strip with its controls under it, and what was learned beside them from 56rem of its own width. Keyboard: ★ and hide are `aria-pressed` buttons, the arrow keys move the Segmented, and a polite
 live region reads the headline and strength after a change.
 
 ## 5. Drawing or Photo
@@ -181,9 +181,10 @@ studio's own style controls send it, because a tap there is the person's ask: th
 (`useStyleSwitch.tsx`), the chat's Styles that fit and style board cards, and a Picked preset tile. The Director sends
 it only when told to. The next-step chips leave out "Show me 3 styles" while the drawings lead.
 
-A preset or drawn look picked in the Style tab or panel while the drawings lead applies at once (the lead handed
-back in the same patch, `presetOps` → `style_lead null`) with a toast: "Now using “Modern heroic”. Your drawings are
-kept in Style. [Undo]". Undo makes the drawings lead again. The server's own message for a card says the same "kept in
+A preset or drawn look picked in the Style tab or panel while the drawings lead applies at once, or after the one
+question the Style page asks when pages are already drawn (`style/SwitchLook.tsx`). The lead is handed back in the same
+patch (`presetOps` → `style_lead null`), with a toast: "Now using “Modern heroic”. Your drawings are kept in Style.
+[Undo]". Undo makes the drawings lead again. The server's own message for a card says the same "kept in
 Style".
 
 ## 9. Measuring the hand ($0)
@@ -374,28 +375,17 @@ shows in the person's terms as everywhere (a share for governed people, never $)
 
 ## 19. New comic with drawings
 
-The Full New comic form (`components/comicstudio/ComicCreationWorkspace.tsx` `ComicIdeaForm`) holds KID-4's one tray
-(`start/DrawingTray.tsx`) with `max: 8` where `caps.styleSamples` is on (the Simple start keeps 6; there is never a
-second tray). The caps come from the same once-per-session read the Simple | Full switch uses (`useSimpleStart`).
+New comic (`docs/features/simple-creation.md` § 15) holds one tray (`start/DrawingTray.tsx`) of up to six drawings: "Add
+my drawings", "Take a photo" on a phone, a drop or a paste into the box. Each is made ready on the device; nothing uploads
+or spends until Make my comic, which waits while one is getting ready ("Your drawings are getting ready…"). With a
+drawing ready the Look chip says "Your drawings".
 
-- "Add my drawings", "Take a photo" on a phone, a drop or a paste into the idea box. Each drawing is made ready on the
-  device; nothing uploads or spends until a start. "Up to 8, or drop them here"; "8 is the most" when full.
-- The help line: "We'll learn the style from your 3 drawings and draw every page that way." While a drawing is getting
-  ready the starts wait ("Your drawings are getting ready…").
-- The line under the box adds the read to planning: "Planning 6 pages uses about 2% of your usage, up to 6% if the plan
-  needs a repair. Studying your 3 drawings first uses about 0.1% of your usage." (`styleReadCostText`,
-  `conversation/planningQuote.ts`), priced by the one function (`estimateStyleRead`) over the drawings' sizes, in ink.
-- **Draft it for me** creates the comic with `styleLead: true` (the server keeps it only where the flag is on), uploads
-  the drawings to its Style (`uploadDrawingsTo`, two at a time; one that cannot come along is left out), reads the
-  comic as it now is and starts the draft (`bringDrawingsToStyle`, `start/uploadDrawings.ts`): the read runs first,
-  then the plan, then the one Approve for the drawing. The drawings' own measure after the uploads never makes the
-  draft's start stale (`draftBaseRevOf`, `session.ts`: a revision that only a job's `style_profile` wrote is not an
-  edit); any other change since still is. When no drawing came along (every upload failed), the draft puts the look
-  back to choose-one and picks a look as usual, never drafting with none. No credit for the read stops the draft with
-  its idea kept; a comic budget the read would cross refuses it the way a planning estimate over budget does ("Studying
-  your drawings first would go over the budget set for this comic."), and the writer never plans without the read.
-- **Work step by step** does the same uploads and opens the studio on the Style tab, on the Look card.
-- Flag off: the form is as it was, byte for byte.
+Make my comic uploads them to the new comic's inbox and its first message carries them. The free set-up turn files them as
+the look and the hero, so the read is a row of the Book card's one Approve. A look picked on the chip wins: the drawings
+are then the hero only. Flag off, they are the look the way §13 of `simple-creation.md` describes.
+
+`App.tsx` still knows how to bring drawings straight to a new comic's Style (`styleLead`, `bringDrawingsToStyle`); no
+screen starts a comic that way now.
 
 ## 20. The Director and the writer
 
@@ -414,7 +404,7 @@ second tray). The caps come from the same once-per-session read the Simple | Ful
 - **One price function.** `estimateStyleRead` (`shared/comic/priceBook.ts`): one vision call over up to 8 drawings at
   the reading model's rates (the dearest model of the vision chain, as for a handmade book's read), × the platform
   markup unless the person's own key pays; `quoteStyleReadOf` (`shared/comic/style/readQuote.ts`) gives $0 for a set
-  already read. The Look card's button, the plan row, the gate, the draft quote and the New comic line all use it. About
+  already read. The Look card's button, the plan row, the gate, and the draft quote all use it. About
   $0.010 charged for one drawing, $0.014 for four, $0.019 for eight (provider $0.008-$0.015). SpendKind `style_read`,
   operation `comic.style.read`. Governed people read a share of their usage, never $.
 - **Privacy.** The profile, the traits, the evidence boxes, the tune and `RefAsset.provenance` stay private: a public
@@ -434,7 +424,7 @@ second tray). The caps come from the same once-per-session read the Simple | Ful
   `writer.ts`, `directorDraft.ts`, `workPlan.ts`, `session.ts`, `routes/comic.ts` (`styleLead`).
 - Client: `style/LookCard.tsx`, `style/lookModel.ts`, `style/index.ts`, `style/YourDrawingsTile.tsx`,
   `handmade/LookCard.tsx`, `panel/partsModel.ts`, `simple/BookCard.tsx`, `start/DrawingTray.tsx`,
-  `start/uploadDrawings.ts`, `start/useSimpleStart.ts`, `ComicCreationWorkspace.tsx`, `ProjectDashboard.tsx`, `App.tsx`.
+  `start/uploadDrawings.ts`, `start/StartComic.tsx`, `ProjectDashboard.tsx`, `App.tsx`.
 - Gallery: Settings → Gallery → "Your drawings lead" (`style/StyleSamplesGallery.tsx`) has a Look card demo per state
   (measured with Read my drawings, studying, read, the kids card, stale, failed, two styles, few drawings, published
   art, a photo to leave out), each live on a local copy of a synthetic comic with SVG doodles (the ops apply, nothing
@@ -445,13 +435,12 @@ second tray). The caps come from the same once-per-session read the Simple | Ful
   Director's read posting its own Look card, the measure never making a draft stale), `directorDraft.test.ts` (a budget
   the read would cross, drawings that never came), `style/lookModel.test.ts`, `style/LookCard.test.tsx`,
   `style/StyleSamplesGallery.test.tsx`, `panel/partsModel.test.ts`, `simple/BookCard.test.tsx`,
-  `start/DrawingTray.test.tsx`, `start/uploadDrawings.test.ts`, `ComicIdeaForm.drawings.test.tsx`,
+  `start/DrawingTray.test.tsx`, `start/uploadDrawings.test.ts`, `start/StartComic.test.tsx`,
   `ProjectDashboard.test.tsx`.
 - Left for later: no "See a test picture"; text boxes and figures are not read; the evidence crop is a static CSS crop
   (no zoom sheet) and a new card cross-fades in (no fly-in); the studying line is static words; the stale state does
   not count the new drawings; letting one style lead hides the other's drawings (free: the read covers them); clearing every drawing drops the
-  profile; the kids rows have no Say it your way, Not this or steps; a drawing that cannot come along from New comic's
-  Full form is left out quietly (the Style tab shows the ones that came).
+  profile; the kids rows have no Say it your way, Not this or steps.
 
 ## 23. Use what's already yours: reuse and refusals (STY-4)
 
@@ -705,9 +694,9 @@ back to the button; the arrow keys move between rows (mirrored right to left); E
 
 ### Start a comic like this
 
-The New comic form opens with the book's brief. Its "Format:" and "Art direction:" lines replace the ones already in
+New comic opens with the book's brief, as its Format and Look chips. Its "Format:" and "Art direction:" lines replace the ones already in
 the idea, never stack under them (ag-shell's rule). While the idea still holds the look's Art direction line, the
-create request carries `styleSource: {kind: 'original', key}` (a person who deletes or rewrites that line starts
+create request carries `styleSource: {kind: 'original', key}` (a person who picks another look starts
 without it). `POST /api/comic/projects` takes it only for the nine published keys (a held or unknown key is a 400),
 creates the comic, then adopts the kit (`adoptOriginal`) before the first message: the crops as inspiration samples,
 the lead `samples` at **Inspired** (published art, owner decision 10; Exactly stays one tap away on the card), and the
@@ -715,8 +704,7 @@ kit's traits, palette and summary in the profile. A refusal or a failure never b
 says what happened and the studio shows a refusal's one sentence once. The Director's draft never turns the brief's
 Art direction line into a style spec or a colour mode when a kit leads (`directorDraft.ts`).
 
-The Full form and **Make my comic** (KID-4's Simple start) carry it the same way (`createStyleSource` in
-`library/originalLooks.ts`): Make my comic with no drawing of the person's own starts led by the kit, so the Simple
+**Make my comic** carries it (`createStyleSource` in `library/originalLooks.ts`): a start with no drawing of the person's own starts led by the kit, so the Simple
 defaults leave the look alone (they pick a sample look only for an empty Style), and the Book card's **Look** tile
 shows the Original: its title, "A Studio Original's look", and the kit's picture. Its picker offers the Original's tile
 first; a sample look hands the lead to its words (the crops stay in Style) and the Original's tile gives the lead back,

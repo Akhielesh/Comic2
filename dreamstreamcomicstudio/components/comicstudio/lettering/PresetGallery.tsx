@@ -3,7 +3,7 @@
 // picture is exact and costs nothing. A tile shows the style's name; its blurb is the tile's hint (the native title
 // and the accessible description), never printed. Two views:
 //   grid   ds/PresetGrid + PresetTile (Style › Lettering, the page editor's side panel, the Pro inspector's empty
-//          state): the drawing fills a 4:3 art box; columns follow the container (2 below 400 px, 3 below 640, else 4);
+//          state): the drawing fills a 4:3 art box; columns follow the container (presetColumns: 2 to 8);
 //          the arrow keys move and choose (radio semantics);
 //   chips  the Easy balloon panel's one row (56 px drawings, 12 px names never cut).
 // The honest states: a style id this build does not list is the first tile ("Custom style", drawn by the engine's
@@ -235,8 +235,11 @@ const sampleFonts = (sample: LetteringSample, ids: readonly LetteringPresetId[])
 const HOLD_MS = 350;
 const HOVER_MS = 300;
 
-/** Columns by the container's width (PresetGrid's Up / Down step a row of this many). */
-export const presetColumns = (width: number): number => (width < 400 ? 2 : width < 640 ? 3 : 4);
+/**
+ * Columns by the container's width (PresetGrid's Up / Down step a row of this many). Four or eight on a wide screen: the
+ * styles come in eights, so the last row is always full.
+ */
+export const presetColumns = (width: number): number => (width < 400 ? 2 : width < 640 ? 3 : width < 1400 ? 4 : 8);
 
 export interface PresetGalleryProps {
   /** The comic's style id (at runtime possibly a Pro id or one a newer build stored). */
@@ -251,6 +254,8 @@ export interface PresetGalleryProps {
   disabled?: boolean;
   /** VIS-5: letter this page (its own lines and balloons over its art) instead of the built-in sample. */
   sample?: LetteringSample;
+  /** With `sample`: each tile takes the page's own shape, so the page fills it (a wide place; the panels keep 4:3). */
+  wholePage?: boolean;
   /** VIS-5: press and hold, hover or Space shows a style (no op); null when let go. */
   onPreview?(id: LetteringPresetId | null): void;
   /** Only these styles (the big-picture Words tab's four cards); the comic's own style stays first when not among them. */
@@ -362,7 +367,7 @@ function usePreviewGestures(ids: readonly LetteringPresetId[], onPreview: ((id: 
   };
 }
 
-export const PresetGallery: React.FC<PresetGalleryProps> = ({ value, onChange, variant = 'grid', lang = 'en', pro, disabled = false, sample, onPreview, only }) => {
+export const PresetGallery: React.FC<PresetGalleryProps> = ({ value, onChange, variant = 'grid', lang = 'en', pro, disabled = false, sample, wholePage = false, onPreview, only }) => {
   const writable = proFieldsWritable();
   const withPro = !!pro && writable;
   const allPro = useMemo(() => proLooks(), []);
@@ -443,7 +448,7 @@ export const PresetGallery: React.FC<PresetGalleryProps> = ({ value, onChange, v
     ...(rtl ? { checkSide: 'left' as const } : {}),
     disabled,
     art: sample ? (
-      <SampleArt sample={sample} id={id} measure={measure} className="p-1" />
+      <SampleArt sample={sample} id={id} measure={measure} className={wholePage ? undefined : 'p-1'} />
     ) : (
       <span className="block h-full w-full bg-[var(--ds-reader-paper-back)] p-1.5">
         <PlansPreview plans={plans.get(id) || []} fill />
@@ -453,7 +458,7 @@ export const PresetGallery: React.FC<PresetGalleryProps> = ({ value, onChange, v
   return (
     // Columns follow the CONTAINER, not the window (a 320 px side sheet on a landscape phone, a wide aside or tab).
     <div ref={sizeRef} className="min-w-0" {...preview}>
-      <PresetGrid<LetteringPresetId> label="Lettering style" options={options} value={value} onChange={pick} columns={presetColumns(size.width)} aspect="4 / 3" />
+      <PresetGrid<LetteringPresetId> label="Lettering style" options={options} value={value} onChange={pick} columns={presetColumns(size.width)} aspect={wholePage && sample ? String(sample.aspect) : '4 / 3'} />
     </div>
   );
 };

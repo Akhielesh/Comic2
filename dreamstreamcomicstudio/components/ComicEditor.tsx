@@ -673,6 +673,7 @@ export const ComicEditor: React.FC<ComicEditorProps> = ({ project, onUpdate, onS
           currentStyle={state.stylePrompt}
           styleImageId={state.styleImageId}
           projectId={project.id}
+          panels={state.panels}
           initialCharacters={state.characters || []} // Ensure defaults
           initialItems={state.items || []}
           initialLocations={state.locations || []}

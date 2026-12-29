@@ -11,3 +11,21 @@ export const actOutcomeOf = (result: unknown): StudioActOutcome | null => {
   const r = result as Partial<StudioActOutcome>;
   return typeof r.ok === 'boolean' && typeof r.gated === 'boolean' ? (r as StudioActOutcome) : null;
 };
+
+/**
+ * Whether the drawing an action asked for may still be running: the connection dropped, no answer came back, or the same
+ * tap was already on its way. Only the server's own no means nothing started, so only that puts a change back.
+ */
+export const mayBeDrawing = (out: StudioActOutcome | null): boolean =>
+  !!out && !out.ok && !out.gated && (!!out.lost || !!out.aborted || !!out.unanswered || (!!out.skipped && !out.error));
+
+/** What happened when `mayBeDrawing`, before the words that say the drawing may still be running. */
+export const unsureWhy = (out: StudioActOutcome | null): string => (out?.skipped ? 'This drawing was already asked for.' : 'The connection dropped.');
+
+/** Why the server said no to a drawing, for the person ('' when it gave no reason). `young`: a young creator's words. */
+export const whyNotDrawn = (out: StudioActOutcome | null, young = false): string =>
+  out?.code === 'BILLING_DENIED'
+    ? young
+      ? 'Not enough drawing time left. Ask a grown-up for more.'
+      : 'Not enough left for this drawing. The chat says how to go on.'
+    : out?.error?.trim() || '';

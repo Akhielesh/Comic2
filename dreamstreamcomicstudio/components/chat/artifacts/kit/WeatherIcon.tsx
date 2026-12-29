@@ -1,4 +1,5 @@
 import React from 'react';
+import './weatherSky.css';
 
 // Custom weather icons — a cohesive, dependency-free SVG set that replaces the
 // OS-dependent emoji glyphs (☀️🌧️❄️) which render differently on every platform and

@@ -89,11 +89,11 @@ describe('StudioLayout', () => {
     expect(Number(handle.getAttribute('aria-valuenow'))).toBeGreaterThanOrEqual(50);
   });
 
-  it('desktop keeps a thin gutter (fine pointer) at 40/60', () => {
+  it('desktop keeps a thin gutter (fine pointer); the conversation is a column, the pages get the rest', () => {
     layout(formFactorFor({ w: 1440, h: 900 }));
     const gutter = screen.getByRole('separator', { name: 'Resize conversation and board' });
     expect(gutter.className).toContain('w-2');
-    expect(gutter).toHaveAttribute('aria-valuenow', '40');
+    expect(gutter).toHaveAttribute('aria-valuenow', '29');
     expect(document.querySelector('[data-split-gutter]')).toBeNull();
   });
 
@@ -220,6 +220,9 @@ describe('StudioLayout', () => {
     expect(readSplit([40, 60])).toEqual([40, 60]);
     window.localStorage.setItem(SPLIT_STORAGE_KEY, '[30,70]');
     expect(readSplit([40, 60])).toEqual([30, 70]);
+    // The earlier default was stored whether or not the split was moved: it does not hold back today's.
+    window.localStorage.setItem(SPLIT_STORAGE_KEY, '[40,60]');
+    expect(readSplit([29, 71])).toEqual([29, 71]);
   });
 });
 

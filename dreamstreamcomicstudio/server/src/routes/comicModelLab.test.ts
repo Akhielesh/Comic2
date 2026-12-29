@@ -46,6 +46,8 @@ const makeLab = (): ModelLab =>
   });
 let lab = makeLab();
 const labSpy = vi.fn(() => lab);
+const WATCH = { models: [], alsoListed: [], read: true, stale: false, datesCheckedOn: '2026-12-28' };
+const watchSpy = vi.fn(async () => WATCH);
 
 const requireAdmin: RequestHandler = (req, res, next) => (req.header('x-admin') ? next() : res.status(403).json({ error: { message: 'Admin access required' } }));
 const app = express();
@@ -55,7 +57,7 @@ app.use((req, _res, next) => {
   if (user) (req as unknown as { user: { id: string } }).user = { id: user };
   next();
 });
-app.use('/api/comic', createComicModelLabRouter({ lab: labSpy, requireAdmin }));
+app.use('/api/comic', createComicModelLabRouter({ lab: labSpy, requireAdmin, watch: watchSpy }));
 app.use((_req, res) => res.status(418).json({ route: 'fallthrough' }));
 
 // The real mount (comicMounts.ts): its own requireAdmin + admin limiter sit on the lab prefix before any feature router.
@@ -126,18 +128,29 @@ describe('admin-only', () => {
   it('signed out → 401, signed-in non-admin → 403, and the lab is never touched', async () => {
     for (const [method, path] of [
       ['GET', '/api/comic/models/lab'],
+      ['GET', '/api/comic/models/lab/watch'],
       ['POST', '/api/comic/models/lab/runs'],
       ['POST', '/api/comic/models/lab/runs/r1/watermark'],
       ['POST', '/api/comic/models/lab/blind/d4-sheet-1/vote'],
       ['GET', '/api/comic/models/lab/anything']
     ] as const) {
-      const out = await call(path, { method, body: method === 'POST' ? { itemId: 'd1-nano-banana-2.1-4k', idempotencyKey: key(), ack: true, quotedUsd: 0.113 } : undefined });
+      const out = await call(path, { method, body: method === 'POST' ? { itemId: 'd1-nano-banana-2.1-4k', idempotencyKey: key(), ack: true, quotedUsd: 0.1273 } : undefined });
       expect(out.status, `${method} ${path}`).toBe(401);
       expect(out.cache).toContain('no-store');
       const user = await call(path, { method, headers: { 'x-user': 'u-not-admin' }, body: method === 'POST' ? {} : undefined });
       expect(user, `${method} ${path}`).toMatchObject({ status: 403, body: { error: { message: 'Admin access required' } } });
     }
     expect(labSpy).not.toHaveBeenCalled();
+    expect(watchSpy).not.toHaveBeenCalled();
+    expect(providerCalls).toEqual([]);
+  });
+
+  it('New and Retiring: an admin reads it, no model is called, and a failed read is an honest error', async () => {
+    expect(await call('/api/comic/models/lab/watch', { headers: admin })).toMatchObject({ status: 200, body: WATCH });
+    watchSpy.mockRejectedValueOnce(new Error('secret internals'));
+    const failed = await call('/api/comic/models/lab/watch', { headers: admin });
+    expect(failed.status).toBeGreaterThanOrEqual(500);
+    expect(JSON.stringify(failed.body)).not.toContain('secret internals');
     expect(providerCalls).toEqual([]);
   });
 
@@ -172,9 +185,9 @@ describe('running checks over HTTP', () => {
     const overview = o.body as LabOverview;
     expect(overview.checks.map((c) => c.id)).toEqual(['D1', 'D2', 'D3', 'D4']);
     const d1 = overview.checks[0].items[0];
-    expect(d1.quote!.usd).toBe(0.113);
+    expect(d1.quote!.usd).toBe(0.1273); // Nano Banana 3 at 4K: 0.113 + 0.0075 for thinking + 4 references × $0.0017
 
-    const noAck = await call('/api/comic/models/lab/runs', { method: 'POST', headers: admin, body: { itemId: d1.id, idempotencyKey: key(), quotedUsd: 0.113 } });
+    const noAck = await call('/api/comic/models/lab/runs', { method: 'POST', headers: admin, body: { itemId: d1.id, idempotencyKey: key(), quotedUsd: 0.1273 } });
     expect(noAck).toMatchObject({ status: 400, body: { error: { code: 'ACK_REQUIRED' } } });
     expect(noAck.body.error.message).toMatch(/Nothing was charged/);
     expect(providerCalls).toEqual([]);
@@ -182,7 +195,7 @@ describe('running checks over HTTP', () => {
     const k = key();
     const first = await call('/api/comic/models/lab/runs', { method: 'POST', headers: admin, body: { itemId: d1.id, idempotencyKey: k, ack: true, quotedUsd: d1.quote!.usd } });
     expect(first.status).toBe(200);
-    expect(first.body).toMatchObject({ replayed: false, run: { status: 'ok', checkId: 'D1', facts: { width: 120, height: 180, providerModelVersion: 'google/gemini-nano-banana-2.1-v1' } } });
+    expect(first.body).toMatchObject({ replayed: false, run: { status: 'ok', checkId: 'D1', facts: { width: 120, height: 180, providerModelVersion: 'google/gemini-nano-banana-3-v1' } } });
     const again = await call('/api/comic/models/lab/runs', { method: 'POST', headers: admin, body: { itemId: d1.id, idempotencyKey: k, ack: true, quotedUsd: d1.quote!.usd } });
     expect(again.body).toMatchObject({ replayed: true, run: { id: first.body.run.id } });
     expect(providerCalls).toEqual(['POST /images']);
@@ -221,7 +234,7 @@ describe('running checks over HTTP', () => {
   it('an unexpected failure answers 500 with copy that promises only what a refresh shows', async () => {
     const quiet = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     lab = { ...makeLab(), run: async () => Promise.reject(new Error('comic_model_lab_runs unreachable')) };
-    const r = await call('/api/comic/models/lab/runs', { method: 'POST', headers: admin, body: { itemId: 'd1-nano-banana-2.1-4k', idempotencyKey: key(), ack: true, quotedUsd: 0.113 } });
+    const r = await call('/api/comic/models/lab/runs', { method: 'POST', headers: admin, body: { itemId: 'd1-nano-banana-2.1-4k', idempotencyKey: key(), ack: true, quotedUsd: 0.1273 } });
     expect(r).toMatchObject({ status: 500, body: { error: { code: 'INTERNAL', message: LAB_INTERNAL_COPY } } });
     expect(LAB_INTERNAL_COPY).toBe(
       "The Model Lab couldn't finish that. If a check was running, refresh: it shows as running or interrupted, and its quote keeps counting against today's cap."

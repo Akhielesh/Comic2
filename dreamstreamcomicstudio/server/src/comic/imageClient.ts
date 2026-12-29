@@ -32,7 +32,7 @@ import { GoogleGenAI } from '@google/genai';
 import { GEMINI_BASE_URL, OPENROUTER_APP_TITLE, OPENROUTER_APP_URL, OPENROUTER_BASE_URL } from '../config.js';
 import { markSharedKeyCapped } from '../ai/providerCircuit.js';
 import { logger } from '../lib/logger.js';
-import { imagePriceUsd, nearestAspect, type ImageModelSpec, type ImageRoute } from '../../../shared/comic/models.js';
+import { imagePriceUsd, nearestAspect, thinkingLevelFor, type ImageModelSpec, type ImageRoute } from '../../../shared/comic/models.js';
 import type { AspectRatio, Resolution } from '../../../shared/comic/doc.js';
 import type { OrImageEndpoint } from './models/catalog.js';
 import {
@@ -139,6 +139,14 @@ class ImageDownloadError extends ImageHttpError {}
 
 /** models.md §3.6 H reason for a 404 on the model call: the provider no longer serves this model. */
 export const MODEL_GONE_REASON = 'the provider no longer serves it';
+/** The H reason when the provider knows the model but not for this key (a guardrail, a region, a project without it). */
+export const MODEL_NOT_ALLOWED_REASON = "the key isn't allowed to use it yet";
+/** A 400, 403 or 404 that is about the MODEL, not the key or the request. A bare 403 never counts: it may be the key. */
+const MODEL_REFUSED_RE =
+  /not a valid model id|unknown model|no (?:allowed providers|endpoints)[^.]{0,60}(?:available|found)|model\b[^.]{0,120}\b(?:not found|does not exist|not available|not supported for generatecontent|not enabled|not allowed)|(?:not|n't) have (?:access|permission)[^.]{0,40}\bmodel\b/i;
+/** The provider refused because of the MODEL: it does not know it, or not for this key. Nothing was drawn or billed. */
+export const isModelRefusal = (status: number | undefined, message: string): boolean =>
+  status === 404 || ((status === 400 || status === 403) && MODEL_REFUSED_RE.test(message) && !KEY_RE.test(message));
 /** The H reason when an Images-API model's /images answered 404/405 (or is skipped after one): never sent to chat. */
 export const IMAGES_API_GONE_REASON = "OpenRouter's image service doesn't offer it right now";
 
@@ -384,6 +392,12 @@ export const classifyImageError = (
       cause: err
     });
   }
+  if ((status === 400 || status === 403) && isModelRefusal(status, message)) {
+    const reason = status === 403 ? MODEL_NOT_ALLOWED_REASON : MODEL_GONE_REASON;
+    return Object.assign(new StudioError('PROVIDER_ERROR', `${ctx.model || 'That image model'} can't be drawn on ${provider}: ${reason}.`, { status: 502, retryable: false, cause: err }), {
+      modelUnavailable: reason
+    });
+  }
   if (status === 401 || (status === 403 && !SAFETY_TEXT_RE.test(message)) || KEY_RE.test(message)) {
     return new StudioError(
       'PROVIDER_ERROR',
@@ -552,6 +566,24 @@ export const chatContentOf = (prompt: string, references: readonly ImageReferenc
   references.some((r) => r.sample)
     ? [{ type: 'text', text: prompt }, ...references.flatMap((ref, i) => [{ type: 'text', text: `Image ${i + 1}: ${ref.label}` }, { type: 'image_url', image_url: { url: ref.dataUrl } }])]
     : [{ type: 'text', text: prompt }, ...references.map((ref) => ({ type: 'image_url', image_url: { url: ref.dataUrl } }))];
+
+/**
+ * What a Google-direct answer cost, from the tokens it says it used, at the model's own rates: the image, the thinking
+ * billed on top of it, and what we sent. Google reports tokens and no price, so without this the thinking would never
+ * be seen. Undefined (the registry's price is used, as before) for a model with no rates on record or an answer that
+ * does not split its tokens.
+ */
+export const geminiCallUsd = (spec: Pick<ImageModelSpec, 'thinking'>, usage: unknown): number | undefined => {
+  const rates = spec.thinking?.perM;
+  if (!rates || !usage || typeof usage !== 'object') return undefined;
+  const u = usage as { promptTokenCount?: unknown; candidatesTokenCount?: unknown; thoughtsTokenCount?: unknown; candidatesTokensDetails?: unknown };
+  const count = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : 0);
+  const details = Array.isArray(u.candidatesTokensDetails) ? (u.candidatesTokensDetails as { modality?: unknown; tokenCount?: unknown }[]) : [];
+  const image = details.filter((d) => String(d?.modality).toUpperCase() === 'IMAGE').reduce((n, d) => n + count(d.tokenCount), 0);
+  if (!image) return undefined;
+  const text = Math.max(0, count(u.candidatesTokenCount) - image) + count(u.thoughtsTokenCount);
+  return Math.round(count(u.promptTokenCount) * rates.input + text * rates.text + image * rates.image) / 1_000_000;
+};
 
 /** Validate a request against the model's registry capabilities. */
 export const prepareImageRequest = (req: ImageRequest): PreparedImageRequest => {
@@ -1014,6 +1046,7 @@ export function createImageGenerator(keys: StudioKeys, deps: ImageClientDeps = {
   ): Promise<AttemptResult> => {
     const imageConfig: Record<string, unknown> = { aspect_ratio: prepared.aspect };
     if (prepared.resolution) imageConfig.image_size = prepared.resolution;
+    const thinkingEffort = thinkingLevelFor(req.spec, 'openrouter');
     const body = stripUnsupported(
       {
         model: picked.model,
@@ -1025,6 +1058,9 @@ export function createImageGenerator(keys: StudioKeys, deps: ImageClientDeps = {
           }
         ],
         image_config: imageConfig,
+        // Set on purpose, never left to a default that may move, and a level OpenRouter lists (models.ts THINKING_LEVELS).
+        // Its /images has no such field: there the provider's default draws, and the quote's allowance covers it.
+        ...(thinkingEffort ? { reasoning: { effort: thinkingEffort } } : {}),
         usage: { include: true }
       },
       req.spec.unsupported
@@ -1088,7 +1124,15 @@ export function createImageGenerator(keys: StudioKeys, deps: ImageClientDeps = {
     });
     const imageConfig: Record<string, unknown> = { aspectRatio: prepared.aspect };
     if (prepared.resolution) imageConfig.imageSize = prepared.resolution;
-    const config = stripUnsupported({ responseModalities: ['IMAGE', 'TEXT'], imageConfig }, req.spec.unsupported);
+    const thinkingLevel = thinkingLevelFor(req.spec, 'gemini');
+    const config = stripUnsupported(
+      {
+        responseModalities: ['IMAGE', 'TEXT'],
+        imageConfig,
+        ...(thinkingLevel ? { thinkingConfig: { thinkingLevel: thinkingLevel.toUpperCase() } } : {})
+      },
+      req.spec.unsupported
+    );
     const models = createGemini(picked.key.key);
 
     const response = (await withDeadline(req.signal, req.spec.timeoutMs, (signal) =>
@@ -1101,6 +1145,7 @@ export function createImageGenerator(keys: StudioKeys, deps: ImageClientDeps = {
       candidates?: { content?: { parts?: { text?: unknown; inlineData?: { data?: unknown; mimeType?: unknown }; thought?: unknown }[] }; finishReason?: unknown; finishMessage?: unknown }[];
       promptFeedback?: { blockReason?: unknown };
       modelVersion?: unknown;
+      usageMetadata?: unknown;
     };
 
     const blockReason = response?.promptFeedback?.blockReason;
@@ -1120,6 +1165,7 @@ export function createImageGenerator(keys: StudioKeys, deps: ImageClientDeps = {
       dataUrl,
       text: text || undefined,
       model: typeof response?.modelVersion === 'string' ? response.modelVersion : undefined,
+      ...(dataUrl ? { costUsd: geminiCallUsd(req.spec, response?.usageMetadata) } : {}),
       blocked: !dataUrl && (Boolean(blockReason) || isSafetyFinish(finish)),
       blockReason: String(blockReason || finish || '') || undefined
     };
@@ -1303,14 +1349,15 @@ export function createImageGenerator(keys: StudioKeys, deps: ImageClientDeps = {
     try {
       return await runOnRoute(picked, req, prepared);
     } catch (err) {
-      // Same model, other route: only for capacity/outage failures (a safety block, a bad
+      // Same model, other route: only for capacity/outage failures and a model this route does not serve (a safety block, a bad
       // key or our own deadline would fail — or bill — the same way there), and only when
       // the other route draws on the same payer.
       const error = err as StudioError & { spentUsd?: number; abandoned?: boolean };
       const fallbackable =
         err instanceof StudioError &&
         !error.abandoned &&
-        (error.code === 'RATE_LIMIT' || (error.code === 'PROVIDER_ERROR' && (error.retryable || isRoutePausedError(err))));
+        // A route that does not know the model (or may not use it) sent nothing: the same payer's other key may have it.
+        (error.code === 'RATE_LIMIT' || (error.code === 'PROVIDER_ERROR' && (error.retryable || isRoutePausedError(err) || !!modelUnavailableReason(err))));
       const alt = !req.singleRequest && fallbackable && !req.signal?.aborted ? fallback : null;
       if (!alt) throw err;
       logger.warn('comic_image_route_fallback', { from: picked.route, to: alt.route, model: req.spec.id, code: error.code });

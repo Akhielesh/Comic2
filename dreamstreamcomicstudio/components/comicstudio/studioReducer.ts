@@ -25,7 +25,7 @@ import { opActor } from '../../shared/comic/history/touched';
 import type { VersionRow } from '../../shared/comic/history/types';
 import { STEER_LIMITS, hasLiveWork, type AttachmentTarget, type OpsOrigin, type StudioEvent, type StudioFocus, type StudioLive } from '../../shared/comic/events';
 import { getRender, renderTargetKey, type AssetRef, type ComicDoc, type Msg, type RefOwner, type RenderTarget } from '../../shared/comic/doc';
-import type { ActivityItem, BoardTab, PendingAttachment, StudioPresence } from './types';
+import type { ActivityItem, BoardTab, PendingAttachment, PlanPreview, StudioPresence } from './types';
 // --- live agent: the visible message queue (agent-editor plan §3 A1) ---
 import { add as addNote, edit as editNote, move as moveNote, moveTo as moveNoteTo, remove as removeNote, requeue, type QueuedNote, type QueueEventHold } from './messageQueue';
 
@@ -85,7 +85,7 @@ export interface PendingUserMessage {
   attachmentTargets?: AttachmentTarget[];
   focus?: StudioFocus;
   /** The option card the message answers (OptionCardAnswer in useStudio), re-sent by "Try again". */
-  card?: { id: string; choiceIds?: string[]; custom?: string };
+  card?: { id: string; choiceIds?: string[]; custom?: string; reopened?: boolean };
   /** The words came from dictation (SendOptions.input), kept for "Try again". */
   input?: 'voice';
   /** A Simple start's first message (SendOptions.start), kept for "Try again". */
@@ -224,6 +224,8 @@ export interface DirectorBatch {
 
 /** VIS-2: how many landed takes a visit remembers for the Change card (the newest are the ones it shows). */
 const MAX_TAKES_LANDED = 24;
+/** Replies kept in `repliesLanded` (as far back as "undo that" looks: structure/undoLast.ts LOOK_BACK). */
+const MAX_REPLIES_LANDED = 40;
 
 /** Keep at most this many director batches queued (the hook drains them every render). */
 export const MAX_UNDO_INBOX = 50;
@@ -286,11 +288,21 @@ export interface StudioState {
    * The Change card speaks only for these: a take from an earlier visit is finished work. Optional; absent = none.
    */
   takesLanded?: string[];
+  /**
+   * The Director's replies with work on them that landed while this studio was open, oldest first (this browser's clock):
+   * `asked` when the message it answers landed, `at` when the reply did. "Undo that" reads which is newer, the reply or
+   * the last change in this tab. Optional; absent = none.
+   */
+  repliesLanded?: { id: string; asked: number; at: number }[];
+  /** When the newest message of the person's landed (this browser's clock). */
+  askedAt?: number;
   // --- live agent (plan §3 A1; optional so an older state shape stays valid; absent = empty) ---
   queue?: QueueState;
   // --- live agent: presence (plan §3 A2/A4; optional; absent = nobody is anywhere) ---
   /** Live activity lines that named where they work, oldest first (presenceOf reads the newest). */
   presence?: PresenceEntry[];
+  // --- the page plan as it is written (optional; absent = none is being written) ---
+  planPreview?: PlanPreview;
   // --- live work (fx-sleep; optional; absent = no reply streaming) ---
   /**
    * The stream each streaming reply takes its words from (msgId → streamId). Every open stream of a comic hears the
@@ -328,7 +340,7 @@ export type StudioReducerAction =
   | { type: 'load_start' }
   | { type: 'load_success'; doc: ComicDoc; urls?: Record<string, string>; now: number }
   /** The comic as this tab last saw it (live/studioSnapshot.ts), shown while the first read is on its way (RES-1). */
-  | { type: 'load_snapshot'; doc: ComicDoc }
+  | { type: 'load_snapshot'; doc: ComicDoc; urls?: Record<string, UrlEntry> }
   | { type: 'load_error'; message: string }
   | { type: 'refresh_start' }
   /**
@@ -389,6 +401,7 @@ export type StudioReducerAction =
       drafts?: Record<string, string>;
       activity?: ActivityItem[];
       presence?: PresenceEntry[];
+      planPreview?: PlanPreview | null;
       doc?: ComicDoc | null;
       urls?: Record<string, UrlEntry>;
       pendingMessage?: PendingUserMessage | null;
@@ -462,7 +475,7 @@ export const renderingCount = (doc: ComicDoc | null): number => {
 
 const TAB_BY_RENDER_KIND: Record<RenderTarget['kind'], BoardTab> = {
   page: 'pages',
-  cover: 'pages',
+  cover: 'cover',
   sheet: 'cast',
   place: 'cast',
   style_option: 'style'
@@ -491,8 +504,9 @@ const tabForOp = (op: DocOp): BoardTab | null => {
     case 'balloons':
     case 'balloon':
     case 'plan_status':
-    case 'cover':
       return 'pages';
+    case 'cover':
+      return 'cover';
     case 'render':
       return TAB_BY_RENDER_KIND[op.target.kind] || null;
     case 'brief':
@@ -507,6 +521,7 @@ const tabForOp = (op: DocOp): BoardTab | null => {
     case 'page_duplicate':
     case 'page_delete':
     case 'page_restore':
+    case 'pages_flow':
     case 'book':
       return 'pages';
     case 'render_use':
@@ -539,6 +554,20 @@ export const tabForOps = (ops: DocOp[]): BoardTab | null => {
     if (tab) return tab;
   }
   return null;
+};
+
+/** Something the Cover page shows: its words, its picture, or the comic's own title, which stands in for a missing one. */
+const showsOnCover = (op: DocOp): boolean => tabForOp(op) === 'cover' || (op.op === 'brief' && !!op.patch && 'title' in op.patch);
+
+/**
+ * Where to go to follow a batch of ops from the tab on screen (null: stay). The cover is on two pages, its own and a card
+ * in Pages, so a change to it leaves neither; and a batch that changed the pages too is followed to Pages, where both are.
+ */
+export const followTab = (ops: DocOp[], current: BoardTab): BoardTab | null => {
+  const latest = tabForOps(ops);
+  if (current === 'cover' && ops.some(showsOnCover)) return null;
+  const target = latest === 'cover' && (current === 'pages' || ops.some((op) => tabForOp(op) === 'pages')) ? 'pages' : latest;
+  return target === current ? null : target;
 };
 
 /**
@@ -700,8 +729,14 @@ const applyOpsEvent = (state: StudioState, event: Extract<StudioEvent, { type: '
   let pendingMessage = state.pendingMessage;
   let queue = state.queue;
   let replyLanded = false;
+  let askedAt = state.askedAt;
+  let repliesLanded = state.repliesLanded;
   for (const op of event.ops) {
     if (op.op === 'message') {
+      if (!knownIds.has(op.msg.id)) {
+        if (op.msg.role === 'user') askedAt = now;
+        else if (op.msg.receipt?.items?.length) repliesLanded = [...(repliesLanded ?? []), { id: op.msg.id, asked: askedAt ?? now, at: now }].slice(-MAX_REPLIES_LANDED);
+      }
       // The committed assistant text replaces the streamed draft once it has text.
       if (drafts[op.msg.id] !== undefined && landedText(op.msg)) {
         drafts = { ...drafts };
@@ -776,6 +811,8 @@ const applyOpsEvent = (state: StudioState, event: Extract<StudioEvent, { type: '
     ...(restored ? { historyRestoreRev: event.rev } : {}),
     ...(aiChange ? { aiChangeAt: now } : {}),
     ...(takesLanded !== state.takesLanded ? { takesLanded } : {}),
+    ...(repliesLanded !== state.repliesLanded ? { repliesLanded } : {}),
+    ...(askedAt !== state.askedAt ? { askedAt } : {}),
     lastOps: {
       rev: event.rev,
       ops: event.ops,
@@ -807,6 +844,40 @@ const joinDrafts = (state: StudioState, streamId: string, incoming: Record<strin
     draftFeeds[msgId] = streamId;
   }
   return drafts ? { ...state, drafts, draftFeeds: draftFeeds ?? state.draftFeeds } : state;
+};
+
+// ── The page plan as it is written ────────────────────────────────────────────
+
+const withPlanPreview = (state: StudioState, next: PlanPreview | undefined): StudioState => {
+  if (next === state.planPreview) return state;
+  const { planPreview: _gone, ...rest } = state;
+  return next ? { ...rest, planPreview: next } : rest;
+};
+
+/**
+ * The preview after one plan_progress event. Pages join by number, so a page the writer corrected replaces its own
+ * wireframe in place. The same event heard on two streams (this tab's own and an attach) changes nothing twice. A
+ * finished or failed plan leaves no preview: the plan itself arrives as ops.
+ */
+export const planPreviewAfter = (
+  prev: PlanPreview | undefined,
+  streamId: string,
+  event: Extract<StudioEvent, { type: 'plan_progress' }>,
+  now: number
+): PlanPreview | undefined => {
+  if (event.phase === 'done' || event.phase === 'failed') return prev && prev.id !== event.id ? prev : undefined;
+  const own = prev?.id === event.id ? prev : undefined;
+  const pages = event.pages?.length ? { ...own?.pages, ...Object.fromEntries(event.pages.map((p) => [p.n, p])) } : own?.pages ?? {};
+  return {
+    id: event.id,
+    phase: event.phase,
+    total: event.total,
+    done: Math.max(own?.done ?? 0, event.done),
+    outline: event.outline ?? own?.outline ?? [],
+    pages,
+    startedAt: own?.startedAt ?? now,
+    streamIds: own ? (own.streamIds.includes(streamId) ? own.streamIds : [...own.streamIds, streamId]) : [streamId]
+  };
 };
 
 const handleEvent = (state: StudioState, streamId: string, event: StudioEvent, now: number): StudioState => {
@@ -841,6 +912,8 @@ const handleEvent = (state: StudioState, streamId: string, event: StudioEvent, n
         : state;
     case 'urls':
       return { ...state, urls: mergeUrls(state.urls, event.urls, now) };
+    case 'plan_progress':
+      return withPlanPreview(state, planPreviewAfter(state.planPreview, streamId, event, now));
     case 'error': {
       const message = (event.message || '').trim() || 'Something went wrong in the studio.';
       const stream = state.streams[streamId];
@@ -959,6 +1032,8 @@ const endStream = (state: StudioState, action: Extract<StudioReducerAction, { ty
 
   // Presence ends with the stream that brought it (all of it once the studio is idle), like the activity lines.
   const presence = anyLeft ? presenceWithoutStream(state.presence, action.streamId) : state.presence?.length ? [] : state.presence;
+  const feeds = state.planPreview?.streamIds.filter((id) => id !== action.streamId && !!streams[id]);
+  const planPreview = !state.planPreview || !feeds?.length ? undefined : feeds.length === state.planPreview.streamIds.length ? state.planPreview : { ...state.planPreview, streamIds: feeds };
 
   return {
     ...state,
@@ -968,6 +1043,8 @@ const endStream = (state: StudioState, action: Extract<StudioReducerAction, { ty
     pendingMessage,
     ...(queue !== state.queue ? { queue } : {}),
     ...(presence !== state.presence ? { presence } : {}),
+    // A plan heard on no open stream any more says nothing: its next words come with the read that follows.
+    ...(planPreview !== state.planPreview ? { planPreview } : {}),
     drafts,
     activity,
     draftFeeds,
@@ -1043,6 +1120,7 @@ const adoptStreams = (state: StudioState, action: Extract<StudioReducerAction, {
     activity,
     urls: mergeUrlEntries(state.urls, action.urls),
     ...(presence !== state.presence ? { presence } : {}),
+    ...(!state.planPreview && action.planPreview ? { planPreview: action.planPreview } : {}),
     pendingMessage: state.pendingMessage ?? action.pendingMessage ?? null,
     ...(missed ? { error: missed.message, errorCode: missed.code ?? null } : {}),
     behindRev: base ? Math.max(state.behindRev, base.rev) : state.behindRev
@@ -1106,7 +1184,7 @@ export const studioReducer = (state: StudioState, action: StudioReducerAction): 
       // Shown at once while the first read revalidates it; that read (load_success) replaces it.
       // `refreshing` says the read that revalidates it is on its way (load_success or load_error ends it).
       if (!state.loading || state.base) return state;
-      return withView({ ...state, base: action.doc, loading: false, loadError: null, refreshing: true, behindRev: action.doc.rev });
+      return withView({ ...state, base: action.doc, loading: false, loadError: null, refreshing: true, behindRev: action.doc.rev, ...(action.urls ? { urls: { ...action.urls, ...state.urls } } : {}) });
     case 'refresh_success': {
       const current = state.base;
       // Never regress: a stream may have applied newer ops while the GET was in flight. A `since` read that found nothing
@@ -1192,7 +1270,7 @@ export const studioReducer = (state: StudioState, action: StudioReducerAction): 
       if (!action.paths.some((p) => state.urls[p])) return state;
       const urls = { ...state.urls };
       action.paths.forEach((p) => {
-        if (urls[p]) urls[p] = { ...urls[p], expiresAt: 0 };
+        if (urls[p]) urls[p] = { ...urls[p], expiresAt: 0, until: urls[p].until ?? urls[p].expiresAt };
       });
       return { ...state, urls };
     }

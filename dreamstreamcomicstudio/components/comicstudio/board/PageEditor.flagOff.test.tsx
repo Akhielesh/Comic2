@@ -28,10 +28,20 @@
 //
 // PUB-4 (deliberate, flag-independent, refreshed): the editor's page fields gain "Note for readers" under Layout (the
 // creator's note published with the Extras); its extra React id shifts the later generated ids. Nothing else changed.
+//
+// Art-first studio (deliberate, flag-independent, refreshed): the editor has four modes (Layout, Pictures, Words, Effects)
+// in one row, each with its own tools, zoom in the corner of the canvas and, on a phone, the modes above the toolbar.
+// The Pages tab leads with the pages, and a card has one button and a menu. Opened on Words here, where the lettering
+// tools these snapshots guard are. Pinned by PageEditor.test.tsx ("the editor's four modes") and PagesTab.test.tsx.
 // Pinned by board/PageEditor.test.tsx ("the note for readers under a page").
 //
 // fn-effects (deliberate, flag-independent, refreshed): a drawn page's Page actions offer "Effects · Free" (the Effects
 // drawer, for everyone). Pinned by board/PageEditor.effects.test.tsx and editor/assets/EffectsDrawer.test.tsx.
+//
+// A calmer book strip (deliberate, flag-independent, refreshed): a page in the strip says its number and state, with no
+// price and no version count, and its Add tile has no dashed box; a drawn page's card says "Drawn" only to a screen reader;
+// a script on a card counts words only where they are tight or too many. Pinned by timeline/BookTimeline.test.tsx,
+// PagesTab.test.tsx and PageScript.test.tsx.
 //
 // VIS-1 (deliberate, flag-independent, refreshed): the drawn page card's "Fix a panel" is "Change a panel" (a target on
 // every panel opens its Panel sheet), and each panel's Camera <details> in the editor is one "Camera, mood and people"
@@ -49,6 +59,9 @@
 // VIS-3 (deliberate, flag-independent, refreshed): "Mark up" is "Point & say" (a pin icon) in the mode row and on the
 // phone toolbar, and a drawn page's tools open with a Point & say section (how to pin, "Pin a spot"). Pinned by
 // layout/direct/PinComposer.test.tsx and board/PageEditor.test.tsx.
+//
+// Pictures that load (deliberate, flag-independent, refreshed): the saved versions of a page show through board/Picture.tsx
+// (the comic's colour until the file is decoded, then the picture). Pinned by board/Picture.test.tsx.
 
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -111,13 +124,13 @@ const editorHtml = (ff: ReturnType<typeof formFactorFor>, mode: StudioMode, sele
   });
   render(
     <FormFactorProvider value={ff}>
-      <PageEditor studio={studio} doc={doc} pageId="pg_1" />
+      <PageEditor studio={studio} doc={doc} pageId="pg_1" initialArea="words" />
     </FormFactorProvider>
   );
   return asBase(document.body.innerHTML);
 };
 
-describe('flag off: the page editor is exactly today', () => {
+describe('flag off: the page editor has no Pro workspace part', () => {
   it('desktop, Easy, nothing selected', () => {
     expect(editorHtml(DESKTOP, 'easy')).toMatchSnapshot();
   });
@@ -135,7 +148,7 @@ describe('flag off: the page editor is exactly today', () => {
   });
 });
 
-describe('flag off: the Pages tab and the toolbars are exactly today', () => {
+describe('flag off: the Pages tab and the toolbars have no Pro workspace part', () => {
   it('the Pages tab (no "Edit lettering" entry)', () => {
     const doc = makeSampleDoc();
     const studio = makeStudio(doc, { caps: FLAG_OFF });
@@ -170,8 +183,8 @@ describe('flag off: the Pages tab and the toolbars are exactly today', () => {
     const { container } = render(
       <EditorToolbar
         orientation="horizontal"
-        mode="move"
-        onModeChange={() => undefined}
+        area="words"
+        onArea={() => undefined}
         canUndo
         canRedo
         onUndo={() => undefined}

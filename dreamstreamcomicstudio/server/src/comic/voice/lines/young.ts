@@ -32,6 +32,7 @@ export const YOUNG_LINES: LinePool = {
 
   plan_ready: ['Your plan is ready: {pages}{cast}.', 'Look, a plan! {pages}{cast}.'],
   plan_next: ['Read it and change what you like. Then we draw!', 'Have a look. Fix anything, then we can draw.'],
+  plan_next_price: ['Drawing it uses {price}: {what}. Tap Approve, or tell me what to change.', 'To draw it: {what}, {price}. Tap Approve to start, or change it first.'],
   plan_next_draft: ['I picked the look and who is in it. Check the drawing price to start.', 'The look and the friends are picked. Look at the drawing price to start.'],
   plan_next_step: ['Read it here. Your plan keeps going to the next step.', 'Here it is! Your plan goes on to the next step now.'],
   style_locked: ['Locked in “{name}”! All your pages use it now.', 'Yes, “{name}” it is. Every page follows it now.'],

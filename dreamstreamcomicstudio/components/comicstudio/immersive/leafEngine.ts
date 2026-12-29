@@ -1,6 +1,6 @@
 // The "Leaf" turn engine: one rAF loop that animates a planned turn by writing styles straight to the
 // page elements (reader.md §3.3: no React render per frame). It knows five motions:
-//   flip    the new page swings in from the spine: index.css's page-flip classes on the incoming pages
+//   flip    the new page swings in from the spine: pageFlip.css's classes on the incoming pages
 //           (reader/pageFlip.ts), no rAF at all; a spread swings as a pair around its spine
 //   paper   the fold (clip-path + reflection matrix), cast shadow, curl highlight, flap shadow;
 //           riffles run several staggered paper leaves
@@ -633,7 +633,7 @@ export const durationFor = (
   chained: boolean,
   tokens: Pick<ReaderMotionTokens, 'turn' | 'turnSpread' | 'turnBoard' | 'turnSlide' | 'turnFade' | 'chain'> = READER_TOKEN_DEFAULTS
 ): number => {
-  // The flip's length is the CSS animation's (index.css, FLIP_MS); a chained flip swings at the same pace.
+  // The flip's length is the CSS animation's (pageFlip.css, FLIP_MS); a chained flip swings at the same pace.
   if (kind === 'flip') return FLIP_MS;
   const base = kind === 'board' ? tokens.turnBoard : kind === 'slide' ? tokens.turnSlide : kind === 'fade' ? tokens.turnFade : spread ? tokens.turnSpread : tokens.turn;
   return chained ? Math.round(base * tokens.chain) : base;

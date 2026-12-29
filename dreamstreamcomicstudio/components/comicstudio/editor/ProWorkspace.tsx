@@ -310,6 +310,8 @@ export interface ProDockedWorkspaceProps {
   disabled: Partial<Record<ProTool, string>>;
   parts: MountedParts;
   panelProps: ProPanelProps;
+  /** Nothing is picked and the editor's mode has tools of its own (Layout, Effects): they take Properties' place. */
+  lead?: React.ReactNode;
   /** Properties without the inspector part: the whole-comic lettering style; under it, always, the script. */
   letteringStyle: React.ReactNode;
   script: React.ReactNode;
@@ -343,6 +345,7 @@ export const ProDockedWorkspace: React.FC<ProDockedWorkspaceProps> = ({
   disabled,
   parts,
   panelProps,
+  lead,
   letteringStyle,
   script,
   ai,
@@ -360,8 +363,12 @@ export const ProDockedWorkspace: React.FC<ProDockedWorkspaceProps> = ({
   const leftRailOn = layout.leftRailW > 0 && !!(LayersPart || AssetsPart);
   const properties = (
     <div className="flex min-w-0 flex-col gap-4">
-      {InspectorPart ? <PartSlot Panel={InspectorPart} props={panelProps} /> : letteringStyle}
-      {script}
+      {lead ?? (
+        <>
+          {InspectorPart ? <PartSlot Panel={InspectorPart} props={panelProps} /> : letteringStyle}
+          {script}
+        </>
+      )}
     </div>
   );
   const tabs: DockTab[] = [

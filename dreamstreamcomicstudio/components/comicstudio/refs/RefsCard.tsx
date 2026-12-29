@@ -12,6 +12,7 @@ import { studioByok } from '../board/boardModel';
 import type { CardProps } from '../extensions';
 import { CardShell, GhostButton, PrimaryButton, plural } from '../conversation/ui';
 import { SafetyVeil } from '../safety/SafetyVeil';
+import { Picture } from '../board/Picture';
 import { RefsDrawer } from './RefsDrawer';
 import { ownerLabel, sheetHint } from './refsModel';
 import { useCostFormat } from '../conversation/cost';
@@ -50,11 +51,10 @@ export const RefsCard: React.FC<CardProps<RefsCardType>> = ({ card, studio }) =>
         <ul className="flex min-w-0 flex-wrap gap-2" aria-label={title}>
           {here.slice(0, 8).map((r) => {
             const i = list.indexOf(r);
-            const src = studio.urlFor(r, { width: 160 });
             return (
               <li key={r.path} className="relative h-16 w-16 overflow-hidden rounded-xl border border-[var(--ds-hairline)] bg-[var(--ds-well)]">
                 <SafetyVeil asset={r} rating={rating}>
-                  {src ? <img src={src} alt={`Photo ${i + 1}${i === 0 ? ' (main)' : ''}`} className="h-full w-full object-cover" loading="lazy" decoding="async" /> : <span className="block h-full w-full" />}
+                  <Picture asset={r} urlFor={studio.urlFor} alt={`Photo ${i + 1}${i === 0 ? ' (main)' : ''}`} fit="cover" canRetry={false} />
                 </SafetyVeil>
                 {i === 0 && <span className="absolute left-0.5 top-0.5 rounded-full bg-black/55 px-1 text-[9px] font-semibold leading-4 text-white">★</span>}
               </li>

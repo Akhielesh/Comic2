@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_CAPS, resolveStudioCaps } from '../../../shared/comic/capabilities';
 import type { Card, ComicDoc } from '../../../shared/comic/doc';
-import { PLATFORM_MARKUP, getImageModel, imagePriceUsd } from '../../../shared/comic/models';
+import { PLATFORM_MARKUP, getImageModel, imageJobUsd } from '../../../shared/comic/models';
 import { drawnTargets, redrawQuote } from '../../../shared/comic/modelLock';
 import { makeSampleDoc } from '../conversation/testing/fixtures';
 import type { PriceBook } from '../../../shared/comic/modelLock';
@@ -16,6 +16,7 @@ import { blockedWhat, friendlyReason, isRateLimited, notDrawnSentence, outageSen
 const paid = resolveStudioCaps({ planId: 'pro', byok: false, isAdmin: false });
 const byokCaps = resolveStudioCaps({ byok: true, isAdmin: false });
 const PRO = getImageModel('nano-banana-pro')!;
+const NB3 = getImageModel('nano-banana-3')!;
 const FLARE = getImageModel('gpt-image-2.6-flare')!;
 const SUNBURST = getImageModel('gpt-image-2.6-sunburst')!;
 
@@ -30,17 +31,17 @@ describe('registrySwitchOptions', () => {
   it('prioritizes the same-family model and keeps a priced GPT alternative for supported pages', () => {
     const doc = drawnDoc();
     const options = registrySwitchOptions({ doc, blockedModelId: 'nano-banana-2.1', caps: paid });
-    expect(options.map((o) => o.modelId)).toEqual([PRO.id, FLARE.id]);
+    expect(options.map((o) => o.modelId)).toEqual([NB3.id, FLARE.id]);
     const [sw, flare] = options;
-    expect(sw.modelId).toBe(PRO.id);
+    expect(sw.modelId).toBe(NB3.id); // the least dear of the family, and one from another maker
     expect(sw.consistency).toBe('same_family');
-    expect(sw.usdPerImage).toBeCloseTo(imagePriceUsd(PRO, '2K') * PLATFORM_MARKUP, 4);
+    expect(sw.usdPerImage).toBeCloseTo(imageJobUsd(NB3, '2K', 'page') * PLATFORM_MARKUP, 4);
     const t = drawnTargets(doc);
     expect(sw.redrawCount).toBe(t.pages.length + 1);
     expect(sw.redrawCount).toBe(4); // 3 drawn pages + cover
-    expect(sw.redrawUsd).toBeCloseTo(redrawQuote(doc, PRO.id, 'pages_cover', registryPriceBook(), false).usd!, 4);
+    expect(sw.redrawUsd).toBeCloseTo(redrawQuote(doc, NB3.id, 'pages_cover', registryPriceBook(), false).usd!, 4);
     expect(flare).toMatchObject({ consistency: 'different', redrawCount: 4 });
-    expect(flare.usdPerImage).toBeCloseTo(imagePriceUsd(FLARE, '1K') * PLATFORM_MARKUP, 4);
+    expect(flare.usdPerImage).toBeCloseTo(imageJobUsd(FLARE, '1K', 'page') * PLATFORM_MARKUP, 4);
     expect(flare.redrawUsd).toBeCloseTo(redrawQuote(doc, FLARE.id, 'pages_cover', registryPriceBook(), false).usd!, 4);
   });
 
@@ -49,17 +50,21 @@ describe('registrySwitchOptions', () => {
     const list = registryPriceBook();
     const noCoverPrice: PriceBook = { ...list, unit: (id, res, kind, refs) => (kind === 'cover' ? { usd: null, basis: 'not published' } : list.unit(id, res, kind, refs)) };
     expect(registrySwitchOptions({ doc, blockedModelId: 'nano-banana-2.1', caps: paid, prices: noCoverPrice })).toEqual([]);
-    expect(registrySwitchOptions({ doc, blockedModelId: 'nano-banana-2.1', caps: paid, prices: list }).map((o) => o.modelId)).toEqual([PRO.id, FLARE.id]);
+    expect(registrySwitchOptions({ doc, blockedModelId: 'nano-banana-2.1', caps: paid, prices: list }).map((o) => o.modelId)).toEqual([NB3.id, FLARE.id]);
   });
 
-  it('BYOK prices carry no markup; the free plan gets no switch; a down candidate is never offered', () => {
+  it('BYOK prices carry no markup; the free plan is offered only an everyday model; a down candidate is never offered', () => {
     const doc = drawnDoc();
-    expect(registrySwitchOptions({ doc, blockedModelId: 'nano-banana-2.1', caps: byokCaps })[0].usdPerImage).toBeCloseTo(imagePriceUsd(PRO, '2K'), 4);
-    expect(registrySwitchOptions({ doc, blockedModelId: 'nano-banana-2.1', caps: DEFAULT_CAPS })).toEqual([]);
-    const down = { [PRO.id]: { modelId: PRO.id, state: 'down' as const, routes: [], checkedAt: 1 } };
+    expect(registrySwitchOptions({ doc, blockedModelId: 'nano-banana-2.1', caps: byokCaps })[0].usdPerImage).toBeCloseTo(imageJobUsd(NB3, '2K', 'page'), 4);
+    expect(registrySwitchOptions({ doc, blockedModelId: 'nano-banana-2.1', caps: DEFAULT_CAPS }).map((o) => o.modelId)).toEqual([NB3.id]);
+    const downOf = (id: string) => ({ modelId: id, state: 'down' as const, routes: [], checkedAt: 1 });
+    expect(registrySwitchOptions({ doc, blockedModelId: 'nano-banana-2.1', caps: paid, health: { [NB3.id]: downOf(NB3.id) } }).map((o) => o.modelId)).toEqual([PRO.id, FLARE.id]);
+    const down = { [NB3.id]: downOf(NB3.id), [PRO.id]: downOf(PRO.id) };
     expect(registrySwitchOptions({ doc, blockedModelId: 'nano-banana-2.1', caps: paid, health: down }).map((o) => o.modelId)).toEqual([FLARE.id, SUNBURST.id]);
+    // OpenRouter lists 4:5 for GPT Image 2.6 since December 2026, so a 4:5 comic keeps them; with those down too, nothing.
     doc.format.pageAspect = '4:5';
-    expect(registrySwitchOptions({ doc, blockedModelId: 'nano-banana-2.1', caps: paid, health: down })).toEqual([]);
+    expect(registrySwitchOptions({ doc, blockedModelId: 'nano-banana-2.1', caps: paid, health: down }).map((o) => o.modelId)).toEqual([FLARE.id, SUNBURST.id]);
+    expect(registrySwitchOptions({ doc, blockedModelId: 'nano-banana-2.1', caps: paid, health: { ...down, [FLARE.id]: downOf(FLARE.id), [SUNBURST.id]: downOf(SUNBURST.id) } })).toEqual([]);
   });
 });
 
@@ -95,7 +100,7 @@ describe('bannerOptions', () => {
 
   it('with no card it falls back to registry switches', () => {
     const { options } = bannerOptions({ doc: drawnDoc(), modelId: 'nano-banana-2.1', caps: paid });
-    expect(options).toMatchObject([{ kind: 'switch_model', modelId: PRO.id }, { kind: 'switch_model', modelId: FLARE.id }]);
+    expect(options).toMatchObject([{ kind: 'switch_model', modelId: NB3.id }, { kind: 'switch_model', modelId: FLARE.id }]);
   });
 });
 

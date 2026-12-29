@@ -44,6 +44,69 @@ Web asked for C1–C12 on Apple PR #337. The experience plan reached the product
 
 ## Log
 
+### 2026-12-29 · Web · Closed questions, new card types, and a chat picture list
+
+- **Nothing here needs an app change to keep working.** The published snapshot and `listing.activity` keep their names and
+  version 1 meaning. Everything below is an added field, an added card type, or a corrected value.
+- **`listing.activity.attention` turns null sooner.** A question closes when the person answers it, taps Not now or carries
+  on, and it is never `"question"` on a published or fully drawn comic. `stage.next` is then the comic's own step, such
+  as read. A comic nobody has opened since keeps its old saved value until it is opened or saved, so reading `"question"`
+  on a published comic as nothing waiting is right.
+- **A free action for Not now:** `{ "type": "close_question", "cardId": "..." }`. Messages may carry `closedAsks`, keyed by
+  card id, with `how` and `at`; a card reference may carry `reopened: true`.
+- **New comic card types:** `structure_change`, `variations`, `ideas` and `layout`. A plan message can carry two cards, the
+  breakdown and the gate. **Question for iOS:** please confirm the app ignores a card type it does not know.
+- **Page shapes.** Pages come from more layout families. `panels[].frame.box` stays the bounding box; slants, round panels
+  and insets sit in separate fields.
+- **Chat.** A picture answer can carry an `images` list of up to 12 and an `image_results` card. A `live_board` card can
+  arrive with no tiles and an `update`.
+- **Boards in chat are for an app that keeps them.** The server makes a `live_board` card, and tells the person a board was
+  saved, only when the request says `clientContext.savesBoards: true`. Leave it out and an answer never mentions one. Send
+  it once the app saves a `live_board` card to Dashboards when it arrives.
+- **A refused `render_pages` closes its stream with `refused { message, code }`,** the optional field the other one-tap
+  actions already used. `message` is written for the person.
+- **When the number of pages changes while a plan waits,** its gate is replaced by one with the right price. An Approve on
+  the old card answers 409: show the newest gate.
+- **Drawing more looks adds to the list.** Looks that have a picture are kept, so `style.options` can hold more than three.
+- **Boards.** Money and holdings rows are not synced; a tile for them may carry `hasRows` to say they are on another
+  device.
+- **Reading a shared address:** `GET /api/system/image-url` is unchanged. The web now signs many pictures at once with
+  `POST /api/system/image-urls`, which the app may use too.
+
+### 2026-12-28 · web · Chat: a second version of the reply stream, only for clients that ask for it
+
+- **Nothing changes for the app.** `POST /api/chat/stream` without a new header sends the same events in the same
+  order as before: `meta`, then `delta`, `reasoning`, `reset` and `agent_step`, then `final` or `error`. A test pins it,
+  and the same test passes against the server from before this change.
+- **To opt in, send `X-Chat-Stream: 2`.** The stream then also says what the turn is doing (`status`), what each model
+  that was asked came to (`attempt`), sends a card as soon as its tool is done (`artifact`), and says the words are all
+  there before billing is written (`answer_done`). `error` gains a code and the step that helps, and `final` a receipt.
+  The shapes are in `shared/chatStream.ts`; the order and the rules are in
+  [streaming-and-billing.md](../chat/streaming-and-billing.md#version-2-of-the-stream).
+- **Two things to handle if you opt in.** A refusal found after the stream opened (a spending limit, no key) arrives as
+  a `refused` event with the status and body the JSON answer has, on a 200 response. And ignore an event name you do
+  not know: more may be added.
+- **Both versions:** a model that does not start in time, or is overloaded, is followed by the next model the turn may
+  use before any words are shown. An answer that stopped early comes with a line in `final.notices` (tool
+  `answer_end`), and cards whose write-up failed arrive in a `final` with an empty `text`: show the cards.
+- **Optional.** `onlyThisModel: true` in the request body keeps the chosen model and never switches.
+  `GET /api/chat/models/health` (signed in) says which models have been answering; read it when the person opens a model
+  list, never on a timer.
+
+### 2026-12-28 · Web · New comic is one screen; the Studio paths are unchanged
+
+- **What changed on the page.** New comic no longer has a Simple start and a Full form, so there is no switch and nothing
+  waits for the caps. Everyone gets one screen: "What’s your story?", one box, four picture chips (Format, Length, Feel,
+  Look), **Make my comic**, and **Other ways** (blank pages, from my drawings, the classic editor, a single image).
+- **The contract holds.** `/?view=dashboard` with `look=`, `design=`, `preset=`, `starter=` or `#idea=` opens the same
+  screen, filled, and makes and sends nothing ([README § 3.5](README.md#35-studio-paths-web-built-in-ios-2)). A look,
+  preset or page design now shows as a chip instead of lines of text in the box. The photo picker and camera go through
+  the bridge as before, up to six drawings.
+- **For the app's own words.** "Draft it for me" and "Work step by step" are gone from New comic. Where a native screen or
+  the experience plan names them, or says "Simple or the full start, as the caps decide", read **Make my comic**.
+- **Check on a phone.** Open a look's path signed in: the Look chip names the book and shows its picture, the box holds only
+  the person's words, and the studio opens with one first message after one tap.
+
 ### 2026-12-28 · iOS · Library, reader, Read to me, the Studio session and the account (M1 wave 3)
 
 - **Library and Search.** Shelves from a catalog kept on the device, a page for each comic, Continue reading, and

@@ -45,9 +45,11 @@ vi.mock('./account/StudiosAccess', () => ({ StudiosAccess: () => null }));
 vi.mock('./RedeemInvite', () => ({ RedeemInvite: () => null }));
 
 const { AccountSettings } = await import('./AccountSettings');
+const { forgetAdminAccess } = await import('../services/adminAccess');
 
 
 beforeEach(() => {
+  forgetAdminAccess();
   h.comicsHost = false;
   h.admin = false;
   window.history.replaceState({}, '', '/');

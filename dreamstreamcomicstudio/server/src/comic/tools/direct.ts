@@ -325,8 +325,9 @@ const directTurn = (doc: ComicDoc, turn: DirectorTurn): boolean =>
 export const directToolGroup: ToolGroup = {
   id: 'direct',
   priority: 43,
-  when: (ctx, turn) => directTurn(ctx.session.doc, turn),
-  tools: (ctx, turn) => [directPanelTool(ctx, turn), redrawChangesTool(ctx, turn)],
+  // direct_panel follows the book (a panel to direct); redraw_changes waits for a turn about directing or redrawing.
+  when: (ctx) => !ctx.session.doc.handmade && hasPanels(ctx.session.doc),
+  tools: (ctx, turn) => [directPanelTool(ctx, turn), ...(directTurn(ctx.session.doc, turn) || turn.loadedGroups?.includes('direct') ? [redrawChangesTool(ctx, turn)] : [])],
   promptRules: () => DIRECT_RULE,
   summaryLines: (doc) => directSummaryLines(doc),
   activity: {

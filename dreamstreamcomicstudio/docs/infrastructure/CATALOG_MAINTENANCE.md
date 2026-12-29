@@ -40,5 +40,25 @@ and timestamps, and independently query `model_catalog_cache` by source for `max
 A green deployment alone does not prove scheduled freshness. No endpoint publishes keys,
 provider response bodies, user data, or an arbitrary execution interface.
 
+## Image models
+
+Admin, Model Lab opens with **New and retiring image models**: what OpenRouter lists that the
+registry has no entry for (marked New for 60 days after OpenRouter listed it), which of ours has a
+shutdown date, is deprecated or is no longer listed, and what is left to check. It is read when an
+admin opens the page, from the list the studio already keeps for six hours. No timer reads it, and
+nothing on it turns a model or a price on.
+
+OpenRouter's list carries no shutdown dates and Google's and OpenAI's are only on their pages, so a
+person reads those now and then:
+
+1. [Google's deprecations](https://ai.google.dev/gemini-api/docs/deprecations) and
+   [OpenAI's](https://developers.openai.com/api/docs/deprecations). Put a new date in
+   `shared/imageModelLifecycle.ts` with the replacement, and set `RETIREMENTS_CHECKED_ON`.
+2. To add a model, read its own page for sizes, shapes, reference limits, price and terms. Add one
+   entry to `shared/comic/models.ts` with `factsAsOf` and `releasedOn`; keep `pickable: false` until
+   one test page has been drawn. A grade without a public board says "our judgement".
+3. An everyday model (one every plan may use) also joins `EVERYDAY_IMAGE_MODELS`, and only if it
+   costs no more than the one before it.
+
 References: [GitHub OIDC trust claims](https://docs.github.com/en/actions/reference/security/oidc),
 [GitHub signing metadata](https://token.actions.githubusercontent.com/.well-known/openid-configuration).

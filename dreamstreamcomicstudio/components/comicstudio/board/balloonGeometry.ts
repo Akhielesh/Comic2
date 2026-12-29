@@ -16,6 +16,7 @@
 
 import type { AspectRatio, Balloon, ComicDoc, Line, LineKind, Page } from '../../../shared/comic/doc';
 import { panelBoxesFor } from './pageLayout';
+import { letterBoxesOn } from '../../../shared/comic/composition/letterBox';
 import { KIND_FONT_SCALE as SHARED_KIND_FONT_SCALE, LETTER_METRICS, DEFAULT_LETTERING, DEFAULT_SAFE_MARGIN } from '../../../shared/comic/lettering/style';
 import { burstPath, captionPath, cloudPath, speechBodyPath, tailPath, thoughtBubbles, type Circle, type Pt, type TextInset } from '../../../shared/comic/lettering/shapes';
 import { placeBalloonsDetailed } from '../../../shared/comic/lettering/place';
@@ -324,7 +325,7 @@ export const resolveBalloons = (doc: Pick<ComicDoc, 'format'>, page: Page): Reso
     const qc = page.render?.qc;
     const result = placeBalloonsDetailed({
       page,
-      boxes: panelBoxesFor(doc, page),
+      boxes: letterBoxesOn(page, panelBoxesFor(doc, page)),
       aspect,
       rtl: doc.format.readingDirection === 'rtl',
       // Real plan metrics when we have the whole doc (styles, fonts); estimates otherwise.

@@ -284,24 +284,24 @@ describe('drawing tiles (styles M4)', () => {
     vi.setSystemTime(T0);
   });
 
-  it('shows the elapsed time, "usually ~20s" and the model while rendering, then "taking longer than usual"', () => {
+  it('shows the elapsed time, "usually ~25s" and the model while rendering, then "taking longer than usual"', () => {
     const doc = pageDoc('rendering');
     render(tiles(doc, 1));
     const spec = jobModel(doc, 'page');
     const tile = screen.getByText('Page 1').closest('div')!;
-    expect(spec.latencySec).toBe(20); // the default model's usual time, from the registry
+    expect(spec.latencySec).toBe(25); // the default model's usual time, from the registry
     expect(within(tile).getByText('Drawing…')).toBeInTheDocument();
-    expect(tile.querySelector('[data-tile-progress]')).toHaveTextContent(`0s · usually ~20s${spec.nickname}`);
+    expect(tile.querySelector('[data-tile-progress]')).toHaveTextContent(`0s · usually ~25s${spec.nickname}`);
     expect(tile.querySelector('[data-progress-bar]')).not.toBeNull();
     act(() => void vi.advanceTimersByTime(12 * TILE_CLOCK_MS));
-    expect(tile.querySelector('[data-tile-progress]')).toHaveTextContent('12s · usually ~20s');
+    expect(tile.querySelector('[data-tile-progress]')).toHaveTextContent('12s · usually ~25s');
     expect(within(tile).getByText(spec.nickname)).toBeInTheDocument();
     act(() => void vi.advanceTimersByTime(13 * TILE_CLOCK_MS));
-    // 25 s is a normal render (the board still reads "(usually ~20s)" here): no alarm yet, the bar keeps going.
-    expect(tile.querySelector('[data-tile-progress]')).toHaveTextContent('25s · usually ~20s');
+    // 25 s is a normal render (the board still reads "(usually ~25s)" here): no alarm yet, the bar keeps going.
+    expect(tile.querySelector('[data-tile-progress]')).toHaveTextContent('25s · usually ~25s');
     expect(tile.querySelector('[data-progress-bar]')).not.toBeNull();
-    act(() => void vi.advanceTimersByTime(26 * TILE_CLOCK_MS));
-    expect(tile.querySelector('[data-tile-progress]')).toHaveTextContent('51s · taking longer than usual');
+    act(() => void vi.advanceTimersByTime(38 * TILE_CLOCK_MS));
+    expect(tile.querySelector('[data-tile-progress]')).toHaveTextContent('1m 03s · taking longer than usual');
     expect(tile.querySelector('[data-progress-bar]')).toBeNull();
   });
 
@@ -312,15 +312,15 @@ describe('drawing tiles (styles M4)', () => {
     const { rerender } = render(tiles(doc, 3));
     expect(intervalSpy).toHaveBeenCalledTimes(1); // three drawing tiles, one interval
     act(() => void vi.advanceTimersByTime(5 * TILE_CLOCK_MS));
-    expect(screen.getAllByText(/^5s · usually ~20s$/)).toHaveLength(3);
+    expect(screen.getAllByText(/^5s · usually ~25s$/)).toHaveLength(3);
 
     // A background tab keeps what it showed (no re-render work while nobody looks).
     const vis = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
     act(() => void vi.advanceTimersByTime(4 * TILE_CLOCK_MS));
-    expect(screen.getAllByText(/^5s · usually ~20s$/)).toHaveLength(3);
+    expect(screen.getAllByText(/^5s · usually ~25s$/)).toHaveLength(3);
     vis.mockRestore();
     act(() => void vi.advanceTimersByTime(TILE_CLOCK_MS));
-    expect(screen.getAllByText(/^10s · usually ~20s$/)).toHaveLength(3);
+    expect(screen.getAllByText(/^10s · usually ~25s$/)).toHaveLength(3);
     expect(fetchSpy).not.toHaveBeenCalled();
 
     // Everything drew: the clock is gone (nothing left scheduled).
@@ -333,7 +333,7 @@ describe('drawing tiles (styles M4)', () => {
   it('a render far past its usual time stops the clock and says so in its pill, with no lines under the tile', () => {
     const doc = pageDoc('rendering');
     const { container } = render(tiles(doc, 1));
-    act(() => void vi.advanceTimersByTime(201 * TILE_CLOCK_MS));
+    act(() => void vi.advanceTimersByTime(251 * TILE_CLOCK_MS));
     expect(screen.getByText('Still drawing')).toBeInTheDocument();
     expect(screen.queryByText('much longer than usual')).toBeNull();
     expect(container.querySelector('[data-tile-progress]')).toBeNull();
@@ -366,7 +366,7 @@ describe('drawing tiles (styles M4)', () => {
     const doc = makeSampleDoc(); // opt_b is rendering since its updatedAt
     const options = doc.style.options.map((o) => (o.id === 'opt_b' ? { ...o, render: { ...o.render, updatedAt: T0 - 7_000 } } : o));
     render(<CardRenderer card={{ type: 'style_choice', id: 'sc' }} studio={makeFakeStudio({ doc: { ...doc, style: { ...doc.style, options } }, urlFor: signer() })} />);
-    expect(screen.getByText('7s · usually ~20s')).toBeInTheDocument();
+    expect(screen.getByText('7s · usually ~25s')).toBeInTheDocument();
     expect(screen.getByText(jobModel(doc, 'style_option').nickname)).toBeInTheDocument();
   });
 
@@ -374,7 +374,7 @@ describe('drawing tiles (styles M4)', () => {
     showUsagePrices();
     const doc = pageDoc('rendering', 2);
     const { container } = render(tiles(doc, 2));
-    expect(screen.getAllByText(/usually ~20s/)).toHaveLength(2);
+    expect(screen.getAllByText(/usually ~25s/)).toHaveLength(2);
     expect(container.textContent).not.toMatch(/[$¢]/);
   });
 
@@ -396,7 +396,7 @@ describe('drawing tiles (styles M4)', () => {
     ]) {
       const meta = describeTarget(doc, target)!;
       expect(meta.model).toBeTruthy();
-      expect(meta.typicalSec).toBe(20);
+      expect(meta.typicalSec).toBe(25);
     }
     expect(createEmptyDoc('p', 't', T0).pages).toEqual([]);
   });
@@ -480,7 +480,7 @@ describe('a stuck drawing tile (far past its usual time)', () => {
       const card = { type: 'renders' as const, id: 'r1', label: 'Drawing pages', targets: [{ kind: 'page' as const, id: doc.pages[0].id }] };
       const { container, rerender } = render(<CardRenderer card={card} studio={makeFakeStudio({ doc, urlFor: signer() })} />);
       expect(container.querySelector('.ds-live-dot')).not.toBeNull();
-      act(() => void vi.advanceTimersByTime(201 * TILE_CLOCK_MS));
+      act(() => void vi.advanceTimersByTime(251 * TILE_CLOCK_MS));
       // The card reads the clock on its next render (the stuck run stops it).
       rerender(<CardRenderer card={card} studio={makeFakeStudio({ doc, urlFor: signer() })} />);
       expect(container.querySelector('.ds-live-dot')).toBeNull();

@@ -1,16 +1,15 @@
 // The words a Studio path puts in New comic (services/studioPaths.ts): loaded only when a path names New comic, so the
 // story starters and the style presets stay out of the first load.
 
-import { STORY_STARTERS } from '../components/comicstudio/ComicCreationWorkspace';
-import { STORY_SEEDS } from '../components/comicstudio/start/StorySeeds';
+import { STARTER_WORDS } from '../components/comicstudio/start/StorySeeds';
 import { withLookBrief } from '../components/comicstudio/library/originalLooks';
 import { STYLE_PRESETS } from '../shared/comic/stylePresets';
 import { HANDMADE_PRESET_ID } from '../shared/comic/handmadePreset';
 import type { NewComicSeed } from './studioPaths';
 
-/** A starter's words: the Full form's story starters and Simple start's picture seeds alike. */
+/** A starter's words, by any id a link may name. */
 export const starterWords = (id: string | undefined): string | undefined =>
-  !id ? undefined : STORY_STARTERS.find((s) => s.story === id)?.prompt ?? STORY_SEEDS.find((s) => s.id === id)?.text;
+  id && Object.prototype.hasOwnProperty.call(STARTER_WORDS, id) ? STARTER_WORDS[id] : undefined;
 
 /** A style preset's art direction, as New comic's look lines carry it ("Art direction: <name>. <what to draw>"). */
 export const presetBrief = (id: string | undefined): string | undefined => {

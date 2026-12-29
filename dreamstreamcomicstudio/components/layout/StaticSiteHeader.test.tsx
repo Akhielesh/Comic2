@@ -113,6 +113,31 @@ describe('a product menu by pointer, touch and focus', () => {
     expect(comicTrigger()).toHaveAttribute('aria-expanded', 'true');
   });
 
+  it('a click after the hover keeps the menu open, a second click closes it, and moving away leaves a pinned one open', () => {
+    render(<StaticSiteHeader {...props()} />);
+    const mouse = { pointerType: 'mouse' };
+    fireEvent.pointerEnter(comicRoot(), mouse);
+    fireEvent.click(comicTrigger());
+    expect(comicTrigger()).toHaveAttribute('aria-expanded', 'true');
+    fireEvent.pointerLeave(comicRoot(), mouse);
+    expect(comicTrigger()).toHaveAttribute('aria-expanded', 'true');
+    fireEvent.pointerEnter(comicRoot(), mouse);
+    fireEvent.click(comicTrigger());
+    expect(comicTrigger()).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  it('a pinned menu closes on a press elsewhere, and when another product is hovered', () => {
+    render(<StaticSiteHeader {...props()} />);
+    fireEvent.click(comicTrigger());
+    fireEvent.pointerDown(document.body);
+    expect(comicTrigger()).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(comicTrigger());
+    const models = screen.getByRole('button', { name: 'Models' });
+    fireEvent.pointerEnter(models.parentElement!, { pointerType: 'mouse' });
+    expect(models).toHaveAttribute('aria-expanded', 'true');
+    expect(comicTrigger()).toHaveAttribute('aria-expanded', 'false');
+  });
+
   it('a real mouse opens it on hover and closes it on leaving', () => {
     render(<StaticSiteHeader {...props()} />);
     fireEvent.pointerEnter(comicRoot(), { pointerType: 'mouse' });

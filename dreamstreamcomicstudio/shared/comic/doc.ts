@@ -26,6 +26,7 @@ import { BASE_LETTERING_PRESET_IDS, DEFAULT_LETTERING, sanitizeLetteringStyle, s
 import { normalizeI18n } from './i18n.js';
 import { isPublicationMirror } from './publication.js';
 import { hashString, stableStringify } from './hash.js';
+import { STORY_SHAPE_IDS, type StoryShapeId } from './storyShape.js';
 import { pageContextHash } from './continuity.js';
 import { drawnLookOf } from './style/drawnLook.js';
 import { designFrameStyle } from './composition/designs.js';
@@ -34,6 +35,7 @@ import { normalizeOutageOption, type OutageOption } from './modelHealth.js';
 import { normalizeComicResearch, type ComicResearchResults } from './research.js';
 import { normalizeCreditCard, type CreditCard } from './credit.js';
 import { normalizeReceipt, type Receipt } from './receiptDoc.js';
+import { normalizeIdeasCard, normalizeStructureCard, normalizeVariationsCard, type IdeasCard, type StructureChangeCard, type VariationsCard } from './structure/card.js';
 // --- history (versions plan §3.3; H0): type-only, so doc.ts stays the dependency root ---
 import type { HistoryCard } from './history/types.js';
 // --- Pro Edit (master plan §2.3; PE-0): the dependency-free shape modules (no registry, no catalogue, no generator code
@@ -585,6 +587,12 @@ export interface Format {
   layoutFamily?: LayoutFamilyId;
   /** How much the Director varies the pages: one family (steady), its family plus Classic (varied), any family (bold). */
   layoutVariety?: LayoutVariety;
+  /** Story shapes (storyShape.ts): how the page plan is paced. Written by the plan that used it; 'person' = they picked
+   *  it, and it stays. Absent on comics planned before shapes. Never part of a drawing's hash. */
+  storyShape?: StoryShapeId;
+  storyShapeBy?: 'person';
+  /** The person set pageCount themselves: a plan lands on exactly that many pages. */
+  pageCountBy?: 'person';
 }
 
 // ── Composed pages (LAY-1; docs/features/page-compositions.md) ──────────────────────────────────────────────────
@@ -641,6 +649,9 @@ export interface PageComposition {
   shapes?: Record<string, CellShape>;
   edges?: Record<string, CellEdge>;
   shadow?: CellShadow;
+  /** Chosen where drawing into cells is off: the page is drawn from its row sentence, so no layout guide is sent or
+   *  quoted for it, now or once cells come on (laying the page out again there drops this). */
+  plain?: true;
 }
 
 // ── LAY-4 page designs: a plate drawn around each page (paper, margins, running head, page number, words under the
@@ -1647,6 +1658,9 @@ export interface Settings {
   /** Advanced: force a specific registry image model id. PRE-LOCK preference only: ignored once
    *  doc.imageModel exists (the server rejects changes with MODEL_LOCKED; models.md §3.4 item 5). */
   imageModelOverride?: string;
+  /** The studio stepped back to `model` because the key is not served the newest everyday one (jobs.ts stepBackModel). It
+   *  is the override at these qualities only, and ends when the person picks a model (stepBack.ts). */
+  imageModelStepBack?: { model: string; tiers: QualityTier[] };
   /** The rating the author chose; clamped at use by effectiveRating() (audience + account ceilings). */
   rating?: ContentRating;
   /** Gate the first page render of a project (director-initiated spends only). Director may only tighten. */
@@ -1735,7 +1749,7 @@ export interface Gate {
 // ── Conversation ─────────────────────────────────────────────────────────────
 
 /** Board tabs. 'history' (Comic History, versions plan §8) is a registered tab shown only while caps.history is on. */
-export type StudioTab = 'story' | 'cast' | 'style' | 'pages' | 'media' | 'languages' | 'read' | 'history';
+export type StudioTab = 'story' | 'cast' | 'style' | 'pages' | 'cover' | 'media' | 'languages' | 'read' | 'history';
 
 /** Client-only actions (never sent to the server). */
 export type ClientAction =
@@ -2160,7 +2174,12 @@ export type Card =
   // Collections (PUB-3): the Director's make_collection card (stories, wrapper, masthead ideas), one free tap.
   | CollectionCard
   // VIS-5: a directed take the Director started landed (Before/After, Keep, Back to the earlier take, Try another).
-  | ChangeCard;
+  | ChangeCard
+  // Structure by conversation (structure/card.ts): a structure change with its pages before and after, three ways to
+  // lay out a page, and what the Director would change.
+  | StructureChangeCard
+  | VariationsCard
+  | IdeasCard;
 
 /**
  * "Panel 2 on page 3 redrawn" in the chat (VIS-5; docs/features/direct.md § The Director in pictures): a panel redraw the
@@ -2200,6 +2219,8 @@ export interface LayoutSnapshot {
    * layout's frames under another layout's name.
    */
   frames?: (Box | null)[];
+  /** Each panel's place in the drawing order (null: none of its own), only when some panel had one. */
+  z?: (number | null)[];
 }
 
 /** The layout tools' card (set_page_layout, shuffle_layout, arrange_book, set_page_design): before/after mini pages and one Undo. */
@@ -2282,6 +2303,8 @@ export const NON_SPEND_ACTION_TYPES: ReadonlySet<string> = new Set([
   'pick_option',
   // --- the finish line: Skip on the "While it draws" card (stamps it; changes nothing else) ---
   'skip_finishing',
+  // --- "Not now" on the Director's question (closes it; changes nothing else, no Director turn) ---
+  'close_question',
   // --- same hand: a figure from the drawings used exactly as drawn (software only), and Keep going after page 1's
   //     check (the rest of the run goes on under its approval; every paid step still meets its balance check) ---
   'adopt_figure', 'adopt_figure_undo', 'style_keep',
@@ -2330,6 +2353,11 @@ export interface Msg {
    * on replies that changed nothing.
    */
   receipt?: Receipt;
+  /**
+   * Questions on this reply the person closed without answering (questions.ts), by card id: "Not now", or something else
+   * they did on the comic after it was asked. Absent on older messages, where the chat itself says when a question is over.
+   */
+  closedAsks?: Record<string, { how: 'not_now' | 'acted'; at: number }>;
   /**
    * The key of the studio note this Director reply brought up (dr-eye, shared/comic/noticed.ts: its NOTICED line), with
    * its "Not now" chips or without them (a reply that also asks something carries none): the Director does not bring
@@ -3581,7 +3609,7 @@ const perPanel = <T>(raw: unknown, panelIds: readonly string[] | undefined, read
  */
 export const normalizePageComposition = (raw: unknown, panels: number, panelIds?: readonly string[]): PageComposition | undefined => {
   if (!isObject(raw)) return undefined;
-  const { id, by, beat, params, shapes, edges, shadow } = raw as Record<string, unknown>;
+  const { id, by, beat, params, shapes, edges, shadow, plain } = raw as Record<string, unknown>;
   if (typeof id !== 'string' || !COMPOSITION_ID_RE.test(id) || (by !== 'director' && by !== 'person')) return undefined;
   const out: PageComposition = { id, v: 1, by };
   if (isOneOf(LAYOUT_BEATS, beat)) out.beat = beat;
@@ -3607,6 +3635,7 @@ export const normalizePageComposition = (raw: unknown, panels: number, panelIds?
       out.shadow = { dx: round4n(Math.max(-lim, Math.min(lim, sh.dx))), dy: round4n(Math.max(-lim, Math.min(lim, sh.dy))), color: sh.color.toLowerCase() };
     }
   }
+  if (plain === true) out.plain = true;
   return out;
 };
 
@@ -3632,8 +3661,12 @@ export const normalizePageDesign = (raw: unknown): PageDesign | undefined => {
 
 /** The format's layout family and variety kept only when known (absent stays absent: older comics are unchanged). */
 const normalizeFormatLayout = (format: Format): Format => {
-  if (format.layoutFamily === undefined && format.layoutVariety === undefined) return format;
+  const shaped = format.storyShape !== undefined || format.storyShapeBy !== undefined || format.pageCountBy !== undefined;
+  if (format.layoutFamily === undefined && format.layoutVariety === undefined && !shaped) return format;
   const next: Format = { ...format };
+  if (!isOneOf(STORY_SHAPE_IDS, next.storyShape)) delete next.storyShape;
+  if (next.storyShapeBy !== 'person' || !next.storyShape) delete next.storyShapeBy;
+  if (next.pageCountBy !== 'person') delete next.pageCountBy;
   if (!isOneOf(LAYOUT_FAMILY_IDS, next.layoutFamily)) delete next.layoutFamily;
   if (!isOneOf(LAYOUT_VARIETIES, next.layoutVariety)) delete next.layoutVariety;
   return next;
@@ -3703,8 +3736,8 @@ export const renumberPages = (pages: Page[]): Page[] =>
  *  control, the draft_offer card, the work_plan card), never a chip or a fix the director wrote. */
 const DRAFT_CARD_ACTION_TYPES: ReadonlySet<string> = new Set([
   'start_director_draft', 'take_over_director_draft', 'decline_draft_offer', 'approve_work_plan', 'decline_work_plan',
-  // The "While it draws" card's own Skip.
-  'skip_finishing'
+  // The "While it draws" card's own Skip, and a question's own "Not now".
+  'skip_finishing', 'close_question'
 ]);
 
 /** Exactly ONE (or none) of say | action | client, and a non-empty label. */
@@ -4074,6 +4107,14 @@ const normalizeCards = (cards: unknown): Card[] | undefined => {
       out.push(next);
     } else if (isObject(card) && (card as { type?: unknown }).type === 'change') {
       const next = normalizeChangeCard(card);
+      if (!next) {
+        changed = true;
+        continue;
+      }
+      if (stableStringify(next) !== stableStringify(card)) changed = true;
+      out.push(next);
+    } else if (isObject(card) && ['structure_change', 'variations', 'ideas'].includes((card as { type: string }).type)) {
+      const next = normalizeStructureCard(card) ?? normalizeVariationsCard(card) ?? normalizeIdeasCard(card);
       if (!next) {
         changed = true;
         continue;

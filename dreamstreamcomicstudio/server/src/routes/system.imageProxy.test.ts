@@ -31,7 +31,9 @@ const db = vi.hoisted(() => ({
   /** When set, every projects query fails with this Postgres code. */
   failProjects: null as string | null,
   /** Every select the route made: table and column list. */
-  selects: [] as { table: string; columns: string }[]
+  selects: [] as { table: string; columns: string }[],
+  /** Times the auth server was asked who a token is. */
+  authLookups: 0
 }));
 
 vi.mock('../services/supabase.js', async () => {
@@ -79,8 +81,10 @@ vi.mock('../services/supabase.js', async () => {
     supabase: {
       auth: {
         // Only a token the auth server verifies maps to a user id.
-        getUser: async (token: string) =>
-          db.tokens[token] ? { data: { user: { id: db.tokens[token] } }, error: null } : { data: { user: null }, error: { message: 'invalid' } }
+        getUser: async (token: string) => {
+          db.authLookups += 1;
+          return db.tokens[token] ? { data: { user: { id: db.tokens[token] } }, error: null } : { data: { user: null }, error: { message: 'invalid' } };
+        }
       }
     },
     getSupabaseAdmin: () => admin,
@@ -92,6 +96,7 @@ vi.mock('../services/supabase.js', async () => {
 const { systemRouter, publicReaderPathCache } = await import('./system.js');
 
 const app = express();
+app.use(express.json());
 app.use('/api/system', systemRouter);
 
 let server: Server;
@@ -111,6 +116,7 @@ beforeEach(() => {
   db.missing = [];
   db.failProjects = null;
   db.selects = [];
+  db.authLookups = 0;
   db.tokens = { 'owner-token': OWNER, 'stranger-token': STRANGER };
   const project = (id: string, extra: Row = {}): Row => ({
     id,
@@ -520,5 +526,71 @@ describe('migrated working artwork keeps the original owner project key', () => 
     doc.cover.render.asset!.safety = { quarantined: true, at: 2 };
     expect((await fetchImage(path,'owner-token')).status).toBe(403);
     expect(db.signedWith).toHaveLength(2);
+  });
+});
+
+describe('POST /api/system/image-urls signs many images in one request', () => {
+  const draftsOf = (project: string, files: string[]) => files.map((file) => `u/${OWNER}/p/${project}/img/draft-v1-${file}.webp`);
+  const signMany = (items: unknown, token?: string) =>
+    fetch(`${base}/api/system/image-urls`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}) },
+      body: JSON.stringify({ items })
+    });
+  const withDrafts = (paths: string[]) => {
+    const doc = createEmptyDoc(V4);
+    doc.cover.render = {
+      status: 'ready',
+      history: [],
+      asset: { path: paths[0], source: 'generated', at: 1, variants: paths.slice(1).map((path, i) => ({ path, w: 480 + i, h: 720 })) }
+    };
+    db.tables.comic_docs = [{ project_id: V4, user_id: OWNER, doc }];
+  };
+
+  it('answers in the order asked, with one identity check and one read of each comic', async () => {
+    const drafts = draftsOf(V4, ['11111111-1111-4111-8111-111111111111', '22222222-2222-4222-8222-222222222222', '33333333-3333-4333-8333-333333333333']);
+    withDrafts(drafts);
+    const res = await signMany([...drafts].reverse().map((path) => ({ path })), 'owner-token');
+    expect(res.status).toBe(200);
+    expect(res.headers.get('cache-control')).toBe('private, no-store');
+    const { results } = await res.json();
+    expect(results.map((r: { path: string }) => r.path)).toEqual([...drafts].reverse());
+    // Private drafts keep their five-minute lifetime and their private bucket.
+    expect(results.every((r: { expiresIn: number }) => r.expiresIn === 300)).toBe(true);
+    expect(new Set(db.signedWith.map((s) => `${s.bucket}:${s.ttl}`))).toEqual(new Set(['comic-private:300']));
+    expect(db.authLookups).toBe(1);
+    expect(db.selects.filter((q) => q.table === 'comic_docs')).toHaveLength(1);
+  });
+
+  it('refuses and misses image by image, by the same rules as the single route, without failing the rest', async () => {
+    const drafts = draftsOf(V4, ['11111111-1111-4111-8111-111111111111']);
+    withDrafts(drafts);
+    const shown = `u/${OWNER}/p/${CLASSIC}/img/p1.webp`;
+    const asked = [drafts[0], shown, `u/${OWNER}/p/${PRIVATE_CLASSIC}/img/a.webp`, `q/${OWNER}/${V4}/x.webp`, '../secrets', `u/${OWNER}/p/${CLASSIC}/img/gone.webp`, `u/${OWNER}/p/${CLASSIC}/ref/me.webp`];
+    db.missing = [`u/${OWNER}/p/${CLASSIC}/img/gone.webp`];
+    const { results } = await (await signMany(asked.map((path) => ({ path })), 'stranger-token')).json();
+    expect(results.map((r: { url?: string; error?: string }) => (r.url ? 'signed' : r.error))).toEqual(['forbidden', 'signed', 'forbidden', 'forbidden', 'not_found', 'not_found', 'forbidden']);
+    expect(db.signed).toEqual([shown]);
+    // Every answer matches what the single route says for the same viewer.
+    for (const [i, path] of asked.entries()) {
+      const single = (await fetchImage(path, 'stranger-token')).status;
+      expect(single === 200, path).toBe(!!results[i].url);
+    }
+  });
+
+  it('keeps two sizes of one image apart', async () => {
+    const path = `u/${OWNER}/p/${CLASSIC}/img/p1.webp`;
+    const { results } = await (await signMany([{ path, width: 480 }, { path }])).json();
+    expect(results).toHaveLength(2);
+    expect(db.signed).toEqual([path, path]);
+    expect(db.selects.filter((q) => q.table === 'projects')).toHaveLength(1);
+  });
+
+  it('takes 1 to 100 images', async () => {
+    const path = `u/${OWNER}/p/${CLASSIC}/img/p1.webp`;
+    expect((await signMany([])).status).toBe(400);
+    expect((await signMany(undefined)).status).toBe(400);
+    expect((await signMany(Array.from({ length: 101 }, () => ({ path })))).status).toBe(400);
+    expect((await signMany(Array.from({ length: 100 }, () => ({ path })))).status).toBe(200);
   });
 });

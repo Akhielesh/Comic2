@@ -46,7 +46,7 @@ describe('the Effects button', () => {
     const held = doc.pages[0];
     expect(effectsButtonShown({ ...held, render: { ...held.render, asset: { ...held.render.asset!, safety: { quarantined: true, at: 1 } } } })).toBe(false);
     const studio = makeStudio(doc, { focusedPageId: 'pg_1' });
-    render(<PageEditor studio={studio} doc={doc} pageId="pg_1" />);
+    render(<PageEditor studio={studio} doc={doc} pageId="pg_1" initialArea="effects" />);
     const button = screen.getAllByTestId('editor-effects')[0];
     // Named by the words on it (axe: label-content-name-mismatch), no price, nothing that spends.
     expect(button.textContent).toBe(' Effects · Free');
@@ -54,7 +54,7 @@ describe('the Effects button', () => {
     fireEvent.click(button);
     expect(await screen.findByTestId('effects-drawer', undefined, { timeout: 4000 })).toBeTruthy();
     cleanup();
-    render(<PageEditor studio={makeStudio(doc, { focusedPageId: 'pg_2' })} doc={doc} pageId="pg_2" />);
+    render(<PageEditor studio={makeStudio(doc, { focusedPageId: 'pg_2' })} doc={doc} pageId="pg_2" initialArea="effects" />);
     expect(screen.queryByTestId('editor-effects')).toBeNull();
   });
 });

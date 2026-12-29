@@ -48,8 +48,8 @@ export interface FeatureSupport {
 }
 
 // Curated hints for capabilities the catalog API doesn't expose directly.
-const MULTI_REF_STRONG = ['gemini-2.5-flash-image', 'gemini-3-pro-image', 'gpt-image', 'seedream'];
-const PREMIUM_HINTS = ['gpt-image', 'gemini-3-pro', 'dall-e-3', 'imagen-3', 'gpt-4o', 'claude-3.7', 'opus'];
+const MULTI_REF_STRONG = ['gemini-nano-banana', 'gemini-2.5-flash-image', 'gemini-3-pro-image', 'gpt-image', 'seedream'];
+const PREMIUM_HINTS = ['gpt-image', 'gemini-3-pro', 'gpt-4o', 'claude-3.7', 'opus'];
 // Reasoning/thinking model families (id-based) for catalogs that don't advertise it in params.
 const REASONING_RE = /(?:^|[/:_-])(?:o1|o3|o4-mini|r1|qwq|deepseek-r1?|magistral|phi-4-reasoning|grok-3-mini)(?:[:_-]|$)|reasoning|thinking/i;
 

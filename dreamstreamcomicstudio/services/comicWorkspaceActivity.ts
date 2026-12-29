@@ -1,5 +1,5 @@
 import { readSetFacts, type ComicWorkSummary, type FinishedWork, type WorkAttention } from '../shared/comic/workspaceActivity';
-import { readStageFacts } from '../shared/comic/stage';
+import { COMIC_STAGES, readStageFacts, withoutOldQuestion } from '../shared/comic/stage';
 import { isStoredSession, supabase } from './supabase';
 
 const PAGE_SIZE = 25;
@@ -28,7 +28,11 @@ export function comicActivityRow(row: StoredRow): ComicActivityRow {
     // The stored stage is used only when it reads as a whole, consistent stage (stage.ts readStageFacts); a list
     // shows "Open to see" for a comic without one, never a guess.
     const { stage, set: _set, series: _series, ...activity } = row.activity;
-    const facts = readStageFacts(stage);
+    const stored = readStageFacts(stage);
+    // A published comic nobody has opened since: its saved question is over (questions.ts), so it neither waits on the
+    // person nor leads. Approvals, plans, failures and interrupted work read as they were saved.
+    const facts = stored && withoutOldQuestion(stored);
+    if (activity.attention === 'question' && facts?.done.length === COMIC_STAGES.length) activity.attention = null;
     // A series' facts (PUB-2) are read back whole or not at all: My comics folds issues under them.
     return { ...activity, ...(facts ? { stage: facts } : {}), ...readSetFacts(row.activity), ...base };
   }

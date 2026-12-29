@@ -697,7 +697,8 @@ describe('runDirectorTurn — never silent (contract §12.2)', () => {
     const lastToolResult = (llm: ReturnType<typeof scriptedLlm>) =>
       String(llm.calls.filter((c) => c.role === 'director')[2].messages.filter((m) => m.role === 'tool').pop()?.content);
     const refused = await run('plan it and draw it');
-    expect(lastToolResult(refused.llm)).toMatch(/^Refused: the user hasn't seen this plan yet/);
+    expect(lastToolResult(refused.llm)).toMatch(/^Refused: a spend from this turn is already waiting for the user to approve it/);
+    expect(refused.session.doc.gate).toMatchObject({ status: 'open', reason: 'plan_review' });
     expect(refused.ctx.imagesFake.calls).toHaveLength(0);
     expect(refused.session.doc.conversation[refused.session.doc.conversation.length - 1].text).toMatch(/^Here's the plan — 1 page, 3 panels/);
     const skipped = await run('plan it and just draw it now');

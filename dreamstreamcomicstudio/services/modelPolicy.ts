@@ -32,7 +32,12 @@ export const TEXT_MODELS: TextModelDefinition[] = [
   { id: 'gemini-3-pro-preview', label: 'Gemini 3 Pro (Preview)', minimumPlanTier: 'pro' }
 ];
 
-export const IMAGE_MODEL = 'gemini-2.5-flash-image';
+/**
+ * The everyday image model (Google's id for it): the comic studio's own default, so both studios start on the same one
+ * (modelPolicy.test.ts holds it to shared/comic/models.ts). Written out: this file is in every page's first load, the
+ * image model catalogue is not.
+ */
+export const IMAGE_MODEL = 'gemini-nano-banana-3';
 export const MAX_CONTINUITY_PANELS = 2;
 export const NO_TEXT_IN_IMAGE = true;
 
@@ -94,8 +99,8 @@ export const getDefaultTextModelForPlan = (
 /** Max panels generated concurrently in a single batch. */
 export const GENERATION_BATCH_SIZE = 3;
 
-/** Model used for character sheet generation (Phase 0). */
-export const CHARACTER_SHEET_MODEL = 'gemini-2.5-flash-image';
+/** Model used for character sheet generation (Phase 0) while a project has no drawn panels (projectImageModel.ts). */
+export const CHARACTER_SHEET_MODEL = IMAGE_MODEL;
 
 // ---------------------------------------------------------------------------
 // Feature flags — toggle each workstream independently

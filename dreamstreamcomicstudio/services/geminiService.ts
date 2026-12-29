@@ -31,6 +31,7 @@ import { GenerationArtifact, Character, Item, Location, ContinuityBible, SceneCo
 import { saveArtifact, saveImage, saveTestImage, getImageUrl, getTestImageUrl, getImageDataUrl, createSystemNotification } from './db';
 import { IMAGE_TEXT_BLOCKER, NO_TEXT_IN_IMAGE, TEXT_MODEL, IMAGE_MODEL } from './modelPolicy';
 import { cropImageToRatio } from './imageUtils';
+import { getImageModel } from '../shared/comic/models';
 import { updateDebugState } from './debugStore';
 import { getAllModelKeys, getDefaultTextModel, getModelSpecificKey } from './appSettings';
 import { getActiveKeyForUse, recordKeyUsage } from './apiKeys';
@@ -569,6 +570,7 @@ export const generateImage = async (
     continuitySensitive?: boolean;
     requiredReferences?: boolean;
     lockedModelId?: string;
+    keepsProjectModel?: boolean;
   }
 ) => {
   // Special handling for generateImage since it has unique artifact fields (images) and logic
@@ -640,12 +642,14 @@ export const generateImage = async (
       // Never charge a key's spend counter for a truly-free model, even if a cost slips through.
       if (nvUsd > 0 && !imageModelIsFree) recordKeyUsage('nvidia', nvUsd);
     } else if (useOpenRouter) {
-      // Send the user's chosen OpenRouter image model. When none is selected, omit it and
-      // the server falls back to its configured default image model (NOT a free auto-pick).
+      // Send the user's chosen OpenRouter image model. When none is selected, a project that keeps the model it was
+      // drawn with names that one; otherwise omit it and the server falls back to its configured default image model
+      // (NOT a free auto-pick).
       // The X-OpenRouter-Key header is attached automatically by apiClient.
+      const keptModel = options?.keepsProjectModel && targetModel === options.lockedModelId ? getImageModel(targetModel)?.routes.openrouter : undefined;
       response = await post<ImageGenerateRequest, ImageGenerateResponse>(
         '/api/image/openrouter',
-        { ...requestBody, model: getSelectedImageModel() || undefined },
+        { ...requestBody, model: getSelectedImageModel() || keptModel },
         { signal: options?.abortSignal }
       );
       // Attribute the real provider cost to the active OpenRouter key (per-key usage).
@@ -683,6 +687,11 @@ export const generateImage = async (
         `Image model "${response.modelDowngrade.from}" couldn't be used (${response.modelDowngrade.reason || 'unsupported for image output'}). Generated with "${response.modelDowngrade.to}" instead.`,
         projectId ? { projectId, stage: options?.stage } : undefined
       ).catch(() => { /* notification is best-effort */ });
+    }
+
+    // The model it was asked for was shut down, so its replacement drew it. The server's sentence says so.
+    if (response.modelNote) {
+      void createSystemNotification(response.modelNote, projectId ? { projectId, stage: options?.stage } : undefined).catch(() => { /* best-effort */ });
     }
 
     let imageId = response.imageId;

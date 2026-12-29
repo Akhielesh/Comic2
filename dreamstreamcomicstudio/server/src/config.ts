@@ -126,7 +126,9 @@ export const FOURSQUARE_API_KEY = process.env.FOURSQUARE_API_KEY || '';
 export const FOURSQUARE_API_VERSION = process.env.FOURSQUARE_API_VERSION || '2025-06-17';
 
 export const TEXT_MODEL = process.env.GEMINI_TEXT_MODEL || 'gemini-2.5-flash';
-export const IMAGE_MODEL = process.env.GEMINI_IMAGE_MODEL || 'gemini-2.5-flash-image';
+// Image models: these only hold what the owner set. Read them through comic/defaultModel.ts (geminiImageModelId,
+// openRouterImageModelId), which fills in the default and never returns a model its vendor has shut down.
+export const IMAGE_MODEL = process.env.GEMINI_IMAGE_MODEL || '';
 export const ASSISTANT_GEMINI_API_KEY = process.env.ASSISTANT_GEMINI_API_KEY || process.env.GEMINI_API_KEY || '';
 export const GEMINI_BASE_URL = process.env.GEMINI_BASE_URL || 'https://generativelanguage.googleapis.com';
 
@@ -220,7 +222,7 @@ export const OPENROUTER_TEXT_MODEL = process.env.OPENROUTER_TEXT_MODEL || 'googl
 // Empty (the default) means "pick the best available strong tool model from the live
 // catalog at request time" (pickSmartChatModel); set this to pin a specific slug.
 export const OPENROUTER_SMART_TEXT_MODEL = process.env.OPENROUTER_SMART_TEXT_MODEL || '';
-export const OPENROUTER_IMAGE_MODEL = process.env.OPENROUTER_IMAGE_MODEL || 'google/gemini-2.5-flash-image';
+export const OPENROUTER_IMAGE_MODEL = process.env.OPENROUTER_IMAGE_MODEL || '';
 export const OPENROUTER_FREE_TEXT_MODEL = process.env.OPENROUTER_FREE_TEXT_MODEL || 'google/gemini-2.0-flash-exp:free';
 export const OPENROUTER_REQUEST_TIMEOUT_MS = parseIntegerEnv(
   process.env.OPENROUTER_REQUEST_TIMEOUT_MS,

@@ -114,6 +114,8 @@ export const minPanePx = (containerWidth: number): number => (containerWidth > 0
 export const defaultSplitFor = (ff: Pick<FormFactor, 'width' | 'orientation' | 'coarse'>): [number, number] => {
   if (ff.width < 1024) return [42, 58];
   if (ff.coarse && ff.orientation === 'landscape' && ff.width < 1400) return [38, 62];
+  // A desktop: about 400 px of conversation at 1440, and the pages get the rest.
+  if (!ff.coarse && ff.width >= 1280) return [29, 71];
   return [40, 60];
 };
 

@@ -5,7 +5,7 @@
 // the sheet. Synthetic comic only; nothing is drawn, uploaded, recorded or spent.
 import React, { useRef, useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { DEFAULT_CAPS } from '../shared/comic/capabilities';
 import { presetFigure } from '../shared/comic/direct/pose/skeleton';
 import { makeStudio } from '../components/comicstudio/board/__fixtures__/sampleDoc';
@@ -259,8 +259,8 @@ describe('the reader’s pop-ups close before the reader', () => {
 });
 
 describe('the mic’s settings menu closes before the sheet it sits in', () => {
-  it('the Director Dock’s ask sheet: one back() closes only the menu, focus returns to its caret, and the sheet stays', async () => {
-    // A browser that can take voice input (the mic and its caret show); nothing is ever recorded here.
+  it('the Director Dock’s ask sheet: one back() closes only the menu, focus returns to the mic, and the sheet stays', async () => {
+    // A browser that can take voice input (the mic shows); nothing is ever recorded here.
     vi.stubGlobal('AudioContext', class {});
     const hadMediaDevices = Object.getOwnPropertyDescriptor(navigator, 'mediaDevices');
     Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: { getUserMedia: vi.fn() } });
@@ -283,14 +283,17 @@ describe('the mic’s settings menu closes before the sheet it sits in', () => {
       );
       const sheet = screen.getByRole('dialog', { name: 'Ask the Director' });
       expect(studioNavState()).toEqual({ canGoBack: false, modalOpen: true });
-      const caret = within(sheet).getByRole('button', { name: 'Dictation settings' });
-      fireEvent.click(caret);
+      const mic = within(sheet).getByRole('button', { name: /^Start voice/ });
+      // How it listens is a row of +.
+      fireEvent.click(within(sheet).getByRole('button', { name: /^Add images/ }));
+      fireEvent.click(screen.getByRole('menuitem', { name: /^Voice typing/ }));
       expect(screen.getByRole('group', { name: 'Dictation settings' })).toBeTruthy();
-      expect(studioNavState()).toEqual({ canGoBack: false, modalOpen: true });
+      // Once the + sheet it was picked from has gone.
+      await waitFor(() => expect(studioNavState()).toEqual({ canGoBack: false, modalOpen: true }));
 
       expect(await back()).toBe('consumed');
       expect(screen.queryByRole('group', { name: 'Dictation settings' })).toBeNull();
-      expect(document.activeElement).toBe(caret);
+      expect(document.activeElement).toBe(mic);
       expect(screen.getByRole('dialog', { name: 'Ask the Director' })).toBeTruthy();
       // The sheet is still open: the app keeps its swipe for it.
       expect(studioNavState()).toEqual({ canGoBack: false, modalOpen: true });

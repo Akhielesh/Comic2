@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { afterEach, describe, it, expect, vi } from 'vitest';
-import { buildMcpTools, fetchPublicUrl, isSafeMcpUrl, listMcpTools, mayUseInternalHosts, MCP_MAX_RESPONSE_BYTES } from './mcpClient.js';
+import { buildMcpTools, fetchPublicUrl, isSafeMcpUrl, listMcpTools, listMcpToolsFast, mayUseInternalHosts, MCP_MAX_RESPONSE_BYTES } from './mcpClient.js';
 import { __setNetForTests } from './safeNet.js';
 import { envDesignMcpServers } from '../studio/designSystem.js';
 
@@ -226,5 +226,75 @@ describe('MCP responses are read with a byte cap', () => {
     await expect(listMcpTools({ id: 'err', name: 'Err', url: 'https://mcp-err.test/mcp' })).rejects.toThrow(/failed: 500/);
     expect(big.stats.cancelled).toBe(true);
     expect(big.stats.pulls).toBeLessThanOrEqual(2);
+  });
+});
+
+describe('listing tools never holds a chat turn up', () => {
+  let restoreNet: (() => void) | null = null;
+  afterEach(() => {
+    restoreNet?.();
+    restoreNet = null;
+    vi.useRealTimers();
+  });
+  const net = (transport: Parameters<typeof __setNetForTests>[0]['transport']) => {
+    restoreNet = __setNetForTests({ transport, resolve: async () => [{ address: '93.184.216.34', family: 4 }] });
+  };
+  let seq = 0;
+  const server = () => ({ id: 'srv', name: 'Srv', url: `https://mcp-fast-${++seq}.test/mcp` });
+
+  it('goes on without a server that hangs, says which one, and uses its list once it has arrived', async () => {
+    const answer = rpcServer();
+    let release!: () => void;
+    const held = new Promise<void>((r) => (release = r));
+    net(vi.fn(async (url: string, init?: RequestInit) => {
+      await held;
+      return answer(url, init);
+    }));
+    const s = server();
+    const skipped: string[] = [];
+    const startedAt = Date.now();
+    expect(await buildMcpTools([s], undefined, { budgetMs: 40, onSkipped: (x) => skipped.push(x.name) })).toEqual([]);
+    expect(Date.now() - startedAt).toBeLessThan(1_000);
+    expect(skipped).toEqual(['Srv']);
+    release();
+    await vi.waitFor(async () => {
+      expect((await buildMcpTools([s], undefined, { budgetMs: 40 })).map((t) => t.name)).toEqual(['mcp_srv_hello']);
+    });
+  });
+
+  it('a server that failed is left alone for a minute, then twice as long', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const down = vi.fn(async () => new Response('nope', { status: 500 }));
+    net(down);
+    const s = server();
+    expect(await listMcpToolsFast(s)).toBeNull();
+    const first = down.mock.calls.length;
+    expect(first).toBeGreaterThan(0);
+    vi.advanceTimersByTime(59_000);
+    expect(await listMcpToolsFast(s)).toBeNull();
+    expect(down.mock.calls.length).toBe(first);
+    vi.advanceTimersByTime(2_000);
+    expect(await listMcpToolsFast(s)).toBeNull();
+    expect(down.mock.calls.length).toBeGreaterThan(first);
+    const second = down.mock.calls.length;
+    vi.advanceTimersByTime(61_000);
+    expect(await listMcpToolsFast(s)).toBeNull();
+    expect(down.mock.calls.length).toBe(second);
+  });
+
+  it('an old list is used at once and renewed in the background', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const answer = rpcServer();
+    net(answer);
+    const s = server();
+    await listMcpToolsFast(s);
+    const before = answer.mock.calls.length;
+    vi.advanceTimersByTime(6 * 60_000);
+    const hang = vi.fn(async () => new Promise<Response>(() => undefined));
+    restoreNet?.();
+    net(hang);
+    expect((await listMcpToolsFast(s))?.map((t) => t.name)).toEqual(['hello']);
+    expect(answer.mock.calls.length).toBe(before);
+    await vi.waitFor(() => expect(hang).toHaveBeenCalled());
   });
 });

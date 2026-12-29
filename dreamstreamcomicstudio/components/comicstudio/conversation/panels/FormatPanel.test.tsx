@@ -1,8 +1,8 @@
 // FormatPanel — panels per page (plan §4.1, §5.1; decision PD-2): Auto · 3–4 big panels, then 2–6.
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, within } from '@testing-library/react';
-import { createEmptyDoc } from '../../../../shared/comic/doc';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { createEmptyDoc, emptyRender, pageSpecHash, type ComicDoc } from '../../../../shared/comic/doc';
 import { applyOps } from '../../../../shared/comic/ops';
 import { PANEL_LIMITS, panelCountNote, panelCountRule } from '../../../../shared/comic/panelRules';
 import { makeSampleDoc, resetUsageStatus, showDollarPrices } from '../testing/fixtures';
@@ -60,6 +60,52 @@ describe('FormatPanel — starting formats', () => {
     render(<FormatPanel doc={doc} patch={vi.fn()} />);
     expect(screen.queryByText('Browse starting formats')).not.toBeInTheDocument();
     expect(screen.getByRole('radiogroup', { name: 'Comic kind' })).toBeInTheDocument();
+  });
+});
+
+describe('FormatPanel — another kind', () => {
+  const comic = (over: Partial<ComicDoc['format']> = {}): ComicDoc => {
+    const doc = makeSampleDoc();
+    return { ...doc, brief: { ...doc.brief, audience: 'adults' }, format: { ...doc.format, kind: 'comic', pageAspect: '2:3', readingDirection: 'ltr', layoutFamily: 'cinematic', layoutVariety: 'varied', ...over } };
+  };
+  const pickManga = (doc: ComicDoc) => {
+    const patch = vi.fn();
+    render(<FormatPanel doc={doc} patch={patch} />);
+    fireEvent.click(within(screen.getByRole('radiogroup', { name: 'Comic kind' })).getByRole('radio', { name: 'Manga' }));
+    return applyOps(doc, patch.mock.calls[0][0]).format;
+  };
+
+  it('brings the page layouts of that kind, in the same patch', () => {
+    expect(pickManga(comic())).toMatchObject({ kind: 'manga', layoutFamily: 'manga', layoutVariety: 'varied' });
+  });
+
+  it('keeps the page layouts the person chose, and gives none to a comic without them', () => {
+    expect(pickManga(comic({ layoutFamily: 'quiet' }))).toMatchObject({ kind: 'manga', layoutFamily: 'quiet' });
+    cleanup();
+    expect(pickManga(comic({ layoutFamily: undefined, layoutVariety: undefined })).layoutFamily).toBeUndefined();
+  });
+});
+
+describe('FormatPanel — the shape pages are drawn at', () => {
+  const locked = (drawnAt?: '3:4'): ComicDoc => {
+    const doc = makeSampleDoc();
+    doc.format = { ...doc.format, kind: 'comic', pageAspect: '4:5' };
+    doc.imageModel = { modelId: 'gpt-image-2.6-sunburst', lockedAt: 1, origin: 'first_render' };
+    doc.pages = doc.pages.map((p) => ({ ...p, render: emptyRender() }));
+    doc.cover = { ...doc.cover, render: emptyRender() };
+    if (drawnAt) {
+      const page = doc.pages[0];
+      page.render = { ...emptyRender(), status: 'ready', aspect: drawnAt, specHash: pageSpecHash(doc, page), asset: { path: 'u/1/p/1/img/a.webp', source: 'generated', at: 1 } };
+    }
+    return doc;
+  };
+
+  it('says so when a comic keeps the shape its pages already have, and nothing when pages get the shape asked for', () => {
+    const { rerender } = render(<FormatPanel doc={locked('3:4')} patch={vi.fn()} />);
+    expect(screen.getByText('New pages are drawn at 3:4, the shape of the pages this comic already has.')).toBeInTheDocument();
+    rerender(<FormatPanel doc={locked()} patch={vi.fn()} />);
+    expect(screen.queryByText(/New pages are drawn at/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/closest shape it supports/)).not.toBeInTheDocument();
   });
 });
 

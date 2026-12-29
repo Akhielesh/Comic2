@@ -52,13 +52,14 @@ const WebtoonPage: React.FC<{
   near: boolean;
   img: SlotImage;
   paper: boolean;
+  reduced: boolean;
   label: string;
   coverAlt?: string;
   loadingCoverLabel?: string;
   onImageError?(): void;
   onExpired?(): void;
   setRef(el: HTMLDivElement | null): void;
-}> = ({ doc, items, index, width, aspect, near, img, paper, label, coverAlt, loadingCoverLabel, onImageError, onExpired, setRef }) => {
+}> = ({ doc, items, index, width, aspect, near, img, paper, reduced, label, coverAlt, loadingCoverLabel, onImageError, onExpired, setRef }) => {
   const height = width / aspect;
   const box = letterbox(width, height, aspect);
   return (
@@ -82,6 +83,7 @@ const WebtoonPage: React.FC<{
           contentAspect={aspect}
           img={img}
           prio="next"
+          reduced={reduced}
           paper={paper}
           letteringAriaHidden
           onImageError={onImageError}
@@ -222,6 +224,7 @@ export const WebtoonStage = forwardRef<WebtoonStageHandle, WebtoonStageProps>(fu
             near={near.has(i) || near.has(i - 1) || near.has(i + 1)}
             img={imgFull}
             paper={paper}
+            reduced={reduced}
             label={props.itemLabel(i)}
             coverAlt={props.coverAlt}
             loadingCoverLabel={props.loadingCoverLabel}

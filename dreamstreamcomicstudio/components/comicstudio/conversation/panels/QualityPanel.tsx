@@ -5,7 +5,7 @@
 //
 // W-M (models.md §3): the image model is locked per comic once the first image is drawn.
 //   - Before the lock each tier shows the model it would draw with (the pre-lock choice from the picker applies to
-//     every tier); after it, every tier is the LOCKED model at that tier's resolution — a tier never changes the
+//     every tier, the studio's own step back only to the tiers it was made for: stepBack.ts); after it, every tier is the LOCKED model at that tier's resolution — a tier never changes the
 //     model.
 //   - A tier change after the lock asks once, in place (§3.6 E: "Draw new pages at {res}?"), because the book will
 //     hold mixed sizes; before the lock it applies at once, as before.
@@ -18,6 +18,7 @@ import type { ComicDoc, QualityTier } from '../../../../shared/comic/doc';
 import type { DocOp } from '../../../../shared/comic/ops';
 import { PLATFORM_MARKUP, TIER_PRESETS, jobQcUsd, jobUnitUsd, resolveImageJob } from '../../../../shared/comic/models';
 import { deriveLock, drawnTargets } from '../../../../shared/comic/modelLock';
+import { overrideFor } from '../../../../shared/comic/stepBack';
 import type { StudioCaps } from '../../../../shared/comic/capabilities';
 import { ACCENT_SOFT_BG, RADIUS_CONTROL, TRANSITION } from '../../../chat/studioDesign';
 import { useCostFormat } from '../cost';
@@ -50,9 +51,8 @@ export const QualityPanel: React.FC<QualityPanelProps> = ({ doc, patch, byok = f
   // server that still resolves by tier (jobs.ts at ef30a77b), a locked Standard comic switched to Pro would draw on
   // the tier's model at its price while this panel quotes the locked one. Ship this file with or after that change.
   const lock = deriveLock(doc);
-  const override = doc.settings.imageModelOverride;
   const [pending, setPending] = useState<QualityTier | null>(null);
-  const jobFor = (tier: QualityTier) => resolveImageJob('page', tier, lock ? undefined : override, lock);
+  const jobFor = (tier: QualityTier) => resolveImageJob('page', tier, lock ? undefined : overrideFor(doc.settings, tier), lock);
   const pagePrice = (tier: QualityTier) => {
     const { spec, resolution } = jobFor(tier);
     return (jobUnitUsd(spec, resolution, 'page', prices) + jobQcUsd(prices)) * (byok ? 1 : PLATFORM_MARKUP);

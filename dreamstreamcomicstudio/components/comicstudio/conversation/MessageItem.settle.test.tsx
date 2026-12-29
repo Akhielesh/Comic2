@@ -23,8 +23,9 @@ beforeEach(() => {
 afterEach(resetUsageStatus);
 
 const ADMIN = { ...DEFAULT_CAPS, admin: true };
+/** Anything to answer, set or run. A closed question's line is one plain button that only brings the question back. */
 const ENABLED_CONTROLS = [
-  'button:not([disabled])',
+  'button:not([disabled]):not([data-settled-reopen])',
   'input:not([disabled])',
   'select:not([disabled])',
   'textarea:not([disabled])',
@@ -36,8 +37,8 @@ const ENABLED_CONTROLS = [
   '[contenteditable="true"]'
 ].join(', ');
 
-/** Every card the shared rule reads as settled and still shows a line, by id (folded breakdowns, unanswered questions
- *  and unpicked looks render nothing at all: isHiddenSettle). */
+/** Every card the shared rule reads as settled and still shows a line, by id (folded breakdowns and
+ *  unpicked looks render nothing at all: isHiddenSettle). */
 const settledIds = (doc: ComicDoc): string[] => {
   const index = buildSettleIndex(doc);
   const out: string[] = [];
@@ -55,9 +56,8 @@ describe('the heist-12p conversation with settled cards on', () => {
     const doc = makeQaDoc('heist-12p');
     const { container } = render(<ConversationPane studio={makeFakeStudio({ doc, caps: ADMIN })} />);
     const ids = settledIds(doc);
-    // cp1 (a newer book card replaced it), sc1 (the chat moved past it); o1 (the look question nobody answered) is gone.
-    expect(ids).toEqual(expect.arrayContaining(['cp1', 'sc1']));
-    expect(ids).not.toContain('o1');
+    // cp1 (a newer book card replaced it), sc1 (the chat moved past it), o1 (the look question nobody answered).
+    expect(ids).toEqual(expect.arrayContaining(['cp1', 'sc1', 'o1']));
     for (const id of ids) {
       const s = slot(container, id);
       expect(s, `card ${id} is in the conversation`).not.toBeNull();
@@ -66,15 +66,16 @@ describe('the heist-12p conversation with settled cards on', () => {
       expect(s!.querySelectorAll('img'), `card ${id} mounts no image`).toHaveLength(0);
       expect(s!.querySelectorAll('a').length, `card ${id} keeps at most one link`).toBeLessThanOrEqual(1);
     }
-    expect(slot(container, 'o1')).toBeNull();
+    expect(slot(container, 'o1')!.textContent).toMatch(/^You moved on/);
     expect(slot(container, 'cp1')!.textContent).toBe('Closed — a newer plan replaced it');
   });
 
-  it('a non-admin sees the same (R00 SF-1, settled cards for everyone): o1, answered by nobody, is gone with its controls', () => {
+  it('a non-admin sees the same (R00 SF-1, settled cards for everyone): o1, answered by nobody, is one quiet line', () => {
     const doc = makeQaDoc('heist-12p');
     const { container } = render(<ConversationPane studio={makeFakeStudio({ doc, caps: DEFAULT_CAPS })} />);
     expect(DEFAULT_CAPS.admin).not.toBe(true);
-    expect(slot(container, 'o1')).toBeNull();
+    expect(slot(container, 'o1')!.querySelectorAll(ENABLED_CONTROLS)).toHaveLength(0);
+    expect(slot(container, 'o1')!.textContent).toMatch(/^You moved on/);
     expect(slot(container, 'cp1')!.textContent).toBe('Closed — a newer plan replaced it');
   });
 
@@ -96,7 +97,7 @@ describe('the heist-12p conversation with settled cards on', () => {
     expect(within(slot(container, 'ds_cover')!).getByRole('button', { name: /Back to back in the rain/ })).toBeEnabled();
     // The stamped approval reads its outcome, the answered question its answer, the conflict what was kept.
     expect(slot(container, 'ds_gate_old')!.textContent).toBe('Approved · ≈ $0.42 · 6 images');
-    expect(slot(container, 'ds_end')!.textContent).toBe('You picked They team up');
+    expect(slot(container, 'ds_end')!.textContent).toMatch(/^You chose They team up/);
     expect(slot(container, 'card_qa_conflict')!.textContent).toBe('Kept yours (1) · used the director’s (1)');
     expect(within(slot(container, 'ds_renders')!).getByRole('link', { name: 'Open the pages' })).toBeInTheDocument();
   });
@@ -111,7 +112,7 @@ describe('the heist-12p conversation with settled cards on', () => {
     }
     expect(container.querySelectorAll('img')).toHaveLength(0);
     expect(container.querySelector('[data-card-slot="cg1"]')!.textContent).toMatch(/^Approved · ≈ \$[\d.]+ · \d+ images$/);
-    expect(container.querySelector('[data-card-slot="ds_cover"]')!.textContent).toBe('You picked Back to back in the rain');
+    expect(container.querySelector('[data-card-slot="ds_cover"]')!.textContent).toMatch(/^You chose Back to back in the rain/);
     expect(container.querySelector('[data-card-slot="cr1"]')!.textContent).toMatch(/^Drew \d+ pages, the cover/);
   });
 

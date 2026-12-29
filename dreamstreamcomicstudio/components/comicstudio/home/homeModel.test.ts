@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ComicState, Project } from '../../../types';
-import { CONTINUE_WINDOW_MS, HOME_START_HELP, continueLine, coverCandidates, editedAgo, pickContinue } from './homeModel';
+import { CONTINUE_WINDOW_MS, continueLine, coverCandidates, editedAgo, finishedComic, pickContinue } from './homeModel';
 
 const HOUR = 60 * 60 * 1000;
 const DAY = 24 * HOUR;
@@ -78,6 +78,16 @@ describe('pickContinue', () => {
     expect(pickContinue([stale], NOW, { stale: { status: { phase: 'idle' } } })).toBeNull();
   });
 
+  it('a finished comic is offered only when nothing is unfinished', () => {
+    const done = studio('done', NOW - HOUR, { studioRendered: 10 }, { isPublic: true });
+    const open = studio('open', NOW - 3 * DAY);
+    expect(pickContinue([done, open], NOW, undefined, (p) => finishedComic(p))?.id).toBe('open');
+    expect(pickContinue([done], NOW, undefined, (p) => finishedComic(p))?.id).toBe('done');
+    // Unpublished, or a page short: still work to go on with.
+    expect(finishedComic(studio('a', NOW, { studioRendered: 10 }))).toBe(false);
+    expect(finishedComic(studio('b', NOW, { studioRendered: 9 }, { isPublic: true }))).toBe(false);
+  });
+
   it('meta never promotes a classic comic', () => {
     expect(pickContinue([classic('c1', NOW - HOUR)], NOW, { c1: { status: { phase: 'waiting' } } })).toBeNull();
   });
@@ -128,16 +138,5 @@ describe('coverCandidates', () => {
     });
     expect(coverCandidates(project)).toEqual(['https://cdn.test/cover.webp', 'https://cdn.test/panel.webp', 'https://cdn.test/page.webp', 'https://cdn.test/style.webp']);
     expect(coverCandidates(studio('b', NOW))).toEqual([]);
-  });
-});
-
-describe('HOME_START_HELP', () => {
-  it('explains the planning and the drawing approval without a fixed price (the planning price is its own line)', () => {
-    expect(HOME_START_HELP).toMatch(/Director plans the story/i);
-    expect(HOME_START_HELP).toMatch(/approve one drawing estimate/i);
-    expect(HOME_START_HELP).toMatch(/private comic/i);
-    expect(HOME_START_HELP).not.toMatch(/\$|¢/);
-    // No unpriced money jargon: what planning uses is said with its number, beside the button (planningQuote.ts).
-    expect(HOME_START_HELP).not.toMatch(/allowance/i);
   });
 });

@@ -1,5 +1,5 @@
-// One model in the picker (models.md §3.6 B; Pro table §3.7): name and badges (Default · Experimental · Current,
-// plus Suggested when a chip or the outage card pointed here), "≈{$} per page at {res}", "Holds {k} characters per
+// One model in the picker (models.md §3.6 B; Pro table §3.7): name and badges (New · Default · Experimental · Current,
+// plus Suggested when a chip or the outage card pointed here), what it is good at, "≈{$} per page at {res}", "Holds {k} characters per
 // image", "{p} provider(s) · {u}% up (24 h)" with its source and time, the edit leaderboards, the live health dot,
 // and — when it cannot be picked — the reasons, in words. Prices are worded for this user (no "$" for a governed
 // user; never a number when there is no basis: the §4.6 copy instead).
@@ -147,7 +147,7 @@ export const ModelRow: React.FC<ModelRowProps> = ({ model, cost, byok, detailed,
           visible name + badges); the lines describe it; Details and the health dot sit above the stretch. */}
       <div
         className={cx(
-          'relative flex min-w-0 items-start gap-1',
+          'relative min-w-0',
           RADIUS_CONTROL,
           HAIRLINE,
           TRANSITION,
@@ -157,8 +157,9 @@ export const ModelRow: React.FC<ModelRowProps> = ({ model, cost, byok, detailed,
           actionable && 'hover:border-[var(--ds-muted)]'
         )}
       >
-        <div className="min-w-0 flex-1 px-3 py-1.5">
-          <div className="flex min-w-0 flex-wrap items-center gap-x-2">
+        <div className="min-w-0 px-3 py-1.5">
+          {/* Only the name line leaves room for Details: the lines under it use the card's whole width. */}
+          <div className="flex min-w-0 flex-wrap items-center gap-x-2 pr-9">
             <button
               type="button"
               aria-describedby={`${linesId}${reasons.length || model.current ? ` ${reasonsId}` : ''}`}
@@ -169,12 +170,13 @@ export const ModelRow: React.FC<ModelRowProps> = ({ model, cost, byok, detailed,
                 if (actionable) onPick(model.id);
               }}
               className={cx(
-                "inline-flex min-h-11 min-w-0 max-w-full flex-wrap items-center gap-x-2 gap-y-1 text-left focus-visible:outline-none after:absolute after:inset-0 after:rounded-[var(--ds-radius-control)] after:content-[''] focus-visible:after:ring-2 focus-visible:after:ring-[var(--ds-ring)]",
+                "inline-flex min-h-11 min-w-0 max-w-full flex-wrap items-center gap-x-2 gap-y-1 py-1.5 text-left focus-visible:outline-none after:absolute after:inset-0 after:rounded-[var(--ds-radius-control)] after:content-[''] focus-visible:after:ring-2 focus-visible:after:ring-[var(--ds-ring)]",
                 actionable ? 'cursor-pointer after:cursor-pointer' : 'cursor-default after:cursor-default'
               )}
             >
               <span className="min-w-0 text-[13.5px] font-semibold text-[var(--ds-ink)] [overflow-wrap:anywhere]">{model.nickname}</span>
               {/* The spaces keep the accessible name readable ("Nano Banana Pro Suggested"); flex layout ignores them. */}
+              {model.isNew && <> <Badge tone="new">{BADGE.isNew}</Badge></>}
               {model.current && <> <Badge tone="current">{BADGE.current}</Badge></>}
               {model.isDefault && <> <Badge tone="default">{BADGE.default}</Badge></>}
               {model.experimental && <> <Badge tone="experimental">{BADGE.experimental}</Badge></>}
@@ -185,6 +187,16 @@ export const ModelRow: React.FC<ModelRowProps> = ({ model, cost, byok, detailed,
             )}
           </div>
           <div id={linesId} className="min-w-0 space-y-0.5 pb-1">
+            {model.spec?.blurb && (
+              <span className={cx(LINE_SHAPE, 'text-[var(--ds-ink)]')} data-line="blurb">
+                {model.spec.blurb}
+              </span>
+            )}
+            {model.retiring && (
+              <span className={cx(LINE_SHAPE, TONE_TEXT.warning)} data-line="retiring">
+                {model.retiring}
+              </span>
+            )}
             <span className={cx(LINE_SHAPE, 'text-[12.5px] font-medium tabular-nums text-[var(--ds-ink)]')} data-line="price">
               {priceText(model, cost)}
               {basisNote && <span className="font-normal text-[var(--ds-muted)]"> · {basisNote}</span>}
@@ -228,7 +240,7 @@ export const ModelRow: React.FC<ModelRowProps> = ({ model, cost, byok, detailed,
             )}
           </div>
         </div>
-        <button type="button" onClick={() => onDetails(model.id)} aria-label={detailsFor(model.nickname)} className={cx(BTN_ICON, 'relative z-[1] mr-0.5 mt-0.5')}>
+        <button type="button" onClick={() => onDetails(model.id)} aria-label={detailsFor(model.nickname)} className={cx(BTN_ICON, 'absolute right-0.5 top-0.5 z-[1]')}>
           <Info className="h-4 w-4" aria-hidden />
         </button>
       </div>

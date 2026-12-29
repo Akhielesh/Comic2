@@ -20,6 +20,9 @@ const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? o
 export const LOCK_ICON_LABEL = 'Model locked so every page matches';
 export const lockedLine = (model: string) => `Drawn with ${model} · locked for this comic`;
 export const unlockedLine = (model: string) => `Will draw with ${model} · locks when the first image is drawn`;
+/** Under the lock line, when a newer model is out. The comic keeps its own until its owner changes it. */
+export const newerModelLine = (newer: string, model: string, samePrice: boolean) =>
+  `${newer} is out${samePrice ? ', at the same price' : ''}. This comic stays on ${model} unless you change it.`;
 export const CHANGE_LINK = 'Change…';
 export const CHOOSE_LINK = 'Choose model…';
 
@@ -32,6 +35,8 @@ export const PICKER_SUBTITLE_UNLOCKED = 'Pick before the first image. The model 
 export const BADGE = {
   default: 'Default',
   experimental: 'Experimental',
+  /** Out for 60 days or less (shared/comic/models.ts isNewImageModel). */
+  isNew: 'New',
   current: 'Current',
   /** The model a chip, the outage card or the banner pointed at (open_model_picker `suggest`). */
   suggested: 'Suggested'
@@ -65,9 +70,9 @@ export const rankingLmarena = (date: string) => `LMArena (${date})`;
 export const rankingAa = (date: string, viaOpenRouter: boolean) => (viaOpenRouter ? `Artificial Analysis via OpenRouter (${date})` : `Artificial Analysis (${date})`);
 
 export const COMPARE_ALL = 'Compare all models';
-export const SHOW_BEST = 'Show the best fits';
+export const SHOW_BEST = 'Show fewer models';
 export const SORT_LABEL = 'Sort models by';
-export const SORT_OPTIONS = { fit: 'Best fit', price: 'Price', quality: 'Quality', reliability: 'Reliability' } as const;
+export const SORT_OPTIONS = { newest: 'Newest', fit: 'Best fit', price: 'Price', quality: 'Quality', reliability: 'Reliability' } as const;
 export const MODELS_LIST_LABEL = 'Image models';
 export const detailsFor = (model: string) => `Details for ${model}`;
 export const CURRENT_ROW_HINT = 'This comic already uses it.';

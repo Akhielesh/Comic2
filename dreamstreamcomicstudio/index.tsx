@@ -6,6 +6,7 @@ import { AuthProvider } from './contexts/AuthContext';
 import { initTelemetry } from './services/telemetry';
 import { bootDsSkin } from './services/dsSkin';
 import { initTheme } from './services/theme';
+import { tellIfNewVersion } from './services/newVersion';
 import { signInLinkBackToMain } from './services/frontPageSignIn';
 
 import { BrowserRouter } from 'react-router-dom';
@@ -23,19 +24,9 @@ initTheme();
 // as early as possible, so crashes during initial render are still recorded.
 initTelemetry();
 
-const VITE_PRELOAD_RETRY_KEY = 'dreamstream_vite_preload_retry';
-
-window.addEventListener('vite:preloadError', (event) => {
-  const hasRetried = sessionStorage.getItem(VITE_PRELOAD_RETRY_KEY) === '1';
-  if (hasRetried) return;
-  event.preventDefault();
-  sessionStorage.setItem(VITE_PRELOAD_RETRY_KEY, '1');
-  window.location.reload();
-});
-
-window.addEventListener('load', () => {
-  sessionStorage.removeItem(VITE_PRELOAD_RETRY_KEY);
-});
+// Code that could not be fetched: whoever asked for it says so (services/lazyImportWithRetry.ts, ViewBoundary), and if a
+// new version is why, the person is offered a refresh.
+window.addEventListener('vite:preloadError', () => void tellIfNewVersion());
 
 const rootElement = document.getElementById('root');
 if (!rootElement) {

@@ -62,6 +62,7 @@ import { resetBackStack } from './mobile/backStack';
 import type { FormFactor } from './mobile/formFactor';
 import { labelInName } from './mobile/testing/labelInName';
 import { DEFAULT_CAPS } from '../../shared/comic/capabilities';
+import { createEmptyDoc } from '../../shared/comic/doc';
 import type { Project } from '../../types';
 import type { PublicationOwnerView } from '../../shared/comic/publication';
 import { resetPanelPreferenceForTests, studioPanelDocksOpen } from './panel/panelPreference';
@@ -124,7 +125,7 @@ describe('ComicStudio shell', () => {
   it('the side panel is open by default on a wide desktop; collapsing to the rail keeps the draft and the choice, and Open chat is there', () => {
     const studio = makeFakeStudio();
     const links = panelLinks();
-    render(<FormFactorProvider value={DESK}><ComicStudioShell studio={studio} onBack={vi.fn()} panel={links} /></FormFactorProvider>);
+    render(<FormFactorProvider value={formFactorFor({ w: 1920, h: 1080 })}><ComicStudioShell studio={studio} onBack={vi.fn()} panel={links} /></FormFactorProvider>);
     const composer = screen.getByRole('textbox', { name: 'Message the Comic Director' });
     fireEvent.change(composer, { target: { value: 'Keep this draft' } });
     const nav = screen.getByRole('navigation', { name: 'Project navigation' });
@@ -144,13 +145,18 @@ describe('ComicStudio shell', () => {
     expect(window.localStorage.getItem('dreamstream.comic-panel')).toBe('open');
   });
 
-  it('below a wide desktop the panel starts as the slim rail, with the board tabs and Ask the Director', () => {
-    render(<FormFactorProvider value={LAPTOP}><ComicStudioShell studio={makeFakeStudio()} onBack={vi.fn()} panel={panelLinks()} /></FormFactorProvider>);
+  it.each([
+    ['a laptop', LAPTOP],
+    ['a 1440 px desktop', formFactorFor({ w: 1440, h: 900 })]
+  ])('on %s the panel starts as the slim rail (the pages get the room), with the board tabs and Ask the Director', (_name, ff) => {
+    render(<FormFactorProvider value={ff}><ComicStudioShell studio={makeFakeStudio()} onBack={vi.fn()} panel={panelLinks()} /></FormFactorProvider>);
     const rail = screen.getByRole('navigation', { name: 'Project navigation' });
     expect(rail).toHaveAttribute('data-comic-panel', 'rail');
     expect(within(rail).getByRole('tab', { name: 'Pages' })).toHaveAttribute('title', 'Pages');
     expect(within(rail).getByRole('button', { name: 'Ask the Director' })).toBeInTheDocument();
-    expect(within(rail).getByRole('button', { name: 'Back to My comics' })).toBeInTheDocument();
+    // One way back: the header's breadcrumb, not a second one in the rail.
+    expect(within(rail).queryByRole('button', { name: 'Back to My comics' })).toBeNull();
+    expect(within(document.querySelector('header[data-header]') as HTMLElement).getByRole('button', { name: /My comics/ })).toBeInTheDocument();
   });
 
   describe('the open panel never crushes the split (it lays over the studio where it would leave the split under 900 px)', () => {
@@ -213,6 +219,7 @@ describe('ComicStudio shell', () => {
     });
 
     it('touch from 1280 px docks the open panel as a desktop does', () => {
+      window.localStorage.setItem('dreamstream.comic-panel', 'open');
       at(formFactorFor({ w: 1366, h: 1024, coarse: true }));
       expect(screen.getByRole('navigation', { name: 'Project navigation' })).toHaveAttribute('data-comic-panel', 'open');
       expect(screen.getByRole('button', { name: 'Collapse project navigation' })).toBeInTheDocument();
@@ -332,6 +339,30 @@ describe('ComicStudio shell', () => {
     expect(document.activeElement).not.toBe(title);
     expect(title).toHaveValue('Rooftop Heist');
     expect(studio.patch).toHaveBeenCalledTimes(1);
+  });
+
+  it('a new comic keeps the conversation when its board comes in, though Board only is remembered from another comic', () => {
+    for (const [ff, key] of [[LAPTOP, 'expanded'], [DESK, 'expanded'], [IPAD_PORTRAIT, 'medium']] as const) {
+      window.localStorage.setItem(`cs.split.mode.${key}`, 'board');
+      const blank = createEmptyDoc('doc_new', 'Untitled comic', 1);
+      const { rerenderWith, unmount } = mountAt(ff, makeFakeStudio({ doc: blank }));
+      expect(pane('chat')).not.toHaveAttribute('inert');
+      expect(pane('board')).toHaveAttribute('inert');
+      // The first thing the comic knows, while the answer is still being written.
+      const known = makeFakeStudio({ doc: { ...blank, brief: { ...blank.brief, logline: 'Two friends run a night boat.' } } });
+      rerenderWith(known);
+      expect(pane('chat')).not.toHaveAttribute('inert');
+      expect(pane('board')).not.toHaveAttribute('inert');
+      // What they chose elsewhere is still theirs, and the switcher works here as ever.
+      expect(window.localStorage.getItem(`cs.split.mode.${key}`)).toBe('board');
+      fireEvent.click(within(screen.getByRole('radiogroup', { name: 'Panes' })).getByRole('radio', { name: 'Board only' }));
+      expect(pane('chat')).toHaveAttribute('inert');
+      unmount();
+      // A comic that already had something opens as they left it.
+      const later = mountAt(ff, known);
+      expect(pane('chat')).toHaveAttribute('inert');
+      later.unmount();
+    }
   });
 
   it('Read in the header (board out of sight) opens the Read tab and brings the board back', () => {
@@ -535,6 +566,10 @@ describe('ComicStudio on phones (single)', () => {
     mountAt(PHONE, studio);
     const nav = screen.getByRole('navigation', { name: 'Studio views' });
     expect(within(nav).getByRole('button', { name: /^Board, 0 of 3 pages ready, drawing/ })).toBeInTheDocument();
+    // On the board its own strip counts them: the tab doesn't say it again.
+    fireEvent.click(within(nav).getByRole('button', { name: /^Board/ }));
+    expect(within(nav).getByRole('button', { name: /^Board/ })).not.toHaveTextContent('of 3');
+    fireEvent.click(within(nav).getByRole('button', { name: /^Chat/ }));
     // The status line above the composer is the only one (the old "3 pages rendering · View" pill is gone).
     expect(screen.queryByRole('button', { name: /pages rendering/ })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: /View the pages$/ }));

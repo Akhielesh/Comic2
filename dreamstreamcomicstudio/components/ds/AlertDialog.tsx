@@ -15,7 +15,7 @@
 import React from 'react';
 import * as AlertDialogPrimitive from '@radix-ui/react-alert-dialog';
 import { cn } from '../../lib/utils';
-import { buttonClasses, labelChildren } from './Button';
+import { buttonClasses, labelChildren, namesPrice } from './Button';
 import { DIALOG_DESCRIPTION, DIALOG_FOOTER, DIALOG_HEADER, DIALOG_PANEL, DIALOG_SCRIM, DIALOG_SIZE, DIALOG_TITLE_CLASSES, dialogMotion, type DialogSize } from './Dialog';
 import { NO_OVERLAY, useOpenState, useOverlayLayer, type OverlayState } from './overlayLayer';
 import { useReducedMotion } from './useReducedMotion';
@@ -112,7 +112,7 @@ export const AlertDialogAction = /* @__PURE__ */ React.forwardRef<React.ElementR
         ref={ref}
         data-slot="alert-dialog-action"
         data-variant={variant}
-        className={buttonClasses({ variant, className })}
+        className={buttonClasses({ variant, priced: namesPrice(children), className })}
         {...props}
       >
         {labelChildren(children)}

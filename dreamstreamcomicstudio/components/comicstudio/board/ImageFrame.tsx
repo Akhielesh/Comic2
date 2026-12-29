@@ -25,6 +25,8 @@ import { SafetyVeil } from '../safety/SafetyVeil';
 import { VersionStack } from '../timeline/VersionStack';
 import { TimelineDialog } from '../timeline/ui';
 import { isFreshRender } from './boardModel';
+import { fileOf } from '../live/pictureLinks';
+import { HeldImage, usePictureSource } from './Picture';
 import { FOCUS_RING, OVERLINE, TONE_CHIP_ON_ART } from '../../chat/studioDesign';
 import { GhostButton, cx } from './ui';
 import { feel } from '../mobile/feedback';
@@ -37,6 +39,13 @@ export const THUMB_MAX_W = 480;
 export const VIEW_MAX_W = 1080;
 
 type UrlFor = StudioController['urlFor'];
+
+/** The stored file behind a frame's link: one of the picture's sizes, or the picture itself. */
+const fileKeyOf = (asset: AssetRef | undefined, url: string | undefined): string | undefined => {
+  if (!asset?.path) return url;
+  const file = url ? fileOf(url) : '';
+  return asset.variants?.find((v) => v?.path && file.endsWith(v.path))?.path ?? asset.path;
+};
 
 const dprCap = (): number => {
   const d = typeof window !== 'undefined' && typeof window.devicePixelRatio === 'number' ? window.devicePixelRatio : 1;
@@ -107,7 +116,7 @@ export interface ImageFrameProps {
   tone?: 'paper' | 'well';
   onClick?: () => void;
   clickLabel?: string;
-  /** Responsive sources (variants, see `frameSources`). */
+  /** From `frameSources`, for callers that spread it: a frame shows the one file `url` names. */
   srcSet?: string;
   sizes?: string;
   /** The image is a full-size original: marked `data-heavy-img` for the QA image budget. */
@@ -133,53 +142,42 @@ export const ImageFrame: React.FC<ImageFrameProps> = ({
   tone = 'well',
   onClick,
   clickLabel,
-  srcSet,
-  sizes,
   heavy,
   safety,
   asset: assetProp,
   badges,
   onArt
 }) => {
-  const [broken, setBroken] = useState<string | null>(null);
   const asset = assetProp ?? render?.asset;
   const blocked = !!asset && !canServeToOwner(asset);
-  const showImage = !!url && broken !== url && !blocked;
-  const waiting = !url && !!asset?.path && !blocked;
+  const pictured = !blocked && (!!url || !!asset?.path);
+  // Several sizes of one picture share its path, so the size already on screen stands in for the next one.
+  const source = usePictureSource(pictured ? (asset?.path ?? url) : undefined, url, fileKeyOf(asset, url));
+  const showImage = pictured && !!source.src;
   // While the overlay is the whole story — a failure's opaque card, or the shimmer and its
   // "Drawing… / Check again" pill — the placeholder under it ("Not drawn yet", the initials + hint)
   // would only be text under text (ui-findings 2026-10-29), so it is not rendered.
   const overlayCovers = !!overlay && (render?.status === 'failed' || render?.status === 'queued' || render?.status === 'rendering');
-  const img = showImage ? (
-    <img
-      src={url}
-      srcSet={srcSet}
-      sizes={srcSet ? sizes : undefined}
-      alt={alt}
-      loading="lazy"
-      decoding="async"
-      draggable={false}
-      className="absolute inset-0 h-full w-full object-contain"
-      onError={() => setBroken(url || null)}
-      {...(heavy ? { 'data-heavy-img': '' } : {})}
-    />
-  ) : null;
+  const image = <HeldImage source={source} alt={alt} heavy={heavy} canRetry={!onClick || !showImage} />;
   let body: React.ReactNode = showImage ? (
     <div className="absolute inset-0">
-      <ImageDevelop
-        key={asset?.path || url}
-        active={isFreshRender(render)}
-        once={asset?.path ? `frame:${asset.path}` : undefined}
-        onDevelop={frameReady}
-        className="h-full w-full"
-        rounded="rounded-none"
-      >
-        {img}
-      </ImageDevelop>
+      {isFreshRender(render) ? (
+        <ImageDevelop
+          key={asset?.path || url}
+          once={asset?.path ? `frame:${asset.path}` : undefined}
+          onDevelop={frameReady}
+          className="h-full w-full"
+          rounded="rounded-none"
+        >
+          {image}
+        </ImageDevelop>
+      ) : (
+        image
+      )}
       {onArt}
     </div>
-  ) : waiting ? (
-    <div className="studio-shimmer absolute inset-0" role="img" aria-label={`Loading ${alt}`} />
+  ) : pictured ? (
+    image
   ) : blocked || overlayCovers ? null : (
     <div className="absolute inset-0">{placeholder}</div>
   );
@@ -314,6 +312,8 @@ export const VersionsButton: React.FC<{
   );
 };
 
+const StripPicture: React.FC<{ path: string; url: string | undefined }> = ({ path, url }) => <HeldImage source={usePictureSource(path, url)} alt="" canRetry={false} />;
+
 /**
  * Version thumbnails (newest first; v-numbers from the shared versionList, v1 = oldest); click
  * restores one. Kept for the page editor. With `doc` + `target` it lists archived versions too and
@@ -364,7 +364,7 @@ export const VersionStrip: React.FC<{
                 )}
                 style={{ aspectRatio: typeof aspect === 'number' ? String(aspect) : aspect }}
               >
-                {u ? <img src={u} alt="" loading="lazy" className="absolute inset-0 h-full w-full object-contain" /> : <span className={cx('absolute inset-0', !v.blocked && 'studio-shimmer')} aria-hidden />}
+                {!v.blocked && <StripPicture path={v.path} url={u} />}
                 {v.current && <span className="absolute inset-x-0 bottom-0 bg-[var(--ds-accent-fill)] py-px text-center text-[9px] font-semibold text-[var(--ds-on-accent)]">Current</span>}
               </button>
             </li>

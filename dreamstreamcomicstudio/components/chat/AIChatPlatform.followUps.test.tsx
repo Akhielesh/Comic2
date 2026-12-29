@@ -254,7 +254,7 @@ describe('follow-up chips are bought once per answer', () => {
     expect(screen.getByRole('button', { name: 'Follow-up 2' })).toBeTruthy(); // the latest answer's own chips
   });
 
-  it('a regenerate the person stops shows no chips from the earlier version', async () => {
+  it('a regenerate stopped before a word leaves the answer it set out from, with its own chips, bought once', async () => {
     await mount();
     await send();
     await answer(0, 'First answer.');
@@ -263,10 +263,11 @@ describe('follow-up chips are bought once per answer', () => {
     await waitFor(() => expect(net.streams).toHaveLength(2));
     fireEvent.click(screen.getByRole('button', { name: 'stop' }));
     await flush();
-    expect(screen.queryByRole('button', { name: 'Follow-up 1' })).toBeNull();
+    expect(screen.getByText('First answer.')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Follow-up 1' })).toBeTruthy();
     expect(fetchFollowUps).toHaveBeenCalledTimes(1);
     const last = (await stored()).turns.at(-1)!;
-    expect(last.followUps).toBeUndefined();
-    expect(last.variants?.[0].followUps).toEqual(['Follow-up 1']);
+    expect(last.content).toBe('First answer.');
+    expect(last.stopped).toBeUndefined();
   });
 });

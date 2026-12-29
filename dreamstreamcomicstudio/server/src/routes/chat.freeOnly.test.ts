@@ -258,6 +258,16 @@ const ASK = { messages: [{ role: 'user', content: 'Explain how tides work in det
 const FREE_CHAIN = ['meta-llama/llama-3.3-70b-instruct:free', 'qwen/qwen3-32b:free'];
 
 describe('free-only mode (X-Free-Only, the client default) for a governed user with usage left', () => {
+  it('a picture no free model can see is refused with the way out, never moved to a paid model', async () => {
+    const user = freshUser();
+    const content = [{ type: 'text', text: 'What is in this picture?' }, { type: 'image_url', image_url: { url: 'data:image/png;base64,AAAA' } }];
+    const res = await post('/api/chat', { messages: [{ role: 'user', content }] }, { 'x-free-only': 'true', 'x-test-user': user });
+    expect(res.status).toBe(400);
+    expect(res.json?.error?.code).toBe('NO_FREE_VISION_MODEL');
+    expect(turnCalls()).toHaveLength(0);
+    expect(turnEvents(user)).toHaveLength(0);
+  });
+
   it('never offers the paid retry: the turn runs on the free chain with freeOnly set, and settles at $0', async () => {
     const user = freshUser();
     const r = await post('/api/chat', ASK, { 'x-test-user': user, 'X-Free-Only': 'true' });
@@ -279,8 +289,10 @@ describe('free-only mode (X-Free-Only, the client default) for a governed user w
 
   it('a slow free model is NOT retried on the paid model: the turn fails honestly and nothing is spent', async () => {
     const user = freshUser();
-    engine.script = [{ timeout: true }];
+    engine.script = [{ timeout: true }, { timeout: true }];
     const r = await post('/api/chat', ASK, { 'x-test-user': user, 'X-Free-Only': 'true' });
+    // Both free models of the chain were asked, one after the other, and nothing else.
+    expect(turnCalls()).toHaveLength(2);
     // Without the fix: 200, a second call on TEXT_FALLBACK, chat.completion SETTLED at $0.002 and a
     // "used a faster model" notice.
     expect(turnCalls().some((c) => c.model === TEXT_FALLBACK || isPaid(c.model))).toBe(false);
@@ -290,6 +302,17 @@ describe('free-only mode (X-Free-Only, the client default) for a governed user w
     expect(events).toHaveLength(1);
     expect(events[0].status).toBe('RELEASED');
     expect(db.events.filter((e) => e.userId === user && e.status === 'SETTLED')).toHaveLength(0);
+  });
+
+  it('one slow free model: the next FREE model of the chain answers, at $0', async () => {
+    const user = freshUser();
+    engine.script = [{ timeout: true }];
+    const r = await post('/api/chat', ASK, { 'x-test-user': user, 'X-Free-Only': 'true' });
+    expect(r.status).toBe(200);
+    expect(turnCalls()).toHaveLength(2);
+    expect(turnCalls().every((c) => /:free$/.test(c.model) && c.freeOnly === true)).toBe(true);
+    expect(new Set(turnCalls().map((c) => c.model)).size).toBe(2);
+    expect(turnEvents(user)[0]).toMatchObject({ status: 'SETTLED', costUsd: 0 });
   });
 
   it('same over /stream: the provider request carries freeOnly and no paid fallback', async () => {

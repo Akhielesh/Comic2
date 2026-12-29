@@ -1,5 +1,5 @@
 // Picker order and selection (models.md §2.4 R2, §3.7): fit first (blocked rows at the bottom, models that cannot
-// hold the comic below those that can), then quality, price, resilience; Easy shows at most 3 models a user may pick,
+// hold the comic below those that can), then newest; "Best fit" ranks by quality, price, resilience; Easy shows at most 3 models a user may pick,
 // keeping the suggested and the current model in view; the footer names its sources and dates.
 
 import { describe, expect, it } from 'vitest';
@@ -27,10 +27,10 @@ describe('buildPickerRows', () => {
     const nb = rows.find((r) => r.id === 'nano-banana-2.1')!;
     const pro = rows.find((r) => r.id === 'nano-banana-pro')!;
     const gpt = rows.find((r) => r.id === 'gpt-image-2.5')!;
-    expect(nb).toMatchObject({ current: true, isDefault: true, disabled: false, providers: 1, uptime1d: 97.72, pageRes: '1K' });
+    expect(nb).toMatchObject({ current: true, isDefault: false, disabled: false, providers: 1, uptime1d: 97.72, pageRes: '1K' });
     expect(pro).toMatchObject({ current: false, suggested: true, disabled: false, providers: 2, characters: 5 });
     // The price warning against the comic's model (shared modelFit with the price book).
-    expect(pro.warns.map((w) => w.text)).toContain('About 4× the price of Nano Banana 2.1 per page');
+    expect(pro.warns.map((w) => w.text)).toContain('About 2.8× the price of Nano Banana 2.1 per page'); // 0.1399 / 0.0496, each with its thinking and 5 references
     expect(gpt.disabled).toBe(true);
     expect(gpt.experimental).toBe(true);
     expect(gpt.blocks.map((b) => b.text)).toEqual(expect.arrayContaining(['Not available in Comic Studio yet', "Can't draw 4:5 pages"]));
@@ -47,7 +47,7 @@ describe('buildPickerRows', () => {
   it('before the lock, "current" is the model the pages would draw with', () => {
     const doc = freshDoc();
     expect(isLocked(doc)).toBe(false);
-    expect(currentModelId(doc)).toBe('nano-banana-2.1');
+    expect(currentModelId(doc)).toBe('nano-banana-3');
     doc.settings = { ...doc.settings, imageModelOverride: 'nano-banana-pro' };
     expect(currentModelId(doc)).toBe('nano-banana-pro');
     expect(rowsFor(doc).find((r) => r.current)?.id).toBe('nano-banana-pro');
@@ -69,8 +69,11 @@ describe('buildPickerRows', () => {
 });
 
 describe('sortPickerRows (R2)', () => {
-  it('fit, then quality: the comic’s model ranks above Nano Banana Pro; blocked rows last', () => {
-    expect(ids(sortPickerRows(rowsFor()))).toEqual(['nano-banana-2.1', 'nano-banana-pro', 'gpt-image-2.5', 'seedream-5-pro']);
+  it('fit, then newest: the comic’s model ranks above Nano Banana Pro; blocked rows last', () => {
+    const order = ids(sortPickerRows(rowsFor()));
+    expect(order.slice(0, 2)).toEqual(['nano-banana-2.1', 'nano-banana-pro']);
+    expect(order.slice(2).sort()).toEqual(['gpt-image-2.5', 'seedream-5-pro']);
+    expect(ids(sortPickerRows(rowsFor(), 'fit'))).toEqual(['nano-banana-2.1', 'nano-banana-pro', 'gpt-image-2.5', 'seedream-5-pro']);
   });
 
   it('a model that cannot hold the page drops below one that can (5 characters on page 3)', () => {
@@ -112,14 +115,14 @@ describe('listedPickerRows (every registry model is in the catalog)', () => {
     expect(all).toHaveLength(IMAGE_MODELS.length);
     const listed = listedPickerRows(all, lakeDoc());
     expect(ids(listed).sort()).toEqual([
-      'gpt-image-2.5', 'gpt-image-2.5-flare', 'gpt-image-2.6-flare', 'gpt-image-2.6-sunburst',
-      'nano-banana-2.1', 'nano-banana-pro', 'seedream-5-pro'
+      'gpt-image-2.6-flare', 'gpt-image-2.6-sunburst',
+      'nano-banana-2.1', 'nano-banana-3', 'nano-banana-pro', 'seedream-5-pro'
     ]);
-    // FLUX.3 was removed (models.md §2.2); Nano Banana 2 and the legacy model are for existing comics only; Lite is
+    // FLUX.3 was removed (models.md §2.2) and GPT Image 2.6 took 2.5's place before it was offered; Nano Banana 2 and the legacy model are for existing comics only; Lite is
     // used by no default. None of them will be offered, so none reads "Not available in Comic Studio yet".
-    for (const id of ['flux-3', 'nano-banana-2', 'nano-banana-legacy', 'nano-banana-lite']) expect(ids(listed)).not.toContain(id);
-    // The experimental ones that are on their way say so.
-    expect(listed.find((r) => r.id === 'gpt-image-2.5-flare')!.blocks.map((b) => b.text)).toContain('Not available in Comic Studio yet');
+    for (const id of ['flux-3', 'gpt-image-2.5', 'gpt-image-2.5-flare', 'nano-banana-2', 'nano-banana-legacy', 'nano-banana-lite']) expect(ids(listed)).not.toContain(id);
+    // The experimental one that is on its way says so.
+    expect(listed.find((r) => r.id === 'seedream-5-pro')!.blocks.map((b) => b.text)).toContain('Not available in Comic Studio yet');
   });
 
   it('always lists the comic’s own model, the suggested one and the one just switched away from', () => {
@@ -135,6 +138,39 @@ describe('listedPickerRows (every registry model is in the catalog)', () => {
     expect(back!.blocks.map((b) => b.code)).not.toContain('hidden');
     // A suggestion is kept in view even when it is hidden.
     expect(ids(listedPickerRows(allRows(lakeDoc(), PAID, 'nano-banana-lite'), lakeDoc()))).toContain('nano-banana-lite');
+  });
+});
+
+describe('the newest first, and what is new or retiring', () => {
+  const at = (iso: string) => Date.parse(`${iso}T12:00:00Z`);
+  const on = (now: number, doc = freshDoc()) => {
+    const rows = registryCatalogRows();
+    return listedPickerRows(buildPickerRows({ doc, caps: PAID, rows, prices: clientPriceBook(rows, { now }), byok: false, now }), doc);
+  };
+
+  it('Nano Banana 3 leads, marked New and Default, until its mark ends by date', () => {
+    const today = sortPickerRows(on(at('2026-12-28')));
+    expect(ids(today)[0]).toBe('nano-banana-3');
+    expect(today[0]).toMatchObject({ isNew: true, isDefault: true, current: true, disabled: false });
+    // By date, though GPT Image 2.6 draws at one size: its row says so, and "Best fit" still puts it after the 2K ones.
+    expect(ids(easyPickerRows(today))).toEqual(['nano-banana-3', 'gpt-image-2.6-sunburst', 'gpt-image-2.6-flare']);
+    expect(today[1].warns.map((w) => w.code)).toContain('resolution');
+    expect(ids(easyPickerRows(sortPickerRows(on(at('2026-12-28')), 'fit')))).not.toContain('gpt-image-2.6-sunburst');
+    expect(on(at('2027-02-10')).some((r) => r.id === 'nano-banana-3' && r.isNew)).toBe(false);
+  });
+
+  it('every model a person may pick says what it is good at, without a claim the registry has no source for', () => {
+    for (const row of on(at('2026-12-28')).filter((r) => r.pickable)) {
+      expect(row.spec!.blurb.length, row.id).toBeGreaterThan(10);
+      expect(row.spec!.blurb, row.id).not.toMatch(/\bbest\b|!|—/i);
+    }
+  });
+
+  it('a comic on a retiring model sees the day; nobody else is offered it', () => {
+    const doc = lakeDoc({ model: 'nano-banana-legacy' });
+    const rows = on(at('2026-12-28'), doc);
+    expect(rows.find((r) => r.id === 'nano-banana-legacy')).toMatchObject({ current: true, retiring: 'Google shuts it down on March 15, 2027.' });
+    expect(ids(on(at('2026-12-28')))).not.toContain('nano-banana-legacy');
   });
 });
 

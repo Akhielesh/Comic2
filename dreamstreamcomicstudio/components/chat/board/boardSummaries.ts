@@ -1,0 +1,49 @@
+// Every tile in one line, for the brief, the suggestions and the agent bar.
+import { useMemo, useSyncExternalStore } from 'react';
+import type { Board, BoardTile, TileSummaries, TileSummary } from '../../../shared/board/types';
+import { summarizeDataset } from '../../../shared/board/data/summarize';
+import { failedSummary, summarizeTile } from '../../../shared/board/summarize';
+import { datasetReader } from '../../../services/board/datasets';
+import { isLiveTile } from './BoardTile';
+import { personalTool, personalView } from './data/personalTiles';
+import { tileSays } from './data/tileSays';
+import { tileStore, useTilesVersion } from './tileStore';
+
+const NOTHING: TileSummary = { headline: '', state: 'empty', urgency: 0 };
+
+const live = (tile: BoardTile, now: Date): TileSummary | null => {
+  const { artifact, previous, phase, failure } = tileStore.get(tile.id);
+  if (!artifact || previous) return phase !== 'failed' ? null : failure?.passing ? NOTHING : failedSummary(failure?.text ?? '');
+  const summary = summarizeTile(tile, { type: artifact.type, data: artifact.data }, now);
+  return phase === 'failed' ? { ...summary, state: 'stale' } : summary;
+};
+
+const personal = (tile: BoardTile, now: Date): TileSummary | null => {
+  const said = tileSays.get(tile.id);
+  if (said) return said;
+  const kind = personalTool(tile.tool)?.kind;
+  if (!kind) return { ...NOTHING, private: true };
+  return datasetReader.ready() ? summarizeDataset(datasetReader.forTile(kind, tile.datasetId), personalView(tile), now) : null;
+};
+
+/** A tile that is still loading is left out, so nobody writes a sentence about it before it has spoken. */
+export const summariesOf = (board: Board | null, now: Date): TileSummaries => {
+  const out: TileSummaries = {};
+  const put = (id: string, summary: TileSummary | null) => {
+    if (summary) out[id] = summary;
+  };
+  for (const tile of board?.tiles ?? []) {
+    if (personalTool(tile.tool)) put(tile.id, personal(tile, now));
+    else if (isLiveTile(tile)) put(tile.id, live(tile, now));
+    else out[tile.id] = { ...summarizeTile(tile, tile.snapshot ?? null, now), ...(tile.tool.startsWith('email') || tile.tool.startsWith('calendar') ? { private: true } : {}) };
+  }
+  return out;
+};
+
+export const useBoardSummaries = (board: Board | null): TileSummaries => {
+  const tiles = useTilesVersion();
+  const datasets = useSyncExternalStore(datasetReader.subscribe, datasetReader.version, datasetReader.version);
+  const says = useSyncExternalStore(tileSays.subscribe, tileSays.version, tileSays.version);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  return useMemo(() => summariesOf(board, new Date()), [board, tiles, datasets, says]);
+};

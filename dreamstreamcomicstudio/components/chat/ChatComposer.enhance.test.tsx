@@ -1,4 +1,4 @@
-// Gate L7: "Improve my prompt" is never silent. When the server skips the polish because the included usage
+// Gate L7: "Improve my message" is never silent. When the server skips the polish because the included usage
 // is used up (`skipped: 'usage'`, nothing spent, draft echoed back) the composer says so in one calm line,
 // and a failed request says the draft is unchanged — never a raw error. A real polish still offers undo.
 import { act, fireEvent, render, screen } from '@testing-library/react';
@@ -32,9 +32,13 @@ const setup = (vision = false) => {
       onStop={() => undefined}
     />
   );
-  const box = screen.getByPlaceholderText(/Message the model/) as HTMLTextAreaElement;
-  const polish = screen.getByTitle(/Improve my prompt/);
-  return { box, polish, onSend };
+  const box = screen.getByRole('textbox', { name: 'Message the model' }) as HTMLTextAreaElement;
+  // "Improve my message" sits behind the "+".
+  const improve = async () => {
+    fireEvent.keyDown(screen.getByRole('button', { name: 'Add files, sources and more' }), { key: 'Enter' });
+    await act(async () => { fireEvent.click(screen.getByRole('menuitem', { name: /^Improve my message/ })); });
+  };
+  return { box, improve, onSend };
 };
 
 const type = (box: HTMLTextAreaElement, value: string) => fireEvent.change(box, { target: { value } });
@@ -46,15 +50,13 @@ beforeEach(() => {
 describe('ChatComposer prompt polish', () => {
   it('usage used up: a calm note, the draft untouched, nothing to undo', async () => {
     chat.enhancePrompt.mockResolvedValue({ enhanced: 'draw a fox comic', skipped: 'usage' });
-    const { box, polish } = setup();
+    const { box, improve } = setup();
     type(box, 'draw a fox comic');
-    await act(async () => {
-      fireEvent.click(polish);
-    });
+    await improve();
     expect(chat.enhancePrompt).toHaveBeenCalledWith('draw a fox comic');
     expect(screen.getByRole('status')).toHaveTextContent(ENHANCE_PAUSED_NOTE);
     expect(box.value).toBe('draw a fox comic');
-    expect(screen.queryByText('Prompt enhanced.')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
     // The note goes away as soon as they keep typing.
     type(box, 'draw a fox comic, please');
     expect(screen.queryByText(ENHANCE_PAUSED_NOTE)).toBeNull();
@@ -62,11 +64,9 @@ describe('ChatComposer prompt polish', () => {
 
   it('a failed request says the draft is unchanged (never a raw error)', async () => {
     chat.enhancePrompt.mockRejectedValue(new Error('ECONNRESET socket hang up'));
-    const { box, polish } = setup();
+    const { box, improve } = setup();
     type(box, 'a robot in the rain');
-    await act(async () => {
-      fireEvent.click(polish);
-    });
+    await improve();
     expect(screen.getByRole('status')).toHaveTextContent(ENHANCE_FAILED_NOTE);
     expect(screen.queryByText(/ECONNRESET/)).toBeNull();
     expect(box.value).toBe('a robot in the rain');
@@ -74,13 +74,11 @@ describe('ChatComposer prompt polish', () => {
 
   it('a real polish replaces the draft and offers undo (no note)', async () => {
     chat.enhancePrompt.mockResolvedValue({ enhanced: 'A moody four-panel comic: a small robot waits in the rain.' });
-    const { box, polish } = setup();
+    const { box, improve } = setup();
     type(box, 'a robot in the rain');
-    await act(async () => {
-      fireEvent.click(polish);
-    });
+    await improve();
     expect(box.value).toBe('A moody four-panel comic: a small robot waits in the rain.');
-    expect(screen.getByText('Prompt enhanced.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Undo' })).toBeInTheDocument();
     expect(screen.queryByRole('status')).toBeNull();
   });
 });

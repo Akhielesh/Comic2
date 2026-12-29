@@ -716,6 +716,8 @@ describe('honest copy', () => {
 describe('the operator’s Nango MCP (mcp_nango_*) is a connector', () => {
   it('a free turn never offers it; a paid turn that offers it denies data collection (even for a user with no connections here)', async () => {
     mcp.nango = true;
+    // The operator pointed the server at one; without it no MCP server is contacted at all.
+    vi.stubEnv('STUDIO_NANGO_MCP_URL', 'https://nango.example.test/mcp');
     await post('/api/chat', ASK_EMAIL, { 'x-test-user': user('plain'), 'X-Free-Only': 'true' });
     expect(toolNames(turnBodies()[0])).not.toContain('mcp_nango_list_records');
 
@@ -724,6 +726,7 @@ describe('the operator’s Nango MCP (mcp_nango_*) is a connector', () => {
     const [paid] = turnBodies();
     expect(toolNames(paid)).toContain('mcp_nango_list_records');
     expect(paid.provider).toEqual(DENY);
+    vi.unstubAllEnvs();
   });
 });
 

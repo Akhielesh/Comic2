@@ -14,12 +14,12 @@ const governedStatus = (pctPerStandardPage: number | null) =>
 
 describe('formatCostForUser', () => {
   it('governed users see a share of their usage, never dollars', () => {
-    // On a $10 budget one Standard page (~$0.065) is ~0.65% of the usage.
+    // On a $10 budget one Standard page (~$0.075, its references included) is ~0.75% of the usage.
     const perPage = (standardPageProviderUsd() / 10) * 100;
     const ctx = costContextFromAllowance(governedStatus(perPage));
     expect(ctx.governed).toBe(true);
     expect(formatCostForUser(0.2, ctx)).toBe('≈2% of your usage');
-    expect(formatCostForUser(standardPageProviderUsd(), ctx)).toBe('≈0.7% of your usage');
+    expect(formatCostForUser(standardPageProviderUsd(), ctx)).toBe('≈0.8% of your usage');
     expect(formatCostForUser(1.5, ctx)).toBe('≈15% of your usage');
     expect(formatCostForUser(0.001, ctx)).toBe('<0.1% of your usage');
     expect(formatCostForUser(0, ctx)).toBe('Free');

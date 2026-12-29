@@ -7,7 +7,7 @@
 import React, { useMemo } from 'react';
 import type { ComicDoc, Resolution } from '../../../shared/comic/doc';
 import { MAX_SPEND_ENTRIES } from '../../../shared/comic/limits';
-import { PLATFORM_MARKUP, QC_USD_PER_PAGE, getImageModel, type ImageJobKind } from '../../../shared/comic/models';
+import { PLATFORM_MARKUP, QC_USD_PER_PAGE, expectedRefs, getImageModel, referencesUsd, thinkingUsd, type ImageJobKind } from '../../../shared/comic/models';
 import { lockedModelId, redrawResolution, type PriceBook } from '../../../shared/comic/modelLock';
 import { byTarget } from '../../../shared/comic/modelInsights';
 import type { ModelCatalogRow } from '../../../shared/comic/modelCatalog';
@@ -41,9 +41,13 @@ export interface InsightsUnit {
  */
 export const insightsUnit = (doc: ComicDoc, rows: readonly ModelCatalogRow[] | null, modelId: string, kind: ImageJobKind): InsightsUnit => {
   const res = redrawResolution(doc, modelId, kind);
-  const live = rowFor(rows, modelId)?.price[res]?.usd;
-  const reg = getImageModel(modelId)?.priceUsd[res];
-  const list = priced(live) ? live : priced(reg) ? reg : null;
+  const row = rowFor(rows, modelId);
+  const live = row?.price[res]?.usd;
+  const spec = getImageModel(modelId);
+  const reg = spec?.priceUsd[res];
+  // Thinking and references are billed on top of the per-image price, so a redraw is quoted with both, as every other quote is.
+  const extras = spec ? thinkingUsd(spec) + referencesUsd({ perRefUsd: row?.perRefUsd ?? spec.perRefUsd }, expectedRefs(spec, kind)) : 0;
+  const list = priced(live) || priced(reg) ? Math.round(((priced(live) ? live : (reg as number)) + extras) * 10000) / 10000 : null;
   const obs = observedCost(doc.spend.entries, (e) => KIND_OF[e.kind] === kind && e.model === modelId && e.res === res);
   if (obs && obs.n >= OBSERVED_MIN_N && (list === null || obs.medianUsd >= list)) return { usd: obs.medianUsd, basis: 'observed', res, n: obs.n };
   if (list === null) return { usd: null, basis: 'none', res };

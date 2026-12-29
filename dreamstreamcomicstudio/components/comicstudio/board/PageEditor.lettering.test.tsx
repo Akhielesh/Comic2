@@ -29,7 +29,7 @@ afterEach(() => {
 
 const open = (doc: ComicDoc = makeSampleDoc()) => {
   const studio = makeStudio(doc, { focusedPageId: 'pg_1' });
-  render(<PageEditor studio={studio} doc={doc} pageId="pg_1" />);
+  render(<PageEditor studio={studio} doc={doc} pageId="pg_1" initialArea="words" />);
   return studio;
 };
 const hitOf = (lineId: string) => document.querySelector<HTMLElement>(`[data-testid="balloon-hit"][data-line-id="${lineId}"]`)!;
@@ -152,7 +152,7 @@ describe('dense page: the balloon menu Lock keeps the size the balloon is drawn 
     const target = plans.find((p) => p.densityScale && !p.locked && !page.balloons.find((b) => b.lineId === p.lineId)?.pinned)!;
     expect(target, 'pg_11 letters an unpinned balloon smaller').toBeTruthy();
     const studio = makeStudio(doc, { focusedPageId: 'pg_11' });
-    render(<PageEditor studio={studio} doc={doc} pageId="pg_11" />);
+    render(<PageEditor studio={studio} doc={doc} pageId="pg_11" initialArea="words" />);
     fireEvent.contextMenu(hitOf(target.lineId), { clientX: 120, clientY: 300 });
     fireEvent.click(within(screen.getByRole('menu')).getByRole('menuitem', { name: /^Lock/ }));
     const [ops, opts] = calls(studio).at(-1)!;

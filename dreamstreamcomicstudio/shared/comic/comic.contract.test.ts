@@ -191,7 +191,7 @@ describe('model registry', () => {
   });
 
   it('routes style exploration to the cheap model regardless of tier', () => {
-    expect(resolveImageJob('style_option', 'pro').spec.id).toBe('nano-banana-2.1');
+    expect(resolveImageJob('style_option', 'pro').spec.id).toBe('nano-banana-3');
     expect(resolveImageJob('page', 'pro').spec.id).toBe('nano-banana-pro');
     expect(resolveImageJob('page', 'draft').resolution).toBe('1K');
   });
@@ -213,7 +213,7 @@ describe('model registry', () => {
     const byok = estimateJobs([{ kind: 'page', count: 6 }], 'standard', { byok: true });
     expect(platform.usd).toBeCloseTo(byok.usd * PLATFORM_MARKUP, 3);
     expect(platform.imageCount).toBe(6);
-    expect(platform.model).toBe('Nano Banana 2.1');
+    expect(platform.model).toBe('Nano Banana 3');
   });
 
   it('formats money for humans', () => {
@@ -1108,8 +1108,9 @@ describe('v5 §16.5 sets', () => {
     // Your drawings lead: + style_lead / style_sample (style_profile is the server's); What I learned: + style_trait /
     // style_tune / style_look; Studio Originals as looks: + style_mix; Composed pages: + page_composition; Page designs: +
     // page_design; PUB-1: + release (the link card's design); PUB-3: + collection (a collection's design); PUB-4: +
-    // release_extras / release_print (the Extras section and the print choices, sanitized on the server); K2a: + Ship 2 when on
-    expect(CLIENT_PATCHABLE_OPS.size).toBe(17 + 22 + 10 + 2 + 3 + 1 + 1 + 1 + 1 + 1 + 2 + (PRO_PAGE_OPS_PATCHABLE ? PRO_PAGE_PATCH_OPS.length : 0));
+    // release_extras / release_print (the Extras section and the print choices, sanitized on the server); Reshape the book: +
+    // pages_flow; K2a: + Ship 2 when on
+    expect(CLIENT_PATCHABLE_OPS.size).toBe(17 + 22 + 10 + 2 + 3 + 1 + 1 + 1 + 1 + 1 + 2 + 1 + (PRO_PAGE_OPS_PATCHABLE ? PRO_PAGE_PATCH_OPS.length : 0));
     expect(CLIENT_PATCHABLE_OPS.has('style_profile' as never)).toBe(false);
     expect(SERVER_ONLY_OPS).toContain('style_profile');
   });
@@ -1145,6 +1146,8 @@ describe('v5 §16.5 sets', () => {
       pick_option: true,
       // The finish line: Skip on the "While it draws" card only stamps it
       skip_finishing: true,
+      // "Not now" on the Director's question only closes it
+      close_question: true,
       // dr-resume: Wait and retry / Don't retry on an outage card only stamps the card (the retry later spends through the gate)
       outage_wait: true,
       // What I learned from your drawings: the style read is a small text spend (a direct ask or a plan row)
@@ -1935,9 +1938,9 @@ describe('Ship 2 contract (K2a)', () => {
     expect(plans.map((p) => p.lineId).sort()).toEqual(['lk_1', 'lk_2', 'lk_3']);
   });
 
-  it("estimateJobs('panel') at Standard = 0.0476 and BYOK = 0.0366 (the page tier one step down, one QC run)", () => {
-    expect(estimateJobs([{ kind: 'panel', count: 1 }], 'standard').usd).toBe(0.0476);
-    expect(estimateJobs([{ kind: 'panel', count: 1 }], 'standard', { byok: true }).usd).toBe(0.0366);
+  it("estimateJobs('panel') at Standard = 0.0662 and BYOK = 0.0509 (the page tier one step down, its thinking, 4 references, one QC run)", () => {
+    expect(estimateJobs([{ kind: 'panel', count: 1 }], 'standard').usd).toBe(0.0662);
+    expect(estimateJobs([{ kind: 'panel', count: 1 }], 'standard', { byok: true }).usd).toBe(0.0509);
     expect(resolveImageJob('panel', 'standard')).toMatchObject({ resolution: '1K' });
     expect(resolveImageJob('panel', 'standard').spec.id).toBe(resolveImageJob('page', 'standard').spec.id);
     expect(resolveImageJob('panel', 'draft').resolution).toBe('1K');
@@ -1945,10 +1948,10 @@ describe('Ship 2 contract (K2a)', () => {
     // The lock's model, one step down (Nano Banana Pro: 2K page → 1K panel).
     const lock = { modelId: 'nano-banana-pro', lockedAt: 1, origin: 'first_render' as const };
     expect(resolveImageJob('panel', 'standard', undefined, lock)).toMatchObject({ resolution: '1K' });
-    expect(estimateJobs([{ kind: 'panel', count: 2 }], 'standard', { lock, byok: true }).usd).toBe(Math.round((0.1344 + 0.003) * 2 * 10000) / 10000);
-    expect(tierPanelPrice('standard')).toBeCloseTo(0.0476, 4);
-    // The page quote is unchanged.
-    expect(estimateJobs([{ kind: 'page', count: 1 }], 'standard').usd).toBe(Math.round((0.0504 + 0.003) * PLATFORM_MARKUP * 10000) / 10000);
+    expect(estimateJobs([{ kind: 'panel', count: 2 }], 'standard', { lock, byok: true }).usd).toBe(Math.round((0.1344 + 4 * 0.0011 + 0.003) * 2 * 10000) / 10000);
+    expect(tierPanelPrice('standard')).toBeCloseTo(0.0662, 4);
+    // The page: its image, the thinking billed on top of it, 5 references and one check.
+    expect(estimateJobs([{ kind: 'page', count: 1 }], 'standard').usd).toBe(Math.round((0.0504 + 0.0075 + 5 * 0.0017 + 0.003) * PLATFORM_MARKUP * 10000) / 10000);
   });
 
   it('CLIENT_PATCHABLE_OPS ∩ SERVER_ONLY_OPS = ∅, page_panels stays server-only, and every Ship 2 op is known and invertible', () => {

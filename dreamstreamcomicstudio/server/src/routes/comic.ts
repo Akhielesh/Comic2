@@ -66,7 +66,7 @@ import type { PublicComicPayload } from '../../../shared/comic/publication.js';
 import { REF_LIMITS } from '../../../shared/comic/refs.js';
 import { effectiveRating, type ContentRating } from '../../../shared/comic/safety.js';
 import { layoutAudienceOf } from '../../../shared/comic/composition/audience.js';
-import { composedPagesOn, defaultLayoutFormat } from '../../../shared/comic/composition/family.js';
+import { composedLayoutsOn, composedPagesOn, defaultLayoutFormat } from '../../../shared/comic/composition/family.js';
 import { defaultDesignFor } from '../../../shared/comic/composition/designs.js';
 import { STYLE_PRESETS } from '../../../shared/comic/stylePresets.js';
 import { logger } from '../lib/logger.js';
@@ -89,8 +89,10 @@ import { ORIGINAL_STYLE_KITS, isKitKey, type PublishableOriginalKey } from '../.
 import { findDraftOffer, pendingDraftOffer, stampDraftOffer } from '../comic/actions/draftOffer.js';
 import { recordOptionAnswer, runDirectorTurn, type OptionAnswerRef } from '../comic/director.js';
 import { settledCardsOn } from '../../../shared/comic/settle.js';
+import { actionMovesOn } from '../../../shared/comic/questions.js';
+import { askedNow, closeAsked } from '../comic/actions/questions.js';
 import { canFastPath, dialogueFastIntent, parseIntent, routeIntent } from '../comic/intents.js';
-import { ASPECT_RATIOS, budgetOf, directAskWaits, neverAskOffFor, offerDirectorDraftBook, pendingUsdOf, planPagesQuoteText, planPagesUsd, runAction, spendIsByok, startAction, suggestNextSteps, textRatesWithin } from '../comic/jobs.js';
+import { ASPECT_RATIOS, budgetOf, directAskWaits, neverAskOffFor, offerDirectorDraftBook, pendingUsdOf, planPagesQuoteText, planPagesUsd, refreshPlanCard, runAction, spendIsByok, startAction, suggestNextSteps, textRatesWithin } from '../comic/jobs.js';
 import { PLAN_WRITER_PASSES } from '../comic/writer.js';
 import { resolveTextRoute } from '../comic/textModels.js';
 import { studioKeysFromRequest } from '../comic/keys.js';
@@ -162,11 +164,12 @@ const FOCUS_SURFACES: ReadonlyArray<NonNullable<StudioFocus['surface']>> = ['boa
 export const STREAM_ACTION_TYPES: ReadonlySet<string> = new Set([...SPEND_ACTION_TYPES, ...NON_SPEND_ACTION_TYPES]);
 /**
  * One-tap actions whose refusal the closing `done` reports (`refused`): a pick on a card, adopting a picture (STY-4), a
- * quick fix on a panel (fix_panel: the balance check, a missing key, a page that can't be fixed) and the Table read's
- * Approve and "Do these lines again" (TR-1: no voice key, the kill switch, a story not settled, not enough credit), so
- * the tap's own line (the sheet, the flags strip) says why instead of waiting on a recording that never starts.
+ * quick fix on a panel (fix_panel: the balance check, a missing key, a page that can't be fixed), drawing pages (the same
+ * checks: a change made for that drawing is put back) and the Table read's Approve and "Do these lines again" (TR-1: no
+ * voice key, the kill switch, a story not settled, not enough credit), so the tap's own line (the sheet, the flags strip)
+ * says why instead of waiting on a recording that never starts.
  */
-const REFUSAL_REPORTED: ReadonlySet<string> = new Set(['library_use', 'pick_option', 'fix_panel', 'table_read', 'table_read_redo']);
+const REFUSAL_REPORTED: ReadonlySet<string> = new Set(['library_use', 'pick_option', 'fix_panel', 'render_pages', 'table_read', 'table_read_redo']);
 
 // ── User-facing copy ─────────────────────────────────────────────────────────
 
@@ -541,7 +544,8 @@ export function parseOptionAnswer(raw: unknown): OptionAnswerRef | undefined {
     : [];
   const custom = typeof raw.custom === 'string' ? raw.custom.replace(/\s+/g, ' ').trim().slice(0, MAX_MESSAGE_CHARS) : '';
   if (!choiceIds.length && !custom) return undefined;
-  return { id: raw.id, ...(choiceIds.length ? { choiceIds } : {}), ...(custom ? { custom } : {}) };
+  // `reopened`: the person opened a question again that the chat had moved past (shared/comic/questions.ts).
+  return { id: raw.id, ...(choiceIds.length ? { choiceIds } : {}), ...(custom ? { custom } : {}), ...(raw.reopened === true ? { reopened: true as const } : {}) };
 }
 
 function draftIdea(value: unknown): string {
@@ -1396,17 +1400,17 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
        *  usage read runs beside the store write. */
       const baseP = baseCapsFor(req, byok, projectId);
       const capsP = baseP.then((base) => withUsage(req, base, keys));
-      // Page compositions (LAY-1; page-compositions.md): where composed pages are on for this person, a new comic gets its
+      // Page compositions (LAY-1; page-compositions.md): where page layouts are on for this person, a new comic gets its
       // layout family by kind and audience, so the Director lays out each page for its moment. Off, it stays Classic
       // exactly as before. An import or a handmade book keeps its own rows (no family).
       if (!importFrom && body.start === undefined) {
         const base = await baseP;
-        if (composedPagesOn(base)) {
+        if (composedLayoutsOn(base)) {
           const kids = layoutAudienceOf(doc, base);
           doc = applyOps(doc, [{ op: 'format', patch: defaultLayoutFormat(doc.format.kind, kids) }]);
           // LAY-4 (page-compositions.md § Page designs): a new comic's pages get a plate (paper, margins, page
           // numbers): Picture book for storybooks and young voices, Studio otherwise. Existing comics stay Classic.
-          const design = defaultDesignFor(doc, { composed: true, kids });
+          const design = composedPagesOn(base) ? defaultDesignFor(doc, { composed: true, kids }) : undefined;
           if (design) doc = applyOps(doc, [{ op: 'page_design', design }]);
         }
       }
@@ -1850,6 +1854,7 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
     if (sessionSignal.aborted) turnAbort.abort();
     else sessionSignal.addEventListener('abort', onSessionAbort, { once: true });
 
+    const startDoc = session.doc;
     const startSpend = session.doc.spend.totalUsd;
     const startEntries = new Set(session.doc.spend.entries.map((e) => e.id));
     // The closing allowance notice says when this request started (Msg.runAt): it lands after the reply and never moves
@@ -1928,6 +1933,8 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
             // An adapt verdict draws the edit (or the panel fix) as the safer take (softened wording + the safe-take line).
             if (screened.decision === 'adapt' && (action.type === 'edit_page' || action.type === 'fix_panel')) action = { ...action, safe: true };
           }
+          // Doing anything else on the comic ends a question they were being asked (shared/comic/questions.ts).
+          const asked = actionMovesOn(action) ? askedNow(session) : undefined;
           if (action.type === 'start_director_draft') {
             const { idea, expectedRev, offerId, confirmSwitch } = action;
             await session.runExclusive(() => startDelegatedDraft(turnCtx, session, idea, expectedRev, screenNote, () => turnAbort.abort(), { offerId, confirmSwitch: confirmSwitch === true }));
@@ -1940,6 +1947,7 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
               if (draft.status === 'planning' && session.directorDraftRunning) stopSessionWork(session);
               const { ownerBoot: _owner, ...kept } = draft;
               session.commit([{ op: 'director_draft', draft: { ...kept, status: 'hands_on' } }], { origin: 'user' });
+              closeAsked(session, asked);
             }
           } else {
             const runnable = action;
@@ -1960,8 +1968,9 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
               // the tap reports no success (no Undo toast). Its words are already in the chat or the sheet; never an
               // error banner.
               const outcome = started.outcome;
+              if (outcome.status !== 'blocked') closeAsked(session, asked);
               if (REFUSAL_REPORTED.has(runnable.type) && outcome.status === 'blocked') {
-                refused = { message: outcome.message, ...(outcome.code ? { code: outcome.code } : {}) };
+                refused = { message: outcome.say ?? outcome.message, ...(outcome.code ? { code: outcome.code } : {}) };
               }
               // Its own action has started (or settled): now this request tries the waits it held back (`triesAfter`).
               // An approval that re-gated or was refused is open again, so a wait keeps waiting behind it.
@@ -1991,6 +2000,8 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
           send({ type: 'error', message: error?.userMessage || 'Something went wrong. Please try again.', code: error?.code ?? 'INTERNAL' });
         }
       }
+      // Pages added, split, joined or taken away while the plan's price card is open: the card is priced again (free).
+      await refreshPlanCard(turnCtx, startDoc, { runAt: requestAt });
       // Keep the stream open until every render this request started has settled.
       await turnCtx.settled();
       commitAllowanceNotices(req, session, requestAt);

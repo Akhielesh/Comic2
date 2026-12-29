@@ -274,7 +274,7 @@ describe('a restore\'s beforeVersionId reaches the act outcome and the History a
 });
 
 describe('the History board tab (StudioTab gained "history")', () => {
-  const BUILT_INS = ['story', 'cast', 'style', 'pages', 'media', 'languages', 'read'] as const;
+  const BUILT_INS = ['story', 'cast', 'style', 'pages', 'cover', 'media', 'languages', 'read'] as const;
 
   it('every older tab value still opens, with History off or on', async () => {
     for (const caps of [OFF, ON]) {

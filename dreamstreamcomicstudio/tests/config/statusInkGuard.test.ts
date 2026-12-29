@@ -84,13 +84,6 @@ const ALLOWLIST: Record<string, { uses: Array<{ token: string; line: string }>; 
     // a region for a redraw (the red-500 box, label and handle in the same file): an annotation colour
     // chosen to stand out on any artwork, echoed by its chip — not a status.
     reason: 'marked-area icon echoes the red marquee drawn over the comic art (annotation colour over content)'
-  },
-  'components/comicstudio/timeline/MediaBin.tsx': {
-    uses: [{ token: 'text-amber-300', line: '{item.starred && <Star className="h-3 w-3 shrink-0 fill-current text-amber-300" aria-hidden />}' }],
-    // The starred glyph sits on the fixed black scrim over a media thumbnail (white label beside it in
-    // both themes). The readable tokens are tuned for page surfaces — in light they are dark ink that
-    // vanishes on the scrim. aria-hidden; the tile's label and the preview's "Starred" badge carry it.
-    reason: 'favourite star on the fixed black scrim over a thumbnail (content overlay), aria-hidden'
   }
 };
 const useKey = (u: { token: string; line: string }) => `${u.token}  @  ${u.line}`;

@@ -7,7 +7,7 @@
 // patch are fakes.
 
 import React, { useMemo, useState } from 'react';
-import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { DEFAULT_CAPS, type StudioCaps } from '../../../shared/comic/capabilities';
 import { CUSTOM_COMPOSITION, type Box, type ComicDoc, type Page } from '../../../shared/comic/doc';
@@ -176,6 +176,26 @@ describe('the lines between pictures are sliders', () => {
     expect(spies.onLeave).toHaveBeenCalledTimes(1);
   });
 
+  it('two lines that meet on a small page can each be grabbed: one pill slides along its line', () => {
+    const paper = { width: 600, height: 900 };
+    vi.spyOn(Element.prototype, 'clientWidth', 'get').mockImplementation(() => paper.width);
+    vi.spyOn(Element.prototype, 'clientHeight', 'get').mockImplementation(() => paper.height);
+    const share = (v: string) => parseFloat(v.replace('calc(', '')) / 100;
+    const spot = (el: HTMLElement) => ({ x: share(el.style.left) * paper.width, y: share(el.style.top) * paper.height });
+    const doc = () => withPages(baseDoc(), [drawnPage('pg_a', 1, 'big-top-two', [panel('p1', 1), panel('p2', 2), panel('p3', 3)])]);
+    const pills = () => ({
+      row: spot(gutters().find((el) => el.getAttribute('aria-orientation') === 'vertical')!),
+      column: spot(gutters().find((el) => el.getAttribute('aria-orientation') !== 'vertical')!)
+    });
+    mount(doc());
+    expect(pills().row.x).toBeCloseTo(300, 0);
+    cleanup();
+    Object.assign(paper, { width: 170, height: 255 });
+    mount(doc());
+    const { row, column } = pills();
+    expect(Math.max(Math.abs(row.x - column.x), Math.abs(row.y - column.y))).toBeGreaterThanOrEqual(44);
+  });
+
   it('Tab reaches the lines first, then the panels (DOM order, no tabindex games)', () => {
     mount(grid());
     const stops = Array.from(screen.getByTestId('layout-handles').querySelectorAll<HTMLElement>('[role="slider"], [data-testid="layout-frame-button"]'));
@@ -187,6 +207,25 @@ describe('the lines between pictures are sliders', () => {
 });
 
 describe('handles under a pinch, and the phone dock', () => {
+  it('a tap goes through a panel’s number to the panel (or the line) under it, and the arrow keys then move that panel', () => {
+    mount(grid());
+    expect(frameButton('p2').className).toContain('pointer-events-none');
+    const body = document.querySelector<HTMLElement>('[data-testid="layout-frame"][data-panel="p2"]')!;
+    fireEvent.pointerDown(body);
+    fireEvent.click(body);
+    expect(frameButton('p2')).toHaveFocus();
+    expect(frameButton('p2')).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('in a panel too small for its corner, the panel’s button sits in the middle, clear of the lines around it', () => {
+    mount(grid());
+    const button = frameButton('p1');
+    expect(button.className).toContain('left-[min(var(--x),var(--mid-x))]');
+    expect(button.className).toContain('top-[min(var(--y),var(--mid-y))]');
+    expect(button.style.getPropertyValue('--mid-x')).toMatch(/^calc\([\d.]+% - 22px\)$/);
+    expect(button.style.getPropertyValue('--mid-y')).toMatch(/^calc\([\d.]+% - 22px\)$/);
+  });
+
   it('handles keep their screen size at any zoom: 44 px (56 px for kids) divided back out of the page’s scale', () => {
     mount(tiers(), { zoom: 3 });
     const [line] = gutters();
@@ -206,11 +245,11 @@ describe('handles under a pinch, and the phone dock', () => {
     mount(tiers());
     pick('p1');
     // 44 px handles reach 22 px past a corner on screen; the button starts 24 px in, so a tap on it never grabs a corner.
-    expect(frameButton('p1').style.left).toMatch(/\+ 24px\)$/);
-    expect(frameButton('p1').style.top).toMatch(/\+ 24px\)$/);
+    expect(frameButton('p1').style.getPropertyValue('--x')).toMatch(/\+ 24px\)$/);
+    expect(frameButton('p1').style.getPropertyValue('--y')).toMatch(/\+ 24px\)$/);
     cleanup();
     mount(tiers(), { zoom: 2 });
-    expect(frameButton('p1').style.left).toMatch(/\+ 12px\)$/);
+    expect(frameButton('p1').style.getPropertyValue('--x')).toMatch(/\+ 12px\)$/);
   });
 
   it('docked on a phone, the bar scrolls inside its cap instead of growing over the page', () => {
@@ -479,31 +518,92 @@ describe('in the page editor', () => {
     );
     return studio;
   };
+  // The editor opens its panel on demand: fetched first, so a busy machine is not a failure.
+  beforeAll(async () => {
+    await import('./LayoutPanel');
+  });
   beforeEach(() => {
     vi.spyOn(Date, 'now').mockReturnValue(SAMPLE_NOW);
   });
 
-  it('a drawn page shown in frames offers Layout beside Point & say; it opens the handles and the bar', async () => {
+  it('a drawn page shown in frames opens with the handles on the page and the bar', async () => {
     open(framedDoc(), 'pg_1', ON);
-    expect(screen.getByRole('radio', { name: /Point & say/ })).toBeTruthy();
-    fireEvent.click(screen.getByRole('radio', { name: /Layout/ }));
+    expect(screen.getByRole('radio', { name: 'Layout' })).toHaveAttribute('aria-checked', 'true');
     expect(await screen.findByTestId('layout-mode')).toBeTruthy();
     expect(await screen.findByTestId('layout-bar')).toBeTruthy();
     expect(screen.getAllByRole('slider', { name: /^Line between pictures/ }).length).toBeGreaterThan(0);
   });
 
-  it('no Layout on a page not drawn yet without cells, and none with composed pages off (no dead control)', () => {
+  it('no handles on a page not drawn yet without cells, and none with composed pages off: Layout has the page’s layouts instead', async () => {
     open(framedDoc(), 'pg_2', ON);
-    expect(screen.getByRole('radio', { name: /Point & say/ })).toBeTruthy();
-    expect(screen.queryByRole('radio', { name: /Layout/ })).toBeNull();
+    expect(screen.queryByTestId('layout-mode')).toBeNull();
+    expect(within(await screen.findByTestId('layout-panel')).getByRole('radiogroup', { name: 'Layouts for page 2' })).toBeInTheDocument();
     cleanup();
     open(framedDoc(), 'pg_1', { ...DEFAULT_CAPS });
-    expect(screen.queryByRole('radio', { name: /Layout/ })).toBeNull();
+    expect(screen.queryByTestId('layout-mode')).toBeNull();
   });
 
-  it('Esc inside Layout mode leaves it, not the editor', async () => {
+  it('a panel picked on the page is the one the Layout panel speaks of, and the other way round', async () => {
+    open(framedDoc(), 'pg_1', ON);
+    await screen.findByTestId('layout-mode');
+    const chips = within(await screen.findByRole('radiogroup', { name: 'Panel to change' }));
+    const ids = makeSampleDoc().pages[0].panels.map((p) => p.id);
+    fireEvent.click(frameButton(ids[1]));
+    await waitFor(() => expect(chips.getByRole('radio', { name: 'Panel 2' })).toBeChecked());
+    fireEvent.click(chips.getByRole('radio', { name: 'Panel 3' }));
+    await waitFor(() => expect(frameButton(ids[2])).toHaveAttribute('aria-pressed', 'true'));
+    expect(frameButton(ids[1])).toHaveAttribute('aria-pressed', 'false');
+  });
+
+  it('in a children’s book the floating card waits until a picture is picked: the panel beside the page has the rest', async () => {
+    open(framedDoc(), 'pg_1', KIDS);
+    await screen.findByTestId('layout-mode');
+    expect(screen.queryByTestId('layout-bar')).toBeNull();
+    fireEvent.click(frameButton(makeSampleDoc().pages[0].panels[0].id));
+    expect(await screen.findByTestId('layout-bar')).toBeTruthy();
+  });
+
+  describe('on a phone', () => {
+    const phone = (doc: ComicDoc, caps: StudioCaps) => (
+      <FormFactorProvider value={formFactorFor({ w: 390, h: 844, coarse: true })}>
+        <PageEditor studio={makeStudio(doc, { focusedPageId: 'pg_1', caps })} doc={doc} pageId="pg_1" />
+      </FormFactorProvider>
+    );
+    const sheet = () => screen.queryByRole('region', { name: 'Page tools sheet' });
+
+    it('Pick a look brings up the layouts, in Layout, with one set of tools at the foot', async () => {
+      render(phone(framedDoc(), KIDS));
+      const look = await screen.findByTestId('layout-pick-look');
+      expect(sheet()).toBeNull();
+      fireEvent.click(look);
+      expect(sheet()).toHaveAttribute('data-detent', 'half');
+      expect(within(sheet()!).getByTestId('pe-layout')).toBeInTheDocument();
+      expect(screen.getByTestId('layout-bar-host')).not.toBeVisible();
+    });
+
+    it('a layout picked in the sheet that gives the page its handles leaves the sheet where it is', async () => {
+      const planned = makeSampleDoc();
+      const { rerender } = render(phone(planned, ON));
+      fireEvent.click(screen.getByRole('radio', { name: 'Layout' }));
+      expect(sheet()).toHaveAttribute('data-detent', 'half');
+      rerender(phone(framedDoc(), ON));
+      expect(await screen.findByTestId('layout-mode')).toBeTruthy();
+      expect(sheet()).toHaveAttribute('data-detent', 'half');
+    });
+  });
+
+  it('a planned page keeps its sketch’s own numbers: the panel buttons are there, with no second number', async () => {
+    const doc = withRender(laidOut(grid()), { status: 'none', asset: undefined, cuts: undefined });
+    render(<LayoutMode studio={makeStudio(doc, { caps: ON })} page={doc.pages[0]} view={{ on: true, drawn: false, kids: false, compose: true, cellsPage: true }} rtl={false} presentation="popover" barHost={null} byok onLeave={() => undefined} />);
+    expect(frameButton('p2')).toHaveAccessibleName(/^Panel 2/);
+    expect(frameButton('p2').textContent).toBe('');
+    cleanup();
+    mount(grid());
+    expect(frameButton('p2').textContent).toBe('2');
+  });
+
+  it('Esc in the panel bar puts the handles away, not the editor', async () => {
     const studio = open(framedDoc(), 'pg_1', ON);
-    fireEvent.click(screen.getByRole('radio', { name: /Layout/ }));
     await screen.findByTestId('layout-bar');
     act(() => {
       screen.getByTestId('layout-done').focus();

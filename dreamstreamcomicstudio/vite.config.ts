@@ -539,6 +539,17 @@ export function turnstileNativePage(siteKey: string | undefined): Plugin {
   };
 }
 
+/** /live is Stream Studio, as it is on Cloudflare Pages (where /live.html costs a redirect): the local servers agree. */
+function liveAddress(): Plugin {
+  const rewrite = (server: { middlewares: { use(fn: (req: { url?: string }, res: unknown, next: () => void) => void): unknown } }) => {
+    server.middlewares.use((req, _res, next) => {
+      if (req.url) req.url = req.url.replace(/^\/live\/?(?=[?#]|$)/, '/live.html');
+      next();
+    });
+  };
+  return { name: 'live-address', configureServer: rewrite, configurePreviewServer: rewrite };
+}
+
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, '.', '');
   const licence = licenceModules();
@@ -562,7 +573,7 @@ export default defineConfig(({ mode }) => {
         }
       }
     },
-    plugins: [react(), licence, dsSkinEverywherePlugin(env[DS_SKIN_EVERYWHERE_VAR] ?? process.env[DS_SKIN_EVERYWHERE_VAR]), dsColourPlugin(env[DS_COLOUR_VAR] ?? process.env[DS_COLOUR_VAR]), ortRuntime(), pyodideRuntime(), turnstileNativePage(env.VITE_TURNSTILE_SITE_KEY ?? process.env.VITE_TURNSTILE_SITE_KEY)],
+    plugins: [react(), licence, dsSkinEverywherePlugin(env[DS_SKIN_EVERYWHERE_VAR] ?? process.env[DS_SKIN_EVERYWHERE_VAR]), dsColourPlugin(env[DS_COLOUR_VAR] ?? process.env[DS_COLOUR_VAR]), ortRuntime(), pyodideRuntime(), turnstileNativePage(env.VITE_TURNSTILE_SITE_KEY ?? process.env.VITE_TURNSTILE_SITE_KEY), liveAddress()],
     // Module workers (the baby monitor's sound-model worker imports ONNX Runtime). Their packages
     // count as browser code for the licence gate too.
     worker: { format: 'es', plugins: () => [licence.worker()] },

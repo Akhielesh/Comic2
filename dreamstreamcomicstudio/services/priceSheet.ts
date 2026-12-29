@@ -9,6 +9,7 @@
 // 2 minutes. Until a sheet arrives a quote uses the registry list (the book is undefined), exactly as before.
 
 import { useEffect, useSyncExternalStore } from 'react';
+import { setDefaultImageModel } from '../shared/comic/models';
 import { priceBookFromSources, sanitizePriceSheet, type PriceSheet, type SharedPriceBook } from '../shared/comic/priceBook';
 import { get } from './apiClient';
 
@@ -81,6 +82,8 @@ export function refreshPriceSheet(owner: string | null | undefined, opts: { forc
       if (!sheet) throw new Error('malformed price sheet');
       // An account switch while we read: this sheet belongs to someone else.
       if (snapshot.owner && snapshot.owner !== owner) return;
+      // The server's default model comes with its prices, before anything re-renders: one model, one price.
+      if (sheet.defaultModel) setDefaultImageModel(sheet.defaultModel);
       publish({ owner, sheet, book: priceBookFromSources(sheet.sources), receivedAt: clock(), failedAt: 0 });
     })
     .catch(() => {

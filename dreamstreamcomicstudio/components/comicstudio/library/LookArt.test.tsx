@@ -1,7 +1,7 @@
 // LookArt (stylepick SC-1): one picture for a look on every style surface. It paints static files at once (the
 // bundled sample art for the six Paper Boat looks), never reads the library index, never fetches, and never shows
-// a placeholder first. Looks without a picture yet keep the interim drawn thumbnail (removed with SC-5); a picture
-// that fails to load becomes the look's swatch. lookSourcesOf is the one place a look's files are named.
+// a placeholder first. A look without a picture, or whose picture fails, shows its own colours and what it is made with
+// in words: never a drawn stand-in. lookSourcesOf is the one place a look's files are named.
 import React from 'react';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -113,7 +113,6 @@ describe('LookArt', () => {
     expect(img).toHaveAttribute('width', '480');
     expect(img).toHaveAttribute('height', '240');
     expect(img!.className).toMatch(/\bobject-cover\b/);
-    expect(container.querySelector('[data-preset-thumb]')).toBeNull();
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 
@@ -149,25 +148,32 @@ describe('LookArt', () => {
     }
   });
 
-  it('a look without art yet renders the interim drawn thumbnail', () => {
-    const { container } = render(<LookArt presetId="cartoon-strip" size="tile" />);
-    expect(container.querySelector('[data-preset-thumb="cartoon-strip"]')).not.toBeNull();
-    expect(container.querySelector('img')).toBeNull();
+  it('a card paints the whole sample page, with a small copy for a small tile', () => {
+    const { container } = render(<LookArt presetId="noir-ink" size="card" sizes="300px" />);
+    const img = container.querySelector('img')!;
+    expect(img).toHaveAttribute('src', '/assets/looks/noir-ink-480.webp');
+    expect(img.getAttribute('srcset')).toMatch(/^\/assets\/looks\/noir-ink-480\.webp 480w, \/assets\/comic-sample\/noir-ink-1\.webp \d+w$/);
+    expect(img).toHaveAttribute('sizes', '300px');
+  });
+
+  it('a look without a drawing shows its own colours and what it is made with, never a stand-in picture', () => {
+    const preset = presetOf('cartoon-strip');
+    const { container, getByRole } = render(<LookArt presetId="cartoon-strip" size="tile" />);
+    expect(container.querySelector('img, svg')).toBeNull();
+    const colours = getByRole('img', { name: `${preset.name} colours` });
+    expect(colours).toHaveAttribute('data-look-art', 'colours');
+    expect(colours.querySelectorAll('[data-colour-fields] > span')).toHaveLength(preset.palette.length);
+    expect(colours).toHaveTextContent('Ink, Full colour');
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 
-  it('an image error swaps to the swatch tile with the preset gradient (a hairline, no figure, no text)', () => {
-    const preset = presetOf('noir-ink');
-    const { container } = render(<LookArt presetId="noir-ink" size="tile" />);
+  it('a picture that fails to load becomes the look\'s colours, and another look tries its own file again', () => {
+    const { container, rerender } = render(<LookArt presetId="noir-ink" size="tile" />);
     fireEvent.error(container.querySelector('img')!);
     expect(container.querySelector('img')).toBeNull();
-    expect(container.querySelector('[data-preset-thumb]')).toBeNull();
-    const swatch = container.querySelector<HTMLElement>('[data-look-art="swatch"]')!;
-    expect(swatch).not.toBeNull();
-    expect(swatch.style.background).toBe(swatchCss(preset));
-    expect(swatch.className).toMatch(/border-\[var\(--ds-hairline\)\]/);
-    expect(swatch.textContent).toBe('');
-    expect(swatch.querySelector('svg')).toBeNull();
+    expect(container.querySelector('[data-look-art="colours"]')).not.toBeNull();
+    rerender(<LookArt presetId="retro-pop" size="tile" />);
+    expect(container.querySelector('img')).toHaveAttribute('src', '/assets/comic-sample/retro-pop-thumb.webp');
   });
 
   it('alt is "<name> sample" by default, and the caller can pass its own (or none)', () => {
@@ -178,13 +184,15 @@ describe('LookArt', () => {
     const own = render(<LookArt presetId="noir-ink" size="tile" alt="" />);
     expect(own.container.querySelector('img')).toHaveAttribute('alt', '');
     own.unmount();
-    // The swatch keeps the name for a screen reader; decorative when the caller passes "".
+    // The colours are named as colours for a screen reader; decorative when the caller passes "".
     const named = render(<LookArt presetId="noir-ink" size="tile" />);
     fireEvent.error(named.container.querySelector('img')!);
-    expect(named.container.querySelector('[data-look-art="swatch"]')).toHaveAttribute('aria-label', `${preset.name} sample`);
+    expect(named.container.querySelector('[data-look-art="colours"]')).toHaveAttribute('aria-label', `${preset.name} colours`);
+    const quiet = render(<LookArt presetId="cartoon-strip" size="tile" alt="" />);
+    expect(quiet.container.querySelector('[data-look-art="colours"]')).toHaveAttribute('aria-hidden', 'true');
   });
 
-  it('renders phrasing content only: no div for bundled art or the swatch', () => {
+  it('renders phrasing content only: no div for bundled art or the colours', () => {
     const art = render(<LookArt presetId="retro-pop" size="tile" className="absolute inset-0" />);
     expect(art.container.querySelector('div')).toBeNull();
     expect(art.container.firstElementChild?.tagName).toBe('IMG');
@@ -204,6 +212,6 @@ describe('LookArt', () => {
   it('an unknown look draws a neutral tile, never a crash', () => {
     const { container } = render(<LookArt presetId="gone" size="tile" />);
     expect(container.querySelector('img')).toBeNull();
-    expect(container.querySelector('[data-look-art="swatch"]')).not.toBeNull();
+    expect(container.querySelector('[data-look-art="none"]')).not.toBeNull();
   });
 });

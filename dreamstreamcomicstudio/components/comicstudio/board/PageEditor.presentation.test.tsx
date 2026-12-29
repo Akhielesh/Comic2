@@ -12,8 +12,10 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { PageEditor, ZOOM_CONTROLS_CLEAR_PX, canvasHintBottom, toolsSheetOpenAtStart } from './PageEditor';
 import { SAMPLE_NOW, makeSampleDoc, makeStudio } from './__fixtures__/sampleDoc';
 import { FormFactorProvider, formFactorFor } from '../mobile/useFormFactor';
+import { handLayoutDemoDoc } from '../layout/LayoutGallery';
 import { COACH_KEY, TOOLS_HANDLE_CSS } from '../mobile/editor/editorModel';
 import { EditorCoachTipContext, type EditorCoachTip } from '../guide/editorTip';
+import { DEFAULT_CAPS } from '../../../shared/comic/capabilities';
 import type { ComicDoc } from '../../../shared/comic/doc';
 import { lineSourceHash } from '../../../shared/comic/i18n';
 
@@ -42,7 +44,7 @@ const openAt = (ff: FF, doc: ComicDoc = makeSampleDoc()) => {
   const studio = makeStudio(doc, { focusedPageId: 'pg_1' });
   const utils = render(
     <FormFactorProvider value={ff}>
-      <PageEditor studio={studio} doc={doc} pageId="pg_1" />
+      <PageEditor studio={studio} doc={doc} pageId="pg_1" initialArea="words" />
     </FormFactorProvider>
   );
   return { ...utils, studio, doc };
@@ -109,6 +111,30 @@ describe('which presentation the inspector takes at each width', () => {
     fireEvent.click(within(panel()!).getByRole('button', { name: 'Close the lettering panel' }));
     expect(panel()).toBeNull();
     expect(document.querySelector('[data-tools="side-tab"]')).not.toBeNull();
+  });
+
+  it('a landscape phone shaping a page: the page tools wait at their tab, and the other modes still open theirs', () => {
+    const doc = handLayoutDemoDoc();
+    const studio = makeStudio(doc, { focusedPageId: doc.pages[0].id, caps: { ...DEFAULT_CAPS, composedPages: true } });
+    render(
+      <FormFactorProvider value={formFactorFor({ w: 844, h: 390, coarse: true })}>
+        <PageEditor studio={studio} doc={doc} pageId={doc.pages[0].id} initialArea="layout" />
+      </FormFactorProvider>
+    );
+    const open = () => document.querySelector('[data-tools="side"]') !== null;
+    const press = (name: string) => fireEvent.click(screen.getAllByRole('button', { name })[0]);
+    const mode = (name: string) => fireEvent.click(screen.getByRole('radio', { name }));
+    expect(screen.getByTestId('layout-bar-host')).toBeInTheDocument();
+    expect(open()).toBe(false);
+    // Asked for, they come; put away again, only here.
+    press('Show page tools');
+    expect(open()).toBe(true);
+    press('Hide page tools');
+    expect(open()).toBe(false);
+    mode('Words');
+    expect(open()).toBe(true);
+    mode('Layout');
+    expect(open()).toBe(false);
   });
 
   it('a landscape phone with room beside the page keeps its side collapsed', () => {
@@ -438,10 +464,10 @@ describe('tablets in portrait', () => {
     expect(line.className).toMatch(/mask-image/);
   });
 
-  it('a desktop with a mouse keeps the wrapping row', () => {
+  it('a desktop with a mouse has the same one line, so changing mode never re-fits the page', () => {
     openAt(formFactorFor({ w: 1440, h: 900 }));
-    expect(screen.getByTestId('editor-mode-row')).not.toHaveAttribute('data-one-row');
-    expect(screen.queryByTestId('editor-tool-line')).toBeNull();
+    expect(screen.getByTestId('editor-mode-row')).toHaveAttribute('data-one-row');
+    expect(screen.getByTestId('editor-tool-line')).toBeInTheDocument();
   });
 
   it('+ Speech says where to tap inside the canvas (tablets had no such line below 1280 px)', () => {
@@ -577,7 +603,7 @@ describe('the hint inside the canvas, remembered per account', () => {
     expect(screen.getByTestId('editor-coach')).toBeInTheDocument();
   });
 
-  it('lets taps through to the page under it (only “Got it” is a target) and stands clear above the zoom controls once zoomed', () => {
+  it('lets taps through to the page under it (only “Got it” is a target) and stands clear above the zoom controls, which are always there', () => {
     openAt(TABLET);
     const hint = screen.getByTestId('editor-canvas-hint');
     const coachPill = screen.getByTestId('editor-coach');
@@ -585,9 +611,8 @@ describe('the hint inside the canvas, remembered per account', () => {
     expect(coachPill.className).toMatch(/\bpointer-events-none\b/);
     expect(coachPill.className).not.toMatch(/\bpointer-events-auto\b/);
     expect(within(coachPill).getByRole('button', { name: 'Got it' }).className).toMatch(/\bpointer-events-auto\b/);
-    const before = hint.style.bottom;
-    expect(before).toBe(canvasHintBottom(44, true, false));
-    // Zoom in (the canvas's + key): the zoom controls show at the canvas's foot, and the hint lifts clear of them.
+    expect(hint.style.bottom).toBe(canvasHintBottom(44, true, true));
+    // Zooming (the canvas's + key) moves neither.
     const canvas = screen.getByRole('group', { name: /pinch or use \+ and − to zoom/ });
     fireEvent.keyDown(canvas, { key: '+' });
     expect(screen.getByRole('button', { name: 'Zoom out' })).toBeInTheDocument();
@@ -631,7 +656,7 @@ describe('the first-comic coach’s balloon tip, inside the editor (fn-coach)', 
     return (
       <EditorCoachTipContext.Provider value={value}>
         <FormFactorProvider value={ff}>
-          <PageEditor studio={studio} doc={doc} pageId="pg_1" />
+          <PageEditor studio={studio} doc={doc} pageId="pg_1" initialArea="words" />
         </FormFactorProvider>
       </EditorCoachTipContext.Provider>
     );

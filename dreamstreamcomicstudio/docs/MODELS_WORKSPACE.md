@@ -5,8 +5,8 @@ The `/models` page uses Atlas primitives and tokens, with the search, provider f
 ## Scope and sources
 
 - **Language:** ten featured model makers, initially up to three recent models each. Search and provider filters expose the rest of their supported text models. This is an editorial shortlist, not a claim that these makers occupy the ten highest benchmark ranks. Maker and serving connection are separate; each row names its serving connection.
-- **Image:** four currently supported Comic models plus FLUX.3 for reference. Studio support is explicit. Reference price is tied to resolution and a registry observation date. A missing price is unknown, never free.
-- **Benchmark:** all five image cards use Artificial Analysis text-to-image results from the [primary leaderboard](https://artificialanalysis.ai/image/leaderboard/text-to-image). The November 13, 2026 snapshot preserves exact tested variants, sample counts and dates. A `(max)` benchmark setting is not a claim about the cost of the selected Studio resolution. Other boards and history retain their own dates.
+- **Image:** five currently supported Comic models, Nano Banana 3 first, plus FLUX.3 for reference. Studio support is explicit. Reference price is tied to resolution and a registry observation date. A missing price is unknown, never free.
+- **Benchmark:** Nano Banana 3 has no entry yet and says so. The other five image cards use Artificial Analysis text-to-image results from the [primary leaderboard](https://artificialanalysis.ai/image/leaderboard/text-to-image). The November 13, 2026 snapshot preserves exact tested variants, sample counts and dates. A `(max)` benchmark setting is not a claim about the cost of the selected Studio resolution. Other boards and history retain their own dates.
 - **Response time:** successful Chat turns without tools, pooled across serving connections over seven days. This measures full response time, not tokens per second, first-token latency or intelligence. Different prompts and output lengths prevent controlled speed comparisons.
 - **Usage:** monthly aggregate counters from recorded Chat responses and successful Comic calls. These are platform counts, not personal billing or provider market share. Missing records and failed reads have different UI states.
 
@@ -44,7 +44,7 @@ Every price on the page goes through `components/models/priceWords.ts` with one 
   called, so every price cell (the language table and its phone rows, each image card's price and observed cost, the
   detail and compare dialogs, the comparison bars) calls it in place, with no local wrapper or generic
   `[label, value]` row in between; `tests/config/modelsPriceCells.test.ts` keeps it that way.
-- **Chat's model rows:** Chat's model picker and its "Describe your goal" suggester word each row's price with
+- **Chat's model rows:** Chat's model picker words each row's price with
   `chatModelPriceText` from the same module (docs/MODEL_PROVIDERS.md § Where models surface), so a governed person
   sees no dollar figure there either.
 - **A guest's notes:** a signed-out visitor has no results of their own, so the governed footnote says how prices are

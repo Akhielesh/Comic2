@@ -300,7 +300,7 @@ export const createFakeSupabase = (options: FakeSupabaseOptions = {}) => {
   const client = {
     auth: {
       getUser: async () => ({ data: { user: state.userId ? { id: state.userId } : null } }),
-      getSession: async () => ({ data: { session: state.userId ? { user: { id: state.userId } } : null } }),
+      getSession: async () => ({ data: { session: state.userId ? { user: { id: state.userId } } : null }, error: null }),
       // services/apiClient listens for other tabs' sign-ins at import; the fake never announces one.
       onAuthStateChange: () => ({ data: { subscription: { unsubscribe: () => undefined } } })
     },

@@ -5,7 +5,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import { useContext } from 'react';
-import { STYLE_PRESETS } from '../../shared/comic/stylePresets';
 import type { AssetRef, Card } from '../../shared/comic/doc';
 import { featureModules, registeredAdminSections, registeredCardTypes, registeredHeaderSlots, registeredTabs } from './features';
 import { makeFakeStudio, makeSampleDoc } from './conversation/testing/fixtures';
@@ -14,7 +13,6 @@ import { TouchCanvas, ZoomContext } from './mobile/touch/TouchCanvas';
 import { classifyViewport, widthClassOf } from './mobile/formFactor';
 import { useFormFactor } from './mobile/useFormFactor';
 import { LayoutGlyph } from './library/procedural/LayoutGlyph';
-import { PresetThumb } from './library/procedural/PresetThumb';
 import { EmptyArt, type EmptyArtVariant } from './library/procedural/EmptyArt';
 import { BubblePreview } from './library/procedural/BubblePreview';
 import { LibraryImage } from './library/LibraryImage';
@@ -38,17 +36,17 @@ afterEach(() => {
 });
 
 describe('feature registries (real wave-1 modules)', () => {
-  it('fold the nineteen feature modules (eleven wave-1/2 modules + the W-M models, insights and reliability modules + Handmade Books + Your drawings lead + page layouts + series + Comic History) into cards, tabs, header slots and admin sections', () => {
-    expect(featureModules()).toHaveLength(19);
+  it('fold the twenty feature modules (eleven wave-1/2 modules + the W-M models, insights and reliability modules + Handmade Books + Your drawings lead + page layouts + series + structure by conversation + Comic History) into cards, tabs, header slots and admin sections', () => {
+    expect(featureModules()).toHaveLength(20);
     // Feature order = precedence: breakdown, lettering, timeline, refs, share, safety, i18n, immersive, library, mobile, usage.
     // credit: the usage module's money card (credit-safety.md). model_outage: M1-RELIABILITY's outage card (the W-M
     // modules come last, lowest precedence). handmade_plan: Handmade Books' storyboard card. history: Comic History's
     // card, tab (510, after Media) and header slot (240) — listed last, lowest precedence. finishing: the timeline
     // module's "While it draws" card (fn-premiere), after its versions card. layout_change: the page layouts card (LAY-1);
     // change: the same module's chat Change card for a directed take (VIS-5). next_issue: the series card (PUB-2), after
-    // page layouts.
-    expect(registeredCardTypes()).toEqual(['breakdown', 'versions', 'finishing', 'refs', 'publish', 'share', 'release_look', 'translation', 'style_presets', 'credit', 'model_outage', 'handmade_plan', 'look', 'source_note', 'style_check', 'layout_change', 'change', 'next_issue', 'collection', 'history']);
-    expect(registeredTabs().map((t) => [t.id, t.order])).toEqual([['media', 500], ['history', 510], ['languages', 800]]);
+    // page layouts. structure_change, variations, ideas: structure by conversation, after series.
+    expect(registeredCardTypes()).toEqual(['breakdown', 'versions', 'finishing', 'refs', 'publish', 'share', 'release_look', 'translation', 'style_presets', 'credit', 'model_outage', 'handmade_plan', 'look', 'source_note', 'style_check', 'layout_change', 'change', 'next_issue', 'collection', 'structure_change', 'variations', 'ideas', 'history']);
+    expect(registeredTabs().map((t) => [t.id, t.order])).toEqual([['cover', 450], ['media', 500], ['history', 510], ['languages', 800]]);
     // share 10 → mode 60 → savings 210 → usage 220 (P1-LIMITS' meter, registered by P2-AMEND) → key-balance 221 (the
     // own OpenRouter key's balance, credit-safety.md) → history 240 (after the usage meter, before Read) → model-status
     // 1000 (M1-RELIABILITY's one-line banner sits after every header control). Handmade Books' "Handmade book" (260)
@@ -163,9 +161,6 @@ describe('cross-package components render their real UI', () => {
     const glyph = render(<LayoutGlyph panels={4} aspect="4:5" size={40} />);
     expect(glyph.container.querySelectorAll('rect')).toHaveLength(5);
     expect(glyph.container.querySelector('svg')).toHaveAttribute('height', '50');
-
-    const thumb = render(<PresetThumb preset={STYLE_PRESETS[0]} />);
-    expect((thumb.container.firstChild as HTMLElement).style.background).not.toBe('');
 
     for (const v of ['pages', 'cast', 'style', 'reader', 'studio', 'media'] as EmptyArtVariant[]) {
       const art = render(<EmptyArt variant={v} />);

@@ -268,7 +268,7 @@ const ProScene: React.FC<{ params: QaProParams; scene: QaProScene }> = ({ params
       </h1>
       {doc && pageId ? (
         <ProPartsContext.Provider value={scene === 'shell-pro-parts' ? readStubs : null}>
-          <PageEditor studio={studio} doc={doc} pageId={pageId} />
+          <PageEditor studio={studio} doc={doc} pageId={pageId} initialArea="words" />
         </ProPartsContext.Provider>
       ) : (
         <p className={cn('m-0 px-4 py-6 text-[length:var(--ds-text-sm)]', MUTED)}>This fixture has no page to edit.</p>

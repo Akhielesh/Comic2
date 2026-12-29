@@ -15,8 +15,8 @@ import { TIER_PRESETS } from '../../shared/comic/models';
 import { UNKNOWN_USAGE_SHARE, compactUsageShare, formatCostForUser, type CostDisplayContext } from '../../services/costDisplay';
 import { focusedTextModels, knownTokenPrice, modelKey, modelPrice } from './workspaceData';
 
-/** The image model every other is compared with: the one Comic Studio's Standard pages are drawn with. */
-export const IMAGE_PRICE_ANCHOR_ID = TIER_PRESETS.standard.model;
+/** The image model every other is compared with: the one Comic Studio's Standard pages are drawn with (the owner's switch moves it). */
+export const imagePriceAnchorId = (): string => TIER_PRESETS.standard.model;
 
 /** A named comparison point for one price axis. */
 export interface PriceAnchor {
@@ -77,7 +77,7 @@ const listUsd = (row: ModelShowcaseRow, resolution: string): number | null => {
 /** The image comparison point at a resolution: the Standard model when it is priced there, else the first priced row. */
 export const imagePriceAnchor = (rows: readonly ModelShowcaseRow[], resolution: string): PriceAnchor | null => {
   const priced = rows.filter((row) => (listUsd(row, resolution) ?? 0) > 0);
-  const pick = priced.find((row) => row.modelId === IMAGE_PRICE_ANCHOR_ID) ?? priced[0];
+  const pick = priced.find((row) => row.modelId === imagePriceAnchorId()) ?? priced[0];
   return pick ? { id: pick.modelId, name: pick.name, usd: listUsd(pick, resolution) as number } : null;
 };
 
@@ -131,8 +131,7 @@ export const tokenPriceText = (model: CatalogModel, axis: 'input' | 'output', an
 };
 
 /**
- * One model's price on a row of Chat's model picker and suggester (components/chat/ChatModelPicker.tsx,
- * ChatModelSuggester.tsx). A dollar view keeps the catalog's `costLabel` ("$2.00/M out", "$0.039/img"). Anyone else
+ * One model's price on a row of Chat's model picker (components/chat/ChatModelPicker.tsx). A dollar view keeps the catalog's `costLabel` ("$2.00/M out", "$0.039/img"). Anyone else
  * keeps its words that name no money ("Free", "Pricing unavailable", "Token-billed image") and never a figure in
  * dollars: an image model reads as its share per image once that share is known ("≈0.4%/img", else "Uses your
  * usage"), a text model as its output price compared with `anchor` ("about 4×", "Baseline", "Paid" with nothing to

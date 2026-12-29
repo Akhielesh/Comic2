@@ -76,3 +76,42 @@ export const parseParamCountB = (modelId: string): number => {
  */
 export const isTimeoutProneFreeModel = (modelId: string, isFree: boolean): boolean =>
   Boolean(isFree) && parseParamCountB(modelId) >= LARGE_FREE_PARAM_THRESHOLD_B;
+
+/** What pickFasterModel needs to know of a model (a CatalogModel fits). */
+export interface SpeedCandidate {
+  id: string;
+  isFree: boolean;
+  apiCallable?: boolean;
+  outputModalities?: string[];
+  pricing?: { promptPerToken: number; completionPerToken: number };
+}
+
+const tokenPrice = (m: SpeedCandidate): number => (m.isFree ? 0 : (m.pricing?.promptPerToken ?? 0) + (m.pricing?.completionPerToken ?? 0));
+
+/**
+ * The quickest model by real answers that costs no more than the slow one, for "Try a faster model". Null when the
+ * measurements name none: the person then picks for themselves, and nothing dearer is ever chosen for them.
+ */
+export const pickFasterModel = <M extends SpeedCandidate>(
+  slowId: string | undefined,
+  candidates: readonly M[],
+  speeds: Record<string, ModelSpeed>,
+  rules: { freeOnly?: boolean; avoidFree?: boolean } = {}
+): M | null => {
+  const slow = slowId ? candidates.find((m) => m.id === slowId) : undefined;
+  const slowMs = slowId ? speeds[slowId]?.p50Ms : undefined;
+  const limitMs = Math.min(slowMs ? slowMs * 0.7 : Infinity, 8_000);
+  const limitPrice = slow ? tokenPrice(slow) : 0;
+  let best: M | null = null;
+  for (const m of candidates) {
+    const speed = speeds[m.id];
+    if (!speed || speed.samples < 3 || speed.p50Ms >= limitMs) continue;
+    if (m.id === slowId || m.apiCallable === false) continue;
+    if (m.outputModalities && !m.outputModalities.includes('text')) continue;
+    if ((rules.freeOnly && !m.isFree) || (rules.avoidFree && m.isFree)) continue;
+    // A price that reads as nothing on a model that is not free is a price nobody knows.
+    if (!m.isFree && (tokenPrice(m) === 0 || tokenPrice(m) > limitPrice)) continue;
+    if (!best || speed.p50Ms < speeds[best.id].p50Ms) best = m;
+  }
+  return best;
+};

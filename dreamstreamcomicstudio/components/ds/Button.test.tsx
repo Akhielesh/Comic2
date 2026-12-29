@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { X } from 'lucide-react';
 import { cn } from '../../lib/utils';
 import { Button, BUTTON_BASE, BUTTON_SIZE, BUTTON_SIZES, BUTTON_VARIANT, BUTTON_VARIANTS, buttonClasses } from './Button';
+import { AlertDialog, AlertDialogAction, AlertDialogContent, AlertDialogTitle } from './AlertDialog';
 import { IconButton, ICON_BUTTON_SIZE } from './IconButton';
 import { ACCENT_FILL, ACCENT_FILL_HOVER, ACCENT_TEXT, DANGER_FILL, DANGER_FILL_HOVER, DENSITY, FOCUS_RING, ON_ACCENT_TEXT } from './recipes';
 import { expectClasses } from './ds.testkit';
@@ -98,6 +99,45 @@ describe('Button — Atlas variant × size matrix on the tokens', () => {
     expect(btn).toHaveClass('h-12', 'px-8');
     expect(btn).not.toHaveClass('h-9');
     expect(btn.className.endsWith(FOCUS_RING)).toBe(true);
+  });
+});
+
+describe('a button that names a price', () => {
+  const label = (name: string) => screen.getByRole('button', { name }).querySelector('[data-slot="button-label"]')!;
+
+  it('never cuts it: the words take a second line instead, in every price form the app writes', () => {
+    for (const price of ['$1.20', '≈3% of your usage', '<0.1% of your usage', 'none of your usage', 'Free']) {
+      const name = `Approve and draw · ${price}`;
+      render(<Button>Approve and draw · {price}</Button>);
+      expect(label(name), name).toHaveClass('whitespace-normal');
+      expect(label(name), name).not.toHaveClass('truncate');
+      // It may grow for the second line, and stays as tall as any other button while one is enough.
+      expect(screen.getByRole('button', { name })).toHaveClass('h-auto', 'min-h-9');
+      expect(screen.getByRole('button', { name })).not.toHaveClass('h-9');
+    }
+  });
+
+  it('a height the caller sets still wins, and the confirm dialog’s button follows the same rule', () => {
+    render(<Button className="h-11">Redraw page 3 · $0.40</Button>);
+    expect(screen.getByRole('button', { name: 'Redraw page 3 · $0.40' })).toHaveClass('h-11');
+    render(
+      <AlertDialog open>
+        <AlertDialogContent>
+          <AlertDialogTitle>Redraw page 3?</AlertDialogTitle>
+          <AlertDialogAction>Redraw · $0.40</AlertDialogAction>
+        </AlertDialogContent>
+      </AlertDialog>
+    );
+    expect(label('Redraw · $0.40')).not.toHaveClass('truncate');
+    expect(screen.getByRole('button', { name: 'Redraw · $0.40' })).toHaveClass('h-auto');
+  });
+
+  it('a label without a price keeps the ellipsis and the fixed height', () => {
+    for (const name of ['Fit to 100%', 'See your usage', 'Free the panel']) {
+      render(<Button>{name}</Button>);
+      expect(label(name), name).toHaveClass('truncate');
+      expect(screen.getByRole('button', { name })).toHaveClass('h-9');
+    }
   });
 });
 

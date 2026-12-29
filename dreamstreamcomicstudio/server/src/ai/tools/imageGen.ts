@@ -1,6 +1,6 @@
 // generate_image — BYOK image generation as an agent tool.
 //
-// Uses the END USER's own image-generation account keys (req.apiKeys: Gemini / Ideogram / Flux-Pixazo,
+// Uses the END USER's own image-generation account keys (req.apiKeys: Gemini / Ideogram / Flux-Pixazo / OpenAI / xAI / OpenRouter,
 // resolved by middleware/keys.ts from X-*-Key headers), so generation runs "through their accounts".
 // Built PER-REQUEST with the resolved keys (like the swarm tool) — never a global tool — so a key is
 // never baked into the registry. Mirrors the exact provider calls the /api/image route uses.
@@ -11,22 +11,35 @@ import { generateIdeogramImage } from '../ideogram.js';
 import { generateFluxImage } from '../flux.js';
 import { getProvider, resolveProviderContext } from '../gateway.js';
 import { logger } from '../../lib/logger.js';
+import { connectorPrivacyActive } from '../privacy/scope.js';
+import { createImageGenerator, isModelRefusal } from '../../comic/imageClient.js';
+import { defaultImageModelId, getImageModel, gptImageSize, previousEverydayModel, thinkingLevelFor, type ImageModelSpec } from '../../../../shared/comic/models.js';
+import type { AspectRatio } from '../../../../shared/comic/doc.js';
+import { liveImageModelId } from '../../../../shared/imageModelLifecycle.js';
+import { workspaceModels } from '../../../../shared/standaloneImage.js';
 
 export interface ImageKeys {
   geminiKey?: string | null;
   ideogramKey?: string | null;
   pixazoKey?: string | null;
-  /** OpenAI image generation (gpt-image-1) when the user has connected an OpenAI key. */
+  /** OpenAI image generation (GPT Image 2.6) when the user has connected an OpenAI key. */
   openaiKey?: string | null;
   /** xAI image generation (grok-2-image) when the user has connected an xAI key. */
   xaiKey?: string | null;
+  /** The user's own OpenRouter key: Nano Banana and GPT Image. Tried after every direct key, so nobody's provider changes. */
+  openrouterKey?: string | null;
 }
 
 export const imageGenAvailable = (k: ImageKeys): boolean =>
-  Boolean(k.geminiKey || k.ideogramKey || k.pixazoKey || k.openaiKey || k.xaiKey);
+  Boolean(k.geminiKey || k.ideogramKey || k.pixazoKey || k.openaiKey || k.xaiKey || k.openrouterKey);
 
 // Default image model per direct provider (OpenAI-compatible /images/generations).
-const OPENAI_IMAGE_MODEL = process.env.OPENAI_IMAGE_MODEL || 'gpt-image-1';
+// A setting that names a model OpenAI has shut down (GPT Image 1, DALL-E) moves to its replacement, and the answer says so.
+const openAiImageModel = () => liveImageModelId(process.env.OPENAI_IMAGE_MODEL || 'gpt-image-2.6-flare');
+/** Medium: a clear picture at a known price ($0.044 to $0.047 of output). Left out, OpenAI would choose the level itself. */
+const OPENAI_IMAGE_QUALITY = 'medium';
+/** GPT Image can take a couple of minutes on a busy scene. */
+const OPENAI_IMAGE_TIMEOUT_MS = 180_000;
 const XAI_IMAGE_MODEL = process.env.XAI_IMAGE_MODEL || 'grok-2-image';
 
 const ASPECTS = new Set(['1:1', '16:9', '9:16', '4:3', '3:4', '3:2', '2:3']);
@@ -81,16 +94,77 @@ export const imageFailureKind = (err: unknown): ImageFailureKind => {
 export const imageFailureSentence = (vendor: string, kind: ImageFailureKind): string =>
   `That picture couldn't be made with your ${vendor} key: ${FAILURE_WORDS[kind]}. Try again, or pick another picture model.`;
 
+/** The models a person can ask for by name here, by registry id. */
+const namedModels = (): ImageModelSpec[] => workspaceModels();
+
+const drawOpenAi = async (key: string, model: string, prompt: string, aspect: string): Promise<string> => {
+  const gpt = /^gpt-image-/.test(model);
+  const { w, h } = gptImageSize(aspect as AspectRatio);
+  return (
+    await getProvider('openai').generateImage(
+      gpt
+        ? { model, prompt, size: `${w}x${h}`, quality: OPENAI_IMAGE_QUALITY, timeoutMs: OPENAI_IMAGE_TIMEOUT_MS }
+        : { model, prompt: `${prompt}\n\n(Aspect ratio: ${aspect})` },
+      resolveProviderContext(key, 'openai')
+    )
+  ).imageDataUrl;
+};
+
+/**
+ * One picture through the person's own OpenRouter key: one request, no retry behind their back. Nano Banana goes through
+ * the chat's own provider, which refuses data collection on a connected-account turn; GPT Image needs OpenRouter's
+ * Images API, which has no such rule here, so on those turns it is not called at all.
+ */
+const drawOpenRouter = async (key: string, spec: ImageModelSpec, prompt: string, aspect: string): Promise<string> => {
+  if (spec.api?.openrouter !== 'images') {
+    return (
+      await getProvider('openrouter').generateImage(
+        { model: spec.routes.openrouter!, prompt, aspectRatio: aspect, imageSize: '1K', thinkingLevel: thinkingLevelFor(spec, 'openrouter'), retries: 1, timeoutMs: spec.timeoutMs },
+        resolveProviderContext(key, 'openrouter')
+      )
+    ).imageDataUrl;
+  }
+  return (
+    await createImageGenerator({ openrouter: { key, byok: true } })({
+      spec,
+      prompt,
+      aspect: aspect as AspectRatio,
+      resolution: '1K',
+      references: [],
+      singleRequest: true
+    })
+  ).dataUrl;
+};
+
+/**
+ * The everyday model on a Google key, stepping back to the one before it when Google does not serve the newest to this
+ * key yet. The refusal is free and the older model costs the same, so nothing is asked; the answer says which one drew.
+ */
+const drawGemini = async (key: string, prompt: string, aspect: string, named?: ImageModelSpec): Promise<{ dataUrl?: string; note?: string }> => {
+  try {
+    const drawn = await generateGeminiImage(key, prompt, aspect, '1K', [], named?.routes.gemini);
+    return { dataUrl: drawn.dataUrl };
+  } catch (err) {
+    const newest = getImageModel(defaultImageModelId())!;
+    const before = named || process.env.GEMINI_IMAGE_MODEL ? undefined : previousEverydayModel(newest.id);
+    const message = String((err as Error | undefined)?.message ?? '');
+    if (!before || !isModelRefusal(statusOfFailure(err, message), message)) throw err;
+    const drawn = await generateGeminiImage(key, prompt, aspect, '1K', [], before.routes.gemini);
+    return { dataUrl: drawn.dataUrl, note: `${newest.nickname} isn't available with this key yet, so ${before.nickname} drew it. It costs no more.` };
+  }
+};
+
 /** Build the per-request generate_image tool bound to the user's image keys. */
 export const makeImageTool = (keys: ImageKeys): ChatTool => ({
   name: 'generate_image',
   description:
-    "Generate a real image from a text prompt using the user's own image-generation account (BYOK: Gemini / Ideogram / Flux / OpenAI / xAI). Use for illustrations, hero/cover images, icons, OG/share images, or to replace placeholder art with real visuals. Be descriptive (subject, style, palette, mood). The image is shown to the user.",
+    "Generate a real image from a text prompt using the user's own image-generation account (BYOK: Gemini / Ideogram / Flux / OpenAI / xAI / OpenRouter). Use for illustrations, hero/cover images, icons, OG/share images, or to replace placeholder art with real visuals. Be descriptive (subject, style, palette, mood). The image is shown to the user.",
   parameters: {
     type: 'object',
     properties: {
       prompt: { type: 'string', description: 'What to generate — describe subject, style, palette and mood.' },
       aspectRatio: { type: 'string', description: 'One of 1:1, 16:9, 9:16, 4:3, 3:4, 3:2, 2:3 (default 1:1).' },
+      model: { type: 'string', enum: namedModels().map((spec) => spec.id), description: 'Only when the user names a picture model. Leave it out otherwise.' },
     },
     required: ['prompt'],
   },
@@ -101,12 +175,36 @@ export const makeImageTool = (keys: ImageKeys): ChatTool => ({
     let provider = '';
     // The company whose key the person saved (Settings names them this way).
     let vendor = '';
+    let note = '';
+    const named = namedModels().find((spec) => spec.id === args?.model);
+    const googleKey = named && !named.routes.gemini ? undefined : keys.geminiKey;
+    const openAiKey = named && named.vendor !== 'openai' ? undefined : keys.openaiKey;
+    if (named && !googleKey && !openAiKey && !keys.openrouterKey) {
+      const wants = named.vendor === 'openai' ? 'an OpenAI or OpenRouter key' : 'a Gemini or OpenRouter key';
+      return {
+        content: `${named.nickname} needs ${wants}. Add one in Settings, or ask for a picture without naming a model.`,
+        notice: { level: 'warn', message: `${named.nickname} needs ${wants}`, fix: 'Add the key in Settings → API Configuration.' }
+      };
+    }
+    if (named && !googleKey && !openAiKey && named.api?.openrouter === 'images' && connectorPrivacyActive()) {
+      return { content: `${named.nickname} can't be used while this chat reads your connected accounts. Ask for a picture without naming a model, or start a new chat.` };
+    }
     try {
       let dataUrl: string | undefined;
-      if (keys.geminiKey) {
+      if (googleKey) {
         provider = 'Gemini';
         vendor = 'Google';
-        dataUrl = (await generateGeminiImage(keys.geminiKey, prompt, aspectRatio, '1K')).dataUrl;
+        const drawn = await drawGemini(googleKey, prompt, aspectRatio, named);
+        dataUrl = drawn.dataUrl;
+        note = drawn.note ?? '';
+      } else if (named && openAiKey) {
+        provider = named.nickname;
+        vendor = 'OpenAI';
+        dataUrl = await drawOpenAi(openAiKey, named.id, prompt, aspectRatio);
+      } else if (named && keys.openrouterKey) {
+        provider = named.nickname;
+        vendor = 'OpenRouter';
+        dataUrl = await drawOpenRouter(keys.openrouterKey, named, prompt, aspectRatio);
       } else if (keys.ideogramKey) {
         provider = 'Ideogram';
         vendor = 'Ideogram';
@@ -118,10 +216,9 @@ export const makeImageTool = (keys: ImageKeys): ChatTool => ({
       } else if (keys.openaiKey) {
         provider = 'OpenAI';
         vendor = 'OpenAI';
-        dataUrl = (await getProvider('openai').generateImage(
-          { model: OPENAI_IMAGE_MODEL, prompt: `${prompt}\n\n(Aspect ratio: ${aspectRatio})` },
-          resolveProviderContext(keys.openaiKey, 'openai')
-        )).imageDataUrl;
+        const live = openAiImageModel();
+        note = live.note ?? '';
+        dataUrl = await drawOpenAi(keys.openaiKey, live.id, prompt, aspectRatio);
       } else if (keys.xaiKey) {
         provider = 'xAI';
         vendor = 'xAI';
@@ -129,15 +226,20 @@ export const makeImageTool = (keys: ImageKeys): ChatTool => ({
           { model: XAI_IMAGE_MODEL, prompt: `${prompt}\n\n(Aspect ratio: ${aspectRatio})` },
           resolveProviderContext(keys.xaiKey, 'xai')
         )).imageDataUrl;
+      } else if (keys.openrouterKey) {
+        const spec = getImageModel(defaultImageModelId())!;
+        provider = spec.nickname;
+        vendor = 'OpenRouter';
+        dataUrl = await drawOpenRouter(keys.openrouterKey, spec, prompt, aspectRatio);
       } else {
         return {
-          content: 'No image-generation key is configured for your account. Add a Gemini, Ideogram, Flux/Pixazo, OpenAI or xAI key in Settings to generate images.',
+          content: 'No image-generation key is configured for your account. Add a Gemini, Ideogram, Flux/Pixazo, OpenAI, xAI or OpenRouter key in Settings to generate images.',
           notice: { level: 'warn', message: 'No image-generation key', fix: 'Add an image key in Settings → API Configuration.' },
         };
       }
       if (!dataUrl) return { content: 'Image generation returned no image — try a more specific prompt.' };
       return {
-        content: `Generated a ${aspectRatio} image with ${provider} for: "${prompt.slice(0, 120)}". It is shown to the user.`,
+        content: `Generated a ${aspectRatio} image with ${provider} for: "${prompt.slice(0, 120)}". It is shown to the user.${note ? ` ${note}` : ''}`,
         images: [{ url: dataUrl, title: prompt.slice(0, 80), source: provider }],
       };
     } catch (err) {

@@ -25,10 +25,11 @@
 // The stream (Chat) never asks for thinking. A 400 that names one of these settings retries that
 // call once with the plain body (no thinking, no effort, no temperature).
 
-import { ANTHROPIC_BASE_URL, ANTHROPIC_REQUEST_TIMEOUT_MS, ANTHROPIC_VERSION, CHAT_STREAM_MAX_TOTAL_MS } from '../../config.js';
+import { ANTHROPIC_BASE_URL, ANTHROPIC_REQUEST_TIMEOUT_MS, ANTHROPIC_VERSION } from '../../config.js';
 import { withRetry } from '../utils.js';
 import { TurnStoppedError, followAbort, throwIfStopped } from '../abort.js';
-import { modelTimeoutError, vendorHttpError } from './errors.js';
+import { modelTimeoutError, retryAfterSeconds, vendorHttpError, withPartialResult } from './errors.js';
+import { watchStream } from './streamWatch.js';
 import { coerceJson, coerceJsonOrNull } from '../jsonCoerce.js';
 import { staticModelsFor } from './staticModels.js';
 import { reasoningBudget } from '../reasoning.js';
@@ -326,6 +327,7 @@ const generateTextOnce = async (req: GenerateTextRequest, ctx: ProviderContext):
     usage: parseUsage(data?.usage),
     reasoning: parsed.reasoning,
     toolCalls: parsed.toolCalls,
+    ...(data?.stop_reason === 'max_tokens' ? { finishReason: 'length' as const } : {}),
     raw: data
   };
 };
@@ -349,14 +351,8 @@ const generateTextStream = async (
   onDelta: (delta: { content?: string; reasoning?: string }) => void
 ): Promise<GenerateTextResult> => {
   const idleMs = req.timeoutMs ?? ANTHROPIC_REQUEST_TIMEOUT_MS;
-  const overallDeadline = Date.now() + Math.max(CHAT_STREAM_MAX_TOTAL_MS, idleMs * 2);
   const controller = new AbortController();
-  let idleTimedOut = false;
-  let idleTimer: ReturnType<typeof setTimeout> | undefined;
-  const armIdle = () => {
-    if (idleTimer) clearTimeout(idleTimer);
-    idleTimer = setTimeout(() => { idleTimedOut = true; controller.abort(); }, idleMs);
-  };
+  const own = { byok: Boolean(ctx?.byok) };
 
   let text = '';
   let reasoning = '';
@@ -364,12 +360,23 @@ const generateTextStream = async (
   let usage: ProviderUsage = {};
   // tool_use blocks stream their JSON input as partial_json deltas, keyed by block index.
   const toolAcc = new Map<number, { id: string; name: string; args: string }>();
+  let finishReason: GenerateTextResult['finishReason'];
+  let refused = false;
+  // A failure after the stream opened arrives as an `error` event on a 200.
+  let streamError: { type?: string; message?: string } | null = null;
 
   const buildResult = (): GenerateTextResult => {
     const toolCalls = Array.from(toolAcc.values())
       .filter((t) => t.name)
       .map((t) => ({ id: t.id || `call_${t.name}`, name: t.name, arguments: t.args || '{}' }));
-    return { text, model, usage, reasoning: reasoning || undefined, toolCalls: toolCalls.length ? toolCalls : undefined };
+    return {
+      text,
+      model,
+      usage,
+      reasoning: reasoning || undefined,
+      toolCalls: toolCalls.length ? toolCalls : undefined,
+      ...(finishReason ? { finishReason } : {})
+    };
   };
 
   // A stopped turn opens no stream. Once it is open, the stop cancels it (the vendor stops
@@ -377,7 +384,7 @@ const generateTextStream = async (
   // yet, TurnStoppedError marked cut in flight (the vendor had the prompt; ai/abort.ts).
   throwIfStopped(req.signal);
   const unlink = followAbort(req.signal, controller);
-  armIdle();
+  const watch = watchStream(controller, { idleMs, firstTokenMs: req.firstTokenMs });
   try {
     // Never thinking here. An older model keeps Chat's temperature; a 4.6+ or 5.x model gets none.
     const res = await fetch(`${baseFor(ctx)}/messages`, {
@@ -389,7 +396,10 @@ const generateTextStream = async (
     });
     if (!res.ok || !res.body) {
       const errBody = await res.text().catch(() => '');
-      throw vendorHttpError('Anthropic', 'stream', res.status, res.statusText, errBody, { byok: Boolean(ctx?.byok) });
+      throw vendorHttpError('Anthropic', 'stream', res.status, res.statusText, errBody, {
+        ...own,
+        retryAfterSec: retryAfterSeconds(res.headers?.get?.('retry-after'))
+      });
     }
 
     const reader = (res.body as ReadableStream<Uint8Array>).getReader();
@@ -400,6 +410,8 @@ const generateTextStream = async (
       let evt: any;
       try { evt = JSON.parse(payload); } catch { return; }
       const type = evt?.type;
+      if (type === 'content_block_start' || type === 'content_block_delta') watch.token();
+      if (type === 'error') streamError = evt.error || { message: 'stream error' };
       if (type === 'message_start' && evt.message?.model) model = evt.message.model;
       if (type === 'message_start' && evt.message?.usage) usage = parseUsage(evt.message.usage);
       if (type === 'content_block_start' && evt.content_block?.type === 'tool_use') {
@@ -414,6 +426,10 @@ const generateTextStream = async (
           if (cur) cur.args += d.partial_json;
         }
       }
+      const ended = type === 'message_delta' ? evt.delta?.stop_reason : undefined;
+      if (ended === 'max_tokens' || ended === 'model_context_window_exceeded') finishReason = 'length';
+      else if (ended === 'refusal') refused = true;
+      else if (ended) finishReason = 'stop';
       if (type === 'message_delta' && evt.usage) usage = { ...usage, ...parseUsage({ input_tokens: usage.promptTokens, output_tokens: evt.usage.output_tokens }) };
     };
 
@@ -421,8 +437,7 @@ const generateTextStream = async (
     while (true) {
       const { done, value } = await reader.read();
       if (done) break;
-      armIdle();
-      if (Date.now() > overallDeadline) { idleTimedOut = true; controller.abort(); break; }
+      if (!watch.bytes()) break;
       buffer += decoder.decode(value, { stream: true });
       const lines = buffer.split('\n');
       buffer = lines.pop() || '';
@@ -431,6 +446,15 @@ const generateTextStream = async (
         if (t.startsWith('data:')) handle(t.slice(5).trim());
       }
     }
+    if (streamError) {
+      const { type, message } = streamError as { type?: string; message?: string };
+      const status = type === 'overloaded_error' ? 529 : type === 'rate_limit_error' ? 429 : type === 'authentication_error' ? 401 : 500;
+      throw vendorHttpError('Anthropic', 'stream', status, '', JSON.stringify({ error: { type, message } }), own);
+    }
+    if (refused && !text.trim() && !toolAcc.size) {
+      throw vendorHttpError('Anthropic', 'stream', 400, '', JSON.stringify({ error: { type: 'content_policy', message: 'refused' } }), own);
+    }
+    if (watch.expired()) throw watch.error();
     return buildResult();
   } catch (err) {
     if (req.signal?.aborted) {
@@ -438,13 +462,16 @@ const generateTextStream = async (
       if (text.trim() || reasoning.trim() || toolAcc.size > 0) return buildResult();
       throw new TurnStoppedError({ cutInFlight: true });
     }
-    if (idleTimedOut || controller.signal.aborted) {
+    finishReason = 'cut';
+    if (watch.expired() || controller.signal.aborted) {
       if (text.trim() || toolAcc.size > 0) return buildResult();
-      throw new Error(`The model stopped responding (no output for ${Math.round(idleMs / 1000)}s). Please try again, or pick a faster model.`);
+      throw withPartialResult(watch.error(), buildResult());
     }
+    // Broken part-way: the words that arrived go along, so they are metered and shown.
+    if (err instanceof Error && (text.trim() || reasoning.trim() || toolAcc.size > 0)) throw withPartialResult(err, buildResult());
     throw err;
   } finally {
-    if (idleTimer) clearTimeout(idleTimer);
+    watch.clear();
     unlink();
   }
 };

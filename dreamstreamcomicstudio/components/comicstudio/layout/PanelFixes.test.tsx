@@ -402,6 +402,12 @@ describe('PanelPickLayer: Change a panel (VIS-1)', () => {
   });
 });
 
+/** "Change a panel" is a row of the page card's menu. */
+const changeAPanel = (card: HTMLElement) => {
+  fireEvent.click(within(card).getByRole('button', { name: /^Page \d+ actions$/ }));
+  fireEvent.click(within(screen.getByRole('menu')).getByRole('menuitem', { name: 'Change a panel' }));
+};
+
 describe('Pages board: Change a panel', () => {
   it('a drawn page card offers "Change a panel"; its targets sit over the art and never open the editor', async () => {
     const doc = drawnDoc();
@@ -409,16 +415,14 @@ describe('Pages board: Change a panel', () => {
     render(<PagesTab studio={studio} doc={doc} />);
     const page1 = screen.getByRole('article', { name: 'Page 1' });
     // Only drawn pages offer it (page 2 is only planned).
-    expect(within(screen.getByRole('article', { name: 'Page 2' })).queryByTestId('change-a-panel')).toBeNull();
-    const toggle = within(page1).getByTestId('change-a-panel');
-    expect(toggle.getAttribute('aria-label')).toBe('Change a panel on page 1');
+    fireEvent.click(within(screen.getByRole('article', { name: 'Page 2' })).getByRole('button', { name: 'Page 2 actions' }));
+    expect(within(screen.getByRole('menu')).queryByRole('menuitem', { name: 'Change a panel' })).toBeNull();
+    fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });
     // Only the page cards carry the card id prefix (the breadcrumb and the parts tree find a card by it).
     expect(Array.from(document.querySelectorAll('[id^="board-page-card-"]')).every((el) => el.getAttribute('role') === 'article' || el.tagName === 'ARTICLE')).toBe(true);
-    expect(toggle.getAttribute('aria-pressed')).toBe('false');
-    fireEvent.click(toggle);
+    changeAPanel(page1);
     const layer = await within(page1).findByTestId('panel-pick');
-    expect(toggle.getAttribute('aria-pressed')).toBe('true');
-    expect(toggle.getAttribute('aria-label')).toBe('Done changing panels on page 1');
+    expect(within(page1).getByTestId('change-a-panel').getAttribute('aria-label')).toBe('Done changing panels on page 1');
     fireEvent.click(within(layer).getByRole('button', { name: 'Change panel 2' }));
     expect(studio.openPage).not.toHaveBeenCalled();
     await screen.findByTestId('panel-sheet');
@@ -429,19 +433,18 @@ describe('Pages board: Change a panel', () => {
     expect(studio.openPage).not.toHaveBeenCalled();
   });
 
-  it('Escape on a target leaves pick mode with focus back on the "Change a panel" toggle, not the page body', async () => {
+  it('Escape on a target leaves pick mode with focus back on its menu button, not the page body', async () => {
     const doc = drawnDoc();
     render(<PagesTab studio={makeStudio(doc, { caps: BYOK_CAPS })} doc={doc} />);
     const page1 = screen.getByRole('article', { name: 'Page 1' });
-    const toggle = within(page1).getByTestId('change-a-panel');
-    fireEvent.click(toggle);
+    changeAPanel(page1);
     const layer = await within(page1).findByTestId('panel-pick');
     const target = within(layer).getByRole('button', { name: 'Change panel 1' });
     expect(document.activeElement).toBe(target);
     fireEvent.keyDown(target, { key: 'Escape' });
     expect(within(page1).queryByTestId('panel-pick')).toBeNull();
-    expect(document.activeElement).toBe(toggle);
-    expect(toggle.getAttribute('aria-pressed')).toBe('false');
+    expect(document.activeElement).toBe(within(page1).getByRole('button', { name: 'Page 1 actions' }));
+    expect(within(page1).queryByTestId('change-a-panel')).toBeNull();
   });
 
   describe('on a phone (compact cards by default)', () => {
@@ -464,7 +467,7 @@ describe('Pages board: Change a panel', () => {
       );
       const page1 = screen.getByRole('article', { name: 'Page 1' });
       expect(page1.getAttribute('data-density')).toBe('compact');
-      fireEvent.click(within(page1).getByTestId('change-a-panel'));
+      changeAPanel(page1);
       const layer = await within(page1).findByTestId('panel-pick');
       expect(within(layer).getByTestId('panel-pick-hint').textContent).toBe('Tap a panel.');
       fireEvent.click(within(layer).getByRole('button', { name: 'Change panel 2' }));

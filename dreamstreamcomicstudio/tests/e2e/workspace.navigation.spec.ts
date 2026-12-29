@@ -26,8 +26,8 @@ for (const viewport of [{ width: 320, height: 568 }, { width: 852, height: 393 }
       expect(header!.height).toBeLessThanOrEqual(phone ? 45 : 49);
       await rootFits();
 
-      // A wide desktop opens the side panel by default (SH-C1): start from its slim rail, as the phone starts closed.
-      if (!phone) await page.getByRole('button', { name: 'Collapse project navigation' }).click();
+      // A laptop starts with the slim rail, which leaves the room to the board (it starts open only on a window of
+      // 1680 px or more: docs/features/comic-navigation.md); a phone starts closed.
       const toggle = page.getByRole('button', { name: phone ? 'Open project navigation' : 'Expand project navigation' });
       const widthBefore = (await board.boundingBox())!.width;
       await toggle.click();
@@ -40,10 +40,9 @@ for (const viewport of [{ width: 320, height: 568 }, { width: 852, height: 393 }
         expect(box.x, 'navigation is a left drawer').toBe(0);
         expect(box.height).toBeGreaterThan(viewport.height - 10);
       }
-      // The board's tabs grew into the comic's parts tree (SH-C2): its areas are 44 px rows everywhere, every row on touch.
+      // The board's tabs grew into the comic's parts tree (SH-C2): 44 px rows for a finger, at least 36 px for a mouse.
       for (const row of await nav.getByRole('treeitem').all()) {
-        const level = await row.getAttribute('aria-level');
-        if (phone || level === '1') expect((await row.boundingBox())!.height, 'every part has a 44px touch target').toBeGreaterThanOrEqual(44);
+        expect((await row.boundingBox())!.height, 'every part is tall enough to press').toBeGreaterThanOrEqual(phone ? 44 : 36);
       }
       await qa.check('studio', 'project-navigation', { checks: ['overflow', 'offscreen', ...(phone ? ['hit-target' as const] : []), 'collision', 'popover', 'landmarks', 'axe'] });
       await page.screenshot({ path: testInfo.outputPath('navigation.png') });

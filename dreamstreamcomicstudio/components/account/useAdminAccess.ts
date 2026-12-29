@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { getAdminAccess } from '../../services/billing';
+import { adminAccessFor, knownAdminAccess } from '../../services/adminAccess';
 import type { AdminAccessResponse } from '../../shared/types/billing';
 
 export interface AdminAccessState {
@@ -12,6 +12,7 @@ export interface AdminAccessState {
 }
 
 const NO_ACCESS: AdminAccessState = { isAdmin: false, isModerator: false, access: null, checked: true };
+const stateOf = (access: AdminAccessResponse): AdminAccessState => ({ isAdmin: access.isAdmin === true, isModerator: access.isModerator === true, access, checked: true });
 
 /**
  * Admin / moderator access for the signed-in user, from the SERVER's admin flag only
@@ -23,16 +24,17 @@ const NO_ACCESS: AdminAccessState = { isAdmin: false, isModerator: false, access
 export const useAdminAccess = (userId: string | null | undefined): AdminAccessState => {
   // The answer is stored WITH the account it belongs to, so a render for a different account
   // (before the effect below runs) can never show the previous account's roles.
-  const [answer, setAnswer] = useState<{ userId: string; state: AdminAccessState } | null>(null);
+  const [answer, setAnswer] = useState<{ userId: string; state: AdminAccessState } | null>(() => {
+    const known = userId ? knownAdminAccess(userId) : null;
+    return userId && known ? { userId, state: stateOf(known) } : null;
+  });
 
   useEffect(() => {
     if (!userId) return;
     let active = true;
-    getAdminAccess()
+    adminAccessFor(userId)
       .then((access) => {
-        if (active) {
-          setAnswer({ userId, state: { isAdmin: access.isAdmin === true, isModerator: access.isModerator === true, access, checked: true } });
-        }
+        if (active) setAnswer({ userId, state: stateOf(access) });
       })
       .catch(() => {
         if (active) setAnswer({ userId, state: NO_ACCESS });

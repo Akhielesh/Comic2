@@ -5,13 +5,15 @@
 // for a drawn, current page the measured panels it was drawn with. The same rectangles the server and the page
 // editor use. Free, instant, no image needed.
 //
-// Fit dots (plan §4.1, §6): every panel that carries a fit state shows one dot in its top-right corner — green when
-// its words fit (roomy or fits), amber when tight, red when overfull. Hue never stands alone: the three states also
-// differ in SHAPE (a filled dot, a ring, a diamond), the tile's spoken name and the detail row say it in words
-// ("panel 3 tight", "panel 6 too full"), and an overfull panel gets a red outline. The marks use the readable
-// status tones (--ds-*-text): the bare amber of Atlas light (#f59e0b) is under 2:1 on its #f4f4f4 panels, the
-// text tones are over 3:1 on every skin (WCAG 1.4.11). Same numbers as the render gate (PanelSummary.fitState is
-// the page check's verdict).
+// It says two things only: where the panels are, and in what order (their numbers). Shots, speech and captions are said
+// in words in the page's detail, never in letters or marks here.
+//
+// Trouble marks (plan §4.1, §6): a panel whose words are tight shows an amber ring in its top-right corner, one that is
+// too full a red diamond and a red outline; a panel whose words fit shows nothing. Hue never stands alone: the two
+// differ in SHAPE, and the tile's spoken name and the detail row say it in words ("panel 3 tight", "panel 6 too full").
+// The marks use the readable status tones (--ds-*-text): the bare amber of Atlas light (#f59e0b) is under 2:1 on its
+// #f4f4f4 panels, the text tones are over 3:1 on every skin (WCAG 1.4.11). Same numbers as the render gate
+// (PanelSummary.fitState is the page check's verdict).
 //
 // The SVG uses a page-shaped viewBox (`0 0 1 1/ratio`), so the boxes keep the page's real shape at any tile size.
 // Colours are theme tokens applied through `style` (var() is not reliable in SVG presentation attributes).
@@ -22,7 +24,7 @@
 //
 // Pencil (dr-storyboard): the reader's Storyboard mode draws a planned page as `tone="pencil"`: pencil frames on the
 // reader's paper in its ink tokens (the same in both themes, like every page in the reader), and nothing else. No
-// colour, no fit marks, no line dots and no panel marks: the reader letters the lines over it, and sets each panel's
+// colour, no trouble marks and no panel numbers: the reader letters the lines over it, and sets each panel's
 // number and shot glyph beside its beat caption in the panel's bottom strip (confidence/StoryboardPage), in screen
 // pixels, so the two never overlap and the number stays a small pencil mark on a page of any size.
 
@@ -31,7 +33,7 @@ import { artModeOf, type Box, type Page, type ShotType } from '../../../shared/c
 import type { PanelSummary } from '../../../shared/comic/plan';
 import type { FitState } from '../../../shared/comic/density';
 
-/** One-letter shot glyphs (E/W/F/M/C/X/O/I/P). */
+/** One-letter shot glyphs (E/W/F/M/C/X/O/I/P) for the reader's storyboard strip, beside the beat's own words. */
 export const SHOT_GLYPH: Record<ShotType, string> = {
   establishing: 'E',
   wide: 'W',
@@ -86,14 +88,16 @@ export const wireframeFramesOf = (page: Pick<Page, 'panels' | 'render'> & Partia
 };
 
 export interface PageWireframeProps {
-  panels: (Pick<PanelSummary, 'n' | 'box' | 'shot' | 'speech' | 'captions' | 'sfx'> & Partial<Pick<PanelSummary, 'fitState'>>)[];
+  panels: (Pick<PanelSummary, 'n' | 'box'> & Partial<Pick<PanelSummary, 'fitState'>>)[];
   /** Page aspect, "4:5". */
   aspect: string;
-  /** Panel numbers, shot glyphs and line dots (off for the tiniest thumbnails). Fit dots show either way. */
+  /** Panel numbers (off for the tiniest thumbnails). Trouble marks show either way. */
   detail?: boolean;
+  /** 'tile' (default): a thumbnail. 'page': shown large, so numbers and marks are drawn smaller against it. */
+  scale?: 'tile' | 'page';
   /** Highlight one panel (1-based n). */
   activePanel?: number;
-  /** Show the fit dot of every panel that carries a fit state (default true). */
+  /** Mark the panels whose words are tight or too full (default true). */
   fit?: boolean;
   className?: string;
   /** When set the SVG is announced as an image with this label; otherwise it is decorative. */
@@ -103,8 +107,8 @@ export interface PageWireframeProps {
   /** The page's frames (wireframeFramesOf), one per panel: drawn instead of the summary boxes, by z. */
   frames?: readonly WireframeFrame[];
   /**
-   * 'board' (default): the board's tile, in theme tokens with fit and line dots. 'pencil': a planned page in the
-   * reader's Storyboard mode, pencil frames on the reader's paper, no colour, no dots and no panel marks (the reader
+   * 'board' (default): the board's tile, in theme tokens, with trouble marks. 'pencil': a planned page in the
+   * reader's Storyboard mode, pencil frames on the reader's paper, no colour, no marks and no numbers (the reader
    * letters the lines and sets the panel numbers beside its captions).
    */
   tone?: 'board' | 'pencil';
@@ -118,16 +122,12 @@ const PENCIL = {
   mark: 'var(--ds-reader-ink-faint)'
 } as const;
 
-const MAX_DOTS = 4;
-
-/** One fit dot centred on (cx, cy) with radius r: a filled dot, a ring or a diamond. */
-const FitMark: React.FC<{ dot: FitDot; cx: number; cy: number; r: number; n: number }> = ({ dot, cx, cy, r, n }) => {
+/** One trouble mark centred on (cx, cy) with radius r: a ring (tight) or a diamond (too full). */
+const FitMark: React.FC<{ dot: Exclude<FitDot, 'fits'>; cx: number; cy: number; r: number; n: number }> = ({ dot, cx, cy, r, n }) => {
   const color = FIT_DOT_COLOR[dot];
   return (
     <g data-fit-dot={dot} data-panel={n}>
-      {dot === 'fits' ? (
-        <circle cx={cx} cy={cy} r={r} style={{ fill: color, stroke: 'var(--ds-surface)', strokeWidth: r * 0.35 }} />
-      ) : dot === 'tight' ? (
+      {dot === 'tight' ? (
         <circle cx={cx} cy={cy} r={r * 0.8} style={{ fill: 'var(--ds-surface)', stroke: color, strokeWidth: r * 0.55 }} />
       ) : (
         <rect
@@ -143,11 +143,12 @@ const FitMark: React.FC<{ dot: FitDot; cx: number; cy: number; r: number; n: num
   );
 };
 
-export const PageWireframe: React.FC<PageWireframeProps> = ({ panels, aspect, detail = true, activePanel, fit = true, className, label, caption, frames, tone = 'board' }) => {
+export const PageWireframe: React.FC<PageWireframeProps> = ({ panels, aspect, detail = true, scale = 'tile', activePanel, fit = true, className, label, caption, frames, tone = 'board' }) => {
   const pencil = tone === 'pencil';
   const ratio = aspectNumber(aspect);
   const H = 1 / ratio;
-  const font = Math.min(0.085, 0.06 * Math.max(1, H));
+  const large = scale === 'page';
+  const font = large ? 0.036 : Math.min(0.085, 0.06 * Math.max(1, H));
   const a11y = label ? { role: 'img' as const, 'aria-label': label } : { 'aria-hidden': true as const };
   // Frames when present (one per panel): their boxes, insets drawn after their hosts (z, then reading order).
   const framed = frames && frames.length === panels.length ? frames : undefined;
@@ -176,15 +177,13 @@ export const PageWireframe: React.FC<PageWireframeProps> = ({ panels, aspect, de
         const h = Math.max(0, p.box.h * H);
         const on = activePanel === p.n;
         const pad = Math.min(0.03, w * 0.12);
-        const dots = Math.min(MAX_DOTS, p.speech);
-        const caps = Math.min(MAX_DOTS, p.captions);
-        const dotR = Math.min(0.018, h * 0.08);
-        const showText = detail && w > 0.14 && h > 0.1;
-        const fitDot = fit && !pencil ? fitDotOf(p.fitState) : undefined;
+        const showNumber = detail && !pencil && w > 0.14 && h > 0.1;
+        const verdict = fit && !pencil ? fitDotOf(p.fitState) : undefined;
+        const fitDot = verdict === 'fits' ? undefined : verdict;
         const over = fitDot === 'overfull';
-        // The fit dot sits in the top-right corner; it stays legible on a 96 px tile (≥ ~3 px radius) and never
+        // The mark sits in the top-right corner; it stays legible on a 96 px tile (≥ ~3 px radius) and never
         // grows past a small fraction of its own panel.
-        const fitR = Math.max(0.016, Math.min(0.032, w * 0.11, h * 0.11));
+        const fitR = large ? 0.013 : Math.max(0.016, Math.min(0.032, w * 0.11, h * 0.11));
         const fitPad = Math.min(0.026, w * 0.1, h * 0.1) + fitR;
         return (
           <g key={`${p.n}-${i}`}>
@@ -205,33 +204,10 @@ export const PageWireframe: React.FC<PageWireframeProps> = ({ panels, aspect, de
                     }
               }
             />
-            {showText && !pencil && (
-              <>
-                <text x={x + pad} y={y + pad + font * 0.8} style={{ fill: 'var(--ds-muted)', fontSize: font, fontWeight: 600 }}>
-                  {p.n}
-                </text>
-                <text
-                  x={x + w - pad - (fitDot ? fitR * 2 + pad * 0.6 : 0)}
-                  y={y + pad + font * 0.8}
-                  textAnchor="end"
-                  style={{ fill: 'var(--ds-muted)', fontSize: font * 0.85 }}
-                >
-                  {SHOT_GLYPH[p.shot] ?? ''}
-                </text>
-                {Array.from({ length: dots }, (_, k) => (
-                  <circle key={`s${k}`} cx={x + pad + dotR + k * dotR * 2.6} cy={y + h - pad - dotR} r={dotR} style={{ fill: 'var(--ds-accent)', opacity: 0.75 }} />
-                ))}
-                {Array.from({ length: caps }, (_, k) => (
-                  <rect
-                    key={`c${k}`}
-                    x={x + w - pad - (k + 1) * dotR * 3}
-                    y={y + h - pad - dotR * 1.6}
-                    width={dotR * 2.4}
-                    height={dotR * 1.4}
-                    style={{ fill: 'var(--ds-muted)', opacity: 0.6 }}
-                  />
-                ))}
-              </>
+            {showNumber && (
+              <text x={x + pad} y={y + pad + font * 0.8} style={{ fill: on ? 'var(--ds-ink)' : 'var(--ds-muted)', fontSize: font, fontWeight: 600 }}>
+                {p.n}
+              </text>
             )}
             {fitDot && w > 0 && h > 0 && <FitMark dot={fitDot} cx={x + w - fitPad} cy={y + fitPad} r={fitR} n={p.n} />}
           </g>

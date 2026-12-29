@@ -19,7 +19,7 @@ import type { ChatSession } from '../../services/chatStorage';
 const U = '44444444-4444-4444-8444-444444444444';
 
 const net = vi.hoisted(() => ({
-  streams: [] as { body: unknown; opts: { onDelta?: (c: string) => void }; resolve: (v: unknown) => void; reject: (e: unknown) => void }[],
+  streams: [] as { body: unknown; opts: { onDelta?: (c: string) => void; onArtifact?: (e: unknown) => void }; resolve: (v: unknown) => void; reject: (e: unknown) => void }[],
   mutate: [] as { resolve: (v: unknown) => void }[]
 }));
 
@@ -54,6 +54,7 @@ vi.mock('../../services/calendarApi', () => ({
 vi.mock('../../services/clientContext', () => ({ gatherClientContext: vi.fn(async () => undefined) }));
 vi.mock('../../services/telemetry', () => ({ captureError: vi.fn(), captureEvent: vi.fn() }));
 vi.mock('../../services/recipes', () => ({ runRecipe: vi.fn() }));
+vi.mock('../../services/alerts/bus', async (orig) => ({ ...(await orig<typeof import('../../services/alerts/bus')>()), postAlert: vi.fn() }));
 vi.mock('./AllowanceBanner', () => ({ AllowanceBanner: () => null }));
 vi.mock('../usage/UsageMeter', () => ({ UsageMeter: () => null }));
 // chat_sync: signed out (nothing syncs) — chatSync.testkit.ts.
@@ -75,7 +76,7 @@ vi.mock('../../services/supabase', async () => {
 vi.mock('./ChatConversation', async () => {
   const { ChatArtifacts } = await import('./artifacts/ChatArtifacts');
   return {
-    ChatConversation: (props: { session: ChatSession; busy: boolean; onSend: (t: string, a: never[]) => void; onRenameTitle: (t: string) => void; onToggleSidebar: () => void }) => (
+    ChatConversation: (props: { session: ChatSession; busy: boolean; onSend: (t: string, a: never[]) => void; onRegenerate: (id: string) => void; onSelectVariant: (id: string, i: number) => void; onRenameTitle: (t: string) => void; onToggleSidebar: () => void }) => (
       <div>
         <button onClick={props.onToggleSidebar}>toggle sidebar</button>
         <p data-testid="state">{props.busy ? 'busy' : 'idle'}</p>
@@ -89,6 +90,9 @@ vi.mock('./ChatConversation', async () => {
         </ol>
         <button onClick={() => props.onSend('Plan my week', [])}>send</button>
         <button onClick={() => props.onRenameTitle('Week plan')}>rename</button>
+        <button onClick={() => props.onRegenerate(props.session.turns[1].id)}>retry</button>
+        <button onClick={() => props.onSelectVariant(props.session.turns[1].id, 0)}>first answer</button>
+        <button onClick={() => props.onSelectVariant(props.session.turns[1].id, 1)}>second answer</button>
       </div>
     )
   };
@@ -104,6 +108,7 @@ import { __resetChatStreamsForTests, hotSessions } from '../../services/chatStre
 import { setLocalOwner } from '../../services/localOwner';
 import { mutateEvent } from '../../services/calendarApi';
 import { sendChatMessageStream } from '../../services/chatApi';
+import { postAlert } from '../../services/alerts/bus';
 
 const flush = async () => {
   for (let i = 0; i < 20; i++) await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
@@ -146,6 +151,7 @@ beforeEach(async () => {
   net.mutate = [];
   vi.mocked(sendChatMessageStream).mockClear();
   vi.mocked(mutateEvent).mockClear();
+  vi.mocked(postAlert).mockClear();
   setLocalOwner(U);
   setChatSessionUser(U);
   await listChatSessions();
@@ -177,7 +183,7 @@ describe('a reply that finishes after the chat view unmounted is kept', () => {
 
     await mountChat();
     expect(screen.getByTestId('state').textContent).toBe('busy');
-    expect(screen.getByText('Monday:')).toBeTruthy(); // the partial answer, from the shared copy
+    expect(await screen.findByText('Monday:')).toBeTruthy(); // the partial answer, from the shared copy (its next frame)
     fireEvent.click(screen.getByRole('button', { name: 'send' }));
     await flush();
     expect(net.streams).toHaveLength(1); // no second reply racing the first
@@ -200,6 +206,14 @@ describe('a reply that finishes after the chat view unmounted is kept', () => {
     reloadPage();
     await mountChat();
     expect(screen.getByText('Monday: gym. Tuesday: review.')).toBeTruthy();
+  });
+});
+
+describe('a live board', () => {
+  it('is asked for by the page that saves it, with or without the rest of the context', async () => {
+    await mountChat();
+    await startReply();
+    expect(vi.mocked(sendChatMessageStream).mock.calls[0][0]).toMatchObject({ clientContext: { savesBoards: true } });
   });
 });
 
@@ -260,6 +274,178 @@ describe('a calendar card is never offered twice (B5, end to end)', () => {
     await flush();
     expect(screen.queryByRole('button', { name: /create/i })).toBeNull();
     expect(screen.getByText(/Not added — you moved on/)).toBeTruthy();
+  });
+});
+
+describe('a calendar card that arrives before the words (stream version 2)', () => {
+  const early = (artifact: unknown, index = 0) => ({ key: `0:${index}:0`, round: 0, index, tool: 'draft_calendar_event', artifact });
+  const create = () => screen.queryByRole('button', { name: /^create$/i });
+  const confirmOnce = async () => {
+    fireEvent.click(await screen.findByRole('button', { name: /^create$/i }));
+    await waitFor(() => expect(net.mutate).toHaveLength(1));
+    await act(async () => { net.mutate[0].resolve({ action: 'create', event: {} }); });
+    await flush();
+  };
+  const answer = async (i: number, text: string, artifacts: unknown[]) => {
+    await act(async () => { net.streams[i].resolve({ text, artifacts }); });
+    await flush();
+  };
+  const retry = async (n: number) => {
+    fireEvent.click(screen.getByRole('button', { name: 'retry' }));
+    await waitFor(() => expect(net.streams).toHaveLength(n));
+  };
+  const added = () => screen.queryByText(/Added to your calendar/);
+
+  it('Retry: an event confirmed while the words are still coming stays settled when they land, after a reload, and on both answers', async () => {
+    await mountChat();
+    await startReply();
+    await answer(0, 'Shall I add it?', [CALENDAR]);
+    await retry(2);
+    await act(async () => { net.streams[1].opts.onArtifact?.(early(CALENDAR)); });
+    await flush();
+    await confirmOnce();
+    expect(create()).toBeNull();
+    await answer(1, 'Added below.', [CALENDAR]);
+    // The first answer asked for a confirm; the second had been confirmed by the time it landed.
+    expect(vi.mocked(postAlert).mock.calls.map(([a]) => a.kind)).toEqual(['chat_confirm', 'chat_reply']);
+    expect(create()).toBeNull();
+    expect(added()).toBeTruthy();
+
+    // The first answer proposed the same event: it is in the calendar, whichever answer is shown.
+    fireEvent.click(screen.getByRole('button', { name: 'first answer' }));
+    await flush();
+    expect(screen.getByText('Shall I add it?')).toBeTruthy();
+    expect(create()).toBeNull();
+    expect(added()).toBeTruthy();
+
+    reloadPage();
+    await mountChat();
+    expect(create()).toBeNull();
+    expect(added()).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'second answer' }));
+    await flush();
+    expect(create()).toBeNull();
+    expect(mutateEvent).toHaveBeenCalledTimes(1);
+  });
+
+  it('a slower tool’s card that lands above the confirmed one does not bring Confirm back', async () => {
+    await mountChat();
+    await startReply();
+    await act(async () => { net.streams[0].opts.onArtifact?.(early(CALENDAR, 1)); });
+    await flush();
+    await confirmOnce();
+    const above = { type: 'metric_board', data: { title: 'Week', metrics: [] } };
+    await act(async () => { net.streams[0].opts.onArtifact?.(early(above, 0)); });
+    await flush();
+    expect(create()).toBeNull();
+    await answer(0, 'Added below.', [above, CALENDAR]);
+    expect(create()).toBeNull();
+    expect(added()).toBeTruthy();
+    expect(mutateEvent).toHaveBeenCalledTimes(1);
+  });
+
+  it('a reply that failed after the event was confirmed: the retried answer does not offer it again', async () => {
+    await mountChat();
+    fireEvent.click(screen.getByRole('button', { name: 'send' }));
+    await waitFor(() => expect(net.streams).toHaveLength(1));
+    await act(async () => { net.streams[0].opts.onArtifact?.(early(CALENDAR)); });
+    await flush();
+    await confirmOnce();
+    await act(async () => { net.streams[0].reject(new Error('boom')); });
+    await flush();
+    await retry(2);
+    await act(async () => { net.streams[1].opts.onArtifact?.(early(CALENDAR)); });
+    await flush();
+    expect(create()).toBeNull();
+    await answer(1, 'Here it is.', [CALENDAR]);
+    expect(create()).toBeNull();
+    expect(mutateEvent).toHaveBeenCalledTimes(1);
+  });
+
+  it('another event in the new answer is still offered: the first one’s outcome is not lent to it', async () => {
+    const swim = { type: 'calendar_event_draft', data: { ...CALENDAR.data, event: { title: 'Swim', start: '2026-11-10T07:00:00Z' } } };
+    await mountChat();
+    await startReply();
+    await answer(0, 'Shall I add it?', [CALENDAR]);
+    await confirmOnce();
+    await retry(2);
+    await act(async () => { net.streams[1].opts.onArtifact?.(early(swim)); });
+    await flush();
+    expect((create() as HTMLButtonElement).disabled).toBe(false);
+    expect(added()).toBeNull();
+    await answer(1, 'A swim instead?', [swim]);
+    expect(create()).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'first answer' }));
+    await flush();
+    expect(create()).toBeNull();
+    expect(added()).toBeTruthy();
+  });
+
+  it('a list in the new answer that repeats an added event offers only the others', async () => {
+    const list = {
+      type: 'calendar_event_draft',
+      data: { ...CALENDAR.data, events: [{ title: 'Review', start: '2026-11-10T09:00:00Z' }, CALENDAR.data.event, { title: 'Swim', start: '2026-11-11T07:00:00Z' }] }
+    };
+    await mountChat();
+    await startReply();
+    await answer(0, 'Shall I add it?', [CALENDAR]);
+    await confirmOnce();
+    await retry(2);
+    await answer(1, 'Your week.', [list]);
+    expect(screen.queryByRole('button', { name: /add all/i })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /add the 2 left/i }));
+    await waitFor(() => expect(net.mutate).toHaveLength(2));
+    await act(async () => { net.mutate[1].resolve({ action: 'create', event: {} }); });
+    await flush();
+    await act(async () => { net.mutate[2].resolve({ action: 'create', event: {} }); });
+    await flush();
+    expect(vi.mocked(mutateEvent).mock.calls.map((c) => (c[2] as { title: string }).title)).toEqual(['Gym', 'Review', 'Swim']);
+    expect(screen.getByText('Added 3 events to your calendar')).toBeTruthy();
+  });
+
+  // Add all writes one event after another: the ones still waiting are spoken for too.
+  const event = (title: string, day: number) => ({ title, start: `2026-11-1${day}T09:00:00Z` });
+  const listOf = (...events: object[]) => ({ type: 'calendar_event_draft', data: { ...CALENDAR.data, event: events[0], events } });
+  const landWrites = async (...done: number[]) => {
+    for (const i of done) await act(async () => { net.mutate[i].resolve({ action: 'create', event: {} }); });
+    await flush();
+  };
+  const written = () => vi.mocked(mutateEvent).mock.calls.map((c) => (c[2] as { title: string }).title);
+
+  it('a card for one event of a list that is being added waits for it, then shows it as added', async () => {
+    const hotel = { type: 'calendar_event_draft', data: { ...CALENDAR.data, event: event('Hotel', 2) } };
+    await mountChat();
+    await startReply();
+    await answer(0, 'Your trip.', [listOf(event('Flight', 1), event('Hotel', 2)), hotel]);
+    fireEvent.click(screen.getByRole('button', { name: /add all 2/i }));
+    await flush();
+    expect((create() as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(create() as HTMLButtonElement);
+    await landWrites(0);
+    await landWrites(1);
+    expect(written()).toEqual(['Flight', 'Hotel']);
+    expect(create()).toBeNull();
+    expect(added()).toBeTruthy();
+  });
+
+  it('Retry while a list is being added: a new list offers only what the first one is not adding', async () => {
+    await mountChat();
+    await startReply();
+    await answer(0, 'Your trip.', [listOf(event('Flight', 1), event('Hotel', 2), event('Dinner', 3))]);
+    fireEvent.click(screen.getByRole('button', { name: /add all 3/i }));
+    await flush();
+    await retry(2);
+    await answer(1, 'Your trip, again.', [listOf(event('Dinner', 3), event('Museum', 4))]);
+    expect(screen.queryByRole('button', { name: /add all|add the/i })).toBeNull();
+    expect((screen.getByRole('button', { name: /adding/i }) as HTMLButtonElement).disabled).toBe(true);
+    await landWrites(0);
+    await landWrites(1);
+    await landWrites(2);
+    fireEvent.click(screen.getByRole('button', { name: /add the 1 left/i }));
+    await flush();
+    await landWrites(3);
+    expect(written()).toEqual(['Flight', 'Hotel', 'Dinner', 'Museum']);
+    expect(screen.getByText('Added 2 events to your calendar')).toBeTruthy();
   });
 });
 

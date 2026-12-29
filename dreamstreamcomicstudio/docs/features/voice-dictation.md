@@ -19,7 +19,7 @@ DictationButton (composer UI: mic + settings caret, the take's bar, the error bo
         │    └─ whisperEngine.ts  transformers.js ASR pipeline (WebGPU q4 / WASM q8)
         └─ engine 'webspeech'
              └─ window.SpeechRecognition (the browser's online speech service)
-ChatComposer, DashboardsView — write partial/final text into their own input
+ChatComposer, AddSheet (dashboards) — write partial/final text into their own input
 StudioComposer (Comic Studio) — words wait in the bar, then go in at the cursor
 ```
 
@@ -112,7 +112,7 @@ and final. Comic Studio does not touch its box while you talk: the words heard s
 ## Settings
 
 `{ engine, model }` persist in localStorage key **`ds.dictation.v1`** (read through `loadDictationSettings`,
-written by `setSettings`). The settings (the caret next to the mic) offer "How it listens" (Private, on this
+written by `setSettings`). The settings (the caret next to the mic; in Comic Studio, + › Voice typing) offer "How it listens" (Private, on this
 device · Browser dictation, online) and, for the private model, "Accuracy" with the true download per size on
 this device (`downloadMb`). Choosing an engine also calls the caller's `onEngineChange`, so Comic Studio shows
 its "Send when I tap Done" setting only while browser dictation is chosen.
@@ -272,7 +272,13 @@ same-origin documents only, still denied to embedded third-party frames.
 
 ## UI — `components/chat/DictationButton.tsx`
 
-- **Idle:** a quiet mic and a settings caret. The mic's title names the engine that will listen ("Voice typing ·
+- **Two shapes:** `shape="split"` (the default, Chat) is the mic beside its settings caret. `shape="round"` (Comic
+  Studio) is one round button the size of the ones beside it, with no caret. The first time it is ever tapped
+  (`services/dictation/choice.ts dictationChosen`) it asks one short question, "How should it listen?" ("With your
+  browser" or "On this device", each with one plain line), keeps the answer and starts the take in the same tap; model
+  sizes stay in the settings, which the caller opens from its own menu with `controlRef.openSettings()`. Where only one
+  way exists it never asks.
+- **Idle:** a quiet mic (and, split, its settings caret). The mic's title names the engine that will listen ("Voice typing ·
   private, on this device" / "… browser dictation, online").
 - **Preparing:** "Getting voice typing ready… N%" and "Your microphone stays off until it's ready.", with Cancel;
   then "Opening your microphone…" and "Allow it if your browser asks." while the browser opens it.
@@ -289,7 +295,7 @@ same-origin documents only, still denied to embedded third-party frames.
   dictation"), since the caller's control may close. Chat's "Tap to talk" sheet (a voice entry,
   `chat-models-voice.md`) calls it inside its own tap, since the browser opens the microphone only from a gesture.
   Nothing focuses the mic on its own any more (the old `focusOnEntry` prop is gone). `start()` says whether a take
-  started: it refuses while one runs, while the mic is disabled (the box takes no words) and where there is no voice
+  started (or a round mic asked its first question): it refuses while one runs, while the mic is disabled (the box takes no words) and where there is no voice
   input. The control is registered in a layout effect, so a caller that mounts the mic inside a `flushSync` can start
   it in the same gesture: the phone's Director Dock (press, hold, let go) opens its ask sheet and starts the sheet
   box's mic inside the release, through `StudioComposerHandle.dictate()` (`director-dock.md` § 3). The words land in
@@ -365,8 +371,8 @@ first under the words for young and simple, and absent there without a voice),
 Say it or type it: talking is one way in, and for people who type, small slips are fixed **on the device**, after a
 pause, with an exact Undo. Free, no model, no `/api` call, and the words never leave the device.
 
-**Where it runs:** Comic Studio's box (`StudioComposer`: the docked composer and the phone's Ask sheet), New comic's
-Simple start box (`start/SimpleStart.tsx`) and the Full idea form (`ComicIdeaForm`). Chat, the classic editor and
+**Where it runs:** Comic Studio's box (`StudioComposer`: the docked composer and the phone's Ask sheet), and New comic's
+box (`start/StartComic.tsx`). Chat, the classic editor and
 caption fields are left as they are.
 
 **What it does** (`components/comicstudio/typing/useTypingHelp.ts`, the rules in `typingHelp.ts`):
@@ -481,9 +487,8 @@ shows.
 the count, as `hint.fixed` on the message the person sends anyway; the server reads it for that turn and never stores
 or logs it.
 
-**Voice first.** For the young and simple voices the mic in Comic Studio's box is a large one (`DictationButton
-size="large"`: a 56 px target, a 24 px glyph, its caret as tall), first in the row as KID-3 placed it; the chip row is
-KID-3's and unchanged. Listen comes first on replies (above), as a 48 px target.
+**Voice first.** For the young and simple voices the mic in Comic Studio's box is a 44 px round button on every
+device, first in the row as KID-3 placed it, the same size as + and Send beside it. Listen comes first on replies (above), as a 48 px target.
 
 Where to see it: Settings → Gallery → Comic Studio, "Typing help" (`typing/TypingHelpGallery.tsx`: the row after a
 pause, the list as a sheet and a popover, right to left, turned off, and a Try it box that runs the real thing on the
@@ -500,8 +505,7 @@ back at the fix's own place after an earlier edit, a fixed word typed into no lo
 the count kept while paused and given back, no fetch before focus, no timer after unmount),
 `typing/TypingHelpGallery.test.tsx` (the list's own `dir`, focus), `conversation/StudioComposer.typingHelp.test.tsx`
 (320 and 1024 px, LTR and RTL, IME, the count on the send and again after a refused send, the cast, a French comic,
-the preference off, the large mic), `start/SimpleStart.test.tsx` (the Simple start's fixes and count),
-`ComicIdeaForm.typingHelp.test.tsx` (the idea form's fixes, Undo, a pasted script left alone after more typing),
+the preference off, the large mic), `start/StartComic.test.tsx` (New comic's fixes and count),
 `components/chat/DictationButton.test.tsx` (the large mic), `qa/app/scenes/typing-help.test.tsx` (the portalled list
 mirrors in RTL).
 

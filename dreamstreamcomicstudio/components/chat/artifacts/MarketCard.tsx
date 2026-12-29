@@ -1,82 +1,58 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { CandlestickChart, LineChart, AreaChart } from 'lucide-react';
-import type { StockQuoteArtifact, StockRange, StockPoint, MarketState } from '../../../apiTypes';
+import React, { useCallback, useMemo, useState } from 'react';
+import { AreaChart, ArrowLeft, CandlestickChart, LineChart } from 'lucide-react';
+import type { MarketState, StockPeer, StockQuoteArtifact, StockRange } from '../../../apiTypes';
+import { cn } from '../../../lib/utils';
+import { IconButton } from '../../ds/IconButton';
+import { Menu, MenuContent, MenuRadioGroup, MenuRadioItem, MenuTrigger } from '../../ds/Menu';
+import { Segmented } from '../../ds/Segmented';
+import { FOCUS_RING, OVERLINE, PRESS, TONE_TEXT, TRANSITION, type StatusTone } from '../studioDesign';
 import {
   Surface,
   SurfaceTitle,
   SurfaceSubtitle,
   Expandable,
   Chart,
+  NumberRoll,
   Sparkline,
   RangeTabs,
   TrendPill,
-  Badge,
   SymbolLogo,
-  resolveTheme,
-  withAlpha,
+  BULL,
+  BEAR,
+  NEUTRAL,
   formatPrice,
   formatPercent,
   compactNumber,
-  shortDate,
+  safeHref,
   relativeTime,
+  timeLabel,
+  timeTicks,
+  useCoarsePointer,
   useCompact,
-  BULL,
-  BEAR
+  useLiveData,
+  useWidgetView
 } from './kit';
-import type { ChartVariant, ChartPoint } from './kit';
+import type { ChartReading, ChartVariant } from './kit';
+import { RANGE_NAME, candlesFor, quoteRanges, rangeChange } from './marketRanges';
 
-// Flagship finance card in the calm-studio glass language. Two densities:
-// - compact: name/symbol + price + trend pill + one sparkline (a glance card)
-// - detailed: a chart region that FLEXES to fill whatever height the card is given
-//   (drag-resize, expanded lightbox), with crosshair, range timeline and an
-//   area/line/candlestick toggle; key-stats footer; fundamentals + headlines drawer.
-//   The price tick-pulses green/red when a live refresh moves it, and range-tab
-//   switches morph the chart instead of snapping.
+// A quote you can read with a finger. The big number, the change beside it and the colour are always about the same
+// thing: the point under the finger while there is one, else the range that is chosen. Two densities: a glance card
+// whose line can be read too, and the full card, whose chart takes whatever height the card is given.
 
-const RANGE_ORDER: StockRange[] = ['1D', '5D', '1M', '6M', '1Y', '5Y', 'MAX'];
-// How many trailing sessions each range approximates when we have to derive it
-// from a single `series` (≈ trading days).
-const DERIVE: Record<StockRange, number> = { '1D': 2, '5D': 5, '1M': 22, '6M': 126, '1Y': 252, '5Y': 1260, MAX: Infinity };
-
-// Intraday points carry a full ISO timestamp → label with the time; daily points
-// carry a YYYY-MM-DD date → label with a short date.
-const pointLabel = (value: string): string =>
-  /T\d\d:/.test(value) ? new Date(value).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }) : shortDate(value);
-
-const MARKET_BADGE: Record<MarketState, { label: string; color: string }> = {
-  open: { label: 'Market open', color: '#059669' },
-  closed: { label: 'Market closed', color: '#64748b' },
-  pre: { label: 'Pre-market', color: '#f59e0b' },
-  after: { label: 'After hours', color: '#8b5cf6' }
+const MARKET_STATE: Record<MarketState, { label: string; tone: StatusTone }> = {
+  open: { label: 'Market open', tone: 'success' },
+  closed: { label: 'Market closed', tone: 'neutral' },
+  pre: { label: 'Pre-market', tone: 'neutral' },
+  after: { label: 'After hours', tone: 'neutral' }
 };
 
-// Resolve which ranges we can actually show, and the points for each. Uses
-// pre-bucketed `data.ranges` when present; otherwise slices the flat `series`.
-const buildRanges = (data: StockQuoteArtifact): { available: StockRange[]; points: Record<string, StockPoint[]> } => {
-  const points: Record<string, StockPoint[]> = {};
-  if (data.ranges && Object.keys(data.ranges).length > 0) {
-    for (const r of RANGE_ORDER) {
-      const series = data.ranges[r];
-      if (series && series.length >= 2) points[r] = series;
-    }
-    return { available: RANGE_ORDER.filter((r) => points[r]), points };
-  }
-  const series = data.series ?? [];
-  if (series.length < 2) return { available: [], points };
-  const seenLengths = new Set<number>();
-  const available: StockRange[] = [];
-  for (const r of RANGE_ORDER) {
-    const n = DERIVE[r] === Infinity ? series.length : Math.min(series.length, DERIVE[r]);
-    if (n < 2 || seenLengths.has(n)) continue;
-    seenLengths.add(n);
-    points[r] = series.slice(-n);
-    available.push(r);
-  }
-  return { available, points };
-};
+const VARIANTS: { id: ChartVariant; label: string; Icon: typeof AreaChart }[] = [
+  { id: 'area', label: 'Area', Icon: AreaChart },
+  { id: 'line', label: 'Line', Icon: LineChart },
+  { id: 'candlestick', label: 'Candles', Icon: CandlestickChart }
+];
 
-const toChartPoints = (series: StockPoint[]): ChartPoint[] =>
-  series.map((p) => ({ label: pointLabel(p.date), value: p.close }));
+const inkOf = (change: number): string => (change > 0 ? BULL : change < 0 ? BEAR : NEUTRAL);
 
 const Stat: React.FC<{ label: string; value?: string }> = ({ label, value }) =>
   value ? (
@@ -85,276 +61,335 @@ const Stat: React.FC<{ label: string; value?: string }> = ({ label, value }) =>
     </span>
   ) : null;
 
-/**
- * The headline price with a tick pulse: when a live refresh moves the value, the
- * number flashes bull/bear (color + a faint tint behind it) and calmly fades back.
- */
-const TickPrice: React.FC<{ value: number; formatted: string; className?: string }> = ({ value, formatted, className = '' }) => {
-  const prevRef = useRef(value);
-  const [pulse, setPulse] = useState<'up' | 'down' | null>(null);
-  useEffect(() => {
-    if (prevRef.current === value) return;
-    const dir: 'up' | 'down' = value > prevRef.current ? 'up' : 'down';
-    prevRef.current = value;
-    setPulse(dir);
-    const t = window.setTimeout(() => setPulse(null), 1100);
-    return () => window.clearTimeout(t);
-  }, [value]);
-  const pulseColor = pulse === 'up' ? BULL : BEAR;
+/** Side by side for a mouse; one 44 px button for a finger, so the ranges keep the width of the row. */
+const StylePicker: React.FC<{ value: ChartVariant; onChange: (style: ChartVariant) => void; candles: 'yes' | 'not here' | 'no' }> = ({ value, onChange, candles }) => {
+  const coarse = useCoarsePointer();
+  const styles = VARIANTS.filter((v) => v.id !== 'candlestick' || candles !== 'no');
+  const off = (id: ChartVariant) => id === 'candlestick' && candles === 'not here';
+  if (!coarse) {
+    return (
+      <Segmented<ChartVariant>
+        size="sm"
+        label="Chart style"
+        value={value}
+        onChange={onChange}
+        className="shrink-0"
+        options={styles.map(({ id, label, Icon }) => ({ value: id, label: <Icon aria-label={label} className="size-3.5" />, disabled: off(id), title: off(id) ? 'No candles for this range' : label }))}
+      />
+    );
+  }
+  const Current = VARIANTS.find((v) => v.id === value)?.Icon ?? AreaChart;
   return (
-    <span
-      className={`-mx-1 inline-block rounded-md px-1 font-semibold tracking-tight tabular-nums leading-none text-[var(--ds-ink)] ${className}`}
-      style={{
-        color: pulse ? pulseColor : undefined,
-        backgroundColor: pulse ? withAlpha(pulseColor, 0.12) : 'transparent',
-        transition: pulse
-          ? 'color 120ms ease-out, background-color 120ms ease-out'
-          : 'color 700ms ease, background-color 700ms ease'
-      }}
-    >
-      {formatted}
-    </span>
+    <Menu>
+      <MenuTrigger asChild>
+        <IconButton label="Chart style" className="shrink-0">
+          <Current className="size-4" />
+        </IconButton>
+      </MenuTrigger>
+      <MenuContent align="end">
+        <MenuRadioGroup value={value} onValueChange={(v) => onChange(v as ChartVariant)}>
+          {styles.map(({ id, label, Icon }) => (
+            <MenuRadioItem key={id} value={id} disabled={off(id)}>
+              <Icon aria-hidden="true" />
+              {off(id) ? 'No candles for this range' : label}
+            </MenuRadioItem>
+          ))}
+        </MenuRadioGroup>
+      </MenuContent>
+    </Menu>
   );
 };
 
+/** Another company, one tap away: this card becomes its quote. */
+const Peer: React.FC<{ peer: StockPeer; currency: string; busy: boolean; disabled: boolean; onOpen: () => void }> = ({ peer, currency, busy, disabled, onOpen }) => (
+  <button
+    type="button"
+    onClick={onOpen}
+    disabled={disabled}
+    aria-busy={busy || undefined}
+    aria-label={`Show ${peer.name || peer.symbol}`}
+    className={cn(
+      'flex min-h-11 w-full items-center justify-between gap-2 rounded-[var(--ds-radius-control)] bg-[var(--ds-well)] px-2 py-1 text-left hover:bg-[var(--ds-hover)] disabled:pointer-events-none',
+      TRANSITION,
+      PRESS,
+      FOCUS_RING
+    )}
+  >
+    <span className="min-w-0">
+      <span className={cn('block truncate text-[11px] font-semibold text-[var(--ds-ink)]', busy && 'ds-shimmer-text')}>{peer.name || peer.symbol}</span>
+      <span className="block text-[10px] text-[var(--ds-muted)]">{peer.symbol}</span>
+    </span>
+    <span className="shrink-0 text-right">
+      {peer.price != null && <span className="block text-[11px] font-semibold tabular-nums text-[var(--ds-ink)]">{formatPrice(peer.price, peer.currency || currency)}</span>}
+      {peer.changePercent != null && (
+        <span className={cn('block text-[10px] font-semibold tabular-nums', peer.changePercent > 0 ? TONE_TEXT.success : peer.changePercent < 0 ? TONE_TEXT.danger : TONE_TEXT.neutral)}>
+          {formatPercent(peer.changePercent)}
+        </span>
+      )}
+    </span>
+  </button>
+);
+
 export const MarketCard: React.FC<{ data: StockQuoteArtifact }> = ({ data }) => {
   const compact = useCompact();
-  const theme = resolveTheme({ trend: data.change });
+  const live = useLiveData();
+  const coarse = useCoarsePointer();
   const currency = data.currency ?? 'USD';
+  const title = data.name || data.symbol;
 
-  const { available, points } = useMemo(() => buildRanges(data), [data]);
-  const defaultRange: StockRange = available.includes('1D') ? '1D' : available.includes('1M') ? '1M' : available[available.length - 1] ?? 'MAX';
-  const [range, setRange] = useState<StockRange>(defaultRange);
-  const activeRange = available.includes(range) ? range : defaultRange;
+  const { available, points } = useMemo(() => quoteRanges(data), [data]);
+  const fallback: StockRange | undefined = available.includes('1D') ? '1D' : available.includes('1M') ? '1M' : available[available.length - 1];
+  const [chosen, setRange] = useWidgetView<StockRange | null>('range', null);
+  const range = chosen && available.includes(chosen) ? chosen : fallback;
+  const [style, setStyle] = useWidgetView<ChartVariant>('style', 'area');
 
-  const hasCandles = Boolean(data.candles && data.candles.length > 1);
-  const [variant, setVariant] = useState<ChartVariant>('area');
-  const effectiveVariant: ChartVariant = variant === 'candlestick' && !hasCandles ? 'area' : variant;
+  const series = useMemo(() => (range ? points[range] ?? [] : []), [points, range]);
+  // Labels stay raw dates and are only written out when they are read: five years of them is slow to format.
+  const chartPoints = useMemo(() => series.map((p) => ({ label: p.date, value: p.close })), [series]);
+  const candles = useMemo(() => candlesFor(data, range)?.map((c) => ({ label: c.date, open: c.open, high: c.high, low: c.low, close: c.close })), [data, range]);
+  const hasCandles = useMemo(() => available.some((r) => candlesFor(data, r)), [available, data]);
+  const variant: ChartVariant = style === 'candlestick' && !candles ? 'area' : style;
 
-  const chartPoints = useMemo(() => toChartPoints(points[activeRange] ?? data.series ?? []), [points, activeRange, data.series]);
-  const candles = hasCandles
-    ? data.candles!.map((c) => ({ label: shortDate(c.date), open: c.open, high: c.high, low: c.low, close: c.close }))
-    : undefined;
+  const over = rangeChange(data, range, series);
+  const [reading, setReading] = useState<ChartReading | null>(null);
+  const formatValue = useCallback((n: number) => formatPrice(n, currency), [currency]);
+  const formatLabel = useCallback((date: string) => timeLabel(date, range), [range]);
+  const plotted = variant === 'candlestick' ? candles : chartPoints;
+  const axisTicks = useCallback((slots: number) => timeTicks((plotted ?? []).map((p) => p.label), range, slots), [plotted, range]);
 
-  const market = data.marketState ? MARKET_BADGE[data.marketState] : null;
+  // A reading of the last data must not outlive it.
+  const shown = reading && reading.index < (plotted?.length ?? 0) ? reading : null;
+  const price = shown ? shown.value : data.price;
+  const change = shown ? shown.delta : over.change;
+  const changePercent = shown ? shown.deltaPercent : over.changePercent;
+  const accent = inkOf(over.change);
+  const market = data.marketState ? MARKET_STATE[data.marketState] : null;
+  const when = shown ? (shown.from ? `${formatLabel(shown.from.label)} to ${formatLabel(shown.label)}` : formatLabel(shown.label)) : null;
+  const span = range ? RANGE_NAME[range] : 'today';
 
-  // ── Compact: a glance card — headline price + trend + one sparkline. ──
+  const place = (
+    <SurfaceSubtitle className="tabular-nums">
+      {when ? (
+        <span className="font-medium text-[var(--ds-ink)]">{when}</span>
+      ) : (
+        <>
+          {data.symbol}
+          {/* On a phone the way back takes this room. */}
+          {data.exchange && !(coarse && live.back) ? ` · ${data.exchange}` : ''}
+          {market && (
+            <>
+              {' · '}
+              <span className={TONE_TEXT[market.tone]}>{market.label}</span>
+            </>
+          )}
+        </>
+      )}
+    </SurfaceSubtitle>
+  );
+  const quote = (size: string) => (
+    <div className="flex flex-col items-end">
+      <NumberRoll
+        value={price}
+        format={formatValue}
+        roll={!shown}
+        live={data.price}
+        of={data.symbol}
+        className={cn('-mx-1 px-1 font-semibold leading-none tracking-tight tabular-nums text-[var(--ds-ink)]', size)}
+      />
+      <span className="mt-1 flex items-center gap-1.5">
+        <TrendPill change={change} changePercent={changePercent} size="sm" decimals={Math.abs(data.price) < 1 ? 4 : 2} />
+      </span>
+      <span className="mt-0.5 text-[10px] leading-4 text-[var(--ds-muted)]">{shown ? (shown.from ? 'between the two' : range === '1D' ? 'since the last close' : 'since the start') : span}</span>
+    </div>
+  );
+
+  // ── Compact: a glance card. The line reads under a finger and the price follows it. ──
   if (compact) {
-    const sparkValues = (points[defaultRange] ?? data.series ?? []).map((p) => p.close);
     return (
       <Surface
-        accent={theme.accent}
         header={
           <span className="flex min-w-0 items-center gap-2">
             <SymbolLogo symbol={data.symbol} name={data.name} size={30} />
             <span className="min-w-0">
-              <SurfaceTitle>{data.name || data.symbol}</SurfaceTitle>
-              <SurfaceSubtitle>
-                {data.symbol}
-                {data.exchange ? ` · ${data.exchange}` : ''}
-                {market ? ` · ${market.label}` : ''}
-              </SurfaceSubtitle>
+              <SurfaceTitle>{title}</SurfaceTitle>
+              {place}
             </span>
           </span>
         }
-        right={
-          <>
-            <div className="text-xl leading-none">
-              <TickPrice value={data.price} formatted={formatPrice(data.price, currency)} />
-            </div>
-            <div className="mt-1 flex justify-end">
-              <TrendPill change={data.change} changePercent={data.changePercent} size="sm" />
-            </div>
-          </>
-        }
+        right={quote('text-xl')}
       >
-        {sparkValues.length > 1 && (
-          <div className="px-3 pb-2.5">
-            <Sparkline values={sparkValues} color={theme.accent} height={44} direction={data.change >= 0 ? 'up' : 'down'} />
+        {series.length > 1 && (
+          <div className="px-3 pb-3">
+            <Sparkline
+              values={series.map((p) => p.close)}
+              color={accent}
+              height={44}
+              direction={over.change >= 0 ? 'up' : 'down'}
+              endDot
+              interactive
+              label={`${title}, ${span}`}
+              valueText={(i) => `${formatLabel(series[i].date)}, ${formatValue(series[i].close)}`}
+              onScrub={(r) =>
+                setReading(
+                  r && {
+                    index: r.index,
+                    label: series[r.index].date,
+                    value: r.value,
+                    delta: r.value - over.from,
+                    deltaPercent: over.from ? ((r.value - over.from) / over.from) * 100 : 0
+                  }
+                )
+              }
+            />
           </div>
         )}
       </Surface>
     );
   }
 
-  const stats = data.stats;
-  const week52 =
-    stats && typeof stats.week52Low === 'number' && typeof stats.week52High === 'number'
-      ? { low: stats.week52Low, high: stats.week52High }
-      : null;
-  const week52Pct = week52 && week52.high > week52.low ? ((data.price - week52.low) / (week52.high - week52.low)) * 100 : null;
+  const openPeer = (symbol: string) => {
+    if (live.canRefresh) void live.refresh({ symbol });
+    else window.dispatchEvent(new CustomEvent('dreamstream:compose', { detail: { text: `How is ${symbol} doing?` } }));
+  };
+  const opening = live.refreshing && typeof live.patch?.symbol === 'string' ? live.patch.symbol : null;
 
-  const variants: { id: ChartVariant; Icon: typeof AreaChart; show: boolean }[] = [
-    { id: 'area', Icon: AreaChart, show: true },
-    { id: 'line', Icon: LineChart, show: true },
-    { id: 'candlestick', Icon: CandlestickChart, show: hasCandles }
-  ];
+  const { stats } = data;
+  const week52 = stats && typeof stats.week52Low === 'number' && typeof stats.week52High === 'number' && stats.week52High > stats.week52Low ? { low: stats.week52Low, high: stats.week52High } : null;
+  const at52 = week52 ? Math.min(100, Math.max(0, ((data.price - week52.low) / (week52.high - week52.low)) * 100)) : 0;
+  const headlines = data.headlines ?? [];
+  const related = data.related ?? [];
 
   return (
     <Surface
-      accent={theme.accent}
       className="flex min-h-[calc(100%-1rem)] flex-col"
       header={
         <div className="flex items-center gap-2">
+          {live.back && (
+            <IconButton label="Back to the previous company" size="sm" onClick={live.back} className="-ml-1 shrink-0">
+              <ArrowLeft className="size-4" />
+            </IconButton>
+          )}
           <SymbolLogo symbol={data.symbol} name={data.name} size={40} />
           <div className="min-w-0">
-            <SurfaceTitle>{data.name || data.symbol}</SurfaceTitle>
-            <SurfaceSubtitle>
-              {data.symbol}
-              {data.exchange ? ` · ${data.exchange}` : ''}
-              {data.asOf ? ` · ${data.asOf}` : ''}
-            </SurfaceSubtitle>
+            <SurfaceTitle>{title}</SurfaceTitle>
+            {place}
           </div>
-          {market && <Badge color={market.color}>{market.label}</Badge>}
         </div>
       }
-      right={
-        <>
-          <div className="text-2xl leading-none">
-            <TickPrice value={data.price} formatted={formatPrice(data.price, currency)} />
-          </div>
-          <div className="mt-1 flex justify-end">
-            <TrendPill change={data.change} changePercent={data.changePercent} size="sm" />
-          </div>
-        </>
-      }
+      right={quote('text-2xl')}
       footer={
         <div className="flex flex-wrap gap-x-4 gap-y-1">
-          <Stat label="Open" value={data.open != null ? formatPrice(data.open, currency) : undefined} />
-          <Stat label="High" value={data.high != null ? formatPrice(data.high, currency) : undefined} />
-          <Stat label="Low" value={data.low != null ? formatPrice(data.low, currency) : undefined} />
-          <Stat label="Prev" value={data.previousClose != null ? formatPrice(data.previousClose, currency) : undefined} />
-          <Stat label="Vol" value={data.volume ? compactNumber(data.volume) : undefined} />
+          <Stat label="Open" value={data.open != null ? formatValue(data.open) : undefined} />
+          <Stat label="High" value={data.high != null ? formatValue(data.high) : undefined} />
+          <Stat label="Low" value={data.low != null ? formatValue(data.low) : undefined} />
+          <Stat label="Previous close" value={data.previousClose != null ? formatValue(data.previousClose) : undefined} />
+          <Stat label="Volume" value={data.volume ? compactNumber(data.volume) : undefined} />
         </div>
       }
     >
-      {/* Chart controls */}
-      <div className="flex items-center justify-between gap-2 px-3 pb-2">
-        {available.length > 1 ? (
-          <RangeTabs<StockRange> options={available} value={activeRange} accent={theme.accent} onChange={setRange} />
-        ) : (
-          <span />
-        )}
-        <div className="inline-flex rounded-lg border border-[var(--ds-hairline)] bg-[var(--ds-well-strong)] p-0.5">
-          {variants
-            .filter((v) => v.show)
-            .map(({ id, Icon }) => (
-              <button
-                key={id}
-                onClick={() => setVariant(id)}
-                aria-pressed={effectiveVariant === id}
-                title={id}
-                className={`rounded-md p-1 transition-all duration-200 ${
-                  effectiveVariant === id
-                    ? 'bg-[var(--ds-raised)] text-[var(--ds-ink)] shadow-[0_1px_2px_rgba(0,0,0,0.12)]'
-                    : 'text-[var(--ds-muted)] hover:text-[var(--ds-ink)]'
-                }`}
-              >
-                <Icon className="h-3.5 w-3.5" />
-              </button>
-            ))}
-        </div>
-      </div>
-
-      {/* The chart region flexes: in normal chat flow it sizes by width (≈ a third of
-          the card width, capped), and when the card is stretched taller — drag-resize
-          or the expanded lightbox — it absorbs the extra height into a BIG chart. */}
       {chartPoints.length > 1 && (
-        <div className="relative grow">
-          <Chart
-            points={chartPoints}
-            candles={candles}
-            variant={effectiveVariant}
-            color={theme.accent}
-            up={theme.up}
-            down={theme.down}
-            baseline={effectiveVariant !== 'candlestick' ? data.previousClose : undefined}
-            formatValue={(n) => formatPrice(n, currency)}
-            height={150}
-            aspect={0.34}
-            maxHeight={420}
-          />
-        </div>
+        <>
+          <div className="flex items-center justify-between gap-2 px-3 pb-2">
+            {available.length > 1 && range ? (
+              <div className="min-w-0 max-w-[26rem] grow">
+                <RangeTabs<StockRange> options={available} value={range} onChange={setRange} label="Time range" fullWidth />
+              </div>
+            ) : (
+              <span />
+            )}
+            <StylePicker value={variant} onChange={setStyle} candles={candles ? 'yes' : hasCandles ? 'not here' : 'no'} />
+          </div>
+
+          {/* The chart takes the width of the card for its height, and any extra height the card is given. */}
+          <div className="relative grow px-2 pb-2">
+            <Chart
+              points={chartPoints}
+              candles={candles}
+              variant={variant}
+              color={accent}
+              baseline={variant === 'candlestick' ? undefined : over.from}
+              formatValue={formatValue}
+              formatLabel={formatLabel}
+              axisTicks={axisTicks}
+              onScrub={setReading}
+              label={`${title}, ${span}`}
+              live={data.marketState === 'open' && range === '1D'}
+              asOf={live.asOf}
+              height={168}
+              aspect={0.34}
+              maxHeight={420}
+            />
+          </div>
+        </>
       )}
 
-      {/* Expanded fundamentals + headlines + peers */}
-      {(stats || (data.headlines && data.headlines.length > 0) || (data.related && data.related.length > 0)) && (
+      {(stats || headlines.length > 0 || related.length > 0) && (
         <Expandable defaultOpen>
           <div className="space-y-3 p-3">
             {stats && (
               <div className="grid grid-cols-2 gap-x-4 gap-y-2 text-[11px] sm:grid-cols-3">
-                <Stat label="Mkt cap" value={stats.marketCap != null ? compactNumber(stats.marketCap) : undefined} />
+                <Stat label="Market cap" value={stats.marketCap != null ? compactNumber(stats.marketCap) : undefined} />
                 <Stat label="P/E" value={stats.peRatio != null ? stats.peRatio.toFixed(1) : undefined} />
-                <Stat label="EPS" value={stats.eps != null ? formatPrice(stats.eps, currency) : undefined} />
-                <Stat label="Div yield" value={stats.dividendYield != null ? formatPercent(stats.dividendYield) : undefined} />
-                <Stat label="Avg vol" value={stats.avgVolume != null ? compactNumber(stats.avgVolume) : undefined} />
+                <Stat label="EPS" value={stats.eps != null ? formatValue(stats.eps) : undefined} />
+                <Stat label="Dividend" value={stats.dividendYield != null ? `${stats.dividendYield.toFixed(2)}%` : undefined} />
+                <Stat label="Average volume" value={stats.avgVolume != null ? compactNumber(stats.avgVolume) : undefined} />
                 <Stat label="Beta" value={stats.beta != null ? stats.beta.toFixed(2) : undefined} />
               </div>
             )}
 
-            {week52 && week52Pct != null && (
+            {week52 && (
               <div>
-                <div className="mb-1 flex justify-between text-[10px] font-semibold uppercase tracking-wider text-[var(--ds-muted)]">
-                  <span>52-wk low {formatPrice(week52.low, currency)}</span>
-                  <span>52-wk high {formatPrice(week52.high, currency)}</span>
+                <div className="mb-1.5 flex justify-between text-[11px] text-[var(--ds-muted)]">
+                  <span>
+                    52-week low <span className="font-semibold tabular-nums text-[var(--ds-ink)]">{formatValue(week52.low)}</span>
+                  </span>
+                  <span>
+                    high <span className="font-semibold tabular-nums text-[var(--ds-ink)]">{formatValue(week52.high)}</span>
+                  </span>
                 </div>
                 <div className="relative h-1.5 rounded-full bg-[var(--ds-well-strong)]">
                   <div
-                    className="absolute -top-1 h-3.5 w-1.5 -translate-x-1/2 rounded-full border border-[var(--ds-canvas)]"
-                    style={{ left: `${Math.min(100, Math.max(0, week52Pct))}%`, backgroundColor: theme.accent }}
+                    className={cn('absolute -top-1 h-3.5 w-1.5 -translate-x-1/2 rounded-full border border-[var(--ds-surface)] bg-[var(--ds-ink)]', TRANSITION, 'transition-[left] motion-reduce:transition-none')}
+                    style={{ left: `${at52}%` }}
                   />
                 </div>
               </div>
             )}
 
-            {data.headlines && data.headlines.length > 0 && (
-              <div className="space-y-1.5">
-                <div className="text-[10px] font-semibold uppercase tracking-wider text-[var(--ds-muted)]">Latest headlines</div>
-                {data.headlines.slice(0, 3).map((h) => (
-                  <a
-                    key={h.url}
-                    href={h.url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="block text-xs font-medium text-[var(--ds-ink)] transition-colors duration-200 hover:text-[var(--ds-accent)]"
-                  >
-                    {h.title}
-                    {(h.source || h.publishedAt) && (
-                      <span className="ml-1 font-normal text-[var(--ds-muted)]">
-                        · {h.source}
-                        {h.publishedAt ? ` · ${relativeTime(h.publishedAt)}` : ''}
-                      </span>
-                    )}
-                  </a>
-                ))}
+            {headlines.length > 0 && (
+              <div>
+                <h4 className={cn(OVERLINE, 'mb-1')}>Headlines</h4>
+                {headlines.slice(0, 3).map((h) => {
+                  const href = safeHref(h.url);
+                  const body = (
+                    <>
+                      {h.title}
+                      {(h.source || h.publishedAt) && (
+                        <span className="font-normal text-[var(--ds-muted)]">{` · ${[h.source, h.publishedAt && relativeTime(h.publishedAt)].filter(Boolean).join(' · ')}`}</span>
+                      )}
+                    </>
+                  );
+                  const look = 'block py-1 text-xs font-medium leading-5 text-[var(--ds-ink)] coarse:py-2.5';
+                  return href ? (
+                    <a key={h.url} href={href} target="_blank" rel="noopener noreferrer" className={cn(look, 'underline-offset-2 hover:underline', FOCUS_RING)}>
+                      {body}
+                    </a>
+                  ) : (
+                    <span key={h.title} className={look}>
+                      {body}
+                    </span>
+                  );
+                })}
               </div>
             )}
 
-            {data.related && data.related.length > 0 && (
-              <div className="space-y-1">
-                <div className="text-[10px] font-semibold uppercase tracking-wider text-[var(--ds-muted)]">Related</div>
+            {related.length > 0 && (
+              <div>
+                <h4 className={cn(OVERLINE, 'mb-1.5')}>Related</h4>
                 <div className="grid grid-cols-2 gap-1.5">
-                  {data.related.slice(0, 4).map((p) => {
-                    const pos = (p.changePercent ?? 0) >= 0;
-                    return (
-                      <div key={p.symbol} className="flex items-center justify-between gap-2 rounded-lg bg-[var(--ds-well)] px-2 py-1">
-                        <div className="min-w-0">
-                          <div className="truncate text-[11px] font-semibold text-[var(--ds-ink)]">{p.name || p.symbol}</div>
-                          <div className="text-[10px] text-[var(--ds-muted)]">{p.symbol}</div>
-                        </div>
-                        <div className="shrink-0 text-right">
-                          <div className="text-[11px] font-semibold tabular-nums text-[var(--ds-ink)]">
-                            {p.price != null ? formatPrice(p.price, p.currency || currency) : '—'}
-                          </div>
-                          {p.changePercent != null && (
-                            <div className={`text-[10px] font-semibold tabular-nums ${pos ? 'text-emerald-600' : 'text-red-600'}`}>
-                              {formatPercent(p.changePercent)}
-                            </div>
-                          )}
-                        </div>
-                      </div>
-                    );
-                  })}
+                  {related.slice(0, 4).map((p) => (
+                    <Peer key={p.symbol} peer={p} currency={currency} busy={opening === p.symbol} disabled={live.refreshing} onOpen={() => openPeer(p.symbol)} />
+                  ))}
                 </div>
               </div>
             )}

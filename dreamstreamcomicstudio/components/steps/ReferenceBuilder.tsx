@@ -38,6 +38,7 @@ import { syncCharacterDescription, syncItemDescription, syncLocationDescription 
 import { AgentStageShell, STAGE_BOARD_HEADER, STAGE_BOARD_TITLE, STAGE_BODY, STAGE_CARD, STAGE_FRAME, UPLOAD_TILE, LIGHT_CAPTURE } from '../AgentStageShell';
 import { shouldAutoRunComicAgent } from '../../services/comicAgentSettings';
 import { legacyPdfErrorMessage, loadHtml2Canvas, loadJsPdf, loadLegacyPdf } from '../../services/legacyPdfLoader';
+import { keepProjectModel } from '../../services/projectImageModel';
 import { STATUS_INK, STATUS_SURFACE } from '../ds/recipes';
 
 const CharacterLibraryModal = React.lazy(() => import('../modals/CharacterLibraryModal').then(module => ({ default: module.CharacterLibraryModal })));
@@ -80,6 +81,8 @@ interface ReferenceBuilderProps {
   currentStyle: ComicState['stylePrompt'];
   styleImageId?: string;
   projectId: string;
+  /** The project's panels: once some are drawn, new sheets are drawn with the same model. */
+  panels?: ComicState['panels'];
   initialCharacters: Character[];
   initialItems: Item[];
   initialLocations: Location[];
@@ -124,7 +127,7 @@ const STRUCTURED_FIELDS: Record<Tab, Array<{ key: string; label: string; placeho
 };
 
 export const ReferenceBuilder: React.FC<ReferenceBuilderProps> = ({
-  scenes, script, creativeDirection, currentStyle, styleImageId, projectId, initialCharacters, initialItems, initialLocations, initialContinuity, onDataUpdate, onConfirm, agentSettings
+  scenes, script, creativeDirection, currentStyle, styleImageId, projectId, panels, initialCharacters, initialItems, initialLocations, initialContinuity, onDataUpdate, onConfirm, agentSettings
 }) => {
   const hasInitialWorldData = initialCharacters.length > 0 || initialItems.length > 0 || initialLocations.length > 0;
   const autoRunAgent = shouldAutoRunComicAgent(agentSettings);
@@ -490,6 +493,7 @@ export const ReferenceBuilder: React.FC<ReferenceBuilderProps> = ({
       }
       const generated = await generateImage(prompt, "1:1", "1K", refIds, projectId, {
         stage: "world",
+        ...(await keepProjectModel('world', { id: projectId, panels })),
         meta: {
           source: { type: type === 'characters' ? 'character' : type === 'items' ? 'item' : 'location', id: entity.id, label: entity.name },
           entityType: type

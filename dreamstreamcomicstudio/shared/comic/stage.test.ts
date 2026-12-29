@@ -573,9 +573,13 @@ describe('what waits on the person is the next step, whatever the stage', () => 
     expect(stageFacts(offered).next).toBe('review_work_plan');
     expect(comicStage(offered).next).toMatchObject({ key: 'review_work_plan', place: 'approval', label: 'Review the plan of work' });
     expect(roundTrip(stageFacts(offered))).toEqual(stageFacts(offered));
-    // Running, it is the run's own: the stage reads the drawing as before.
+    // Running, it draws the pages itself: there is nothing to start, only to watch.
     const running = planned(2, (d) => (d.workPlan = { ...plan, status: 'running' }));
-    expect(stageFacts(running).next).not.toBe('review_work_plan');
+    expect(stageFacts(running).next).toBe('watch_drawing');
+    expect(roundTrip(stageFacts(running))).toEqual(stageFacts(running));
+    // Its pages done, or none in it: what is left to draw is the person's own step again.
+    const past = planned(2, (d) => (d.workPlan = { ...plan, status: 'running', steps: plan.steps.map((s) => ({ ...s, status: 'done' as const })) }));
+    expect(stageFacts(past).next).toBe('draw_pages');
   });
 
   it('a paused plan of work is the step: the strip says Resume and opens its card, never the Pages tab’s Draw', () => {

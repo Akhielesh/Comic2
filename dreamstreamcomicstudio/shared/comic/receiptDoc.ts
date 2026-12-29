@@ -88,8 +88,20 @@ export const RECEIPT_LIMITS = {
   itemBytes: 4000,
   /** Every item's undo + check in one receipt (receipt.ts drops the Undo of the last items past it). */
   receiptBytes: 12000,
-  drawTargets: 60
+  drawTargets: 60,
+  /** A structure change is one item with one Undo (its pages only make sense together), so it may hold more. */
+  structureOps: 260,
+  structureBytes: 48000,
+  /** The whole comic in another format (pages_flow): room for forty regrouped pages, with what each says about itself
+   *  before and after. */
+  flowBytes: 200000
 } as const;
+
+/** The item a turn's structure change is on (structure/card.ts STRUCTURE_ITEM). */
+const STRUCTURE_ID = 'structure';
+/** The caps of one item's undo and check, by what its undo does. */
+export const itemCaps = (id: string, undo: readonly { op?: unknown }[] = []): { ops: number; bytes: number } =>
+  id === STRUCTURE_ID ? { ops: RECEIPT_LIMITS.structureOps, bytes: undo.some((o) => o.op === 'pages_flow') ? RECEIPT_LIMITS.flowBytes : RECEIPT_LIMITS.structureBytes } : { ops: RECEIPT_LIMITS.opsPerItem, bytes: RECEIPT_LIMITS.itemBytes };
 
 type Rec = Record<string, unknown>;
 const isRec = (v: unknown): v is Rec => !!v && typeof v === 'object' && !Array.isArray(v);
@@ -103,8 +115,8 @@ const normalizeTarget = (v: unknown): RenderTarget | null => {
 };
 
 /** A stored op list: plain op objects, within the caps. null when absent, malformed or too big. */
-const normalizeOps = (v: unknown): DocOp[] | null => {
-  if (!Array.isArray(v) || !v.length || v.length > RECEIPT_LIMITS.opsPerItem) return null;
+const normalizeOps = (v: unknown, max: number = RECEIPT_LIMITS.opsPerItem): DocOp[] | null => {
+  if (!Array.isArray(v) || !v.length || v.length > max) return null;
   if (!v.every((op) => isRec(op) && typeof op.op === 'string' && op.op.length <= 40)) return null;
   return v as DocOp[];
 };
@@ -117,9 +129,10 @@ const normalizeItem = (v: unknown): ReceiptItem | null => {
   const kind = RECEIPT_KINDS.includes(v.kind as ReceiptKind) ? (v.kind as ReceiptKind) : 'other';
   const item: ReceiptItem = { id, kind, target: clipText(v.target, RECEIPT_LIMITS.target), label, undoable: false };
   if (v.undoable === true) {
-    const undo = normalizeOps(v.undo);
-    const check = normalizeOps(v.check);
-    if (undo && check && JSON.stringify(undo).length + JSON.stringify(check).length <= RECEIPT_LIMITS.itemBytes) {
+    const caps = itemCaps(id);
+    const undo = normalizeOps(v.undo, caps.ops);
+    const check = normalizeOps(v.check, caps.ops);
+    if (undo && check && JSON.stringify(undo).length + JSON.stringify(check).length <= itemCaps(id, undo).bytes) {
       item.undoable = true;
       item.undo = undo;
       item.check = check;
@@ -157,7 +170,7 @@ export function normalizeReceipt(raw: unknown): Receipt | undefined {
   // The receipt-wide cap: past it, the last items keep their words and lose their Undo.
   let bytes = 0;
   for (const item of items) {
-    if (!item.undoable) continue;
+    if (!item.undoable || item.id === STRUCTURE_ID) continue;
     bytes += JSON.stringify(item.undo).length + JSON.stringify(item.check).length;
     if (bytes > RECEIPT_LIMITS.receiptBytes) {
       item.undoable = false;

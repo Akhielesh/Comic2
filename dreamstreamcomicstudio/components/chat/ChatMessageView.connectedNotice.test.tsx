@@ -70,7 +70,7 @@ describe('ChatMessageView: the calm connected-data notice', () => {
     expect(container.querySelector('.lucide-triangle-alert, .lucide-alert-triangle')).toBeNull();
     // Not an answer and not an error: no retry, no regenerate, no copy/branch bar, no feedback.
     expect(screen.queryByRole('button', { name: /try again/i })).toBeNull();
-    expect(screen.queryByTitle('Regenerate answer')).toBeNull();
+    expect(screen.queryByTitle('Retry answer')).toBeNull();
     expect(screen.queryByTitle('Copy answer')).toBeNull();
     expect(screen.queryByText(/couldn.t complete/i)).toBeNull();
   });
@@ -82,9 +82,11 @@ describe('ChatMessageView: the calm connected-data notice', () => {
     expect((within(card).getByRole('button', { name: 'New chat' }) as HTMLButtonElement).disabled).toBe(false);
   });
 
-  it('control: a real error turn still renders as before (red bubble, "Try again")', () => {
+  it('control: a real error turn is a failure card with Retry, and never the notice', () => {
     renderTurn({ id: 'turn-2', role: 'assistant', content: "**Couldn't complete that.** Timeout.", createdAt: 1, error: true });
-    expect(screen.getByRole('button', { name: /try again/i })).toBeTruthy();
-    expect(screen.queryByRole('status')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeTruthy();
+    expect(screen.getByRole('status').textContent).toMatch(/did not answer in time/i);
+    expect(screen.queryByText(/couldn.t complete/i)).toBeNull();
+    expect(screen.queryByRole('button', { name: 'New chat' })).toBeNull();
   });
 });

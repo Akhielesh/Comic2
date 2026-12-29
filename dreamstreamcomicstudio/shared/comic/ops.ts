@@ -155,12 +155,14 @@ export type { ChoicesPatch, GapState, HandmadeOp, HandmadePhotoPatch, LinePatch,
 import { applyStyleOp, STYLE_CLIENT_OPS, STYLE_SERVER_OPS, type StyleSampleOp } from './style/ops.js';
 import { applyCompositionOp, COMPOSITION_CLIENT_OPS, type CompositionOp } from './composition/ops.js';
 import { applyDesignOp, DESIGN_CLIENT_OPS, type DesignOp } from './composition/designOps.js';
+import { applyPagesFlowOp, FLOW_CLIENT_OPS, type PagesFlowOp } from './pagesFlow.js';
 import { normalizeReleaseCard, withReleasePart, type ReleaseCard } from './release/card.js';
 import { normalizeExtras, normalizePrint, normalizeReaderNote, type ReleaseExtras, type ReleasePrint } from './release/extras.js';
 import { normalizeMemberOf, normalizeSet, type ComicSet, type PreviouslyPlate, type SeriesPointer } from './release/set.js';
 import { applyCollectionPatch, type CollectionPatch } from './release/collection.js';
 import { applyTableReadPatch, type TableReadPatch } from './tableReadState.js';
 import type { LookRestore } from './style/lookRestore.js';
+import { withSettingsPatch } from './stepBack.js';
 export type { SampleRole, StyleSampleOp, StyleStrength } from './style/ops.js';
 
 export type AssetMetaPatch = { safety?: SafetyVerdict | null; variants?: AssetVariant[] | null };
@@ -361,7 +363,9 @@ export type DocOp =
   // --- Composed pages (composition/ops.ts): a page's composition, layout sentence and sizes together ---
   | CompositionOp
   // --- Page designs (composition/designOps.ts): the plate drawn around every page ---
-  | DesignOp;
+  | DesignOp
+  // --- Reshape the book (pagesFlow.ts): the format and which panels stand on which page, together ---
+  | PagesFlowOp;
 
 /** Where a line goes back to when a panel is removed (panel_remove.lineHomes; 0-based index in that panel). */
 export interface PanelLineHome {
@@ -486,6 +490,8 @@ export type StudioAction =
   | { type: 'note_quiet'; key: string; hash?: string; how: 'snooze' | 'mute' }
   /** Skip on the "While it draws" card (fn-premiere): free, stamps the card skipped, changes nothing else. */
   | { type: 'skip_finishing'; cardId: string }
+  /** "Not now" on the Director's question (questions.ts): free, closes the question, changes nothing else. */
+  | { type: 'close_question'; cardId: string }
   /** Plan of work (docs/features/live-agent.md § Plan of work). Approve on its card: `quotedUsd` is the total the card
    *  showed (a fresh price over it by more than 15% + $0.01 posts a fresh card instead), `checkpoints` the ids of the
    *  rows the person ticked "Show me first" on. Not now is free. Resume continues a paused run under the same approval;
@@ -688,6 +694,8 @@ export const CLIENT_PATCHABLE_OPS: ReadonlySet<DocOp['op']> = new Set<DocOp['op'
   ...COMPOSITION_CLIENT_OPS,
   // --- Page designs: catalog ids and known words only (server/src/comic/sanitize/panels.ts) ---
   ...DESIGN_CLIENT_OPS,
+  // --- Reshape the book: format and pages together, panels by id (server/src/comic/sanitize/flow.ts) ---
+  ...FLOW_CLIENT_OPS,
   // --- Ship 2 (K2a) ---
   ...(PRO_PAGE_OPS_PATCHABLE ? PRO_PAGE_PATCH_OPS : []),
   // --- Pro Edit (PE-0): off until PE-SERVER is deployed ---
@@ -1983,6 +1991,8 @@ const applyPanelAdd = (doc: ComicDoc, op: Extract<DocOp, { op: 'panel_add' }>): 
     if (isObject(l.style)) created.style = l.style as LetterStylePatch;
     if (typeof l.lang === 'string' && l.lang) created.lang = l.lang;
     if (l.noTranslate === true) created.noTranslate = true;
+    // Its named style too, while the comic still has it (a panel carried to another page keeps its lettering).
+    if (typeof l.styleId === 'string' && doc.letterStyle?.named?.[l.styleId]) created.styleId = l.styleId;
     lines.push(created);
   }
   const panel: Panel = {
@@ -2351,10 +2361,12 @@ export const applyOp = (doc: ComicDoc, op: DocOp): ComicDoc => {
       // A page family or variety cleared (null: the Undo of a book's first family, undo.ts prevValues) is absent.
       if ((format.layoutFamily as unknown) === null) delete format.layoutFamily;
       if ((format.layoutVariety as unknown) === null) delete format.layoutVariety;
+      // The same for a story shape and a page count nobody has picked.
+      for (const key of ['storyShape', 'storyShapeBy', 'pageCountBy'] as const) if (format[key] == null) delete format[key];
       return { ...doc, format };
     }
     case 'settings':
-      return { ...doc, settings: { ...doc.settings, ...op.patch } };
+      return { ...doc, settings: withSettingsPatch(doc.settings, op.patch) };
     case 'source':
       return { ...doc, source: { ...doc.source, ...op.patch } };
     case 'style': {
@@ -2726,6 +2738,8 @@ export const applyOp = (doc: ComicDoc, op: DocOp): ComicDoc => {
       return applyCompositionOp(doc, op);
     case 'page_design':
       return applyDesignOp(doc, op);
+    case 'pages_flow':
+      return applyPagesFlowOp(doc, op);
     case 'table_read':
       return applyTableReadPatch(doc, op.patch);
     case 'plan_input_hash': {
