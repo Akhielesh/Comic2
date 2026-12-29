@@ -16,10 +16,7 @@ struct CoverRequest: Hashable, Sendable {
         url = comic.cover
         let pixels = CoverCacheLedger.pixels(for: Double(longEdge * displayScale))
         self.pixels = pixels
-        // A member's landscape cover stands whole in an upright place, so it is never wider than an upright one.
-        small = comic.cover.flatMap {
-            CoverSize.smallCopy(of: $0, pixels: pixels, isLandscape: comic.isOriginal && comic.isLandscape)
-        }
+        small = CoverSize.smallCopy(for: comic, pixels: pixels)
     }
 
     fileprivate var picture: String { "\(asset ?? "")|\(url?.absoluteString ?? "")" }

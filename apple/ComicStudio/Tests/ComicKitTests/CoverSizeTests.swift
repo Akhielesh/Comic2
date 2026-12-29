@@ -28,6 +28,25 @@ final class CoverSizeTests: XCTestCase {
         XCTAssertEqual(CoverSize.smallCopy(of: large), small)
     }
 
+    /// At the end of a comic the next story's landscape cover has a wide place, a member's too: 720 pixels on an iPad,
+    /// where a file 480 wide would be soft.
+    func testAMembersLandscapeCoverCountsAsLandscape() throws {
+        let large = try cover("cover-0123456789ab-w1080.webp")
+        let small = try cover("cover-0123456789ab-w480.webp")
+        func comic(isLandscape: Bool, isOriginal: Bool = false, cover: URL?) -> LibraryComic {
+            LibraryComic(id: "LibraryCover00001", link: large, title: "Paper Boats", rating: "PG", cover: cover,
+                         isLandscape: isLandscape, isOriginal: isOriginal)
+        }
+        for isOriginal in [false, true] {
+            let wide = comic(isLandscape: true, isOriginal: isOriginal, cover: large)
+            XCTAssertNil(CoverSize.smallCopy(for: wide, pixels: 720))
+            XCTAssertEqual(CoverSize.smallCopy(for: wide, pixels: 480), small)
+            let upright = comic(isLandscape: false, isOriginal: isOriginal, cover: large)
+            XCTAssertEqual(CoverSize.smallCopy(for: upright, pixels: 720), small)
+        }
+        XCTAssertNil(CoverSize.smallCopy(for: comic(isLandscape: false, cover: nil), pixels: 240))
+    }
+
     /// The sizes the Library draws its shelves at, on every iPhone and iPad, and the sizes a comic's page has.
     func testEveryShelfAsksForTheSmallFile() throws {
         let large = try cover("cover-0123456789ab-w1080.webp")

@@ -14,6 +14,12 @@ public enum CoverSize {
         return smallCopy(of: cover)
     }
 
+    /// The smaller copy of a comic's cover, for a place whose longer side is `pixels` long. A member's landscape cover is
+    /// treated as one everywhere: on a shelf it stands in an upright place, but at the end of a comic in a wide one.
+    public static func smallCopy(for comic: LibraryComic, pixels: Int) -> URL? {
+        comic.cover.flatMap { smallCopy(of: $0, pixels: pixels, isLandscape: comic.isLandscape) }
+    }
+
     /// The smaller copy beside `cover`, however large it is shown.
     public static func smallCopy(of cover: URL) -> URL? {
         let address = cover.absoluteString
