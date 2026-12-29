@@ -179,6 +179,34 @@ final class LetteringTests: XCTestCase {
         XCTAssertEqual(small.small.height, 480)
     }
 
+    /// While a page is on its way its small file stands in for it, 480 pixels wide, with the letters where the page has
+    /// them: nothing moves when the page comes.
+    func testAStandInFromTheSmallFileHasItsLettersWhereThePageHasThem() async throws {
+        let engine = LetterEngine(files: Self.files)
+        let page = try fixture("kinds")
+        let phone = LetterPlace(width: 402, height: 874, scale: 3)
+        var pictures: [Pixels] = []
+        for (width, height) in [(480, 720), (1_024, 1_536)] {
+            let art = try file(of: sheet(width: width, height: height))
+            let made = try await LetteredPicture.make(from: art, letters: page.letters, place: phone, onlySmall: true,
+                                                      smallPixels: 720, engine: engine)
+            XCTAssertTrue(made.hasLetters)
+            XCTAssertEqual([made.small.width, made.small.height], [480, 720])
+            pictures.append(try Pixels(made.small))
+        }
+        let (small, own) = (pictures[0], pictures[1])
+        let art = Pixels.Colour(red: teal.red, green: teal.green, blue: teal.blue)
+        var (far, lettered) = (0, 0)
+        for y in 0..<720 {
+            for x in 0..<480 {
+                if small.at(x, y).isFar(from: own.at(x, y)) { far += 1 }
+                if small.at(x, y).isFar(from: art) { lettered += 1 }
+            }
+        }
+        XCTAssertGreaterThan(lettered, 480, "the page has balloons")
+        XCTAssertLessThan(Double(far) / (480 * 720), 0.001)
+    }
+
     func testArtWithoutItsLettersSaysSo() async throws {
         let art = try file(of: sheet(width: 80, height: 120))
         let place = LetterPlace(width: 402, height: 874, scale: 3)

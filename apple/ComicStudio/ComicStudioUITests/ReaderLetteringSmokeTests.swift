@@ -27,21 +27,7 @@ final class ReaderLetteringSmokeTests: XCTestCase {
     /// How much of the element is as white as a balloon's paper.
     @MainActor
     private func paper(on element: XCUIElement) -> Double {
-        guard let picture = UIImage(data: element.screenshot().pngRepresentation) else { return 0 }
-        let (width, height) = (200, 300)
-        let format = UIGraphicsImageRendererFormat()
-        format.scale = 1
-        let small = UIGraphicsImageRenderer(size: CGSize(width: width, height: height), format: format).image { _ in
-            picture.draw(in: CGRect(x: 0, y: 0, width: width, height: height))
-        }
-        var pixels = [UInt8](repeating: 0, count: width * height * 4)
-        guard let image = small.cgImage,
-              let context = CGContext(data: &pixels, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
-                                      space: CGColorSpaceCreateDeviceRGB(),
-                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return 0 }
-        context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
-        let white = stride(from: 0, to: pixels.count, by: 4).filter { pixels[$0] > 235 && pixels[$0 + 1] > 235 && pixels[$0 + 2] > 235 }
-        return Double(white.count) / Double(width * height)
+        share(of: element) { $0 > 235 && $1 > 235 && $2 > 235 }
     }
 
     /// The bilingual fixture with one more thing said on each page, all of it in balloons over the art.

@@ -412,7 +412,7 @@ struct ReaderThumbnail: View {
             // A finger passing over a page does not load it; one that rests on it does.
             try? await Task.sleep(for: .milliseconds(150))
             guard !Task.isCancelled else { return }
-            await images.loadStandIn(picture, load: content.loadArtwork)
+            await images.loadStandIn(picture, from: content)
         }
     }
 }

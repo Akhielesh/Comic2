@@ -411,23 +411,33 @@ struct ReaderPages: View {
         let decoded: [ReaderPicture]
         let visible: Set<ReaderPicture>
         let mayFetch: Set<ReaderPicture>
+        let visibleFile: PageFile
+        let neighbourFile: PageFile
         let longestSide: CGFloat
         let place: LetterPlace
     }
 
     private var preparation: Preparation {
+        let isCloser = isZoomed || visible.contains { pages[$0].id == panelAskedFor?.page }
         let window = PagePrefetchWindow(leaves: leaves, current: leaves.index(of: position), connection: connection,
-                                        movingForward: movingForward)
+                                        movingForward: movingForward, isCloser: isCloser || isKept)
         func pictures(_ positions: some Sequence<Int>) -> [ReaderPicture] {
             positions.compactMap { pages[$0].picture }
         }
         // Letters are drawn sharper for somebody who comes closer, and Read to me goes from panel to panel.
-        let isClose = isZoomed || isReadingAloud || visible.contains { pages[$0].id == panelAskedFor?.page }
+        let isClose = isCloser || isReadingAloud
         let place = LetterPlace(width: pageRoom.width, height: pageRoom.height, scale: displayScale, isClose: isClose,
                                 pages: visible.count)
         return Preparation(decoded: pictures(window.decoded), visible: Set(pictures(visible)),
                            mayFetch: Set(pictures(window.mayFetch)),
+                           visibleFile: window.visibleFile, neighbourFile: window.neighbourFile,
                            longestSide: max(size.width, size.height) * displayScale, place: place)
+    }
+
+    /// Low Data Mode does not make the pages of a comic that is kept offline any smaller: they are here.
+    private var isKept: Bool {
+        guard connection == .lowData, let keptComic else { return false }
+        return OfflineLibrary.shared.state(of: keptComic) == .kept
     }
 
     /// The next pages' files, which are kept on this device without being decoded, so reading goes on when the connection
@@ -441,6 +451,7 @@ struct ReaderPages: View {
         // Before the first layout the size to decode for is not known.
         guard wanted.longestSide > 0, wanted.place.width > 0 else { return }
         images.keep(wanted.decoded, visible: wanted.visible, mayFetch: wanted.mayFetch,
-                    longestSide: wanted.longestSide, place: wanted.place, load: content.loadArtwork)
+                    visibleFile: wanted.visibleFile, neighbourFile: wanted.neighbourFile,
+                    longestSide: wanted.longestSide, place: wanted.place, from: content)
     }
 }

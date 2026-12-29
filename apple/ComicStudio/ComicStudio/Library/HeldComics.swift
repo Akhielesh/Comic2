@@ -69,9 +69,13 @@ final class HeldComics {
 
     // MARK: Its pictures
 
+    func picture(at url: URL) -> Data? {
+        hold.values(now: Date()).lazy.compactMap { $0.pictures[url] }.first
+    }
+
     /// The picture, if it is held or on its way.
     func pictureOnItsWay(at url: URL) async -> Data? {
-        if let held = hold.values(now: Date()).lazy.compactMap({ $0.pictures[url] }).first { return held }
+        if let held = picture(at: url) { return held }
         guard let running = fetching[url] else { return nil }
         return try? await running.value
     }

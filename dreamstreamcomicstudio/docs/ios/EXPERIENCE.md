@@ -1598,8 +1598,13 @@ a low-power device. No haptic on a normal turn.
 
 - The next page is decoded before its turn starts; a tapped turn waits up to 0.3 s for it, then shows its 480-pixel
   stand-in; a failed image never holds a turn.
-- Preload one page behind and two ahead, with stand-ins further. Cellular: one ahead. Low Data Mode: stand-ins only
-  (`allowsConstrainedNetworkAccess = false` on prefetches).
+- A page that is not on the device asks for its 480-pixel copy and its full file together. The copy stands in, with its
+  balloons, until the full file replaces it in place. When the full file does not come the copy stays and the app asks
+  again quietly; a page has failed only when it has neither.
+- The list of pages and the page row's preview ask only for the 480-pixel copies.
+- Preload one page behind and two ahead. Cellular: one ahead. Low Data Mode: the page on screen in its 1080-pixel copy,
+  the pages beside it as 480-pixel stand-ins, and the full file once somebody zooms, reads panel by panel or keeps the
+  comic. A comic kept offline keeps the full files only.
 - Images are downsampled with ImageIO to the screen's pixel size; a window of three decoded pages.
 
 ### 5.5 Spreads, orientation and webtoons

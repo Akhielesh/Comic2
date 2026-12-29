@@ -1,6 +1,7 @@
 import XCTest
 
-/// The page control of a longer comic: a finger that drags along the reader's row scrubs through the book.
+/// The page control of a longer comic: a finger that drags along the reader's row scrubs through the book, and a tap on
+/// it shows every page.
 final class ReaderPageControlTests: XCTestCase {
     private static let wait: TimeInterval = 15
 
@@ -22,8 +23,34 @@ final class ReaderPageControlTests: XCTestCase {
         XCTAssertTrue(next.isEnabled, "After the last page comes the End card.")
     }
 
-    /// The bilingual fixture as plain artwork that reads from the left, with nine pages.
-    private func ninePageFixture() throws -> String {
+    /// Every page comes in a small copy as well. Here nothing else comes: the list of pages is full of pictures, and the
+    /// page itself shows the small one instead of a problem.
+    @MainActor
+    func testTheListOfPagesNeedsOnlyTheSmallCopies() throws {
+        continueAfterFailure = false
+        let app = launchApp(environment: [
+            UITestLaunch.openURLKey: "https://comics.dreamstreamstudio.ai/c/Ab3dEf6hIj9kLm2nP?p=4&lang=en",
+            "COMIC_UI_TEST_PUBLICATION": try ninePageFixture(hasSmallCopies: true),
+            "COMIC_UI_TEST_ARTWORK": magentaPicture().base64EncodedString(),
+            "COMIC_UI_TEST_ARTWORK_ONLY": "small"
+        ])
+        let row = app.buttons["Page 4"]
+        XCTAssertTrue(row.waitToExist(timeout: 30))
+        let art = app.descendants(matching: .any).matching(identifier: "Page 4 artwork").first
+        XCTAssertTrue(art.waitToExist(timeout: Self.wait))
+        XCTAssertTrue(showsMagenta(art), "The small copy stands in for the page.")
+        XCTAssertFalse(app.buttons["reader.page.retry"].exists, "A page that shows has not failed.")
+
+        row.tap()
+        // The page on screen has its picture already. This one is asked for by the list.
+        let other = app.buttons["Page 7"]
+        XCTAssertTrue(waitUntil(other, isHittable: true))
+        XCTAssertTrue(showsMagenta(other), "A page in the list shows its small copy.")
+    }
+
+    /// The bilingual fixture as plain artwork that reads from the left, with nine pages. With small copies, each of its
+    /// pages has a picture of its own.
+    private func ninePageFixture(hasSmallCopies: Bool = false) throws -> String {
         let data = Data(try bilingualStoryFixture().utf8)
         var fixture = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
         var document = try XCTUnwrap(fixture["doc"] as? [String: Any])
@@ -36,6 +63,19 @@ final class ReaderPageControlTests: XCTestCase {
             page["id"] = "pg_\(number)"
             page["n"] = number
             pages.append(page)
+        }
+        if hasSmallCopies {
+            var urls = try XCTUnwrap(fixture["urls"] as? [String: String])
+            let storage = "https://bdjfmxfmhqhzvgrhbbzm.supabase.co/storage/v1/object/public/comic-assets/"
+            for index in pages.indices {
+                let name = "pub/K1234567890abcdefghijk/page-00000000000\(index)"
+                var render = pages[index]["render"] as? [String: Any] ?? [:]
+                render["asset"] = ["path": name + ".webp", "w": 1_024, "h": 1_536,
+                                   "variants": [["path": name + "-w480.webp", "w": 480, "h": 720]]] as [String: Any]
+                pages[index]["render"] = render
+                for path in [name + ".webp", name + "-w480.webp"] { urls[path] = storage + path }
+            }
+            fixture["urls"] = urls
         }
         document["pages"] = pages
         fixture["doc"] = document

@@ -26,8 +26,8 @@ struct PublicationNetwork: Sendable {
 
     #if DEBUG && targetEnvironment(simulator)
     /// COMIC_UI_TEST_PUBLICATION holds the published answer (or `gone`, for one that is not published any more),
-    /// COMIC_UI_TEST_ARTWORK and COMIC_UI_TEST_AUDIO every page's and every line's file. COMIC_UI_TEST_NETWORK
-    /// `none` has no connection at all.
+    /// COMIC_UI_TEST_ARTWORK and COMIC_UI_TEST_AUDIO every page's and every line's file. With COMIC_UI_TEST_ARTWORK_ONLY
+    /// `small` only the pages' small copies are answered. COMIC_UI_TEST_NETWORK `none` has no connection at all.
     static var simulator: Self {
         let environment = ProcessInfo.processInfo.environment
         if environment["COMIC_UI_TEST_NETWORK"] == "none" { return .none }
@@ -35,6 +35,7 @@ struct PublicationNetwork: Sendable {
         let isGone = json == "gone"
         let data = Data((isGone ? #"{"error":{"message":"Not found","code":"NOT_FOUND"}}"# : json).utf8)
         let artwork = environment["COMIC_UI_TEST_ARTWORK"].flatMap { Data(base64Encoded: $0) }
+        let onlySmall = environment["COMIC_UI_TEST_ARTWORK_ONLY"] == "small"
         let audio = environment["COMIC_UI_TEST_AUDIO"].flatMap { Data(base64Encoded: $0) }
         return Self(
             answer: { link in
@@ -43,8 +44,10 @@ struct PublicationNetwork: Sendable {
                     if isGone { throw PublishedComicError.inactive }
                 }
             },
-            artwork: { _ in
-                guard let artwork else { throw PublishedComicError.unavailable }
+            artwork: { url in
+                guard let artwork, !onlySmall || url.path.hasSuffix("-w480.webp") else {
+                    throw PublishedComicError.unavailable
+                }
                 return artwork
             },
             audio: { _ in
@@ -69,7 +72,10 @@ struct PublicationNetwork: Sendable {
 struct PublicationContentSource: Sendable {
     var loadBook: @Sendable (PublishedComicLink) async throws -> PublishedBook
     var loadArtwork: @Sendable (URL) async throws -> Data
-    /// A page's picture for a look at it outside the reader (`OfflineReading.glimpse`).
+    /// The same without a download: nil when the file is not on this device.
+    var artworkHere: @Sendable (URL) async -> Data?
+    /// A picture that is only looked at (`OfflineReading.glimpse`): on the comic's own page, as a thumbnail, and until a
+    /// page's own file is there.
     var loadGlimpse: @Sendable (URL) async throws -> Data
     var loadAudio: @Sendable (URL) async throws -> Data
     /// Fetches pages of the comic being read before they are shown, so they are there without a connection.
@@ -80,6 +86,7 @@ struct PublicationContentSource: Sendable {
     init(reading: OfflineReading) {
         loadBook = { try await reading.book($0) }
         loadArtwork = { try await reading.artwork($0) }
+        artworkHere = { await reading.artworkHere($0) }
         loadGlimpse = { try await reading.glimpse($0) }
         loadAudio = { try await reading.audio($0) }
         keepAhead = { await reading.keepAhead($0) }
