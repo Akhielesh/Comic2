@@ -162,13 +162,15 @@ export const isRtl = (el: HTMLElement | null): boolean => {
   return (el.closest('[dir]')?.getAttribute('dir') || '').toLowerCase() === 'rtl';
 };
 
-/** Keys on a question's choices (the group's onKeyDown): arrows, Home and End move the focus; a number picks. */
+/** Keys on a question's choices (the group's onKeyDown): arrows, Home and End move the focus; a number picks the choice
+ *  that carries it (aria-keyshortcuts), or the one in that place where the choices carry none. */
 export const onChoiceKeys = (e: React.KeyboardEvent<HTMLElement>): void => {
   if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
   const all = Array.from(e.currentTarget.querySelectorAll<HTMLButtonElement>('[data-option-text],[data-option-tile]')).filter((b) => !b.disabled);
   if (!all.length) return;
   if (/^[1-9]$/.test(e.key)) {
-    const at = Array.from(e.currentTarget.querySelectorAll<HTMLButtonElement>('[data-option-text],[data-option-tile]'))[Number(e.key) - 1];
+    const rows = Array.from(e.currentTarget.querySelectorAll<HTMLButtonElement>('[data-option-text],[data-option-tile]'));
+    const at = rows.some((b) => b.hasAttribute('aria-keyshortcuts')) ? rows.find((b) => b.getAttribute('aria-keyshortcuts') === e.key) : rows[Number(e.key) - 1];
     if (!at || at.disabled) return;
     e.preventDefault();
     at.focus();
