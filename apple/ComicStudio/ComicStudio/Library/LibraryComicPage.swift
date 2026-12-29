@@ -33,7 +33,8 @@ struct LibraryComicPage: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 32) {
                     if let comic {
-                        about(comic, metrics)
+                        // An iPhone SE is this short: the smaller cover keeps Read on its screen under a long title.
+                        about(comic, metrics, isShort: geometry.size.height < 600)
                             .padding(.horizontal, metrics.margin)
                         if let related = LibraryShelves.related(to: comic, in: store.catalog, filter: filter) {
                             LibraryShelfRow(shelf: LibraryShelf(kind: .new, title: related.title, items: related.items),
@@ -95,12 +96,12 @@ struct LibraryComicPage: View {
 
     // MARK: The page
 
-    private func about(_ comic: LibraryComic, _ metrics: LibraryMetrics) -> some View {
+    private func about(_ comic: LibraryComic, _ metrics: LibraryMetrics, isShort: Bool) -> some View {
         let isLandscape = comic.isOriginal && comic.isLandscape
         let sideBySide = metrics.isWide && !typeSize.isAccessibilitySize
         let coverWidth = sideBySide
             ? metrics.contentWidth * (isLandscape ? 0.46 : 0.34)
-            : min(metrics.contentWidth, isLandscape ? metrics.contentWidth : 236)
+            : min(metrics.contentWidth, isLandscape ? metrics.contentWidth : (isShort ? 200 : 236))
         let layout = sideBySide
             ? AnyLayout(HStackLayout(alignment: .top, spacing: 36))
             : AnyLayout(VStackLayout(alignment: .leading, spacing: 22))

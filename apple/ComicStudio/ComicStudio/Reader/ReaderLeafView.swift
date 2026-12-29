@@ -101,6 +101,11 @@ private struct ReaderPageView: View {
     let palette: ReaderPalette
     let actions: ReaderPageActions
 
+    /// What the bars cover, so a page's words and buttons stay between them.
+    private var room: EdgeInsets {
+        EdgeInsets(top: layout.roomAbove, leading: 0, bottom: layout.roomBelow, trailing: 0)
+    }
+
     var body: some View {
         content
             .frame(maxWidth: .infinity, minHeight: size.height, alignment: Alignment(horizontal: spine, vertical: .center))
@@ -110,6 +115,7 @@ private struct ReaderPageView: View {
     private var content: some View {
         if page.isWithheld {
             ReaderPageNote(title: "This page is not shown", symbol: "eye.slash", page: page)
+                .padding(room)
         } else if page.needsWebRenderer {
             composed
         } else if let url = page.imageURL {
@@ -117,15 +123,15 @@ private struct ReaderPageView: View {
                 PublishedStoryPage(plate: plate) { art(url, fit: .width) }
                     .frame(maxWidth: 700)
                     // Room to scroll the last line clear of the bars.
-                    .padding(.top, layout.roomAbove)
-                    .padding(.bottom, layout.roomBelow)
+                    .padding(room)
             } else {
-                art(url, fit: PageFit(hasWordsBelow: false, pageAspect: aspect(url)))
+                art(url, fit: PageFit(hasWordsBelow: false, pageAspect: aspect(url)), noteRoom: room)
             }
         } else {
             ReaderPageNote(title: "This page has no picture", symbol: "photo", page: page) {
                 Button("Open in browser") { actions.openWeb(page) }
             }
+            .padding(room)
         }
     }
 
@@ -158,13 +164,12 @@ private struct ReaderPageView: View {
         }
         .padding(.horizontal, 20)
         // The bars often show here, so the button and the note stay between them.
-        .padding(.top, layout.roomAbove)
-        .padding(.bottom, layout.roomBelow)
+        .padding(room)
     }
 
-    private func art(_ url: URL, fit: PageFit) -> some View {
+    private func art(_ url: URL, fit: PageFit, noteRoom: EdgeInsets = EdgeInsets()) -> some View {
         ReaderPageArt(page: page, image: images.page(url), fit: fit, limit: size, lastNumber: lastNumber,
-                      actions: actions)
+                      actions: actions, noteRoom: noteRoom)
     }
 
     private func aspect(_ url: URL) -> Double {
@@ -183,6 +188,8 @@ private struct ReaderPageArt: View {
     let limit: CGSize
     let lastNumber: Int
     let actions: ReaderPageActions
+    /// What the bars cover of the whole page. A page with words or buttons under its art keeps that room itself.
+    var noteRoom = EdgeInsets()
 
     var body: some View {
         // The small copy only stands in while the page is on its way; once that failed, the page says so.
@@ -205,6 +212,7 @@ private struct ReaderPageArt: View {
                     Button("Open in browser") { actions.openWeb(page) }
                 }
             }
+            .padding(noteRoom)
         } else {
             ReaderPagePlaceholder(label: page.readerLabel)
                 .modifier(ReaderArtFrame(fit: fit, limit: limit, aspect: 2.0 / 3.0))

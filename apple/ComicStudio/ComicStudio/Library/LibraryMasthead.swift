@@ -6,6 +6,8 @@ struct LibraryMasthead: View {
     @Binding var filter: LibraryFilter
     let onPaste: () -> Void
     let onCreate: () -> Void
+    /// A window as short as an iPhone SE's.
+    var isShort = false
     @ScaledMetric(relativeTo: .largeTitle) private var titleSize: CGFloat = 53
     @Environment(\.dynamicTypeSize) private var typeSize
 
@@ -35,6 +37,10 @@ struct LibraryMasthead: View {
                 // is one line at 375 points too (iPhone SE and the minis).
                 titleLine(titleSize)
                 titleLine(titleSize * 0.9)
+                if isShort && !typeSize.isAccessibilitySize {
+                    // With larger text a second row would push the featured comic's Read under the tab bar.
+                    titleLine(titleSize, showsCreateWords: false)
+                }
                 VStack(alignment: .leading, spacing: 10) {
                     libraryTitle(titleSize)
                     createComicButton
@@ -72,11 +78,18 @@ struct LibraryMasthead: View {
         .accessibilityIdentifier("library.toolbar.openShared")
     }
 
-    private func titleLine(_ size: CGFloat) -> some View {
+    private func titleLine(_ size: CGFloat, showsCreateWords: Bool = true) -> some View {
         HStack(spacing: 0) {
             libraryTitle(size).fixedSize(horizontal: true, vertical: false)
             Spacer(minLength: 12)
-            createComicButton.fixedSize(horizontal: true, vertical: false)
+            Group {
+                if showsCreateWords {
+                    createComicButton
+                } else {
+                    createComicButton.labelStyle(.iconOnly).accessibilityLabel("Create comic")
+                }
+            }
+            .fixedSize(horizontal: true, vertical: false)
         }
     }
 

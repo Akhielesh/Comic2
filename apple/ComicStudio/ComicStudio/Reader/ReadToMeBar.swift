@@ -86,16 +86,18 @@ extension PublishedNarrator {
 extension View {
     /// Owns Read to me's player while the reader shows a book and hands it to the `ReadToMeBar` and
     /// `NarrationHighlight` below. The reading follows the page and the edition the reader shows, waits while a sheet
-    /// is over the pages and ends when the reader closes; its bar shows under the reader while it lasts.
+    /// is over the pages and ends when the reader closes; its bar shows under the reader while it lasts, and `isOn`
+    /// says so to the reader around it.
     @MainActor
-    func readToMeLifecycle(_ context: ReadToMeContext) -> some View {
-        modifier(ReadToMeLifecycle(context: context))
+    func readToMeLifecycle(_ context: ReadToMeContext, isOn: Binding<Bool>) -> some View {
+        modifier(ReadToMeLifecycle(context: context, isOn: isOn))
     }
 }
 
 @MainActor
 private struct ReadToMeLifecycle: ViewModifier {
     let context: ReadToMeContext
+    let isOn: Binding<Bool>
 
     @StateObject private var narrator = PublishedNarrator()
     @AppStorage(ReadToMePreferences.skipsSoundEffectsKey) private var skipsSoundEffects = false
@@ -122,6 +124,7 @@ private struct ReadToMeLifecycle: ViewModifier {
                 }
             }
             .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: isActive)
+            .onChange(of: isActive) { _, active in isOn.wrappedValue = active }
             .background {
                 // Offered only while there is something to read, so ⌘R is not a command that does nothing.
                 if context.hasWords {

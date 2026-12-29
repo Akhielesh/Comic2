@@ -18,7 +18,8 @@ struct ReaderPageControls: View {
     let turn: (_ forward: Bool) -> Void
     let select: (Int) -> Void
     let choosePage: () -> Void
-    let showTranscript: () -> Void
+    /// nil while there is no room for the transcript.
+    let showTranscript: (() -> Void)?
 
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.verticalSizeClass) private var heightClass
@@ -101,7 +102,7 @@ struct ReaderPageControls: View {
     private var readingTools: some View {
         if !position.isAtEnd {
             ReadToMeBar(context: readToMe, accent: palette.accent)
-            if !pages[position.page].isWithheld && !pages[position.page].transcriptRuns.isEmpty {
+            if let showTranscript, !pages[position.page].isWithheld, !pages[position.page].transcriptRuns.isEmpty {
                 Button(action: showTranscript) {
                     Image(systemName: "text.alignleft")
                         .frame(minWidth: 44, minHeight: 44)

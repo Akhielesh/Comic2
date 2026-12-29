@@ -319,6 +319,10 @@ private struct SignInProblemLine: View {
             .font(.subheadline)
             .foregroundStyle(DSColor.ink)
             .fixedSize(horizontal: false, vertical: true)
+            // One element that says the message: the icon would be a second one with a name of its own.
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(text)
+            .accessibilityAddTraits(.isStaticText)
             .accessibilityIdentifier("signIn.problem")
     }
 }
@@ -347,11 +351,18 @@ struct SignInFieldBox<Content: View>: View {
 
     private var isFocused: Bool { focus.wrappedValue == field }
 
+    @ViewBuilder
+    private var label: some View {
+        Text(title).foregroundStyle(DSColor.ink)
+        if optional { Text("Optional").foregroundStyle(DSColor.muted) }
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 6) {
-                Text(title).foregroundStyle(DSColor.ink)
-                if optional { Text("Optional").foregroundStyle(DSColor.muted) }
+            // Side by side they broke inside their words at the largest text sizes.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 6) { label }
+                VStack(alignment: .leading, spacing: 0) { label }
             }
             .font(.subheadline.weight(.medium))
             .accessibilityHidden(true)
