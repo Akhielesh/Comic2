@@ -76,6 +76,16 @@ public actor AccountKeeper {
     /// The session as it is kept, without renewing it.
     public var kept: AccountTokens? { tokens }
 
+    /// The person as the account has them now, in the kept session. Its tokens, and a renewal under way, stay as they
+    /// are. Two-step sign-in turned on or off elsewhere is left to the next renewal, which decides about the code.
+    public func take(_ user: AccountUser) {
+        guard let tokens, tokens.user.id == user.id, tokens.user != user else { return }
+        let next = AccountTokens(access: tokens.access, refresh: tokens.refresh, expiresAt: tokens.expiresAt, user: user)
+        guard next.owesCode == tokens.owesCode else { return }
+        self.tokens = next
+        store.save(next)
+    }
+
     /// A session whose access token is good to send. Throws `Ending.signedOut` when there is none any more; a passing
     /// failure to renew uses the current token while it still works.
     public func current() async throws -> AccountTokens {

@@ -234,6 +234,14 @@ final class AccountSession {
         }
     }
 
+    /// The person signed in as they are now, after a save or a fresh read: for every screen, and in the kept session.
+    func take(_ person: AccountUser) async {
+        guard phase == .signedIn, user?.id == person.id else { return }
+        user = person
+        if let name = person.username { username = name }
+        await keeper.take(person)
+    }
+
     /// Whether the account can be deleted from the app, read when the Account sheet opens.
     func readDeletionOffer() async {
         guard let person = user?.id, let status = try? await api.deletion(), user?.id == person else { return }

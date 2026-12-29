@@ -215,6 +215,7 @@ private struct UserWire: Decodable {
     private enum Key: String, CodingKey {
         case id, email, email_confirmed_at, confirmed_at, user_metadata, app_metadata, factors
         case username, first_name, last_name, display_name, provider, providers
+        case dreamstream_apple_sub, dreamstream_google_sub
     }
 
     private struct FactorWire: Decodable {
@@ -234,6 +235,13 @@ private struct UserWire: Decodable {
             ?? (try? values.decodeIfPresent(String.self, forKey: .confirmed_at))
         let providers = (try? account?.decodeIfPresent([String].self, forKey: .providers))
             ?? (try? account?.decodeIfPresent(String.self, forKey: .provider)).map { [$0] }
+        // DreamStream's own Apple and Google sign-in ends in the hash of an email link, so the service calls such an
+        // account "email". The mark the server leaves on it says which of the two it was made with.
+        func isMade(with mark: Key) -> Bool {
+            AccountUser.filled(try? account?.decodeIfPresent(String.self, forKey: mark)) != nil
+        }
+        let marks = [isMade(with: .dreamstream_apple_sub) ? "apple" : nil,
+                     isMade(with: .dreamstream_google_sub) ? "google" : nil].compactMap { $0 }
         let factors = (try? values.decodeIfPresent([FactorWire].self, forKey: .factors)) ?? []
         user = AccountUser(
             id: try values.decode(String.self, forKey: .id),
@@ -243,7 +251,7 @@ private struct UserWire: Decodable {
             firstName: text(.first_name),
             lastName: text(.last_name),
             displayName: text(.display_name),
-            providers: providers ?? [],
+            providers: marks + (providers ?? []).filter { !marks.contains($0) },
             factors: factors.filter { $0.status == "verified" && ($0.factor_type ?? "totp") == "totp" }
                 .map { AccountUser.Factor(id: $0.id) }
         )
