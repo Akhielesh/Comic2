@@ -100,6 +100,16 @@ public struct ComicStage: Codable, Sendable, Equatable {
 
     public var isPublished: Bool { Set(done).count == Step.allCases.count }
 
+    /// How one of the five steps stands.
+    public enum Mark: Sendable, Equatable {
+        case done, current, ahead
+    }
+
+    /// The five steps in order, for the marks before the word.
+    public var marks: [Mark] {
+        Step.allCases.map { done.contains($0) ? .done : $0 == stage ? .current : .ahead }
+    }
+
     /// "Drawing", "Ready to publish", "Published".
     public var word: String {
         if isPublished { return "Published" }

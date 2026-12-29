@@ -30,6 +30,14 @@ final class StudioSessionRulesTests: XCTestCase {
         }
     }
 
+    func testAPlaceKnowsItsComic() throws {
+        let id = try XCTUnwrap(UUID(uuidString: comic))
+        XCTAssertEqual(StudioPath.comic(id, task: .pages).comicID, comic)
+        XCTAssertEqual(StudioPath("/?view=studio&id=" + comic.uppercased())?.comicID, comic)
+        XCTAssertNil(StudioPath.home.comicID)
+        XCTAssertNil(StudioPath.newComic(preset: "noir", idea: "a fox").comicID)
+    }
+
     func testAnIdeaTravelsInTheFragment() {
         let idea = "A fox & a lighthouse + 100% fog"
         let path = StudioPath.newComic(idea: idea)

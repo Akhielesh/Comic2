@@ -93,6 +93,11 @@ public struct StudioPath: Sendable, Hashable {
         URL(string: "https://" + DreamStreamHosts.comicsHost + string) ?? DreamStreamHosts.comics
     }
 
+    /// The comic it opens, in lower case as My comics keeps it; nil for a place that is no comic.
+    public var comicID: String? {
+        URLComponents(string: string)?.queryItems?.first { $0.name == "id" }?.value
+    }
+
     /// Whether opening it again does something again: a step, or words for New comic. A plain place is only a place,
     /// and a Studio already there stays as it is.
     public var actsOnce: Bool {

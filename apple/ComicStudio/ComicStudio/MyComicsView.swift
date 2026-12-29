@@ -1,13 +1,15 @@
 import SwiftUI
 
 /// EXPERIENCE § 2.2, § 4.5 and § 4.6.19: My comics. Signed in, the person's comics, what needs them first; a tap opens one
-/// in the studio. Signed out, one sentence and Sign in. Either way the comics already on this device follow (R70), and
+/// in the studio. Signed out, one sentence, Sign in, and a comic made in the studio to look into. Either way the comics already on this device follow (R70), and
 /// the top bar carries the account and New comic, which opens the workspace on the studio's own start (R72).
 struct MyComicsView: View {
     let onNewComic: () -> Void
     @State private var session = AccountSession.shared
     @State private var store = MyComicsStore.shared
     @State private var network = NetworkStatus.shared
+    @State private var library = LibraryStore.shared
+    @SceneStorage("myComics.filter") private var filter: MyComicsFilter = .all
     @State private var isOnScreen = false
     /// When the edit times were last worked out: with the list, not on a clock of its own.
     @State private var now = Date()
@@ -48,6 +50,8 @@ struct MyComicsView: View {
         .navigationTitle("My comics")
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
+                // First, so the other two stay where they are when it comes with the list.
+                if isSignedIn, filter.isOffered(count: store.comics?.count ?? 0) { filterMenu }
                 AccountAvatarButton()
                 Button(action: onNewComic) {
                     Image(systemName: "plus")
@@ -68,8 +72,16 @@ struct MyComicsView: View {
         }
         .onDisappear { isOnScreen = false }
         .onChange(of: scenePhase) { _, phase in if phase == .active { cameBack() } }
-        .onChange(of: session.user?.id) { _, _ in cameBack() }
-        .onChange(of: network.isOffline) { _, offline in if !offline { cameBack() } }
+        .onChange(of: session.user?.id) { _, person in
+            if person == nil { filter = .all }
+            cameBack()
+        }
+        .onChange(of: network.isOffline) { _, offline in
+            guard !offline else { return }
+            store.retryCovers()
+            cameBack()
+        }
+        .dsHaptic(.filterChosen, trigger: filter)
         // Back from the studio or a sheet: what changed there shows here.
         .onChange(of: presentations.showsLayers) { _, shows in if !shows { cameBack() } }
     }
@@ -105,7 +117,14 @@ struct MyComicsView: View {
                 failure
             }
             if let comics = store.comics {
-                if comics.isEmpty { empty } else { list(comics) }
+                let shown = comics.filter(filter.includes)
+                if comics.isEmpty {
+                    empty
+                } else if shown.isEmpty {
+                    nothingMatches
+                } else {
+                    list(shown)
+                }
             } else if !network.isOffline && !store.hasFailed {
                 placeholders
             }
@@ -115,9 +134,12 @@ struct MyComicsView: View {
     private func list(_ comics: [MyComic]) -> some View {
         LazyVGrid(columns: columns, alignment: .leading, spacing: 16) {
             ForEach(comics) { comic in
-                MyComicCard(comic: comic, now: now) { open(comic) }
+                MyComicCard(comic: comic, now: now, isOffline: network.isOffline,
+                            onOpen: { open(comic, on: $0) }, onRead: read)
             }
         }
+        .accessibilityElement(children: .contain)
+        .accessibilityRotor("Needs you", entries: comics.filter(\.needsYou), entryLabel: \.title)
         .animation(reduceMotion ? nil : .default, value: comics.map(\.id))
     }
 
@@ -126,6 +148,38 @@ struct MyComicsView: View {
         textSize.isAccessibilitySize
             ? [GridItem(.flexible(), alignment: .top)]
             : [GridItem(.adaptive(minimum: 300), spacing: 16, alignment: .top)]
+    }
+
+    private var filterMenu: some View {
+        Menu {
+            Picker("Filter", selection: $filter) {
+                ForEach(MyComicsFilter.allCases) { choice in
+                    Text(choice.title).tag(choice)
+                }
+            }
+        } label: {
+            Image(systemName: filter == .all ? "line.3.horizontal.decrease.circle"
+                                             : "line.3.horizontal.decrease.circle.fill")
+                .imageScale(.large)
+        }
+        .accessibilityLabel("Filter")
+        .accessibilityValue(filter.title)
+        .accessibilityHint("Changes which comics show.")
+        .accessibilityIdentifier("myComics.filter")
+    }
+
+    private var nothingMatches: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(filter.nothing)
+                .foregroundStyle(DSColor.ink)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("myComics.filter.nothing")
+            Button("Show all") { filter = .all }
+                .buttonStyle(.bordered)
+                .tint(DSColor.ink)
+                .controlSize(.large)
+                .accessibilityIdentifier("myComics.filter.showAll")
+        }
     }
 
     private var empty: some View {
@@ -159,19 +213,23 @@ struct MyComicsView: View {
         }
     }
 
-    /// The first read on this device: cards of the real size, so nothing jumps when the comics arrive.
+    /// The first read on this device: the card itself with its words greyed out, so it is the right size at every text
+    /// size and nothing jumps when the comics arrive.
     private var placeholders: some View {
         LazyVGrid(columns: columns, alignment: .leading, spacing: 16) {
             ForEach(0..<3, id: \.self) { _ in
-                RoundedRectangle(cornerRadius: 14)
-                    .fill(DSColor.paperRaised)
-                    .frame(height: 133)
+                MyComicCard(comic: Self.sample, now: now, onOpen: { _ in }, onRead: { _ in })
             }
         }
+        .redacted(reason: .placeholder)
+        .allowsHitTesting(false)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Loading your comics")
         .accessibilityIdentifier("myComics.loading")
     }
+
+    private static let sample = MyComic(id: "sample", name: "The title of a comic", updatedAt: Date(),
+                                        pages: 4, drawn: 2, attention: .plan)
 
     private func quietLine(_ text: String) -> some View {
         Text(text)
@@ -181,8 +239,12 @@ struct MyComicsView: View {
             .accessibilityIdentifier("myComics.offline")
     }
 
-    private func open(_ comic: MyComic) {
-        if let openStudioPath { openStudioPath(comic.studioPath) } else { onNewComic() }
+    private func open(_ comic: MyComic, on task: StudioPath.Task?) {
+        if let openStudioPath { openStudioPath(comic.studioPath(on: task)) } else { onNewComic() }
+    }
+
+    private func read(_ link: URL) {
+        presentations.present(ReaderLayer(url: link))
     }
 
     // MARK: Signed out
@@ -200,7 +262,46 @@ struct MyComicsView: View {
             filledButton("Sign in", id: "myComics.signIn") {
                 presentations.present(SignInLayer(reason: .myComics))
             }
+            if let comic = library.catalog.originals.first { original(comic) }
         }
+    }
+
+    /// EXPERIENCE § 2.2: what comes out of the studio, for someone who has not made anything yet.
+    private func original(_ comic: LibraryComic) -> some View {
+        Button {
+            library.opened(comic)
+            read(comic.link)
+        } label: {
+            let isLarge = textSize.isAccessibilitySize
+            let layout = isLarge
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
+                : AnyLayout(HStackLayout(alignment: .center, spacing: 16))
+            let width: CGFloat = comic.isLandscape ? (isLarge ? 210 : 132) : (isLarge ? 140 : 84)
+            let height = comic.isLandscape ? width * 2 / 3 : width * 1.5
+            layout {
+                LibraryCoverArt(comic: comic, longEdge: max(width, height), alignment: .topLeading)
+                    .frame(width: width, height: height)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(comic.title)
+                        .font(.system(.headline, design: .serif, weight: .bold))
+                        .foregroundStyle(DSColor.ink)
+                    Text("Made in the Studio")
+                        .font(.subheadline)
+                        .foregroundStyle(DSColor.muted)
+                }
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(12)
+            .frame(maxWidth: 480, alignment: .leading)
+            .background(DSColor.paperRaised, in: RoundedRectangle(cornerRadius: 14))
+            .contentShape(RoundedRectangle(cornerRadius: 14))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(comic.title + ". Made in the Studio.")
+        .accessibilityHint("Opens the reader.")
+        .accessibilityInputLabels([comic.title, "Read"])
+        .accessibilityIdentifier("myComics.original")
     }
 
     private func filledButton(_ title: String, id: String, action: @escaping () -> Void) -> some View {

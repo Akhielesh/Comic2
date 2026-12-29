@@ -7,6 +7,8 @@ public struct MyComic: Codable, Sendable, Equatable, Identifiable {
     public let name: String
     public let updatedAt: Date
     public let isPublic: Bool
+    /// The name in its public link, while it has one.
+    public let slug: String?
     /// The cover picture's private path; asking for it takes the person's session.
     public let cover: String?
     /// What the listing itself says of a Studio comic's pages, for one without a saved stage.
@@ -17,22 +19,27 @@ public struct MyComic: Codable, Sendable, Equatable, Identifiable {
     public var set: ComicSet?
     /// Something in this comic waits for the person: an approval, a question, a plan to read.
     public var needsYou: Bool
+    /// Which of them it is, when this version knows it.
+    public var attention: ComicAttention?
     /// The Studio is working on it now.
     public var isWorking: Bool
 
-    public init(id: String, name: String, updatedAt: Date, isPublic: Bool = false, cover: String? = nil,
-                pages: Int? = nil, drawn: Int? = nil, stage: ComicStage? = nil, set: ComicSet? = nil,
-                needsYou: Bool = false, isWorking: Bool = false) {
+    public init(id: String, name: String, updatedAt: Date, isPublic: Bool = false, slug: String? = nil,
+                cover: String? = nil, pages: Int? = nil, drawn: Int? = nil, stage: ComicStage? = nil,
+                set: ComicSet? = nil, needsYou: Bool = false, attention: ComicAttention? = nil,
+                isWorking: Bool = false) {
         self.id = id
         self.name = name
         self.updatedAt = updatedAt
         self.isPublic = isPublic
+        self.slug = slug
         self.cover = cover
         self.pages = pages
         self.drawn = drawn
         self.stage = stage
         self.set = set
         self.needsYou = needsYou
+        self.attention = attention
         self.isWorking = isWorking
     }
 
@@ -73,6 +80,20 @@ public struct MyComic: Codable, Sendable, Equatable, Identifiable {
         let standing = [word, progress?.replacingOccurrences(of: " · ", with: ", ")].compactMap { $0 }
         return [title, standing.joined(separator: ", "), needsYou ? "Needs you" : nil]
             .compactMap { $0 }.map { $0 + "." }.joined(separator: " ")
+    }
+
+    public var isPublished: Bool { stage?.isPublished ?? isPublic }
+
+    /// Its public page, when it is published and has one. A comic that is private again may still carry the name of the
+    /// link it had, and a series is not a comic to read.
+    public var link: URL? {
+        guard isPublic, set == nil else { return nil }
+        return slug.flatMap(DreamStreamHosts.publicComicLink)
+    }
+
+    /// Whether the Studio's share settings are offered instead: there is something to show, and no link yet.
+    public var canStartSharing: Bool {
+        link == nil && set == nil && (stage?.drawn ?? drawn ?? 0) > 0
     }
 
     /// The Studio page that opens it.
