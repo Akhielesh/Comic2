@@ -13,7 +13,7 @@ final class DeleteAccountTests: XCTestCase {
             AccountScenario.accountKey: "signedIn"
         ])
         let avatar = app.buttons.matching(identifier: "shell.account").first
-        XCTAssertTrue(avatar.waitForExistence(timeout: Self.wait))
+        XCTAssertTrue(waitUntil(avatar, isHittable: true))
         avatar.tap()
         // At the end of a list whose rows exist only once they are near the screen.
         let row = app.buttons["account.delete"]

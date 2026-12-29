@@ -116,12 +116,12 @@ final class ProfileAndSecurityTests: XCTestCase {
 
         open("account.reading", titled: "Reading", in: app)
         assertGrown(app.buttons["account.reading.clear"], over: 100, in: app)
-        assertGrown(app.buttons["account.reading.settings"], over: 50, in: app)
+        assertGrown(app.buttons["account.reading.settings"], over: 100, in: app)
         goBack(from: "Reading", in: app)
 
         open("account.help", titled: "Help", in: app)
         assertGrown(app.buttons["account.help.contact"], over: 100, in: app)
-        assertGrown(app.buttons["account.help.problem"], over: 50, in: app)
+        assertGrown(app.buttons["account.help.problem"], over: 100, in: app)
     }
 
     @MainActor
@@ -163,7 +163,7 @@ final class ProfileAndSecurityTests: XCTestCase {
         XCTAssertTrue(waitUntil(app.buttons["account.done"], isHittable: true))
     }
 
-    /// `height` is more than the element has at the standard text size.
+    /// `height` is more than the element has at the standard text size, where a row with one line is up to 74 points high.
     @MainActor
     private func assertGrown(_ element: XCUIElement, over height: CGFloat, in app: XCUIApplication,
                              line: UInt = #line) {
