@@ -28,7 +28,7 @@
 # digest), the Railway Dockerfile, .nvmrc, .node-version and package.json engines together
 # (tests/edge/nodeRuntime.test.ts holds them in step).
 
-FROM node:22.23.5-slim@sha256:be979e5523c76fa4d5ca4ebd3099078f220aa47ec39c48ad5b5df9314debd6eb AS build
+FROM node:22.24.0-slim@sha256:c88745c2d38bc82ba20d2bdfdb18423b1d2b8968dbcfc6dbae140044ed14b31e AS build
 WORKDIR /src
 COPY package.json package-lock.json ./
 # --ignore-scripts: skip postinstall downloads of frontend-only native deps.
@@ -42,7 +42,7 @@ RUN node_modules/.bin/esbuild server/src/index.ts \
       "--banner:js=import { createRequire as __cr } from 'node:module'; import { fileURLToPath as __fu } from 'node:url'; import { dirname as __dn } from 'node:path'; const require = __cr(import.meta.url); const __filename = __fu(import.meta.url); const __dirname = __dn(__filename);" \
  && node -e "const l=require('./package-lock.json');const v=(p)=>l.packages['node_modules/'+p].version;const r=require('./package.json');require('fs').writeFileSync('/out/package.json',JSON.stringify({name:'dreamstream-backend',version:r.version||'0.0.0',private:true,type:'module',dependencies:{sharp:v('sharp'),pyodide:v('pyodide'),'sql.js':v('sql.js')}},null,2))"
 
-FROM node:22.23.5-slim@sha256:be979e5523c76fa4d5ca4ebd3099078f220aa47ec39c48ad5b5df9314debd6eb
+FROM node:22.24.0-slim@sha256:c88745c2d38bc82ba20d2bdfdb18423b1d2b8968dbcfc6dbae140044ed14b31e
 WORKDIR /app
 # The image's Node must bundle OpenSSL 3.5+ (hybrid post-quantum key exchange in TLS by default):
 # creating a TLS context with that group throws on older OpenSSL, which fails the build here.
