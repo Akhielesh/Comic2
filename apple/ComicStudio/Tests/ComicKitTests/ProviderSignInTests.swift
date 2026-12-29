@@ -33,6 +33,28 @@ final class ProviderSignInTests: XCTestCase {
         XCTAssertFalse(silent.hasProvider)
     }
 
+    func testAPersonalCopyOffersGoogleWithoutApple() async {
+        let personal = AppCapabilities(isSigned: false, hasPrototype: false, isPersonal: true)
+        let yes = #"{"enabled":true,"native":true}"#
+        let transport = KeptRequestsTransport([
+            route("/api/auth/google/status", .respond(200, json: yes), method: "GET")
+        ])
+        let options = await ProviderSignInAPI(transport: transport).options(capabilities: personal)
+        XCTAssertTrue(options.google)
+        XCTAssertFalse(options.apple, "a free Apple Account cannot sign it for that")
+        XCTAssertEqual(transport.requests.count, 1, "Apple is not asked about")
+
+        let off = KeptRequestsTransport([
+            route("/api/auth/google/status", .respond(200, json: #"{"enabled":false,"native":false}"#), method: "GET")
+        ])
+        let none = await ProviderSignInAPI(transport: off).options(capabilities: personal)
+        XCTAssertFalse(none.hasProvider)
+
+        XCTAssertTrue(SignInOptions.mayHaveProvider(personal))
+        XCTAssertTrue(SignInOptions.mayHaveProvider(signed))
+        XCTAssertFalse(SignInOptions.mayHaveProvider(AppCapabilities(isSigned: false, hasPrototype: true)))
+    }
+
     func testAWakingServerIsAskedAgainQuietly() async {
         let yes = #"{"enabled":true,"native":true}"#
         let waking = KeptRequestsTransport([

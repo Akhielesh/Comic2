@@ -39,7 +39,9 @@ A free Apple Account is enough; the paid Apple Developer Program is not needed. 
 curl -fsSL https://raw.githubusercontent.com/Akhielesh/Comic2/Dreamstrream-v1/apple/ComicStudio/Install-on-iPhone.command | bash
 ```
 
-It walks through signing in to Xcode, trusting the Mac and turning on Developer Mode, then builds the production version, installs it and opens it. It also leaves **Install DreamStream on iPhone** on the Desktop: double-click that to update the app, or to renew it, because Apple lets a copy signed with a free account open for 7 days. This copy has an identifier of its own, so it can sit beside the TestFlight app.
+It walks through signing in to Xcode, trusting the Mac and turning on Developer Mode, then builds the production version, installs it and opens it. It also leaves **Install DreamStream on iPhone** on the Desktop: double-click that to update the app, or to renew it, because Apple lets a copy signed with a free account open for 7 days. Each time gives a fresh 7 days: the installer first removes the permission Xcode kept from the last time. This copy has an identifier of its own, so it can sit beside the TestFlight app.
+
+It is compiled with `COMIC_STUDIO_PERSONAL`, which only the installer sets. That adds **Continue with Google** to the sign-in sheet. A store build shows it only beside Sign in with Apple, as App Review guideline 4.8 asks, and a free Apple Account cannot sign for that one.
 
 ## TestFlight
 

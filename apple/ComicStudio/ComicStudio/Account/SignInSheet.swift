@@ -172,6 +172,14 @@ struct SignInSheet: View {
                 .disabled(model.work != nil)
                 .accessibilityIdentifier("signIn.submit")
             VStack(alignment: .leading, spacing: 4) {
+                if !model.canGoBack {
+                    // Nothing else on this screen says why no password works for such an account.
+                    Text("Joined with Google? Choose Forgot password to make a password for this app.")
+                        .font(.subheadline)
+                        .foregroundStyle(DSColor.ink)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("signIn.googleHint")
+                }
                 textButton("Forgot password?", id: "signIn.forgot") { show(.reset) }
                     .accessibilityHint("Opens a secure web page.")
                 textButton("Create account", id: "signIn.create") { show(.signUp) }
@@ -442,7 +450,7 @@ private struct GoogleButton: View {
         } label: {
             ProviderLabel(title: model.work == .google ? "Connecting to Google…" : "Continue with Google",
                           isWorking: model.work == .google) {
-                // Google's mark is a picture file still to be added to the project before a build can show this button.
+                // Google's mark is a picture file still to be added before a store build shows this button.
                 EmptyView()
             }
         }

@@ -315,6 +315,9 @@ if target == "ComicStudio":
     for flag in ("DEBUG", "COMIC_STUDIO_PROTOTYPE"):
         if (flag in conditions) != (flag in present):
             problems.append("SWIFT_ACTIVE_COMPILATION_CONDITIONS %s %s" % ("lacks" if flag in present else "includes", flag))
+    # Only Install-on-iPhone.command sets it, for a copy that never goes to the App Store.
+    if "COMIC_STUDIO_PERSONAL" in conditions:
+        problems.append("COMIC_STUDIO_PERSONAL is set outside the installer")
     entitlements = settings.get("CODE_SIGN_ENTITLEMENTS", "")
     if signing == "signed":
         if "COMIC_STUDIO_SIGNED" not in conditions:
