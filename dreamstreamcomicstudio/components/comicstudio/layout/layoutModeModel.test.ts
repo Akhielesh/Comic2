@@ -24,6 +24,7 @@ import {
   layoutWords,
   moreItemsFor,
   nextFrameHandle,
+  pillSpots,
   PAGE_MIN_SHARE,
   POPOVER_MIN_H,
   popoverSpot,
@@ -73,6 +74,37 @@ describe('the tools: one list, the kids’ bar', () => {
     expect(kid.reach).toBe('Past this, the picture needs drawing again');
     expect(adult.reach).toBe('Beyond this needs a redraw');
     for (const w of Object.values(kid)) expect(w).not.toMatch(/\b(child|kid|age|gutter|bleed|composition)\b/i);
+  });
+});
+
+describe('the lines’ grab pills keep out of each other’s way (pillSpots)', () => {
+  // A big picture over two small ones: the line under the big one crosses the page, the other stands below its middle.
+  const across = { axis: 'y' as const, at: 0.7, from: 0.04, to: 0.96, k: 0 };
+  const between = { axis: 'x' as const, at: 0.5, from: 0.72, to: 0.96, k: 0 };
+  const onScreen = (lines: (typeof across | typeof between)[], page: { width: number; height: number }) =>
+    pillSpots(lines, page, 44).map((s, i) => (lines[i].axis === 'x' ? { x: lines[i].at * page.width, y: s * page.height } : { x: s * page.width, y: lines[i].at * page.height }));
+  const apart = ([a, b]: { x: number; y: number }[]) => Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y));
+
+  it('leaves every pill at its line’s middle where there is room, and before the page has a size', () => {
+    const middles = [expect.closeTo(0.5, 6), expect.closeTo(0.84, 6)];
+    expect(pillSpots([across, between], { width: 560, height: 840 }, 44)).toEqual(middles);
+    expect(pillSpots([across, between], { width: 0, height: 0 }, 44)).toEqual(middles);
+  });
+
+  it('slides the longer line’s pill aside on a phone held sideways, and keeps it on its line', () => {
+    const page = { width: 170, height: 255 };
+    const middles = { a: { x: 85, y: 178.5 }, b: { x: 85, y: 214.2 } };
+    expect(apart([middles.a, middles.b])).toBeLessThan(44);
+    const spots = pillSpots([across, between], page, 44);
+    expect(spots[1]).toBeCloseTo(0.84, 6);
+    expect(apart(onScreen([across, between], page))).toBeGreaterThanOrEqual(44);
+    expect(spots[0] * page.width - 22).toBeGreaterThanOrEqual(across.from * page.width - 0.01);
+  });
+
+  it('takes the clearest place when the page is too small for a whole handle between them', () => {
+    const page = { width: 80, height: 120 };
+    const was = apart([{ x: 40, y: 84 }, { x: 40, y: 100.8 }]);
+    expect(apart(onScreen([across, between], page))).toBeGreaterThanOrEqual(was);
   });
 });
 

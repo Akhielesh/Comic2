@@ -51,6 +51,8 @@ export const SEGMENTED_SIZE: Record<SegmentedSize, string> = { sm: 'h-7 px-2.5',
 export const SEGMENTED_ITEM_EDGE = 'border border-transparent disabled:pointer-events-none disabled:opacity-50 forced-colors:aria-checked:border-[Highlight] forced-colors:aria-selected:border-[Highlight]';
 /** An item is never narrower than its words: equal widths while they fit, the words' own widths when they do not. */
 export const SEGMENTED_ITEM_FIT = 'min-w-fit';
+/** Under a finger the shortest word still makes a 44 px target: 22 px of label in a small item's own padding and edge. */
+export const SEGMENTED_LABEL = 'min-w-0 truncate text-center coarse:min-w-[1.375rem]';
 /** The last resort when even that does not fit: the track scrolls, fading at the edge that has more. */
 export const SEGMENTED_TRACK_SCROLL = 'ds-fade-edge-x overflow-x-auto overscroll-x-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden';
 /** The track standing up: the full width, one row per choice. */
@@ -126,7 +128,7 @@ export function Segmented<T extends string>({ value, onChange, options, label, s
                 {o.icon}
               </span>
             ) : null}
-            <span className={vertical ? 'min-w-0 flex-1' : 'min-w-0 truncate'}>{o.label}</span>
+            <span className={vertical ? 'min-w-0 flex-1' : SEGMENTED_LABEL}>{o.label}</span>
             {vertical && on ? <Check aria-hidden="true" data-mark="on" className="size-4 shrink-0" /> : null}
           </button>
         );

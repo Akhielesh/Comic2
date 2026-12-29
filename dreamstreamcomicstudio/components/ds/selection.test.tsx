@@ -147,6 +147,8 @@ describe('choices that do not fit side by side', () => {
     for (const radio of screen.getAllByRole('radio')) {
       expectClasses(radio, SEGMENTED_ITEM_FIT, 'flex-1');
       expect(radio).not.toHaveClass('min-w-0');
+      // Under a finger even "Pro" fills a 44 px target (its label holds the width; the item may not narrow below it).
+      expect(radio.querySelector('span:last-child')).toHaveClass('coarse:min-w-[1.375rem]');
     }
     expectClasses(screen.getByRole('radiogroup'), SEGMENTED_TRACK_SCROLL);
   });

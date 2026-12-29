@@ -68,6 +68,54 @@ export const nextFrameHandle = (h: Handle | undefined): Handle | undefined => {
 const HANDLE_WORD: Record<Handle, string> = { n: 'top', s: 'bottom', e: 'right', w: 'left', ne: 'top right', nw: 'top left', se: 'bottom right', sw: 'bottom left' };
 export const handleWord = (h: Handle): string => `${HANDLE_WORD[h]} corner`;
 
+/** A line between pictures as its grab pill sees it (page units; the line's slant pivots at the page's middle). */
+export interface PillLine {
+  axis: 'x' | 'y';
+  at: number;
+  from: number;
+  to: number;
+  k: number;
+}
+
+/** How far a pill moves along its line at each try, as a share of the line. */
+const PILL_STEP = 1 / 24;
+
+/**
+ * Where along its line each grab pill sits (page units across the line's axis), so no pill covers another one's. A pill
+ * belongs at its line's middle. On a page too small for that (a phone held sideways) the shortest line keeps its middle
+ * and a longer one slides along itself until the two are a whole handle apart; with no such place it takes the clearest.
+ * `page` is the page's size on screen; a page that has no size yet leaves every pill at its middle.
+ */
+export const pillSpots = (lines: readonly PillLine[], page: { width: number; height: number }, size: number): number[] => {
+  const spots = lines.map((l) => (l.from + l.to) / 2);
+  if (page.width <= 0 || page.height <= 0) return spots;
+  const across = (l: PillLine) => (l.axis === 'x' ? page.height : page.width);
+  const point = (l: PillLine, s: number) => {
+    const along = l.at + l.k * (s - 0.5);
+    return l.axis === 'x' ? { x: along * page.width, y: s * page.height } : { x: s * page.width, y: along * page.height };
+  };
+  const placed: { x: number; y: number }[] = [];
+  const order = lines.map((l, i) => ({ i, length: (l.to - l.from) * across(l) })).sort((a, b) => a.length - b.length || a.i - b.i);
+  for (const { i, length } of order) {
+    const line = lines[i];
+    const span = line.to - line.from;
+    // The whole pill stays on its line, where the line is long enough to hold it.
+    const reach = Math.max(0, (length - size) / 2 / across(line));
+    const tries = [0];
+    for (let d = span * PILL_STEP; d <= reach; d += span * PILL_STEP) tries.push(-d, d);
+    let best = { s: spots[i], clear: -1 };
+    for (const d of tries) {
+      const p = point(line, spots[i] + d);
+      const clear = Math.min(size, ...placed.map((q) => Math.max(Math.abs(p.x - q.x), Math.abs(p.y - q.y))));
+      if (clear > best.clear) best = { s: spots[i] + d, clear };
+      if (clear >= size) break;
+    }
+    spots[i] = best.s;
+    placed.push(point(line, best.s));
+  }
+  return spots;
+};
+
 /** An arrow key's step on a gutter, in page units along its axis (null: not an arrow for this axis). */
 export const gutterKeyDelta = (key: string, shift: boolean, axis: 'x' | 'y'): number | null => {
   const step = keyStep(shift);

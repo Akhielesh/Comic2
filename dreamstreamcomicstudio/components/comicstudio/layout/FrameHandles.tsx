@@ -14,7 +14,7 @@
 // Handles keep their screen size under a pinch: each one is scaled by 1 / the stage's zoom (useZoom, as BalloonLayer
 // does), so a 44 px pill (56 px for kids) stays 44 px on screen and its hit area with it.
 
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { cn } from '../../../lib/utils';
 import type { Box, ComicDoc, Page } from '../../../shared/comic/doc';
 import { EDITOR_LIMITS } from '../../../shared/comic/limits';
@@ -26,7 +26,7 @@ import { snapBox, snapTargets, snapThreshold } from '../../../shared/comic/edito
 import type { Handle } from '../../../shared/comic/editor/transform';
 import { FOCUS_RING } from '../../chat/studioDesign';
 import { useZoom } from '../mobile/touch/TouchCanvas';
-import { arrowDelta, gutterKeyDelta, handlePx, handleWord, keyStep, nextFrameHandle } from './layoutModeModel';
+import { arrowDelta, gutterKeyDelta, handlePx, handleWord, keyStep, nextFrameHandle, pillSpots } from './layoutModeModel';
 
 export interface FrameHandlesProps {
   doc: ComicDoc;
@@ -106,6 +106,28 @@ export const FrameHandles: React.FC<FrameHandlesProps> = ({
       '--mid-x': `calc(${pct(b.x + b.w / 2)} - ${half / zs}px)`,
       '--mid-y': `calc(${pct(b.y + b.h / 2)} - ${half / zs}px)`
     }) as React.CSSProperties;
+  // The page's own size (a pinch scales it without changing it), for keeping the lines' pills apart on a small one.
+  const [paper, setPaper] = useState({ width: 0, height: 0 });
+  useEffect(() => {
+    const el = layerRef.current;
+    if (!el) return;
+    const measure = () => setPaper((was) => (was.width === el.clientWidth && was.height === el.clientHeight ? was : { width: el.clientWidth, height: el.clientHeight }));
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const watch = new ResizeObserver(measure);
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, []);
+  // Settled between gestures: while a line is dragged no pill moves along its line under the finger.
+  const settled = useRef<Record<string, number>>({});
+  const spots = useMemo(() => {
+    if (dragging) return settled.current;
+    const at = pillSpots(gutters, { width: paper.width * zs, height: paper.height * zs }, size);
+    return Object.fromEntries(gutters.map((g, i) => [gutterKey(g), at[i]]));
+  }, [gutters, paper, zs, size, dragging]);
+  useEffect(() => {
+    settled.current = spots;
+  }, [spots]);
   const opts = { compose };
   const ids = page.panels.map((p) => p.id);
   const selIndex = selectedId ? ids.indexOf(selectedId) : -1;
@@ -350,9 +372,9 @@ export const FrameHandles: React.FC<FrameHandlesProps> = ({
       {/* The lines' grab pills: sliders, first in the tab order. */}
       {gutters.map((g) => {
         const key = gutterKey(g);
-        const m = (g.from + g.to) / 2;
-        const cx = g.axis === 'x' ? lineAt(g, m) : m;
-        const cy = g.axis === 'x' ? m : lineAt(g, m);
+        const s = spots[key] ?? (g.from + g.to) / 2;
+        const cx = g.axis === 'x' ? lineAt(g, s) : s;
+        const cy = g.axis === 'x' ? s : lineAt(g, s);
         const speech = gutterSpeech(page, g, { rtl, kids });
         const tilting = tiltKey === key;
         return (
