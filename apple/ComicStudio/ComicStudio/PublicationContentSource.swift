@@ -74,6 +74,7 @@ enum ReadingNotice: Sendable {
     case shows([URL])
     /// A reading aloud has come to a line: the recordings still to be heard in this edition, that line's first.
     case hears(edition: String, recordings: [URL], isMetered: Bool)
+    /// It is over or in a pause, or no more recordings come.
     case stopsListening
     /// The system wants memory back.
     case isShortOfMemory

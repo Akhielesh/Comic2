@@ -399,6 +399,44 @@ final class NarrationQueueTests: XCTestCase {
         XCTAssertNotEqual(queue.passage, title)
     }
 
+    /// What a recording is fetched for: the lines still to be heard, and none that nobody may come to.
+    func testRecordingsAreWantedOnlyWhileTheVoiceReads() {
+        func book(_ edition: String, clips: [String?]) -> Script {
+            Script(edition: edition, pages: clips.enumerated().map { index, clip in
+                .init(id: "p\(index)", lines: clip == "" ? [] : [words("l\(index)", "Go.", language: edition, clip: clip)])
+            })
+        }
+        func ahead(_ queue: NarrationQueue) -> [String] { queue.recordingsAhead.map(\.lastPathComponent) }
+
+        var queue = NarrationQueue()
+        XCTAssertEqual(ahead(queue), [])
+        // A line without a recording, and a page with no words.
+        let english = book("en", clips: ["a.wav", nil, "", "c.wav"])
+        _ = queue.start(english, page: 0)
+        XCTAssertEqual(ahead(queue), ["a.wav", "c.wav"], "The line under way is the first.")
+        XCTAssertEqual(queue.pause(), [.hold])
+        XCTAssertEqual(ahead(queue), [], "A pause may last.")
+        XCTAssertEqual(queue.play(), [.resume])
+        XCTAssertEqual(ahead(queue), ["a.wav", "c.wav"])
+        _ = queue.pause(.covered)
+        XCTAssertEqual(ahead(queue), [])
+        _ = queue.release(.covered)
+        _ = queue.pageShown(2)
+        XCTAssertEqual(ahead(queue), ["c.wav"])
+
+        // Nobody has recorded this edition: what is left of the other one is not wanted any more.
+        _ = queue.replace(book("hi", clips: [nil, nil, "", nil]))
+        XCTAssertEqual(ahead(queue), [])
+        _ = queue.play()
+        XCTAssertTrue(queue.isPlaying)
+        XCTAssertEqual(ahead(queue), [])
+        _ = queue.replace(english)
+        _ = queue.play()
+        XCTAssertEqual(ahead(queue), ["c.wav"])
+        _ = queue.close()
+        XCTAssertEqual(ahead(queue), [])
+    }
+
     func testAnEditionWithoutTheLineGoesToTheNextOneItHas() {
         let other = Script(edition: "hi", pages: [.init(id: "p1", lines: [words("l2", "धम्म", language: "hi", kind: .sfx)]),
                                                   .init(id: "p3", lines: [words("l3", "घर", language: "hi")])])

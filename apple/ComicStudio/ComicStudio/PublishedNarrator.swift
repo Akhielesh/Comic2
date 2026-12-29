@@ -39,6 +39,8 @@ final class PublishedNarrator: NSObject, ObservableObject, AVAudioPlayerDelegate
     private var reading: NarrationReading?
     private var source: PublicationContentSource?
     private var keptLine: String?
+    /// The recordings still to be heard, as the source knows them.
+    private var recordingsAhead: [URL] = []
     private var timeline = NarrationTimeline(.empty)
     private var voice: Voice?
     private var upNext: (line: NarrationLine, player: AVAudioPlayer)?
@@ -188,9 +190,19 @@ final class PublishedNarrator: NSObject, ObservableObject, AVAudioPlayerDelegate
         if next != queue { queue = next }
         if queue.isPlaying { claimSound() }
         keepLine()
+        // Before the lines are asked for.
+        tellOfRecordings()
         for command in commands { run(command) }
         keepBed()
         updateNowPlaying()
+    }
+
+    private func tellOfRecordings() {
+        let ahead = queue.recordingsAhead
+        guard ahead != recordingsAhead else { return }
+        recordingsAhead = ahead
+        source?.noticed(ahead.isEmpty ? .stopsListening
+            : .hears(edition: queue.script.edition, recordings: ahead, isMetered: ReadingConnection.now != .unmetered))
     }
 
     private func run(_ command: NarrationQueue.Command) {
@@ -200,12 +212,6 @@ final class PublishedNarrator: NSObject, ObservableObject, AVAudioPlayerDelegate
             // Over the voice, VoiceOver's "Page 2" would be a second one; while the reading waits, it is the only answer.
             reading?.turn(page, !queue.isPlaying)
         case .prepare(let indices):
-            // Before the lines are asked for.
-            if queue.script.hasRecordings, let first = indices.first {
-                source?.noticed(.hears(edition: queue.script.edition,
-                                       recordings: queue.script.lines[first...].compactMap(\.clip),
-                                       isMetered: ReadingConnection.now != .unmetered))
-            }
             sounds.prepare(indices.map { queue.script.lines[$0] })
         case .speak(let index, let token):
             speak(index, token: token)
@@ -408,7 +414,6 @@ final class PublishedNarrator: NSObject, ObservableObject, AVAudioPlayerDelegate
             Self.current = nil
         }
         session?.deactivate()
-        source?.noticed(.stopsListening)
         reading = nil
         source = nil
         keptLine = nil

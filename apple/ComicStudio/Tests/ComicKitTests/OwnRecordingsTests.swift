@@ -167,6 +167,28 @@ final class OwnRecordingsTests: XCTestCase {
         XCTAssertTrue(reader.storage.requests.isEmpty)
     }
 
+    func testAPausedReadingFetchesNothingMoreAndAsksNobody() async throws {
+        let reader = try await Reader(lines: 40)
+        reader.hear(from: 1)
+        let first = await reader.recording(1)
+        XCTAssertNil(first)
+        await reader.files.fetchAhead()
+        reader.permit.listen(to: nil)
+        try await reader.settle()
+        XCTAssertLessThanOrEqual(reader.fetched.count, 4, "Only what was on its way still comes.")
+        reader.clock.move(by: 300)
+        await reader.files.fetchAhead()
+        try await reader.settle()
+        XCTAssertLessThanOrEqual(reader.fetched.count, 4)
+        XCTAssertEqual(reader.server.count, 1)
+
+        reader.hear(from: 1)
+        await reader.files.fetchAhead()
+        try await reader.settle()
+        XCTAssertEqual(reader.fetched.count, 40)
+        XCTAssertEqual(reader.server.count, 2)
+    }
+
     func testPlayDuringARequestForAPageGetsItsOwnLinks() async throws {
         let reader = try await Reader(lines: 1)
         let (page, line) = (Fixture.file(1), reader.lines[0])

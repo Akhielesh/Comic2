@@ -127,6 +127,13 @@ public struct NarrationQueue: Equatable, Sendable {
         return .panel(place)
     }
 
+    /// The recordings still to be heard, the line under way first. None in a pause, which may last: nothing is fetched for
+    /// it until the voice goes on. None either in an edition without recordings.
+    public var recordingsAhead: [URL] {
+        guard isPlaying, let next = window(from: stop).first else { return [] }
+        return script.lines[next...].compactMap(\.clip)
+    }
+
     // From the page shown: a reading that waits at the end of a page is already on the next page's first line.
     public var canGoToNextPage: Bool { isActive && shownPage + 1 < script.pages.count }
     public var canGoToPreviousPage: Bool { isActive && shownPage > 0 }
