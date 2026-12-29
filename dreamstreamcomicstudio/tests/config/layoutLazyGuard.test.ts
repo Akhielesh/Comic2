@@ -11,7 +11,8 @@
  *
  * The same holds for the Originals' page designs (LAY-5): App imports components/comicstudio/library/originalLooks.ts,
  * so that file reads only the brief lines (shared/comic/composition/originalDesignBriefs.ts: ids, families, page
- * shapes), never the designs' rows in originalDesigns.ts.
+ * shapes), never the designs' rows in originalDesigns.ts. And for the comic engine: App tidies the saved New comic idea
+ * through comicIdeaDraft.ts, which once brought shared/comic/doc.ts and everything behind it to every page (150 kB gzip).
  */
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -74,6 +75,14 @@ describe('layout lazy guard', () => {
     expect(imports).not.toContain('shared/comic/composition/originalDesigns');
     // The brief lines carry types only from the rest of the catalog.
     expect(staticImportsOf(`${briefs}.ts`, read(`${briefs}.ts`))).toEqual([]);
+  });
+
+  it("the comic engine stays out of the first load: App's saved-idea tidy-up reads only the idea's lines", () => {
+    const draft = 'components/comicstudio/comicIdeaDraft.ts';
+    const lines = 'shared/comic/ideaLines';
+    expect(staticImportsOf('App.tsx', read('App.tsx'))).toContain(draft.replace(/\.ts$/, ''));
+    expect(staticImportsOf(draft, read(draft)).filter((m) => m.startsWith('shared/'))).toEqual([lines]);
+    expect(staticImportsOf(`${lines}.ts`, read(`${lines}.ts`))).toEqual([]);
   });
 
   it('the allowed door is still there (the rule above never goes vacuous)', () => {

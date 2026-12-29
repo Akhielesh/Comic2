@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { CHAT_IDEA_LEAD } from '../../services/chatComicLink';
-import { splitIdea } from '../../shared/comic/startLines';
+import { splitIdea } from '../../shared/comic/ideaLines';
 
 const PREFIX = 'comicstudio.new-idea.';
 let activeAccount: string | null | undefined;
