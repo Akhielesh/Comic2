@@ -22,11 +22,12 @@ public struct ReaderLeaves: Equatable, Sendable {
 
     public let leaves: [Leaf]
 
-    public init(pageCount: Int, usesSpreads: Bool) {
+    /// `alone` is how many pages at the front never pair.
+    public init(pageCount: Int, usesSpreads: Bool, alone: Int = 1) {
         var leaves: [Leaf] = []
         var position: Int? = pageCount > 0 ? 0 : nil
         while let current = position {
-            let pagination = ComicSpreadPagination(current: current, count: pageCount, usesSpreads: usesSpreads)
+            let pagination = ComicSpreadPagination(current: current, count: pageCount, usesSpreads: usesSpreads, alone: alone)
             leaves.append(.pages(pagination.visible))
             position = pagination.next
         }
@@ -103,9 +104,8 @@ public enum PageFit: Equatable, Sendable {
     /// As wide as the area; a longer page scrolls down.
     case width
 
-    /// A page with its words set under the art scrolls when it has to, and so does a strip (a vertical comic) that
-    /// would be unreadably thin if all of it had to fit.
-    public init(hasWordsBelow: Bool, pageAspect: Double) {
-        self = hasWordsBelow || (pageAspect > 0 && pageAspect < 0.42) ? .width : .whole
+    /// A strip (a vertical comic) scrolls: it would be unreadably thin if all of it had to fit.
+    public init(pageAspect: Double) {
+        self = pageAspect > 0 && pageAspect < 0.42 ? .width : .whole
     }
 }

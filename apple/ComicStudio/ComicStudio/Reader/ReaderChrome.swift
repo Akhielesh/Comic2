@@ -468,7 +468,7 @@ struct ReaderPageChooser: View {
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: typeSize.isAccessibilitySize ? 150 : 92),
-                                                 spacing: 16)], spacing: 18) {
+                                                 spacing: 16, alignment: .top)], spacing: 18) {
                         ForEach(pages.indices, id: \.self) { index in
                             cell(index)
                                 .id(index)
@@ -509,6 +509,7 @@ struct ReaderPageChooser: View {
                     }
                 Text(page.readerLabel)
                     .font(.footnote.weight(isCurrent ? .bold : .regular).monospacedDigit())
+                    .multilineTextAlignment(.center)
                     .foregroundStyle(DSColor.ink)
             }
             .contentShape([.interaction, .hoverEffect], RoundedRectangle(cornerRadius: 10, style: .continuous))

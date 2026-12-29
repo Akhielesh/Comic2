@@ -180,6 +180,36 @@ final class PanelTourTests: XCTestCase {
         XCTAssertEqual(PanelTour(stop: whole(1, 3)).refitted(on: [page(1, [])]), whole(1, 3), "a page without panels")
     }
 
+    /// A page the app draws has its panels only once it is drawn, which may be after the tour has turned to it.
+    func testAPageDrawnAfterTheTourHasComeToItBeginsWhereItWouldHave() throws {
+        let panels = try quarters(), drawn = [page(3, panels)]
+        let failed = [PanelTour.Page(index: 3, panels: panels, room: nil)]
+        for blank in [[page(3, [])], failed] {
+            for (forward, first) in [(true, close(3, 0)), (false, close(3, 3))] {
+                let stop = try XCTUnwrap(PanelTour.arriving(forward: forward, on: blank))
+                let tour = PanelTour(stop: stop, forward: forward, on: blank)
+                XCTAssertEqual(tour.refitted(on: blank), whole(3), "there is nothing to come closer yet")
+                XCTAssertEqual(tour.refitted(on: drawn), first)
+                XCTAssertEqual(PanelTour.arriving(forward: forward, on: drawn), first, "as if it had been there")
+            }
+        }
+        // A panel that is known is kept, whichever way the tour came to it.
+        let strips = [page(3, try places([(0, 0, 1, 0.3), (0, 0.35, 1, 0.3), (0, 0.7, 1, 0.3)]))]
+        let turned = [page(3, strips[0].panels, on: onItsSide)]
+        XCTAssertEqual(PanelTour(stop: whole(3, 1), forward: false, on: strips).refitted(on: turned), close(3, 1))
+    }
+
+    func testInASpreadOnlyThePageThatWasMissingBeginsAnew() throws {
+        let panels = Array(try quarters().prefix(2)), both = [page(4, panels), page(5, panels)]
+        let first = [page(4, panels), page(5, [])], second = [page(4, []), page(5, panels)]
+        XCTAssertEqual(PanelTour(stop: close(4, 1)).step(forward: true, on: first, hasMore: true), .show(whole(5)))
+        XCTAssertEqual(PanelTour(stop: whole(5), forward: true, on: first).refitted(on: both), close(5, 0))
+        XCTAssertEqual(PanelTour(stop: close(5, 0)).step(forward: false, on: second, hasMore: true), .show(whole(4)))
+        XCTAssertEqual(PanelTour(stop: whole(4), forward: false, on: second).refitted(on: both), close(4, 1))
+        // The other page's panels change nothing for a tour that is on a panel.
+        XCTAssertEqual(PanelTour(stop: close(4, 0), forward: true, on: first).refitted(on: both), close(4, 0))
+    }
+
     func testOnlyAPanelThatShowsLargerComesCloser() throws {
         let small = try quarters()[0], strip = try places([(0, 0, 0.95, 0.3)])[0]
         XCTAssertTrue(PanelGuide.comesCloser(small, on: upright))

@@ -218,8 +218,8 @@ final class ComicPageTests: XCTestCase {
         }
         for connection in [ReadingConnection.lowData, .offline] {
             XCTAssertEqual(LookInside.shown(pages, on: connection) { _ in false }, [])
-            XCTAssertEqual(LookInside.shown(pages, on: connection) { here.contains($0.picture) }.map(\.number), [2, 3])
-            XCTAssertEqual(LookInside.shown(pages, on: connection) { $0.picture == here.first }, [])
+            XCTAssertEqual(LookInside.shown(pages, on: connection) { here.isSuperset(of: $0.files) }.map(\.number), [2, 3])
+            XCTAssertEqual(LookInside.shown(pages, on: connection) { $0.files.first == here.first }, [])
             XCTAssertFalse(LookInside.holdsPlace(pages: 12, on: connection))
         }
         XCTAssertFalse(LookInside.holdsPlace(pages: 2, on: .unmetered))

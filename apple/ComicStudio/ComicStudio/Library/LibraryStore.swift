@@ -508,14 +508,14 @@ struct ComicDetails: Equatable, Sendable {
         summary = book.preview.synopsis
         rating = book.preview.rating
         self.pages = book.preview.pageCount
-        cover = pages.first { $0.number == 0 }?.imageURL
+        cover = pages.first { $0.id == LetterSource.cover }?.imageURL
         editions = book.languages
         originalEdition = book.defaultLanguage
         readsAloud = pages.contains { !$0.isWithheld && !$0.narrationLines.isEmpty }
         readsRightToLeft = book.isRightToLeft
         lookInside = LookInside.first(of: pages.compactMap {
-            LookInside.Page(number: $0.number, picture: $0.imageURL, letters: $0.letters, isWithheld: $0.isWithheld,
-                            needsWebRenderer: $0.needsWebRenderer)
+            LookInside.Page(number: $0.number, picture: $0.imageURL, letters: $0.letters, sheet: $0.sheet,
+                            isWithheld: $0.isWithheld, needsWebRenderer: $0.needsWebRenderer)
         })
         pageShape = book.pageShape
     }

@@ -5,7 +5,7 @@ import XCTest
 /// not run. The comic is the bilingual fixture through COMIC_UI_TEST_PUBLICATION and its artwork comes through
 /// COMIC_UI_TEST_ARTWORK (Debug simulator builds only). A shared link opens page 2 of the Hindi edition, and the
 /// page's Transcript button shows its words: the explicit button that replaced a DisclosureGroup, whose button iOS 17
-/// did not expose.
+/// did not expose. The book has a page design, so the app draws the page whole on each of these systems.
 final class ReaderSmokeTests: XCTestCase {
     @MainActor
     func testTranscriptButtonShowsThePageWords() throws {
@@ -33,6 +33,9 @@ final class ReaderSmokeTests: XCTestCase {
         app.buttons["sharedLink.preview"].tap()
 
         XCTAssertTrue(app.buttons["Page 2"].waitToExist(timeout: 15), "The shared link must open page 2.")
+        let page = app.descendants(matching: .any).matching(identifier: "Page 2 artwork").first
+        XCTAssertTrue(page.waitToExist(timeout: 30))
+        XCTAssertFalse(app.buttons["Read original layout"].exists, "The app draws the page itself.")
         let transcript = app.buttons["Transcript"]
         XCTAssertTrue(transcript.waitToExist(timeout: 15),
                       "The Transcript button is missing. Accessibility tree:\n" + app.debugDescription)

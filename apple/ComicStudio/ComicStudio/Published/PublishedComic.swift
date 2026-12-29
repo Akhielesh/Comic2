@@ -353,6 +353,7 @@ struct PublishedTranscriptRun: Equatable, Sendable {
 
 struct PublishedBookPage: Identifiable, Equatable, Sendable {
     let id: String
+    /// The page's own number; 0 for the cover and for the cast's page, which have none.
     let number: Int
     let imageURL: URL?
     /// The words as VoiceOver reads them, on the page.
@@ -360,18 +361,33 @@ struct PublishedBookPage: Identifiable, Equatable, Sendable {
     /// The same words as the transcript sets them.
     let script: PageTranscript
     let narrationLines: [PublishedNarrationLine]
-    /// Where the panels are, in reading order; empty while they have not been measured.
+    /// Where the panels are on the page's drawing, in reading order; empty while they have not been measured.
     let panels: [NarrationPlace]
     var transcript: String { transcriptRuns.map(\.text).joined() }
     let isWithheld: Bool
-    /// Only the web's layout can put this page together, from pictures in frames, layers or motion.
+    /// Only the web's layout can put this page together. The others of the book do not mind.
     let needsWebRenderer: Bool
-    let storyPlate: PublishedStoryPlate?
     /// The letters that lie over the art, which the app draws itself; nil where the art has all there is.
     var letters: LetterSource?
+    /// The whole page, where the app draws it from its frames or the book's page design.
+    var sheet: PageSheet?
+    /// The same places as `panels`, by the panels' names.
+    var panelNames: [String: NarrationPlace] = [:]
+    /// Its panels are frames: they are places on the page, not on a drawing.
+    var isFramed = false
     /// The picture's smaller copies, for a first look and for few bytes; nil where the publication has none.
     var smallImageURL: URL?
     var mediumImageURL: URL?
+
+    var isCast: Bool { id == CastPage.id }
+    /// What tells the pages of a book apart: the number, and a place of its own for the cast's page. It is for the
+    /// screen alone. Everything that is kept, sent or said goes by the number.
+    var place: Int { isCast ? CastPage.place : number }
+
+    /// Every picture the app may show for it.
+    var files: [URL] {
+        isWithheld ? [] : sheet?.pictures.map(\.url) ?? [imageURL].compactMap { $0 }
+    }
 }
 
 /// The public reader consumes only the frozen response, without any account credentials or project ID.
@@ -379,10 +395,14 @@ struct PublishedBook: Sendable {
     private var link: PublishedComicLink
     private let publication: Publication
     private let doc: Snapshot
+    /// The pictures the comic shows, by their names in the document, each checked.
     private let artwork: [String: Artwork]
     private let recordings: [String: [String: URL]]
-    /// The answer as it came, for a comic with letters over its art.
+    /// The answer as it came, for a comic whose letters or pages the app draws.
     private let letterBook: LetterBook?
+    /// The pictures of each page that has any, in reading order and in whatever edition. The cover and the page about
+    /// the cast have no number and are not among them.
+    private(set) var pagePictures: [[URL]] = []
     private(set) var preview: PublishedComicPreview
     let languages: [String]
     let defaultLanguage: String
@@ -400,9 +420,8 @@ struct PublishedBook: Sendable {
 
     var needsWebRenderer: Bool { pages(in: selectedLanguage).contains(where: \.needsWebRenderer) }
 
-    private var hasCastPlate: Bool {
-        doc.book?.castPage == true && doc.cast?.contains(where: { $0.sheet?.asset != nil }) == true
-    }
+    /// The page about the cast, where the book has one.
+    private let castPage: CastPage?
 
     init(data: Data, for link: PublishedComicLink) throws {
         struct Envelope: Decodable {
@@ -419,7 +438,7 @@ struct PublishedBook: Sendable {
         if payload.publication.rating != nil && preview.rating == nil { throw PublishedComicError.inactive }
         doc = payload.doc
         guard doc.pages.count <= 500,
-              doc.pages.allSatisfy({ (1...500).contains($0.n) && !$0.id.isEmpty && $0.id != "cover" }),
+              doc.pages.allSatisfy({ (1...500).contains($0.n) && !$0.id.isEmpty && $0.id != "cover" && $0.id != CastPage.id }),
               Set(doc.pages.map(\.id)).count == doc.pages.count, Set(doc.pages.map(\.n)).count == doc.pages.count else {
             throw PublishedComicError.unavailable
         }
@@ -447,10 +466,50 @@ struct PublishedBook: Sendable {
             key = candidate
             resolved[path] = Artwork(url: url, copies: render.asset?.copies ?? [], urls: payload.urls, key: candidate)
         }
+        castPage = doc.book?.castPage == true ? CastPage(of: (doc.cast ?? []).map(\.member)) : nil
+        let castPictures = castPage?.figures.map(\.picture) ?? []
+        // Without one of these only its own page is not whole.
+        for path in castPictures + doc.pages.filter({ $0.render?.withheld != "safety" }).flatMap(\.extraPictures)
+        where resolved[path] == nil {
+            guard let value = payload.urls[path], value == PublicAsset.storage + path,
+                  let url = URL(string: value), PublicAsset.artwork.accepts(url) else { continue }
+            let candidate = path.split(separator: "/")[1]
+            guard key == nil || key == candidate else { continue }
+            key = candidate
+            resolved[path] = Artwork(url: url, copies: [], urls: [:], key: candidate)
+        }
         artwork = resolved
-        let coverHasLetters = doc.cover?.hasLetters == true
-        letterBook = coverHasLetters || doc.format?.lettering != "in_art" ? LetterBook(answer: data) : nil
+        let isDrawnHere = doc.cover?.hasLetters == true || doc.format?.lettering != "in_art" || doc.isDesigned
+            || castPage != nil || doc.pages.contains { $0.isFramed || !$0.overlays.isEmpty }
+        letterBook = isDrawnHere ? LetterBook(answer: data) : nil
         recordings = doc.castAudio?.resolved(urls: payload.urls, key: key) ?? [:]
+        let editions = languages.map(edition(in:))
+        let names = doc.pages.sorted { $0.n < $1.n }.map { page in
+            editions.flatMap { pictureNames(of: page, by: maker(of: page, edition: $0)) }
+        }
+        pagePictures = names.map { Self.each($0.compactMap { artwork[$0]?.url }) }.filter { !$0.isEmpty }
+    }
+
+    private static func each(_ urls: [URL]) -> [URL] {
+        var seen: Set<URL> = []
+        return urls.filter { seen.insert($0).inserted }
+    }
+
+    private func maker(of page: Snapshot.Page, edition: Snapshot.Edition?) -> PageMaker {
+        let words = (page.panels ?? []).flatMap { $0.lines ?? [] }.map { edition?.lines?[$0.id]?.text ?? $0.text }
+        return PageMaker(of: PageMaker.Parts(
+            isFramed: page.isFramed, isDesigned: doc.isDesigned, hasOverlays: !page.overlays.isEmpty,
+            hasStickers: page.overlays.contains { $0.src?.value?.lib != nil }, isMoving: page.motion != nil,
+            hasTooManyWords: doc.format?.lettering != "in_art" && !LetterSource.isLettered(words)
+        ))
+    }
+
+    /// The pictures the app may show for a page.
+    private func pictureNames(of page: Snapshot.Page, by maker: PageMaker) -> [String] {
+        guard page.render?.withheld != "safety" else { return [] }
+        let drawing = [page.render?.asset?.path].compactMap { $0 }
+        guard maker == .sheet else { return drawing }
+        return (page.showsDrawing ? drawing : []) + page.extraPictures
     }
 
     /// The same book as another link to its comic opens it: at that link's page and in its edition. Nil when the link is
@@ -508,40 +567,28 @@ struct PublishedBook: Sendable {
                                                                           picture: coverLines[2], narration: narration),
                                             narrationLines: narration, panels: [],
                                             isWithheld: render.withheld == "safety",
-                                            needsWebRenderer: hasCastPlate, storyPlate: nil,
-                                            letters: cover.hasLetters && !hasCastPlate ? letters(of: LetterSource.cover) : nil,
+                                            needsWebRenderer: false,
+                                            letters: cover.hasLetters ? letters(of: LetterSource.cover) : nil,
                                             smallImageURL: image(for: render)?.small,
                                             mediumImageURL: image(for: render)?.medium))
         }
+        if let castPage, let letters = letters(of: CastPage.id) {
+            output.append(page(of: castPage, letters: letters, names: sourceLanguage, clip: clips[CastPage.id]))
+        }
         let names = (doc.cast ?? []).reduce(into: [String: String]()) { $0[$1.id] = $1.name }
-        var chapter = ""
-        let firstPageAlone = doc.cover?.render?.isReadable == true && doc.book?.firstPageRight != false
         let letteringInArt = doc.format?.lettering == "in_art"
-        let hasDesign = doc.pageDesign.map { $0.id != "classic" } ?? false
-        for (index, page) in doc.pages.sorted(by: { $0.n < $1.n }).enumerated() {
-            if let heading = page.chapterTitle?.trimmingCharacters(in: .whitespacesAndNewlines), !heading.isEmpty { chapter = heading }
+        for page in doc.pages.sorted(by: { $0.n < $1.n }) {
             guard page.render?.isReadable == true || page.artMode == "panels" else { continue }
             let lines = (page.panels ?? []).flatMap { $0.lines ?? [] }.filter { !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
-            let needsComposition = page.artMode == "panels" || !(page.layers ?? []).isEmpty || page.motion != nil || hasCastPlate
-            var plate: PublishedStoryPlate?
-            if !needsComposition, doc.handmade == nil, doc.format?.kind != "webtoon", let design = doc.pageDesign,
-               design.supportsNativeStoryPlate, letteringInArt || lines.allSatisfy({ $0.kind == "caption" }) {
-                let captions = lines.filter { $0.kind == "caption" }.compactMap {
-                    PublishedStoryCaption(source: $0.text, translation: edition?.lines?[$0.id]?.text,
-                                          noTranslate: $0.noTranslate == true, sourceLanguage: sourceLanguage,
-                                          editionLanguage: language, lineLanguage: $0.lang)
-                }
-                let position = index + (hasCastPlate ? 1 : 0)
-                let ltrRight = position.isMultiple(of: 2) == firstPageAlone
-                plate = design.plate(title: title(in: language), chapter: chapter, page: page.n,
-                                     outerRight: ltrRight != isRightToLeft, language: language,
-                                     letteringInArt: letteringInArt, captions: captions)
-            }
-            let words = (page.panels ?? []).flatMap { $0.lines ?? [] }.map { edition?.lines?[$0.id]?.text ?? $0.text }
-            let isTooMuch = plate == nil && !letteringInArt && !LetterSource.isLettered(words)
-            let needsWeb = needsComposition || (plate == nil && hasDesign) || isTooMuch
-            let hasLetters = !needsWeb && plate == nil && !letteringInArt && !lines.isEmpty
+            let maker = maker(of: page, edition: edition)
             let picture = image(for: page.render)
+            let places = page.places(rtl: isRightToLeft)
+            var sheet: PageSheet?
+            if maker == .sheet, let letters = letters(of: page.id) {
+                sheet = PageSheet(letters: letters, pictures: pictureNames(of: page, by: maker).compactMap { name in
+                    artwork[name].map { PageSheet.Picture(name: name, url: $0.url) }
+                })
+            }
             output.append(PublishedBookPage(id: page.id, number: page.n, imageURL: picture?.url,
                                             transcriptRuns: page.transcript(edition: edition, names: names, rtl: isRightToLeft,
                                                                             source: sourceLanguage, language: language),
@@ -549,12 +596,38 @@ struct PublishedBook: Sendable {
                                                                 source: sourceLanguage, language: language),
                                             narrationLines: page.narration(edition: edition, names: names, rtl: isRightToLeft,
                                                                           source: sourceLanguage, language: language, clips: clips),
-                                            panels: page.places(rtl: isRightToLeft),
-                                            isWithheld: page.render?.withheld == "safety", needsWebRenderer: needsWeb, storyPlate: plate,
-                                            letters: hasLetters ? letters(of: page.id) : nil,
+                                            panels: places.map(\.place),
+                                            isWithheld: page.render?.withheld == "safety", needsWebRenderer: maker == .web,
+                                            letters: maker == .drawing && !letteringInArt && !lines.isEmpty
+                                                ? letters(of: page.id) : nil,
+                                            sheet: sheet,
+                                            panelNames: Dictionary(places.map { ($0.name, $0.place) }) { first, _ in first },
+                                            isFramed: page.isFramed,
                                             smallImageURL: picture?.small, mediumImageURL: picture?.medium))
         }
         return output
+    }
+
+    /// The names are in the comic's own language and the rest of the page is in English, as the web has it.
+    private func page(of cast: CastPage, letters: LetterSource, names language: String, clip: URL?) -> PublishedBookPage {
+        let heading = PageTranscript.Line(id: CastPage.id, kind: .spoken(.title), text: CastPage.title + ".", language: "en",
+                                          narrationID: NarrationScript.lineID(page: CastPage.id, key: CastPage.id))
+        let lines = cast.figures.enumerated().map { place, figure in
+            PageTranscript.Line(id: "\(CastPage.id).\(place)", kind: .picture, text: "\(figure.name), \(figure.role).",
+                                language: language)
+        }
+        return PublishedBookPage(id: CastPage.id, number: 0, imageURL: nil,
+                                 // VoiceOver says the page's name before them.
+                                 transcriptRuns: PublishedTranscriptRun.join(cast.figures.map {
+                                     [PublishedTranscriptRun($0.name, language), PublishedTranscriptRun(", \($0.role).", "en")]
+                                 }, separator: "\n"),
+                                 script: PageTranscript(page: [heading] + lines, panels: []),
+                                 narrationLines: [PublishedNarrationLine(text: cast.spoken, language: "en", clipURL: clip,
+                                                                         key: CastPage.id)],
+                                 panels: [], isWithheld: false, needsWebRenderer: false,
+                                 sheet: PageSheet(letters: letters, pictures: cast.figures.compactMap { figure in
+                                     artwork[figure.picture].map { PageSheet.Picture(name: figure.picture, url: $0.url) }
+                                 }))
     }
 
     private func image(for render: Snapshot.Render?) -> Artwork? {
@@ -562,10 +635,21 @@ struct PublishedBook: Sendable {
         return artwork[path]
     }
 
-    /// Every picture the book shows, the cover first and the pages in reading order. A kept comic has these files, never
-    /// their smaller copies.
+    /// Every picture the book shows, the cover first, then the cast's and the pages in reading order. A kept comic has
+    /// these files, never their smaller copies.
     var pictures: [URL] {
-        ([doc.cover?.render] + doc.pages.sorted { $0.n < $1.n }.map(\.render)).compactMap { image(for: $0)?.url }
+        let cover = [image(for: doc.cover?.render)?.url].compactMap { $0 }
+        let cast = (castPage?.figures ?? []).compactMap { artwork[$0.picture]?.url }
+        return Self.each(([cover, cast] + pagePictures).flatMap { $0 })
+    }
+
+    /// How many pages at the front stand alone where two show side by side. A page design puts its page numbers on the
+    /// outer edges, so its book pairs as the design counts: the cover, and then the first page on the right. So does one
+    /// with a page about its cast, and the story's pages keep their pairs.
+    var pagesAlone: Int {
+        guard doc.isDesigned || castPage != nil else { return 1 }
+        guard doc.cover?.render?.isReadable == true else { return 0 }
+        return doc.book?.firstPageRight == false ? 1 : 2
     }
 
     /// Every recorded line, in every edition.
@@ -574,11 +658,13 @@ struct PublishedBook: Sendable {
     }
 
     func initialPage(in pages: [PublishedBookPage]) -> Int {
-        index(for: link.page ?? publication.startPage ?? 0, in: pages)
+        index(for: max(0, link.page ?? publication.startPage ?? 0), in: pages)
     }
 
-    /// The web reader resolves undrawn page numbers to the nearest numbered page, earlier first on a tie.
+    /// The web reader resolves undrawn page numbers to the nearest numbered page, earlier first on a tie. A `place` finds
+    /// the cast's page too.
     func index(for pageNumber: Int, in pages: [PublishedBookPage]) -> Int {
+        if pageNumber == CastPage.place { return pages.firstIndex(where: \.isCast) ?? 0 }
         guard pageNumber > 0 else { return 0 }
         let page = min(pageNumber, 500)
         return pages.indices.filter { pages[$0].number > 0 }.min {
@@ -621,15 +707,30 @@ private struct Artwork: Sendable {
 private struct Snapshot: Decodable, Sendable {
     struct Format: Decodable { let language, readingDirection, lettering, kind: String? }
     struct Book: Decodable { let castPage, firstPageRight: Bool? }
+    struct Design: Decodable { let id: String }
     struct Reader: Decodable { let turn: String?; let turnChosen: Bool? }
     struct Brief: Decodable { let title, logline: String? }
-    struct Character: Decodable { let id, name: String; let sheet: Render? }
+    struct Character: Decodable {
+        /// The picture of somebody in the cast: a cut figure in a publication, the whole model sheet in a comic of one's
+        /// own. Which part shows is the engine's to say.
+        struct Sheet: Decodable { let status: String?; let asset: Asset? }
+        let id, name: String
+        let tier, kind: String?
+        let sheet: Candidate<Sheet>?
+
+        var member: CastPage.Member {
+            let sheet = sheet?.value, asset = sheet?.asset
+            let isShown = ["ready", "stale"].contains(sheet?.status) && asset?.hasSize == true && asset?.path.isEmpty == false
+            return CastPage.Member(name: name, tier: tier, kind: kind, picture: isShown ? asset?.path : nil)
+        }
+    }
     struct Asset: Decodable {
         /// A smaller copy of the picture, by its width.
         struct Copy: Decodable { let path: String; let w: Double }
         let path: String
         let copies: [Copy]
-        private enum CodingKeys: String, CodingKey { case path, variants }
+        let hasSize: Bool
+        private enum CodingKeys: String, CodingKey { case path, variants, w, h }
 
         // Copies only save data: the page is there without one that cannot be read.
         init(from decoder: Decoder) throws {
@@ -637,6 +738,7 @@ private struct Snapshot: Decodable, Sendable {
             path = try fields.decode(String.self, forKey: .path)
             let variants = try? fields.decode([Candidate<Copy>].self, forKey: .variants)
             copies = (variants ?? []).compactMap(\.value)
+            hasSize = [CodingKeys.w, .h].allSatisfy { ((try? fields.decode(Double.self, forKey: $0)) ?? 0) > 0 }
         }
     }
     struct Candidate<T: Decodable>: Decodable {
@@ -754,22 +856,53 @@ private struct Snapshot: Decodable, Sendable {
             }
         }
     }
+    /// A picture a page names besides its own drawing.
+    struct Source: Decodable {
+        let path: String?
+        /// A sticker of the web's library in its place.
+        let lib: ComposedElement?
+        var name: String? { path.flatMap { $0.isEmpty ? nil : $0 } }
+    }
     struct Panel: Decodable {
-        struct Frame: Decodable { let box: Box? }
+        struct Frame: Decodable {
+            let box: Box?
+            let src: Candidate<Source>?
+            var picture: String? { src?.value?.name }
+        }
+        let id: String?
         let frame: Frame?
         let action: String?
         let lines: [Line]?
     }
     // Only their presence matters here.
     struct ComposedElement: Decodable {}
+    /// Something that lies over the page: a picture, a shape or an effect. A guide line of the studio's is not printed.
+    /// What cannot be read of it is left out here, as the engine says whether the page can be drawn.
+    struct Overlay: Decodable {
+        let print: Candidate<Bool>?
+        let src: Candidate<Source>?
+        var isPrinted: Bool { print?.value != false }
+    }
     struct Page: Decodable {
         let id: String
         let n: Int
         let readerAlt, chapterTitle, summary, artMode: String?
         let render: Render?
         let panels: [Panel]?
-        let layers: [ComposedElement]?
+        let layers: [Overlay]?
         let motion: ComposedElement?
+
+        var isFramed: Bool { artMode == "panels" }
+        var overlays: [Overlay] { (layers ?? []).filter(\.isPrinted) }
+        /// Frames that each have a picture of their own show nothing of the page's drawing.
+        var showsDrawing: Bool {
+            !isFramed || panels?.isEmpty != false || panels?.contains { $0.frame?.picture == nil || $0.frame?.box?.place == nil } == true
+        }
+        /// The names of the pictures in its frames and over it.
+        var extraPictures: [String] {
+            (isFramed ? (panels ?? []).compactMap { $0.frame?.picture } : [])
+                + overlays.compactMap { $0.src?.value?.name }
+        }
 
         func narration(edition: Edition?, names: [String: String], rtl: Bool, source: String, language: String,
                        clips: [String: URL]) -> [PublishedNarrationLine] {
@@ -788,9 +921,9 @@ private struct Snapshot: Decodable, Sendable {
         }
 
         /// Where the page's panels are, in reading order.
-        func places(rtl: Bool) -> [NarrationPlace] {
+        func places(rtl: Bool) -> [(name: String, place: NarrationPlace)] {
             guard render?.withheld != "safety" else { return [] }
-            return orderedPanels(rtl: rtl).compactMap { $0.1?.place }
+            return orderedPanels(rtl: rtl).compactMap { panel, box in box?.place.map { (panel.id ?? "", $0) } }
         }
 
         /// The same words as `transcript`, line by line.
@@ -834,7 +967,7 @@ private struct Snapshot: Decodable, Sendable {
         private func orderedPanels(rtl: Bool) -> [(Panel, Box?)] {
             let panels = panels ?? []
             let boxes: [Box]
-            if artMode == "panels", panels.allSatisfy({ $0.frame?.box != nil }) {
+            if isFramed, panels.allSatisfy({ $0.frame?.box != nil }) {
                 boxes = panels.compactMap { $0.frame?.box }
             } else if let measured = render?.qc?.panelBoxes, measured.count == panels.count {
                 boxes = measured
@@ -865,9 +998,14 @@ private struct Snapshot: Decodable, Sendable {
     let cover: Cover?
     let brief: Brief?
     let cast: [Character]?
-    let pageDesign: PublishedStoryDesign?
+    let pageDesign: Design?
     let handmade: ComposedElement?
     let i18n: Translations?
     let castAudio: CastAudio?
     let pages: [Page]
+
+    /// The book's pages have a design of their own around their drawings.
+    var isDesigned: Bool {
+        pageDesign.map { $0.id != "classic" } ?? false && handmade == nil && format?.kind != "webtoon"
+    }
 }

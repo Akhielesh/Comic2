@@ -86,7 +86,7 @@ struct ReaderPages: View {
     /// Beside the page, and never more than half of a phone on its side.
     private var transcriptWidth: CGFloat { size.width > 0 ? min(340, size.width / 2) : 340 }
 
-    private var leaves: ReaderLeaves { ReaderLeaves(pageCount: pages.count, usesSpreads: usesSpreads) }
+    private var leaves: ReaderLeaves { ReaderLeaves(pageCount: pages.count, usesSpreads: usesSpreads, alone: book.pagesAlone) }
     private var visible: Range<Int> { leaves.pages(at: leaves.index(of: position)) }
 
     private var rendering: PageTurnRendering {
@@ -187,7 +187,7 @@ struct ReaderPages: View {
             if let tour, visible.contains(tour.stop.page) { return }
             showWholePage()
         }
-        .onChange(of: laidOut) { refitTour() }
+        .onChange(of: tourLeaf) { refitTour() }
         .onChange(of: preparation, initial: true) { _, wanted in prepare(wanted) }
         .task(id: ahead) {
             // Pages turned quickly go first: only the place where the reader stays is prepared further.
@@ -249,7 +249,7 @@ struct ReaderPages: View {
 
     private func surface(_ geometry: GeometryProxy) -> some View {
         let layout = layout(in: geometry)
-        let leaves = ReaderLeaves(pageCount: pages.count, usesSpreads: layout.regions.hasSpread)
+        let leaves = ReaderLeaves(pageCount: pages.count, usesSpreads: layout.regions.hasSpread, alone: book.pagesAlone)
         let index = leaves.index(of: position)
         let actions = ReaderPageActions(
             turn: { turn(forward: $0, by: .controls) },
@@ -282,7 +282,7 @@ struct ReaderPages: View {
             onMiddleTap: { tappedMiddle() },
             doubleTap: { doubleTap(at: $0) },
             onDoubleTap: { double in
-                if case .panel(let stop) = double { show(stop) } else { showWholePage() }
+                if case .panel(let stop) = double { show(PanelTour(stop: stop)) } else { showWholePage() }
             },
             onSideTap: { forward in
                 guard tour != nil else { return false }
@@ -387,11 +387,12 @@ struct ReaderPages: View {
     /// VoiceOver's Zoom to panel: the page's first panel, then each one after it, then the whole page again.
     private func zoomToPanel(of page: PublishedBookPage) {
         let next = panelAskedFor.flatMap { $0.page == page.id ? $0.index + 1 : nil } ?? 0
-        let place = page.panels.indices.contains(next) ? ReaderPanelPlace(page: page.id, index: next, place: page.panels[next]) : nil
+        let panels = images.panels(of: page)
+        let place = panels.indices.contains(next) ? ReaderPanelPlace(page: page.id, index: next, place: panels[next]) : nil
         tour = nil
         panelAskedFor = place
         UIAccessibility.post(notification: .announcement,
-                             argument: place == nil ? "Whole page" : "Panel \(next + 1) of \(page.panels.count)")
+                             argument: place == nil ? "Whole page" : "Panel \(next + 1) of \(panels.count)")
     }
 
     /// The voice has read the last line: on to the End card.
@@ -440,22 +441,29 @@ struct ReaderPages: View {
     private func doubleTap(at spot: ReaderSpot?) -> ReaderDoubleTap {
         if panelAskedFor != nil { return .wholePage }
         guard !isReadingAloud, let spot, let index = visible.first(where: { pages[$0].id == spot.page }),
-              let panel = PanelTour.panel(at: spot.point, of: pages[index].panels, art: spot.art) else {
+              case let panels = images.panels(of: pages[index]),
+              let panel = PanelTour.panel(at: spot.point, of: panels, art: spot.art) else {
             return .finger(onPanel: false)
         }
         guard let room = panelRoom(of: index, in: visible),
-              PanelGuide.comesCloser(pages[index].panels[panel], on: room) else { return .finger(onPanel: true) }
+              PanelGuide.comesCloser(panels[panel], on: room) else { return .finger(onPanel: true) }
         return .panel(PanelTour.Stop(page: index, panel: panel, isCloser: true))
     }
 
-    private func show(_ stop: PanelTour.Stop) {
-        let page = pages[stop.page]
-        tour = PanelTour(stop: stop)
-        panelAskedFor = stop.isCloser
-            ? ReaderPanelPlace(page: page.id, index: stop.panel, place: page.panels[stop.panel]) : nil
-        if stop.isCloser { tips.learned(.doubleTap) }
+    private func show(_ tour: PanelTour) {
+        self.tour = tour
+        panelAskedFor = panel(at: tour.stop)
+        if tour.stop.isCloser { tips.learned(.doubleTap) }
         // In a spread the place goes along to the page being read, so closing the spread stays on it.
-        move(ReaderPosition(page: stop.page), .panel)
+        move(ReaderPosition(page: tour.stop.page), .panel)
+    }
+
+    /// nil where the whole page shows.
+    private func panel(at stop: PanelTour.Stop) -> ReaderPanelPlace? {
+        let page = pages[stop.page]
+        let panels = images.panels(of: page)
+        guard stop.isCloser, panels.indices.contains(stop.panel) else { return nil }
+        return ReaderPanelPlace(page: page.id, index: stop.panel, place: panels[stop.panel])
     }
 
     private func showWholePage() {
@@ -473,20 +481,22 @@ struct ReaderPages: View {
         guard let tour else { return }
         let target = leaves.turning(forward: forward, from: position)
         let hasMore = target.map { !$0.isAtEnd } ?? false
-        switch tour.step(forward: forward, on: tourPages(at: leaves.index(of: position)), hasMore: hasMore) {
+        let leaf = tourPages(at: leaves.index(of: position))
+        switch tour.step(forward: forward, on: leaf, hasMore: hasMore) {
         case .show(let stop):
-            show(stop)
+            show(PanelTour(stop: stop, forward: forward, on: leaf))
             // Going on by hand puts the bars away, as a turn does.
             if source == .edgeTap, showsChrome, !barsStay { toggleChrome() }
         case .wholePage:
             endTour()
         case .turn:
             guard let target else { return }
-            guard hasMore, let stop = PanelTour.arriving(forward: forward, on: tourPages(at: leaves.index(of: target))) else {
+            let next = tourPages(at: leaves.index(of: target))
+            guard hasMore, let stop = PanelTour.arriving(forward: forward, on: next) else {
                 return go(to: target, by: source)
             }
             go(to: ReaderPosition(page: stop.page), by: source)
-            show(stop)
+            show(PanelTour(stop: stop, forward: forward, on: next))
         }
     }
 
@@ -503,28 +513,30 @@ struct ReaderPages: View {
         }
     }
 
-    /// Another shape of the screen brings other panels closer.
+    /// The pages a tour is on. They change with the shape of the screen, and once a page has been drawn.
+    private var tourLeaf: [PanelTour.Page]? { tour == nil ? nil : tourPages(at: leaves.index(of: position)) }
+
+    /// Other panels come closer than before, or in other places.
     private func refitTour() {
-        guard let tour, visible.contains(tour.stop.page) else { return }
-        let stop = tour.refitted(on: tourPages(at: leaves.index(of: position)))
-        if stop != tour.stop { show(stop) }
+        guard let tour, let tourLeaf, visible.contains(tour.stop.page) else { return }
+        let stop = tour.refitted(on: tourLeaf)
+        if stop != tour.stop || panel(at: stop) != panelAskedFor { show(PanelTour(stop: stop)) }
     }
 
     private func tourPages(at leaf: Int) -> [PanelTour.Page] {
         let visible = leaves.pages(at: leaf)
-        return visible.map { PanelTour.Page(index: $0, panels: pages[$0].panels, room: panelRoom(of: $0, in: visible)) }
+        return visible.map { PanelTour.Page(index: $0, panels: images.panels(of: pages[$0]), room: panelRoom(of: $0, in: visible)) }
     }
 
-    /// The page as `ReaderPageArt` lays it out, or nil where its panels cannot come closer: it has no art here, a strip
-    /// scrolls, and words set outside the art would leave the screen. `visible` are the pages on its leaf.
+    /// The page as `ReaderPageArt` lays it out, or nil where its panels cannot come closer: it has no art here, or it
+    /// is a strip that scrolls. `visible` are the pages on its leaf.
     private func panelRoom(of index: Int, in visible: Range<Int>) -> PanelGuide.Page? {
         let page = pages[index]
-        guard let laidOut, let picture = page.picture, page.storyPlate == nil,
-              !page.hasReaderControls(images: images) else { return nil }
+        guard let laidOut, let picture = page.picture, !page.hasReaderControls(images: images) else { return nil }
         let shown = images.page(picture)
         let size = (shown.picture ?? shown.standIn)?.size
         let aspect = size.map { Double($0.width / max(1, $0.height)) } ?? images.pageAspect ?? 2.0 / 3.0
-        guard aspect > 0, PageFit(hasWordsBelow: false, pageAspect: aspect) == .whole else { return nil }
+        guard aspect > 0, PageFit(pageAspect: aspect) == .whole else { return nil }
         let art = laidOut.regions.wholePage(aspect: aspect, at: index, in: visible, rightToLeft: book.isRightToLeft)
         return PanelGuide.Page(art: CGRect(origin: .zero, size: art), screen: laidOut.surface,
                                above: Double(laidOut.covered.top), below: Double(laidOut.covered.bottom),
@@ -592,7 +604,7 @@ struct ReaderPages: View {
     /// goes away. Only where that costs nothing.
     private var ahead: [URL] {
         guard connection == .unmetered, !isLowPower, !visible.isEmpty else { return [] }
-        return pages[visible.upperBound...].prefix(4).compactMap { $0.isWithheld ? nil : $0.imageURL }
+        return pages[visible.upperBound...].prefix(4).flatMap(\.files)
     }
 
     private func prepare(_ wanted: Preparation) {

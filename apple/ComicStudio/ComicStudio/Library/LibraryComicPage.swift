@@ -169,13 +169,15 @@ struct LibraryComicPage: View {
                 return
             }
         }
-        await fetchOpeningPicture(of: link)
+        await fetchOpeningPictures(of: link)
     }
 
-    /// The one picture the reader would open at, so it opens on the page itself.
-    private func fetchOpeningPicture(of link: PublishedComicLink) async {
-        guard LookInside.mayFetch(on: .now), let picture = HeldComics.shared.openingPicture(of: link) else { return }
-        _ = try? await PublicationContentSource.current.loadGlimpse(picture)
+    /// The pictures of the page the reader would open at, so it opens on the page itself.
+    private func fetchOpeningPictures(of link: PublishedComicLink) async {
+        guard LookInside.mayFetch(on: .now) else { return }
+        for picture in HeldComics.shared.openingPictures(of: link) {
+            _ = try? await PublicationContentSource.current.loadGlimpse(picture)
+        }
     }
 
     // MARK: The bar
@@ -445,7 +447,7 @@ struct LibraryComicPage: View {
         if let details, !isGone {
             let copy = OfflineLibrary.shared.shelf[comic.id]
             let pages = LookInside.shown(details.lookInside, on: connection) {
-                copy?.holds($0.picture) == true || HeldComics.shared.look(of: $0) != nil
+                copy?.holds($0) == true || HeldComics.shared.look(of: $0) != nil
             }
             if !pages.isEmpty {
                 LookInsideRow(pages: pages,

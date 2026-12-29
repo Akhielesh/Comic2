@@ -234,7 +234,7 @@ Tab rules:
 | Screen | Native, system or web | Section |
 | --- | --- | --- |
 | Library, Search, cover context menu | Native | § 4.4 |
-| Reader (cover card, pages, transcript, edition menu, End card, Read to me bar, reader settings) | Native; composed pages the native renderer cannot draw use the embedded first-party reader | § 5 |
+| Reader (cover card, pages, transcript, edition menu, End card, Read to me bar, reader settings) | Native; a page the app cannot draw offers the embedded first-party reader | § 5 |
 | Report and Block sheets | Native | § 4.4 |
 | Sign-in sheet, Finish your signup, two-step code, welcome-back deletion gate | Native (Apple's sheet and Google's browser sheet are system) | § 3 |
 | My comics list, and its detail column on wide screens | Native | § 4.2 |
@@ -898,7 +898,7 @@ or guesses one.
 | --- | --- | --- | --- | --- |
 | 1 | Library | Tap a cover | Native | Shelves are kept on a return and refreshed behind, only if the last read is older than 10 minutes (a check on return, not a timer) or on pull to refresh. A failed refresh never clears a shelf |
 | 2 | The comic's page | **Read** (or "Continue from page 12"; for a comic read to its end **Read again**, under "You've read this") | Native | The cover on its own colours, the title, page count, rating, "Reads right to left" when it does, Read to me, Keep offline, the first pages under **Look inside**, and **Read in Hindi** when the device's language matches another edition. A link that names no language opens the reader, which asks "Read in Hindi?" once; a comic with a kept place never asks |
-| 3 | Reader | Next page | Native, or the embedded first-party reader for composed pages (§ 5.8) | Place kept per book and edition |
+| 3 | Reader | Next page | Native; a page the app cannot draw offers its original layout (§ 5.8) | Place kept per book and edition |
 | 4 | Read to me | Play | Native | Keeps playing on the lock screen (§ 5.9) |
 | 5 | End card | Read again / the next story | Native | |
 | 6 | Report | **Send** | Native sheet calling the web's report route (W2) | Works signed out, as on the web. Offline, it is kept on the device and sent at the next return; the sheet says so |
@@ -1660,7 +1660,8 @@ a low-power device. No haptic on a normal turn.
 
 - iPhone portrait: one page. Landscape: one page fitted to the height, or a spread when both pages are readable.
 - iPad, Mac, iPhone Duo inner display: spreads when wide enough, with the web's spread rules (cover alone, right to left
-  respected, an unpaired last page). Back to one page keeps the exact page.
+  respected, an unpaired last page). A book with a page design pairs as its page numbers do: page 1 stands alone after
+  the cover, or the cast's page (§ 5.8) in its stead. Back to one page keeps the exact page.
 - Vertical (webtoon) comics scroll and keep their own position.
 - iPhone Duo partly folded: lettering and controls stay out of the folding region; book pose shows facing pages;
   tabletop pose shows the art above and the transcript or Read to me bar below.
@@ -1673,7 +1674,8 @@ a low-power device. No haptic on a normal turn.
   panel by panel in reading order, each line under the name of whoever says it and marked with its language, Dynamic
   Type. The line being read is marked, and any line offers Copy and Read from here. While Read to me is on, playing or
   paused, a tap on a line reads from there; while it is off a tap does nothing, so no voice starts by accident. At
-  accessibility text sizes the transcript opens under the page by default, since lettering inside art cannot grow.
+  accessibility text sizes the transcript opens under the page by default, since lettering inside art cannot grow. The
+  cast's page (§ 5.8) has the names there, each with its role.
 
 ### 5.7 The End card
 
@@ -1691,21 +1693,32 @@ to it.
 
 Balloons over the art, and a cover's title over its picture, are drawn by the app: it runs the web's own lettering code
 on the device, so both look the same, and paints the page with its words in one picture. A page never shows without its
-words, and its letters stay sharp when somebody comes closer. A page with more than 24 lines or 3,000 letters would take
-the phone too long, so it opens in its original layout.
+words, and its letters stay sharp when somebody comes closer.
 
-Release 4's composed designs can need the web's layout engine. When the native renderer cannot draw a page faithfully,
-the reader opens the embedded first-party reader for that book inside the app, and fold to turn drives it through
-`window.dsReader.next()` (Decided in the contract, § 3.2). The chrome around it stays native (Close, Edition, ⋯), and
-VoiceOver still reads the transcript.
+Panels in frames, overlays and the pages of a book with a page design are drawn whole the same way: the app asks for the
+pictures the page names, paints them with their frames, words, paper and page numbers as one picture, and shows it once
+all of them are here. Turning, zoom, facing pages, panel by panel, Read to me and Keep offline work as on any page. The
+words under a story page's drawing are part of that picture too; the transcript has them at the person's own text size.
+When one picture does not come, the page says so and Try again asks for what is missing.
+
+A book whose author introduces the cast has the page **Meet the cast** after its cover, with up to six figures and their
+names and roles. It has no number: it says its name where another page says "Page 3 of 12", stands alone among facing
+pages as the cover does, and is never in Look inside. A link, a kept place and a report know it as the cover.
+
+The app cannot draw a page in motion, with a sticker from the web's library or an effect newer than the app, or with
+more than 24 lines or 3,000 letters over its art. Such a page shows its drawing with **Read original layout**, which
+opens the first-party reader at that page inside the app; without a connection it says **Show transcript** instead. It
+never opens by itself, and the other pages stay the app's. The chrome stays native (Close, Edition, ⋯), and VoiceOver
+still reads the transcript.
 
 ### 5.9 Read to me and the cast's recordings
 
 **What plays** (Decided):
 
-- **Read to me** on any comic, with the web's narration order: the cover's title and tagline, then each page's panels
-  in Guided View order, each panel's lines in order; a steady voice per character seeded from its id; whispers softer
-  and slower, shouts quicker; sound effects skippable. Only the device's own voices; nothing is sent anywhere.
+- **Read to me** on any comic, with the web's narration order: the cover's title and tagline, "Meet the cast" and the
+  names where the book has that page, then each page's panels in Guided View order, each panel's lines in order; a
+  steady voice per character seeded from its id; whispers softer and slower, shouts quicker; sound effects skippable.
+  Only the device's own voices; nothing is sent anywhere.
 - **The narrator's voice** is the best one installed for the language (Automatic), or the one the person picks in
   Reader settings: one choice per language, kept on this device, from the next line on. It reads captions and titles.
   Characters keep their own voices; only the one who had the chosen voice takes the narrator's old one.

@@ -2,7 +2,8 @@
 """Fails when the app's lettering engine or typefaces are older than the web files they were made from.
 
 Needs nothing but Python: it compares the files with the SHA-256 sums that build-lettering.mjs and build-letter-faces.mjs
-wrote down in lettering/*-manifest.json. `--self-test` checks the check.
+wrote down in lettering/*-manifest.json. Of a file that only a passage was taken from, the passage counts. `--self-test`
+checks the check.
 """
 
 import hashlib
@@ -30,12 +31,18 @@ def changed(repo, sums):
     return found
 
 
+def without_passage(repo, passages):
+    """The files that no longer have the passage that was taken from them."""
+    return [path for path, passage in passages.items()
+            if not (repo / path).is_file() or passage not in (repo / path).read_text(encoding="utf-8")]
+
+
 def check(repo, app):
     problems = []
     folder = app / "lettering"
     engine = json.loads((folder / "engine-manifest.json").read_text(encoding="utf-8"))
     faces = json.loads((folder / "faces-manifest.json").read_text(encoding="utf-8"))
-    for path in changed(repo, engine["inputs"]):
+    for path in changed(repo, engine["inputs"]) + without_passage(repo, engine["passages"]):
         problems.append(f"{path} changed after the lettering engine was made. Run {ENGINE}.")
     for path in changed(repo, engine["engine"]):
         problems.append(f"{path} is not what the build wrote. It is never edited by hand: run {ENGINE}.")
@@ -59,6 +66,8 @@ def self_test():
         web = repo / "dreamstreamcomicstudio"
         web.mkdir()
         files = {"dreamstreamcomicstudio/shapes.ts": "shapes", "apple/ComicStudio/engine.txt": "engine"}
+        listing = web / "list.ts"
+        listing.write_text("a list\n// shapes\nround\n// more")
         for path, text in files.items():
             (repo / path).write_text(text)
         sums = {path: hashlib.sha256(text.encode()).hexdigest() for path, text in files.items()}
@@ -66,7 +75,8 @@ def self_test():
         lock = web / "package-lock.json"
         lock.write_text(json.dumps({"packages": {"node_modules/@fontsource/a": {"version": "1"}}}))
         (app / "lettering/engine-manifest.json").write_text(
-            json.dumps({"inputs": {source: sums[source]}, "engine": {engine: sums[engine]}}))
+            json.dumps({"inputs": {source: sums[source]}, "engine": {engine: sums[engine]},
+                        "passages": {"dreamstreamcomicstudio/list.ts": "// shapes\nround"}}))
         (app / "lettering/faces-manifest.json").write_text(
             json.dumps({"inputs": {}, "made": {}, "packages": {"@fontsource/a": "1"}}))
         results = [("nothing changed", check(repo, app) == [])]
@@ -75,6 +85,11 @@ def self_test():
         (repo / source).unlink()
         results.append(("a source that is gone", "(gone)" in "".join(check(repo, app))))
         (repo / source).write_text("shapes")
+        listing.write_text("a longer list\n// shapes\nround\n// more")
+        results.append(("a change outside the passage", check(repo, app) == []))
+        listing.write_text("a list\n// shapes\nsquare\n// more")
+        results.append(("a changed passage", len(check(repo, app)) == 1))
+        listing.write_text("// shapes\nround")
         (repo / engine).write_text("by hand")
         results.append(("an engine edited by hand", "never edited by hand" in "".join(check(repo, app))))
         (repo / engine).write_text("engine")
