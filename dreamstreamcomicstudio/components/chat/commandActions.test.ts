@@ -25,6 +25,15 @@ describe('commandActions', () => {
     expect(commandActions(ctx({ exportChat: vi.fn(), talk: vi.fn() })).map((a) => a.label)).toEqual(expect.arrayContaining(['Save this chat as a file', 'Talk by voice']));
   });
 
+  it('opens the gallery under its own name, before anything is typed', () => {
+    const c = ctx();
+    const gallery = commandActions(c).find((a) => a.label === 'Gallery')!;
+    expect(gallery.upFront).toBe(true);
+    gallery.run(c);
+    expect(c.openView).toHaveBeenCalledWith('gallery');
+    expect(commandActions(c).find((a) => a.label === 'Library')!.keywords).not.toContain('gallery');
+  });
+
   it('ranks a name that starts with the words above one that only mentions them', () => {
     expect(matchRank('dash', 'Dashboards')).toBeGreaterThan(matchRank('dash', 'My dashboard'));
     expect(matchRank('dash', 'My dashboard')).toBeGreaterThan(matchRank('dash', 'Morning money', 'board dashboard'));
