@@ -328,7 +328,7 @@ describe('CastTab', () => {
     const arjun = screen.getByRole('article', { name: 'Arjun' });
     expect(arjun).toHaveTextContent(`≈ ${formatUsd(sheetUsd)}`);
     // Each tap binds the price its button shows: a fresh price past it opens Approve instead of spending.
-    fireEvent.click(within(arjun).getByRole('button', { name: 'Draw Arjun’s sheet' }));
+    fireEvent.click(within(arjun).getByRole('button', { name: 'Draw sheet for Arjun' }));
     expect(studio.act).toHaveBeenCalledWith({ type: 'render_sheets', characterIds: ['ch_arjun'], force: true, quotedUsd: sheetUsd });
     // A drawn character's card has nothing to buy on it.
     expect(within(screen.getByRole('article', { name: 'Maya' })).queryByRole('button', { name: /Draw/ })).toBeNull();
