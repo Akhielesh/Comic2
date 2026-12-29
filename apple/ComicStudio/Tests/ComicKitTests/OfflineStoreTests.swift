@@ -174,6 +174,20 @@ final class OfflineStoreTests: XCTestCase {
         XCTAssertFalse(elsewhere)
     }
 
+    /// The app draws balloons now that a copy from before says need a connection. Nothing else about it has changed.
+    func testACopyLearnsThatItsLetteringNeedsNoConnectionAnyMore() async throws {
+        let store = await store()
+        await store.offer(OfflineFixture.snapshot(lettersOnline: true), for: .reader)
+        await store.keep(OfflineFixture.picture(50), at: page(0), for: .reader)
+        let before = await store.shelf(for: .reader)?[OfflineFixture.slugs[0]]
+        XCTAssertEqual(before?.lettersOnline, true)
+        let showsOtherFiles = await store.check(OfflineFixture.snapshot(), for: .reader)
+        XCTAssertFalse(showsOtherFiles)
+        let after = await store.shelf(for: .reader)?[OfflineFixture.slugs[0]]
+        XCTAssertEqual(after?.lettersOnline, false)
+        XCTAssertEqual(after?.files, before?.files)
+    }
+
     func testReadingAgainIsWrittenDownOnceAMinute() async {
         let store = await store()
         await store.offer(OfflineFixture.snapshot(), for: .reader)
