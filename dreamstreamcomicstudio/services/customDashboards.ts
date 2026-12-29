@@ -17,7 +17,8 @@ import {
   type BoardSection,
   type BoardTile
 } from '../shared/board/types';
-import { tileIdentityOf } from '../shared/board/ops';
+import { applyOps, describeOps, invertOps, tileIdentityOf } from '../shared/board/ops';
+import { rememberChange } from './board/history';
 import { BOARD_OWNER_CHANGED, boardOwner, canSee, ownerTag, rowOwner } from './board/owner';
 import { forgetSignals } from './board/signals';
 import { registerSpaceStore, type SpaceDoc, type SpaceStore } from './board/spaceStore';
@@ -40,7 +41,10 @@ export interface DashboardTemplate {
   tiles: Array<Omit<DashboardTile, 'id'>>;
 }
 
-const STORAGE = 'ds.dashboards.v1';
+const STORAGE = 'ds.dashboards.v2';
+// Where boards were kept before they had sections, sizes and owners. A tab still open from then saves all of them there
+// in the shape it knows, so nothing here ever writes to it. A board is taken over from it once, by its id.
+const BEFORE = 'ds.dashboards.v1';
 export const DASHBOARDS_CHANGED = 'dreamstream:dashboards-changed';
 
 const str = (v: unknown, max = 200): string | undefined => (typeof v === 'string' && v ? v.slice(0, max) : undefined);
@@ -119,17 +123,28 @@ export const sanitizeDashboard = (d: unknown): CustomDashboard | null => {
   };
 };
 
+interface Saved {
+  boards: CustomDashboard[];
+  /** The boards of the earlier copy that were taken over, so one removed since does not come back from there. */
+  taken: string[];
+}
+
+const boardsIn = (list: unknown): CustomDashboard[] => (Array.isArray(list) ? list.map(sanitizeDashboard).filter((d): d is CustomDashboard => d !== null) : []);
+const parsed = (key: string): unknown => {
+  try {
+    return JSON.parse(window.localStorage.getItem(key) || 'null');
+  } catch {
+    return null;
+  }
+};
+
 /** Every board stored here, whoever it belongs to. */
 const readAll = (): CustomDashboard[] => {
   if (typeof window === 'undefined') return [];
-  try {
-    const raw = window.localStorage.getItem(STORAGE);
-    const parsed: unknown = raw ? JSON.parse(raw) : [];
-    if (!Array.isArray(parsed)) return [];
-    return parsed.map(sanitizeDashboard).filter((d): d is CustomDashboard => d !== null);
-  } catch {
-    return [];
-  }
+  const saved = parsed(STORAGE) as Partial<Saved> | null;
+  const boards = boardsIn(saved?.boards);
+  const known = new Set([...boards.map((d) => d.id), ...(Array.isArray(saved?.taken) ? saved.taken : [])]);
+  return [...boards, ...boardsIn(parsed(BEFORE)).filter((d) => !known.has(d.id))];
 };
 
 const read = (): CustomDashboard[] => readAll().filter((d) => canSee(d.ownerUserId));
