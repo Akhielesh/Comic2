@@ -1,15 +1,16 @@
-// The making sweep over a page's cells while it is drawn into them (LAY-2; docs/features/page-compositions.md § Drawn
-// to the layout): only while the page is queued or drawing, only with COMIC_COMPOSED_PAGES on and only for a page drawn
-// into its cells; one cell per panel at its frame, shaped cells clipped to their shape; decoration only (aria-hidden,
-// no pointer events, no z-index of its own so the card's status overlay stays on top). Synthetic docs.
+// A page's own panels over its card while it is queued or drawing: its cells where it is drawn into them (LAY-2;
+// docs/features/page-compositions.md § Drawn to the layout; shaped cells clipped to their shape), else its planned
+// panels; the making sweep only once the server says it is drawing; decoration only (aria-hidden, no pointer events, no
+// z-index of its own so the card's status overlay stays on top). Synthetic docs.
 
 import React from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { cleanup, render, screen } from '@testing-library/react';
+import { MAKING_SWEEP } from '../../chat/studioDesign';
 import { createEmptyDoc, emptyRender, type ComicDoc, type Page } from '../../../shared/comic/doc';
 import { applyOp } from '../../../shared/comic/ops';
 import { cellsOf } from '../../../shared/comic/composition/cells';
-import { CellsSweep, sweepsCells } from './CellsSweep';
+import { CellsSweep, showsLayout } from './CellsSweep';
 
 const ON = { composedPages: true };
 const OFF = { composedPages: false };
@@ -78,16 +79,37 @@ describe('CellsSweep', () => {
     expect(cells.some((c) => c.shape?.kind === 'ellipse')).toBe(true);
   });
 
-  it('shows nothing once the page is drawn, without the flag, or for a page not drawn into cells', () => {
-    expect(sweepsCells(composed('slant-pair', 'ready'), composed('slant-pair', 'ready').pages[0], ON)).toBe(false);
-    expect(sweepsCells(composed('slant-pair', 'failed'), composed('slant-pair', 'failed').pages[0], ON)).toBe(false);
-    const drawing = composed('slant-pair');
-    expect(sweepsCells(drawing, drawing.pages[0], OFF)).toBe(false);
-    expect(sweepsCells(drawing, drawing.pages[0], null)).toBe(false);
-    // Lettering in the art: not a cells book, so no sweep.
+  it('a page not drawn into cells shows its planned panels, with the flag off too', () => {
+    const drawing = composed('slant-pair', 'rendering');
+    // Lettering in the art: not a cells book, and still the page's own panels.
     const inArt = { ...drawing, format: { ...drawing.format, lettering: 'in_art' as const } };
-    expect(sweepsCells(inArt, inArt.pages[0], ON)).toBe(false);
-    const { container } = render(<CellsSweep doc={drawing} page={drawing.pages[0]} caps={OFF} />);
+    for (const [doc, caps] of [[drawing, OFF], [drawing, null], [inArt, ON]] as const) {
+      const { unmount } = render(<CellsSweep doc={doc} page={doc.pages[0]} caps={caps} />);
+      const boxes = Array.from(screen.getByTestId('cells-sweep').querySelectorAll('[data-cell]')).map((el) => el.getAttribute('data-cell'));
+      expect(boxes).toEqual(doc.pages[0].panels.map((p) => p.id));
+      unmount();
+    }
+  });
+
+  it('sweeps only once the server says the page is drawing: a queued page holds still', () => {
+    const sweeping = (status: 'queued' | 'rendering') => {
+      const doc = composed('slant-pair', status);
+      const { unmount } = render(<CellsSweep doc={doc} page={doc.pages[0]} caps={ON} />);
+      const cells = Array.from(screen.getByTestId('cells-sweep').querySelectorAll('[data-cell]'));
+      const moving = cells.filter((el) => MAKING_SWEEP.split(' ').every((c) => el.className.includes(c)));
+      unmount();
+      return [moving.length, cells.length];
+    };
+    const [still, all] = sweeping('queued');
+    expect(still).toBe(0);
+    expect(sweeping('rendering')).toEqual([all, all]);
+  });
+
+  it('shows nothing once the page is drawn, or failed, or has no panels', () => {
+    for (const status of ['ready', 'failed'] as const) expect(showsLayout(composed('slant-pair', status).pages[0])).toBe(false);
+    const doc = composed('slant-pair');
+    expect(showsLayout({ ...doc.pages[0], panels: [] })).toBe(false);
+    const { container } = render(<CellsSweep doc={composed('slant-pair', 'ready')} page={composed('slant-pair', 'ready').pages[0]} caps={ON} />);
     expect(container.innerHTML).toBe('');
   });
 });

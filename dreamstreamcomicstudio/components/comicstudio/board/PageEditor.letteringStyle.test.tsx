@@ -25,21 +25,20 @@ afterEach(() => {
 
 const open = (doc: ComicDoc = makeSampleDoc()) => {
   const studio = makeStudio(doc, { focusedPageId: 'pg_1' });
-  render(<PageEditor studio={studio} doc={doc} pageId="pg_1" />);
+  render(<PageEditor studio={studio} doc={doc} pageId="pg_1" initialArea="words" />);
   return studio;
 };
 const letteringSection = () => document.querySelector<HTMLElement>('section[aria-labelledby="pe-lettering"]')!;
 const aiSection = () => document.querySelector<HTMLElement>('section[aria-labelledby="pe-ai"]')!;
-const before = (a: Element, b: Element) => !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
 
 describe('page editor › Lettering style', () => {
-  it('in Lettering mode the Lettering section leads the side panel; in Point & say it goes back to its place', () => {
+  it('the Lettering section is in Words; Pictures has Edit with AI in its place', () => {
     open();
     expect(letteringSection()).toBeTruthy();
+    expect(aiSection()).toBeFalsy();
+    fireEvent.click(within(screen.getByRole('radiogroup', { name: 'Editing mode' })).getByRole('radio', { name: 'Pictures' }));
     expect(aiSection()).toBeTruthy();
-    expect(before(letteringSection(), aiSection())).toBe(true);
-    fireEvent.click(within(screen.getByRole('radiogroup', { name: 'Editing mode' })).getByRole('radio', { name: /Point & say/ }));
-    expect(before(aiSection(), letteringSection())).toBe(true);
+    expect(letteringSection()).toBeFalsy();
   });
 
   it('prints no price word and no how-it-works sentence', () => {

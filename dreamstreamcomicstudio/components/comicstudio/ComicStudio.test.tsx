@@ -124,7 +124,7 @@ describe('ComicStudio shell', () => {
   it('the side panel is open by default on a wide desktop; collapsing to the rail keeps the draft and the choice, and Open chat is there', () => {
     const studio = makeFakeStudio();
     const links = panelLinks();
-    render(<FormFactorProvider value={DESK}><ComicStudioShell studio={studio} onBack={vi.fn()} panel={links} /></FormFactorProvider>);
+    render(<FormFactorProvider value={formFactorFor({ w: 1920, h: 1080 })}><ComicStudioShell studio={studio} onBack={vi.fn()} panel={links} /></FormFactorProvider>);
     const composer = screen.getByRole('textbox', { name: 'Message the Comic Director' });
     fireEvent.change(composer, { target: { value: 'Keep this draft' } });
     const nav = screen.getByRole('navigation', { name: 'Project navigation' });
@@ -144,8 +144,11 @@ describe('ComicStudio shell', () => {
     expect(window.localStorage.getItem('dreamstream.comic-panel')).toBe('open');
   });
 
-  it('below a wide desktop the panel starts as the slim rail, with the board tabs and Ask the Director', () => {
-    render(<FormFactorProvider value={LAPTOP}><ComicStudioShell studio={makeFakeStudio()} onBack={vi.fn()} panel={panelLinks()} /></FormFactorProvider>);
+  it.each([
+    ['a laptop', LAPTOP],
+    ['a 1440 px desktop', formFactorFor({ w: 1440, h: 900 })]
+  ])('on %s the panel starts as the slim rail (the pages get the room), with the board tabs and Ask the Director', (_name, ff) => {
+    render(<FormFactorProvider value={ff}><ComicStudioShell studio={makeFakeStudio()} onBack={vi.fn()} panel={panelLinks()} /></FormFactorProvider>);
     const rail = screen.getByRole('navigation', { name: 'Project navigation' });
     expect(rail).toHaveAttribute('data-comic-panel', 'rail');
     expect(within(rail).getByRole('tab', { name: 'Pages' })).toHaveAttribute('title', 'Pages');
@@ -213,6 +216,7 @@ describe('ComicStudio shell', () => {
     });
 
     it('touch from 1280 px docks the open panel as a desktop does', () => {
+      window.localStorage.setItem('dreamstream.comic-panel', 'open');
       at(formFactorFor({ w: 1366, h: 1024, coarse: true }));
       expect(screen.getByRole('navigation', { name: 'Project navigation' })).toHaveAttribute('data-comic-panel', 'open');
       expect(screen.getByRole('button', { name: 'Collapse project navigation' })).toBeInTheDocument();

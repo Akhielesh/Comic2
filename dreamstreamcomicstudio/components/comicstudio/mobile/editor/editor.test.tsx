@@ -7,8 +7,9 @@ import { EditorToolsSheet, type EditorToolsSheetProps } from './EditorToolsSheet
 const toolbar = (props: Partial<EditorToolbarProps> = {}) => {
   const p: EditorToolbarProps = {
     orientation: 'horizontal',
-    mode: 'move',
-    onModeChange: vi.fn(),
+    area: 'pictures',
+    onArea: vi.fn(),
+    pins: { on: false, onToggle: vi.fn() },
     canUndo: true,
     canRedo: false,
     undoLabel: 'move a balloon',
@@ -24,13 +25,16 @@ const toolbar = (props: Partial<EditorToolbarProps> = {}) => {
 };
 
 describe('EditorToolbar (mobile.md §5.6 bottom toolbar)', () => {
-  it('Move | Point & say is one radio group; Undo / Redo / Lettering / Tools are 44 px labelled buttons', () => {
+  it('Layout | Pictures | Words | Effects is one radio group; Point & say / Undo / Redo / Lettering / Tools are 44 px labelled buttons', () => {
     const p = toolbar();
     const bar = screen.getByRole('toolbar', { name: 'Page editor' });
-    const modes = within(bar).getByRole('radiogroup', { name: 'Editing mode' });
-    expect(within(modes).getByRole('radio', { name: 'Move' })).toHaveAttribute('aria-checked', 'true');
-    fireEvent.click(within(modes).getByRole('radio', { name: 'Point & say' }));
-    expect(p.onModeChange).toHaveBeenCalledWith('markup');
+    const modes = screen.getByRole('radiogroup', { name: 'Editing mode' });
+    expect(within(modes).getByRole('radio', { name: 'Pictures' })).toHaveAttribute('aria-checked', 'true');
+    fireEvent.click(within(modes).getByRole('radio', { name: 'Words' }));
+    expect(p.onArea).toHaveBeenCalledWith('words');
+    for (const b of within(modes).getAllByRole('radio')) expect(b.className).toMatch(/\bh-11\b/);
+    fireEvent.click(within(bar).getByRole('button', { name: 'Point & say' }));
+    expect(p.pins!.onToggle).toHaveBeenCalled();
     fireEvent.click(within(bar).getByRole('button', { name: 'Undo move a balloon' }));
     expect(p.onUndo).toHaveBeenCalled();
     expect(within(bar).getByRole('button', { name: 'Redo' })).toBeDisabled();
@@ -50,8 +54,8 @@ describe('EditorToolbar (mobile.md §5.6 bottom toolbar)', () => {
   });
 
   it('Point & say is disabled without a drawing; in-art comics have no Lettering button', () => {
-    toolbar({ markupDisabled: true, lettering: null });
-    expect(screen.getByRole('radio', { name: 'Point & say' })).toBeDisabled();
+    toolbar({ pins: { on: false, disabled: true, onToggle: vi.fn() }, lettering: null });
+    expect(screen.getByRole('button', { name: 'Point & say' })).toBeDisabled();
     expect(screen.queryByRole('button', { name: 'Lettering' })).toBeNull();
   });
 
@@ -143,16 +147,16 @@ describe('EditorToolsSheet (mobile.md §4.3 page editor tools)', () => {
     const { p } = sheet({ detent: 'peek' });
     const header = document.querySelector<HTMLElement>('[data-sheet-header]')!;
     fireEvent.pointerDown(header, { clientY: 400, pointerId: 1, button: 0, pointerType: 'touch' });
-    fireEvent.pointerMove(header, { clientY: 600, pointerId: 1 });
+    fireEvent.pointerMove(header, { clientY: 488, pointerId: 1 });
     expect(screen.getByRole('region', { name: 'Page tools sheet' }).style.height).toBe('8px');
-    fireEvent.pointerUp(header, { clientY: 600, pointerId: 1 });
+    fireEvent.pointerUp(header, { clientY: 488, pointerId: 1 });
     expect(p.onOpenChange).toHaveBeenCalledWith(false);
 
-    // A slow drag up (110 px over a second) settles on the nearest detent: half.
+    // A slow drag up (160 px over a second) settles on the nearest detent: half.
     const now = vi.spyOn(performance, 'now').mockReturnValueOnce(0).mockReturnValueOnce(1000);
     fireEvent.pointerDown(header, { clientY: 400, pointerId: 2, button: 0, pointerType: 'touch' });
-    fireEvent.pointerMove(header, { clientY: 290, pointerId: 2 });
-    fireEvent.pointerUp(header, { clientY: 290, pointerId: 2 });
+    fireEvent.pointerMove(header, { clientY: 240, pointerId: 2 });
+    fireEvent.pointerUp(header, { clientY: 240, pointerId: 2 });
     expect(p.onDetentChange).toHaveBeenLastCalledWith('half');
     now.mockRestore();
   });

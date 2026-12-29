@@ -54,7 +54,7 @@ const open = (o: { ff?: ReturnType<typeof formFactorFor>; mode?: 'easy' | 'pro';
   const studio = makeStudio(doc, { focusedPageId: pageId, caps: o.caps ?? FLAG_ON, mode: o.mode ?? 'easy', ...(o.studio || {}) });
   const utils = render(
     <FormFactorProvider value={o.ff ?? DESKTOP}>
-      <PageEditor studio={studio} doc={doc} pageId={pageId} />
+      <PageEditor studio={studio} doc={doc} pageId={pageId} initialArea="words" />
     </FormFactorProvider>
   );
   return { ...utils, studio, doc };
@@ -85,6 +85,7 @@ describe('the Easy | Pro switch (flag on)', () => {
     fireEvent.keyDown(document.body, { key: 'P', shiftKey: true });
     expect(studio.setMode).toHaveBeenLastCalledWith('pro');
     (studio.setMode as ReturnType<typeof vi.fn>).mockClear();
+    fireEvent.click(screen.getByRole('radio', { name: 'Pictures' }));
     const textarea = document.getElementById('pe-instruction')!;
     fireEvent.keyDown(textarea, { key: 'P', shiftKey: true });
     expect(studio.setMode).not.toHaveBeenCalled();
@@ -128,7 +129,7 @@ describe('D7: phones open in Easy first, then follow this device’s own choice 
     const studio = React.useMemo(() => makeStudio(doc, { focusedPageId: 'pg_1', caps }), [doc, caps]);
     return (
       <FormFactorProvider value={PHONE}>
-        <PageEditor studio={{ ...studio, mode: m.mode, setMode: m.setMode }} doc={doc} pageId="pg_1" />
+        <PageEditor studio={{ ...studio, mode: m.mode, setMode: m.setMode }} doc={doc} pageId="pg_1" initialArea="words" />
       </FormFactorProvider>
     );
   };
@@ -234,7 +235,7 @@ describe('the docked Pro workspace (1280 × 800)', () => {
     render(
       <FormFactorProvider value={DESKTOP}>
         <ProPartsContext.Provider value={notReady}>
-          <PageEditor studio={studio} doc={doc} pageId="pg_1" />
+          <PageEditor studio={studio} doc={doc} pageId="pg_1" initialArea="words" />
         </ProPartsContext.Provider>
       </FormFactorProvider>
     );
@@ -357,13 +358,16 @@ describe('"Edit lettering" on the Pages card (flag on)', () => {
     const doc = makeSampleDoc();
     const studio = makeStudio(doc, { caps: FLAG_ON });
     render(<PagesTab studio={studio} doc={doc} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Edit lettering on page 1' }));
+    // A row of the page card's menu.
+    fireEvent.click(screen.getByRole('button', { name: 'Page 1 actions' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: /^Edit lettering/ }));
     expect(studio.setSelection).toHaveBeenCalledWith({ pageId: 'pg_1', lineIds: ['pg_1_l1'], surface: 'page_editor' });
     expect(studio.openPage).toHaveBeenCalledWith('pg_1');
     expect(studio.patch).not.toHaveBeenCalled();
     cleanup();
     render(<PagesTab studio={makeStudio(doc, { caps: { ...DEFAULT_CAPS, proEditorV2: false } })} doc={doc} />);
-    expect(screen.queryByTestId('edit-lettering')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Page 1 actions' }));
+    expect(screen.queryByRole('menuitem', { name: /^Edit lettering/ })).toBeNull();
   });
 });
 
@@ -412,7 +416,7 @@ describe('the arrow fix with the real selection state (selectLayers; the balloon
       };
       return (
         <FormFactorProvider value={DESKTOP}>
-          <ProPartsContext.Provider value={readParts}>{studio.doc && studio.focusedPageId && <PageEditor studio={wrapped} doc={studio.doc} pageId={studio.focusedPageId} />}</ProPartsContext.Provider>
+          <ProPartsContext.Provider value={readParts}>{studio.doc && studio.focusedPageId && <PageEditor studio={wrapped} doc={studio.doc} pageId={studio.focusedPageId} initialArea="words" />}</ProPartsContext.Provider>
         </FormFactorProvider>
       );
     };
@@ -441,7 +445,7 @@ describe('the arrow fix with the real selection state (selectLayers; the balloon
       ctl.current = studio;
       return (
         <FormFactorProvider value={DESKTOP}>
-          <ProPartsContext.Provider value={readParts}>{studio.doc && studio.focusedPageId && <PageEditor studio={studio} doc={studio.doc} pageId={studio.focusedPageId} />}</ProPartsContext.Provider>
+          <ProPartsContext.Provider value={readParts}>{studio.doc && studio.focusedPageId && <PageEditor studio={studio} doc={studio.doc} pageId={studio.focusedPageId} initialArea="words" />}</ProPartsContext.Provider>
         </FormFactorProvider>
       );
     };

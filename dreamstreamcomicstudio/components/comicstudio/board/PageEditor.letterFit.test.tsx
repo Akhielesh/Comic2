@@ -45,7 +45,7 @@ const docP2 = (): ComicDoc => {
 };
 const open = (doc: ComicDoc = docP2()): StudioController => {
   const studio = makeStudio(doc, { focusedPageId: 'pg_2' });
-  render(<PageEditor studio={studio} doc={doc} pageId="pg_2" />);
+  render(<PageEditor studio={studio} doc={doc} pageId="pg_2" initialArea="words" />);
   return studio;
 };
 const acts = (studio: StudioController) => (studio.act as ReturnType<typeof vi.fn>).mock.calls.map((c) => c[0]);
@@ -70,13 +70,13 @@ describe('Fix balloon placement (FX3): the paid re-check, quoted in the user\'s 
 
   it('admins see the price; the chip never shows on a page whose check measured faces', () => {
     allowance.status = { ...GOVERNED, governed: false };
-    const { unmount } = render(<PageEditor studio={makeStudio(docP2(), { focusedPageId: 'pg_2' })} doc={docP2()} pageId="pg_2" />);
+    const { unmount } = render(<PageEditor studio={makeStudio(docP2(), { focusedPageId: 'pg_2' })} doc={docP2()} pageId="pg_2" initialArea="words" />);
     fireEvent.click(screen.getByTestId('placement-fix-chip'));
     expect(within(screen.getByRole('menu')).getByRole('menuitem', { name: /^Fix balloon placement · <?\$0\.0\d+$/ })).toBeTruthy();
     unmount();
     const faces = docP2();
     faces.pages[0].render.qc!.keepOut = [{ panel: 6, kind: 'face', box: { x: 0.7, y: 0.75, w: 0.08, h: 0.06 } }];
-    const { unmount: unmount2 } = render(<PageEditor studio={makeStudio(faces, { focusedPageId: 'pg_2' })} doc={faces} pageId="pg_2" />);
+    const { unmount: unmount2 } = render(<PageEditor studio={makeStudio(faces, { focusedPageId: 'pg_2' })} doc={faces} pageId="pg_2" initialArea="words" />);
     expect(screen.queryByTestId('placement-fix-chip')).toBeNull();
     unmount2();
     // A page the face-aware check read and found no face on (scenery, a back view) is measured too: no repeat spend.

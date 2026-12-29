@@ -76,9 +76,9 @@ describe('StageStrip', () => {
     const status = strip().querySelector('[data-stage-status]') as HTMLElement;
     expect(within(status).getByTitle('Drawing · 6 of 12 pages drawn')).toHaveTextContent('Drawing · 6 of 12 pages drawn');
     const next = within(status).getByRole('button', { name: 'Next: draw the rest' });
-    // Read in order (the hidden hint aside), the line is "Drawing · 6 of 12 pages drawn · Next: draw the rest".
+    // Read in order (the hidden hint aside): where it stands, then the next step.
     const shown = [...status.children].filter((el) => !(el as HTMLElement).hidden).map((el) => el.textContent?.trim());
-    expect(shown.join(' ')).toBe('Drawing · 6 of 12 pages drawn · Next: draw the rest');
+    expect(shown.join(' ')).toBe('Drawing · 6 of 12 pages drawn Next: draw the rest');
     expect(next).toHaveAccessibleDescription('Opens the Pages tab');
   });
 

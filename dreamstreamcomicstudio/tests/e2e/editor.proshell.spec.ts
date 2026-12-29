@@ -59,17 +59,17 @@ test.describe('Pro shell @proshell', () => {
     });
   }
 
-  test('"Mark up" and "Lettering" are not truncated at 320 px (DC-0 #10)', async ({ qa, page, device }) => {
+  test('the modes and "Lettering" are not truncated at 320 px (DC-0 #10)', async ({ qa, page, device }) => {
     test.skip(!device.coarse || device.viewport.width > 480, 'phone projects measure the phone toolbar');
     await page.setViewportSize({ width: 320, height: 640 });
     for (const scene of ['shell-flag-off', 'shell-easy', 'shell-pro'] as const) {
       await qa.open({ surface: 'pro', scene });
       const labels = await page.evaluate(() =>
-        Array.from(document.querySelectorAll<HTMLElement>('[data-testid="editor-toolbar"] button > span:not([aria-hidden="true"])'))
+        Array.from(document.querySelectorAll<HTMLElement>('[data-testid="editor-toolbar"] button > span:not([aria-hidden="true"]), [data-testid="editor-toolbar-host"] [role="radio"]'))
           .filter((s) => s.textContent && s.getBoundingClientRect().width > 0)
           .map((s) => ({ text: s.textContent!.trim(), truncated: s.scrollWidth > s.clientWidth + 0.5 }))
       );
-      for (const want of ['Mark up', 'Lettering']) {
+      for (const want of ['Layout', 'Pictures', 'Words', 'Effects', 'Lettering']) {
         const hit = labels.find((l) => l.text === want);
         expect.soft(hit, `${scene}: "${want}" is shown`).toBeTruthy();
         expect.soft(hit?.truncated, `${scene}: "${want}" is not truncated`).toBe(false);

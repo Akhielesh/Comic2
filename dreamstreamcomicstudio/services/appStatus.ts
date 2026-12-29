@@ -34,7 +34,21 @@ export interface StatusSnapshot {
   /** Worst warn/error level seen since the log was last opened (for the badge). */
   worstUnseen: StatusLevel | null;
   unseen: number;
+  /** The same log for people who don't run the app: no browser internals, no addresses or stack lines. */
+  person: { events: StatusEvent[]; unseen: number; worstUnseen: StatusLevel | null };
 }
+
+/**
+ * What the browser reports about itself: a picture or script that didn't load, a script error, a rejected promise.
+ * Useful to whoever runs the app; to everyone else "Failed to load img" says nothing they can act on, and the thing
+ * that failed already says so in its own place.
+ */
+const TECHNICAL_SOURCES: ReadonlySet<string> = new Set(['resource', 'window', 'promise']);
+/** Sources whose `detail` is an address or an internal reason, not words for the person. */
+const TECHNICAL_DETAIL: ReadonlySet<string> = new Set(['network', 'cloud-sync']);
+export const isTechnicalStatus = (event: Pick<StatusEvent, 'source'>): boolean => !!event.source && TECHNICAL_SOURCES.has(event.source);
+
+const forPerson = (event: StatusEvent): StatusEvent => (event.detail && event.source && TECHNICAL_DETAIL.has(event.source) ? { ...event, detail: undefined } : event);
 
 const MAX_EVENTS = 60;
 const COALESCE_MS = 4000;
@@ -45,6 +59,16 @@ let events: StatusEvent[] = [];
 const activities = new Map<number, { label: string; ts: number }>();
 let unseen = 0;
 let worstUnseen: StatusLevel | null = null;
+let personUnseen = 0;
+let personWorst: StatusLevel | null = null;
+
+const worse = (a: StatusLevel | null, b: StatusLevel): StatusLevel => (!a || LEVEL_RANK[b] > LEVEL_RANK[a] ? b : a);
+const resetSeen = () => {
+  unseen = 0;
+  worstUnseen = null;
+  personUnseen = 0;
+  personWorst = null;
+};
 
 const listeners = new Set<() => void>();
 
@@ -57,7 +81,8 @@ const buildSnapshot = (): StatusSnapshot => {
       activeLabel = a.label;
     }
   }
-  return { events, activeCount: activities.size, activeLabel, worstUnseen, unseen };
+  const person = { events: events.filter((e) => !isTechnicalStatus(e)).map(forPerson), unseen: personUnseen, worstUnseen: personWorst };
+  return { events, activeCount: activities.size, activeLabel, worstUnseen, unseen, person };
 };
 
 // Cached so getSnapshot() returns a STABLE reference until something actually changes —
@@ -102,7 +127,11 @@ export const appStatus = {
     }
     if (level === 'warn' || level === 'error') {
       unseen += 1;
-      if (!worstUnseen || LEVEL_RANK[level] > LEVEL_RANK[worstUnseen]) worstUnseen = level;
+      worstUnseen = worse(worstUnseen, level);
+      if (!isTechnicalStatus({ source: opts?.source })) {
+        personUnseen += 1;
+        personWorst = worse(personWorst, level);
+      }
     }
     emit();
   },
@@ -122,16 +151,14 @@ export const appStatus = {
   /** Called when the user opens the log — clears the unseen badge. */
   markSeen(): void {
     if (unseen === 0 && worstUnseen === null) return;
-    unseen = 0;
-    worstUnseen = null;
+    resetSeen();
     emit();
   },
 
   clear(): void {
     if (events.length === 0 && unseen === 0 && worstUnseen === null) return;
     events = [];
-    unseen = 0;
-    worstUnseen = null;
+    resetSeen();
     emit();
   }
 };
@@ -141,8 +168,7 @@ export const __resetAppStatus = (): void => {
   seq = 0;
   events = [];
   activities.clear();
-  unseen = 0;
-  worstUnseen = null;
+  resetSeen();
   emit();
 };
 

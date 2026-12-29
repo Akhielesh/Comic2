@@ -34,6 +34,8 @@ export const SPLIT_STORAGE_KEY = 'comicstudio.split';
 export const readSplit = (fallback: number[]): number[] => {
   try {
     const parsed = JSON.parse(window.localStorage.getItem(SPLIT_STORAGE_KEY) || 'null');
+    // The earlier default was stored on every visit, moved or not: on its own it is no choice, so today's default shows.
+    if (Array.isArray(parsed) && parsed[0] === 40 && parsed[1] === 60) return fallback.slice();
     if (Array.isArray(parsed) && parsed.length === 2 && parsed.every((x) => typeof x === 'number' && Number.isFinite(x) && x > 0)) return parsed;
   } catch {
     /* fall through */

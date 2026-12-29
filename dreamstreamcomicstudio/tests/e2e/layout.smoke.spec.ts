@@ -877,6 +877,7 @@ test.describe('page editor on a touch tablet in portrait @smoke', () => {
     await page.keyboard.press('+');
     const zoomOut = dialog.getByRole('button', { name: 'Zoom out' });
     await expect(zoomOut).toBeVisible();
+    await dialog.getByRole('radio', { name: 'Words' }).click();
     await dialog.getByRole('button', { name: 'Add speech balloon' }).click();
     const pill = dialog.locator('[data-testid="editor-canvas-hint"] [role="status"]');
     await expect(pill).toBeVisible();

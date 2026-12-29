@@ -21,13 +21,13 @@
 // Prices print through formatCostForUser — governed users see a share of their usage, never dollars.
 
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { ChevronDown } from 'lucide-react';
+import { ChevronDown, TriangleAlert } from 'lucide-react';
 import { getImageModel } from '../../../shared/comic/models';
 import type { ComicDoc } from '../../../shared/comic/doc';
 import { DEFAULT_CAPS } from '../../../shared/comic/capabilities';
 import type { BoardTab, StudioController } from '../types';
 import { boardTabsFor } from './boardNavigation';
-import { ACCENT_SOFT_BG, FOCUS_RING, HAIRLINE, OVERLINE, RADIUS_PANEL, STATUS_SURFACE, TWO_LINE_TEXT, WRAP_TEXT } from '../../chat/studioDesign';
+import { ACCENT_SOFT_BG, CLIP_TEXT, FOCUS_RING, HAIRLINE, OVERLINE, RADIUS_PANEL, STATUS_SURFACE, TWO_LINE_TEXT, WRAP_TEXT } from '../../chat/studioDesign';
 import { Skeleton } from '../../studio/kit/Shimmer';
 import { CastTab } from './CastTab';
 import { PageEditor } from './PageEditor';
@@ -60,7 +60,9 @@ export const GateBanner: React.FC<{
   compact?: boolean;
   /** A short board (a landscape phone): the one-line banner drops its outer spacing (one 44 px row). */
   dense?: boolean;
-}> = ({ studio, compact = false, dense = false }) => {
+  /** In the studio's stage strip: the same approval on the strip's own row, with no box of its own. */
+  strip?: boolean;
+}> = ({ studio, compact = false, dense = false, strip = false }) => {
   const gate = studio.doc?.gate;
   const { busyKey, fire } = useClickGuard(4000);
   // The gate this banner already sent an approval for. Approve keeps focus while it is sent, so a second Enter lands
@@ -114,18 +116,45 @@ export const GateBanner: React.FC<{
   const modelName = getImageModel((gate.model || '').trim())?.nickname || gate.model;
   const images = `${gate.imageCount} ${gate.imageCount === 1 ? 'image' : 'images'} on ${modelName}`;
   const overBudget = gate.reason === 'budget' ? ' · over your budget cap' : '';
+  const small = compact || strip;
   const buttons = (
     <div className="flex shrink-0 gap-2">
       {/* keepFocusWhileBusy: Enter on Approve leaves focus on Approve while it is sent (a disabled button dropped it
           to <body>), and a second Enter sends nothing until the gate closes or the approval fails. */}
-      <PrimaryButton size={compact ? 'xs' : 'sm'} busy={approving} keepFocusWhileBusy onClick={approve}>
+      <PrimaryButton size={small ? 'xs' : 'sm'} busy={approving} keepFocusWhileBusy onClick={approve}>
         Approve
       </PrimaryButton>
-      <GhostButton size={compact ? 'xs' : 'sm'} disabled={approving} onClick={() => fire('decline', () => studio.act({ type: 'decline_gate', gateId: gate.id }))}>
+      <GhostButton size={small ? 'xs' : 'sm'} disabled={approving} onClick={() => fire('decline', () => studio.act({ type: 'decline_gate', gateId: gate.id }))}>
         Not now
       </GhostButton>
     </div>
   );
+
+  if (strip) {
+    return (
+      <div
+        role="region"
+        aria-label="Waiting for your approval"
+        data-gate-banner="strip"
+        onFocus={onFocusIn}
+        onBlur={onFocusOut}
+        className="flex min-w-0 items-center gap-3 text-[12px] leading-4 text-[var(--ds-ink)]"
+      >
+        <div className="flex min-w-0 items-center gap-2" title={`${gate.title} · ${price} · ${images}${overBudget}`}>
+          <span className={cx('font-semibold', TWO_LINE_TEXT)}>{gate.title}</span>
+          <span className="shrink-0 tabular-nums">{price}</span>
+          <span className={cx('hidden text-[var(--ds-muted)] [@media(min-width:1440px)]:block', CLIP_TEXT)}>{images}</span>
+          {gate.reason === 'budget' && (
+            // Said with an icon and heavier ink, never a colour: it stands beside a price.
+            <span className="inline-flex shrink-0 items-center gap-1 font-semibold" data-gate-over-budget>
+              <TriangleAlert className="h-3.5 w-3.5 shrink-0" aria-hidden /> Over your budget cap
+            </span>
+          )}
+        </div>
+        {buttons}
+      </div>
+    );
+  }
 
   if (compact) {
     // One calm line (≤ 56 px) on phones and narrow panes: what, how much, Approve / Not now.
@@ -248,7 +277,11 @@ export const BoardPane: React.FC<{
   navigation?: 'inline' | 'external';
   /** Shown at the top of the scrolling panel (not in Read, where the reader owns the scroll): the phone stage row. */
   lead?: React.ReactNode;
-}> = ({ studio, navigation = 'inline', lead }) => {
+  /** The studio's stage strip shows the open approval, so the board doesn't repeat it. */
+  gateAbove?: boolean;
+  /** Where the Pages tab puts its tools (the stage strip's own row); without it they stand above the pages. */
+  toolsHost?: HTMLElement | null;
+}> = ({ studio, navigation = 'inline', lead, gateAbove = false, toolsHost = null }) => {
   const { doc, tab, setTab } = studio;
   const ff = useFormFactor();
   const [rootRef, rootSize] = useElementSize<HTMLDivElement>();
@@ -404,7 +437,7 @@ export const BoardPane: React.FC<{
             })}
           </div>
         </div>}
-        <GateBanner studio={studio} compact={gateCompact} dense={denseChrome} />
+        {!gateAbove && <GateBanner studio={studio} compact={gateCompact} dense={denseChrome} />}
         <div
           ref={scrollRef}
           onScroll={onScroll}
@@ -425,7 +458,7 @@ export const BoardPane: React.FC<{
           {tab === 'story' && <StoryTab studio={studio} doc={doc} />}
           {tab === 'cast' && <CastTab studio={studio} doc={doc} />}
           {tab === 'style' && <StyleTab studio={studio} doc={doc} />}
-          {tab === 'pages' && <PagesTab studio={studio} doc={doc} />}
+          {tab === 'pages' && <PagesTab studio={studio} doc={doc} toolsHost={toolsHost} />}
           {tab === 'read' && <ReaderTab studio={studio} doc={doc} />}
           {(() => {
             const reg = tabs.find((t) => t.id === tab)?.registration;

@@ -6,10 +6,12 @@ import { cn } from '../../lib/utils';
 import { IconButton } from '../ds';
 import { DENSITY, FOCUS_RING, OVERLAY, RADIUS_ROUND, STATUS_DOT, STATUS_INK, WRAP_TEXT, Z } from '../chat/studioDesign';
 
-// AppStatusBar — a small, always-available pill (bottom-right) that shows what the
-// app is doing and what failed, so you don't have to open DevTools. Idle = a quiet check;
-// working = a spinner + label; a warning/error = a coloured icon + the latest message and
-// an unseen badge. Click to expand a scrollable log of recent activity.
+// AppStatusBar — a small pill (bottom right) that shows what the app is doing and what failed. Idle = a quiet check;
+// working = a spinner + label; a warning/error = a coloured icon + the latest message and an unseen badge. Click to
+// expand a scrollable log of recent activity.
+//
+// `technical` (the people who run the app) adds the browser's own reports: failed pictures, script errors, rejected
+// promises. Everyone else sees only work they started and problems said in words they can act on.
 
 const relTime = (ts: number): string => {
   const s = Math.floor((Date.now() - ts) / 1000);
@@ -28,8 +30,10 @@ const LEVEL_DOT: Record<StatusLevel, string> = {
   error: STATUS_DOT.error
 };
 
-export const AppStatusBar: React.FC = () => {
-  const { events, activeCount, activeLabel, worstUnseen, unseen } = useAppStatus();
+export const AppStatusBar: React.FC<{ technical?: boolean }> = ({ technical = false }) => {
+  const status = useAppStatus();
+  const { activeCount, activeLabel } = status;
+  const { events, worstUnseen, unseen } = technical ? status : status.person;
   const [open, setOpen] = useState(false);
 
   const busy = activeCount > 0;
@@ -58,8 +62,9 @@ export const AppStatusBar: React.FC = () => {
     });
 
   return (
-    // The 80 step it always sat on (Z.reader): above the page and its chrome, below sheets, dialogs and toasts.
-    <div className={cn('fixed bottom-3 right-3 flex flex-col items-end gap-2 print:hidden', Z.reader)}>
+    // The 80 step it always sat on (Z.reader): above the page and its chrome, below sheets, dialogs and toasts. Raised
+    // past the corner's own controls (a board's add button, Feedback, a phone's tab bar), so it never covers one.
+    <div className={cn('fixed bottom-[calc(5.25rem+var(--sa-bottom-eff,0px))] right-3 flex flex-col items-end gap-2 print:hidden', Z.reader)}>
       {open && (
         <div className={cn(OVERLAY, 'w-[22rem] max-w-[calc(100vw-1.5rem)] overflow-hidden')}>
           <div className="flex items-center justify-between gap-2 border-b border-[var(--ds-hairline-soft)] px-3.5 py-2.5">

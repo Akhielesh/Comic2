@@ -3,8 +3,8 @@
 // (long-press on touch so scrolling never turns into a move), open with a tap, and edit through a
 // clip menu or the keyboard. Every edit here is FREE and optimistic, answered by an undo toast.
 //
-// Dock: a 36 px summary bar ("Book · Cover ✓ · 7 versions · $0.55 spent") that expands to the strip;
-// collapsed by default below `lg` (phones/tablets keep their board space), remembered per device; hidden
+// Dock: a 32 px summary bar ("Book · Cover ✓ · 7 versions · $0.55 spent") that expands to the strip;
+// closed until the person opens it, at every width (the pages above are the work), remembered per device; hidden
 // in the Read tab. `compact` is the 64 px strip for the page editor.
 //
 // Declutter (DC-1, F7/F9/F11): the summary leaves the page count to the Pages tab badge; its Assets and
@@ -56,7 +56,7 @@ import { BOOK_THUMB_MIN, useBookPanelSize } from './useBookPanelSize';
 import { useTimelineScroll } from './useTimelineScroll';
 
 /**
- * The summary row's small actions: 28 px on fine pointers, so nothing is clipped by the 36 px row, and a 44 px
+ * The summary row's small actions: 28 px on fine pointers, so nothing is clipped by the 32 px row, and a 44 px
  * target on coarse pointers, where the row itself grows to 44 px (coarse:h-11). History's TimelineHistoryLink
  * (history/EntryLinks.tsx) draws the same class; BookTimeline.test.tsx pins the two equal.
  */
@@ -74,8 +74,6 @@ export interface BookTimelineProps {
 
 /** localStorage: is the dock expanded on this device ('1' / '0'). */
 export const DOCK_OPEN_KEY = 'comicstudio.timeline.dock';
-/** Below this width the dock starts collapsed (critic G9: phones/tablets keep their board space). */
-export const DOCK_OPEN_MIN_WIDTH = 1024;
 export const LONG_PRESS_MS = 350;
 const CLIP_GAP = 4;
 
@@ -184,7 +182,7 @@ export const BookTimeline: React.FC<BookTimelineProps> = ({ studio, compact = fa
   const ff = useFormFactor();
   const reduceMotion = useReducedMotion() || ff.reducedMotion;
   const activation = reorderActivation ?? (ff.coarse ? 'longpress' : 'immediate');
-  const [open, setOpen] = useStoredFlag(DOCK_OPEN_KEY, ff.width >= DOCK_OPEN_MIN_WIDTH);
+  const [open, setOpen] = useStoredFlag(DOCK_OPEN_KEY, false);
   const doc = studio.doc;
   const edit = useTimelineEdit(studio);
   // Prices in the viewer's terms: governed users read a share of their usage, never dollars. The figures are the
@@ -736,7 +734,7 @@ export const BookTimeline: React.FC<BookTimelineProps> = ({ studio, compact = fa
         Enter opens. M opens actions. V shows versions. Alt plus arrow keys move a page. Delete removes it; undo brings it back.
       </p>
       {!compact && (
-        <div className="flex h-9 min-w-0 items-center gap-1 px-2 coarse:h-11 sm:gap-1.5 sm:px-3">
+        <div className="flex h-8 min-w-0 items-center gap-1 px-2 coarse:h-11 sm:gap-1.5 sm:px-3">
           <button
             type="button"
             aria-expanded={open}

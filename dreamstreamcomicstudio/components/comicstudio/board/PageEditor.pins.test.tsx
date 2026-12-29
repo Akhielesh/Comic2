@@ -27,7 +27,7 @@ afterEach(() => {
 
 const open = (doc: ComicDoc = makeSampleDoc(), over: Partial<ReturnType<typeof makeStudio>> = {}) => {
   const studio = makeStudio(doc, { focusedPageId: 'pg_1', ...over });
-  render(<PageEditor studio={studio} doc={doc} pageId="pg_1" />);
+  render(<PageEditor studio={studio} doc={doc} pageId="pg_1" initialArea="pictures" />);
   return { studio, doc };
 };
 /** The pins' layer and card are lazy chunks: on a busy machine they take longer than the default second to load. */
@@ -41,7 +41,7 @@ const pinsPatched = (studio: ReturnType<typeof makeStudio>): PagePin[] | null | 
 describe('Point & say in the page editor', () => {
   it('a tap on the page drops a numbered pin as one page op (its Undo is the studio’s)', async () => {
     const { studio } = open();
-    fireEvent.click(screen.getByRole('radio', { name: /Point & say/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Point & say' }));
     const layer = await screen.findByTestId('pin-layer', {}, LAZY);
     expect(layer.getAttribute('data-active')).toBe('true');
     layer.getBoundingClientRect = () => ({ left: 0, top: 0, width: 400, height: 600, right: 400, bottom: 600, x: 0, y: 0, toJSON: () => ({}) });
@@ -58,12 +58,12 @@ describe('Point & say in the page editor', () => {
 
   it('P turns Point & say on and off; Mark an area is the box marker in the same mode', async () => {
     open();
-    const radio = screen.getByRole('radio', { name: /Point & say/ });
+    const toggle = screen.getByRole('button', { name: 'Point & say' });
     fireEvent.keyDown(document.body, { key: 'p' });
-    expect(radio).toHaveAttribute('aria-checked', 'true');
+    expect(toggle).toHaveAttribute('aria-pressed', 'true');
     expect((await screen.findByTestId('pin-layer', {}, LAZY)).getAttribute('data-active')).toBe('true');
     fireEvent.keyDown(document.body, { key: 'p' });
-    expect(radio).toHaveAttribute('aria-checked', 'false');
+    expect(toggle).toHaveAttribute('aria-pressed', 'false');
     fireEvent.click(screen.getAllByRole('button', { name: /Mark an area/ })[0]);
     expect(screen.getByTestId('markup-layer').className).toContain('cursor-crosshair');
     expect(screen.getByTestId('pin-layer').getAttribute('data-active')).toBeNull();
@@ -96,14 +96,15 @@ describe('Point & say in the page editor', () => {
     const hit = document.querySelector<HTMLElement>('[data-testid="balloon-hit"][data-line-id="pg_1_l1"]')!;
     const cx = (parseFloat(hit.style.left) + parseFloat(hit.style.width) / 2) / 100;
     const cy = (parseFloat(hit.style.top) + parseFloat(hit.style.height) / 2) / 100;
-    fireEvent.click(screen.getByRole('radio', { name: /Point & say/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Point & say' }));
     const layer = await screen.findByTestId('pin-layer', {}, LAZY);
     layer.getBoundingClientRect = () => ({ left: 0, top: 0, width: 400, height: 600, right: 400, bottom: 600, x: 0, y: 0, toJSON: () => ({}) });
     fireEvent.pointerDown(layer, { clientX: cx * 400, clientY: cy * 600, button: 0, pointerType: 'mouse' });
     fireEvent.pointerUp(window, { clientX: cx * 400, clientY: cy * 600 });
     expect(pinsPatched(studio)).toBeUndefined();
     // Back on the lettering, with that balloon picked for its editor.
-    await waitFor(() => expect(screen.getByRole('radio', { name: /Point & say/ })).toHaveAttribute('aria-checked', 'false'));
+    await waitFor(() => expect(screen.getByRole('radio', { name: 'Words' })).toHaveAttribute('aria-checked', 'true'));
+    expect(screen.queryByRole('button', { name: 'Point & say' })).toBeNull();
     await waitFor(() => expect(document.querySelector('[data-testid="balloon-hit"][data-line-id="pg_1_l1"]')!.className).toContain('outline-dashed'));
   });
 
@@ -114,7 +115,7 @@ describe('Point & say in the page editor', () => {
     const { studio } = open(doc);
     expect(screen.getByTestId('pe-pin-a-spot')).toBeDisabled();
     expect(screen.getByTestId('pe-pins-full').textContent).toBe(PIN_FULL);
-    fireEvent.click(screen.getByRole('radio', { name: /Point & say/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Point & say' }));
     const layer = await screen.findByTestId('pin-layer', {}, LAZY);
     layer.getBoundingClientRect = () => ({ left: 0, top: 0, width: 400, height: 600, right: 400, bottom: 600, x: 0, y: 0, toJSON: () => ({}) });
     fireEvent.pointerDown(layer, { clientX: 380, clientY: 300, button: 0, pointerType: 'mouse' });

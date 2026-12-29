@@ -73,6 +73,70 @@ test.describe('studio layout', () => {
     }
   });
 
+  test('the pages come first: at most 112 px of chrome above the first page at 1440 × 900', async ({ qa, page, device }) => {
+    test.skip(device.coarse, 'the desktop budget');
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await qa.open({ surface: 'studio', fixture: 'heist-12p', tab: 'pages' });
+    const top = await page.evaluate(() => {
+      const card = document.querySelector('[data-pages-grid] > *');
+      return card ? Math.round(card.getBoundingClientRect().top) : null;
+    });
+    expect(top, 'a page card is on screen').not.toBeNull();
+    expect(top!, 'the first page starts under one row of status').toBeLessThanOrEqual(112);
+  });
+
+  test('a price never touches its button’s name', async ({ qa, page }) => {
+    for (const where of ['page-cards', 'composed-page', 'editor'] as const) {
+      if (where === 'editor') await qa.open({ surface: 'editor', fixture: 'heist-12p', page: 4 });
+      else await qa.open({ surface: 'app', scene: where });
+      const touching = await page.evaluate(() => {
+        // Each run of words in a button, by the lines it takes on screen.
+        const boxes = (el: Node) => {
+          const range = document.createRange();
+          range.selectNodeContents(el);
+          return [...range.getClientRects()].filter((r) => r.width > 1 && r.height > 1);
+        };
+        const out: string[] = [];
+        for (const button of document.querySelectorAll('button')) {
+          const texts: Node[] = [];
+          const walk = document.createTreeWalker(button, NodeFilter.SHOW_TEXT);
+          while (walk.nextNode()) if (walk.currentNode.textContent?.trim() && !walk.currentNode.parentElement?.closest('.sr-only')) texts.push(walk.currentNode);
+          if (!/[≈$%]|usage/.test(button.textContent ?? '') || texts.length < 2) continue;
+          texts.forEach((a, i) =>
+            texts.slice(i + 1).forEach((b) => {
+              const hit = boxes(a).some((p) => boxes(b).some((q) => Math.min(p.right, q.right) - Math.max(p.left, q.left) > 1 && Math.min(p.bottom, q.bottom) - Math.max(p.top, q.top) > 1));
+              if (hit) out.push(`${a.textContent?.trim()} × ${b.textContent?.trim()}`);
+            })
+          );
+        }
+        return out;
+      });
+      expect.soft(touching, `${where}: words over each other in a priced button`).toEqual([]);
+    }
+  });
+
+  test('the page editor opens on Layout, with the page big in its canvas; Pro has a rail and a dock that Easy has not', async ({ qa, page, device }) => {
+    test.skip(device.coarse, 'a fine pointer measures the desktop editor');
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const share = () =>
+      page.evaluate(() => {
+        const h = (sel: string) => document.querySelector(sel)?.getBoundingClientRect().height ?? 0;
+        return h('[data-moment-stage]') / h('[data-testid="editor-canvas-box"]');
+      });
+    await qa.open({ surface: 'app', scene: 'page-editor' });
+    await expect(page.getByRole('radiogroup', { name: 'Editing mode' }).getByRole('radio', { name: 'Layout' })).toBeChecked();
+    await expect.soft(page.getByRole('button', { name: /^Panel 1/ }), 'the panels are picked on the page itself').toBeVisible();
+    expect.soft(await share(), 'the page’s share of the canvas height').toBeGreaterThanOrEqual(0.85);
+    for (const scene of ['shell-easy', 'shell-pro'] as const) {
+      await qa.open({ surface: 'pro', scene });
+      await page.waitForSelector('[data-testid="editor-header"]');
+      const inPro = scene === 'shell-pro' ? 1 : 0;
+      await expect.soft(page.getByTestId('pro-tool-rail'), `${scene}: the tool rail`).toHaveCount(inPro);
+      await expect.soft(page.getByTestId('pro-dock'), `${scene}: the dock`).toHaveCount(inPro);
+      expect.soft(await share(), `${scene}: the page’s share of the canvas height`).toBeGreaterThanOrEqual(0.7);
+    }
+  });
+
   test('page editor', async ({ qa }) => {
     await qa.open({ surface: 'editor', fixture: 'heist-12p', page: 1 });
     await qa.check('editor', 'open');

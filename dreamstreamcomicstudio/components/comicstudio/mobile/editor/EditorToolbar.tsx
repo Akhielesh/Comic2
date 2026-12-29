@@ -1,7 +1,10 @@
 // The page editor's thumb-zone toolbar on phones (mobile.md §5.6): a bottom bar in portrait, a vertical
 // rail on the stage's left edge in landscape.
 //
-//   [Move | Point & say (| Layout)] · Undo · Redo · Lettering · Tools
+//   [Layout | Pictures | Words | Effects]
+//   Point & say (Pictures) · Lettering (Words) · Undo · Redo · Tools
+//
+// The first row is the editor's four modes (board/EditorAreas.tsx); a mode brings its own tools to the sheet above.
 //
 // "Lettering" opens the lettering tray (add Speech / Thought / Caption / SFX, Tidy, Fix edges, show or
 // hide the lettering) — or, when balloons are selected, brings their inspector back. "Tools" opens the
@@ -14,16 +17,17 @@
 // The buttons size to their labels (flex-auto: a content basis, the spare room shared), so "Point & say" and
 // "Lettering" read in full at 320 px (DC-0 #10); a label only truncates on a screen narrower than that.
 // Pro (PE-SHELL, agent-editor plan C9): a "Layers" button opens the Layers sheet when the Layers part is mounted.
-// LAY-3: a third mode, "Layout" (shape the panels by hand), only where the page offers it (`layout` set).
 
 import React from 'react';
-import { Cloud, Eye, EyeOff, Layers, LayoutPanelLeft, MapPin, MessageCircle, MousePointer2, PanelBottomOpen, Redo2, Sparkles, Square, Type, Undo2, Wand2, Zap } from 'lucide-react';
+import { Cloud, Eye, EyeOff, Layers, MapPin, MessageCircle, PanelBottomOpen, Redo2, Sparkles, Square, Type, Undo2, Wand2, Zap } from 'lucide-react';
 import type { LineKind } from '../../../../shared/comic/doc';
 
+import { EDITOR_AREAS, type EditorArea } from '../../board/EditorAreas';
 import { FOCUS_RING, TONE_CHIP_ON_ART, TONE_TEXT } from '../../../chat/studioDesign';
 
 
 import { cn } from '../../../../lib/utils';
+/** What a tap on the page does: pick and move, drop a pin or mark an area, or shape the panels. */
 export type EditorMode = 'move' | 'markup' | 'layout';
 
 export interface LetteringTrayProps {
@@ -41,18 +45,16 @@ export interface LetteringTrayProps {
 
 export interface EditorToolbarProps {
   orientation: 'horizontal' | 'vertical';
-  mode: EditorMode;
-  onModeChange(mode: EditorMode): void;
-  /** Point & say needs a drawing. */
-  markupDisabled?: boolean;
-  /** LAY-3: the page offers Layout mode (absent = no third button, today's bar). */
-  layout?: { label?: string };
+  area: EditorArea;
+  onArea(area: EditorArea): void;
+  /** Point & say, in Pictures (it needs a drawing). */
+  pins?: { on: boolean; disabled?: boolean; onToggle(): void } | null;
   canUndo: boolean;
   canRedo: boolean;
   undoLabel?: string;
   onUndo(): void;
   onRedo(): void;
-  /** null: this comic's lettering is drawn into the art (nothing to edit here). */
+  /** In Words. null: another mode, or this comic's lettering is drawn into the art (nothing to edit here). */
   lettering: { open: boolean; onToggle(): void; disabled?: boolean; attention?: number } | null;
   tools: { open: boolean; onToggle(): void };
   /** The tray's contents (shown while `lettering.open`). */
@@ -207,10 +209,9 @@ export const LetteringTray: React.FC<LetteringTrayProps & { vertical: boolean }>
 
 export const EditorToolbar: React.FC<EditorToolbarProps> = ({
   orientation,
-  mode,
-  onModeChange,
-  markupDisabled,
-  layout,
+  area,
+  onArea,
+  pins,
   canUndo,
   canRedo,
   undoLabel,
@@ -223,6 +224,31 @@ export const EditorToolbar: React.FC<EditorToolbarProps> = ({
   className
 }) => {
   const vertical = orientation === 'vertical';
+  const areas = (
+    <div role="radiogroup" aria-label="Editing mode" className={cn('flex shrink-0', vertical ? 'flex-col gap-1' : 'w-full min-w-0 gap-0.5 bg-[var(--ds-surface-strong)] px-1.5 pt-1')}>
+      {EDITOR_AREAS.map((a) => (
+        <button
+          key={a.id}
+          type="button"
+          role="radio"
+          aria-checked={area === a.id}
+          aria-label={a.label}
+          title={a.hint}
+          data-testid={`editor-area-${a.id}`}
+          onClick={() => onArea(a.id)}
+          className={cn(
+            'press relative inline-flex h-11 shrink-0 select-none items-center justify-center gap-1.5 rounded-[var(--ds-radius-control)] text-[12px] font-medium transition-colors duration-[var(--ds-motion-medium)] motion-reduce:transition-none',
+            vertical ? 'w-11' : 'min-w-0 flex-1',
+            area === a.id ? 'bg-[var(--ds-accent-soft)] text-[var(--ds-ink)]' : 'text-[var(--ds-muted)] hover:bg-[var(--ds-hover)] hover:text-[var(--ds-ink)]',
+            FOCUS
+          )}
+        >
+          <span className={cn(!vertical && 'hidden [@media(min-width:360px)]:inline-flex')}>{a.icon}</span>
+          {!vertical && a.label}
+        </button>
+      ))}
+    </div>
+  );
   const bar = (
     <div
       role="toolbar"
@@ -234,43 +260,23 @@ export const EditorToolbar: React.FC<EditorToolbarProps> = ({
         'flex shrink-0 bg-[var(--ds-surface-strong)]',
         vertical
           ? 'h-full w-14 flex-col items-center gap-1 overflow-y-auto overscroll-y-contain border-r border-[var(--ds-hairline)] px-1.5 py-1.5 [scrollbar-width:none]'
-          : 'w-full items-stretch gap-0.5 border-t border-[var(--ds-hairline)] px-1.5 pt-1'
+          : 'w-full items-stretch gap-0.5 px-1.5'
       )}
       style={vertical ? undefined : { paddingBottom: 'calc(var(--sa-bottom-eff, 0px) + 4px)' }}
     >
-      <div role="radiogroup" aria-label="Editing mode" className={cn('flex', vertical ? 'flex-col gap-1' : 'min-w-0 flex-auto gap-0.5')}>
+      {vertical && areas}
+      {vertical && <span aria-hidden className="my-0.5 h-px w-8 shrink-0 bg-[var(--ds-hairline)]" />}
+      {pins && (
         <BarButton
           vertical={vertical}
-          role="radio"
-          checked={mode === 'move'}
-          label="Move"
-          icon={<MousePointer2 className="h-4 w-4" aria-hidden />}
-          onClick={() => onModeChange('move')}
-        />
-        <BarButton
-          vertical={vertical}
-          role="radio"
-          checked={mode === 'markup'}
           label="Point & say"
           icon={<MapPin className="h-4 w-4" aria-hidden />}
-          disabled={markupDisabled}
-          onClick={() => onModeChange('markup')}
+          pressed={pins.on}
+          disabled={pins.disabled}
+          testId="toolbar-pins"
+          onClick={pins.onToggle}
         />
-        {layout && (
-          <BarButton
-            vertical={vertical}
-            role="radio"
-            checked={mode === 'layout'}
-            label={layout.label || 'Layout'}
-            icon={<LayoutPanelLeft className="h-4 w-4" aria-hidden />}
-            onClick={() => onModeChange('layout')}
-          />
-        )}
-      </div>
-      <span aria-hidden className={cn('shrink-0 bg-[var(--ds-hairline)]', vertical ? 'my-0.5 h-px w-8' : 'mx-0.5 my-2 w-px')} />
-      <BarButton vertical={vertical} label={undoLabel ? `Undo ${undoLabel}` : 'Undo'} short="Undo" icon={<Undo2 className="h-4 w-4" aria-hidden />} disabled={!canUndo} onClick={onUndo} />
-      <BarButton vertical={vertical} label="Redo" icon={<Redo2 className="h-4 w-4" aria-hidden />} disabled={!canRedo} onClick={onRedo} />
-      <span aria-hidden className={cn('shrink-0 bg-[var(--ds-hairline)]', vertical ? 'my-0.5 h-px w-8' : 'mx-0.5 my-2 w-px')} />
+      )}
       {lettering && (
         <BarButton
           vertical={vertical}
@@ -283,6 +289,8 @@ export const EditorToolbar: React.FC<EditorToolbarProps> = ({
           onClick={lettering.onToggle}
         />
       )}
+      <BarButton vertical={vertical} label={undoLabel ? `Undo ${undoLabel}` : 'Undo'} short="Undo" icon={<Undo2 className="h-4 w-4" aria-hidden />} disabled={!canUndo} onClick={onUndo} />
+      <BarButton vertical={vertical} label="Redo" icon={<Redo2 className="h-4 w-4" aria-hidden />} disabled={!canRedo} onClick={onRedo} />
       {layers && (
         <BarButton vertical={vertical} label="Layers" icon={<Layers className="h-4 w-4" aria-hidden />} expanded={layers.open} testId="toolbar-layers" onClick={layers.onToggle} />
       )}
@@ -308,6 +316,7 @@ export const EditorToolbar: React.FC<EditorToolbarProps> = ({
       ) : (
         <>
           {showTray && <LetteringTray {...tray!} vertical={false} />}
+          <div className="border-t border-[var(--ds-hairline)]">{areas}</div>
           {bar}
         </>
       )}

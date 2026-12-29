@@ -3,6 +3,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { DocOp } from '../../../shared/comic/ops';
 import { DEFAULT_CAPS } from '../../../shared/comic/capabilities';
+import type { EditorArea } from './EditorAreas';
 import { PageEditor, editActionFor, fitPageToStage, lineKindOps } from './PageEditor';
 import { SAMPLE_NOW, fakeUrlFor, makeSampleDoc, makeStudio } from './__fixtures__/sampleDoc';
 import { FormFactorProvider, formFactorFor } from '../mobile/useFormFactor';
@@ -21,11 +22,14 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-const open = (pageId = 'pg_1', doc = makeSampleDoc()) => {
+const open = (pageId = 'pg_1', doc = makeSampleDoc(), initialArea: EditorArea = 'pictures') => {
   const studio = makeStudio(doc, { focusedPageId: pageId });
-  const utils = render(<PageEditor studio={studio} doc={doc} pageId={pageId} />);
+  const utils = render(<PageEditor studio={studio} doc={doc} pageId={pageId} initialArea={initialArea} />);
   return { ...utils, studio, doc };
 };
+
+/** The editor's mode, by its name. */
+const goTo = (mode: string) => fireEvent.click(within(screen.getByRole('radiogroup', { name: 'Editing mode' })).getByRole('radio', { name: mode }));
 
 const markRegion = (from: [number, number], to: [number, number]) => {
   const layer = screen.getByTestId('markup-layer');
@@ -303,7 +307,7 @@ describe('PageEditor', () => {
   it('edits the panel shot and camera angle from the Panel sheet without calling the image model (VIS-1)', async () => {
     // The sheet is a lazy chunk: load it first, so the wait below is for the sheet, not the module transform.
     await import('../layout/direct/PanelSheet');
-    const { studio } = open();
+    const { studio } = open('pg_1', makeSampleDoc(), 'words');
     const panel = within(screen.getByRole('region', { name: 'Panel 1' }));
     fireEvent.click(panel.getByRole('button', { name: /Camera, mood and people/ }));
     const sheet = await screen.findByTestId('panel-sheet', {}, { timeout: 5000 });
@@ -343,7 +347,7 @@ describe('PageEditor', () => {
   });
 
   it('edits a line’s text', () => {
-    const { studio } = open();
+    const { studio } = open('pg_1', makeSampleDoc(), 'words');
     const field = within(lineRow('pg_1_l4')).getByLabelText(/Line text/);
     fireEvent.focus(field);
     fireEvent.change(field, { target: { value: 'You owe me, Maya.' } });
@@ -352,7 +356,7 @@ describe('PageEditor', () => {
   });
 
   it('changes a line’s kind and speaker', () => {
-    const { studio } = open();
+    const { studio } = open('pg_1', makeSampleDoc(), 'words');
     const row = lineRow('pg_1_l4');
     fireEvent.change(within(row).getByLabelText('Speaker'), { target: { value: 'ch_maya' } });
     expect(studio.patch).toHaveBeenLastCalledWith([{ op: 'line', pageId: 'pg_1', panelId: 'pg_1_p3', id: 'pg_1_l4', patch: { speakerId: 'ch_maya' } }]);
@@ -361,7 +365,7 @@ describe('PageEditor', () => {
   });
 
   it('adds and removes lines', () => {
-    const { studio } = open();
+    const { studio } = open('pg_1', makeSampleDoc(), 'words');
     const panel3 = screen.getByRole('region', { name: 'Panel 3' });
     fireEvent.click(within(panel3).getByRole('button', { name: 'Add line' }));
     const add = (studio.patch as ReturnType<typeof vi.fn>).mock.calls.at(-1)![0][0];
@@ -372,7 +376,7 @@ describe('PageEditor', () => {
   });
 
   it('saves balloon moves as undoable balloon ops', () => {
-    const { studio, container } = open();
+    const { studio, container } = open('pg_1', makeSampleDoc(), 'words');
     const balloon = document.querySelector<HTMLElement>('[data-testid="balloon-hit"][data-line-id="pg_1_l2"]')!;
     expect(container).toBeTruthy();
     fireEvent.keyDown(balloon, { key: 'ArrowUp' });
@@ -402,6 +406,7 @@ describe('PageEditor', () => {
     expect(studio.act).toHaveBeenCalledWith({ type: 'render_pages', pageIds: ['pg_1'], force: true, quotedUsd: expect.any(Number) });
     // The take binds the price its button shows (a stale one opens Approve on the server).
     expect((vi.mocked(studio.act).mock.calls[0][0] as { quotedUsd?: number }).quotedUsd).toBeGreaterThan(0);
+    goTo('Words');
     fireEvent.click(screen.getByRole('button', { name: /Re-letter/ }));
     expect(studio.act).toHaveBeenCalledWith({ type: 'relayout_balloons', pageId: 'pg_1' });
   });
@@ -413,13 +418,13 @@ describe('PageEditor', () => {
   });
 
   it('has no re-letter on in-art comics', () => {
-    open('pg_1', makeSampleDoc((d) => (d.format.lettering = 'in_art')));
+    open('pg_1', makeSampleDoc((d) => (d.format.lettering = 'in_art')), 'words');
     expect(screen.queryByRole('button', { name: /Re-letter/ })).toBeNull();
     expect(screen.getByText(/any script change marks the page out of date/)).toBeInTheDocument();
   });
 
   it('lettering: selecting a balloon opens the Easy inspector (8 styles, 6 shapes, no Pro tabs) and mirrors the selection to the chat', () => {
-    const { studio } = open();
+    const { studio } = open('pg_1', makeSampleDoc(), 'words');
     const hit = document.querySelector<HTMLElement>('[data-testid="balloon-hit"][data-line-id="pg_1_l4"]')!;
     fireEvent.pointerDown(hit, { clientX: 5, clientY: 5, button: 0, pointerType: 'mouse' });
     fireEvent.pointerUp(window, { clientX: 5, clientY: 5 });
@@ -432,7 +437,7 @@ describe('PageEditor', () => {
   });
 
   it('lettering: an Easy colour pick is one free, undoable line_style op', () => {
-    const { studio } = open();
+    const { studio } = open('pg_1', makeSampleDoc(), 'words');
     const hit = document.querySelector<HTMLElement>('[data-testid="balloon-hit"][data-line-id="pg_1_l4"]')!;
     fireEvent.focus(hit);
     const inspector = screen.getByTestId('lettering-inspector');
@@ -444,7 +449,7 @@ describe('PageEditor', () => {
   it('lettering: Pro view shows the full inspector when the user picks it', () => {
     const doc = makeSampleDoc();
     const studio = makeStudio(doc, { focusedPageId: 'pg_1', mode: 'pro' });
-    render(<PageEditor studio={studio} doc={doc} pageId="pg_1" />);
+    render(<PageEditor studio={studio} doc={doc} pageId="pg_1" initialArea="words" />);
     fireEvent.focus(document.querySelector<HTMLElement>('[data-testid="balloon-hit"][data-line-id="pg_1_l4"]')!);
     const inspector = screen.getByTestId('lettering-inspector');
     expect(within(inspector).getByRole('tablist', { name: 'Lettering controls' })).toBeInTheDocument();
@@ -453,7 +458,7 @@ describe('PageEditor', () => {
   });
 
   it('lettering: + Speech then a click on the page adds a line with its balloon and opens the inline editor', () => {
-    const { studio } = open();
+    const { studio } = open('pg_1', makeSampleDoc(), 'words');
     fireEvent.click(screen.getByRole('button', { name: 'Add speech balloon' }));
     const layer = document.querySelector<HTMLElement>('[data-testid="balloon-layer"]')!;
     layer.getBoundingClientRect = () => ({ left: 0, top: 0, width: 600, height: 900, right: 600, bottom: 900, x: 0, y: 0, toJSON: () => ({}) });
@@ -467,7 +472,7 @@ describe('PageEditor', () => {
   it('lettering: ⌘Z / ⇧⌘Z undo and redo; arrows never turn the page while a balloon is selected', () => {
     const doc = makeSampleDoc();
     const studio = makeStudio(doc, { focusedPageId: 'pg_1', selection: { pageId: 'pg_1', lineIds: ['pg_1_l2'], surface: 'page_editor' } });
-    render(<PageEditor studio={studio} doc={doc} pageId="pg_1" />);
+    render(<PageEditor studio={studio} doc={doc} pageId="pg_1" initialArea="words" />);
     fireEvent.keyDown(document.body, { key: 'z', metaKey: true });
     expect(studio.undo).toHaveBeenCalledTimes(1);
     fireEvent.keyDown(document.body, { key: 'z', metaKey: true, shiftKey: true });
@@ -479,8 +484,8 @@ describe('PageEditor', () => {
   it('undo / redo stay one tap away outside the lettering toolbar (mark-up mode, phones without keys)', () => {
     const doc = makeSampleDoc();
     const studio = makeStudio(doc, { focusedPageId: 'pg_1', canUndo: true, canRedo: false, undoLabel: 'Edit line' });
-    render(<PageEditor studio={studio} doc={doc} pageId="pg_1" />);
-    fireEvent.click(screen.getByRole('radio', { name: /Point & say/ }));
+    render(<PageEditor studio={studio} doc={doc} pageId="pg_1" initialArea="pictures" />);
+    fireEvent.click(screen.getByRole('button', { name: 'Point & say' }));
     expect(screen.queryByTestId('lettering-toolbar')).toBeNull();
     const group = screen.getByRole('group', { name: 'Undo and redo' });
     fireEvent.click(within(group).getByRole('button', { name: 'Undo Edit line' }));
@@ -492,7 +497,7 @@ describe('PageEditor', () => {
     expect(fitPageToStage({ w: 590, h: 640 }, 1)).toBeLessThanOrEqual(590 - 48);
     expect(fitPageToStage({ w: 1000, h: 500 }, 2 / 3, 0)).toBe(333);
     expect(fitPageToStage({ w: 0, h: 500 }, 1)).toBeUndefined();
-    open();
+    open('pg_1', makeSampleDoc(), 'words');
     expect(screen.getByTestId('editor-stage').className).toMatch(/\bmin-w-0\b/);
     expect(screen.getByTestId('editor-stage').className).toMatch(/\bflex-1\b/);
     // The aside has a fixed width beside it (360 px at 1024): it can never be pushed off-screen.
@@ -508,9 +513,9 @@ const PHONE = formFactorFor({ w: 390, h: 844, coarse: true });
 const PHONE_LANDSCAPE = formFactorFor({ w: 844, h: 390, coarse: true });
 const TABLET_PORTRAIT = formFactorFor({ w: 820, h: 1180, coarse: true });
 
-const openAt = (ff: ReturnType<typeof formFactorFor> | null, doc: ComicDoc = makeSampleDoc(), overrides: Partial<StudioController> = {}, pageId = 'pg_1') => {
+const openAt = (ff: ReturnType<typeof formFactorFor> | null, doc: ComicDoc = makeSampleDoc(), overrides: Partial<StudioController> = {}, pageId = 'pg_1', initialArea: EditorArea = 'words') => {
   const studio = makeStudio(doc, { focusedPageId: pageId, ...overrides });
-  const ui = <PageEditor studio={studio} doc={doc} pageId={pageId} />;
+  const ui = <PageEditor studio={studio} doc={doc} pageId={pageId} initialArea={initialArea} />;
   const utils = render(ff ? <FormFactorProvider value={ff}>{ui}</FormFactorProvider> : ui);
   return { ...utils, studio, doc };
 };
@@ -581,7 +586,7 @@ describe('PageEditor — prices, versions, aspect and safety (P2-EDITOR)', () =>
     const doc = makeSampleDoc((d) => {
       d.pages[0].render.asset = { ...d.pages[0].render.asset!, w: 1024, h: 1024 };
     });
-    const { studio } = openAt(null, doc);
+    const { studio } = openAt(null, doc, {}, 'pg_1', 'pictures');
     const notice = screen.getByTestId('aspect-notice');
     expect(notice).toHaveTextContent('This page came back 1:1, but your book is 2:3');
     fireEvent.click(within(notice).getByRole('button', { name: /Fit to 2:3 · Free/ }));
@@ -606,7 +611,7 @@ describe('PageEditor — prices, versions, aspect and safety (P2-EDITOR)', () =>
     const doc = makeSampleDoc((d) => {
       d.pages[0].render.asset = { ...d.pages[0].render.asset!, safety: { assessed: 'X', at: 1 } };
     });
-    const { studio } = openAt(null, doc);
+    const { studio } = openAt(null, doc, {}, 'pg_1', 'pictures');
     const stage = screen.getByTestId('editor-canvas-area');
     expect(stage.querySelector('img')).toBeNull();
     // Priced like Redraw (it is this page's forced render): admins and own keys read the price — the
@@ -636,7 +641,7 @@ describe('PageEditor — prices, versions, aspect and safety (P2-EDITOR)', () =>
     const doc = makeSampleDoc((d) => {
       d.pages[0].render.asset = { ...d.pages[0].render.asset!, safety: { assessed: 'X', at: 1 } };
     });
-    const { studio } = openAt(null, doc);
+    const { studio } = openAt(null, doc, {}, 'pg_1', 'pictures');
     const redraw = within(screen.getByTestId('editor-canvas-area')).getByRole('button', { name: /^Redraw safer · / });
     expect(redraw).toHaveTextContent(/% of your usage/);
     expect(redraw.textContent).not.toMatch(/\$/);
@@ -650,8 +655,8 @@ describe('PageEditor — prices, versions, aspect and safety (P2-EDITOR)', () =>
     const doc = makeSampleDoc((d) => {
       d.pages[0].render.asset = { ...d.pages[0].render.asset!, w: 1024, h: 1024, safety: { assessed: 'X', at: 1 } };
     });
-    const { studio } = openAt(null, doc);
-    expect(screen.getByRole('radio', { name: /Point & say/ })).toBeDisabled();
+    const { studio } = openAt(null, doc, {}, 'pg_1', 'pictures');
+    expect(screen.getByRole('button', { name: 'Point & say' })).toBeDisabled();
     const field = screen.getByLabelText('What should change?');
     expect(field).toBeDisabled();
     expect(field.getAttribute('placeholder')).toMatch(/didn’t fit the content rules.*redraw it safer.*earlier version/);
@@ -668,7 +673,7 @@ describe('PageEditor — prices, versions, aspect and safety (P2-EDITOR)', () =>
       d.settings = { ...d.settings, rating: 'PG' };
       d.pages[0].render.asset = { ...d.pages[0].render.asset!, safety: { assessed: 'PG-13', at: 1 } };
     });
-    const { studio } = openAt(null, doc);
+    const { studio } = openAt(null, doc, {}, 'pg_1', 'pictures');
     fireEvent.click(within(screen.getByTestId('editor-canvas-area')).getByRole('button', { name: 'Change rating' }));
     expect(studio.setTab).toHaveBeenCalledWith('story');
     expect(studio.openPage).toHaveBeenCalledWith(null);
@@ -677,7 +682,7 @@ describe('PageEditor — prices, versions, aspect and safety (P2-EDITOR)', () =>
 
 describe('PageEditor — balloon menu (mobile.md §5.5)', () => {
   it('right-click opens Edit text · Style · Duplicate · front/back · Lock · Reset · Delete; Duplicate is one free undoable batch', () => {
-    const { studio } = open();
+    const { studio } = open('pg_1', makeSampleDoc(), 'words');
     fireEvent.contextMenu(hitOf('pg_1_l2'), { clientX: 120, clientY: 300 });
     const menu = screen.getByRole('menu', { name: 'Whisper balloon' });
     const items = within(menu).getAllByRole('menuitem').map((b) => b.textContent);
@@ -690,7 +695,7 @@ describe('PageEditor — balloon menu (mobile.md §5.5)', () => {
   });
 
   it('Delete removes the line (undoable)', () => {
-    const { studio } = open();
+    const { studio } = open('pg_1', makeSampleDoc(), 'words');
     fireEvent.keyDown(hitOf('pg_1_l3'), { key: 'ContextMenu' });
     fireEvent.click(within(screen.getByRole('menu')).getByRole('menuitem', { name: /Delete/ }));
     const [ops, opts] = lastPatch(studio);
@@ -780,7 +785,8 @@ describe('PageEditor — phones, tablets and foldables (mobile.md §5.6)', () =>
     expect(within(sheet).getByRole('complementary', { name: 'Page tools' })).toBeInTheDocument();
     // The mode row moved to the thumb zone: no desktop mode row.
     expect(screen.queryByTestId('editor-mode-row')).toBeNull();
-    fireEvent.click(within(bar).getByRole('radio', { name: 'Point & say' }));
+    goTo('Pictures');
+    fireEvent.click(within(bar).getByRole('button', { name: 'Point & say' }));
     // VIS-3: Point & say drops pins (a tap on the art); the area marker waits for Edit with AI's "Mark an area".
     expect((await screen.findByTestId('pin-layer')).className).toContain('cursor-crosshair');
     expect(screen.getByTestId('markup-layer').className).not.toContain('cursor-crosshair');
@@ -925,6 +931,55 @@ describe('PageEditor — phones, tablets and foldables (mobile.md §5.6)', () =>
   });
 });
 
+describe('the editor’s four modes', () => {
+  const modes = () => within(screen.getByRole('radiogroup', { name: 'Editing mode' }));
+  const plain = (selection: StudioController['selection'] = null) => {
+    const doc = makeSampleDoc();
+    render(<PageEditor studio={makeStudio(doc, { focusedPageId: 'pg_1', selection })} doc={doc} pageId="pg_1" />);
+  };
+
+  it('opens on Layout, with only the panels’ tools beside the page', () => {
+    plain();
+    expect(modes().getAllByRole('radio').map((r) => r.textContent?.trim())).toEqual(['Layout', 'Pictures', 'Words', 'Effects']);
+    expect(modes().getByRole('radio', { name: 'Layout' })).toBeChecked();
+    expect(screen.getByTestId('pe-layout')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Re-letter/ })).toBeNull();
+    expect(screen.queryByTestId('pe-effects')).toBeNull();
+  });
+
+  it('each mode brings its own tools: pictures are redrawn in Pictures, lettering is in Words, effects in Effects', () => {
+    plain();
+    goTo('Pictures');
+    expect(screen.queryByTestId('pe-layout')).toBeNull();
+    expect(screen.getByText('match 82%')).toBeInTheDocument();
+    goTo('Words');
+    expect(screen.getByRole('button', { name: /Re-letter/ })).toBeInTheDocument();
+    expect(screen.queryByText('match 82%')).toBeNull();
+    goTo('Effects');
+    expect(screen.getByTestId('pe-effects')).toBeInTheDocument();
+  });
+
+  it('opens on Words when a balloon is already picked on the page', () => {
+    plain({ pageId: 'pg_1', lineIds: ['pg_1_l1'], surface: 'page_editor' });
+    expect(modes().getByRole('radio', { name: 'Words' })).toBeChecked();
+  });
+
+  it('tapping a balloon in another mode goes to Words', () => {
+    open();
+    fireEvent.pointerDown(hitOf('pg_1_l1'), { button: 0, pointerType: 'mouse', clientX: 5, clientY: 5 });
+    fireEvent.pointerUp(window, { clientX: 5, clientY: 5 });
+    expect(modes().getByRole('radio', { name: 'Words' })).toBeChecked();
+  });
+
+  it('a mode is a place in the editor, not a step in the browser’s history', () => {
+    plain();
+    const before = window.history.length;
+    goTo('Words');
+    goTo('Effects');
+    expect(window.history.length).toBe(before);
+  });
+});
+
 describe('page layouts in the editor (docs/features/page-compositions.md)', () => {
   it('a book the Director lays out offers the page’s Layout sheet from Page actions; an older book does not', async () => {
     // Composed pages are behind COMIC_COMPOSED_PAGES (caps.composedPages; LAY-2).
@@ -940,21 +995,21 @@ describe('page layouts in the editor (docs/features/page-compositions.md)', () =
   });
 
   it('an older book (no page family) keeps the editor exactly as it was', () => {
-    open();
+    open('pg_1', makeSampleDoc(), 'layout');
     expect(screen.queryByTestId('editor-layout')).toBeNull();
   });
 
   it('without COMIC_COMPOSED_PAGES a laid-out book shows no Layout entry (LAY-2: no composed-page UI with the flag off)', () => {
     open('pg_1', makeSampleDoc((doc) => {
       doc.format = { ...doc.format, layoutFamily: 'classic', layoutVariety: 'varied' };
-    }));
+    }), 'layout');
     expect(screen.queryByTestId('editor-layout')).toBeNull();
   });
 });
 
 describe('PUB-4: the note for readers under a page', () => {
   it('saves the note on the page, capped at 280 letters', () => {
-    const { studio } = open();
+    const { studio } = open('pg_1', makeSampleDoc(), 'words');
     const field = screen.getByLabelText('Note for readers') as HTMLTextAreaElement;
     expect(field.placeholder).toBe('A line about how this page came to be (up to 280 letters)');
     fireEvent.focus(field);
@@ -967,7 +1022,7 @@ describe('PUB-4: the note for readers under a page', () => {
     const doc = makeSampleDoc((d) => {
       d.pages[0].readerNote = 'Drawn on the train home.';
     });
-    const { studio } = open('pg_1', doc);
+    const { studio } = open('pg_1', doc, 'words');
     const field = screen.getByLabelText('Note for readers') as HTMLTextAreaElement;
     expect(field.value).toBe('Drawn on the train home.');
     fireEvent.focus(field);

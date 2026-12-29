@@ -14,6 +14,9 @@
 //    focus comes back to the marks. One control for the stages, so the row stays one next step. On a phone the shell
 //    puts this row at the top of the board's scrolling panel rather than under the header, so it adds no fixed chrome
 //    and scrolls away with the work.
+// In the one-row layout this strip is the studio's one status surface: an open approval takes the place of the status and
+// the next step (`gate`: the board's own banner, so its price, its budget warning and its double-approve guards are the
+// same everywhere), and the board puts its own tools in the row (`toolsRef`) instead of a heading above the pages.
 // The marks are SVG in the text colour, so they keep their shapes in forced colours (high contrast). Coarse pointers get
 // 44 px targets everywhere. The strip hides while the on-screen keyboard is up, like the tab bar.
 
@@ -23,12 +26,19 @@ import type { ComicDoc } from '../../../shared/comic/doc';
 import { lowerFirst, stageFacts, stageView, type StagePlace } from '../../../shared/comic/stage';
 import { cn } from '../../../lib/utils';
 import { CLIP_TEXT, FOCUS_RING, MUTED } from '../../chat/studioDesign';
+import type { FormFactor } from '../mobile/formFactor';
 import { useFormFactor } from '../mobile/useFormFactor';
 import { StageMapButton } from './StageMap';
 import { PLACE_HINT, StageMarks } from './stageMarks';
 
 /** From this width the named stages and the status share one row. */
 export const STAGE_STRIP_ONE_ROW_MIN = 768;
+/** Under this width an open approval takes the named stages' room: they fold to their marks. */
+const GATE_NAMED_STAGES_MIN = 1100;
+
+/** Whether the strip is one row under the header here (the shell then shows the open approval in it). */
+export const stageStripOneRow = (ff: Pick<FormFactor, 'layout' | 'width' | 'segments'>): boolean =>
+  !(ff.layout === 'dual-screen' && ff.segments.axis === 'horizontal' && ff.segments.hinge) && ff.width >= STAGE_STRIP_ONE_ROW_MIN;
 
 export interface StageStripProps {
   doc: ComicDoc;
@@ -38,16 +48,21 @@ export interface StageStripProps {
   young?: boolean;
   /** Open where a stage, or the next step, is worked. */
   onGo: (place: StagePlace) => void;
+  /** The open approval, in the one-row layout: it is the next step, so it stands where the next step does. */
+  gate?: React.ReactNode;
+  /** Where the board on screen puts its tools in the row (it portals them in). */
+  toolsRef?: React.Ref<HTMLDivElement>;
 }
 
-export function StageStrip({ doc, behind, young, onGo }: StageStripProps) {
+export function StageStrip({ doc, behind, young, onGo, gate, toolsRef }: StageStripProps) {
   const ff = useFormFactor();
   const facts = useMemo(() => stageFacts(doc, { behind, young }), [doc, behind, young]);
   const view = useMemo(() => stageView(facts), [facts]);
   const hintId = useId();
   const buttons = useRef<Array<HTMLButtonElement | null>>([]);
   const hinge = ff.layout === 'dual-screen' && ff.segments.axis === 'horizontal' ? ff.segments.hinge : undefined;
-  const oneRow = !hinge && ff.width >= STAGE_STRIP_ONE_ROW_MIN;
+  const oneRow = stageStripOneRow(ff);
+  const marksOnly = !!gate && ff.width < GATE_NAMED_STAGES_MIN;
 
   // A polite word when the stage itself changes (never on each page drawn: the run's own card speaks for those).
   const stageKey = `${view.stage}:${view.complete}`;
@@ -127,6 +142,12 @@ export function StageStrip({ doc, behind, young, onGo }: StageStripProps) {
   const doneCount = view.steps.filter((s) => s.done).length;
   const current = view.steps.find((s) => s.current) ?? view.steps[view.steps.length - 1];
 
+  const marks = (className?: string) => (
+    <StageMapButton facts={facts} onGo={onGo} label={`Stages: ${current.label}, ${doneCount} of ${view.steps.length} done`} align="start" className={className}>
+      <StageMarks steps={view.steps} />
+    </StageMapButton>
+  );
+
   return (
     <nav
       aria-label="Comic stages"
@@ -136,14 +157,16 @@ export function StageStrip({ doc, behind, young, onGo }: StageStripProps) {
       style={hinge ? { maxWidth: Math.max(0, hinge.start - 6) } : undefined}
     >
       {oneRow ? (
-        <div className="flex min-w-0 items-center gap-3">
-          {steps}
+        <div className="group/strip flex min-w-0 items-center gap-3">
+          {marksOnly ? marks('h-8 min-w-8 coarse:h-11 coarse:min-w-11') : steps}
           <span aria-hidden className="h-4 w-px shrink-0 bg-[var(--ds-hairline)]" />
+          {gate ? (
+            <div className="min-w-0 flex-1" data-stage-gate>
+              {gate}
+            </div>
+          ) : (
           <p className="m-0 flex min-w-0 flex-1 items-center gap-2 text-[12px]" data-stage-status>
             {summary}
-            <span aria-hidden className={MUTED}>
-              ·
-            </span>
             <button
               type="button"
               onClick={() => onGo(view.next.place)}
@@ -151,6 +174,8 @@ export function StageStrip({ doc, behind, young, onGo }: StageStripProps) {
               data-stage-next={view.next.key}
               className={cn(
                 'inline-flex max-w-full shrink-0 items-center gap-1 rounded-[var(--ds-radius-control)] px-1.5 font-medium text-[var(--ds-ink)] underline-offset-2 hover:underline',
+                // The board's own draw button is in the row: it is the next step, said once.
+                'group-has-[[data-draws-next]]/strip:hidden',
                 target,
                 FOCUS_RING
               )}
@@ -159,14 +184,14 @@ export function StageStrip({ doc, behind, young, onGo }: StageStripProps) {
             </button>
             {hint}
           </p>
-          <StageMapButton facts={facts} onGo={onGo} />
+          )}
+          <div ref={toolsRef} className="flex shrink-0 items-center gap-2 empty:hidden" data-stage-tools />
+          {!marksOnly && <StageMapButton facts={facts} onGo={onGo} />}
         </div>
       ) : (
         <div className="flex min-h-11 min-w-0 items-center gap-2" data-stage-status>
           {/* The marks: where the comic stands at a glance, and the way into the stage map. */}
-          <StageMapButton facts={facts} onGo={onGo} label={`Stages: ${current.label}, ${doneCount} of ${view.steps.length} done`} align="start">
-            <StageMarks steps={view.steps} />
-          </StageMapButton>
+          {marks()}
           <button
             type="button"
             onClick={() => onGo(view.next.place)}

@@ -106,9 +106,9 @@ response for a previous account is dropped. Without an account (previews, QA sce
 - **Open or rail is one choice for the whole studio**, remembered per viewer (`dreamstream.comic-panel.<accountId>`,
   `open` | `closed`; `panel/panelPreference.ts`). Every read and write is in try/catch; when storage fails the choice is
   kept for the session in memory, so the frame and the studio still agree. With no choice yet the studio opens it on a
-  wide desktop (from 1280 px) and shows the rail below that, so the conversation and the board keep their room; the frame
-  opens it wherever it docks, as before. The default follows the current width (only a choice is stored), so an iPad
-  turned to landscape, or a window widened past 1280 px, opens it. Where the studio cannot dock it open (above), the
+  very wide desktop (from 1680 px) and shows the rail below that, so the conversation and the board keep their room; the frame
+  opens it wherever it docks, as before. The default follows the current width (only a choice is stored), so a
+  window widened past 1680 px opens it. Where the studio cannot dock it open (above), the
   choice is neither read nor written: the panel opens over the studio as a sheet, and the choice made on a wide screen
   waits for one.
 - **The rail**: My comics, then (inside a comic) Ask the Director and the board tabs, then New comic, Images, Chat and

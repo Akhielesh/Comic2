@@ -57,7 +57,7 @@ describe('call sites', () => {
     const doc = makeBoardDoc();
     const send = sendResolving('refused');
     const studio = makeStudio(doc, { focusedPageId: 'pg_1', send });
-    render(<PageEditor studio={studio} doc={doc} pageId="pg_1" />);
+    render(<PageEditor studio={studio} doc={doc} pageId="pg_1" initialArea="words" />);
     const hit = document.querySelector<HTMLElement>('[data-testid="balloon-hit"][data-line-id="pg_1_l4"]')!;
     fireEvent.pointerDown(hit, { clientX: 5, clientY: 5, button: 0, pointerType: 'mouse' });
     fireEvent.pointerUp(window, { clientX: 5, clientY: 5 });
@@ -72,7 +72,7 @@ describe('call sites', () => {
   it('page editor: an ask that went (or waits in Up next) does not touch the message box', async () => {
     const doc = makeBoardDoc();
     const studio = makeStudio(doc, { focusedPageId: 'pg_1', send: sendResolving('queued') });
-    render(<PageEditor studio={studio} doc={doc} pageId="pg_1" />);
+    render(<PageEditor studio={studio} doc={doc} pageId="pg_1" initialArea="words" />);
     const hit = document.querySelector<HTMLElement>('[data-testid="balloon-hit"][data-line-id="pg_1_l4"]')!;
     fireEvent.pointerDown(hit, { clientX: 5, clientY: 5, button: 0, pointerType: 'mouse' });
     fireEvent.pointerUp(window, { clientX: 5, clientY: 5 });
@@ -112,8 +112,14 @@ describe('call sites', () => {
   });
 
   describe('timeline', () => {
-    beforeEach(() => showDollarPrices());
-    afterEach(() => resetUsageStatus());
+    beforeEach(() => {
+      showDollarPrices();
+      window.localStorage.setItem('comicstudio.timeline.dock', '1'); // the book strip starts closed
+    });
+    afterEach(() => {
+      resetUsageStatus();
+      window.localStorage.removeItem('comicstudio.timeline.dock');
+    });
 
     const writeFromTimeline = async (outcome: SendOutcome) => {
       const doc = makeChatDoc();

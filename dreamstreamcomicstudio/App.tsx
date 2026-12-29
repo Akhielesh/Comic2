@@ -1988,7 +1988,7 @@ const App: React.FC = () => {
           </Suspense>
         )}
 
-        <AppStatusBar />
+        <AppStatusBar technical={diagnosticsAdmin} />
       </div>
       </PendingViewContext.Provider>
       </AccountProvider>

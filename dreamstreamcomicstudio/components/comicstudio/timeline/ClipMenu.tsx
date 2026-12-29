@@ -48,7 +48,9 @@ export type ClipAction =
   | 'cover_text'
   | 'plate_edit'
   | 'plate_hide'
-  | 'extras';
+  | 'extras'
+  /** A page card's own row (board/PagesTab CardMenuItem): the card runs it. */
+  | `card:${string}`;
 
 export interface ClipMenuItem {
   action: ClipAction;

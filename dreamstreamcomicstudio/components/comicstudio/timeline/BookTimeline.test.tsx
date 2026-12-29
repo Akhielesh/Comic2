@@ -39,6 +39,8 @@ beforeEach(() => {
   setWidth(1280);
   try {
     window.localStorage.clear();
+    // The strip is closed until the person opens it; these tests are about the open one.
+    window.localStorage.setItem(DOCK_OPEN_KEY, '1');
   } catch {
     /* ignore */
   }
@@ -326,8 +328,9 @@ describe('BookTimeline', () => {
     expect((phone.container.querySelector('section[aria-label="Book timeline"]') as HTMLElement).style.paddingBottom).toBe('');
   });
 
-  it('collapses below lg by default (phones keep the board), remembers the choice, hides in Read', () => {
-    setWidth(360);
+  it.each([360, 1440])('starts closed at %i px (the pages above are the work), remembers the choice, hides in Read', (width) => {
+    window.localStorage.removeItem(DOCK_OPEN_KEY);
+    setWidth(width);
     const { unmount } = setup();
     const toggle = screen.getByRole('button', { name: 'Book' });
     expect(toggle.getAttribute('aria-expanded')).toBe('false');
@@ -657,13 +660,13 @@ describe('the History link in the summary row (Comic History; lead decision on H
   /** A height class that applies on every pointer (no `coarse:` prefix) and is taller than the 28 px pill. */
   const FINE_TALLER = /(^|\s)(min-)?h-(8|9|1[0-9]|\[(3[0-9]|4[0-9])px\])(\s|$)|(^|\s)-my-/;
 
-  it('follows its siblings exactly: 28 px on fine pointers (nothing for the 36 px row to clip), 44 px on coarse pointers', () => {
+  it('follows its siblings exactly: 28 px on fine pointers (nothing for the 32 px row to clip), 44 px on coarse pointers', () => {
     setup(makeSampleDoc(), { caps: ON });
     const history = screen.getByRole('button', { name: HISTORY });
     const media = screen.getByRole('button', { name: 'Open Assets: every image in this comic' });
     expect(history.className).toBe(media.className);
     const row = history.parentElement!;
-    expect(row.className).toMatch(/(^|\s)h-9(\s|$)/);
+    expect(row.className).toMatch(/(^|\s)h-8(\s|$)/);
     expect(row.className).toMatch(/(^|\s)coarse:h-11(\s|$)/);
     expect(history.className).toMatch(/(^|\s)h-7(\s|$)/);
     for (const el of [history, ...Array.from(history.querySelectorAll('*'))]) expect(classOf(el), el.tagName).not.toMatch(FINE_TALLER);

@@ -47,7 +47,7 @@ import { ComicStudioShell } from './ComicStudio';
 import { FormFactorProvider, formFactorFor } from './mobile/useFormFactor';
 import { resetBackStack } from './mobile/backStack';
 import type { FormFactor } from './mobile/formFactor';
-import { resetPanelPreferenceForTests } from './panel/panelPreference';
+import { resetPanelPreferenceForTests, writePanelOpen } from './panel/panelPreference';
 
 const DESK = formFactorFor({ w: 1280, h: 800 });
 const PHONE = formFactorFor({ w: 360, h: 740, coarse: true });
@@ -76,6 +76,7 @@ beforeEach(() => {
   window.localStorage.clear();
   resetBackStack();
   resetPanelPreferenceForTests();
+  writePanelOpen(null, true); // The parts tree is in the open side panel (a choice the viewer keeps).
   showDollarPrices();
 });
 afterEach(() => resetUsageStatus());
