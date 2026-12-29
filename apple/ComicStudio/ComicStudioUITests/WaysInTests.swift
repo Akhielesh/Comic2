@@ -3,7 +3,7 @@ import XCTest
 
 /// The ways in from outside the app (EXPERIENCE § 2.9), chosen at launch with COMIC_UI_TEST_WAY_IN as the Home Screen or
 /// an App Shortcut would: Continue reading opens the comic this device keeps a place in, Search shows its field, New comic
-/// signs in first and then opens the Studio, and Read to me reads the comic that is open. No network, no paid step.
+/// signs in first and then asks for the story, and Read to me reads the comic that is open. No network, no paid step.
 final class WaysInTests: XCTestCase {
     private static let wait: TimeInterval = 20
     private static let key = "COMIC_UI_TEST_WAY_IN"
@@ -33,25 +33,24 @@ final class WaysInTests: XCTestCase {
     }
 
     @MainActor
-    func testNewComicSignsInFirstThenOpensTheStudio() throws {
+    func testNewComicSignsInFirstThenAsksForTheStory() throws {
         continueAfterFailure = false
         let token = AccountScenario.signIn([AccountScenario.session()])
         let app = launchApp(environment: [
             Self.key: "newComic",
             "COMIC_UI_TEST_SCENARIO": try AccountScenario.json([token] + AccountScenario.comics),
-            AccountScenario.personCheckKey: "passes",
-            "COMIC_UI_TEST_STUDIO_PAGE": "<!doctype html><title>Studio</title><h1>Studio</h1>"
+            AccountScenario.personCheckKey: "passes"
         ])
         let email = app.textFields["signIn.email"]
         XCTAssertTrue(email.waitToExist(timeout: 30), "Making a comic needs an account.")
         XCTAssertEqual(app.staticTexts["signIn.reason"].label, "Sign in to make comics. Reading stays free.")
-        XCTAssertFalse(app.buttons["workspace.close"].exists, "The Studio waits for the sign-in.")
+        XCTAssertFalse(app.buttons["newComic.continue"].exists, "The story waits for the sign-in.")
         email.tapToType()
         email.typeText("mira@example.com")
         let password = app.secureTextFields["signIn.password"]
         password.tapToType()
         password.typeText("mira's password\n")
-        XCTAssertTrue(app.buttons["workspace.close"].waitToExist(timeout: 30), "Signed in, the Studio opens.")
+        XCTAssertTrue(app.buttons["newComic.continue"].waitToExist(timeout: 30), "Signed in, New comic asks for it.")
     }
 
     @MainActor

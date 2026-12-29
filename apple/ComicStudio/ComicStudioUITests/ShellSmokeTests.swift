@@ -1,9 +1,9 @@
 import XCTest
 
 /// The shell on every iPhone lane (iOS 17's `tabItem` tab bar, the iOS 18.5 SDK and iOS 26's): three tabs and no
-/// Studio tab; New comic opens the workspace full screen with Close first and Close returns; tapping the shown tab
-/// pops its stack to the root. The network is scripted away; the workspace's web content may load or not, and only the
-/// native frame around it is checked.
+/// Studio tab; New comic asks for the story and then opens the workspace full screen with Close first, and Close
+/// returns; tapping the shown tab pops its stack to the root. The network is scripted away and the studio is a test
+/// page; only the native frame around it is checked.
 final class ShellSmokeTests: XCTestCase {
     @MainActor
     func testThreeTabsAndNoStudioTab() throws {
@@ -32,16 +32,24 @@ final class ShellSmokeTests: XCTestCase {
     @MainActor
     func testNewComicOpensTheWorkspaceWithCloseFirst() throws {
         continueAfterFailure = false
-        let app = launchApp()
+        let app = launchApp(environment: [
+            AccountScenario.accountKey: "signedIn",
+            "COMIC_UI_TEST_STUDIO_PAGE": "<!doctype html><title>Studio</title><h1>Studio</h1>"
+        ])
         let myComics = app.tab("My comics")
         XCTAssertTrue(myComics.waitToExist(timeout: 15))
         myComics.tap()
         let newComic = app.buttons["myComics.newComic"]
         XCTAssertTrue(newComic.waitToExist(timeout: 15))
         newComic.tap()
+        let goOn = app.buttons["newComic.continue"]
+        XCTAssertTrue(goOn.waitToExist(timeout: 15), "New comic asks for the story first.")
+        XCTAssertFalse(goOn.isEnabled, "There is nothing to open the Studio with yet.")
+        attachDesignScreenshot(app, named: "new-comic")
+        app.chooseFirstStory()
 
         let close = app.buttons["workspace.close"]
-        XCTAssertTrue(close.waitToExist(timeout: 15), "New comic opens the workspace.")
+        XCTAssertTrue(close.waitToExist(timeout: 15), "Continue opens the workspace.")
         XCTAssertTrue(close.isHittable)
         XCTAssertEqual(app.buttons.first.identifier, "workspace.close", "Close Studio comes first.")
         XCTAssertEqual(close.label, "Close Studio")
