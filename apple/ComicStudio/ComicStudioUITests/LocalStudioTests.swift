@@ -8,17 +8,17 @@ final class LocalStudioTests: XCTestCase {
         continueAfterFailure = false
         let app = launchApp()
         let myComics = app.tab("My comics")
-        XCTAssertTrue(myComics.waitForExistence(timeout: 15))
+        XCTAssertTrue(myComics.waitToExist(timeout: 15))
         myComics.tap()
 
         let newDraft = app.buttons["myComics.newDraft"]
-        XCTAssertTrue(newDraft.waitForExistence(timeout: 15))
+        XCTAssertTrue(newDraft.waitToExist(timeout: 15))
         let name = "Paper Harbor"
         let newestCopy = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", name + ",")).first
         let priorID = newestCopy.exists ? newestCopy.identifier : nil
         newDraft.tap()
         let title = app.textFields["localEditor.title"]
-        XCTAssertTrue(title.waitForExistence(timeout: 15))
+        XCTAssertTrue(title.waitToExist(timeout: 15))
         let originalTitle = try XCTUnwrap(title.value as? String)
         title.tap()
         app.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: originalTitle.count) + name + "\n")
@@ -30,7 +30,7 @@ final class LocalStudioTests: XCTestCase {
         let line = "The harbor lights blinked twice."
         app.typeText(line)
         app.buttons["localEditor.save"].tap()
-        XCTAssertTrue(newestCopy.waitForExistence(timeout: 15))
+        XCTAssertTrue(newestCopy.waitToExist(timeout: 15))
         XCTAssertTrue(myComics.isSelected)
         let savedID = newestCopy.identifier
         XCTAssertTrue(savedID.hasPrefix("localLibrary.comic."))
@@ -39,17 +39,17 @@ final class LocalStudioTests: XCTestCase {
 
         app.terminate()
         app.launch()
-        XCTAssertTrue(myComics.waitForExistence(timeout: 15))
+        XCTAssertTrue(myComics.waitToExist(timeout: 15))
         myComics.tap()
-        XCTAssertTrue(saved.waitForExistence(timeout: 15))
+        XCTAssertTrue(saved.waitToExist(timeout: 15))
         saved.tap()
-        XCTAssertTrue(app.navigationBars[name].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.navigationBars[name].waitToExist(timeout: 15))
         let visibleLine = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", line)).first
-        XCTAssertTrue(visibleLine.waitForExistence(timeout: 15))
+        XCTAssertTrue(visibleLine.waitToExist(timeout: 15))
         attachDesignScreenshot(app, named: "local-reader")
 
         app.buttons["localReader.edit"].tap()
-        XCTAssertTrue(title.waitForExistence(timeout: 15))
+        XCTAssertTrue(title.waitToExist(timeout: 15))
         XCTAssertEqual(title.value as? String, name)
         attachDesignScreenshot(app, named: "local-editor")
         revealCaption(caption, in: app)

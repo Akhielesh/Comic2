@@ -22,14 +22,14 @@ final class WaysInTests: XCTestCase {
             "COMIC_UI_TEST_ARTWORK": try Data(contentsOf: page).base64EncodedString()
         ])
         assertReaderTitle("The Weaver and the Seventh Parrot", in: app, timeout: 30)
-        XCTAssertTrue(app.buttons["reader.nextPage"].waitForExistence(timeout: Self.wait))
+        XCTAssertTrue(app.buttons["reader.nextPage"].waitToExist(timeout: Self.wait))
     }
 
     @MainActor
     func testSearchShowsItsField() throws {
         continueAfterFailure = false
         let app = launchApp(environment: [Self.key: "search", "COMIC_UI_TEST_SCENARIO": try libraryScenario()])
-        XCTAssertTrue(app.searchFields.first.waitForExistence(timeout: 30))
+        XCTAssertTrue(app.searchFields.first.waitToExist(timeout: 30))
     }
 
     @MainActor
@@ -43,7 +43,7 @@ final class WaysInTests: XCTestCase {
             "COMIC_UI_TEST_STUDIO_PAGE": "<!doctype html><title>Studio</title><h1>Studio</h1>"
         ])
         let email = app.textFields["signIn.email"]
-        XCTAssertTrue(email.waitForExistence(timeout: 30), "Making a comic needs an account.")
+        XCTAssertTrue(email.waitToExist(timeout: 30), "Making a comic needs an account.")
         XCTAssertEqual(app.staticTexts["signIn.reason"].label, "Sign in to make comics. Reading stays free.")
         XCTAssertFalse(app.buttons["workspace.close"].exists, "The Studio waits for the sign-in.")
         email.tap()
@@ -51,7 +51,7 @@ final class WaysInTests: XCTestCase {
         let password = app.secureTextFields["signIn.password"]
         password.tap()
         password.typeText("mira's password\n")
-        XCTAssertTrue(app.buttons["workspace.close"].waitForExistence(timeout: 30), "Signed in, the Studio opens.")
+        XCTAssertTrue(app.buttons["workspace.close"].waitToExist(timeout: 30), "Signed in, the Studio opens.")
     }
 
     @MainActor
@@ -69,6 +69,6 @@ final class WaysInTests: XCTestCase {
             "COMIC_UI_TEST_AUDIO": try silentRecording().base64EncodedString()
         ])
         // The bar comes with the reading, which nobody tapped for in the reader.
-        XCTAssertTrue(app.buttons["readToMe.playPause"].waitForExistence(timeout: 45))
+        XCTAssertTrue(app.buttons["readToMe.playPause"].waitToExist(timeout: 45))
     }
 }

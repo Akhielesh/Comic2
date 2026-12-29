@@ -13,7 +13,7 @@ final class ReadToMeTests: XCTestCase {
         let app = launchReader(link: "https://comics.dreamstreamstudio.ai/c/Ab3dEf6hIj9kLm2nP?p=2&lang=hi",
                                publication: try fullyRecordedFixture(), audio: try silentRecording())
         let readToMe = app.buttons["reader.readToMe"]
-        XCTAssertTrue(readToMe.waitForExistence(timeout: 30))
+        XCTAssertTrue(readToMe.waitToExist(timeout: 30))
         XCTAssertEqual(readToMe.label, "Read to me")
         XCTAssertTrue(readToMe.isHittable)
         readToMe.tap()
@@ -24,15 +24,15 @@ final class ReadToMeTests: XCTestCase {
 
         // Page 1 is withheld from the narrator: the reading rests there rather than ending.
         app.buttons["reader.previousPage"].tap()
-        XCTAssertTrue(app.buttons["Page 1"].waitForExistence(timeout: Self.wait))
-        XCTAssertTrue(playing.waitForExistence(timeout: Self.wait))
+        XCTAssertTrue(app.buttons["Page 1"].waitToExist(timeout: Self.wait))
+        XCTAssertTrue(playing.waitToExist(timeout: Self.wait))
 
         app.buttons["reader.nextPage"].tap()
-        XCTAssertTrue(app.buttons["Page 2"].waitForExistence(timeout: Self.wait))
+        XCTAssertTrue(app.buttons["Page 2"].waitToExist(timeout: Self.wait))
         app.buttons["readToMe.close"].tap()
         let offered = app.buttons.matching(identifier: "reader.readToMe")
             .matching(NSPredicate(format: "label == %@", "Read to me")).first
-        XCTAssertTrue(offered.waitForExistence(timeout: Self.wait))
+        XCTAssertTrue(offered.waitToExist(timeout: Self.wait))
         XCTAssertTrue(offered.isEnabled)
         waitForDismissal(of: app.buttons["readToMe.playPause"])
     }
@@ -65,10 +65,10 @@ extension XCTestCase {
     @MainActor
     func pauseReading(in app: XCUIApplication, timeout: TimeInterval) {
         let control = app.buttons["readToMe.playPause"]
-        XCTAssertTrue(control.waitForExistence(timeout: timeout))
+        XCTAssertTrue(control.waitToExist(timeout: timeout))
         control.tap()
         let paused = app.buttons.matching(identifier: "readToMe.playPause")
             .matching(NSPredicate(format: "label == %@", "Play")).first
-        XCTAssertTrue(paused.waitForExistence(timeout: timeout))
+        XCTAssertTrue(paused.waitToExist(timeout: timeout))
     }
 }

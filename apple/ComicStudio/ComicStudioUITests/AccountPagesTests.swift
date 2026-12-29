@@ -14,9 +14,9 @@ final class AccountPagesTests: XCTestCase {
         let app = launchReader(link: "https://comics.dreamstreamstudio.ai/c/DSOriginalBird001?p=2&lang=en",
                                publication: try String(contentsOf: book, encoding: .utf8))
         // The place is kept once the pages are there.
-        XCTAssertTrue(app.buttons["reader.nextPage"].waitForExistence(timeout: 30))
+        XCTAssertTrue(app.buttons["reader.nextPage"].waitToExist(timeout: 30))
         let close = app.buttons["sharedLink.close"]
-        XCTAssertTrue(close.waitForExistence(timeout: Self.wait))
+        XCTAssertTrue(close.waitToExist(timeout: Self.wait))
         close.tap()
         waitForDismissal(of: close)
 
@@ -24,14 +24,14 @@ final class AccountPagesTests: XCTestCase {
         XCTAssertTrue(waitUntil(avatar, isHittable: true))
         avatar.tap()
         let reading = app.buttons["account.reading"]
-        XCTAssertTrue(reading.waitForExistence(timeout: Self.wait), "Reading works signed out too.")
+        XCTAssertTrue(reading.waitToExist(timeout: Self.wait), "Reading works signed out too.")
         XCTAssertTrue(app.buttons["account.signIn"].exists)
         XCTAssertFalse(app.buttons["account.signOut"].exists)
         attachDesignScreenshot(app, named: "account-signed-out")
         reading.tap()
 
         let clear = app.buttons["account.reading.clear"]
-        XCTAssertTrue(clear.waitForExistence(timeout: Self.wait))
+        XCTAssertTrue(clear.waitToExist(timeout: Self.wait))
         XCTAssertTrue(clear.isEnabled, "The comic just read left a place to forget.")
         attachDesignScreenshot(app, named: "account-reading")
         try auditAccessibility(of: app) { $0.isListRowMovedOffScreen }
@@ -39,16 +39,16 @@ final class AccountPagesTests: XCTestCase {
         let confirm = app.buttons.matching(NSPredicate(
             format: "label == %@ AND identifier != %@", "Clear reading history", "account.reading.clear"
         )).first
-        XCTAssertTrue(confirm.waitForExistence(timeout: Self.wait), "Clearing asks first.")
+        XCTAssertTrue(confirm.waitToExist(timeout: Self.wait), "Clearing asks first.")
         confirm.tap()
         let cleared = app.staticTexts.matching(identifier: "account.reading.note")
             .matching(NSPredicate(format: "label == %@", "Your reading history is clear.")).first
-        XCTAssertTrue(cleared.waitForExistence(timeout: Self.wait))
+        XCTAssertTrue(cleared.waitToExist(timeout: Self.wait))
         XCTAssertFalse(clear.isEnabled, "Nothing is left to clear.")
         waitForDismissal(of: confirm)
 
         app.buttons["account.reading.settings"].tap()
-        XCTAssertTrue(app.switches["reader.settings.keepScreenOn"].waitForExistence(timeout: Self.wait),
+        XCTAssertTrue(app.switches["reader.settings.keepScreenOn"].waitToExist(timeout: Self.wait),
                       "The reader's settings are the reader's own.")
         attachDesignScreenshot(app, named: "account-reader-settings")
         app.navigationBars["Reader settings"].buttons.first.tap()
@@ -59,7 +59,7 @@ final class AccountPagesTests: XCTestCase {
         let help = app.buttons["account.help"]
         XCTAssertTrue(waitUntil(help, isHittable: true))
         help.tap()
-        XCTAssertTrue(app.buttons["account.help.contact"].waitForExistence(timeout: Self.wait))
+        XCTAssertTrue(app.buttons["account.help.contact"].waitToExist(timeout: Self.wait))
         XCTAssertTrue(app.buttons["account.help.problem"].exists)
         attachDesignScreenshot(app, named: "account-help")
         try auditAccessibility(of: app) { $0.isListRowMovedOffScreen }

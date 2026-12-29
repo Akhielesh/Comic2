@@ -20,14 +20,14 @@ final class ReportComicTests: XCTestCase {
             "COMIC_UI_TEST_ARTWORK": try Data(contentsOf: image).base64EncodedString()
         ])
         let more = app.buttons["reader.more"]
-        XCTAssertTrue(more.waitForExistence(timeout: 30))
+        XCTAssertTrue(more.waitToExist(timeout: 30))
         more.tap()
         let report = app.comicMenuItem("comic.report", named: "Report this comic")
-        XCTAssertTrue(report.waitForExistence(timeout: 15))
+        XCTAssertTrue(report.waitToExist(timeout: 15))
         report.tap()
 
         let send = app.buttons["report.send"]
-        XCTAssertTrue(send.waitForExistence(timeout: 15))
+        XCTAssertTrue(send.waitToExist(timeout: 15))
         XCTAssertFalse(send.isEnabled, "A report needs a reason.")
         XCTAssertTrue(app.switches["report.page"].exists, "Opened from a page, it can be about that page.")
         app.buttons["report.reason.hateful"].tap()
@@ -41,14 +41,14 @@ final class ReportComicTests: XCTestCase {
         send.tap()
 
         let problem = app.descendants(matching: .any).matching(identifier: "report.problem").first
-        XCTAssertTrue(problem.waitForExistence(timeout: 30), "A report that was not sent says so.")
+        XCTAssertTrue(problem.waitToExist(timeout: 30), "A report that was not sent says so.")
         XCTAssertTrue(problem.label.hasPrefix("You’re offline"))
         XCTAssertEqual(note.value as? String, "The second panel", "What was typed stays.")
 
         XCTAssertTrue(waitUntil(send, isHittable: true))
         send.tap()
         let thanks = app.staticTexts["report.thanks"]
-        XCTAssertTrue(thanks.waitForExistence(timeout: 30))
+        XCTAssertTrue(thanks.waitToExist(timeout: 30))
         app.buttons["report.done"].tap()
         waitForDismissal(of: thanks)
         XCTAssertTrue(waitUntil(more, isHittable: true), "The reader is still there.")

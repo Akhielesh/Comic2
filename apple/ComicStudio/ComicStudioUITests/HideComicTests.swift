@@ -10,14 +10,14 @@ final class HideComicTests: XCTestCase {
         continueAfterFailure = false
         let app = launchApp(environment: ["COMIC_UI_TEST_SCENARIO": try libraryScenario()])
         let library = app.tab("Library")
-        XCTAssertTrue(library.waitForExistence(timeout: 15))
+        XCTAssertTrue(library.waitToExist(timeout: 15))
         library.tap()
 
         hideParrot(in: app)
         let undo = app.buttons["hidden.undo"]
-        XCTAssertTrue(undo.waitForExistence(timeout: 15), "Undo is offered where the comic was.")
+        XCTAssertTrue(undo.waitToExist(timeout: 15), "Undo is offered where the comic was.")
         undo.tap()
-        XCTAssertTrue(app.buttons.matching(identifier: parrot).first.waitForExistence(timeout: 15), "Undo brings it back.")
+        XCTAssertTrue(app.buttons.matching(identifier: parrot).first.waitToExist(timeout: 15), "Undo brings it back.")
 
         hideParrot(in: app)
         waitForDismissal(of: app.buttons.matching(identifier: parrot).first)
@@ -25,10 +25,10 @@ final class HideComicTests: XCTestCase {
         app.swipeDown(velocity: .slow)
         app.tab("Search").tap()
         let field = app.searchFields.first
-        XCTAssertTrue(field.waitForExistence(timeout: 15))
+        XCTAssertTrue(field.waitToExist(timeout: 15))
         field.tap()
         field.typeText("parrot")
-        XCTAssertTrue(app.buttons["search.clear"].waitForExistence(timeout: 15), "Search leaves it out too.")
+        XCTAssertTrue(app.buttons["search.clear"].waitToExist(timeout: 15), "Search leaves it out too.")
         XCTAssertFalse(app.buttons.matching(identifier: parrot).first.exists)
     }
 
@@ -45,26 +45,26 @@ final class HideComicTests: XCTestCase {
             "COMIC_UI_TEST_ARTWORK": try Data(contentsOf: image).base64EncodedString()
         ])
         let next = app.buttons["reader.nextPage"]
-        XCTAssertTrue(next.waitForExistence(timeout: 30))
+        XCTAssertTrue(next.waitToExist(timeout: 30))
         next.tap()
 
         // The next story comes above the buttons and moves them down, so it is there before anything is tapped.
-        XCTAssertTrue(app.buttons["reader.end.next"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.buttons["reader.end.next"].waitToExist(timeout: 15))
         let more = app.buttons["reader.end.more"]
-        XCTAssertTrue(more.waitForExistence(timeout: 15))
+        XCTAssertTrue(more.waitToExist(timeout: 15))
         if !more.isHittable { app.swipeUp(velocity: .slow) }
         more.tap()
         let hide = app.comicMenuItem("comic.hide", named: "Hide this comic")
-        XCTAssertTrue(hide.waitForExistence(timeout: 15))
+        XCTAssertTrue(hide.waitToExist(timeout: 15))
         hide.tap()
         let undo = app.buttons["hidden.undo"]
-        XCTAssertTrue(undo.waitForExistence(timeout: 15))
+        XCTAssertTrue(undo.waitToExist(timeout: 15))
         attachDesignScreenshot(app, named: "end-card-hidden")
 
         XCTAssertTrue(waitUntil(more, isHittable: true), "The comic stays open.")
         more.tap()
         let show = app.comicMenuItem("comic.showAgain", named: "Show this comic again")
-        XCTAssertTrue(show.waitForExistence(timeout: 15))
+        XCTAssertTrue(show.waitToExist(timeout: 15))
         show.tap()
         waitForDismissal(of: undo)
     }
@@ -73,14 +73,14 @@ final class HideComicTests: XCTestCase {
     @MainActor
     private func hideParrot(in app: XCUIApplication) {
         let cover = app.buttons.matching(identifier: parrot).first
-        XCTAssertTrue(cover.waitForExistence(timeout: 15))
+        XCTAssertTrue(cover.waitToExist(timeout: 15))
         // Its place comes first: asking whether something off the screen can be tapped can fail the test (see waitUntil).
         for _ in 0..<8 where cover.frame.midY > app.frame.maxY - 160 || !cover.isHittable {
             app.swipeUp(velocity: .slow)
         }
         cover.press(forDuration: 1.2)
         let hide = app.comicMenuItem("comic.hide", named: "Hide this comic")
-        XCTAssertTrue(hide.waitForExistence(timeout: 15))
+        XCTAssertTrue(hide.waitToExist(timeout: 15))
         hide.tap()
     }
 }

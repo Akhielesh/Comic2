@@ -14,12 +14,12 @@ final class StudioBridgeTests: XCTestCase {
                       "The page gets the storefront's answer, and an action nobody serves is unavailable.\n"
                           + app.debugDescription)
         app.webViews.buttons["Add a panel"].tap()
-        XCTAssertTrue(app.webViews.staticTexts["Panels: 1"].waitForExistence(timeout: Self.pageWait))
+        XCTAssertTrue(app.webViews.staticTexts["Panels: 1"].waitToExist(timeout: Self.pageWait))
 
         app.webViews.buttons["Open a dialog"].tap()
-        XCTAssertTrue(app.webViews.staticTexts["Dialog open"].waitForExistence(timeout: Self.pageWait))
+        XCTAssertTrue(app.webViews.staticTexts["Dialog open"].waitToExist(timeout: Self.pageWait))
         swipeBack(app)
-        XCTAssertTrue(app.webViews.staticTexts["Dialog closed"].waitForExistence(timeout: Self.pageWait),
+        XCTAssertTrue(app.webViews.staticTexts["Dialog closed"].waitToExist(timeout: Self.pageWait),
                       "Back closes the page's dialog first.")
         let close = app.buttons["workspace.close"]
         XCTAssertTrue(close.exists, "The workspace stays while the page had something to close.")
@@ -28,7 +28,7 @@ final class StudioBridgeTests: XCTestCase {
         XCTAssertTrue(waitUntilGone(close), "Back at the Studio's start closes the workspace.")
 
         app.openStudioWorkspace()
-        XCTAssertTrue(app.webViews.staticTexts["Panels: 1"].waitForExistence(timeout: Self.pageWait),
+        XCTAssertTrue(app.webViews.staticTexts["Panels: 1"].waitToExist(timeout: Self.pageWait),
                       "Opening the workspace again shows the page as it was.")
         attachDesignScreenshot(app, named: "studio-bridge")
     }
@@ -37,11 +37,11 @@ final class StudioBridgeTests: XCTestCase {
     func testCloseStepsAsideOnlyForAHeaderOnScreenAndThePageCanLeave() throws {
         let app = try launchBridgePage()
         let close = app.buttons["workspace.close"]
-        XCTAssertTrue(close.waitForExistence(timeout: Self.pageWait), "A header the page only keeps hides nothing.")
+        XCTAssertTrue(close.waitToExist(timeout: Self.pageWait), "A header the page only keeps hides nothing.")
         app.webViews.buttons["Show the header"].tap()
         XCTAssertTrue(waitUntilGone(close), "A header on screen has its own way out.")
         app.webViews.buttons["Hide the header"].tap()
-        XCTAssertTrue(close.waitForExistence(timeout: Self.pageWait), "Close comes back with the header out of sight.")
+        XCTAssertTrue(close.waitToExist(timeout: Self.pageWait), "Close comes back with the header out of sight.")
 
         app.webViews.buttons["Leave the studio"].tap()
         XCTAssertTrue(waitUntilGone(close), "The page's own way out closes the workspace.")
@@ -59,7 +59,7 @@ final class StudioBridgeTests: XCTestCase {
         app.launchEnvironment["COMIC_UI_TEST_STUDIO_PAGE"] = try String(contentsOf: fixture, encoding: .utf8)
         app.launch()
         app.openStudioWorkspace()
-        XCTAssertTrue(app.webViews.staticTexts["Bridge 2: 4 actions"].waitForExistence(timeout: 30),
+        XCTAssertTrue(app.webViews.staticTexts["Bridge 2: 4 actions"].waitToExist(timeout: 30),
                       "The page and the app did not agree on the bridge. Accessibility tree:\n" + app.debugDescription)
         return app
     }

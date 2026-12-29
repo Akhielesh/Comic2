@@ -21,25 +21,25 @@ final class ReaderSmokeTests: XCTestCase {
         app.launch()
 
         let library = app.tabBars.buttons["Library"]
-        XCTAssertTrue(library.waitForExistence(timeout: 15))
+        XCTAssertTrue(library.waitToExist(timeout: 15))
         library.tap()
         let openShared = app.buttons["library.toolbar.openShared"]
-        XCTAssertTrue(openShared.waitForExistence(timeout: 15))
+        XCTAssertTrue(openShared.waitToExist(timeout: 15))
         openShared.tap()
         let input = app.textFields["sharedLink.input"]
-        XCTAssertTrue(input.waitForExistence(timeout: 15))
+        XCTAssertTrue(input.waitToExist(timeout: 15))
         input.tap()
         input.typeText("https://comics.dreamstreamstudio.ai/c/Ab3dEf6hIj9kLm2nP?p=2&lang=hi")
         app.buttons["sharedLink.preview"].tap()
 
-        XCTAssertTrue(app.buttons["Page 2"].waitForExistence(timeout: 15), "The shared link must open page 2.")
+        XCTAssertTrue(app.buttons["Page 2"].waitToExist(timeout: 15), "The shared link must open page 2.")
         let transcript = app.buttons["Transcript"]
-        XCTAssertTrue(transcript.waitForExistence(timeout: 15),
+        XCTAssertTrue(transcript.waitToExist(timeout: 15),
                       "The Transcript button is missing. Accessibility tree:\n" + app.debugDescription)
         let words = app.descendants(matching: .any).matching(identifier: "reader.transcriptText").first
         XCTAssertFalse(words.exists, "The transcript starts hidden.")
         transcript.tap()
-        XCTAssertTrue(words.waitForExistence(timeout: 15), "Tapping Transcript must show the page's words.")
+        XCTAssertTrue(words.waitToExist(timeout: 15), "Tapping Transcript must show the page's words.")
         let passage = words.label + " " + (words.value as? String ?? "")
         XCTAssertTrue(passage.contains("कहानी पूरी हुई।"), "The transcript must hold page 2's Hindi caption.")
     }

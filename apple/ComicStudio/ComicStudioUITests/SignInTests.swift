@@ -14,11 +14,11 @@ final class SignInTests: XCTestCase {
         ])
         openMyComics(in: app)
         let signIn = app.buttons["myComics.signIn"]
-        XCTAssertTrue(signIn.waitForExistence(timeout: 15))
+        XCTAssertTrue(signIn.waitToExist(timeout: 15))
         signIn.tap()
 
         let email = app.textFields["signIn.email"]
-        XCTAssertTrue(email.waitForExistence(timeout: 15), "Sign in opens the native sheet.")
+        XCTAssertTrue(email.waitToExist(timeout: 15), "Sign in opens the native sheet.")
         XCTAssertTrue(app.buttons["signIn.submit"].exists)
         XCTAssertEqual(email.label, "Email", "VoiceOver says which field it is.")
         XCTAssertEqual(app.secureTextFields["signIn.password"].label, "Password")
@@ -32,7 +32,7 @@ final class SignInTests: XCTestCase {
         password.tap()
         password.typeText("not the one\n")
         let problem = app.descendants(matching: .any).matching(identifier: "signIn.problem").first
-        XCTAssertTrue(problem.waitForExistence(timeout: 15), "A wrong password says so.")
+        XCTAssertTrue(problem.waitToExist(timeout: 15), "A wrong password says so.")
         XCTAssertEqual(problem.label, "That email and password don’t match.")
         XCTAssertLessThanOrEqual(problem.frame.maxY, app.buttons["signIn.submit"].frame.minY,
                                  "It is said under the field, not after the last link.")
@@ -46,25 +46,25 @@ final class SignInTests: XCTestCase {
         password.typeText("mira's password\n")
         waitForDismissal(of: email)
         let market = app.myComic(AccountScenario.marketID)
-        XCTAssertTrue(market.waitForExistence(timeout: 15), "Signed in, My comics shows the person's comics.")
+        XCTAssertTrue(market.waitToExist(timeout: 15), "Signed in, My comics shows the person's comics.")
 
         app.buttons.matching(identifier: "shell.account").first.tap()
-        XCTAssertTrue(app.buttons["account.settings"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.buttons["account.settings"].waitToExist(timeout: 15))
         attachDesignScreenshot(app, named: "account-signed-in")
         // At the end of a list whose rows exist only once they are near the screen.
         let signOut = app.buttons["account.signOut"]
         for _ in 0..<4 where !waitUntil(signOut, isHittable: true, timeout: 3) {
             app.swipeUp(velocity: .slow)
         }
-        XCTAssertTrue(signOut.waitForExistence(timeout: 15))
+        XCTAssertTrue(signOut.waitToExist(timeout: 15))
         signOut.tap()
         let confirm = app.buttons
             .matching(NSPredicate(format: "label == %@ AND identifier != %@", "Sign out", "account.signOut")).first
-        XCTAssertTrue(confirm.waitForExistence(timeout: 15), "Signing out asks first.")
+        XCTAssertTrue(confirm.waitToExist(timeout: 15), "Signing out asks first.")
         confirm.tap()
-        XCTAssertTrue(app.buttons["account.signIn"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.buttons["account.signIn"].waitToExist(timeout: 15))
         app.buttons["account.done"].tap()
-        XCTAssertTrue(app.staticTexts["myComics.signedOut"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.staticTexts["myComics.signedOut"].waitToExist(timeout: 15))
         XCTAssertFalse(market.exists, "Nothing of the account's comics stays on screen.")
     }
 
@@ -76,7 +76,7 @@ final class SignInTests: XCTestCase {
             AccountScenario.accountKey: "owesCode"
         ])
         let code = app.textFields["signIn.code"]
-        XCTAssertTrue(code.waitForExistence(timeout: 20), "The code step comes back at the next launch.")
+        XCTAssertTrue(code.waitToExist(timeout: 20), "The code step comes back at the next launch.")
         attachDesignScreenshot(app, named: "sign-in-code")
         code.tap()
         code.typeText("123456")
@@ -84,13 +84,13 @@ final class SignInTests: XCTestCase {
         waitForDismissal(of: code)
 
         openMyComics(in: app)
-        XCTAssertTrue(app.myComic(AccountScenario.marketID).waitForExistence(timeout: 15))
+        XCTAssertTrue(app.myComic(AccountScenario.marketID).waitToExist(timeout: 15))
     }
 
     @MainActor
     private func openMyComics(in app: XCUIApplication) {
         let myComics = app.tab("My comics")
-        XCTAssertTrue(myComics.waitForExistence(timeout: 15))
+        XCTAssertTrue(myComics.waitToExist(timeout: 15))
         myComics.tap()
     }
 }

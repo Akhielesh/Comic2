@@ -17,12 +17,12 @@ final class DeleteAccountTests: XCTestCase {
         avatar.tap()
         // At the end of a list whose rows exist only once they are near the screen.
         let row = app.buttons["account.delete"]
-        XCTAssertTrue(app.buttons["account.reading"].waitForExistence(timeout: Self.wait))
+        XCTAssertTrue(app.buttons["account.reading"].waitToExist(timeout: Self.wait))
         scroll(app, to: row)
         row.tap()
 
         let delete = app.buttons["deleteAccount.delete"]
-        XCTAssertTrue(delete.waitForExistence(timeout: Self.wait), "The sheet is the app's own.")
+        XCTAssertTrue(delete.waitToExist(timeout: Self.wait), "The sheet is the app's own.")
         let askFirst = app.staticTexts["deleteAccount.askFirst"]
         XCTAssertTrue(askFirst.exists)
         XCTAssertEqual(askFirst.label, "Ask a grown-up before you do this.")
@@ -46,13 +46,13 @@ final class DeleteAccountTests: XCTestCase {
         waitForDismissal(of: cancel)
         XCTAssertTrue(waitUntil(row, isHittable: true))
         row.tap()
-        XCTAssertTrue(delete.waitForExistence(timeout: Self.wait))
+        XCTAssertTrue(delete.waitToExist(timeout: Self.wait))
         XCTAssertFalse(delete.isEnabled, "A typed word is never kept.")
 
         type("DELETE", in: word, of: app)
         delete.tap()
         let problem = app.descendants(matching: .any).matching(identifier: "deleteAccount.problem").first
-        XCTAssertTrue(problem.waitForExistence(timeout: Self.wait), "A refusal keeps the sheet and says why.")
+        XCTAssertTrue(problem.waitToExist(timeout: Self.wait), "A refusal keeps the sheet and says why.")
         XCTAssertTrue(problem.label.hasPrefix("Your account wasn’t deleted. Deleting an account isn’t available here yet."),
                       problem.label)
         XCTAssertLessThanOrEqual(problem.frame.maxY, delete.frame.minY, "It is said right over the button.")
@@ -60,15 +60,15 @@ final class DeleteAccountTests: XCTestCase {
         XCTAssertTrue(waitUntil(delete, isHittable: true))
         delete.tap()
         waitForDismissal(of: cancel)
-        XCTAssertTrue(app.buttons["account.signIn"].waitForExistence(timeout: Self.wait), "Nobody is signed in now.")
+        XCTAssertTrue(app.buttons["account.signIn"].waitToExist(timeout: Self.wait), "Nobody is signed in now.")
         let notice = app.staticTexts.matching(NSPredicate(format: "label == %@", DeletionScenario.notice)).first
-        XCTAssertTrue(notice.waitForExistence(timeout: Self.wait), "The date to come back by stays on the screen.")
+        XCTAssertTrue(notice.waitToExist(timeout: Self.wait), "The date to come back by stays on the screen.")
         XCTAssertFalse(row.exists)
     }
 
     @MainActor
     private func type(_ text: String, in field: XCUIElement, of app: XCUIApplication) {
-        XCTAssertTrue(field.waitForExistence(timeout: Self.wait))
+        XCTAssertTrue(field.waitToExist(timeout: Self.wait))
         scroll(app, to: field)
         field.tap()
         field.typeText(text)
@@ -79,6 +79,6 @@ final class DeleteAccountTests: XCTestCase {
         for _ in 0..<6 where !waitUntil(element, isHittable: true, timeout: 3) {
             app.swipeUp(velocity: .slow)
         }
-        XCTAssertTrue(element.waitForExistence(timeout: Self.wait))
+        XCTAssertTrue(element.waitToExist(timeout: Self.wait))
     }
 }

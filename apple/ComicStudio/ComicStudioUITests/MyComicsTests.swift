@@ -9,7 +9,7 @@ final class MyComicsTests: XCTestCase {
         let app = launchSignedIn(try AccountScenario.json(AccountScenario.comics))
         let market = app.myComic(AccountScenario.marketID)
         let lighthouse = app.myComic(AccountScenario.lighthouseID)
-        XCTAssertTrue(market.waitForExistence(timeout: 15))
+        XCTAssertTrue(market.waitToExist(timeout: 15))
         XCTAssertTrue(lighthouse.exists)
         XCTAssertEqual(market.label, "Night Market. Drawing, 2 of 4 pages drawn. Needs you.")
         XCTAssertEqual(lighthouse.label, "The Lighthouse Garden. Published.")
@@ -27,21 +27,21 @@ final class MyComicsTests: XCTestCase {
 
         market.tap()
         let close = app.buttons["workspace.close"]
-        XCTAssertTrue(close.waitForExistence(timeout: 15), "A card opens the studio.")
+        XCTAssertTrue(close.waitToExist(timeout: 15), "A card opens the studio.")
         close.tap()
         waitForDismissal(of: close)
         XCTAssertTrue(waitUntil(next, isHittable: true))
 
         next.tap()
-        XCTAssertTrue(close.waitForExistence(timeout: 15), "The next step opens the studio too.")
+        XCTAssertTrue(close.waitToExist(timeout: 15), "The next step opens the studio too.")
         close.tap()
         waitForDismissal(of: close)
         XCTAssertTrue(waitUntil(market, isHittable: true))
 
         lighthouse.tap()
-        XCTAssertTrue(close.waitForExistence(timeout: 15), "Another comic opens after the first.")
+        XCTAssertTrue(close.waitToExist(timeout: 15), "Another comic opens after the first.")
         // The first comic's page is hidden while the second loads, and the studio is there again once it has.
-        XCTAssertTrue(app.webViews.staticTexts["The studio is open."].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.webViews.staticTexts["The studio is open."].waitToExist(timeout: 15))
         close.tap()
         waitForDismissal(of: close)
         XCTAssertTrue(waitUntil(market, isHittable: true))
@@ -53,7 +53,7 @@ final class MyComicsTests: XCTestCase {
         let app = launchSignedIn(try AccountScenario.json(AccountScenario.comics),
                                  arguments: UITestLaunch.largestTextArguments)
         let market = app.myComic(AccountScenario.marketID)
-        XCTAssertTrue(market.waitForExistence(timeout: 15))
+        XCTAssertTrue(market.waitToExist(timeout: 15))
         XCTAssertGreaterThan(market.frame.height, 300, "The card's words grow, with the cover above them.")
         XCTAssertGreaterThanOrEqual(market.frame.minX, 0)
         XCTAssertLessThanOrEqual(market.frame.maxX, app.frame.maxX, "The card stays inside the screen at AX5.")
@@ -67,7 +67,7 @@ final class MyComicsTests: XCTestCase {
     func testAListThatCannotBeReadSaysSo() throws {
         continueAfterFailure = false
         let app = launchSignedIn(try AccountScenario.json([AccountScenario.table("projects", status: 400)]))
-        XCTAssertTrue(app.staticTexts["myComics.failed"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.staticTexts["myComics.failed"].waitToExist(timeout: 15))
         XCTAssertTrue(app.buttons["myComics.retry"].exists)
         XCTAssertFalse(app.staticTexts["myComics.empty"].exists, "A failed read never looks like having no comics.")
     }
@@ -80,7 +80,7 @@ final class MyComicsTests: XCTestCase {
                                           "COMIC_UI_TEST_ON_DEVICE": "[]"],
                             arguments: arguments)
         let myComics = app.tab("My comics")
-        XCTAssertTrue(myComics.waitForExistence(timeout: 15))
+        XCTAssertTrue(myComics.waitToExist(timeout: 15))
         myComics.tap()
         return app
     }

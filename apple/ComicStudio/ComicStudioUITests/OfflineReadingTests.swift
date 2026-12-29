@@ -20,27 +20,27 @@ final class OfflineReadingTests: XCTestCase {
             "COMIC_UI_TEST_ARTWORK": try Data(contentsOf: page).base64EncodedString()
         ])
         assertReaderTitle(title, in: app, timeout: 15)
-        XCTAssertTrue(artwork(in: app).waitForExistence(timeout: 15))
+        XCTAssertTrue(artwork(in: app).waitToExist(timeout: 15))
         // Turned to the end, the page before it has long been written down.
         app.buttons["reader.nextPage"].tap()
         let end = app.descendants(matching: .any).matching(identifier: "reader.end").first
-        XCTAssertTrue(end.waitForExistence(timeout: 15))
+        XCTAssertTrue(end.waitToExist(timeout: 15))
         app.terminate()
 
         app = open(["COMIC_UI_TEST_OFFLINE_COPIES": "keep", "COMIC_UI_TEST_NETWORK": "none"])
         assertReaderTitle(title, in: app, timeout: 15)
-        XCTAssertTrue(artwork(in: app).waitForExistence(timeout: 15), "The page that was read is there offline.")
+        XCTAssertTrue(artwork(in: app).waitToExist(timeout: 15), "The page that was read is there offline.")
         attachDesignScreenshot(app, named: "offline-reader")
         app.terminate()
 
         app = open(["COMIC_UI_TEST_OFFLINE_COPIES": "keep", "COMIC_UI_TEST_PUBLICATION": "gone"])
-        XCTAssertTrue(app.staticTexts["This comic isn’t available any more."].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.staticTexts["This comic isn’t available any more."].waitToExist(timeout: 15))
         XCTAssertTrue(app.buttons["Go to the Library"].exists)
         XCTAssertFalse(app.buttons["Enter another link"].exists, "Nobody typed this one.")
         app.terminate()
 
         app = open(["COMIC_UI_TEST_OFFLINE_COPIES": "keep", "COMIC_UI_TEST_NETWORK": "none"])
-        XCTAssertTrue(app.buttons["Try again"].waitForExistence(timeout: 15), "Its copy was removed with it.")
+        XCTAssertTrue(app.buttons["Try again"].waitToExist(timeout: 15), "Its copy was removed with it.")
         XCTAssertTrue(app.staticTexts["You’re offline"].exists, "The reader says why it does not open.")
         XCTAssertFalse(artwork(in: app).exists)
     }

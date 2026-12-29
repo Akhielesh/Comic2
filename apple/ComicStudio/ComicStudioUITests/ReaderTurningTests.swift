@@ -10,20 +10,20 @@ final class ReaderTurningTests: XCTestCase {
         continueAfterFailure = false
         let app = launchReader(link: "https://comics.dreamstreamstudio.ai/c/Ab3dEf6hIj9kLm2nP?p=2&lang=hi",
                                publication: try bilingualStoryFixture())
-        XCTAssertTrue(artwork(of: 2, in: app).waitForExistence(timeout: 30))
+        XCTAssertTrue(artwork(of: 2, in: app).waitToExist(timeout: 30))
         let next = app.buttons["reader.nextPage"]
-        XCTAssertTrue(next.waitForExistence(timeout: Self.wait))
+        XCTAssertTrue(next.waitToExist(timeout: Self.wait))
 
         // The book reads right to left, so its right edge goes back.
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
-        XCTAssertTrue(artwork(of: 1, in: app).waitForExistence(timeout: Self.wait))
+        XCTAssertTrue(artwork(of: 1, in: app).waitToExist(timeout: Self.wait))
         waitForDismissal(of: next)
 
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-        XCTAssertTrue(app.buttons["Page 1"].waitForExistence(timeout: Self.wait))
+        XCTAssertTrue(app.buttons["Page 1"].waitToExist(timeout: Self.wait))
 
         app.swipeRight()
-        XCTAssertTrue(artwork(of: 2, in: app).waitForExistence(timeout: Self.wait))
+        XCTAssertTrue(artwork(of: 2, in: app).waitToExist(timeout: Self.wait))
         waitForDismissal(of: next)
     }
 

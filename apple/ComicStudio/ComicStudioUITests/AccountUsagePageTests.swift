@@ -14,13 +14,13 @@ final class AccountUsagePageTests: XCTestCase {
         ))
         openAccount(in: app)
         let row = app.buttons.matching(identifier: "account.usage").first
-        XCTAssertTrue(row.waitForExistence(timeout: Self.wait))
+        XCTAssertTrue(row.waitToExist(timeout: Self.wait))
         XCTAssertEqual(app.buttons["account.settings"].label, "Studio settings")
         XCTAssertTrue(waitUntil(row, isHittable: true))
         row.tap()
 
         let problem = app.staticTexts["usage.problem"]
-        XCTAssertTrue(problem.waitForExistence(timeout: Self.wait))
+        XCTAssertTrue(problem.waitToExist(timeout: Self.wait))
         XCTAssertEqual(problem.label, "Couldn’t read your usage just now.")
         let figure = app.descendants(matching: .any).matching(identifier: "usage.figure").first
         XCTAssertFalse(figure.exists, "Nothing read yet is not 0%.")
@@ -28,7 +28,7 @@ final class AccountUsagePageTests: XCTestCase {
         // Once more when the sheet's read and the page's were one and the same.
         for _ in 0..<2 where !figure.exists {
             retry.tap()
-            _ = figure.waitForExistence(timeout: Self.wait)
+            _ = figure.waitToExist(timeout: Self.wait)
         }
         XCTAssertTrue(figure.exists, "Try again brings the share left.")
         XCTAssertEqual(figure.label, "Usage left")
@@ -43,7 +43,7 @@ final class AccountUsagePageTests: XCTestCase {
         app.navigationBars["Usage"].buttons.first.tap()
         let known = app.buttons.matching(identifier: "account.usage")
             .matching(NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", "62%", "62%")).first
-        XCTAssertTrue(known.waitForExistence(timeout: Self.wait), "The row has the figure too.")
+        XCTAssertTrue(known.waitToExist(timeout: Self.wait), "The row has the figure too.")
     }
 
     @MainActor
@@ -58,12 +58,12 @@ final class AccountUsagePageTests: XCTestCase {
         scroll(to: row, in: app)
         let known = app.buttons.matching(identifier: "account.usage")
             .matching(NSPredicate(format: "label CONTAINS %@", "Drawing time is used up")).first
-        XCTAssertTrue(known.waitForExistence(timeout: Self.wait))
+        XCTAssertTrue(known.waitToExist(timeout: Self.wait))
         XCTAssertTrue(waitUntil(row, isHittable: true))
         row.tap()
 
         let figure = app.descendants(matching: .any).matching(identifier: "usage.figure").first
-        XCTAssertTrue(figure.waitForExistence(timeout: Self.wait))
+        XCTAssertTrue(figure.waitToExist(timeout: Self.wait))
         XCTAssertEqual(figure.label, "Drawing time is used up")
         XCTAssertGreaterThanOrEqual(figure.frame.minX, 0)
         XCTAssertLessThanOrEqual(figure.frame.maxX, app.frame.maxX, "The words and the gauge stay inside the screen.")
@@ -87,7 +87,7 @@ final class AccountUsagePageTests: XCTestCase {
         let avatar = app.buttons.matching(identifier: "shell.account").first
         XCTAssertTrue(waitUntil(avatar, isHittable: true))
         avatar.tap()
-        XCTAssertTrue(app.buttons["account.done"].waitForExistence(timeout: Self.wait))
+        XCTAssertTrue(app.buttons["account.done"].waitToExist(timeout: Self.wait))
     }
 
     /// A list's rows exist only once they are near the screen.
