@@ -6,7 +6,7 @@ import Security
 
 /// Why the sign-in sheet is up, in its first line (EXPERIENCE § 3.1).
 enum SignInReason {
-    case account, myComics, studio
+    case account, myComics, studio, readingSync
     /// A sign-in from before the app was closed still owes its code.
     case finish
 
@@ -15,6 +15,7 @@ enum SignInReason {
         case .account: return "Sign in or create an account."
         case .myComics: return "Sign in to see your comics."
         case .studio: return "Sign in to make comics. Reading stays free."
+        case .readingSync: return "Sign in to keep your place on every device."
         case .finish: return "Finish signing in."
         }
     }
