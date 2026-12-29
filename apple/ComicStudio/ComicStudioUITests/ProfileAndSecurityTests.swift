@@ -73,11 +73,13 @@ final class ProfileAndSecurityTests: XCTestCase {
         XCTAssertTrue(problem.waitToExist(timeout: Self.wait), "A weak password says so.")
         XCTAssertEqual(problem.label, "That password is too easy to guess. Choose a longer or less common one.")
         // Both fields kept what was typed, so Return sends it again.
+        answerSavePassword(in: app)
         confirm.tap()
         confirm.typeText("\n")
         XCTAssertTrue(element("security.changed", in: app).waitToExist(timeout: Self.wait))
         XCTAssertFalse(problem.exists)
 
+        answerSavePassword(in: app)
         let others = app.buttons["security.signOutOthers"]
         reveal(others, in: app)
         others.tap()

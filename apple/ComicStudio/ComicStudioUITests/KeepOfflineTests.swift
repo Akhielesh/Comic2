@@ -5,9 +5,8 @@ import XCTest
 /// LibraryOriginalsScenario.json and the comic the Seventh Parrot fixture. Then the same question in the reader.
 final class KeepOfflineTests: XCTestCase {
     private let slug = "DSOriginalBird001"
-    /// The first alert after a launch, which iOS has taken over 15 seconds to bring up on a slow CI simulator
-    /// (StudioPanelTests). A wait ends as soon as it shows.
-    private static let firstAlertWait: TimeInterval = 90
+    /// Long for a busy CI Mac; a wait ends as soon as the alert shows.
+    private static let firstAlertWait: TimeInterval = 30
 
     @MainActor
     func testKeepAComicOfflineAndRemoveItInDownloads() throws {

@@ -11,17 +11,15 @@ import XCTest
 final class StudioPanelTests: XCTestCase {
     /// How long the page and the alerts it raises may take: the page runs in WebKit's own process, which a busy CI
     /// simulator can leave seconds behind. A wait ends as soon as what it waits for shows.
-    private static let pageWait: TimeInterval = 15
-    /// The first alert after a launch. The page has asked and waits for it, but on a slow CI simulator iOS has taken from
-    /// 6 to over 15 seconds to bring it up; every later one shows within 2.
-    private static let firstPanelWait: TimeInterval = 90
+    private static let pageWait: TimeInterval = 30
+
     @MainActor
     func testAlertConfirmAndPromptAnswersReachThePage() throws {
         let app = try launchStudioTestPage()
 
         app.webViews.buttons["Show alert"].tap()
         let alert = app.alerts["Saved to your comic."]
-        XCTAssertTrue(alert.waitToExist(timeout: Self.firstPanelWait), "alert() must show a native alert.")
+        XCTAssertTrue(alert.waitToExist(timeout: Self.pageWait), "alert() must show a native alert.")
         alert.buttons["OK"].tap()
         XCTAssertTrue(app.webViews.staticTexts["alert: done"].waitToExist(timeout: Self.pageWait))
 
@@ -60,7 +58,7 @@ final class StudioPanelTests: XCTestCase {
 
         app.webViews.buttons["Ask confirm"].tap()
         let confirm = app.alerts["Delete this page?"]
-        XCTAssertTrue(confirm.waitToExist(timeout: Self.firstPanelWait),
+        XCTAssertTrue(confirm.waitToExist(timeout: Self.pageWait),
                       "confirm() in a sheet must still ask.")
         confirm.buttons["OK"].tap()
         XCTAssertTrue(app.webViews.staticTexts["confirm: yes"].waitToExist(timeout: Self.pageWait))
