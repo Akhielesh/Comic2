@@ -64,6 +64,7 @@ All notable user-facing changes. Format loosely follows
   - **Chat Home, Library and Gallery.** Home is a place to start and brings back what is waiting. The Library is one wall of
     your pictures, files, boards and comics. The Gallery, now for everyone, is a wall of live widgets to try.
   - **Moving around is faster.** My comics shows your comics before their covers and no longer waits for a sleeping server.
+    Every page opens with less to download, because the drawing tools only load when you draw.
     The page you are on stays on screen until the next one is ready, Back returns to your place, and one broken part no
     longer takes down the page.
 - **Chat Studio: faster, steadier answers; dashboards that build and refresh themselves; real calendar planning (2026-12-02):**

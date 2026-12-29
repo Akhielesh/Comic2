@@ -75,7 +75,7 @@ describe('pure helpers', () => {
 // The editor's lazy chunks load before any test waits on one of them (the Redraw tray's and the quick fixes' share the
 // module loader; a cold load must never eat a findBy timeout).
 beforeAll(async () => {
-  await Promise.all([import('../layout/direct/RedrawTray'), import('../layout/PanelFixes'), import('../layout/direct/PanelSheet')]);
+  await Promise.all([import('../layout/direct/RedrawTray'), import('../layout/PanelFixes'), import('../layout/direct/PanelSheet'), import('../layout/LayoutPanel'), import('../layout/LayoutMode')]);
 });
 
 describe('PageEditor', () => {
