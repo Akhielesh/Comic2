@@ -35,6 +35,8 @@ export interface ImageModelSpec {
   /** Reference-image caps (Gemini docs table). style=0 means style refs are not a distinct class — send as objects. */
   refs: { total: number; characters: number; objects: number; style: number };
   aspects: AspectRatio[];
+  /** Shapes added to `aspects` after comics were drawn on this model: what each was drawn at before (pageShape.ts). */
+  earlierShapes?: Partial<Record<AspectRatio, AspectRatio>>;
   /** Empty = a legacy fixed-size model with a 1K catalog row. */
   resolutions: Resolution[];
   /** Fixed-size transport with an explicit catalog tier but no resolution request parameter. */
@@ -117,6 +119,7 @@ const GPT_IMAGE_26_COMMON = {
   lifecycle: 'experimental',
   refs: { total: 16, characters: 4, objects: 12, style: 0 },
   aspects: GPT_IMAGE_26_ASPECTS,
+  earlierShapes: { '4:5': '3:4', '5:4': '4:3' },
   resolutions: ['1K'],
   fixedResolution: '1K',
   text: 'good',

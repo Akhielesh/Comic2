@@ -64,6 +64,7 @@ import {
   type ResolvedImageJob
 } from '../../../shared/comic/models.js';
 import { deriveLock } from '../../../shared/comic/modelLock.js';
+import { drawnPageAspect } from '../../../shared/comic/pageShape.js';
 import { isPhotoLikeness, pickRefs, type RefContext } from '../../../shared/comic/refRanking.js';
 import {
   drawnLayoutBoxes,
@@ -635,7 +636,7 @@ export const pageAspectFor = (doc: ComicDoc, spec: ImageModelSpec, panelCount?: 
     if ((panelCount ?? 3) >= 4 && spec.aspects.includes('21:9')) return '21:9';
     return nearestAspect(spec, '16:9');
   }
-  return nearestAspect(spec, want);
+  return drawnPageAspect(doc, spec);
 };
 
 /** Cover aspect: the page aspect, except webtoon (9:16 key art) and strips (16:9). */
@@ -645,7 +646,7 @@ export const coverAspectFor = (doc: ComicDoc, spec: ImageModelSpec): AspectRatio
     return nearestAspect(spec, ratioOf(want) <= 9 / 16 + 1e-6 && ratioOf(want) >= 0.5 ? want : '9:16');
   }
   if (doc.format.kind === 'strip') return pageAspectFor(doc, spec, 3);
-  return nearestAspect(spec, doc.format.pageAspect || '2:3');
+  return drawnPageAspect(doc, spec);
 };
 
 /**
