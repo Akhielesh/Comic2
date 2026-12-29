@@ -45,11 +45,8 @@ final class PresentationStack {
         !layers.entries.isEmpty || layers.waiting != nil
     }
 
-    /// Whether a new layer can be presented over the topmost one now: no gate, no replacement under way, and no modal
-    /// shown outside the stack (the Studio's Safari sheet, say), over which SwiftUI would refuse to present it.
-    var acceptsPresentation: Bool {
-        !layers.isGateShown && layers.waiting == nil && layers.outsideModals.isEmpty
-    }
+    /// Whether a new layer can be presented over the topmost one now.
+    var acceptsPresentation: Bool { layers.acceptsPresentation }
 
     /// Whether ⌘W and Escape have something to close.
     var canCloseTopmost: Bool {
@@ -61,10 +58,11 @@ final class PresentationStack {
         layer(at: 0).flatMap { shownRoutes[$0.id] ?? $0.route }
     }
 
-    /// The comic being read in the topmost reader, wherever its link has moved to since; nil on its End card, and for a
-    /// comic that will not open.
+    /// The published comic being read in the topmost reader, wherever its link has moved to since; nil on its End card,
+    /// for a comic that will not open, and while the person reads one of their own over it.
     var openComic: URL? {
         for entry in layers.entries.reversed() {
+            if views[entry.id]?.screen == ObjectIdentifier(OwnReaderLayer.self) { return nil }
             if case .reader(let url)? = shownRoutes[entry.id] ?? views[entry.id]?.route {
                 return doneReaders.contains(entry.id) ? nil : url
             }

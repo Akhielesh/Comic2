@@ -1684,7 +1684,9 @@ a low-power device. No haptic on a normal turn.
 story of its collection, or else one from the same shelf. It is never rated above the comic just read and never a hidden
 one; a next issue that was read before is still the next. Under it, quietly: **Read again** and **Share**, **Like**
 (signed in), **More from the Library**, **Start a comic like this** when the look may be borrowed (the web's rules;
-signed out, the sign-in comes first), and last **Report or hide**. Nothing on it spends.
+signed out, the sign-in comes first), and last **Report or hide**. Nothing on it spends. A comic of the person's own that
+is not published says how far it is drawn ("4 of 12 pages are drawn"; "The End" once all are) over **Read again** and
+**Close**.
 
 The card fits a common iPhone without scrolling at the default text size: the next story's cover takes the room the
 words and buttons leave. "Hidden on this iPhone" stands above the bottom bar, where the tips stand, and a tip gives way
@@ -1770,14 +1772,25 @@ still reads the transcript.
 
 ### 5.10 The owner's Table read
 
+- **Read** on a My comics card or in Search opens a comic that is not published in the native reader: the pages drawn so
+  far, their words, and Read to me. The app asks the server for the comic once (`GET /api/comic/projects/:id/reading`,
+  README § 2.1), and again only when the person does something that needs a new link: each lasts a few minutes. A changed
+  comic keeps the page and the edition. A single page that only the web can draw shows its drawing and **Open in the
+  studio**. When that is every page, or the answer cannot carry the whole comic, it opens in the studio at its Read tab.
+- Read to me there plays the recordings that are current, through § 5.9's pipeline, and the device's voice reads every
+  other line. Without a metered connection the whole edition is fetched while the voice reads, otherwise twenty lines
+  ahead, in memory only, so it goes on with the screen locked; a pause fetches nothing more. The lock screen says "Your
+  comic", and "Table read" under it.
+- Nothing of it is written to this device: no offline copy, no Handoff, no reading place on other devices, and the
+  reader does not come back with it after a relaunch. It has no web page, so there is no Share and no Open in browser;
+  its place is **Open in the studio**. Words copied from it stay on this device.
 - **Making it stays in the web studio** (Decided, owner decision 23): the person sees the cast, the line count, the
   length and the cost, and nothing is recorded until **Approve**. Recasting or editing re-records only changed lines,
   cost first. Governed people see the cost as a share of usage. The app never offers Table read on its own surfaces.
-- **Listening moves native** (Recommended, in 1.0 under § 11.1's option A; M3 under option B): the studio's **Listen**
-  sends `reader.open { comicId, mode: "tableRead" }` (IOS-2), and the native reader plays the owner's private
-  recordings through § 5.9's pipeline, so it keeps going on the lock screen, as owner decision 30 asks. It reads the
-  owner's pages and clips from an owner-only reading manifest in the public snapshot's shape, with short-lived signed
-  links (IOS-3). Until then, Listen plays in the web studio, where locking pauses it.
+- **Listening is native**: the studio's **Listen** sends `reader.open { comicId, mode: "tableRead" }` (§ 6.3), and the
+  native reader opens over the studio and starts, so it keeps going on the lock screen, as owner decision 30 asks. Read
+  full screen sends it with `mode: "read"`. The app reads the comic before anything shows; when it cannot show it, the
+  studio's own reader opens instead. Close brings the studio back as it was.
 - The owner's reader carries **Report this picture** (§ 4.4) in its ⋯ menu.
 - A recording in progress is a run: the run accessory and, in M3, the Live Activity show "Recording the table read — 34
   of 120 lines".
@@ -2050,7 +2063,8 @@ Rules:
   private comic could show outside the app: a private comic's title and cover appear on the Lock Screen, in
   notifications, in Now Playing, in widgets, in Live Activities and in Handoff only when it is on; otherwise they read
   "Your comic" with the app's mark. Live Activity update pushes never carry a title (§ 7.6). Public comics are public
-  and show their titles. Gate B18 checks it.
+  and show their titles. Gate B18 checks it. Until the app has this switch, Now Playing always says "Your comic" for a
+  private comic.
 - **No duplicate**: when the comic is on screen, `willPresent` shows nothing. While a Live Activity covers a run, the
   Ready push is folded into the Live Activity's final update (the HIG says not to send both).
 - **Badge** on the app's icon: the number of comics that need the person, set by the server with each push and corrected

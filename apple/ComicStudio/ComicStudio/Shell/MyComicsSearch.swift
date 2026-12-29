@@ -178,9 +178,18 @@ struct MyComicsSearch: View {
                 ForEach(comics) { comic in
                     MyComicCard(comic: comic, now: now, isOffline: network.isOffline,
                                 onOpen: { openStudioPath?(comic.studioPath(on: $0)) },
-                                onRead: { presentations.present(ReaderLayer(url: $0)) })
+                                onRead: { read(comic, as: $0) })
                 }
             }
+        }
+    }
+
+    private func read(_ comic: MyComic, as reading: ComicReading) {
+        switch reading {
+        case .published(let link):
+            presentations.present(ReaderLayer(url: link))
+        case .own:
+            presentations.read(own: comic, from: .search) { openStudioPath?(comic.studioPath(on: .read)) }
         }
     }
 

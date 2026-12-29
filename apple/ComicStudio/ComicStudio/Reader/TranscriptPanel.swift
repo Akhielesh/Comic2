@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import UniformTypeIdentifiers
 
 /// The words of the page on screen as a script (§ 5.6): panel by panel in reading order, each line with who says it, in
 /// its own language. A sheet on iPhone, a panel beside the page where there is room. It follows the page as it turns and
@@ -181,6 +182,7 @@ private struct TranscriptLine: View {
 
     @AppStorage(ReadToMePreferences.skipsSoundEffectsKey) private var skipsSoundEffects = false
     @Environment(\.readToMeActions) private var readToMe
+    @Environment(\.readsOwnComic) private var isOwn
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
@@ -203,7 +205,7 @@ private struct TranscriptLine: View {
         .contentShape(Rectangle().inset(by: -TranscriptScript.spacing / 2))
         .gesture(TapGesture().onEnded { tapped?() }, including: tapped == nil ? .subviews : .all)
         .contextMenu {
-            Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = line.text }
+            Button("Copy", systemImage: "doc.on.doc", action: copy)
             if let readFromHere { Button("Read from here", systemImage: "speaker.wave.2", action: readFromHere) }
         }
         .accessibilityElement(children: .ignore)
@@ -230,14 +232,20 @@ private struct TranscriptLine: View {
 
     /// With a pointer the words can be selected, but not while a click reads from there: the click that ends a selection
     /// would move the reading. Under a finger the system's selection takes the long press for a menu with nothing but
-    /// Copy in it, so there the line's own menu copies.
+    /// Copy in it, so there the line's own menu copies. The system's own copy goes to the person's other devices too, so
+    /// it is not offered for their own comic.
     @ViewBuilder
     private func selectable(_ text: Text) -> some View {
         #if targetEnvironment(macCatalyst)
-        if tapped == nil { text.textSelection(.enabled) } else { text }
+        if tapped == nil, !isOwn { text.textSelection(.enabled) } else { text }
         #else
         text
         #endif
+    }
+
+    private func copy() {
+        guard isOwn else { return UIPasteboard.general.string = line.text }
+        UIPasteboard.general.setItems([[UTType.plainText.identifier: line.text]], options: [.localOnly: true])
     }
 
     /// The names are in the comic's own language, how a line is said is in the app's.

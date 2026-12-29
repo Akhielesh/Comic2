@@ -102,6 +102,8 @@ struct ReaderLinkForm: View {
 /// know the comic yet. It shows progress only once that has taken a moment, and says so once it takes long.
 struct ReaderLoadingState: View {
     let comic: LibraryComic?
+    /// The person's own comic, whose cover My comics has.
+    var own: MyComic?
     let palette: ReaderPalette
     @State private var insets = EdgeInsets()
     @State private var isSlow = false
@@ -113,7 +115,7 @@ struct ReaderLoadingState: View {
 
     var body: some View {
         GeometryReader { geometry in
-            let aspect: CGFloat = isLandscape ? 1.5 : 2.0 / 3.0
+            let aspect: CGFloat = ownShape ?? (isLandscape ? 1.5 : 2.0 / 3.0)
             let width = min(geometry.size.width, geometry.size.height * aspect)
             sheet(longEdge: max(width, width / aspect))
                 .frame(width: width, height: width / aspect)
@@ -135,12 +137,21 @@ struct ReaderLoadingState: View {
         }
     }
 
+    private var ownCover: UIImage? { own.flatMap { MyComicsStore.shared.readyCover(of: $0) } }
+
+    /// The cover's own shape, within what a page can have.
+    private var ownShape: CGFloat? {
+        ownCover.flatMap { $0.size.height > 0 ? min(3, max(0.5, $0.size.width / $0.size.height)) : nil }
+    }
+
     private var isLandscape: Bool { comic.map { $0.isOriginal && $0.isLandscape } ?? false }
 
     private func sheet(longEdge: CGFloat) -> some View {
         ZStack {
             if let comic {
                 LibraryCoverArt(comic: comic, longEdge: longEdge, alignment: .center)
+            } else if let ownCover {
+                Image(uiImage: ownCover).resizable().scaledToFit().accessibilityIgnoresInvertColors()
             } else {
                 Rectangle().fill(DSColor.muted.opacity(0.12))
             }
@@ -159,7 +170,7 @@ struct ReaderLoadingState: View {
             }
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(comic?.title ?? "Comic"), loading")
+        .accessibilityLabel("\(comic?.title ?? own?.title ?? "Comic"), loading")
         .accessibilityValue(isLong ? Self.longWait : "")
     }
 
@@ -225,6 +236,54 @@ struct ReaderErrorState: View {
             Button(action: enterAnotherLink) { Text("Enter another link") }
         }
     }
+}
+
+/// Why the person's own comic is not on screen.
+enum OwnReaderStop {
+    /// The studio did not answer, or not with something that can be read.
+    case failed
+    case offline
+    /// It was deleted while it was open.
+    case gone
+}
+
+/// The person's own comic, which has neither a page in the browser nor a copy to read without a connection.
+struct OwnReaderStopState: View {
+    let reason: OwnReaderStop
+    let palette: ReaderPalette
+    let retry: () -> Void
+    let openStudio: (() -> Void)?
+    let close: () -> Void
+
+    var body: some View {
+        ReaderMessage(symbol: reason == .offline ? "wifi.slash" : "book.closed", title: title, message: message,
+                      palette: palette) {
+            if reason == .gone {
+                Button(action: close) { ReaderPrimaryLabel(title: "Close", palette: palette) }
+                    .buttonStyle(.plain)
+                    .keyboardShortcut(.defaultAction)
+            } else {
+                Button(action: retry) { ReaderPrimaryLabel(title: "Try again", palette: palette) }
+                    .buttonStyle(.plain)
+                    .keyboardShortcut(.defaultAction)
+                    .accessibilityIdentifier("ownReader.retry")
+                if reason == .failed, let openStudio {
+                    Button(action: openStudio) { Text("Open in the studio") }
+                        .accessibilityIdentifier("ownReader.studio")
+                }
+            }
+        }
+    }
+
+    private var title: String {
+        switch reason {
+        case .failed: return "This comic couldn’t open"
+        case .offline: return "You’re offline"
+        case .gone: return "This comic isn’t here any more."
+        }
+    }
+
+    private var message: String? { reason == .offline ? "This comic needs a connection." : nil }
 }
 
 /// A book whose edition has no pages.

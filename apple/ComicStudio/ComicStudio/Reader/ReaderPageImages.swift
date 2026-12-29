@@ -33,6 +33,9 @@ struct ReaderPicture: Hashable, Sendable {
     /// Its pictures besides the art. They have no smaller copies.
     var others: [URL] { (sheet?.pictures ?? []).map(\.url).filter { $0 != art } }
 
+    /// Every file it can be made from.
+    var files: [URL] { PageFile.allCases.compactMap(url(of:)) + others }
+
     /// Frames that each have a picture of their own leave nothing to see of the page's drawing.
     var showsArt: Bool { art != nil && sheet?.pictures.contains { $0.url == art } != false }
 

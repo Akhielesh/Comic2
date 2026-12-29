@@ -7,7 +7,7 @@
 <style>
   body { font: 17px -apple-system, system-ui, sans-serif; margin: 24px; padding-top: calc(env(safe-area-inset-top) + 56px); }
   header { position: fixed; inset: 0 0 auto; height: calc(env(safe-area-inset-top) + 44px); }
-  button { display: block; box-sizing: border-box; width: 100%; min-height: 44px; margin: 12px 0; font: inherit; }
+  button { display: block; box-sizing: border-box; width: 100%; min-height: 44px; margin: 4px 0; font: inherit; }
 </style>
 </head>
 <body>
@@ -19,7 +19,9 @@
 <p id="dialog">Dialog closed</p>
 <p id="place"></p>
 <p id="account"></p>
+<p id="reader"></p>
 <button id="me" type="button">Open the account</button>
+<button id="read" type="button">Read full screen</button>
 <button id="add" type="button">Add a panel</button>
 <button id="open" type="button">Open a dialog</button>
 <button id="show" type="button">Show the header</button>
@@ -56,9 +58,16 @@
     const answer = await ask('nav.account');
     say('account', 'Account: ' + answer.status);
   });
+  document.getElementById('read').addEventListener('click', async () => {
+    const answer = await ask('reader.open', {
+      comicId: 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee', mode: 'read', page: 2, lang: 'en',
+    });
+    say('reader', 'Reader: ' + answer.status);
+  });
   (async () => {
     try {
-      const actions = ['bridge.hello', 'app.context', 'nav.state', 'nav.leave', 'nav.account', 'notify.ask'];
+      const actions = ['bridge.hello', 'app.context', 'nav.state', 'nav.leave', 'nav.account', 'notify.ask',
+        'reader.open'];
       const hello = await ask('bridge.hello', { version: 2, actions });
       const context = await ask('app.context');
       const refused = await ask('notify.ask', { reason: 'approved_run' });

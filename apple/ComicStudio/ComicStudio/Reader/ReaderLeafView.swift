@@ -35,6 +35,8 @@ struct ReaderPageActions {
     let showTranscript: () -> Void
     let openOriginal: (PublishedBookPage) -> Void
     let openWeb: (PublishedBookPage) -> Void
+    /// The Studio, for the person's own comic; nil for a published one, whose page can open on the web instead.
+    let openStudio: (() -> Void)?
     let retry: (ReaderPicture) -> Void
     /// The panel that shows closer now, on this page or another.
     let panel: ReaderPanelPlace?
@@ -138,7 +140,7 @@ private struct ReaderPageView: View {
                           canZoom: fit == .whole, noteRoom: room)
         } else {
             ReaderPageNote(title: "This page has no picture", symbol: "photo", page: page, palette: palette) {
-                Button("Open in browser") { actions.openWeb(page) }
+                ReaderElsewhereButton(page: page, actions: actions)
             }
             .padding(room)
         }
@@ -154,19 +156,20 @@ private struct ReaderPageView: View {
             if let picture = page.picture, picture.art != nil {
                 ReaderPageArt(page: page, image: images.page(picture), places: images.places(of: page), fit: .whole,
                               limit: CGSize(width: size.width,
-                                            height: max(120, size.height - 190 - layout.roomAbove - layout.roomBelow)),
+                                            height: max(120, size.height - (actions.openStudio == nil ? 190 : 252)
+                                                        - layout.roomAbove - layout.roomBelow)),
                               lastNumber: lastNumber, palette: palette, actions: actions, covered: layout.covered, canZoom: false)
             }
             Group {
-                if isOffline {
+                if isOffline || actions.openStudio != nil {
                     Button("Show transcript", systemImage: "text.alignleft") { actions.showTranscript() }
                 } else {
                     Button("Read original layout", systemImage: "book") { actions.openOriginal(page) }
                 }
+                if let openStudio = actions.openStudio { Button("Open in the studio", action: openStudio) }
             }
             .buttonStyle(OutlineButtonStyle(words: palette.ink, edge: palette.controlEdge))
-            Text(isOffline ? "The whole page needs a connection. Its words are in the transcript."
-                 : "The whole page shows in its original layout.")
+            Text(wholePageNote)
                 .font(.subheadline)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
@@ -174,6 +177,11 @@ private struct ReaderPageView: View {
         .padding(.horizontal, 20)
         // The bars often show here, so the button and the note stay between them.
         .padding(room)
+    }
+
+    private var wholePageNote: String {
+        if isOffline { return "The whole page needs a connection. Its words are in the transcript." }
+        return actions.openStudio == nil ? "The whole page shows in its original layout." : "The whole page shows in the studio."
     }
 
     private func aspect(_ picture: ReaderPicture) -> Double {
@@ -221,12 +229,12 @@ private struct ReaderPageArt: View {
         } else if let problem = image.problem {
             ReaderPageNote(title: problem == .offline ? "You’re offline" : "This page couldn’t load",
                            symbol: problem == .offline ? "wifi.slash" : "photo",
-                           message: problem == .offline ? "This page isn’t saved for offline reading. It shows by itself once you’re back online." : nil,
+                           message: problem == .offline ? offlineNote : nil,
                            page: page, palette: palette) {
                 Button("Try again") { if let picture = page.picture { actions.retry(picture) } }
                     .accessibilityIdentifier("reader.page.retry")
                 if problem == .failed {
-                    Button("Open in browser") { actions.openWeb(page) }
+                    ReaderElsewhereButton(page: page, actions: actions)
                 } else {
                     // Its words came with the comic.
                     Button("Show transcript") { actions.showTranscript() }
@@ -237,6 +245,26 @@ private struct ReaderPageArt: View {
             ReaderPagePlaceholder(label: page.readerLabel)
                 .modifier(ReaderArtFrame(fit: fit, limit: limit, aspect: 2.0 / 3.0))
                 .onAppear { wasEmpty = true }
+        }
+    }
+
+    private var offlineNote: String {
+        actions.openStudio == nil
+            ? "This page isn’t saved for offline reading. It shows by itself once you’re back online."
+            : "This page needs a connection."
+    }
+}
+
+/// Where else the page can be seen: its own page on the web or, for the person's own comic, the Studio.
+private struct ReaderElsewhereButton: View {
+    let page: PublishedBookPage
+    let actions: ReaderPageActions
+
+    var body: some View {
+        if let openStudio = actions.openStudio {
+            Button("Open in the studio", action: openStudio)
+        } else {
+            Button("Open in browser") { actions.openWeb(page) }
         }
     }
 }

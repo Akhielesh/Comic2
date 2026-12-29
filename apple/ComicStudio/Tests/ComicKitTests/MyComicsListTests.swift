@@ -72,9 +72,9 @@ final class MyComicsListTests: XCTestCase {
 
     func testAComicCanBeReadOnceAPageIsDrawn() throws {
         XCTAssertNil(try comic(drawn: 0).reading)
-        XCTAssertEqual(try comic(drawn: 1).reading, .studio)
+        XCTAssertEqual(try comic(drawn: 1).reading, .own)
         XCTAssertNil(MyComic(id: "a", name: "A", updatedAt: now).reading)
-        XCTAssertEqual(MyComic(id: "a", name: "A", updatedAt: now, pages: 3, drawn: 1).reading, .studio)
+        XCTAssertEqual(MyComic(id: "a", name: "A", updatedAt: now, pages: 3, drawn: 1).reading, .own)
         XCTAssertNil(MyComic(id: "a", name: "A", updatedAt: now, pages: 3, drawn: 1, set: try series()).reading)
     }
 
@@ -82,19 +82,19 @@ final class MyComicsListTests: XCTestCase {
         let comic = MyComic(id: "a", name: "A", updatedAt: now, isPublic: true, slug: slug)
         XCTAssertEqual(comic.reading, .published(try XCTUnwrap(comic.link)))
         // It keeps the name of a link it no longer has.
-        XCTAssertEqual(MyComic(id: "a", name: "A", updatedAt: now, slug: slug, pages: 2, drawn: 2).reading, .studio)
+        XCTAssertEqual(MyComic(id: "a", name: "A", updatedAt: now, slug: slug, pages: 2, drawn: 2).reading, .own)
     }
 
-    func testReadIsNotOfferedTwice() throws {
-        XCTAssertFalse(try comic(drawn: 4, next: "publish").showsRead, "“Next: read and publish” opens the same reader")
-        XCTAssertTrue(try comic(drawn: 2).showsRead)
-        XCTAssertFalse(try comic(drawn: 0).showsRead)
+    func testReadStandsBesideReadAndPublishWhichOpensTheStudio() throws {
+        let finished = try comic(drawn: 4, next: "publish")
+        XCTAssertEqual(finished.reading, .own)
+        XCTAssertEqual(finished.nextStep?.task, .read)
     }
 
     func testAHandmadeBookOnTheBenchIsReadThere() throws {
         XCTAssertNil(try comic(drawn: 2, next: "draw_book").reading)
         XCTAssertNil(try comic(drawn: 2, next: "review_storyboard").reading)
-        XCTAssertEqual(try comic(drawn: 4, next: "publish").reading, .studio)
+        XCTAssertEqual(try comic(drawn: 4, next: "publish").reading, .own)
     }
 
     // MARK: The comic opened from the list

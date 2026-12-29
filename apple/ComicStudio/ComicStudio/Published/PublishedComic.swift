@@ -97,6 +97,13 @@ struct PublishedComicPreview: Equatable, Sendable {
         pageCount = publication.card.pageCount
         rating = publication.rating.flatMap { ["G", "PG", "PG-13"].contains($0) ? $0 : nil }
     }
+
+    fileprivate init(own comic: OwnComicManifest.Comic) {
+        title = comic.title
+        synopsis = comic.description
+        pageCount = comic.pageCount
+        rating = nil
+    }
 }
 
 private struct CardEnvelope: Decodable {
@@ -390,9 +397,11 @@ struct PublishedBookPage: Identifiable, Equatable, Sendable {
     }
 }
 
-/// The public reader consumes only the frozen response, without any account credentials or project ID.
+/// The public reader consumes only the frozen response, without any account credentials or project ID. The person's own
+/// comic comes in the same shape and is read the same way, without a link that leads to it.
 struct PublishedBook: Sendable {
-    private var link: PublishedComicLink
+    /// Nil for the person's own comic.
+    private var link: PublishedComicLink?
     private let publication: Publication
     private let doc: Snapshot
     /// The pictures the comic shows, by their names in the document, each checked.
@@ -407,6 +416,8 @@ struct PublishedBook: Sendable {
     let languages: [String]
     let defaultLanguage: String
     private(set) var selectedLanguage: String
+    /// What the server says of the person's own comic; nil for a published one.
+    let own: OwnComicManifest.Comic?
     var isUnlisted: Bool { publication.visibility == "unlisted" }
     var isRightToLeft: Bool { doc.format?.readingDirection == "rtl" }
     /// The creator's page turn as the document stores it. An old document can hold one nobody picked.
@@ -431,17 +442,14 @@ struct PublishedBook: Sendable {
         }
         guard let payload = try? JSONDecoder().decode(Envelope.self, from: data) else { throw PublishedComicError.unavailable }
         self.link = link
+        own = nil
         publication = payload.publication
         preview = try PublishedComicPreview(publication: payload.publication, for: link)
         guard !(link.isEmbed && payload.publication.allowEmbed == false) else { throw PublishedComicError.inactive }
         // Older share cards omitted their rating; an explicit unsupported rating must never be shown.
         if payload.publication.rating != nil && preview.rating == nil { throw PublishedComicError.inactive }
         doc = payload.doc
-        guard doc.pages.count <= 500,
-              doc.pages.allSatisfy({ (1...500).contains($0.n) && !$0.id.isEmpty && $0.id != "cover" && $0.id != CastPage.id }),
-              Set(doc.pages.map(\.id)).count == doc.pages.count, Set(doc.pages.map(\.n)).count == doc.pages.count else {
-            throw PublishedComicError.unavailable
-        }
+        guard doc.hasSoundPages else { throw PublishedComicError.unavailable }
 
         let source = doc.format?.language ?? payload.publication.defaultLang ?? "en"
         var available = [source]
@@ -466,11 +474,9 @@ struct PublishedBook: Sendable {
             key = candidate
             resolved[path] = Artwork(url: url, copies: render.asset?.copies ?? [], urls: payload.urls, key: candidate)
         }
-        castPage = doc.book?.castPage == true ? CastPage(of: (doc.cast ?? []).map(\.member)) : nil
-        let castPictures = castPage?.figures.map(\.picture) ?? []
+        castPage = doc.castPage
         // Without one of these only its own page is not whole.
-        for path in castPictures + doc.pages.filter({ $0.render?.withheld != "safety" }).flatMap(\.extraPictures)
-        where resolved[path] == nil {
+        for path in doc.extraPictures where resolved[path] == nil {
             guard let value = payload.urls[path], value == PublicAsset.storage + path,
                   let url = URL(string: value), PublicAsset.artwork.accepts(url) else { continue }
             let candidate = path.split(separator: "/")[1]
@@ -479,9 +485,7 @@ struct PublishedBook: Sendable {
             resolved[path] = Artwork(url: url, copies: [], urls: [:], key: candidate)
         }
         artwork = resolved
-        let isDrawnHere = doc.cover?.hasLetters == true || doc.format?.lettering != "in_art" || doc.isDesigned
-            || castPage != nil || doc.pages.contains { $0.isFramed || !$0.overlays.isEmpty }
-        letterBook = isDrawnHere ? LetterBook(answer: data) : nil
+        letterBook = doc.isDrawnHere ? LetterBook(answer: data) : nil
         recordings = doc.castAudio?.resolved(urls: payload.urls, key: key) ?? [:]
         let editions = languages.map(edition(in:))
         let names = doc.pages.sorted { $0.n < $1.n }.map { page in
@@ -512,10 +516,76 @@ struct PublishedBook: Sendable {
         return (page.showsDrawing ? drawing : []) + page.extraPictures
     }
 
+    /// The person's own comic (docs/ios/README.md § 2.1), at `page` and in `language` where it has them. Its pictures and
+    /// recordings have addresses of the app's own (`OwnComicFile`), which whoever loads them turns into links: a link that
+    /// did not come loses one page its picture, never the book.
+    init(own manifest: OwnComicManifest, page: Int? = nil, language: String? = nil) throws {
+        struct Envelope: Decodable { let doc: Snapshot }
+        guard let payload = try? JSONDecoder().decode(Envelope.self, from: manifest.answer), payload.doc.hasSoundPages else {
+            throw PublishedComicError.unavailable
+        }
+        let comic = manifest.comic
+        link = nil
+        own = comic
+        doc = payload.doc
+        publication = Publication(
+            slug: "", visibility: "own", languages: comic.languages, defaultLang: comic.defaultLang, rating: nil,
+            startPage: page, allowEmbed: nil,
+            card: Publication.Card(v: 1, title: comic.title, description: comic.description, pageCount: comic.pageCount,
+                                   creator: nil, aspect: comic.aspect, i18n: nil)
+        )
+        preview = PublishedComicPreview(own: comic)
+        let source = doc.format?.language ?? comic.defaultLang
+        var available = [source]
+        for code in comic.languages where matchEdition(code, in: available) == nil { available.append(code) }
+        languages = available
+        defaultLanguage = matchEdition(comic.defaultLang, in: available) ?? source
+        selectedLanguage = matchEdition(language, in: available) ?? defaultLanguage
+
+        // All of a comic's files share one key.
+        var key: Substring?
+        func file(_ name: String?) -> OwnComicFile? {
+            guard let file = name.flatMap(OwnComicFile.init(_:)), key == nil || key == file.key else { return nil }
+            key = file.key
+            return file
+        }
+        var known: [String: Artwork] = [:]
+        for render in ([doc.cover?.render] + doc.pages.map(\.render)).compactMap({ $0 }) where render.withheld != "safety" {
+            guard let picture = file(render.asset?.path), !picture.isRecording else { continue }
+            known[picture.name] = Artwork(url: picture.address, copies: render.asset?.copies ?? []) { name in
+                manifest.opens(name) ? file(name)?.address : nil
+            }
+        }
+        castPage = doc.castPage
+        for name in doc.extraPictures where known[name] == nil {
+            guard let picture = file(name), !picture.isRecording else { continue }
+            known[picture.name] = Artwork(url: picture.address, copies: []) { _ in nil }
+        }
+        artwork = known
+        letterBook = doc.isDrawnHere ? LetterBook(answer: manifest.answer, version: manifest.version) : nil
+        // Their links come only once the voice has asked for an edition's.
+        recordings = doc.castAudio?.resolved { name in
+            file(name).flatMap { $0.isRecording ? $0.address : nil }
+        } ?? [:]
+    }
+
+    /// Whether the person's own comic opens in the web's reader as a whole: the answer does not carry all of it, or none of
+    /// its drawn pages can be put together here. One such page among others shows its drawing and the way to the studio.
+    var needsWebReader: Bool {
+        let drawn = pages(in: selectedLanguage).filter { $0.number > 0 && !$0.isWithheld }
+        return own?.webOnly == true || !drawn.isEmpty && drawn.allSatisfy(\.needsWebRenderer)
+    }
+
+    /// How many pages of the person's own comic are drawn, of the ones it is to have; nil for a published one. A withheld
+    /// page was drawn as well, though the server counts only the pages it can show.
+    var progress: (drawn: Int, planned: Int)? {
+        own.map { ($0.drawnPages + doc.pages.filter { $0.render?.withheld == "safety" }.count, $0.pageCount) }
+    }
+
     /// The same book as another link to its comic opens it: at that link's page and in its edition. Nil when the link is
     /// not to this comic, or may not show it.
     func opened(by link: PublishedComicLink) -> PublishedBook? {
-        guard link.slug == self.link.slug, !(link.isEmbed && publication.allowEmbed == false),
+        guard link.slug == self.link?.slug, !(link.isEmbed && publication.allowEmbed == false),
               let preview = try? PublishedComicPreview(publication: publication, for: link) else { return nil }
         var book = self
         book.link = link
@@ -658,7 +728,7 @@ struct PublishedBook: Sendable {
     }
 
     func initialPage(in pages: [PublishedBookPage]) -> Int {
-        index(for: max(0, link.page ?? publication.startPage ?? 0), in: pages)
+        index(for: max(0, link?.page ?? publication.startPage ?? 0), in: pages)
     }
 
     /// The web reader resolves undrawn page numbers to the nearest numbered page, earlier first on a tie. A `place` finds
@@ -672,7 +742,16 @@ struct PublishedBook: Sendable {
         } ?? 0
     }
 
-    func webURL(page: Int, language: String) -> URL {
+    /// Where the person is once a page may have gone from the comic: on the same page, or on the one before it. A `place`
+    /// finds the cast's page too.
+    func index(atOrBefore pageNumber: Int, in pages: [PublishedBookPage]) -> Int {
+        guard pageNumber > 0 else { return index(for: pageNumber, in: pages) }
+        return pages.lastIndex { $0.number <= pageNumber } ?? 0
+    }
+
+    /// The page on the web, for whoever has the link. The person's own comic has no such page.
+    func webURL(page: Int, language: String) -> URL? {
+        guard let link else { return nil }
         guard var parts = URLComponents(url: link.url, resolvingAgainstBaseURL: false) else { return link.url }
         parts.queryItems = [URLQueryItem(name: "p", value: String(min(500, max(0, page)))),
                             URLQueryItem(name: "lang", value: matchEdition(language, in: languages) ?? defaultLanguage)]
@@ -689,12 +768,15 @@ private struct Artwork: Sendable {
     /// A copy is used only where the answer names its public address and it belongs to the page's own publication. With
     /// any other the page has its full file, as a comic published before there were copies.
     init(url: URL, copies: [Snapshot.Asset.Copy], urls: [String: String], key: Substring) {
-        let usable = copies.compactMap { copy -> (width: Double, url: URL)? in
-            guard copy.path.hasPrefix("pub/\(key)/"), let value = urls[copy.path],
-                  value == PublicAsset.storage + copy.path, let address = URL(string: value),
-                  PublicAsset.artwork.accepts(address) else { return nil }
-            return (copy.w, address)
+        self.init(url: url, copies: copies) { path in
+            guard path.hasPrefix("pub/\(key)/"), let value = urls[path], value == PublicAsset.storage + path,
+                  let address = URL(string: value), PublicAsset.artwork.accepts(address) else { return nil }
+            return address
         }
+    }
+
+    init(url: URL, copies: [Snapshot.Asset.Copy], address: (String) -> URL?) {
+        let usable = copies.compactMap { copy in address(copy.path).map { (width: copy.w, url: $0) } }
         func narrowest(from width: Double) -> URL? {
             usable.filter { $0.width >= width }.min { $0.width < $1.width }?.url
         }
@@ -814,13 +896,16 @@ private struct Snapshot: Decodable, Sendable {
         func resolved(urls: [String: String], key: Substring?) -> [String: [String: URL]] {
             guard let key else { return [:] }
             let prefix = "pub/\(key)/"
-            return editions.mapValues { edition in
-                edition.compactMapValues { clip in
-                    guard clip.ms > 0, clip.ms <= 600_000, clip.path.hasPrefix(prefix),
-                          let value = urls[clip.path], value == PublicAsset.storage + clip.path,
-                          let url = URL(string: value), PublicAsset.audio.accepts(url) else { return nil }
-                    return url
-                }
+            return resolved { path in
+                guard path.hasPrefix(prefix), let value = urls[path], value == PublicAsset.storage + path,
+                      let url = URL(string: value), PublicAsset.audio.accepts(url) else { return nil }
+                return url
+            }
+        }
+
+        func resolved(_ address: (String) -> URL?) -> [String: [String: URL]] {
+            editions.mapValues { edition in
+                edition.compactMapValues { clip in clip.ms > 0 && clip.ms <= 600_000 ? address(clip.path) : nil }
             }
         }
     }
@@ -1004,8 +1089,27 @@ private struct Snapshot: Decodable, Sendable {
     let castAudio: CastAudio?
     let pages: [Page]
 
+    /// Few enough, each with a name and a number of its own. Numbers may leave gaps.
+    var hasSoundPages: Bool {
+        pages.count <= 500
+            && pages.allSatisfy { (1...500).contains($0.n) && !["", "cover", CastPage.id].contains($0.id) }
+            && Set(pages.map(\.id)).count == pages.count && Set(pages.map(\.n)).count == pages.count
+    }
     /// The book's pages have a design of their own around their drawings.
     var isDesigned: Bool {
         pageDesign.map { $0.id != "classic" } ?? false && handmade == nil && format?.kind != "webtoon"
+    }
+    /// The page about the cast, where the book has one.
+    var castPage: CastPage? {
+        book?.castPage == true ? CastPage(of: (cast ?? []).map(\.member)) : nil
+    }
+    /// The names of the pictures it shows besides the drawings of its cover and pages.
+    var extraPictures: [String] {
+        (castPage?.figures.map(\.picture) ?? []) + pages.filter { $0.render?.withheld != "safety" }.flatMap(\.extraPictures)
+    }
+    /// The app draws something of it: letters, whole pages or the page about the cast.
+    var isDrawnHere: Bool {
+        cover?.hasLetters == true || format?.lettering != "in_art" || isDesigned || castPage != nil
+            || pages.contains { $0.isFramed || !$0.overlays.isEmpty }
     }
 }

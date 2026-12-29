@@ -16,6 +16,15 @@ final class LetterSourceTests: XCTestCase {
         XCTAssertNotEqual(page(one, "p1", "en"), page(one, "p2", "en"))
     }
 
+    func testAVersionSaysWhichBookItIsWhateverItsLinks() {
+        let book = LetterBook(answer: answer, version: "0011")
+        let renewed = LetterBook(answer: Data(#"{"doc":{},"urls":{"a":"b"}}"#.utf8), version: "0011")
+        XCTAssertEqual(book, renewed)
+        XCTAssertEqual(Set([book, renewed]).count, 1)
+        XCTAssertNotEqual(book, LetterBook(answer: answer, version: "0012"))
+        XCTAssertNotEqual(book, LetterBook(answer: answer))
+    }
+
     /// The engine refuses what is over these, so the app must know them.
     func testTheEnginesLimitsAreTheOnesTheAppKnows() throws {
         let entry = try String(contentsOf: URL(fileURLWithPath: #filePath).deletingLastPathComponent()

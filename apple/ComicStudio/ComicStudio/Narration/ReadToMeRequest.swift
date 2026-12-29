@@ -71,7 +71,9 @@ private struct ReadToMeOnRequest: ViewModifier {
     @Environment(PresentationStack.self) private var screens
 
     private var comic: String? {
-        PublishedComicLink(context.book.webURL(page: 0, language: context.language).absoluteString)?.slug
+        if let own = context.book.own { return ReaderComic.readAloudID(of: own.id) }
+        return context.book.webURL(page: 0, language: context.language)
+            .flatMap { PublishedComicLink($0.absoluteString)?.slug }
     }
 
     /// The request can be answered: these are its pages, nothing covers them and they have words.

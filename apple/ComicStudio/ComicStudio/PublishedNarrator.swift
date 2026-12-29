@@ -39,6 +39,8 @@ final class PublishedNarrator: NSObject, ObservableObject, AVAudioPlayerDelegate
     private var reading: NarrationReading?
     private var source: PublicationContentSource?
     private var keptLine: String?
+    /// The recordings still to be heard, as the source knows them.
+    private var recordingsAhead: [URL] = []
     private var timeline = NarrationTimeline(.empty)
     private var voice: Voice?
     private var upNext: (line: NarrationLine, player: AVAudioPlayer)?
@@ -104,7 +106,8 @@ final class PublishedNarrator: NSObject, ObservableObject, AVAudioPlayerDelegate
         Self.current = self
         var cover: (@Sendable () async throws -> Data)?
         if let url = reading.coverURL, let source { cover = { try await source.loadGlimpse(url) } }
-        nowPlaying.begin(title: reading.title, creator: reading.creator, controls: controls, cover: cover)
+        nowPlaying.begin(title: reading.title, creator: reading.creator, album: reading.album, controls: controls,
+                         cover: cover)
     }
 
     private static var bringsReadingsBack: Bool {
@@ -129,7 +132,7 @@ final class PublishedNarrator: NSObject, ObservableObject, AVAudioPlayerDelegate
                 ? NarrationTimeline(reading.script, keeping: timeline) : NarrationTimeline(reading.script)
         }
         self.reading = reading
-        nowPlaying.retitle(reading.title)
+        nowPlaying.retitle(reading.title, album: reading.album)
         send { queue in queue.replace(reading.script) + queue.pageShown(reading.page) }
     }
 
@@ -187,9 +190,19 @@ final class PublishedNarrator: NSObject, ObservableObject, AVAudioPlayerDelegate
         if next != queue { queue = next }
         if queue.isPlaying { claimSound() }
         keepLine()
+        // Before the lines are asked for.
+        tellOfRecordings()
         for command in commands { run(command) }
         keepBed()
         updateNowPlaying()
+    }
+
+    private func tellOfRecordings() {
+        let ahead = queue.recordingsAhead
+        guard ahead != recordingsAhead else { return }
+        recordingsAhead = ahead
+        source?.noticed(ahead.isEmpty ? .stopsListening
+            : .hears(edition: queue.script.edition, recordings: ahead, isMetered: ReadingConnection.now != .unmetered))
     }
 
     private func run(_ command: NarrationQueue.Command) {

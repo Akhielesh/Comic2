@@ -71,9 +71,10 @@ final class StudioBridgeAnswerTests: XCTestCase {
         build.opensAccount = true
         let agreement = build.agree(with: everything)
         for action in [StudioBridgeAction.signIn, .handoff, .account] { XCTAssertTrue(agreement.offers(action)) }
-        for action in [StudioBridgeAction.askToNotify, .openReader] {
-            XCTAssertFalse(agreement.offers(action), "\(action) has nothing behind it yet.")
-        }
+        XCTAssertFalse(agreement.offers(.askToNotify), "It has nothing behind it yet.")
+        XCTAssertFalse(agreement.offers(.openReader))
+        build.opensReader = true
+        XCTAssertTrue(build.agree(with: everything).offers(.openReader))
     }
 
     func testAnOlderPageGetsOnlyVersionOne() throws {
@@ -95,7 +96,7 @@ final class StudioBridgeAnswerTests: XCTestCase {
     }
 
     func testNothingComesUpForAStudioThatIsClosed() {
-        for action in [StudioBridgeAction.signIn, .pickMedia, .share, .account, .requestMic, .dictate] {
+        for action in [StudioBridgeAction.signIn, .pickMedia, .share, .account, .openReader, .requestMic, .dictate] {
             XCTAssertTrue(action.needsWorkspace, "\(action) shows something of the app's.")
         }
         for action in [StudioBridgeAction.hello, .context, .handoff, .navState, .runState, .acknowledgeMedia] {

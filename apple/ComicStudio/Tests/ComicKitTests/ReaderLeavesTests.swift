@@ -59,6 +59,21 @@ final class ReaderLeavesTests: XCTestCase {
         XCTAssertEqual(PagePrefetchWindow(leaves: book, current: 2, connection: .lowData).mayFetch, [2, 3])
     }
 
+    func testThePersonsOwnComicFetchesOnlyTheNextPageOnAMeteredConnection() {
+        let book = ReaderLeaves(pageCount: 6, usesSpreads: false)
+        func window(_ connection: ReadingConnection) -> PagePrefetchWindow {
+            PagePrefetchWindow(leaves: book, current: 2, connection: connection, keepsOnlyNext: true)
+        }
+        XCTAssertEqual(window(.unmetered), PagePrefetchWindow(leaves: book, current: 2, connection: .unmetered))
+        XCTAssertEqual(window(.cellular).mayFetch, [2, 3])
+        XCTAssertEqual(window(.cellular).visibleFile, .full)
+        XCTAssertEqual(window(.lowData).mayFetch, [2, 3])
+        XCTAssertEqual(window(.lowData).visibleFile, .medium)
+        for connection in [ReadingConnection.cellular, .lowData] {
+            XCTAssertEqual(window(connection).neighbourFile, .medium)
+        }
+    }
+
     func testLowDataModeGetsSmallerFilesUntilSomebodyComesCloserAndNoConnectionTheMediumOne() {
         let book = ReaderLeaves(pageCount: 6, usesSpreads: false)
         for connection in [ReadingConnection.unmetered, .cellular] {

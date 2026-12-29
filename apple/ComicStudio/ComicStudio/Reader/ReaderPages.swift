@@ -14,12 +14,15 @@ import UIKit
 struct ReaderPages: View {
     let book: PublishedBook
     let facts: ReaderBookFacts
-    let shareURL: URL
+    /// Nil for the person's own comic, which has no page to share.
+    let shareURL: URL?
     let pages: [PublishedBookPage]
     let position: ReaderPosition
     let language: String
     let images: ReaderPageImages
     let connection: ReadingConnection
+    /// How often there were new links to the pictures of the person's own comic since it opened.
+    let renewals: Int
     let nextStory: ReaderNextStory
     let palette: ReaderPalette
     let colorScheme: ColorScheme
@@ -49,6 +52,8 @@ struct ReaderPages: View {
     let openOriginal: (PublishedBookPage) -> Void
     let openWeb: (PublishedBookPage) -> Void
     let openNext: (LibraryComic, _ aloud: Bool) -> Void
+    /// The Studio, for the person's own comic, which has no page on the web; nil for a published one.
+    let openStudio: (() -> Void)?
     let goToLibrary: () -> Void
     let startLikeThis: (() -> Void)?
     let close: () -> Void
@@ -218,12 +223,21 @@ struct ReaderPages: View {
             prepare(preparation)
             images.retryMissing()
         }
+        .onChange(of: renewals) {
+            // A page that was to be ready could not come with the old links. The next turn would wait for it again.
+            let wanted = preparation
+            for picture in wanted.decoded where wanted.mayFetch.contains(picture) && images.page(picture).problem != nil {
+                images.retry(picture)
+            }
+            images.resume()
+        }
         .onReceive(NotificationCenter.default.publisher(for: .NSProcessInfoPowerStateDidChange)
             .receive(on: DispatchQueue.main)) { _ in
             isLowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
         }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)) { _ in
             images.trim()
+            content.noticed(.isShortOfMemory)
         }
     }
 
@@ -257,7 +271,11 @@ struct ReaderPages: View {
             showTranscript: { showsTranscript = true },
             openOriginal: openOriginal,
             openWeb: openWeb,
-            retry: { images.retry($0) },
+            openStudio: openStudio,
+            retry: {
+                content.noticed(.asksForPage)
+                images.retry($0)
+            },
             panel: panelAskedFor,
             zoomToPanel: { zoomToPanel(of: $0) },
             showWholePage: {
@@ -342,10 +360,11 @@ struct ReaderPages: View {
         let visible = leaves.pages(at: index)
         guard !visible.isEmpty else {
             return AnyView(ReaderEndCard(title: book.title(in: language), creator: facts.creator, shareURL: shareURL,
+                                         words: book.endWords, isOwn: book.own != nil,
                                          next: nextStory, endedByVoice: endedByVoice, layout: layout,
                                          noteHeight: hidden == nil ? 0 : noteHeight, palette: palette,
                                          openNext: openNext, readAgain: { select(0, by: .controls) },
-                                         goToLibrary: goToLibrary, startLikeThis: startLikeThis)
+                                         goToLibrary: goToLibrary, startLikeThis: startLikeThis, close: close)
                 // The outer quarters turn here too, so a tap goes back to the last page.
                 .contentShape(Rectangle())
                 .onTapGesture { point in
@@ -580,7 +599,8 @@ struct ReaderPages: View {
     private var preparation: Preparation {
         let isCloser = isZoomed || tour != nil || visible.contains { pages[$0].id == panelAskedFor?.page }
         let window = PagePrefetchWindow(leaves: leaves, current: leaves.index(of: position), connection: connection,
-                                        movingForward: movingForward, isCloser: isCloser || isKept)
+                                        movingForward: movingForward, isCloser: isCloser || isKept,
+                                        keepsOnlyNext: book.own != nil)
         func pictures(_ positions: some Sequence<Int>) -> [ReaderPicture] {
             positions.compactMap { pages[$0].picture }
         }
@@ -610,6 +630,7 @@ struct ReaderPages: View {
     private func prepare(_ wanted: Preparation) {
         // Before the first layout the size to decode for is not known.
         guard wanted.longestSide > 0, wanted.place.width > 0 else { return }
+        content.noticed(.shows(wanted.visible.flatMap(\.files)))
         images.keep(wanted.decoded, visible: wanted.visible, mayFetch: wanted.mayFetch,
                     visibleFile: wanted.visibleFile, neighbourFile: wanted.neighbourFile,
                     longestSide: wanted.longestSide, place: wanted.place, from: content)

@@ -192,6 +192,10 @@ final class StudioBridgeMessageTests: XCTestCase {
         assertRefuses("reader.open", ["comicId": comic])
         assertRefuses("reader.open", ["comicId": comic, "mode": "read", "page": -1])
         assertRefuses("reader.open", ["comicId": comic, "mode": "read", "lang": "not a language"])
+        for (language, isThere) in [(nil, true), ("en", true), ("hi-IN", true), ("ta", false)] as [(String?, Bool)] {
+            let request = StudioReaderRequest(comicID: id, mode: .read, page: nil, language: language)
+            XCTAssertEqual(request.hasEdition(in: ["en", "hi"]), isThere, language ?? "none")
+        }
         assertReads("dictate", as: .dictate(language: nil))
         assertReads("dictate", ["lang": "en"], as: .dictate(language: "en"))
         assertRefuses("dictate", ["lang": 3])

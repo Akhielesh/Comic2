@@ -62,8 +62,8 @@ struct ReaderBookFacts {
     let creator: String?
     let creatorTurn: PageTurnStyle?
 
-    init(_ book: PublishedBook, slug: String) {
-        creator = book.creator ?? (slug.hasPrefix("DSOriginal") ? "DreamStream Studio Originals" : nil)
+    init(_ book: PublishedBook, slug: String?) {
+        creator = book.creator ?? (slug?.hasPrefix("DSOriginal") == true ? "DreamStream Studio Originals" : nil)
         creatorTurn = PageTurnStyle.creatorChoice(turn: book.storedTurn, chosen: book.isTurnChosen)
     }
 }
