@@ -202,6 +202,17 @@ final class RunWatchTests: XCTestCase {
                         "An issue of a series is a comic like any other.")
     }
 
+    func testACoverBesideTheFoundPagesIsNoneOfThem() throws {
+        var watch = try XCTUnwrap(RunWatch(foundIn: comic(pages: 8, drawn: 2, waiting: 6, isWorking: true)))
+        watch.hear(.joined(revision: 1))
+        watch.hear(change(2, .picture(.cover, .drawing)))
+        XCTAssertEqual(words(watch), "Drawing page 3 of 8")
+        watch.hear(change(3, .picture(.cover, .drawn)))
+        XCTAssertEqual(words(watch), "Drawing page 3 of 8")
+        watch.hear(change(4, .picture(.page("p3"), .drawn)))
+        XCTAssertEqual(words(watch), "Drawing page 4 of 8")
+    }
+
     func testOnlyDrawingIsFoundInAComic() throws {
         XCTAssertNil(RunWatch(foundIn: try comic(pages: 8, drawn: 2, waiting: 6)), "Nobody works on it.")
         XCTAssertNil(RunWatch(foundIn: try comic(pages: 8, drawn: 2, isWorking: true)), "It is planned, not drawn.")
@@ -221,8 +232,10 @@ final class RunWatchTests: XCTestCase {
         watch.hear(change(3, .pictureRun(id: "card-1", pictures: all)))
         XCTAssertEqual(watch.run.runID, "card-1")
         XCTAssertEqual(words(watch), "Drawing page 6 of 8", "The same run, no further back.")
+        XCTAssertFalse(watch.isToldOf)
         watch.hear(run("card-1", done: 6, of: 8))
         XCTAssertEqual(words(watch), "Drawing page 7 of 8")
+        XCTAssertTrue(watch.isToldOf, "The studio tells of it now.")
 
         // One that begins while the app listens is another.
         var next = try XCTUnwrap(RunWatch(foundIn: comic(pages: 8, drawn: 7, waiting: 1, isWorking: true)))

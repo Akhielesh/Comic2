@@ -129,6 +129,7 @@ public struct RunWatch: Sendable, Equatable {
         guard news.comicID == run.comicID else { return }
         if news.runID == run.runID {
             told = max(told ?? 0, news.done)
+            drawnWhenFound = nil
             run = run.with(total: targets == nil ? news.total : nil, needsYou: news.needsYou)
         } else if news.phase != .settled, !left.contains(news.runID), news.kind.isPictures || !isDrawing {
             follow(news)
@@ -168,9 +169,12 @@ public struct RunWatch: Sendable, Equatable {
 
     // MARK: What is known
 
-    /// The run's own pictures, of those the stream has told of.
+    /// The run's own pictures, of those the stream has told of. My comics counts pages only, so a cover beside the pages it
+    /// found is not one of them.
     private var own: [RunPicture: LiveWorkNews.Standing] {
-        pictures.filter { targets?.contains($0.key) ?? !queuedHere.contains($0.key) }
+        pictures.filter { picture, _ in
+            targets?.contains(picture) ?? !(queuedHere.contains(picture) || (picture == .cover && !isToldOf))
+        }
     }
 
     /// The run's pictures that the stream saw finish, drawn or not.
