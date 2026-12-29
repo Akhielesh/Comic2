@@ -15,14 +15,16 @@ struct AccountKeychain: AccountTokenStore {
         ]
     }
 
-    func load() -> AccountTokens? {
+    func load() throws -> AccountTokens? {
         var query = Self.item
         query[kSecReturnData as String] = true
         query[kSecMatchLimit as String] = kSecMatchLimitOne
         var found: CFTypeRef?
-        guard SecItemCopyMatching(query as CFDictionary, &found) == errSecSuccess, let data = found as? Data else {
-            return nil
-        }
+        let status = SecItemCopyMatching(query as CFDictionary, &found)
+        // The system may start the app ahead of time, before the first unlock after a restart: the item is there then,
+        // out of reach.
+        if status == errSecInteractionNotAllowed { throw AccountStoreLocked() }
+        guard status == errSecSuccess, let data = found as? Data else { return nil }
         return try? JSONDecoder().decode(AccountTokens.self, from: data)
     }
 

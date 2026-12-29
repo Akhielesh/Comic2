@@ -36,12 +36,48 @@ final class LibraryCatalogTests: XCTestCase {
         XCTAssertEqual(StudioOriginals.edition("DSOriginalMarg001")?.readsRightToLeft, true)
     }
 
+    func testTheOriginalsKeepTheAppsOrderSoTheOpeningComicStays() throws {
+        let bundled = StudioOriginals.firstLaunch
+        // As the server lists them: the fox first, then the glass hills.
+        let fox = try XCTUnwrap(bundled.first { $0.id == "DSOriginalFox0001" })
+        let answer = [fox] + bundled.filter { $0.id != fox.id }.reversed()
+        XCTAssertNotEqual(answer.map(\.id), bundled.map(\.id))
+        XCTAssertEqual(StudioOriginals.inOrder(answer), bundled)
+        let read = LibraryCatalog(originals: StudioOriginals.inOrder(answer))
+        XCTAssertEqual(LibraryShelves.featured(in: read, filter: .all), bundled.first)
+
+        let new = LibrarySamples.comic(1, isOriginal: true)
+        XCTAssertEqual(StudioOriginals.inOrder([new, fox, bundled[0]]), [bundled[0], fox, new],
+                       "One this version does not know comes last.")
+
+        // A copy kept by an earlier version is in the server's order.
+        let kept = try XCTUnwrap(LibraryCatalog(kept: XCTUnwrap(LibraryCatalog(originals: answer).keptCopy())))
+        XCTAssertEqual(kept.originals, bundled)
+    }
+
     func testTheCatalogGoesStaleAfterTenMinutes() {
         XCTAssertTrue(LibraryCatalog().isStale(now: now))
         let catalog = LibraryCatalog(refreshedAt: now)
         XCTAssertFalse(catalog.isStale(now: now.addingTimeInterval(599)))
         XCTAssertTrue(catalog.isStale(now: now.addingTimeInterval(600)))
         XCTAssertTrue(catalog.isStale(now: now.addingTimeInterval(-5)), "A clock set back never keeps a copy fresh.")
+    }
+
+    func testTheConnectionComingBackMakesAFailedReadGood() {
+        let catalog = LibraryCatalog(refreshedAt: now)
+        let soon = now.addingTimeInterval(60)
+        func catchUp(hasTrouble: Bool, hasLaterPageTrouble: Bool, at time: Date) -> LibraryCatalog.CatchUp {
+            catalog.catchUp(hasTrouble: hasTrouble, hasLaterPageTrouble: hasLaterPageTrouble, now: time)
+        }
+        XCTAssertEqual(catchUp(hasTrouble: false, hasLaterPageTrouble: false, at: soon), .nothing,
+                       "A short gap reads nothing again.")
+        XCTAssertEqual(catchUp(hasTrouble: true, hasLaterPageTrouble: false, at: soon), .everything)
+        XCTAssertEqual(catchUp(hasTrouble: false, hasLaterPageTrouble: true, at: soon), .laterPage,
+                       "Load more comics failed: only that page is asked for again.")
+        XCTAssertEqual(catchUp(hasTrouble: true, hasLaterPageTrouble: true, at: soon), .everything)
+        let late = now.addingTimeInterval(600)
+        XCTAssertEqual(catchUp(hasTrouble: false, hasLaterPageTrouble: false, at: late), .everything)
+        XCTAssertEqual(catchUp(hasTrouble: false, hasLaterPageTrouble: true, at: late), .everything)
     }
 
     func testAFreshFirstPageKeepsTheLaterPagesItOverlaps() {

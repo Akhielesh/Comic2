@@ -5,6 +5,7 @@ import UIKit
 /// R23, EXPERIENCE § 4.6.2: Search. Before typing it offers the last searches, the Library's art styles and the Studio
 /// Originals. While typing, the comics already on the device answer at once (title, creator, style and synopsis,
 /// `Kit/Library/LibrarySearch.swift`), and after a short pause the catalog adds titles from further down the Library.
+/// Somebody signed in can search their own comics instead (`MyComicsSearch`).
 struct SearchTab: View {
     /// Set by ⌘F; the tab focuses its field and clears the request.
     @Binding var focusRequested: Bool
@@ -15,6 +16,7 @@ struct SearchTab: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.horizontalSizeClass) private var width
     @State private var query = ""
+    @State private var place = SearchPlace.library
     @State private var isSearching = false
     @State private var screen = LibraryScreen()
     /// The query the catalog has answered, or failed to.
@@ -27,6 +29,8 @@ struct SearchTab: View {
     private static let top = "search.top"
     private var store: LibraryStore { .shared }
     private var words: String { LibrarySearch.tidy(query) }
+    private var isSignedIn: Bool { AccountSession.shared.phase == .signedIn }
+    private var searchesMyComics: Bool { isSignedIn && place == .myComics }
 
     var body: some View {
         GeometryReader { geometry in
@@ -35,7 +39,14 @@ struct SearchTab: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 32) {
                         Color.clear.frame(height: 0).id(Self.top)
-                        if words.isEmpty {
+                        if isSignedIn {
+                            SearchPlacePicker(place: $place)
+                                .padding(.horizontal, metrics.margin)
+                        }
+                        if searchesMyComics {
+                            MyComicsSearch(words: words) { query = "" }
+                                .padding(.horizontal, metrics.margin)
+                        } else if words.isEmpty {
                             beforeTyping(metrics)
                         } else {
                             results(metrics)
@@ -57,9 +68,12 @@ struct SearchTab: View {
         .navigationTitle("Search")
         .searchable(text: $query, isPresented: $isSearching, placement: fieldPlacement, prompt: "Search comics")
         .autocorrectionDisabled()
-        .onSubmit(of: .search) { store.remember(search: words) }
+        .onSubmit(of: .search) {
+            // Recent stays on the device when the person signs out, so their own titles are not kept in it.
+            if !searchesMyComics { store.remember(search: words) }
+        }
         .libraryScreens(screen) { url in _ = presentations.present(ReaderLayer(url: url)) }
-        .task(id: Lookup(words: words, attempt: attempt)) { await askCatalog() }
+        .task(id: Lookup(words: words, attempt: attempt, isInLibrary: !searchesMyComics)) { await askCatalog() }
         .onAppear {
             isShown = true
             focusIfRequested()
@@ -75,6 +89,17 @@ struct SearchTab: View {
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { comeBack() }
+        }
+        // The connection is back, which counts as a return: one more try. Coming back to this screen tries by itself.
+        .onChange(of: NetworkStatus.shared.isOffline) { _, isOffline in
+            if !isOffline && isShown && trouble != nil { attempt += 1 }
+        }
+        // Signed out, or somebody else: the titles the last person was looking for go with them.
+        .onChange(of: AccountSession.shared.user?.id) { _, _ in
+            if place == .myComics {
+                place = .library
+                query = ""
+            }
         }
         .onChange(of: presentations.showsLayers) { _, showsLayers in
             // The reader has closed: a comic's page says where it stopped.
@@ -236,10 +261,12 @@ struct SearchTab: View {
     private struct Lookup: Equatable {
         let words: String
         let attempt: Int
+        let isInLibrary: Bool
     }
 
     /// Reads the catalog's titles once the typing pauses, then says how many comics there are.
     private func askCatalog() async {
+        guard !searchesMyComics else { return }
         let words = words
         // Coming back from a result, the answer is still here.
         guard words != answered || trouble != nil else { return }
@@ -312,12 +339,13 @@ struct SearchTab: View {
 
     /// A search that led somewhere is kept when the person moves on to a result, not only when they press Search.
     private func keepSearch() {
-        guard !words.isEmpty, !LibrarySearch.results(for: words, in: store.searchable).isEmpty else { return }
+        guard !searchesMyComics, !words.isEmpty,
+              !LibrarySearch.results(for: words, in: store.searchable).isEmpty else { return }
         store.remember(search: words)
     }
 }
 
-private struct SearchingLine: View {
+struct SearchingLine: View {
     @State private var isShown = false
 
     var body: some View {

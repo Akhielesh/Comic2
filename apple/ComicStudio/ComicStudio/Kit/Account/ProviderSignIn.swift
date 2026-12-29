@@ -9,7 +9,9 @@ public enum SignInProvider: String, Sendable, Equatable {
 }
 
 /// Which provider buttons the sheet shows. App Review 4.8: Google is offered only where Sign in with Apple is too, and
-/// Apple only in a signed build whose server side is ready; otherwise email is the only way in.
+/// Apple only in a signed build whose server side is ready; otherwise email is the only way in. A personal copy never
+/// goes through App Review and cannot have Sign in with Apple, so there Google stands beside email alone: an account
+/// made with Google has no password to type.
 public struct SignInOptions: Sendable, Equatable {
     public let apple: Bool
     public let google: Bool
@@ -19,7 +21,12 @@ public struct SignInOptions: Sendable, Equatable {
 
     public init(appleReady: Bool, googleReady: Bool, capabilities: AppCapabilities) {
         apple = capabilities.isAvailable(.signInWithApple, serverReady: appleReady)
-        google = apple && googleReady
+        google = (apple || capabilities.isPersonal) && googleReady
+    }
+
+    /// Whether this build may have a provider to offer, before the server has said which.
+    public static func mayHaveProvider(_ capabilities: AppCapabilities) -> Bool {
+        capabilities.isAvailable(.signInWithApple, serverReady: true) || capabilities.isPersonal
     }
 
     public var hasProvider: Bool { apple || google }
@@ -121,10 +128,11 @@ public struct ProviderSignInAPI: Sendable {
 
     /// What the server is set up for. No answer means email alone.
     public func options(capabilities: AppCapabilities) async -> SignInOptions {
-        // An unsigned build can offer neither, so it does not ask.
-        guard capabilities.isAvailable(.signInWithApple, serverReady: true) else { return .emailOnly }
-        async let apple = isNative("auth/apple/status")
+        // A build that can offer neither does not ask, nor does one ask about Apple that cannot offer it.
+        guard SignInOptions.mayHaveProvider(capabilities) else { return .emailOnly }
         async let google = isNative("auth/google/status")
+        let apple = capabilities.isAvailable(.signInWithApple, serverReady: true)
+            ? await isNative("auth/apple/status") : false
         return await SignInOptions(appleReady: apple, googleReady: google, capabilities: capabilities)
     }
 

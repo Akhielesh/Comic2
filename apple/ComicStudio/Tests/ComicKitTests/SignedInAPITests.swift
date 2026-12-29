@@ -25,7 +25,7 @@ final class SignedInAPITests: XCTestCase {
     func testMyComicsAreThePersonsOwnWithTheirStages() async throws {
         let projects = """
         [{"id":"\(Fixture.comicID)","name":"Paper Boat","is_public":true,"updated_at":"2026-12-20T09:41:07.123456+00:00",
-          "pages":4,"drawn":4,"cover":"u/\(Fixture.userID)/cover.webp"},
+          "pages":4,"drawn":4,"cover":"u/\(Fixture.userID)/cover.webp","slug":"AbCdEfGhIjKlMnOp1"},
          {"id":"\(otherID)","name":"  ","is_public":false,"updated_at":"2026-12-19T09:00:00+00:00",
           "pages":12,"drawn":null,"cover":null},
          {"id":"not-an-id","name":"Dropped","updated_at":"2026-12-19T09:00:00+00:00"}]
@@ -44,6 +44,8 @@ final class SignedInAPITests: XCTestCase {
         XCTAssertEqual(comics[0].spokenLabel, "Untitled comic. Drawing, 9 of 12 pages drawn. Needs you.")
         XCTAssertEqual(comics[1].spokenLabel, "Paper Boat. Published, All 4 pages drawn.")
         XCTAssertEqual(comics[1].studioPath, "/?view=studio&id=\(Fixture.comicID)")
+        XCTAssertEqual(comics[0].attention, .plan)
+        XCTAssertEqual(comics[1].link?.path, "/c/AbCdEfGhIjKlMnOp1")
         let sent = try XCTUnwrap(transport.requests.first { $0.url?.path == "/rest/v1/projects" })
         XCTAssertEqual(sent.queryValue("user_id"), "eq.\(Fixture.userID)")
         XCTAssertEqual(sent.value(forHTTPHeaderField: "Authorization"), "Bearer \(Fixture.accessToken())")
@@ -69,6 +71,34 @@ final class SignedInAPITests: XCTestCase {
         XCTAssertEqual(comics.map(\.cover), [nil, "u/me/panel.png"])
         let select = transport.requests.first { $0.url?.path == "/rest/v1/projects" }?.queryValue("select")
         XCTAssertEqual(select?.contains("page:state->pageStudio->pages->0->>imageId"), true)
+        XCTAssertEqual(select?.contains("slug:state->>shareSlug"), true)
+    }
+
+    func testWhatWaitsIsNamedWhenThisVersionKnowsIt() async throws {
+        func waits(_ listing: String) async throws -> (needsYou: Bool, attention: ComicAttention?)? {
+            let projects = #"[{"id":"\#(Fixture.comicID)","name":"Paper Boat","updated_at":"2026-12-20T09:41:07+00:00"}]"#
+            let stages = #"[{"project_id":"\#(Fixture.comicID)","listing":\#(listing)}]"#
+            let transport = KeptRequestsTransport([
+                .init(host: Fixture.service, path: "/rest/v1/projects", steps: [.respond(200, json: projects)]),
+                .init(host: Fixture.service, path: "/rest/v1/comic_docs", steps: [.respond(200, json: stages)])
+            ])
+            let comic = try await Fixture.api(transport, MemoryTokenStore(Fixture.tokens())).myComics().first
+            return comic.map { ($0.needsYou, $0.attention) }
+        }
+        let cases: [(String, Bool, ComicAttention?)] = [
+            (#"{"activity":{"v":1,"attention":"render_failed"}}"#, true, .renderFailed),
+            (#"{"activity":{"v":1,"attention":"a_later_kind"}}"#, true, nil),
+            (#"{"activity":{"v":1,"attention":null}}"#, false, nil),
+            (#"{"gate":"open","draft":"interrupted"}"#, true, .approval),
+            (#"{"draft":"interrupted"}"#, true, .interrupted),
+            (#"{"plan":"draft","lastCard":"plan"}"#, true, .plan),
+            (#"{"plan":"draft","lastCard":"options"}"#, false, nil)
+        ]
+        for (listing, needsYou, attention) in cases {
+            let comic = try await waits(listing)
+            XCTAssertEqual(comic?.needsYou, needsYou, listing)
+            XCTAssertEqual(comic?.attention, attention, listing)
+        }
     }
 
     func testAnOldQuestionOnAPublishedComicWaitsForNobody() async throws {

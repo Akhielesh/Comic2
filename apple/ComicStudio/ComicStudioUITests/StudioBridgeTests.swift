@@ -57,7 +57,7 @@ final class StudioBridgeTests: XCTestCase {
         app.launchEnvironment["COMIC_UI_TEST_SCENARIO"] = UITestLaunch.offlineScenario
         app.launchEnvironment["COMIC_UI_TEST_STOREFRONT"] = "USA"
         app.launchEnvironment["COMIC_UI_TEST_STUDIO_PAGE"] = try String(contentsOf: fixture, encoding: .utf8)
-        app.launch()
+        startApp(app)
         app.openStudioWorkspace()
         XCTAssertTrue(app.webViews.staticTexts["Bridge 2: 4 actions"].waitToExist(timeout: 30),
                       "The page and the app did not agree on the bridge. Accessibility tree:\n" + app.debugDescription)

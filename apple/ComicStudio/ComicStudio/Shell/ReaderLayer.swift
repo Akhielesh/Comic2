@@ -14,5 +14,6 @@ struct ReaderLayer: Presentable {
             #if DEBUG && targetEnvironment(simulator)
             .environment(\.publicationContent, .simulatorSource)
             #endif
+            .withdrawsReadToMe(for: url.flatMap { PublishedComicLink($0.absoluteString)?.slug })
     }
 }

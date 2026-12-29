@@ -104,6 +104,10 @@ final class StudioWebController: NSObject, ObservableObject {
     @Published private(set) var failure: StudioRecovery.Failure?
     /// Whether the page has loaded and drawn itself; until then the web view is see-through.
     @Published private(set) var painted = false
+    /// The page that was on screen is hidden while another place loads.
+    @Published private(set) var isPutAside = false {
+        didSet { if isPutAside != oldValue { onPutAside?(isPutAside) } }
+    }
     @Published private(set) var webViewNumber = 0
     /// The page outside DreamStream shown in an in-app Safari sheet, if any.
     @Published var safariLink: SafariSheet.Link?
@@ -112,9 +116,10 @@ final class StudioWebController: NSObject, ObservableObject {
     /// The environment's `openURL`, set by `StudioWebView`; the system's when unset.
     var openURL: OpenURLAction?
     /// The session's hooks: adds the bridge to a new web view, and hears that another page took over (or that none is
-    /// there any more) and that the page's address changed.
+    /// there any more), that the page is hidden or back, and where the Studio is or is going.
     var configure: ((WKUserContentController) -> Void)?
     var onPageChange: (() -> Void)?
+    var onPutAside: ((Bool) -> Void)?
     var onAddressChange: ((URL?) -> Void)?
     /// Whether anyone sees the page. A page that ended while nobody did comes back when they look again.
     var isShown = true {
@@ -162,14 +167,21 @@ final class StudioWebController: NSObject, ObservableObject {
         connection?.cancel()
     }
 
+    /// Whether the page is at `path` or on its way there, so opening it again has nothing to load.
+    func isShowing(_ path: StudioPath) -> Bool {
+        started && failure == nil && place.isShowing(path, at: made?.url)
+    }
+
     /// Loads the destination the first time the web view is shown.
     func startIfNeeded() {
         guard !started, let url = destination.url else { return }
         open(url)
     }
 
-    /// Loads `url` as a page of its own.
+    /// Loads `url` as a page of its own. A page on screen is put aside first: until the new one has loaded, the last
+    /// comic would look like the one just opened, and would still take taps.
     func open(_ url: URL) {
+        if painted { putAside() }
         recovery.startOver()
         load(url)
     }
@@ -218,6 +230,7 @@ final class StudioWebController: NSObject, ObservableObject {
         place = StudioAddress(surface: surface)
         needsReload = false
         processIsGone = false
+        isPutAside = false
         recovery = StudioRecovery()
         webViewNumber += 1
         onPageChange?()
@@ -234,6 +247,7 @@ final class StudioWebController: NSObject, ObservableObject {
         let isAlive = !processIsGone
         processIsGone = false
         place.asked(for: url)
+        tellPlace()
         let webView = webView
         #if DEBUG && targetEnvironment(simulator)
         if surface == .studio, let page = StudioTestPage.html(inSheet: isInTestSheet) {
@@ -266,6 +280,12 @@ final class StudioWebController: NSObject, ObservableObject {
 
     private var resumeAddress: URL {
         place.resume ?? destination.url ?? DreamStreamHosts.comics
+    }
+
+    /// The place asked for, until a page has taken over there: the web view's own address goes back to the last page's
+    /// between two tries, and does not change at all when that page's place is asked for again.
+    private func tellPlace() {
+        onAddressChange?(place.resume)
     }
 
     private func reloadQuietly() {
@@ -303,6 +323,7 @@ final class StudioWebController: NSObject, ObservableObject {
         // The delegate and `checkPageIsAlive` can both report the same end.
         guard !processIsGone else { return }
         processIsGone = true
+        isPutAside = false
         seeThrough(true)
         onPageChange?()
         take(recovery.processEnded(at: Date()))
@@ -335,6 +356,15 @@ final class StudioWebController: NSObject, ObservableObject {
         connection = nil
     }
 
+    /// Hides the page on screen, from VoiceOver and from touches too, so what is behind it says what is opening.
+    private func putAside() {
+        isPutAside = true
+        seeThrough(true)
+        made?.alpha = 0
+        made?.isUserInteractionEnabled = false
+        made?.accessibilityElementsHidden = true
+    }
+
     /// See-through over whatever is behind it, or opaque paper once a page has drawn itself.
     private func seeThrough(_ isSeeThrough: Bool) {
         painted = !isSeeThrough
@@ -342,6 +372,11 @@ final class StudioWebController: NSObject, ObservableObject {
         made.backgroundColor = isSeeThrough ? .clear : .dsPaper
         made.scrollView.backgroundColor = isSeeThrough ? .clear : .dsPaper
         made.isOpaque = !isSeeThrough
+        guard !isSeeThrough else { return }
+        isPutAside = false
+        made.alpha = 1
+        made.isUserInteractionEnabled = true
+        made.accessibilityElementsHidden = false
     }
 
     private func makeWebView() -> WKWebView {
@@ -363,7 +398,7 @@ final class StudioWebController: NSObject, ObservableObject {
             MainActor.assumeIsolated {
                 guard let self else { return }
                 self.place.isAt(self.made?.url)
-                self.onAddressChange?(self.made?.url)
+                self.tellPlace()
             }
         }
         return view
@@ -479,6 +514,7 @@ extension StudioWebController: WKNavigationDelegate {
 
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
         place.settled()
+        tellPlace()
         onPageChange?()
     }
 
@@ -504,6 +540,8 @@ extension StudioWebController: WKNavigationDelegate {
             // A load that was replaced or stopped on purpose: the page that was there is still there.
             loading = false
             place.settled()
+            tellPlace()
+            if isPutAside { seeThrough(false) }
         }
     }
 

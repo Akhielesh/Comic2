@@ -6,6 +6,8 @@ struct LibraryHero: View {
     let metrics: LibraryMetrics
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(LibraryScreen.self) private var screen
+    @Environment(PresentationStack.self) private var presentations
+    @Environment(OfflineAsk.self) private var offlineAsk: OfflineAsk?
     @Environment(\.openLibraryComic) private var open
 
     private var place: String { "hero/" + comic.id }
@@ -26,6 +28,17 @@ struct LibraryHero: View {
         return metrics.contentWidth * 0.4
     }
 
+    /// On top of its words the cover stands on them; beside them it lines up with them.
+    private var coverAlignment: Alignment {
+        if isStacked { return .bottomLeading }
+        return metrics.isWide ? .leading : .topLeading
+    }
+
+    private var actions: LibraryComicActions {
+        LibraryComicActions(comic: comic, place: place, screen: screen, open: open, presentations: presentations,
+                            offlineAsk: offlineAsk)
+    }
+
     private var savedPage: Int? { LibraryStore.shared.reading.unfinishedPage(of: comic) }
 
     private var readTitle: String {
@@ -44,12 +57,18 @@ struct LibraryHero: View {
             : AnyLayout(HStackLayout(alignment: metrics.isWide ? .center : .top, spacing: metrics.isWide ? 32 : 16))
         layout {
             NavigationLink(value: LibraryRoute.comic(comic.id, place: place)) {
-                LibraryCoverArt(comic: comic, longEdge: isLandscape ? coverWidth : coverWidth * 1.5)
+                LibraryCoverArt(comic: comic, longEdge: isLandscape ? coverWidth : coverWidth * 1.5,
+                                alignment: coverAlignment)
                     .frame(width: coverWidth, height: isLandscape ? coverWidth * 2 / 3 : coverWidth * 1.5)
                     .libraryZoomSource(comic, place: place)
             }
             .buttonStyle(LibraryCoverButtonStyle())
-            // About, below, says the same with words.
+            .contextMenu {
+                actions.menu
+            } preview: {
+                LibraryCoverPreview(comic: comic, showsCoverOnly: isAccessibilitySize)
+            }
+            // About, below, says the same with words, and has the menu's actions.
             .accessibilityHidden(true)
             words
         }
@@ -68,7 +87,7 @@ struct LibraryHero: View {
                 .foregroundStyle(DSColor.ink)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
-            Text(comic.facts)
+            LibraryFacts(comic: comic)
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(DSColor.muted)
                 .fixedSize(horizontal: false, vertical: true)
@@ -95,7 +114,7 @@ struct LibraryHero: View {
     }
 
     private var readButton: some View {
-        Button { screen.read(comic, from: place, open: open) } label: {
+        Button { actions.read() } label: {
             LibraryPrimaryLabel(title: readTitle, systemImage: "book")
         }
         .buttonStyle(.plain)
@@ -112,6 +131,11 @@ struct LibraryHero: View {
         .buttonStyle(.plain)
         .accessibilityLabel("About \(comic.title)")
         .accessibilityHint("Shows the comic’s page.")
+        .accessibilityActions { actions.readToMeAction }
+        .accessibilityAction(named: actions.keepOffline.title) { actions.keepOffline.run() }
+        .accessibilityAction(named: "Copy link") { screen.copyLink(to: comic) }
+        .accessibilityAction(named: ComicSafetyItems.reportTitle) { actions.safety.report() }
+        .accessibilityAction(named: ComicSafetyItems.hideTitle) { actions.safety.hide() }
         .accessibilityIdentifier("library.featured.about")
     }
 }

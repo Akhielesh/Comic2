@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// The Library, the app's first screen: the published comics on shelves, drawn at once from the copy kept on the
 /// device and brought up to date behind it (EXPERIENCE § 2.3 and 4.6.1). It is the root of the shell's Library stack,
@@ -11,6 +12,7 @@ struct DreamStreamLibrary: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.shellScrollToTopRequests) private var scrollToTopRequests
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.horizontalSizeClass) private var width
     @Environment(PresentationStack.self) private var presentations
     @SceneStorage("library.filter") private var filter: LibraryFilter = .all
     @State private var screen = LibraryScreen()
@@ -37,6 +39,7 @@ struct DreamStreamLibrary: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .refreshable { await refresh() }
+                .overlay(alignment: .top) { statusBarPaper(height: geometry.safeAreaInsets.top) }
                 // R21: tapping the Library tab while it shows its root scrolls back to the masthead.
                 .onChange(of: scrollToTopRequests) { _, _ in
                     withAnimation(reduceMotion ? nil : .default) {
@@ -57,6 +60,26 @@ struct DreamStreamLibrary: View {
         .onChange(of: presentations.showsLayers) { _, showsLayers in
             // The reader has closed: Continue reading shows where it stopped.
             if !showsLayers { store.noteReading() }
+        }
+    }
+
+    /// Whether the system's tab bar is along the top: in a wide iPad or Mac window, from iPadOS 18 on. Everywhere else it
+    /// is at the bottom (`AppShell`).
+    private var hasTabBarOnTop: Bool {
+        guard #available(iOS 18.0, macCatalyst 18.0, *) else { return false }
+        return width == .regular && UIDevice.current.userInterfaceIdiom != .phone
+    }
+
+    /// Paper behind the clock and the battery. This page has no navigation bar to stand behind them, so its covers
+    /// would run straight under them. Where the tab bar is up there too, the top edge stays the system's.
+    @ViewBuilder
+    private func statusBarPaper(height: CGFloat) -> some View {
+        if !hasTabBarOnTop {
+            DSColor.paper
+                .frame(height: height)
+                .offset(y: -height)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
         }
     }
 
@@ -82,17 +105,20 @@ struct DreamStreamLibrary: View {
     private func catalog(_ metrics: LibraryMetrics) -> some View {
         let shelves = LibraryShelves.home(store.catalog, reading: store.reading, filter: filter, now: Date())
         let featured = LibraryShelves.featured(in: store.catalog, filter: filter)
+        // The comic someone is in the middle of comes before the one the Library features (EXPERIENCE § 2.2).
+        ForEach(shelves.filter { $0.kind == .continueReading }) { shelf in row(shelf, metrics) }
         if let featured {
             LibraryHero(comic: featured, metrics: metrics)
                 .padding(.horizontal, metrics.margin)
         }
-        ForEach(shelves.filter { $0.kind.isAboveOriginalsTrouble }) { shelf in row(shelf, metrics) }
+        // What is said about the Originals follows them.
+        ForEach(shelves.filter { $0.kind == .originals }) { shelf in row(shelf, metrics) }
         if let trouble = store.originalsTrouble, !store.showsKeptCopyOffline {
             LibraryTroubleNote(message: trouble == .offline ? offlineMessage : "Studio Originals couldn’t load.",
                                retry: tryAgain)
                 .padding(.horizontal, metrics.margin)
         }
-        ForEach(shelves.filter { !$0.kind.isAboveOriginalsTrouble }) { shelf in row(shelf, metrics) }
+        ForEach(shelves.filter { $0.kind != .continueReading && $0.kind != .originals }) { shelf in row(shelf, metrics) }
         if store.catalog.members.isEmpty && !store.hasAnswered {
             LibrarySkeleton(metrics: metrics)
         } else if featured == nil && shelves.isEmpty && store.originalsTrouble == nil && store.membersTrouble == nil {
@@ -152,6 +178,12 @@ struct DreamStreamLibrary: View {
                 Button { filter = .all } label: { LibrarySecondaryLabel(title: "Clear filter", systemImage: nil) }
                     .buttonStyle(.plain)
             }
+        } else if store.hidesEverything {
+            ContentUnavailableView {
+                Label("Every comic here is hidden.", systemImage: "eye.slash")
+            } description: {
+                Text("To bring them back, open Account, then Hidden comics.")
+            }
         } else {
             ContentUnavailableView("No published comics yet", systemImage: "books.vertical")
         }
@@ -159,9 +191,6 @@ struct DreamStreamLibrary: View {
 }
 
 extension LibraryShelf.Kind {
-    /// Continue reading and the Originals come first, so what is said about the Originals follows them.
-    fileprivate var isAboveOriginalsTrouble: Bool { self == .continueReading || self == .originals }
-
     /// Tells one shelf's covers from another's on the same screen.
     var name: String {
         switch self {

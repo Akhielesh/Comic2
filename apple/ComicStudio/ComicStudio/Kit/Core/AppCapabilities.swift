@@ -2,7 +2,8 @@ import Foundation
 
 /// What this build can do, from its compile conditions (D4, D5). `AppleSDK.xcconfig` sets them:
 /// - `COMIC_STUDIO_SIGNED` only when the gitignored `Signing.xcconfig` gives a team and the entitlements file;
-/// - `COMIC_STUDIO_PROTOTYPE` only in Debug (create, import, edit and export on the device, R1).
+/// - `COMIC_STUDIO_PROTOTYPE` only in Debug (create, import, edit and export on the device, R1);
+/// - `COMIC_STUDIO_PERSONAL` only by `Install-on-iPhone.command`, for a copy that never goes to the App Store.
 /// A signing-only feature shows only when the build is signed and its server side is ready, checked together through
 /// `isAvailable(_:serverReady:)`, so an unsigned build never offers something the system would refuse.
 public struct AppCapabilities: Sendable, Equatable {
@@ -21,10 +22,13 @@ public struct AppCapabilities: Sendable, Equatable {
 
     public let isSigned: Bool
     public let hasPrototype: Bool
+    /// A copy somebody built from the source for their own phone, with a free Apple Account.
+    public let isPersonal: Bool
 
-    public init(isSigned: Bool, hasPrototype: Bool) {
+    public init(isSigned: Bool, hasPrototype: Bool, isPersonal: Bool = false) {
         self.isSigned = isSigned
         self.hasPrototype = hasPrototype
+        self.isPersonal = isPersonal
     }
 
     /// This build. Swift packages define neither condition, so Kit tests see an unsigned build without the prototype.
@@ -39,7 +43,12 @@ public struct AppCapabilities: Sendable, Equatable {
         #else
         let prototype = false
         #endif
-        return AppCapabilities(isSigned: signed, hasPrototype: prototype)
+        #if COMIC_STUDIO_PERSONAL
+        let personal = true
+        #else
+        let personal = false
+        #endif
+        return AppCapabilities(isSigned: signed, hasPrototype: prototype, isPersonal: personal)
     }()
 
     /// A signing-only feature is offered only when the build is signed and its server side says it is ready.

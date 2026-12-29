@@ -11,6 +11,8 @@ struct ReaderLeafLayout: Equatable {
     /// and buttons keep clear of them.
     let roomAbove: CGFloat
     let roomBelow: CGFloat
+    /// What covers the top and the bottom of the surface now.
+    let covered: EdgeInsets
 
     /// The page's place on the surface.
     func region(for position: Int, in visible: Range<Int>, rightToLeft: Bool) -> CGRect {
@@ -135,6 +137,9 @@ private struct ReaderPageView: View {
         }
     }
 
+    /// The original layout is a web page, so without a connection the words are the transcript's.
+    private var isOffline: Bool { OfflineLibrary.shared.connection == .none }
+
     /// A page whose lettering or motion only the web's layout can draw: its art, and the way to the original.
     private var composed: some View {
         VStack(spacing: 14) {
@@ -142,12 +147,19 @@ private struct ReaderPageView: View {
                 ReaderPageArt(page: page, image: images.page(url), fit: .whole,
                               limit: CGSize(width: size.width,
                                             height: max(120, size.height - 190 - layout.roomAbove - layout.roomBelow)),
-                              lastNumber: lastNumber, actions: actions)
+                              lastNumber: lastNumber, actions: actions, covered: layout.covered)
             }
-            Button("Read original layout", systemImage: "book") { actions.openOriginal(page) }
-                .buttonStyle(.bordered)
-                .controlSize(.large)
-            Text("This page’s lettering shows in its original layout.")
+            Group {
+                if isOffline {
+                    Button("Show transcript", systemImage: "text.alignleft") { actions.showTranscript() }
+                } else {
+                    Button("Read original layout", systemImage: "book") { actions.openOriginal(page) }
+                }
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.large)
+            Text(isOffline ? "This page’s lettering needs a connection. Its words are in the transcript."
+                 : "This page’s lettering shows in its original layout.")
                 .font(.subheadline)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
@@ -159,7 +171,7 @@ private struct ReaderPageView: View {
 
     private func art(_ url: URL, fit: PageFit, noteRoom: EdgeInsets = EdgeInsets()) -> some View {
         ReaderPageArt(page: page, image: images.page(url), fit: fit, limit: size, lastNumber: lastNumber,
-                      actions: actions, noteRoom: noteRoom)
+                      actions: actions, covered: layout.covered, noteRoom: noteRoom)
     }
 
     private func aspect(_ url: URL) -> Double {
@@ -178,6 +190,7 @@ private struct ReaderPageArt: View {
     let limit: CGSize
     let lastNumber: Int
     let actions: ReaderPageActions
+    let covered: EdgeInsets
     /// What the bars cover of the whole page. A page with words or buttons under its art keeps that room itself.
     var noteRoom = EdgeInsets()
 
@@ -188,13 +201,13 @@ private struct ReaderPageArt: View {
                 .resizable()
                 .aspectRatio(contentMode: .fit)
                 .accessibilityIgnoresInvertColors()
-                .narrationHighlight(page: page)
+                .narrationHighlight(page: page, covered: covered)
                 .modifier(ReaderArtFrame(fit: fit, limit: limit, aspect: picture.size.width / max(1, picture.size.height)))
                 .modifier(ReaderPageAccessibility(page: page, lastNumber: lastNumber, actions: actions))
         } else if let problem = image.problem {
             ReaderPageNote(title: problem == .offline ? "You’re offline" : "This page couldn’t load",
                            symbol: problem == .offline ? "wifi.slash" : "photo",
-                           message: problem == .offline ? "It shows by itself once you’re back online." : nil,
+                           message: problem == .offline ? "This page isn’t saved for offline reading. It shows by itself once you’re back online." : nil,
                            page: page) {
                 Button("Try again") { if let url = page.imageURL { actions.retry(url) } }
                     .accessibilityIdentifier("reader.page.retry")

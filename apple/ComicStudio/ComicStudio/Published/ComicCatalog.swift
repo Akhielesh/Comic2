@@ -84,7 +84,7 @@ enum PublicCatalog {
     static func decodeOriginals(_ data: Data) throws -> [LibraryComic] {
         let rows = try JSONDecoder().decode([Candidate].self, from: data)
         var seen = Set<String>()
-        return rows.compactMap { candidate in
+        return StudioOriginals.inOrder(rows.compactMap { candidate in
             guard let row = candidate.row, let slug = row.slug, let edition = StudioOriginals.edition(slug),
                   row.pageCount == edition.pages, row.creator == StudioOriginals.creator,
                   let published = row.publishedAt, published > 0, let updated = row.updatedAt, updated >= published,
@@ -97,7 +97,7 @@ enum PublicCatalog {
                                 creator: StudioOriginals.creator, rating: rating, style: edition.style,
                                 pages: edition.pages, cover: cover, isLandscape: edition.isLandscape,
                                 readsRightToLeft: edition.readsRightToLeft, isOriginal: true)
-        }
+        })
     }
 
     private static func tidy(_ text: String?) -> String? {

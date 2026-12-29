@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// The reader's keys on iPad and Mac (§ 5.2): arrows, Space and Shift-Space, Page Up and Page Down, Home and End. They
-/// are buttons nobody sees, so they work while the bars are hidden. While Read to Me is on, playing or paused, the arrows
+/// are buttons nobody sees, so they work while the bars are hidden. While Read to me is on, playing or paused, the arrows
 /// and Space belong to its bar.
 @MainActor
 struct ReaderKeyboard: View {

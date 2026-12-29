@@ -20,25 +20,24 @@ final class LocalStudioTests: XCTestCase {
         let title = app.textFields["localEditor.title"]
         XCTAssertTrue(title.waitToExist(timeout: 15))
         let originalTitle = try XCTUnwrap(title.value as? String)
-        title.tap()
+        title.tapToType()
         app.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: originalTitle.count) + name + "\n")
         XCTAssertEqual(title.value as? String, name)
 
         let caption = app.descendants(matching: .any).matching(identifier: "localEditor.caption").first
         revealCaption(caption, in: app)
-        caption.tap()
+        caption.tapToType()
         let line = "The harbor lights blinked twice."
         app.typeText(line)
         app.buttons["localEditor.save"].tap()
         XCTAssertTrue(newestCopy.waitToExist(timeout: 15))
-        XCTAssertTrue(myComics.isSelected)
+        XCTAssertTrue(isShown(myComics))
         let savedID = newestCopy.identifier
         XCTAssertTrue(savedID.hasPrefix("localLibrary.comic."))
         XCTAssertNotEqual(savedID, priorID)
         let saved = app.buttons[savedID]
 
-        app.terminate()
-        app.launch()
+        startApp(app)
         XCTAssertTrue(myComics.waitToExist(timeout: 15))
         myComics.tap()
         XCTAssertTrue(saved.waitToExist(timeout: 15))

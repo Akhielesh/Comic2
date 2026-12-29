@@ -4,7 +4,7 @@ This is the living plan for Comic Studio's current programme of work. It is upda
 production (`Dreamstrream-v1`), so a new session can pick the work up from here. The repository is public: this page
 holds no keys, no security details and no one's personal data.
 
-Last updated: 2026-12-28, with the third wave of the native iPhone and iPad app.
+Last updated: 2026-12-29, with the fourth wave of the native iPhone and iPad app.
 
 ## How work ships
 
@@ -61,7 +61,29 @@ Last updated: 2026-12-28, with the third wave of the native iPhone and iPad app.
 | #360 | Read to me starts without a stutter: the sound session starts away from the main thread. |
 | #361 | The app's third wave (below), and the way onto a phone: every change to the app goes to TestFlight once Apple's key is set up, and a one-line Mac installer puts the app on an iPhone with a free Apple Account. |
 
-## In this release (#361, the native iPhone and iPad app, wave 3)
+## In this release (the native iPhone and iPad app, wave 4)
+
+Reading goes on without a connection, and each person decides what their Library shows. **Offline**: the comics being
+read keep themselves up to a limit the person sets; Keep offline takes a whole comic after saying its size; Downloads
+lists them, opens them and removes them; a comic that is withdrawn also leaves the device. **Report and hide**: Report
+this comic from the Library, a comic's page and the reader; Hide this comic with Undo, and a list to bring comics back.
+**Account**: pages for Reading (with Clear reading history), Downloads, Hidden comics and Help. **Ways in**: Read to me
+from a comic's page; Continue reading, New comic and Search from the app's icon; the same and Read to me as App
+Shortcuts, none of which can spend, approve or publish. No SQL and no change to the web app or the server.
+
+**Your account, in the app**: Profile (name and username), Security (a new password, signing out other devices, the
+devices in use, whether two-step sign-in is on), Usage (how much is left as a percentage, in the words of whoever
+pays) and Delete my account, each as the app's own page with the web's rules and words.
+
+**Closer to hand**: My comics says what comes next for each comic, and Search finds one of them by its title; the
+Library starts with the comics someone is in the middle of, and a long press on a cover shows how its story begins; a
+comic shows its cover while it loads, and one that needs a connection opens by itself once there is one.
+
+**The copy a Mac installs**: Continue with Google on its sign-in sheet; a renewal always gives a fresh week; and a phone
+new to that Mac gets the time Xcode needs to prepare it. On every phone, a restart no longer opens the app signed out,
+the person check has the room it needs on a small screen, and the Studio's microphone never downloads a speech model.
+
+## Shipped in #361 (the native iPhone and iPad app, wave 3)
 
 The app becomes one people can use every day: a Library that opens at once from the copy on the device, with a page for
 each comic, Continue reading and Search; a reader whose pages follow the finger, with zoom, spreads, settings and an
@@ -89,7 +111,7 @@ given step, and can never send, spend or share. No SQL.
 ## Building now
 
 - **The native iPhone and iPad app, the rest of M1** (simulator only in CI until the Apple developer account is set
-  up): the first run on a real iPhone; native pages for Profile, Security and Delete my account; Report and Block;
+  up): the first run on a real iPhone; Block a creator;
   notifications; links that open the app; and the features that need a signed build (Google and Apple sign-in).
 
 Next for the iPhone app's web side, from `docs/ios/EXPERIENCE.md` § 11: My comics cards and the owner's reading list

@@ -11,7 +11,7 @@ import FoundationNetworking
 public struct SignedInAPI: Sendable {
     public let keeper: AccountKeeper
     private let transport: any HTTPTransport
-    private let service: AccountServiceClient
+    let service: AccountServiceClient
     private let sleep: QuietRetry.Sleep
 
     public init(keeper: AccountKeeper, transport: any HTTPTransport, service: AccountServiceClient,
@@ -36,6 +36,7 @@ public struct SignedInAPI: Sendable {
             comics[index].stage = row.stage
             comics[index].set = row.set
             comics[index].needsYou = row.needsYou
+            comics[index].attention = row.attention
             comics[index].isWorking = row.isWorking
         }
         return MyComic.ordered(comics)
@@ -56,12 +57,13 @@ public struct SignedInAPI: Sendable {
             let cover: String?
             let panel: String?
             let page: String?
+            let slug: String?
         }
         let rows: [Row] = try await allRows(
             "projects",
             select: "id,name,is_public,updated_at,pages:state->studioPages,drawn:state->studioRendered,"
                 + "cover:state->>coverImageId,panel:state->panels->0->>imageId,"
-                + "page:state->pageStudio->pages->0->>imageId",
+                + "page:state->pageStudio->pages->0->>imageId,slug:state->>shareSlug",
             order: "updated_at.desc,id"
         )
         return rows.compactMap { row in
@@ -70,7 +72,7 @@ public struct SignedInAPI: Sendable {
             let cover = [row.cover, row.panel, row.page].lazy.compactMap(AccountUser.filled).first
             return MyComic(id: row.id.lowercased(), name: row.name ?? "",
                            updatedAt: row.updated_at.flatMap(ServerDate.read) ?? .distantPast,
-                           isPublic: row.is_public ?? false, cover: cover,
+                           isPublic: row.is_public ?? false, slug: AccountUser.filled(row.slug), cover: cover,
                            pages: row.pages, drawn: row.drawn)
         }
     }
@@ -107,6 +109,7 @@ public struct SignedInAPI: Sendable {
         let stage: ComicStage?
         let set: ComicSet?
         let needsYou: Bool
+        let attention: ComicAttention?
         let isWorking: Bool
 
         private enum Key: String, CodingKey { case project_id, listing }
@@ -122,15 +125,18 @@ public struct SignedInAPI: Sendable {
                 // nobody opens again still names it.
                 let isOldQuestion = activity.attention == "question" && activity.stage?.isPublished == true
                 needsYou = activity.attention != nil && !isOldQuestion
+                // One this version does not know still waits; the card only cannot say for what.
+                attention = isOldQuestion ? nil : activity.attention.flatMap(ComicAttention.init(rawValue:))
                 isWorking = activity.working ?? false
             } else {
                 // A comic saved before summaries: the same four facts the web reads "Needs you" from.
                 stage = nil
                 set = nil
-                needsYou = listing?.gate == "open" || listing?.draft == "interrupted"
-                    || (listing?.plan == "draft"
-                        && (listing?.lastCard == "plan" || listing?.lastCard == "breakdown"
-                            || listing?.draft == "review"))
+                let isPlanToRead = listing?.plan == "draft"
+                    && (listing?.lastCard == "plan" || listing?.lastCard == "breakdown" || listing?.draft == "review")
+                attention = listing?.gate == "open" ? .approval
+                    : listing?.draft == "interrupted" ? .interrupted : isPlanToRead ? .plan : nil
+                needsYou = attention != nil
                 isWorking = listing?.draft == "planning"
             }
         }
@@ -247,21 +253,22 @@ public struct SignedInAPI: Sendable {
         }
     }
 
-    // MARK: Requests
+    // MARK: Requests (the account's other pages use them too)
 
-    private static func apiRequest(_ path: String, query: [URLQueryItem] = [],
-                                   access: Redacted<String>) -> URLRequest {
+    static func apiRequest(_ path: String, query: [URLQueryItem] = [],
+                           access: Redacted<String>) -> URLRequest {
         var request = URLRequest(url: DreamStreamHosts.apiURL(path, query: query))
         request.setValue("Bearer \(access.value)", forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         return request
     }
 
-    private func read<Answer: Decodable>(_ request: (AccountTokens) -> URLRequest) async throws -> Answer {
+    func read<Answer: Decodable>(_ request: (AccountTokens) throws -> URLRequest) async throws -> Answer {
         try JSONDecoder().decode(Answer.self, from: try await send(policy: .safe, request))
     }
 
-    private func send(policy: RequestPolicy, _ request: (AccountTokens) -> URLRequest) async throws -> Data {
+    /// `request` may throw to send nothing: the session can be another one by the time it is asked.
+    func send(policy: RequestPolicy, _ request: (AccountTokens) throws -> URLRequest) async throws -> Data {
         try await QuietRetry.run(policy: policy, sleep: sleep) {
             let tokens = try await signedIn(keeper.current())
             let (data, response) = try await transport.send(request(tokens))

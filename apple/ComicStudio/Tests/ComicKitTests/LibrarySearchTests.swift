@@ -46,6 +46,34 @@ final class LibrarySearchTests: XCTestCase {
         XCTAssertEqual(titles("studio original", comics), ["Three"])
     }
 
+    func testMyComicsAreFoundByTheirTitles() {
+        func mine(_ id: String, _ name: String) -> MyComic {
+            MyComic(id: id, name: name, updatedAt: Date(timeIntervalSince1970: 1_800_000_000))
+        }
+        let comics = [mine("a", "The Night Market"), mine("b", "Night"), mine("c", "Café Midnight"), mine("d", "  "),
+                      mine("e", "Night Train")]
+        func found(_ query: String) -> [String] { LibrarySearch.titles(for: query, in: comics).map(\.id) }
+        XCTAssertEqual(found("night"), ["b", "e", "a", "c"], "The title itself, then its start, a word and part of one.")
+        XCTAssertEqual(found("NIGHT market"), ["a"], "Every word must be in the title.")
+        XCTAssertEqual(found("cafe"), ["c"])
+        XCTAssertEqual(found("untitled"), ["d"], "A comic without a name is found under the title its card shows.")
+        XCTAssertEqual(found(" "), [])
+        XCTAssertEqual(found("zebra"), [])
+        let twins = LibrarySearch.titles(for: "night", in: [mine("y", "Night"), mine("x", "Night")])
+        XCTAssertEqual(twins.map(\.id), ["y", "x"], "Equal matches keep the list's order.")
+    }
+
+    func testAKeptListWithoutAMatchIsNoAnswerWhileANewerOneIsOnItsWay() {
+        let kept = [MyComic(id: "a", name: "Night", updatedAt: Date(timeIntervalSince1970: 1_800_000_000))]
+        func found(_ query: String, isReading: Bool) -> [String]? {
+            LibrarySearch.titles(for: query, in: kept, isReading: isReading)?.map(\.id)
+        }
+        XCTAssertNil(found("market", isReading: true))
+        XCTAssertEqual(found("market", isReading: false), [])
+        XCTAssertEqual(found("night", isReading: true), ["a"], "What the kept list has shows at once.")
+        XCTAssertEqual(found("night", isReading: false), ["a"])
+    }
+
     func testAFoundComicStaysOnlyWhileTheCatalogStillNamesIt() {
         let rain = LibrarySamples.comic(1, "Lantern Riders")
         let snow = LibrarySamples.comic(2, "The Paper Lantern")

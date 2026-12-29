@@ -15,7 +15,9 @@ final class ShellAccessibilityTests: XCTestCase {
 
         app.tab("My comics").tap()
         XCTAssertTrue(app.buttons["myComics.signIn"].waitToExist(timeout: 15))
-        try auditAccessibility(of: app)
+        XCTAssertTrue(app.buttons["myComics.original"].exists, "Signed out, there is a comic to look into.")
+        // A cover shows here too, with its title lettered on it.
+        try auditShelves(of: app, named: "My comics")
 
         app.tab("Search").tap()
         XCTAssertTrue(app.searchFields.first.waitToExist(timeout: 15))

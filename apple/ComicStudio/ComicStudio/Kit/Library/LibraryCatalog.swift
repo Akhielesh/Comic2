@@ -57,6 +57,18 @@ public struct LibraryCatalog: Codable, Equatable, Sendable {
         return age >= Self.staleAfter || age < 0
     }
 
+    /// What is read when the connection is back.
+    public enum CatchUp: Sendable {
+        case nothing, laterPage, everything
+    }
+
+    /// EXPERIENCE § 7.3: the connection coming back counts as a return, and a read that failed without it is made good
+    /// then, however new the catalog is. A later page that failed is read by itself while the rest is still fresh.
+    public func catchUp(hasTrouble: Bool, hasLaterPageTrouble: Bool, now: Date) -> CatchUp {
+        if hasTrouble || isStale(now: now) { return .everything }
+        return hasLaterPageTrouble ? .laterPage : .nothing
+    }
+
     public var isEmpty: Bool { originals.isEmpty && members.isEmpty }
 
     /// Every comic once, the Originals first.
@@ -131,7 +143,9 @@ public struct LibraryCatalog: Codable, Equatable, Sendable {
               let kept = try? JSONDecoder().decode(Kept.self, from: data), kept.version == Self.keptVersion
         else { return nil }
         self = kept.catalog
-        originals = Self.unique(originals.filter { $0.isListable && !StudioOriginals.held.contains($0.id) })
+        originals = StudioOriginals.inOrder(
+            Self.unique(originals.filter { $0.isListable && !StudioOriginals.held.contains($0.id) })
+        )
         members = Self.unique(members.filter { $0.isListable && !StudioOriginals.held.contains($0.id) })
         if isEmpty { return nil }
     }

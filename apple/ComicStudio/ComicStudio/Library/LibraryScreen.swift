@@ -10,7 +10,7 @@ enum LibraryRoute: Codable, Hashable {
     case shelf(LibraryShelf.Kind, LibraryFilter)
 }
 
-/// What one tab's Library screens share: which cover the reader zooms out of, and the short note at the bottom.
+/// What one tab's Library screens share: which cover the reader zooms out of, and the short notes at the bottom.
 @MainActor
 @Observable
 final class LibraryScreen {
@@ -18,6 +18,8 @@ final class LibraryScreen {
     /// carries the comic's own id.
     private(set) var zoomPlace: String?
     private(set) var notice: String?
+    /// The comic hidden last, while Undo is offered for it.
+    var justHidden: HiddenComics.Entry?
     @ObservationIgnored private var noticeEnd: Task<Void, Never>?
 
     /// Opens the reader at the person's saved page, or at the cover when they start over.
@@ -30,6 +32,15 @@ final class LibraryScreen {
     func copyLink(to comic: LibraryComic) {
         UIPasteboard.general.url = comic.link
         show("Link copied")
+    }
+
+    func hide(_ comic: LibraryComic) {
+        let entry = HiddenComics.Entry(id: comic.id, title: comic.title)
+        withAnimation(UIAccessibility.isReduceMotionEnabled ? nil : .default) {
+            HiddenComicsStore.shared.hide(entry)
+            justHidden = entry
+        }
+        HiddenComicNotice.announce(entry)
     }
 
     private func show(_ text: String) {
@@ -85,21 +96,29 @@ private struct LibraryScreenSupport: ViewModifier {
         content
             .environment(screen)
             .environment(\.openLibraryComic, open)
+            .keepsOffline()
             .overlay(alignment: .bottom) {
-                if let notice = screen.notice {
-                    Text(notice)
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(DSColor.onInk)
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 10)
-                        .background(DSColor.ink, in: Capsule())
-                        .padding(16)
-                        .allowsHitTesting(false)
-                        .accessibilityHidden(true)
-                        .transition(.opacity)
+                VStack(spacing: 8) {
+                    if let notice = screen.notice {
+                        Text(notice)
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(DSColor.onInk)
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 10)
+                            .background(DSColor.ink, in: Capsule())
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true)
+                            .transition(.opacity)
+                    }
+                    if let comic = screen.justHidden, HiddenComicsStore.shared.isHidden(comic.id) {
+                        HiddenComicNotice(comic: comic) { screen.justHidden = nil }
+                            .transition(.opacity)
+                    }
                 }
+                .padding(16)
             }
             .animation(.easeOut(duration: 0.2), value: screen.notice)
+            .animation(.easeOut(duration: 0.2), value: screen.justHidden)
     }
 }
 
@@ -146,6 +165,70 @@ private struct LibraryZoomSource: ViewModifier {
     }
 }
 
+/// What can be done with a comic from its cover, for the long press, the secondary click and VoiceOver's actions.
+@MainActor
+struct LibraryComicActions {
+    let comic: LibraryComic
+    let place: String
+    let screen: LibraryScreen
+    let open: OpenLibraryComic
+    let presentations: PresentationStack
+    let offlineAsk: OfflineAsk?
+
+    private var savedPage: Int? { LibraryStore.shared.reading.unfinishedPage(of: comic) }
+
+    var readTitle: String {
+        guard let savedPage else { return "Read" }
+        return "Continue from page \(savedPage)"
+    }
+
+    var keepOffline: KeepOfflineAction { KeepOfflineAction(slug: comic.id, ask: offlineAsk) }
+
+    var safety: ComicSafety {
+        ComicSafety(slug: comic.id, canHide: true,
+                    report: {
+                        let subject = ReportSubject(slug: comic.id, title: comic.title)
+                        _ = presentations.present(ReportLayer(subject: subject))
+                    },
+                    hide: { screen.hide(comic) })
+    }
+
+    func read(startingOver: Bool = false) {
+        screen.read(comic, from: place, startingOver: startingOver, open: open)
+    }
+
+    /// Only a comic whose page was opened is known to have no words. Asked to read another one that has none, the reader
+    /// opens it and stays quiet.
+    private var canReadToMe: Bool { LibraryStore.shared.details[comic.id]?.readsAloud != false }
+
+    private func readToMe() {
+        read()
+        ReadToMeRequest.shared.ask(for: comic.id, in: presentations)
+    }
+
+    /// Read to me among VoiceOver's actions.
+    @ViewBuilder var readToMeAction: some View {
+        if canReadToMe { Button("Read to me") { readToMe() } }
+    }
+
+    @ViewBuilder var menu: some View {
+        Button { read() } label: { Label(readTitle, systemImage: "book") }
+        if canReadToMe {
+            Button { readToMe() } label: { Label("Read to me", systemImage: "speaker.wave.2") }
+        }
+        if savedPage != nil {
+            Button { read(startingOver: true) } label: {
+                Label("Start from the beginning", systemImage: "arrow.counterclockwise")
+            }
+        }
+        KeepOfflineMenuItem(slug: comic.id, ask: offlineAsk)
+        LibraryShareLink(comic: comic)
+        Button { screen.copyLink(to: comic) } label: { Label("Copy link", systemImage: "link") }
+        Divider()
+        ComicSafetyItems(safety: safety)
+    }
+}
+
 /// A cover or row that opens its comic: the comic's page, or on Continue reading the reader itself, at the saved
 /// page. A long press, a secondary click or VoiceOver's actions offer the rest.
 struct LibraryComicLink<Content: View>: View {
@@ -153,7 +236,10 @@ struct LibraryComicLink<Content: View>: View {
     let place: String
     var continuesReading = false
     @ViewBuilder let label: () -> Content
+    @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(LibraryScreen.self) private var screen
+    @Environment(PresentationStack.self) private var presentations
+    @Environment(OfflineAsk.self) private var offlineAsk: OfflineAsk?
     @Environment(\.openLibraryComic) private var open
 
     var body: some View {
@@ -163,23 +249,22 @@ struct LibraryComicLink<Content: View>: View {
             .accessibilityElement(children: .combine)
             .accessibilityHint(hint)
             .accessibilityIdentifier("library.comic." + comic.id)
-            .accessibilityAction(named: readTitle) { read() }
+            .accessibilityAction(named: actions.readTitle) { actions.read() }
+            .accessibilityActions { actions.readToMeAction }
+            .accessibilityAction(named: actions.keepOffline.title) { actions.keepOffline.run() }
             .accessibilityAction(named: "Copy link") { screen.copyLink(to: comic) }
+            .accessibilityAction(named: ComicSafetyItems.reportTitle) { actions.safety.report() }
+            .accessibilityAction(named: ComicSafetyItems.hideTitle) { actions.safety.hide() }
             .contextMenu {
-                Button { read() } label: { Label(readTitle, systemImage: "book") }
-                if savedPage != nil {
-                    Button { read(startingOver: true) } label: {
-                        Label("Start from the beginning", systemImage: "arrow.counterclockwise")
-                    }
-                }
-                LibraryShareLink(comic: comic)
-                Button { screen.copyLink(to: comic) } label: { Label("Copy link", systemImage: "link") }
+                actions.menu
+            } preview: {
+                LibraryCoverPreview(comic: comic, showsCoverOnly: typeSize.isAccessibilitySize)
             }
     }
 
     @ViewBuilder private var link: some View {
         if continuesReading {
-            Button { read() } label: { label() }
+            Button { actions.read() } label: { label() }
         } else {
             NavigationLink(value: LibraryRoute.comic(comic.id, place: place)) { label() }
         }
@@ -187,15 +272,9 @@ struct LibraryComicLink<Content: View>: View {
 
     private var hint: String { continuesReading ? "Opens the reader." : "Shows the comic’s page." }
 
-    private var savedPage: Int? { LibraryStore.shared.reading.unfinishedPage(of: comic) }
-
-    private var readTitle: String {
-        guard let savedPage else { return "Read" }
-        return "Continue from page \(savedPage)"
-    }
-
-    private func read(startingOver: Bool = false) {
-        screen.read(comic, from: place, startingOver: startingOver, open: open)
+    private var actions: LibraryComicActions {
+        LibraryComicActions(comic: comic, place: place, screen: screen, open: open, presentations: presentations,
+                            offlineAsk: offlineAsk)
     }
 }
 

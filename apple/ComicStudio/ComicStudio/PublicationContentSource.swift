@@ -1,35 +1,89 @@
 import SwiftUI
 
+/// Where published comics come from: the network, or a UI test's script.
+struct PublicationNetwork: Sendable {
+    var answer: @Sendable (PublishedComicLink) async -> PublishedAnswer
+    var artwork: @Sendable (URL) async throws -> Data
+    var audio: @Sendable (URL) async throws -> Data
+    /// How large a file is, when the server says so.
+    var size: @Sendable (URL) async -> Int?
+
+    static let live = Self(
+        answer: { await PublishedComicClient.answer($0) },
+        artwork: { try await PublishedComicClient.artworkData(at: $0) },
+        audio: { try await PublishedComicClient.audioData(at: $0) },
+        size: { await PublishedComicClient.size(of: $0) }
+    )
+
+    /// The one this launch uses.
+    static var current: Self {
+        #if DEBUG && targetEnvironment(simulator)
+        return simulator
+        #else
+        return live
+        #endif
+    }
+
+    #if DEBUG && targetEnvironment(simulator)
+    /// COMIC_UI_TEST_PUBLICATION holds the published answer (or `gone`, for one that is not published any more),
+    /// COMIC_UI_TEST_ARTWORK and COMIC_UI_TEST_AUDIO every page's and every line's file. COMIC_UI_TEST_NETWORK
+    /// `none` has no connection at all.
+    static var simulator: Self {
+        let environment = ProcessInfo.processInfo.environment
+        if environment["COMIC_UI_TEST_NETWORK"] == "none" { return .none }
+        guard let json = environment["COMIC_UI_TEST_PUBLICATION"] else { return .live }
+        let isGone = json == "gone"
+        let data = Data((isGone ? #"{"error":{"message":"Not found","code":"NOT_FOUND"}}"# : json).utf8)
+        let artwork = environment["COMIC_UI_TEST_ARTWORK"].flatMap { Data(base64Encoded: $0) }
+        let audio = environment["COMIC_UI_TEST_AUDIO"].flatMap { Data(base64Encoded: $0) }
+        return Self(
+            answer: { link in
+                let verdict = OfflineVerdict(status: isGone ? 404 : 200, isJSON: true, isSameAddress: true, body: data)
+                return PublishedAnswer(data, verdict: verdict, for: link) {
+                    if isGone { throw PublishedComicError.inactive }
+                }
+            },
+            artwork: { _ in
+                guard let artwork else { throw PublishedComicError.unavailable }
+                return artwork
+            },
+            audio: { _ in
+                guard let audio else { throw PublishedComicError.unavailable }
+                return audio
+            },
+            size: { url in url.pathExtension == "wav" ? audio?.count : artwork?.count }
+        )
+    }
+
+    private static let none = Self(
+        answer: { _ in PublishedAnswer(failure: URLError(.notConnectedToInternet)) },
+        artwork: { _ in throw URLError(.notConnectedToInternet) },
+        audio: { _ in throw URLError(.notConnectedToInternet) },
+        size: { _ in nil }
+    )
+    #endif
+}
+
+/// What the reader and the Library read published comics through. Comics that are kept on this device come from there
+/// (`OfflineReading`); the rest comes from the network.
 struct PublicationContentSource: Sendable {
     var loadBook: @Sendable (PublishedComicLink) async throws -> PublishedBook
     var loadArtwork: @Sendable (URL) async throws -> Data
     var loadAudio: @Sendable (URL) async throws -> Data
+    /// Fetches pages of the comic being read before they are shown, so they are there without a connection.
+    var keepAhead: @Sendable ([URL]) async -> Void
 
-    static let live = Self(
-        loadBook: { try await PublishedComicClient.loadBook($0) },
-        loadArtwork: { try await PublishedComicClient.artworkData(at: $0) },
-        loadAudio: { try await PublishedComicClient.audioData(at: $0) }
-    )
+    static let live = Self(reading: OfflineReading(network: .live))
+
+    init(reading: OfflineReading) {
+        loadBook = { try await reading.book($0) }
+        loadArtwork = { try await reading.artwork($0) }
+        loadAudio = { try await reading.audio($0) }
+        keepAhead = { await reading.keepAhead($0) }
+    }
 
     #if DEBUG && targetEnvironment(simulator)
-    static var simulatorSource: Self {
-        let environment = ProcessInfo.processInfo.environment
-        guard let json = environment["COMIC_UI_TEST_PUBLICATION"] else { return .live }
-        let bookData = Data(json.utf8)
-        let artwork = environment["COMIC_UI_TEST_ARTWORK"].flatMap { Data(base64Encoded: $0) }
-        let audio = environment["COMIC_UI_TEST_AUDIO"].flatMap { Data(base64Encoded: $0) }
-        return Self(
-            loadBook: { link in try PublishedBook(data: bookData, for: link) },
-            loadArtwork: { _ in
-                guard let artwork else { throw PublishedComicError.unavailable }
-                return artwork
-            },
-            loadAudio: { _ in
-                guard let audio else { throw PublishedComicError.unavailable }
-                return audio
-            }
-        )
-    }
+    static var simulatorSource: Self { Self(reading: OfflineReading(network: .simulator)) }
     #endif
 }
 

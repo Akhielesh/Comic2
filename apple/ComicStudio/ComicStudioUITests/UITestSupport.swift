@@ -51,8 +51,34 @@ extension XCTestCase {
             app.launchEnvironment[key] = value
         }
         app.launchArguments += arguments
-        app.launch()
+        startApp(app)
         return app
+    }
+
+    /// Launches the app, after closing the one that is open.
+    @MainActor
+    func startApp(_ app: XCUIApplication) {
+        if app.state != .notRunning && app.state != .unknown { quitApp(app) }
+        app.launch()
+    }
+
+    /// Closes the app. XCTest fails a test when it does not hear within a minute that the app has closed, also when it
+    /// closed at once: on a CI Mac that news once came only as XCTest asked after another app. So it is asked again here,
+    /// and an app that really stays open still fails the test.
+    @MainActor
+    func quitApp(_ app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
+        let goesOn = continueAfterFailure
+        continueAfterFailure = true
+        defer { continueAfterFailure = goesOn }
+        XCTExpectFailure("XCTest did not hear that the app has closed.", strict: false) {
+            app.terminate()
+        } issueMatcher: { issue in
+            issue.compactDescription.contains("Failed to terminate")
+        }
+        guard app.state != .notRunning else { return }
+        _ = XCUIApplication(bundleIdentifier: "com.apple.springboard").exists
+        XCTAssertTrue(comesTrue(within: 15) { app.state == .notRunning }, "The app should have closed.",
+                      file: file, line: line)
     }
 
     /// The scripted Library catalog (LibraryOriginalsScenario.json): four Studio Originals and no community comics.
@@ -118,13 +144,19 @@ extension XCTestCase {
                       "The reader's title should be \(title).", file: file, line: line)
     }
 
-    /// Whether `condition` holds within `timeout` seconds. One look at the screen has taken 15 seconds on a CI Mac
-    /// that other jobs keep busy, and XCTest's waiter gives up in the middle of a look, also of one that would have
-    /// found it. So when its time is up there is one more look, which is let finish. A quick Mac sees no difference.
+    /// Whether `condition` holds within `timeout` seconds, looked at once a second as XCTest's own waits do. One look at
+    /// the screen has taken 15 seconds on a CI Mac that other jobs keep busy. XCTest's waiter gives up in the middle of
+    /// a look, also of one that would have found it, and records a question cut short there (whether an element can be
+    /// tapped) as a failure. Here every look is let finish, and the last one begins once the time is up.
     @MainActor
-    func comesTrue(within timeout: TimeInterval, _ condition: @escaping () -> Bool) -> Bool {
-        let expectation = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in condition() }, object: nil)
-        return XCTWaiter().wait(for: [expectation], timeout: timeout) == .completed || condition()
+    func comesTrue(within timeout: TimeInterval, _ condition: () -> Bool) -> Bool {
+        let end = Date(timeIntervalSinceNow: timeout)
+        while true {
+            RunLoop.current.run(until: min(end, Date(timeIntervalSinceNow: 1)))
+            let isLast = Date() >= end
+            if condition() { return true }
+            if isLast { return false }
+        }
     }
 
     /// Waits until `element` has gone (a sheet or cover closed). Just after a sheet or cover moves, a busy CI
@@ -134,6 +166,12 @@ extension XCTestCase {
                           file: StaticString = #filePath, line: UInt = #line) {
         XCTAssertTrue(comesTrue(within: timeout) { !element.exists }, "\(element) should have gone.",
                       file: file, line: line)
+    }
+
+    /// Whether `tab` is the one shown, a moment after it was tapped: a busy CI Mac can take a second to say so.
+    @MainActor
+    func isShown(_ tab: XCUIElement) -> Bool {
+        comesTrue(within: 15) { tab.isSelected }
     }
 
     /// Waits until `element` can be tapped (true) or no longer can (false), as when a pushed screen covers it. An
@@ -223,5 +261,21 @@ extension XCUIElement {
     @MainActor
     func waitToExist(timeout: TimeInterval) -> Bool {
         waitForExistence(timeout: timeout) || exists
+    }
+
+    /// Taps a field until it has the keyboard, for `typeText`, which fails the test without it. On a busy CI Mac a tap
+    /// can go nowhere while the field's sheet still moves.
+    @MainActor
+    func tapToType() {
+        let typedInto = XCUIApplication().descendants(matching: .any)
+            .matching(NSPredicate(format: "hasKeyboardFocus == 1")).first
+        for _ in 0..<3 {
+            tap()
+            let end = Date(timeIntervalSinceNow: 3)
+            repeat {
+                RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.3))
+                if typedInto.exists && typedInto.frame.intersects(frame) { return }
+            } while Date() < end
+        }
     }
 }

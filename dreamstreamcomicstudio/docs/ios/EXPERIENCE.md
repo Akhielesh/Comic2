@@ -760,7 +760,7 @@ through the run accessory and "While you were away" when the person comes back.
 | 3 | The workspace | Whatever the studio offers | Web | The web's catch-up: one `?since=<rev>` read, then `attach` if work runs; "While you were away: pages 4–9 finished". Native does no read of its own while the workspace is open: never a double catch-up |
 
 **My comics card** (native, worded by the server; IOS-3): cover, title, the five stage marks and the stage word, one
-status line ("9 of 12 pages drawn · edited 3 minutes ago"), **Next: …** (it says where it opens, "Opens the Pages tab"),
+status lines ("9 of 12 pages drawn", "Edited 3 minutes ago"), **Next: …** (it says where it opens, "Opens the Pages tab"),
 **Read** once a page is drawn, and an ink "Needs you" tag read after the title. Long press: Open, Read, and then either
 **Share link** and **Copy link**, shown only when a read-only link or a publication already exists (a card-model field
 from IOS-3, `existingLink`), or **Share…**, which opens the studio's share settings. The app never creates a link
@@ -1311,7 +1311,7 @@ Tab moves between groups, the arrow keys move within one.
 | Line | Standard |
 | --- | --- |
 | HIG rule | Lists and tables; Toggles |
-| VoiceOver | 1. **Download on Wi-Fi only** · on or off. 2. **Keep up to** · "1 GB". 3. Each comic: **Spice Market** · "42 MB" · —, action **Remove**. 4. **Remove all** · — · "Asks first." |
+| VoiceOver | 1. **Download on Wi-Fi only** · on or off. 2. **Keep up to** · "1 GB". 3. Each comic: **Spice Market** · "42 MB" · "Opens the reader.", then **Remove**. 4. **Remove all** · — · "Asks first." |
 | Rotors and actions | On a row: Remove (also swipe to delete) |
 | AX5 | Sizes move under titles |
 | Voice Control | "Wi-Fi only", "Keep up to", "Remove", "Remove all" |
@@ -1656,8 +1656,11 @@ VoiceOver still reads the transcript.
 - Keep offline shows the size first, uses a background download session started by the person's tap, and respects
   "Download on Wi-Fi only". Nothing downloads on its own later.
 - Checked whenever the comic is next opened online and on the next online return: a withdrawn or held publication, or a
-  rating above the limit, removes the copy at once ("This comic is no longer available.").
+  rating above the limit, removes the copy at once ("This comic is no longer available."). The check on the online return
+  only takes away: a copy whose comic has new pages stays as it is until the comic is opened.
 - Withheld pages are never stored.
+- A comic whose lettering only the web's layout draws is kept as its art and its words. The question before the download
+  and the line on its page say so, and each such page offers its transcript while there is no connection.
 - An author's "downloads off" setting: § 12, O9.
 
 ### 5.12 Screen standard: reader

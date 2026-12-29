@@ -16,6 +16,9 @@ final class AccountSession {
     }
 
     private(set) var phase: Phase
+    /// False while the device, just started, has not been unlocked: the system may start the app ahead of time, and the
+    /// session cannot be read then. Signed out is not known to be true until this is, so nothing may be cleared for it.
+    private(set) var isRead: Bool
     private(set) var user: AccountUser?
     /// The @name, from the public profile once it has been read.
     private(set) var username: String?
@@ -28,8 +31,11 @@ final class AccountSession {
 
     @ObservationIgnored let api: SignedInAPI
     @ObservationIgnored let providers: ProviderSignInAPI
+    /// A deletion asked for here that was never answered. It lasts as long as the session at most.
+    @ObservationIgnored let deletionDoubt = DeletionDoubt()
     @ObservationIgnored private let service: AccountServiceClient
     @ObservationIgnored private let keeper: AccountKeeper
+    @ObservationIgnored private let store: any AccountTokenStore
 
     /// The stack of the window used last: where a sign-in the Studio asks for, and the welcome-back screen, appear.
     @ObservationIgnored private weak var window: PresentationStack?
@@ -53,10 +59,17 @@ final class AccountSession {
         let keeper = AccountKeeper(client: service, store: store)
         self.service = service
         self.keeper = keeper
+        self.store = store
         api = SignedInAPI(keeper: keeper, transport: AppTransport.shared, service: service)
         providers = ProviderSignInAPI(transport: AppTransport.shared)
         // Read before the first frame, so a signed-in person never sees the signed-out screens on the way in.
-        let kept = store.load()
+        var kept: AccountTokens?
+        do {
+            kept = try store.load()
+            isRead = true
+        } catch {
+            isRead = false
+        }
         let standing = Self.standing(of: kept)
         let person = standing == .signedIn ? kept?.user : nil
         phase = standing
@@ -69,14 +82,32 @@ final class AccountSession {
         return tokens.owesCode ? .owesCode : .signedIn
     }
 
-    /// Connects the Studio to the account. Called at launch; calling it again changes nothing.
+    /// Connects the Studio to the account. Called at launch. While the session could not be read it is called again:
+    /// when the device is unlocked, when the app is really opened, and when a window comes to the front.
     func start() {
-        guard !started else { return }
+        if !isRead { readAgain() }
+        guard isRead, !started else { return }
         started = true
         // A session can end just before the app is closed: what was kept of that account goes now.
-        if phase == .signedOut { MyComicsStore.shared.forget() }
+        if phase == .signedOut {
+            MyComicsStore.shared.forget()
+            signedOutNotice = deletionDoubt.request?.notice
+            deletionDoubt.forget()
+        }
         StudioAccountSeam.handoff = AccountStudioHandoff(api: api)
         StudioAccountSeam.signIn = { await AccountSession.shared.signInForStudio() }
+    }
+
+    private func readAgain() {
+        do {
+            let kept = try store.load()
+            isRead = true
+            phase = Self.standing(of: kept)
+            user = phase == .signedIn ? kept?.user : nil
+            username = user?.username
+        } catch {
+            // Still locked, so no window is in front.
+        }
     }
 
     /// A window came to the front with this stack.
@@ -131,6 +162,7 @@ final class AccountSession {
     private func adopt(_ tokens: AccountTokens) async {
         let isSomebodyElse = user?.id != tokens.user.id
         await keeper.adopt(tokens)
+        isRead = true
         phase = Self.standing(of: tokens)
         guard phase == .signedIn else { return }
         user = tokens.user
@@ -180,6 +212,15 @@ final class AccountSession {
         endOnServer(last)
     }
 
+    /// The account is set to be deleted: signs out here in the same order. The server has ended every session of the
+    /// account by itself, so there is none to end there.
+    func endAfterDeletion(notice: String) async {
+        await keeper.forget()
+        deletionDoubt.forget()
+        endHere(notice: notice)
+        await StudioSession.shared.forgetAccount()
+    }
+
     /// Call when a signed-in request says the session is over. Signs out here if the kept session is really gone, or if
     /// it owes its code again: that happens when the authenticator app it was verified with was removed.
     func sessionMayHaveEnded() async {
@@ -196,14 +237,18 @@ final class AccountSession {
     }
 
     private func endHere(notice: String?) {
+        // That the account may be set to be deleted, and until when it can be kept, matters more than what ended.
+        let doubtful = deletionDoubt.request(of: user?.id)?.notice
+        deletionDoubt.forget()
         phase = .signedOut
         user = nil
         username = nil
         deletion = nil
         canDeleteAccount = false
-        signedOutNotice = notice
+        signedOutNotice = doubtful ?? notice
         UserDefaults.standard.removeObject(forKey: Self.owesDeletionRead)
         MyComicsStore.shared.forget()
+        UsageStore.shared.forget()
     }
 
     /// Best effort: the session is already gone from this device.
@@ -226,7 +271,8 @@ final class AccountSession {
         guard let person = user?.id else { return }
         do {
             let name = try await api.username()
-            if user?.id == person, let name { username = name }
+            // The kept session learns it too, so it is there at the next launch and offline.
+            if let user, user.id == person, let name { await take(user.with(username: name)) }
         } catch is AccountKeeper.Ending {
             await sessionMayHaveEnded()
         } catch {
@@ -234,9 +280,24 @@ final class AccountSession {
         }
     }
 
+    /// The person signed in as they are now, after a save or a fresh read: for every screen, and in the kept session.
+    func take(_ person: AccountUser) async {
+        guard phase == .signedIn, user?.id == person.id else { return }
+        user = person
+        if let name = person.username { username = name }
+        await keeper.take(person)
+    }
+
     /// Whether the account can be deleted from the app, read when the Account sheet opens.
     func readDeletionOffer() async {
-        guard let person = user?.id, let status = try? await api.deletion(), user?.id == person else { return }
+        guard let person = user?.id else { return }
+        let asked = deletionDoubt.request(of: person)
+        guard let status = try? await api.deletion(), user?.id == person else { return }
+        // What a deletion asked for here came to, once its sheet is closed.
+        if status.needsAnswer, deletionDoubt.request(of: person) != nil {
+            return await endAfterDeletion(notice: status.signedOutNotice)
+        }
+        deletionDoubt.settle(asked)
         canDeleteAccount = status.isAvailable && !status.needsAnswer
     }
 
@@ -262,6 +323,7 @@ final class AccountSession {
         canDeleteAccount = status.isAvailable && !status.needsAnswer
         if status.needsAnswer {
             deletion = status
+            deletionDoubt.forget()
         } else {
             settleDeletion()
         }

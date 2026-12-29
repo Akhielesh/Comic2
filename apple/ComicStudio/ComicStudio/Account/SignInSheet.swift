@@ -85,7 +85,7 @@ struct SignInSheet: View {
         .onChange(of: model.problems) { _, _ in tellProblem() }
         .onChange(of: model.isDone) { _, done in if done { signedIn() } }
         .onChange(of: network.isOffline) { _, offline in
-            if !offline && model.check.state == .failed { model.check.renew() }
+            if !offline { Task { await model.connectionReturned() } }
         }
         .onChange(of: webPage?.id) { closed, shown in
             guard shown == nil, let closed, closed == .signUp || closed == .reset else { return }
@@ -104,6 +104,12 @@ struct SignInSheet: View {
             VStack(spacing: 12) {
                 if model.options.apple { AppleButton(model: model) }
                 if model.options.google { GoogleButton(model: model) }
+                if model.isAskingForWays {
+                    // It holds the place, so nothing moves under a finger when the answer comes.
+                    ProviderLabel(title: "Checking Google sign-in…", isWorking: true) { EmptyView() }
+                        .accessibilityElement(children: .combine)
+                        .accessibilityIdentifier("signIn.checkingWays")
+                }
                 Button { model.chooseEmail() } label: {
                     ProviderLabel(title: "Continue with email", isWorking: false) {
                         Image(systemName: "envelope")
@@ -172,6 +178,14 @@ struct SignInSheet: View {
                 .disabled(model.work != nil)
                 .accessibilityIdentifier("signIn.submit")
             VStack(alignment: .leading, spacing: 4) {
+                if !model.canGoBack {
+                    // Nothing else on this screen says why no password works for such an account.
+                    Text("Joined with Google? Choose Forgot password to make a password for this app.")
+                        .font(.subheadline)
+                        .foregroundStyle(DSColor.ink)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("signIn.googleHint")
+                }
                 textButton("Forgot password?", id: "signIn.forgot") { show(.reset) }
                     .accessibilityHint("Opens a secure web page.")
                 textButton("Create account", id: "signIn.create") { show(.signUp) }
@@ -285,27 +299,20 @@ struct SignInPrimaryButton: View {
     let title: String
     let isWorking: Bool
     let action: () -> Void
-    @Environment(\.isEnabled) private var isEnabled
-
-    /// The system draws a disabled button pale, so its words turn dark enough to read on that.
-    private var wordColor: Color { isEnabled ? DSColor.onInk : DSColor.muted }
 
     var body: some View {
         Button(action: action) {
             HStack(spacing: 10) {
                 if isWorking {
+                    // The button is off while it works.
                     ProgressView()
-                        .tint(wordColor)
+                        .tint(DSColor.muted)
                         .accessibilityHidden(true)
                 }
                 Text(title)
-                    .font(.headline)
-                    .foregroundStyle(wordColor)
             }
-            .frame(maxWidth: .infinity, minHeight: 44)
         }
-        .buttonStyle(.borderedProminent)
-        .tint(DSColor.ink)
+        .buttonStyle(InkButtonStyle())
         .accessibilityValue(isWorking ? "Working" : "")
     }
 }
@@ -442,7 +449,7 @@ private struct GoogleButton: View {
         } label: {
             ProviderLabel(title: model.work == .google ? "Connecting to Google…" : "Continue with Google",
                           isWorking: model.work == .google) {
-                // Google's mark is a picture file still to be added to the project before a build can show this button.
+                // Google's mark is a picture file still to be added before a store build shows this button.
                 EmptyView()
             }
         }

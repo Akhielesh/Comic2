@@ -2,6 +2,8 @@ import SwiftUI
 
 @main
 struct ComicStudioApp: App {
+    /// Takes the Home Screen's quick actions, which UIKit gives only to delegates.
+    @UIApplicationDelegateAdaptor private var appDelegate: ComicStudioAppDelegate
     @StateObject private var localComics = ComicStore()
     @State private var badges = TabBadges()
 

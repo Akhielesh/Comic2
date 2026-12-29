@@ -164,6 +164,12 @@ final class ComicCatalogTests: XCTestCase {
         XCTAssertEqual(books.first?.style, "Western travel poster")
         XCTAssertEqual(books.first?.isLandscape, true)
         XCTAssertEqual(books.first?.isOriginal, true)
+
+        let fox = changing(changing(original, "slug", "DSOriginalFox0001"), "pageCount", 15)
+        let bird = changing(original, "slug", "DSOriginalBird001")
+        let listed = try PublicCatalog.decodeOriginals(JSONSerialization.data(withJSONObject: [fox, original, bird]))
+        XCTAssertEqual(listed.map(\.id), ["DSOriginalWest001", "DSOriginalBird001", "DSOriginalFox0001"],
+                       "They come in the app's order, whatever the server's is.")
     }
 
     #if DEBUG

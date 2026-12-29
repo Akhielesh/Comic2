@@ -15,6 +15,8 @@ final class PresentationStack {
     private var views: [UUID: PresentedLayer] = [:]
     /// What a reader layer shows now, which its own link no longer says after another edition or the next story.
     private var shownRoutes: [UUID: PresentationRoute] = [:]
+    /// The readers with nothing left to read.
+    private var doneReaders: Set<UUID> = []
     @ObservationIgnored private var waitFallback: Task<Void, Never>?
     /// When each shown layer joined the stack, and which of them have appeared on screen.
     @ObservationIgnored private var shownAt: [UUID: ContinuousClock.Instant] = [:]
@@ -57,11 +59,50 @@ final class PresentationStack {
         layer(at: 0).flatMap { shownRoutes[$0.id] ?? $0.route }
     }
 
+    /// The comic being read in the topmost reader, wherever its link has moved to since; nil on its End card, and for a
+    /// comic that will not open.
+    var openComic: URL? {
+        for entry in layers.entries.reversed() {
+            if case .reader(let url)? = shownRoutes[entry.id] ?? views[entry.id]?.route {
+                return doneReaders.contains(entry.id) ? nil : url
+            }
+        }
+        return nil
+    }
+
+    /// Where the workspace sits in the stack, once it has reached the screen. One restored a moment ago has not opened
+    /// its Studio yet.
+    var workspaceLevel: Int? {
+        layers.entries.firstIndex { views[$0.id]?.route == .workspace && appeared.contains($0.id) }
+    }
+
+    /// Whether somebody is signing in: only the sign-in sheet has a link wait until it is done (R33).
+    var showsSignIn: Bool {
+        layers.entries.contains { $0.linkPolicy == .routeAfter }
+    }
+
+    /// Whether `closeAll` would close what is shown now.
+    var letsAllClose: Bool {
+        !layers.holdsLinks && layers.waiting == nil
+    }
+
+    /// Back to the tabs, for a quick action or an App Shortcut that asks for one: every layer closes, under the same
+    /// rule as a link (R33). Call it only while `letsAllClose`.
+    func closeAll() {
+        guard letsAllClose, !layers.entries.isEmpty else { return }
+        dismiss(from: 0)
+    }
+
     /// The reader in layer `id` shows the comic at `url`, so a relaunch brings back that comic in that edition (R27).
     func reader(in id: UUID, shows url: URL) {
         guard views[id] != nil, let route = PresentationRoute.readerRoute(for: url),
               shownRoutes[id] != route else { return }
         shownRoutes[id] = route
+    }
+
+    func reader(in id: UUID, isDone: Bool) {
+        guard views[id] != nil, doneReaders.contains(id) != isDone else { return }
+        if isDone { doneReaders.insert(id) } else { doneReaders.remove(id) }
     }
 
     /// Presents `item` over the topmost layer, as a tap inside that layer does. Returns false, and shows nothing, while
@@ -173,6 +214,7 @@ final class PresentationStack {
         if kept.count != views.count {
             views = views.filter { kept.contains($0.key) }
             shownRoutes = shownRoutes.filter { kept.contains($0.key) }
+            doneReaders.formIntersection(kept)
         }
     }
 }
@@ -255,6 +297,7 @@ private struct PresentedLayerView: View {
             .presentsLayers(of: stack, from: level + 1)
             .environment(stack)
             .environment(\.readerLinkChanged, { url in stack.reader(in: layer.id, shows: url) })
+            .environment(\.readerDoneChanged, { isDone in stack.reader(in: layer.id, isDone: isDone) })
             // The shell's commands (⌘W, Escape, ⌘⇧O) stay available while this layer has the keyboard focus.
             .focusedSceneValue(\.shellCommands, commands)
             .onAppear { stack.layerDidAppear(layer.id) }

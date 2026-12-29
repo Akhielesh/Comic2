@@ -50,7 +50,7 @@ private struct ReadToMeButton: View {
 
     var body: some View {
         let isActive = narrator.queue.isActive
-        let title = isActive ? "Stop reading" : "Read to Me"
+        let title = isActive ? "Stop reading" : "Read to me"
         let symbol = isActive ? "stop.fill" : "speaker.wave.2.fill"
         let spoken: [String] = isActive ? ["Stop reading", "Stop"] : ["Read to me", "Read"]
         Button {
@@ -86,17 +86,18 @@ extension PublishedNarrator {
 extension View {
     /// Owns Read to me's player while the reader shows a book and hands it to the `ReadToMeBar` and
     /// `NarrationHighlight` below. The reading follows the page and the edition the reader shows, waits while a sheet
-    /// is over the pages and ends when the reader closes; its bar shows under the reader while it lasts, and `isOn`
-    /// says so to the reader around it.
+    /// is over the pages and ends when the reader closes; its bar shows under the reader while it lasts, on the same
+    /// paper, and `isOn` says so to the reader around it.
     @MainActor
-    func readToMeLifecycle(_ context: ReadToMeContext, isOn: Binding<Bool>) -> some View {
-        modifier(ReadToMeLifecycle(context: context, isOn: isOn))
+    func readToMeLifecycle(_ context: ReadToMeContext, palette: ReaderPalette, isOn: Binding<Bool>) -> some View {
+        modifier(ReadToMeLifecycle(context: context, palette: palette, isOn: isOn))
     }
 }
 
 @MainActor
 private struct ReadToMeLifecycle: ViewModifier {
     let context: ReadToMeContext
+    let palette: ReaderPalette
     let isOn: Binding<Bool>
 
     @StateObject private var narrator = PublishedNarrator()
@@ -119,7 +120,7 @@ private struct ReadToMeLifecycle: ViewModifier {
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 if isActive {
                     ReadToMePlayerBar(narrator: narrator, skipsSoundEffects: $skipsSoundEffects,
-                                      isRightToLeft: context.book.isRightToLeft)
+                                      isRightToLeft: context.book.isRightToLeft, palette: palette)
                         .transition(reduceMotion ? .identity : .move(edge: .bottom).combined(with: .opacity))
                 }
             }
@@ -138,6 +139,7 @@ private struct ReadToMeLifecycle: ViewModifier {
             }
             .onChange(of: skipsSoundEffects) { narrator.follow(context.reading) }
             .onChange(of: context.isReading) { narrator.cover(!context.isReading) }
+            .readToMeOnRequest(context, narrator: narrator)
             .onDisappear { narrator.stop() }
             .alert(narrator.problem?.title ?? "", isPresented: Binding(
                 get: { narrator.problem != nil },
