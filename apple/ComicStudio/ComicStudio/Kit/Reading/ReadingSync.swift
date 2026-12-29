@@ -1,0 +1,199 @@
+import Foundation
+
+/// A page on its way to the account.
+public struct PlaceSave: Equatable, Sendable {
+    public let comic: String
+    public let page: Int
+    public let lastPage: Int
+    /// When the person reached it, by this device's clock.
+    public let readAt: Date
+    public let epoch: String
+    /// The place this device knows to be there; 0 for none. The account refuses a save that names another.
+    public let revision: Int
+
+    public enum Answer: Equatable, Sendable {
+        case saved(revision: Int)
+        /// Another device was there since, the consent has ended, or the account does not take this comic.
+        case refused
+        /// The answer never came. The page may have been saved all the same.
+        case unknown
+    }
+}
+
+/// What can be asked of the account about syncing, besides saving a page.
+public enum ReadingSyncAction: String, Sendable {
+    case get, enable, clear, disable
+
+    /// Whether `answer` says that it was done. Each acts only on the consent it names, and the server otherwise answers
+    /// with what is so instead: asked once more with that, it acts.
+    public func isDone(in answer: SyncedReading) -> Bool {
+        switch self {
+        case .get: return true
+        case .enable: return answer.isOn
+        case .clear: return answer.places.isEmpty
+        case .disable: return !answer.isOn
+        }
+    }
+}
+
+/// When the account's places are worth reading again. Never on a timer.
+public enum ReadingSyncMoment: Sendable {
+    /// The Reading page opened, or somebody has just signed in: whether it is on has to be found out.
+    case readingPage, signIn
+    case pull
+    /// The Library, or the whole app, is back on screen.
+    case comingBack
+}
+
+/// Which pages of the comics open in the reader go to the account, and when: the rules of the web's
+/// `createReadingRecorder`, for every open comic at once. It asks for nothing itself: `ReadingSyncStore` sends what is
+/// handed out here and brings the answers back.
+///
+/// - Nothing is handed out before the person has turned syncing on, and then only pages turned to since.
+/// - One save at a time for each comic; while one is out the latest page wins. No save while the account is asked
+///   anything else, so its answer is never older than what was saved.
+/// - A page the account did not answer about waits, in memory and while its comic is open, for the next turn, or for the
+///   connection or the person to come back. After a refusal nothing of that comic goes until the account was read again.
+public struct ReadingSync: Equatable, Sendable {
+    /// How long a page stays on screen before it is worth saving.
+    public static let rest: TimeInterval = 2
+    static let staleAfter: TimeInterval = 5 * 60
+
+    /// Nil until the account has answered once.
+    public private(set) var reading: SyncedReading?
+    /// When that was.
+    public private(set) var readAt: Date?
+    /// The comics whose page the account does not have yet.
+    private var turns: [String: Turn] = [:]
+    /// The comics in the reader.
+    private var open: Set<String> = []
+    private var saves: [String: PlaceSave] = [:]
+    private var refused: Set<String> = []
+    private var isAsking = false
+
+    private struct Turn: Equatable, Sendable {
+        let page: Int
+        let lastPage: Int
+        let readAt: Date
+        /// It has rested, or its comic was closed: it goes as soon as it can.
+        var isDue = false
+    }
+
+    public init(reading: SyncedReading? = nil, readAt: Date? = nil) {
+        self.reading = reading
+        self.readAt = readAt
+    }
+
+    public var isOn: Bool { reading?.isOn == true }
+
+    /// Something is on its way, or goes as soon as it can.
+    public var isBusy: Bool { !saves.isEmpty || turns.values.contains(where: \.isDue) }
+
+    public func isDue(_ moment: ReadingSyncMoment, now: Date) -> Bool {
+        switch moment {
+        case .readingPage, .signIn: return true
+        case .pull: return isOn
+        case .comingBack:
+            guard isOn else { return false }
+            guard let readAt, readAt <= now else { return true }
+            return now.timeIntervalSince(readAt) >= Self.staleAfter
+        }
+    }
+
+    // MARK: The pages
+
+    /// The person is on this page of a published comic. False when there is nothing to save for it.
+    public mutating func turned(to page: Int, of lastPage: Int, in comic: String, at readAt: Date) -> Bool {
+        guard isOn, LibraryComic.isSlug(comic), SyncedPlace.isPage(page, of: lastPage) else { return false }
+        open.insert(comic)
+        turns[comic] = Turn(page: page, lastPage: lastPage, readAt: readAt)
+        // With a save out, what the account has is known only once that is answered.
+        guard saves[comic] == nil, accountHas(comic) else { return true }
+        turns[comic] = nil
+        return false
+    }
+
+    /// The page has rested.
+    public mutating func rested(in comic: String) -> PlaceSave? {
+        turns[comic]?.isDue = true
+        return next(for: comic)
+    }
+
+    /// The reader closed, or went on to another comic: the last chance for this one.
+    public mutating func closed(_ comic: String) -> PlaceSave? {
+        open.remove(comic)
+        return rested(in: comic)
+    }
+
+    /// The app leaves the screen, or the person or the connection is back: every page goes without waiting any longer.
+    public mutating func hurry() -> [PlaceSave] {
+        turns.keys.sorted().compactMap { rested(in: $0) }
+    }
+
+    /// Hands out what is to be saved next, if anything is.
+    public mutating func answered(_ save: PlaceSave, _ answer: PlaceSave.Answer) -> PlaceSave? {
+        // Signed out, or somebody else, meanwhile.
+        guard saves[save.comic] == save else { return nil }
+        saves[save.comic] = nil
+        if case .saved(let revision) = answer, revision >= max(1, save.revision),
+           let place = SyncedPlace(comic: save.comic, page: save.page, lastPage: save.lastPage, readAt: save.readAt,
+                                   revision: revision) {
+            reading?.keep(place)
+        } else {
+            if answer != .unknown { refused.insert(save.comic) }
+            if turns[save.comic] == nil {
+                turns[save.comic] = Turn(page: save.page, lastPage: save.lastPage, readAt: save.readAt)
+            }
+        }
+        return next(for: save.comic)
+    }
+
+    private mutating func next(for comic: String) -> PlaceSave? {
+        guard !isAsking, saves[comic] == nil, let turn = turns[comic] else { return nil }
+        let isKnown = accountHas(comic)
+        if turn.isDue, !isKnown, !refused.contains(comic), let reading, reading.isOn, let epoch = reading.epoch {
+            let save = PlaceSave(comic: comic, page: turn.page, lastPage: turn.lastPage, readAt: turn.readAt,
+                                 epoch: epoch, revision: reading.place(in: comic)?.revision ?? 0)
+            turns[comic] = nil
+            saves[comic] = save
+            return save
+        }
+        // Nothing waits for a comic that is closed. In an open one the next turn tries again.
+        if isKnown || !open.contains(comic) { turns[comic] = nil } else { turns[comic]?.isDue = false }
+        return nil
+    }
+
+    private func accountHas(_ comic: String) -> Bool {
+        guard let turn = turns[comic], let known = reading?.place(in: comic) else { return false }
+        return known.page == turn.page && known.lastPage == turn.lastPage
+    }
+
+    // MARK: Asking the account
+
+    /// From here until `took` nothing new is saved. What is out already is waited for first.
+    public mutating func ask() {
+        isAsking = true
+    }
+
+    /// The account answered; nil when it did not. Hands out what waited meanwhile. Pages from before a new consent do not
+    /// go under it: the person cleared them, or turned syncing off and on again.
+    public mutating func took(_ answer: SyncedReading?, now: Date) -> [PlaceSave] {
+        isAsking = false
+        if let answer {
+            if !answer.isOn || answer.epoch != reading?.epoch { turns = [:] }
+            refused = []
+            let next = answer.keepingTimes(of: reading)
+            reading = next
+            readAt = now
+            // The person has read on somewhere else since: that place stays.
+            turns = turns.filter { comic, turn in next.place(in: comic).map { $0.readAt <= turn.readAt } ?? true }
+        }
+        return turns.keys.sorted().compactMap { next(for: $0) }
+    }
+
+    /// The comic was withdrawn or is no longer public: nothing of it stays on this device.
+    public mutating func forget(_ comic: String) {
+        reading?.forget(comic)
+        turns[comic] = nil
+    }
+}
