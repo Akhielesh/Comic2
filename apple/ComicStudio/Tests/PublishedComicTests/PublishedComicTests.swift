@@ -213,12 +213,13 @@ final class PublishedComicTests: XCTestCase {
         XCTAssertTrue(pages[2].allSatisfy { $0.place == nil })
     }
 
-    func testOnlyABusyStudioOrADroppedConnectionIsAskedAgain() {
-        for error in [PublishedComicError.temporarilyUnavailable, PublishedComicError.rateLimited,
-                      URLError(.timedOut), URLError(.networkConnectionLost)] as [Error] {
+    /// A busy studio counts by the minute: the quiet tries would all come too early, with nothing said meanwhile.
+    func testOnlyAWakingStudioOrADroppedConnectionIsAskedAgain() {
+        for error in [PublishedComicError.temporarilyUnavailable, URLError(.timedOut),
+                      URLError(.networkConnectionLost)] as [Error] {
             XCTAssertEqual(PublishedComicError.outcome(of: error), .transient(retryAfter: nil), "\(error)")
         }
-        for error in [PublishedComicError.inactive, .denied, .unavailable] {
+        for error in [PublishedComicError.inactive, .denied, .rateLimited, .unavailable] {
             XCTAssertEqual(PublishedComicError.outcome(of: error), .definite(status: nil, code: nil), "\(error)")
         }
         XCTAssertEqual(PublishedComicError.outcome(of: CancellationError()), .cancelled)

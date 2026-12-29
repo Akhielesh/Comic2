@@ -39,28 +39,38 @@ final class OfflineAsk {
     private(set) var note: String?
     @ObservationIgnored private var noteEnd: Task<Void, Never>?
     @ObservationIgnored private var asksFromMenu = false
-    /// Another screen covers this one, such as the reader over the comic's page.
-    @ObservationIgnored private var isCovered = false
-    @ObservationIgnored private var waiting: (slug: String, fromMenu: Bool)?
+    /// The name under which links wait for the question.
+    let key = "offline." + UUID().uuidString
+    /// The window's layers, any of which can come over this screen before the question does.
+    @ObservationIgnored weak var presentations: PresentationStack?
+    @ObservationIgnored private var room = QuestionRoom()
+    @ObservationIgnored private var waiting: Waiting?
+
+    /// What found no room, for when the screen can be seen again.
+    private enum Waiting {
+        case keep(slug: String, fromMenu: Bool)
+        case notice(OfflineWords.Notice)
+    }
 
     func keep(_ slug: String, fromMenu: Bool) {
         guard checking == nil else { return }
         // Whoever asks sees this screen, and no question is up: it could not be tapped then.
-        isCovered = false
+        room.asked(under: topLayer)
         isAsking = false
         waiting = nil
         checking = slug
         if fromMenu { show("Checking the size…", for: 12) }
         Task {
             let offer = await OfflineLibrary.shared.offer(slug)
+            let hasRoom = await hasRoom()
             checking = nil
             if fromMenu { note = nil }
             switch offer {
             case .ready(let snapshot, bytes: 0):
                 // Everything has been read already: there is nothing to download and so nothing to ask.
                 await start(snapshot, fromMenu: fromMenu)
-            case _ where isCovered:
-                waiting = (slug, fromMenu)
+            case _ where !hasRoom:
+                waiting = .keep(slug: slug, fromMenu: fromMenu)
             case .refused(let notice):
                 ask(.notice(notice))
             case .ready(let snapshot, let bytes):
@@ -70,30 +80,73 @@ final class OfflineAsk {
         }
     }
 
-    /// A covered screen cannot show its question. It asks again when it is back, by then perhaps with less to download.
     func screen(isShown: Bool) {
-        isCovered = !isShown
-        guard isShown, let waiting else { return }
-        keep(waiting.slug, fromMenu: waiting.fromMenu)
+        room.isOnScreen = isShown
+        screenMoved()
+    }
+
+    func screen(showsModal: Bool) {
+        room.showsModal = showsModal
+        screenMoved()
+    }
+
+    /// Something came over this screen or left it. A covered screen cannot show its question: it asks again when it is
+    /// back, by then perhaps with less to download.
+    func screenMoved() {
+        room.moved(now: Date())
+        guard waiting != nil, !isCovered else { return }
+        Task {
+            guard await hasRoom(), let next = waiting else { return }
+            waiting = nil
+            switch next {
+            case .keep(let slug, let fromMenu): keep(slug, fromMenu: fromMenu)
+            case .notice(let notice): ask(.notice(notice))
+            }
+        }
     }
 
     func confirm(_ snapshot: OfflineSnapshot) {
+        // The question is closing now, and what there is to say next may be known before it has gone.
+        room.moved(now: Date())
         let fromMenu = asksFromMenu
         Task { await start(snapshot, fromMenu: fromMenu) }
     }
 
     private func start(_ snapshot: OfflineSnapshot, fromMenu: Bool) async {
         if let notice = await OfflineLibrary.shared.keep(snapshot) {
-            ask(.notice(notice))
+            let hasRoom = await hasRoom()
+            // Asked for again meanwhile: that answer says it.
+            guard checking == nil, !isAsking else { return }
+            if hasRoom { ask(.notice(notice)) } else { waiting = .notice(notice) }
         } else if fromMenu {
             show("Keeping “\(snapshot.title)” offline", for: 3)
         }
     }
 
     private func ask(_ next: Prompt) {
-        guard !isCovered else { return }
         prompt = next
         isAsking = true
+    }
+
+    /// Whether an alert can show now. What is still leaving the screen gets the time to go first.
+    private func hasRoom() async -> Bool {
+        while !isCovered {
+            let pause = room.pause(now: Date())
+            guard pause > 0 else { return true }
+            try? await Task.sleep(for: .seconds(pause))
+        }
+        return false
+    }
+
+    private var isCovered: Bool {
+        // Another part of the screen can have a modal up too, such as Remove all in Downloads.
+        let others = presentations?.layers.outsideModals.subtracting([key]) ?? []
+        return room.isCovered(under: topLayer) || !others.isEmpty
+    }
+
+    private var topLayer: UUID? {
+        guard let layers = presentations?.layers else { return nil }
+        return layers.waiting?.entry.id ?? layers.entries.last?.id
     }
 
     private func show(_ text: String, for seconds: Double) {
@@ -108,13 +161,15 @@ final class OfflineAsk {
 }
 
 extension View {
-    /// Lets this screen's menus offer Keep offline (`KeepOfflineAction`).
-    func keepsOffline() -> some View { modifier(OfflineAsking()) }
+    /// Lets this screen's menus offer Keep offline (`KeepOfflineAction`). `showsModal` is true while the screen has a
+    /// sheet or a question of its own up, which this one has to wait for.
+    func keepsOffline(showsModal: Bool = false) -> some View { modifier(OfflineAsking(showsModal: showsModal)) }
 }
 
 private struct OfflineAsking: ViewModifier {
+    let showsModal: Bool
     @State private var ask = OfflineAsk()
-    @State private var key = "offline." + UUID().uuidString
+    @Environment(PresentationStack.self) private var presentations
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func body(content: Content) -> some View {
@@ -148,9 +203,14 @@ private struct OfflineAsking: ViewModifier {
             } message: { prompt in
                 if !prompt.message.isEmpty { Text(prompt.message) }
             }
-            .onAppear { ask.screen(isShown: true) }
+            .onAppear {
+                ask.presentations = presentations
+                ask.screen(isShown: true)
+            }
             .onDisappear { ask.screen(isShown: false) }
-            .holdsLinks(while: ask.isAsking, key: key)
+            .onChange(of: showsModal, initial: true) { _, shows in ask.screen(showsModal: shows) }
+            .onChange(of: presentations.layers) { ask.screenMoved() }
+            .holdsLinks(while: ask.isAsking, key: ask.key)
     }
 }
 
@@ -161,9 +221,10 @@ struct KeepOfflineAction {
     let systemImage: String
     let run: () -> Void
 
-    init(slug: String, ask: OfflineAsk?) {
+    /// `clearing` runs what it is given once nothing of the screen's own lies over it.
+    init(slug: String, ask: OfflineAsk?, clearing: @escaping (@escaping () -> Void) -> Void = { $0() }) {
         let library = OfflineLibrary.shared
-        let keep = { () -> Void in ask?.keep(slug, fromMenu: true) }
+        let keep = { () -> Void in clearing { ask?.keep(slug, fromMenu: true) } }
         switch library.state(of: slug) {
         case .notKept:
             title = "Keep offline"
@@ -189,9 +250,10 @@ struct KeepOfflineAction {
 struct KeepOfflineMenuItem: View {
     let slug: String
     let ask: OfflineAsk?
+    var clearing: (@escaping () -> Void) -> Void = { $0() }
 
     var body: some View {
-        let action = KeepOfflineAction(slug: slug, ask: ask)
+        let action = KeepOfflineAction(slug: slug, ask: ask, clearing: clearing)
         Button(action: action.run) { Label(action.title, systemImage: action.systemImage) }
             .accessibilityIdentifier("comic.offline")
     }

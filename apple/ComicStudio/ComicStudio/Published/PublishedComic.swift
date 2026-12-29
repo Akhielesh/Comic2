@@ -160,11 +160,12 @@ extension PublishedComicError {
     /// The comic is gone, or closed to this reader, so what was read of it does not stay open.
     var closesComic: Bool { self == .inactive || self == .denied }
 
-    /// A busy or waking studio is asked again quietly, like a dropped connection. Any other answer stands.
+    /// A waking studio is asked again quietly, like a dropped connection. Any other answer stands, a busy one's too:
+    /// it counts by the minute, longer than the quiet tries last, so the person is told at once.
     static func outcome(of error: Error) -> RequestOutcome {
         switch error as? PublishedComicError {
-        case .temporarilyUnavailable?, .rateLimited?: return .transient(retryAfter: nil)
-        case .inactive?, .denied?, .unavailable?: return .definite(status: nil, code: nil)
+        case .temporarilyUnavailable?: return .transient(retryAfter: nil)
+        case .inactive?, .denied?, .rateLimited?, .unavailable?: return .definite(status: nil, code: nil)
         case nil: return RequestOutcome.classify(error)
         }
     }
