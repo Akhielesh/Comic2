@@ -407,38 +407,28 @@ final class PublishedComicTests: XCTestCase {
         XCTAssertEqual(book.index(for: 500, in: pages), 1)
     }
 
-    func testSimplePagesAndSupportedDesignsCanMixWithUnsupportedPages() throws {
+    /// Every page of a book with a page design is drawn whole, whatever its words are and wherever they are set.
+    func testThePagesOfADesignedBookAreDrawnWhole() throws {
         let link = try XCTUnwrap(PublishedComicLink(canonical))
-        let data = try bookFixture("bilingual-book") { root in
-            var doc = root["doc"] as! [String: Any]
-            doc["pageDesign"] = ["id": "story_under", "paper": "kraft", "frames": "rough"]
-            root["doc"] = doc
-        }
-        let book = try PublishedBook(data: data, for: link)
-        let pages = book.pages(in: "hi")
-        XCTAssertFalse(pages[0].needsWebRenderer)
-        XCTAssertNil(pages[0].storyPlate)
-        XCTAssertEqual(pages[1].sheet?.letters.page, "pg_1") // It has a balloon and a sound effect over the art as well.
-        XCTAssertNil(pages[1].storyPlate)
-        XCTAssertFalse(pages[2].needsWebRenderer) // Only captions sit below the flat illustration.
-        let plate = try XCTUnwrap(pages[2].storyPlate)
-        XCTAssertEqual(plate.paper, .kraft)
-        XCTAssertEqual(plate.captions.map(\.text), ["कहानी पूरी हुई।", "Come back tomorrow."])
-        XCTAssertEqual(plate.captions.map(\.language), ["hi", "en"])
-        XCTAssertEqual(plate.folio, .right) // Second page, after a standalone cover in an RTL book.
-        XCTAssertFalse(book.needsWebRenderer)
-        for id in ["classic", "story_under", "editorial"] {
-            let data = try bookFixture("bilingual-book") { root in
-                var doc = root["doc"] as! [String: Any]
-                var format = doc["format"] as! [String: Any]
-                format["lettering"] = "in_art"
-                doc["format"] = format
-                doc["pageDesign"] = ["id": id]
-                root["doc"] = doc
+        for lettering in ["overlay", "in_art"] {
+            for id in ["classic", "story_under", "editorial"] {
+                let data = try bookFixture("bilingual-book") { root in
+                    var doc = root["doc"] as! [String: Any]
+                    var format = doc["format"] as! [String: Any]
+                    format["lettering"] = lettering
+                    doc["format"] = format
+                    doc["pageDesign"] = ["id": id, "paper": "kraft", "frames": "rough", "grain": true]
+                    root["doc"] = doc
+                }
+                let book = try PublishedBook(data: data, for: link)
+                XCTAssertFalse(book.needsWebRenderer)
+                let pages = book.pages(in: "hi")
+                XCTAssertEqual(pages.map(\.sheet?.letters.page), id == "classic" ? [nil, nil, nil] : [nil, "pg_1", "pg_2"],
+                               "\(id), \(lettering)")
+                XCTAssertEqual(pages.map(\.files.count), [1, 1, 1])
+                // The words are the transcript's as well, each in its own language.
+                XCTAssertEqual(pages[2].transcriptRuns.filter { $0.language == "hi" }.map(\.text), ["कहानी पूरी हुई।"])
             }
-            let flat = try PublishedBook(data: data, for: link)
-            XCTAssertFalse(flat.needsWebRenderer)
-            XCTAssertEqual(flat.pages(in: "en").map { $0.sheet != nil }, id == "editorial" ? [false, true, true] : [false, false, false])
         }
     }
 

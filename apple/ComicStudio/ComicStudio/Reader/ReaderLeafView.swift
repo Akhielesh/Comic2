@@ -102,7 +102,7 @@ extension PublishedBookPage {
     }
 }
 
-/// One page in its place: the art, a story page around it, or why there is no art.
+/// One page in its place: the art, or why there is none.
 private struct ReaderPageView: View {
     let page: PublishedBookPage
     let size: CGSize
@@ -132,14 +132,10 @@ private struct ReaderPageView: View {
         } else if images.needsOriginal(page) {
             composed
         } else if let picture = page.picture {
-            if let plate = page.storyPlate {
-                PublishedStoryPage(plate: plate) { art(picture, fit: .width) }
-                    .frame(maxWidth: 700)
-                    // Room to scroll the last line clear of the bars.
-                    .padding(room)
-            } else {
-                art(picture, fit: PageFit(hasWordsBelow: false, pageAspect: aspect(picture)), noteRoom: room)
-            }
+            let fit = PageFit(pageAspect: aspect(picture))
+            ReaderPageArt(page: page, image: images.page(picture), places: images.places(of: page), fit: fit, limit: size,
+                          lastNumber: lastNumber, palette: palette, actions: actions, covered: layout.covered,
+                          canZoom: fit == .whole, noteRoom: room)
         } else {
             ReaderPageNote(title: "This page has no picture", symbol: "photo", page: page, palette: palette) {
                 Button("Open in browser") { actions.openWeb(page) }
@@ -180,12 +176,6 @@ private struct ReaderPageView: View {
         .padding(room)
     }
 
-    private func art(_ picture: ReaderPicture, fit: PageFit, noteRoom: EdgeInsets = EdgeInsets()) -> some View {
-        ReaderPageArt(page: page, image: images.page(picture), places: images.places(of: page), fit: fit, limit: size,
-                      lastNumber: lastNumber, palette: palette, actions: actions, covered: layout.covered,
-                      canZoom: fit == .whole, noteRoom: noteRoom)
-    }
-
     private func aspect(_ picture: ReaderPicture) -> Double {
         let image = images.page(picture)
         guard let size = (image.picture ?? image.standIn)?.size, size.height > 0 else { return 0 }
@@ -206,9 +196,9 @@ private struct ReaderPageArt: View {
     let palette: ReaderPalette
     let actions: ReaderPageActions
     let covered: EdgeInsets
-    /// Whether Read to me may come closer to a panel. Words set outside the art would leave the screen.
+    /// Whether the page may come closer to a panel. A strip scrolls instead.
     let canZoom: Bool
-    /// What the bars cover of the whole page. A page with words or buttons under its art keeps that room itself.
+    /// What the bars cover of the whole page. A page with buttons under its art keeps that room itself.
     var noteRoom = EdgeInsets()
     /// The page's place was empty for a moment, so its picture fades in.
     @State private var wasEmpty = false

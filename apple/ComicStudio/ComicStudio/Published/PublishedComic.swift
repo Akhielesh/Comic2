@@ -366,7 +366,6 @@ struct PublishedBookPage: Identifiable, Equatable, Sendable {
     let isWithheld: Bool
     /// Only the web's layout can put this page together. The others of the book do not mind.
     let needsWebRenderer: Bool
-    let storyPlate: PublishedStoryPlate?
     /// The letters that lie over the art, which the app draws itself; nil where the art has all there is.
     var letters: LetterSource?
     /// The whole page, where the app draws it from its frames or the book's page design.
@@ -559,35 +558,17 @@ struct PublishedBook: Sendable {
                                                                           picture: coverLines[2], narration: narration),
                                             narrationLines: narration, panels: [],
                                             isWithheld: render.withheld == "safety",
-                                            needsWebRenderer: hasCastPlate, storyPlate: nil,
+                                            needsWebRenderer: hasCastPlate,
                                             letters: cover.hasLetters && !hasCastPlate ? letters(of: LetterSource.cover) : nil,
                                             smallImageURL: image(for: render)?.small,
                                             mediumImageURL: image(for: render)?.medium))
         }
         let names = (doc.cast ?? []).reduce(into: [String: String]()) { $0[$1.id] = $1.name }
-        var chapter = ""
-        let firstPageAlone = doc.cover?.render?.isReadable == true && doc.book?.firstPageRight != false
         let letteringInArt = doc.format?.lettering == "in_art"
-        for (index, page) in doc.pages.sorted(by: { $0.n < $1.n }).enumerated() {
-            if let heading = page.chapterTitle?.trimmingCharacters(in: .whitespacesAndNewlines), !heading.isEmpty { chapter = heading }
+        for page in doc.pages.sorted(by: { $0.n < $1.n }) {
             guard page.render?.isReadable == true || page.artMode == "panels" else { continue }
             let lines = (page.panels ?? []).flatMap { $0.lines ?? [] }.filter { !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
-            let needsComposition = page.isFramed || page.hasOverlays || page.motion != nil || hasCastPlate
-            var plate: PublishedStoryPlate?
-            if !needsComposition, doc.handmade == nil, doc.format?.kind != "webtoon", let design = doc.pageDesign,
-               design.supportsNativeStoryPlate, letteringInArt || lines.allSatisfy({ $0.kind == "caption" }) {
-                let captions = lines.filter { $0.kind == "caption" }.compactMap {
-                    PublishedStoryCaption(source: $0.text, translation: edition?.lines?[$0.id]?.text,
-                                          noTranslate: $0.noTranslate == true, sourceLanguage: sourceLanguage,
-                                          editionLanguage: language, lineLanguage: $0.lang)
-                }
-                let position = index + (hasCastPlate ? 1 : 0)
-                let ltrRight = position.isMultiple(of: 2) == firstPageAlone
-                plate = design.plate(title: title(in: language), chapter: chapter, page: page.n,
-                                     outerRight: ltrRight != isRightToLeft, language: language,
-                                     letteringInArt: letteringInArt, captions: captions)
-            }
-            let maker = plate == nil ? maker(of: page, edition: edition) : .drawing
+            let maker = maker(of: page, edition: edition)
             let picture = image(for: page.render)
             let places = page.places(rtl: isRightToLeft)
             var sheet: PageSheet?
@@ -605,8 +586,7 @@ struct PublishedBook: Sendable {
                                                                           source: sourceLanguage, language: language, clips: clips),
                                             panels: places.map(\.place),
                                             isWithheld: page.render?.withheld == "safety", needsWebRenderer: maker == .web,
-                                            storyPlate: plate,
-                                            letters: maker == .drawing && plate == nil && !letteringInArt && !lines.isEmpty
+                                            letters: maker == .drawing && !letteringInArt && !lines.isEmpty
                                                 ? letters(of: page.id) : nil,
                                             sheet: sheet,
                                             panelNames: Dictionary(places.map { ($0.name, $0.place) }) { first, _ in first },
@@ -688,6 +668,7 @@ private struct Artwork: Sendable {
 private struct Snapshot: Decodable, Sendable {
     struct Format: Decodable { let language, readingDirection, lettering, kind: String? }
     struct Book: Decodable { let castPage, firstPageRight: Bool? }
+    struct Design: Decodable { let id: String }
     struct Reader: Decodable { let turn: String?; let turnChosen: Bool? }
     struct Brief: Decodable { let title, logline: String? }
     struct Character: Decodable { let id, name: String; let sheet: Render? }
@@ -952,7 +933,7 @@ private struct Snapshot: Decodable, Sendable {
     let cover: Cover?
     let brief: Brief?
     let cast: [Character]?
-    let pageDesign: PublishedStoryDesign?
+    let pageDesign: Design?
     let handmade: ComposedElement?
     let i18n: Translations?
     let castAudio: CastAudio?

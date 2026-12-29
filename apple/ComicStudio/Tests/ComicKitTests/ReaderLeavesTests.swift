@@ -104,10 +104,9 @@ final class ReaderLeavesTests: XCTestCase {
     }
 
     func testAPageScrollsOnlyWhenItMust() {
-        XCTAssertEqual(PageFit(hasWordsBelow: false, pageAspect: 2.0 / 3), .whole)
-        XCTAssertEqual(PageFit(hasWordsBelow: true, pageAspect: 2.0 / 3), .width)
-        XCTAssertEqual(PageFit(hasWordsBelow: false, pageAspect: 0.2), .width)
-        XCTAssertEqual(PageFit(hasWordsBelow: false, pageAspect: 0), .whole)
+        XCTAssertEqual(PageFit(pageAspect: 2.0 / 3), .whole)
+        XCTAssertEqual(PageFit(pageAspect: 0.2), .width)
+        XCTAssertEqual(PageFit(pageAspect: 0), .whole)
     }
 
     func testAMissingConnectionIsToldApartFromABrokenPage() {

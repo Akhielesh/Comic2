@@ -518,16 +518,15 @@ struct ReaderPages: View {
         return visible.map { PanelTour.Page(index: $0, panels: images.panels(of: pages[$0]), room: panelRoom(of: $0, in: visible)) }
     }
 
-    /// The page as `ReaderPageArt` lays it out, or nil where its panels cannot come closer: it has no art here, a strip
-    /// scrolls, and words set outside the art would leave the screen. `visible` are the pages on its leaf.
+    /// The page as `ReaderPageArt` lays it out, or nil where its panels cannot come closer: it has no art here, or it
+    /// is a strip that scrolls. `visible` are the pages on its leaf.
     private func panelRoom(of index: Int, in visible: Range<Int>) -> PanelGuide.Page? {
         let page = pages[index]
-        guard let laidOut, let picture = page.picture, page.storyPlate == nil,
-              !page.hasReaderControls(images: images) else { return nil }
+        guard let laidOut, let picture = page.picture, !page.hasReaderControls(images: images) else { return nil }
         let shown = images.page(picture)
         let size = (shown.picture ?? shown.standIn)?.size
         let aspect = size.map { Double($0.width / max(1, $0.height)) } ?? images.pageAspect ?? 2.0 / 3.0
-        guard aspect > 0, PageFit(hasWordsBelow: false, pageAspect: aspect) == .whole else { return nil }
+        guard aspect > 0, PageFit(pageAspect: aspect) == .whole else { return nil }
         let art = laidOut.regions.wholePage(aspect: aspect, at: index, in: visible, rightToLeft: book.isRightToLeft)
         return PanelGuide.Page(art: CGRect(origin: .zero, size: art), screen: laidOut.surface,
                                above: Double(laidOut.covered.top), below: Double(laidOut.covered.bottom),

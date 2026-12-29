@@ -1680,8 +1680,9 @@ words, and its letters stay sharp when somebody comes closer.
 
 Panels in frames and the pages of a book with a page design are drawn whole the same way: the app asks for the pictures
 the page names, paints them with their frames, words, paper and page numbers as one picture, and shows it once all of
-them are here. Turning, zoom, facing pages, panel by panel, Read to me and Keep offline work as on any page. When one
-picture does not come, the page says so and Try again asks for what is missing.
+them are here. Turning, zoom, facing pages, panel by panel, Read to me and Keep offline work as on any page. The words
+under a story page's drawing are part of that picture too; the transcript has them at the person's own text size. When
+one picture does not come, the page says so and Try again asks for what is missing.
 
 The app cannot draw a page in motion, with overlays, or with more than 24 lines or 3,000 letters over its art, nor yet a
 book that opens with its cast. Such a page shows its drawing with **Read original layout**, which opens the first-party
