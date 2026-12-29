@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowDown, Braces, Check, Download, Hash, MoreHorizontal, PanelLeftClose, PanelLeftOpen, Pencil, Sparkles, X } from 'lucide-react';
+import { ArrowDown, Braces, Check, Download, Hash, MoreHorizontal, PanelLeftClose, PanelLeftOpen, Pencil, X } from 'lucide-react';
 import type { ChatSession, ChatAttachment, ChatTurn } from '../../services/chatStorage';
 import { serializeDebugBundle } from '../../services/chatDebug';
 import { answeredBy } from './turnStage';
@@ -7,13 +7,12 @@ import { exportChat } from './exportChat';
 import type { ChatReasoningLevel } from '../../apiTypes';
 import type { ChatModelFeatures } from '../../services/chatFeatures';
 import type { ChatConnector } from '../../services/chatConnectors';
-import type { CatalogModel } from '../../services/modelCatalog';
 import type { McpServerConfig } from '../../apiTypes';
 import { estimateTokens } from '../../services/chatUtils';
 import { ChatMessageView } from './ChatMessageView';
 import { ChatComposer, type IncomingAttachment } from './ChatComposer';
 import { ChatContextMeter } from './ChatContextMeter';
-import { ChatModelSuggester } from './ChatModelSuggester';
+import { StartScreen } from './StartScreen';
 import { ChatModelChip } from './ChatModelChip';
 import { FollowUpChips } from './FollowUpChips';
 import type { ConnectedDataAction } from './connectorPrivacy';
@@ -29,8 +28,8 @@ import { LiveDot } from '../ds/LiveDot';
 import { isImeComposing } from '../ds/enterKey';
 import type { ChatSendOptions, ChatSendResult } from './ChatComposer';
 import {
-  CANVAS_BG, GLASS, HAIRLINE, FIELD, MUTED, INK, TRANSITION, SHADOW_SOFT,
-  HEADING, ACCENT_TEXT, HOVER_LIFT, DENSITY, TONE_TEXT, FADE_IN, FOCUS_RING, OVERLAY, RADIUS_CONTROL, RADIUS_ROUND
+  CANVAS_BG, GLASS, FIELD, MUTED, INK, TRANSITION, DENSITY, TONE_TEXT, FADE_IN, FOCUS_RING,
+  OVERLAY, RADIUS_CONTROL, RADIUS_ROUND
 } from './studioDesign';
 
 interface ChatConversationProps {
@@ -71,9 +70,6 @@ interface ChatConversationProps {
   mcpServers: McpServerConfig[];
   onToggleMcpServer: (id: string, on: boolean) => void;
   onRenameTitle: (title: string) => void;
-  /** Catalog (text models) for the "help me pick" suggester in the empty state. */
-  suggestModels: CatalogModel[];
-  onStartWithModel: (model: CatalogModel, goal: string) => void;
   /**
    * Rendered first in the header's right-hand cluster (e.g. the usage meter). Keep it compact on
    * phones — the header row is one line at 320–360 px.
@@ -83,15 +79,6 @@ interface ChatConversationProps {
 
 /** One empty list for every chat without its own servers (a new one each render would redraw the composer). */
 const NO_SERVERS: string[] = [];
-
-const SUGGESTIONS = [
-  'Compare three options in a Markdown table',
-  'Explain a concept with a code example',
-  'Draft a plan with numbered steps',
-  // No "(turn on Web)": there is no Web switch to turn on, and the words would go to the model. The server grounds a
-  // real question on the live web by itself (OpenRouter turns, and the web_search tool is always on the table).
-  'Summarize the latest on a topic'
-];
 
 /** Everything about the chat itself that is not needed while talking: its name, a copy to keep, and its id for support. */
 const ChatMoreMenu: React.FC<{ session: ChatSession; onRename: () => void }> = ({ session, onRename }) => {
@@ -238,8 +225,6 @@ export const ChatConversation: React.FC<ChatConversationProps> = ({
   mcpServers,
   onToggleMcpServer,
   onRenameTitle,
-  suggestModels,
-  onStartWithModel,
   headerAccessory
 }) => {
   // The newest turns, for a send that answers late (the box asks whether its turn is in the chat).
@@ -406,31 +391,7 @@ export const ChatConversation: React.FC<ChatConversationProps> = ({
             it. */}
         <div ref={contentRef} data-chat-column="" className={`${CHAT_COLUMN} space-y-5 ${session.turns.length === 0 ? 'flex min-h-full flex-col' : ''}`}>
         {session.turns.length === 0 ? (
-          <div data-chat-empty="" className="m-auto flex w-full max-w-md flex-col items-center text-center">
-            <div className={`w-16 h-16 ${GLASS} ${HAIRLINE} ${SHADOW_SOFT} rounded-2xl flex items-center justify-center mb-4`}>
-              <Sparkles className={`w-8 h-8 ${ACCENT_TEXT}`} />
-            </div>
-            <h2 className={`text-3xl ${HEADING} mb-1`}>Chat Studio</h2>
-            <p className={`${MUTED} text-sm mb-5`}>
-              {pinnedName ? <><span className={cn('font-medium', INK)}>{pinnedName}</span> answers here. </> : 'Auto picks a model that suits each message. '}
-              You can change it at any time, below.
-            </p>
-            <div className="grid sm:grid-cols-2 gap-2 w-full">
-              {SUGGESTIONS.map((s) => (
-                <button
-                  key={s}
-                  onClick={() => send(s, [])}
-                  className={`text-left text-xs font-medium ${GLASS} ${HAIRLINE} ${SHADOW_SOFT} rounded-xl px-3 py-2 ${DENSITY.coarse} coarse:text-[13px] ${TRANSITION} hover:bg-[var(--ds-raised)] ${HOVER_LIFT}`}
-                >
-                  {s}
-                </button>
-              ))}
-            </div>
-
-            <div className="w-full mt-4 flex flex-col items-center">
-              <ChatModelSuggester models={suggestModels} onStart={onStartWithModel} />
-            </div>
-          </div>
+          <StartScreen />
         ) : (
           session.turns.map((turn, i) => (
             <TurnRow

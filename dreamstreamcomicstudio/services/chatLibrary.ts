@@ -96,11 +96,13 @@ export const collectLibraryItems = (sessions: ChatSession[]): LibraryItem[] => {
       // 1) Files the user attached (images + documents).
       if (turn.attachments) {
         for (const att of turn.attachments) {
+          const isFile = att.kind === 'document' || att.kind === 'text';
           push({
             id: `att:${att.id}`,
-            kind: att.kind === 'document' ? 'file' : 'image',
+            // A long paste travels as a text file ('text'): a file too, never a picture that cannot load.
+            kind: isFile ? 'file' : 'image',
             origin: 'upload',
-            name: att.name || (att.kind === 'document' ? 'Document' : 'Image'),
+            name: att.kind === 'text' ? 'Pasted text' : att.name || (isFile ? 'Document' : 'Image'),
             url: att.dataUrl,
             mimeType: att.mimeType,
             bytes: dataUrlBytes(att.dataUrl),

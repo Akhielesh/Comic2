@@ -57,8 +57,6 @@ const renderConversation = (headerAccessory?: React.ReactNode) =>
       mcpServers={[]}
       onToggleMcpServer={noop}
       onRenameTitle={noop}
-      suggestModels={[]}
-      onStartWithModel={noop}
       headerAccessory={headerAccessory}
     />
   );

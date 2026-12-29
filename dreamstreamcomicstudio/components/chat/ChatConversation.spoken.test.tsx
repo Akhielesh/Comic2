@@ -52,8 +52,6 @@ const ui = (session: ChatSession, busy: boolean) => (
     mcpServers={[]}
     onToggleMcpServer={noop}
     onRenameTitle={noop}
-    suggestModels={[]}
-    onStartWithModel={noop}
     onSpokenRepliesChange={noop}
   />
 );

@@ -50,8 +50,6 @@ const Chat: React.FC<{ session: ChatSession; onSend?: Send; onRenameTitle?: (t: 
       mcpServers={[]}
       onToggleMcpServer={noop}
       onRenameTitle={onRenameTitle}
-      suggestModels={[]}
-      onStartWithModel={noop}
     />
   </DraftOwnerContext.Provider>
 );

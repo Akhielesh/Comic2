@@ -26,13 +26,12 @@ const base = { id: 's', title: 'Tides', turns, createdAt: 1, updatedAt: 1, autoM
 const noop = () => {};
 const features = { vision: false, reasoning: false, webSearch: false, longContext: false, contextLength: 128_000 } as never;
 const mcpServers: never[] = [];
-const models: never[] = [];
 
 const view = (session: ChatSession) => (
   <ChatConversation
     session={session} features={features} busy sidebarOpen onToggleSidebar={noop} onOpenModelPicker={noop} onSend={noop} onStop={noop}
     onBranch={noop} onRegenerate={noop} onEditUserMessage={noop} onSelectVariant={noop} onReasoningChange={noop} onDreamstreamToggle={noop}
-    onToggleConnector={noop} mcpServers={mcpServers} onToggleMcpServer={noop} onRenameTitle={noop} suggestModels={models} onStartWithModel={noop}
+    onToggleConnector={noop} mcpServers={mcpServers} onToggleMcpServer={noop} onRenameTitle={noop}
   />
 );
 

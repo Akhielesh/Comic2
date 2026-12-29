@@ -519,11 +519,9 @@ const ChatSidebarView: React.FC<ChatSidebarProps> = ({
         <button onClick={onOpenDashboards} className={view === 'dashboards' ? SIDE_ROW_ACTIVE : SIDE_ROW}>
           <LayoutDashboard className={`w-4 h-4 shrink-0 ${view === 'dashboards' ? ACCENT_TEXT : MUTED}`} /> Dashboards
         </button>
-        {isAdmin && (
-          <button onClick={onOpenGallery} className={view === 'gallery' ? SIDE_ROW_ACTIVE : SIDE_ROW}>
-            <LayoutGrid className={`w-4 h-4 shrink-0 ${view === 'gallery' ? ACCENT_TEXT : MUTED}`} /> Gallery
-          </button>
-        )}
+        <button onClick={onOpenGallery} className={view === 'gallery' ? SIDE_ROW_ACTIVE : SIDE_ROW}>
+          <LayoutGrid className={`w-4 h-4 shrink-0 ${view === 'gallery' ? ACCENT_TEXT : MUTED}`} /> Gallery
+        </button>
         <button onClick={() => setMoreOpen((v) => !v)} className={SIDE_ROW} aria-expanded={moreOpen}>
           <ChevronDown className={`w-4 h-4 shrink-0 ${MUTED} ${TRANSITION} ${moreOpen ? '' : '-rotate-90'}`} /> More
         </button>

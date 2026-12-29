@@ -111,8 +111,6 @@ const view = (session: ChatSession, onRenameTitle: (t: string) => void = noop, o
     mcpServers={[]}
     onToggleMcpServer={noop}
     onRenameTitle={onRenameTitle}
-    suggestModels={[]}
-    onStartWithModel={noop}
   />
 );
 
