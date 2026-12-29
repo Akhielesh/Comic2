@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Check } from 'lucide-react';
-import { createDashboard, listDashboards, removeDashboard, requestOpenDashboard } from '../../../services/customDashboards';
+import { createDashboard, getDashboard, listDashboards, requestOpenDashboard, takeBackBoard } from '../../../services/customDashboards';
 import { commitOps, undoChange } from '../../../services/board/commit';
 import { cn } from '../../../lib/utils';
 import { Button } from '../../ds/Button';
@@ -43,9 +43,11 @@ export const AddToDashboard: React.FC<AddToDashboardProps> = ({ item, def, onCan
     if (!tile) return;
     setProblem('');
     if (boardId === NEW_BOARD) {
-      const board = createDashboard(NEW_BOARD_NAME, undefined, [tile]);
-      if (!listDashboards().some((b) => b.id === board.id)) return setProblem('Your browser did not let us save it. Free some space and try again.');
-      return setAdded({ boardId: board.id, board: board.name, undo: () => removeDashboard(board.id) });
+      const board = getDashboard(createDashboard(NEW_BOARD_NAME, undefined, [tile]).id);
+      if (!board) return setProblem('Your browser did not let us save it. Free some space and try again.');
+      // Once anything else is on the new board it stays, and only this widget comes off.
+      const undo = () => void (takeBackBoard(board) || commitOps(board.id, [{ op: 'remove', tileId: board.tiles[0].id }], { by: 'you' }));
+      return setAdded({ boardId: board.id, board: board.name, undo });
     }
     const name = boards.find((b) => b.id === boardId)?.name ?? NEW_BOARD_NAME;
     const result = commitOps(boardId, [{ op: 'add', tile }], { by: 'you' });
