@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { cn } from '../../lib/utils';
-import { Segmented, SEGMENTED_ITEM_EDGE, SEGMENTED_SIZE, SEGMENTED_VERTICAL_ITEM, SEGMENTED_VERTICAL_TRACK } from './Segmented';
+import { Segmented, SEGMENTED_ITEM_EDGE, SEGMENTED_ITEM_FIT, SEGMENTED_SIZE, SEGMENTED_TRACK_SCROLL, SEGMENTED_VERTICAL_ITEM, SEGMENTED_VERTICAL_TRACK } from './Segmented';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from './Tabs';
 import { Switch, SWITCH_THUMB, SWITCH_TRACK } from './Switch';
 import { Slider, SLIDER_CLASSES, snapToStep } from './Slider';
@@ -60,7 +60,7 @@ describe('Segmented — a radio group on the track with the gliding pill', () =>
     expect(radios.map((r) => r.getAttribute('aria-checked'))).toEqual(['true', 'false', 'false', 'false']);
     expect(radios.map((r) => r.tabIndex)).toEqual([0, -1, -1, -1]);
     expect(radios[2]).toBeDisabled();
-    expectClasses(radios[0], cn(SEGMENTED_ITEM, SEGMENTED_SIZE.default, SEGMENTED_ITEM_EDGE), FOCUS_RING_FLUSH);
+    expectClasses(radios[0], cn(SEGMENTED_ITEM, SEGMENTED_SIZE.default, SEGMENTED_ITEM_EDGE, SEGMENTED_ITEM_FIT), FOCUS_RING_FLUSH);
   });
 
   it('arrow keys choose as they move (skipping the disabled item), Home / End jump', () => {
@@ -128,6 +128,56 @@ describe('Segmented — a radio group on the track with the gliding pill', () =>
     for (const c of SEGMENTED_ACTIVE_FILL.split(' ')) expect(radios()[0].classList.contains(c)).toBe(false);
     fireEvent.keyDown(radios()[1], { key: 'ArrowDown' });
     expect(onChange).toHaveBeenLastCalledWith('grid'); // "Spread" is disabled
+  });
+});
+
+describe('choices that do not fit side by side', () => {
+  /** A 200 px track whose items are 90 px each: the layout jsdom does not do. */
+  const layout = () => {
+    const at = (el: Element) => Array.from(el.parentElement?.querySelectorAll('[role="radio"], [role="tab"]') ?? []).indexOf(el);
+    const define = (name: string, get: (this: HTMLElement) => number) => vi.spyOn(HTMLElement.prototype, name as 'offsetWidth', 'get').mockImplementation(get);
+    define('offsetWidth', () => 90);
+    define('offsetLeft', function () { return at(this) * 92; });
+    vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(200);
+    vi.spyOn(Element.prototype, 'scrollWidth', 'get').mockReturnValue(368);
+  };
+
+  it('an item is as wide as its words at least, so equal shares never cut the longest one', () => {
+    render(<ControlledSegmented />);
+    for (const radio of screen.getAllByRole('radio')) {
+      expectClasses(radio, SEGMENTED_ITEM_FIT, 'flex-1');
+      expect(radio).not.toHaveClass('min-w-0');
+    }
+    expectClasses(screen.getByRole('radiogroup'), SEGMENTED_TRACK_SCROLL);
+  });
+
+  it('the track scrolls, and the chosen item is brought into view with a little of its neighbour', () => {
+    layout();
+    try {
+      render(<ControlledSegmented />);
+      const group = screen.getByRole('radiogroup');
+      // The first item is whole: the track stays at its start (a browser stops there; jsdom lets the peek run past it).
+      expect(group.scrollLeft).toBeLessThanOrEqual(0);
+      fireEvent.click(screen.getByRole('radio', { name: 'Grid' }));
+      expect(group.scrollLeft).toBe(3 * 92 + 90 + 20 - 200);
+      fireEvent.click(screen.getByRole('radio', { name: 'Page' }));
+      expect(group.scrollLeft).toBe(92 - 20);
+    } finally {
+      vi.restoreAllMocks();
+    }
+  });
+
+  it('a tab list does the same', () => {
+    render(
+      <Tabs defaultValue="a">
+        <TabsList label="Parts">
+          <TabsTrigger value="a">Words and balloons</TabsTrigger>
+          <TabsTrigger value="b">Art</TabsTrigger>
+        </TabsList>
+      </Tabs>
+    );
+    expectClasses(screen.getByRole('tablist'), SEGMENTED_TRACK_SCROLL);
+    for (const tab of screen.getAllByRole('tab')) expectClasses(tab, SEGMENTED_ITEM_FIT);
   });
 });
 

@@ -4,7 +4,9 @@
  * (mirrored right-to-left) move and choose, Home / End jump; only the chosen item is in the tab order
  * (the first enabled one while nothing is chosen, so the group is never unreachable). Each item is
  * 44 px tall under a coarse pointer, keeps a transparent edge for forced-colours mode and draws the
- * chosen one in the system highlight there. `orientation="vertical"` stands the track up for a container too
+ * chosen one in the system highlight there. The items share the width equally; a label longer than its share takes the
+ * room it needs from the others, and when there is not enough for all of them the track scrolls sideways with the chosen
+ * item in view, so no choice is ever cut to "Compa…". `orientation="vertical"` stands the track up for a container too
  * narrow for the choices side by side (one full-width row per choice, its label free to wrap): the same radios and
  * keys, with the chosen row filled in place and checked instead of the gliding pill.
  */
@@ -47,6 +49,10 @@ export interface SegmentedProps<T extends string> {
 export const SEGMENTED_SIZE: Record<SegmentedSize, string> = { sm: 'h-7 px-2.5', default: 'h-8' };
 /** The item's own edge (transparent; forced colours draw it) and the chosen item in forced colours. */
 export const SEGMENTED_ITEM_EDGE = 'border border-transparent disabled:pointer-events-none disabled:opacity-50 forced-colors:aria-checked:border-[Highlight] forced-colors:aria-selected:border-[Highlight]';
+/** An item is never narrower than its words: equal widths while they fit, the words' own widths when they do not. */
+export const SEGMENTED_ITEM_FIT = 'min-w-fit';
+/** The last resort when even that does not fit: the track scrolls, fading at the edge that has more. */
+export const SEGMENTED_TRACK_SCROLL = 'ds-fade-edge-x overflow-x-auto overscroll-x-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden';
 /** The track standing up: the full width, one row per choice. */
 export const SEGMENTED_VERTICAL_TRACK = 'flex w-full flex-col';
 /**
@@ -84,7 +90,7 @@ export function Segmented<T extends string>({ value, onChange, options, label, s
       aria-orientation={vertical ? 'vertical' : undefined}
       data-slot="segmented"
       data-orientation={orientation}
-      className={cn(SEGMENTED_TRACK, (fullWidth || vertical) && 'flex w-full', vertical && SEGMENTED_VERTICAL_TRACK, className)}
+      className={cn(SEGMENTED_TRACK, (fullWidth || vertical) && 'flex w-full', vertical ? SEGMENTED_VERTICAL_TRACK : SEGMENTED_TRACK_SCROLL, className)}
     >
       {rect && !vertical ? (
         <span
@@ -113,7 +119,7 @@ export function Segmented<T extends string>({ value, onChange, options, label, s
               if (!on) onChange(o.value);
             }}
             onKeyDown={(e) => onKeyDown(e, i)}
-            className={`${cn(SEGMENTED_ITEM, SEGMENTED_SIZE[size], SEGMENTED_ITEM_EDGE, DENSITY.coarse, vertical && SEGMENTED_VERTICAL_ITEM, vertical && on && SEGMENTED_ACTIVE_FILL)} ${FOCUS_RING_FLUSH}`}
+            className={`${cn(SEGMENTED_ITEM, SEGMENTED_SIZE[size], SEGMENTED_ITEM_EDGE, DENSITY.coarse, vertical ? SEGMENTED_VERTICAL_ITEM : SEGMENTED_ITEM_FIT, vertical && on && SEGMENTED_ACTIVE_FILL)} ${FOCUS_RING_FLUSH}`}
           >
             {o.icon ? (
               <span aria-hidden="true" className="inline-flex shrink-0 [&_svg]:size-4">
