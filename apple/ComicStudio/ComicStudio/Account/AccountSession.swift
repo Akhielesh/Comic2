@@ -44,6 +44,7 @@ final class AccountSession {
     @ObservationIgnored weak var studioWindow: PresentationStack?
     @ObservationIgnored private var started = false
     @ObservationIgnored private var hasReadProfile = false
+    @ObservationIgnored private var isReadingFirstProfile = false
     /// Counts what was saved in the profile from here, so an answer from before it is not believed.
     @ObservationIgnored private var profileSaves = 0
     @ObservationIgnored private var offeredCode = false
@@ -134,7 +135,7 @@ final class AccountSession {
         case .signedIn:
             Task { await answerOwedDeletion() }
             // Read once after a launch: the photo or the @name may have been changed on the web.
-            if !hasReadProfile { Task { await readPublicProfile() } }
+            if !hasReadProfile { Task { await readFirstProfile() } }
         }
     }
 
@@ -310,6 +311,14 @@ final class AccountSession {
     }
 
     // MARK: Account facts
+
+    /// One read for all that ask as a window comes to the front: its shell, its account button, another window.
+    private func readFirstProfile() async {
+        guard !isReadingFirstProfile else { return }
+        isReadingFirstProfile = true
+        defer { isReadingFirstProfile = false }
+        await readPublicProfile()
+    }
 
     /// The @name and the photo, which the account service itself does not know.
     func readPublicProfile() async {
