@@ -54,6 +54,19 @@ extension View {
         }
     }
 
+    /// Calls `action` when the person scrolls, and not when the app does (`onScrollPhaseChange`, iOS 18). On iOS 17 a
+    /// finger that moves over the scroll view tells.
+    @ViewBuilder
+    func dsOnScrolledByHand(_ action: @escaping () -> Void) -> some View {
+        if #available(iOS 18.0, macCatalyst 18.0, *) {
+            onScrollPhaseChange { _, phase in
+                if phase == .interacting { action() }
+            }
+        } else {
+            simultaneousGesture(DragGesture(minimumDistance: 4).onChanged { _ in action() })
+        }
+    }
+
     #if compiler(>=6.2)
     /// The floating glass button style (`.glass`, iOS 26); bordered before iOS 26.
     @ViewBuilder

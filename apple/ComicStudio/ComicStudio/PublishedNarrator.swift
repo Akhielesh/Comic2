@@ -436,6 +436,13 @@ final class PublishedNarrator: NSObject, ObservableObject, AVAudioPlayerDelegate
         return voice.hasEnded ? .infinity : voice.player?.currentTime ?? 0
     }
 
+    /// How much of the queue's line has been said, from 0 to 1; nil while nobody can tell: before it starts, and when the
+    /// synthesizer speaks the line itself. A recording counts its own time, so the speed does not matter.
+    var lineShare: Double? {
+        guard let voice, voice.line.id == queue.line?.id, let player = voice.player, player.duration > 0 else { return nil }
+        return min(1, elapsed / player.duration)
+    }
+
     // MARK: What the system says
 
     private func sessionChanged(_ event: NarrationSession.Event) {

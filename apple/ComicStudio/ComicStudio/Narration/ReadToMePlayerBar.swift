@@ -54,7 +54,7 @@ struct ReadToMePlayerBar: View {
         if typeSize.isAccessibilitySize && heightClass == .compact {
             // One row and one line: the full stack would leave a phone on its side no room for the comic.
             HStack(spacing: 4) {
-                caption(lines: 1)
+                ReadToMeCaption(narrator: narrator, lines: 1)
                 previousLineButton
                 playButton
                 nextLineButton
@@ -64,7 +64,7 @@ struct ReadToMePlayerBar: View {
             }
         } else if typeSize.isAccessibilitySize {
             VStack(spacing: 4) {
-                caption(lines: 2)
+                ReadToMeCaption(narrator: narrator, lines: 2)
                 playButton
                 HStack(spacing: 0) {
                     previousLineButton
@@ -80,7 +80,7 @@ struct ReadToMePlayerBar: View {
             }
         } else if heightClass == .compact {
             HStack(spacing: 4) {
-                caption(lines: 2)
+                ReadToMeCaption(narrator: narrator, lines: 2)
                 transportRow(hasPageButtons: true).fixedSize(horizontal: true, vertical: false)
                 routeButton
                 closeButton
@@ -88,7 +88,7 @@ struct ReadToMePlayerBar: View {
         } else {
             VStack(spacing: 4) {
                 HStack(alignment: .top, spacing: 0) {
-                    caption(lines: 2)
+                    ReadToMeCaption(narrator: narrator, lines: 2)
                     routeButton
                     closeButton
                 }
@@ -125,58 +125,6 @@ struct ReadToMePlayerBar: View {
             }
             sleepMenu
         }
-    }
-
-    // MARK: The line
-
-    /// As tall whatever it says, so the page above never moves while the book is read. A short line stands in the middle
-    /// of its place, beside the buttons; a longer one scrolls.
-    private func caption(lines: Int) -> some View {
-        Text(verbatim: " ")
-            .font(.callout)
-            .lineLimit(lines, reservesSpace: true)
-            .frame(maxWidth: .infinity)
-            .hidden()
-            .overlay {
-                GeometryReader { place in
-                    ScrollViewReader { scroll in
-                        ScrollView {
-                            words(height: place.size.height).font(.callout).id(Self.words)
-                        }
-                        .scrollBounceBehavior(.basedOnSize)
-                        .onChange(of: queue.line?.id) { scroll.scrollTo(Self.words, anchor: .top) }
-                    }
-                }
-            }
-            .padding(.leading, 14)
-            .padding(.vertical, 2)
-    }
-
-    private static let words = "words"
-
-    /// One text for the whole reading, so VoiceOver stays on it from line to line. A new one for each line would move
-    /// VoiceOver, which reads as the person moving it and pauses the voice.
-    private func words(height: CGFloat) -> some View {
-        let line = queue.line
-        return Text(line.map(tagged) ?? AttributedString("No words on this page."))
-            .accessibilityIdentifier("readToMe.line")
-            .frame(maxWidth: .infinity, minHeight: height, alignment: .leading)
-            .environment(\.layoutDirection, isRightToLeftText(line?.language ?? "en") ? .rightToLeft : .leftToRight)
-    }
-
-    /// The words, after the name of whoever says them. A narrator's line has no name.
-    private func tagged(_ line: NarrationLine) -> AttributedString {
-        var text = AttributedString(line.text)
-        text.languageIdentifier = line.language
-        guard let name = line.name else { return text }
-        var speaker = AttributedString(name.text)
-        speaker.languageIdentifier = name.language
-        speaker.font = Font.callout.weight(.semibold)
-        return speaker + AttributedString("  ") + text
-    }
-
-    private func isRightToLeftText(_ language: String) -> Bool {
-        Locale.Language(identifier: language).characterDirection == .rightToLeft
     }
 
     // MARK: Playing
