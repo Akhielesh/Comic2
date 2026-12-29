@@ -68,9 +68,10 @@ All notable user-facing changes. Format loosely follows
     The page you are on stays on screen until the next one is ready, Back returns to your place, and one broken part no
     longer takes down the page.
   - **What you did stands.** Panels you move, add or reword while the Director rewrites a page stay as you left them, and the
-    panel you picked stays picked when it moves. Undo on a format change brings back every page and picture, and Undo on an
-    idea takes back only that idea. The price on a button is what the drawing costs, to the cent. A board you changed
-    wins over one that tidied itself on another device, and planning a trip again keeps the tiles you added.
+    panel you picked stays picked when it moves. Undo on a format change brings back every page and picture, Undo on an
+    idea takes back only that idea, and Undo on a new layout brings back the crops and borders you set by hand. The price
+    on a button is what the drawing costs, to the cent. A board you changed wins over one that tidied itself on another
+    device, and planning a trip again keeps the tiles you added.
   - **Boards keep your own details on your device.** "Add 10 AAPL at 150 to my holdings" writes the row itself. A note or an
     amount you type is not sent to the AI, and when a request cannot be done without it, the board asks first. Two people
     who share a browser each see only their own timers, notes and history.
