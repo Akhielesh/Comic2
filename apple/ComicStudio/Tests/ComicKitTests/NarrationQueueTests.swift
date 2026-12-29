@@ -87,7 +87,8 @@ final class NarrationQueueTests: XCTestCase {
         XCTAssertEqual(first, [.prepare([0, 1, 2]), .speak(line: 0, token: 1)])
         XCTAssertEqual(read(&queue, from: first), [
             "speak 0", "speak 1", "wait \(breath)", "turn 1", "wait \(settle)", "speak 2", "speak 3",
-            "wait \(breath)", "turn 2", "wait \(rest)", "turn 3", "wait \(settle)", "speak 4", "finish"
+            "wait \(breath)", "turn 2", "wait \(rest)", "turn 3", "wait \(settle)", "speak 4",
+            "wait \(breath)", "finish"
         ])
         XCTAssertEqual(queue.status, .idle)
         XCTAssertNil(queue.line)
@@ -461,6 +462,70 @@ final class NarrationQueueTests: XCTestCase {
         XCTAssertFalse(queue.sleep.isOn)
         queue.setSleep(.endOfPage, now: noon)
         XCTAssertFalse(queue.sleep.isOn, "nothing is being read")
+    }
+
+    // MARK: What the view follows
+
+    private func framed(_ kind: NarrationLineKind = .speech, place: NarrationPlace?) -> Script.SourceLine {
+        Script.SourceLine(key: nil, text: "Wait.", language: "en", clip: nil, kind: kind, speaker: nil, place: place)
+    }
+
+    func testTheViewFollowsTheLinesPanelAndIsBackOnTheWholePageBeforeTheTurn() throws {
+        let first = try XCTUnwrap(NarrationPlace(x: 0, y: 0, width: 0.5, height: 0.5))
+        let second = try XCTUnwrap(NarrationPlace(x: 0.5, y: 0.5, width: 0.5, height: 0.5))
+        let script = Script(edition: "en", pages: [
+            .init(id: "a", lines: [framed(place: first), framed(place: second), framed(place: nil)]),
+            .init(id: "b", lines: []),
+            .init(id: "c", lines: [framed(place: first)])
+        ])
+        var queue = NarrationQueue()
+        XCTAssertEqual(queue.following(page: "a"), .nothing, "nothing is being read")
+
+        var commands = queue.start(script, page: 0)
+        XCTAssertEqual(queue.following(page: "a"), .panel(first))
+        XCTAssertEqual(queue.following(page: "b"), .nothing)
+        XCTAssertEqual(queue.following(page: "elsewhere"), .nothing)
+        commands = queue.lineFinished(token(commands), now: noon)
+        XCTAssertEqual(queue.following(page: "a"), .panel(second))
+        commands = queue.lineFinished(token(commands), now: noon)
+        XCTAssertEqual(queue.following(page: "a"), .wholePage, "the comic does not say where this line is")
+
+        commands = queue.previousLine()
+        XCTAssertEqual(queue.following(page: "a"), .panel(second))
+        commands = queue.nextLine()
+        commands = queue.lineFinished(token(commands), now: noon)
+        XCTAssertEqual(queue.following(page: "a"), .wholePage, "in the breath before the turn")
+        commands = queue.waitFinished(token(commands), now: noon)
+        XCTAssertEqual(queue.following(page: "a"), .nothing)
+        XCTAssertEqual(queue.following(page: "b"), .wholePage, "a page with no words")
+
+        commands = queue.waitFinished(token(commands), now: noon)
+        XCTAssertEqual(queue.following(page: "c"), .panel(first), "already while the turn settles")
+        commands = queue.waitFinished(token(commands), now: noon)
+        commands = queue.lineFinished(token(commands), now: noon)
+        XCTAssertEqual(queue.following(page: "c"), .wholePage, "and before the end")
+        _ = queue.waitFinished(token(commands), now: noon)
+        XCTAssertEqual(queue.following(page: "c"), .nothing)
+    }
+
+    func testTheViewStaysOnThePanelOnlyInAPauseThatEndsByItself() throws {
+        let place = try XCTUnwrap(NarrationPlace(x: 0, y: 0, width: 0.5, height: 0.5))
+        let script = Script(edition: "en", pages: [.init(id: "a", lines: [framed(place: place)])])
+        for hold in [NarrationQueue.Hold.interruption, .covered] {
+            var queue = NarrationQueue()
+            _ = queue.start(script, page: 0)
+            _ = queue.pause(hold)
+            XCTAssertEqual(queue.following(page: "a"), .panel(place), "\(hold)")
+        }
+        for hold in [NarrationQueue.Hold.person, .edition, .sleepTimer, .outputLost, .voiceOver] {
+            var queue = NarrationQueue()
+            _ = queue.start(script, page: 0)
+            _ = queue.pause(hold)
+            _ = queue.pause(.covered)
+            XCTAssertEqual(queue.following(page: "a"), .wholePage, "\(hold)")
+            _ = queue.play()
+            XCTAssertEqual(queue.following(page: "a"), .panel(place), "\(hold), then Play")
+        }
     }
 
     // MARK: Voices and sound that are missing
