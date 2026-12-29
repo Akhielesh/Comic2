@@ -27,7 +27,8 @@ struct AccountSheet: View {
                 if session.phase == .signedIn, let person = session.user {
                     profile(person)
                     Section {
-                        studioRow("Usage and settings", id: "account.settings")
+                        AccountUsageRow()
+                        studioRow("Studio settings", id: "account.settings")
                     }
                 } else {
                     signIn

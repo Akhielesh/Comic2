@@ -204,6 +204,7 @@ final class AccountSession {
         signedOutNotice = notice
         UserDefaults.standard.removeObject(forKey: Self.owesDeletionRead)
         MyComicsStore.shared.forget()
+        UsageStore.shared.forget()
     }
 
     /// Best effort: the session is already gone from this device.
