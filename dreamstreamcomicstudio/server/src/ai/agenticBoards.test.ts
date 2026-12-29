@@ -4,7 +4,7 @@
 // command-bar planner's validation. No network: tools are fakes.
 import { describe, expect, it, vi } from 'vitest';
 import { needsFreshData, liveToolsBlock, tripGuidanceBlock, localWallClock, buildContextBlock } from './chat.js';
-import { coerceLiveBoardTiles, liveBoardKey, makeLiveBoardTool } from './tools/liveBoard.js';
+import { LIVE_BOARD_INTENT, coerceLiveBoardTiles, liveBoardKey, makeLiveBoardTool } from './tools/liveBoard.js';
 import { tripLiveBoard } from './tools/travel.js';
 import { boardBlock, coercePlannerBoard, parseBoardPlan, plannerSystemPrompt, tileToolCheatsheet, toLegacyPlan } from './dashboardPlanner.js';
 import type { PlannerBoard } from '../../../shared/board/plan.js';
@@ -44,6 +44,22 @@ describe('liveToolsBlock: short, and domain lines only when their tools are pres
     const block = liveToolsBlock(['calendar_agenda', 'calendar_find_free_time', 'pin_live_board']);
     expect(block).toContain('calendar_find_free_time');
     expect(block).toContain('pin_live_board');
+  });
+  it('tells the model to change a board the person has, not to make a second one', () => {
+    expect(liveToolsBlock(['pin_live_board'])).toContain('("my board"), call it with mode "update"');
+  });
+});
+
+describe('when a chat message is about a live board', () => {
+  it('hears "my board" and changes to it, as well as wanting to follow something', () => {
+    for (const t of ['add bitcoin to my board', 'Remove the weather from my trip board', 'put this on the board', 'what is on my dashboards', 'track NVDA for me', 'keep an eye on the yen']) {
+      expect(LIVE_BOARD_INTENT.test(t), t).toBe(true);
+    }
+  });
+  it('leaves other boards alone', () => {
+    for (const t of ['prepare slides for my board meeting', 'an email to my board members', 'a storyboard for page 3', 'I have my board exam on Friday', 'cut a wooden board to size']) {
+      expect(LIVE_BOARD_INTENT.test(t), t).toBe(false);
+    }
   });
 });
 

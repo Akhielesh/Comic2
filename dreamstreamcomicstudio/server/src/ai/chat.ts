@@ -699,7 +699,7 @@ export const liveToolsBlock = (toolNames: string[]): string => {
   if (has('render_react')) lines.push('- render_react only for genuinely interactive custom tools (calculators, simulators, games).');
   if (has('compare_stocks')) lines.push('- Comparing assets\' trends → compare_stocks (one overlaid chart); get_stock only for one asset in depth. A failed quote (new IPO, thin listing) → pivot to get_news/web_search in the same turn.');
   if (hasPrefix('calendar_')) lines.push('- Calendar: read with calendar_agenda; for "when am I free / plan my week / fit in X" use calendar_find_free_time and propose concrete slots; writes go through calendar_create_event(s) as a confirmation card. Resolve relative dates with the user\'s local date above.');
-  if (has('pin_live_board')) lines.push('- When the user will want to keep watching something (a watchlist, a trip, a market, a commute, a topic), call pin_live_board once so it becomes a live dashboard that keeps refreshing itself.');
+  if (has('pin_live_board')) lines.push('- When the user will want to keep watching something (a watchlist, a trip, a market, a commute, a topic), call pin_live_board once so it becomes a live dashboard that keeps refreshing itself. When they ask to add, remove, swap, resize or move something on a board they already have ("my board"), call it with mode "update" and only those changes.');
   return `\n\n${lines.join('\n')}`;
 };
 

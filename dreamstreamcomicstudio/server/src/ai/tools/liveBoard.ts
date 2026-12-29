@@ -33,6 +33,10 @@ const PREFLIGHT_TIMEOUT_MS = 6_000;
 const str = (v: unknown, max: number): string | undefined =>
   typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : undefined;
 
+/** "track / watch / keep an eye on / every morning": the user wants to keep following it. "My board": they already do, and want it changed. */
+export const LIVE_BOARD_INTENT =
+  /\b(track(?:ing)?|watch ?list|keep (?:an )?eye on|keep (?:me )?(?:posted|updated)|monitor(?:ing)?|follow(?:ing)? (?:the|my)|dashboards?|live boards?|my (?:\p{L}+ )?boards?(?! (?:meeting|members?|exams?|games?|of|certif\p{L}*))|(?:on|to|from|off) (?:the|this) board|every (?:morning|day|week))(?!\p{L})/iu;
+
 /** A stable key for a board name, so "Trip · Lisbon" pinned twice updates one board. */
 export const liveBoardKey = (name: string): string =>
   name
