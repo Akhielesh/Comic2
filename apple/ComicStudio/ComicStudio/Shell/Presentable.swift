@@ -29,6 +29,8 @@ extension Presentable {
 /// Each presentation gets a new id, so presenting the same screen again starts it fresh.
 struct PresentedLayer: Identifiable {
     let id = UUID()
+    /// Which screen this is, so that one asked for again while it is up is not shown twice.
+    let screen: ObjectIdentifier
     let style: PresentationStyle
     let linkPolicy: PresentationLinkPolicy
     let closesOnCommand: Bool
@@ -37,6 +39,7 @@ struct PresentedLayer: Identifiable {
 
     @MainActor
     init<Item: Presentable>(_ item: Item) {
+        screen = ObjectIdentifier(Item.self)
         style = item.style
         linkPolicy = item.linkPolicy
         closesOnCommand = item.closesOnCommand

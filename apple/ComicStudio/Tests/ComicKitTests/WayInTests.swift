@@ -46,8 +46,8 @@ final class WayInTests: XCTestCase {
     }
 
     func testNewComicAsksForAnAccountFirst() {
-        XCTAssertEqual(destination(.newComic, isSignedIn: true), .studio)
-        XCTAssertEqual(destination(.newComic, open: open, unfinished: unfinished), .signInThenStudio)
+        XCTAssertEqual(destination(.newComic, isSignedIn: true), .newComic)
+        XCTAssertEqual(destination(.newComic, open: open, unfinished: unfinished), .signInThenNewComic)
     }
 
     func testTheLibraryAndSearchAreAlwaysThere() {

@@ -81,6 +81,11 @@ final class PresentationStack {
         layers.entries.contains { $0.linkPolicy == .routeAfter }
     }
 
+    /// Whether this screen is in the stack already.
+    func shows(_ screen: any Presentable.Type) -> Bool {
+        layers.entries.contains { views[$0.id]?.screen == ObjectIdentifier(screen) }
+    }
+
     /// Whether `closeAll` would close what is shown now.
     var letsAllClose: Bool {
         !layers.holdsLinks && layers.waiting == nil
@@ -130,6 +135,18 @@ final class PresentationStack {
         return outcome
     }
 
+    /// Presents `item` over what is shown, as `present` does, but waits for a sheet that has to finish first, such as the
+    /// one for signing in. What is under that sheet stays.
+    @discardableResult
+    func presentWhenFree(_ item: some Presentable) -> Bool {
+        dropLayersThatNeverAppeared()
+        let layer = PresentedLayer(item)
+        views[layer.id] = layer
+        let kept = layers.presentWhenFree(layer.entry) != .refused
+        syncViews()
+        return kept
+    }
+
     /// A modal a screen shows outside the stack (`key` names it, such as the Files picker) came up or closed: links
     /// wait while it is up and are routed once it has gone (R33). Use `holdsLinks(while:key:)` rather than calling
     /// this directly.
@@ -139,9 +156,11 @@ final class PresentationStack {
         afterChange()
     }
 
-    /// Nobody is signed in any more: a Studio that waits for the sheets to close would only ask to sign in again.
+    /// Nobody is signed in any more: a Studio, or a new comic, that waits for the sheets to close would only ask to sign
+    /// in again.
     func forgetHeldWorkspace() {
-        guard let held = layers.held, views[held.id]?.route == .workspace else { return }
+        guard let held = layers.held, let layer = views[held.id],
+              layer.route == .workspace || layer.screen == ObjectIdentifier(NewComicLayer.self) else { return }
         layers.forgetHeld()
         syncViews()
     }

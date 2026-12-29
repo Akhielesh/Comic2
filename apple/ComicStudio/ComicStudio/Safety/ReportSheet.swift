@@ -279,7 +279,7 @@ struct ReportSheet: View {
     }
 }
 
-private extension View {
+extension View {
     /// The sheet's one filled button, clear of the words that scroll under it.
     func bottomBar() -> some View {
         frame(maxWidth: 472)

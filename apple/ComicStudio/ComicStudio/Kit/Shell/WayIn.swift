@@ -27,9 +27,11 @@ public enum WayIn: String, Sendable, CaseIterable {
         case comic(LibraryComic, aloud: Bool)
         /// The comic in the open reader, by its slug.
         case readOpenComicAloud(String)
-        case library, search, studio
-        /// Making a comic needs an account; the Studio follows once somebody is signed in.
-        case signInThenStudio
+        case library, search
+        /// The sheet that asks what the comic is about.
+        case newComic
+        /// Making a comic needs an account; the sheet follows once somebody is signed in.
+        case signInThenNewComic
     }
 
     /// Where this leads. `openComic` is the comic in the reader now, and `unfinished` the newest one this device keeps a
@@ -45,7 +47,7 @@ public enum WayIn: String, Sendable, CaseIterable {
             if let openComic { return .readOpenComicAloud(openComic) }
             return unfinished.map { .comic($0, aloud: true) } ?? .library
         case .newComic:
-            return isSignedIn ? .studio : .signInThenStudio
+            return isSignedIn ? .newComic : .signInThenNewComic
         case .search:
             return .search
         case .library:

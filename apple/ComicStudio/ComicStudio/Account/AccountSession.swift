@@ -255,6 +255,7 @@ final class AccountSession {
         UserDefaults.standard.removeObject(forKey: Self.owesDeletionRead)
         MyComicsStore.shared.forget()
         UsageStore.shared.forget()
+        NewComicDrafts.shared.forget()
     }
 
     /// Best effort: the session is already gone from this device.
