@@ -105,3 +105,13 @@ extension XCUIApplication {
         buttons["myComics.next.\(id)"]
     }
 }
+
+extension XCUIAccessibilityAuditIssue {
+    /// The audit's Dynamic Type check sets every text size in turn. A list lets go of the rows that larger text moves off
+    /// the screen, and the check then calls their words "partially unsupported". Words that never grow are
+    /// "unsupported", which still fails; `ProfileAndSecurityTests` checks the pages at the largest size.
+    @MainActor
+    var isListRowMovedOffScreen: Bool {
+        auditType == .dynamicType && compactDescription.contains("partially")
+    }
+}

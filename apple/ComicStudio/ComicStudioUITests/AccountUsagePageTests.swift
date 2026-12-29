@@ -93,7 +93,7 @@ final class AccountUsagePageTests: XCTestCase {
     /// A list's rows exist only once they are near the screen.
     @MainActor
     private func scroll(to element: XCUIElement, in app: XCUIApplication) {
-        for _ in 0..<4 where !element.waitForExistence(timeout: 3) || !element.isHittable {
+        for _ in 0..<4 where !waitUntil(element, isHittable: true, timeout: 3) {
             app.swipeUp(velocity: .slow)
         }
     }

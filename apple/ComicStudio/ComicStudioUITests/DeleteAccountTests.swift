@@ -76,7 +76,7 @@ final class DeleteAccountTests: XCTestCase {
 
     @MainActor
     private func scroll(_ app: XCUIApplication, to element: XCUIElement) {
-        for _ in 0..<6 where !element.exists || !element.isHittable {
+        for _ in 0..<6 where !waitUntil(element, isHittable: true, timeout: 3) {
             app.swipeUp(velocity: .slow)
         }
         XCTAssertTrue(element.waitForExistence(timeout: Self.wait))

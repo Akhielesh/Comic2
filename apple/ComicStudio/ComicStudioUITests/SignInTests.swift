@@ -54,7 +54,7 @@ final class SignInTests: XCTestCase {
         attachDesignScreenshot(app, named: "account-signed-in")
         // At the end of a list whose rows exist only once they are near the screen.
         let signOut = app.buttons["account.signOut"]
-        for _ in 0..<4 where !signOut.exists || !signOut.isHittable {
+        for _ in 0..<4 where !waitUntil(signOut, isHittable: true, timeout: 3) {
             app.swipeUp(velocity: .slow)
         }
         XCTAssertTrue(signOut.waitForExistence(timeout: 15))
