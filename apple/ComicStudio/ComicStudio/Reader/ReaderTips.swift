@@ -25,6 +25,8 @@ final class ReaderTips {
 
     /// Whether there is anything left to point out in this visit.
     var isDue: Bool { !hadOne && Self.hints.next != nil && Self.isAllowed }
+    /// The one that shows, or would be next.
+    var current: ReaderHint? { shown ?? Self.hints.next }
 
     func offer() {
         guard isDue, let next = Self.hints.next else { return }
@@ -86,7 +88,7 @@ private struct ReaderGestureTip: Tip {
     var message: Text? {
         switch hint {
         case .middleTap: return Text("Tap again to bring them back.")
-        case .doubleTap: return Text("Double-tap again to see the whole page.")
+        case .doubleTap: return Text("Tap the side for the next panel. Double-tap again for the whole page.")
         }
     }
 

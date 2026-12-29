@@ -219,7 +219,19 @@ final class ReadingSyncStore {
     func turned(to page: Int, of lastPage: Int, in comic: String, at readAt: Date) {
         guard isOn else { return }
         letRest(comic)
-        guard sync.turned(to: page, of: lastPage, in: comic, at: readAt) else { return }
+        if sync.turned(to: page, of: lastPage, in: comic, at: readAt) { rest(in: comic) }
+    }
+
+    func pending(in comic: String) -> ReadingSync.Pending { sync.pending(in: comic) }
+
+    /// The pages turned to since were not where the person is.
+    func takeBack(in comic: String, to before: ReadingSync.Pending) {
+        guard isOn else { return }
+        letRest(comic)
+        if sync.takeBack(in: comic, to: before) { rest(in: comic) }
+    }
+
+    private func rest(in comic: String) {
         resting[comic] = Task {
             try? await Task.sleep(for: .seconds(ReadingSync.rest))
             guard !Task.isCancelled else { return }

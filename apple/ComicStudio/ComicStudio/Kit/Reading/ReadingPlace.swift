@@ -124,6 +124,23 @@ public struct ReadingPlaceStore {
         return now
     }
 
+    /// All that is kept of a comic, as it is before a turn that may be taken back.
+    public struct Kept: Equatable, Sendable {
+        fileprivate let record: ReadingRecord?
+        fileprivate let page: Int?
+    }
+
+    public func kept(of slug: String) -> Kept {
+        Kept(record: record(for: slug), page: defaults.object(forKey: Self.pageKey(slug)) as? Int)
+    }
+
+    /// The turn since then was none: the place, its time and a finished comic are again what they were.
+    public func putBack(_ kept: Kept, of slug: String) {
+        forget(slug)
+        if let record = kept.record { write(record, for: slug) }
+        if let page = kept.page { defaults.set(page, forKey: Self.pageKey(slug)) }
+    }
+
     /// Once, after the update from a version that kept no times: the Library's log knows when each of its places last
     /// changed. Without this the account's place would win over a page read here since.
     public func takeTimes(from log: ReadingLog) {

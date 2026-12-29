@@ -152,6 +152,43 @@ final class ReadingSyncTests: XCTestCase {
         XCTAssertTrue(sync.isBusy)
     }
 
+    func testATurnTakenBackSendsNothing() {
+        // A look at page 3 of a comic read as far as page 12, and one the account knows nothing of.
+        for var sync in [sync(place(comic, page: 12, revision: 7)), sync()] {
+            let places = sync.reading
+            let before = sync.pending(in: comic)
+            XCTAssertTrue(sync.turned(to: 4, of: 12, in: comic, at: now))
+            XCTAssertFalse(sync.takeBack(in: comic, to: before))
+            XCTAssertNil(sync.rested(in: comic))
+            XCTAssertNil(sync.closed(comic))
+            XCTAssertEqual(sync.reading, places)
+        }
+    }
+
+    func testAPageThatHadYetToGoGoesAfterATurnTakenBack() {
+        var sync = sync(place(comic, page: 3, revision: 7))
+        XCTAssertTrue(sync.turned(to: 4, of: 12, in: comic, at: now))
+        let before = sync.pending(in: comic)
+        XCTAssertTrue(sync.turned(to: 5, of: 12, in: comic, at: minutes(1)))
+        XCTAssertTrue(sync.takeBack(in: comic, to: before))
+        XCTAssertEqual(sync.rested(in: comic), PlaceSave(comic: comic, page: 4, lastPage: 12, readAt: now, epoch: "e1",
+                                                        revision: 7))
+    }
+
+    func testATurnTakenBackBringsNothingBackThatTheAccountHasLeftBehind() {
+        // A new consent, and a page read later on another device.
+        for answer in [state("e2"), state("e1", place(comic, page: 9, at: minutes(2), revision: 8))] {
+            var sync = sync(place(comic, page: 3, revision: 7))
+            XCTAssertTrue(sync.turned(to: 4, of: 12, in: comic, at: now))
+            let before = sync.pending(in: comic)
+            XCTAssertTrue(sync.turned(to: 5, of: 12, in: comic, at: minutes(1)))
+            sync.ask()
+            _ = sync.took(answer, now: minutes(3))
+            XCTAssertFalse(sync.takeBack(in: comic, to: before))
+            XCTAssertNil(sync.closed(comic))
+        }
+    }
+
     func testAComicReadToItsEndIsSavedOnItsLastPage() throws {
         var sync = sync(place(comic, page: 11, revision: 7))
         let save = try XCTUnwrap(read(12, in: &sync))

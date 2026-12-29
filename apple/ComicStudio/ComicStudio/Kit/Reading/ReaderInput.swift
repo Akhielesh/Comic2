@@ -24,6 +24,14 @@ public enum ReaderTapZone: Equatable, Sendable {
 
 public enum ReaderKey: CaseIterable, Sendable {
     case leftArrow, rightArrow, space, shiftSpace, pageUp, pageDown, home, end
+
+    /// While a panel is close these go to the next one. The others say in their names where they lead.
+    public var stepsPanels: Bool {
+        switch self {
+        case .leftArrow, .rightArrow, .space, .shiftSpace: return true
+        case .pageUp, .pageDown, .home, .end: return false
+        }
+    }
 }
 
 public enum ReaderMove: Equatable, Sendable {
@@ -47,13 +55,18 @@ public enum ReaderTurnSource: CaseIterable, Sendable {
     case swipe, edgeTap, fold, controls, keyboard, narration
     /// VoiceOver's Pages rotor, which goes to the page itself.
     case rotor
+    /// A panel has come closer on the other page of an open spread.
+    case panel
+
+    /// Whether the person has turned a page, which ends a look inside and starts a finished comic again.
+    public var turnsPage: Bool { self != .panel }
 
     /// Whether the reader says the new page's name to VoiceOver. Read to me says a page itself when its voice is quiet,
     /// and the rotor reads the page it lands on.
     public func saysPage(isAtEnd: Bool) -> Bool {
         switch self {
         case .narration: return isAtEnd
-        case .rotor: return false
+        case .rotor, .panel: return false
         case .swipe, .edgeTap, .fold, .controls, .keyboard: return true
         }
     }
@@ -83,7 +96,7 @@ public struct ReaderChromeState: Equatable, Sendable {
         switch source {
         case .swipe, .edgeTap, .fold: isShown = false
         case .keyboard: isShown = true
-        case .controls, .narration, .rotor: break
+        case .controls, .narration, .rotor, .panel: break
         }
     }
 

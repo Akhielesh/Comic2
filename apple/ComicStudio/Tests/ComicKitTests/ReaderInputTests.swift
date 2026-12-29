@@ -24,6 +24,10 @@ final class ReaderInputTests: XCTestCase {
         XCTAssertEqual(rightToLeft, [.next, .previous, .next, .previous, .previous, .next, .first, .last])
     }
 
+    func testArrowsAndSpaceGoFromPanelToPanelAndTheOtherKeysByPage() {
+        XCTAssertEqual(ReaderKey.allCases.filter(\.stepsPanels), [.leftArrow, .rightArrow, .space, .shiftSpace])
+    }
+
     func testTurningByHandHidesTheBarsAndATapBringsThemBack() {
         for source in [ReaderTurnSource.swipe, .edgeTap, .fold] {
             var chrome = ReaderChromeState()
@@ -75,6 +79,14 @@ final class ReaderInputTests: XCTestCase {
         XCTAssertFalse(ReaderTurnSource.narration.saysPage(isAtEnd: false))
         XCTAssertTrue(ReaderTurnSource.narration.saysPage(isAtEnd: true))
         XCTAssertFalse(ReaderTurnSource.rotor.saysPage(isAtEnd: true), "the rotor reads the page it lands on")
+    }
+
+    func testAPanelOnTheOtherPageOfASpreadTurnsNothing() {
+        XCTAssertEqual(ReaderTurnSource.allCases.filter { !$0.turnsPage }, [.panel])
+        XCTAssertFalse(ReaderTurnSource.panel.saysPage(isAtEnd: false))
+        var chrome = ReaderChromeState()
+        chrome.turned(by: .panel, isAtEnd: false)
+        XCTAssertTrue(chrome.isShown, "the bars stay as they are")
     }
 
     func testATapOnThePageControlIsNoScrub() {

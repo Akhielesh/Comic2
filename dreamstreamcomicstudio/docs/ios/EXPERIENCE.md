@@ -418,12 +418,12 @@ Only one link is held at a time: a newer one replaces it. A held link is in memo
 | ⌘F | Search |
 | ⌘N | New comic |
 | ⌘⇧O | Open a shared link (built) |
-| ← →, Space, ⇧Space, Page Up, Page Down, Home, End | Turn pages (reader) |
+| ← →, Space, ⇧Space, Page Up, Page Down, Home, End | Turn pages (reader). While a panel is close, ← →, Space and ⇧Space go from panel to panel (§ 5.2) |
 | Space, ← → while Read to me plays | Space pauses and resumes; ← → move by line. Stop (or ⌘R) gives the keys back to page turns |
 | ⌘R | Read to me, start or stop |
 | ⌘E | Edition menu |
 | ⌘T | Transcript |
-| Escape | Close the topmost sheet or menu; then the reader. In the workspace it reaches the web first (§ 2.4) |
+| Escape | Close the topmost sheet or menu; go back from a panel to its whole page; then the reader. In the workspace it reaches the web first (§ 2.4) |
 | ⌘W | Close the topmost thing shown: the reader, then the workspace (through the web first, § 2.4). Only when nothing is shown does it close the window |
 
 - **Mac** (Recommended): the Mac Catalyst target stays in the project, but the Mac is left off the first App Store
@@ -1538,7 +1538,7 @@ The bar asks for the small things too. Each is an option; the column says what i
 | # | Touch | What it is | Cost | Recommended |
 | --- | --- | --- | --- | --- |
 | a | Rating prompt | `requestReview` only after a person's second premiere; never during a run, a gate or a sheet; never for young creators; at most the system's own limit | An afternoon | Yes, 1.0 |
-| b | Tips (TipKit) | One tip each for the hidden gestures: tap the middle for controls, double-tap to zoom a panel, fold to turn. Shown once, never over a price, never while VoiceOver is on | One or two days | Yes, M2 |
+| b | Tips (TipKit) | One tip each for the hidden gestures: tap the middle for controls, double-tap a panel to see it closer (with a tap at the side for the next one), fold to turn. Shown once, the one about panels only where a panel comes closer, never over a price, never while VoiceOver is on | One or two days | Yes, M2 |
 | c | Notification sounds | The web's two chimes (Ready and Needs you) as notification sounds, under 30 seconds, mixed quietly | A day, and the owner's yes on the sounds | Yes, with push |
 | d | Smart App Banner | The `apple-itunes-app` meta tag on `/c/` pages, so a reader in Safari can open the same page in the app. An App Clip for shared links is a later option (larger work) | An hour of web work once the App Store id exists | Yes, at 1.0 |
 | e | "Shared with You" shelf | A Library shelf of comic links people sent in Messages (the SharedWithYou framework) | Two to three days and an entitlement | Later (M3) |
@@ -1573,9 +1573,11 @@ The bar asks for the small things too. Each is an option; the column says what i
 | Swipe | Follows the finger; commits past a third of the width or on a quick flick; springs back otherwise |
 | Tap the outer quarter | Turns forward or back (mirrored for right-to-left books) |
 | Tap the middle | Shows or hides the chrome |
-| Double-tap | Zooms to the panel under the finger; again returns to the page |
+| Double-tap a panel | It fills the screen, anywhere on the page. At the side the first tap has turned the page at once, and the second takes that back: the reading place, a look inside and a finished comic stay as they were. Away from a panel, on a panel as wide as the screen, and while Read to me is on, the page zooms at the finger |
+| Then tap the outer quarter | The next panel or the one before, in reading order, through both pages of a spread; after the last one the page turns and its first panel comes closer. Panels as wide as the screen, and pages without panels, show as the whole page, and the next tap goes on |
+| Double-tap again, or Escape | The whole page. A swipe, a pinch, a drag, the Pages grid, a chosen page and Read to me end it too, and so does the last panel of the book |
 | Pinch | Zooms; while zoomed, a swipe pans and never turns |
-| Keyboard | ← →, Space and ⇧Space, Page Up and Page Down, Home and End. While Read to me plays, Space pauses and resumes and ← → move by line (§ 2.10) |
+| Keyboard | ← →, Space and ⇧Space (by panel while one is close), Page Up and Page Down, Home and End. While Read to me plays, Space pauses and resumes and ← → move by line (§ 2.10) |
 | VoiceOver | Three-finger swipe turns (`accessibilityScrollAction`); the page change is announced, "Page 5 of 12" |
 | Fold to turn (iPhone Duo) | Opt-in, one turn per completed fold, forward only (built; Decided) |
 
@@ -1743,10 +1745,10 @@ VoiceOver still reads the transcript.
 | Rotors and actions | A **Pages** rotor; Headings; on the page: Next page, Previous page, Read to me or Stop reading, Show transcript, Zoom to panel (each panel in turn). Two fingers tapped twice play and pause Read to me while it is on; a two-finger scrub closes the comic |
 | AX5 | Chrome to AX5 with titles over two lines; the transcript opens under the page by default; Read to me controls 44 pt (Play 56 pt) |
 | Voice Control | Close: "Close", "Done". ⋯: "More". Edition: "Edition", "Language". Read to me: "Read to me", "Play". Previous and Next: "Previous", "Next", "Back", "Forward" |
-| Keyboard | Close → Edition → More → page → bottom bar. ← → Space ⇧Space Page Up/Down Home End turn (by line while Read to me plays); ⌘E, ⌘T, ⌘R; Escape and ⌘W close |
+| Keyboard | Close → Edition → More → page → bottom bar. ← → Space ⇧Space Page Up/Down Home End turn (by line while Read to me plays; ← → and Space by panel while one is close); ⌘E, ⌘T, ⌘R; Escape goes back from a panel to its page, else it closes, as ⌘W does |
 | Contrast | Chrome: system glass with ink labels (K1); the reader's own focus ring K8 on paper and the HUD pair K8 over the Night room; art opts out of Smart Invert |
-| Motion | The comic's turn style; Reduce Motion instant |
-| Haptic | None on a normal turn; soft at the Paper commit point; light on a completed fold; `.selection` on an edition |
+| Motion | The comic's turn style; the view eases to a panel in 0.55 s; Reduce Motion instant |
+| Haptic | None on a normal turn or a panel; soft at the Paper commit point; light on a completed fold; `.selection` on an edition |
 | Primary | None (the page is the content) |
 
 ---
