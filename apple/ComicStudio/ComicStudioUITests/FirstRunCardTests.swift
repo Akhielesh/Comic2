@@ -48,10 +48,10 @@ final class FirstRunCardTests: XCTestCase {
         let email = app.textFields["signIn.email"]
         XCTAssertTrue(email.waitToExist(timeout: 15), "Making a comic needs an account.")
         XCTAssertEqual(app.staticTexts["signIn.reason"].label, "Sign in to make comics. Reading stays free.")
-        email.tap()
+        email.tapToType()
         email.typeText("mira@example.com")
         let password = app.secureTextFields["signIn.password"]
-        password.tap()
+        password.tapToType()
         password.typeText("mira's password\n")
         XCTAssertTrue(app.buttons["workspace.close"].waitToExist(timeout: 30), "Signed in, the Studio opens.")
     }
