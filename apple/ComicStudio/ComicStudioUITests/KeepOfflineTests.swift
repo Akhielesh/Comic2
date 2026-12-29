@@ -5,6 +5,9 @@ import XCTest
 /// LibraryOriginalsScenario.json and the comic the Seventh Parrot fixture. Then the same question in the reader.
 final class KeepOfflineTests: XCTestCase {
     private let slug = "DSOriginalBird001"
+    /// The first alert after a launch, which iOS has taken over 15 seconds to bring up on a slow CI simulator
+    /// (StudioPanelTests). A wait ends as soon as it shows.
+    private static let firstAlertWait: TimeInterval = 90
 
     @MainActor
     func testKeepAComicOfflineAndRemoveItInDownloads() throws {
@@ -23,7 +26,9 @@ final class KeepOfflineTests: XCTestCase {
         bringIntoReach(keep, in: app)
         keep.tap()
         let question = app.alerts.first
-        XCTAssertTrue(question.waitForExistence(timeout: 15), "The size comes before the download.")
+        XCTAssertTrue(question.waitForExistence(timeout: Self.firstAlertWait), "Keep offline asks first.")
+        let size = question.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "69 KB to download.")).first
+        XCTAssertTrue(size.exists, "The size comes before the download.")
         attachDesignScreenshot(app, named: "keep-offline-question")
         question.buttons["Keep offline"].tap()
         XCTAssertTrue(app.buttons["comic.offline.remove"].waitForExistence(timeout: 15), "The comic is kept.")
@@ -33,7 +38,7 @@ final class KeepOfflineTests: XCTestCase {
         app.navigationBars.buttons.first.tap()
         let account = app.buttons.matching(identifier: "shell.account").first
         XCTAssertTrue(account.waitForExistence(timeout: 15))
-        for _ in 0..<4 where !app.frame.contains(account.frame) { app.swipeDown(velocity: .slow) }
+        for _ in 0..<4 where account.frame.minY < app.frame.minY + 60 { app.swipeDown(velocity: .slow) }
         XCTAssertTrue(waitUntil(account, isHittable: true))
         account.tap()
         let downloads = element("account.downloads", in: app)
@@ -43,8 +48,11 @@ final class KeepOfflineTests: XCTestCase {
         XCTAssertTrue(kept.waitForExistence(timeout: 15))
         attachDesignScreenshot(app, named: "downloads")
         kept.tap()
+        // Close is there from the start; the page buttons come only with the comic's pages.
+        XCTAssertTrue(app.buttons["reader.nextPage"].waitForExistence(timeout: 15),
+                      "A kept comic opens from Downloads.")
         let closeReader = app.buttons["sharedLink.close"]
-        XCTAssertTrue(closeReader.waitForExistence(timeout: 15), "A kept comic opens from Downloads.")
+        XCTAssertTrue(closeReader.waitForExistence(timeout: 15))
         closeReader.tap()
         waitForDismissal(of: closeReader)
 
@@ -88,7 +96,8 @@ final class KeepOfflineTests: XCTestCase {
         XCTAssertTrue(keep.waitForExistence(timeout: 15))
         keep.tap()
         let question = app.alerts.first
-        XCTAssertTrue(question.waitForExistence(timeout: 15), "The question has to show, not only be asked for.")
+        XCTAssertTrue(question.waitForExistence(timeout: Self.firstAlertWait),
+                      "The question has to show, not only be asked for.")
         question.buttons["Cancel"].tap()
         waitForDismissal(of: question)
         XCTAssertTrue(waitUntil(more, isHittable: true), "The reader is still there.")

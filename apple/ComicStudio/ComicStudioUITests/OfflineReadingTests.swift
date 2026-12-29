@@ -41,6 +41,7 @@ final class OfflineReadingTests: XCTestCase {
 
         app = open(["COMIC_UI_TEST_OFFLINE_COPIES": "keep", "COMIC_UI_TEST_NETWORK": "none"])
         XCTAssertTrue(app.buttons["Try again"].waitForExistence(timeout: 15), "Its copy was removed with it.")
+        XCTAssertTrue(app.staticTexts["You’re offline"].exists, "The reader says why it does not open.")
         XCTAssertFalse(artwork(in: app).exists)
     }
 
