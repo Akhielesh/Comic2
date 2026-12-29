@@ -74,13 +74,12 @@ final class CoverImageLoader {
     }
 
     /// A cover that is on this device already, for what the system shows of a comic. It never asks the network, and
-    /// looking for one here does not count as showing it.
+    /// looking for one here does not count as showing it. The comics kept offline are not looked through: the system can
+    /// ask while the app is closed, and opening them there would start their checks and downloads.
     nonisolated static func kept(asset: String?, url: URL?, pixels: Int) async -> UIImage? {
         if let asset, let bundled = UIImage(named: asset) { return bundled }
         guard let url, let name = CoverCacheLedger.fileName(for: url) else { return nil }
-        var data = await shared.files.kept(name)
-        if data == nil { data = await OfflineReading.keptPicture(at: url) }
-        return data.flatMap { decode($0, pixels: pixels) }
+        return await shared.files.kept(name).flatMap { decode($0, pixels: pixels) }
     }
 
     /// Pull to refresh asks again for covers that were not there.
