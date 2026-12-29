@@ -66,6 +66,12 @@ public struct NewComicDraft: Sendable, Equatable {
         starter != nil || !idea.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
+    /// Whether the keyboard comes up with the sheet. Not over a story that is chosen already, and not on a small iPhone,
+    /// where nothing of the stories would be left in sight.
+    public func opensWriting(sheetHeight: Double, isPhone: Bool) -> Bool {
+        starter == nil && (!isPhone || sheetHeight >= 700)
+    }
+
     /// New comic in the studio with these words in it. They wait there: nothing is sent, drawn or spent by opening it.
     public var path: StudioPath { .newComic(starter: starter?.id, idea: idea) }
 }
