@@ -449,8 +449,8 @@ export const PageCard: React.FC<{
           </div>
         ) : (
           // A pointer shortcut into the editor; keyboard and screen-reader users have the Open button below (no nested
-          // interactive content, no name that hides the page's own text).
-          <div onClick={open} className="relative isolate block w-full cursor-pointer overflow-hidden rounded-xl border border-[var(--ds-hairline)]" data-testid="page-art">
+          // interactive content, no name that hides the page's own text). No frame of its own: the card is the frame.
+          <div onClick={open} className="relative isolate block w-full cursor-pointer overflow-hidden rounded-xl" data-testid="page-art">
             {blocked ? (
               <div className="relative w-full" style={{ aspectRatio: String(pageAspectOf(doc, page)) }}>
                 <div className="absolute inset-0">
@@ -658,6 +658,7 @@ export const CoverCard: React.FC<{
         alt={`Cover of ${title}`}
         render={render}
         tone="paper"
+        className="border-0"
         onArt={<CoverTitleLayer doc={doc} aspect={aspect} />}
         safety={{
           rating,
