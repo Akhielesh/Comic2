@@ -44,7 +44,8 @@ final class DeleteAccountTests: XCTestCase {
         let cancel = app.buttons["deleteAccount.cancel"]
         cancel.tap()
         waitForDismissal(of: cancel)
-        XCTAssertTrue(waitUntil(row, isHittable: true))
+        // The audit tried every text size, which moved the list under the sheet.
+        scroll(app, to: row)
         row.tap()
         XCTAssertTrue(delete.waitToExist(timeout: Self.wait))
         XCTAssertFalse(delete.isEnabled, "A typed word is never kept.")
