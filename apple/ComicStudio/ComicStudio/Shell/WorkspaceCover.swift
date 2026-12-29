@@ -121,7 +121,7 @@ struct WorkspaceCover: View {
     private var comic: MyComic? { place?.myComic }
 
     private var wait: StudioWait {
-        if let comic { return .comic(title: comic.title, standing: comic.standing) }
+        if let comic { return StudioWait(comic) }
         let isNewComic = place?.comicID == nil && (web.opening ?? destination.studioPath)?.startsComic == true
         return isNewComic ? .newComic : .studio
     }

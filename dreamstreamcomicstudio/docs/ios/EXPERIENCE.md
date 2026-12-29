@@ -247,8 +247,9 @@ Tab rules:
 **Opens** from a My comics card's next step, the New comic sheet, a notification, a deep link, Handoff, or "Start a comic
 like this". It is presented full screen (`fullScreenCover`). A native placeholder shows the comic's cover, its title, how
 far it is and "Opening…" (a page with empty panels when there is no comic yet) until the studio's own header is there, or
-1.5 s after the page has loaded where it has none; then the studio fades in. After 8 s the line is "Still opening. Your
-comic is as you left it."
+1.5 s after the page has loaded where it has none; then the studio fades in. While the comic is worked on, how far it is
+stays a word, "Drawing": the count in the list is older than the one on the card. After 8 s the line is "Still opening.
+Your comic is as you left it."
 
 **Closes** three ways:
 

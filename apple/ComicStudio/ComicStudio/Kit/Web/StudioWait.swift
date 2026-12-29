@@ -7,6 +7,12 @@ public enum StudioWait: Sendable, Equatable {
     case newComic
     case studio
 
+    /// While the comic is worked on, the line over the tabs and its card count on past the list `comic` comes from. The
+    /// list's older count is left out then: "Drawing".
+    public init(_ comic: MyComic) {
+        self = .comic(title: comic.title, standing: comic.isWorking ? comic.word : comic.standing)
+    }
+
     /// A page that comes quickly needs no sign that something is happening.
     public static let showsProgressAfter: TimeInterval = 2
     public static let isLongAfter: TimeInterval = 8

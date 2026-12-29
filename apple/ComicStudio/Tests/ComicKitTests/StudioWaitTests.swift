@@ -12,6 +12,18 @@ final class StudioWaitTests: XCTestCase {
         XCTAssertEqual(wait.longWait, "Still opening. Your comic is as you left it.")
     }
 
+    func testAComicBeingWorkedOnWaitsWithoutTheListsCount() throws {
+        let stage = try JSONDecoder().decode(ComicStage.self, from: Data("""
+        {"v":1,"stage":"draw","done":["story","style","plan"],"pages":8,"planned":8,"drawn":2,"current":2,"outOfDate":0,
+         "drawing":6,"redrawing":0,"withheld":0,"failed":0,"looks":0,"paused":false,"next":"watch_drawing"}
+        """.utf8))
+        var comic = MyComic(id: "a", name: "Night Market", updatedAt: Date(), stage: stage, isWorking: true)
+        XCTAssertEqual(StudioWait(comic), .comic(title: "Night Market", standing: "Drawing"),
+                       "The card has counted on since the list was read.")
+        comic.isWorking = false
+        XCTAssertEqual(StudioWait(comic), .comic(title: "Night Market", standing: "Drawing, 2 of 8 pages drawn"))
+    }
+
     func testWithoutAComicItSaysWhatWasAskedFor() {
         XCTAssertEqual(StudioWait.newComic.title, "New comic")
         XCTAssertEqual(StudioWait.newComic.announcement, "Opening a new comic")
