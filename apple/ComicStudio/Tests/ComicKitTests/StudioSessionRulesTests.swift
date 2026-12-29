@@ -60,6 +60,32 @@ final class StudioSessionRulesTests: XCTestCase {
         XCTAssertEqual(StudioPath.newComic(idea: "   ").string, "/?view=dashboard")
     }
 
+    func testTheLongestIdeaIsCountedAsTheWebCountsIt() {
+        // The web drops a longer one whole, and a person's words with it.
+        XCTAssertNotEqual(StudioPath.newComic(idea: String(repeating: "🦊", count: 2_000)), .comics)
+        XCTAssertEqual(StudioPath.newComic(idea: String(repeating: "🦊", count: 2_001)), .comics)
+        let longest = StudioPath.newComic(starter: "paper-boat", idea: String(repeating: "字", count: 4_000))
+        XCTAssertEqual(StudioPath(longest.string), longest, "An idea that takes the most room still opens.")
+    }
+
+    func testWhatWasAskedForKeepsItsWords() throws {
+        for path in [StudioPath.home, .comics, .newComic(look: "DSOriginalWest001"),
+                     .newComic(starter: "paper-boat", idea: "A fox & a lighthouse + 100% fog")] {
+            XCTAssertEqual(StudioPath(asked: path.url), path)
+        }
+        XCTAssertNil(StudioPath(asked: try XCTUnwrap(URL(string: "https://example.com/?view=dashboard"))))
+        XCTAssertNil(StudioPath(asked: try XCTUnwrap(URL(string: "https://comics.dreamstreamstudio.ai/c/harbor-lantern"))))
+    }
+
+    func testOnlyAPathWithSomethingInItStartsAComic() {
+        XCTAssertTrue(StudioPath.newComic(look: "DSOriginalWest001").startsComic)
+        XCTAssertTrue(StudioPath.newComic(starter: "paper-boat").startsComic)
+        XCTAssertTrue(StudioPath.newComic(idea: "a fox").startsComic)
+        XCTAssertFalse(StudioPath.newComic().startsComic, "The web shows somebody's own comics there.")
+        XCTAssertFalse(StudioPath.home.startsComic)
+        XCTAssertFalse(StudioPath("/?view=studio&id=" + comic)?.startsComic ?? true)
+    }
+
     func testComingBackNeverRepeatsWhatActsOnce() throws {
         func place(_ address: String) throws -> String? {
             StudioPath(resuming: try XCTUnwrap(URL(string: address)))?.string

@@ -75,10 +75,14 @@ public struct MyComic: Codable, Sendable, Equatable, Identifiable {
         return days < 730 ? "edited last year" : "edited \(days / 365) years ago"
     }
 
+    /// The two in one line: "Drawing, 9 of 12 pages drawn".
+    public var standing: String {
+        [word, progress?.replacingOccurrences(of: " · ", with: ", ")].compactMap { $0 }.joined(separator: ", ")
+    }
+
     /// What VoiceOver reads for the card: "Spice Market. Drawing, 9 of 12 pages drawn. Needs you."
     public var spokenLabel: String {
-        let standing = [word, progress?.replacingOccurrences(of: " · ", with: ", ")].compactMap { $0 }
-        return [title, standing.joined(separator: ", "), needsYou ? "Needs you" : nil]
+        [title, standing, needsYou ? "Needs you" : nil]
             .compactMap { $0 }.map { $0 + "." }.joined(separator: " ")
     }
 
