@@ -68,7 +68,7 @@ struct PublicationNetwork: Sendable {
 }
 
 enum ReadingNotice: Sendable {
-    /// They turn a page, choose an edition or try a page again.
+    /// They turn a page, come closer to one, choose an edition or try a page again.
     case asksForPage
     /// The files of the pages on screen, in every size, before they are asked for.
     case shows([URL])

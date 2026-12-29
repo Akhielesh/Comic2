@@ -128,6 +128,7 @@ final class ReaderPageImages {
     @ObservationIgnored private var mayFetch: Set<ReaderPicture> = []
     @ObservationIgnored private var visibleFile = PageFile.full
     @ObservationIgnored private var neighbourFile = PageFile.full
+    @ObservationIgnored private var fetchesFramesAhead = true
     /// Downloaded files of recent pages, so turning back never needs the network again. The system empties it under
     /// memory pressure.
     @ObservationIgnored private let files: NSCache<NSURL, NSData> = {
@@ -186,12 +187,13 @@ final class ReaderPageImages {
     /// Holds `pictures` ready, nearest need first, and lets every other one go. `visible` are the ones on screen, which
     /// `place` tells about. A page not in `mayFetch` is prepared only when its file is already here.
     func keep(_ pictures: [ReaderPicture], visible: Set<ReaderPicture>, mayFetch: Set<ReaderPicture>,
-              visibleFile: PageFile, neighbourFile: PageFile, longestSide: CGFloat, place: LetterPlace,
-              from source: PublicationContentSource) {
+              visibleFile: PageFile, neighbourFile: PageFile, fetchesFramesAhead: Bool, longestSide: CGFloat,
+              place: LetterPlace, from source: PublicationContentSource) {
         self.source = source
         self.place = place
         self.visibleFile = visibleFile
         self.neighbourFile = neighbourFile
+        self.fetchesFramesAhead = fetchesFramesAhead
         pixels = min(2_600, max(1_600, Int(longestSide.rounded(.up))))
         window = pictures
         // A page that failed while it was only being prepared gets a fresh start when the reader reaches it.
@@ -287,7 +289,7 @@ final class ReaderPageImages {
         if let own = await here(url, from: source) { return own }
         if url == picture.art { return try await copy(.small, of: picture, from: source).data }
         // The page's other pictures have no smaller file, and in Low Data Mode a thumbnail is not worth theirs.
-        guard neighbourFile != .small else { throw Rests() }
+        guard fetchesFramesAhead else { throw Rests() }
         return try await file(at: url, load: source.loadArtwork)
     }
 
@@ -341,7 +343,8 @@ final class ReaderPageImages {
 
     /// The file to show a page from now.
     private func wanted(_ picture: ReaderPicture) -> PageFile {
-        picture.nearest(to: visible.contains(picture) ? visibleFile : neighbourFile)
+        if visible.contains(picture) { return picture.nearest(to: visibleFile) }
+        return picture.nearest(to: picture.isArtAlone || fetchesFramesAhead ? neighbourFile : .small)
     }
 
     /// `again` asks once more for the letters of a page that shows its art without them.
@@ -554,17 +557,16 @@ final class ReaderPageImages {
         // A task that was replaced or cancelled has nothing to say about the page.
         guard tasks[picture]?.id == id else { return }
         tasks[picture] = nil
-        guard !PageLoadProblem.isCancellation(error) else { return }
+        guard let problem = PageLoadProblem(error, isOnScreen: visible.contains(picture)) else { return }
         let page = page(picture)
         if case .cannot? = error as? SheetPicture.Problem {
             // There is no art to show either, only the way to its original layout.
             page.lacksLetters = page.picture == nil
             return
         }
-        let problem = PageLoadProblem(error)
         if page.picture != nil {
-            // A picture that was only to be drawn anew stays as it is.
-            page.place = place
+            // A picture that was only to be drawn anew stays as it is. New links draw it after all.
+            if !(error is OwnComicFiles.NoLink) { page.place = place }
             if page.file < wanted(picture) { tryLater(picture) }
         } else if looks[picture] != nil {
             page.trouble = problem

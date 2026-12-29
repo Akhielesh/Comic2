@@ -135,8 +135,8 @@ public struct OwnComicLinks: Sendable {
 
 /// Leave to ask the server for new links once. The reader asks again for a picture by itself, after a moment and when a
 /// connection is back, and none of that may wake the server: only what the person does gives a permit, such as turning a
-/// page or tapping Try again. It counts for the pages on screen, not for those that are only made ready. A reading aloud
-/// that they started is leave of its own, for as long as it lasts.
+/// page, coming closer to it or tapping Try again. It counts for the pages on screen, not for those that are only made
+/// ready. A reading aloud that they started is leave of its own, for as long as it lasts.
 public final class OwnReadingPermit: @unchecked Sendable {
     public static let life = Duration.seconds(30)
 

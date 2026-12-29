@@ -33,6 +33,9 @@ public struct PagePrefetchWindow: Equatable, Sendable {
     /// connection no full file can come, and a page read in Low Data Mode may still have its medium one.
     public let visibleFile: PageFile
     public let neighbourFile: PageFile
+    /// Whether the pictures in a page's frames may come before the page is on screen. They have no smaller file, and one
+    /// page can have many, so Low Data Mode waits for the page.
+    public let fetchesFramesAhead: Bool
 
     public init(leaves: ReaderLeaves, current: Int, connection: ReadingConnection, movingForward: Bool = true,
                 isCloser: Bool = false, keepsOnlyNext: Bool = false) {
@@ -46,6 +49,7 @@ public struct PagePrefetchWindow: Equatable, Sendable {
         decoded = order
         let onlyNext = connection == .lowData || (keepsOnlyNext && connection == .cellular)
         mayFetch = onlyNext ? Set(visible + (movingForward ? next : previous)) : Set(order)
+        fetchesFramesAhead = connection != .lowData
         switch connection {
         case .unmetered: (visibleFile, neighbourFile) = (.full, .full)
         case .cellular: (visibleFile, neighbourFile) = (.full, keepsOnlyNext ? .medium : .full)
@@ -73,6 +77,13 @@ public enum PageLoadProblem: Equatable, Sendable {
         default:
             self = .failed
         }
+    }
+
+    /// What a page says once its file did not come; nil where nothing is wrong. A page of the person's own comic that was
+    /// only being made ready goes without new links, and it asks for them when they turn to it.
+    public init?(_ error: Error, isOnScreen: Bool) {
+        guard !Self.isCancellation(error), isOnScreen || !(error is OwnComicFiles.NoLink) else { return nil }
+        self.init(error)
     }
 
     public static func isCancellation(_ error: Error) -> Bool {

@@ -74,6 +74,17 @@ final class ReaderLeavesTests: XCTestCase {
         }
     }
 
+    func testLowDataModeLeavesTheFramesOfThePagesAroundToTheTurn() {
+        let book = ReaderLeaves(pageCount: 6, usesSpreads: false)
+        for isOwn in [false, true] {
+            for connection in [ReadingConnection.unmetered, .cellular, .lowData, .offline] {
+                let window = PagePrefetchWindow(leaves: book, current: 2, connection: connection, isCloser: true,
+                                                keepsOnlyNext: isOwn)
+                XCTAssertEqual(window.fetchesFramesAhead, connection != .lowData, "\(connection)")
+            }
+        }
+    }
+
     func testLowDataModeGetsSmallerFilesUntilSomebodyComesCloserAndNoConnectionTheMediumOne() {
         let book = ReaderLeaves(pageCount: 6, usesSpreads: false)
         for connection in [ReadingConnection.unmetered, .cellular] {
@@ -134,6 +145,17 @@ final class ReaderLeavesTests: XCTestCase {
         XCTAssertTrue(PageLoadProblem.isCancellation(CancellationError()))
         XCTAssertTrue(PageLoadProblem.isCancellation(URLError(.cancelled)))
         XCTAssertFalse(PageLoadProblem.isCancellation(URLError(.timedOut)))
+    }
+
+    func testAPageThatWasOnlyBeingMadeReadySaysNothingAboutOldLinks() {
+        XCTAssertNil(PageLoadProblem(OwnComicFiles.NoLink(), isOnScreen: false), "the turn to it asks for new ones")
+        XCTAssertEqual(PageLoadProblem(OwnComicFiles.NoLink(), isOnScreen: true), .failed)
+        for isOnScreen in [false, true] {
+            XCTAssertNil(PageLoadProblem(CancellationError(), isOnScreen: isOnScreen))
+            XCTAssertNil(PageLoadProblem(URLError(.cancelled), isOnScreen: isOnScreen))
+            XCTAssertEqual(PageLoadProblem(URLError(.notConnectedToInternet), isOnScreen: isOnScreen), .offline)
+            XCTAssertEqual(PageLoadProblem(URLError(.badServerResponse), isOnScreen: isOnScreen), .failed)
+        }
     }
 
     func testThePagesRotorGoesThroughEveryPageAlsoTwoToALeaf() {

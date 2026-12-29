@@ -300,7 +300,9 @@ struct ReaderPages: View {
             onMiddleTap: { tappedMiddle() },
             doubleTap: { doubleTap(at: $0) },
             onDoubleTap: { double in
-                if case .panel(let stop) = double { show(PanelTour(stop: stop)) } else { showWholePage() }
+                guard case .panel(let stop) = double else { return showWholePage() }
+                content.noticed(.asksForPage)
+                show(PanelTour(stop: stop))
             },
             onSideTap: { forward in
                 guard tour != nil else { return false }
@@ -309,6 +311,8 @@ struct ReaderPages: View {
             },
             wayBack: { wayBack(to: $0) },
             onZoomChange: { zoomed in
+                // Before the page is asked for in its full file.
+                if zoomed { content.noticed(.asksForPage) }
                 isZoomed = zoomed
                 // The person has taken the page into their own hands, and it stays where they put it.
                 if zoomed { endTour() }
@@ -408,6 +412,7 @@ struct ReaderPages: View {
         let next = panelAskedFor.flatMap { $0.page == page.id ? $0.index + 1 : nil } ?? 0
         let panels = images.panels(of: page)
         let place = panels.indices.contains(next) ? ReaderPanelPlace(page: page.id, index: next, place: panels[next]) : nil
+        if place != nil { content.noticed(.asksForPage) }
         tour = nil
         panelAskedFor = place
         UIAccessibility.post(notification: .announcement,
@@ -503,6 +508,7 @@ struct ReaderPages: View {
         let leaf = tourPages(at: leaves.index(of: position))
         switch tour.step(forward: forward, on: leaf, hasMore: hasMore) {
         case .show(let stop):
+            content.noticed(.asksForPage)
             show(PanelTour(stop: stop, forward: forward, on: leaf))
             // Going on by hand puts the bars away, as a turn does.
             if source == .edgeTap, showsChrome, !barsStay { toggleChrome() }
@@ -592,6 +598,7 @@ struct ReaderPages: View {
         let mayFetch: Set<ReaderPicture>
         let visibleFile: PageFile
         let neighbourFile: PageFile
+        let fetchesFramesAhead: Bool
         let longestSide: CGFloat
         let place: LetterPlace
     }
@@ -611,6 +618,7 @@ struct ReaderPages: View {
         return Preparation(decoded: pictures(window.decoded), visible: Set(pictures(visible)),
                            mayFetch: Set(pictures(window.mayFetch)),
                            visibleFile: window.visibleFile, neighbourFile: window.neighbourFile,
+                           fetchesFramesAhead: window.fetchesFramesAhead,
                            longestSide: max(size.width, size.height) * displayScale, place: place)
     }
 
@@ -633,6 +641,7 @@ struct ReaderPages: View {
         content.noticed(.shows(wanted.visible.flatMap(\.files)))
         images.keep(wanted.decoded, visible: wanted.visible, mayFetch: wanted.mayFetch,
                     visibleFile: wanted.visibleFile, neighbourFile: wanted.neighbourFile,
+                    fetchesFramesAhead: wanted.fetchesFramesAhead,
                     longestSide: wanted.longestSide, place: wanted.place, from: content)
     }
 }
