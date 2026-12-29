@@ -68,6 +68,10 @@ export const useStickToBottom = (chatId: string, news: string): StickToBottom =>
 
   const hold = useCallback((on: boolean) => {
     pinned.current = on;
+    // Browsers move a scroller by themselves to keep its text still when something above changes height (scroll
+    // anchoring). Right for someone reading further up; while following, the activity line closing as an answer ends
+    // would move the thread up, just as a person does, and following would let go.
+    if (scrollerRef.current) scrollerRef.current.style.setProperty('overflow-anchor', on ? 'none' : 'auto');
     setAtBottom(on);
     if (on) setMissed(false);
   }, []);
@@ -122,6 +126,17 @@ export const useStickToBottom = (chatId: string, news: string): StickToBottom =>
     });
     resize?.observe(el);
     if (contentRef.current) resize?.observe(contentRef.current);
+    // Content that gets shorter also moves the scroller up, and more may be added before its scroll event comes: by
+    // then it looks like the person scrolling up. So a move that a change left exactly at the end is noted as the
+    // change's own. Only read here: scrolling now would fight a
+    // finger already moving the thread.
+    const changes = typeof MutationObserver === 'undefined' ? null : new MutationObserver(() => {
+      if (!pinned.current) return;
+      const top = el.scrollTop;
+      if (top < lastTop.current && el.scrollHeight - top - el.clientHeight <= 1) lastTop.current = top;
+    });
+    // The whole column: a shorter message box moves the thread the same way.
+    changes?.observe(el.parentElement?.parentElement ?? el, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['style'] });
     // iOS draws the keyboard over the page without changing the pane's size: the visual viewport says so.
     const viewport = window.visualViewport;
     const onViewport = () => {
@@ -131,6 +146,7 @@ export const useStickToBottom = (chatId: string, news: string): StickToBottom =>
     return () => {
       el.removeEventListener('scroll', onScroll);
       resize?.disconnect();
+      changes?.disconnect();
       viewport?.removeEventListener('resize', onViewport);
       if (frame !== null) window.cancelAnimationFrame(frame);
       flush();

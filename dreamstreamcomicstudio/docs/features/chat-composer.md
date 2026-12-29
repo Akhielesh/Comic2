@@ -124,7 +124,8 @@ Not yet 44 px, and owned by the package that edits that file this release: the f
   takes hold again, and sending, retrying or editing always does. Content growing never changes it, so a large card or
   picture cannot make the thread stop following. While someone reads further up, a pill says "Answering" or "New reply"
   and goes to the latest.
-
+  While following, the browser's own scroll anchoring is off (`overflow-anchor`): it moves the thread when a line above
+  the view closes, which looks just like the person scrolling up.
 - On mount and on a chat switch the position is restored in a **layout effect declared before the scroll listener**, so
   it is back before anything listens or paints. A saved number restores it; `'bottom'` or nothing saved (a first open)
   lands on the latest message. "Jump to latest" shows when the restored spot is not the bottom.

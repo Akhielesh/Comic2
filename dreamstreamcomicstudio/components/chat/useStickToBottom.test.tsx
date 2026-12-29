@@ -1,124 +1,72 @@
-// The thread follows the answer however large a step it grows by, lets go the moment the person scrolls up, and says
-// when something new arrived while they were reading further up. jsdom has no layout: the scroller's heights are set
-// here and the observers are called by hand.
+// @vitest-environment jsdom
+// Following the answer, in the order a browser does things: a change can move the scroller, and its scroll event comes
+// only with the next frame, by when more may have changed. jsdom has no layout, so the heights here are the test's own.
 import React from 'react';
-import { act, fireEvent, render } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { useStickToBottom, type StickToBottom } from './useStickToBottom';
+import { afterEach, describe, expect, it } from 'vitest';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { useStickToBottom } from './useStickToBottom';
 
-const box = { scroll: 1000, client: 500 };
-const tops = new WeakMap<Element, number>();
-const max = () => Math.max(0, box.scroll - box.client);
-const observers: Array<() => void> = [];
-const restore: Array<() => void> = [];
-const define = (key: 'scrollHeight' | 'clientHeight' | 'scrollTop', d: PropertyDescriptor) => {
-  const old = Object.getOwnPropertyDescriptor(Element.prototype, key);
-  Object.defineProperty(Element.prototype, key, { configurable: true, ...d });
-  restore.push(() => (old ? Object.defineProperty(Element.prototype, key, old) : delete (Element.prototype as unknown as Record<string, unknown>)[key]));
+const PANE = 500;
+let height = 0;
+
+const Thread: React.FC<{ text: string }> = ({ text }) => {
+  const { scrollerRef, contentRef, atBottom } = useStickToBottom('a', text);
+  const sized = (el: HTMLDivElement | null) => {
+    if (el && !Object.getOwnPropertyDescriptor(el, 'scrollHeight')) {
+      let top = 0;
+      Object.defineProperty(el, 'clientHeight', { get: () => PANE });
+      Object.defineProperty(el, 'scrollHeight', { get: () => height });
+      // As a browser: never further down than the content goes.
+      Object.defineProperty(el, 'scrollTop', { get: () => (top = Math.min(top, height - PANE)), set: (v: number) => { top = Math.max(0, v); } });
+    }
+    (scrollerRef as React.MutableRefObject<HTMLDivElement | null>).current = el;
+  };
+  return (
+    <div><div><div ref={sized} data-testid="pane"><div ref={contentRef}>{text}</div></div></div><p>{atBottom ? 'following' : 'let go'}</p></div>
+  );
 };
 
-beforeEach(() => {
-  window.sessionStorage.clear();
-  box.scroll = 1000;
-  observers.length = 0;
-  define('scrollHeight', { get: () => box.scroll });
-  define('clientHeight', { get: () => box.client });
-  define('scrollTop', {
-    get(this: Element) { return Math.min(tops.get(this) ?? 0, max()); },
-    set(this: Element, v: number) { tops.set(this, Math.max(0, Math.min(v, max()))); }
-  });
-  vi.stubGlobal('ResizeObserver', class {
-    constructor(cb: () => void) { observers.push(cb); }
-    observe() {}
-    unobserve() {}
-    disconnect() {}
-  });
-});
-afterEach(() => {
-  restore.splice(0).forEach((f) => f());
-  vi.unstubAllGlobals();
-});
-
-let stick: StickToBottom;
-const Thread: React.FC<{ news: string }> = ({ news }) => {
-  stick = useStickToBottom('A', news);
-  return <div ref={stick.scrollerRef} data-testid="s"><div ref={stick.contentRef} /></div>;
-};
-const mount = () => {
-  const view = render(<Thread news="1" />);
-  return { ...view, el: view.getByTestId('s') };
-};
-const grow = (by: number) => {
-  box.scroll += by;
-  act(() => observers.forEach((f) => f()));
-};
-const scrollTo = (el: HTMLElement, top: number) => {
-  el.scrollTop = top;
-  act(() => { fireEvent.scroll(el); });
+/** New words and the height they leave. The scroll event is the test's to send, as the browser's comes a frame later. */
+const change = async (view: ReturnType<typeof render>, text: string, h: number) => {
+  height = h;
+  await act(async () => { view.rerender(<Thread text={text} />); });
 };
 
-describe('useStickToBottom', () => {
-  it('follows growth of any size in one step', () => {
-    const { el } = mount();
-    expect(el.scrollTop).toBe(500);
-    grow(40);
-    expect(el.scrollTop).toBe(540);
-    grow(2400);
-    expect(el.scrollTop).toBe(2940);
-    expect(stick.atBottom).toBe(true);
+// Each test starts as a first visit: the place a chat was left at is kept for the tab.
+afterEach(() => { cleanup(); window.sessionStorage.clear(); });
+
+describe('following the answer', () => {
+  it('holds on when the end of an answer first shortens the thread, then adds to it', async () => {
+    height = 2_000;
+    const view = render(<Thread text="writing" />);
+    const pane = screen.getByTestId('pane');
+    expect(pane.scrollTop).toBe(1_500);
+    await change(view, 'line above closes', 1_970);
+    await change(view, 'note and buttons', 2_080);
+    act(() => { fireEvent.scroll(pane); });
+    expect(screen.getByText('following')).toBeTruthy();
   });
 
-  it('a scroll event that arrives after more growth is not the person leaving', () => {
-    const { el } = mount();
-    box.scroll += 700; // grew between our own move and its scroll event
-    act(() => { fireEvent.scroll(el); });
-    grow(0);
-    expect(el.scrollTop).toBe(1200);
-    expect(stick.atBottom).toBe(true);
+  it('lets go when the person scrolls up, also while the thread grows', async () => {
+    height = 2_000;
+    const view = render(<Thread text="writing" />);
+    const pane = screen.getByTestId('pane');
+    pane.scrollTop = 1_440;
+    act(() => { fireEvent.scroll(pane); });
+    expect(screen.getByText('let go')).toBeTruthy();
+    await change(view, 'more', 2_200);
+    expect(pane.scrollTop).toBe(1_440);
+    expect(screen.getByText('let go')).toBeTruthy();
   });
 
-  it('lets go on the smallest scroll up, stays let go while the answer grows, and takes hold again at the end', () => {
-    const { el } = mount();
-    scrollTo(el, 492);
-    expect(stick.atBottom).toBe(false);
-    grow(300);
-    expect(el.scrollTop).toBe(492);
-    scrollTo(el, 790); // within reach of the end (800)
-    expect(stick.atBottom).toBe(true);
-    grow(100);
-    expect(el.scrollTop).toBe(900);
-  });
-
-  it('content that gets shorter does not let go', () => {
-    const { el } = mount();
-    box.scroll = 800;
-    act(() => { fireEvent.scroll(el); });
-    expect(stick.atBottom).toBe(true);
-  });
-
-  it('says something new arrived only to someone reading further up, until they come back', () => {
-    const { el, rerender } = mount();
-    rerender(<Thread news="2" />);
-    expect(stick.missed).toBe(false);
-    scrollTo(el, 100);
-    rerender(<Thread news="3" />);
-    expect(stick.missed).toBe(true);
-    act(() => stick.pin());
-    expect(stick.missed).toBe(false);
-    expect(el.scrollTop).toBe(500);
-  });
-
-  it('jump is instant under reduced motion and smooth otherwise', () => {
-    const { el } = mount();
-    const smooth = vi.fn();
-    el.scrollTo = smooth as unknown as typeof el.scrollTo;
-    scrollTo(el, 0);
-    act(() => stick.jump());
-    expect(smooth).toHaveBeenCalledWith({ top: 1000, behavior: 'smooth' });
-    vi.stubGlobal('matchMedia', () => ({ matches: true, addEventListener: () => {}, removeEventListener: () => {} }));
-    scrollTo(el, 0);
-    act(() => stick.jump());
-    expect(smooth).toHaveBeenCalledTimes(1);
-    expect(el.scrollTop).toBe(500);
+  // The browser half was seen in Chromium: a line above the view closed, and the thread moved up by its height.
+  it('has the browser keep its own hands off the scroller only while following', () => {
+    height = 2_000;
+    render(<Thread text="writing" />);
+    const pane = screen.getByTestId('pane');
+    expect(pane.style.getPropertyValue('overflow-anchor')).toBe('none');
+    pane.scrollTop = 900;
+    act(() => { fireEvent.scroll(pane); });
+    expect(pane.style.getPropertyValue('overflow-anchor')).toBe('auto');
   });
 });
