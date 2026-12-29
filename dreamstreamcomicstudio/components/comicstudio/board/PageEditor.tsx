@@ -130,7 +130,7 @@ import {
   pagesForIds,
   renderModelNickname
 } from './boardModel';
-import { panelBoxesFor, panelForRegion, regionFromPoints, toPagePoint, type Point } from './pageLayout';
+import { panelAtPoint, panelBoxesFor, panelForRegion, regionFromPoints, toPagePoint, type Point } from './pageLayout';
 import { panelEditBounds, panelShownBox } from '../../../shared/comic/panelEdit';
 import { styleQcExtraUsd } from '../../../shared/comic/plan';
 import { GhostButton, IconButton, InlineField, PrimaryButton, RenderOverlay, SectionTitle, Segmented, StatusChip, cx, edgeFadeMask, useClickGuard, useEdgeClip, useElementSize, useFocusTrap } from './ui';
@@ -1714,7 +1714,7 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
     if (area !== 'layout' || layoutOn || !canLayout || (e.target as HTMLElement).closest('button, input, textarea, [role="button"], [data-line-id]')) return;
     const at = e.currentTarget.getBoundingClientRect();
     if (!at.width || !at.height) return;
-    const n = panelForRegion({ x: (e.clientX - at.left) / at.width, y: (e.clientY - at.top) / at.height, w: 0.001, h: 0.001 }, boxes);
+    const n = panelAtPoint({ x: (e.clientX - at.left) / at.width, y: (e.clientY - at.top) / at.height }, boxes);
     if (n) pickPanel(n === panelN ? undefined : n);
   };
   const selectedPanelBounds = panelN && !region ? panelEditBounds(sourcePage, panelN) : undefined;
@@ -2476,7 +2476,8 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
                     className="pointer-events-none absolute border-2 border-dashed border-[var(--ds-accent)] ring-1 ring-white"
                     style={{ left: `${selectedPanelShown.x * 100}%`, top: `${selectedPanelShown.y * 100}%`, width: `${selectedPanelShown.w * 100}%`, height: `${selectedPanelShown.h * 100}%` }}
                   >
-                    <span className="absolute left-1 top-1 rounded bg-[var(--ds-surface-strong)] px-1.5 py-0.5 text-[11px] font-semibold text-[var(--ds-ink)]">Panel {panelN}</span>
+                    {/* A planned page's sketch already carries the panel's number in this corner. */}
+                    {artOk && <span className="absolute left-1 top-1 rounded bg-[var(--ds-surface-strong)] px-1.5 py-0.5 text-[11px] font-semibold text-[var(--ds-ink)]">Panel {panelN}</span>}
                   </div>
                 )}
                 {pro.pro && tool === 'shapes' && pro.parts.compose && (
@@ -2800,9 +2801,12 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
   // of a page drawn as one picture into its panels, the page's design, and the rows in words.
   const layoutSection = (
     <section aria-labelledby="pe-layout" className="space-y-2" data-testid="pe-layout">
-      <SectionTitle id="pe-layout" icon={<LayoutPanelLeft className="h-3.5 w-3.5" />}>
-        Layout
-      </SectionTitle>
+      {/* On a phone the bar right under this already says Layout; the row goes to the choices. */}
+      <div className={phone ? 'sr-only' : undefined}>
+        <SectionTitle id="pe-layout" icon={<LayoutPanelLeft className="h-3.5 w-3.5" />}>
+          Layout
+        </SectionTitle>
+      </div>
       {/* What the layouts under this can't say themselves: the handles on the page, the free cut, a page that waits. */}
       {(layoutOn || editable || !canLayout) && (
         <p className="text-[12px] leading-snug text-[var(--ds-muted)]">
@@ -3172,7 +3176,11 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
       onArea={(next) => {
         onArea(next);
         // The mode's tools come up with it, unless a balloon's own panel holds the foot of the screen.
-        if (layout.tools === 'sheet' && next !== area && next !== 'layout') onTools({ open: true });
+        // Layout opens at half, so its choices are seen beside the page; a second tap on the mode lifts a peek the same way.
+        // (Where the page carries its own handles, `layoutDocks` keeps the sheet away until it is asked for.)
+        if (layout.tools === 'sheet' && (next !== area || tools.detent === 'peek')) {
+          onTools({ open: true, ...(next === 'layout' || next === area ? { detent: 'half' as const } : {}) });
+        }
         setLayoutTools(false);
       }}
       pins={area === 'pictures' ? { on: mode === 'markup' && markKind === 'pin', disabled: !artOk || busy, onToggle: () => changeMode(mode === 'markup' && markKind === 'pin' ? 'move' : 'markup', 'pin') } : null}

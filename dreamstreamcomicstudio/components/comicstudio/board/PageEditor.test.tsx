@@ -798,6 +798,17 @@ describe('PageEditor — phones, tablets and foldables (mobile.md §5.6)', () =>
     expect(screen.getByRole('region', { name: 'Page tools sheet' })).toBeInTheDocument();
   });
 
+  it('phone: Layout comes up at half, so its choices show beside the page, and a second tap lifts it from a peek', () => {
+    openAt(PHONE);
+    const sheet = () => screen.getByRole('region', { name: 'Page tools sheet' });
+    expect(sheet()).toHaveAttribute('data-detent', 'peek');
+    goTo('Layout');
+    expect(sheet()).toHaveAttribute('data-detent', 'half');
+    goTo('Pictures');
+    goTo('Layout');
+    expect(sheet()).toHaveAttribute('data-detent', 'half');
+  });
+
   it('phone: Lettering opens the tray; + Speech then a tap on the page adds a line (free, undoable)', () => {
     const { studio } = openAt(PHONE);
     fireEvent.click(screen.getByRole('button', { name: 'Lettering' }));
@@ -1012,7 +1023,7 @@ describe('page layouts in the editor (docs/features/page-compositions.md)', () =
     expect(chips.getAllByRole('radio').some((r) => r.getAttribute('aria-checked') === 'true')).toBe(false);
     const page = document.querySelector<HTMLElement>('[data-moment-stage]')!;
     page.getBoundingClientRect = () => ({ x: 0, y: 0, left: 0, top: 0, right: 400, bottom: 600, width: 400, height: 600, toJSON: () => ({}) }) as DOMRect;
-    fireEvent.click(page, { clientX: 200, clientY: 570 });
+    fireEvent.click(page, { clientX: 300, clientY: 540 });
     const last = doc.pages[0].panels.length;
     await waitFor(() => expect(chips.getByRole('radio', { name: `Panel ${last}` })).toBeChecked());
     expect(screen.getByRole('group', { name: 'Size' })).toBeInTheDocument();

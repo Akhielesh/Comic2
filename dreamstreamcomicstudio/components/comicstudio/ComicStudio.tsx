@@ -1494,6 +1494,7 @@ export const ComicStudioShell: React.FC<
               tab={studio.tab}
               facts={facts}
               compact={compact}
+              stripShows={!phone}
               onSelect={closing(openArea)}
               onConversation={closing(skipToComposer)}
               onGo={closing(goToStage)}
@@ -1551,6 +1552,8 @@ export const ComicStudioShell: React.FC<
   };
   const trail: StudioTrailSource = { partStore, build: buildTrail };
 
+  // A book with every page drawn has nothing to count, and on the board itself its own strip says it.
+  const boardCount = pagesLeft && (view !== 'board' || readerOpen);
   const navItems: StudioNavItem[] = [
     {
       id: 'chat',
@@ -1566,15 +1569,14 @@ export const ComicStudioShell: React.FC<
       label: 'Board',
       icon: <LayoutGrid className="h-5 w-5" aria-hidden />,
       // Shown as words ("6 of 12"), so the spoken name starts with exactly what the tab shows.
-      // A book with every page drawn has nothing to count.
-      badge: pagesLeft ? `${progress.ready} of ${progress.total}` : undefined,
+      badge: boardCount ? `${progress.ready} of ${progress.total}` : undefined,
       // The count rises as pages land (fn-feel: CountUp from the number shown; plain under Save-Data).
-      badgeNode: pagesLeft ? (
+      badgeNode: boardCount ? (
         <>
           {saveDataOn() ? progress.ready : <DsCountUp value={progress.ready} mode="change" />} of {progress.total}
         </>
       ) : undefined,
-      badgeLabel: pagesLeft ? `${progress.ready} of ${plural(progress.total, 'page')} ready` : undefined,
+      badgeLabel: boardCount ? `${progress.ready} of ${plural(progress.total, 'page')} ready` : undefined,
       dot: pagesRendering > 0 ? 'pulse' : undefined,
       current: view === 'board' && !readerOpen,
       onSelect: () => setView('board')

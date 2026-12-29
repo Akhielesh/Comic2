@@ -206,24 +206,15 @@ describe('the studio stage strip', () => {
     expect(studio.send).not.toHaveBeenCalled();
   });
 
-  it('the side panel’s own section says the same as the strip, and its next step only opens the place', () => {
+  it('where it stands is said once: the strip has it on a desktop, so the side panel does not repeat it', () => {
     writePanelOpen(null, true);
-    const studio = makeFakeStudio({ doc: awaitingApproval() });
-    mountAt(DESK, studio);
+    mountAt(DESK, makeFakeStudio({ doc: awaitingApproval() }));
     const nav = screen.getByRole('navigation', { name: 'Project navigation' });
     const section = within(nav).getByRole('group', { name: 'This comic' });
-    const card = within(pane('chat')).getByRole('region', { name: 'Spend approval' });
-    const scrolled = vi.fn();
-    card.scrollIntoView = scrolled;
-    const next = within(section).getByRole('button', { name: 'Style · Not chosen yet · Next: review the estimate' });
-    expect(next).toHaveAccessibleDescription('Shows the approval in the conversation');
-    fireEvent.click(next);
-    expect(scrolled).toHaveBeenCalledTimes(1);
-    expect(card).toHaveFocus();
-    // Focus lands on the card, never on its Approve: one more Enter cannot spend.
-    expect(document.activeElement?.tagName).toBe('SECTION');
-    expect(studio.act).not.toHaveBeenCalled();
-    expect(studio.send).not.toHaveBeenCalled();
+    expect(within(section).queryByRole('button', { name: /Next: / })).toBeNull();
+    expect(within(section).queryByRole('button', { name: 'Stage map' })).toBeNull();
+    expect(within(section).getByRole('button', { name: 'Ask the Director' })).toBeInTheDocument();
+    expect(strip()).toHaveTextContent('Style');
     // Where you are: My comics, then this comic, which looks current; the header's breadcrumb (SH-C2) is the document's
     // one current page, so a screen reader hears it once.
     const here = within(nav).getByRole('list', { name: 'Where you are' });
@@ -231,6 +222,23 @@ describe('the studio stage strip', () => {
     expect(within(here).getByText('Night ferry').closest('li')).not.toHaveAttribute('aria-current');
     expect(document.querySelectorAll('[aria-current="page"]')).toHaveLength(1);
     expect(within(screen.getByRole('navigation', { name: 'Breadcrumb' })).getByRole('button', { name: 'Story' })).toHaveAttribute('aria-current', 'page');
+  });
+
+  it('on a phone the drawer says where it stands (no strip over the chat), and its next step only opens the place', () => {
+    const studio = makeFakeStudio({ doc: awaitingApproval() });
+    mountAt(PHONE, studio);
+    fireEvent.click(screen.getByRole('button', { name: 'Open project navigation' }));
+    const card = within(pane('chat')).getByRole('region', { name: 'Spend approval', hidden: true });
+    const scrolled = vi.fn();
+    card.scrollIntoView = scrolled;
+    const next = screen.getByRole('button', { name: 'Style · Not chosen yet · Next: review the estimate' });
+    expect(next).toHaveAccessibleDescription('Shows the approval in the conversation');
+    fireEvent.click(next);
+    expect(scrolled).toHaveBeenCalledTimes(1);
+    // Focus never lands on its Approve: one more Enter cannot spend.
+    expect(document.activeElement?.tagName).not.toBe('BUTTON');
+    expect(studio.act).not.toHaveBeenCalled();
+    expect(studio.send).not.toHaveBeenCalled();
   });
 
   it('in Your comics the open comic follows its live doc: under Needs you while the estimate waits, In progress once it draws', () => {

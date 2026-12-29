@@ -28,6 +28,8 @@ export interface ComicSectionProps {
   /** The comic's stage facts (stageFacts(doc), with the owner's publication view). */
   facts: StageFacts;
   compact?: boolean;
+  /** The strip under the header is on this screen and says the stage and the next step already, so this does not. */
+  stripShows?: boolean;
   onSelect: (tab: StudioTab) => void;
   onConversation: () => void;
   /** Open where the next step is worked (the studio's stage navigation). */
@@ -40,13 +42,14 @@ export interface ComicSectionProps {
   onOpenPart?: (target: Exclude<PartTarget, { kind: 'area' }>) => void;
 }
 
-export function ComicSection({ doc, caps, tab, facts, compact = false, onSelect, onConversation, onGo, focusedPageId, partStore, onOpenPart }: ComicSectionProps) {
+export function ComicSection({ doc, caps, tab, facts, compact = false, stripShows = false, onSelect, onConversation, onGo, focusedPageId, partStore, onOpenPart }: ComicSectionProps) {
   const tabs = boardTabsFor(doc, caps, tab);
   const refs = useRef<Array<HTMLButtonElement | null>>([]);
   const view = useMemo(() => stageView(facts), [facts]);
-  // A finished book has no stages to tick off, and at rest no next step: "Published" is under its name in the header.
-  const finished = bookFinished(facts);
-  const atRest = bookAtRest(facts);
+  // Said once: not where the strip says it, nor for a finished book (no stages to tick off, and at rest no next step;
+  // "Published" is under its name in the header).
+  const noMap = stripShows || bookFinished(facts);
+  const noNext = stripShows || bookAtRest(facts);
   const labelId = useId();
   const hintId = useId();
   const mapId = useId();
@@ -133,7 +136,7 @@ export function ComicSection({ doc, caps, tab, facts, compact = false, onSelect,
           This comic
         </p>
         {/* The five marks open the stage map: each stage, what is left in it, and a way there. */}
-        {!finished && <button
+        {!noMap && <button
           type="button"
           onClick={() => setMapOpen((open) => !open)}
           aria-expanded={mapOpen}
@@ -147,7 +150,7 @@ export function ComicSection({ doc, caps, tab, facts, compact = false, onSelect,
           <ChevronDown className={cn('h-3 w-3 shrink-0', MUTED, TRANSITION, mapOpen && 'rotate-180')} aria-hidden />
         </button>}
       </div>
-      {!atRest && <>
+      {!noNext && <>
       {/* Where it stands, then the next step, as one button: it only opens a place (a tab, the conversation, the
           composer or the Share sheet), never a paid step. Its two lines are its label, so they wrap rather than cut a
           word in the panel's 14rem ("Next: tell the Director your idea"). */}
@@ -178,7 +181,7 @@ export function ComicSection({ doc, caps, tab, facts, compact = false, onSelect,
         {PLACE_HINT[view.next.place]}
       </span>
       </>}
-      {mapOpen && !finished && (
+      {mapOpen && !noMap && (
         <div id={mapId} className="border-y border-[var(--ds-hairline)] px-3 py-2" data-panel-stage-map-open>
           <StageMap facts={facts} onGo={onGo} />
         </div>
