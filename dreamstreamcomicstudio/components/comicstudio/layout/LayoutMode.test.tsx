@@ -176,6 +176,26 @@ describe('the lines between pictures are sliders', () => {
     expect(spies.onLeave).toHaveBeenCalledTimes(1);
   });
 
+  it('two lines that meet on a small page can each be grabbed: one pill slides along its line', () => {
+    const paper = { width: 600, height: 900 };
+    vi.spyOn(Element.prototype, 'clientWidth', 'get').mockImplementation(() => paper.width);
+    vi.spyOn(Element.prototype, 'clientHeight', 'get').mockImplementation(() => paper.height);
+    const share = (v: string) => parseFloat(v.replace('calc(', '')) / 100;
+    const spot = (el: HTMLElement) => ({ x: share(el.style.left) * paper.width, y: share(el.style.top) * paper.height });
+    const doc = () => withPages(baseDoc(), [drawnPage('pg_a', 1, 'big-top-two', [panel('p1', 1), panel('p2', 2), panel('p3', 3)])]);
+    const pills = () => ({
+      row: spot(gutters().find((el) => el.getAttribute('aria-orientation') === 'vertical')!),
+      column: spot(gutters().find((el) => el.getAttribute('aria-orientation') !== 'vertical')!)
+    });
+    mount(doc());
+    expect(pills().row.x).toBeCloseTo(300, 0);
+    cleanup();
+    Object.assign(paper, { width: 170, height: 255 });
+    mount(doc());
+    const { row, column } = pills();
+    expect(Math.max(Math.abs(row.x - column.x), Math.abs(row.y - column.y))).toBeGreaterThanOrEqual(44);
+  });
+
   it('Tab reaches the lines first, then the panels (DOM order, no tabindex games)', () => {
     mount(grid());
     const stops = Array.from(screen.getByTestId('layout-handles').querySelectorAll<HTMLElement>('[role="slider"], [data-testid="layout-frame-button"]'));

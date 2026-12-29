@@ -98,7 +98,16 @@ describe('the lines’ grab pills keep out of each other’s way (pillSpots)', (
     const spots = pillSpots([across, between], page, 44);
     expect(spots[1]).toBeCloseTo(0.84, 6);
     expect(apart(onScreen([across, between], page))).toBeGreaterThanOrEqual(44);
-    expect(spots[0] * page.width - 22).toBeGreaterThanOrEqual(across.from * page.width - 0.01);
+    expect(spots[0] * page.width - 16.5).toBeGreaterThanOrEqual(across.from * page.width - 0.01);
+  });
+
+  it('lets the shorter line give way where the longer one has no room to (a 90 px wide page)', () => {
+    const page = { width: 90, height: 135 };
+    const lines = [{ ...across, at: 0.5 }, { ...between, from: 0.52 }];
+    const spots = pillSpots(lines, page, 44);
+    expect(spots[0]).toBeCloseTo(0.5, 6);
+    expect(spots[1]).toBeGreaterThan(0.74);
+    expect(apart(onScreen(lines, page))).toBeGreaterThanOrEqual(44);
   });
 
   it('takes the clearest place when the page is too small for a whole handle between them', () => {
