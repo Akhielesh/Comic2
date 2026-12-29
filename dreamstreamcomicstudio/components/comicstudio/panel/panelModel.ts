@@ -251,7 +251,7 @@ export function panelComics({ projects, projectsLoaded, projectsFailed = false, 
       const latest = fresh[0];
       return { ...base, group: 'finished', status: finishedLabel(latest), task: taskDestination(latest.kind), at: latest.at };
     }
-    const status = setFacts ? `Series · ${issuesWord(setFacts.count)}` : stage ? stage.summary : !studio ? unstagedLabel(project) : loaded || live ? STAGE_UNKNOWN : null;
+    const status = setFacts ? `Series · ${issuesWord(setFacts.count)}` : stage ? stageWords(stage) : !studio ? unstagedLabel(project) : loaded || live ? STAGE_UNKNOWN : null;
     return { ...base, group: 'recent', status, at: updatedAt };
   });
 
@@ -273,6 +273,9 @@ export function panelComics({ projects, projectsLoaded, projectsFailed = false, 
   return { groups, hiddenRecent, empty, status };
 }
 
+/** A finished comic is "Published"; the pages it has drawn are no longer news. */
+const stageWords = (stage: StageView): string => (stage.complete ? stage.word : stage.summary);
+
 /** A row's accessible name: the title, its status, and its stage when the status is not already the stage. */
 export const comicRowName = (comic: Pick<PanelComic, 'title' | 'status' | 'stage'>): string =>
-  [comic.title, comic.status, comic.stage && comic.status !== comic.stage.summary ? comic.stage.summary : null].filter(Boolean).join(' · ');
+  [comic.title, comic.status, comic.stage && comic.status !== stageWords(comic.stage) ? stageWords(comic.stage) : null].filter(Boolean).join(' · ');

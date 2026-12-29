@@ -386,4 +386,34 @@ describe('BoardPane feature tabs and dock (wave 2)', () => {
       unmount();
     }
   });
+
+  it('with every page drawn the pages start at the top: the card size stands in the Book bar, and no tile says Drawn', () => {
+    const doc = makeSampleDoc((d) => {
+      d.planStatus = 'approved';
+      const art = d.pages[0].render;
+      d.pages = d.pages.map((p) => ({ ...p, render: { ...art, status: 'ready', asset: { ...art.asset!, path: `u/proj/pages/${p.id}.png` } } }));
+      d.cover = { ...d.cover, render: { ...art, status: 'ready' } };
+    });
+    render(
+      <FormFactorProvider value={formFactorFor({ w: 1440, h: 900 })}>
+        <BoardPane studio={makeStudio(doc, { tab: 'pages' })} navigation="external" />
+      </FormFactorProvider>
+    );
+    const bar = document.querySelector<HTMLElement>('[data-book-tools]')!;
+    expect(within(bar).getByRole('radio', { name: 'Compact' })).toBeInTheDocument();
+    expect(document.querySelector('[data-pages-header="inline"]')).toBeEmptyDOMElement();
+    for (const el of screen.getAllByText('Drawn')) expect(el.className).toContain('sr-only');
+  });
+
+  it('while there are pages to draw the row above them keeps its tools, the card size with them', () => {
+    render(
+      <FormFactorProvider value={formFactorFor({ w: 1440, h: 900 })}>
+        <BoardPane studio={makeStudio(makeSampleDoc((d) => (d.planStatus = 'approved')), { tab: 'pages' })} navigation="external" />
+      </FormFactorProvider>
+    );
+    const row = document.querySelector<HTMLElement>('[data-pages-header="inline"]')!;
+    expect(within(row).getByRole('radio', { name: 'Compact' })).toBeInTheDocument();
+    expect(within(row).getByRole('button', { name: /^Draw 3 more/ })).toBeInTheDocument();
+    expect(document.querySelector('[data-book-tools]')).toBeEmptyDOMElement();
+  });
 });

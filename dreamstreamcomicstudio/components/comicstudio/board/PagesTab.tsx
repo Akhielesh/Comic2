@@ -312,13 +312,13 @@ export const PageCard: React.FC<{
     document.getElementById(menuButtonId)?.focus({ preventScroll: true });
     setPicking(false);
   };
-  // "Layout" (composed books, where composed pages are on): the Layout sheet for this page. A drawn page previews and
+  // "Layout" (any page with panels, handmade books aside): the Layout sheet for this page. A drawn page previews and
   // redraws to a new layout; a drawn page made editable re-crops into another layout with its panel count, free (LAY-2);
   // a page whose frames were placed by hand on no drawing keeps them (no button).
   const [layoutOpen, setLayoutOpen] = useState(false);
   const layoutAnchor = useRef<HTMLSpanElement>(null);
   const composedOn = composedLayoutsOn(studio.caps);
-  const canLayout = isComposed(doc) && composedOn && page.panels.length > 0 && (artModeOf(page) !== 'panels' || drawn) && !waiting && !busy && !blocked;
+  const canLayout = !doc.handmade && composedOn && page.panels.length > 0 && (artModeOf(page) !== 'panels' || drawn) && !waiting && !busy && !blocked;
   // Drawn to the layout: the page's word after a drawing into cells (loose: a panel cropped tight; off: as drawn).
   const cellsNotice = !waiting && !blocked && !!cellsNoticeView(page, studio.caps);
   // The page's layout and why, in words anyone can read (not only on hover): with the script it belongs to.
@@ -498,7 +498,8 @@ export const PageCard: React.FC<{
             Page {page.n}
           </h4>
         )}
-        {!compact && <StatusChip status={status} label={status === 'stale' ? 'Out of date' : undefined} className="shrink-0" />}
+        {/* The picture says it is drawn; only a page that is not there yet, or not right, gets a word. */}
+        {status === 'ready' ? <span className="sr-only">Drawn</span> : !compact && <StatusChip status={status} label={status === 'stale' ? 'Out of date' : undefined} className="shrink-0" />}
         {styleView && <StyleWord view={styleView} compact={compact} />}
         <span ref={layoutAnchor} className="ml-auto flex shrink-0 items-center gap-1">
           {pickOn ? (
@@ -690,7 +691,7 @@ export const CoverCard: React.FC<{
       />
       <header className="mt-1.5 flex min-w-0 items-center gap-1.5 px-0.5">
         <h4 className={compact ? cx('min-w-0 flex-1 truncate', OVERLINE) : 'min-w-0 truncate text-[13px] font-semibold text-[var(--ds-ink)]'}>Cover</h4>
-        {status !== 'planned' && !compact && <StatusChip status={status} className="shrink-0" />}
+        {status !== 'planned' && status !== 'ready' && !compact && <StatusChip status={status} className="shrink-0" />}
         <span className="ml-auto flex shrink-0 items-center gap-1">
           <GhostButton size="xs" onClick={() => setDetails(!details)} aria-expanded={details} aria-label="Cover title and words" className={compact ? 'px-2' : undefined}>
             {compact ? 'Title' : 'Edit the title'}
@@ -767,7 +768,9 @@ const PlanHeader: React.FC<{
   onDensity: (d: PagesDensity) => void;
   /** The studio's status strip: the tools stand in its row. Without it, in one row above the pages. */
   toolsHost?: HTMLElement | null;
-}> = ({ studio, doc, byok, cost, selected, clearSelection, density, onDensity, toolsHost }) => {
+  /** The Book bar under the pages: the card size waits there when no row above the pages has another tool to hold. */
+  dockHost?: HTMLElement | null;
+}> = ({ studio, doc, byok, cost, selected, clearSelection, density, onDensity, toolsHost, dockHost }) => {
   const { busyKey, fire } = useClickGuard(3000);
   const [includeCover, setIncludeCover] = useState(false);
   // Quoted exactly as the server's gate quotes this "Render all": the same targets (overfull pages held back, as its
@@ -866,6 +869,8 @@ const PlanHeader: React.FC<{
       )}
     </>
   );
+  // Nothing left to draw or approve: a row of its own for the card size alone would push the pages down.
+  const sizesInDock = !inStrip && !!dockHost && !waitingForOk && !offersDraw && !draft && !storyboardOffered(doc);
   const heldNote = held.pages.length > 0 && !waitingForOk && (inStrip || !toDraw) && (
     <HeldBackNote
       doc={doc}
@@ -888,8 +893,9 @@ const PlanHeader: React.FC<{
           </div>,
           toolsHost
         )}
+      {sizesInDock && createPortal(sizes, dockHost!)}
       <div className="space-y-2 empty:hidden" data-pages-header={inStrip ? undefined : 'inline'}>
-        {!inStrip && (
+        {!inStrip && !sizesInDock && (
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
             {waitingForOk ? <WaitingNote header /> : drawAll}
             {planActions}
@@ -1034,7 +1040,7 @@ export const BookSection: React.FC<{ studio: StudioController; doc: ComicDoc; ed
 
 type VersionsDialog = { target: RenderTarget; title: string; compare: boolean };
 
-export const PagesTab: React.FC<{ studio: StudioController; doc: ComicDoc; /** See PlanHeader. */ toolsHost?: HTMLElement | null }> = ({ studio, doc, toolsHost = null }) => {
+export const PagesTab: React.FC<{ studio: StudioController; doc: ComicDoc; /** See PlanHeader. */ toolsHost?: HTMLElement | null; dockHost?: HTMLElement | null }> = ({ studio, doc, toolsHost = null, dockHost = null }) => {
   // The server's answer to who pays (caps.byok), never a guess from an older spend: every button binds its price.
   const byok = studioByok(studio, doc);
   const cost = useCostFormat(studio.caps);
@@ -1226,6 +1232,7 @@ export const PagesTab: React.FC<{ studio: StudioController; doc: ComicDoc; /** S
         density={density}
         onDensity={setDensity}
         toolsHost={toolsHost}
+        dockHost={dockHost}
       />
       {trayWork && (
         <React.Suspense fallback={null}>

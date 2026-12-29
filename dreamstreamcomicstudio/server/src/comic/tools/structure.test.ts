@@ -10,7 +10,7 @@ import { pageDoctor } from '../../../../shared/comic/ideas/doctor.js';
 import type { StructureChangeCard } from '../../../../shared/comic/structure/card.js';
 import { undoLast } from '../../../../shared/comic/structure/undoLast.js';
 import { runDirectorTurn } from '../director.js';
-import { milestoneIdeasCard } from '../ideas.js';
+import { ideasNow, ideasTurnCard, milestoneIdeasCard, planIdeasNote } from '../ideas.js';
 import { routeIntent, undoIntent } from '../intents.js';
 import { newSession, plannedDoc, scriptedLlm, testContext } from '../orchestrator.fakes.js';
 import { createDirectorTurn } from '../tools.js';
@@ -190,6 +190,22 @@ describe('the Director’s own ideas', () => {
     const other = scriptedLlm({ director: [{ text: 'Sure.' }] });
     await runDirectorTurn(testContext(quiet, { llm: other }), { text: 'thanks', attachments: [] });
     expect(quiet.doc.conversation.at(-1)!.cards?.some((c) => c.type === 'ideas') ?? false).toBe(false);
+  });
+
+  it('right after a plan, neither the card nor the reply repeats a page the plan card marks as too full', () => {
+    const doc = openEnded();
+    const long = 'We have to get across the harbor before the light goes out, and nobody here has ever sailed in weather like this before tonight.';
+    const full = doc.pages[1].panels[0];
+    full.lines = [0, 1, 2].map((i) => ({ ...(full.lines[0] ?? { kind: 'speech' as const }), id: `ln_full_${i}`, text: long }));
+    const ctx = testContext(newSession(doc));
+    const kinds = (besidePlan: boolean) => ideasNow(ctx, undefined, besidePlan).map((i) => i.kind);
+    // Asked on its own it is worth saying; under a plan card it is said already.
+    expect(kinds(false)).toContain('crowded_words');
+    expect(kinds(true)).not.toContain('crowded_words');
+    expect(kinds(true).length).toBeGreaterThan(0);
+    const beside = ideasTurnCard(ctx, undefined, true) as { ideas: { title: string }[] };
+    expect(JSON.stringify(beside)).not.toMatch(/too full|room to talk/i);
+    expect(planIdeasNote(ideasNow(ctx, undefined, true))).not.toMatch(/too full|room to talk/i);
   });
 
   it('taking an idea by its name makes it, free, before the model speaks', async () => {

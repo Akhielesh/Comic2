@@ -42,9 +42,11 @@ export const StageMark = ({ done, current }: { done: boolean; current: boolean }
 
 /**
  * A comic's five stages as marks: a check when done, a filled dot for the current stage, a ring for the rest. Ink only
- * and decorative: the words beside it carry the meaning.
+ * and decorative: the words beside it carry the meaning. Nothing for a book with every stage done: five ticks beside
+ * "Published" only say it again.
  */
 export function StageMarks({ steps, className }: { steps: readonly StageStep[]; className?: string }) {
+  if (steps.every((s) => s.done)) return null;
   return (
     <span aria-hidden="true" className={cn('inline-flex shrink-0 items-center gap-0.5', className)} data-stage-marks>
       {steps.map((step) => (

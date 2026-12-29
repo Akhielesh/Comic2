@@ -1509,6 +1509,7 @@ export const ComicStudioShell: React.FC<
 
   const pagesRendering = renderingPageCount(doc);
   const progress = pageProgress(doc);
+  const pagesLeft = progress.ready < progress.total;
   const gateOpen = doc.gate?.status === 'open';
   const tabBar = ff.layout === 'single';
   const boardHiddenFromChat = phone ? view !== 'board' : paneMode === 'chat';
@@ -1565,14 +1566,15 @@ export const ComicStudioShell: React.FC<
       label: 'Board',
       icon: <LayoutGrid className="h-5 w-5" aria-hidden />,
       // Shown as words ("6 of 12"), so the spoken name starts with exactly what the tab shows.
-      badge: progress.total ? `${progress.ready} of ${progress.total}` : undefined,
+      // A book with every page drawn has nothing to count.
+      badge: pagesLeft ? `${progress.ready} of ${progress.total}` : undefined,
       // The count rises as pages land (fn-feel: CountUp from the number shown; plain under Save-Data).
-      badgeNode: progress.total ? (
+      badgeNode: pagesLeft ? (
         <>
           {saveDataOn() ? progress.ready : <DsCountUp value={progress.ready} mode="change" />} of {progress.total}
         </>
       ) : undefined,
-      badgeLabel: progress.total ? `${progress.ready} of ${plural(progress.total, 'page')} ready` : undefined,
+      badgeLabel: pagesLeft ? `${progress.ready} of ${plural(progress.total, 'page')} ready` : undefined,
       dot: pagesRendering > 0 ? 'pulse' : undefined,
       current: view === 'board' && !readerOpen,
       onSelect: () => setView('board')

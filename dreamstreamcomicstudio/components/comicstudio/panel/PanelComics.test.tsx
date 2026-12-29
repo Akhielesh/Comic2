@@ -101,6 +101,15 @@ describe('Your comics: opening, clearing', () => {
     expect(Array.from(marks.querySelectorAll('[data-stage-mark]')).map((m) => m.getAttribute('data-stage-mark'))).toEqual(['done', 'done', 'done', 'current', 'upcoming']);
     expect(screen.getByRole('link', { name: /^Old comic/ }).querySelector('[data-stage-marks]')).toBeNull();
   });
+
+  it('a finished, published comic says Published and nothing more: no ticks, no count of its pages', async () => {
+    const stage: StageFacts = { v: 1, stage: 'publish', done: ['story', 'style', 'plan', 'draw', 'publish'], pages: 10, planned: 10, drawn: 10, current: 10, outOfDate: 0, drawing: 0, withheld: 0, failed: 0, looks: 0, paused: false, next: 'read' };
+    load.mockResolvedValue(result([row('c1', 'Night ferry', { stage, updatedAt: Date.now() })]));
+    render(mount('owner'));
+    const comic = await link('Night ferry · Published');
+    expect(comic.querySelector('[data-stage-mark]')).toBeNull();
+    expect(comic).not.toHaveTextContent(/pages drawn/);
+  });
 });
 
 describe('Your comics: loading', () => {

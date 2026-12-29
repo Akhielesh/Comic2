@@ -70,6 +70,8 @@ export interface BookTimelineProps {
   compact?: boolean;
   /** 'longpress' on touch (reorder must not fight scrolling). Default: longpress on coarse pointers. */
   reorderActivation?: 'longpress' | 'immediate';
+  /** Where the tab above can put a small tool of its own in the Book bar (it portals it in). */
+  toolsRef?: React.Ref<HTMLDivElement>;
 }
 
 /**
@@ -169,7 +171,7 @@ export const dropIndex = (slots: { left: number; width: number }[], from: number
   return over;
 };
 
-export const BookTimeline: React.FC<BookTimelineProps> = ({ studio, compact = false, reorderActivation }) => {
+export const BookTimeline: React.FC<BookTimelineProps> = ({ studio, compact = false, reorderActivation, toolsRef }) => {
   const ff = useFormFactor();
   const reduceMotion = useReducedMotion() || ff.reducedMotion;
   const activation = reorderActivation ?? (ff.coarse ? 'longpress' : 'immediate');
@@ -772,6 +774,7 @@ export const BookTimeline: React.FC<BookTimelineProps> = ({ studio, compact = fa
               </button>
             </>
           )}
+          {!compact && toolsRef && <div ref={toolsRef} className="flex shrink-0 items-center empty:hidden" data-book-tools />}
           {/* Comic History (versions plan §8): opens the History panel at the list; nothing while History is off,
               nor while this board already shows its History tab (one home per action). */}
           {!boardOffers.history && <TimelineHistoryLink studio={studio} />}
