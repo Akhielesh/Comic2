@@ -68,6 +68,7 @@ create table public.waitlist_signups (id uuid primary key default gen_random_uui
 create table public.chat_sync (key text primary key, user_id uuid not null, body jsonb);
 create table public.coupon_definitions (id uuid primary key default gen_random_uuid(), code text, first_redeemed_by uuid references auth.users(id), last_redeemed_by uuid references auth.users(id));
 
+\ir ../user_space_docs.sql
 \ir ../account_deletion.sql
 \ir ../account_deletion.sql
 
@@ -205,6 +206,8 @@ insert into public.comic_quarantine (path, quarantine_path, user_id) values
   ('u/00000000-0000-4000-8000-0000000000b2/p/y/img/2.webp', 'q/00000000-0000-4000-8000-0000000000b2/y/2.webp', '00000000-0000-4000-8000-0000000000b2');
 insert into public.user_feedback (user_id, comment) values ('00000000-0000-4000-8000-0000000000a1', 'synthetic note');
 insert into public.chat_sync (key, user_id) values ('session:1', '00000000-0000-4000-8000-0000000000a1'), ('session:2', '00000000-0000-4000-8000-0000000000b2');
+insert into public.user_space_docs (user_id, doc_id, kind, encrypted_data, iv) values
+  ('00000000-0000-4000-8000-0000000000a1', 'board-1', 'board', 'x', 'y'), ('00000000-0000-4000-8000-0000000000b2', 'board-1', 'board', 'x', 'y');
 insert into public.waitlist_signups (email) values ('ADA@example.test'), ('ben@example.test');
 insert into public.coupon_definitions (code, first_redeemed_by, last_redeemed_by)
   values ('SYNTH', '00000000-0000-4000-8000-0000000000a1', '00000000-0000-4000-8000-0000000000b2');
@@ -222,6 +225,7 @@ begin
   assert not exists (select 1 from public.user_feedback where user_id = ada), 'feedback gone';
   assert not exists (select 1 from public.chat_sync where user_id = ada), 'synced chats gone (a table with no foreign key)';
   assert exists (select 1 from public.chat_sync where key = 'session:2'), 'Ben''s chats stay';
+  assert (select count(*) from public.user_space_docs) = 1 and not exists (select 1 from public.user_space_docs where user_id = ada), 'only Ada''s boards go';
   assert (select count(*) from public.waitlist_signups) = 1 and exists (select 1 from public.waitlist_signups where email = 'ben@example.test'), 'only Ada''s sign-up goes';
   assert (select first_redeemed_by from public.coupon_definitions where code = 'SYNTH') is null, 'Ada leaves the coupon record';
   assert (select last_redeemed_by from public.coupon_definitions where code = 'SYNTH') is not null, 'Ben stays on it';

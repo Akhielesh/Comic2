@@ -73,6 +73,7 @@ import { memberReferralsRouter } from './routes/memberReferrals.js';
 import { invitesRouter } from './routes/invites.js';
 import { accountRouter } from './routes/account.js';
 import { accountDeletionRouter } from './routes/accountDeletion.js';
+import { spaceDocsRouter } from './routes/spaceDocs.js';
 import { accountStudiosRouter } from './routes/accountStudios.js';
 import { contactRouter } from './routes/contact.js';
 import { learnRouter } from './routes/learn.js';
@@ -359,6 +360,8 @@ app.use('/api/account/studios', systemRateLimit, accountStudiosRouter);
 app.use('/api/auth/handoff', authHandoffRouter);
 // Delete my account: status, request, Keep my account (routes/accountDeletion.ts; its own per-account limiter too).
 app.use('/api/account/deletion', systemRateLimit, accountDeletionRouter);
+// Your boards and saved data sets, encrypted per document, so they follow you between devices (routes/spaceDocs.ts).
+app.use('/api/account/space', systemRateLimit, spaceDocsRouter);
 app.use('/api/account', systemRateLimit, accountRouter);
 app.use('/api/contact', systemRateLimit, contactRouter); // Settings › Contact (signed in; 5/hour, 20/day per user in the router)
 // Account connectors (authenticated): catalog, connect, sync, disconnect, query, dashboard.

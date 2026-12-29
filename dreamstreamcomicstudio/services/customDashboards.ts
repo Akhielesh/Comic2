@@ -3,8 +3,10 @@
 // A dashboard is a named collection of widget tiles. Each tile pins ONE
 // whitelisted live-data tool call (REFRESHABLE_TOOLS in apiTypes.ts); the view
 // re-executes it via services/chatApi.refreshArtifact() and renders the result
-// with the same artifact cards the chat uses. Pure client-side state — same
-// pattern as services/mcpServers.ts (local list + change event).
+// with the same artifact cards the chat uses. Saved in this browser first;
+// services/board/sync.ts keeps the signed-in account's copy in step. Every board
+// belongs to an account (services/board/owner.ts): another account's stay stored
+// here but are never listed.
 
 import {
   PURPOSE_KINDS,
@@ -15,7 +17,11 @@ import {
   type BoardSection,
   type BoardTile
 } from '../shared/board/types';
+import { BOARD_LIMITS } from '../shared/board/types';
 import { tileIdentityOf } from '../shared/board/ops';
+import { BOARD_OWNER_CHANGED, boardOwner, canSee, ownerTag, rowOwner } from './board/owner';
+import { forgetSignals } from './board/signals';
+import { registerSpaceStore, type SpaceDoc, type SpaceStore } from './board/spaceStore';
 
 /** One tile. The full shape (sizes, sections, datasets, who added it) lives in shared/board/types.ts. */
 export type DashboardTile = BoardTile;
@@ -113,7 +119,8 @@ export const sanitizeDashboard = (d: unknown): CustomDashboard | null => {
   };
 };
 
-const read = (): CustomDashboard[] => {
+/** Every board stored here, whoever it belongs to. */
+const readAll = (): CustomDashboard[] => {
   if (typeof window === 'undefined') return [];
   try {
     const raw = window.localStorage.getItem(STORAGE);
@@ -125,16 +132,88 @@ const read = (): CustomDashboard[] => {
   }
 };
 
+const read = (): CustomDashboard[] => readAll().filter((d) => canSee(d.ownerUserId));
+
 /** False when the browser refused the save (storage full or blocked), so the caller can say so. */
-const write = (list: CustomDashboard[]): boolean => {
+const store = (list: CustomDashboard[]): boolean => {
   if (typeof window === 'undefined') return false;
   try {
     window.localStorage.setItem(STORAGE, JSON.stringify(list));
   } catch {
     return false;
   }
-  window.dispatchEvent(new CustomEvent(DASHBOARDS_CHANGED));
   return true;
+};
+
+const announceChange = (ids: string[]) => {
+  if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent(DASHBOARDS_CHANGED, { detail: { ids } }));
+};
+if (typeof window !== 'undefined') window.addEventListener(BOARD_OWNER_CHANGED, () => announceChange([]));
+
+const content = (d: CustomDashboard): string => JSON.stringify({ ...d, rev: 0, editedAt: '' });
+
+/**
+ * Save this account's boards. A board that changed counts one revision (unless the change already counted itself), a new one
+ * gets its owner, and boards of other accounts are carried over untouched.
+ */
+const write = (list: CustomDashboard[]): boolean => {
+  const before = readAll();
+  const known = new Map(before.map((d) => [d.id, d]));
+  const now = new Date().toISOString();
+  const changed: string[] = [];
+  const mine = list.map((d): CustomDashboard => {
+    const was = known.get(d.id);
+    if (was && content(was) === content(d) && was.rev === d.rev) return d;
+    changed.push(d.id);
+    if (!was) return { ...d, rev: d.rev ?? 1, editedAt: d.editedAt ?? now, ownerUserId: d.ownerUserId ?? ownerTag() };
+    return (d.rev ?? 0) > (was.rev ?? 0) ? d : { ...d, rev: (was.rev ?? 0) + 1, editedAt: now };
+  });
+  const here = new Set(list.map((d) => d.id));
+  const gone = before.filter((d) => canSee(d.ownerUserId) && !here.has(d.id));
+  if (!store([...mine, ...before.filter((d) => !canSee(d.ownerUserId) && !here.has(d.id))])) return false;
+  if (gone.length) {
+    remember(gone.map((d) => ({ id: d.id, owner: rowOwner(d.ownerUserId) ?? '', rev: (d.rev ?? 0) + 1, at: now })));
+    for (const d of gone) forgetSignals(d.id);
+  }
+  const back = mine.filter((d) => changed.includes(d.id)).map((d) => d.id);
+  if (back.length) forget(back);
+  announceChange([...changed, ...gone.map((d) => d.id)]);
+  return true;
+};
+
+// Boards that were removed here, so the account's other devices remove them too instead of bringing them back.
+interface GoneBoard {
+  id: string;
+  owner: string;
+  rev: number;
+  at: string;
+}
+const GONE = 'ds.dashboards.gone.v1';
+const MAX_GONE = 200;
+
+const readGone = (): GoneBoard[] => {
+  if (typeof window === 'undefined') return [];
+  try {
+    const parsed: unknown = JSON.parse(window.localStorage.getItem(GONE) || '[]');
+    return Array.isArray(parsed) ? (parsed as GoneBoard[]).filter((g) => g && typeof g.id === 'string' && typeof g.owner === 'string') : [];
+  } catch {
+    return [];
+  }
+};
+const writeGone = (list: GoneBoard[]) => {
+  try {
+    window.localStorage.setItem(GONE, JSON.stringify(list.slice(-MAX_GONE)));
+  } catch {
+    /* no room: the board is gone here; another device may keep its copy */
+  }
+};
+const remember = (list: GoneBoard[]) => {
+  const owned = list.filter((g) => g.owner);
+  if (owned.length) writeGone([...readGone().filter((g) => !owned.some((o) => o.id === g.id)), ...owned]);
+};
+const forget = (ids: string[]) => {
+  const all = readGone();
+  if (all.some((g) => ids.includes(g.id))) writeGone(all.filter((g) => !ids.includes(g.id)));
 };
 
 const uuid = (prefix: string) =>
@@ -513,6 +592,115 @@ export const onDashboardsChanged = (handler: () => void): (() => void) => {
   window.addEventListener(DASHBOARDS_CHANGED, h);
   return () => window.removeEventListener(DASHBOARDS_CHANGED, h);
 };
+
+// ------------------------------------------------------ account and sync ------
+
+/** Someone is signed in and this board is not in anyone's account: made while signed out, or from before boards had owners. */
+export const isUnclaimed = (d: Pick<CustomDashboard, 'ownerUserId'>): boolean => !!boardOwner() && rowOwner(d.ownerUserId) === null;
+export const unclaimedBoards = (): CustomDashboard[] => read().filter(isUnclaimed);
+
+/** Put unclaimed boards (these, or all of them) in the signed-in account. Only ever on the person's word. */
+export const claimBoards = (only?: string[]): number => {
+  const owner = boardOwner();
+  const ids = new Set(unclaimedBoards().map((d) => d.id).filter((id) => !only || only.includes(id)));
+  if (!owner || !ids.size) return 0;
+  if (!store(readAll().map((d) => (ids.has(d.id) ? { ...d, ownerUserId: owner } : d)))) return 0;
+  announceChange([...ids]);
+  return ids.size;
+};
+
+/** What travels: the board, and which AI revisions of it were already applied, so a replayed chat card leaves it alone. */
+interface BoardDocData {
+  board: Omit<CustomDashboard, 'ownerUserId'>;
+  seen?: string[];
+}
+
+const changedAt = (d: CustomDashboard): string => d.editedAt ?? d.updatedAt ?? d.createdAt;
+
+const toDoc = (d: CustomDashboard): SpaceDoc => {
+  const { ownerUserId: _owner, ...board } = d;
+  const seen = d.key ? readAutoSaved()[d.key] : undefined;
+  return { id: d.id, kind: 'board', rev: d.rev ?? 0, updatedAt: changedAt(d), data: { board, ...(seen?.length ? { seen } : {}) } satisfies BoardDocData };
+};
+
+const boardIn = (doc: SpaceDoc): CustomDashboard | null => {
+  const board = sanitizeDashboard((doc.data as Partial<BoardDocData> | null)?.board);
+  return board && board.id === doc.id ? board : null;
+};
+
+const untouched = (d: CustomDashboard) => !d.tiles.some((t) => t.by === 'you') && (d.rev ?? 0) <= 1;
+
+/** Boards as the account sync sees them. */
+export const boardSpaceStore: SpaceStore = {
+  owns: (kind) => kind === 'board',
+
+  list: async (ownerUserId) => {
+    const owner = ownerUserId.toLowerCase();
+    return [
+      ...readAll().filter((d) => rowOwner(d.ownerUserId) === owner).map(toDoc),
+      ...readGone().filter((g) => g.owner === owner).map((g): SpaceDoc => ({ id: g.id, kind: 'board', rev: g.rev, updatedAt: g.at, deleted: true, data: null }))
+    ];
+  },
+
+  apply: async (ownerUserId, doc) => {
+    const owner = ownerUserId.toLowerCase();
+    const all = readAll();
+    const here = all.find((d) => d.id === doc.id);
+    // A document can only ever replace this account's own board.
+    if (here && (rowOwner(here.ownerUserId) ?? owner) !== owner) return;
+    if (doc.deleted) {
+      if (here && !store(all.filter((d) => d.id !== doc.id))) throw new Error('storage');
+      forget([doc.id]);
+      forgetSignals(doc.id);
+      if (here) announceChange([doc.id]);
+      return;
+    }
+    const board = boardIn(doc);
+    if (!board) return;
+    // Opening the same chat on two devices saves the same AI board twice; the later, untouched one gives way.
+    const twin = board.key ? all.find((d) => d.key === board.key && d.id !== board.id && rowOwner(d.ownerUserId) === owner && untouched(d) && d.createdAt >= board.createdAt) : undefined;
+    const next = { ...board, ownerUserId: owner };
+    const list = here ? all.map((d) => (d.id === doc.id ? next : d)) : [...all, next];
+    if (!store(list.filter((d) => d !== twin))) throw new Error('storage');
+    if (twin) remember([{ id: twin.id, owner, rev: (twin.rev ?? 0) + 1, at: new Date().toISOString() }]);
+    forget([doc.id]);
+    if (board.key) for (const seen of [...((doc.data as BoardDocData).seen ?? [])].reverse()) markAutoSaved(board.key, seen);
+    announceChange([doc.id, ...(twin ? [twin.id] : [])]);
+  },
+
+  items: (doc) => boardIn(doc)?.tiles.map((t) => t.id) ?? [],
+
+  // The later edit decides the layout. Tiles added on either device since the two last agreed are kept; a tile that was
+  // there then and is missing on one side now was taken off on purpose, and stays off.
+  merge: (local, remote, base) => {
+    const [mine, theirs] = [boardIn(local), boardIn(remote)];
+    if (!mine || !theirs) return { keep: mine ? local : remote };
+    const localWins = changedAt(mine) >= changedAt(theirs);
+    const [first, second] = localWins ? [mine, theirs] : [theirs, mine];
+    const shared = new Set(base?.items ?? []);
+    const theirsNow = new Set(second.tiles.map((t) => t.id));
+    const kept = first.tiles.filter((t) => theirsNow.has(t.id) || !shared.has(t.id));
+    const same = new Set(kept.map(tileIdentity));
+    const known = new Set([...first.tiles.map((t) => t.id), ...shared]);
+    const added = second.tiles.filter((t) => !known.has(t.id) && (t.tool === PINNED_TILE || !same.has(tileIdentity(t))));
+    const sections = new Set((first.sections ?? []).map((x) => x.id));
+    const joined = added.map(({ sectionId, ...t }): DashboardTile => (sectionId && sections.has(sectionId) ? { ...t, sectionId } : t));
+    const winner = localWins ? local : remote;
+    const board = { ...first, tiles: [...kept, ...joined].slice(0, BOARD_LIMITS.tiles), rev: Math.max(mine.rev ?? 0, theirs.rev ?? 0) + 1 };
+    return { keep: { ...winner, rev: board.rev, data: { ...(winner.data as BoardDocData), board } } };
+  },
+
+  subscribe: (onChange) => {
+    if (typeof window === 'undefined') return () => undefined;
+    const h = (e: Event) => {
+      const ids = (e as CustomEvent<{ ids?: string[] }>).detail?.ids ?? [];
+      for (const id of ids) onChange(id);
+    };
+    window.addEventListener(DASHBOARDS_CHANGED, h);
+    return () => window.removeEventListener(DASHBOARDS_CHANGED, h);
+  }
+};
+registerSpaceStore(boardSpaceStore);
 
 // -------------------------------------------------------------- templates -----
 

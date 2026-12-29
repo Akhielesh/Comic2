@@ -104,6 +104,31 @@ export const BOARD_LIMITS = { tiles: 40, sections: 12, name: 60, reason: 200, la
 
 // ---------------------------------------------------------------- what a tile says, in one line ------
 
+/** What a dated thing on a tile is, so tiles can be read together ("rain on a day with two outdoor stops"). */
+export type TileDateKind = 'start' | 'end' | 'stop' | 'departure' | 'arrival' | 'meeting' | 'bill' | 'exam' | 'deadline' | 'meal' | 'earnings' | 'release';
+
+export interface TileDate {
+  /** ISO day or time. A plain day (YYYY-MM-DD) is that calendar day wherever the person is. */
+  at: string;
+  label: string;
+  kind?: TileDateKind;
+  /** What it is about when that is not the tile's own subject: the symbol that reports, the city of a stop. */
+  subject?: string;
+  /** A stop that happens in the open air, so rain matters. */
+  outdoors?: boolean;
+}
+
+/** One day of a forecast, for reading a weather tile against dates on other tiles. */
+export interface TileForecastDay {
+  day: string;
+  /** "Rain likely", "Clear". */
+  label: string;
+  highC?: number;
+  lowC?: number;
+  /** Chance of rain in percent. Absent when the forecast did not say. */
+  rain?: number;
+}
+
 /** A tile reduced to what the brief, the suggestions and the planner need. Built by shared/board/summarize.ts. */
 export interface TileSummary {
   /** "$204.20, up 1.4%". Never a value the data did not carry. */
@@ -111,12 +136,21 @@ export interface TileSummary {
   value?: number;
   unit?: string;
   changePct?: number;
-  dates?: { at: string; label: string }[];
+  dates?: TileDate[];
   state: 'ok' | 'empty' | 'error' | 'stale';
   /** 0 = background, 3 = the person should see this first. */
   urgency: 0 | 1 | 2 | 3;
   /** Mail, calendar and the person's own data: never sent to a model or the planner. */
   private?: boolean;
+  /** What the tile is about: a city, a company, a currency pair. */
+  subject?: string;
+  /** What `value` is measured against: the month's budget for a spending tile. */
+  limit?: number;
+  forecast?: TileForecastDay[];
+  /** Everything on the tile with a day's move, biggest first. */
+  movers?: { name: string; symbol?: string; changePct: number; crypto?: boolean }[];
+  /** When the listed stories came out (ISO), so the brief can count what is new since the last visit. */
+  published?: string[];
 }
 
 export type TileSummaries = Record<string, TileSummary>;
