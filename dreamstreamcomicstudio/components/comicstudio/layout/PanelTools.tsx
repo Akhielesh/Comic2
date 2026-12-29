@@ -8,7 +8,7 @@
 //
 // Ink only: a price can sit in this panel. No timers, no requests of its own.
 
-import React, { useEffect, useId, useMemo, useState } from 'react';
+import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { ArrowLeftRight, Camera, ChevronLeft, ChevronRight, Expand, Maximize2, Merge, Minimize2, SplitSquareHorizontal, Trash2, ZoomIn, ZoomOut } from 'lucide-react';
 import type { Page, Panel } from '../../../shared/comic/doc';
 import { layoutAudienceOf, youngLayoutsFor } from '../../../shared/comic/composition/audience';
@@ -74,9 +74,13 @@ const ChangeAsk: React.FC<ChangeAskProps & { page: Page }> = ({ studio, page, ed
   // It was asked about the panels as they were: the Director, or another tab, may move them before it is answered. (Its
   // own change moves them too, while it is working.)
   const moved = !working && orderOf(page) !== order;
+  // How the last yes ended. A change that stayed though its drawing didn't start is what moved them, and it says so itself.
+  const ended = useRef('');
   useEffect(() => {
-    if (moved) onDone(PANELS_MOVED);
-  }, [moved]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (working) return;
+    if (moved) onDone(ended.current || PANELS_MOVED);
+    ended.current = '';
+  }, [moved, working]); // eslint-disable-line react-hooks/exhaustive-deps
   const now = useEdits(studio, doc, edits);
   const plan = now.plan && now.plan.ok !== false ? now.plan : null;
   const views = useMemo(() => (plan ? structureViews(doc, applyOps(doc, plan.ops), plan) : null), [doc, plan]);
@@ -94,7 +98,7 @@ const ChangeAsk: React.FC<ChangeAskProps & { page: Page }> = ({ studio, page, ed
       const said = out.words || 'Drawing the page again.';
       // With no answer the drawing may be running: the question closes, so nobody pays for it twice.
       if (drawAnswered(out.end)) onDone(said);
-      else onNote(said);
+      else onNote((ended.current = said));
     } catch {
       onNote('That didn’t go through. Try again in a moment.');
     } finally {
