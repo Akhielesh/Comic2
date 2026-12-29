@@ -163,8 +163,10 @@ with the Undo toast. Nothing is priced.
 ink (no colour on or beside it; people on DreamStream's allowance read a share of their usage, never $ or cents). It is
 the person's own direct ask: it lays the page out and starts the redraw at once (`render_pages` with `force` and the
 quoted price), and the balance check still stops it. If the layout itself did not save, nothing is started or spent
-("That layout didn't save, so page 3 wasn't redrawn. Try again."). If the redraw is refused or fails to start, the old
-layout is put back without an Undo entry ("Page 3 wasn't redrawn, so its layout is back as it was."). If the run is
+("That layout didn't save, so page 3 wasn't redrawn. Try again."). If the server says no to
+the redraw, the old layout is put back without an Undo entry, with the reason ("Page 3 wasn't redrawn, so its layout is
+back as it was."). If no answer comes (the connection dropped), the new layout stays, because its picture may be on the
+way: "The connection dropped. Page 3 may still be drawing. It shows here when it lands." If the run is
 waiting for an Approve, the sheet says what the page shows meanwhile: "Waiting for your Approve in the chat. Page 3
 shows Big reveal until it is redrawn; Undo puts its old layout back." (the sheet closes while the run waits, so a
 decline in chat leaves the new layout on the page, out of date, with its Undo.)

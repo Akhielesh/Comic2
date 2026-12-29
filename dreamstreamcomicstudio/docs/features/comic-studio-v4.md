@@ -155,6 +155,9 @@ It shows every page as a wireframe with its sentence (a tap opens the page), the
 - The Director does not draw in the turn that planned. Somebody who said to skip the review ("just draw it") gets no plan
   card, and the drawing they asked for follows their confirm setting, as before.
 - A page whose words do not fit yet is on the card, marked, and not in the price.
+- The card follows the pages under it. When pages are split, joined, added, taken out or put back while it waits
+  (by the Director, by hand or by an Undo), `repricePlan` replaces it with one for the pages there are now, in the same
+  place when it is in the newest message. The old Approve no longer draws. A page the price does not cover says so.
 - The server posts the breakdown beside the gate, as the comic list and older clients read them. The studio shows the two
   as one card.
 - No card: a handmade book (page 1 first), a plan of work (its own approval), a comic with something drawn, or another
@@ -314,7 +317,9 @@ big picture", "add a splash after page 2".
   with the reason. The one exception: "delete panel 3 and its words".
 - **A drawn page is never changed quietly.** Pages with no drawing change at once, with one Undo. A page with a drawing
   waits on the card: before, after, and Approve with today's price. Approve plans the edits again on the comic as it is,
-  makes them, then draws; if the drawing doesn't start, the page is put back. Not now costs nothing. A page drawing now
+  makes them, then draws; if the server says no to the drawing, the page is put back and the card says why. If no
+  answer comes (the connection dropped), the change stays and the card says the drawing may still be running. Not now
+  costs nothing. A page drawing now
   waits.
 - **The card** (`structure_change`): both sides as small pages whose pictures keep the number they had, and travel once
   from the old place to the new (still under reduced motion). A drawn page shows its own pictures. Ink only.
