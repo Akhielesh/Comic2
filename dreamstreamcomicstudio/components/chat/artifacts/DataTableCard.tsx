@@ -93,7 +93,7 @@ const CellBody: React.FC<{ col: DataTableColumn; raw: DataTableRowCell; accent: 
   } else if (kind === 'badge') {
     const col2 = cell.color || '#64748b';
     body = cell.value != null && cell.value !== ''
-      ? <span className="inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide" style={{ color: col2, backgroundColor: withAlpha(col2, 0.1) }}>{String(cell.value)}</span>
+      ? <span className="inline-flex items-center whitespace-nowrap rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide" style={{ color: col2, backgroundColor: withAlpha(col2, 0.1) }}>{String(cell.value)}</span>
       : <span className="text-[var(--ds-faint)]">—</span>;
   } else if ((kind === 'delta' || kind === 'deltaPercent') && hasNum) {
     const pos = num > 0;
@@ -186,8 +186,10 @@ export const DataTableCard: React.FC<{ data: DataTableArtifact }> = ({ data }) =
     </>
   ) : undefined;
 
+  // Words stay whole: the message around it lets text break anywhere, which would squeeze a table to one letter a line.
+  // A table that needs more room scrolls sideways inside its card.
   const table = (
-    <table className="w-full min-w-0 border-collapse text-xs">
+    <table className="w-full min-w-0 border-collapse break-words text-xs [word-break:normal]">
       <thead className={compact ? '' : 'sticky top-0 z-10 bg-[var(--ds-surface-strong)] backdrop-blur-sm'}>
         <tr>
           {columns.map((col, ci) => {
@@ -215,7 +217,7 @@ export const DataTableCard: React.FC<{ data: DataTableArtifact }> = ({ data }) =
         {visibleRows.map((row, ri) => (
           <tr key={ri} className="border-b border-[var(--ds-hairline-soft)] transition-colors duration-200 last:border-0 hover:bg-[var(--ds-well)]">
             {columns.map((col, ci) => (
-              <td key={ci} className={`px-2.5 py-1.5 align-middle ${alignClass(col)}`}>
+              <td key={ci} className={`px-2.5 py-1.5 align-middle ${NUMERIC_KINDS.has(col.kind ?? 'text') ? 'whitespace-nowrap' : (col.kind ?? 'text') === 'text' && columns.length > 2 ? 'min-w-24' : ''} ${alignClass(col)}`}>
                 <CellBody col={col} raw={row[ci] ?? null} accent={theme.accent} />
               </td>
             ))}
