@@ -101,8 +101,11 @@ final class LibraryStore {
         guard hasAnswered else { return }
         coverRound += 1
         let hasTrouble = originalsTrouble != nil || membersTrouble != nil
-        guard whole.isDueOnReconnecting(hasTrouble: hasTrouble, now: Date()) else { return }
-        Task { await refresh(keepingLaterPages: true) }
+        switch whole.catchUp(hasTrouble: hasTrouble, hasLaterPageTrouble: laterPageTrouble != nil, now: Date()) {
+        case .nothing: break
+        case .laterPage: Task { await loadMore() }
+        case .everything: Task { await refresh(keepingLaterPages: true) }
+        }
     }
 
     /// Reads the catalog again. The read is the store's own, so it finishes even when the view that asked goes away.

@@ -48,8 +48,17 @@ final class SearchTabTests: XCTestCase {
         let field = app.searchFields.first
         XCTAssertTrue(field.waitForExistence(timeout: 15))
         field.tap()
+        field.typeText("zebra")
+        let clear = app.buttons["search.clear"]
+        XCTAssertTrue(clear.waitForExistence(timeout: 15), "Once the list has been read, a title it does not have says so.")
+        XCTAssertTrue(app.staticTexts["No comics match “zebra”."].exists)
+        clear.tap()
+        XCTAssertTrue(app.staticTexts["Search your comics"].waitForExistence(timeout: 15))
+
+        field.tap()
         field.typeText("market")
         XCTAssertTrue(app.myComic(AccountScenario.marketID).waitForExistence(timeout: 15))
+        XCTAssertTrue(app.myComicNextStep(AccountScenario.marketID).exists, "The same card as on My comics.")
         XCTAssertFalse(app.myComic(AccountScenario.lighthouseID).exists, "Only the titles that match.")
         attachDesignScreenshot(app, named: "search-my-comics")
     }

@@ -109,6 +109,13 @@ public enum LibrarySearch {
             .map(\.2)
     }
 
+    /// The same, or nil while it is not known yet: a kept list without a match is no answer while a newer one is on its
+    /// way.
+    public static func titles(for query: String, in comics: [MyComic], isReading: Bool) -> [MyComic]? {
+        let found = titles(for: query, in: comics)
+        return found.isEmpty && isReading ? nil : found
+    }
+
     private static func titleScore(_ title: [String], _ query: [String]) -> Int? {
         var total = 0
         for word in query {

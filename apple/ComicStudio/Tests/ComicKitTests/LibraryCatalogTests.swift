@@ -66,9 +66,18 @@ final class LibraryCatalogTests: XCTestCase {
     func testTheConnectionComingBackMakesAFailedReadGood() {
         let catalog = LibraryCatalog(refreshedAt: now)
         let soon = now.addingTimeInterval(60)
-        XCTAssertFalse(catalog.isDueOnReconnecting(hasTrouble: false, now: soon), "A short gap reads nothing again.")
-        XCTAssertTrue(catalog.isDueOnReconnecting(hasTrouble: true, now: soon))
-        XCTAssertTrue(catalog.isDueOnReconnecting(hasTrouble: false, now: now.addingTimeInterval(600)))
+        func catchUp(hasTrouble: Bool, hasLaterPageTrouble: Bool, at time: Date) -> LibraryCatalog.CatchUp {
+            catalog.catchUp(hasTrouble: hasTrouble, hasLaterPageTrouble: hasLaterPageTrouble, now: time)
+        }
+        XCTAssertEqual(catchUp(hasTrouble: false, hasLaterPageTrouble: false, at: soon), .nothing,
+                       "A short gap reads nothing again.")
+        XCTAssertEqual(catchUp(hasTrouble: true, hasLaterPageTrouble: false, at: soon), .everything)
+        XCTAssertEqual(catchUp(hasTrouble: false, hasLaterPageTrouble: true, at: soon), .laterPage,
+                       "Load more comics failed: only that page is asked for again.")
+        XCTAssertEqual(catchUp(hasTrouble: true, hasLaterPageTrouble: true, at: soon), .everything)
+        let late = now.addingTimeInterval(600)
+        XCTAssertEqual(catchUp(hasTrouble: false, hasLaterPageTrouble: false, at: late), .everything)
+        XCTAssertEqual(catchUp(hasTrouble: false, hasLaterPageTrouble: true, at: late), .everything)
     }
 
     func testAFreshFirstPageKeepsTheLaterPagesItOverlaps() {

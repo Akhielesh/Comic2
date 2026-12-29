@@ -58,7 +58,7 @@ struct SearchPlacePicker: View {
 }
 
 /// Search among the person's own comics, by title. The kept list answers at once, also with no connection; the server is
-/// asked for a newer one when the person chooses My comics here, as on opening the My comics tab.
+/// asked for a newer one when the person chooses My comics here and when they come back, as on the My comics tab.
 struct MyComicsSearch: View {
     let words: String
     let onClear: () -> Void
@@ -67,24 +67,36 @@ struct MyComicsSearch: View {
     @State private var network = NetworkStatus.shared
     /// When the edit times were last worked out.
     @State private var now = Date()
-    @State private var announced = ""
+    @State private var isOnScreen = false
+    /// What was spoken last, so coming back to the same answer says nothing.
+    @State private var announced: Count?
     @Environment(\.openStudioPath) private var openStudioPath
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(PresentationStack.self) private var presentations
 
-    /// What is spoken once the typing pauses: the count for these words, when there is a list to count in.
+    /// What is spoken once the typing pauses: how many comics match these words, nil while that is not known.
     private struct Count: Equatable {
         let words: String
-        let hasList: Bool
+        let comics: Int?
     }
 
+    /// Neither under another tab nor under the studio or the reader: nothing is read or spoken for it there.
+    private var isInFront: Bool { isOnScreen && !presentations.showsLayers }
+
+    /// A newer list is on its way.
+    private var isReading: Bool { store.isReading && !network.isOffline }
+
     var body: some View {
+        let found = store.comics.flatMap { LibrarySearch.titles(for: words, in: $0, isReading: isReading) }
+        let count = Count(words: words, comics: isInFront ? found?.count : nil)
         VStack(alignment: .leading, spacing: 18) {
             if network.isOffline {
                 LibraryOfflineLine(text: store.comics == nil ? "You’re offline. Your comics show here once you connect."
                                        : "Offline — searching the comics you had")
             } else if store.hasFailed {
                 LibraryTroubleNote(message: "Couldn’t load your comics. They’re safe.") {
-                    await store.refresh(asked: true)
+                    await refresh(asked: true)
                 }
             }
             if words.isEmpty {
@@ -93,34 +105,53 @@ struct MyComicsSearch: View {
                 } description: {
                     Text("Type a comic’s title.")
                 }
-            } else if let comics = store.comics {
-                results(LibrarySearch.titles(for: words, in: comics))
-            } else if !network.isOffline && !store.hasFailed {
+            } else if let found {
+                results(found)
+            } else if isReading || (!network.isOffline && !store.hasFailed) {
                 SearchingLine()
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        // On choosing My comics, and once more when the connection is back.
-        .task(id: network.isOffline) { await readList() }
-        .task(id: Count(words: words, hasList: store.comics != nil)) { await announceCount() }
+        .onAppear {
+            isOnScreen = true
+            cameBack()
+        }
+        .onDisappear { isOnScreen = false }
+        .onChange(of: scenePhase) { _, phase in if phase == .active { cameBack() } }
+        .onChange(of: network.isOffline) { _, offline in
+            guard !offline else { return }
+            store.retryCovers()
+            cameBack()
+        }
+        // Back from the studio or the reader: what changed there shows here.
+        .onChange(of: presentations.showsLayers) { _, shows in if !shows { cameBack() } }
+        .task(id: count) { await announce(count) }
     }
 
-    private func readList() async {
-        guard let person = session.user else { return }
+    /// The kept list at once, then a read if the last one is old.
+    private func cameBack() {
+        guard isInFront, scenePhase != .background, let person = session.user else { return }
         store.open(for: person)
         now = Date()
+        Task { await refresh(asked: false) }
+    }
+
+    private func refresh(asked: Bool) async {
         guard !network.isOffline else { return }
-        await store.refresh()
+        await store.refresh(asked: asked)
         now = Date()
     }
 
-    private func announceCount() async {
-        guard !words.isEmpty, words != announced else { return }
+    private func announce(_ count: Count) async {
+        guard !count.words.isEmpty else {
+            announced = nil
+            return
+        }
+        guard let comics = count.comics, count != announced else { return }
         try? await Task.sleep(for: .milliseconds(350))
-        guard !Task.isCancelled, let comics = store.comics else { return }
-        announced = words
-        let count = LibrarySearch.titles(for: words, in: comics).count
-        AccessibilityNotification.Announcement(count == 0 ? noMatch : LibraryComic.comicCount(count)).post()
+        guard !Task.isCancelled else { return }
+        announced = count
+        AccessibilityNotification.Announcement(comics == 0 ? noMatch : LibraryComic.comicCount(comics)).post()
     }
 
     private var noMatch: String { "No comics match “\(words)”." }
@@ -144,7 +175,9 @@ struct MyComicsSearch: View {
                 .accessibilityIdentifier("search.count")
             LazyVGrid(columns: columns, alignment: .leading, spacing: 16) {
                 ForEach(comics) { comic in
-                    MyComicCard(comic: comic, now: now) { openStudioPath?(comic.studioPath) }
+                    MyComicCard(comic: comic, now: now, isOffline: network.isOffline,
+                                onOpen: { openStudioPath?(comic.studioPath(on: $0)) },
+                                onRead: { _ = presentations.present(ReaderLayer(url: $0)) })
                 }
             }
         }

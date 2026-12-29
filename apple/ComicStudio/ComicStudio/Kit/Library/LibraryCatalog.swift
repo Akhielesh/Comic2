@@ -57,10 +57,16 @@ public struct LibraryCatalog: Codable, Equatable, Sendable {
         return age >= Self.staleAfter || age < 0
     }
 
+    /// What is read when the connection is back.
+    public enum CatchUp: Sendable {
+        case nothing, laterPage, everything
+    }
+
     /// EXPERIENCE § 7.3: the connection coming back counts as a return, and a read that failed without it is made good
-    /// then, however new the catalog is.
-    public func isDueOnReconnecting(hasTrouble: Bool, now: Date) -> Bool {
-        hasTrouble || isStale(now: now)
+    /// then, however new the catalog is. A later page that failed is read by itself while the rest is still fresh.
+    public func catchUp(hasTrouble: Bool, hasLaterPageTrouble: Bool, now: Date) -> CatchUp {
+        if hasTrouble || isStale(now: now) { return .everything }
+        return hasLaterPageTrouble ? .laterPage : .nothing
     }
 
     public var isEmpty: Bool { originals.isEmpty && members.isEmpty }

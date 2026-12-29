@@ -12,6 +12,7 @@ struct DreamStreamLibrary: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.shellScrollToTopRequests) private var scrollToTopRequests
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.horizontalSizeClass) private var width
     @Environment(PresentationStack.self) private var presentations
     @SceneStorage("library.filter") private var filter: LibraryFilter = .all
     @State private var screen = LibraryScreen()
@@ -62,11 +63,18 @@ struct DreamStreamLibrary: View {
         }
     }
 
+    /// Whether the system's tab bar is along the top: in a wide iPad or Mac window, from iPadOS 18 on. Everywhere else it
+    /// is at the bottom (`AppShell`).
+    private var hasTabBarOnTop: Bool {
+        guard #available(iOS 18.0, macCatalyst 18.0, *) else { return false }
+        return width == .regular && UIDevice.current.userInterfaceIdiom != .phone
+    }
+
     /// Paper behind the clock and the battery. This page has no navigation bar to stand behind them, so its covers
-    /// would run straight under them. On iPad the top edge also belongs to the system's tab bar, and stays the system's.
+    /// would run straight under them. Where the tab bar is up there too, the top edge stays the system's.
     @ViewBuilder
     private func statusBarPaper(height: CGFloat) -> some View {
-        if UIDevice.current.userInterfaceIdiom == .phone {
+        if !hasTabBarOnTop {
             DSColor.paper
                 .frame(height: height)
                 .offset(y: -height)
