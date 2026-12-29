@@ -111,13 +111,16 @@ final class OfflineLibrary {
         Task {
             await opening?.value
             await resumeDownloads(of: owner)
-            await Self.askAboutLettering(in: store, of: owner)
+        }
+        Task(priority: .utility) {
+            await opening?.value
+            await Self.checkLettering(in: store, of: owner)
         }
     }
 
     /// A copy says whether some of its lettering needs a connection. One from before the app drew balloons itself says
     /// so for every comic that has them; what is kept of the comic tells what it needs now.
-    private nonisolated static func askAboutLettering(in store: OfflineStore, of owner: OfflineOwner) async {
+    private nonisolated static func checkLettering(in store: OfflineStore, of owner: OfflineOwner) async {
         for copy in await store.shelf(for: owner)?.copies.values.filter(\.lettersOnline) ?? [] {
             guard let address = DreamStreamHosts.publicComicLink(copy.slug),
                   let link = PublishedComicLink(address.absoluteString),

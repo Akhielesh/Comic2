@@ -35,7 +35,7 @@ final class ReaderPageImage {
     fileprivate(set) var lacksLetters = false
     /// Where the picture with letters was drawn for.
     @ObservationIgnored fileprivate var place: LetterPlace?
-    /// The small copy is the same page in the language before, until its own is there.
+    /// The small copy is the page as it was lettered before, until its own is there.
     @ObservationIgnored fileprivate var borrowsStandIn = false
 
     /// Nothing is left to wait for: the page is decoded, or it cannot be.
@@ -73,11 +73,11 @@ final class ReaderPageImages {
     func page(_ picture: ReaderPicture) -> ReaderPageImage {
         if let known = pages[picture] { return known }
         let page = ReaderPageImage()
-        // In another language the page keeps its old letters until it has the new ones, so it never goes blank.
-        if let letters = picture.letters,
-           let before = pages.first(where: { $0.key.art == picture.art && $0.key.letters?.isSamePage(as: letters) == true })?.value,
-           !before.lacksLetters {
-            page.standIn = before.picture ?? before.standIn
+        // In another language, or after its author changed it, the page keeps its old letters until it has the new ones,
+        // so it never goes blank.
+        if let letters = picture.letters {
+            let before = pages.filter { $0.key.art == picture.art && $0.key.letters?.page == letters.page && !$0.value.lacksLetters }
+            page.standIn = before.values.compactMap(\.picture).first ?? before.values.compactMap(\.standIn).first
             page.borrowsStandIn = page.standIn != nil
         }
         pages[picture] = page
@@ -151,6 +151,7 @@ final class ReaderPageImages {
             let small: UIImage
             var hasLetters = true
             if let letters = picture.letters {
+                hasDrawnLetters = true
                 let made = try await LetteredPicture.make(from: file, letters: letters, place: place, onlySmall: true)
                 small = UIImage(cgImage: made.small)
                 hasLetters = made.hasLetters

@@ -35,11 +35,6 @@ public struct LetterSource: Hashable, Sendable {
         self.page = page
         self.language = language
     }
-
-    /// The same page of the same comic, in whichever language.
-    public func isSamePage(as other: LetterSource) -> Bool {
-        page == other.page && book == other.book
-    }
 }
 
 /// Where a page with letters over its art is shown, which decides how large it is drawn and how thin its lines may get.

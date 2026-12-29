@@ -13,8 +13,7 @@ final class LetterSourceTests: XCTestCase {
         let page = { (book: LetterBook, page: String, language: String) in LetterSource(book: book, page: page, language: language) }
         XCTAssertEqual(page(one, "p1", "en"), page(again, "p1", "en"))
         XCTAssertNotEqual(page(one, "p1", "en"), page(one, "p1", "hi"))
-        XCTAssertTrue(page(one, "p1", "en").isSamePage(as: page(again, "p1", "hi")))
-        XCTAssertFalse(page(one, "p1", "en").isSamePage(as: page(one, "p2", "en")))
+        XCTAssertNotEqual(page(one, "p1", "en"), page(one, "p2", "en"))
     }
 
     private let phone = LetterPlace(width: 402, height: 874, scale: 3)
