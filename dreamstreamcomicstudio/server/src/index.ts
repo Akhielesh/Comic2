@@ -30,6 +30,7 @@ import { attachRequestContext, requestLogger } from './middleware/requestContext
 import { applySecurityHeaders } from './middleware/security.js';
 import { assistantRouter } from './routes/assistant.js';
 import { chatPublicRouter, chatRouter } from './routes/chat.js';
+import { boardExtractRouter } from './routes/boardExtract.js';
 import { textRouter } from './routes/text.js';
 import bytes from 'bytes';
 import { imageBodyBudget } from './middleware/imageBodyBudget.js';
@@ -339,6 +340,7 @@ app.use('/api/admin/costs', requireAdmin, adminCostsRouter);
 app.use('/api/admin/model-bench', adminRateLimit, requireResearcher, modelBenchRouter);
 app.use('/api/moderation', moderationRateLimit, moderationRouter);
 app.use('/api/text', textRateLimit, textRouter);
+app.use('/api/chat/board-extract', textRateLimit, requireStudioProduct('chat_studio', 'Chat Studio', 'Chat Studio'), boardExtractRouter);
 app.use('/api/chat', textRateLimit, requireStudioProduct('chat_studio', 'Chat Studio', 'Chat Studio'), chatRouter);
 app.use('/api/image', imageRateLimit, imageRouter);
 app.use('/api/vision', visionRateLimit, visionRouter);

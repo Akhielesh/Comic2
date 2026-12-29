@@ -9,14 +9,15 @@
 // an optional key or AI-provided context.
 
 import {
-  ArrowRightLeft, Banknote, Bitcoin, CalendarClock, CalendarDays, CalendarRange, CandlestickChart, Clapperboard,
-  CloudSun, Coins, Gamepad2, Gauge, Landmark, LineChart, Mail, Map as MapIcon, MapPin, MessageCircle, Navigation,
-  Newspaper, PenSquare, PiggyBank, Plane, Route, Scale, Sparkles, TrendingUp, Youtube
+  ArrowRightLeft, Banknote, Bitcoin, CalendarClock, CalendarDays, CalendarRange, CandlestickChart, ChartPie, ChefHat, Clapperboard,
+  CloudSun, Coins, Gamepad2, Gauge, GraduationCap, Landmark, LineChart, Luggage, Mail, MailCheck, Map as MapIcon, MapPin, MessageCircle, Navigation,
+  Newspaper, NotebookPen, PenSquare, PiggyBank, Plane, Repeat, Route, Scale, Sparkles, TrendingUp, Wallet, Youtube
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import type { WidgetDensity } from './artifacts/kit';
 import type { DashboardTile } from '../../services/customDashboards';
 import { coerceSymbol } from '../../services/symbolResolve';
+import { personalTool, type PersonalTool } from './board/data/personalTiles';
 
 // 'ai_chat' is a special tile: a mini assistant box on the board (no live-data tool).
 export const AI_CHAT_TILE = 'ai_chat';
@@ -40,9 +41,9 @@ export const EMAIL_COMPOSE_TILE = 'email_compose';
 // id matches the chat tool so pinning from chat lands on the same live tile.
 export const CALENDAR_TILE = 'calendar_agenda';
 
-export type WidgetCategory = 'Essentials' | 'Markets' | 'Crypto' | 'Travel & places' | 'Calendars & more' | 'Connected' | 'Games';
+export type WidgetCategory = 'Yours' | 'Essentials' | 'Markets' | 'Crypto' | 'Travel & places' | 'Calendars & more' | 'Connected' | 'Games';
 
-export const WIDGET_CATEGORIES: WidgetCategory[] = ['Essentials', 'Markets', 'Crypto', 'Travel & places', 'Calendars & more', 'Connected', 'Games'];
+export const WIDGET_CATEGORIES: WidgetCategory[] = ['Yours', 'Essentials', 'Markets', 'Crypto', 'Travel & places', 'Calendars & more', 'Connected', 'Games'];
 
 export interface WidgetField {
   key: string;
@@ -77,7 +78,25 @@ export interface WidgetDef {
   note?: string;
 }
 
+const own = (tool: string, icon: LucideIcon, blurb: string): WidgetDef => {
+  const t = personalTool(tool) as PersonalTool;
+  return {
+    tool, icon, blurb, label: t.label, category: 'Yours', defaultDensity: 'compact',
+    fields: t.views.length > 1 ? [{ key: 'view', label: 'Show', select: t.views.map((v) => ({ value: v.view, label: v.label })), default: t.views[0].view }] : [],
+    presets: t.views.length > 1 ? t.views.map((v) => ({ label: v.label, args: { view: v.view }, tileLabel: v.label })) : undefined
+  };
+};
+
 export const WIDGET_CATALOG: WidgetDef[] = [
+  // --- The person's own data (components/chat/board/data): no live read, one dataset behind every view of a kind ---
+  own('my_money', Wallet, 'Spending, bills and limits from your own bank file or typed in'),
+  own('my_trip', Luggage, 'Bookings, days, packing and budget for one trip'),
+  own('my_kitchen', ChefHat, 'Dinners, recipes with timers, and a shopping list by aisle'),
+  own('my_study', GraduationCap, 'Deadlines, flashcards that come back in time, and study hours'),
+  own('my_pad', NotebookPen, 'A note, a checklist or a countdown'),
+  own('important_mail', MailCheck, 'The few emails that need you, and why'),
+  own('my_habits', Repeat, 'Tick what you did, or follow one number'),
+  own('my_holdings', ChartPie, 'Your shares at the latest prices'),
   // ----------------------------------------------------------- Essentials ----
   {
     tool: AI_CHAT_TILE,
@@ -536,6 +555,12 @@ export const buildTileFromFields = (
       args[f.key] = raw;
       if (!f.select) labelParts.push(raw);
     }
+  }
+  // The person's own data: the view decides the label and the size it was drawn for.
+  const own = personalTool(def.tool);
+  if (own) {
+    const view = own.views.find((v) => v.view === args.view) ?? own.views[0];
+    return { tool: def.tool, args: own.views.length > 1 ? { view: view.view } : {}, size: view.size, label: view.label, density: 'compact' };
   }
   // embed: a pinned video — keep the label clean ("Video") rather than the raw URL.
   if (def.tool === EMBED_TILE) {

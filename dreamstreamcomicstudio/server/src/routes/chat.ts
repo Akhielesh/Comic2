@@ -218,7 +218,7 @@ const AUTO_PROVIDER_ORDER: AIProviderId[] = [
   'openrouter', 'nvidia', 'openai', 'anthropic', 'gemini', 'deepseek', 'zai', 'minimax', 'tencent', 'xai'
 ];
 
-const resolveChatProvider = (req: any, requestedSource?: string): ResolvedProvider | null => {
+export const resolveChatProvider = (req: any, requestedSource?: string): ResolvedProvider | null => {
   const source = String(requestedSource || req.header('X-Text-Source') || '').trim().toLowerCase();
   const providerKeys = (req.apiKeys?.providerKeys || {}) as Partial<Record<string, { key: string | null; byok: boolean }>>;
   const keyFor = (id: string): string | undefined => providerKeys[id]?.key || undefined;
