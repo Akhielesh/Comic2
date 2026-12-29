@@ -20,7 +20,7 @@ vi.mock('../artifacts/ChatArtifacts', () => ({
 }));
 
 import { ToastHost, dismissToast } from '../../ds';
-import { createDashboard, getDashboard, updateDashboard } from '../../../services/customDashboards';
+import { createDashboard, getDashboard, listDashboards, updateDashboard } from '../../../services/customDashboards';
 import { clearTileCache } from '../../../services/board/tileCache';
 import { DashboardsView } from '../DashboardsView';
 import { tileStore } from './tileStore';
@@ -159,11 +159,11 @@ describe('a board', () => {
     act(() => void grip.dispatchEvent(at('pointerdown', 500, 300)));
     for (let i = 1; i <= 60; i += 1) act(() => void window.dispatchEvent(at('pointermove', 500 - i * 4, 300 - i * 3)));
     expect(cards.rendered).toEqual([]);
-    expect(saves.mock.calls.filter(([key]) => key === 'ds.dashboards.v1')).toHaveLength(0);
+    expect(saves.mock.calls.filter(([key]) => key === 'ds.dashboards.v2')).toHaveLength(0);
     act(() => void window.dispatchEvent(at('pointerup', 260, 120)));
     await flush();
     expect(getDashboard(made.id)?.tiles[0].size).toBe('s');
-    expect(saves.mock.calls.filter(([key]) => key === 'ds.dashboards.v1')).toHaveLength(1);
+    expect(saves.mock.calls.filter(([key]) => key === 'ds.dashboards.v2')).toHaveLength(1);
   });
 
   it('moves a tile with the keyboard, and Escape puts it back', async () => {
@@ -195,4 +195,4 @@ describe('a board', () => {
   });
 });
 
-const getDashboardId = () => (JSON.parse(window.localStorage.getItem('ds.dashboards.v1') ?? '[]') as { id: string }[])[0].id;
+const getDashboardId = () => listDashboards()[0].id;

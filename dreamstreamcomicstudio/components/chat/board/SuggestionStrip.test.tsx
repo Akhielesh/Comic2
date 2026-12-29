@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Board, TileSummaries } from '../../../shared/board/types';
+import { reportAccountCopy } from '../../../services/board/accountCopy';
 import { commitOps } from '../../../services/board/commit';
 import { setBoardSessionUser } from '../../../services/board/owner';
 import { signalsFor } from '../../../services/board/signals';
@@ -17,7 +18,7 @@ const lit = vi.fn();
 const Host: React.FC<{ id: string; summaries: TileSummaries; busy?: boolean }> = ({ id, summaries, busy = false }) => {
   const [board, setBoard] = useState<Board>(() => getDashboard(id)!);
   useEffect(() => onDashboardsChanged(() => setBoard(getDashboard(id)!)), [id]);
-  return <SuggestionStrip board={board} summaries={summaries} busy={busy} onApply={(s) => commitOps(id, s.ops, { by: 'suggestion' })} onHighlight={lit} />;
+  return <SuggestionStrip board={board} summaries={summaries} busy={busy} onApply={(s, auto) => commitOps(id, s.ops, { by: 'suggestion', auto })} onHighlight={lit} />;
 };
 
 const markets = (more: Partial<Board> = {}) => {
@@ -37,11 +38,13 @@ beforeEach(() => {
   window.localStorage.clear();
   window.sessionStorage.clear();
   setBoardSessionUser(A);
+  reportAccountCopy(A);
   lit.mockClear();
 });
 afterEach(() => {
   cleanup();
   setBoardSessionUser(null);
+  reportAccountCopy(null);
   __resetResumeForTests();
   vi.useRealTimers();
 });
@@ -184,6 +187,16 @@ describe('Do it for me', () => {
     expect(tiles()).toEqual(['n', 'x', 'w', 'f']);
   });
 
+  it('waits for the account when another device may have changed the board', async () => {
+    reportAccountCopy(null);
+    render(<Host id="b1" summaries={trip()} />);
+    await settle(5000);
+    expect(tiles()).toEqual(['n', 'x', 'w', 'f']);
+    act(() => reportAccountCopy(A));
+    await settle();
+    expect(tiles().slice(0, 2)).toEqual(['f', 'w']);
+  });
+
   it('still asks before anything that adds or removes', async () => {
     render(<Host id="b1" summaries={markets({ tidy: 'auto' })} />);
     await settle();
@@ -200,7 +213,8 @@ describe('a board that is in no account yet', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Keep it' }));
     await settle(50);
     expect(getDashboard('b1')!.ownerUserId).toBe(A);
-    expect(screen.getByText('This board is in your account now.')).toBeInTheDocument();
+    // Nothing here talks to an account, so it says where the board really is (twoDevices.test.tsx has the rest).
+    expect(screen.getByText('This board is saved in this browser for now. It goes to your account when that is possible.')).toBeInTheDocument();
   });
 
   it('does not ask again after Not now, nor when nobody is signed in', async () => {

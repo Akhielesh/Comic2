@@ -10,7 +10,7 @@ export const isTileSize = (v: unknown): v is TileSize => v === 's' || v === 'm' 
 
 export type TileDensity = 'compact' | 'detailed';
 
-/** Who made a change. A tile the person added ('you') is never removed by an AI re-pin of the board. */
+/** Who made a change. An AI re-pin of a board only ever takes away tiles marked 'ai'. */
 export type By = 'you' | 'ai' | 'suggestion';
 export const isBy = (v: unknown): v is By => v === 'you' || v === 'ai' || v === 'suggestion';
 
@@ -78,7 +78,7 @@ export interface Board {
   /** Counts saved changes; sync compares it. Absent on boards saved before revisions. */
   rev?: number;
   createdAt: string;
-  /** When an AI last rebuilt this board (live boards). */
+  /** When an AI made this board (live boards). Later changes, the AI's too, count in editedAt. */
   updatedAt?: string;
   /** When anyone last changed it. */
   editedAt?: string;
@@ -88,8 +88,8 @@ export interface Board {
 export type BoardOp =
   | { op: 'add'; tile: NewTile & { id?: string; by?: By; addedAt?: string; colSpan?: 1 | 2 | 3; heightPx?: number }; index?: number; sectionId?: string; allowDuplicate?: boolean }
   | { op: 'remove'; tileId: string }
-  /** `args` replaces the whole argument object. `label: null` clears it. */
-  | { op: 'update'; tileId: string; args?: Record<string, unknown>; label?: string | null; datasetId?: string; view?: string }
+  /** `args` replaces the whole argument object. `label: null` clears it. `by` says whose tile it is from now on. */
+  | { op: 'update'; tileId: string; args?: Record<string, unknown>; label?: string | null; datasetId?: string; view?: string; by?: By | null }
   | { op: 'size'; tileId: string; size?: TileSize | null; density?: TileDensity; colSpan?: 1 | 2 | 3 | null; heightPx?: number | null }
   | { op: 'move'; tileId: string; toIndex: number; sectionId?: string | null }
   | { op: 'board'; name?: string; icon?: string | null; reason?: string | null; purpose?: BoardPurpose | null; tidy?: TidyMode }

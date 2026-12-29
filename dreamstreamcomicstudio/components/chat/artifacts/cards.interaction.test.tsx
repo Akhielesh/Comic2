@@ -9,6 +9,7 @@ import { HeatmapCard } from './HeatmapCard';
 import { MetricBoard } from './MetricBoard';
 import { PortfolioCard } from './PortfolioCard';
 import { WidgetFrame } from './WidgetFrame';
+import { createDashboard, getDashboard, listDashboards, updateDashboard } from '../../../services/customDashboards';
 import { YieldCurveCard, tenorMarks } from './YieldCurveCard';
 
 // jsdom has no layout: every box is 640 by 320.
@@ -188,5 +189,60 @@ describe('WidgetFrame', () => {
     const view = both();
     const heights = [...view.container.querySelectorAll<HTMLElement>('[data-widget-content]')].map((el) => el.style.height);
     expect(heights).toEqual(['324px', '']);
+  });
+
+  describe('adding a card to a board', () => {
+    const choose = (board: RegExp) => {
+      fireEvent.keyDown(screen.getByRole('button', { name: 'Add a copy to dashboard' }), { key: 'Enter' });
+      fireEvent.click(screen.getByRole('menuitem', { name: board }));
+    };
+    const says = (text: string) => expect(screen.getAllByText(new RegExp(`^${text}\\.?$`)).length).toBeGreaterThan(0);
+
+    it('says Added once it is there, marks it as the person’s, and says when it is there already', () => {
+      const { id } = createDashboard('Trip');
+      render(frame('a'));
+      choose(/Trip/);
+      says('Added to Trip');
+      expect(getDashboard(id)!.tiles).toMatchObject([{ label: 'a', by: 'you' }]);
+    });
+
+    it('makes a new board for it', () => {
+      render(frame('a'));
+      choose(/New/i);
+      says('Added to My pulse');
+      expect(listDashboards()).toMatchObject([{ name: 'My pulse', tiles: [{ label: 'a', by: 'you' }] }]);
+    });
+
+    it('does not offer a locked board', () => {
+      const { id } = createDashboard('Trip');
+      updateDashboard(id, { locked: true });
+      render(frame('a'));
+      choose(/Trip \(locked\)/);
+      expect(getDashboard(id)!.tiles).toEqual([]);
+      expect(screen.queryByText(/^Added to/)).toBeNull();
+    });
+
+    it.each([
+      ['the browser has no room', /Trip/, 'Not added: this browser’s storage is full'],
+      ['the browser has no room for a new board', /New/i, 'Not added: this browser’s storage is full']
+    ])('never says Added when %s', (_why, board, text) => {
+      const { id } = createDashboard('Trip');
+      render(frame('a'));
+      vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+        throw new DOMException('full', 'QuotaExceededError');
+      });
+      choose(board);
+      expect(screen.queryByText(/^Added to/)).toBeNull();
+      says(text);
+      expect(getDashboard(id)!.tiles).toEqual([]);
+      expect(listDashboards()).toHaveLength(1);
+    });
+
+    it('says when the board is full', () => {
+      createDashboard('Trip', undefined, Array.from({ length: 40 }, (_, i) => ({ tool: 'get_stock', args: { symbol: `S${i}` }, density: 'compact' as const })));
+      render(frame('a'));
+      choose(/Trip/);
+      says('Trip is full');
+    });
   });
 });

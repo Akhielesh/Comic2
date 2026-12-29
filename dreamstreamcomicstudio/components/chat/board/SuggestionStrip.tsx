@@ -2,10 +2,11 @@
 // while the person is in the middle of something, and what it did can be undone from the same place.
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
-  Archive, ArrowUpToLine, CalendarClock, Check, ChevronDown, CirclePlus, CloudRain, CloudUpload, Copy, GraduationCap, Luggage, MapPin, MoreHorizontal, Minimize2, Receipt, RefreshCw, Sunrise, TrendingUp, Unplug, Wallet, type LucideIcon
+  Archive, ArrowUpToLine, CalendarClock, Check, ChevronDown, CirclePlus, CloudRain, CloudUpload, Copy, GraduationCap, Luggage, MapPin, MoreHorizontal, Minimize2, Receipt, RefreshCw, Sunrise, TrendingUp, TriangleAlert, Unplug, Wallet, type LucideIcon
 } from 'lucide-react';
 import { cn } from '../../../lib/utils';
 import type { BoardSuggestion, TidyMode } from '../../../shared/board/types';
+import { saveToAccount, useWaitingForAccount } from '../../../services/board/accountCopy';
 import { boardHistory, undoChange } from '../../../services/board/commit';
 import { acceptSuggestion, claimTidy, dismissSuggestion, isDismissed, recordShown } from '../../../services/board/signals';
 import { isRearrangement, pickForVisit, suggest, touchedTiles } from '../../../services/board/suggest';
@@ -36,6 +37,10 @@ interface ReceiptState {
   text: string;
   entryId?: string;
   suggestion?: BoardSuggestion;
+  /** Not a check mark: this did not happen, or not yet. */
+  icon?: LucideIcon;
+  /** Still under way, so it stays until the answer is known. */
+  busy?: boolean;
 }
 
 /** The icon draws itself in the first time it is seen, and is simply there after that. */
@@ -101,6 +106,7 @@ const Strip: React.FC<SuggestionStripProps> = ({ board, summaries, busy, onApply
   highlight.current = onHighlight;
   const section = useRef<HTMLElement>(null);
   const carryFocus = useRef(false);
+  const accountPending = useWaitingForAccount();
 
   const all = useMemo(() => (ready ? suggest(board, settled, signals, now) : []), [board, settled, signals, now, ready]);
   const found = useMemo(() => pickForVisit(all, signals), [all, signals]);
@@ -112,7 +118,7 @@ const Strip: React.FC<SuggestionStripProps> = ({ board, summaries, busy, onApply
       const before = boardHistory(board.id)[0]?.id;
       carryFocus.current = keyboardIn(section.current);
       highlight.current([]);
-      onApply(s);
+      onApply(s, self);
       const entry = boardHistory(board.id)[0];
       if (!entry || entry.id === before) return;
       if (!self) acceptSuggestion(board.id, s.rule, s.id);
@@ -130,6 +136,8 @@ const Strip: React.FC<SuggestionStripProps> = ({ board, summaries, busy, onApply
     if (board.tidy === 'auto') {
       // From everything there is, not only what would be shown: tidying is not held back by the one-a-visit rule.
       const safe = all.find(isRearrangement);
+      // This may be an older copy: what was changed on another device comes in first.
+      if (safe && accountPending) return;
       if (safe && claimTidy(board.id)) {
         take(safe, true);
         return;
@@ -138,10 +146,10 @@ const Strip: React.FC<SuggestionStripProps> = ({ board, summaries, busy, onApply
     setPicks(found);
     const waiting = found.filter((s) => s.when !== 'now').map((s) => s.id);
     if (waiting.length) recordShown(board.id, waiting);
-  }, [all, found, hold, board.tidy, board.id, take]);
+  }, [all, found, hold, accountPending, board.tidy, board.id, take]);
 
   useEffect(() => {
-    if (!receipt || pointed) return;
+    if (!receipt || receipt.busy || pointed) return;
     const timer = setTimeout(() => setReceipt(null), RECEIPT_MS);
     return () => clearTimeout(timer);
   }, [receipt, pointed]);
@@ -169,7 +177,17 @@ const Strip: React.FC<SuggestionStripProps> = ({ board, summaries, busy, onApply
     if (out.ok && r.suggestion) dismissSuggestion(board.id, r.suggestion.id);
     const text = out.ok ? 'Undone.' : out.reason === 'locked' ? 'This board is locked, so it was not undone.' : 'That can no longer be undone.';
     announce(text);
-    setReceipt(out.ok ? null : { text });
+    setReceipt(out.ok ? null : { text, icon: TriangleAlert });
+  };
+  const keepIt = async () => {
+    const say = (receipt: ReceiptState) => {
+      announce(receipt.text);
+      setReceipt(receipt);
+    };
+    if (!claimBoards([board.id])) return say({ text: 'This board could not be saved. This browser may be out of space.', icon: TriangleAlert });
+    say({ text: 'Saving this board to your account.', icon: CloudUpload, busy: true });
+    if (await saveToAccount(board.id)) return say({ text: 'This board is in your account now.' });
+    say({ text: 'This board is saved in this browser for now. It goes to your account when that is possible.', icon: CloudUpload });
   };
   const point = (s: BoardSuggestion) => (on: boolean) => {
     setPointed(on);
@@ -193,7 +211,7 @@ const Strip: React.FC<SuggestionStripProps> = ({ board, summaries, busy, onApply
 
   const body = receipt ? (
     <Row
-      icon={Check}
+      icon={receipt.icon ?? Check}
       playKey={`receipt:${receipt.entryId ?? receipt.text}`}
       title={receipt.text}
       point={setPointed}
@@ -255,15 +273,7 @@ const Strip: React.FC<SuggestionStripProps> = ({ board, summaries, busy, onApply
       point={setPointed}
       actions={
         <>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => {
-              const text = claimBoards([board.id]) ? 'This board is in your account now.' : 'This board could not be saved. This browser may be out of space.';
-              announce(text);
-              setReceipt({ text });
-            }}
-          >
+          <Button variant="outline" size="sm" onClick={() => void keepIt()}>
             Keep it
           </Button>
           <Button variant="ghost" size="sm" className={MUTED} onClick={() => dismissSuggestion(board.id, KEEP)}>

@@ -8,8 +8,10 @@ export interface ApplyOptions {
   now: string;
   newId: (prefix: string) => string;
   by?: By;
-  /** An undo: a tile that comes back is never refused for want of room. */
+  /** An undo: a tile that comes back is never refused for want of room, and keeps the record it had. */
   restoring?: boolean;
+  /** Done without being asked just now. The time of the last edit stays, so an edit somebody made elsewhere still counts as newer. */
+  auto?: boolean;
 }
 
 export interface ApplyResult {
@@ -83,9 +85,8 @@ const step = (board: Board, op: BoardOp, opts: ApplyOptions, room: number = BOAR
         args: { ...rest.args },
         label: rest.label ? clip(rest.label, BOARD_LIMITS.label) : undefined,
         id: id || opts.newId('tile'),
-        // A tile that arrives with an id is one coming back (an undo), so it keeps the record it had.
-        by: rest.by ?? (id ? undefined : opts.by),
-        addedAt: rest.addedAt ?? (id ? undefined : opts.now),
+        by: rest.by ?? (opts.restoring ? undefined : opts.by),
+        addedAt: rest.addedAt ?? (opts.restoring ? undefined : opts.now),
         sectionId
       });
       const index = Math.max(0, Math.min(board.tiles.length, op.index ?? board.tiles.length));
@@ -105,14 +106,14 @@ const step = (board: Board, op: BoardOp, opts: ApplyOptions, room: number = BOAR
         ...(op.args ? { args: { ...op.args } } : {}),
         ...(op.label !== undefined ? { label: op.label ? clip(op.label, BOARD_LIMITS.label) : undefined } : {}),
         ...(op.datasetId !== undefined ? { datasetId: op.datasetId || undefined } : {}),
-        ...(op.view !== undefined ? { view: op.view || undefined } : {})
+        ...(op.view !== undefined ? { view: op.view || undefined } : {}),
+        ...(op.by !== undefined ? { by: op.by ?? undefined } : {})
       });
-      if (stable(next) === stable(tile)) return 'no_change';
-      return {
-        board: withTiles(board.tiles.map((t) => (t.id === tile.id ? next : t))),
-        applied: op,
-        changed: tileIdentityOf(next) !== tileIdentityOf(tile) ? [tile.id] : []
-      };
+      if (stable(compact({ ...next, by: tile.by })) === stable(tile)) return 'no_change';
+      const turned = tileIdentityOf(next) !== tileIdentityOf(tile);
+      // Pointed at something else by a person, the tile is theirs from then on.
+      if (turned && op.by === undefined && opts.by && opts.by !== 'ai') next.by = opts.by;
+      return { board: withTiles(board.tiles.map((t) => (t.id === tile.id ? next : t))), applied: op, changed: turned ? [tile.id] : [] };
     }
     case 'size': {
       const tile = tileOf(board, op.tileId);
@@ -213,7 +214,7 @@ export const applyOps = (board: Board, ops: readonly BoardOp[], opts: ApplyOptio
     for (const id of out.changed ?? []) changed.add(id);
   }
   const structural = applied.some((o) => o.op !== 'refresh');
-  if (structural) current = { ...current, rev: (board.rev ?? 0) + 1, editedAt: opts.now };
+  if (structural) current = { ...current, rev: (board.rev ?? 0) + 1, ...(opts.auto ? {} : { editedAt: opts.now }) };
   const present = new Set(current.tiles.map((t) => t.id));
   const here = (ids: Iterable<string>) => [...new Set(ids)].filter((id) => present.has(id));
   return { board: current, applied, rejected, changedTileIds: here(changed), touchedTileIds: here(applied.flatMap(touchedBy)) };
@@ -260,7 +261,8 @@ export const invertOps = (before: Board, applied: readonly BoardOp[]): BoardOp[]
             ...(op.args ? { args: t.args } : {}),
             ...(op.label !== undefined ? { label: t.label ?? null } : {}),
             ...(op.datasetId !== undefined ? { datasetId: t.datasetId ?? '' } : {}),
-            ...(op.view !== undefined ? { view: t.view ?? '' } : {})
+            ...(op.view !== undefined ? { view: t.view ?? '' } : {}),
+            ...(op.args || op.datasetId !== undefined || op.view !== undefined || op.by !== undefined ? { by: t.by ?? null } : {})
           }
         ]);
         break;

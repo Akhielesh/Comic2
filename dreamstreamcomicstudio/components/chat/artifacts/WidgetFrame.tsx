@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { ArrowLeft, Check, Expand, LayoutDashboard, Maximize2, Minimize2, MoreHorizontal, Plus, RefreshCw, RotateCcw } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, Check, Expand, LayoutDashboard, Maximize2, Minimize2, MoreHorizontal, Plus, RefreshCw, RotateCcw } from 'lucide-react';
 import { cn } from '../../../lib/utils';
 import { Button } from '../../ds/Button';
 import { IconButton } from '../../ds/IconButton';
@@ -11,7 +11,8 @@ import { prefersReducedMotion } from './kit/Chart';
 import { useCoarsePointer } from './kit/useCoarsePointer';
 import { WidgetViewProvider } from './kit/viewState';
 import { readWidgetPrefs, widgetInstanceKey, widgetTitle, writeWidgetPrefs } from './kit/widgetPrefs';
-import { PINNED_TILE, addTile, createDashboard, listDashboards } from '../../../services/customDashboards';
+import { PINNED_TILE, createDashboard, getDashboard, listDashboards } from '../../../services/customDashboards';
+import { commitOps, type CommitResult } from '../../../services/board/commit';
 
 // The chrome around every card. The card owns its whole surface: nothing here is ever drawn over its content.
 //
@@ -68,14 +69,23 @@ const timeOf = (iso?: string): string => {
   return d && !Number.isNaN(d.getTime()) ? d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }) : '';
 };
 
+/** Why a card did not get onto a board. */
+const refusal = (board: string, { reason, rejected }: CommitResult): string => {
+  const why = rejected[0]?.reason;
+  if (reason === 'locked') return `${board} is locked`;
+  if (reason === 'storage') return 'Not added: this browser’s storage is full';
+  if (reason === 'missing') return `${board} is not there any more`;
+  return why === 'limit' ? `${board} is full` : `Already on ${board}`;
+};
+
 /** The boards to add to, and a new one. Shared by the bar's button and the More menu. */
 const BoardChoices: React.FC<{ onPick: (dashId: string | null, name: string) => void }> = ({ onPick }) => (
   <>
     <MenuLabel>Add to dashboard</MenuLabel>
     {listDashboards().map((d) => (
-      <MenuItem key={d.id} onSelect={() => onPick(d.id, d.name)}>
+      <MenuItem key={d.id} disabled={d.locked} onSelect={() => onPick(d.id, d.name)}>
         <span aria-hidden="true" className="w-4 shrink-0 text-center leading-none">{d.icon || '▦'}</span>
-        <span className="min-w-0 truncate">{d.name}</span>
+        <span className="min-w-0 truncate">{d.locked ? `${d.name} (locked)` : d.name}</span>
       </MenuItem>
     ))}
     <MenuItem onSelect={() => onPick(null, 'My pulse')}>
@@ -104,17 +114,18 @@ export const WidgetFrame: React.FC<WidgetFrameProps> = ({ type, densityHint, den
   const [menuPage, setMenuPage] = useState<'main' | 'boards'>('main');
   const [menuOpen, setMenuOpen] = useState(false);
   const [pinOpen, setPinOpen] = useState(false);
-  const [pinnedTo, setPinnedTo] = useState<string | null>(null);
+  /** What came of adding the card to a board, in words. */
+  const [pinned, setPinned] = useState<{ ok: boolean; text: string } | null>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
   const drag = useRef<{ startY: number; startH: number; last: number } | null>(null);
   const dragging = dragHeight !== null;
   const canPin = !forcedDensity && !!(origin || snapshot);
 
   useEffect(() => {
-    if (!pinnedTo) return;
-    const timer = window.setTimeout(() => setPinnedTo(null), 2600);
+    if (!pinned) return;
+    const timer = window.setTimeout(() => setPinned(null), pinned.ok ? 2600 : 6000);
     return () => window.clearTimeout(timer);
-  }, [pinnedTo]);
+  }, [pinned]);
 
   const pinTo = (dashId: string | null, boardName: string) => {
     // Live-data cards pin their producing call (a refreshing tile); everything
@@ -125,9 +136,12 @@ export const WidgetFrame: React.FC<WidgetFrameProps> = ({ type, densityHint, den
         ? { tool: PINNED_TILE, args: {}, label: widgetTitle(snapshot).slice(0, 60), density, snapshot }
         : null;
     if (!tile) return;
-    if (dashId) addTile(dashId, tile);
-    else createDashboard('My pulse', '⚡', [tile]);
-    setPinnedTo(boardName);
+    if (dashId) {
+      const result = commitOps(dashId, [{ op: 'add', tile }], { by: 'you' });
+      return setPinned(result.ok ? { ok: true, text: `Added to ${boardName}` } : { ok: false, text: refusal(boardName, result) });
+    }
+    const made = createDashboard(boardName, '⚡', [{ ...tile, by: 'you' }]);
+    setPinned(getDashboard(made.id) ? { ok: true, text: `Added to ${boardName}` } : { ok: false, text: 'Not added: this browser’s storage is full' });
   };
 
   // Switching the view glides from the old height to the new one instead of jumping the page.
@@ -215,13 +229,13 @@ export const WidgetFrame: React.FC<WidgetFrameProps> = ({ type, densityHint, den
   const refreshedAt = timeOf(live.asOf);
   const status = live.refreshing ? (
     <span className="ds-shimmer-text">Updating</span>
+  ) : pinned ? (
+    <span className="ds-fade-in inline-flex min-w-0 items-center gap-1 text-[var(--ds-ink)]">
+      {pinned.ok ? <Check aria-hidden="true" className="size-3 shrink-0" /> : <AlertTriangle aria-hidden="true" className={cn('size-3 shrink-0', STATUS_INK.attention)} />}
+      <span className={pinned.ok ? 'truncate' : undefined}>{pinned.text}</span>
+    </span>
   ) : live.error ? (
     <span className={cn('min-w-0 truncate', STATUS_INK.attention)}>{`Couldn't refresh. ${refreshedAt ? `Showing ${refreshedAt}` : 'Showing the last numbers'}`}</span>
-  ) : pinnedTo ? (
-    <span className="ds-fade-in inline-flex min-w-0 items-center gap-1 text-[var(--ds-ink)]">
-      <Check aria-hidden="true" className="size-3 shrink-0" />
-      <span className="truncate">Added to {pinnedTo}</span>
-    </span>
   ) : refreshedAt ? (
     <span className="tabular-nums">Updated {refreshedAt}</span>
   ) : null;
@@ -280,7 +294,7 @@ export const WidgetFrame: React.FC<WidgetFrameProps> = ({ type, densityHint, den
               <Menu open={pinOpen} onOpenChange={setPinOpen}>
                 <MenuTrigger asChild>
                   <IconButton label={origin ? 'Add to dashboard' : 'Add a copy to dashboard'} size="sm" className="size-6">
-                    {pinnedTo ? <Check className="size-3" /> : <LayoutDashboard className="size-3" />}
+                    {pinned?.ok ? <Check className="size-3" /> : <LayoutDashboard className="size-3" />}
                   </IconButton>
                 </MenuTrigger>
                 <MenuContent align="end" className="w-52">
@@ -307,7 +321,7 @@ export const WidgetFrame: React.FC<WidgetFrameProps> = ({ type, densityHint, den
               {retry}
             </div>
             <p className="sr-only" aria-live="polite">
-              {live.error && !live.refreshing ? `Couldn't refresh ${name}.` : pinnedTo ? `Added to ${pinnedTo}.` : ''}
+              {pinned ? `${pinned.text}.` : live.error && !live.refreshing ? `Couldn't refresh ${name}.` : ''}
             </p>
             {!coarse && !forcedDensity && density === 'detailed' && (
               <div

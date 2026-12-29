@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Plus } from 'lucide-react';
 import type { Board, BoardOp, BoardSuggestion, BoardTile, By, NewTile, TileSummaries } from '../../../shared/board/types';
 import type { DatasetKind } from '../../../shared/board/data/types';
+import { useWaitingForAccount } from '../../../services/board/accountCopy';
 import { commitOps, undoChange, type CommitResult, type HistoryEntry } from '../../../services/board/commit';
 import { BOARD_TILE_OPENED, tellTileOpened, type BoardTileOpened } from '../../../services/board/events';
 import type { CommandResult } from '../../../services/board/runCommand';
@@ -11,7 +12,7 @@ import { datasetReader, defaultDataset, loadDatasets, useStayingRows } from '../
 import { plantBoard } from '../../../services/board/seeds';
 import { recordFailure, recordOpen, recordRefresh } from '../../../services/board/signals';
 import { personalTile } from '../../../shared/board/tileKinds';
-import { getDashboard, newBoardId, removeDashboard, saveBoard, updateDashboard } from '../../../services/customDashboards';
+import { changedHere, getDashboard, newBoardId, removeDashboard, saveBoard, updateDashboard } from '../../../services/customDashboards';
 import { deriveSmartPicks, tileKey, type SmartPick } from '../../../services/smartPicks';
 import { getChatMemory, listChatSessions } from '../../../services/chatStorage';
 import { useAuth } from '../../../contexts/AuthContext';
@@ -213,21 +214,23 @@ export const BoardView: React.FC<BoardViewProps> = ({ boards, board, onSwitch, s
   }, []);
 
   const stayingRows = useStayingRows();
+  const waiting = useWaitingForAccount();
   // "Add a note: buy milk" already said what the note says: it goes into the person's notes, not into a second question.
+  // On a board nobody has touched here yet, another device may have done it already, so what the account holds comes first.
   useEffect(() => {
-    if (!board?.tiles.length) return;
+    if (!board?.tiles.length || board.locked || (waiting && !changedHere(board.id))) return;
     let wanted = true;
     void loadDatasets().then(() => {
       const now = wanted ? getDashboard(board.id) : undefined;
-      const planted = now && plantBoard(now);
+      const planted = now && !now.locked && plantBoard(now);
       if (!planted) return;
       for (const [tileId, noteId] of Object.entries(planted.notes)) rememberNote(tileId, noteId);
-      saveBoard(planted.board);
+      saveBoard(planted.board, { auto: true });
     });
     return () => {
       wanted = false;
     };
-  }, [board?.id, board?.tiles, stayingRows]);
+  }, [board?.id, board?.tiles, board?.locked, stayingRows, waiting]);
 
   // ---------------------------------------------------------------- what a tile can ask for ----------
 
@@ -322,11 +325,11 @@ export const BoardView: React.FC<BoardViewProps> = ({ boards, board, onSwitch, s
   // ---------------------------------------------------------------- what the other parts hand back ----------
 
   const onSuggestion = useCallback(
-    (suggestion: BoardSuggestion) => {
+    (suggestion: BoardSuggestion, auto = false) => {
       const id = latest.current?.id;
       if (id && suggestion.ops.length) {
         // The strip says what it did and holds the Undo, so nothing is said here.
-        const result = commitOps(id, suggestion.ops, { by: 'suggestion' });
+        const result = commitOps(id, suggestion.ops, { by: 'suggestion', auto });
         if (!result.ok) return refused(result, id);
         readAgain(result.changedTileIds);
         light(result.touchedTileIds, true);

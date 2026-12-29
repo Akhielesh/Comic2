@@ -8,6 +8,8 @@
 //     That says which side changed without trusting either clock. When both did, the store merges the two.
 //   - Nothing is sent before this page has read the account's list once: a fresh device must learn what exists first.
 //   - An edit always wins over a removal, and a document missing from the account is sent again, never deleted here.
+//   - What a page did by itself (a board that tidies itself) is not an edit: a person's change or removal wins over it,
+//     whichever came later.
 //   - Only documents owned by the signed-in account are listed, and every request names that account, so a switch
 //     halfway through can never put one person's boards into another's account.
 //
@@ -17,6 +19,7 @@ import '../customDashboards';
 // Loads the person's own data with the boards, so both reach a new device at the same sign-in.
 import './datasets';
 import { isAbort, isWakeError, onPageHidden, onReturn, quietRetry } from '../resume';
+import { reportAccountCopy, setAccountSaver } from './accountCopy';
 import { BOARD_OWNER_CHANGED, boardOwner } from './owner';
 import { onSpaceStore, spaceStores, type SpaceDoc, type SpaceStore } from './spaceStore';
 
@@ -31,6 +34,8 @@ interface Agreed {
   rev: number;
   print: string | null;
   items?: string[];
+  /** When a person had last changed the copy both sides agreed on (SpaceStore.edited). */
+  edited?: string;
   /** The account would not take this version (too large, or full): not offered again until it changes. */
   refused?: string;
 }
@@ -127,6 +132,14 @@ const listLocal = async (me: string): Promise<Map<string, SpaceDoc>> => {
   return new Map(lists.flat().map((d) => [d.id, d]));
 };
 
+/** Both sides hold this document now. */
+const agreed = (store: SpaceStore, rev: number, doc: SpaceDoc): Agreed => {
+  const edited = doc.deleted ? undefined : store.edited?.(doc);
+  return { rev, print: print(doc), ...(!doc.deleted && store.items ? { items: store.items(doc) } : {}), ...(edited ? { edited } : {}) };
+};
+/** No person changed this copy since the two sides last agreed: whatever is different, a page did by itself. */
+const onlyAutomatic = (store: SpaceStore, known: Agreed | undefined, doc: SpaceDoc): boolean => !!known?.edited && !doc.deleted && store.edited?.(doc) === known.edited;
+
 const save = async (me: string, store: SpaceStore, doc: SpaceDoc): Promise<void> => {
   applying = true;
   try {
@@ -146,21 +159,22 @@ const settle = async (me: string, remote: Remote, local: SpaceDoc | undefined): 
     await save(me, store, remote);
     // What the store kept, not what was sent: it may drop fields this version does not know.
     const now = (await store.list(me)).find((d) => d.id === remote.id);
-    agree(me, remote.id, { rev: remote.rev, print: print(now ?? remote), ...(now && !now.deleted && store.items ? { items: store.items(now) } : {}) });
+    agree(me, remote.id, agreed(store, remote.rev, now ?? remote));
   };
 
   const changedHere = !!local && (!known || known.print !== print(local));
   if (!local || !changedHere) return remote.deleted && !local ? agree(me, remote.id, { rev: remote.rev, print: 'removed' }) : take();
   if (local.deleted) {
     // Removed on both sides, or here while the other device kept editing. Without a shared past, the later one counts.
-    const removalStands = remote.deleted || (!known && local.updatedAt > remote.updatedAt);
     if (remote.deleted) return agree(me, remote.id, { rev: remote.rev, print: 'removed' });
+    const removalStands = onlyAutomatic(store, known, remote) || (!known && local.updatedAt > remote.updatedAt);
     return removalStands ? agree(me, remote.id, unsent) : take();
   }
+  if (onlyAutomatic(store, known, local)) return take();
   if (remote.deleted) return agree(me, remote.id, unsent);
-  if (print(local) === print(remote)) return agree(me, remote.id, { rev: remote.rev, print: print(local), ...(store.items ? { items: store.items(local) } : {}) });
+  if (print(local) === print(remote)) return agree(me, remote.id, agreed(store, remote.rev, local));
 
-  const { keep, also } = store.merge(local, { ...remote, deleted: undefined }, known ? { items: known.items } : undefined);
+  const { keep, also } = store.merge(local, { ...remote, deleted: undefined }, known ? { items: known.items, edited: known.edited } : undefined);
   await save(me, store, { ...keep, id: remote.id, kind: remote.kind });
   if (also) await save(me, store, also);
   agree(me, remote.id, { ...unsent, ...(store.items ? { items: store.items(remote) } : {}) });
@@ -211,7 +225,7 @@ const send = async (me: string, doc: SpaceDoc, retry = true): Promise<void> => {
         : await put<unknown, { ok: boolean; rev: number }>(path, { kind: doc.kind, baseRev: known?.rev ?? 0, data: doc.data }, as(me))
     );
     still(me);
-    agree(me, doc.id, { rev: res.rev, print: mark, ...(store.items && !doc.deleted ? { items: store.items(doc) } : {}) });
+    agree(me, doc.id, agreed(store, res.rev, doc));
   } catch (err) {
     const conflict = conflictOf(err);
     if (conflict) {
@@ -226,7 +240,7 @@ const send = async (me: string, doc: SpaceDoc, retry = true): Promise<void> => {
     }
     if (err instanceof ApiError && (err.status === 413 || err.status === 422 || err.status === 400)) {
       still(me);
-      agree(me, doc.id, { rev: known?.rev ?? 0, print: known?.print ?? null, ...(known?.items ? { items: known.items } : {}), refused: mark });
+      agree(me, doc.id, { ...known, rev: known?.rev ?? 0, print: known?.print ?? null, refused: mark });
       return;
     }
     throw err;
@@ -251,8 +265,11 @@ const run = async (what: 'pull' | 'push'): Promise<void> => {
       again = null;
       try {
         if (next === 'pull' || !pulled) await pull(me);
+        reportAccountCopy(me);
         await push(me);
       } catch (err) {
+        // It could not be read, so there is nothing more to wait for: what is here is what there is.
+        if (owner === me && boardOwner() === me) reportAccountCopy(me);
         if (!(err instanceof Stop) && !isAbort(err) && !isWakeError(err) && import.meta.env.DEV) console.warn('Board sync stopped', err);
         return;
       }
@@ -290,6 +307,26 @@ const stop = () => {
   again = null;
   for (const fn of stopListening) fn();
   stopListening = [];
+  reportAccountCopy(null);
+  setAccountSaver(null);
+};
+
+/** A person asked for this board to be in the account: try now, even if saving there was off, and say whether it is. */
+const saveNow = async (id: string): Promise<boolean> => {
+  const me = owner;
+  if (!me) return false;
+  const isThere = async () => {
+    const here = owner === me ? (await listLocal(me)).get(id) : undefined;
+    return !!here && !here.deleted && baseOf(me)[id]?.print === print(here);
+  };
+  clear();
+  off = false;
+  // Twice at most: the first may only join a round that began before this board was ready to go.
+  for (let i = 0; i < 2 && !off && owner === me; i += 1) {
+    await run('push');
+    if (await isThere()) return true;
+  }
+  return false;
 };
 
 /** Start (or carry on) keeping this account's boards in step. Called at sign-in; a sign-out or a switch ends it by itself. */
@@ -299,6 +336,7 @@ export const startBoardSync = (userId: string): Promise<void> => {
   stop();
   if (boardOwner() !== me) return Promise.resolve();
   owner = me;
+  setAccountSaver(saveNow);
   const leave = () => {
     if (boardOwner() !== me) stop();
   };

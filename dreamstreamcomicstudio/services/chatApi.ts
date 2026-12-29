@@ -376,6 +376,8 @@ const consumeEventStream = async (
   const reader = res.body.getReader();
   const decoder = new TextDecoder();
   let buffer = '';
+  // The cards come early and again in the final answer; together they are one arrival.
+  const answer = {};
 
   const handleRecord = (record: string) => {
     const lines = record.split('\n');
@@ -388,8 +390,8 @@ const consumeEventStream = async (
     if (!data) return;
     let parsed: any;
     try { parsed = JSON.parse(data); } catch { return; }
-    if (event === 'artifact') boardsArrived([parsed?.artifact]);
-    else if (event === 'final') boardsArrived(parsed?.artifacts);
+    if (event === 'artifact') boardsArrived([parsed?.artifact], answer);
+    else if (event === 'final') boardsArrived(parsed?.artifacts, answer);
     onRecord(event, parsed);
   };
 

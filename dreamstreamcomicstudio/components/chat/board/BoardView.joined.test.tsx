@@ -13,7 +13,9 @@ vi.mock('../../../services/chatStorage', () => ({ listChatSessions: async () => 
 
 import type { NewTile } from '../../../shared/board/types';
 import { personalTile } from '../../../shared/board/tileKinds';
+import { reportAccountCopy } from '../../../services/board/accountCopy';
 import { boardHistory } from '../../../services/board/commit';
+import { setBoardSessionUser } from '../../../services/board/owner';
 import { createDataset, listDatasets, resetDatasetsForTests } from '../../../services/board/datasets';
 import { signalsFor } from '../../../services/board/signals';
 import { createDashboard, getDashboard } from '../../../services/customDashboards';
@@ -151,6 +153,39 @@ describe('a living board', { timeout: 20_000 }, () => {
     expect(listDatasets('pad')[0].data.notes).toHaveLength(1);
     expect(listDatasets('trip').map((d) => [d.data.destination, d.data.start])).toEqual([['Lisbon', start]]);
     expect(boardHistory(id)).toHaveLength(0);
+  });
+
+  describe('a board that was saved on another day or device', () => {
+    const me = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+    /** As the browser holds it when the page opens: nobody has changed it here yet. */
+    const open = async (more: object = {}) => {
+      id = `saved-${Math.random()}`;
+      const board = { id, name: 'Desk', createdAt: '2026-01-01T00:00:00.000Z', editedAt: '2026-01-02T00:00:00.000Z', rev: 2, ownerUserId: me, tiles: [{ id: `t-${id}`, ...personalTile('my_pad', 'note', { args: { text: 'buy milk' } }) }], ...more };
+      window.localStorage.setItem('ds.dashboards.v2', JSON.stringify({ boards: [board] }));
+      setBoardSessionUser(me);
+      render(<DashboardsView />);
+      await act(async () => void (await new Promise((r) => setTimeout(r, 50))));
+    };
+    afterEach(() => {
+      cleanup();
+      setBoardSessionUser(null);
+      reportAccountCopy(null);
+    });
+
+    it('is written down only after the account was heard, and that is not an edit', async () => {
+      await open();
+      expect(tiles()[0].args).toEqual({ text: 'buy milk' });
+      act(() => reportAccountCopy(me));
+      await waitFor(() => expect(tiles()[0].args).toEqual({}));
+      expect(listDatasets('pad')[0].data.notes).toHaveLength(1);
+      expect(getDashboard(id)).toMatchObject({ rev: 3, editedAt: '2026-01-02T00:00:00.000Z' });
+    });
+
+    it('stays exactly as it is while it is locked', async () => {
+      reportAccountCopy(me);
+      await open({ locked: true });
+      expect(getDashboard(id)).toMatchObject({ rev: 2, tiles: [{ args: { text: 'buy milk' } }] });
+    });
   });
 
   it('lets one of the person’s own tiles show something else', async () => {

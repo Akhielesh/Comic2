@@ -43,7 +43,7 @@ export const personalBoard = (space: BoardPersonalSpace): Board => {
 /** This page's storage while the scene is open. */
 function WithBoard({ board, children }: { board: Board; children: React.ReactNode }) {
   const [before] = useState(() => {
-    const keys: Record<string, string> = { 'ds.dashboards.v1': JSON.stringify([board]), 'ds.dashboards.active.v1': board.id };
+    const keys: Record<string, string> = { 'ds.dashboards.v2': JSON.stringify({ boards: [board] }), 'ds.dashboards.active.v1': board.id };
     const kept = Object.keys(keys).map((k) => [k, window.localStorage.getItem(k)] as const);
     for (const [k, v] of Object.entries(keys)) window.localStorage.setItem(k, v);
     return kept;

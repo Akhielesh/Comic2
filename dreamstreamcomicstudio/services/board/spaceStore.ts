@@ -20,10 +20,16 @@ export interface SpaceStore {
   /**
    * Both devices changed it. Return the document to keep (and any copy to keep beside it). `base` holds the ids from
    * `items` when the two last agreed, so something missing on one side can be told apart: added since, or removed.
+   * Its `edited` is the time of a person's last change back then.
    */
-  merge(local: SpaceDoc, remote: SpaceDoc, base?: { items?: string[] }): { keep: SpaceDoc; also?: SpaceDoc };
+  merge(local: SpaceDoc, remote: SpaceDoc, base?: { items?: string[]; edited?: string }): { keep: SpaceDoc; also?: SpaceDoc };
   /** The ids of what is inside a document (a board's tiles). Optional: it only makes `merge` more precise. */
   items?(doc: SpaceDoc): string[];
+  /**
+   * When a person last changed what a document holds. Something a page does by itself (a board that tidies itself) does
+   * not move it, so sync can tell the two apart and let the person's change win. Optional: without it every change counts.
+   */
+  edited?(doc: SpaceDoc): string | undefined;
   /** Tell sync that something changed here. */
   subscribe(onChange: (docId: string) => void): () => void;
 }
