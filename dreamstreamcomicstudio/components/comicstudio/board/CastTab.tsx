@@ -139,7 +139,7 @@ export const CharacterCard: React.FC<CardProps & { character: Character }> = ({ 
       action={
         !drawn && !busy && status !== 'failed' && c.tier !== 'extra' && !artwork ? (
           <>
-            <GhostButton size="xs" busy={busyKey === 'sheet'} onClick={renderSheet} aria-label={`Draw ${c.name}’s sheet`} aria-describedby={priceId}>
+            <GhostButton size="xs" busy={busyKey === 'sheet'} onClick={renderSheet} aria-label={`Draw sheet for ${c.name}`} aria-describedby={priceId}>
               <Sparkles className="h-3 w-3" aria-hidden /> Draw sheet
             </GhostButton>
             <span id={priceId} className="text-[11.5px] tabular-nums text-[var(--ds-muted)]">
@@ -211,7 +211,7 @@ export const PlaceCard: React.FC<CardProps & { place: Place }> = ({ studio, doc,
       action={
         !drawn && !busy && status !== 'failed' ? (
           <>
-            <GhostButton size="xs" busy={busyKey === 'sheet'} onClick={renderSheet} aria-label={`Draw ${p.name}`} aria-describedby={priceId}>
+            <GhostButton size="xs" busy={busyKey === 'sheet'} onClick={renderSheet} aria-label={`Draw it: ${p.name}`} aria-describedby={priceId}>
               <Sparkles className="h-3 w-3" aria-hidden /> Draw it
             </GhostButton>
             <span id={priceId} className="text-[11.5px] tabular-nums text-[var(--ds-muted)]">

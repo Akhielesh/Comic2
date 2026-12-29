@@ -6,6 +6,7 @@ import { GripVertical, Loader2 } from 'lucide-react';
 import type { BoardSection, BoardTile, TileSize } from '../../../shared/board/types';
 import { cn } from '../../../lib/utils';
 import { Button, LiveDot } from '../../ds';
+import { useMediaQuery } from '../../studio/kit/useMediaQuery';
 import { CLIP_TEXT, DENSITY, FOCUS_RING, MUTED, RADIUS_CONTROL, SECTION_CARD, TONE_TEXT } from '../studioDesign';
 import { Ago } from './Ago';
 import type { BoardActions } from './boardActions';
@@ -74,13 +75,17 @@ export interface TileShellProps {
 }
 
 export const TileShell = React.forwardRef<HTMLElement, TileShellProps>(function TileShell(
-  { tile, size, sections, locked, narrow, actions, canRefresh, canEdit, asOf, busy, live, changes = 0, note, children },
+  { tile, size, sections, locked, narrow: half, actions, canRefresh, canEdit, asOf, busy, live, changes = 0, note, children },
   ref
 ) {
   const Icon = tileIcon(tile.tool);
   const name = tileName(tile);
   // The person's own tiles put their count and their buttons in this header instead of drawing a second one.
   const own = PERSONAL_TOOLS.has(tile.tool);
+  // On the smallest phones a tile's own buttons need the handle's room, or the menu leaves the tile. The whole header
+  // still drags, and the keyboard still finds the handle.
+  const small = useMediaQuery('(max-width: 359px)');
+  const narrow = half || (own && small);
   const { frame, headerRef, metaRef, actionsRef } = useTileFrame(name);
   return (
     <article ref={ref} aria-label={name} className={cn(SECTION_CARD, 'group/tile relative flex h-full min-h-0 w-full flex-col')}>

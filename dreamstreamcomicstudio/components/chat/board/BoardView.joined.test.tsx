@@ -116,6 +116,13 @@ describe('a living board', { timeout: 20_000 }, () => {
     expect(brief.textContent).toMatch(/Lab report|exam|insurance|Rent|spent/i);
   });
 
+  it('gives the handle’s room to a tile’s own buttons on the smallest phones, and the keyboard still finds the handle', async () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({ matches: query === '(max-width: 359px)', media: query, addEventListener: () => {}, removeEventListener: () => {} }));
+    await show([personalTile('my_money', 'month'), stock('AAA')]);
+    expect(screen.getByRole('button', { name: 'Move Spending this month' })).toHaveClass('sr-only', 'focus-visible:not-sr-only');
+    expect(screen.getByRole('button', { name: 'Move AAA' })).not.toHaveClass('sr-only');
+  });
+
   it('lets the page scroll on when the pointer is over a tile with a list in it', async () => {
     createDataset('ledger', { data: data.ledger });
     await show([personalTile('my_money', 'upcoming'), stock('AAA')]);
