@@ -194,6 +194,17 @@ struct AccountSheet: View {
                 .accessibilityAction(named: "Copy") { copyVersion() }
                 .accessibilityIdentifier("account.version")
                 .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
+            if let copy = InstalledCopy.current {
+                Text(copy.line())
+                    .font(.footnote)
+                    .foregroundStyle(DSColor.muted)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: .infinity)
+                    .accessibilityIdentifier("account.opensUntil")
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
+            }
         }
     }
 
