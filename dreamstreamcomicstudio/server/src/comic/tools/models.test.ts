@@ -248,7 +248,7 @@ describe('the models tool group (registration, phase gate)', () => {
       const set = buildTurnToolset(testContext(newSession(doc)), createDirectorTurn({ userText: say, drawIntent: drawIntentInContext(doc, say) }), toolGroups());
       expect(set.tools.length, say).toBeLessThanOrEqual(30);
       expect(set.groups, say).toContain('timeline');
-      expect(set.tools.map((t) => t.spec.function.name), say).toEqual(expect.arrayContaining([tool, 'move_page', 'use_version']));
+      expect(set.tools.map((t) => t.spec.function.name), say).toEqual(expect.arrayContaining([tool, 'move_page']));
     }
     // A price word without a page action still offers the models group (modelsGroupWanted reads MODEL_HINT_RE).
     const doc = lakeLocked();

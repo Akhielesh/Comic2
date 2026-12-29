@@ -14,7 +14,7 @@ import type { StudioFocus } from '../../../shared/comic/events.js';
 import { MAX_TOOLS_PER_TURN } from './extensions.js';
 import { lakeDrawnDoc, sixPageDrawnDoc } from './golden/fixtures.js';
 import { newSession, plannedDoc, testContext } from './orchestrator.fakes.js';
-import { GROUP_HINTS, RESERVED_CORE_TOOLS, buildDirectorTools, buildTurnToolset, createDirectorTurn, namesAnotherComic, styleTurnRelevant } from './tools.js';
+import { GROUP_HINTS, MAX_TOOL_LOADS, RESERVED_CORE_TOOLS, RETIRED_CORE_TOOLS, buildDirectorTools, buildTurnToolset, createDirectorTurn, namesAnotherComic, styleTurnRelevant } from './tools.js';
 import { toolGroups } from './tools/index.js';
 import { LANGUAGE_HINT_RE } from './tools/languageAsk.js';
 import { isLanguageAsk } from './tools/i18n.js';
@@ -33,13 +33,9 @@ const PHRASES = [
 
 const FIXTURES: Record<string, () => ComicDoc> = { plannedDoc: () => plannedDoc(), lakeDrawnDoc };
 
-/**
- * A drawn, model-locked five-page book whose pages have versions: its timeline group is 7 tools (move/insert/duplicate/
- * delete_page, list_versions, use_version, set_book), so core + timeline fills the budget and any other hot group with a
- * lower priority number (lettering 20, breakdown 10) trims the WHOLE timeline. The page-action guards must hold here.
- */
+/** A drawn, model-locked five-page book whose pages have versions: the fullest set of tools a book can ask for. */
 const lockedLakeDoc = () => makeLakeComic((d) => (d.imageModel = { modelId: LAKE_MODEL, lockedAt: 1, origin: 'first_render' }));
-const TIMELINE_PAGE_TOOLS = ['move_page', 'insert_page', 'duplicate_page', 'delete_page', 'use_version'];
+const TIMELINE_PAGE_TOOLS = ['move_page', 'insert_page', 'duplicate_page', 'delete_page'];
 
 const offered = (doc: ComicDoc, userText: string, focus?: StudioFocus) => {
   const ctx = testContext(newSession(doc));
@@ -156,17 +152,18 @@ describe('GROUP_HINTS (0a)', () => {
   });
 });
 
-describe('page actions on a drawn book with a 7-tool timeline (lettering yields)', () => {
-  it('the fixture really carries the 7-tool timeline that fills the budget', () => {
+describe('page actions on a drawn book (lettering yields)', () => {
+  it('the page tools are the group; versions, the title page and the trash join on their own words, or when loaded', () => {
     const ctx = testContext(newSession(lockedLakeDoc()));
-    const turn = createDirectorTurn({ userText: 'x' });
     const timeline = toolGroups().find((g) => g.id === 'timeline')!;
-    expect(timeline.when?.(ctx, turn) ?? true).toBe(true);
-    expect(timeline.tools(ctx, turn)).toHaveLength(7);
+    const names = (turn: ReturnType<typeof createDirectorTurn>) => timeline.tools(ctx, turn).map((t) => t.spec.function.name);
+    expect(names(createDirectorTurn({ userText: 'x' }))).toEqual(TIMELINE_PAGE_TOOLS);
+    expect(names(createDirectorTurn({ userText: 'use the earlier version of page 2' }))).toEqual([...TIMELINE_PAGE_TOOLS, 'list_versions', 'use_version']);
+    expect(names(createDirectorTurn({ userText: 'add a back cover' }))).toEqual([...TIMELINE_PAGE_TOOLS, 'set_book']);
+    expect(names({ ...createDirectorTurn({ userText: 'x' }), loadedGroups: ['timeline'] })).toEqual([...TIMELINE_PAGE_TOOLS, 'list_versions', 'use_version', 'set_book']);
   });
 
-  // "top / bottom" here are about the book: before the PAGE_OBJECT guard these woke lettering (priority 20, ahead of the
-  // timeline's 30), and core 21 + lettering 3 + timeline 7 = 31 is over the budget, so every page tool was trimmed.
+  // "top / bottom" here are about the book, not a balloon (PAGE_OBJECT).
   for (const say of [
     'move the second page to the top',
     'move the last page to the top',
@@ -175,10 +172,11 @@ describe('page actions on a drawn book with a 7-tool timeline (lettering yields)
     'restore the previous version of the top page',
     'remove page 4 from the bottom of the book'
   ]) {
-    it(`"${say}" offers move_page / delete_page / duplicate_page / use_version`, () => {
+    it(`"${say}" offers move_page / delete_page / duplicate_page`, () => {
       const { set, names } = offered(lockedLakeDoc(), say);
       expect(set.groups, say).toContain('timeline');
       expect(names, say).toEqual(expect.arrayContaining(TIMELINE_PAGE_TOOLS));
+      if (/version/.test(say)) expect(names, say).toContain('use_version');
     });
   }
 
@@ -274,23 +272,22 @@ describe('a language ask on a drawn book keeps the language tools (GROUP_HINTS.i
 
 describe('English named as the comic\'s own words, and a glossary page, do not seat the language group first', () => {
   // Most comics are written in English. When bare "English" and "glossary" seated the language group first, ordinary page
-  // and lettering turns lost their lettering, quote, safety and show_pages tools to the per-turn cap.
+  // and lettering turns lost the tools they needed to the per-turn cap.
   const DRAWN: Record<string, () => ComicDoc> = { sixPageDrawnDoc, lockedLakeDoc };
   const LETTERING = ['arrange_balloons', 'restyle_balloons'];
   for (const [fixture, make] of Object.entries(DRAWN)) {
-    for (const say of ['redraw page 4 panel 2, the English sign is misspelled', 'make the English dialogue on page 2 shorter']) {
-      it(`${fixture}: "${say}" keeps the lettering tools`, () => {
+    for (const [say, need] of [
+      ['redraw page 4 panel 2, the English sign is misspelled', ['fix_panel']],
+      ['make the English dialogue on page 2 shorter', LETTERING],
+      ['add a glossary page at the end', ['insert_page']]
+    ] as const) {
+      it(`${fixture}: "${say}" keeps ${need.join(' and ')}`, () => {
         expect(GROUP_HINTS.i18n!.test(say), say).toBe(false);
-        const { names } = offered(make(), say);
-        expect(names, say).toEqual(expect.arrayContaining(LETTERING));
+        const { set, names } = offered(make(), say);
+        expect(names, say).toEqual(expect.arrayContaining([...need]));
+        expect(set.groups, say).not.toContain('i18n');
       });
     }
-    it(`${fixture}: "add a glossary page at the end" keeps the lettering tools and show_pages`, () => {
-      const say = 'add a glossary page at the end';
-      expect(GROUP_HINTS.i18n!.test(say), say).toBe(false);
-      const { names } = offered(make(), say);
-      expect(names, say).toEqual(expect.arrayContaining([...LETTERING, 'show_pages']));
-    });
   }
   it('English asked for as a language still seats the language group, and counts as a language ask', () => {
     for (const ask of ['translate it into English', 'make an English version', 'switch the comic to English', 'add English subtitles']) {
@@ -319,10 +316,10 @@ describe('reserved core slot for dialogue_edit (plan §3 B3)', () => {
 
   it('an explicit maxTools stays the whole budget (tests and callers that size the turn themselves)', () => {
     const ctx = testContext(newSession(plannedDoc()));
-    const core = buildDirectorTools(ctx).length;
-    const set = buildTurnToolset(ctx, createDirectorTurn({ userText: 'make it a whisper' }), toolGroups(), { maxTools: core + 3 });
-    expect(set.groups).toEqual(['lettering']);
-    expect(set.tools).toHaveLength(core + 3);
+    const core = buildDirectorTools(ctx).filter((t) => !RETIRED_CORE_TOOLS.has(t.spec.function.name)).length;
+    const set = buildTurnToolset(ctx, createDirectorTurn({ userText: 'make it a whisper' }), toolGroups(), { maxTools: core + 4 });
+    expect(set.groups).toEqual(['structure', 'lettering']);
+    expect(set.tools).toHaveLength(core + 4);
   });
 });
 
@@ -395,5 +392,117 @@ describe('the style group (STY-4) is offered only on a turn about the person\'s 
     ] as ComicDoc['conversation'];
     expect(styleTurnRelevant({ userText: 'the second one' }, doc)).toBe(true);
     expect(offeredWith(doc, 'the second one').names).toContain('use_image');
+  });
+});
+
+describe('ordinary asks reach a tool that can do them (docs/features/comic-studio-v4.md § Change the structure)', () => {
+  // Each phrase names a tool that acts on it. Production's cores: the choices card, the style read and the plan of work are on.
+  const LIVE: StudioCaps = { ...DEFAULT_CAPS, styleSamples: true, simple: true };
+  const ASKS: [string, string[]][] = [
+    ['swap these panels', ['edit_structure']],
+    ['swap panels 1 and 2 on page 2', ['edit_structure']],
+    ['add a panel', ['edit_structure']],
+    ['delete panel 3', ['edit_structure']],
+    ['merge the first two panels', ['edit_structure']],
+    ['split page 2', ['edit_structure']],
+    ['combine pages 2 and 3', ['edit_structure']],
+    ['add a splash', ['edit_structure', 'set_page_layout']],
+    ['make page 1 one big picture', ['set_page_layout', 'edit_structure']],
+    ['I hate the pages, they all look the same', ['set_page_layout', 'try_variations']],
+    ['more action', ['set_page_layout', 'direct_panel']],
+    ['change the ending', ['revise_pages', 'edit_structure']],
+    ['make page 3 more dramatic', ['set_page_layout', 'direct_panel']],
+    ['show me three versions of page 1', ['try_variations']],
+    ['make it a webtoon', ['set_format', 'set_page_layout']],
+    ["I don't like this page", ['try_variations']],
+    ['the middle drags', ['edit_structure', 'revise_pages']],
+    ['closer on her face in panel 2', ['direct_panel']],
+    ['take out the frog', ['remove_from_book']],
+    ['make the shouts red', ['restyle_balloons', 'dialogue_edit']],
+    ['delete page 3', ['delete_page']],
+    ['move page 3 to the start', ['move_page']],
+    ['translate it into Hindi', ['translate_comic']]
+  ];
+  for (const [fixture, make] of Object.entries({ planned: () => plannedDoc(), drawn: sixPageDrawnDoc, locked: lockedLakeDoc })) {
+    for (const caps of [DEFAULT_CAPS, LIVE]) {
+      it(`${fixture} book${caps === LIVE ? ', production caps' : ''}`, () => {
+        for (const [say, need] of ASKS) {
+          const ctx = testContext(newSession(make()), { caps });
+          const set = buildTurnToolset(ctx, createDirectorTurn({ userText: say }), toolGroups());
+          const names = set.tools.map((t) => t.spec.function.name);
+          expect(names, `${fixture}: ${say}`).toEqual(expect.arrayContaining(need));
+          expect(names.length, say).toBeLessThanOrEqual(MAX_TOOLS_PER_TURN);
+          // Whatever is missing, the model has a way to it.
+          expect(names, say).toContain('more_tools');
+          // The rating rules ride along on every turn, seated or not.
+          expect(set.promptRules.join('\n'), say).toContain('CONTENT RATING');
+        }
+      });
+    }
+  }
+
+  it('"splash" is a page; it is an effect beside water, or as a sound, word or sticker', () => {
+    const effects = GROUP_HINTS.effects!;
+    const layout = GROUP_HINTS.layout!;
+    for (const say of ['add a splash', 'insert a splash after page 2', 'make it a splash page', 'I want a big splash here']) {
+      expect(effects.test(say), say).toBe(false);
+      expect(layout.test(say), say).toBe(true);
+    }
+    for (const say of ['add a splash of water', 'a splash sound in panel 2', 'put a splash sticker there', 'the puddle needs a splash']) expect(effects.test(say), say).toBe(true);
+    expect(layout.test('the fish splash out of the pond')).toBe(false);
+  });
+});
+
+describe('more_tools: the model can ask for a group it was not given', () => {
+  const start = (userText: string) => {
+    const ctx = testContext(newSession(lockedLakeDoc()));
+    const turn = createDirectorTurn({ userText });
+    const build = () => buildTurnToolset(ctx, turn, toolGroups());
+    const names = () => build().tools.map((t) => t.spec.function.name);
+    const load = (group: string) => build().tools.find((t) => t.spec.function.name === 'more_tools')!.execute({ group, why: 'they asked' });
+    return { ctx, turn, build, names, load };
+  };
+
+  it('brings the group whole for the next round, first in line, with its rules', async () => {
+    const { names, load, build } = start('hello');
+    expect(names()).not.toContain('add_effect');
+    const said = await load('effects');
+    expect(said).toMatch(/^Loaded add_effect, remove_effects, add_sound_word\. Call them now\./);
+    expect(names()).toEqual(expect.arrayContaining(['add_effect', 'remove_effects', 'add_sound_word', 'edit_structure']));
+    expect(names().length).toBeLessThanOrEqual(MAX_TOOLS_PER_TURN);
+    expect(build().groups[0]).toBe('effects');
+    expect(build().activity.add_effect).toEqual(expect.any(String));
+  });
+
+  it(`stops after ${MAX_TOOL_LOADS} loads, and names the groups for a wrong one`, async () => {
+    const { names, load } = start('hello');
+    expect(await load('nonsense')).toMatch(/^Error: Pass a group: .*effects/);
+    await load('effects');
+    await load('lettering');
+    expect(names()).toEqual(expect.arrayContaining(['add_effect', 'arrange_balloons']));
+    expect(names()).not.toContain('more_tools');
+  });
+
+  it('is not offered on an empty comic with nothing to bring but the basics, and never opens what only the person may ask for', () => {
+    const { build } = start('hello');
+    const spec = build().tools.find((t) => t.spec.function.name === 'more_tools')!.spec.function;
+    const groups = (spec.parameters as { properties: { group: { enum: string[] } } }).properties.group.enum;
+    for (const id of ['research', 'look', 'style', 'refs']) expect(groups).not.toContain(id);
+  });
+});
+
+describe('tools folded into another one keep working by their old name', () => {
+  it('are not shown to the model, and are handed to the director as aliases', async () => {
+    const ctx = testContext(newSession(plannedDoc()));
+    const set = buildTurnToolset(ctx, createDirectorTurn({ userText: 'no gore' }), toolGroups());
+    const names = set.tools.map((t) => t.spec.function.name);
+    for (const old of RETIRED_CORE_TOOLS) expect(names).not.toContain(old);
+    expect(set.aliases.map((t) => t.spec.function.name).sort()).toEqual([...RETIRED_CORE_TOOLS].sort());
+    const call = (name: string, args: Record<string, unknown>) => set.tools.find((t) => t.spec.function.name === name)!.execute(args);
+    expect(await call('update_brief', { notes: ['no gore'] })).toBe('Noted (1 notes total).');
+    expect(await call('update_brief', { tone: 'warm', notes: ['ends happily'] })).toBe('Brief updated: tone. Noted (2 notes total).');
+    expect(await call('remove_from_book', { name: 'Arjun' })).toMatch(/^Removed ARJUN\./);
+    expect(await call('remove_from_book', { kind: 'place', name: 'Spice Market' })).toMatch(/^Removed SPICE MARKET\./);
+    expect(await call('remove_from_book', { name: 'Ghost' })).toMatch(/^Error: No such character/);
   });
 });

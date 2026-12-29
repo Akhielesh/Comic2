@@ -1,24 +1,46 @@
-// Director tool group "history" (versions plan §9; package H0 STUB — H4 replaces it in place, keeping the export
-// names and types).
+// Director tool group "history" (versions plan §9; docs/features/comic-studio-v4.md § Undo by saying it).
 //
-// H4 builds three FREE tools under the per-turn ceiling: `history` (list / show / compare / read a moment, with
-// "this morning" / "yesterday" resolved in the request's time zone — history/hooks.ts turnTimeZone + shared
-// history/when.ts), `restore_from_history` (partial scopes on an explicit request; whole book, switch and conflicted
-// undo-AI only through a card the user taps) and `save_version`.
+//   undo_last {rest?}   FREE. Takes back the Director's newest work that is still in place, from its receipt
+//                       (shared/comic/structure/undoLast.ts). Part of it changed by the person since: it says so and
+//                       offers the rest, and never undoes their change. "Undo that" on its own is answered before the
+//                       Director with no model call (intents.ts); this is for the same ask inside a longer sentence.
 //
-// The group is registered only while Comic History is on (COMIC_HISTORY=1; tools/index.ts), so with the flag unset
-// the director's toolset is byte-identical. The stub offers no tool and is never active.
+// Comic History's own tools (COMIC_HISTORY: history, restore_from_history, save_version) join this group when they ship;
+// historyToolGroupEnabled is their switch.
 
-import type { ToolGroup } from '../extensions.js';
+import { undoLast, undoLastReply } from '../../../../shared/comic/structure/undoLast.js';
+import { UNDO_COMMIT_LABEL } from '../receipts.js';
+import { defineTool, type DirectorTool, type ToolGroup } from '../extensions.js';
 import { isHistoryEnabled } from '../history/hooks.js';
+import type { DirectorTurn } from '../tools.js';
+import type { StudioContext } from '../types.js';
+import { commitGuarded } from './lettering.js';
+
+export function undoLastTool(ctx: StudioContext, turn: DirectorTurn): DirectorTool {
+  return defineTool(
+    'undo_last',
+    'free',
+    "Undo your newest change that is still in place (\"undo that\", \"go back to how it was\"). If they changed part of it since, it says what it can undo; pass rest:true only after they agree.",
+    { type: 'object', properties: { rest: { type: 'boolean', description: 'They agreed to undo only what they have not changed since.' } } },
+    (args) => {
+      const u = undoLast(ctx.session.doc);
+      const rest = args.rest === true;
+      if (u.status === 'ready' || (u.status === 'part' && rest)) {
+        const g = commitGuarded(ctx, turn, u.ops, `${UNDO_COMMIT_LABEL}: ${u.labels[0]}`, { unitOf: () => 'undo' });
+        if (!g.allowed.length) return g.note || 'Nothing changed.';
+      }
+      return undoLastReply(u, { rest });
+    }
+  );
+}
 
 export const historyToolGroup: ToolGroup = {
   id: 'history',
-  priority: 35,
-  when: () => false,
-  tools: () => [],
-  activity: {}
+  priority: 6,
+  when: (ctx) => undoLast(ctx.session.doc).status !== 'nothing',
+  tools: (ctx, turn) => (undoLast(ctx.session.doc).status === 'nothing' ? [] : [undoLastTool(ctx, turn)]),
+  activity: { undo_last: 'Undoing that' }
 };
 
-/** Whether the registry lists the history group (read once, when the registry fills). */
+/** Whether Comic History's own tools are on (COMIC_HISTORY). undo_last does not need it. */
 export const historyToolGroupEnabled = (): boolean => isHistoryEnabled();

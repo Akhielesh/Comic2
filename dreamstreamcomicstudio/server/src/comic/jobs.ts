@@ -270,6 +270,8 @@ import { mergeRevisedPages, PLAN_WRITER_PASSES, proposeStyleDirections, REVISION
 import { planActivityLabel } from './planLayout.js';
 import { layoutAudienceOf } from '../../../shared/comic/composition/audience.js';
 import { composedPagesOn, isComposed } from '../../../shared/comic/composition/family.js';
+import { pageDoctor } from '../../../shared/comic/ideas/doctor.js';
+import { milestoneIdeasCard } from './ideas.js';
 import { cellsMode, cellsOn, cellsOf, guideCutOps, withoutCellsPlan, type Cell, type CellsVerdict } from '../../../shared/comic/composition/cells.js';
 import { compositionById, homeFamily } from '../../../shared/comic/composition/catalog.js';
 import { measureCells } from './panelize/cells.js';
@@ -4154,6 +4156,12 @@ class RenderRun {
     // closer and Keep going are the ways on).
     const styleCard = credit ? null : this.styleCheckCard();
     if (styleCard) this.notices.push(styleCard);
+    // What the Director would change, once at a milestone: the first page drawn, or the last (ideas.ts).
+    if (!credit && !styleCard && !outage && !failed.length && this.action?.type === 'render_pages') {
+      const drew = ok.flatMap((r) => (!r.reuse && !r.blocked && r.job.target.kind === 'page' ? [r.job.target.id] : []));
+      const ideas = milestoneIdeasCard(this.ctx, drew);
+      if (ideas) this.notices.push(ideas);
+    }
     const redrawLeft = this.action?.type === 'render_sheets' && !this.opts.chained ? switchRedrawLeftStep(this.session.doc, this.byok, this.prices, costOf(this.ctx)) : null;
     const steps = dedupeSteps([
       ...(outage?.steps ?? []),
@@ -7525,6 +7533,16 @@ export const planPagesQuoteText = (doc: ComicDoc, cost: Pick<CostFormatter, 'app
   return `${cost.approx(usd)} for ${plural(pages, 'page')} (up to ${cost.approx(round4(PLAN_WRITER_PASSES * usd))} if the writer has to repair the plan)`;
 };
 
+/** The name of the best idea that needs no drawing, or null (a book that works has none). */
+const topIdeaChip = (doc: ComicDoc): string | null => {
+  try {
+    const opts = { composed: isComposed(doc), kids: layoutAudienceOf(doc), now: Date.now(), newId };
+    return pageDoctor(doc, opts).find((i) => i.cost !== 'drawing')?.title ?? null;
+  } catch {
+    return null;
+  }
+};
+
 /**
  * 2–4 acting chips from doc state (deterministic, $0). They follow the forward motion
  * idea → style → cast → plan → draw → cover → read → share, and they act: a spend chip
@@ -7571,7 +7589,9 @@ export function nextStepsFor(doc: ComicDoc, opts: { byok?: boolean; prices?: Pri
     const label = (verb: string, plain: string) => (heldBack.length ? `${verb} ${plural(drawing, 'page')} (${pagesPhrase(heldBack)} held back)` : plain);
     if (doc.planStatus === 'draft') {
       add(spend(label('Approve & draw', every ? 'Approve & draw all' : 'Approve & draw the rest'), { type: 'render_pages' }));
-      add(say('Make page 1 more dramatic'));
+      // The page doctor's best idea by its name (ideas.ts takeIdeaByName does it), never a fixed suggestion.
+      const idea = topIdeaChip(doc);
+      if (idea) add(say(idea));
     } else if (doc.planStatus === 'approved') {
       if (undrawn.length) add(spend(label('Draw', every ? 'Draw all pages' : 'Draw the remaining pages'), { type: 'render_pages' }));
       else if (stale.length) add(spend(label('Redraw', 'Redraw the out-of-date pages'), { type: 'render_pages' }));

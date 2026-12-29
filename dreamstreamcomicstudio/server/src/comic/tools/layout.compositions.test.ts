@@ -48,17 +48,20 @@ const setup = (doc: ComicDoc = composedDoc(), userText = 'lay out page 2 as some
 const cardsOf = (cards: Card[]): LayoutChangeCard[] => cards.filter((c): c is LayoutChangeCard => c.type === 'layout_change');
 
 describe('when the layout tools are offered', () => {
-  it('only on a turn about layouts (or one panel of a drawn page), on a book with pages, never handmade', () => {
+  it('on every book with pages, never handmade; the book-wide tools only on a turn about layouts', () => {
     const { ctx } = setup();
     const on = (userText: string, doc = composedDoc()) => !!layoutToolGroup.when?.(testContext(newSession(doc), { caps: CAPS_ON }), createDirectorTurn({ userText }));
     expect(on('shuffle page 2')).toBe(true);
     expect(on('make the pages more cinematic')).toBe(true);
     expect(on('a splash page for the reveal')).toBe(true);
     expect(on('lay out page 3 as one big picture')).toBe(true);
-    expect(on('make the caption bigger')).toBe(false);
-    expect(on('write a funnier ending')).toBe(false);
+    // "I hate this page" names no layout: laying one page out is always there.
+    expect(on('make the caption bigger')).toBe(true);
+    const names = (userText: string) => layoutToolGroup.tools(testContext(newSession(composedDoc()), { caps: CAPS_ON }), createDirectorTurn({ userText })).map((t) => t.spec.function.name);
+    expect(names('write a funnier ending')).toEqual(['set_page_layout', 'try_variations']);
+    expect(names('shuffle page 2')).toEqual(['set_page_layout', 'try_variations', 'shuffle_layout', 'arrange_book']);
     expect(on('shuffle page 2', { ...composedDoc(), handmade: { v: 1 } as unknown as ComicDoc['handmade'] })).toBe(false);
-    expect(on('fix panel 2 on page 1')).toBe(false);
+    expect(names('fix panel 2 on page 1')).not.toContain('fix_panel');
     expect(on('fix panel 2 on page 1', drawn(composedDoc(), 1))).toBe(true);
     expect(ctx.session.doc.pages.length).toBe(3);
   });
@@ -78,7 +81,7 @@ describe('when the layout tools are offered', () => {
     for (const name of ['set_page_layout', 'shuffle_layout', 'arrange_book']) expect(set.activity[name]).toEqual(expect.any(String));
   });
 
-  it('a fix-panel turn carries fix_panel alone and a layout turn the three layout tools, each with its own rule', () => {
+  it('a fix-panel turn adds fix_panel and a layout turn the book-wide tools, each with its own rule', () => {
     const doc = drawn(composedDoc(), 1);
     const halves = (userText: string) => {
       const ctx = testContext(newSession(doc), { caps: CAPS_ON });
@@ -87,16 +90,17 @@ describe('when the layout tools are offered', () => {
       return { names, rules: layoutToolGroup.promptRules?.(doc, ctx) ?? '', lines: layoutToolGroup.summaryLines?.(doc, turn) ?? [] };
     };
     const fix = halves('redraw page 1 panel 2, the hands are wrong');
-    expect(fix.names).toEqual(['fix_panel']);
+    expect(fix.names).toEqual(['fix_panel', 'set_page_layout', 'try_variations']);
     expect(fix.rules).toContain('FIX ONE PANEL');
-    expect(fix.rules).not.toContain('PAGE LAYOUTS');
+    expect(fix.rules).not.toContain('arrange_book');
+    expect(fix.rules).not.toContain('shuffle_layout');
     expect(fix.lines).toEqual([]);
     const lay = halves('shuffle page 2');
-    expect(lay.names).toEqual(['set_page_layout', 'shuffle_layout', 'arrange_book']);
+    expect(lay.names).toEqual(['set_page_layout', 'try_variations', 'shuffle_layout', 'arrange_book']);
     expect(lay.rules).toContain('PAGE LAYOUTS');
     expect(lay.rules).not.toContain('FIX ONE PANEL');
     expect(lay.lines[0]).toMatch(/^Page family: /);
-    expect(halves('').names).toEqual(['fix_panel', 'set_page_layout', 'shuffle_layout', 'arrange_book']);
+    expect(halves('').names).toEqual(['set_page_layout', 'try_variations']);
   });
 
   it('every layout tool is free', () => {
@@ -109,45 +113,51 @@ describe('when the layout tools are offered', () => {
 });
 
 describe('with composed pages off (COMIC_COMPOSED_PAGES)', () => {
-  it('a layout turn offers no layout tool, no layout rule and no family line; a fix-panel turn keeps fix_panel', () => {
+  it('one page is still laid out in words; nothing sets the book’s family or design', () => {
     const doc = drawn(composedDoc(), 1);
     const off = (userText: string) => {
       const ctx = testContext(newSession(doc), { caps: DEFAULT_CAPS });
       const turn = createDirectorTurn({ userText });
-      const when = !!layoutToolGroup.when?.(ctx, turn);
       const set = buildTurnToolset(ctx, turn, toolGroups());
-      return { when, names: set.tools.map((t) => t.spec.function.name), rules: set.promptRules.join('\n'), lines: set.summaryLines };
+      return { names: set.tools.map((t) => t.spec.function.name), rules: set.promptRules.join('\n'), lines: set.summaryLines };
     };
     for (const text of ['shuffle page 2', 'make the pages more cinematic', 'a splash page for the reveal', 'rearrange the pages']) {
       const o = off(text);
-      expect(o.when, text).toBe(false);
-      for (const name of ['set_page_layout', 'shuffle_layout', 'arrange_book', 'set_page_design']) expect(o.names, text).not.toContain(name);
-      expect(o.rules, text).not.toContain('PAGE LAYOUTS');
+      expect(o.names, text).toEqual(expect.arrayContaining(['set_page_layout', 'try_variations']));
+      for (const name of ['arrange_book', 'set_page_design']) {
+        expect(o.names, text).not.toContain(name);
+        expect(o.rules, text).not.toContain(name);
+      }
       expect(o.lines.some((l) => l.startsWith('Page family: ')), text).toBe(false);
     }
     const fix = off('redraw page 1 panel 2, the hands are wrong');
     expect(fix.names).toContain('fix_panel');
     expect(fix.names).not.toContain('arrange_book');
-    expect(fix.rules).not.toContain('PAGE LAYOUTS');
-    // The group seated with no half named (its fallback) and the rules read without this turn's halves: no layout half.
-    const ctx = testContext(newSession(doc), { caps: DEFAULT_CAPS });
-    expect(layoutToolGroup.tools(ctx, createDirectorTurn({ userText: '' })).map((t) => t.spec.function.name)).toEqual(['fix_panel']);
-    expect(layoutToolGroup.promptRules?.(doc, testContext(newSession(doc), { caps: DEFAULT_CAPS })) ?? '').not.toContain('PAGE LAYOUTS');
     expect(layoutToolGroup.summaryLines?.(doc, createDirectorTurn({ userText: 'shuffle page 2' })) ?? []).toEqual([]);
   });
 
-  it('every layout and design tool refuses in words and changes nothing, so no book gets a family its own controls cannot change', async () => {
+  it('the family and design tools refuse in words and change nothing, so no book gets a family its own controls cannot change', async () => {
     for (const doc of [plannedDoc(), composedDoc()]) {
       const { session, ctx, turn } = setup(doc, 'make the pages cinematic', DEFAULT_CAPS);
       const before = session.doc;
       expect(await arrangeBookTool(ctx, turn).execute({ family: 'cinematic', variety: 'bold' })).toBe(LAYOUTS_OFF);
-      expect(await setPageLayoutTool(ctx, turn).execute({ pages: [2], feel: 'reveal' })).toBe(LAYOUTS_OFF);
-      expect(await shuffleLayoutTool(ctx, turn).execute({ page: 2 })).toBe(LAYOUTS_OFF);
       expect(await setPageDesignTool(ctx, turn).execute({ original: 'Hat Shop', layouts: true })).toBe(LAYOUTS_OFF);
       expect(session.doc).toBe(before);
       expect(cardsOf(turn.cards)).toHaveLength(0);
     }
     expect(LAYOUTS_OFF).not.toMatch(/\$|¢/);
+  });
+
+  it('laying a page out changes its rows and sizes only: no family, no composition, one card with its Undo', async () => {
+    const { session, ctx, turn } = setup(plannedDoc(), 'page 2 should feel bigger', DEFAULT_CAPS);
+    const words = (d: ComicDoc) => d.pages.flatMap((p) => p.panels.flatMap((x) => x.lines.map((l) => l.text))).sort();
+    const before = session.doc;
+    expect(await setPageLayoutTool(ctx, turn).execute({ pages: [2], feel: 'reveal' })).toMatch(/^Page 2 is laid out as .+ now: /);
+    expect(session.doc.format).toEqual(before.format);
+    expect(session.doc.pages[1].composition).toBeUndefined();
+    expect(session.doc.pages[1].layout).not.toBe(before.pages[1].layout);
+    expect(words(session.doc)).toEqual(words(before));
+    expect(turn.cards.map((c) => c.type)).toEqual(['structure_change']);
   });
 
   it("a client patch can't give a book its first family; a family change on a composed book and the Undo that clears one still pass", () => {
@@ -195,13 +205,14 @@ describe('set_page_layout', () => {
     }
   });
 
-  it('refuses a drawn page in words, a wrong panel count with the options, and an unknown name', async () => {
+  it('shows a drawn page on a card before anything changes; refuses a wrong panel count with the options, and an unknown name', async () => {
     const { session, ctx, turn } = setup(drawn(composedDoc(), 2));
     const before = session.doc.pages[1];
     const drawnReply = await setPageLayoutTool(ctx, turn).execute({ pages: [2], feel: 'action' });
-    expect(drawnReply).toContain('Page 2 is drawn, so its layout stays');
+    expect(drawnReply).toContain('Page 2 is drawn, so nothing changed there yet');
     expect(session.doc.pages[1]).toEqual(before);
     expect(cardsOf(turn.cards)).toHaveLength(0);
+    expect(turn.cards).toMatchObject([{ type: 'structure_change', state: 'staged', edits: [{ do: 'set_layout', pageId: before.id }] }]);
     const unknown = await setPageLayoutTool(ctx, turn).execute({ pages: [1], layout: 'Moon spiral' });
     expect(unknown).toMatch(/^Error: "Moon spiral" isn't a layout I can draw\. Layouts with 3 panels:/);
     const twoPanel = candidatesFor(session.doc, 2)[0].entry;

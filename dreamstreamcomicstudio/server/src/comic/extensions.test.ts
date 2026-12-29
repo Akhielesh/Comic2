@@ -21,7 +21,7 @@ import {
 import { JOB_TIMINGS, sanitizePatchOps, startAction } from './jobs.js';
 import { newSession, opsOf, plannedDoc, scriptedLlm, testContext } from './orchestrator.fakes.js';
 import { CORE_PATCH_OPS, OP_SANITIZERS, opSanitizerFor, patchScreens } from './sanitize/index.js';
-import { buildDirectorTools, buildTurnToolset, createDirectorTurn, directorToolNames, workPlanOffered } from './tools.js';
+import { buildDirectorTools, buildTurnToolset, createDirectorTurn, directorToolNames, RETIRED_CORE_TOOLS, workPlanOffered } from './tools.js';
 import { TOOL_GROUPS, toolGroupById, toolGroups } from './tools/index.js';
 import { StudioError } from './types.js';
 
@@ -32,10 +32,10 @@ beforeEach(() => {
 });
 afterEach(() => vi.restoreAllMocks());
 
-/** The core tool surface (golden: order and names). v4's 20 tools + set_line (P1-DIRECTOR) = 21. */
+/** The core tool surface the model sees (golden: order and names). */
 const CORE_TOOL_NAMES = [
-  'update_brief', 'add_notes', 'set_format', 'save_source', 'upsert_character', 'remove_character', 'upsert_place', 'remove_place',
-  'set_style', 'propose_styles', 'render_character_sheets', 'plan_pages', 'revise_pages', 'read_pages', 'edit_panel_text', 'set_line',
+  'update_brief', 'set_format', 'save_source', 'upsert_character', 'upsert_place', 'remove_from_book',
+  'set_style', 'propose_styles', 'render_character_sheets', 'plan_pages', 'revise_pages', 'read_pages', 'edit_panel_text',
   'render_pages', 'edit_page', 'render_cover', 'set_settings', 'ask_user',
   // Wave 2 B-TOOL (agent-editor plan §3 B3): core, so dialogue never depends on GROUP_HINTS.
   'dialogue_edit'
@@ -44,8 +44,11 @@ const CORE_TOOL_NAMES = [
 const PLAN_TOOL = 'propose_work_plan';
 /** Not core: buildTurnToolset gives it a seat the feature groups left free, last of all (agent-editor plan §3 A4). */
 const SEAT_FILLER = 'offer_next';
-/** Core + the groups' tools, then offer_next exactly when the groups left a seat. */
-const withFiller = (names: string[]) => (names.length < MAX_TOOLS_PER_TURN ? [...names, SEAT_FILLER] : names);
+/** The way to a group that is not seated: it keeps a seat of its own while there is one to bring. */
+const LOADER = 'more_tools';
+/** Core + the groups' tools + more_tools, then offer_next exactly when the groups left a seat. */
+const withFiller = (names: string[]) => (names.length + 1 < MAX_TOOLS_PER_TURN ? [...names, LOADER, SEAT_FILLER] : [...names, LOADER]);
+const seen = (tools: DirectorTool[]) => directorToolNames(tools).filter((n) => !RETIRED_CORE_TOOLS.has(n));
 
 const fakeTool = (name: string, cost: DirectorTool['cost'] = 'free'): DirectorTool => defineTool(name, cost, `${name} tool`, { type: 'object', properties: {} }, () => `${name} ok`);
 const group = (g: Partial<ToolGroup> & Pick<ToolGroup, 'id' | 'priority'>): ToolGroup => ({ tools: () => [], ...g });
@@ -53,7 +56,7 @@ const group = (g: Partial<ToolGroup> & Pick<ToolGroup, 'id' | 'priority'>): Tool
 describe('tool registry', () => {
   it('registers every feature group exactly once and never core', () => {
     const ids = toolGroups().map((g) => g.id);
-    expect(ids.sort()).toEqual(['breakdown', 'direct', 'effects', 'i18n', 'layout', 'lettering', 'library', 'look', 'models', 'publish', 'reader', 'refs', 'research', 'safety', 'style', 'timeline']);
+    expect(ids.sort()).toEqual(['breakdown', 'direct', 'effects', 'history', 'i18n', 'layout', 'lettering', 'library', 'look', 'models', 'publish', 'reader', 'refs', 'research', 'safety', 'structure', 'style', 'timeline']);
     expect(TOOL_GROUPS).toBe(toolGroups());
     expect(toolGroupById('core')).toBeUndefined();
     expect(toolGroupById('constructor')).toBeUndefined();
@@ -105,8 +108,12 @@ describe('tool registry', () => {
       const core = [...CORE_TOOL_NAMES, ...(workPlanOffered(doc, turn) ? [PLAN_TOOL] : [])];
       expect(core).toEqual(CORE_TOOL_NAMES);
       expect(names.slice(0, core.length)).toEqual(core);
-      expect(directorToolNames(buildDirectorTools(ctx, turn))).toEqual(core);
-      const priorities = set.groups.map((id) => toolGroupById(id)!.priority);
+      expect(seen(buildDirectorTools(ctx, turn))).toEqual(core);
+      // The seats that follow the book come first, then the rest by priority.
+      const own = new Set(['structure', 'layout', 'direct', 'history']);
+      expect(set.groups.filter((id) => own.has(id))).toEqual(doc.pages.length ? ['structure', 'layout', 'direct'] : []);
+      expect(set.groups.slice(0, doc.pages.length ? 3 : 0).every((id) => own.has(id))).toBe(true);
+      const priorities = set.groups.filter((id) => !own.has(id)).map((id) => toolGroupById(id)!.priority);
       expect([...priorities].sort((a, b) => a - b)).toEqual(priorities);
       // offer_next only ever fills a seat the groups left: there exactly when one was free, and last.
       const expected = withFiller([...core, ...set.groups.flatMap((id) => directorToolNames(toolGroupById(id)!.tools(ctx, turn)))]);
@@ -114,8 +121,10 @@ describe('tool registry', () => {
       expect(new Set(names).size).toBe(names.length);
       expect(names.length).toBeLessThanOrEqual(MAX_TOOLS_PER_TURN);
       // The always-on content-rating and breakdown groups are offered on every doc.
-      expect(set.groups.slice(0, 2)).toEqual(['safety', 'breakdown']);
-      expect(set.promptRules.length).toBe(set.groups.filter((id) => toolGroupById(id)!.promptRules?.(ctx.session.doc)).length);
+      expect(set.groups.filter((id) => !own.has(id)).slice(0, 2)).toEqual(['safety', 'breakdown']);
+      // Each group's rules, then the one line that says what more_tools can bring.
+      expect(set.promptRules.length).toBe(set.groups.filter((id) => toolGroupById(id)!.promptRules?.(ctx.session.doc, ctx)).length + 1);
+      expect(set.promptRules.at(-1)).toMatch(/^Not loaded: /);
       for (const tool of set.tools.slice(core.length)) expect(set.activity[tool.spec.function.name]).toEqual(expect.any(String));
     }
   });
@@ -187,6 +196,7 @@ describe('buildTurnToolset (core + groups)', () => {
       group({ id: 'breakdown', priority: 10, tools: () => [fakeTool('show_pages')], activity: { show_pages: 'Laying out the pages' } }),
       group({ id: 'publish', priority: 40, when: () => false, tools: () => [fakeTool('publish_comic')], promptRules: () => 'NEVER SHOWN' })
     ]);
+    // Everything this book could load is here, so more_tools is not offered.
     expect(directorToolNames(set.tools)).toEqual([...CORE_TOOL_NAMES, 'show_pages', 'set_chapter', SEAT_FILLER]);
     expect(set.groups).toEqual(['breakdown', 'reader']);
     expect(set.promptRules).toEqual(['READER RULE']);
@@ -196,13 +206,13 @@ describe('buildTurnToolset (core + groups)', () => {
 
   it('keeps groups whole: one that would pass MAX_TOOLS_PER_TURN is skipped, a smaller later one still fits', () => {
     const { ctx, turn } = setup();
-    const room = MAX_TOOLS_PER_TURN - CORE_TOOL_NAMES.length;
+    const room = MAX_TOOLS_PER_TURN - CORE_TOOL_NAMES.length - 1;
     const set = buildTurnToolset(ctx, turn, [
       group({ id: 'timeline', priority: 30, tools: () => Array.from({ length: room + 1 }, (_, i) => fakeTool(`tl_${i}`)) }),
       group({ id: 'reader', priority: 70, tools: () => [fakeTool('set_reader_options')] })
     ]);
     // reader fits; offer_next takes a seat the groups left (it never makes a group skip).
-    expect(directorToolNames(set.tools).slice(CORE_TOOL_NAMES.length)).toEqual(['set_reader_options', SEAT_FILLER]);
+    expect(directorToolNames(set.tools).slice(CORE_TOOL_NAMES.length)).toEqual(['set_reader_options', LOADER, SEAT_FILLER]);
     expect(set.groups).toEqual(['reader']);
     expect(set.tools.length).toBeLessThanOrEqual(MAX_TOOLS_PER_TURN);
   });

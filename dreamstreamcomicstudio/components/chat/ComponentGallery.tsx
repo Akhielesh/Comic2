@@ -1857,6 +1857,8 @@ const ComicStudioShowcase = React.lazy(async () => {
 const HandmadeShowcase = React.lazy(() => import('../comicstudio/handmade/HandmadeGallery'));
 /** The plan of work: its card offered (own key and allowance), running, paused and closed, and the run under the ActivityLine (synthetic plans only). */
 const WorkPlanShowcase = React.lazy(() => import('../comicstudio/conversation/cards/WorkPlanGallery'));
+/** Change the structure: panels and pages before and after, versions of a page, the Director's ideas (a synthetic comic only). */
+const StructureShowcase = React.lazy(() => import('../comicstudio/conversation/cards/structure/StructureGallery'));
 /** Adaptive reply: one ask in the four voices, folded behind More and with the voice's chips (synthetic replies only). */
 const AdaptiveReplyShowcase = React.lazy(() => import('../comicstudio/voice/AdaptiveReplyGallery'));
 /** Asks less, asks well: Picked for you tiles, a v2 question (consequence, Recommended, You decide), a must-ask, the drawings card and the settled row (synthetic cards only). */
@@ -1986,6 +1988,14 @@ export const ComicStudioGallerySection: React.FC = () => (
     <ShowcaseBoundary>
       <React.Suspense fallback={<div className="studio-shimmer h-48 rounded-xl" role="status" aria-label="Loading the plan of work showcase" />}>
         <WorkPlanShowcase />
+      </React.Suspense>
+    </ShowcaseBoundary>
+    <p className="mb-3 mt-5 text-[12px] text-[var(--ds-muted)]">
+      Change the structure: swap, move, merge or split by saying it, versions of a page, and what the Director would change.
+    </p>
+    <ShowcaseBoundary>
+      <React.Suspense fallback={<div className="studio-shimmer h-48 rounded-xl" role="status" aria-label="Loading the structure showcase" />}>
+        <StructureShowcase />
       </React.Suspense>
     </ShowcaseBoundary>
     <p className="mb-3 mt-5 text-[12px] text-[var(--ds-muted)]">

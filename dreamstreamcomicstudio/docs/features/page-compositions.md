@@ -171,19 +171,19 @@ layouts.
   or dive?") is asked as usual. The refusal names the free tools only "when they are offered", and the Layout button
   on the page tile.
 - **The tools** join the Director's `layout` group (`server/src/comic/tools/layout.ts`), all free:
-  - `set_page_layout {pages, layout?, feel?}`: undrawn pages in a named layout, or the best layout for a feel.
-  - `shuffle_layout {page}`: the next best layout for one undrawn page.
+  - `set_page_layout {pages, layout?, feel?, panels?}`: pages in a named layout, the best layout for a feel, or a number
+    of pictures (merging neighbours keeps every word). A drawn page waits on a before and after card with its price.
+  - `try_variations {page, n}`: 2 to 4 differently shaped layouts of one page on a card to pick from.
+  - `shuffle_layout {page}`: the next best layout for one page.
   - `arrange_book {family?, variety?}`: the book's page family and variety; every page the Director laid out follows.
-- **When they are offered.** Only where composed pages are on for the person (`composedPagesOn(ctx.caps)`): with them
-  off a layout turn gets no layout tool, no PAGE LAYOUTS rule and no "Page family" line, and a turn that names one
-  panel still gets `fix_panel`. Then only on a turn about page layouts (`LAYOUT_HINT_RE`, `shared/comic/composition/hint.ts`:
-  "lay out page 3 as one big picture", "shuffle page 2", "make the pages more cinematic", "make page 3 more dramatic",
-  "page 4 should feel calmer") on a book with pages to lay out. Arrangement, composition, shuffle and splash words count
-  only next to pages, panels or layouts, and a feel word only next to a page number ("make the fight scene more
-  dramatic" is a story ask). A turn that names one panel of a drawn page gets `fix_panel` alone, and a layout turn gets the three layout tools
-  alone, so neither ask uses up the other's tool seats. Every other turn's tools and prompt are as before.
-- **The second lock.** The tools commit through the conflict guard, which does not run the patch sanitizer, so each of
-  them (`set_page_layout`, `shuffle_layout`, `arrange_book`, `set_page_design`) also refuses on its own with composed
+- **When they are offered.** `set_page_layout` and `try_variations` on every book with pages, whatever the words ("I
+  don't like this page" names no layout), with composed pages on or off: off, a page gets the layout's rows and sizes and
+  no `composition` (comic-studio-v4.md § Change the structure). `shuffle_layout` joins on a turn about page layouts
+  (`LAYOUT_HINT_RE`, `shared/comic/composition/hint.ts`: "lay out page 3 as one big picture", "make page 3 more dramatic",
+  "add a splash", "they all look the same"), and `arrange_book` with the "Page family" line on the same turns where
+  composed pages are on (`composedPagesOn(ctx.caps)`). A turn that names one panel of a drawn page adds `fix_panel`.
+- **The second lock.** The tools commit through the conflict guard, which does not run the patch sanitizer, so each tool that
+  sets the whole book's look (`arrange_book`, `set_page_design`) also refuses on its own with composed
   pages off and changes nothing: "Page layouts and page designs aren't on for this account yet, so the pages stay as
   they are." (`LAYOUTS_OFF`). `set_format` never sets the page family: it drops `layoutFamily` and `layoutVariety`
   (that is `arrange_book`'s).

@@ -246,6 +246,31 @@ describe('user edits', () => {
     expect(messageRequests()).toHaveLength(1);
   });
 
+  it('"go back" undoes what this tab did; after a reload the chat takes back the Director’s work that is still in place', async () => {
+    const { result } = await setup();
+    const before = result.current.doc!;
+    await act(async () => {
+      await result.current.patch([{ op: 'page', id: 'pg_2', patch: { summary: 'A quieter beat' } }], { label: 'Edit page' });
+    });
+    await act(async () => {
+      await result.current.send('Go back.');
+    });
+    expect(messageRequests()).toHaveLength(0);
+    expect(content(result.current.doc)).toEqual(content(before));
+
+    // Opened again: this tab has nothing to undo, and the last reply's receipt still holds its change.
+    const base = normalizeDoc(makeSampleDoc());
+    const check: DocOp[] = [{ op: 'page', id: 'pg_2', patch: { summary: 'Theirs' } }];
+    const undo: DocOp[] = [{ op: 'page', id: 'pg_2', patch: { summary: base.pages.find((p) => p.id === 'pg_2')!.summary } }];
+    const changed = applyOps(base, check);
+    const receipt = { items: [{ id: 'pg_2', kind: 'page', target: 'Page 2', label: 'Changed the story.', undoable: true, undo, check }] };
+    const reopened = await setup({ doc: { ...changed, conversation: [...changed.conversation, { id: 'm_receipt', role: 'assistant', text: 'Done.', at: T, receipt } as unknown as ComicDoc['conversation'][number]] } });
+    await act(async () => {
+      await reopened.result.current.send('undo that');
+    });
+    expect(messageRequests()).toHaveLength(1);
+  });
+
   it('a rejected save drops its undo entry and shows calm copy; a failed undo goes back on the stack', async () => {
     const { result } = await setup();
     rejectNextPatch = { code: 'CONTENT_POLICY', message: 'TypeError: blocked' };
