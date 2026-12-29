@@ -5,7 +5,8 @@ import SwiftUI
 struct ReaderEndCard: View {
     let title: String
     let creator: String?
-    let shareURL: URL
+    /// Nil for the person's own comic, which has no page to share.
+    let shareURL: URL?
     let next: ReaderNextStory
     /// The voice read the comic to its end, so the next one can be read aloud too.
     let endedByVoice: Bool
@@ -190,10 +191,12 @@ struct ReaderEndCard: View {
                     label("Read again", symbol: "arrow.counterclockwise", fillsHeight: isBeside)
                 }
                 .accessibilityIdentifier("reader.end.readAgain")
-                ComicShareLink(published: shareURL, title: title) {
-                    label("Share", symbol: "square.and.arrow.up", fillsHeight: isBeside)
+                if let shareURL {
+                    ComicShareLink(published: shareURL, title: title) {
+                        label("Share", symbol: "square.and.arrow.up", fillsHeight: isBeside)
+                    }
+                    .accessibilityHint("Shares a link to \(title).")
                 }
-                .accessibilityHint("Shares a link to \(title).")
             }
             .fixedSize(horizontal: false, vertical: true)
             Button(action: goToLibrary) {

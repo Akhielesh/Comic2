@@ -1,10 +1,12 @@
 import Foundation
 
-/// A published comic as the server sent it, for the lettering engine, which reads the document itself.
+/// A comic as the server sent it, for the lettering engine, which reads the document itself.
 public final class LetterBook: Hashable, Sendable {
     public let answer: Data
     /// Made once: a page's picture is looked up by its book many times while it is read, and an answer can be large.
     private let digest: Int
+    /// The server's own name for what is in it; nil where only the bytes tell.
+    private let version: String?
 
     /// Far more than a comic of 500 pages takes. Beyond it nothing is planned.
     public static let largest = 24 * 1024 * 1024
@@ -15,11 +17,21 @@ public final class LetterBook: Hashable, Sendable {
         // All of it. The hash of a Data looks only at how it begins.
         answer.withUnsafeBytes { hasher.combine(bytes: $0) }
         digest = hasher.finalize()
+        version = nil
+    }
+
+    /// An answer whose links are new each time, though the comic in it is the same: its version says which it is.
+    public init(answer: Data, version: String) {
+        self.answer = answer
+        self.version = version
+        digest = version.hashValue
     }
 
     /// The same comic asked for again is the same book, as long as nothing in it changed.
     public static func == (one: LetterBook, other: LetterBook) -> Bool {
-        one === other || (one.answer.count == other.answer.count && one.digest == other.digest)
+        if one === other { return true }
+        guard one.version == other.version, one.digest == other.digest else { return false }
+        return one.version != nil || one.answer.count == other.answer.count
     }
 
     public func hash(into hasher: inout Hasher) {

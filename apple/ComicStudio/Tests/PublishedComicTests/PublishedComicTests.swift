@@ -221,7 +221,7 @@ final class PublishedComicTests: XCTestCase {
         XCTAssertEqual(pages[2].transcriptRuns.first { $0.text == "Come back tomorrow." }?.language, "en")
         XCTAssertEqual(pages[0].transcriptRuns.last?.language, "en")
         XCTAssertEqual(book.pages(in: "en").map(\.id), pages.map(\.id))
-        XCTAssertEqual(book.webURL(page: 2, language: "hi").absoluteString, canonical + "?p=2&lang=hi")
+        XCTAssertEqual(book.webURL(page: 2, language: "hi")?.absoluteString, canonical + "?p=2&lang=hi")
     }
 
     func testNarrationFollowsVisualOrderAndSpeaksOnlyTheWrittenLines() throws {

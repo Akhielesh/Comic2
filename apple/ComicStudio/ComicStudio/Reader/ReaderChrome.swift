@@ -421,10 +421,11 @@ struct ReaderThumbnail: View {
 struct ReaderMoreMenu: View {
     /// The comic's, over the link when it is shared.
     let title: String
-    let pageURL: URL
+    /// The page on the web. Without one, as for the person's own comic, only the reader's settings are here.
+    let pageURL: URL?
     /// The comic's, when it can be kept offline.
     let offlineSlug: String?
-    let safety: ComicSafety
+    let safety: ComicSafety?
     let openSettings: () -> Void
     let openWeb: () -> Void
     /// Runs what it is given once the transcript's sheet has closed: Keep offline asks its question over the pages.
@@ -433,21 +434,29 @@ struct ReaderMoreMenu: View {
 
     var body: some View {
         Menu {
-            ComicShareLink(published: pageURL, title: title) {
-                Label("Share this page", systemImage: "square.and.arrow.up")
+            if let pageURL {
+                ComicShareLink(published: pageURL, title: title) {
+                    Label("Share this page", systemImage: "square.and.arrow.up")
+                }
             }
             if let offlineSlug { KeepOfflineMenuItem(slug: offlineSlug, ask: offlineAsk, clearing: overPages) }
             Button("Reader settings", systemImage: "textformat.size", action: openSettings)
-            Button("Open in browser", systemImage: "safari", action: openWeb)
-            Divider()
-            ComicSafetyItems(safety: safety)
+            if pageURL != nil { Button("Open in browser", systemImage: "safari", action: openWeb) }
+            if let safety {
+                Divider()
+                ComicSafetyItems(safety: safety)
+            }
         } label: {
             Label("More", systemImage: DSSymbol.more)
         }
-        .accessibilityHint(offlineSlug == nil ? "Share, settings, report and more."
-                           : "Share, keep offline, settings, report.")
+        .accessibilityHint(hint)
         .accessibilityInputLabels(["More", "Reader options"])
         .accessibilityIdentifier("reader.more")
+    }
+
+    private var hint: String {
+        if pageURL == nil { return "Reader settings." }
+        return offlineSlug == nil ? "Share, settings, report and more." : "Share, keep offline, settings, report."
     }
 }
 

@@ -14,7 +14,8 @@ import UIKit
 struct ReaderPages: View {
     let book: PublishedBook
     let facts: ReaderBookFacts
-    let shareURL: URL
+    /// Nil for the person's own comic, which has no page to share.
+    let shareURL: URL?
     let pages: [PublishedBookPage]
     let position: ReaderPosition
     let language: String
