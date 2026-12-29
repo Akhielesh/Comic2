@@ -54,10 +54,13 @@ export const recordTextOutcome = (o: {
   remember(providers, o.provider, outcome);
 };
 
-/** A model its provider went past before another one answered. The provider itself did answer. */
+/**
+ * A model its provider went past before another one answered. The provider itself did answer, and it does not say why:
+ * so this is one miss ("did not answer"), never "no longer offered", which would count as trouble the first time.
+ */
 export const recordPassedOver = (model: string): void => {
   const key = modelKey(model);
-  if (key) remember(models, key, { at: Date.now(), ok: false, model: key, code: 'MODEL_UNAVAILABLE' });
+  if (key) remember(models, key, { at: Date.now(), ok: false, model: key, code: 'MODEL_DOWN' });
 };
 
 /** Fill in today's earlier turns, once per process, without holding anybody up. */
