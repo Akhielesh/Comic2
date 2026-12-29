@@ -50,6 +50,8 @@ private struct DeletesComics: ViewModifier {
             }
             // It is shown outside the presentation stack: a link that arrives meanwhile opens once it has closed.
             .holdsLinks(while: showsFailure, key: "myComics.delete.failed")
+            // Whose comic it was has left.
+            .onChange(of: AccountSession.shared.user?.id) { _, _ in deletion.hasFailed = false }
             .onChange(of: showsFailure) { _, shows in if shows { failuresShown += 1 } }
             .dsHaptic(.failureShown, trigger: failuresShown)
     }
