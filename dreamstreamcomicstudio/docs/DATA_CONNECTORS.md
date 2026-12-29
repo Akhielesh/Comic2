@@ -174,7 +174,8 @@ routes (image APIs, third-party MCPs, web search) are listed under "Known gaps".
 - If no endpoint that meets the policy can serve the model, the user is told so plainly
   (`CONNECTED_DATA_NO_PRIVATE_ENDPOINT`), never retried on a free model. A capacity failure of the
   shared key (spend cap, out of credits) says so without the generic "switch to a free model"
-  advice, which such a conversation cannot follow. Both sentences say that nothing was sent and carry
+  advice, which such a conversation cannot follow. Both sentences say that nothing was sent (nothing
+  more, when an earlier step of the answer had reached a model: `ai/chatTurnReport.ts`) and carry
   `CONNECTED_CONTENT` (`shared/chatStream.ts`), so every kind of answer shows them whole on the card,
   with only the steps that can help (`services/chatErrors.ts` `failureCopy`).
 

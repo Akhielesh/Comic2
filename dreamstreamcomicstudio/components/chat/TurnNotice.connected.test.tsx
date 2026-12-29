@@ -72,6 +72,25 @@ it('says the same on Auto, and for a provider the person’s chat reaches direct
   }
 });
 
+it('says that nothing more was sent once a step of the answer had reached a model', () => {
+  const after = (attempt: { ok: boolean; code?: 'MODEL_TIMEOUT' | 'RATE_LIMITED' }) => {
+    const report = createTurnReport(() => undefined, () => 'Model B');
+    report.attempt({ model: 'vendor/a', provider: 'openrouter', ms: 900, ...attempt });
+    report.attempt({ model: 'vendor/b', provider: 'openrouter', ms: 10, ok: false, code: 'PLATFORM_CAPPED' });
+    const failed = report.failure(spent(), { model: 'vendor/b', provider: 'openrouter', byok: false, pinned: true, connected: true });
+    const { text, steps } = card(new ChatFailureError(failed));
+    cleanup();
+    expect(steps).toEqual(['Retry', 'Open API settings']);
+    return text;
+  };
+  for (const text of [after({ ok: true }), after({ ok: false, code: 'MODEL_TIMEOUT' })]) {
+    expect(text).toMatch(/^The answer could not be finished.*so nothing more was sent.*connected accounts/);
+    expect(text).not.toMatch(/not sent to a model|nothing was sent/);
+  }
+  // Turned away before a model read it: still nothing.
+  expect(after({ ok: false, code: 'RATE_LIMITED' })).toMatch(/^This message was not sent to a model.*nothing was sent/);
+});
+
 it('still says why when an earlier answer is above the card', () => {
   const { text } = card(arrivals[0][1](noService()), { kept: true });
   expect(text).toMatch(/nothing was sent/);

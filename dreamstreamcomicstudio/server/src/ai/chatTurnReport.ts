@@ -5,9 +5,11 @@
 import {
   CHAT_STREAM_HEADER,
   CHAT_STREAM_V2,
+  NOTHING_SENT,
   type ChatArtifactEvent,
   type ChatAttempt,
   type ChatFailure,
+  type ChatFailureCode,
   type ChatFinalReceipt,
   type ChatStatusEvent
 } from '../../../shared/chatStream.js';
@@ -35,6 +37,9 @@ export interface TurnReport {
   receipt(result: Pick<ChatFinalReceipt, 'finishReason' | 'partial' | 'artifactKeys'>): ChatFinalReceipt;
   failure(error: unknown, turn: { model: string; provider: string; byok: boolean; pinned: boolean; connected?: boolean }): ChatFailure;
 }
+
+/** The service turned the request away before a model read it. After any other attempt, something had been sent. */
+const TURNED_AWAY: readonly (ChatFailureCode | undefined)[] = ['MODEL_UNAVAILABLE', 'KEY_INVALID', 'KEY_LIMIT', 'PLATFORM_CAPPED', 'RATE_LIMITED'];
 
 export const createTurnReport = (
   send: SendEvent,
@@ -96,15 +101,19 @@ export const createTurnReport = (
       const last = attempts[attempts.length - 1];
       const model = last && !last.ok ? last.model : turn.model;
       const modelName = nameOf(model);
+      // A provider asked directly knows nothing of the turn's content; its limit is told like OpenRouter's.
+      const failed = classifyChatError(turn.connected && isCapacityFailure(error) ? connectedDataCapacityError(error) : error, {
+        model,
+        ...(modelName ? { modelName } : {}),
+        provider: last?.provider ?? turn.provider,
+        byok: turn.byok,
+        pinned: turn.pinned
+      });
+      // The sentence is about the request that failed. An earlier step of this answer may have gone to a model.
+      const begun = attempts.some((a) => a.ok || !TURNED_AWAY.includes(a.code));
       return {
-        // A provider asked directly knows nothing of the turn's content; its limit is told like OpenRouter's.
-        ...classifyChatError(turn.connected && isCapacityFailure(error) ? connectedDataCapacityError(error) : error, {
-          model,
-          ...(modelName ? { modelName } : {}),
-          provider: last?.provider ?? turn.provider,
-          byok: turn.byok,
-          pinned: turn.pinned
-        }),
+        ...failed,
+        ...(begun ? { message: failed.message.replace(NOTHING_SENT, 'so nothing more was sent') } : {}),
         ...(attempts.length ? { attempts } : {})
       };
     }

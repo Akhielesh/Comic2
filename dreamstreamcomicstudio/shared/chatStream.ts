@@ -73,6 +73,8 @@ export type ChatFailureAction = 'retry' | 'switch_model' | 'open_keys' | 'open_u
  * are how the page knows it (services/chatErrors.ts).
  */
 export const CONNECTED_CONTENT = 'content from your connected accounts';
+/** In such a sentence while it is true of the whole answer: no step of it had reached a model yet. */
+export const NOTHING_SENT = 'so nothing was sent';
 
 /** SSE `error` in version 2 (version 1 sends only `message`). */
 export interface ChatFailure {
