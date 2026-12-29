@@ -4,7 +4,7 @@
 // and can be dragged: drop a card on another to swap them. The order is kept per dashboard on this device.
 
 import React, { useEffect, useMemo, useState } from 'react';
-import { GripVertical, Clock, Hourglass, ListChecks, Globe2, StickyNote, Link2, RotateCcw } from 'lucide-react';
+import { Check, GripVertical, Clock, Hourglass, ListChecks, Globe2, StickyNote, Link2, RotateCcw } from 'lucide-react';
 import type { DashboardArtifact, DashboardWidget, DashboardGlobePoint } from '../../../apiTypes';
 import { Chart, Sparkline, TrendPill, RadialGauge, safeHref } from './kit';
 
@@ -101,14 +101,21 @@ const ListWidget: React.FC<{ w: DashboardWidget }> = ({ w }) => {
   return (
     <ul className="space-y-1.5">
       {(w.items ?? []).slice(0, 10).map((it, i) => (
-        <li key={i} className="flex items-start gap-2 text-[13px] leading-snug">
+        <li key={i}>
+          {/* The whole row is the target: a finger cannot hit the ring alone. */}
           <button
+            type="button"
+            role="checkbox"
+            aria-checked={done.has(i)}
             onClick={() => toggle(i)}
-            aria-label={done.has(i) ? 'Mark not done' : 'Mark done'}
-            className={`mt-0.5 h-3.5 w-3.5 shrink-0 rounded-full border transition-colors ${done.has(i) ? 'bg-emerald-500 border-emerald-500' : 'border-[var(--ds-faint)] hover:border-emerald-500'}`}
-          />
-          <span className={done.has(i) ? 'line-through text-[var(--ds-muted)]' : ''}>{it.text}</span>
-          {it.meta && <span className="ml-auto text-[11px] text-[var(--ds-muted)] shrink-0 tabular-nums">{it.meta}</span>}
+            className="group flex w-full items-start gap-2 rounded-md py-0.5 text-left text-[13px] leading-snug [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:items-center"
+          >
+            <span aria-hidden="true" className={`mt-0.5 grid size-3.5 shrink-0 place-items-center rounded-full border ${done.has(i) ? 'border-[var(--ds-ink)] bg-[var(--ds-ink)] text-[var(--ds-canvas)]' : 'border-[var(--ds-faint)] group-hover:border-[var(--ds-ink)]'}`}>
+              {done.has(i) && <Check className="size-2.5" strokeWidth={3} />}
+            </span>
+            <span className={done.has(i) ? 'line-through text-[var(--ds-muted)]' : ''}>{it.text}</span>
+            {it.meta && <span className="ml-auto text-[11px] text-[var(--ds-muted)] shrink-0 tabular-nums">{it.meta}</span>}
+          </button>
         </li>
       ))}
     </ul>
