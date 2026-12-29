@@ -220,7 +220,7 @@ final class StudioSession {
     func forget(_ comic: UUID) {
         clearRuns(of: comic)
         guard place?.comicID == comic.uuidString.lowercased() else { return }
-        web.discard()
+        discardPage()
         place = nil
         if holder != nil { show(.studio) }
     }
