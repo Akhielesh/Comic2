@@ -52,6 +52,20 @@ final class AccountKeeperTests: XCTestCase {
         XCTAssertEqual(store.inside.saves, 0)
     }
 
+    /// An app started before the first unlock can go on finding its settings empty after it.
+    func testSettingsThatStayEmptyAfterTheUnlockDoNotSignOut() throws {
+        let settings = try XCTUnwrap(UserDefaults(suiteName: "AccountKeeperTests.unlocked"))
+        defer { settings.removePersistentDomain(forName: "AccountKeeperTests.unlocked") }
+        let store = LockedTokenStore(Fixture.tokens())
+        let kept = InstalledTokenStore(store, settings: settings)
+        let keepers = kept
+        XCTAssertThrowsError(try kept.load())
+        store.unlock()
+        XCTAssertEqual(try kept.load(), Fixture.tokens())
+        XCTAssertEqual(try keepers.load(), Fixture.tokens(), "the account and its keeper hold copies of one store")
+        XCTAssertEqual(store.inside.saves, 0)
+    }
+
     func testEveryoneWaitsForOneEarlyRenewal() async throws {
         let transport = transport(.respond(200, json: Fixture.sessionJSON(), delayMs: 80))
         let store = MemoryTokenStore(Fixture.tokens(endsIn: 240))

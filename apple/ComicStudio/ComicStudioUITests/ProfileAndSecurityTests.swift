@@ -63,7 +63,12 @@ final class ProfileAndSecurityTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["At least 8 characters, with letters and numbers."].exists)
         XCTAssertTrue(words(of: element("security.twoStep", in: app)).contains("Off"))
         attachDesignScreenshot(app, named: "account-security")
-        try auditAccessibility(of: app) { $0.isListRowMovedOffScreen }
+        // The one text field on this page is there for the system only, clear and one line long. The address people see
+        // over it wraps.
+        try auditAccessibility(of: app) { issue in
+            issue.isListRowMovedOffScreen
+                || (issue.auditType == .textClipped && issue.element?.elementType == .textField)
+        }
         password.tap()
         password.typeText("harbour lights 7\n")
         let confirm = app.secureTextFields["security.confirm"]

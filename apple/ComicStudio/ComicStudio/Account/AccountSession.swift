@@ -85,8 +85,8 @@ final class AccountSession {
         return tokens.owesCode ? .owesCode : .signedIn
     }
 
-    /// Connects the Studio to the account. Called at launch, and again when a window comes to the front, which only
-    /// matters while the session could not be read.
+    /// Connects the Studio to the account. Called at launch. While the session could not be read it is called again:
+    /// when the device is unlocked, when the app is really opened, and when a window comes to the front.
     func start() {
         if !isRead { readAgain() }
         guard isRead, !started else { return }
@@ -109,7 +109,7 @@ final class AccountSession {
             user = phase == .signedIn ? kept?.user : nil
             username = user?.username
         } catch {
-            // Still locked. No window can be in front then, so nobody sees the signed-out screens.
+            // Still locked, so no window is in front.
         }
     }
 
