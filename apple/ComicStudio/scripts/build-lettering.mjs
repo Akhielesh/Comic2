@@ -7,7 +7,8 @@
 // lettering/proof/prove.mjs. The folder is dreamstreamcomicstudio unless another is given; `npm ci` there installs
 // esbuild. Nothing it writes is edited by hand:
 //   ComicStudio/Lettering/LetteringEngine.txt   the script the app runs (text, so Xcode copies it and does not compile it)
-//   lettering/engine-manifest.json              every file it was made from, with its SHA-256
+//   lettering/engine-manifest.json              every file it was made from, with its SHA-256, and the passage of the one
+//                                               file it has only a part of
 
 import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -34,6 +35,18 @@ const withoutPackages = {
   }
 };
 
+// The shapes of a page are reckoned in the middle of the web's list of image models. The list is no business of a page's,
+// and it changes often, so the engine gets that passage alone, up to the next heading.
+const models = join(web, 'shared/comic/models.ts');
+const passage = /^\/\/ ── Aspect checks[^]*?(?=^\/\/ ── )/m.exec(readFileSync(models, 'utf8'))?.[0].trimEnd();
+if (!passage) throw new Error('models.ts has no passage about aspects any more. Find where the web reckons them now.');
+const withoutModels = {
+  name: 'without-models',
+  setup(build) {
+    build.onLoad({ filter: /[\\/]shared[\\/]comic[\\/]models\.ts$/ }, () => ({ contents: passage, loader: 'ts' }));
+  }
+};
+
 const result = await esbuild.build({
   entryPoints: [join(app, 'lettering/entry.ts')],
   absWorkingDir: repo,
@@ -52,7 +65,7 @@ const result = await esbuild.build({
   define: { 'import.meta.env': '{}' },
   // The font file lists use Vite's import.meta.glob; none of them ends up in the engine (checked below).
   logOverride: { 'empty-import-meta': 'silent' },
-  plugins: [withoutPackages],
+  plugins: [withoutPackages, withoutModels],
   logLevel: 'warning'
 });
 
@@ -65,6 +78,12 @@ const inputs = Object.entries(Object.values(result.metafile.outputs)[0].inputs)
   .sort();
 if (inputs.some((path) => path.includes('node_modules'))) throw new Error('A package got into the engine.');
 if (/import_meta|\.woff2/.test(result.outputFiles[0].text)) throw new Error('A font file list got into the engine.');
+// The app ships this text as it is.
+const names = [models, join(web, 'shared/imageModelLifecycle.ts')].flatMap((path) =>
+  [...readFileSync(path, 'utf8').matchAll(/\bid: '([^']+)'/g)].map(([, name]) => name));
+if (!names.length) throw new Error('The web’s image models have no names this script can read.');
+const named = names.filter((name) => result.outputFiles[0].text.includes(name));
+if (named.length) throw new Error(`The web's list of image models got into the engine: ${named.join(', ')}.`);
 
 const banner =
   '// Made by apple/ComicStudio/scripts/build-lettering.mjs from the web’s lettering code. Do not edit: change the source and\n' +
@@ -78,7 +97,10 @@ writeFileSync(
       note: 'Made by scripts/build-lettering.mjs. Do not edit.',
       esbuild: esbuild.version,
       engine: { [relative(repo, engine)]: sha(script) },
-      inputs: Object.fromEntries(inputs.map((path) => [path, sha(readFileSync(join(repo, path)))]))
+      inputs: Object.fromEntries(
+        inputs.filter((path) => path !== relative(repo, models)).map((path) => [path, sha(readFileSync(join(repo, path)))])
+      ),
+      passages: { [relative(repo, models)]: passage }
     },
     null,
     2

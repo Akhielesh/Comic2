@@ -2,7 +2,7 @@
   "note": "Made by scripts/build-lettering.mjs. Do not edit.",
   "esbuild": "0.25.12",
   "engine": {
-    "apple/ComicStudio/ComicStudio/Lettering/LetteringEngine.txt": "e968eb20d0e5d042c219d724e0ccbcaf5f49cd1bf711ad9ada7119f2614b5364"
+    "apple/ComicStudio/ComicStudio/Lettering/LetteringEngine.txt": "4fb3c8b1c9509e6decaaa322b6b02d9de6cd6a094ccfdc4c708057828449bea8"
   },
   "inputs": {
     "apple/ComicStudio/lettering/entry.ts": "45a8929c84745be88f03c8b135f324bf5aa73850efce4aa4474a051ec9afaff5",
@@ -75,7 +75,6 @@
     "dreamstreamcomicstudio/shared/comic/lettering/style.ts": "db9469587e035b45125e804e4be68c5038d43ecf05522c24143f7dc6e43c61fa",
     "dreamstreamcomicstudio/shared/comic/limits.ts": "8b237d949864738497748491308505b48ef2f6adc20f79ad795b15cd57fde5b8",
     "dreamstreamcomicstudio/shared/comic/modelHealth.ts": "04c502357f31fef52a7a72ff0df7cc396538f04c06a4ea7381b851790ebc5a45",
-    "dreamstreamcomicstudio/shared/comic/models.ts": "0d8853ecf31d5fa886f9423a91475c27d1b64433dec2049f65d7b30889fbe064",
     "dreamstreamcomicstudio/shared/comic/motion/types.ts": "b59bcc55fb19a459e1711e593ed051a39b7f5be930af55be325d71094389c2e7",
     "dreamstreamcomicstudio/shared/comic/noteQuiet.ts": "a1bff38bfe045c0d686a4bcb6a0ae408a9b60738e7a6198522c973e81d728195",
     "dreamstreamcomicstudio/shared/comic/pageGeometry.ts": "639d30a8eabc422c239fc427979d77750c0a000ff17489d8e629427b74706b0c",
@@ -106,7 +105,9 @@
     "dreamstreamcomicstudio/shared/comic/textLayout.ts": "addc28478bb2ce6d3415fed03dab0fed7a376cde73d1ba3d96d0d9ef260350bf",
     "dreamstreamcomicstudio/shared/comic/visualReferenceQc.ts": "17bf16bb5be9572b19e3be2411aec92695d3620cca76dd01a92f112235cd8146",
     "dreamstreamcomicstudio/shared/comic/voice.ts": "cc099cf17a00d073b7465195d1aa0f75e691e034ab7ed00bd5454fdfef1d8d9f",
-    "dreamstreamcomicstudio/shared/comic/voiceChoice.ts": "20aaef6ae2a5d2367b57eb683d90808b6bb3052f17589da9c699f9c57027616d",
-    "dreamstreamcomicstudio/shared/imageModelLifecycle.ts": "65e2d5e53e18d601a39ddfdfcf702ee3f79c68ed02738baf1ae50db645c60976"
+    "dreamstreamcomicstudio/shared/comic/voiceChoice.ts": "20aaef6ae2a5d2367b57eb683d90808b6bb3052f17589da9c699f9c57027616d"
+  },
+  "passages": {
+    "dreamstreamcomicstudio/shared/comic/models.ts": "// ── Aspect checks (one definition for the server check, the badges and the library) ──\n\n/** |ln(actual w/h) − ln(target)| tolerance. */\nexport const ASPECT_TOLERANCE = 0.03;\nconst ASPECTS: AspectRatio[] = ['1:1', '2:3', '3:2', '3:4', '4:3', '4:5', '5:4', '9:16', '16:9', '21:9', '1:4', '4:1', '1:8', '8:1'];\n/** '4:5' → 0.8 */\nexport const aspectRatioOf = (a: AspectRatio): number => {\n  const [w, h] = String(a).split(':').map(Number);\n  return w > 0 && h > 0 ? w / h : 1;\n};\n/** Unknown dimensions ⇒ true (never flag what we cannot measure). */\nexport const aspectMatches = (want: AspectRatio, w?: number, h?: number, tol = ASPECT_TOLERANCE): boolean => {\n  if (!w || !h || !Number.isFinite(w) || !Number.isFinite(h) || w <= 0 || h <= 0) return true;\n  return Math.abs(Math.log(w / h) - Math.log(aspectRatioOf(want))) <= tol;\n};\n/** Nearest known ratio for a size (old assets, badges: \"came back 1:1\"). */\nexport const aspectFromSize = (w: number, h: number): AspectRatio => {\n  if (!(w > 0) || !(h > 0)) return '1:1';\n  const target = Math.log(w / h);\n  return ASPECTS.reduce((best, a) =>\n    Math.abs(Math.log(aspectRatioOf(a)) - target) < Math.abs(Math.log(aspectRatioOf(best)) - target) ? a : best\n  );\n};"
   }
 }
