@@ -79,6 +79,12 @@ public enum OfflineWords {
         return [saved, lettering].compactMap { $0 }.joined(separator: " ")
     }
 
+    /// "6 of 12 pages here", under its cover while there is no connection; nil when every page is.
+    static func pagesHere(_ copy: OfflineCopy) -> String? {
+        guard copy.keptPageCount < copy.pageCount else { return nil }
+        return "\(copy.keptPageCount) of \(LibraryComic.pageCount(copy.pageCount)) here"
+    }
+
     public static func percent(_ done: Int, of total: Int) -> Int {
         guard total > 0 else { return 0 }
         return min(100, max(0, done * 100 / total))

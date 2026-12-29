@@ -12,7 +12,7 @@ struct DownloadsPage: View {
             if shelf.copies.isEmpty {
                 empty
             } else {
-                let comics = catalog(for: shelf)
+                let comics = cards(of: shelf)
                 section(shelf.asked, title: "Kept offline", comics: comics)
                 section(shelf.automatic, title: "From reading", comics: comics)
                 total(shelf)
@@ -59,10 +59,12 @@ struct DownloadsPage: View {
         }
     }
 
-    /// What the Library knows about the copies, by slug. A comic that has left it has no entry.
-    private func catalog(for shelf: OfflineShelf) -> [String: LibraryComic] {
-        let known = LibraryStore.shared.searchable.filter { shelf.copies[$0.id] != nil }
-        return Dictionary(known.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+    /// The comics of the copies, by slug: as the Library lists them, or as the copy knows one it does not have. A
+    /// hidden comic has no entry.
+    private func cards(of shelf: OfflineShelf) -> [String: LibraryComic] {
+        let listed = LibraryStore.shared.searchable.filter { shelf.copies[$0.id] != nil }
+        let kept = shelf.copies.values.filter { !HiddenComicsStore.shared.isHidden($0.slug) }.compactMap(\.card)
+        return Dictionary((listed + kept).map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
     }
 
     @ViewBuilder
@@ -103,7 +105,7 @@ struct DownloadsPage: View {
 /// none of the Library's shelves without a connection, this row is the way in.
 private struct DownloadRow: View {
     let copy: OfflineCopy
-    /// Nil once the comic has left the Library.
+    /// Nil for a comic the person has hidden.
     let comic: LibraryComic?
     let isWide: Bool
     @ScaledMetric(relativeTo: .body) private var textScale: CGFloat = 1

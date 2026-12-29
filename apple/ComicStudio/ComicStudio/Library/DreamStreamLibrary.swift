@@ -20,6 +20,9 @@ struct DreamStreamLibrary: View {
     @Bindable private var filters = LibraryFilterStore.shared
     /// What is at the top of the screen; nil at the masthead.
     @State private var place: LibraryPlace?
+    /// Whether what is kept offline comes first. Each window has its own, for one that comes on screen moves nothing in
+    /// another.
+    @State private var offlineShelf = OfflineShelfChoice()
 
     private var store: LibraryStore { .shared }
     private var firstRun: FirstRunCardStore { .shared }
@@ -64,6 +67,7 @@ struct DreamStreamLibrary: View {
                 }
                 .modifier(KeptPlace("library.place", top: $place, first: .top, isReady: !store.catalog.isEmpty))
                 .refreshable { await refresh() }
+                .dsOnScrolledByHand(orTouched: true) { decideOfflineShelf { $0.isTouched() } }
                 .overlay(alignment: .top) { statusBarPaper(height: geometry.safeAreaInsets.top) }
                 // R21: tapping the Library tab while it shows its root scrolls back to the masthead.
                 .onChange(of: scrollToTopRequests) { _, _ in
@@ -91,9 +95,12 @@ struct DreamStreamLibrary: View {
             // featured under it as well.
             if !showsLayers {
                 store.noteReading()
-                store.chooseFeatured()
+                chooseWhatComesFirst()
                 ReadingSyncStore.shared.refresh(.comingBack)
             }
+        }
+        .onChange(of: OfflineLibrary.shared.isOffline) { _, isOffline in
+            decideOfflineShelf { $0.learns(isOffline: isOffline) }
         }
         .onChange(of: session.phase, initial: true) { _, phase in firstRun.meet(phase) }
     }
@@ -133,9 +140,21 @@ struct DreamStreamLibrary: View {
 
     private func comeBack() {
         store.noteReading()
-        store.chooseFeatured()
+        chooseWhatComesFirst()
         store.refreshIfNeeded()
         ReadingSyncStore.shared.refresh(.comingBack)
+    }
+
+    /// The Library comes on screen. What is chosen now stays while the person looks at it.
+    private func chooseWhatComesFirst() {
+        store.chooseFeatured()
+        decideOfflineShelf { $0.comesOnScreen(isOffline: OfflineLibrary.shared.isOffline) }
+    }
+
+    private func decideOfflineShelf(_ change: (inout OfflineShelfChoice) -> Void) {
+        var next = offlineShelf
+        change(&next)
+        if next != offlineShelf { offlineShelf = next }
     }
 
     private func refresh() async {
@@ -156,9 +175,10 @@ struct DreamStreamLibrary: View {
     private func catalog(_ metrics: LibraryMetrics, height: CGFloat) -> some View {
         let featured = store.featured
         let shelves = LibraryShelves.home(store.catalog, reading: store.reading, featured: featured?.id, filter: filter,
-                                          now: Date())
-        // The comic someone is in the middle of comes before the one the Library features (EXPERIENCE § 2.2).
-        ForEach(shelves.filter { $0.kind == .continueReading }, id: \.place) { shelf in row(shelf, metrics, height) }
+                                          offline: offlineShelf.isShown ? store.keptOffline : [], now: Date())
+        // What can be read without a connection, and the comic someone is in the middle of, come before the one the
+        // Library features (EXPERIENCE § 2.2).
+        ForEach(shelves.filter(\.kind.opensReader), id: \.place) { shelf in row(shelf, metrics, height) }
         if let featured {
             LibraryHero(comic: featured, metrics: metrics, hasFilledControl: !showsFirstRun,
                         isShort: LibraryMetrics.isShort(height: height))
@@ -172,7 +192,7 @@ struct DreamStreamLibrary: View {
                                retry: tryAgain)
                 .padding(.horizontal, metrics.margin)
         }
-        ForEach(shelves.filter { $0.kind != .continueReading && $0.kind != .originals }, id: \.place) { shelf in
+        ForEach(shelves.filter { !$0.kind.opensReader && $0.kind != .originals }, id: \.place) { shelf in
             row(shelf, metrics, height)
         }
         if store.catalog.members.isEmpty && !store.hasAnswered {
@@ -251,6 +271,7 @@ extension LibraryShelf.Kind {
     /// Tells one shelf's covers from another's on the same screen.
     var name: String {
         switch self {
+        case .offline: return "offline"
         case .continueReading: return "continue"
         case .originals: return "originals"
         case .new: return "new"

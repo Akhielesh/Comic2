@@ -31,6 +31,11 @@ final class OfflineLibrary {
 
     private(set) var shelf = OfflineShelf()
     private(set) var connection = OfflineConnection.free
+    /// Whether there is no connection, for a screen that shows what is kept when there is none: nil until the device
+    /// has said so and the copies have been read, just after the app has started.
+    var isOffline: Bool? { knowsConnection && hasReadCopies ? connection == .none : nil }
+    private var knowsConnection = false
+    private var hasReadCopies = false
     private(set) var wifiOnly: Bool
     private(set) var limit: OfflineLimit
     /// The comic is gone, and its copy with it. The reader closes it.
@@ -110,6 +115,8 @@ final class OfflineLibrary {
         }
         Task {
             await opening?.value
+            if let shelf = await store.shelf(for: owner) { show(shelf, of: owner) }
+            if !hasReadCopies { hasReadCopies = true }
             await resumeDownloads(of: owner)
         }
         Task(priority: .utility) {
@@ -179,6 +186,7 @@ final class OfflineLibrary {
         // A UI test's network is a script, whatever the simulator's own is.
         if DebugLaunchRoute.isUITestLaunch {
             if ProcessInfo.processInfo.environment["COMIC_UI_TEST_NETWORK"] == "none" { connection = .none }
+            knowsConnection = true
             return
         }
         #endif
@@ -192,6 +200,7 @@ final class OfflineLibrary {
 
     private func connectionChanged(to next: OfflineConnection) {
         if connection != next { connection = next }
+        if !knowsConnection { knowsConnection = true }
         let isBack = next != .none && !hasConnection
         hasConnection = next != .none
         if isBack { checkCopies() }

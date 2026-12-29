@@ -71,6 +71,9 @@ final class LibraryStore {
     /// Where the person is in what they read, here or on another device, without the hidden comics on Continue reading.
     var reading: ReadingLog { everyPlace.without(hidden) }
 
+    /// What this device can open without a connection, without the hidden comics.
+    var keptOffline: [OfflineCopy] { OfflineLibrary.shared.shelf.readable(without: hidden) }
+
     /// Everything Search looks through on the device.
     var searchable: [LibraryComic] {
         let hidden = hidden

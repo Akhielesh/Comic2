@@ -105,8 +105,7 @@ final class LibraryBrowseTests: XCTestCase {
                           "The comic someone is in the middle of comes before the featured one.")
         XCTAssertTrue(app.staticTexts["Page 2 of 20"].exists)
         // Continue reading is above the Originals, so its card is the first of the two.
-        let covers = app.buttons.matching(identifier: parrot)
-        let cover = covers.first
+        let cover = app.buttons.matching(identifier: parrot).first
         bringIntoReach(cover, in: app)
         cover.press(forDuration: 1.2)
         let remove = app.comicMenuItem("comic.removeFromContinueReading", named: "Remove from Continue reading")

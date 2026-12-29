@@ -8,7 +8,9 @@ struct LibraryShelfPage: View {
     private var store: LibraryStore { .shared }
 
     var body: some View {
-        let shelf = LibraryShelves.shelf(kind, in: store.catalog, reading: store.reading, filter: filter, now: Date())
+        // What is kept stays listed when the connection returns meanwhile.
+        let shelf = LibraryShelves.shelf(kind, in: store.catalog, reading: store.reading, filter: filter,
+                                         offline: store.keptOffline, now: Date())
         GeometryReader { geometry in
             let metrics = LibraryMetrics(width: geometry.size.width, isUnderTitle: true)
             ScrollView {
