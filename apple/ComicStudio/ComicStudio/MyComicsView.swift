@@ -10,6 +10,8 @@ struct MyComicsView: View {
     @State private var network = NetworkStatus.shared
     @State private var library = LibraryStore.shared
     @SceneStorage("myComics.filter") private var filter: MyComicsFilter = .all
+    /// Who chose it, by their account's id.
+    @SceneStorage("myComics.filter.owner") private var filterOwner = ""
     @State private var isOnScreen = false
     /// When the edit times were last worked out: with the list, not on a clock of its own.
     @State private var now = Date()
@@ -50,8 +52,6 @@ struct MyComicsView: View {
         .navigationTitle("My comics")
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
-                // First, so the other two stay where they are when it comes with the list.
-                if isSignedIn, filter.isOffered(count: store.comics?.count ?? 0) { filterMenu }
                 AccountAvatarButton()
                 Button(action: onNewComic) {
                     Image(systemName: "plus")
@@ -61,6 +61,7 @@ struct MyComicsView: View {
                 .accessibilityHint("Starts a new comic in the studio.")
                 .accessibilityInputLabels(["New comic", "Plus", "Add"])
                 .accessibilityIdentifier("myComics.newComic")
+                if isSignedIn, filter.isOffered(count: store.comics?.count ?? 0) { filterMenu }
             }
         }
         .navigationDestination(for: OnDeviceComicRoute.self) { route in
@@ -73,7 +74,10 @@ struct MyComicsView: View {
         .onDisappear { isOnScreen = false }
         .onChange(of: scenePhase) { _, phase in if phase == .active { cameBack() } }
         .onChange(of: session.user?.id) { _, person in
-            if person == nil { filter = .all }
+            if person == nil {
+                filter = .all
+                filterOwner = ""
+            }
             cameBack()
         }
         .onChange(of: network.isOffline) { _, offline in
@@ -91,6 +95,8 @@ struct MyComicsView: View {
     /// The screen is in front of the person again: the kept list at once, then a read if the last one is old.
     private func cameBack() {
         guard isOnScreen, scenePhase != .background, let person = session.user else { return }
+        filter = filter.kept(by: filterOwner, for: person.id)
+        filterOwner = person.id
         store.open(for: person)
         now = Date()
         Task {

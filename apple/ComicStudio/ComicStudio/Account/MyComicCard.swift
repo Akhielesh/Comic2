@@ -62,7 +62,7 @@ struct MyComicCard: View {
         .accessibilityIdentifier("myComics.comic.\(comic.id)")
         .accessibilityActions {
             if let step = comic.nextStep {
-                Button(step.label) { take(step) }
+                Button(step.words) { take(step) }
             }
             if let link = comic.link {
                 Button("Read") { onRead(link) }

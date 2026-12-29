@@ -35,6 +35,10 @@ public enum MyComicsFilter: String, CaseIterable, Identifiable, Sendable {
         }
     }
 
+    /// The filter a window kept, for `person`: it goes on only for the one who chose it. The window may have been closed
+    /// when they signed out.
+    public func kept(by owner: String, for person: String) -> MyComicsFilter { owner == person ? self : .all }
+
     /// A list this short is read at a glance.
     private static let few = 5
 

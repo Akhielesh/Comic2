@@ -254,6 +254,12 @@ final class MyComicTests: XCTestCase {
         XCTAssertTrue(MyComicsFilter.published.isOffered(count: 0), "one that is on can always be turned off")
     }
 
+    func testAFilterGoesOnOnlyForWhoChoseIt() {
+        XCTAssertEqual(MyComicsFilter.needsYou.kept(by: "mira", for: "mira"), .needsYou)
+        XCTAssertEqual(MyComicsFilter.needsYou.kept(by: "mira", for: "jun"), .all)
+        XCTAssertEqual(MyComicsFilter.needsYou.kept(by: "", for: "jun"), .all)
+    }
+
     func testAListKeptByAnEarlierVersionStillReads() throws {
         let kept = #"{"id":"a","name":"A","updatedAt":0,"isPublic":true,"needsYou":true,"isWorking":false}"#
         let comic = try JSONDecoder().decode(MyComic.self, from: Data(kept.utf8))

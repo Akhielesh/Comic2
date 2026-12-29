@@ -32,6 +32,8 @@ private struct ProfileForm: View {
             }
         }
         .scrollDismissesKeyboard(.interactively)
+        // A link would close Account, and what was typed is only here.
+        .holdsLinks(while: model.hasChanges || model.isSaving, key: "account.profile")
         .refreshable { await model.refresh() }
         .task { await model.refresh() }
         .onChange(of: scenePhase) { _, phase in

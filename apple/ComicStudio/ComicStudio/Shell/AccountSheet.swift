@@ -50,6 +50,9 @@ struct AccountSheet: View {
         .tint(DSColor.ink)
         .safariSheet(item: $webPage, url: \.url)
         .holdsLinks(while: webPage != nil || asksToSignOut, key: "account.sheet")
+        // The question hangs on a row that goes when the session ends. Left on, it would keep links waiting, and come
+        // back with the next sign-in.
+        .onChange(of: session.phase) { _, _ in asksToSignOut = false }
         .task(id: session.user?.id) {
             guard session.phase == .signedIn else { return }
             await session.readUsername()

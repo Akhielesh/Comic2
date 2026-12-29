@@ -105,7 +105,9 @@ final class StudioWebController: NSObject, ObservableObject {
     /// Whether the page has loaded and drawn itself; until then the web view is see-through.
     @Published private(set) var painted = false
     /// The page that was on screen is hidden while another place loads.
-    @Published private(set) var isPutAside = false
+    @Published private(set) var isPutAside = false {
+        didSet { if isPutAside != oldValue { onPutAside?(isPutAside) } }
+    }
     @Published private(set) var webViewNumber = 0
     /// The page outside DreamStream shown in an in-app Safari sheet, if any.
     @Published var safariLink: SafariSheet.Link?
@@ -114,9 +116,10 @@ final class StudioWebController: NSObject, ObservableObject {
     /// The environment's `openURL`, set by `StudioWebView`; the system's when unset.
     var openURL: OpenURLAction?
     /// The session's hooks: adds the bridge to a new web view, and hears that another page took over (or that none is
-    /// there any more) and that the page's address changed.
+    /// there any more), that the page is hidden or back, and where the Studio is or is going.
     var configure: ((WKUserContentController) -> Void)?
     var onPageChange: (() -> Void)?
+    var onPutAside: ((Bool) -> Void)?
     var onAddressChange: ((URL?) -> Void)?
     /// Whether anyone sees the page. A page that ended while nobody did comes back when they look again.
     var isShown = true {
@@ -162,6 +165,11 @@ final class StudioWebController: NSObject, ObservableObject {
     deinit {
         retryTask?.cancel()
         connection?.cancel()
+    }
+
+    /// Whether the page is at `path` or on its way there, so opening it again has nothing to load.
+    func isShowing(_ path: StudioPath) -> Bool {
+        started && failure == nil && place.isShowing(path, at: made?.url)
     }
 
     /// Loads the destination the first time the web view is shown.
@@ -239,6 +247,7 @@ final class StudioWebController: NSObject, ObservableObject {
         let isAlive = !processIsGone
         processIsGone = false
         place.asked(for: url)
+        tellPlace()
         let webView = webView
         #if DEBUG && targetEnvironment(simulator)
         if surface == .studio, let page = StudioTestPage.html(inSheet: isInTestSheet) {
@@ -268,6 +277,12 @@ final class StudioWebController: NSObject, ObservableObject {
 
     private var resumeAddress: URL {
         place.resume ?? destination.url ?? DreamStreamHosts.comics
+    }
+
+    /// The place asked for, until a page has taken over there: the web view's own address goes back to the last page's
+    /// between two tries, and does not change at all when that page's place is asked for again.
+    private func tellPlace() {
+        onAddressChange?(place.resume)
     }
 
     private func reloadQuietly() {
@@ -380,7 +395,7 @@ final class StudioWebController: NSObject, ObservableObject {
             MainActor.assumeIsolated {
                 guard let self else { return }
                 self.place.isAt(self.made?.url)
-                self.onAddressChange?(self.made?.url)
+                self.tellPlace()
             }
         }
         return view
@@ -496,6 +511,7 @@ extension StudioWebController: WKNavigationDelegate {
 
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
         place.settled()
+        tellPlace()
         onPageChange?()
     }
 
@@ -521,6 +537,7 @@ extension StudioWebController: WKNavigationDelegate {
             // A load that was replaced or stopped on purpose: the page that was there is still there.
             loading = false
             place.settled()
+            tellPlace()
             if isPutAside { seeThrough(false) }
         }
     }

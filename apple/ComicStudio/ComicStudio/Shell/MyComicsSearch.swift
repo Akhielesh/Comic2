@@ -70,6 +70,7 @@ struct MyComicsSearch: View {
     @State private var announced = ""
     @Environment(\.openStudioPath) private var openStudioPath
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(PresentationStack.self) private var presentations
 
     /// What is spoken once the typing pauses: the count for these words, when there is a list to count in.
     private struct Count: Equatable {
@@ -144,7 +145,9 @@ struct MyComicsSearch: View {
                 .accessibilityIdentifier("search.count")
             LazyVGrid(columns: columns, alignment: .leading, spacing: 16) {
                 ForEach(comics) { comic in
-                    MyComicCard(comic: comic, now: now) { openStudioPath?(comic.studioPath) }
+                    MyComicCard(comic: comic, now: now, isOffline: network.isOffline,
+                                onOpen: { openStudioPath?(comic.studioPath(on: $0)) },
+                                onRead: { presentations.present(ReaderLayer(url: $0)) })
                 }
             }
         }
