@@ -2,7 +2,7 @@ import React from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ImageResultsArtifact } from '../../../apiTypes';
-import { ImageResults } from './ImageResults';
+import { ImageResults, PICTURE_WAIT_MS } from './ImageResults';
 import { PictureActions } from '../PictureActions';
 import { TurnImages } from './TurnImages';
 import { DensityProvider } from './kit';
@@ -67,6 +67,23 @@ describe('ImageResults', () => {
     const link = screen.getByRole('link', { name: 'Open source: Fox 2' });
     expect(link.getAttribute('href')).toBe('https://nature.example/2');
     expect(link.getAttribute('rel')).toContain('noopener');
+  });
+
+  it('a picture that never answers is not left as an empty box: its other copy is tried, then the box says so', () => {
+    vi.useFakeTimers();
+    try {
+      render(<ImageResults data={many(2)} />);
+      fireEvent.load(tiles()[0].querySelector('img')!);
+      act(() => { vi.advanceTimersByTime(PICTURE_WAIT_MS + 10); });
+      expect(tiles()[1].querySelector('img')!.getAttribute('src')).toBe('https://cdn.example/2.jpg');
+      act(() => { vi.advanceTimersByTime(PICTURE_WAIT_MS + 10); });
+      expect(screen.getAllByText('Still loading')).toHaveLength(1);
+      expect(tiles()[1].querySelector('[data-slot="skeleton"]')).toBeNull();
+      // It is still being asked for: it shows if it arrives after all.
+      expect(tiles()[1].querySelector('img')).toBeTruthy();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('never trims a made picture, and does not print its internal maker id', () => {

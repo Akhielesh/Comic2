@@ -1,9 +1,9 @@
-import React, { useCallback, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ExternalLink, ImageOff } from 'lucide-react';
 import { cn } from '../../../lib/utils';
 import type { ImageResultsArtifact } from '../../../apiTypes';
 import { Button } from '../../ds/Button';
-import { RevealImage } from '../../ds/CoverImage';
+import { RevealImage, useNearViewport } from '../../ds/CoverImage';
 import { LightboxDialog, type LightboxItem } from '../../ds/Lightbox';
 import { Skeleton } from '../../ds/Skeleton';
 import { PictureActions } from '../PictureActions';
@@ -19,7 +19,8 @@ export { imagesToArtifacts, justifiedRows } from './imageResults.model';
 //  • One picture gets the card's full width. Several sit in rows that fill it, each keeping its own shape.
 //  • Every picture's space is reserved before it loads, so the conversation never jumps.
 //  • Where a found picture comes from is written under it, and its page is one press away in the viewer.
-//  • A picture that will not load says so, and still links to its page.
+//  • A picture that will not load says so, and still links to its page. One that never answers is not left as an empty
+//    box: its other copy is tried, then the box says it is still loading.
 
 const DESKTOP_ROW = 168;
 const PHONE_ROW = 120;
@@ -30,6 +31,8 @@ const SINGLE_MAX = 420;
 const SINGLE_MAX_COMPACT = 200;
 /** A found picture whose shape turns out this far from its box is shown whole instead of trimmed. */
 const TRIM_LIMIT = 1.5;
+/** How long one copy of a picture on screen may take before the next is tried. */
+export const PICTURE_WAIT_MS = 10_000;
 
 const nameOf = (p: CardPicture, index: number): string => p.title || (p.source ? `Picture from ${p.source}` : `Picture ${index + 1}`);
 
@@ -54,6 +57,22 @@ const Tile: React.FC<{
   const [loaded, setLoaded] = useState<{ width: number; height: number } | null>(null);
   const src = tries[attempt];
   const name = nameOf(picture, index);
+  // Counted from when the picture is on screen: one further down has not been asked for yet.
+  const [nearRef, near] = useNearViewport<HTMLButtonElement>('100px');
+  const [late, setLate] = useState(false);
+  const waiting = near && !loaded && !late;
+  useEffect(() => {
+    if (!waiting) return;
+    const timer = window.setTimeout(() => {
+      if (attempt < tries.length - 1) setAttempt((n) => n + 1);
+      else setLate(true);
+    }, PICTURE_WAIT_MS);
+    return () => window.clearTimeout(timer);
+  }, [waiting, attempt, tries.length]);
+  const setTile = useCallback((el: HTMLButtonElement | null) => {
+    nearRef(el);
+    tileRef(index, el);
+  }, [nearRef, tileRef, index]);
 
   if (!src) {
     const page = safeHref(picture.pageUrl);
@@ -79,7 +98,7 @@ const Tile: React.FC<{
   return (
     <button
       type="button"
-      ref={(el) => tileRef(index, el)}
+      ref={setTile}
       onClick={() => onOpen(index)}
       style={{ width, height }}
       aria-label={more ? `Open picture ${index + 1} of ${count}, and ${more} more: ${name}` : count > 1 ? `Open picture ${index + 1} of ${count}: ${name}` : `Open picture: ${name}`}
@@ -94,7 +113,9 @@ const Tile: React.FC<{
         setAttempt((n) => n + 1);
       }}
     >
-      {loaded ? null : <Skeleton className="absolute inset-0 h-full w-full rounded-none" />}
+      {loaded ? null : late ? (
+        <span className="absolute inset-0 grid place-items-center p-2 text-center text-[11px] leading-4 text-[var(--ds-muted)]">Still loading</span>
+      ) : <Skeleton className="absolute inset-0 h-full w-full rounded-none" />}
       <span className="absolute inset-0 m-auto block h-full w-full" style={cap}>
         <RevealImage
           key={src}
