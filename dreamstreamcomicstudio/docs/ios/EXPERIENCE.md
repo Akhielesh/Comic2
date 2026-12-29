@@ -897,10 +897,12 @@ IOS-4): a generated page or cover can be reported by the person it was made for,
 **Reading progress sync** uses the web's consent exactly: off until the person turns it on, and then only what is read
 from then on goes to the account. The account's places are kept apart from this device's own and leave it at sign-out.
 A comic opens, and Continue reading shows it, at the newer of the two; a link that names a page or an edition still
-decides, and a comic finished on one device is finished on all. A page is saved once it has rested two seconds, and at
-once when the reader closes or the app leaves the screen; a save that fails says nothing and goes with the next page.
-The account is read after a sign-in, when the Reading page opens, on pull to refresh, and when the Library or the app
-comes back after five minutes, never on a timer, and no screen waits for it.
+decides, and a comic finished on one device is finished on all. Only a page the person turns to, or that a link names,
+is a new place: opening a comic where it was left is not. A page is saved once it has rested two seconds, and at once
+when the reader closes or the app leaves the screen; a save that fails says nothing and goes with the next page. The
+account is read after a sign-in, when the Reading page opens, on pull to refresh, when the Library or the app comes back
+after five minutes (or at any time while it has not answered yet), and once when it does not take a page, because
+another device may have been there; never on a timer, and no screen waits for it.
 
 ### 4.5 Every screen's states
 
@@ -934,7 +936,7 @@ is the app starting again with this screen restored. "Signed out" says what a si
 | Run accessory | Not shown | "Drawing…" until the first event | Removed quietly if the attach fails twice; My comics carries the state | Not shown | Attaches once more; the stream itself says whether work is live. After missed news, one read of My comics gives the count | Not shown until My comics' read says work is live; never a read of its own at launch | Never shown; ended at sign-out |
 | Account sheet | n/a | Usage shows its last value with "Updated 2 minutes ago" while it reads | Per row; the sheet never blocks | Everything from cache; Buy, Delete and Blocked creators say they need a connection | Same section | Same section | Sign in, Reading, Downloads (public comics only), Help, Terms, Privacy. No Usage, Notifications, Blocked creators, Sign out or Delete |
 | Usage page | n/a | The last value with "Updated …" | The last value kept with "Couldn't update. Updated …"; never 0% | The last value with "Updated …" | Same; the caps refresh in the later lane only | The last value | Not shown |
-| Reading page | n/a | n/a | "Couldn't save. Try again." for the sync switch | The sync switch says it needs a connection; Clear reading history works on this device, and says when the account's copy is still there | Same | Same | Shown; reading places on this device; turning on sync opens the sign-in sheet with its reason |
+| Reading page | n/a | n/a | "Couldn't save. Try again." for the sync switch | The sync switch says it needs a connection; Clear reading history works on this device, and says when the account's copy is still there, also after a session that ended meanwhile | Same | Same | Shown; reading places on this device; turning on sync opens the sign-in sheet with its reason |
 | Notification settings | n/a | Last known settings | "Couldn't save. Try again." | Changes need a connection | Same | Same | Hidden |
 | Downloads | "No comics kept offline." and how to keep one | Sizes appear as measured | "Couldn't remove that comic." | Remove works offline | Same | Same | Public comics only |
 | Blocked creators | "You haven't blocked anyone." | Placeholder rows | "Couldn't load blocked creators." with Try again | The cached list; Unblock says it needs a connection | Same | Same | Hidden |

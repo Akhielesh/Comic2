@@ -74,7 +74,7 @@ LISTEN
 • Change the speed, set a sleep timer, and keep listening with the screen locked.
 
 KEEP
-• Your place in a comic is kept on your device.
+• Your place in a comic is kept on your device. Signed in, you can choose to sync it to your other devices.
 • Keep a Library comic offline and read it without a connection. Some comics still need one to show their lettering.
 
 MAKE
@@ -98,7 +98,7 @@ Terms: https://dreamstreamstudio.ai/?view=terms
 Privacy: https://dreamstreamstudio.ai/?view=privacy
 ```
 
-**2,202 characters** of 4,000.
+**2,262 characters** of 4,000.
 
 Where each part comes from, so you can check it on your own phone:
 
@@ -109,6 +109,7 @@ Where each part comes from, so you can check it on your own phone:
 | Languages and the transcript | `Reader/EditionMenu.swift`, `Reader/TranscriptPanel.swift` |
 | Read to me, speed, sleep timer, lock screen | `Narration`, `Kit/Narration/NarrationOptions.swift` |
 | Keep offline, and its limit | `Offline`, `Kit/Offline/OfflineWords.swift` |
+| Your place on this device, and syncing it | `Kit/Reading/ReadingPlace.swift`, `Account/AccountReadingPage.swift` |
 | Search, in the Library and among your own comics | `Shell/SearchTab.swift`, `Kit/Library/LibrarySearch.swift`, `Shell/MyComicsSearch.swift` |
 | Making a comic | The web Comic Studio inside the app, `Workspace` |
 | Where a comic stands, its next step, and the filter | `Account/MyComicCard.swift`, `Kit/Account/ComicNextStep.swift`, `Kit/Account/MyComicsFilter.swift` (the filter shows from the sixth comic on) |
