@@ -175,7 +175,10 @@ struct MyComicCard: View {
     private func read(_ reading: ComicReading) {
         guard canRead else { return sayNeedsConnection() }
         switch reading {
-        case .published(let link): onRead(link)
+        case .published(let link):
+            // It comes first on Continue reading, also when they stop on the same page.
+            if let slug = comic.slug, let known = LibraryStore.shared.comic(slug) { LibraryStore.shared.opened(known) }
+            onRead(link)
         case .studio: onOpen(.read)
         }
     }

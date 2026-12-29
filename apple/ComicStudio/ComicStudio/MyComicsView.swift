@@ -336,8 +336,6 @@ struct MyComicsView: View {
     }
 
     private func read(_ link: URL) {
-        // Read last, it comes first on Continue reading.
-        if let slug = PublishedComicLink(link.absoluteString)?.slug, let comic = library.comic(slug) { library.opened(comic) }
         presentations.present(ReaderLayer(url: link))
     }
 

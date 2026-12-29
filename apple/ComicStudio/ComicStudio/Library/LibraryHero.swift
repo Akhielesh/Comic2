@@ -129,6 +129,11 @@ struct LibraryHero: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
+    private var readInputLabels: [String] {
+        let read = ["Read", "Read comic", "Read " + comic.title]
+        return savedPage == nil ? read : ["Continue", readTitle] + read
+    }
+
     private var readButton: some View {
         Button { actions.read() } label: {
             LibraryPrimaryLabel(title: readTitle, systemImage: "book", isFilled: hasFilledControl)
@@ -136,7 +141,7 @@ struct LibraryHero: View {
         .buttonStyle(.plain)
         .accessibilityLabel(readName)
         .accessibilityHint("Opens the reader.")
-        .accessibilityInputLabels((savedPage == nil ? [] : ["Continue", readTitle]) + ["Read", "Read comic", "Read \(comic.title)"])
+        .accessibilityInputLabels(readInputLabels)
         .accessibilityIdentifier("library.featured")
     }
 

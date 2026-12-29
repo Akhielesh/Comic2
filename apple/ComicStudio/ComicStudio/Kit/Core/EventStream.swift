@@ -34,14 +34,15 @@ public final class URLSessionEventStreams: EventStreamTransport, @unchecked Send
     }
 
     public func open(_ request: URLRequest) async throws -> EventStream {
+        var request = request
+        request.timeoutInterval = silence
         let listener = Listener()
         // A session of its own, because the answer goes to the session's delegate. It ends with its one request.
         let session = URLSession(configuration: URLSessionTransport.configuration(timeout: silence), delegate: listener,
                                  delegateQueue: nil)
         let task = session.dataTask(with: request)
-        session.finishTasksAndInvalidate()
         return try await withTaskCancellationHandler {
-            try await listener.start(task)
+            try await listener.start(task, in: session)
         } onCancel: {
             task.cancel()
             // A task cancelled before it began may never say that it ended.
@@ -55,14 +56,18 @@ public final class URLSessionEventStreams: EventStreamTransport, @unchecked Send
         private var body: AsyncThrowingStream<Data, Error>.Continuation?
         private var hasEnded = false
 
-        func start(_ task: URLSessionDataTask) async throws -> EventStream {
+        func start(_ task: URLSessionDataTask, in session: URLSession) async throws -> EventStream {
             try await withCheckedThrowingContinuation { continuation in
                 lock.lock()
                 let isOver = hasEnded
                 if !isOver { head = continuation }
                 lock.unlock()
-                if isOver { return continuation.resume(throwing: CancellationError()) }
+                if isOver {
+                    session.invalidateAndCancel()
+                    return continuation.resume(throwing: CancellationError())
+                }
                 task.resume()
+                session.finishTasksAndInvalidate()
             }
         }
 

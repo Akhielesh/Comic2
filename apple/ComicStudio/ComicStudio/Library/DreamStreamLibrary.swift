@@ -18,10 +18,9 @@ struct DreamStreamLibrary: View {
     @Environment(PresentationStack.self) private var presentations
     @State private var screen = LibraryScreen()
     @Bindable private var filters = LibraryFilterStore.shared
-    /// The shelf at the top of the screen; nil at the masthead.
-    @State private var topShelf: LibraryShelf.Kind?
+    /// What is at the top of the screen; nil at the masthead.
+    @State private var place: LibraryPlace?
 
-    private static let top = "library.top"
     private var store: LibraryStore { .shared }
     private var firstRun: FirstRunCardStore { .shared }
     private var session: AccountSession { .shared }
@@ -48,11 +47,12 @@ struct DreamStreamLibrary: View {
                         .padding(.horizontal, metrics.margin)
                         // The first comic stands closer to the masthead than the shelves do to one another.
                         .padding(.bottom, -16)
-                        .id(Self.top)
+                        .id(LibraryPlace.top)
                         if showsFirstRun {
                             FirstRunCard(metrics: metrics, onStart: getStarted, onDismiss: endFirstRun)
                                 .padding(.horizontal, metrics.margin)
                                 .transition(.opacity)
+                                .id(LibraryPlace.firstRun)
                         }
                         catalog(metrics, isShort: LibraryMetrics.isShort(height: geometry.size.height))
                     }
@@ -61,13 +61,13 @@ struct DreamStreamLibrary: View {
                     .padding(.bottom, 32)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .modifier(KeptPlace("library.shelf", top: $topShelf, isReady: !store.catalog.isEmpty))
+                .modifier(KeptPlace("library.place", top: $place, first: .top, isReady: !store.catalog.isEmpty))
                 .refreshable { await refresh() }
                 .overlay(alignment: .top) { statusBarPaper(height: geometry.safeAreaInsets.top) }
                 // R21: tapping the Library tab while it shows its root scrolls back to the masthead.
                 .onChange(of: scrollToTopRequests) { _, _ in
                     withAnimation(reduceMotion ? nil : .default) {
-                        proxy.scrollTo(Self.top, anchor: .top)
+                        proxy.scrollTo(LibraryPlace.top, anchor: .top)
                     }
                 }
             }
@@ -154,19 +154,20 @@ struct DreamStreamLibrary: View {
         let shelves = LibraryShelves.home(store.catalog, reading: store.reading, featured: featured?.id, filter: filter,
                                           now: Date())
         // The comic someone is in the middle of comes before the one the Library features (EXPERIENCE § 2.2).
-        ForEach(shelves.filter { $0.kind == .continueReading }) { shelf in row(shelf, metrics) }
+        ForEach(shelves.filter { $0.kind == .continueReading }, id: \.place) { shelf in row(shelf, metrics) }
         if let featured {
             LibraryHero(comic: featured, metrics: metrics, hasFilledControl: !showsFirstRun, isShort: isShort)
                 .padding(.horizontal, metrics.margin)
+                .id(LibraryPlace.featured)
         }
         // What is said about the Originals follows them.
-        ForEach(shelves.filter { $0.kind == .originals }) { shelf in row(shelf, metrics) }
+        ForEach(shelves.filter { $0.kind == .originals }, id: \.place) { shelf in row(shelf, metrics) }
         if let trouble = store.originalsTrouble, !store.showsKeptCopyOffline {
             LibraryTroubleNote(message: trouble == .offline ? offlineMessage : "Studio Originals couldn’t load.",
                                retry: tryAgain)
                 .padding(.horizontal, metrics.margin)
         }
-        ForEach(shelves.filter { $0.kind != .continueReading && $0.kind != .originals }) { shelf in row(shelf, metrics) }
+        ForEach(shelves.filter { $0.kind != .continueReading && $0.kind != .originals }, id: \.place) { shelf in row(shelf, metrics) }
         if store.catalog.members.isEmpty && !store.hasAnswered {
             LibrarySkeleton(metrics: metrics)
         } else if featured == nil && shelves.isEmpty && store.originalsTrouble == nil && store.membersTrouble == nil {
@@ -251,4 +252,14 @@ extension LibraryShelf.Kind {
         case .style(let style): return "style-" + style
         }
     }
+}
+
+/// Where the Library can stand. One type for everything in its stack, so that the system can say what is at the top.
+private enum LibraryPlace: Codable, Hashable {
+    case top, firstRun, featured
+    case shelf(LibraryShelf.Kind)
+}
+
+private extension LibraryShelf {
+    var place: LibraryPlace { .shelf(kind) }
 }

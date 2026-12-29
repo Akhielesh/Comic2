@@ -359,7 +359,9 @@ struct ReaderPages: View {
     private func finishReading() {
         guard !pages.isEmpty else { return }
         endedByVoice = true
-        go(to: ReaderPosition(page: pages.count - 1, isAtEnd: true), by: .narration)
+        // Not through `go`: a reading that began on the End card still knows the position of that moment.
+        movingForward = true
+        move(ReaderPosition(page: pages.count - 1, isAtEnd: true), .narration)
     }
 
     private func perform(_ key: ReaderMove) {

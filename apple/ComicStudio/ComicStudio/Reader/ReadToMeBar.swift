@@ -74,8 +74,6 @@ extension PublishedNarrator {
         if queue.isActive {
             stop()
         } else {
-            // From the End card, back to the page it reads.
-            context.turn(context.page)
             start(context.reading, source: source)
         }
     }
@@ -84,7 +82,6 @@ extension PublishedNarrator {
         if queue.isActive {
             read(from: line)
         } else {
-            context.turn(context.page)
             start(context.reading, source: source, from: line)
         }
     }
@@ -138,6 +135,8 @@ private struct ReadToMeLifecycle: ViewModifier {
             }
             .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: isActive)
             .onChange(of: isActive) { _, active in changed(active, narrator.isPlaying) }
+            // The voice does not read under the End card: its page comes back first, whatever started it there.
+            .onChange(of: narrator.isPlaying) { _, isPlaying in if isPlaying { context.turn(context.page) } }
             // Before a reading that was asked for, which then plays on from the line.
             .onAppear { narrator.comeBack(context.reading, source: source) }
             .background {

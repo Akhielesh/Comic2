@@ -123,6 +123,7 @@ private struct LibraryDestination: View {
         case .comic(let id, _):
             LibraryComicPage(id: id, filter: filter)
         case .shelf(let kind, _):
+            // The filter as it is now: a sign-in or another window can change it while this page is open.
             LibraryShelfPage(kind: kind, filter: filter)
         }
     }
