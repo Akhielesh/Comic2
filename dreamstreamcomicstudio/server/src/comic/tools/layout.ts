@@ -231,7 +231,7 @@ export function setPageLayoutTool(ctx: StudioContext, turn: DirectorTurn): Direc
       type: 'object',
       properties: {
         pages: { type: 'array', items: { type: 'integer' }, description: 'Page numbers.' },
-        layout: { type: 'string', description: 'A layout name or id, e.g. "Big reveal", or "one big picture". Omit to let the feel choose.' },
+        layout: { type: 'string', description: 'A layout name or id, e.g. "Big reveal", or a number of pictures ("one big picture"), also when you pass a feel. Omit to let the feel choose.' },
         feel: { type: 'string', enum: [...LAYOUT_BEATS], description: "The page's moment, when no layout is named." },
         panels: { type: 'string', enum: ['keep', 'fit'], description: "'fit' merges neighbouring panels, words kept, when the layout has fewer pictures (the default when they asked for a number, but not with only a feel). 'keep' never changes the panels." }
       },
