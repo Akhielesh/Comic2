@@ -66,7 +66,7 @@ final class ReaderLeafController: UIViewController, UIScrollViewDelegate {
                 .onGeometryChange(for: CGFloat.self) { proxy in proxy.size.height } action: { [weak self] height in
                     self?.contentHeightChanged(height)
                 }
-                // The hosted page reads what the reader around it reads: Read to Me's player, the room, the text size.
+                // The hosted page reads what the reader around it reads: Read to me's player, the room, the text size.
                 .environment(\.self, environment)
         )
     }

@@ -6,7 +6,7 @@ typealias PublishedReaderView = ReaderScreen
 
 /// The published reader (EXPERIENCE § 5). The screen owns the link, the loaded book, the edition, the place in it and
 /// where that is kept, whether the bars show, and the sheets; the rest of `Reader/` draws it: `ReaderStates` (the link
-/// form, loading, failure, refresh and no-pages states), `ReaderPages` (the pager and what lies over it),
+/// form, loading, failure and no-pages states), `ReaderPages` (the pager and what lies over it),
 /// `ReaderLeafView` (a page or a spread), `ReaderEndCard`, `ReaderChrome` (the bottom bar, the More menu and the page
 /// chooser), `EditionMenu`, `TranscriptPanel`, `ReaderSettingsPage`, and `ReadToMeBar` and `NarrationHighlight`.
 @MainActor
@@ -24,6 +24,7 @@ struct ReaderScreen: View {
     @Environment(\.verticalSizeClass) private var heightClass
     @Environment(\.readerLinkChanged) private var linkChanged
     @Environment(\.readerDoneChanged) private var doneChanged
+    @Environment(\.openStudioPath) private var openStudioPath
     @Environment(PresentationStack.self) private var presentations
     @AppStorage(ReaderPreferenceKey.room) private var room = ReaderRoom.system
     @AppStorage(ReaderPreferenceKey.keepsScreenOn) private var keepsScreenOn = true
@@ -47,9 +48,10 @@ struct ReaderScreen: View {
     /// What was asked for while the transcript's sheet was up: it shows once that sheet has gone.
     @State private var afterTranscript: (() -> Void)?
     @State private var hasChosenInitialLayout = false
-    @State private var refreshProblem: PublishedComicError?
     /// This comic, just after it was hidden here, while Undo is offered.
     @State private var justHidden: HiddenComics.Entry?
+    /// The reader opened on the link form, so there the person can enter another link.
+    private let opensLinkForm: Bool
 
     private struct Lookup: Equatable {
         let id = UUID()
@@ -66,6 +68,7 @@ struct ReaderScreen: View {
         _input = State(initialValue: text)
         _lookup = State(initialValue: initial)
         _phase = State(initialValue: initial == nil ? .form : .loading)
+        opensLinkForm = initial == nil
     }
 
     var body: some View {
@@ -80,6 +83,9 @@ struct ReaderScreen: View {
                             .accessibilityHint("Back to where you were.")
                             .accessibilityInputLabels(["Close", "Done"])
                             .accessibilityIdentifier("sharedLink.close")
+                    }
+                    if showsComicTitle {
+                        ToolbarItem(placement: .principal) { comicTitle }
                     }
                 }
         }
@@ -96,7 +102,7 @@ struct ReaderScreen: View {
         .task { connection.start() }
         .task(id: activeLookup) {
             guard let activeLookup else { return }
-            if case .failed(let problem) = phase, problem == .inactive || problem == .denied { return }
+            if case .failed(let problem) = phase, problem.closesComic { return }
             await load(activeLookup)
         }
         .onChange(of: connection.kind) { old, new in
@@ -105,7 +111,7 @@ struct ReaderScreen: View {
             // Back online: a comic that could not open for want of a connection opens by itself.
             case .failed(.temporarilyUnavailable): reload()
             // One that was read from its copy is checked, so a comic that is gone does not stay open.
-            case .ready: retryRefresh()
+            case .ready: refresh()
             default: break
             }
         }
@@ -115,7 +121,7 @@ struct ReaderScreen: View {
         }
         .onChange(of: OfflineLibrary.shared.renewal) { _, renewed in
             // So did this one: the comic shows other pages now, and one may have been taken out.
-            if case .ready = phase, let renewed, renewed.slug == lookup?.link.slug { retryRefresh() }
+            if case .ready = phase, let renewed, renewed.slug == lookup?.link.slug { refresh() }
         }
         .onChange(of: isDone, initial: true) { _, isDone in doneChanged?(isDone) }
     }
@@ -124,7 +130,7 @@ struct ReaderScreen: View {
     private var isDone: Bool {
         switch phase {
         case .ready: return isAtEnd
-        case .failed(let problem): return problem == .inactive || problem == .denied
+        case .failed(let problem): return problem.closesComic
         case .form, .loading: return false
         }
     }
@@ -135,13 +141,23 @@ struct ReaderScreen: View {
         case .form:
             ReaderLinkForm(input: $input, open: openInput)
         case .loading:
-            ReaderLoadingState()
+            inRoom(ReaderLoadingState(comic: knownComic, palette: palette))
         case .failed(let error):
-            ReaderErrorState(error: error, isOffline: connection.kind == .offline, link: lookup?.link, retry: reload,
-                             openWeb: openBrowser, enterAnotherLink: enterAnotherLink)
+            inRoom(ReaderErrorState(error: error, isOffline: connection.kind == .offline, link: lookup?.link,
+                                    palette: palette, goToLibrary: goToLibrary, retry: reload, openWeb: openBrowser,
+                                    enterAnotherLink: opensLinkForm ? { enterAnotherLink() } : nil))
         case .ready(let book):
             if let lookup { reader(book, link: lookup.link) }
         }
+    }
+
+    /// The reader's own paper and light, from the moment it opens.
+    private func inRoom(_ state: some View) -> some View {
+        state
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(palette.paper, ignoresSafeAreaEdges: .all)
+            .environment(\.colorScheme, roomScheme)
+            .readerBar(palette, scheme: roomScheme)
     }
 
     private func originalLayout(_ page: BrowserPage) -> some View {
@@ -171,11 +187,38 @@ struct ReaderScreen: View {
         switch phase {
         case .ready(let book): return book.title(in: language)
         case .form: return "Open a shared comic"
-        case .loading, .failed: return ""
+        case .loading: return knownComic?.title ?? ""
+        case .failed: return ""
         }
     }
 
+    /// The comic as the Library knows it, for its cover and title before the book is here.
+    private var knownComic: LibraryComic? {
+        lookup.flatMap { LibraryStore.shared.comic($0.link.slug) }
+    }
+
     // MARK: The bars
+
+    private var showsComicTitle: Bool {
+        if case .form = phase { return false }
+        return !navigationTitle.isEmpty
+    }
+
+    /// The whole title on two lines, where the system's own would cut it after a few words. The bar does not grow, so at
+    /// the largest text sizes a long press shows it large, as it does the bar's buttons.
+    private var comicTitle: some View {
+        Text(navigationTitle)
+            .font(.subheadline.weight(.semibold))
+            .lineLimit(heightClass == .compact ? 1 : 2)
+            .minimumScaleFactor(0.7)
+            .multilineTextAlignment(.center)
+            .foregroundStyle(palette.ink)
+            .environment(\.colorScheme, roomScheme)
+            .dynamicTypeSize(...DynamicTypeSize.xLarge)
+            .accessibilityShowsLargeContentViewer()
+            .accessibilityAddTraits(.isHeader)
+            .accessibilityIdentifier("reader.title")
+    }
 
     /// The bars hide only while a book is read, and never while VoiceOver or Switch Control needs them to move
     /// around the screen.
@@ -216,7 +259,6 @@ struct ReaderScreen: View {
         isAtEnd = false
         nextStory = nil
         hasChosenInitialLayout = false
-        refreshProblem = nil
         justHidden = nil
         chrome = ReaderChromeState()
         images.clear()
@@ -224,14 +266,26 @@ struct ReaderScreen: View {
         lookup = Lookup(link: link)
     }
 
+    /// Opens the comic, or looks whether the open one has changed. A slow or waking studio is asked again quietly while
+    /// the comic opens; pages already on screen stay until the person or the connection comes back.
     private func load(_ target: Lookup) async {
+        var policy = RequestPolicy.safe
+        if case .ready = phase { policy = .once }
+        let content = content
+        let connection = connection
         do {
-            let book = try await content.loadBook(target.link)
+            let book = try await QuietRetry.run(policy: policy, sleep: { seconds in
+                // Without a connection there is nothing to wait for: the reader says so, and opens the comic once back.
+                guard await connection.kind != .offline else { throw PublishedComicError.temporarilyUnavailable }
+                try await QuietRetry.taskSleep(seconds)
+            }, classify: PublishedComicError.outcome(of:)) {
+                try await content.loadBook(target.link)
+            }
             guard !Task.isCancelled, lookup == target else { return }
             show(book, link: target.link)
         } catch {
             guard !Task.isCancelled, lookup == target, !PageLoadProblem.isCancellation(error) else { return }
-            fail(publicationError(error), link: target.link)
+            fail(PublishedComicError(loading: error), link: target.link)
         }
     }
 
@@ -260,7 +314,6 @@ struct ReaderScreen: View {
         pageNumber = page?.number
         // Opening a finished comic to look at its cover does not start it again; turning a page does.
         if isOpening, record?.isFinished != true { keepPlace(in: book, link: link) }
-        refreshProblem = nil
         phase = .ready(book)
         guard !hasChosenInitialLayout else { return }
         hasChosenInitialLayout = true
@@ -271,15 +324,12 @@ struct ReaderScreen: View {
     }
 
     private func fail(_ problem: PublishedComicError, link: PublishedComicLink) {
-        if case .ready = phase, problem == .temporarilyUnavailable || problem == .rateLimited {
-            refreshProblem = problem
-            return
-        }
-        if problem == .inactive || problem == .denied {
+        // Pages on screen stay unless the comic is gone, and nothing is said about it.
+        if case .ready = phase, !problem.closesComic { return }
+        if problem.closesComic {
             ReadingPlaceStore().forget(link.slug)
             pageNumber = nil
         }
-        refreshProblem = nil
         choosingPage = false
         choosingEdition = false
         showsSettings = false
@@ -289,22 +339,8 @@ struct ReaderScreen: View {
         phase = .failed(problem)
     }
 
-    private func publicationError(_ error: Error) -> PublishedComicError {
-        if let known = error as? PublishedComicError { return known }
-        if let network = error as? URLError {
-            switch network.code {
-            case .notConnectedToInternet, .timedOut, .networkConnectionLost, .cannotConnectToHost,
-                 .cannotFindHost, .dnsLookupFailed, .dataNotAllowed, .internationalRoamingOff:
-                return .temporarilyUnavailable
-            default: break
-            }
-        }
-        return .unavailable
-    }
-
-    private func retryRefresh() {
+    private func refresh() {
         guard let link = lookup?.link else { return }
-        refreshProblem = nil
         lookup = Lookup(link: link)
     }
 
@@ -320,13 +356,44 @@ struct ReaderScreen: View {
         lookup = Lookup(link: link)
     }
 
+    // MARK: Leaving
+
+    /// The Library at its start. The shell answers that in whichever window is in use, so with two in use, or while
+    /// something under the reader has to finish first, the reader only closes.
+    private func goToLibrary() {
+        let inUse = UIApplication.shared.connectedScenes.filter { $0.activationState == .foregroundActive }
+        guard inUse.count < 2, presentations.letsAllClose else {
+            dismiss()
+            return
+        }
+        WaysIn.shared.ask(.library)
+    }
+
+    /// For somebody signed in, an Original lends its look to a new comic, as on the web's End card.
+    private func startLikeThis(_ link: PublishedComicLink) -> (() -> Void)? {
+        guard !link.isEmbed, StudioOriginals.edition(link.slug) != nil, AccountSession.shared.phase == .signedIn,
+              let openStudioPath else { return nil }
+        let path = StudioPath.newComic(look: link.slug)
+        return {
+            overPages {
+                guard let level = presentations.workspaceLevel else {
+                    openStudioPath(path.string)
+                    return
+                }
+                // There is one Studio: the one under the reader goes there in place.
+                presentations.dismiss(from: level + 1)
+                StudioSession.shared.web.open(path.url)
+            }
+        }
+    }
+
     // MARK: Reading
 
     @ViewBuilder
     private func reader(_ book: PublishedBook, link: PublishedComicLink) -> some View {
         let pages = book.pages(in: language)
         if pages.isEmpty {
-            ReaderNoPagesState(openWeb: { openBrowser(link.url) })
+            inRoom(ReaderNoPagesState(palette: palette, close: { dismiss() }))
         } else {
             let index = book.index(for: pageNumber ?? pages[0].number, in: pages)
             let url = book.webURL(page: pages[index].number, language: language)
@@ -337,9 +404,7 @@ struct ReaderScreen: View {
                 }
                 .toolbar { readerToolbar(book, link: link, pageURL: url) }
                 .toolbar(showsChrome ? .visible : .hidden, for: .navigationBar)
-                .toolbarBackground(palette.paper, for: .navigationBar)
-                .toolbarBackground(.visible, for: .navigationBar)
-                .toolbarColorScheme(roomScheme, for: .navigationBar)
+                .readerBar(palette, scheme: roomScheme)
             let sheets = page
                 .sheet(isPresented: $choosingPage) {
                     ReaderPageChooser(pages: pages, current: index, images: images,
@@ -370,16 +435,12 @@ struct ReaderScreen: View {
         }
     }
 
+    @ViewBuilder
     private var notices: some View {
-        VStack(spacing: 0) {
-            if let refreshProblem {
-                ReaderRefreshNotice(problem: refreshProblem, retry: retryRefresh)
-            }
-            if let justHidden, HiddenComicsStore.shared.isHidden(justHidden.id) {
-                HiddenComicNotice(comic: justHidden) { self.justHidden = nil }
-                    .padding(16)
-                    .environment(\.colorScheme, roomScheme)
-            }
+        if let justHidden, HiddenComicsStore.shared.isHidden(justHidden.id) {
+            HiddenComicNotice(comic: justHidden) { self.justHidden = nil }
+                .padding(16)
+                .environment(\.colorScheme, roomScheme)
         }
     }
 
@@ -412,7 +473,8 @@ struct ReaderScreen: View {
             openNext: { story in
                 if let next = PublishedComicLink(story.link.absoluteString) { open(next) }
             },
-            close: { dismiss() }
+            goToLibrary: goToLibrary,
+            startLikeThis: startLikeThis(link)
         )
         .environment(\.colorScheme, roomScheme)
         .environment(\.comicSafety, safety(for: book, link: link))
@@ -460,7 +522,7 @@ struct ReaderScreen: View {
     private var roomScheme: ColorScheme { room.colorScheme(following: systemScheme) }
     private var palette: ReaderPalette { ReaderPalette(colorScheme: roomScheme) }
 
-    /// Nothing covers the pages: Read to Me stops, and the keys and the fold rest, under a sheet, whether it is the
+    /// Nothing covers the pages: Read to me stops, and the keys and the fold rest, under a sheet, whether it is the
     /// reader's own or a layer over it, such as a report.
     private var isReading: Bool {
         browser == nil && !choosingPage && !choosingEdition && !showsSettings
@@ -544,6 +606,15 @@ struct ReaderScreen: View {
         #else
         overPages { browser = BrowserPage(url: url, mode: .browser) }
         #endif
+    }
+}
+
+private extension View {
+    /// The navigation bar on the reader's paper, in the light of its room.
+    func readerBar(_ palette: ReaderPalette, scheme: ColorScheme) -> some View {
+        toolbarBackground(palette.paper, for: .navigationBar)
+            .toolbarBackground(.visible, for: .navigationBar)
+            .toolbarColorScheme(scheme, for: .navigationBar)
     }
 }
 

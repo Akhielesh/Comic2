@@ -14,7 +14,7 @@ final class ReadToMeTests: XCTestCase {
                                publication: try fullyRecordedFixture(), audio: try silentRecording())
         let readToMe = app.buttons["reader.readToMe"]
         XCTAssertTrue(readToMe.waitForExistence(timeout: 30))
-        XCTAssertEqual(readToMe.label, "Read to Me")
+        XCTAssertEqual(readToMe.label, "Read to me")
         XCTAssertTrue(readToMe.isHittable)
         readToMe.tap()
         // Paused first: this is the last page, and the reading ends by itself if the simulator is slow to look.
@@ -31,7 +31,7 @@ final class ReadToMeTests: XCTestCase {
         XCTAssertTrue(app.buttons["Page 2"].waitForExistence(timeout: Self.wait))
         app.buttons["readToMe.close"].tap()
         let offered = app.buttons.matching(identifier: "reader.readToMe")
-            .matching(NSPredicate(format: "label == %@", "Read to Me")).first
+            .matching(NSPredicate(format: "label == %@", "Read to me")).first
         XCTAssertTrue(offered.waitForExistence(timeout: Self.wait))
         XCTAssertTrue(offered.isEnabled)
         waitForDismissal(of: app.buttons["readToMe.playPause"])

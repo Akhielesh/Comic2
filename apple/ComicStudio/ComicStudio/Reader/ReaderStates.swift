@@ -1,7 +1,7 @@
 import SwiftUI
 
-// The reader's states around the comic: the link form, loading, a failure, a refresh that kept the last pages, and a
-// book with no pages. `ReaderScreen` decides which one shows and passes in what each button does.
+// The reader's states around the comic: the link form, loading, a failure, and a book with no pages. `ReaderScreen`
+// decides which one shows and passes in what each button does.
 
 /// The form for a pasted share link. Open comic stays disabled until the text is a `/c/` link.
 struct ReaderLinkForm: View {
@@ -32,79 +32,173 @@ struct ReaderLinkForm: View {
     }
 }
 
-/// While the book loads: the sheet of paper the first page will take the place of.
+/// While the book loads: the comic's cover where its first page will be, or a sheet of paper when this device does not
+/// know the comic yet. It shows progress only once that has taken a moment.
 struct ReaderLoadingState: View {
+    let comic: LibraryComic?
+    let palette: ReaderPalette
+    @State private var insets = EdgeInsets()
+    @State private var isSlow = false
+
     var body: some View {
-        ReaderPagePlaceholder(label: "Comic")
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .padding(.vertical, 24)
+        GeometryReader { geometry in
+            let aspect: CGFloat = isLandscape ? 1.5 : 2.0 / 3.0
+            let width = min(geometry.size.width, geometry.size.height * aspect)
+            sheet(longEdge: max(width, width / aspect))
+                .frame(width: width, height: width / aspect)
+                .frame(width: geometry.size.width, height: geometry.size.height)
+        }
+        // As the pages are laid out: in the window's own safe area, so nothing moves when they come.
+        .padding(insets)
+        .ignoresSafeArea()
+        .background { WindowInsetsReader(insets: $insets).allowsHitTesting(false) }
+        .task {
+            try? await Task.sleep(for: .seconds(QuietRetry.progressGrace))
+            if !Task.isCancelled { isSlow = true }
+        }
+    }
+
+    private var isLandscape: Bool { comic.map { $0.isOriginal && $0.isLandscape } ?? false }
+
+    private func sheet(longEdge: CGFloat) -> some View {
+        ZStack {
+            if let comic {
+                LibraryCoverArt(comic: comic, longEdge: longEdge, alignment: .center)
+            } else {
+                Rectangle().fill(DSColor.muted.opacity(0.12))
+            }
+            if isSlow {
+                // On paper of its own, so it shows on dark and light covers alike.
+                ProgressView()
+                    .padding(14)
+                    .background(palette.paper, in: Circle())
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(comic?.title ?? "Comic"), loading")
     }
 }
 
-/// A book that could not open. A comic that is no longer available offers only another link; any other failure also
-/// offers Try again and the web reader.
+/// A book that could not open. One that is gone leaves one way forward, the Library. Any other failure has Try again
+/// first and the web reader second.
 struct ReaderErrorState: View {
     let error: PublishedComicError
     let isOffline: Bool
     let link: PublishedComicLink?
+    let palette: ReaderPalette
+    let goToLibrary: () -> Void
     let retry: () -> Void
     let openWeb: (URL) -> Void
-    let enterAnotherLink: () -> Void
+    /// For somebody who typed the link; nil when the comic was opened from elsewhere.
+    let enterAnotherLink: (() -> Void)?
 
     var body: some View {
-        ContentUnavailableView {
-            if waitsForConnection {
-                Label("You’re offline", systemImage: "wifi.slash")
-            } else {
-                Label(error == .inactive ? "Comic unavailable" : "Couldn’t open comic", systemImage: "book.closed")
+        if error == .inactive {
+            ReaderMessage(symbol: "book.closed", title: "This comic isn’t available any more.", palette: palette) {
+                Button(action: goToLibrary) { ReaderPrimaryLabel(title: "Go to the Library", palette: palette) }
+                    .buttonStyle(.plain)
+                    .keyboardShortcut(.defaultAction)
+                    .accessibilityInputLabels(["Go to the Library", "Library"])
+                anotherLink
             }
-        } description: {
-            Text(waitsForConnection ? "This comic isn’t saved for offline reading. It opens by itself once you’re back online."
-                 : error.localizedDescription)
-        } actions: {
-            if error != .inactive, let link {
-                Button("Try again", action: retry)
-                if !waitsForConnection {
-                    Button("Open web reader") { openWeb(link.url) }
+        } else {
+            ReaderMessage(symbol: waitsForConnection ? "wifi.slash" : "book.closed",
+                          title: waitsForConnection ? "You’re offline" : "Couldn’t open comic",
+                          message: waitsForConnection
+                              ? "This comic isn’t saved for offline reading. It opens by itself once you’re back online."
+                              : error.localizedDescription,
+                          palette: palette) {
+                Button(action: retry) { ReaderPrimaryLabel(title: "Try again", palette: palette) }
+                    .buttonStyle(.plain)
+                    .keyboardShortcut(.defaultAction)
+                if !waitsForConnection, let link {
+                    Button { openWeb(link.url) } label: { Text("Open web reader").frame(maxWidth: .infinity) }
                 }
+                anotherLink
             }
-            Button("Enter another link", action: enterAnotherLink)
         }
-        .buttonStyle(.bordered)
-        .controlSize(.large)
     }
 
     private var waitsForConnection: Bool { isOffline && error == .temporarilyUnavailable }
-}
 
-/// Above the pages when a refresh failed but the last loaded pages are still on screen.
-struct ReaderRefreshNotice: View {
-    let problem: PublishedComicError
-    let retry: () -> Void
-
-    var body: some View {
-        HStack {
-            Text(problem == .rateLimited ? "Refresh is busy. Try again in a minute." : "Showing the last loaded pages.")
-                .font(.footnote)
-            Spacer()
-            Button("Retry", action: retry)
-                .frame(minHeight: 44)
-                .accessibilityLabel("Retry comic refresh")
+    @ViewBuilder
+    private var anotherLink: some View {
+        if let enterAnotherLink {
+            Button(action: enterAnotherLink) { Text("Enter another link").frame(maxWidth: .infinity) }
         }
-        .padding(.horizontal)
-        .background(.bar)
     }
 }
 
-/// A book whose edition has no pages to show natively.
+/// A book whose edition has no pages.
 struct ReaderNoPagesState: View {
-    let openWeb: () -> Void
+    let palette: ReaderPalette
+    let close: () -> Void
 
     var body: some View {
-        ContentUnavailableView {
-            Label("No pages available", systemImage: "book")
-        } actions: {
-            Button("Open web reader", action: openWeb)
+        ReaderMessage(symbol: "book", title: "This comic has no pages yet.", palette: palette) {
+            Button(action: close) { ReaderPrimaryLabel(title: "Close", palette: palette) }
+                .buttonStyle(.plain)
+                .keyboardShortcut(.defaultAction)
         }
+    }
+}
+
+/// Words in the middle of the reader's paper and what can be done about them. VoiceOver goes to the words as they
+/// appear, and the whole scrolls where the largest text sizes need more than the screen.
+private struct ReaderMessage<Actions: View>: View {
+    let symbol: String
+    let title: String
+    var message: String?
+    let palette: ReaderPalette
+    @ViewBuilder let actions: () -> Actions
+    @AccessibilityFocusState private var isSpoken: Bool
+
+    var body: some View {
+        GeometryReader { geometry in
+            ScrollView {
+                VStack(spacing: 24) {
+                    VStack(spacing: 10) {
+                        Image(systemName: symbol)
+                            .font(.largeTitle)
+                            .accessibilityHidden(true)
+                        Text(title)
+                            .font(.title3.weight(.semibold))
+                            .accessibilityAddTraits(.isHeader)
+                            .accessibilityFocused($isSpoken)
+                        if let message { Text(message).font(.body) }
+                    }
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                    VStack(spacing: 10) { actions() }
+                        .buttonStyle(.bordered)
+                        .controlSize(.large)
+                }
+                .frame(maxWidth: 360)
+                .padding(24)
+                .frame(maxWidth: .infinity, minHeight: geometry.size.height)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+        }
+        .foregroundStyle(palette.ink)
+        .tint(palette.ink)
+        .onAppear { isSpoken = true }
+    }
+}
+
+/// The one filled button of a reader's screen: paper on the reader's ink.
+struct ReaderPrimaryLabel: View {
+    let title: String
+    let palette: ReaderPalette
+
+    var body: some View {
+        Text(title)
+            .font(.headline)
+            .foregroundStyle(palette.paper)
+            .multilineTextAlignment(.center)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
+            .frame(maxWidth: .infinity, minHeight: 50)
+            .background(palette.ink, in: RoundedRectangle(cornerRadius: 12))
+            .contentShape(RoundedRectangle(cornerRadius: 12))
     }
 }

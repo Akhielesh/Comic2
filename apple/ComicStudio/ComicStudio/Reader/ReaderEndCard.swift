@@ -1,8 +1,8 @@
 import SwiftUI
 import UIKit
 
-/// After the last page (§ 5.7): the next story, the same one again, sharing it, the way back to the Library, and under
-/// More, reporting or hiding it.
+/// After the last page (§ 5.7): the next story, the same one again, sharing it, the way to the Library, for somebody
+/// signed in a new comic in an Original's style, and under More, reporting or hiding it.
 /// Nothing on it spends.
 struct ReaderEndCard: View {
     let title: String
@@ -13,7 +13,9 @@ struct ReaderEndCard: View {
     let palette: ReaderPalette
     let openNext: (LibraryComic) -> Void
     let readAgain: () -> Void
-    let close: () -> Void
+    let goToLibrary: () -> Void
+    /// Opens the Studio with this comic's art style; nil when that is not offered.
+    let startLikeThis: (() -> Void)?
 
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.comicSafety) private var safety
@@ -38,7 +40,13 @@ struct ReaderEndCard: View {
                     .accessibilityIdentifier("reader.end.readAgain")
                 ShareLink(item: shareURL) { label("Share", symbol: "square.and.arrow.up") }
                     .accessibilityHint("Shares a link to \(title).")
-                Button(action: close) { label("More from the Library", symbol: "books.vertical") }
+                Button(action: goToLibrary) { label("More from the Library", symbol: "books.vertical") }
+                    .accessibilityIdentifier("reader.end.library")
+                if let startLikeThis {
+                    Button(action: startLikeThis) { label("Start a comic like this", symbol: "paintbrush") }
+                        .accessibilityHint("Opens the Studio with this art style.")
+                        .accessibilityIdentifier("reader.end.startLikeThis")
+                }
                 if let safety {
                     Menu {
                         ComicSafetyItems(safety: safety)
@@ -73,15 +81,7 @@ struct ReaderEndCard: View {
                     .accessibilityHidden(true)
             }
             Button { openNext(book) } label: {
-                Text("Next: \(book.title)")
-                    .font(.headline)
-                    .foregroundStyle(palette.paper)
-                    .multilineTextAlignment(.center)
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 12)
-                    .frame(maxWidth: .infinity, minHeight: 50)
-                    .background(palette.ink, in: RoundedRectangle(cornerRadius: 12))
-                    .contentShape(RoundedRectangle(cornerRadius: 12))
+                ReaderPrimaryLabel(title: "Next: \(book.title)", palette: palette)
             }
             .buttonStyle(.plain)
             .accessibilityHint("Opens the next story.")

@@ -136,7 +136,36 @@ enum PublishedComicError: LocalizedError, Equatable {
         case .denied: return "The studio couldn’t open this comic. You can check access in the web reader."
         case .rateLimited: return "The studio is receiving a lot of requests. Try again in a minute."
         case .temporarilyUnavailable: return "The studio is taking a moment. Try again shortly."
-        case .unavailable: return "The preview couldn’t load. You can still try the web reader."
+        case .unavailable: return "This comic couldn’t be read here. You can still try the web reader."
+        }
+    }
+}
+
+extension PublishedComicError {
+    /// What a failure to load a comic means for its reader.
+    init(loading error: Error) {
+        if let known = error as? PublishedComicError {
+            self = known
+            return
+        }
+        switch (error as? URLError)?.code {
+        case .notConnectedToInternet?, .timedOut?, .networkConnectionLost?, .cannotConnectToHost?, .cannotFindHost?,
+             .dnsLookupFailed?, .dataNotAllowed?, .internationalRoamingOff?:
+            self = .temporarilyUnavailable
+        default:
+            self = .unavailable
+        }
+    }
+
+    /// The comic is gone, or closed to this reader, so what was read of it does not stay open.
+    var closesComic: Bool { self == .inactive || self == .denied }
+
+    /// A busy or waking studio is asked again quietly, like a dropped connection. Any other answer stands.
+    static func outcome(of error: Error) -> RequestOutcome {
+        switch error as? PublishedComicError {
+        case .temporarilyUnavailable?, .rateLimited?: return .transient(retryAfter: nil)
+        case .inactive?, .denied?, .unavailable?: return .definite(status: nil, code: nil)
+        case nil: return RequestOutcome.classify(error)
         }
     }
 }
