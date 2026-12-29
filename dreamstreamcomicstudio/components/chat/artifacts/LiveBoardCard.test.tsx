@@ -4,6 +4,7 @@ import { render, screen, fireEvent, act } from '@testing-library/react';
 import { LiveBoardCard } from './LiveBoardCard';
 import { CalendarAgenda } from './CalendarAgenda';
 import { OPEN_DASHBOARD_EVENT, findDashboardByKey, listDashboards } from '../../../services/customDashboards';
+import { boardsArrived, resetArrivedForTests } from '../../../services/board/arrived';
 import type { CalendarAgendaArtifact, LiveBoardArtifact } from '../../../apiTypes';
 
 const board: LiveBoardArtifact = {
@@ -17,12 +18,18 @@ const board: LiveBoardArtifact = {
   ]
 };
 
-beforeEach(() => window.localStorage.clear());
+const arrive = () => boardsArrived([{ type: 'live_board', data: board }]);
+
+beforeEach(() => {
+  window.localStorage.clear();
+  resetArrivedForTests();
+});
 
 describe('LiveBoardCard', () => {
   it('saves the board on arrival and opens it on request', () => {
     const opened = vi.fn();
     window.addEventListener(OPEN_DASHBOARD_EVENT, opened);
+    arrive();
     render(<LiveBoardCard data={board} />);
     expect(findDashboardByKey('chips-watch')?.tiles).toHaveLength(2);
     expect(screen.getByText('Saved')).toBeTruthy();
@@ -32,6 +39,7 @@ describe('LiveBoardCard', () => {
   });
 
   it('Undo removes it, and the card offers to save it again', () => {
+    arrive();
     render(<LiveBoardCard data={board} />);
     act(() => {
       fireEvent.click(screen.getByRole('button', { name: /undo/i }));
@@ -39,6 +47,18 @@ describe('LiveBoardCard', () => {
     expect(findDashboardByKey('chips-watch')).toBeUndefined();
     fireEvent.click(screen.getByRole('button', { name: /save to dashboards/i }));
     expect(findDashboardByKey('chips-watch')).toBeTruthy();
+  });
+
+  it('saves nothing when a saved chat is opened: it offers to, and shows the board that is already here', () => {
+    const first = render(<LiveBoardCard data={board} />);
+    expect(listDashboards()).toHaveLength(0);
+    expect(screen.getByText('Not in your dashboards')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /save to dashboards/i }));
+    expect(findDashboardByKey('chips-watch')).toBeTruthy();
+    first.unmount();
+    render(<LiveBoardCard data={{ ...board, tiles: board.tiles.slice(0, 1) }} />);
+    expect(screen.getByText('Saved')).toBeTruthy();
+    expect(findDashboardByKey('chips-watch')?.tiles).toHaveLength(2);
   });
 
   it('the Gallery preview never touches the viewer’s dashboards', () => {

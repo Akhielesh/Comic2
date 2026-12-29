@@ -1,6 +1,7 @@
 import type { BoardPlanResult, PlannerBoard } from '../shared/board/plan';
 import { get, post, postStream, ApiError } from './apiClient';
 import { ChatFailureError, ChatInterruptedError } from './chatErrors';
+import { boardsArrived } from './board/arrived';
 import {
   CHAT_STREAM_HEADER,
   CHAT_STREAM_V2,
@@ -92,10 +93,14 @@ export const readArticle = (url: string): Promise<ReadArticleResult> => {
  * global header selection), so a chat session's model is independent of whatever
  * model the rest of the app has pinned.
  */
-export const sendChatMessage = (
+export const sendChatMessage = async (
   req: ChatRequest,
   options?: { signal?: AbortSignal }
-): Promise<ChatResponse> => post<ChatRequest, ChatResponse>('/api/chat', req, options);
+): Promise<ChatResponse> => {
+  const res = await post<ChatRequest, ChatResponse>('/api/chat', req, options);
+  boardsArrived(res?.artifacts);
+  return res;
+};
 
 /**
  * Re-execute the tool call that produced a live-data widget (its `origin`) and get
@@ -383,6 +388,8 @@ const consumeEventStream = async (
     if (!data) return;
     let parsed: any;
     try { parsed = JSON.parse(data); } catch { return; }
+    if (event === 'artifact') boardsArrived([parsed?.artifact]);
+    else if (event === 'final') boardsArrived(parsed?.artifacts);
     onRecord(event, parsed);
   };
 

@@ -138,6 +138,9 @@ const ACTING_TYPES: Record<string, (data: unknown, turn: ArtifactTurn) => boolea
 /** The artifact types that wait on the person (the alert core's chat_question / chat_confirm, services/alerts/chatAlerts.ts). */
 export const ACTING_ARTIFACT_TYPES: readonly string[] = Object.freeze(Object.keys(ACTING_TYPES));
 
+/** These act on arrival and wait on nobody, but keep their outcome on the turn too. */
+const TOLD_TYPES = new Set(['live_board']);
+
 /** The ArtifactTurn of artifact `index` of a turn (for the cards that act). */
 export const artifactTurnOf = (ref: ArtifactTurnRef, index: number, writing?: boolean): ArtifactTurn => {
   const key = artifactStateKey(ref.variant, index);
@@ -191,7 +194,7 @@ const ARTIFACT_RENDERERS: Record<string, (data: unknown, key: number, turn?: Art
   generative_ui: (d, k) => <GenerativeUICard key={k} data={d as GenerativeUIArtifact} />,
   dashboard: (d, k) => <DashboardCard key={k} data={d as DashboardArtifact} />,
   // An AI-pinned live board: saved to Dashboards on arrival, the card is its receipt (Open / Undo).
-  live_board: (d, k) => <LiveBoardCard key={k} data={d as LiveBoardArtifact} />,
+  live_board: (d, k, turn) => <LiveBoardCard key={k} data={d as LiveBoardArtifact} turn={turn} />,
   learning_path: (d, k) => <LearningPathCard key={k} data={d as LearningPathArtifact} />,
   itinerary: (d, k) => <ItineraryCard key={k} data={d as ItineraryArtifact} />,
   ticker_tape: (d, k) => <TickerTape key={k} data={d as TickerTapeArtifact} />,
@@ -482,7 +485,7 @@ export const ChatArtifacts: React.FC<{ artifacts?: ChatArtifact[] }> = ({ artifa
   if (!artifacts || artifacts.length === 0) return null;
   const inFlight = new Set(writing ? writing.split('|') : []);
   const turnOf = (i: number): ArtifactTurn | undefined => {
-    if (!ref || !ACTING_TYPES[artifacts[i].type]) return undefined;
+    if (!ref || !(ACTING_TYPES[artifacts[i].type] || TOLD_TYPES.has(artifacts[i].type))) return undefined;
     const t = artifactTurnOf(ref, i, false);
     return { ...t, writing: inFlight.has(t.writeKey) };
   };
