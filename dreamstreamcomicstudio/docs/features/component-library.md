@@ -264,6 +264,8 @@ action twice.
   board change by its id. So a card that moves while the answer is arriving, a Retry, another answer version and a list
   that repeats an added event all show it as added. Outcomes saved before this name only their place and are read
   through the card that stands there. A new card that acts gets its identity in `cardIdentity`.
+- Add all holds every event of its run from the first write to that event's own (`beginArtifactWrite`), so another card
+  of the answer never offers one that is still waiting its turn.
 - Calendar writes `pending` before each write and the outcome after it, so an N-row batch makes N+1 saves.
 - Inside a chat, a batch card reads its rows from the turn whenever it is not adding rows itself. A card remounted
   while an earlier view's Add all still runs shows "Adding n/N…" and never offers a row that view added, may have

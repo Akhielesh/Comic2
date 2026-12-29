@@ -1,7 +1,7 @@
 // Pure, dependency-free chat error normalization. Kept standalone (no api/supabase imports)
 // so it's trivially testable and safe to import from anywhere.
 
-import { CONNECTED_CONTENT, type ChatAttempt, type ChatFailure, type ChatFailureAction, type ChatFailureCode } from '../shared/chatStream';
+import { CONNECTED_CONTENT, NOTHING_SENT, type ChatAttempt, type ChatFailure, type ChatFailureAction, type ChatFailureCode } from '../shared/chatStream';
 import { MISSED_WORDS } from '../shared/modelHealth';
 
 /**
@@ -280,8 +280,9 @@ export const failureCopy = (f: ChatTurnFailure): { title: string; body: string; 
   const who = f.modelName || 'The model';
   if (saysNothingWasSent(f)) {
     // Connected content never goes to a free model, so past a spent key or a full service only waiting or a key helps.
-    if (f.kind === 'capacity') return { title: 'This message was not sent to a model', body: f.detail, actions: ['retry', 'open-keys'] };
-    if (f.kind === 'key-limit') return { title: 'This message was not sent to a model', body: f.detail, actions: ['open-keys', 'retry'] };
+    const title = f.detail.includes(NOTHING_SENT) ? 'This message was not sent to a model' : 'The answer could not be finished';
+    if (f.kind === 'capacity') return { title, body: f.detail, actions: ['retry', 'open-keys'] };
+    if (f.kind === 'key-limit') return { title, body: f.detail, actions: ['open-keys', 'retry'] };
     if (f.kind === 'model-unavailable') return { title: `${who} cannot take this message`, body: f.detail, actions: ['choose-model', 'use-auto', 'retry'] };
   }
   const again = f.retryAfterSec ? ` Try again in ${waitWords(f.retryAfterSec)}.` : '';

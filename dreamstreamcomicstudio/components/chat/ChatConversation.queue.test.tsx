@@ -128,6 +128,12 @@ describe('a queued message', () => {
     expect(box.value).toBe('');
   });
 
+  it('goes when every word of the Retry came, even if the connection was lost before its receipt', () => {
+    const { onSend, box } = queueBetween(retrying({}), retrying({ content: 'Better', durationMs: 700 }));
+    expect(onSend).toHaveBeenCalledTimes(1);
+    expect(box.value).toBe('');
+  });
+
   it('a Retry stopped before a word reads nothing aloud: the first answer was heard already', () => {
     queueBetween(retrying({}, {}, { spokenReplies: true }), retrying(FIRST, {}, { spokenReplies: true }));
     expect(synth.speak).not.toHaveBeenCalled();

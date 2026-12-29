@@ -44,19 +44,15 @@ const startOf = (e: DraftEvent): string => {
 const eventIdentity = (data: CalendarEventDraftArtifact, e: DraftEvent): string =>
   hashed('add', [data.account || data.connectionId || '', words(e.title).replace(/\s+/g, ' ').toLowerCase(), startOf(e)]);
 
-/** The events a list card adds, in its own order. */
-const listIdentities = (artifact: ChatArtifact): string[] | undefined => {
+const readEvents = (artifact: ChatArtifact): string[] | undefined => {
   if (artifact.type !== 'calendar_event_draft') return undefined;
   const data = artifact.data as CalendarEventDraftArtifact;
   return isBatch(data) ? batchEvents(data).map((e) => eventIdentity(data, e)) : undefined;
 };
 
-/** What this card would do, the same wherever it stands. Undefined for a card that keeps no outcome. */
-export const cardIdentity = (artifact: ChatArtifact): string | undefined => {
-  if (!artifact?.data) return undefined;
+const readIdentity = (artifact: ChatArtifact, list: string[] | undefined): string | undefined => {
   if (artifact.type === 'calendar_event_draft') {
     const data = artifact.data as CalendarEventDraftArtifact;
-    const list = listIdentities(artifact);
     if (list) return hashed('list', list);
     const e = data.event || {};
     if (data.action === 'create') return eventIdentity(data, e);
@@ -71,6 +67,26 @@ export const cardIdentity = (artifact: ChatArtifact): string | undefined => {
   const update = artifact.type === 'live_board' ? (artifact.data as LiveBoardArtifact).update : undefined;
   return update?.id ? `board:${update.id}` : undefined;
 };
+
+// Read once for each card: its data never changes in place, a long list's start times take a while to read, and an
+// answer that is still being written draws its cards again with every word.
+const readCards = new WeakMap<ChatArtifact, { of?: string; events?: string[] }>();
+const readCard = (artifact: ChatArtifact): { of?: string; events?: string[] } => {
+  if (!artifact?.data) return {};
+  let card = readCards.get(artifact);
+  if (!card) {
+    const events = readEvents(artifact);
+    card = { of: readIdentity(artifact, events), events };
+    readCards.set(artifact, card);
+  }
+  return card;
+};
+
+/** What this card would do, the same wherever it stands. Undefined for a card that keeps no outcome. */
+export const cardIdentity = (artifact: ChatArtifact): string | undefined => readCard(artifact).of;
+
+/** The events a list card adds, in its own order. */
+const listIdentities = (artifact: ChatArtifact): string[] | undefined => readCard(artifact).events;
 
 /** The turn's recorded outcomes, and what is needed to read those that only name a place. */
 export interface OutcomeSource {

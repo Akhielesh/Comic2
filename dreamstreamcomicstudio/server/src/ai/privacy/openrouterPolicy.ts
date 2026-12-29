@@ -32,7 +32,7 @@
 // 3. A capacity failure (the shared key at its spend cap, or out of credits) is reported without
 //    the generic "switch to a free model" advice, which a connector conversation cannot follow.
 
-import { CONNECTED_CONTENT } from '../../../../shared/chatStream.js';
+import { CONNECTED_CONTENT, NOTHING_SENT } from '../../../../shared/chatStream.js';
 import { isFreeModelId } from './connectorData.js';
 
 export const DATA_COLLECTION_DENY = { data_collection: 'deny' } as const;
@@ -124,7 +124,7 @@ export const dataPolicyUnavailableError = (cause: unknown): Error & { status: nu
     status: 503,
     publicCode: 'CONNECTED_DATA_NO_PRIVATE_ENDPOINT',
     publicMessage:
-      `This reply uses ${CONNECTED_CONTENT}, and right now no service for this model promises not to keep or learn from it, so nothing was sent. ` +
+      `This reply uses ${CONNECTED_CONTENT}, and right now no service for this model promises not to keep or learn from it, ${NOTHING_SENT}. ` +
       'Try again shortly, or pick a different standard model.'
   });
 
@@ -144,7 +144,7 @@ export const connectedDataCapacityError = <E>(err: E): E => {
     ? outOfCredits ? 'Your key is out of credit' : 'Your key is over its spending limit'
     : outOfCredits ? 'The shared AI service is temporarily out of credits' : 'The shared AI service is at capacity right now';
   e.publicMessage =
-    `${cause}, so nothing was sent. This chat includes ${CONNECTED_CONTENT}, which is never sent to free models, so it can't switch to one. ` +
+    `${cause}, ${NOTHING_SENT}. This chat includes ${CONNECTED_CONTENT}, which is never sent to free models, so it can't switch to one. ` +
     (e.byok ? 'Top it up or raise its limit, then try again.' : 'Try again shortly, or add your own API key in Settings.');
   return err;
 };
