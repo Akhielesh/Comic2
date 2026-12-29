@@ -337,6 +337,46 @@ final class PublishedComicTests: XCTestCase {
         XCTAssertThrowsError(try PublishedBook(data: data, for: embed))
     }
 
+    func testABookThatIsHeldOpensAsEachLinkToItAsks() throws {
+        let data = try bookFixture("bilingual-book")
+        let plain = try PublishedBook(data: data, for: XCTUnwrap(PublishedComicLink(canonical)))
+        XCTAssertEqual(plain.selectedLanguage, "en")
+        let hindi = try XCTUnwrap(PublishedComicLink(canonical + "?p=2&lang=hi-IN"))
+        let again = try XCTUnwrap(plain.opened(by: hindi))
+        let fresh = try PublishedBook(data: data, for: hindi)
+        XCTAssertEqual(again.selectedLanguage, "hi")
+        XCTAssertEqual(again.preview, fresh.preview)
+        let pages = again.pages(in: "hi")
+        XCTAssertEqual(pages, fresh.pages(in: "hi"))
+        XCTAssertEqual(again.initialPage(in: pages), fresh.initialPage(in: pages))
+        XCTAssertEqual(again.webURL(page: 2, language: "hi"), fresh.webURL(page: 2, language: "hi"))
+
+        let other = try XCTUnwrap(PublishedComicLink("https://comics.dreamstreamstudio.ai/c/AbCdEfGhIjKlMnOpQ"))
+        XCTAssertNil(plain.opened(by: other), "Another comic is never opened with this one's pages.")
+        let closed = try PublishedBook(data: bookFixture("bilingual-book") { root in
+            var publication = root["publication"] as! [String: Any]
+            publication["allowEmbed"] = false
+            root["publication"] = publication
+        }, for: XCTUnwrap(PublishedComicLink(canonical)))
+        XCTAssertNil(closed.opened(by: try XCTUnwrap(PublishedComicLink(canonical + "/embed"))))
+    }
+
+    func testAPagesShapeIsTheCards() throws {
+        func shape(_ aspect: String?) throws -> Double? {
+            try PublishedBook(data: bookFixture("bilingual-book") { root in
+                var publication = root["publication"] as! [String: Any]
+                var card = publication["card"] as! [String: Any]
+                card["aspect"] = aspect
+                publication["card"] = card
+                root["publication"] = publication
+            }, for: XCTUnwrap(PublishedComicLink(canonical))).pageShape
+        }
+        XCTAssertEqual(try XCTUnwrap(try shape("2:3")), 2.0 / 3, accuracy: 0.0001)
+        XCTAssertEqual(try XCTUnwrap(try shape("16:9")), 16.0 / 9, accuracy: 0.0001)
+        XCTAssertEqual(try shape("1:20"), 1.0 / 3, "A strip still has a width that can be tapped.")
+        for aspect in [nil, "", "2", "0:3", "a:b"] { XCTAssertNil(try shape(aspect)) }
+    }
+
     private func response(_ status: Int, endpoint: URL) throws -> HTTPURLResponse {
         try XCTUnwrap(HTTPURLResponse(url: endpoint, statusCode: status, httpVersion: "HTTP/1.1", headerFields: ["Content-Type": "application/json; charset=utf-8"]))
     }

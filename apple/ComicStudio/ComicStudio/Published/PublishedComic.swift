@@ -102,6 +102,7 @@ private struct Publication: Decodable {
         let pageCount: Int
         /// Present only when the author shows a byline.
         let creator: String?
+        let aspect: String?
         let i18n: [String: Edition]?
     }
     let slug, visibility: String
@@ -114,17 +115,7 @@ private struct Publication: Decodable {
 
 /// Region variants share an edition. Keep distinct writing systems separate as languages.ts does.
 private func matchEdition(_ requested: String?, in available: [String]) -> String? {
-    guard let requested else { return nil }
-    func key(_ value: String) -> String {
-        let parts = value.lowercased().split(separator: "-")
-        let base = parts.first ?? ""
-        if base == "zh" || base == "cmn" {
-            return parts.contains(where: { ["hant", "tw", "hk", "mo"].contains($0) }) ? "zh-hant" : "zh-hans"
-        }
-        if base == "pa", parts.contains("arab") { return "pa-arab" }
-        return String(base)
-    }
-    return available.first { key($0) == key(requested) }
+    EditionTag.match(requested, in: available)
 }
 
 enum PublishedComicError: LocalizedError, Equatable {
@@ -361,15 +352,15 @@ struct PublishedBookPage: Identifiable, Equatable, Sendable {
 
 /// The public reader consumes only the frozen response, without any account credentials or project ID.
 struct PublishedBook: Sendable {
-    private let link: PublishedComicLink
+    private var link: PublishedComicLink
     private let publication: Publication
     private let doc: Snapshot
     private let artwork: [String: URL]
     private let recordings: [String: [String: URL]]
-    let preview: PublishedComicPreview
+    private(set) var preview: PublishedComicPreview
     let languages: [String]
     let defaultLanguage: String
-    let selectedLanguage: String
+    private(set) var selectedLanguage: String
     var isUnlisted: Bool { publication.visibility == "unlisted" }
     var isRightToLeft: Bool { doc.format?.readingDirection == "rtl" }
     /// The creator's page turn as the document stores it. An old document can hold one nobody picked.
@@ -432,6 +423,25 @@ struct PublishedBook: Sendable {
         }
         artwork = resolved
         recordings = doc.castAudio?.resolved(urls: payload.urls, key: key) ?? [:]
+    }
+
+    /// The same book as another link to its comic opens it: at that link's page and in its edition. Nil when the link is
+    /// not to this comic, or may not show it.
+    func opened(by link: PublishedComicLink) -> PublishedBook? {
+        guard link.slug == self.link.slug, !(link.isEmbed && publication.allowEmbed == false),
+              let preview = try? PublishedComicPreview(publication: publication, for: link) else { return nil }
+        var book = self
+        book.link = link
+        book.preview = preview
+        book.selectedLanguage = matchEdition(link.language, in: languages) ?? defaultLanguage
+        return book
+    }
+
+    /// The width of a page over its height, as the card says it ("2:3"); nil when it does not, or says nothing usable.
+    var pageShape: Double? {
+        let sides = (publication.card.aspect ?? "").split(separator: ":").compactMap { Double($0) }
+        guard sides.count == 2, sides[0] > 0, sides[1] > 0 else { return nil }
+        return min(3, max(1.0 / 3, sides[0] / sides[1]))
     }
 
     func title(in language: String) -> String {
