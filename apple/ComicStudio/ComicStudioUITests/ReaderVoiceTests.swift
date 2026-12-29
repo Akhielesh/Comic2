@@ -52,7 +52,10 @@ final class ReaderVoiceTests: XCTestCase {
     /// At this text size a row can be under the edge of the screen, where a list may not have made it yet.
     @MainActor
     private func bringUp(_ row: XCUIElement, in app: XCUIApplication) {
-        for _ in 0..<8 where !waitUntil(row, isHittable: true, timeout: 2) { app.swipeUp(velocity: .slow) }
+        for _ in 0..<8 {
+            if waitUntil(row, isHittable: true, timeout: 2) { break }
+            app.swipeUp(velocity: .slow)
+        }
         XCTAssertTrue(waitUntil(row, isHittable: true))
     }
 

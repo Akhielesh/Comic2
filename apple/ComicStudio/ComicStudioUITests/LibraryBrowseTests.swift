@@ -102,7 +102,10 @@ final class LibraryBrowseTests: XCTestCase {
 
         // The first comic of the last shelf. It is in the grid of community comics too, which comes after the shelves.
         let last = app.buttons.matching(identifier: "library.comic." + member(11)).first
-        for _ in 0..<15 where !last.exists || last.frame.midY > app.frame.maxY - 160 { app.swipeUp(velocity: .slow) }
+        for _ in 0..<15 {
+            if last.exists && last.frame.midY <= app.frame.maxY - 160 { break }
+            app.swipeUp(velocity: .slow)
+        }
         XCTAssertTrue(waitUntil(last, isHittable: true), "The last shelf should come into reach.")
         XCTAssertTrue(showsMagenta(last), "The last shelf shows its covers.")
     }
