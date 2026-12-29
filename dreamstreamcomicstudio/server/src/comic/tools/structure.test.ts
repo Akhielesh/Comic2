@@ -125,6 +125,58 @@ describe('a whole turn', () => {
     expect(routeIntent(session.doc, 'go back')).toMatchObject({ kind: 'undo' });
   });
 
+  it('a change that adds a page has its Undo on the card too, and says so only when it is there', async () => {
+    for (const edit of [
+      { do: 'insert_splash', after: 1, action: 'The whole bridge at night.' },
+      { do: 'split_page', page: 1, panel: 2 },
+      { do: 'make_splash', page: 2, panel: 1, rest: 'new_page' },
+      { do: 'join_pages', pages: [2, 3] }
+    ]) {
+      const session = newSession(plannedDoc());
+      const before = session.doc;
+      const llm = scriptedLlm({ director: swapTurn({ edits: [edit] }) } as never);
+      await runDirectorTurn(testContext(session, { llm }), { text: 'change the pages', attachments: [] });
+      const item = session.doc.conversation.at(-1)!.receipt!.items.find((i) => i.id === 'structure')!;
+      expect(item.undoable, edit.do).toBe(true);
+      expect(JSON.stringify(llm.calls.flatMap((c) => c.messages).filter((m) => m.role === 'tool')), edit.do).toContain('Undo is on the card.');
+      expect(receiptItemState(session.doc, item)).toBe('live');
+      const undone = undoIntent(session.doc, 'undo that')!;
+      expect(undone.reply, edit.do).toMatch(/^Undid: /);
+      const after = applyOps(session.doc, undone.ops!);
+      expect(after.pages.map((p) => [p.id, p.panels.map((x) => x.id)]), edit.do).toEqual(before.pages.map((p) => [p.id, p.panels.map((x) => x.id)]));
+      expect(receiptItemState(after, item), edit.do).toBe('undone');
+      // Do it again, with the delete stamped by the server's clock as a save is.
+      const again = applyOps(after, item.check!.map((op) => (op.op === 'page_delete' ? { ...op, deletedAt: Date.now() + 5000 } : op)));
+      expect(again.pages.map((p) => p.panels.map((x) => x.action)), edit.do).toEqual(session.doc.pages.map((p) => p.panels.map((x) => x.action)));
+      expect(receiptItemState(again, item), edit.do).toBe('live');
+    }
+  });
+
+  it('a change too big for one Undo never says there is one', async () => {
+    // Pages with a great deal written on them: more than a receipt carries.
+    const start = plannedDoc();
+    const long = { ...start, pages: start.pages.map((p) => ({ ...p, panels: p.panels.map((x) => ({ ...x, action: `${x.id} ${'far out at sea '.repeat(800)}`, lines: x.lines.map((l) => ({ ...l, text: `${l.id} ${'and then '.repeat(200)}` })) })) })) } as ComicDoc;
+    const { session, edit } = setup(long);
+    const reply = await edit(EVERY.map((page) => ({ do: 'merge_panels', page, panels: [1, 2, 3] })));
+    expect(session.doc.pages.map((p) => p.panels.length)).toEqual([1, 1, 1]);
+    expect(reply).not.toContain('Undo is on the card');
+    expect(reply).toContain('It has no Undo');
+  });
+
+  it('after a drawing, "undo that" names the drawing and leaves the older change alone', async () => {
+    const session = newSession(plannedDoc());
+    const llm = scriptedLlm({ director: swapTurn({ edits: [{ do: 'swap_panels', page: 2, panels: [1, 2] }] }) } as never);
+    await runDirectorTurn(testContext(session, { llm }), { text: 'swap panels 1 and 2 on page 2', attachments: [] });
+    const later = drawn(session.doc, 3);
+    const doc = { ...later, conversation: [...later.conversation, { id: 'msg_drew', role: 'assistant', text: 'Page 3 is drawn.', at: 9, receipt: { items: [{ id: 'draw:pg_3', kind: 'drawing', target: 'Drawing', label: 'Page 3', undoable: false, draw: { targets: [{ kind: 'page', id: 'pg_3' }] } }] } }] } as unknown as ComicDoc;
+    for (const text of ['undo that', 'go back', 'take that back']) {
+      const said = routeIntent(doc, text)!;
+      expect(said, text).toMatchObject({ kind: 'undo', nextSteps: [] });
+      expect(said.ops).toBeUndefined();
+      expect(said.reply).toBe("The newest thing I did was draw page 3, and a drawing can't be undone. Nothing changed.");
+    }
+  });
+
   it('a newer change of the person’s is never undone with it', async () => {
     const session = newSession(plannedDoc());
     const llm = scriptedLlm({ director: swapTurn({ edits: [{ do: 'swap_panels', page: 2, panels: [1, 2] }] }) } as never);

@@ -340,7 +340,10 @@ sees them, and a call by the old name still works. "Splash" is a page unless wat
 "Undo", "undo that", "go back" and "take that back" take back the Director's newest work that is still in place, from
 its receipt (`shared/comic/structure/undoLast.ts`), free and with no model call. Said again, it goes one reply further.
 What the person changed since is never undone with it: it says what they changed and offers "Undo the rest". Inside a
-longer sentence the Director has `undo_last`. In a tab with its own edits to undo, those come first, as with ⌘Z.
+longer sentence the Director has `undo_last`. In a tab with its own edits to undo, those come first, as with ⌘Z, while
+they are newer than the Director's last reply that changed something. When that reply has no Undo (it drew a page, or
+wrote pages again), the answer names what it did and says why it stays; an older change is never undone in its place. A
+change that adds a page has its Undo too: it takes the page out again, as long as nobody drew or wrote on it since.
 
 ### What the Director would change
 

@@ -224,6 +224,8 @@ export interface DirectorBatch {
 
 /** VIS-2: how many landed takes a visit remembers for the Change card (the newest are the ones it shows). */
 const MAX_TAKES_LANDED = 24;
+/** Replies kept in `repliesLanded` (as far back as "undo that" looks: structure/undoLast.ts LOOK_BACK). */
+const MAX_REPLIES_LANDED = 40;
 
 /** Keep at most this many director batches queued (the hook drains them every render). */
 export const MAX_UNDO_INBOX = 50;
@@ -286,6 +288,14 @@ export interface StudioState {
    * The Change card speaks only for these: a take from an earlier visit is finished work. Optional; absent = none.
    */
   takesLanded?: string[];
+  /**
+   * The Director's replies with work on them that landed while this studio was open, oldest first (this browser's clock):
+   * `asked` when the message it answers landed, `at` when the reply did. "Undo that" reads which is newer, the reply or
+   * the last change in this tab. Optional; absent = none.
+   */
+  repliesLanded?: { id: string; asked: number; at: number }[];
+  /** When the newest message of the person's landed (this browser's clock). */
+  askedAt?: number;
   // --- live agent (plan §3 A1; optional so an older state shape stays valid; absent = empty) ---
   queue?: QueueState;
   // --- live agent: presence (plan §3 A2/A4; optional; absent = nobody is anywhere) ---
@@ -703,8 +713,14 @@ const applyOpsEvent = (state: StudioState, event: Extract<StudioEvent, { type: '
   let pendingMessage = state.pendingMessage;
   let queue = state.queue;
   let replyLanded = false;
+  let askedAt = state.askedAt;
+  let repliesLanded = state.repliesLanded;
   for (const op of event.ops) {
     if (op.op === 'message') {
+      if (!knownIds.has(op.msg.id)) {
+        if (op.msg.role === 'user') askedAt = now;
+        else if (op.msg.receipt?.items?.length) repliesLanded = [...(repliesLanded ?? []), { id: op.msg.id, asked: askedAt ?? now, at: now }].slice(-MAX_REPLIES_LANDED);
+      }
       // The committed assistant text replaces the streamed draft once it has text.
       if (drafts[op.msg.id] !== undefined && landedText(op.msg)) {
         drafts = { ...drafts };
@@ -779,6 +795,8 @@ const applyOpsEvent = (state: StudioState, event: Extract<StudioEvent, { type: '
     ...(restored ? { historyRestoreRev: event.rev } : {}),
     ...(aiChange ? { aiChangeAt: now } : {}),
     ...(takesLanded !== state.takesLanded ? { takesLanded } : {}),
+    ...(repliesLanded !== state.repliesLanded ? { repliesLanded } : {}),
+    ...(askedAt !== state.askedAt ? { askedAt } : {}),
     lastOps: {
       rev: event.rev,
       ops: event.ops,
