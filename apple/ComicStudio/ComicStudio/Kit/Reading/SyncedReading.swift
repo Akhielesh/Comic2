@@ -33,6 +33,10 @@ public struct SyncedPlace: Codable, Equatable, Sendable {
         self = place
     }
 
+    func read(at date: Date) -> SyncedPlace {
+        SyncedPlace(comic: comic, page: page, lastPage: lastPage, readAt: date, revision: revision) ?? self
+    }
+
     static func isPage(_ page: Int, of lastPage: Int) -> Bool {
         page >= 1 && page <= lastPage && lastPage <= 500
     }
@@ -41,7 +45,7 @@ public struct SyncedPlace: Codable, Equatable, Sendable {
     public var isAtTheEnd: Bool { page >= lastPage }
 
     /// Whether the account knows better where the person is than this device does. The same moment is the page this
-    /// device sent itself, and a place an earlier version kept has no time to compare.
+    /// device sent itself or has opened at, and a comic that was only opened here has no time to compare.
     public func isNewer(than record: ReadingRecord?) -> Bool {
         guard let own = record?.readAt else { return true }
         return readAt > own
@@ -123,16 +127,21 @@ public struct SyncedReading: Codable, Equatable, Sendable {
         isOn ? places.filter { now.timeIntervalSince($0.readAt) < ReadingLog.shownFor } : []
     }
 
-    /// The same account, read again. A page this device saved keeps the time it was read here: the server's clock may
-    /// differ from this one, and later pages are compared with it.
-    func keepingTimes(of earlier: SyncedReading?) -> SyncedReading {
-        guard let earlier, earlier.epoch == epoch else { return self }
+    /// The answer read at `now`, after `earlier`, with times that can be compared with this device's own: the server's
+    /// clock may differ from this one.
+    /// - A page known already, such as one this device saved, keeps its time.
+    /// - Nothing was read later than now, or no page read here from now on could be the newer one.
+    /// - A higher revision was saved after the one known here, whatever the clocks say.
+    func withTimes(after earlier: SyncedReading?, now: Date) -> SyncedReading {
         var next = self
         next.places = places.map { place in
-            guard let own = earlier.place(in: place.comic), own.revision == place.revision, own.page == place.page
-            else { return place }
-            return SyncedPlace(comic: place.comic, page: place.page, lastPage: place.lastPage, readAt: own.readAt,
-                               revision: place.revision) ?? place
+            let known = earlier?.epoch == epoch ? earlier?.place(in: place.comic) : nil
+            guard let known else { return place.read(at: min(place.readAt, now)) }
+            if place.revision == known.revision, place.page == known.page {
+                return place.read(at: min(known.readAt, now))
+            }
+            let after = place.revision > known.revision ? known.readAt.addingTimeInterval(0.001) : .distantPast
+            return place.read(at: max(min(place.readAt, now), after))
         }
         return next
     }

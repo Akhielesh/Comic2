@@ -125,7 +125,8 @@ final class ReadingSyncStore {
             file.write(sync, for: person)
             keepOutOfBackups()
         }
-        LibraryStore.shared.takeAccountPlaces()
+        // With the reader's own pages: the one just saved may be open in another window, and new to the Library.
+        LibraryStore.shared.noteReading()
     }
 
     /// The account has them, so a backup need not.
@@ -138,7 +139,7 @@ final class ReadingSyncStore {
 
     // MARK: Asking the account
 
-    /// Reads the account's places again if it is time to. Nobody waits for it.
+    /// Reads the account's places again if there is a reason to. Nobody waits for it.
     func refresh(_ moment: ReadingSyncMoment) {
         Task { await read(moment) }
     }
@@ -148,7 +149,9 @@ final class ReadingSyncStore {
             let early = Self.settling - Date().timeIntervalSince(started)
             if early > 0 { try? await Task.sleep(for: .seconds(early)) }
         }
-        guard person != nil, sync.isDue(moment, now: Date()), !NetworkStatus.shared.isOffline else { return }
+        // A refused page waits for the answer, if only for the one that there is none.
+        guard person != nil, sync.isDue(moment, now: Date()), moment == .refused || !NetworkStatus.shared.isOffline
+        else { return }
         // One read serves everybody who wants one now.
         if let asking { return await asking.value }
         await alone { _ = await self.ask(.get) }
@@ -257,6 +260,7 @@ final class ReadingSyncStore {
             let next = sync.answered(save, answer)
             if case .saved = answer { placesChanged() }
             send(next)
+            if sync.isDue(.refused, now: Date()) { refresh(.refused) }
             finishIfDone()
         }
     }

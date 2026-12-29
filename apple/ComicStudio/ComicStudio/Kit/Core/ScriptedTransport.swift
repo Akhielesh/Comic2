@@ -20,6 +20,8 @@ import FoundationNetworking
 /// - Each request takes the route's next step. A step with only `delayMs` waits, then the same request goes on to the
 ///   following step; a step may also carry `delayMs` with its answer. Once the steps run out, the last one repeats,
 ///   so it must answer.
+/// - An answer with `until` repeats until a request comes whose body contains that text; that one takes the next step. It
+///   is for an address that is asked different things, some of them any number of times.
 /// - An answer is `status` with optional `headers` and either `body` (a JSON object or array, sent as JSON with
 ///   `Content-Type: application/json` unless a header says otherwise) or `text` (sent as it is), or `fail` with one of
 ///   `networkConnectionLost`, `notConnectedToInternet`, `timedOut`, `cannotConnectToHost`, `cannotFindHost`.
@@ -67,6 +69,7 @@ public actor ScriptedTransport: HTTPTransport, EventStreamTransport {
         public var delayMs: Int
         public var answer: Answer?
         public var failure: URLError.Code?
+        public var until: String?
 
         public static func wait(ms: Int) -> Step { Step(delayMs: ms, answer: nil, failure: nil) }
         public static func respond(_ status: Int, json: String = "", headers: [String: String] = [:],
@@ -137,9 +140,9 @@ public actor ScriptedTransport: HTTPTransport, EventStreamTransport {
             guard let last = route.steps.last else {
                 throw ScenarioError(description: "Route \(index + 1) (\(route.method) \(route.path)) has no steps.")
             }
-            guard last.answers else {
+            guard last.answers, last.until == nil else {
                 throw ScenarioError(description: "Route \(index + 1) (\(route.method) \(route.path)) must end with an "
-                                    + "answer (status or fail), because its last step repeats.")
+                                    + "answer (status or fail) without until, because its last step repeats.")
             }
         }
         self.routes = routes
@@ -199,7 +202,9 @@ public actor ScriptedTransport: HTTPTransport, EventStreamTransport {
         while true {
             let steps = routes[index].steps
             let step = steps[min(cursors[index], steps.count - 1)]
-            if cursors[index] < steps.count { cursors[index] += 1 }
+            let isOver = step.until.map { String(decoding: request.httpBody ?? Data(), as: UTF8.self).contains($0) }
+            if isOver != false, cursors[index] < steps.count { cursors[index] += 1 }
+            if isOver == true { continue }
             if step.delayMs > 0 { try await sleep(TimeInterval(step.delayMs) / 1000) }
             if let failure = step.failure { throw URLError(failure) }
             if let answer = step.answer { return try respond(answer, to: url) }
@@ -242,7 +247,16 @@ public actor ScriptedTransport: HTTPTransport, EventStreamTransport {
     }
 
     private static func step(from raw: Any, label: String) throws -> Step {
-        guard let fields = raw as? [String: Any] else { throw ScenarioError(description: "\(label) is not an object.") }
+        guard var fields = raw as? [String: Any] else { throw ScenarioError(description: "\(label) is not an object.") }
+        if let rawUntil = fields.removeValue(forKey: "until") {
+            guard let until = rawUntil as? String, !until.isEmpty else {
+                throw ScenarioError(description: "\(label): until must be the text to wait for.")
+            }
+            var step = try step(from: fields, label: label)
+            guard step.answers else { throw ScenarioError(description: "\(label) has until but no answer.") }
+            step.until = until
+            return step
+        }
         let known: Set<String> = ["delayMs", "status", "headers", "body", "text", "pieces", "ending", "fail"]
         if let unknown = fields.keys.filter({ !known.contains($0) }).sorted().first {
             throw ScenarioError(description: "\(label) has an unknown field \(unknown).")
