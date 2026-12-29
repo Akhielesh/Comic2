@@ -226,6 +226,13 @@ final class LetteringTests: XCTestCase {
     private struct WholePage {
         let letters: LetterSource
         let sheet: SheetDrawing
+
+        /// As the reader has it: each picture with an address, which nothing here asks a server for.
+        var asRead: PageSheet {
+            PageSheet(letters: letters, pictures: sheet.pictures.compactMap { picture in
+                URL(string: "https://comics.example/" + picture.name).map { PageSheet.Picture(name: picture.name, url: $0) }
+            })
+        }
     }
 
     private static let wholePages = ["frames-other-pictures", "design-story_under", "overlays-pictures", "overlays-shapes", "cast-4"]
@@ -246,6 +253,8 @@ final class LetteringTests: XCTestCase {
         let last = try XCTUnwrap(name.split(separator: "/").last)
         return try Data(contentsOf: XCTUnwrap(Bundle.module.url(forResource: "picture-\(last)", withExtension: nil, subdirectory: "Pictures")))
     }
+
+    private static func picture(at url: URL) throws -> Data { try pictureFile(url.lastPathComponent) }
 
     func testTheEnginePlansAWholePageAsTheWebDoes() async throws {
         let engine = LetterEngine(files: Self.files)
@@ -304,11 +313,12 @@ final class LetteringTests: XCTestCase {
         let engine = LetterEngine(files: Self.files)
         let phone = LetterPlace(width: 402, height: 874, scale: 3)
         let page = try wholePage("frames-other-pictures")
-        let made = try await SheetPicture.make(page.letters, place: phone, engine: engine) { try Self.pictureFile($0) }
+        let made = try await SheetPicture.make(page.asRead, place: phone, engine: engine) { try Self.picture(at: $0) }
         XCTAssertEqual(made.picture.map { [$0.width, $0.height] }, [1_206, 1_809])
         XCTAssertEqual([made.small.width, made.small.height], [320, 480])
-        let small = try await SheetPicture.make(page.letters, place: phone, onlySmall: true, smallPixels: 720, engine: engine) {
-            try Self.pictureFile($0)
+        XCTAssertEqual(made.panels.map(\.id), page.sheet.panels.map(\.id))
+        let small = try await SheetPicture.make(page.asRead, place: phone, onlySmall: true, smallPixels: 720, engine: engine) {
+            try Self.picture(at: $0)
         }
         XCTAssertNil(small.picture)
         XCTAssertEqual([small.small.width, small.small.height], [480, 720])
@@ -320,8 +330,8 @@ final class LetteringTests: XCTestCase {
         let page = try wholePage("design-story_under")
         let phone = LetterPlace(width: 402, height: 874, scale: 3)
         let wide = try file(of: sheet(width: 900, height: 900))
-        let made = try await SheetPicture.make(page.letters, place: phone, engine: engine) { _ in wide }
-        let own = try await SheetPicture.make(page.letters, place: phone, engine: engine) { try Self.pictureFile($0) }
+        let made = try await SheetPicture.make(page.asRead, place: phone, engine: engine) { _ in wide }
+        let own = try await SheetPicture.make(page.asRead, place: phone, engine: engine) { try Self.picture(at: $0) }
         let (square, tall) = (try XCTUnwrap(made.picture), try XCTUnwrap(own.picture))
         // 850 of the page's 1000 units across, so 425 fewer down.
         XCTAssertEqual(Double(tall.height) / Double(tall.width) - Double(square.height) / Double(square.width), 0.425, accuracy: 0.01)
@@ -334,29 +344,36 @@ final class LetteringTests: XCTestCase {
         let effect = try wholePage("overlays-shapes") { $0.replacingOccurrences(of: #""kind":"shape""#, with: #""kind":"effect","fx":{"gen":"newer","v":1,"seed":1,"params":{}}"#) }
         for (page, reason) in [(sticker, SheetDrawing.Cannot.sticker), (effect, .effect)] {
             do {
-                _ = try await SheetPicture.make(page.letters, place: phone, engine: engine) { try Self.pictureFile($0) }
+                _ = try await SheetPicture.make(page.asRead, place: phone, engine: engine) { try Self.picture(at: $0) }
                 XCTFail("\(reason)")
             } catch { XCTAssertEqual(error as? SheetPicture.Problem, .cannot(reason)) }
         }
         let good = try wholePage("frames-other-pictures")
         struct Offline: Error {}
         do {
-            _ = try await SheetPicture.make(good.letters, place: phone, engine: engine) { name in
-                if name.hasSuffix("lamp.webp") { throw Offline() }
-                return try Self.pictureFile(name)
+            _ = try await SheetPicture.make(good.asRead, place: phone, engine: engine) { url in
+                if url.lastPathComponent == "lamp.webp" { throw Offline() }
+                return try Self.picture(at: url)
             }
             XCTFail("a page without one of its pictures")
         } catch { XCTAssertTrue(error is Offline) }
         do {
-            _ = try await SheetPicture.make(good.letters, place: phone, engine: engine) { name in
-                name.hasSuffix("lamp.webp") ? Data("no picture".utf8) : try Self.pictureFile(name)
+            _ = try await SheetPicture.make(good.asRead, place: phone, engine: engine) { url in
+                url.lastPathComponent == "lamp.webp" ? Data("no picture".utf8) : try Self.picture(at: url)
             }
             XCTFail("a page with a file that is no picture")
         } catch {
             guard case .unreadable(let name)? = error as? SheetPicture.Problem else { return XCTFail("\(error)") }
             XCTAssertTrue(name.hasSuffix("lamp.webp"))
         }
-        let made = try await SheetPicture.make(good.letters, place: phone, engine: engine) { try Self.pictureFile($0) }
+        // A picture without an address that could be trusted.
+        do {
+            _ = try await SheetPicture.make(PageSheet(letters: good.letters, pictures: []), place: phone, engine: engine) {
+                try Self.picture(at: $0)
+            }
+            XCTFail("a page without an address for its pictures")
+        } catch { XCTAssertEqual(error as? SheetPicture.Problem, .cannot(.picture)) }
+        let made = try await SheetPicture.make(good.asRead, place: phone, engine: engine) { try Self.picture(at: $0) }
         XCTAssertNotNil(made.picture)
     }
 

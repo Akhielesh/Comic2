@@ -188,6 +188,20 @@ final class OfflineStoreTests: XCTestCase {
         XCTAssertEqual(after?.files, before?.files)
     }
 
+    /// An index from an earlier version learns which pictures make a page, though no picture and no word has changed.
+    func testACopyLearnsWhatItsPagesAreMadeOf() async throws {
+        let store = await store()
+        let old = OfflineFixture.snapshot()
+        await store.offer(old, for: .reader)
+        await store.keep(OfflineFixture.picture(50), at: page(0), for: .reader)
+        let new = try XCTUnwrap(OfflineSnapshot(slug: old.slug, title: old.title, rating: "PG", data: old.data,
+                                                pictures: old.files, pages: [[page(0)], [page(1), page(2)]], recordings: []))
+        let showsOtherFiles = await store.offer(new, for: .reader)
+        XCTAssertFalse(showsOtherFiles)
+        let copy = await store.shelf(for: .reader)?[old.slug]
+        XCTAssertEqual([copy?.pageCount, copy?.keptPageCount], [2, 1])
+    }
+
     /// What was made from an older answer is not written over a newer one.
     func testACheckOfAnOlderAnswerChangesNothing() async throws {
         let store = await store()

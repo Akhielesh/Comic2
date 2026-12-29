@@ -40,7 +40,7 @@ enum PublishedCopy {
               // Read back, so what is kept is a book that opens, and only its own files belong to it.
               let copy = kept == data ? book : try? PublishedBook(data: kept, for: link) else { return nil }
         return OfflineSnapshot(slug: link.slug, title: book.preview.title, rating: book.preview.rating, data: kept,
-                               pictures: copy.pictures, recordings: copy.recordedLines,
+                               pictures: copy.pictures, pages: copy.pagePictures, recordings: copy.recordedLines,
                                lettersOnline: copy.needsWebRenderer)
     }
 
@@ -52,11 +52,16 @@ enum PublishedCopy {
               var doc = answer["doc"] as? [String: Any] else { return nil }
         var paths: Set<String> = []
         var lines: Set<String> = []
+        // A page that is shown can have a picture that a withheld one has as well. What was withheld itself goes, whoever
+        // names it.
+        var shown: Set<String> = []
+        var drawings: Set<String> = []
 
         let cover = doc["cover"] as? [String: Any]
         let isCoverWithheld = cover.map(isWithheld) ?? false
         if let cover, isCoverWithheld {
             collect(from: cover, paths: &paths, lines: &lines)
+            collect(from: cover["render"] ?? [], paths: &drawings, lines: &lines)
             lines.formUnion(["title", "tagline"])
             var blank: [String: Any] = ["render": ["withheld": "safety"]]
             // The book's name, which its card shows as well.
@@ -64,8 +69,13 @@ enum PublishedCopy {
             doc["cover"] = blank
         }
         doc["pages"] = (doc["pages"] as? [[String: Any]])?.map { page -> [String: Any] in
-            guard isWithheld(page) else { return page }
+            guard isWithheld(page) else {
+                var its: Set<String> = []
+                collect(from: page, paths: &shown, lines: &its)
+                return page
+            }
             collect(from: page, paths: &paths, lines: &lines)
+            collect(from: page["render"] ?? [], paths: &drawings, lines: &lines)
             var blank: [String: Any] = ["render": ["withheld": "safety"]]
             for key in ["id", "n"] { blank[key] = page[key] }
             return blank
@@ -86,6 +96,7 @@ enum PublishedCopy {
             }
         }
         answer["doc"] = doc
+        paths.subtract(shown.subtracting(drawings))
         answer["urls"] = (answer["urls"] as? [String: Any])?.filter { !paths.contains($0.key) }
         return try? JSONSerialization.data(withJSONObject: answer, options: [.sortedKeys])
     }

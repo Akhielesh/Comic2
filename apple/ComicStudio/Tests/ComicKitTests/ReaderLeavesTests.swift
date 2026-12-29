@@ -20,6 +20,11 @@ final class ReaderLeavesTests: XCTestCase {
     }
 
     func testTurningReachesTheEndCardAndComesBackToTheLastPage() {
+        XCTAssertEqual(ReaderLeaves(pageCount: 6, usesSpreads: true, alone: 2).leaves,
+                       [.pages(0..<1), .pages(1..<2), .pages(2..<4), .pages(4..<6), .end])
+        XCTAssertEqual(ReaderLeaves(pageCount: 3, usesSpreads: true, alone: 0).leaves, [.pages(0..<2), .pages(2..<3), .end])
+        XCTAssertEqual(ReaderLeaves(pageCount: 3, usesSpreads: false, alone: 0).leaves,
+                       ReaderLeaves(pageCount: 3, usesSpreads: false).leaves)
         let book = ReaderLeaves(pageCount: 2, usesSpreads: false)
         let last = ReaderPosition(page: 1)
         let end = book.turning(forward: true, from: last)

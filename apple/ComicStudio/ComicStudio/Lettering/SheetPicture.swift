@@ -18,18 +18,23 @@ enum SheetPicture {
     /// Pictures asked for at the same time.
     private static let together = 4
 
-    /// Draws the page, or only its small copy, whose longest side is `smallPixels`. `file` gives a picture's file by its
-    /// name in the document, and what it throws is thrown on.
-    static func make(_ letters: LetterSource, place: LetterPlace, onlySmall: Bool = false,
+    /// Draws the page, or only its small copy, whose longest side is `smallPixels`. `file` gives the picture at an
+    /// address, and what it throws is thrown on.
+    static func make(_ sheet: PageSheet, place: LetterPlace, onlySmall: Bool = false,
                      smallPixels: Int = LetteredPicture.smallPixels, engine: LetterEngine = .shared,
-                     file: @escaping @Sendable (String) async throws -> Data) async throws -> LetteredPicture {
-        var page = try await planned(letters, aspect: 0, place: place, engine: engine)
-        let files = try await load(page.sheet.pictures.map(\.name), file: file)
+                     file: @escaping @Sendable (URL) async throws -> Data) async throws -> LetteredPicture {
+        var page = try await planned(sheet.letters, aspect: 0, place: place, engine: engine)
+        let needed = try page.sheet.pictures.map { picture -> PageSheet.Picture in
+            // One without an address that could be trusted.
+            guard let url = sheet.url(of: picture.name) else { throw Problem.cannot(.picture) }
+            return PageSheet.Picture(name: picture.name, url: url)
+        }
+        let files = try await load(needed, file: file)
         // The document knows how large the drawing was. Where its file has another shape, the page takes the file's.
         if let drawn = page.sheet.drawn, let data = files[drawn.name] {
             guard let source = try? ArtSource(data) else { throw Problem.unreadable(drawn.name) }
             if drawn.isAnother(than: source.aspect) {
-                page = try await planned(letters, aspect: source.aspect, place: place, engine: engine)
+                page = try await planned(sheet.letters, aspect: source.aspect, place: place, engine: engine)
             }
         }
         return try await SheetPress.shared.paint(page, files: files, place: place, onlySmall: onlySmall, smallPixels: smallPixels)
@@ -45,14 +50,16 @@ enum SheetPicture {
         }
     }
 
-    private static func load(_ names: [String], file: @escaping @Sendable (String) async throws -> Data) async throws -> [String: Data] {
+    private static func load(_ pictures: [PageSheet.Picture],
+                             file: @escaping @Sendable (URL) async throws -> Data) async throws -> [String: Data] {
         try await withThrowingTaskGroup(of: (String, Data).self) { group in
             var files: [String: Data] = [:]
-            var next = names.makeIterator()
-            for name in (0..<together).compactMap({ _ in next.next() }) { group.addTask { (name, try await file(name)) } }
+            var rest = pictures[...]
+            for picture in rest.prefix(together) { group.addTask { (picture.name, try await file(picture.url)) } }
+            rest = rest.dropFirst(together)
             while let (name, data) = try await group.next() {
                 files[name] = data
-                if let name = next.next() { group.addTask { (name, try await file(name)) } }
+                if let picture = rest.popFirst() { group.addTask { (picture.name, try await file(picture.url)) } }
             }
             return files
         }
@@ -76,8 +83,8 @@ private actor SheetPress {
             let aspect = drawing.width / drawing.height
             let smallSize = LetteredPicture.small(aspect: aspect, side: smallPixels)
             let picture = try sheet(page, size: onlySmall ? smallSize : place.pixels(aspect: aspect), files: files)
-            if onlySmall { return LetteredPicture(picture: nil, small: picture, hasLetters: true) }
-            return LetteredPicture(picture: picture, small: try LetteredPicture.sheet(smallSize, over: picture), hasLetters: true)
+            let small = try onlySmall ? picture : LetteredPicture.sheet(smallSize, over: picture)
+            return LetteredPicture(picture: onlySmall ? nil : picture, small: small, hasLetters: true, panels: page.sheet.panels)
         }
     }
 

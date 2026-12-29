@@ -11,8 +11,10 @@ struct LetteredPicture: @unchecked Sendable {
     /// The page at the size of its place; nil when only the small copy was asked for.
     let picture: CGImage?
     let small: CGImage
-    /// False when the letters could not be drawn. The pictures are the art alone then.
+    /// False when the letters, or the page as a whole, could not be drawn. The pictures are the art alone then.
     let hasLetters: Bool
+    /// Where the panels are on a page that was drawn whole.
+    var panels: [SheetDrawing.Panel] = []
 
     enum Problem: Error { case noPicture }
 
@@ -28,6 +30,18 @@ struct LetteredPicture: @unchecked Sendable {
         try Task.checkCancellation()
         return try await Task.detached(priority: .userInitiated) {
             try autoreleasepool { try draw(source, plan: plan, place: place, onlySmall: onlySmall, smallPixels: smallPixels) }
+        }.value
+    }
+
+    /// The art as it came: a page that needs nothing more, or all there is of one that could not be drawn (`isPage` false).
+    /// ImageIO makes it at the size asked for, already decoded, so showing it costs the main thread nothing. Without
+    /// `pixels` there is only the small copy.
+    static func art(from file: Data, pixels: Int? = nil, smallPixels: Int = Self.smallPixels,
+                    isPage: Bool = true) async throws -> LetteredPicture {
+        try await Task.detached(priority: .userInitiated) {
+            let source = try ArtSource(file)
+            return LetteredPicture(picture: try pixels.map(source.picture), small: try source.picture(longestSide: smallPixels),
+                                   hasLetters: isPage)
         }.value
     }
 
@@ -55,7 +69,7 @@ struct LetteredPicture: @unchecked Sendable {
 
     /// `picture` at another size, with whatever `paint` puts on it, in the colours of the art.
     static func sheet(_ size: (width: Int, height: Int), over picture: CGImage,
-                              paint: (CGContext) -> Void = { _ in }) throws -> CGImage {
+                      paint: (CGContext) -> Void = { _ in }) throws -> CGImage {
         let own = picture.colorSpace.flatMap { $0.model == .rgb && $0.supportsOutput ? $0 : nil }
         // Art without holes stays without: such a picture costs less to show.
         let isOpaque = [CGImageAlphaInfo.none, .noneSkipFirst, .noneSkipLast].contains(picture.alphaInfo)

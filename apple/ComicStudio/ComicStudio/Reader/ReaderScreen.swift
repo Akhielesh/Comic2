@@ -49,7 +49,6 @@ struct ReaderScreen: View {
     @State private var showsTranscript = false
     /// What was asked for while the transcript's sheet was up: it shows once that sheet has gone.
     @State private var afterTranscript: (() -> Void)?
-    @State private var hasChosenInitialLayout = false
     /// Whether this window's transcript is open, and with which comic: a comic that comes back after the system ended
     /// the app comes back with it.
     @SceneStorage("reader.transcript") private var keptTranscript = ""
@@ -301,7 +300,6 @@ struct ReaderScreen: View {
         pageNumber = nil
         isAtEnd = false
         nextStory = .looking
-        hasChosenInitialLayout = false
         editionOffer = nil
         // Not the person's doing, so nothing is kept of it: the next comic opens its words once its edition is settled.
         showsTranscript = false
@@ -385,12 +383,6 @@ struct ReaderScreen: View {
             if link.page != nil, let readAt = opened.readAt { reached(page.number, in: book, link: link, at: readAt) }
         }
         phase = .ready(book)
-        guard !hasChosenInitialLayout else { return }
-        hasChosenInitialLayout = true
-        if let page, !page.isWithheld, page.needsWebRenderer, browser == nil, connection.kind != .offline,
-           OfflineLibrary.shared.connection != .none {
-            browser = BrowserPage(url: book.webURL(page: page.number, language: language), mode: .original)
-        }
     }
 
     private func fail(_ problem: PublishedComicError, link: PublishedComicLink) {

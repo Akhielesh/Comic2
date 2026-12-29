@@ -22,11 +22,12 @@ public struct ReaderLeaves: Equatable, Sendable {
 
     public let leaves: [Leaf]
 
-    public init(pageCount: Int, usesSpreads: Bool) {
+    /// `alone` is how many pages at the front never pair.
+    public init(pageCount: Int, usesSpreads: Bool, alone: Int = 1) {
         var leaves: [Leaf] = []
         var position: Int? = pageCount > 0 ? 0 : nil
         while let current = position {
-            let pagination = ComicSpreadPagination(current: current, count: pageCount, usesSpreads: usesSpreads)
+            let pagination = ComicSpreadPagination(current: current, count: pageCount, usesSpreads: usesSpreads, alone: alone)
             leaves.append(.pages(pagination.visible))
             position = pagination.next
         }

@@ -418,7 +418,7 @@ final class PublishedComicTests: XCTestCase {
         let pages = book.pages(in: "hi")
         XCTAssertFalse(pages[0].needsWebRenderer)
         XCTAssertNil(pages[0].storyPlate)
-        XCTAssertTrue(pages[1].needsWebRenderer) // Still has a speech balloon and a sound effect.
+        XCTAssertEqual(pages[1].sheet?.letters.page, "pg_1") // It has a balloon and a sound effect over the art as well.
         XCTAssertNil(pages[1].storyPlate)
         XCTAssertFalse(pages[2].needsWebRenderer) // Only captions sit below the flat illustration.
         let plate = try XCTUnwrap(pages[2].storyPlate)
@@ -426,7 +426,7 @@ final class PublishedComicTests: XCTestCase {
         XCTAssertEqual(plate.captions.map(\.text), ["कहानी पूरी हुई।", "Come back tomorrow."])
         XCTAssertEqual(plate.captions.map(\.language), ["hi", "en"])
         XCTAssertEqual(plate.folio, .right) // Second page, after a standalone cover in an RTL book.
-        XCTAssertTrue(book.needsWebRenderer)
+        XCTAssertFalse(book.needsWebRenderer)
         for id in ["classic", "story_under", "editorial"] {
             let data = try bookFixture("bilingual-book") { root in
                 var doc = root["doc"] as! [String: Any]
@@ -437,7 +437,8 @@ final class PublishedComicTests: XCTestCase {
                 root["doc"] = doc
             }
             let flat = try PublishedBook(data: data, for: link)
-            XCTAssertEqual(flat.needsWebRenderer, id == "editorial")
+            XCTAssertFalse(flat.needsWebRenderer)
+            XCTAssertEqual(flat.pages(in: "en").map { $0.sheet != nil }, id == "editorial" ? [false, true, true] : [false, false, false])
         }
     }
 
@@ -473,8 +474,8 @@ final class PublishedComicTests: XCTestCase {
         XCTAssertNil(silent[1].letters)
         XCTAssertFalse(silent[1].needsWebRenderer)
 
-        // A page in frames, with layers or in motion is the web's, letters and all. The others are not.
-        for part in [["artMode": "panels"], ["layers": [["id": "l"]]], ["motion": ["id": "m"]]] as [[String: Any]] {
+        // A page with overlays or in motion is the web's, letters and all. The others are not.
+        for part in [["layers": [["id": "l"]]], ["motion": ["id": "m"]]] as [[String: Any]] {
             let mixed = try book { doc in changing(0, &doc) { $0.merge(part) { $1 } } }
             XCTAssertTrue(mixed.needsWebRenderer)
             XCTAssertEqual(mixed.pages(in: "en").map(\.needsWebRenderer), [false, true, false], "\(part.keys)")
@@ -504,6 +505,125 @@ final class PublishedComicTests: XCTestCase {
             }
             XCTAssertEqual(covered.pages(in: "hi")[0].letters?.page, LetterSource.cover, "\(words.keys)")
             XCTAssertFalse(covered.needsWebRenderer)
+        }
+    }
+
+    /// The bilingual book with frames on its first page: `sources` are the names of their pictures, nil for a part of the
+    /// page's own drawing.
+    private func framedBook(_ sources: [String?], change: @escaping (inout [String: Any]) -> Void = { _ in }) throws -> PublishedBook {
+        let data = try bookFixture("bilingual-book") { root in
+            var doc = root["doc"] as! [String: Any], pages = doc["pages"] as! [[String: Any]]
+            var urls = root["urls"] as! [String: String]
+            pages[0]["artMode"] = "panels"
+            var panels = pages[0]["panels"] as! [[String: Any]]
+            for (index, source) in sources.enumerated() {
+                var frame: [String: Any] = ["box": ["x": 0.1, "y": 0.1 + 0.4 * Double(index), "w": 0.8, "h": 0.35]]
+                if let source {
+                    let path = "pub/K1234567890abcdefghijk/" + source
+                    frame["src"] = ["path": path]
+                    urls[path] = self.storage + path
+                }
+                panels[index]["frame"] = frame
+            }
+            pages[0]["panels"] = panels
+            doc["pages"] = pages
+            root["doc"] = doc
+            root["urls"] = urls
+            change(&root)
+        }
+        return try PublishedBook(data: data, for: XCTUnwrap(PublishedComicLink(canonical)))
+    }
+
+    func testAPageInFramesIsDrawnFromThePicturesItNames() throws {
+        let book = try framedBook(["take-2.webp", nil])
+        XCTAssertFalse(book.needsWebRenderer)
+        let pages = book.pages(in: "hi")
+        XCTAssertEqual(pages.map { $0.sheet != nil }, [false, true, false])
+        let page = pages[1]
+        XCTAssertEqual(page.sheet?.letters.page, "pg_1")
+        XCTAssertEqual(page.sheet?.letters.language, "hi")
+        XCTAssertNil(page.letters, "the sheet has them")
+        XCTAssertEqual(page.files.map(\.lastPathComponent), ["page-0123456789ab.webp", "take-2.webp"])
+        XCTAssertEqual(page.sheet?.url(of: "pub/K1234567890abcdefghijk/take-2.webp"), page.files.last)
+        XCTAssertTrue(page.isFramed)
+        XCTAssertEqual(page.panels.count, 2)
+        XCTAssertEqual(page.panelNames, ["pn_1_1": page.panels[0], "pn_1_2": page.panels[1]])
+        XCTAssertEqual(pages[2].letters?.page, "pg_2")
+        XCTAssertEqual(book.pagePictures.map { $0.map(\.lastPathComponent) },
+                       [["page-0123456789ab.webp", "take-2.webp"], ["p2-0123456789ab.webp"]])
+        XCTAssertEqual(book.pictures.map(\.lastPathComponent),
+                       ["cover-0123456789ab.webp", "page-0123456789ab.webp", "take-2.webp", "p2-0123456789ab.webp"])
+
+        // Every frame has a picture of its own, so the page's drawing is not asked for. It need not have one.
+        XCTAssertEqual(try framedBook(["take-2.webp", "take-3.webp"]).pages(in: "en")[1].files.map(\.lastPathComponent),
+                       ["take-2.webp", "take-3.webp"])
+        let undrawn = try framedBook(["take-2.webp", "take-3.webp"]) { root in
+            var doc = root["doc"] as! [String: Any], pages = doc["pages"] as! [[String: Any]]
+            pages[0]["render"] = ["status": "none"]
+            doc["pages"] = pages
+            root["doc"] = doc
+        }.pages(in: "en")[1]
+        XCTAssertNil(undrawn.imageURL)
+        XCTAssertNotNil(undrawn.sheet)
+    }
+
+    /// A frame's picture without an address that can be trusted concerns its page alone, which then says so when the
+    /// engine asks for it. A page's own drawing is as strict as it was.
+    func testABadPictureInAFrameCostsOnlyItsPage() throws {
+        let path = "pub/K1234567890abcdefghijk/take-2.webp"
+        for value in [nil, "https://example.com/" + path, storage + path + "?token=example",
+                      storage + "pub/K1234567890abcdefghijk/another.webp"] {
+            let book = try framedBook(["take-2.webp", nil]) { root in
+                var urls = root["urls"] as! [String: String]
+                urls[path] = value
+                root["urls"] = urls
+            }
+            let pages = book.pages(in: "en")
+            XCTAssertEqual(pages.count, 3)
+            XCTAssertNil(pages[1].sheet?.url(of: path))
+            XCTAssertEqual(pages[1].files.map(\.lastPathComponent), ["page-0123456789ab.webp"])
+        }
+        // Another comic's picture is no better.
+        let foreign = "pub/L1234567890abcdefghijk/take-2.webp"
+        let book = try framedBook([nil, nil]) { root in
+            var doc = root["doc"] as! [String: Any], pages = doc["pages"] as! [[String: Any]]
+            var panels = pages[0]["panels"] as! [[String: Any]], frame = panels[0]["frame"] as! [String: Any]
+            frame["src"] = ["path": foreign]
+            panels[0]["frame"] = frame
+            pages[0]["panels"] = panels
+            doc["pages"] = pages
+            root["doc"] = doc
+            var urls = root["urls"] as! [String: String]
+            urls[foreign] = self.storage + foreign
+            root["urls"] = urls
+        }
+        XCTAssertNil(book.pages(in: "en")[1].sheet?.url(of: foreign))
+        XCTAssertThrowsError(try framedBook(["take-2.webp", nil]) { root in
+            var urls = root["urls"] as! [String: String]
+            urls["pub/K1234567890abcdefghijk/page-0123456789ab.webp"] = nil
+            root["urls"] = urls
+        })
+    }
+
+    func testOnlyABookWithAPageDesignPairsItsPagesAsTheDesignCounts() throws {
+        func book(_ change: @escaping (inout [String: Any]) -> Void) throws -> PublishedBook {
+            try PublishedBook(data: bookFixture("bilingual-book") { root in
+                var doc = root["doc"] as! [String: Any]
+                change(&doc)
+                root["doc"] = doc
+            }, for: XCTUnwrap(PublishedComicLink(canonical)))
+        }
+        let design = ["id": "editorial"]
+        XCTAssertEqual(try book { _ in }.pagesAlone, 1)
+        XCTAssertEqual(try book { $0["pageDesign"] = ["id": "classic"] }.pagesAlone, 1)
+        XCTAssertEqual(try book { $0["pageDesign"] = design }.pagesAlone, 2)
+        XCTAssertEqual(try book { $0["pageDesign"] = design; $0["book"] = ["firstPageRight": false] }.pagesAlone, 1)
+        XCTAssertEqual(try book { $0["pageDesign"] = design; $0["cover"] = nil }.pagesAlone, 0)
+        // A handmade book and a webtoon have no design, whatever is stored.
+        for change in [{ $0["handmade"] = ["v": 1] }, { $0["format"] = ["kind": "webtoon", "language": "en"] }] as [(inout [String: Any]) -> Void] {
+            let plain = try book { $0["pageDesign"] = design; change(&$0) }
+            XCTAssertEqual(plain.pagesAlone, 1)
+            XCTAssertTrue(plain.pages(in: "en").allSatisfy { $0.sheet == nil && !$0.needsWebRenderer })
         }
     }
 

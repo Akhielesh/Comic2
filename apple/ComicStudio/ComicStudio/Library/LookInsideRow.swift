@@ -113,7 +113,7 @@ private struct LookInsidePage: View {
         .accessibilityHidden(true)
         .task(id: Attempt(page: page, round: round, mayLoad: mayLoad)) {
             guard mayLoad, picture == nil else { return }
-            if page.letters != nil { HeldComics.shared.startsLetters() }
+            if page.letters != nil || page.sheet != nil { HeldComics.shared.startsLetters() }
             let look = await Self.load(page, place: LetterPlace(width: height * shape, height: height, scale: displayScale))
             guard !Task.isCancelled else { return }
             if let look { HeldComics.shared.keep(look, of: page) }
@@ -129,7 +129,12 @@ private struct LookInsidePage: View {
     }
 
     private static func load(_ page: LookInside.Page, place: LetterPlace) async -> UIImage? {
-        guard let file = try? await PublicationContentSource.current.loadGlimpse(page.picture) else { return nil }
+        let load = PublicationContentSource.current.loadGlimpse
+        if let sheet = page.sheet {
+            return (try? await SheetPicture.make(sheet, place: place, onlySmall: true, smallPixels: pixels, file: load))
+                .map { UIImage(cgImage: $0.small) }
+        }
+        guard let picture = page.files.first, let file = try? await load(picture) else { return nil }
         if let letters = page.letters {
             // Art without its words is not the page, so its place shows the number instead.
             guard let made = try? await LetteredPicture.make(from: file, letters: letters, place: place, onlySmall: true,

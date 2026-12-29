@@ -170,10 +170,47 @@ final class OfflineShelfTests: XCTestCase {
         XCTAssertEqual(OfflineWords.offlineLine(copy, device: "iPhone"), "5 of 12 pages saved on this iPhone.")
     }
 
+    /// A page in frames shows several pictures, and two pages can show the same one.
+    func testAPageIsKeptOnceAllItsPicturesAreHere() throws {
+        var shelf = OfflineShelf()
+        let slug = OfflineFixture.slugs[0]
+        func snapshot(pages: [[Int]]?) throws -> OfflineSnapshot {
+            let url = { (picture: Int) in OfflineFixture.url("page-\(picture).webp") }
+            return try XCTUnwrap(OfflineSnapshot(slug: slug, title: "Paper Moon", rating: "PG", data: Data([1]),
+                                                 pictures: [OfflineFixture.url("cover-0.webp")] + (0..<4).map(url),
+                                                 pages: pages?.map { $0.map(url) }, recordings: []))
+        }
+        _ = shelf.take(try snapshot(pages: [[0, 1], [1, 2, 3], [0], []]), now: start)
+        func counts() -> [Int?] { [shelf[slug]?.fileCount, shelf[slug]?.pageCount, shelf[slug]?.keptPageCount] }
+        XCTAssertEqual(counts(), [5, 3, 0])
+        shelf.stored(name(0), bytes: 10, of: slug)
+        XCTAssertEqual(counts(), [5, 3, 1], "the page that is one picture")
+        shelf.stored(name(1), bytes: 10, of: slug)
+        XCTAssertEqual(counts(), [5, 3, 2])
+        XCTAssertEqual(OfflineWords.offlineLine(shelf[slug], device: "iPhone"), "2 of 3 pages saved on this iPhone.")
+        for page in 2..<4 { shelf.stored(name(page), bytes: 10, of: slug) }
+        XCTAssertEqual(counts(), [5, 3, 3])
+        XCTAssertEqual(shelf[slug]?.isWhole, false, "the cover is still to come")
+
+        // The index an earlier version wrote has no such lists. There each picture is a page.
+        let index = String(decoding: try JSONEncoder().encode(shelf), as: UTF8.self)
+        XCTAssertEqual(try JSONDecoder().decode(OfflineShelf.self, from: Data(index.utf8)).copies, shelf.copies)
+        var root = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(index.utf8)) as? [String: [String: [String: Any]]])
+        XCTAssertNotNil(root["copies"]?[slug]?.removeValue(forKey: "pageFiles"))
+        var old = try JSONDecoder().decode(OfflineShelf.self, from: JSONSerialization.data(withJSONObject: root))
+        old.dropUnsound()
+        XCTAssertEqual([old[slug]?.pageCount, old[slug]?.keptPageCount], [4, 4])
+        // A list with a picture the comic does not have was not written by the app.
+        root["copies"]?[slug]?["pageFiles"] = [["K1234567890abcdefghijk_other.webp"]]
+        old = try JSONDecoder().decode(OfflineShelf.self, from: JSONSerialization.data(withJSONObject: root))
+        old.dropUnsound()
+        XCTAssertNil(old[slug])
+    }
+
     func testAComicSaysWhenItsLetteringNeedsAConnection() throws {
         var shelf = OfflineShelf()
         let slug = OfflineFixture.slugs[0]
-        let lettering = "Its lettering needs a connection; the words are in the transcript."
+        let lettering = "Some pages need a connection; their words are in the transcript."
         XCTAssertEqual(OfflineWords.questionDetail(bytes: 42_000_000, isAccount: false, lettersOnline: true,
                                                    device: "iPhone"),
                        "42 MB to download. It stays on this iPhone until you remove it. " + lettering)

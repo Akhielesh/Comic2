@@ -465,8 +465,8 @@ struct ComicDetails: Equatable, Sendable {
         readsAloud = pages.contains { !$0.isWithheld && !$0.narrationLines.isEmpty }
         readsRightToLeft = book.isRightToLeft
         lookInside = LookInside.first(of: pages.compactMap {
-            LookInside.Page(number: $0.number, picture: $0.imageURL, letters: $0.letters, isWithheld: $0.isWithheld,
-                            needsWebRenderer: $0.needsWebRenderer)
+            LookInside.Page(number: $0.number, picture: $0.imageURL, letters: $0.letters, sheet: $0.sheet,
+                            isWithheld: $0.isWithheld, needsWebRenderer: $0.needsWebRenderer)
         })
         pageShape = book.pageShape
     }

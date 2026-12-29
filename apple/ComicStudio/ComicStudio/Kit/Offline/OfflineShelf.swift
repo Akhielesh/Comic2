@@ -8,14 +8,18 @@ public struct OfflineSnapshot: Equatable, Sendable {
     public let data: Data
     /// The cover and the pages in reading order, then the recordings of its lines.
     public let files: [URL]
+    /// The pictures of each page, by name: a page can be made of several, and two pages can share one. nil where each
+    /// picture is a page.
+    let pageFiles: [[String]]?
     /// Some of its lettering is drawn by the web's layout only, which needs a connection.
     public let lettersOnline: Bool
     /// The studio took a page out of it for safety.
     var withholdsPages: Bool { data.range(of: Data(#""withheld""#.utf8)) != nil }
 
     /// nil for a comic that is not kept: one the Library could not show, or one with a file from anywhere else.
-    public init?(slug: String, title: String, rating: String?, data: Data, pictures: [URL], recordings: [URL],
-                 lettersOnline: Bool = false) {
+    /// `pages` has the pictures of each page that has any, all of them among `pictures`.
+    public init?(slug: String, title: String, rating: String?, data: Data, pictures: [URL], pages: [[URL]]? = nil,
+                 recordings: [URL], lettersOnline: Bool = false) {
         guard LibraryComic.isSlug(slug), let rating, LibraryComic.ratings.contains(rating), !data.isEmpty else {
             return nil
         }
@@ -30,6 +34,7 @@ public struct OfflineSnapshot: Equatable, Sendable {
         self.rating = rating
         self.data = data
         self.files = files
+        pageFiles = pages?.map { $0.compactMap(OfflineFile.name(of:)).filter(seen.contains) }.filter { !$0.isEmpty }
         self.lettersOnline = lettersOnline
     }
 }
@@ -42,6 +47,8 @@ public struct OfflineCopy: Codable, Equatable, Identifiable, Sendable {
     fileprivate(set) var snapshotBytes: Int
     /// Every file the comic shows, by name: the pictures in reading order, then the recordings.
     fileprivate(set) var wanted: [String]
+    /// The pictures of each page. nil in a copy from before pages could have several: there each picture is a page.
+    fileprivate(set) var pageFiles: [[String]]?
     /// The ones that are here, with their sizes.
     fileprivate(set) var files: [String: Int] = [:]
     /// Without a connection its art shows without some of its lettering, whose words are in the transcript.
@@ -61,13 +68,17 @@ public struct OfflineCopy: Codable, Equatable, Identifiable, Sendable {
     public var keptFileCount: Int { wanted.count - missing.count }
     /// The pages with a picture, counted as the Library and the reader count them: without the cover.
     public var pageCount: Int { pages.count }
-    public var keptPageCount: Int { pages.filter { files[$0] != nil }.count }
-    private var pages: [String] { wanted.filter { !OfflineFile.isRecording($0) && !OfflineFile.isCover($0) } }
+    /// Without one of its pictures a page does not show.
+    public var keptPageCount: Int { pages.filter { $0.allSatisfy { files[$0] != nil } }.count }
+    private var pages: [[String]] {
+        pageFiles ?? wanted.filter { !OfflineFile.isRecording($0) && !OfflineFile.isCover($0) }.map { [$0] }
+    }
 
     /// A copy read back from the device is used only when everything in it could have been written by the app.
     var isSound: Bool {
         LibraryComic.isSlug(slug) && LibraryComic.ratings.contains(rating) && snapshotBytes > 0
             && wanted.allSatisfy(OfflineFile.isName) && Set(files.keys).isSubset(of: wanted)
+            && Set((pageFiles ?? []).joined()).isSubset(of: wanted)
             && files.values.allSatisfy { $0 > 0 }
     }
 }
@@ -133,6 +144,7 @@ public struct OfflineShelf: Codable, Equatable, Sendable {
         copy.rating = snapshot.rating
         copy.snapshotBytes = snapshot.data.count
         copy.wanted = wanted
+        copy.pageFiles = snapshot.pageFiles
         copy.lettersOnline = snapshot.lettersOnline
         for name in gone { copy.files[name] = nil }
         change(copy)
