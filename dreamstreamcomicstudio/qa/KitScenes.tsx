@@ -11,7 +11,7 @@
 //               contains "slow" stays uploading, "bad" is rejected, "dup" comes back as a near
 //               duplicate, anything else succeeds (the spec feeds real PNGs through the picker)
 //   timeline    BookTimeline expanded and compact, the versions chat card
-//   art         procedural art: every style preset thumbnail, every empty-state illustration,
+//   art         every look's picture (or its colours, with no drawing yet), every empty-state illustration,
 //               layout glyphs and balloon previews (run it with theme=light and theme=dark)
 //   model-picker / model-confirm   the image-model picker, its rows and its confirms (qa/ModelScenes.tsx, M1-PICKER-UI)
 //   history / history-sheets / history-states   Comic History (H5): the panel, its sheets and its first-run states on
@@ -33,7 +33,7 @@ import { RefUploadError, type UploadTransport } from '../components/comicstudio/
 import { BookTimeline } from '../components/comicstudio/timeline/BookTimeline';
 import { VersionsCard } from '../components/comicstudio/timeline/VersionsCard';
 import { EmptyArt, type EmptyArtVariant } from '../components/comicstudio/library/procedural/EmptyArt';
-import { PresetThumb } from '../components/comicstudio/library/procedural/PresetThumb';
+import { LookArt } from '../components/comicstudio/library/LookArt';
 import { LayoutGlyph } from '../components/comicstudio/library/procedural/LayoutGlyph';
 import { BubblePreview } from '../components/comicstudio/library/procedural/BubblePreview';
 import { QA_NOW, qaAsset } from '../components/comicstudio/testing/qaFixtures';
@@ -245,7 +245,9 @@ const ArtScene: React.FC<{ params: QaParams }> = ({ params }) => {
         <ul style={{ ...grid, listStyle: 'none', margin: 0, padding: 0 }}>
           {STYLE_PRESETS.map((p) => (
             <li key={p.id} data-preset={p.id} style={{ minWidth: 0 }}>
-              <PresetThumb preset={p} />
+              <div className="relative aspect-[6/5] overflow-hidden rounded-[var(--ds-radius-control)]">
+                <LookArt presetId={p.id} size="card" className="absolute inset-0" />
+              </div>
               <p className="mt-1 truncate text-[12px] text-[var(--ds-ink)]">{p.name}</p>
             </li>
           ))}

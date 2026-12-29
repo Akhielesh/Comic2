@@ -141,7 +141,7 @@ describe('conversation surfaces for a governed user', () => {
     expect(document.body.textContent).not.toMatch(NO_DOLLARS);
     unmount();
 
-    // (No style options drawing, so the "Explore 3 directions" quote shows.)
+    // (No style options drawing, so the "Draw 3 looks" quote shows.)
     const idle = { ...doc, style: { ...doc.style, options: doc.style.options.filter((o) => o.render.status !== 'rendering') } };
     for (const panel of [
       <FormatPanel key="f" doc={doc} patch={() => undefined} caps={DEFAULT_CAPS} />,

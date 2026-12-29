@@ -1884,6 +1884,8 @@ const StyleSamplesShowcase = React.lazy(() => import('../comicstudio/style/Style
 const SourceShowcase = React.lazy(() => import('../comicstudio/style/SourceGallery'));
 /** Studio Originals as looks: a Library card's Use this look and its sheet on every screen, the End card, the Look card of an Original alone and mixed with the person's drawings, and the presets' Use this look (synthetic comics; the Original's own thumbnail). */
 const OriginalLooksShowcase = React.lazy(() => import('../comicstudio/style/OriginalLooksGallery'));
+/** The Style page: a comic's look shown on its own pages, a look with only a sample, one with no drawing yet, and the gallery with its calm question (the bundled sample comic only). */
+const LookPageShowcase = React.lazy(() => import('../comicstudio/style/LookPageGallery'));
 /** Same hand on every page: the Style check (pass, miss, the phone's wipe), Same hand / Drifting tiles, adopted figures. */
 const SameHandShowcase = React.lazy(() => import('../comicstudio/style/SameHandGallery'));
 /** Page layouts: the Layout sheet (undrawn, drawn with Redraw's price, kids), the page family sheet and the layout card in chat (synthetic comic only). */
@@ -2107,6 +2109,16 @@ export const ComicStudioGallerySection: React.FC = () => (
       <React.Suspense fallback={<div className="studio-shimmer h-48 rounded-xl" role="status" aria-label="Loading the Studio Originals as looks showcase" />}>
         <OriginalLooksShowcase />
       </React.Suspense>
+    </ShowcaseBoundary>
+    <p className="mb-3 mt-5 text-[12px] text-[var(--ds-muted)]">
+      The Style page: a comic’s look shown on its own cover and pages, with its colours, words and never list edited in place; a look nothing is drawn in yet, with its sample or its colours; and the looks to choose from, with one calm question when pages are already drawn.
+    </p>
+    <ShowcaseBoundary>
+      <WhenNear label="Show the Style page demos">
+        <React.Suspense fallback={<div className="studio-shimmer h-48 rounded-xl" role="status" aria-label="Loading the Style page showcase" />}>
+          <LookPageShowcase />
+        </React.Suspense>
+      </WhenNear>
     </ShowcaseBoundary>
     <p className="mb-3 mt-5 text-[12px] text-[var(--ds-muted)]">
       Same hand on every page: the Style check after page 1 passed and after it missed (Redraw page 1 closer, Keep going, Change the look; side by side, and the phone’s wipe with its slider), a page that reads “Same hand”, one “Drifting” with Redraw closer to your drawings in Exactly and the words only in Inspired, and Characters in your drawings with one figure used exactly as drawn.

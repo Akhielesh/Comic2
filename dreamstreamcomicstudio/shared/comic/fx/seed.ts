@@ -1,7 +1,7 @@
 // The procedural library's seeded geometry (master plan §2.6; PE-FX): the seeds, stable rounding and the motion and
 // atmosphere geometry that components/comicstudio/library/procedural/textures.ts re-exports (moved here unchanged from
-// that file, so every output is byte-identical). The reader (ComicReader's page mat) and the library thumbnails
-// (PresetThumb) load this file through the shim, so it holds the library code and nothing else: the Pro effect drawing
+// that file, so every output is byte-identical). The reader (ComicReader's page mat) and the library
+// load this file through the shim, so it holds the library code and nothing else: the Pro effect drawing
 // helpers live in draw.ts and the Pro drawings in lines, bursts, emanata, atmosphere and borders, which the shim never
 // reaches (registry.test.ts walks its imports). Rollup splits by module, not by function, so a Pro helper added here
 // would ship to every reader. Pure and dependency-free. The registry never imports this file.

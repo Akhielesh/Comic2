@@ -70,30 +70,51 @@ describe('FormatPanel — fits narrow containers (recap card)', () => {
 });
 
 describe('StylePanel — library tiles', () => {
-  it('the long "Explore" label wraps inside its button instead of spilling out of a fixed height', () => {
+  it('the long "Draw 3 looks" label wraps inside its button instead of spilling out of a fixed height', () => {
     const doc = makeSampleDoc();
     doc.style = { ...doc.style, options: [] };
     render(<StylePanel doc={doc} patch={vi.fn()} act={vi.fn()} onDescribeOwn={vi.fn()} onDone={vi.fn()} />);
-    const explore = screen.getByRole('button', { name: /Explore 3 directions/ });
+    const explore = screen.getByRole('button', { name: /Draw 3 looks from your story/ });
     expect(explore.className).toMatch(/!h-auto/);
     expect(explore.parentElement!.className).toMatch(/\bflex-wrap\b/);
   });
 
-  it('every preset tile shows preview art (library image or procedural fallback) and picks instantly', () => {
-    const doc = makeSampleDoc();
+  it('every look is offered, the drawn ones first; with nothing drawn yet one tap applies it', () => {
+    const doc = makeSampleDoc({ pages: [] });
+    doc.style = { ...doc.style, status: 'drafted', board: undefined };
+    doc.cover = { ...doc.cover, render: { status: 'none', history: [] } };
     const patch = vi.fn();
     render(<StylePanel doc={doc} patch={patch} act={vi.fn()} onDescribeOwn={vi.fn()} onDone={vi.fn()} />);
     const radios = within(screen.getByRole('radiogroup', { name: 'Style presets' })).getAllByRole('radio');
     expect(radios).toHaveLength(STYLE_PRESETS.length);
-    for (const r of radios) expect(r.querySelector('[data-preset-art]')?.childElementCount).toBeGreaterThan(0);
+    expect(radios.slice(0, 6).every((r) => r.querySelector('img'))).toBe(true);
+    expect(radios.slice(6).some((r) => r.querySelector('img'))).toBe(false);
     const target = STYLE_PRESETS.find((p) => p.id !== doc.style.presetId)!;
     fireEvent.click(screen.getByRole('radio', { name: new RegExp(target.name) }));
+    expect(patch).toHaveBeenCalledWith(presetOps(doc, target));
+  });
+
+  it('with pages drawn it asks once, in plain words, and Keep changes nothing', () => {
+    const doc = drawnDoc();
+    const patch = vi.fn();
+    render(<StylePanel doc={doc} patch={patch} act={vi.fn()} onDescribeOwn={vi.fn()} onDone={vi.fn()} />);
+    const target = STYLE_PRESETS.find((p) => p.id !== doc.style.presetId)!;
+    const tile = screen.getByRole('radio', { name: new RegExp(target.name) });
+    fireEvent.click(tile);
+    const ask = screen.getByRole('alertdialog', { name: `Switch to ${target.name}?` });
+    expect(ask).toHaveTextContent('Nothing is redrawn until you ask.');
+    expect(patch).not.toHaveBeenCalled();
+    fireEvent.click(within(ask).getByRole('button', { name: /^Keep / }));
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(patch).not.toHaveBeenCalled();
+    fireEvent.click(tile);
+    fireEvent.click(screen.getByRole('button', { name: 'Switch look' }));
     expect(patch).toHaveBeenCalledWith(presetOps(doc, target));
   });
 });
 
 describe('StylePanel — takes the live controller’s act (gate F8/L8)', () => {
-  it('accepts studio.act as is — it resolves a StudioActOutcome — and fires Explore through it', async () => {
+  it('accepts studio.act as is — it resolves a StudioActOutcome — and fires it', async () => {
     // Compile-time pin: StudioController['act'] (Promise<StudioActOutcome | void>) must be assignable to
     // the panel's prop (StudioComposer and RecapCard pass studio.act straight in); `npm run typecheck`
     // failed here while the prop was typed Promise<void> | void.
@@ -104,7 +125,7 @@ describe('StylePanel — takes the live controller’s act (gate F8/L8)', () => 
     const props: StylePanelProps = { doc, patch: vi.fn(), act, onDescribeOwn: vi.fn(), onDone: vi.fn() };
     const onDone = props.onDone as ReturnType<typeof vi.fn>;
     render(<StylePanel {...props} />);
-    fireEvent.click(screen.getByRole('button', { name: /Explore 3 directions/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Draw 3 looks from your story/ }));
     expect(act).toHaveBeenCalledWith(expect.objectContaining({ type: 'render_style_options' }));
     expect(onDone).toHaveBeenCalled();
     await expect((act as ReturnType<typeof vi.fn>).mock.results[0].value).resolves.toBe(outcome);

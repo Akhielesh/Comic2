@@ -5,7 +5,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import { useContext } from 'react';
-import { STYLE_PRESETS } from '../../shared/comic/stylePresets';
 import type { AssetRef, Card } from '../../shared/comic/doc';
 import { featureModules, registeredAdminSections, registeredCardTypes, registeredHeaderSlots, registeredTabs } from './features';
 import { makeFakeStudio, makeSampleDoc } from './conversation/testing/fixtures';
@@ -14,7 +13,6 @@ import { TouchCanvas, ZoomContext } from './mobile/touch/TouchCanvas';
 import { classifyViewport, widthClassOf } from './mobile/formFactor';
 import { useFormFactor } from './mobile/useFormFactor';
 import { LayoutGlyph } from './library/procedural/LayoutGlyph';
-import { PresetThumb } from './library/procedural/PresetThumb';
 import { EmptyArt, type EmptyArtVariant } from './library/procedural/EmptyArt';
 import { BubblePreview } from './library/procedural/BubblePreview';
 import { LibraryImage } from './library/LibraryImage';
@@ -163,9 +161,6 @@ describe('cross-package components render their real UI', () => {
     const glyph = render(<LayoutGlyph panels={4} aspect="4:5" size={40} />);
     expect(glyph.container.querySelectorAll('rect')).toHaveLength(5);
     expect(glyph.container.querySelector('svg')).toHaveAttribute('height', '50');
-
-    const thumb = render(<PresetThumb preset={STYLE_PRESETS[0]} />);
-    expect((thumb.container.firstChild as HTMLElement).style.background).not.toBe('');
 
     for (const v of ['pages', 'cast', 'style', 'reader', 'studio', 'media'] as EmptyArtVariant[]) {
       const art = render(<EmptyArt variant={v} />);

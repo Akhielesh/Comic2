@@ -81,13 +81,13 @@ test.describe('component scenes', () => {
       await qa.open({ surface: 'kit', kit: 'art', fixture: 'heist-12p', theme }, { settle: 600 });
       const thumbs = await page.locator('[data-preset]').evaluateAll((els) =>
         els.map((li) => {
-          const svg = li.querySelector('svg');
-          const r = svg?.getBoundingClientRect();
+          const art = li.querySelector('[data-look-art="art"], [data-look-art="colours"]');
+          const r = art?.getBoundingClientRect();
           return { id: li.getAttribute('data-preset'), w: r ? Math.round(r.width) : 0, h: r ? Math.round(r.height) : 0 };
         })
       );
-      expect(thumbs.length, 'every style preset has a thumbnail').toBeGreaterThan(5);
-      for (const t of thumbs) expect.soft(t.w > 40 && t.h > 40, `preset ${t.id} draws (${t.w}x${t.h})`).toBe(true);
+      expect(thumbs.length, 'every look has a picture or its colours').toBeGreaterThan(5);
+      for (const t of thumbs) expect.soft(t.w > 40 && t.h > 40, `look ${t.id} shows (${t.w}x${t.h})`).toBe(true);
       const empties = await page.locator('[data-empty] svg').count();
       expect.soft(empties, 'every empty state draws').toBeGreaterThanOrEqual(6);
       await qa.check('kit', `art-${theme}`, KIT_AXE);

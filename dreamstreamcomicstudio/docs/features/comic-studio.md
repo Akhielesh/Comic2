@@ -372,6 +372,23 @@ the preview, on the server for good). The child's cover becomes the comic's cove
 The whole feature: [`handmade-books.md`](handmade-books.md).
 
 
+## The Style page
+
+`board/StyleTab.tsx`, three places: **Your look**, **Choose a look**, **Lettering**.
+
+- **Your look** (`style/LookView.tsx`) is this comic's own cover and pages, whole and never cropped (`style/mosaic.ts`
+  lays them out for the room there is), beside its name, colours, art direction, linework and never list, each edited in
+  place. Colours really found in the drawn pages are offered under the palette (`style/colours.ts`, read on the device).
+  Before a page is drawn it shows the look's sample and says it is from another story; a look with no sample shows its
+  colours. A comic with no look yet is offered the drawn looks.
+- **Choose a look** (`style/LookGallery.tsx`): looks with a real drawing first, all of the same page, then the rest as
+  swatches; best fit first, with why it fits when that is true. With pages drawn (or a board locked) it asks once and
+  says what stays (`style/SwitchLook.tsx`); otherwise the look applies at once with Undo. Nothing is redrawn either way.
+  "Draw 3 looks" is the one priced tap.
+- **Lettering** (`style/LetteringView.tsx`) letters one of the comic's own pages in every style.
+- A look's sample drawing is a bundled file, never an index lookup and never a drawing made up in code. The list to extend is
+  `library/lookFiles.ts` (its header says how); every surface picks a new one up at once.
+
 ## Your drawings lead (STY-1)
 
 Behind `COMIC_STYLE_SAMPLES` (production `all`, a kill switch; off = today byte for byte). A comic's own drawings can
@@ -384,7 +401,7 @@ the drawings' measured hand ($0, `server/src/comic/style/measure.ts`), never a p
   (`set_style {drawings:true}`, no question), the drawings card ("What should I do with this drawing?", leading with
   "This is how I draw"; young and simple voices keep the Picked card, which now makes them lead), and the tile's
   [Draw like these].
-- The **Your drawings** tile (`components/comicstudio/style/YourDrawingsTile.tsx`) leads the Style tab's Current style,
+- The **Your drawings** tile (`components/comicstudio/style/YourDrawingsTile.tsx`) leads the Style tab's Your look,
   sits above the Style panel's presets and opens the References drawer's Style section: "Led by your drawings (3)",
   the strip (★ first, hide, remove with Undo), [Add drawings], [Exactly like mine | Inspired by them] and Stop. With
   the flag on it replaces the Style tab's references strip; "All pictures in Style" opens the drawer.

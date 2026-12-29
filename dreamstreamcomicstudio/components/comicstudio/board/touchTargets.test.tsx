@@ -4,7 +4,7 @@
 
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { FormFactorProvider, formFactorFor } from '../mobile/useFormFactor';
 import { CastTab } from './CastTab';
 import { StyleTab } from './StyleTab';
@@ -39,29 +39,22 @@ const renderStyle = (ff: typeof touch) => {
 };
 
 describe('StyleTab palette and "Never" chips', () => {
-  it('on touch the "Remove #hex" buttons are visible 44 px targets, never hover-revealed 20 px dots', () => {
+  it('each palette colour is one wide button; its Remove is a labelled button, never a hover-revealed dot', () => {
     const doc = renderStyle(touch);
     const palette = screen.getByRole('group', { name: 'Palette' });
-    const remove = within(palette).getAllByRole('button', { name: /^Remove #/ });
-    expect(remove.length).toBe(doc.style.palette!.length);
-    for (const b of remove) {
-      expect(b.className).toContain('h-11');
-      expect(b.className).toContain('w-11');
-      expect(b.className).not.toContain('hover-reveal');
-    }
+    const bars = within(palette).getAllByRole('button', { name: /^Change / });
+    expect(bars.length).toBe(doc.style.palette!.length);
+    for (const b of bars) expect(b.className).toContain('w-full');
+    expect(palette.querySelector('.hover-reveal')).toBeNull();
+    fireEvent.click(bars[0]);
+    expect(screen.getByRole('button', { name: 'Remove' })).toBeInTheDocument();
   });
 
-  it('with a mouse the palette keeps its compact, hover-revealed remove dots', () => {
-    renderStyle(mouse);
-    const palette = screen.getByRole('group', { name: 'Palette' });
-    for (const b of within(palette).getAllByRole('button', { name: /^Remove #/ })) expect(b.className).toContain('hover-reveal');
-  });
-
-  it('a "Never" chip’s remove button is a 44 px square on touch (its hit area never reaches the field below)', () => {
+  it('a "Never" chip’s remove button is 44 px tall on touch, inside its own chip (its hit area never reaches the field below)', () => {
     renderStyle(touch);
-    const b = within(screen.getByRole('group', { name: 'Avoid' })).getByRole('button', { name: /^Allow / });
+    const b = within(screen.getByRole('group', { name: 'Never' })).getByRole('button', { name: /^Allow / });
     expect(b.className).toContain('coarse:h-11');
-    expect(b.className).toContain('coarse:w-11');
+    expect(b.className).toContain('coarse:w-10');
   });
 });
 

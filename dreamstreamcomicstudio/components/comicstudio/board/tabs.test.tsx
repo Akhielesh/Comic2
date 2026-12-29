@@ -422,16 +422,16 @@ describe('CastTab', () => {
 });
 
 describe('StyleTab', () => {
-  it('navigates current style, look selection and lettering with the keyboard without changing the comic', () => {
+  it('navigates your look, choosing a look and lettering with the keyboard without changing the comic', () => {
     const studio = makeStudio();
     render(<StyleTab studio={studio} doc={studio.doc!} />);
-    const current = screen.getByRole('tab', { name: 'Current style' });
+    const current = screen.getByRole('tab', { name: 'Your look' });
     current.focus();
-    expect(screen.queryByRole('heading', { name: 'Quick presets' })).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'More looks' })).toBeNull();
     fireEvent.keyDown(current, { key: 'ArrowRight' });
     const looks = screen.getByRole('tab', { name: 'Choose a look' });
     expect(looks).toHaveFocus();
-    expect(screen.getByRole('heading', { name: 'Quick presets' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'More looks' })).toBeInTheDocument();
     fireEvent.keyDown(looks, { key: 'End' });
     expect(screen.getByRole('tab', { name: 'Lettering' })).toHaveFocus();
     expect(screen.getByRole('radiogroup', { name: 'Lettering style' })).toBeInTheDocument();
@@ -447,19 +447,47 @@ describe('StyleTab', () => {
     expect(studio.patch).toHaveBeenCalledWith([{ op: 'style', patch: { spec: 'Heavy brush inks, warm palette.' } }]);
   });
 
-  it('removes palette colors and avoid rules (removal is reachable on touch)', () => {
+  it('changes, removes and adds palette colours and takes a never off, each free with Undo', () => {
     const studio = makeStudio();
     render(<StyleTab studio={studio} doc={studio.doc!} />);
-    const remove = screen.getByRole('button', { name: 'Remove #e63946' });
-    expect(remove.className).toContain('hover-reveal');
-    fireEvent.click(remove);
-    expect(studio.patch).toHaveBeenCalledWith([{ op: 'style', patch: { palette: ['#1d3557', '#f1faee'] } }]);
+    fireEvent.click(screen.getByRole('button', { name: 'Change Red, #e63946' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Remove' }));
+    expect(studio.patch).toHaveBeenCalledWith([{ op: 'style', patch: { palette: ['#1d3557', '#f1faee'] } }], { label: 'Change the look' });
+    expect(screen.getByText('Red removed from the palette')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Undo' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Change Navy, #1d3557' }));
+    fireEvent.change(screen.getByLabelText('Colour code'), { target: { value: '#2A9D8F' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Set' }));
+    expect(studio.patch).toHaveBeenLastCalledWith([{ op: 'style', patch: { palette: ['#2a9d8f', '#e63946', '#f1faee'] } }], { label: 'Change the look' });
+    fireEvent.click(screen.getByRole('button', { name: 'Add a colour' }));
+    fireEvent.change(screen.getByLabelText('Colour code'), { target: { value: '#ffd166' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+    expect(studio.patch).toHaveBeenLastCalledWith([{ op: 'style', patch: { palette: ['#1d3557', '#e63946', '#f1faee', '#ffd166'] } }], { label: 'Change the look' });
     fireEvent.click(screen.getByRole('button', { name: 'Allow photorealism' }));
-    expect(studio.patch).toHaveBeenCalledWith([{ op: 'style', patch: { avoid: [] } }]);
+    expect(studio.patch).toHaveBeenLastCalledWith([{ op: 'style', patch: { avoid: [] } }], { label: 'Change the look' });
+  });
+
+  it('Your look shows the comic’s own drawn pages, whole, and opens one larger with a way to edit it', () => {
+    const studio = makeStudio();
+    render(<StyleTab studio={studio} doc={studio.doc!} />);
+    const wall = screen.getByRole('list', { name: 'Your comic in this look' });
+    const pictures = within(wall).getAllByRole('button');
+    expect(pictures.map((b) => b.getAttribute('aria-label'))).toEqual(['See page 1 larger', 'See page 5 larger']);
+    for (const img of within(wall).getAllByRole('img')) expect(img.className).toContain('object-contain');
+    // No stock scene and no stage word beside it: the page says what is drawn.
+    expect(document.querySelector('img[src^="/assets/"]')).toBeNull();
+    expect(screen.queryByText('Drafted')).toBeNull();
+    fireEvent.click(pictures[0]);
+    fireEvent.click(within(screen.getByRole('dialog', { name: 'Page 1' })).getByRole('button', { name: 'Edit this page' }));
+    expect(studio.openPage).toHaveBeenCalledWith('pg_1');
   });
 
   it('shows option states and picks a ready one; a failed option is calm with a priced Retry', () => {
-    const doc = makeSampleDoc((d) => (d.style.board = { path: 'u/other.png', source: 'generated', at: 0 }));
+    const doc = makeSampleDoc((d) => {
+      d.style.board = { path: 'u/other.png', source: 'generated', at: 0 };
+      d.style.status = 'drafted';
+      d.pages = [];
+    });
     const studio = dollarStudio(doc);
     render(<StyleTab studio={studio} doc={doc} />);
     fireEvent.click(screen.getByRole('tab', { name: 'Choose a look' }));
@@ -479,6 +507,23 @@ describe('StyleTab', () => {
     expect(screen.getByRole('button', { name: 'Heroic is your style' })).toBeDisabled();
   });
 
+  it('a comic with no look yet is offered the drawn looks, and one tap starts from one', () => {
+    const doc = makeSampleDoc((d) => {
+      d.pages = [];
+      d.style = { status: 'empty', refs: [], options: [] };
+    });
+    const studio = makeStudio(doc);
+    render(<StyleTab studio={studio} doc={doc} />);
+    fireEvent.click(screen.getByRole('tab', { name: 'Your look' }));
+    const starters = screen.getByRole('region', { name: 'No look yet' });
+    const tiles = within(within(starters).getAllByRole('list')[0]).getAllByRole('listitem');
+    expect(tiles).toHaveLength(6);
+    for (const tile of tiles) expect(tile.querySelector('img')).not.toBeNull();
+    fireEvent.click(within(starters).getByRole('button', { name: /^Noir ink/ }));
+    expect(studio.patch).toHaveBeenCalledWith(presetOps(doc, getStylePreset('noir-ink')!), { label: 'look: Noir ink' });
+    expect(within(starters).getByRole('button', { name: /^See all \d+ looks$/ })).toBeInTheDocument();
+  });
+
   it('explores new directions with an honest price', () => {
     const doc = makeSampleDoc((d) => (d.style.options = []));
     const studio = dollarStudio(doc);
@@ -487,31 +532,61 @@ describe('StyleTab', () => {
     // The boards and the writer call that proposes their directions, as the server estimates this action; the tap binds it.
     const exploreUsd = quoteStyleOptions(doc, STYLE_DIRECTIONS, byokFromDoc(doc), false);
     expect(exploreUsd).toBeGreaterThan(estimateOne(doc, 'style_option', byokFromDoc(doc), STYLE_DIRECTIONS).usd);
-    expect(screen.getByText(new RegExp(`≈ \\${formatUsd(exploreUsd)} for 3 small boards`))).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: /Explore 3 directions/ }));
+    const draw = screen.getByRole('button', { name: 'Draw 3 looks' });
+    expect(draw).toHaveAccessibleDescription(`≈ ${formatUsd(exploreUsd)}`);
+    fireEvent.click(draw);
     expect(studio.act).toHaveBeenCalledWith({ type: 'render_style_options', quotedUsd: exploreUsd });
   });
 
-  it('confirms before a preset replaces a locked style', () => {
+  it('asks once, calmly, before a look changes under drawn pages: what stays, and that nothing is redrawn', () => {
     const studio = makeStudio();
     const doc = studio.doc!;
     render(<StyleTab studio={studio} doc={doc} />);
     fireEvent.click(screen.getByRole('tab', { name: 'Choose a look' }));
-    fireEvent.click(screen.getByRole('button', { name: /^Noir ink/ }));
+    const noir = screen.getByRole('button', { name: /^Noir ink/ });
+    noir.focus();
+    fireEvent.click(noir);
     expect(studio.patch).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: 'Replace style' }));
-    expect(studio.patch).toHaveBeenCalledWith(presetOps(doc, getStylePreset('noir-ink')!));
+    const ask = screen.getByRole('alertdialog', { name: 'Switch to Noir ink?' });
+    expect(ask).toHaveTextContent('2 pages stay exactly as drawn and are marked out of date. Nothing is redrawn until you ask. Your locked style board is let go.');
+    expect(within(ask).getByRole('button', { name: 'Switch look' })).toHaveFocus();
+    // Escape keeps the look and gives the focus back.
+    fireEvent.keyDown(ask, { key: 'Escape' });
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(noir).toHaveFocus();
+    fireEvent.click(noir);
+    fireEvent.click(screen.getByRole('button', { name: 'Switch look' }));
+    expect(studio.patch).toHaveBeenCalledWith(presetOps(doc, getStylePreset('noir-ink')!), { label: 'look: Noir ink' });
+    expect(screen.getByRole('tab', { name: 'Your look' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('button', { name: 'Undo' })).toBeInTheDocument();
   });
 
-  it('drafts a preset straight away when nothing is locked; preset tiles carry procedural art', () => {
-    const doc = makeSampleDoc((d) => ((d.style.status = 'empty'), (d.style.board = undefined), (d.style.presetId = undefined)));
+  it('applies a look straight away when nothing is drawn; a look with no drawing is a swatch, not a picture', () => {
+    const doc = makeSampleDoc((d) => ((d.style.status = 'empty'), (d.style.board = undefined), (d.style.presetId = undefined), (d.pages = [])));
     const studio = makeStudio(doc);
     render(<StyleTab studio={studio} doc={doc} />);
     const webtoon = screen.getByRole('button', { name: /^Webtoon/ });
-    expect(webtoon.querySelector('svg')).not.toBeNull();
+    expect(webtoon.querySelector('img, svg')).toBeNull();
+    expect(webtoon.querySelector('[data-colour-fields]')).not.toBeNull();
     fireEvent.click(webtoon);
-    expect(studio.patch).toHaveBeenCalledWith(presetOps(doc, getStylePreset('webtoon-cel')!));
-    expect(screen.getByRole('tab', { name: 'Current style' })).toHaveAttribute('aria-selected', 'true');
+    expect(studio.patch).toHaveBeenCalledWith(presetOps(doc, getStylePreset('webtoon-cel')!), { label: 'look: Webtoon' });
+    expect(screen.getByRole('tab', { name: 'Your look' })).toHaveAttribute('aria-selected', 'true');
+  });
+
+  it('narrows the looks by colour and medium, and offers every look again when none is left', () => {
+    const studio = makeStudio();
+    render(<StyleTab studio={studio} doc={studio.doc!} />);
+    fireEvent.click(screen.getByRole('tab', { name: 'Choose a look' }));
+    const names = () => [...document.querySelectorAll('[data-look-tile]')].map((el) => el.getAttribute('data-look-tile'));
+    const all = names().length;
+    fireEvent.click(within(screen.getByRole('radiogroup', { name: 'Colour' })).getByRole('radio', { name: 'B&W' }));
+    expect(names().length).toBeLessThan(all);
+    for (const id of names()) expect(getStylePreset(id!)!.tags.colour).toBe('bw');
+    fireEvent.click(within(screen.getByRole('radiogroup', { name: 'Medium' })).getByRole('radio', { name: 'Print' }));
+    if (!names().length) fireEvent.click(screen.getByRole('button', { name: 'Show every look' }));
+    fireEvent.click(within(screen.getByRole('radiogroup', { name: 'Colour' })).getByRole('radio', { name: 'Any colour' }));
+    fireEvent.click(within(screen.getByRole('radiogroup', { name: 'Medium' })).getByRole('radio', { name: 'Any medium' }));
+    expect(names()).toHaveLength(all);
   });
 
   it('the style references are visible (the old bug) with their count and an Add tile', () => {
@@ -541,6 +616,7 @@ describe('StyleTab', () => {
     expect(within(option).queryByRole('button', { name: 'Choose Heroic' })).toBeNull();
     // Still pickable from its own button.
     fireEvent.click(within(option).getByRole('button', { name: 'Use Heroic' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Switch look' }));
     expect(studio.act).toHaveBeenCalledWith({ type: 'pick_style', optionId: 'so_a' });
   });
 
