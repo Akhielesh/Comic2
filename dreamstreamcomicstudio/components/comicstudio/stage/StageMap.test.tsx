@@ -7,7 +7,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { createEmptyDoc, type AssetRef, type ComicDoc, type Page, type RenderState } from '../../../shared/comic/doc';
 import { stageFacts } from '../../../shared/comic/stage';
 import { FormFactorProvider, formFactorFor } from '../mobile/useFormFactor';
-import { StageMap } from './StageMap';
+import { StageMap, StageMapButton } from './StageMap';
 import { StageStrip } from './StageStrip';
 
 const NOW = 1_800_000_000_000;

@@ -23,7 +23,7 @@ import { cn } from '../../../lib/utils';
 import { FIELD, FOCUS_RING, MUTED, RADIUS_CONTROL, TRANSITION, WRAP_TEXT } from '../../chat/studioDesign';
 import { SHOT_LABEL } from '../board/boardModel';
 import { GhostButton } from '../board/ui';
-import { changeThenDraw, DRAW_WORDS, structureOptionsFor, useEdits } from '../conversation/cards/structure/edits';
+import { changeThenDraw, drawAnswered, structureOptionsFor, useEdits } from '../conversation/cards/structure/edits';
 import { PageStage, STAGE_ART_WIDTH } from '../conversation/cards/structure/PageStage';
 import type { StudioController } from '../types';
 import { resizeChoice } from './layoutModel';
@@ -78,8 +78,9 @@ const ChangeAsk: React.FC<ChangeAskProps> = ({ studio, edits, words, busy, onDon
     setWorking(true);
     try {
       const out = await changeThenDraw(studio, doc, plan.ops, plan.draw, now.usd, words);
-      const said = DRAW_WORDS[out] || 'Drawing the page again.';
-      if (out === 'done' || out === 'gated') onDone(said);
+      const said = out.words || 'Drawing the page again.';
+      // With no answer the drawing may be running: the question closes, so nobody pays for it twice.
+      if (drawAnswered(out.end)) onDone(said);
       else onNote(said);
     } catch {
       onNote('That didn’t go through. Try again in a moment.');
