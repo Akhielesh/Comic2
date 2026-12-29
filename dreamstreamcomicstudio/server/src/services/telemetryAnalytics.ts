@@ -408,10 +408,15 @@ export const getRecentTextOutcomes = async (limit = 1000): Promise<RecentTextOut
         // A failure belongs to the model that was asked for; Auto's failures name no model.
         const model = failed ? m.failedModel ?? m.requestedModel : m.model;
         const at = Date.parse(String(row.created_at || ''));
-        if (typeof model !== 'string' || !model || model === 'auto' || !Number.isFinite(at)) return [];
+        if (!Number.isFinite(at)) return [];
+        // The models this turn asked first, before the one that answered or failed last. Newest first, like the rows.
+        const missed = (Array.isArray(m.missed) ? (m.missed as Array<{ model?: unknown; code?: unknown }>) : []).slice(0, 5).reverse()
+          .flatMap((x): RecentTextOutcome[] =>
+            typeof x?.model === 'string' && x.model && typeof x.code === 'string' ? [{ at, model: x.model, ok: false, code: x.code as ChatFailureCode }] : []);
+        if (typeof model !== 'string' || !model || model === 'auto') return missed;
         const code = typeof m.code === 'string' ? (m.code as ChatFailureCode) : undefined;
         // Without a code nothing says whether the model or a key or a limit was the cause.
-        if (failed && !code) return [];
+        if (failed && !code) return missed;
         const ttftMs = Number(m.ttftMs);
         return [{
           at,
@@ -419,7 +424,7 @@ export const getRecentTextOutcomes = async (limit = 1000): Promise<RecentTextOut
           ok: !failed && m.empty !== true,
           ...(failed ? { code } : m.empty === true ? { code: 'EMPTY_ANSWER' as const } : {}),
           ...(Number.isFinite(ttftMs) && ttftMs > 0 ? { ttftMs } : {})
-        }];
+        }, ...missed];
       })
       .reverse();
   } catch {

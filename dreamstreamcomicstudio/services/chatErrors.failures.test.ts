@@ -9,6 +9,7 @@ describe('classifyChatFailure', () => {
   const cases: [string, unknown, ChatFailureKind][] = [
     ['a model that timed out (v2)', v2('MODEL_TIMEOUT'), 'timeout'],
     ['an overloaded model (v2)', v2('MODEL_OVERLOADED'), 'busy'],
+    ['a model whose service is down (v2)', v2('MODEL_DOWN'), 'down'],
     ['a key the provider refused (v2)', v2('KEY_INVALID'), 'key-refused'],
     ['the shared key at its cap (v2)', v2('PLATFORM_CAPPED'), 'capacity'],
     ['the person’s own allowance used up (v2)', v2('PLATFORM_CAPPED', { action: 'open_usage' }), 'usage-used-up'],
@@ -43,7 +44,7 @@ describe('classifyChatFailure', () => {
 
 describe('failureCopy', () => {
   const all: ChatFailureKind[] = [
-    'timeout', 'busy', 'model-unavailable', 'model-cannot', 'needs-key', 'key-refused', 'key-limit', 'usage-used-up', 'capacity', 'refused',
+    'timeout', 'busy', 'down', 'model-unavailable', 'model-cannot', 'needs-key', 'key-refused', 'key-limit', 'usage-used-up', 'capacity', 'refused',
     'offline', 'unreachable', 'signed-out', 'server'
   ];
   it('sends the person to API settings only when a key is the problem', () => {
@@ -53,6 +54,11 @@ describe('failureCopy', () => {
       const { title, body } = failureCopy({ kind });
       expect(`${title} ${body}`).not.toMatch(/\bkey\b/i);
     }
+  });
+  it('a model that is down or busy leaves Auto as a way to an answer now', () => {
+    // Free only is on until someone turns it off, so a chosen model is never swapped for a paid one by itself.
+    expect(failureCopy({ kind: 'down' }).actions[0]).toBe('use-auto');
+    expect(failureCopy({ kind: 'busy' }).actions).toEqual(['retry', 'use-auto', 'choose-model']);
   });
   it('every cause has words and a way forward', () => {
     for (const kind of all) {

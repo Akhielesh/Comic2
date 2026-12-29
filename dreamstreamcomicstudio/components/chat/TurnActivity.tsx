@@ -170,7 +170,7 @@ export const TurnActivity: React.FC<TurnActivityProps> = ({ turn, generating, on
 
       {stage?.slow ? (
         <p className={cn('flex flex-wrap items-center gap-x-2 gap-y-1 pb-1', FADE_IN)}>
-          <span>Taking longer than usual{stage.slow.usualMs ? ` (usually ${aboutDuration(stage.slow.usualMs)})` : ''}.</span>
+          <span>{stage.slow.usualMs ? `Slower than usual. It usually starts in ${aboutDuration(stage.slow.usualMs)}.` : 'Slow to answer.'}</span>
           {onFaster ? (
             <button type="button" onClick={onFaster} className={cn('font-medium underline underline-offset-4', INK, RADIUS_CONTROL, DENSITY.coarse, FOCUS_RING)}>
               Try a faster model

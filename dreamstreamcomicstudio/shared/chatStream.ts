@@ -17,6 +17,8 @@ export type ChatPhase = 'preparing' | 'asking' | 'thinking' | 'tools' | 'writing
 export type ChatFailureCode =
   | 'MODEL_TIMEOUT'
   | 'MODEL_OVERLOADED'
+  /** Its service failed or could not be reached: not busy, not slow. */
+  | 'MODEL_DOWN'
   | 'RATE_LIMITED'
   | 'MODEL_UNAVAILABLE'
   | 'KEY_INVALID'
@@ -54,6 +56,8 @@ export interface ChatAttempt {
   code?: ChatFailureCode;
   ttftMs?: number;
   ms: number;
+  /** Asked with the person's own key: a rate limit then is that key's, not news about the model. */
+  byok?: true;
 }
 
 export type ChatFailureAction = 'retry' | 'switch_model' | 'open_keys' | 'open_usage' | 'wait';

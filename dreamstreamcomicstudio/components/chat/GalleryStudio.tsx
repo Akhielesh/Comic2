@@ -35,7 +35,7 @@ export const GalleryStudio: React.FC<GalleryStudioProps> = ({ sidebarControl, on
   }
   return (
     <div className={`min-h-full w-full ${CANVAS_BG}`}>
-      <WidgetWall title="Widgets" demos={GALLERY_DEMOS} onTry={onTry} lead={sidebarControl} actions={toggle} />
+      <WidgetWall title="Gallery" demos={GALLERY_DEMOS} onTry={onTry} lead={sidebarControl} actions={toggle} />
     </div>
   );
 };

@@ -23,14 +23,33 @@ export const MODEL_HEALTH_RULES = {
   inARow: 2,
   /** Slow: the usual wait for the first words is over this many times the model's own 7-day figure. */
   slowFactor: 2,
-  /** Fewer outcomes than this says nothing. */
-  minOutcomes: 2,
+  /** Slow in anybody's words: the first words usually take this long. Also when a wait says so in the chat. */
+  slowMs: 8_000,
   /** Auto leaves a model in trouble alone for this long, then tries it once more. */
   retryAfterMs: 8 * 60_000
 } as const;
 
 /** Failures that say something about the model, not about a key, a spend limit or the request itself. */
-const COUNTED: ReadonlySet<ChatFailureCode> = new Set<ChatFailureCode>(['MODEL_TIMEOUT', 'MODEL_OVERLOADED', 'RATE_LIMITED', 'MODEL_UNAVAILABLE', 'EMPTY_ANSWER']);
+const COUNTED: ReadonlySet<ChatFailureCode> = new Set<ChatFailureCode>(['MODEL_TIMEOUT', 'MODEL_OVERLOADED', 'MODEL_DOWN', 'RATE_LIMITED', 'MODEL_UNAVAILABLE', 'EMPTY_ANSWER']);
+
+/** Why a model did not answer, the same words in the chat, the picker and the server's own sentences. */
+export const MISSED_WORDS: Record<ChatFailureCode, string> = {
+  MODEL_TIMEOUT: 'did not answer in time',
+  MODEL_OVERLOADED: 'was too busy',
+  MODEL_DOWN: 'did not answer',
+  RATE_LIMITED: 'was too busy',
+  MODEL_UNAVAILABLE: 'was not available',
+  EMPTY_ANSWER: 'wrote nothing',
+  KEY_INVALID: 'did not accept the key',
+  KEY_LIMIT: 'could not be used, the key is at its limit',
+  PLATFORM_CAPPED: 'could not be used, the shared service is full',
+  REFUSED: 'would not answer this',
+  UNKNOWN: 'did not answer'
+};
+
+/** A model in trouble, in the present: the three things it can mean for the person choosing one. */
+export const troubleWords = (code?: ChatFailureCode): 'not available' | 'too busy' | 'not answering' =>
+  code === 'MODEL_UNAVAILABLE' ? 'not available' : code === 'RATE_LIMITED' || code === 'MODEL_OVERLOADED' ? 'too busy' : 'not answering';
 
 export const countsForHealth = (outcome: { ok: boolean; code?: ChatFailureCode; byok?: boolean }): boolean => {
   if (outcome.ok) return true;
@@ -57,9 +76,15 @@ export const assessModelHealth = (
   const lastFail = failed[failed.length - 1];
   const p50TtftMs = median(ok.flatMap((o) => (o.ttftMs !== undefined ? [o.ttftMs] : [])));
   const state = ((): ModelHealthState => {
-    if (live.length < rules.minOutcomes) return 'unknown';
+    if (!live.length) return 'unknown';
+    const last = live[live.length - 1];
+    // A model its service no longer offers is not a hiccup: once is enough, until it answers again.
+    if (!last.ok && last.code === 'MODEL_UNAVAILABLE') return 'trouble';
+    // One miss alone is a miss, not a state: the picker says when it was.
+    if (!ok.length && live.length < rules.inARow) return 'unknown';
     if (live.slice(-rules.recent).filter((o) => !o.ok).length >= rules.recentFailures) return 'trouble';
-    if (live.slice(-rules.inARow).every((o) => !o.ok)) return 'trouble';
+    if (live.length >= rules.inARow && live.slice(-rules.inARow).every((o) => !o.ok)) return 'trouble';
+    if (p50TtftMs !== undefined && p50TtftMs >= rules.slowMs) return 'slow';
     if (p50TtftMs !== undefined && opts.usualTtftMs && p50TtftMs > opts.usualTtftMs * rules.slowFactor) return 'slow';
     return 'working';
   })();

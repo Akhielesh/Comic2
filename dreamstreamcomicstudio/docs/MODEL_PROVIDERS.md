@@ -255,8 +255,8 @@ Routing evidence: `server/src/routes/chat.ts`, `server/src/ai/gateway.ts`,
   (`components/models/priceWords.ts` `chatModelPriceText`, as in the Models workspace): the catalog's
   "$2.00/M out" / "$0.039/img" only when no usage limit applies to the account; anyone else, a guest or a status
   not read yet included, reads "about 4×" (the list names the comparison model above it), "Baseline", "Free" or a
-  share per image ("≈0.4%/img"), never a dollar figure. The "Describe your goal" suggester
-  (`ChatModelSuggester.tsx`) does the same.
+  share per image ("≈0.4%/img"), never a dollar figure. A need typed in its search ("debug a React
+  component") lists the models that suit it, in the same rows.
 - **Model Library** (`components/ModelLibrary.tsx`): per-provider source facets; browses
   every enabled provider.
 - **Default models** (`components/ModelSelectionPanel.tsx`): lock/preferred source per

@@ -2,6 +2,7 @@
 // so it's trivially testable and safe to import from anywhere.
 
 import type { ChatAttempt, ChatFailure, ChatFailureAction, ChatFailureCode } from '../shared/chatStream';
+import { MISSED_WORDS } from '../shared/modelHealth';
 
 /**
  * Turn a raw chat failure into a short, actionable, human message. The server now maps
@@ -137,6 +138,7 @@ export const interruptedNoticeOf = (
 export type ChatFailureKind =
   | 'timeout'
   | 'busy'
+  | 'down'
   | 'model-unavailable'
   | 'model-cannot'
   | 'needs-key'
@@ -184,6 +186,7 @@ const CANNOT_CODES = new Set(['MODEL_NO_VISION', 'NO_FREE_VISION_MODEL', 'MODEL_
 const kindOfCode = (code: string, action?: ChatFailureAction): ChatFailureKind | null => {
   if (code === 'MODEL_TIMEOUT') return 'timeout';
   if (code === 'MODEL_OVERLOADED' || code === 'RATE_LIMITED') return 'busy';
+  if (code === 'MODEL_DOWN') return 'down';
   if (code === 'MODEL_UNAVAILABLE' || code === 'MODEL_NOT_FOUND' || code === 'NO_FREE_MODEL_AVAILABLE') return 'model-unavailable';
   if (code === 'KEY_INVALID') return 'key-refused';
   if (code === 'KEY_LIMIT') return 'key-limit';
@@ -263,9 +266,11 @@ export const failureCopy = (f: ChatTurnFailure): { title: string; body: string; 
   const again = f.retryAfterSec ? ` Try again in ${waitWords(f.retryAfterSec)}.` : '';
   switch (f.kind) {
     case 'timeout':
-      return { title: `${who} took too long`, body: 'It did not answer in time. Nothing you wrote is lost.', actions: ['retry', 'faster'] };
+      return { title: `${who} did not answer in time`, body: 'Your message is saved here.', actions: ['retry', 'faster'] };
+    case 'down':
+      return { title: `${who} did not answer`, body: 'The service that runs it has a problem. Your message is saved here.', actions: ['use-auto', 'retry', 'choose-model'] };
     case 'busy':
-      return { title: `${who} is busy right now`, body: `Too many people are asking it at once.${again || ' Try again in a moment, or use another model.'}`, actions: ['retry', 'choose-model'] };
+      return { title: `${who} is too busy right now`, body: `Too many people are asking it at once.${again || ' Try again in a moment, or use another model.'}`, actions: ['retry', 'use-auto', 'choose-model'] };
     case 'model-unavailable':
       return { title: `${who} is not available`, body: 'It is listed, but it cannot be used for this message right now.', actions: ['choose-model', 'use-auto'] };
     case 'model-cannot':
@@ -296,21 +301,8 @@ export const failureCopy = (f: ChatTurnFailure): { title: string; body: string; 
 const waitWords = (sec: number): string =>
   sec < 90 ? `${Math.max(1, Math.round(sec))} seconds` : sec < 5400 ? `${Math.round(sec / 60)} minutes` : `${Math.round(sec / 3600)} hours`;
 
-/** Plain words for one failed attempt in a receipt. */
-export const attemptWords = (code?: ChatFailureCode): string => {
-  switch (code) {
-    case 'MODEL_TIMEOUT': return 'too slow';
-    case 'MODEL_OVERLOADED': return 'busy';
-    case 'RATE_LIMITED': return 'busy';
-    case 'MODEL_UNAVAILABLE': return 'not available';
-    case 'KEY_INVALID': return 'key not accepted';
-    case 'KEY_LIMIT': return 'key at its limit';
-    case 'PLATFORM_CAPPED': return 'shared service full';
-    case 'EMPTY_ANSWER': return 'wrote nothing';
-    case 'REFUSED': return 'would not answer';
-    default: return 'did not answer';
-  }
-};
+/** Plain words for one failed attempt in a receipt: the switch line's own, without "was". */
+export const attemptWords = (code?: ChatFailureCode): string => MISSED_WORDS[code ?? 'UNKNOWN'].replace(/^was /, '');
 
 // Turns saved before `failure` existed carry the failure inside their words. They are read back into the same card
 // when shown; the saved turn is left as it is.

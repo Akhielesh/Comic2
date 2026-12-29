@@ -115,7 +115,7 @@ describe('runChat: reroute notices respect Auto', () => {
     fake.script = [{ throws: timeout }, { result: { text: 'fast answer' } }];
     const out = await runChat({ ...base, tools: [], fallbackModel: 'vendor/fast' });
     expect(out.text).toBe('fast answer');
-    expect(out.notices?.some((n) => /selected model/.test(n.message))).toBe(true);
+    expect(out.notices).toEqual([expect.objectContaining({ tool: 'model_switched', message: expect.stringMatching(/did not answer in time, so vendor\/fast answered instead/) })]);
   });
 
   it('on Auto the same reroute stays off the reply', async () => {

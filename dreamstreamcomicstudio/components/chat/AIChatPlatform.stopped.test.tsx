@@ -18,6 +18,7 @@ interface Opts {
   onReset?: () => void;
   onAgentStep?: (e: unknown) => void;
   onAnswerDone?: () => void;
+  onAttempt?: (a: unknown) => void;
   signal?: AbortSignal;
 }
 const net = vi.hoisted(() => ({
@@ -94,6 +95,8 @@ import { AIChatPlatform } from './AIChatPlatform';
 import { listChatSessions, setChatSessionUser } from '../../services/chatStorage';
 import { __resetChatStreamsForTests, getTurnLive } from '../../services/chatStreams';
 import { setLocalOwner } from '../../services/localOwner';
+import { __resetModelHealthForTests, knownModelTrouble } from '../../services/modelHealth';
+import { captureError, captureEvent } from '../../services/telemetry';
 
 const flush = async () => {
   for (let i = 0; i < 20; i++) await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
@@ -124,6 +127,9 @@ beforeEach(async () => {
   sessionStorage.clear();
   idb.reset();
   __resetChatStreamsForTests();
+  __resetModelHealthForTests();
+  vi.mocked(captureEvent).mockClear();
+  vi.mocked(captureError).mockClear();
   net.streams = [];
   setLocalOwner(U);
   setChatSessionUser(U);
@@ -163,6 +169,49 @@ describe('an answer the person stopped', () => {
   });
 });
 
+describe('an answer another model had to give', () => {
+  const MISSED = { provider: 'openrouter', model: 'fixture/large', modelName: 'Fixture Large', ok: false, code: 'RATE_LIMITED', ms: 200 };
+  const ANSWERED = { provider: 'openrouter', model: 'fixture/mid', modelName: 'Fixture Mid', ok: true, ms: 900, ttftMs: 640 };
+
+  it('is said once on the turn, beside the model from then on, and in the day’s record the server starts from', async () => {
+    await mount();
+    await send();
+    await act(async () => { net.streams[0].opts.onAttempt?.(MISSED); });
+    expect(knownModelTrouble('fixture/large')).toBe('was too busy');
+    await act(async () => {
+      net.streams[0].opts.onAttempt?.(ANSWERED);
+      net.streams[0].resolve({
+        text: 'High tide is at 14:05.', model: 'fixture/mid', attempts: [MISSED, ANSWERED],
+        notices: [{ tool: 'model_switched', level: 'warn', message: 'Fixture Large was too busy, so Fixture Mid answered instead.' }]
+      });
+    });
+    await flush();
+    const last = (await stored()).turns.at(-1)!;
+    expect(last.notices ?? []).toHaveLength(0);
+    const view = render(<ChatMessageView turn={last} isLast onRegenerate={() => {}} />);
+    expect(within(view.container).getByText(/Fixture Mid · Fixture Large was too busy/)).toBeTruthy();
+    const turn = vi.mocked(captureEvent).mock.calls.map(([e]) => e as { eventType?: string; metadata?: Record<string, unknown> }).find((e) => e.eventType === 'chat_turn');
+    expect(turn?.metadata).toMatchObject({ model: 'fixture/mid', ttftMs: 640, missed: [{ model: 'fixture/large', code: 'RATE_LIMITED' }] });
+  });
+
+  it('a model whose service is down is named in the failure and in the record', async () => {
+    await mount();
+    await send();
+    await act(async () => {
+      net.streams[0].reject(new ChatFailureError({
+        code: 'MODEL_DOWN', message: 'x', retryable: true, action: 'retry', model: 'fixture/large', modelName: 'Fixture Large',
+        attempts: [{ ...ANSWERED, model: 'fixture/other', ok: false, code: 'MODEL_TIMEOUT' }, { ...MISSED, code: 'MODEL_DOWN' }] as never
+      }));
+    });
+    await flush();
+    const last = (await stored()).turns.at(-1)!;
+    const view = render(<ChatMessageView turn={last} isLast onRegenerate={() => {}} onFailureAction={() => {}} />);
+    expect(within(view.container).getByRole('status').textContent).toContain('Fixture Large did not answer');
+    const failed = vi.mocked(captureError).mock.calls.map(([, o]) => o as { eventType?: string; metadata?: Record<string, unknown> }).find((o) => o?.eventType === 'chat_failed');
+    expect(failed?.metadata).toMatchObject({ code: 'MODEL_DOWN', failedModel: 'fixture/large', missed: [{ model: 'fixture/other', code: 'MODEL_TIMEOUT' }] });
+  });
+});
+
 describe('an answer that failed', () => {
   it('keeps the cause as data: the words are never the answer, and no key advice for a slow model', async () => {
     await mount();
@@ -177,7 +226,7 @@ describe('an answer that failed', () => {
     expect(last).toMatchObject({ content: '', error: true, failure: { kind: 'timeout', modelName: 'Fixture Large' } });
     const view = render(<ChatMessageView turn={last} isLast onRegenerate={() => {}} onFailureAction={() => {}} />);
     const card = within(view.container).getByRole('status');
-    expect(card.textContent).toContain('Fixture Large took too long');
+    expect(card.textContent).toContain('Fixture Large did not answer in time');
     expect(card.textContent).not.toMatch(/key/i);
     expect(within(card).getByRole('button', { name: 'Retry' })).toBeTruthy();
     expect(within(card).getByRole('button', { name: 'Try a faster model' })).toBeTruthy();

@@ -1,10 +1,11 @@
 import React, { useEffect, useState } from 'react';
 import { ChevronDown, KeyRound, Lock, Wand2 } from 'lucide-react';
+import { spokenModelName } from '../../shared/modelIdentity';
 import { getProviderDef } from '../../shared/providers';
 import { ProviderLogo, hasProviderLogo } from '../providerLogos';
 import { sourceShortLabel } from '../../services/modelCatalog';
 import { getActiveKey, usageFraction, isModelSourceUsable, API_KEYS_CHANGED, type ApiKeyProvider } from '../../services/apiKeys';
-import { knownModelTrouble } from '../../services/modelHealth';
+import { knownModelTrouble, subscribeModelHealth } from '../../services/modelHealth';
 import { cn } from '../../lib/utils';
 import { DENSITY, FOCUS_RING, INK, MUTED, TRANSITION } from './studioDesign';
 
@@ -34,14 +35,16 @@ export const ChatModelChip: React.FC<ChatModelChipProps> = ({ modelId, modelName
     const bump = () => setTick((t) => t + 1);
     window.addEventListener(API_KEYS_CHANGED, bump);
     window.addEventListener('focus', bump);
+    const unhear = subscribeModelHealth(bump);
     return () => {
+      unhear();
       window.removeEventListener(API_KEYS_CHANGED, bump);
       window.removeEventListener('focus', bump);
     };
   }, []);
 
   const auto = !locked && (Boolean(autoMode) || !modelId);
-  const name = locked ? locked.name || locked.id : auto ? 'Auto' : modelName || modelId || 'Auto';
+  const name = locked ? spokenModelName(locked.name || locked.id) : auto ? 'Auto' : spokenModelName(modelName || modelId || 'Auto');
   const service = locked ? locked.source : auto ? lockedSource || null : source || null;
   const def = service ? getProviderDef(service) : null;
   const short = service ? sourceShortLabel(service) : '';
@@ -80,12 +83,17 @@ export const ChatModelChip: React.FC<ChatModelChipProps> = ({ modelId, modelName
         : service && hasProviderLogo(service)
         ? <ProviderLogo provider={service} className={cn('size-4 shrink-0', MUTED)} />
         : <Wand2 aria-hidden className={cn('size-4 shrink-0', MUTED)} />}
-      <span className={cn('min-w-0 truncate font-medium', INK)}>{name}</span>
-      {warning ? (
-        <span className={cn('inline-flex shrink-0 items-center gap-1', INK)}><KeyRound aria-hidden className={cn('size-3.5', !/key/.test(warning) && 'hidden')} /> {warning}</span>
-      ) : note ? (
-        <span className={cn('hidden min-w-0 truncate sm:inline', MUTED)}>{note}</span>
-      ) : null}
+      {/* On a phone a warning goes under the name: beside it, it would push out the name of the model it is about. */}
+      <span className="flex min-w-0 flex-col items-start sm:flex-row sm:items-center sm:gap-1.5">
+        <span className={cn('min-w-0 max-w-full truncate font-medium', warning && 'leading-4 sm:leading-normal', INK)}>{name}</span>
+        {warning ? (
+          <span className={cn('inline-flex shrink-0 items-center gap-1 text-[length:var(--ds-text-xs)] leading-4 sm:text-[length:var(--ds-text-sm)] sm:leading-normal', INK)}>
+            <KeyRound aria-hidden className={cn('size-3.5', !/key/.test(warning) && 'hidden')} /> {warning}
+          </span>
+        ) : note ? (
+          <span className={cn('hidden min-w-0 truncate sm:inline', MUTED)}>{note}</span>
+        ) : null}
+      </span>
       <ChevronDown aria-hidden className={cn('size-4 shrink-0', MUTED)} />
     </button>
   );

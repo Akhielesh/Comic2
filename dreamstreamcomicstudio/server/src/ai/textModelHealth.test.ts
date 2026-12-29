@@ -24,7 +24,7 @@ beforeEach(() => {
 });
 
 describe('text model health', () => {
-  it('one turn says nothing; two failures in a row are trouble; an answer ends it', () => {
+  it('one miss is no state; two failures in a row are trouble; an answer ends it', () => {
     fail('MODEL_TIMEOUT');
     expect(healthOf(M).state).toBe('unknown');
     fail('MODEL_OVERLOADED');
@@ -33,6 +33,21 @@ describe('text model health', () => {
     ok();
     expect(healthOf(M)).toMatchObject({ state: 'working', ok: 1, failed: 2, p50TtftMs: 900 });
     expect(isInTrouble(M)).toBe(false);
+  });
+
+  it('one answer is enough to say it works, and one "no longer offered" enough to say it is not available', () => {
+    ok();
+    expect(healthOf(M)).toMatchObject({ state: 'working', ok: 1 });
+    fail('MODEL_UNAVAILABLE');
+    expect(healthOf(M)).toMatchObject({ state: 'trouble', reason: 'MODEL_UNAVAILABLE' });
+  });
+
+  it('a service that is down counts against the model, and a long first wait is slow without any usual figure', () => {
+    fail('MODEL_DOWN');
+    fail('MODEL_DOWN');
+    expect(healthOf(M)).toMatchObject({ state: 'trouble', reason: 'MODEL_DOWN' });
+    ok({ model: 'vendor/slow', ttftMs: 9_000 });
+    expect(healthOf('vendor/slow').state).toBe('slow');
   });
 
   it('a refused key, a spend limit or a rate limit on someone’s own key is not the model’s fault', () => {

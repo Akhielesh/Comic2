@@ -126,11 +126,11 @@ describe('causes another model cannot fix: one call, and the cause survives', ()
 describe('causes another model can fix: the next model is asked, one at a time', () => {
   it.each([
     ['503', fail(503, 'overloaded'), 'MODEL_OVERLOADED'],
-    ['502', fail(502, 'bad gateway'), 'MODEL_OVERLOADED'],
+    ['502', fail(502, 'bad gateway'), 'MODEL_DOWN'],
     ['529', fail(529, 'overloaded_error'), 'MODEL_OVERLOADED'],
     ['429', fail(429, 'rate limited'), 'RATE_LIMITED'],
     ['404', fail(404, 'No endpoints found'), 'MODEL_UNAVAILABLE'],
-    ['an error inside a 200 stream', sse([{ error: { code: 502, message: 'Provider disconnected' }, choices: [{ finish_reason: 'error' }] }]), 'MODEL_OVERLOADED'],
+    ['an error inside a 200 stream', sse([{ error: { code: 502, message: 'Provider disconnected' }, choices: [{ finish_reason: 'error' }] }]), 'MODEL_DOWN'],
     ['silence', sse([], { hang: true }), 'MODEL_TIMEOUT']
   ])('%s', async (_name, reply, code) => {
     script(reply, answers());
@@ -170,7 +170,7 @@ describe('causes another model can fix: the next model is asked, one at a time',
     script(fail(503, 'overloaded'), fail(429, 'slow down', { 'retry-after': '20' }), fail(503, 'overloaded'), answers());
     const err = await turn().catch((e) => e);
     expect(calls.map((c) => c.model)).toEqual([PLANNED, SECOND, NET]);
-    expect(classifyChatError(err, { modelName: 'GPT-4o mini' })).toMatchObject({ code: 'MODEL_OVERLOADED', message: 'GPT-4o mini is overloaded right now. Try again, or use another model.' });
+    expect(classifyChatError(err, { modelName: 'GPT-4o mini' })).toMatchObject({ code: 'MODEL_OVERLOADED', message: 'GPT-4o mini is too busy right now. Try again, or use another model.' });
   });
 
   it('“only this model” reports the failure and asks nobody else', async () => {

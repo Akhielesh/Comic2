@@ -228,11 +228,11 @@ describe('layout and touch targets', () => {
     expect(order).toEqual(['Message the model', 'Add files, sources and more', 'Send']);
   });
 
-  it('shares the 1440 px reading column with the message list', () => {
+  it('shares the reading column with the message list', () => {
     const { box } = setup();
     const composer = box.closest('[data-chat-composer]') as HTMLElement;
     expect(composer.className).toContain('mx-auto');
-    expect(composer.className).toContain('[@media(min-width:1440px)]:max-w-3xl');
+    expect(composer.className).toContain('max-w-3xl');
   });
 
   it('every control is 44 px under a coarse pointer', () => {

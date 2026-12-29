@@ -358,6 +358,8 @@ describe('version 2: X-Chat-Stream: 2', () => {
     });
     const final = events[events.length - 1].data;
     expect(final.attempts.map((a: any) => [a.modelName, a.ok, a.code])).toEqual([['Pricey 2', false, 'MODEL_OVERLOADED'], ['GPT-4o mini', true, undefined]]);
+    // For a client that reads no attempts: the same in one sentence, by name.
+    expect(final.notices).toContainEqual({ tool: 'model_switched', level: 'warn', message: 'Pricey 2 was too busy, so GPT-4o mini answered instead.' });
   });
 
   it('a failure says what happened, to which model, and what helps', async () => {

@@ -6,13 +6,13 @@ import React from 'react';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('./ChatModelSuggester', () => ({ ChatModelSuggester: () => null }));
 vi.mock('./FollowUpChips', () => ({ FollowUpChips: () => null }));
 vi.mock('./ChatComposer', () => ({ ChatComposer: () => null }));
 vi.mock('./ChatMessageView', () => ({ ChatMessageView: ({ turn }: { turn: { content: string } }) => <p>{turn.content}</p> }));
 
 import { ChatConversation } from './ChatConversation';
 import { CHAT_SCROLL_KEY } from './useStickToBottom';
+import { STARTERS } from './starters';
 import { createEmptySession, type ChatSession } from '../../services/chatStorage';
 import { deriveModelFeatures } from '../../services/chatFeatures';
 
@@ -279,7 +279,7 @@ describe('the empty chat', () => {
     expect(onSend).not.toHaveBeenCalled();
   });
 
-  it('the welcome grows the column instead of spilling above it: centred on auto margins, never a fixed-height centred box', () => {
+  it('the start screen grows the column instead of spilling above it: centred on auto margins, never a fixed-height centred box', () => {
     // jsdom has no layout: the real measurement is tests/e2e/chat.responsive.spec.ts on the chat-empty scene at 320×568
     // and 852×393. This pins the rule that makes it hold (a `h-full justify-center` box pushed its top out of reach).
     render(view(createEmptySession({ id: 'E', title: 'New chat' })));
@@ -292,10 +292,10 @@ describe('the empty chat', () => {
     expect(welcome.className).not.toContain('justify-center');
   });
 
-  it('the message column shares the composer’s 1440 px reading column', () => {
+  it('the message column shares the composer’s reading column at every width', () => {
     render(view(longChat('A')));
     const column = document.querySelector('[data-chat-column]') as HTMLElement;
     expect(column.className).toContain('mx-auto');
-    expect(column.className).toContain('[@media(min-width:1440px)]:max-w-3xl');
+    expect(column.className).toContain('max-w-3xl');
   });
 });

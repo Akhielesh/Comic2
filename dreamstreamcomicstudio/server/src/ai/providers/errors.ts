@@ -311,7 +311,8 @@ export const chatFailureCode = (error: unknown): ChatFailureCode => {
   if (code === 'MODEL_NOT_FOUND' || status === 404 || NOT_SERVED_RE.test(text)) return 'MODEL_UNAVAILABLE';
   if ((status === undefined || status < 500) && CONTENT_REFUSED_RE.test(text)) return 'REFUSED';
   if (code === 'PROVIDER_KEY_REJECTED' || status === 401 || status === 403) return 'KEY_INVALID';
-  if (code === 'BAD_GATEWAY' || (status !== undefined && status >= 500) || /\boverloaded\b/i.test(text)) return 'MODEL_OVERLOADED';
+  if (status === 503 || status === 529 || /\boverloaded\b/i.test(text)) return 'MODEL_OVERLOADED';
+  if (code === 'BAD_GATEWAY' || (status !== undefined && status >= 500) || UNREACHABLE_RE.test(text)) return 'MODEL_DOWN';
   return 'UNKNOWN';
 };
 
@@ -333,11 +334,12 @@ export const classifyChatError = (
   const name = ctx.modelName || 'The model';
   const words: Record<ChatFailureCode, { message: string; action: ChatFailureAction; retryable: boolean }> = {
     MODEL_TIMEOUT: { message: `${name} did not answer in time. Try again, or use another model.`, action: 'retry', retryable: true },
-    MODEL_OVERLOADED: { message: `${name} is overloaded right now. Try again, or use another model.`, action: 'retry', retryable: true },
+    MODEL_OVERLOADED: { message: `${name} is too busy right now. Try again, or use another model.`, action: 'retry', retryable: true },
+    MODEL_DOWN: { message: `${name} is not answering right now. Try again, or use another model.`, action: 'retry', retryable: true },
     RATE_LIMITED: {
       message: err?.retryAfterSec
-        ? `${name} is taking too many requests. Wait ${err.retryAfterSec} seconds, or use another model.`
-        : `${name} is taking too many requests. Wait a moment, or use another model.`,
+        ? `${name} is too busy right now. Wait ${err.retryAfterSec} seconds, or use another model.`
+        : `${name} is too busy right now. Wait a moment, or use another model.`,
       action: 'wait',
       retryable: true
     },
@@ -354,7 +356,7 @@ export const classifyChatError = (
     EMPTY_ANSWER: { message: `${name} sent back an empty answer. Try again, or use another model.`, action: 'retry', retryable: true },
     REFUSED: { message: `${name} declined this request. Rephrase it, or use another model.`, action: 'switch_model', retryable: false },
     UNKNOWN: {
-      message: UNREACHABLE_RE.test(String(err?.message || '')) ? `${name} could not be reached. Try again.` : 'The request failed. Try again.',
+      message: 'The request failed. Try again.',
       action: 'retry',
       retryable: true
     }

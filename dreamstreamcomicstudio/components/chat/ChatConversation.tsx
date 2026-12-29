@@ -38,6 +38,8 @@ interface ChatConversationProps {
   busy: boolean;
   sidebarOpen: boolean;
   onToggleSidebar: () => void;
+  /** The sidebar is open beside the chat with its own button to fold it: a second one here would say the same. */
+  sidebarFoldsItself?: boolean;
   /** Show the model picker button (Settings can hide it; default true). */
   showModelSelector?: boolean;
   onOpenModelPicker: () => void;
@@ -201,6 +203,7 @@ export const ChatConversation: React.FC<ChatConversationProps> = ({
   busy,
   sidebarOpen,
   onToggleSidebar,
+  sidebarFoldsItself = false,
   showModelSelector,
   onOpenModelPicker,
   lockedModel,
@@ -333,9 +336,11 @@ export const ChatConversation: React.FC<ChatConversationProps> = ({
     <div className={`flex-1 flex flex-col min-w-0 min-h-0 h-full ${CANVAS_BG}`}>
       {/* `relative z-20`: the thread below is positioned, and would paint over the usage popover without it. */}
       <div className={`relative z-20 flex items-center gap-1 sm:gap-2 px-2 sm:px-3 py-2 border-b border-[var(--ds-hairline)] ${GLASS}`}>
-        <IconButton label={sidebarOpen ? 'Hide chats' : 'Show chats'} aria-expanded={sidebarOpen} onClick={onToggleSidebar} className={MUTED}>
-          {sidebarOpen ? <PanelLeftClose className="size-4" /> : <PanelLeftOpen className="size-4" />}
-        </IconButton>
+        {sidebarFoldsItself ? null : (
+          <IconButton label={sidebarOpen ? 'Hide chats' : 'Show chats'} aria-expanded={sidebarOpen} onClick={onToggleSidebar} className={MUTED}>
+            {sidebarOpen ? <PanelLeftClose className="size-4" /> : <PanelLeftOpen className="size-4" />}
+          </IconButton>
+        )}
 
         <div className="flex min-w-0 flex-1 items-center">
           {editingTitle ? (
@@ -384,12 +389,12 @@ export const ChatConversation: React.FC<ChatConversationProps> = ({
         ref={scrollerRef}
         className={`absolute inset-0 overflow-y-auto overflow-x-hidden overscroll-contain [-webkit-overflow-scrolling:touch] px-3 sm:px-4 py-5 ${CANVAS_BG}`}
       >
-        {/* The reading column: the composer's width from 1440 px (CHAT_COLUMN), so the two line up. An empty chat's
+        {/* The reading column: the composer's width (CHAT_COLUMN), so the two line up. An empty chat's
             column is at least the thread's height and its welcome sits in the middle on auto margins: when the welcome
             is taller than the thread (a 320×568 phone, a phone on its side) the column grows and it starts at the top,
             reachable by scrolling, instead of a centred box spilling its top above the scroller where nothing can reach
             it. */}
-        <div ref={contentRef} data-chat-column="" className={`${CHAT_COLUMN} space-y-5 ${session.turns.length === 0 ? 'flex min-h-full flex-col' : ''}`}>
+        <div ref={contentRef} data-chat-column="" className={`${CHAT_COLUMN} space-y-6 ${session.turns.length === 0 ? 'flex min-h-full flex-col' : ''}`}>
         {session.turns.length === 0 ? (
           <StartScreen />
         ) : (

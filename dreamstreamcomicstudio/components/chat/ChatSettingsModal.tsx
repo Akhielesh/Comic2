@@ -35,7 +35,7 @@ type Tab = 'general' | 'memory' | 'agents' | 'recipes' | 'tools' | 'connectors' 
 
 interface ChatSettingsModalProps {
   userId?: string;
-  /** Tools, System and Gallery tabs are admin-only — hidden unless true. */
+  /** The Tools and System tabs are for admins: hidden unless true. */
   isAdmin?: boolean;
   initialTab?: Tab;
   onMemoryChange: (memory: string) => void;
@@ -56,8 +56,8 @@ const TABS = [
   ['gallery', 'Gallery', LayoutGrid]
 ] as const;
 
-/** Admin-only tabs — the Tools dashboard, System dashboard, and component Gallery. */
-const ADMIN_TABS = new Set<Tab>(['tools', 'system', 'gallery']);
+/** Admin-only tabs: how the tools and the system are doing. The Gallery is for everyone, as in the sidebar. */
+const ADMIN_TABS = new Set<Tab>(['tools', 'system']);
 
 // Shared field styles: the FIELD recipe (a 3:1 edge, the control radius, the 2 px focus ring), ≥16px font on mobile.
 const FIELD = `${FIELD_RECIPE} px-3 py-2 text-base sm:text-sm`;
@@ -158,7 +158,7 @@ export const ChatSettingsModal: React.FC<ChatSettingsModalProps> = ({
                 {tab === 'tools' && isAdmin && <ToolsDashboard />}
                 {tab === 'connectors' && <ConnectorsPage embedded />}
                 {tab === 'system' && isAdmin && <SystemDashboard />}
-                {tab === 'gallery' && isAdmin && (
+                {tab === 'gallery' && (
                   <React.Suspense fallback={<div className="studio-shimmer h-64 rounded-[var(--ds-radius-panel)]" role="status" aria-label="Loading the gallery" />}>
                     <ComponentGallery onLeave={onClose} />
                   </React.Suspense>

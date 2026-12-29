@@ -37,6 +37,7 @@ import { partialResultOf, type TaggedError } from './providers/errors.js';
 import { connectorPrivacyActive } from './privacy/scope.js';
 import { hasFreeSuffix } from '../../../shared/pricing.js';
 import type { ChatArtifactEvent, ChatAttempt, ChatFailureCode, ChatStatusEvent } from '../../../shared/chatStream.js';
+import { MISSED_WORDS } from '../../../shared/modelHealth.js';
 
 export type ChatReasoningLevel = 'none' | 'low' | 'medium' | 'high';
 
@@ -200,6 +201,8 @@ export interface RunChatParams {
    * shown as a warning on the reply.
    */
   autoRouted?: boolean;
+  /** The name a person knows a model by, for the sentences that mention one; its id when there is none. */
+  modelNameOf?: (model: string) => string | undefined;
   timeoutMs?: number;
   /**
    * Pre-sanitized DreamStream workspace context (JSON string). Present only when the
@@ -602,23 +605,11 @@ const PERSONAL_LOOKUP_MS = 2_500;
 
 /** Notices about how the answer ended (`finishReason` says the same to a client that reads it). */
 export const FINISH_NOTICE_TOOL = 'answer_end';
+/** The notice that another model answered (`final.attempts` says the same to a client that reads it). */
+export const SWITCH_NOTICE_TOOL = 'model_switched';
 const LENGTH_NOTICE = 'This answer reached the length limit, so it stops early. Ask it to continue for the rest.';
 const CUT_NOTICE = 'The model stopped part-way, so this answer is not complete. Ask it to continue, or try again.';
 const PARTIAL_NOTICE = 'Got the data below, but the model could not write it up. Try again for the written answer.';
-
-/** Why another model took over, in the words of the notice. */
-const REROUTE_REASON: Record<ChatFailureCode, string> = {
-  MODEL_TIMEOUT: 'did not answer in time',
-  MODEL_OVERLOADED: 'is overloaded',
-  RATE_LIMITED: 'is taking too many requests',
-  MODEL_UNAVAILABLE: 'is not available right now',
-  EMPTY_ANSWER: 'sent back an empty answer',
-  KEY_INVALID: 'could not be used',
-  KEY_LIMIT: 'could not be used',
-  PLATFORM_CAPPED: 'could not be used',
-  REFUSED: 'declined',
-  UNKNOWN: 'could not answer'
-};
 
 type RunChatResult = {
   text: string;
@@ -1023,7 +1014,7 @@ const runChatMetered = async (params: RunChatParams, meter: UsageMeter): Promise
         onReset: params.onReset,
         onAttempt: (attempt) => {
           recordTextOutcome({ ...attempt, byok: ctx.byok });
-          params.onAttempt?.(attempt);
+          params.onAttempt?.(ctx.byok ? { ...attempt, byok: true } : attempt);
         },
         isEmpty: (r) => !String(r.text || '').trim() && !r.toolCalls?.length && !images.length && !artifacts.length,
         canSpend: (step) => stepAffordable(step, messageChars(msgs) + sentChars)
@@ -1039,9 +1030,10 @@ const runChatMetered = async (params: RunChatParams, meter: UsageMeter): Promise
   // A reroute the user should hear about only when they pinned the model themselves; on Auto it
   // is routine resilience (logged for the model-health dashboards, not shown as a warning).
   const rerouted = (from: string, to: string, reason: ChatFailureCode) => {
-    const message = `Your selected model (${from}) ${REROUTE_REASON[reason]}, so this reply used ${to} instead.`;
-    if (params.autoRouted || from !== params.model) logCapabilityNotice({ tool: 'agent', level: 'warn', message });
-    else addNotice({ tool: 'agent', level: 'warn', message });
+    const said = (id: string) => params.modelNameOf?.(id) || id;
+    const message = `${said(from)} ${MISSED_WORDS[reason]}, so ${said(to)} answered instead.`;
+    if (params.autoRouted || from !== params.model) logCapabilityNotice({ tool: SWITCH_NOTICE_TOOL, level: 'warn', message });
+    else addNotice({ tool: SWITCH_NOTICE_TOOL, level: 'warn', message });
   };
 
   const lastUserSeed = (): string => lastUserTextOf(params.messages);

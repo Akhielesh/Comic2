@@ -8,7 +8,6 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 vi.mock('../../services/chatApi', () => ({ enhancePrompt: vi.fn() }));
 vi.mock('./DictationButton', () => ({ DictationButton: () => null }));
 vi.mock('../usage/useUsageAllowance', () => ({ useUsageAllowance: () => null }));
-vi.mock('./ChatModelSuggester', () => ({ ChatModelSuggester: () => null }));
 vi.mock('./FollowUpChips', () => ({ FollowUpChips: () => null }));
 
 import { ChatConversation } from './ChatConversation';

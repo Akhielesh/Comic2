@@ -3,7 +3,7 @@
 // mic and Send on the row under it, every composer control owns a 44 px target, and the thread keeps room above the composer.
 // A new chat (the chat-empty scene) at 320×568 and 852×393: the welcome starts inside the thread and scrolls.
 // Wide screens (1440, 1920, 2560): the composer and the message column share one centred 768 px reading column, and a
-// reply fills that column (beside its avatar) instead of 80 % of it; the person's own bubbles keep the 80 % cap.
+// reply fills that column instead of 80 % of it; the person's own bubbles keep the 80 % cap.
 import type { Page } from '@playwright/test';
 import { test, expect } from './helpers/harness';
 
@@ -101,14 +101,12 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 1920, height: 108
         const r = (q: string) => document.querySelector(q)!.getBoundingClientRect();
         const c = r('[data-chat-composer]');
         const col = r('[data-chat-column]');
-        // Each turn's message column (the avatar is its first child): assistant turns are flex-row, the person's reversed.
+        // Each turn's message column: assistant turns are flex-row, the person's reversed.
         const widest = (q: string) =>
-          Math.max(0, ...Array.from(document.querySelectorAll(`[data-chat-column] > ${q} > :nth-child(2)`)).map((el) => el.getBoundingClientRect().width));
+          Math.max(0, ...Array.from(document.querySelectorAll(`[data-chat-column] > ${q} > :last-child`)).map((el) => el.getBoundingClientRect().width));
         return { composer: { x: c.x, width: c.width }, column: { x: col.x, width: col.width }, reply: widest('.flex-row'), mine: widest('.flex-row-reverse') };
       });
-      // The scene's last reply is a long paragraph, so it wraps at its cap: the column less the avatar and its gap
-      // (about 720 px), where 80 % of the column was 614 px.
-      expect(m.reply, 'widest reply').toBeGreaterThanOrEqual(m.column.width - 60);
+      expect(m.reply, 'widest reply').toBeGreaterThanOrEqual(m.column.width - 1);
       expect(m.mine, 'widest own bubble').toBeLessThanOrEqual(m.column.width * 0.8 + 1);
       expect(m.composer.width).toBeLessThanOrEqual(768.5);
       expect(m.column.width).toBeLessThanOrEqual(768.5);

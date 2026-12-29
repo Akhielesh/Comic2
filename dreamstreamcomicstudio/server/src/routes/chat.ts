@@ -84,6 +84,7 @@ import {
   meteringEnabled,
   USAGE_UNAVAILABLE_MESSAGE
 } from '../services/platformAllowance.js';
+import { spokenModelName } from '../../../shared/modelIdentity.js';
 import { hasFreeSuffix } from '../../../shared/pricing.js';
 import type { LimitExceededDetails } from '../../../shared/types/billing.js';
 import { logger } from '../lib/logger.js';
@@ -1342,6 +1343,7 @@ const runChatParams = (p: PreparedChat, reserve: ChatReservation | null = null, 
   noPaidRetry: Boolean(p.freeModelsOnly || p.noPaidRetry),
   fallbackModels: p.fallbackModels,
   autoRouted: !p.requestedModel,
+  modelNameOf: modelNames(),
   ...(p.onlyThisModel ? { onlyThisModel: true } : {}),
   timeoutMs: TEXT_REQUEST_TIMEOUT_MS,
   // Governed per-turn cap: no further tool round once the metered spend exceeds the hold.
@@ -2850,8 +2852,8 @@ const modelNames = () => {
     .catch(() => undefined);
   return (id: string): string | undefined => {
     const name = catalogEntryFor(models, id)?.name?.trim();
-    // "Anthropic: Claude Sonnet 4.5" is said as "Claude Sonnet 4.5"; an id is no name.
-    return name && name !== id && !name.includes('/') ? name.replace(/^[^:]{1,40}:\s+/, '') : undefined;
+    // An id is no name.
+    return name && name !== id && !name.includes('/') ? spokenModelName(name) : undefined;
   };
 };
 

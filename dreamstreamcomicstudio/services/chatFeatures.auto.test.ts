@@ -58,6 +58,6 @@ describe('recommendModels with a picture', () => {
   it('the same words with a picture attached go to the model that can see it', () => {
     const [best] = recommendModels('summarize this', [TEXT, SEES], 1, { vision: true });
     expect(best.model.id).toBe(SEES.id);
-    expect(best.reasons).toContain('can read images you attach');
+    expect(best.reasons).toContain('reads pictures');
   });
 });

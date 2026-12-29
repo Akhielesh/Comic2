@@ -1,7 +1,7 @@
 // What the search box (Command K) can do besides finding a chat. An action opens something or changes how the app looks;
 // anything that spends or saves work opens its own confirmation, never runs from here.
 
-import { BookOpen, Download, Home, Images, LayoutDashboard, Mic, Monitor, Moon, Settings, SquarePen, Sun, Wand2, type LucideIcon } from 'lucide-react';
+import { BookOpen, Download, Home, Images, LayoutDashboard, LayoutGrid, Mic, Monitor, Moon, Settings, SquarePen, Sun, Wand2, type LucideIcon } from 'lucide-react';
 import type { ThemePreference } from '../../services/theme';
 
 export interface NamedThing {
@@ -15,7 +15,7 @@ export interface CommandContext {
   talk?: () => void;
   chooseModel: () => void;
   exportChat?: () => void;
-  openView: (view: 'home' | 'library' | 'dashboards') => void;
+  openView: (view: 'home' | 'library' | 'dashboards' | 'gallery') => void;
   openSettings: () => void;
   openBoard: (id: string) => void;
   openComic: (id: string) => void;
@@ -51,7 +51,8 @@ const STANDING: readonly CommandAction[] = [
   { id: 'theme-system', group: 'Actions', label: 'Match the device theme', keywords: 'theme appearance system automatic', Icon: Monitor, run: (c) => c.setTheme('system'), when: (c) => c.theme !== 'system' },
   { id: 'home', group: 'Go to', label: 'Home', keywords: 'start landing', Icon: Home, run: (c) => c.openView('home'), upFront: true },
   { id: 'dashboards', group: 'Go to', label: 'Dashboards', keywords: 'boards charts pulse', Icon: LayoutDashboard, run: (c) => c.openView('dashboards'), upFront: true },
-  { id: 'library', group: 'Go to', label: 'Library', keywords: 'files images uploads media gallery', Icon: Images, run: (c) => c.openView('library'), upFront: true },
+  { id: 'library', group: 'Go to', label: 'Library', keywords: 'files images uploads media', Icon: Images, run: (c) => c.openView('library'), upFront: true },
+  { id: 'gallery', group: 'Go to', label: 'Gallery', keywords: 'widgets cards examples samples what can it do', Icon: LayoutGrid, run: (c) => c.openView('gallery'), upFront: true },
   { id: 'settings', group: 'Go to', label: 'Settings', keywords: 'preferences memory agents tools keys', Icon: Settings, run: (c) => c.openSettings(), upFront: true }
 ];
 

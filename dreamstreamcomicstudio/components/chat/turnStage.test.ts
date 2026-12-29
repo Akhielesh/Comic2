@@ -14,7 +14,9 @@ describe('deriveTurnStage: what the line says', () => {
     ['the server says it was asleep', { coldStart: true, accepted: true }, 500, 'The server was asleep. Starting it, this takes a few seconds'],
     ['accepted, still preparing', { accepted: true }, 5_000, 'Getting ready'],
     ['asking', { phase: 'asking', modelName: 'Fixture Mid' }, 500, 'Asking Fixture Mid'],
-    ['switched because the first was slow', { phase: 'asking', modelName: 'Fixture Mini', fromName: 'Fixture Large', reason: 'MODEL_TIMEOUT' }, 500, 'Fixture Large was too slow. Asking Fixture Mini'],
+    ['switched because the first was slow', { phase: 'asking', modelName: 'Fixture Mini', fromName: 'Fixture Large', reason: 'MODEL_TIMEOUT' }, 500, 'Fixture Large did not answer in time. Asking Fixture Mini'],
+    ['switched because its service is down', { phase: 'asking', modelName: 'Fixture Mini', fromName: 'Fixture Large', reason: 'MODEL_DOWN' }, 500, 'Fixture Large did not answer. Asking Fixture Mini'],
+    ['known to be slow today', { phase: 'asking', modelName: 'Fixture Mid', expectedMs: 9_000 }, 500, 'Asking Fixture Mid, slow right now, usually starts in about 9 s'],
     ['thinking', { phase: 'thinking', modelName: 'Fixture Mid' }, 500, 'Fixture Mid is thinking'],
     ['writing', { phase: 'writing', modelName: 'Fixture Mid' }, 500, 'Fixture Mid is writing'],
     ['the words are all here', { phase: 'writing', answerDone: true }, 500, 'Finishing up']
@@ -31,7 +33,8 @@ describe('deriveTurnStage: what the line says', () => {
     const asking = { phase: 'asking' as const, modelName: 'Fixture Mid', expectedMs: 4_000 };
     expect(at(asking, 5_900).slow).toBeNull();
     expect(at(asking, 6_100).slow).toEqual({ usualMs: 4_000 });
-    expect(at({ phase: 'asking' }, 12_500).slow).toEqual({});
+    expect(at({ phase: 'asking' }, 7_500).slow).toBeNull();
+    expect(at({ phase: 'asking' }, 8_500).slow).toEqual({});
   });
 
   it('carries the newest thought beside the words', () => {

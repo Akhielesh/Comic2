@@ -12,7 +12,6 @@ import type { AllowanceStatus } from '../../services/usageAllowance';
 const allowance = vi.hoisted(() => ({ status: null as AllowanceStatus | null }));
 vi.mock('../usage/useUsageAllowance', () => ({ useUsageAllowance: () => allowance.status }));
 // The empty-state model suggester and follow-up chips fetch nothing in these tests.
-vi.mock('./ChatModelSuggester', () => ({ ChatModelSuggester: () => null }));
 vi.mock('./FollowUpChips', () => ({ FollowUpChips: () => null }));
 
 import { ChatConversation } from './ChatConversation';
