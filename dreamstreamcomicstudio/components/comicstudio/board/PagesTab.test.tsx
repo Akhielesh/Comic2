@@ -547,6 +547,9 @@ describe('PagesTab', () => {
       view.rerender(show(pageRender(1, picture('u/proj/pages/p1-take2.png'))));
       expect(script(1)).toBeNull();
       expect(within(card(1)).getByRole('img', { name: /Page 1/ })).toHaveAttribute('src', 'https://cdn.test/u/proj/pages/p1-take2.png');
+      // And the first take, put back from Versions.
+      view.rerender(show(pageRender(1)));
+      expect(script(1)).toBeNull();
     });
   });
 

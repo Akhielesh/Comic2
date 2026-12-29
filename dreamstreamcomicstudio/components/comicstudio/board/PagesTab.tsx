@@ -269,6 +269,8 @@ export const PageCard: React.FC<{
   const picture = page.render.asset?.path ?? '';
   const [scriptOver, setScriptOver] = useState<string | null>(null);
   const showScript = scriptOver === picture;
+  // Asked for once: an earlier take put back later shows its picture too.
+  useEffect(() => setScriptOver(null), [picture]);
   const [reviewContinuity, setReviewContinuity] = useState(false);
   const { busyKey, fire } = useClickGuard();
   const asset = page.render.asset;

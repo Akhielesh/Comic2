@@ -15,7 +15,7 @@ import { structureOptionsFor } from '../conversation/cards/structure/edits';
 import { drawnLayoutBoxes } from '../../../shared/comic/pageGeometry';
 import { resetUsageStatus, showUsagePrices } from '../conversation/testing/fixtures';
 import { makeStudio } from '../board/__fixtures__/sampleDoc';
-import type { StudioController } from '../types';
+import type { PatchOptions, StudioController } from '../types';
 import { LayoutPanel } from './LayoutPanel';
 import { LAYOUT_GROUP_NAMES, layoutGroupsOf, layoutSheetView, resizeChoice } from './layoutModel';
 import { pageArtOf } from './pageArt';
@@ -45,7 +45,7 @@ const CELLS: StudioCaps = { ...DEFAULT_CAPS, composedPages: true };
 /** The panel as the editor holds it: the studio patches a real doc, and the picked panel is the editor's own state. */
 const mount = (start: ComicDoc, { caps = DEFAULT_CAPS, act = vi.fn(async () => ({ ok: true, gated: false }) as never), pageId = 'pg_2' }: { caps?: StudioCaps; act?: StudioController['act']; pageId?: string } = {}) => {
   const patch = vi.fn();
-  const seen: { doc: ComicDoc; change: (edits: PlacedEdit[]) => void } = { doc: start, change: () => undefined };
+  const seen: { doc: ComicDoc; change: (edits: PlacedEdit[]) => void; failPutBack?: boolean } = { doc: start, change: () => undefined };
   const Host: React.FC = () => {
     const [doc, setDoc] = useState(start);
     const [panelId, setPanelId] = useState<string | undefined>();
@@ -55,7 +55,7 @@ const mount = (start: ComicDoc, { caps = DEFAULT_CAPS, act = vi.fn(async () => (
       const plan = planPlaced(doc, edits, structureOptionsFor(doc, caps));
       if (plan.ok !== false) act_(() => setDoc((d) => applyOps(d, plan.ops)));
     };
-    patch.mockImplementation(async (ops: DocOp[]) => setDoc((d) => applyOps(d, ops)));
+    patch.mockImplementation(async (ops: DocOp[], opts?: PatchOptions) => (seen.failPutBack && opts?.undo === false ? opts.onFailed?.(true) : setDoc((d) => applyOps(d, ops))));
     return <LayoutPanel studio={makeStudio(doc, { caps, patch, act })} pageId={pageId} byok={false} {...(panelId ? { panelId } : {})} onPanelId={setPanelId} />;
   };
   render(<Host />);
@@ -275,6 +275,20 @@ describe('one panel by hand', () => {
       expect(pickedPanel()).toBe('Panel 2');
       expect(patch).not.toHaveBeenCalled();
       expect(act).not.toHaveBeenCalled();
+    });
+
+    it('a change that stayed though its drawing did not start says that, and is not offered a second time', async () => {
+      const refused = { ok: false, aborted: false, retryable: false, gated: false, refused: true, code: 'PROVIDER_ERROR', error: 'The model is down right now.' };
+      const { seen } = mount(drawn(bookOf({ count: 4 }), 'pg_2'), { act: vi.fn(async () => refused as never) });
+      pickPanel(1);
+      later();
+      // The change saves; putting it back does not.
+      seen.failPutBack = true;
+      await act_(async () => void fireEvent.click(screen.getByTestId('panel-change-redraw')));
+      expect(order(seen.doc)).toEqual(['pn_2_2', 'pn_2_1', 'pn_2_3', 'pn_2_4']);
+      expect(screen.getByText(/The pages kept the change\. Undo puts them back\.$/)).toBeInTheDocument();
+      expect(screen.queryByText(/nothing was drawn\. Pick/)).toBeNull();
+      expect(screen.queryByTestId('panel-change-ask')).toBeNull();
     });
   });
 
