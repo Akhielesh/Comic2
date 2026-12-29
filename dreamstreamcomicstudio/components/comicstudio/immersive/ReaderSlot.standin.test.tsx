@@ -10,6 +10,8 @@ import { readerItems } from '../reader/readerModel';
 import { pageImageCache } from './pageImageCache';
 import { paperTone, SlotContentView, slotStandIn, useStandInSwap, type SlotImage } from './ReaderSlot';
 import type { Palette } from './ambient';
+import { WebtoonStage } from './WebtoonStage';
+import { ComicReaderView } from '../reader/ComicReaderView';
 
 const TARGET = 'u/p1_w1080.webp';
 const STANDIN = 'u/p1_w480.webp';
@@ -153,6 +155,51 @@ describe('the stand-in chain', () => {
     await open(TARGET);
     await waitFor(() => expect(container.querySelector('[data-standin="true"]')).toBeNull());
     expect(container.querySelector('[data-testid="standin-under"]')).toBeNull();
+  });
+
+  describe('every reader that shows pages passes the preference on', () => {
+    const coverless = () => {
+      const doc = docWith();
+      doc.cover.render = { status: 'none', history: [] };
+      return doc;
+    };
+    const hosts: Record<string, (doc: ComicDoc, reduced: boolean) => React.ReactElement> = {
+      'the reader in the page': (doc) => <ComicReaderView doc={doc} urlFor={fakeUrlFor} initialMode="page" initialPage={1} autoFocus={false} />,
+      'the scrolling strip': (doc, reduced) => {
+        const items = readerItems(doc);
+        const none = () => undefined;
+        return (
+          <WebtoonStage doc={doc} items={items} size={{ w: 560, h: 840 }} aspectOf={() => 1696 / 2528} trim={1696 / 2528} img={img} paper={false} reduced={reduced} gapless endCard={null} onScrollDirection={none} onVisibleItem={none} onProgress={none} onTapCenter={none} itemLabel={(i) => `Page ${i}`} />
+        );
+      }
+    };
+    for (const [name, host] of Object.entries(hosts))
+      for (const reduced of [false, true])
+        it(`${name}: ${reduced ? 'no fade with reduced motion' : 'the page fades in over its stand-in'}`, async () => {
+          window.localStorage.setItem('comicstudio.reader.prefs.v1', JSON.stringify({ reduceMotion: reduced }));
+          // jsdom gives the reader a small box: a sharp screen still asks for more than the stand-in.
+          vi.stubGlobal('devicePixelRatio', 3);
+          const faded: Element[] = [];
+          (Element.prototype as unknown as { animate: unknown }).animate = function (this: Element) {
+            faded.push(this);
+            return { cancel: () => undefined };
+          };
+          try {
+            const { container } = render(host(coverless(), reduced));
+            await waitFor(() => expect([...gates.keys()].some((u) => u.endsWith(STANDIN))).toBe(true));
+            await open(STANDIN);
+            await waitFor(() => expect(container.querySelector('[data-standin="true"]')).not.toBeNull());
+            await act(async () => {
+              for (const [u, go] of gates) if (!u.endsWith(STANDIN)) go();
+              for (let i = 0; i < 6; i += 1) await new Promise((r) => setTimeout(r, 0));
+            });
+            await waitFor(() => expect(container.querySelector('[data-standin="true"]')).toBeNull());
+            expect(faded.filter((el) => el.tagName === 'IMG').length > 0).toBe(!reduced);
+          } finally {
+            window.localStorage.clear();
+            delete (Element.prototype as unknown as { animate?: unknown }).animate;
+          }
+        });
   });
 
   it('a fast link: a page not on screen yet never fetches its stand-in (its page comes first); the page on screen still does', async () => {

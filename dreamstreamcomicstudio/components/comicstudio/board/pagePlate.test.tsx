@@ -187,6 +187,7 @@ describe('the readers on the plate', () => {
         <SlotContentView
           doc={doc}
           content={{ kind: 'item', index: 0 }}
+          reduced={false}
           items={[item]}
           width={600}
           height={600 / plate.aspect}
