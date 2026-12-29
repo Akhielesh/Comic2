@@ -25,9 +25,9 @@ public enum StudioBack {
     }
 
     /// `isOpening`: another place is on its way, and the page that sent `state` is hidden. Nobody would see what it does,
-    /// so Back leaves the workspace.
-    public static func step(_ state: StudioNavState?, isOpening: Bool = false) -> Step {
-        if isOpening { return .closeWorkspace }
+    /// so Back leaves the workspace. So it does when the page has failed to load, and the app's own words are there instead.
+    public static func step(_ state: StudioNavState?, isOpening: Bool = false, hasFailed: Bool = false) -> Step {
+        if isOpening || hasFailed { return .closeWorkspace }
         guard let state else { return .ignore }
         return state.isAtRoot ? .closeWorkspace : .askStudio
     }

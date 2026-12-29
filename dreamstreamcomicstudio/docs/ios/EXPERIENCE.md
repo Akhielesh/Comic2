@@ -250,11 +250,14 @@ comic is as you left it."
 **Closes** three ways:
 
 1. The studio's own back control at its root sends `nav.leave` (bridge v2, § 6.3).
-2. A swipe from the leading edge: when the studio says it can go back or has something open (`nav.state` with
-   `canGoBack` or `modalOpen` true), the app runs the web's own Back (`window.dsStudio.back()`, which closes the sheet,
-   menu or dialog first); when both are false, the swipe closes the workspace interactively, the way a pushed screen
-   leaves. WebKit's own back-forward swipe stays off: it shows page snapshots, which is a browser's feel and fights the
-   studio's own gestures.
+2. A swipe from the left edge: when the studio says it can go back or has something open (`nav.state` with `canGoBack`
+   or `modalOpen` true), the app runs the web's own Back once as the finger lifts (`window.dsStudio.back()`, which closes
+   the sheet, menu or dialog first). When both are false, or the page has failed to load, the swipe closes the workspace
+   interactively, the way a pushed screen leaves: the page follows the finger over a still picture of the screen it was
+   opened from (plain paper when there is none that fits). Let go past 35 % of the width, or with a fling, it goes on
+   out; otherwise it comes back. Which of the two a swipe does is settled as it begins. It stays on the left in every
+   language, because the studio's page is laid out from left to right. WebKit's own back-forward swipe stays off: it
+   shows page snapshots, which is a browser's feel and fights the studio's own gestures.
 3. ⌘W or Escape with a keyboard. Both reach the web first, so they close the studio's own sheet, menu or dialog. Native
    closes the workspace only when the last `nav.state` reported `canGoBack: false` and `modalOpen: false` (§ 6.3).
 
@@ -1272,8 +1275,8 @@ Tab moves between groups, the arrow keys move within one.
 | Voice Control | "Close Studio", "Close", "Try again" |
 | Keyboard | ⌘W and Escape reach the web first (§ 2.4); Tab enters the web content |
 | Contrast | Placeholder K1 and K3 on paper; the floating Close is a system glass button |
-| Motion | The system's full-screen cover; the studio fades in over the placeholder in 0.25 s, at once with Reduce Motion |
-| Haptic | None of ours (the web's map through `haptics.play`) |
+| Motion | The system's full-screen cover; the studio fades in over the placeholder in 0.25 s, at once with Reduce Motion. The swipe that closes it follows the finger (§ 2.4); with Reduce Motion nothing follows, and it closes as the finger lifts |
+| Haptic | `.error` when a file cannot be saved (§ 6.1); otherwise none of ours (the web's map through `haptics.play`) |
 | Primary | None; in the error state, **Try again** |
 
 #### 4.6.22 Run accessory
@@ -1777,6 +1780,13 @@ VoiceOver still reads the transcript.
 - **JavaScript panels**: `alert`, `confirm` and `prompt` from the studio's main frame become native alerts (confirm is
   built).
 - **`mailto:`, `tel:`, `sms:`** open the system composer or `openURL`; they are not silently cancelled.
+- **Files come out through the share sheet**: a PDF, zip, web page, GIF, QR picture or calendar file the studio saves
+  opens the system's share sheet under the comic's name (Save to Files, Print, AirDrop, Mail, and Save Image for a
+  picture), and closing it leaves the studio as it was. After 2 s of waiting a capsule says "Preparing your file…",
+  announced once. Files come one at a time in the order they were asked for, and wait while another system sheet is up.
+  A file that cannot be saved, or of which nothing comes for a minute, says "Couldn't save that file." with "Try again."
+  The app keeps no copy: a file goes when its sheet closes, and with it whatever is on its way when the workspace closes
+  or its person signs out.
 - **The keyboard never covers the composer**: the web view resizes with the keyboard and the web keeps its composer in
   view.
 - **Drag and drop**: images dropped on the workspace reach the web's own drop handling.
@@ -1829,7 +1839,7 @@ Same envelope as v1: each request has an ID and completes once with `success`, `
 | Message | Direction | Payload | Why |
 | --- | --- | --- | --- |
 | `nav.leave` | web → app | `{}` | The studio's back control at its root closes the workspace |
-| `nav.state` | web → app | `{ canGoBack, modalOpen }`, sent on every route change and whenever a sheet, menu or dialog opens or closes | The leading-edge swipe goes back inside the studio or closes the workspace; Escape and ⌘W close the native workspace only when both are false |
+| `nav.state` | web → app | `{ canGoBack, modalOpen }`, sent on every route change and whenever a sheet, menu or dialog opens or closes | The left-edge swipe goes back inside the studio or closes the workspace; Escape and ⌘W close the native workspace only when both are false |
 | `nav.account` | web → app | `{}` | A link to Sign out, account settings or Delete inside the studio opens the native Account sheet |
 | `auth.required` | web → app | `{ path }` | The studio has no session (or a handoff failed): the native sign-in sheet, then a fresh `auth.handoff` for that path |
 | `dictate` | web → app | `{ lang? }`; answers `{ text }` | Dictation by Apple's on-device speech recognition (§ 6.6) |
@@ -2737,7 +2747,7 @@ Where proposals differed, this plan chose and says why. Either side may reopen a
 | Topic | Chosen | Set aside | Why |
 | --- | --- | --- | --- |
 | Shape | Library · My comics · Search, the studio as a full-screen workspace | A Studio tab; a web shell | Tabs are places; one home for my comics; 4.2 |
-| Closing the workspace | `nav.leave` + `nav.state` driving a leading-edge swipe; a floating Close until then | `app.close` alone; WebKit's back-forward swipe | Covers both the root back and the swipe; avoids a browser feel |
+| Closing the workspace | `nav.leave` + `nav.state` driving a left-edge swipe that follows the finger; a floating Close until then | `app.close` alone; WebKit's back-forward swipe | Covers both the root back and the swipe; avoids a browser feel |
 | Web views | One, warm; warm the process with `about:blank` only | Two; preloading the studio | Half the memory; one catch-up; never wakes the backend early |
 | Checkout | Safari, no interstitial sheet, the note under the button says where it goes | An in-app browser sheet; a confirmation sheet | Saved cards, Apple Pay and sign-in live in Safari; one tap fewer |
 | Who sees Buy | Server `canBuyLink` and the US storefront, launched switched off | Showing it now; working it out in the app | Nobody can buy today without breaking the money rule; a switch turns it on with no app update |

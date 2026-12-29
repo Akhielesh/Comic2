@@ -10,6 +10,7 @@ struct ComicStudioApp: App {
     init() {
         // Before any window: a restored workspace may ask who is signed in straight away.
         AccountSession.shared.start()
+        StudioDownloads.removeFiles()
     }
 
     var body: some Scene {

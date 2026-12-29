@@ -58,7 +58,7 @@ public struct WebNavigationRequest: Sendable, Equatable {
     public var sourceIsMainFrame: Bool
     /// That frame's origin; nil when WebKit names no source frame.
     public var sourceOrigin: WebFrameOrigin?
-    /// The page asked for a download (`<a download>`). Downloads arrive in P3b; until then they are cancelled.
+    /// The page asked for a download (`<a download>`).
     public var isDownload: Bool
 
     public init(url: URL, target: WebNavigationTarget, cause: WebNavigationCause, sourceIsMainFrame: Bool,
@@ -77,7 +77,7 @@ public struct WebNavigationRequest: Sendable, Equatable {
     }
 }
 
-/// What the web view does with a navigation. Every answer but `allow` cancels WebKit's own navigation.
+/// What the web view does with a navigation. Every answer but `allow` and `download` cancels WebKit's own navigation.
 public enum StudioNavigationDecision: Sendable, Equatable {
     /// Load it where WebKit would.
     case allow
@@ -93,6 +93,8 @@ public enum StudioNavigationDecision: Sendable, Equatable {
     /// Out of the app: a top-up page opened in a new window to Safari (United States storefront only), `mailto:` to Mail,
     /// `tel:` and `sms:`.
     case openOutside(URL)
+    /// Save it and hand it to the person in the system's share sheet (`Workspace/StudioDownloads`).
+    case download
 }
 
 /// The navigation rules of the app's web views (R77 (c), R91, app-map bugs 3 and 5), as a pure table so every case is
@@ -112,7 +114,9 @@ public enum StudioNavigationDecision: Sendable, Equatable {
 /// - **A top-up page** opens Safari only from a new window (`target="_blank"`, as the studio's top-up links open) and
 ///   only on the United States storefront; in a main frame, and anywhere else, it is cancelled silently.
 /// - Google's account pages, `blob:`, `data:`, other schemes and history or reload steps are cancelled.
-/// - **Downloads** are cancelled until P3b adds them.
+/// - **A download** (`<a download>`) is saved only for the main frame of the Studio's own page, and only a file of the
+///   Studio's own: one made in the page (`blob:`, `data:`) or one on the comics site (`isStudioFile`). Every other one is
+///   cancelled.
 public enum StudioNavigationPolicy {
     /// Whether `decide` needs the storefront for this navigation: a top-up page in a new window, the only one that can
     /// reach Safari. Ask StoreKit only then.
@@ -124,7 +128,10 @@ public enum StudioNavigationPolicy {
     /// there is none or it was not needed.
     public static func decide(_ request: WebNavigationRequest, surface: StudioWebSurface,
                               storefront: String?) -> StudioNavigationDecision {
-        if request.isDownload { return .cancel }
+        if request.isDownload {
+            let isTheStudios = surface == .studio && request.isFromFirstPartyMainFrame && request.target != .subframe
+            return isTheStudios && isStudioFile(request.url) ? .download : .cancel
+        }
         let link = WebLink(request.url)
         switch request.target {
         case .subframe:
@@ -172,6 +179,25 @@ public enum StudioNavigationPolicy {
              .unsupported:
             return .cancel
         }
+    }
+
+    /// A file of the Studio's own: made in its page, which `blob:` addresses name in front, or kept on the comics site.
+    public static func isStudioFile(_ url: URL) -> Bool {
+        switch url.scheme?.lowercased() {
+        case "data":
+            return true
+        case "blob":
+            return URL(string: String(url.absoluteString.dropFirst("blob:".count))).map(WebLink.isComicsSite) ?? false
+        default:
+            return WebLink.isComicsSite(url)
+        }
+    }
+
+    /// Whether what answers a download is the file that was asked for. An address on the comics site can lead on to
+    /// another site, or have only an error page to give. `status` is nil where there is none, as for `blob:` and `data:`.
+    public static func isStudioFile(answeredFrom url: URL?, status: Int?) -> Bool {
+        if let status, !(200...299).contains(status) { return false }
+        return url.map(isStudioFile) ?? (status == nil)
     }
 
     /// Whether a frame's `alert`, `confirm` and `prompt` become native alerts: only a main frame on the comics site.

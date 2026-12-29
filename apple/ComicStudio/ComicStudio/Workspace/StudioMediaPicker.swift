@@ -158,14 +158,7 @@ final class StudioMediaPicker: NSObject {
 
     /// Shows `notice` until the person has closed it.
     private func say(_ notice: StudioCameraNotice, over view: UIView) async {
-        guard let presenter = WebUIPanels.topmostController(over: view) else { return }
-        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
-            let reply = WebPanelReply<Void>(fallback: ()) { _ in continuation.resume() }
-            let alert = UIAlertController(title: notice.title, message: notice.message, preferredStyle: .alert)
-            alert.addAction(UIAlertAction(title: "OK", style: .default) { _ in reply.send(()) })
-            shown = alert
-            presenter.present(alert, animated: true)
-        }
+        await WebUIPanels.tell(notice.title, message: notice.message, over: view) { shown = $0 }
     }
 
     /// The workspace is gone, or its person signed out: whatever is still up closes, and its request ends as if the

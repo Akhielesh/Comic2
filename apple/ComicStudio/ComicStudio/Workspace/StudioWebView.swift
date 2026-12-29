@@ -14,8 +14,12 @@ struct StudioWebView: UIViewRepresentable {
     /// Where a comic's reader or share link from the Studio goes. Nil, or false for a link it does not take, shows the
     /// link in an in-app Safari sheet.
     var onOpenPublication: ((URL) -> Bool)?
-    /// Whose Back a swipe from the leading edge and VoiceOver's escape gesture run; nil for a web view without either.
+    /// Whose Back a swipe from the left edge and VoiceOver's escape gesture run; nil for a web view without either.
     var session: StudioSession?
+    /// Moves the workspace the view is in with the finger.
+    var swipe: WorkspaceSwipe?
+    /// The app's own words stand over the page.
+    var isCovered = false
     /// SwiftUI is done with this view.
     var onRelease: (() -> Void)?
 
@@ -28,6 +32,8 @@ struct StudioWebView: UIViewRepresentable {
     func updateUIView(_ container: StudioWebContainer, context: Context) {
         container.hold(controller.webView)
         container.session = session
+        container.swipe = swipe
+        container.isCovered = isCovered
         container.onRelease = onRelease
         controller.onOpenPublication = onOpenPublication
         controller.openURL = context.environment.openURL
@@ -38,58 +44,12 @@ struct StudioWebView: UIViewRepresentable {
     }
 }
 
-/// A plain view holding the web view edge to edge. Moving the web view into another container keeps its page.
-final class StudioWebContainer: UIView {
-    weak var session: StudioSession? {
-        didSet { edge.isEnabled = session != nil }
-    }
-    var onRelease: (() -> Void)?
-    private let edge = UIScreenEdgePanGestureRecognizer()
-    private weak var held: WKWebView?
-
-    override init(frame: CGRect) {
-        super.init(frame: frame)
-        edge.edges = .left
-        edge.isEnabled = false
-        edge.addTarget(self, action: #selector(swiped(_:)))
-        addGestureRecognizer(edge)
-    }
-
-    required init?(coder: NSCoder) {
-        fatalError("StudioWebContainer is made in code only.")
-    }
-
-    /// Takes the web view once. A container that is on its way out never takes it back from the one that has it now.
-    func hold(_ webView: WKWebView) {
-        guard held !== webView else { return }
-        held?.removeFromSuperview()
-        held = webView
-        webView.removeFromSuperview()
-        webView.frame = bounds
-        webView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-        webView.scrollView.panGestureRecognizer.require(toFail: edge)
-        addSubview(webView)
-    }
-
-    /// One swipe is one Back, once the finger lifts after a clear move inwards.
-    @objc private func swiped(_ gesture: UIScreenEdgePanGestureRecognizer) {
-        guard gesture.state == .ended,
-              gesture.translation(in: self).x > 60 || gesture.velocity(in: self).x > 500 else { return }
-        session?.goBack()
-    }
-
-    override func accessibilityPerformEscape() -> Bool {
-        guard let session else { return false }
-        session.escape()
-        return true
-    }
-}
-
 /// Drives one web view for a `WebStudioDestination` with nothing of a browser around it (R77, R91, D8):
 /// - every navigation goes through `StudioNavigationPolicy` (a tapped page outside DreamStream in an in-app Safari sheet,
 ///   a top-up page opened in a new window to Safari on the United States storefront and silently nowhere else, a tapped
 ///   Mail, Phone or Messages link outside the app, a comic's reader link to `onOpenPublication`; a script, a form or a
-///   redirect never takes the page off the site), with no alert or "Open …?" confirmation;
+///   redirect never takes the page off the site), with no alert or "Open …?" confirmation; a file the Studio's page saves
+///   goes to the session (`StudioDownloads`);
 /// - the page's `alert`, `confirm` and `prompt` are native alerts from the topmost presented controller (`WebUIPanels`);
 /// - no back-forward swipe and no link previews; the view is see-through until its page has loaded, so whatever is
 ///   behind it (paper, the workspace's placeholder) shows instead of a white flash, and paper under the page. The
@@ -125,6 +85,8 @@ final class StudioWebController: NSObject, ObservableObject {
     var onPageChange: (() -> Void)?
     var onPutAside: ((Bool) -> Void)?
     var onAddressChange: ((URL?) -> Void)?
+    /// Takes a file the page asked to save (`StudioDownloads`). Without anybody to take it, it is dropped.
+    var onDownload: ((WKDownload) -> Void)?
     /// Whether anyone sees the page. A page that ended while nobody did comes back when they look again.
     var isShown = true {
         didSet { if isShown, !oldValue, needsReload { reloadQuietly() } }
@@ -468,11 +430,13 @@ final class StudioWebController: NSObject, ObservableObject {
         return view
     }
 
-    /// Carries out a decision; every answer but `allow` cancels WebKit's own navigation.
+    /// Carries out a decision; every answer but `allow` and `download` cancels WebKit's own navigation.
     private func perform(_ decision: StudioNavigationDecision, in webView: WKWebView) -> WKNavigationActionPolicy {
         switch decision {
         case .allow:
             return .allow
+        case .download:
+            return .download
         case .cancel:
             break
         case .loadInPlace(let url):
@@ -557,6 +521,14 @@ extension StudioWebController: WKNavigationDelegate {
             storefront = await StorefrontProvider.countryCode()
         }
         return perform(StudioNavigationPolicy.decide(request, surface: surface, storefront: storefront), in: webView)
+    }
+
+    func webView(_ webView: WKWebView, navigationAction: WKNavigationAction, didBecome download: WKDownload) {
+        if let onDownload {
+            onDownload(download)
+        } else {
+            download.cancel(nil)
+        }
     }
 
     func webView(_ webView: WKWebView, decidePolicyFor response: WKNavigationResponse) async -> WKNavigationResponsePolicy {

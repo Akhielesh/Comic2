@@ -29,7 +29,7 @@ public struct WebLink: Sendable, Equatable {
         case textMessage
         /// `about:blank` and `about:srcdoc`, which frames start as.
         case blankFrame
-        /// `blob:` and `data:`, the studio's own downloads (they arrive in P3b).
+        /// `blob:` and `data:`, which the studio's own downloads are made of.
         case inlineData
         /// Anything else: `javascript:`, `file:`, other apps' schemes, a web URL without a host.
         case unsupported
