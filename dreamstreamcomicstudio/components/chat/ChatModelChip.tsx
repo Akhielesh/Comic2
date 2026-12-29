@@ -4,7 +4,7 @@ import { getProviderDef } from '../../shared/providers';
 import { ProviderLogo, hasProviderLogo } from '../providerLogos';
 import { sourceShortLabel } from '../../services/modelCatalog';
 import { getActiveKey, usageFraction, isModelSourceUsable, API_KEYS_CHANGED, type ApiKeyProvider } from '../../services/apiKeys';
-import { knownModelTrouble } from '../../services/modelHealth';
+import { knownModelTrouble, subscribeModelHealth } from '../../services/modelHealth';
 import { cn } from '../../lib/utils';
 import { DENSITY, FOCUS_RING, INK, MUTED, TRANSITION } from './studioDesign';
 
@@ -34,7 +34,9 @@ export const ChatModelChip: React.FC<ChatModelChipProps> = ({ modelId, modelName
     const bump = () => setTick((t) => t + 1);
     window.addEventListener(API_KEYS_CHANGED, bump);
     window.addEventListener('focus', bump);
+    const unhear = subscribeModelHealth(bump);
     return () => {
+      unhear();
       window.removeEventListener(API_KEYS_CHANGED, bump);
       window.removeEventListener('focus', bump);
     };

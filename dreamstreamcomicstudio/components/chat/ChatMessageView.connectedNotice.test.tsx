@@ -85,7 +85,7 @@ describe('ChatMessageView: the calm connected-data notice', () => {
   it('control: a real error turn is a failure card with Retry, and never the notice', () => {
     renderTurn({ id: 'turn-2', role: 'assistant', content: "**Couldn't complete that.** Timeout.", createdAt: 1, error: true });
     expect(screen.getByRole('button', { name: 'Retry' })).toBeTruthy();
-    expect(screen.getByRole('status').textContent).toMatch(/took too long/i);
+    expect(screen.getByRole('status').textContent).toMatch(/did not answer in time/i);
     expect(screen.queryByText(/couldn.t complete/i)).toBeNull();
     expect(screen.queryByRole('button', { name: 'New chat' })).toBeNull();
   });

@@ -44,6 +44,14 @@ describe('the day’s chat turns by model', () => {
     expect(db.columns).not.toContain('user');
   });
 
+  it('counts the models a turn asked in vain before another one answered, in the order they were asked', async () => {
+    const missed = [{ model: 'vendor/x', code: 'RATE_LIMITED' }, { model: 'vendor/y', code: 'MODEL_DOWN' }, { code: 'MODEL_DOWN' }];
+    db.rows = [row('chat_turn', { model: 'vendor/a', ttftMs: 640, missed })];
+    expect((await getRecentTextOutcomes()).map((o) => [o.model, o.ok, o.code])).toEqual([
+      ['vendor/x', false, 'RATE_LIMITED'], ['vendor/y', false, 'MODEL_DOWN'], ['vendor/a', true, undefined]
+    ]);
+  });
+
   it('leaves out what names no model or no cause', async () => {
     db.rows = [
       row('chat_failed', { requestedModel: 'auto', code: 'MODEL_TIMEOUT' }),

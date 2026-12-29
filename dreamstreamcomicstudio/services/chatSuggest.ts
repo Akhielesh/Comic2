@@ -113,18 +113,18 @@ export const recommendModels = (
     const reasons: string[] = [];
     let score = 0;
 
-    if (needs.reasoning && caps.reasoning) { score += 4; reasons.push('strong step-by-step reasoning'); }
+    if (needs.reasoning && caps.reasoning) { score += 4; reasons.push('thinks step by step'); }
     if (needs.code && caps.reasoning) { score += 2; reasons.push('reliable for code'); }
-    if (needs.vision && caps.imageInput) { score += 4; reasons.push('can read images you attach'); }
+    if (needs.vision && caps.imageInput) { score += 4; reasons.push('reads pictures'); }
     if (needs.vision && !caps.imageInput) { score -= 6; }
-    if (needs.web && model.source === 'openrouter') { score += 2; reasons.push('works with web search + DuckDuckGo'); }
-    if (needs.longContext && caps.longContext) { score += 3; reasons.push(`${Math.round(caps.contextLength / 1000)}K context window`); }
+    if (needs.web && model.source === 'openrouter') { score += 2; reasons.push('can look things up'); }
+    if (needs.longContext && caps.longContext) { score += 3; reasons.push('reads long documents'); }
     if (caps.isFree) { score += needs.free ? 3 : 1; if (needs.free) reasons.push('free to use'); }
 
     // Gentle baseline: prefer larger context + a touch of recency-agnostic quality.
     score += Math.min(2, caps.contextLength / 200_000);
-    if (caps.longContext && !reasons.length) reasons.push('large context window');
-    if (!reasons.length) reasons.push('solid general-purpose model');
+    if (caps.longContext && !reasons.length) reasons.push('reads long documents');
+    if (!reasons.length) reasons.push('good all round');
 
     return { model, reasons, score };
   });

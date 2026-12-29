@@ -7,6 +7,7 @@ import { costContextFromAllowance } from '../../services/costDisplay';
 import { useUsageAllowance } from '../usage/useUsageAllowance';
 import { getCapabilities } from '../../services/modelCapabilities';
 import { searchModels } from '../../services/modelSearch';
+import { recommendModels } from '../../services/chatSuggest';
 import { isProviderEnabled } from '../../services/sourceGovernance';
 import { isModelSourceUsable } from '../../services/apiKeys';
 import { PROVIDERS_ORDERED } from '../../shared/providers';
@@ -22,7 +23,7 @@ import { cn } from '../../lib/utils';
 import { CLIP_TEXT, DENSITY, FOCUS_RING, HAIRLINE, HOVER_ROW, INK, MUTED, OVERLINE, RADIUS_CONTROL, RADIUS_PANEL, WRAP_TEXT } from './studioDesign';
 
 type LockSource = ModelSource | null;
-type Facet = 'all' | 'free' | 'reasoning' | 'vision';
+type Facet = 'all' | 'working' | 'free' | 'reasoning' | 'vision';
 
 interface ChatModelPickerProps {
   selectedModelId: string | null;
@@ -41,6 +42,7 @@ interface ChatModelPickerProps {
 
 const FACETS: { value: Facet; label: string }[] = [
   { value: 'all', label: 'All' },
+  { value: 'working', label: 'Working now' },
   { value: 'free', label: 'Free' },
   { value: 'reasoning', label: 'Thinks first' },
   { value: 'vision', label: 'Reads pictures' }
@@ -70,18 +72,21 @@ interface RowProps {
   blocked?: string;
   needsKey: boolean;
   price: string;
-  status: { text: string; Icon: LucideIcon } | null;
+  status: { text: string; Icon: LucideIcon; /** The first word or two carry the answer: set in full ink. */ strong?: boolean } | null;
+  /** Why it suits what the person described, in place of its description. */
+  why?: string;
   onSelect: () => void;
   onAddKey: () => void;
 }
 
 /** One model: its name, what it is for, how it has been doing, and its price. Ink throughout: the price sits here. */
-const ModelRow: React.FC<RowProps> = ({ model, selected, blocked, needsKey, price, status, onSelect, onAddKey }) => {
+const ModelRow: React.FC<RowProps> = ({ model, selected, blocked, needsKey, price, status, why, onSelect, onAddKey }) => {
   const caps = getCapabilities(model);
-  const purpose = purposeOf(model);
+  const purpose = why ?? purposeOf(model);
   const facts = [caps.reasoning ? 'Thinks first' : null, caps.imageInput ? 'Reads pictures' : null].filter(Boolean).join(' · ');
   const Status = needsKey ? KeyRound : status?.Icon;
   const statusText = needsKey ? 'Needs your key' : blocked ?? status?.text;
+  const [lead, ...rest] = status?.strong && !needsKey && !blocked ? status.text.split(', ') : [''];
   const body = (
     <>
       <span className="mt-0.5 grid size-5 shrink-0 place-items-center">
@@ -100,8 +105,8 @@ const ModelRow: React.FC<RowProps> = ({ model, selected, blocked, needsKey, pric
           <span className={cn('flex min-w-0 items-center gap-1 text-[length:var(--ds-text-sm)] leading-5', MUTED)}>
             {statusText ? (
               <span className={cn('inline-flex min-w-0 items-center gap-1.5', (needsKey || blocked) && INK)}>
-                {Status && !blocked ? <Status aria-hidden className="size-3.5 shrink-0" /> : null}
-                <span className={CLIP_TEXT}>{statusText}</span>
+                {Status && !blocked ? <Status aria-hidden className={cn('size-3.5 shrink-0', lead && INK)} /> : null}
+                <span className={CLIP_TEXT}>{lead ? <><span className={cn('font-medium', INK)}>{lead}</span>{rest.length ? `, ${rest.join(', ')}` : ''}</> : statusText}</span>
               </span>
             ) : null}
             {facts ? <span className={cn('hidden sm:inline', CLIP_TEXT)}>{statusText ? '· ' : ''}{facts}</span> : null}
@@ -144,8 +149,9 @@ const PickerBody: React.FC<ChatModelPickerProps> = ({ selectedModelId, hasMessag
   const [shown, setShown] = useState(PAGE);
   const [speed, setSpeed] = useState<Record<string, ModelSpeed>>({});
   const [health, setHealth] = useState<ModelHealthReport | null>(null);
-  // The report's ages are told from the moment the picker opened: they do not tick.
-  const [now] = useState(() => Date.now());
+  // Ages are told from the report's own moment, on the server's clock: a wrong clock here cannot bend them, and they do
+  // not tick.
+  const now = health ? Date.parse(health.checkedAt) || Date.now() : 0;
 
   useEffect(() => {
     let on = true;
@@ -184,7 +190,10 @@ const PickerBody: React.FC<ChatModelPickerProps> = ({ selectedModelId, hasMessag
 
   const readsPictures = (m: CatalogModel) => !conversationHasImages || getCapabilities(m).imageInput;
   const choosable = (m: CatalogModel) => isModelSourceUsable(m.source) && m.apiCallable !== false && readsPictures(m);
-  const inTrouble = (m: CatalogModel) => modelHealthIn(health, m.id)?.state === 'trouble';
+  const wordsFor = (m: CatalogModel) => healthWords(modelHealthIn(health, m.id), { now, reported: health !== null, usualMs: speed[m.id]?.p50Ms });
+  // Recommended means it will answer: never a slow one, or one whose last answer failed.
+  const doubtful = (m: CatalogModel) => ['slow', 'trouble'].includes(wordsFor(m)?.tone ?? '');
+  const anyWorking = useMemo(() => all.some((m) => healthWords(modelHealthIn(health, m.id), { now, reported: true })?.tone === 'working'), [all, health, now]);
 
   const recent = useMemo(() => {
     const byId = new Map(all.map((m) => [m.id, m]));
@@ -192,14 +201,22 @@ const PickerBody: React.FC<ChatModelPickerProps> = ({ selectedModelId, hasMessag
   }, [all, recentIds]);
   const recommended = useMemo(() => {
     const skip = new Set(recent.map((m) => m.id));
-    return recentModelsByMaker(focusedTextModels(all).filter((m) => choosable(m) && !inTrouble(m) && !skip.has(m.id)), 1).slice(0, RECOMMENDED_SHOWN);
+    return recentModelsByMaker(focusedTextModels(all).filter((m) => choosable(m) && !doubtful(m) && !skip.has(m.id)), 1).slice(0, RECOMMENDED_SHOWN);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [all, recent, health, conversationHasImages]);
   const found = useMemo(() => searchModels(all, query).filter((m) => {
     if (service !== 'all' && m.source !== service) return false;
+    if (facet === 'working') return wordsFor(m)?.tone === 'working';
     const caps = getCapabilities(m);
     return facet === 'all' || (facet === 'free' ? caps.isFree : facet === 'reasoning' ? caps.reasoning : caps.imageInput);
-  }), [all, query, facet, service]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }), [all, query, facet, service, health]);
+  // Not a name but a need ("debug a React component"): what suits it, when no model is called that.
+  const suited = useMemo(() => {
+    if (found.length || facet !== 'all' || service !== 'all' || query.trim().split(/\s+/).length < 2) return [];
+    return recommendModels(query, all.filter((m) => choosable(m) && !doubtful(m)), RECOMMENDED_SHOWN);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [found, all, query, facet, service, health]);
   const looking = Boolean(query.trim()) || facet !== 'all' || service !== 'all';
   // Browsing, a model already named above is not named twice.
   const listed = useMemo(() => {
@@ -215,10 +232,10 @@ const PickerBody: React.FC<ChatModelPickerProps> = ({ selectedModelId, hasMessag
     hasMessages ? 'The model you choose carries on from this conversation.' : ''
   ].filter(Boolean);
 
-  const row = (m: CatalogModel) => {
-    const words = healthWords(modelHealthIn(health, m.id), { now, reported: health !== null, usualMs: speed[m.id]?.p50Ms });
+  const row = (m: CatalogModel, why?: string) => {
+    const words = wordsFor(m);
     const status = words && words.text !== 'Not used recently'
-      ? { text: words.text, Icon: TONE_ICON[words.tone] }
+      ? { text: words.text, Icon: TONE_ICON[words.tone], strong: words.tone !== 'quiet' }
       : isTimeoutProneFreeModel(m.id, m.isFree) ? { text: 'Very large free model, often slow', Icon: Turtle }
       : words ? { text: words.text, Icon: TONE_ICON[words.tone] } : null;
     return (
@@ -230,6 +247,7 @@ const PickerBody: React.FC<ChatModelPickerProps> = ({ selectedModelId, hasMessag
         blocked={readsPictures(m) ? undefined : 'Cannot read the pictures in this chat'}
         price={chatModelPriceText(m, priceAnchor, costs)}
         status={status}
+        why={why}
         onSelect={() => onSelect(m)}
         onAddKey={() => { onClose(); requestAccountSettings('settings'); }}
       />
@@ -239,9 +257,9 @@ const PickerBody: React.FC<ChatModelPickerProps> = ({ selectedModelId, hasMessag
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="space-y-3 pb-3">
-        <SearchField value={query} onChange={setQuery} label="Search models" placeholder="Search by name or what it is good at" />
+        <SearchField value={query} onChange={setQuery} label="Search models" placeholder="Search by name, or say what you want to do" />
         <div className="flex min-w-0 items-center gap-2">
-          <FilterChips<Facet> value={facet} onChange={setFacet} options={FACETS} label="Filter models" scroll />
+          <FilterChips<Facet> value={facet} onChange={setFacet} options={anyWorking ? FACETS : FACETS.filter((f) => f.value !== 'working')} label="Filter models" scroll />
           {/* Not on a phone, where it would take a line of its own: the search finds a service by name there. */}
           {services.length > 1 ? (
             <Select
@@ -257,7 +275,7 @@ const PickerBody: React.FC<ChatModelPickerProps> = ({ selectedModelId, hasMessag
         {troubled.length ? (
           <p role="status" className={cn('mx-3 flex items-start gap-2 px-3 py-2 text-[length:var(--ds-text-sm)] leading-5', HAIRLINE, RADIUS_PANEL, INK)}>
             <TriangleAlert aria-hidden className="mt-0.5 size-4 shrink-0" />
-            <span className={WRAP_TEXT}>{troubled.join(' and ')} {troubled.length === 1 ? 'is' : 'are'} having trouble right now. {troubled.length === 1 ? 'Its' : 'Their'} models may be slow or fail.</span>
+            <span className={WRAP_TEXT}>Several models from {troubled.join(' and ')} did not answer in the last half hour. Pick one marked Working, or use Auto.</span>
           </p>
         ) : null}
 
@@ -300,12 +318,14 @@ const PickerBody: React.FC<ChatModelPickerProps> = ({ selectedModelId, hasMessag
                 <ErrorState title={error} onRetry={() => { setModels(null); setAttempt((n) => n + 1); }} />
               </div>
             ) : null}
-            {!looking && recent.length ? <Group title="Recent">{recent.map(row)}</Group> : null}
-            {!looking && recommended.length ? <Group title="Recommended">{recommended.map(row)}</Group> : null}
+            {!looking && recent.length ? <Group title="Recent">{recent.map((m) => row(m))}</Group> : null}
+            {!looking && recommended.length ? <Group title="Recommended">{recommended.map((m) => row(m))}</Group> : null}
             {listed.length ? (
               <Group title={looking ? `${listed.length} ${listed.length === 1 ? 'model' : 'models'}` : recent.length || recommended.length ? 'More models' : 'All models'}>
-                {listed.slice(0, shown).map(row)}
+                {listed.slice(0, shown).map((m) => row(m))}
               </Group>
+            ) : suited.length ? (
+              <Group title="Good for that">{suited.map((s) => row(s.model, s.reasons.slice(0, 2).join(', ')))}</Group>
             ) : looking && !error ? (
               <p className={cn('px-3 py-10 text-center text-[length:var(--ds-text-base)]', MUTED)}>No model matches that. Try fewer words, or another filter.</p>
             ) : null}

@@ -92,7 +92,7 @@ person's request with the same id stops nothing, and a run that ended is forgott
 - **The wait for the first words** (while another model is left): 8 s for a small question on Auto, 15 s for a
   larger one, 20 s for a model the person picked, 45 s for a thinking model, and 5 s more when the web is searched
   first. `CHAT_FIRST_TOKEN_MS` replaces all of them. The last model keeps the provider's own timeout.
-- **What moves on**: too slow to start, overloaded, rate limited, not available, an empty answer, or an unknown
+- **What moves on**: too slow to start, too busy, its service down, not available, an empty answer, or an unknown
   failure. **What never does**: a refused key, a key's or the platform's spending limit, a refusal to answer, a
   Stop, and anything after the first words are on screen.
 - **Money.** Each attempt is metered on its own. An attempt that was cut is metered by what it had been sent and had
@@ -149,9 +149,17 @@ most 800 ms (2.5 s when the message is about the person), and not at all for a g
 `ai/textModelHealth.ts` remembers how real turns ended, per model, for half an hour. No model is ever asked just to find
 out. A refused key, a spending limit and a rate limit on someone's own key say nothing about a model and are not counted.
 
+- The rules are in `shared/modelHealth.ts`. One answer is enough to say a model works. Two misses in a row, or three of
+  the last five, are trouble; "no longer offered" is trouble at once. One miss alone is told as one miss. First words
+  that usually take 8 s or more are slow. What the picker and the chat say of each is in `docs/features/chat-composer.md`.
+- `MODEL_OVERLOADED` is a service saying it is too busy (503, 529). `MODEL_DOWN` is a service that failed or could not be
+  reached (another 5xx, no connection). Both move on to the next model and both count.
+- The platform's own key counts as the platform's, however it reached the call (`ai/gateway.ts`
+  `resolveProviderContext`): its rate limits are news about the service, and its spending limit pauses the shared key.
 - Auto leaves a model in trouble alone for eight minutes, then tries it again. When every candidate is in trouble the
   first is used anyway.
-- After a restart the memory is filled once, in the background, from the day's `chat_turn` and `chat_failed` telemetry.
+- After a restart the memory is filled once, in the background, from the day's `chat_turn` and `chat_failed` telemetry:
+  the model that answered and its wait, the one that failed last, and those asked in vain before (`missed`).
   That comes from browsers, so it is marked `seeded` and never keeps Auto away from a model.
 - `GET /api/chat/models/health` (signed in) returns it from memory. It holds nothing about any person.
 

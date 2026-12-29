@@ -143,7 +143,9 @@ import { Dialog, DialogContent, DialogTitle } from '../ds/Dialog';
 import { SplitPane } from '../ds/SplitPane';
 import { sendChatMessageStream, runSwarmStream, updateChatMemory, generateChatTitle, friendlyChatError, fetchFollowUps } from '../../services/chatApi';
 import { classifyChatFailure, INTERRUPTED_COPY, interruptedNoticeOf, type ChatTurnFailure } from '../../services/chatErrors';
+import { noteModelAttempt } from '../../services/modelHealth';
 import type { ChatArtifactEvent, ChatAttempt, ChatFinalReceipt, ChatPhase, ChatStatusEvent } from '../../shared/chatStream';
+import { countsForHealth } from '../../shared/modelHealth';
 import { buildMessages as followUpMessages, cleanFollowUps, isAnswerTurn, withFollowUps } from './followUps';
 import { listDashboards, OPEN_DASHBOARD_EVENT, requestOpenDashboard } from '../../services/customDashboards';
 import { runRecipe } from '../../services/recipes';
@@ -409,6 +411,12 @@ export const composeSystemPrompt = (
   return parts.length ? parts.join('\n\n') : undefined;
 };
 
+/** The models a turn asked in vain, for the day's record; undefined when there were none. */
+const missedModels = (attempts?: readonly ChatAttempt[]) => {
+  const missed = (attempts ?? []).filter((a) => !a.ok && countsForHealth(a)).map((a) => ({ model: a.model, code: a.code }));
+  return missed.length ? missed : undefined;
+};
+
 /** What a finished generation returns (a chat, swarm or recipe reply). */
 type AnswerPayload = {
   text?: string;
@@ -432,9 +440,11 @@ type AnswerPayload = {
  * an answer: the turn says so instead.
  */
 export const withAnswer = (t: ChatTurn, res: AnswerPayload, durationMs: number, now = Date.now()): ChatTurn => {
-  // How an answer ended has its own line here, with Continue on it; the notice older clients read would say it twice.
+  // How an answer ended, and who answered instead, have their own lines here; the notices older clients read would
+  // say both twice.
   const ownLine = res.partial === true || res.finishReason === 'length' || res.finishReason === 'cut';
-  const notices = ownLine ? res.notices?.filter((n) => n.tool !== 'answer_end') : res.notices;
+  const switched = res.attempts?.some((a) => !a.ok) === true;
+  const notices = res.notices?.filter((n) => !(ownLine && n.tool === 'answer_end') && !(switched && n.tool === 'model_switched'));
   const content = res.text || t.content || '';
   if (!content.trim() && !res.artifacts?.length && !res.images?.length && !res.notices?.length) {
     return toInterruptedTurn(t, { kind: 'no-answer', message: INTERRUPTED_COPY['no-answer'] });
@@ -1436,8 +1446,6 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
     setShowModelPicker(false);
   };
 
-  // Suggester: set the chosen model on the session and immediately send the goal as
-  // the first message (override avoids a state-flush race).
   // Choose a model: the picker, or — when Settings hides the in-chat selector — Settings → General → Model, where the
   // model is controlled then (setting the picker flag with the picker hidden showed nothing and locked the page).
   const openModelChoice = () => {
@@ -1658,8 +1666,10 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
         ...(e.phase === 'writing' ? { fromName: undefined, reason: undefined } : {})
       });
     };
-    const onAttempt = (attempt: ChatAttempt) =>
+    const onAttempt = (attempt: ChatAttempt) => {
+      noteModelAttempt(attempt);
       setTurnLive(aiTurnId, { attempts: [...(getTurnLive(aiTurnId)?.attempts ?? []), attempt] });
+    };
     const onAnswerDone = () => {
       answerDone = true;
       flushText();
@@ -1869,6 +1879,7 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
       chatAnswered({ sessionId, turnId: aiTurnId, artifacts: res.artifacts });
       // Fold the tools that ran into local usage analytics (Settings → Tools).
       recordToolEvents(res.toolEvents);
+      const asked = 'attempts' in res ? res.attempts : undefined;
       // Per-turn observability: capture a COMPACT success event (no message content) so
       // chat quality/latency/model/tool patterns are analyzable in the admin dashboard.
       captureEvent({
@@ -1891,7 +1902,10 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
           citations: res.citations?.length || 0,
           notices: res.notices?.length || 0,
           contentLength: (res.text || '').length,
-          empty: !((res.text || '').trim())
+          empty: !((res.text || '').trim()),
+          // What the server's model health starts from after it has slept (services/telemetryAnalytics.ts).
+          ttftMs: asked?.find((a) => a.ok)?.ttftMs,
+          missed: missedModels(asked)
         }
       });
       const mapArtifact = res.artifacts?.find((a) => a.type === 'map');
@@ -1997,6 +2011,8 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
           kind: failure.kind,
           code: failure.code,
           model: failure.model,
+          failedModel: failure.model,
+          missed: missedModels(failure.attempts?.slice(0, -1)),
           requestedModel: reqModel,
           source: reqSource,
           reasoningLevel: session.reasoningLevel,
@@ -2330,7 +2346,7 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
       openModelChoice();
     },
     exportChat: () => { const chat = openSession(); if (chat) exportChat(chat); },
-    openView: (v: 'home' | 'library' | 'dashboards') => setView(v),
+    openView: (v: 'home' | 'library' | 'dashboards' | 'gallery') => setView(v),
     openSettings: () => setSettingsTab('general'),
     openBoard: requestOpenDashboard,
     openComic: (id: string) => { requestComicFromChat({ kind: 'open', id }); },

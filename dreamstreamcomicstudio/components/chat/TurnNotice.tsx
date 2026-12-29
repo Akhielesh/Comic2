@@ -85,6 +85,7 @@ export const InterruptedNoticeCard: React.FC<{
 const FAILURE_ICON: Record<ChatFailureKind, LucideIcon> = {
   timeout: TimerOff,
   busy: Hourglass,
+  down: ServerCrash,
   'model-unavailable': Unplug,
   'model-cannot': Unplug,
   'needs-key': KeyRound,

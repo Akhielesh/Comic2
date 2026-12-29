@@ -5,13 +5,14 @@ import type { TurnLive } from '../../services/chatStreams';
 import type { ChatFailureCode } from '../../shared/chatStream';
 import type { ChatTurn } from '../../services/chatStorage';
 import { prettyModelLabel } from '../../services/modelCatalog';
+import { MISSED_WORDS, MODEL_HEALTH_RULES } from '../../shared/modelHealth';
 
 /** Nothing back from our own server after this long: say that it is starting. */
 export const STARTING_AFTER_MS = 4_000;
 /** The clock shows once a wait is long enough to wonder about. */
 export const CLOCK_AFTER_MS = 3_000;
-/** With no usual time to compare with, a wait counts as slow after this. */
-export const SLOW_WITHOUT_USUAL_MS = 12_000;
+/** With no usual time to compare with, a wait counts as slow after this: the same line the model picker draws. */
+export const SLOW_WITHOUT_USUAL_MS = MODEL_HEALTH_RULES.slowMs;
 const SLOW_FLOOR_MS = 4_000;
 const SLOW_THINKING_MS = 30_000;
 const SLOW_TOOL_MS = 20_000;
@@ -118,17 +119,9 @@ export const toolsLine = (steps: readonly AgentActivityStep[]): string => {
   return `${words[0]} and ${lowerFirst(words[1])}${more > 0 ? `, and ${more} more` : ''}`;
 };
 
-const switchWords = (from: string | undefined, reason: ChatFailureCode | undefined): string => {
-  const who = from || 'The first model';
-  switch (reason) {
-    case 'MODEL_TIMEOUT': return `${who} was too slow`;
-    case 'MODEL_OVERLOADED':
-    case 'RATE_LIMITED': return `${who} was busy`;
-    case 'MODEL_UNAVAILABLE': return `${who} was not available`;
-    case 'EMPTY_ANSWER': return `${who} wrote nothing`;
-    default: return `${who} did not answer`;
-  }
-};
+/** "Grok 3 Mini was too busy": the reason another model took over. */
+export const switchWords = (from: string | undefined, reason: ChatFailureCode | undefined): string =>
+  `${from || 'The first model'} ${MISSED_WORDS[reason ?? 'UNKNOWN']}`;
 
 export interface TurnStage {
   /** Changes when the stage does, and only then (the announcer speaks it). */
@@ -173,7 +166,9 @@ export const deriveTurnStage = (
     case 'asking': {
       const limit = live.expectedMs ? Math.max(live.expectedMs * 1.5, SLOW_FLOOR_MS) : SLOW_WITHOUT_USUAL_MS;
       const slow = inPhase > limit ? { ...(live.expectedMs ? { usualMs: live.expectedMs } : {}) } : null;
-      const asking = who ? `Asking ${who}` : 'Asking the model';
+      // Known to be slow before it starts: said at once, not after the wait.
+      const known = live.expectedMs && live.expectedMs >= MODEL_HEALTH_RULES.slowMs ? `, slow right now, usually starts in ${aboutDuration(live.expectedMs)}` : '';
+      const asking = `${who ? `Asking ${who}` : 'Asking the model'}${known}`;
       const text = live.fromName ? `${switchWords(live.fromName, live.reason)}. ${asking}` : asking;
       return stage(`asking:${live.model ?? ''}`, text, slow);
     }
@@ -235,8 +230,6 @@ export const liveStepsOf = (steps: readonly AgentActivityStep[] | undefined): Re
     ...(s.status !== 'running' && s.summary ? { result: s.summary } : {}),
     state: s.status === 'error' ? 'failed' : s.status === 'running' ? 'running' : 'done'
   }));
-
-export { switchWords };
 
 /** Who wrote the shown answer, under the name the person saw while it was being written ('' when not known). */
 export const answeredBy = (turn: Pick<ChatTurn, 'model' | 'attempts'>): string => {

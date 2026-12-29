@@ -73,6 +73,11 @@ describe('platformKeyFor: the OpenRouter key stays with OpenRouter', () => {
     expect(gateway.resolveProviderContext(null).apiKey).toBe(OPENROUTER_SECRET);
   });
 
+  it('the platform key handed back by a route is still the platform key: its limits are not the person’s', () => {
+    expect(gateway.resolveProviderContext(OPENROUTER_SECRET, 'openrouter')).toEqual(gateway.resolveProviderContext(undefined, 'openrouter'));
+    expect(gateway.resolveProviderContext(OPENROUTER_SECRET, 'openrouter').byok).toBe(false);
+  });
+
   it("a caller's own key always wins (BYOK)", () => {
     expect(gateway.resolveProviderContext('sk-user-own', 'openai')).toEqual({ apiKey: 'sk-user-own', byok: true });
   });

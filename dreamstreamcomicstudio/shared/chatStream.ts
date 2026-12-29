@@ -17,6 +17,8 @@ export type ChatPhase = 'preparing' | 'asking' | 'thinking' | 'tools' | 'writing
 export type ChatFailureCode =
   | 'MODEL_TIMEOUT'
   | 'MODEL_OVERLOADED'
+  /** Its service failed or could not be reached: not busy, not slow. */
+  | 'MODEL_DOWN'
   | 'RATE_LIMITED'
   | 'MODEL_UNAVAILABLE'
   | 'KEY_INVALID'

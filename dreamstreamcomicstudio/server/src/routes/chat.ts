@@ -1339,6 +1339,7 @@ const runChatParams = (p: PreparedChat, reserve: ChatReservation | null = null, 
   noPaidRetry: Boolean(p.freeModelsOnly || p.noPaidRetry),
   fallbackModels: p.fallbackModels,
   autoRouted: !p.requestedModel,
+  modelNameOf: modelNames(),
   ...(p.onlyThisModel ? { onlyThisModel: true } : {}),
   timeoutMs: TEXT_REQUEST_TIMEOUT_MS,
   // Governed per-turn cap: no further tool round once the metered spend exceeds the hold.
