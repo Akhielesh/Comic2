@@ -36,7 +36,7 @@ const GENERATED_SOURCES = new Set([
 
 // A model-CREATED image embeds its result as a data URL (or carries a known generator
 // in `source`); a SEARCHED/sourced image is a remote http(s) pointer with no generator.
-const isGeneratedImage = (img: ChatToolImage): boolean => {
+export const isGeneratedImage = (img: ChatToolImage): boolean => {
   if (img.url.startsWith('data:')) return true;
   const s = (img.source || '').toLowerCase().trim();
   return s ? GENERATED_SOURCES.has(s) : false;

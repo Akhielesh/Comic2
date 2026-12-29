@@ -41,7 +41,7 @@ import { MARKET_INTEL_TOOLS } from './marketIntel.js';
 import { TRAVEL_WIDGET_TOOLS } from './travelWidgets.js';
 import { FLIGHT_TOOLS } from './flights.js';
 import { PRODUCTIVITY_TOOLS } from './productivity.js';
-import { REFRESHABLE_TOOLS, type ChatArtifact } from '../../../../apiTypes.js';
+import { REFRESHABLE_TOOLS, type ChatArtifact, type ImageResultsArtifact } from '../../../../apiTypes.js';
 import { currentAccountId } from '../../lib/accountContext.js';
 import { generativeUiTool, renderReactTool } from './generativeUi.js';
 import { convertDataTool } from './convertData.js';
@@ -113,10 +113,27 @@ const webSearchTool: ChatTool = {
   }
 };
 
+/** The card for found pictures. `images` still goes out beside it: the Library and older apps read that list. */
+export const imageResultsArtifact = (query: string, results: ImageResult[]): ChatArtifact => {
+  const data: ImageResultsArtifact = {
+    query,
+    images: results.map((r) => ({
+      url: r.url,
+      thumbnail: r.thumbnail,
+      title: r.title,
+      source: r.pageUrl ? hostOf(r.pageUrl) : undefined,
+      pageUrl: r.pageUrl,
+      width: r.width,
+      height: r.height
+    }))
+  };
+  return { type: 'image_results', data };
+};
+
 const imageSearchTool: ChatTool = {
   name: 'image_search',
   description:
-    'Find images on the web via DuckDuckGo. Use ONLY when the user explicitly wants to see images/pictures/photos of something. Returns image URLs which will be shown to the user; reference them naturally in your answer.',
+    'Find images on the web via DuckDuckGo. Use ONLY when the user explicitly wants to see images/pictures/photos of something. The pictures are shown to the user as a card with their sources, so do not repeat them as links or markdown images; keep your text brief.',
   parameters: {
     type: 'object',
     properties: {
@@ -138,7 +155,7 @@ const imageSearchTool: ChatTool = {
       const content = `Found ${results.length} images for "${query}":\n${results
         .map((r, i) => `[${i + 1}] ${r.title || 'image'} — ${r.url}`)
         .join('\n')}`;
-      return { content, images: results };
+      return { content, images: results, artifacts: [imageResultsArtifact(query, results)] };
     } catch (err) {
       return {
         content: `Image search failed: ${(err as Error)?.message || 'unknown error'}.`,

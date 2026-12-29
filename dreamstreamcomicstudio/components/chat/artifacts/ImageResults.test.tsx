@@ -1,0 +1,151 @@
+import React from 'react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ImageResultsArtifact } from '../../../apiTypes';
+import { ImageResults } from './ImageResults';
+import { PictureActions } from '../PictureActions';
+import { TurnImages } from './TurnImages';
+import { DensityProvider } from './kit';
+
+const WIDTH = 640;
+beforeEach(() => {
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(() => ({ x: 0, y: 0, top: 0, left: 0, right: WIDTH, bottom: 400, width: WIDTH, height: 400, toJSON: () => ({}) }) as DOMRect);
+});
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+  localStorage.clear();
+});
+
+const picture = (i: number, extra: object = {}) => ({
+  url: `https://cdn.example/${i}.jpg`,
+  thumbnail: `https://thumb.example/${i}.jpg`,
+  title: `Fox ${i}`,
+  source: 'nature.example',
+  pageUrl: `https://nature.example/${i}`,
+  width: 1200,
+  height: 800,
+  ...extra
+});
+const many = (n: number): ImageResultsArtifact => ({ query: 'red foxes', images: Array.from({ length: n }, (_, i) => picture(i + 1)) });
+const tiles = () => screen.getAllByRole('button', { name: /^Open picture/ });
+
+describe('ImageResults', () => {
+  it('reserves every picture’s space before anything loads, and says where each is from', () => {
+    render(<ImageResults data={many(6)} />);
+    expect(screen.getByText('Pictures of red foxes')).toBeTruthy();
+    expect(screen.getByText('6 pictures')).toBeTruthy();
+    expect(tiles()).toHaveLength(6);
+    for (const t of tiles()) {
+      expect(parseInt(t.style.width, 10)).toBeGreaterThan(0);
+      expect(parseInt(t.style.height, 10)).toBeGreaterThan(0);
+      expect(t.querySelector('[data-slot="skeleton"]')).toBeTruthy();
+      expect(t.querySelector('img')!.getAttribute('referrerpolicy')).toBe('no-referrer');
+    }
+    expect(screen.getAllByText('nature.example')).toHaveLength(6);
+  });
+
+  it('shows three rows, then the rest on request', () => {
+    render(<ImageResults data={many(12)} />);
+    const first = tiles().length;
+    expect(first).toBeLessThan(12);
+    fireEvent.click(screen.getByRole('button', { name: 'Show all 12' }));
+    expect(tiles()).toHaveLength(12);
+    fireEvent.click(screen.getByRole('button', { name: 'Show fewer' }));
+    expect(tiles()).toHaveLength(first);
+  });
+
+  it('tries the full picture when the small copy fails, then says so and links to the page', () => {
+    render(<ImageResults data={many(3)} />);
+    const tile = tiles()[1];
+    expect(tile.querySelector('img')!.getAttribute('src')).toBe('https://thumb.example/2.jpg');
+    fireEvent.error(tile.querySelector('img')!);
+    expect(tile.querySelector('img')!.getAttribute('src')).toBe('https://cdn.example/2.jpg');
+    fireEvent.error(tile.querySelector('img')!);
+    expect(tiles()).toHaveLength(2);
+    expect(screen.getByText('Fox 2')).toBeTruthy();
+    const link = screen.getByRole('link', { name: 'Open source: Fox 2' });
+    expect(link.getAttribute('href')).toBe('https://nature.example/2');
+    expect(link.getAttribute('rel')).toContain('noopener');
+  });
+
+  it('never trims a made picture, and does not print its internal maker id', () => {
+    render(<ImageResults data={{ generated: true, images: [picture(1, { source: 'maker-id', pageUrl: undefined }), picture(2, { source: 'maker-id', pageUrl: undefined })] }} />);
+    for (const t of tiles()) {
+      fireEvent.load(t.querySelector('img')!);
+      expect(t.querySelector('img')!.className).toContain('object-contain');
+    }
+    expect(screen.queryByText('maker-id')).toBeNull();
+  });
+
+  it('gives one picture the card, no taller than 420 px', () => {
+    render(<ImageResults data={{ generated: true, images: [picture(1, { width: 1024, height: 1024 })] }} />);
+    const [tile] = tiles();
+    expect(tile.style.width).toBe('420px');
+    expect(tile.style.height).toBe('420px');
+    expect(tile.querySelector('img')!.getAttribute('src')).toBe('https://cdn.example/1.jpg');
+  });
+
+  it('is one row at glance size, with the rest counted', () => {
+    render(
+      <DensityProvider value="compact">
+        <ImageResults data={many(12)} />
+      </DensityProvider>
+    );
+    const shown = tiles().length;
+    expect(shown).toBeGreaterThan(2);
+    expect(screen.getByText(`+${12 - shown}`)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /^Show all/ })).toBeNull();
+  });
+
+  it('opens the viewer on the picture pressed and gives focus back to the last one seen', async () => {
+    render(<ImageResults data={many(6)} />);
+    fireEvent.click(tiles()[2]);
+    const dialog = await screen.findByRole('dialog', { name: 'Pictures of red foxes' });
+    expect(within(dialog).getByRole('status').textContent).toBe('3 of 6');
+    await waitFor(() => expect(document.activeElement?.getAttribute('data-slot')).toBe('lightbox'));
+    fireEvent.keyDown(document.activeElement!, { key: 'ArrowRight' });
+    expect(within(dialog).getByRole('status').textContent).toBe('4 of 6');
+    expect(within(dialog).getByRole('link', { name: 'nature.example' }).getAttribute('href')).toBe('https://nature.example/4');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(() => expect(document.activeElement?.getAttribute('aria-label')).toBe('Open picture 4 of 6: Fox 4'));
+  });
+
+  it('says so when there is nothing to show, and survives malformed data', () => {
+    render(<ImageResults data={{ images: null } as unknown as ImageResultsArtifact} />);
+    expect(screen.getByText('There are no pictures to show here.')).toBeTruthy();
+    cleanup();
+    render(<ImageResults data={null as unknown as ImageResultsArtifact} />);
+    expect(screen.getByText('There are no pictures to show here.')).toBeTruthy();
+  });
+});
+
+describe('PictureActions', () => {
+  it('saves a made picture under its own name, and opens one from another site', () => {
+    const { rerender } = render(<PictureActions src="data:image/jpeg;base64,AA" name="A fox, at dawn!" />);
+    expect(screen.getByRole('link', { name: 'Save picture' }).getAttribute('download')).toBe('a-fox-at-dawn.jpg');
+    rerender(<PictureActions src="https://cdn.example/1.jpg" name="Fox" />);
+    const open = screen.getByRole('link', { name: 'Open the full picture in a new tab' });
+    expect(open.getAttribute('target')).toBe('_blank');
+    expect(open.hasAttribute('download')).toBe(false);
+  });
+});
+
+describe('TurnImages', () => {
+  const old = [{ url: 'https://cdn.example/1.jpg', title: 'Fox', source: 'https://www.nature.example/1' }, { url: 'https://cdn.example/2.jpg', title: 'Cub' }];
+
+  it('draws an older chat’s pictures as the new card', async () => {
+    await act(async () => void render(<TurnImages images={old} />));
+    expect(tiles()).toHaveLength(2);
+    expect(screen.getByText('nature.example')).toBeTruthy();
+  });
+
+  it('draws nothing when the turn’s own card shows them all, or there are none', async () => {
+    const card = { type: 'image_results', data: { images: old } };
+    const { container, rerender } = render(<TurnImages images={old} artifacts={[card]} />);
+    expect(container.innerHTML).toBe('');
+    rerender(<TurnImages images={undefined} artifacts={undefined} />);
+    expect(container.innerHTML).toBe('');
+  });
+});

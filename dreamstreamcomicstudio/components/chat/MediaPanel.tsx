@@ -1,5 +1,10 @@
-import React, { useState } from 'react';
-import { ZoomIn, ZoomOut, Maximize, Download, ExternalLink } from 'lucide-react';
+import React, { useMemo } from 'react';
+import { ExternalLink } from 'lucide-react';
+import { buttonClasses } from '../ds/Button';
+import { Lightbox, type LightboxItem } from '../ds/Lightbox';
+import { PictureActions } from './PictureActions';
+import { DENSITY } from './studioDesign';
+import { safeHref } from './artifacts/kit/format';
 
 export interface MediaPanelData {
   kind: 'image' | 'pdf' | 'video';
@@ -9,63 +14,67 @@ export interface MediaPanelData {
   sourceUrl?: string;
 }
 
-// Side-panel viewer for images (zoom/pan), PDFs (native iframe) and embeddable video.
+const Bar: React.FC<{ title?: string; children?: React.ReactNode }> = ({ title, children }) => (
+  <div className="flex shrink-0 items-center gap-2 border-b border-[var(--ds-hairline)] bg-[var(--ds-raised)] px-3 py-1.5">
+    <span className="min-w-0 flex-1 truncate text-[13px] text-[var(--ds-ink)]">{title}</span>
+    {children}
+  </div>
+);
+
+const nothing = () => undefined;
+
+/** The side panel's viewer: a picture to look closer at, a document, or a video that plays in place. */
 export const MediaPanel: React.FC<{ data: MediaPanelData }> = ({ data }) => {
-  const [zoom, setZoom] = useState(1);
+  const { url, title } = data;
+  const items = useMemo<LightboxItem[]>(() => [{ key: url, src: url, alt: title || 'Picture' }], [url, title]);
 
   if (data.kind === 'pdf') {
     return (
-      <div className="w-full h-full flex flex-col">
-        <iframe title={data.title || 'PDF'} src={data.url} className="flex-1 w-full border-0 bg-[var(--ds-raised)]" />
+      <div className="flex h-full w-full flex-col">
+        {/* Some phones cannot draw a document inside a page: the way to open it is always here. */}
+        <Bar title={title}>
+          <a href={url} download={title || 'document.pdf'} className={buttonClasses({ variant: 'outline', size: 'sm' })}>
+            Save
+          </a>
+        </Bar>
+        <iframe title={title || 'PDF'} src={url} className="w-full flex-1 border-0 bg-[var(--ds-raised)]" />
       </div>
     );
   }
 
   if (data.kind === 'video') {
+    const original = safeHref(data.sourceUrl || url);
     return (
-      <div className="w-full h-full flex flex-col bg-black">
-        <div className="flex items-center gap-1 px-2 py-1 border-b border-[var(--ds-hairline)] bg-[var(--ds-raised)]">
-          {data.title && <span className="text-[11px] font-bold text-[var(--ds-ink)] truncate mr-auto">{data.title}</span>}
-          <a
-            href={data.sourceUrl || data.url}
-            target="_blank"
-            rel="noopener noreferrer"
-            className={`p-1.5 border border-[var(--ds-hairline)] rounded-lg bg-[var(--ds-surface-soft)] text-[var(--ds-muted)] hover:bg-[var(--ds-hover)] hover:text-[var(--ds-ink)] transition-colors duration-200 ${data.title ? '' : 'ml-auto'}`}
-            title="Open original"
-          >
-            <ExternalLink className="w-3.5 h-3.5" />
-          </a>
-        </div>
+      <div className="flex h-full w-full flex-col bg-black">
+        <Bar title={title}>
+          {original ? (
+            <a href={original} target="_blank" rel="noopener noreferrer" aria-label="Open original" title="Open original" className={`${buttonClasses({ variant: 'ghost', size: 'icon' })} ${DENSITY.coarseSquare}`}>
+              <ExternalLink aria-hidden="true" />
+            </a>
+          ) : null}
+        </Bar>
         <iframe
-          title={data.title || 'Video'}
-          src={data.url}
+          title={title || 'Video'}
+          src={url}
           allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen"
           allowFullScreen
-          className="flex-1 w-full border-0"
+          className="w-full flex-1 border-0"
         />
       </div>
     );
   }
 
-  // image
   return (
-    <div className="w-full h-full flex flex-col">
-      <div className="flex items-center gap-1 px-2 py-1 border-b border-[var(--ds-hairline)] bg-[var(--ds-raised)]">
-        <button onClick={() => setZoom((z) => Math.min(5, z + 0.25))} className="p-1.5 border border-[var(--ds-hairline)] rounded-lg bg-[var(--ds-surface-soft)] text-[var(--ds-muted)] hover:bg-[var(--ds-hover)] hover:text-[var(--ds-ink)] transition-colors duration-200" title="Zoom in"><ZoomIn className="w-3.5 h-3.5" /></button>
-        <button onClick={() => setZoom((z) => Math.max(0.25, z - 0.25))} className="p-1.5 border border-[var(--ds-hairline)] rounded-lg bg-[var(--ds-surface-soft)] text-[var(--ds-muted)] hover:bg-[var(--ds-hover)] hover:text-[var(--ds-ink)] transition-colors duration-200" title="Zoom out"><ZoomOut className="w-3.5 h-3.5" /></button>
-        <button onClick={() => setZoom(1)} className="p-1.5 border border-[var(--ds-hairline)] rounded-lg bg-[var(--ds-surface-soft)] text-[var(--ds-muted)] hover:bg-[var(--ds-hover)] hover:text-[var(--ds-ink)] transition-colors duration-200" title="Reset"><Maximize className="w-3.5 h-3.5" /></button>
-        <span className="text-[11px] font-bold text-[var(--ds-muted)] ml-1">{Math.round(zoom * 100)}%</span>
-        <a href={data.url} target="_blank" rel="noopener noreferrer" className="ml-auto p-1.5 border border-[var(--ds-hairline)] rounded-lg bg-[var(--ds-surface-soft)] text-[var(--ds-muted)] hover:bg-[var(--ds-hover)] hover:text-[var(--ds-ink)] transition-colors duration-200" title="Open original"><ExternalLink className="w-3.5 h-3.5" /></a>
-        <a href={data.url} download className="p-1.5 border border-[var(--ds-hairline)] rounded-lg bg-[var(--ds-surface-soft)] text-[var(--ds-muted)] hover:bg-[var(--ds-hover)] hover:text-[var(--ds-ink)] transition-colors duration-200" title="Download"><Download className="w-3.5 h-3.5" /></a>
-      </div>
-      <div className="flex-1 overflow-auto bg-[var(--ds-well)] flex items-center justify-center p-2">
-        <img
-          src={data.url}
-          alt={data.title || 'image'}
-          style={{ transform: `scale(${zoom})` }}
-          className="max-w-full max-h-full object-contain transition-transform origin-center"
-        />
-      </div>
-    </div>
+    <Lightbox
+      key={url}
+      items={items}
+      index={0}
+      onIndexChange={nothing}
+      label={title || 'Picture'}
+      immersive
+      referrerPolicy="no-referrer"
+      actions={() => <PictureActions src={url} name={title || 'Picture'} />}
+      className="bg-[var(--ds-raised)]"
+    />
   );
 };

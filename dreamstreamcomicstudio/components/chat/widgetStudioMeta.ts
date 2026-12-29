@@ -25,6 +25,7 @@ export const ARTIFACT_TOOLS: Record<string, string[]> = {
   // Domain visuals — typically one live source, occasionally a couple.
   weather: ['get_weather'],
   video_results: ['video_search'],
+  image_results: ['image_search', 'generate_image'],
   directions: ['get_directions'],
   places_results: ['find_places'],
   stock_quote: ['get_stock'],
@@ -116,6 +117,7 @@ export const EXAMPLE_PROMPT: Record<string, string> = {
   flashcards: 'Flashcards for Spanish travel phrases',
   learning_path: 'Create a 2-week learning path for SQL',
   video_results: 'Find videos explaining transformers in ML',
+  image_results: 'Show me pictures of red foxes in the snow',
   currency_converter: 'Convert 100 USD to EUR',
   world_clocks: 'World clocks for New York, London and Tokyo',
   email_inbox: 'Open my Gmail inbox',

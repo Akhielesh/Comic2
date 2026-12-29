@@ -152,6 +152,7 @@ From `ARTIFACT_RENDERERS` (`ChatArtifacts.tsx:42-69`). Density-aware =
 | Type | Component (components/chat/artifacts/) | What it renders | Density-aware | Full-width |
 |---|---|---|---|---|
 | `weather` | `WeatherStation.tsx` | Flagship weather station: animated sky, gauge grid, hourly chart, 7-day, AQ/pollen, sun arc, map. | yes | yes |
+| `image_results` | `ImageResults.tsx` | Pictures found or made: rows that fill the width with each picture's space reserved, the source under each, a full-window viewer (swipe, pinch, wheel, keys). Older turns' `images` become this card through `TurnImages.tsx`. | yes | yes |
 | `video_results` | `VideoResults.tsx` | Video grid; YouTube/Vimeo play inline in the side panel. | yes | yes |
 | `map` | `MapArtifactCard.tsx` | Interactive inline map with markers (expandable to side panel). | yes | yes |
 | `news_results` | `NewsDigest.tsx` | News digest: lead story + divided rows, sentiment, live topic chips. | yes | no |

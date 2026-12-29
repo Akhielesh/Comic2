@@ -19,7 +19,13 @@ export interface ImageResult {
   url: string;
   thumbnail?: string;
   title?: string;
+  /** The page the picture is on (the Library and older apps read it from here). */
   source?: string;
+  /** The same page, under the name the image results card uses. */
+  pageUrl?: string;
+  /** The full picture's size in px, when the search says. */
+  width?: number;
+  height?: number;
 }
 
 const withTimeout = (signal: AbortSignal | undefined, ms: number): { signal: AbortSignal; done: () => void } => {
@@ -204,10 +210,33 @@ const getVqd = async (query: string, signal: AbortSignal): Promise<string | null
   return match ? match[1] : null;
 };
 
+const pixels = (v: unknown): number | undefined => {
+  const n = Math.round(Number(v));
+  return Number.isFinite(n) && n > 0 && n <= 100_000 ? n : undefined;
+};
+
+/** One row of the search answer; null without a picture that can be shown. Exported for its test. */
+export const toImageResult = (r: any): ImageResult | null => {
+  const url = typeof r?.image === 'string' ? r.image.trim() : '';
+  if (!/^https?:\/\//i.test(url)) return null;
+  const page = typeof r?.url === 'string' && /^https?:\/\//i.test(r.url) ? r.url : undefined;
+  const width = pixels(r?.width);
+  const height = pixels(r?.height);
+  return {
+    url,
+    thumbnail: typeof r?.thumbnail === 'string' && r.thumbnail ? r.thumbnail : undefined,
+    title: typeof r?.title === 'string' ? stripTags(r.title) || undefined : undefined,
+    source: page,
+    pageUrl: page,
+    // One side alone says nothing about the shape.
+    ...(width && height ? { width, height } : {})
+  };
+};
+
 export const ddgImageSearch = async (
   query: string,
   signal?: AbortSignal,
-  limit = 6
+  limit = 12
 ): Promise<ImageResult[]> => {
   const t = withTimeout(signal, DEFAULT_TIMEOUT_MS);
   try {
@@ -228,12 +257,16 @@ export const ddgImageSearch = async (
     if (!res.ok) throw new Error(`DuckDuckGo images returned ${res.status}`);
     const json = (await res.json()) as { results?: any[] };
     const rows = Array.isArray(json.results) ? json.results : [];
-    return rows.slice(0, limit).map((r) => ({
-      url: String(r?.image || ''),
-      thumbnail: typeof r?.thumbnail === 'string' ? r.thumbnail : undefined,
-      title: typeof r?.title === 'string' ? r.title : undefined,
-      source: typeof r?.url === 'string' ? r.url : undefined
-    })).filter((r) => r.url);
+    const seen = new Set<string>();
+    const out: ImageResult[] = [];
+    for (const row of rows) {
+      const image = toImageResult(row);
+      if (!image || seen.has(image.url)) continue;
+      seen.add(image.url);
+      out.push(image);
+      if (out.length >= limit) break;
+    }
+    return out;
   } finally {
     t.done();
   }

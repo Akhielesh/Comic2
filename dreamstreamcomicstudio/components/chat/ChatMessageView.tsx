@@ -11,6 +11,7 @@ import { FileText } from 'lucide-react';
 import { REPLY_ACTION, ReadReplyAloud } from './ReadReplyAloud';
 import { ChatMarkdown } from './ChatMarkdown';
 import { ChatArtifacts } from './artifacts/ChatArtifacts';
+import { TurnImages } from './artifacts/TurnImages';
 import { TurnActivity } from './TurnActivity';
 import { FailureNotice, InterruptedNoticeCard, RetryButton, TurnNote, type TurnFailureAction } from './TurnNotice';
 import { useChatPanel } from './panelContext';
@@ -323,25 +324,7 @@ export const ChatMessageView: React.FC<ChatMessageViewProps> = ({
 
           {!isUser && <ChatArtifacts artifacts={turn.artifacts} />}
 
-          {!isUser && turn.images && turn.images.length > 0 && (
-            <div className="mt-2 grid grid-cols-3 gap-2">
-              {turn.images.map((img, i) => (
-                <button
-                  key={`${img.url}-${i}`}
-                  onClick={() => openPanel?.({ type: 'media', data: { kind: 'image', url: img.url, title: img.title } })}
-                  title={img.title || 'Open image'}
-                  className="block"
-                >
-                  <img
-                    src={img.thumbnail || img.url}
-                    alt={img.title || 'image result'}
-                    loading="lazy"
-                    className={`w-full h-24 object-cover rounded-xl ${HAIRLINE} hover:opacity-90 ${TRANSITION}`}
-                  />
-                </button>
-              ))}
-            </div>
-          )}
+          {!isUser && <TurnImages images={turn.images} artifacts={turn.artifacts} />}
         </div>
 
         {/* User message actions: copy + edit & resend. */}

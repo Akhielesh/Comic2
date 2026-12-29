@@ -9,6 +9,7 @@ import { ComparisonChart } from './artifacts/ComparisonChart';
 import { LiveComponentCard } from './artifacts/LiveComponentCard';
 import { LegacyCodeStudioCard } from './artifacts/LegacyCodeStudioCard';
 import { VideoResults } from './artifacts/VideoResults';
+import { ImageResults } from './artifacts/ImageResults';
 import { PlacesResults } from './artifacts/PlacesResults';
 import { SwarmTraceCard } from './artifacts/SwarmTraceCard';
 import { AgentActivityCard } from './artifacts/AgentActivityCard';
@@ -106,7 +107,7 @@ import type {
 } from '../../apiTypes';
 import type {
   WeatherArtifact, NewsResultsArtifact, StockQuoteArtifact,
-  VideoResultsArtifact, PlacesResultsArtifact, SwarmTraceArtifact,
+  ImageResultsArtifact, VideoResultsArtifact, PlacesResultsArtifact, SwarmTraceArtifact,
   ChartArtifact, MetricBoardArtifact, MapArtifact, DirectionsArtifact,
   DataTableArtifact, HeatmapArtifact, FinanceTerminalArtifact,
   RecipeCardArtifact, RecipeRunArtifact, ResearchReportArtifact, QuizArtifact, DocumentArtifact, FlashcardsArtifact, SqlExerciseArtifact, ResourceBundleArtifact, CodeExerciseArtifact,
@@ -359,6 +360,26 @@ const videos: VideoResultsArtifact = {
   query: 'weather report', results: [
     { title: 'Live storm tracker — DC region', url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ', thumbnail: 'https://i.ytimg.com/vi/dQw4w9WgXcQ/mqdefault.jpg', publisher: 'WX News', duration: 'LIVE' }
   ]
+};
+
+// The app's own sample art, so the gallery needs no other site. One of them does not exist: it shows the tile for a picture that did not load.
+const imagesFound: ImageResultsArtifact = {
+  query: 'comic pages with trains',
+  images: [
+    { url: '/assets/comic-sample/last-tram-page-1-1200.webp', thumbnail: '/assets/comic-sample/last-tram-page-1-480.webp', title: 'The last tram, page 1', source: 'dreamstream.example', pageUrl: 'https://example.com/last-tram', width: 1200, height: 960 },
+    { url: '/assets/comic-sample/a-small-giant-page-1-1200.webp', thumbnail: '/assets/comic-sample/a-small-giant-page-1-480.webp', title: 'A small giant, page 1', source: 'dreamstream.example', pageUrl: 'https://example.com/a-small-giant', width: 1200, height: 1499 },
+    { url: '/assets/comic-sample/hello-europa-page-1-1200.webp', thumbnail: '/assets/comic-sample/hello-europa-page-1-480.webp', title: 'Hello, Europa, page 1', source: 'dreamstream.example', pageUrl: 'https://example.com/hello-europa', width: 1200, height: 800 },
+    { url: '/assets/comic-sample/paper-boat-cover.webp', title: 'Paper boat, the cover', source: 'dreamstream.example', pageUrl: 'https://example.com/paper-boat', width: 768, height: 1152 },
+    { url: '/assets/original-looks/harbor.webp', title: 'Harbor', source: 'dreamstream.example', width: 480, height: 360 },
+    { url: '/assets/original-looks/night-atlas.webp', title: 'Night atlas', source: 'dreamstream.example', width: 480, height: 360 },
+    { url: '/assets/comic-sample/last-tram-page-2-1200.webp', thumbnail: '/assets/comic-sample/last-tram-page-2-480.webp', title: 'The last tram, page 2', source: 'dreamstream.example', pageUrl: 'https://example.com/last-tram-2', width: 1200, height: 1000 },
+    { url: '/assets/comic-sample/no-such-picture.webp', title: 'A picture its site took down', source: 'example.com', pageUrl: 'https://example.com/gone', width: 800, height: 600 },
+    { url: '/assets/original-looks/fox.webp', title: 'Fox', source: 'dreamstream.example', width: 480, height: 360 }
+  ]
+};
+const imageMade: ImageResultsArtifact = {
+  generated: true,
+  images: [{ url: '/assets/comic-sample/ligne-claire-1.webp', title: 'A quiet street at noon, drawn in clear lines', width: 1224, height: 1020 }]
 };
 
 const places: PlacesResultsArtifact = {
@@ -1542,6 +1563,8 @@ export const GALLERY_DEMOS: GalleryDemo[] = [
   { title: 'Trip map (day-colored legs · flight arcs · sequential draw)', type: 'map', category: 'World & media', node: <MapArtifactCard data={tripMapDemo} /> },
   { title: 'Directions (drive/walk/bike toggle · animated route · alternatives)', type: 'directions', category: 'World & media', node: <DirectionsCard data={directionsDemo} /> },
   { title: 'Video results', type: 'video_results', category: 'World & media', node: <VideoResults data={videos} /> },
+  { title: 'Pictures found (rows that fill the width · sources · one that did not load)', type: 'image_results', category: 'World & media', node: <ImageResults data={imagesFound} /> },
+  { title: 'Picture made for you (whole, large)', type: 'image_results', category: 'World & media', node: <ImageResults data={imageMade} /> },
   { title: 'Agent swarm trace', type: 'swarm_trace', category: 'Agents & code', node: <SwarmTraceCard data={swarm} /> },
   { title: 'Agent activity (live tool-loop trace · search → read → fetch → synthesize)', type: 'agent_activity', category: 'Agents & code', node: <AgentActivityCard data={agentActivity} /> },
   { title: 'Chart — grouped bars (legend · hover)', type: 'chart', category: 'Data & charts', node: <ChartCard data={barChart} /> },

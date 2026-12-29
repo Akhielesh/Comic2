@@ -1,7 +1,7 @@
 import React, { createContext, useCallback, useContext, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { REFRESHABLE_TOOLS } from '../../../apiTypes';
 import { LiveDataContext, type LiveDataApi } from './kit';
-import type { ChatArtifact, WeatherArtifact, VideoResultsArtifact, MapArtifact, NewsResultsArtifact, StockQuoteArtifact, SwarmTraceArtifact, PlacesResultsArtifact, ChartArtifact, MetricBoardArtifact, DataTableArtifact, HeatmapArtifact, FinanceTerminalArtifact, RecipeCardArtifact, RecipeRunArtifact, ResearchReportArtifact, QuizArtifact, DocumentArtifact, FlashcardsArtifact, SqlExerciseArtifact, ResourceBundleArtifact, CodeExerciseArtifact, GenerativeUIArtifact, LearningPathArtifact, ItineraryArtifact, StockComparisonArtifact, ReactComponentArtifact, LegacyCodeStudioArtifact } from '../../../apiTypes';
+import type { ChatArtifact, ImageResultsArtifact, WeatherArtifact, VideoResultsArtifact, MapArtifact, NewsResultsArtifact, StockQuoteArtifact, SwarmTraceArtifact, PlacesResultsArtifact, ChartArtifact, MetricBoardArtifact, DataTableArtifact, HeatmapArtifact, FinanceTerminalArtifact, RecipeCardArtifact, RecipeRunArtifact, ResearchReportArtifact, QuizArtifact, DocumentArtifact, FlashcardsArtifact, SqlExerciseArtifact, ResourceBundleArtifact, CodeExerciseArtifact, GenerativeUIArtifact, LearningPathArtifact, ItineraryArtifact, StockComparisonArtifact, ReactComponentArtifact, LegacyCodeStudioArtifact } from '../../../apiTypes';
 import type { DashboardArtifact, LiveBoardArtifact, TickerTapeArtifact, MarketSentimentArtifact, YieldCurveArtifact, PortfolioArtifact, WhatsChangedArtifact, BoardingPassArtifact, CurrencyConverterArtifact, WorldClocksArtifact, PackingListArtifact, TripCountdownArtifact, GoalTrackerArtifact, CodeReviewArtifact, LiveMonitorArtifact } from '../../../apiTypes';
 import type { MacroTilesArtifact, EconCalendarArtifact, EarningsCalendarArtifact, CentralBankWatchArtifact, PnlCalendarArtifact, DebtClockArtifact, FlightStatusArtifact, TripBudgetArtifact, LocalCheatsheetArtifact, LoyaltyWalletArtifact, WidgetStackArtifact, DirectionsArtifact } from '../../../apiTypes';
 import { ArtifactBoundary } from './ArtifactBoundary';
@@ -10,6 +10,8 @@ import { widgetInstanceKey, widgetTitle } from './kit/widgetPrefs';
 import { WidgetGallery } from './WidgetGallery';
 import { WeatherStation } from './WeatherStation';
 import { VideoResults } from './VideoResults';
+import { ImageResults } from './ImageResults';
+import { IMAGE_RESULTS, imageSnapshot } from './imageResults.model';
 import { MapArtifactCard } from './MapArtifactCard';
 import { DirectionsCard } from './DirectionsCard';
 import { NewsDigest } from './NewsDigest';
@@ -160,6 +162,7 @@ export const artifactTurnOf = (ref: ArtifactTurnRef, index: number, writing?: bo
 const ARTIFACT_RENDERERS: Record<string, (data: unknown, key: number, turn?: ArtifactTurn) => React.ReactNode> = {
   weather: (d, k) => <WeatherStation key={k} data={d as WeatherArtifact} />,
   video_results: (d, k) => <VideoResults key={k} data={d as VideoResultsArtifact} />,
+  image_results: (d, k) => <ImageResults key={k} data={d as ImageResultsArtifact} />,
   map: (d, k) => <MapArtifactCard key={k} data={d as MapArtifact} />,
   directions: (d, k) => <DirectionsCard key={k} data={d as DirectionsArtifact} />,
   news_results: (d, k) => <NewsDigest key={k} data={d as NewsResultsArtifact} />,
@@ -255,6 +258,7 @@ export const DENSITY_AWARE_TYPES = new Set([
   'finance_terminal',
   'places_results',
   'video_results',
+  'image_results',
   'research_report',
   'swarm_trace',
   'agent_activity',
@@ -424,7 +428,7 @@ const LiveArtifact: React.FC<{ artifact: ChatArtifact; turn?: ArtifactTurn }> = 
         densityHint={hint === 'compact' || hint === 'detailed' ? hint : undefined}
         densityAware={DENSITY_AWARE_TYPES.has(current.type)}
         origin={canRefresh ? origin : undefined}
-        snapshot={canRefresh ? undefined : { type: current.type, data: current.data }}
+        snapshot={canRefresh ? undefined : current.type === IMAGE_RESULTS ? imageSnapshot(current.data) : { type: current.type, data: current.data }}
         instanceKey={widgetInstanceKey(artifact)}
         title={widgetTitle(current)}
       >
@@ -459,7 +463,7 @@ const renderArtifact = (artifact: ChatArtifact, index: number, turn?: ArtifactTu
 // KPI boards, news) ride a narrower column so several pack into view at once — e.g.
 // "compare gold, oil and the S&P" → three quote cards you swipe through instead of a
 // tall stack you scroll past.
-const WIDE_IN_GALLERY = new Set(['weather', 'map', 'directions', 'places_results', 'video_results', 'swarm_trace', 'agent_activity', 'recipe_card', 'recipe_run', 'research_report', 'quiz', 'document', 'flashcards', 'sql_exercise', 'resource_bundle', 'code_exercise', 'generative_ui', 'dashboard', 'learning_path', 'itinerary', 'ticker_tape', 'portfolio', 'goal_tracker', 'code_review', 'live_monitor', 'macro_tiles', 'econ_calendar', 'earnings_calendar', 'central_bank_watch', 'pnl_calendar', 'flight_status', 'flight_results', 'local_cheatsheet', 'widget_stack', 'stock_comparison', 'react_component', 'code_studio', 'game', 'email_inbox', 'email_unread', 'email_compose', 'calendar_agenda', 'calendar_event_draft', 'email_draft', 'deck_draft']);
+const WIDE_IN_GALLERY = new Set(['weather', 'map', 'directions', 'places_results', 'video_results', 'image_results', 'swarm_trace', 'agent_activity', 'recipe_card', 'recipe_run', 'research_report', 'quiz', 'document', 'flashcards', 'sql_exercise', 'resource_bundle', 'code_exercise', 'generative_ui', 'dashboard', 'learning_path', 'itinerary', 'ticker_tape', 'portfolio', 'goal_tracker', 'code_review', 'live_monitor', 'macro_tiles', 'econ_calendar', 'earnings_calendar', 'central_bank_watch', 'pnl_calendar', 'flight_status', 'flight_results', 'local_cheatsheet', 'widget_stack', 'stock_comparison', 'react_component', 'code_studio', 'game', 'email_inbox', 'email_unread', 'email_compose', 'calendar_agenda', 'calendar_event_draft', 'email_draft', 'deck_draft']);
 
 // When an assistant turn produces several cards, present them as a horizontal
 // scrolling gallery (snap + edge fades + arrows + dots) rather than a tall vertical
