@@ -74,7 +74,9 @@ struct ReaderPageControls: View {
         }
         .environment(\.layoutDirection, book.isRightToLeft ? .rightToLeft : .leftToRight)
         .onChange(of: isDragging) { _, dragging in
-            if !dragging { dragged = nil }
+            // Only once `onEnded` has had its turn: it needs the page the finger was on, and SwiftUI does not say
+            // which of the two comes first.
+            if !dragging { Task { @MainActor in dragged = nil } }
         }
         .dsHaptic(.pageChosen, trigger: chosen)
         .accessibilityElement(children: .contain)
