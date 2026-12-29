@@ -4,7 +4,7 @@ This is the living plan for Comic Studio's current programme of work. It is upda
 production (`Dreamstrream-v1`), so a new session can pick the work up from here. The repository is public: this page
 holds no keys, no security details and no one's personal data.
 
-Last updated: 2026-12-17, with the Studio Originals' artwork fix, after the iPhone and iPad experience plan shipped.
+Last updated: 2026-12-28, with the third wave of the native iPhone and iPad app.
 
 ## How work ships
 
@@ -57,8 +57,19 @@ Last updated: 2026-12-17, with the Studio Originals' artwork fix, after the iPho
 | #351 | Customization release 6, point, sketch and pose: Point & say (up to three numbered pins on the art, words or a doodle, and a send button that says where the words go); Pose the figure, a 13-joint stick figure whose pose words steer the next redraw; Layout mode's Draw it, which turns rough boxes into frames; Studio feel, one motion and one short vibration for each small moment with a Haptics switch in Preferences; and a character inspector that pages through the whole cast. Pose guide pictures stay behind `COMIC_DRAW_GUIDES`. No SQL. |
 | #354 | Customization release 8, Studio reach: every creator can keep talking while the Director works (notes go to Up next or join the running step, never cancel a paid step, with Undo); the Director Dock on a phone's Board with one live line and Ask the Director at half height; a first-comic coach with Skip (`COMIC_COACH`, never in a young or simple voice); Check now and a server-kept Wait and retry during a model outage, with no timer; and Chat and Comic Studio together (a comic's status in Chat, Make this a comic, From a chat, For my next comics). No SQL. |
 | #355, #356, #357 | The native iPhone and iPad app on the main line with its own Mac CI: honest builds checked on iOS 17, 18 and 26, a Release build and an iPad and Mac (Catalyst) run, the app named DreamStream, then one tested kit for talking to the site, design tokens, test seams kept out of Release, a privacy manifest and a signing switch for TestFlight. Simulator only until the Apple developer account is set up. |
+| #358, #359 | The iPhone bridge's second version, the web side of IOS-2 (below), and the native app's second wave: the shell with Library, My comics and Search, comics kept on the device, the Studio's own web view and the reader split into parts. |
+| #360 | Read to me starts without a stutter: the sound session starts away from the main thread. |
+| #361 | The app's third wave (below), and the way onto a phone: every change to the app goes to TestFlight once Apple's key is set up, and a one-line Mac installer puts the app on an iPhone with a free Apple Account. |
 
-## In this release (iPhone bridge v2, the web side of IOS-2)
+## In this release (#361, the native iPhone and iPad app, wave 3)
+
+The app becomes one people can use every day: a Library that opens at once from the copy on the device, with a page for
+each comic, Continue reading and Search; a reader whose pages follow the finger, with zoom, spreads, settings and an
+End card; Read to me for the whole comic, with the phone locked; the Studio in one warm web view with the phone's own
+photos, camera, sharing and Back; and signing in inside the app, with My comics and the account. No SQL and no change
+to the web app or the server.
+
+## Shipped in #358 (iPhone bridge v2, the web side of IOS-2)
 
 Inside the iPhone app the web Studio now speaks the bridge's second version; with an older app, or in a browser,
 nothing changes. **Back like an app**: a swipe from the edge closes the topmost dialog, sheet, menu or pin card through
@@ -77,10 +88,9 @@ given step, and can never send, spend or share. No SQL.
 
 ## Building now
 
-- **The native iPhone and iPad app, M1** (the app's own work, simulator only in CI until the Apple developer account
-  is set up): the app's shell with Library, My comics and Search; on-device drafts kept in the shipped app; the studio
-  web view's navigation rules and panels; and the reader split into its parts. Then the reader's chrome, Library and
-  Search on Discover, the account core and Read to me on the lock screen.
+- **The native iPhone and iPad app, the rest of M1** (simulator only in CI until the Apple developer account is set
+  up): the first run on a real iPhone; native pages for Profile, Security and Delete my account; Report and Block;
+  notifications; links that open the app; and the features that need a signed build (Google and Apple sign-in).
 
 Next for the iPhone app's web side, from `docs/ios/EXPERIENCE.md` § 11: My comics cards and the owner's reading list
 (IOS-3), Report and Block (IOS-4), App Store readiness (IOS-6) and a grown-up's permission for young creators (IOS-12),

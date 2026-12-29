@@ -1,52 +1,92 @@
 import SwiftUI
 import UIKit
 
-/// R73, R75, EXPERIENCE § 2.4 and § 4.6.21: the studio workspace, a full-screen task over the tabs. In this version it
-/// opens the studio's own start (`WebStudioView(destination: .studio)`; a comic and its step join with the bridge) and
-/// closes only with its floating Close.
+/// R73, R75, EXPERIENCE § 2.4 and § 4.6.21: the studio workspace, a full-screen task over the tabs. It shows the app's one
+/// Studio session, as it was left or at the place asked for (`.path`), and closes with its floating Close, the Studio's
+/// own way out, or Back at the Studio's start.
 struct WorkspaceLayer: Presentable {
     /// The tab it was opened from, for Close's VoiceOver hint.
     var origin: AppSection = .myComics
+    /// What to open: `.studio`, `.myComics` or a `.path`.
+    var destination: WebStudioDestination = .studio
+    /// The shell brings the workspace back after a launch, at the place it was at.
+    var isRestored = false
 
     var style: PresentationStyle { .cover }
-    /// R75: ⌘W and Escape belong to the studio's own dialogs and pages until bridge v2 reports that the studio is at
-    /// its root; until then only Close closes the workspace.
+    /// R75: ⌘W and Escape belong to the studio's own dialogs and pages. Whether the studio has nothing left to go back
+    /// to changes while the workspace is up, so the shell asks `StudioSession.closesOnCommand` instead.
     var closesOnCommand: Bool { false }
     var route: PresentationRoute? { .workspace }
 
     func makeContent() -> some View {
-        WorkspaceCover(origin: origin)
+        WorkspaceCover(origin: origin, destination: destination, isRestored: isRestored)
     }
 }
 
 /// The workspace's native frame. A placeholder (the studio's name, "Opening…", and a progress indicator only after
 /// 2 s) sits under the web view, so it shows wherever the studio has not painted yet; VoiceOver hears "Opening the
 /// studio" once instead. Close floats at the top leading corner inside the safe area, in the system glass style, first
-/// in VoiceOver order.
+/// in VoiceOver order; it steps aside only where the studio shows a header with its own way out.
 struct WorkspaceCover: View {
     let origin: AppSection
+    var destination: WebStudioDestination = .studio
+    var isRestored = false
     @Environment(\.dismiss) private var dismiss
+    @Environment(PresentationStack.self) private var presentations
+    /// Where the studio is while the workspace is open: when the system ends the app, the next launch opens the
+    /// workspace there again (R27). Holds a comic's id at most.
+    @SceneStorage("workspace.path") private var savedPath = ""
     @State private var showsProgress = false
     @State private var announced = false
 
     var body: some View {
         ZStack {
             placeholder
-            WebStudioView(destination: .studio)
+            WebStudioView(destination: opening, onOpenPublication: openReader, onLeave: leave)
         }
-        .overlay(alignment: .topLeading) { closeButton }
+        .overlay(alignment: .topLeading) {
+            if session.showsClose { closeButton }
+        }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("workspace")
         .modalForVoiceOverOnIOS17()
+        .accessibilityAction(.escape) { session.escape() }
         .background(DSColor.paper.ignoresSafeArea())
+        .onChange(of: session.place, initial: true) { old, new in
+            if let saved = StudioRestore.saved(from: old, to: new) { savedPath = saved }
+        }
         .task {
-            if !announced {
+            if !announced, !session.web.painted {
                 announced = true
                 UIAccessibility.post(notification: .announcement, argument: "Opening the studio")
             }
             try? await Task.sleep(for: .seconds(2))
             if !Task.isCancelled { showsProgress = true }
         }
+    }
+
+    private var session: StudioSession { .shared }
+
+    /// The place asked for, or the one the workspace was at when the system ended the app.
+    private var opening: WebStudioDestination {
+        #if DEBUG && targetEnvironment(simulator)
+        if DebugLaunchRoute.isUITestLaunch { return destination }
+        #endif
+        guard case .studio = destination,
+              let place = StudioRestore.path(saved: savedPath, isRestored: isRestored,
+                                             remembersPlace: session.remembersPlace) else { return destination }
+        return .path(place.string)
+    }
+
+    private func leave() {
+        savedPath = ""
+        dismiss()
+    }
+
+    /// A published comic opens in the app's own reader over the workspace. A shared link has no native page.
+    private func openReader(_ url: URL) -> Bool {
+        guard let link = PublishedComicLink(url.absoluteString) else { return false }
+        return presentations.present(ReaderLayer(url: link.url))
     }
 
     private var placeholder: some View {
@@ -74,7 +114,7 @@ struct WorkspaceCover: View {
 
     private var closeButton: some View {
         Button {
-            dismiss()
+            leave()
         } label: {
             Image(systemName: "xmark")
                 .font(.body.weight(.semibold))

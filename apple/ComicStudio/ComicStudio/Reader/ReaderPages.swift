@@ -1,201 +1,319 @@
-import ImageIO
+import Combine
 import SwiftUI
 import UIKit
 
-/// The page or spread on screen (R56) above the bottom bar. Kit/Reading decides which pages show and where
-/// (`ComicSpreadPagination`, `ComicReadingArea`); a horizontal swipe or a fold on an iPhone Duo turns the page in the
-/// book's reading direction. Each page shows its artwork (or a story page around it), with Read to Me's highlight
-/// applied (`NarrationHighlight`), and its transcript control (`TranscriptPanel`). Read to Me gets one
-/// `ReadToMeContext` (the book, the pages, the current page, the edition and a way to turn the page); its player,
-/// control and lifetime are in `ReadToMeBar`.
+/// The open book: the pager on the whole screen, the bottom bar over it and the transcript beside it where there is
+/// room. Kit/Reading decides which pages make a leaf and where they sit (`ReaderLeaves`, `ComicReadingArea`), which
+/// pages are kept decoded (`PagePrefetchWindow`) and how a turn looks (`PageTurnRendering`); `ReaderPager` turns them.
+/// The page never moves when the bars come and go: it is laid out in the window's own safe area. When they never go
+/// (VoiceOver, Switch Control) it is laid out between them, so nothing on it stays covered.
+///
+/// Read to Me gets one `ReadToMeContext` (the book, the pages, the current page, the edition and a way to turn the
+/// page); its player, control and lifetime are in `ReadToMeBar`.
 @MainActor
 struct ReaderPages: View {
     let book: PublishedBook
+    let facts: ReaderBookFacts
+    let shareURL: URL
     let pages: [PublishedBookPage]
-    let index: Int
+    let position: ReaderPosition
     let language: String
+    let images: ReaderPageImages
+    let connection: ReadingConnection
+    let nextStory: LibraryComic?
+    let palette: ReaderPalette
+    let colorScheme: ColorScheme
+    /// No sheet covers the pages.
     let isReading: Bool
-    let select: (PublishedBookPage) -> Void
+    let showsChrome: Bool
+    /// The bars never hide.
+    let barsStay: Bool
+    let transcriptPlace: TranscriptPlace
+    @Binding var showsTranscript: Bool
+
+    let move: (ReaderPosition, ReaderTurnSource) -> Void
+    let toggleChrome: () -> Void
+    /// The last page is on screen beside the one whose place is kept.
+    let sawLastPage: () -> Void
+    /// The transcript's sheet has gone, so another may come.
+    let transcriptClosed: () -> Void
     let choosePage: () -> Void
     let openOriginal: (PublishedBookPage) -> Void
     let openWeb: (PublishedBookPage) -> Void
-    let reload: () -> Void
+    let openNext: (LibraryComic) -> Void
+    let close: () -> Void
 
     @State private var usesSpreads = false
-    @State private var readingFocus = false
-    /// Pages whose transcript is open. An explicit control rather than a DisclosureGroup, so the
-    /// button reads the same to VoiceOver (and to UI tests) on iOS 17 through iOS 26.
-    @State private var openTranscripts: Set<String> = []
-    @Environment(\.colorScheme) private var colorScheme
+    @State private var insets = EdgeInsets()
+    @State private var size = CGSize.zero
+    @State private var controlsHeight: CGFloat = 0
+    @State private var isZoomed = false
+    @State private var isReadingAloud = false
+    @State private var movingForward = true
+    @State private var paperCommits = 0
+    @State private var isLowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
+    @AppStorage(ReaderPreferenceKey.pageTurn) private var pageTurn = ""
+    @Environment(\.publicationContent) private var content
     @Environment(\.horizontalSizeClass) private var widthClass
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.displayScale) private var displayScale
     @ScaledMetric(relativeTo: .body) private var minimumWidth: CGFloat = 244
 
-    private var palette: ReaderPalette { ReaderPalette(colorScheme: colorScheme) }
+    /// Beside the page, and never more than half of a phone on its side.
+    private var transcriptWidth: CGFloat { size.width > 0 ? min(340, size.width / 2) : 340 }
+
+    private var leaves: ReaderLeaves { ReaderLeaves(pageCount: pages.count, usesSpreads: usesSpreads) }
+    private var visible: Range<Int> { leaves.pages(at: leaves.index(of: position)) }
+
+    private var rendering: PageTurnRendering {
+        let style = PageTurnStyle.resolved(readerPick: PageTurnStyle(rawValue: pageTurn), creator: facts.creatorTurn)
+        return PageTurnRendering(style: style, reduceMotion: reduceMotion, lowPower: isLowPower)
+    }
+
+    private var isTranscriptBeside: Bool { showsTranscript && transcriptPlace == .beside }
+    private var isTranscriptBelow: Bool { showsTranscript && transcriptPlace == .below && !leavesOutTranscript }
+
+    /// At the accessibility sizes Read to Me's bar, the transcript under the page and the bottom bar would fill a phone
+    /// and leave the page none of it. The bar shows the line being read, so the transcript waits until it closes.
+    private var leavesOutTranscript: Bool {
+        isReadingAloud && transcriptPlace == .below && typeSize.isAccessibilitySize
+    }
+
+    private var transcriptSheet: Binding<Bool> {
+        Binding(get: { showsTranscript && transcriptPlace == .sheet }, set: { if !$0 { showsTranscript = false } })
+    }
 
     var body: some View {
-        let readToMe = ReadToMeContext(book: book, pages: pages, index: index, language: language,
-                                       isReading: isReading, turn: select)
-        VStack(spacing: 0) {
-            GeometryReader { geometry in
-                let layout = ComicReadingArea(size: geometry.size, division: activeDivision(in: geometry),
-                                              minimumPageWidth: minimumWidth,
-                                              allowsSpreads: widthClass != .compact && !typeSize.isAccessibilitySize)
-                let navigation = ComicSpreadPagination(current: index, count: pages.count, usesSpreads: layout.hasSpread)
-                let visible = navigation.visible
-                ZStack(alignment: .topLeading) {
-                    ForEach(visible, id: \.self) { position in
-                        let region = layout.region(for: position, in: visible, rightToLeft: book.isRightToLeft)
-                        pageView(pages[position], paired: visible.count > 1)
-                            .id(pages[position].id)
-                            .frame(width: region.width, height: region.height)
-                            .padding(.leading, region.minX)
-                            .padding(.top, region.minY)
-                    }
+        // Read to Me turns pages through the reader's own page selection, as the Next button does.
+        let readToMe = ReadToMeContext(book: book, pages: pages, index: position.page, language: language,
+                                       isReading: isReading && !position.isAtEnd,
+                                       turn: { page in turn(to: page, by: .narration) },
+                                       creator: facts.creator,
+                                       finished: { finishReading() })
+        let arrangement = transcriptPlace == .beside ? AnyLayout(HStackLayout(spacing: 0))
+            : AnyLayout(VStackLayout(spacing: 0))
+        arrangement {
+            ZStack(alignment: .bottom) {
+                GeometryReader { geometry in surface(geometry) }
+                    .ignoresSafeArea()
+                if showsChrome {
+                    ReaderPageControls(book: book, pages: pages, position: position, leaves: leaves, images: images,
+                                       palette: palette, readToMe: readToMe,
+                                       turn: { turn(forward: $0, by: .controls) },
+                                       select: { select($0, by: .controls) },
+                                       choosePage: choosePage,
+                                       showTranscript: leavesOutTranscript ? nil : { showsTranscript.toggle() })
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { controlsHeight = $0 }
+                        .transition(.opacity)
                 }
-                .frame(width: geometry.size.width, height: geometry.size.height, alignment: .topLeading)
+            }
+            if isTranscriptBeside {
+                transcript
+                    .frame(width: transcriptWidth)
+                    .background(DSColor.paper, ignoresSafeAreaEdges: .all)
+                    .overlay(alignment: .leading) { Divider().ignoresSafeArea() }
+            } else if isTranscriptBelow {
+                transcript
+                    .containerRelativeFrame(.vertical) { height, _ in height * 0.4 }
+                    .background(DSColor.paper, ignoresSafeAreaEdges: .all)
+                    .overlay(alignment: .top) { Divider() }
+            }
+        }
+        .background(palette.paper, ignoresSafeAreaEdges: .all)
+        .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
+        .background { WindowInsetsReader(insets: $insets).allowsHitTesting(false) }
+        .background {
+            ReaderKeyboard(rightToLeft: book.isRightToLeft) { key in perform(key) }
+                .disabled(!isReading)
+        }
+        .sheet(isPresented: transcriptSheet, onDismiss: transcriptClosed) {
+            transcript
+                .presentationDetents([.medium, .large])
+                .presentationBackgroundInteraction(.enabled(upThrough: .medium))
+        }
+        .dsHaptic(.paperTurnCommitted, trigger: paperCommits)
+        .readToMeLifecycle(readToMe, isOn: $isReadingAloud)
+        .onChange(of: preparation, initial: true) { _, wanted in prepare(wanted) }
+        .onChange(of: placeBesideLastPage, initial: true) { _, place in
+            if place != nil { sawLastPage() }
+        }
+        .onChange(of: connection) { old, new in
+            if old == .offline && new != .offline { images.retryMissing() }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .NSProcessInfoPowerStateDidChange)
+            .receive(on: DispatchQueue.main)) { _ in
+            isLowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)) { _ in
+            images.trim()
+        }
+    }
+
+    private var transcript: some View {
+        ReaderTranscriptPanel(pages: visible.isEmpty ? [pages[position.page]] : visible.map { pages[$0] },
+                              language: language, close: { showsTranscript = false })
+    }
+
+    /// The place kept while the last page shows beside it; it changes whenever that place is kept again.
+    private var placeBesideLastPage: String? {
+        let last = pages.count - 1
+        return position.page < last && visible.contains(last) ? "\(language) \(position.page)" : nil
+    }
+
+    // MARK: The surface
+
+    private func surface(_ geometry: GeometryProxy) -> some View {
+        let layout = layout(in: geometry)
+        let leaves = ReaderLeaves(pageCount: pages.count, usesSpreads: layout.regions.hasSpread)
+        let index = leaves.index(of: position)
+        let actions = ReaderPageActions(
+            turn: { turn(forward: $0, by: .controls) },
+            tap: { tapped($0) },
+            showTranscript: { showsTranscript = true },
+            openOriginal: openOriginal,
+            openWeb: openWeb,
+            retry: { images.retry($0) }
+        )
+        return ReaderPager(
+            leaves: leaves, index: index, rendering: rendering, rightToLeft: book.isRightToLeft,
+            colorScheme: colorScheme, paper: palette.surround,
+            leaf: { leaf(at: $0, in: leaves, layout: layout, actions: actions) },
+            hasControls: { leaf in
+                let visible = leaves.pages(at: leaf)
+                return visible.isEmpty || visible.contains { pages[$0].hasReaderControls(images: images) }
+            },
+            isReady: { leaf in leaves.pages(at: leaf).allSatisfy { isReady(pages[$0]) } },
+            onTurn: { leaf, source in
+                if let target = leaves.position(at: leaf, from: position) { go(to: target, by: source) }
+            },
+            onMiddleTap: toggleChrome,
+            onZoomChange: { isZoomed = $0 },
+            onPaperCommit: { paperCommits += 1 }
+        )
+        // By the page, not the leaf: opening the fold makes leaves of two pages, which gives the same page another leaf.
+        .foldPageTurning(page: position.isAtEnd ? pages.count : position.page,
+                         canAdvance: leaves.turning(forward: true, from: position) != nil,
+                         isReading: isReading && !isZoomed, showsOption: false) {
+            turn(forward: true, by: .fold)
+        }
+        .onChange(of: layout.regions.hasSpread, initial: true) { _, spread in usesSpreads = spread }
+    }
+
+    private func layout(in geometry: GeometryProxy) -> ReaderLeafLayout {
+        let size = geometry.size
+        // With the transcript open the page ends at its panel, not at the edge of the screen.
+        let trailing = isTranscriptBeside ? 0 : insets.trailing
+        // The navigation bar and the bottom bar take their room from the page only when they never hide.
+        let top = barsStay ? max(insets.top, geometry.safeAreaInsets.top) : insets.top
+        // Read to Me's bar takes its room from the page, so it never covers the art.
+        let bottom = (isTranscriptBelow ? 0 : max(insets.bottom, geometry.safeAreaInsets.bottom))
+            + (barsStay ? controlsHeight : 0)
+        let area = CGRect(x: insets.leading, y: top,
+                          width: max(1, size.width - insets.leading - trailing),
+                          height: max(1, size.height - top - bottom))
+        let fold = activeDivision(in: geometry)?.offsetBy(dx: -area.minX, dy: -area.minY)
+        let fits = fold != nil ? widthClass != .compact : SpreadReadability.prefersSpread(
+            width: Double(area.width), height: Double(area.height), pageAspect: images.pageAspect ?? 2.0 / 3.0,
+            minimumPageWidth: Double(minimumWidth))
+        let regions = ComicReadingArea(size: area.size, division: fold, minimumPageWidth: minimumWidth,
+                                       allowsSpreads: fits && !typeSize.isAccessibilitySize)
+        return ReaderLeafLayout(surface: size, area: area, regions: regions, roomAbove: barsStay ? 0 : 52,
+                                roomBelow: barsStay ? 12 : max(116, controlsHeight + 12))
+    }
+
+    private func leaf(at index: Int, in leaves: ReaderLeaves, layout: ReaderLeafLayout,
+                      actions: ReaderPageActions) -> AnyView {
+        let visible = leaves.pages(at: index)
+        guard !visible.isEmpty else {
+            return AnyView(ReaderEndCard(title: book.title(in: language), creator: facts.creator, shareURL: shareURL,
+                                         next: nextStory, layout: layout, palette: palette, openNext: openNext,
+                                         readAgain: { select(0, by: .controls) }, close: close)
+                // The outer quarters turn here too, so a tap goes back to the last page.
                 .contentShape(Rectangle())
-                .simultaneousGesture(DragGesture(minimumDistance: 32).onEnded { drag in
-                    let horizontal = drag.translation.width
-                    guard abs(horizontal) >= 48, abs(horizontal) > abs(drag.translation.height) * 1.5 else { return }
-                    let forward = book.isRightToLeft ? horizontal > 0 : horizontal < 0
-                    if let destination = forward ? navigation.next : navigation.previous {
-                        select(pages[destination])
-                    }
+                .onTapGesture { point in
+                    actions.tap(ReaderTapZone(x: Double(point.x), width: Double(layout.surface.width),
+                                              rightToLeft: book.isRightToLeft))
                 })
-                .foldPageTurning(page: index, canAdvance: navigation.next != nil, isReading: isReading) {
-                    if let next = navigation.next { select(pages[next]) }
-                }
-                .onChange(of: layout.hasSpread, initial: true) { _, spread in usesSpreads = spread }
-            }
-            ReaderPageControls(book: book, pages: pages, index: index,
-                               navigation: ComicSpreadPagination(current: index, count: pages.count,
-                                                                 usesSpreads: usesSpreads),
-                               palette: palette, readingFocus: $readingFocus, readToMe: readToMe,
-                               select: select, choosePage: choosePage)
         }
-        .background(palette.paper)
-        .toolbarBackground(palette.paper, for: .navigationBar)
-        .toolbar(readingFocus ? .hidden : .visible, for: .navigationBar)
-        .readToMeLifecycle(readToMe)
+        return AnyView(ReaderLeafView(pages: pages, visible: visible, layout: layout, rightToLeft: book.isRightToLeft,
+                                      images: images, palette: palette, lastNumber: pages.last?.number ?? 0,
+                                      actions: actions))
     }
 
-    private func pageView(_ page: PublishedBookPage, paired: Bool) -> some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 6) {
-                if paired {
-                    Button { select(page) } label: {
-                        HStack {
-                            Text(page.readerLabel)
-                            if pages[index].id == page.id {
-                                Image(systemName: "checkmark.circle.fill").accessibilityHidden(true)
-                            }
-                        }
-                        .frame(minHeight: 44)
-                    }
-                    .accessibilityAddTraits(pages[index].id == page.id ? .isSelected : [])
-                    .accessibilityHint("Keep this page when the spread closes.")
-                }
-                if page.isWithheld {
-                    Label("Artwork withheld", systemImage: "eye.slash")
-                } else if page.needsWebRenderer {
-                    Button("Read original layout", systemImage: "book") { openOriginal(page) }
-                        .buttonStyle(.borderedProminent)
-                    Text("The web reader preserves this comic’s artwork and lettering.")
-                        .font(.subheadline).foregroundStyle(.secondary)
-                } else if let url = page.imageURL {
-                    let art = ReaderArtwork(url: url, label: page.readerLabel + " artwork",
-                                            reload: reload, openWeb: { openWeb(page) })
-                        .narrationHighlight(page: page)
-                    if let plate = page.storyPlate {
-                        PublishedStoryPage(plate: plate) { art }
-                    } else {
-                        art
-                    }
-                } else {
-                    Label("Artwork unavailable", systemImage: "photo")
-                        .foregroundStyle(.secondary)
-                    Button("Open web reader") { openWeb(page) }
-                }
-                if !page.isWithheld && !page.transcriptRuns.isEmpty {
-                    ReaderTranscriptPanel(page: page, language: language, ink: palette.ink, readingFocus: readingFocus,
-                                          openTranscripts: $openTranscripts)
-                }
-            }
-            .frame(maxWidth: 700, alignment: .leading)
-            .foregroundStyle(palette.ink)
-            .padding(.horizontal, readingFocus ? 0 : 8)
-            .padding(.vertical, readingFocus ? 0 : 6)
-            .frame(maxWidth: .infinity)
+    private func isReady(_ page: PublishedBookPage) -> Bool {
+        guard !page.isWithheld, let url = page.imageURL else { return true }
+        return images.page(url).isSettled
+    }
+
+    // MARK: Turning
+
+    private func turn(forward: Bool, by source: ReaderTurnSource) {
+        if let target = leaves.turning(forward: forward, from: position) { go(to: target, by: source) }
+    }
+
+    private func turn(to page: PublishedBookPage, by source: ReaderTurnSource) {
+        if let index = pages.firstIndex(where: { $0.id == page.id }) { select(index, by: source) }
+    }
+
+    private func select(_ index: Int, by source: ReaderTurnSource) {
+        go(to: ReaderPosition(page: index), by: source)
+    }
+
+    private func go(to target: ReaderPosition, by source: ReaderTurnSource) {
+        guard target != position else { return }
+        movingForward = target.isAtEnd || target.page > position.page
+        move(target, source)
+    }
+
+    /// The voice has read the last line: on to the End card.
+    private func finishReading() {
+        guard !pages.isEmpty else { return }
+        go(to: ReaderPosition(page: pages.count - 1, isAtEnd: true), by: .narration)
+    }
+
+    private func perform(_ key: ReaderMove) {
+        switch key {
+        case .next: turn(forward: true, by: .keyboard)
+        case .previous: turn(forward: false, by: .keyboard)
+        case .first: select(0, by: .keyboard)
+        case .last: select(pages.count - 1, by: .keyboard)
         }
     }
-}
 
-/// One page's artwork, decoded off the main actor at no more than 2,600 pixels on its long edge. A failure offers
-/// Reload comic and Open web reader.
-struct ReaderArtwork: View {
-    @Environment(\.publicationContent) private var content
-    let url: URL
-    let label: String
-    let reload: () -> Void
-    let openWeb: () -> Void
-
-    @State private var image: UIImage?
-    @State private var failed = false
-
-    var body: some View {
-        Group {
-            if let image {
-                Image(uiImage: image).resizable().scaledToFit().accessibilityLabel(label)
-            } else if failed {
-                VStack(alignment: .leading) {
-                    Label("Artwork couldn’t load", systemImage: "photo")
-                    Button("Reload comic", action: reload)
-                    Button("Open web reader", action: openWeb)
-                }
-            } else {
-                ProgressView("Loading artwork…").frame(maxWidth: .infinity, minHeight: 140)
-            }
-        }
-        .task(id: url) {
-            image = nil
-            failed = false
-            do {
-                let bytes = try await content.loadArtwork(url)
-                let picture = try await Task.detached(priority: .userInitiated) {
-                    guard let source = CGImageSourceCreateWithData(bytes as CFData, nil),
-                          let thumbnail = CGImageSourceCreateThumbnailAtIndex(source, 0, [
-                            kCGImageSourceCreateThumbnailFromImageAlways: true,
-                            kCGImageSourceCreateThumbnailWithTransform: true,
-                            kCGImageSourceThumbnailMaxPixelSize: 2600
-                          ] as CFDictionary) else { throw URLError(.cannotDecodeContentData) }
-                    return UIImage(cgImage: thumbnail)
-                }.value
-                if !Task.isCancelled { image = picture }
-            } catch {
-                if !Task.isCancelled { failed = true }
-            }
+    private func tapped(_ zone: ReaderTapZone) {
+        // A zoomed page is being looked at, so no tap on it turns.
+        switch isZoomed ? .middle : zone {
+        case .middle: toggleChrome()
+        case .next: turn(forward: true, by: .edgeTap)
+        case .previous: turn(forward: false, by: .edgeTap)
         }
     }
-}
 
-/// The reader's paper, ink and accent: the studio's colours in light mode and the system's in dark mode.
-struct ReaderPalette {
-    let paper: Color
-    let ink: Color
-    let accent: Color
+    // MARK: Keeping pages ready
 
-    @MainActor
-    init(colorScheme: ColorScheme) {
-        paper = colorScheme == .dark ? Color(uiColor: .systemBackground) : StudioTheme.paper
-        ink = colorScheme == .dark ? .primary : StudioTheme.ink
-        accent = colorScheme == .dark ? .orange : StudioTheme.accent
+    private struct Preparation: Equatable {
+        let decoded: [URL]
+        let visible: Set<URL>
+        let mayFetch: Set<URL>
+        let longestSide: CGFloat
     }
-}
 
-extension PublishedBookPage {
-    /// The page's name in the reader's English chrome: "Cover" for page 0, else "Page n".
-    var readerLabel: String {
-        number == 0 ? "Cover" : "Page \(number)"
+    private var preparation: Preparation {
+        let window = PagePrefetchWindow(leaves: leaves, current: leaves.index(of: position), connection: connection,
+                                        movingForward: movingForward)
+        func urls(_ positions: some Sequence<Int>) -> [URL] {
+            positions.compactMap { pages[$0].isWithheld ? nil : pages[$0].imageURL }
+        }
+        return Preparation(decoded: urls(window.decoded), visible: Set(urls(visible)),
+                           mayFetch: Set(urls(window.mayFetch)),
+                           longestSide: max(size.width, size.height) * displayScale)
+    }
+
+    private func prepare(_ wanted: Preparation) {
+        // Before the first layout the size to decode for is not known.
+        guard wanted.longestSide > 0 else { return }
+        images.keep(wanted.decoded, visible: wanted.visible, mayFetch: wanted.mayFetch,
+                    longestSide: wanted.longestSide, load: content.loadArtwork)
     }
 }

@@ -32,10 +32,12 @@ struct ReaderLinkForm: View {
     }
 }
 
-/// While the book loads.
+/// While the book loads: the sheet of paper the first page will take the place of.
 struct ReaderLoadingState: View {
     var body: some View {
-        ProgressView("Opening comic…")
+        ReaderPagePlaceholder(label: "Comic")
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .padding(.vertical, 24)
     }
 }
 
@@ -43,6 +45,7 @@ struct ReaderLoadingState: View {
 /// offers Try again and the web reader.
 struct ReaderErrorState: View {
     let error: PublishedComicError
+    let isOffline: Bool
     let link: PublishedComicLink?
     let retry: () -> Void
     let openWeb: (URL) -> Void
@@ -50,17 +53,28 @@ struct ReaderErrorState: View {
 
     var body: some View {
         ContentUnavailableView {
-            Label(error == .inactive ? "Comic unavailable" : "Couldn’t open comic", systemImage: "book.closed")
+            if waitsForConnection {
+                Label("You’re offline", systemImage: "wifi.slash")
+            } else {
+                Label(error == .inactive ? "Comic unavailable" : "Couldn’t open comic", systemImage: "book.closed")
+            }
         } description: {
-            Text(error.localizedDescription)
+            Text(waitsForConnection ? "The comic opens by itself once you’re back online."
+                 : error.localizedDescription)
         } actions: {
             if error != .inactive, let link {
                 Button("Try again", action: retry)
-                Button("Open web reader") { openWeb(link.url) }
+                if !waitsForConnection {
+                    Button("Open web reader") { openWeb(link.url) }
+                }
             }
             Button("Enter another link", action: enterAnotherLink)
         }
+        .buttonStyle(.bordered)
+        .controlSize(.large)
     }
+
+    private var waitsForConnection: Bool { isOffline && error == .temporarilyUnavailable }
 }
 
 /// Above the pages when a refresh failed but the last loaded pages are still on screen.

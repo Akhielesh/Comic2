@@ -1,0 +1,102 @@
+import Foundation
+import XCTest
+
+/// The account in UI tests: an invented person (Mira Vale), their comics, and the account service's scripted answers.
+enum AccountScenario {
+    /// A session that starts signed in, or with the two-step code still due (Account/AccountUITestSeam.swift).
+    static let accountKey = "COMIC_UI_TEST_ACCOUNT"
+    /// Answers the person check with a made-up token.
+    static let personCheckKey = "COMIC_UI_TEST_PERSON_CHECK"
+
+    static let marketID = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"
+    static let lighthouseID = "bbbbbbbb-cccc-4ddd-8eee-ffffffffffff"
+
+    private static let service = "bdjfmxfmhqhzvgrhbbzm.supabase.co"
+    private static let api = "dreamstreamstudio.ai"
+
+    static func json(_ routes: [[String: Any]]) throws -> String {
+        String(decoding: try JSONSerialization.data(withJSONObject: ["routes": routes]), as: UTF8.self)
+    }
+
+    static func signIn(_ steps: [[String: Any]]) -> [String: Any] {
+        ["method": "POST", "host": service, "path": "/auth/v1/token", "steps": steps]
+    }
+
+    static let wrongPassword: [String: Any] = [
+        "status": 400, "body": ["code": 400, "error_code": "invalid_credentials", "msg": "Invalid login credentials"]
+    ]
+
+    static func session(twoStep: Bool = false) -> [String: Any] {
+        let claims = Data(#"{"aal":"\#(twoStep ? "aal2" : "aal1")"}"#.utf8).base64EncodedString()
+            .replacingOccurrences(of: "=", with: "")
+        return ["status": 200, "body": [
+            "access_token": "e30.\(claims).signature", "refresh_token": "ui-test-refresh", "token_type": "bearer",
+            "expires_in": 3600, "user": mira(twoStep: twoStep)
+        ] as [String: Any]]
+    }
+
+    private static func mira(twoStep: Bool) -> [String: Any] {
+        let factors: [[String: Any]] = twoStep
+            ? [["id": "factor-1", "factor_type": "totp", "status": "verified"]] : []
+        return [
+            "id": "11111111-2222-4333-8444-555555555555", "email": "mira@example.com",
+            "email_confirmed_at": "2026-12-01T10:00:00Z",
+            "user_metadata": ["username": "mira_draws", "first_name": "Mira", "last_name": "Vale"],
+            "app_metadata": ["provider": "email", "providers": ["email"]],
+            "factors": factors
+        ]
+    }
+
+    /// The two-step code: which authenticator apps there are, the challenge and its answer.
+    static var code: [[String: Any]] {
+        [
+            ["method": "GET", "host": service, "path": "/auth/v1/user",
+             "steps": [["status": 200, "body": mira(twoStep: true)] as [String: Any]]],
+            ["method": "POST", "host": service, "path": "/auth/v1/factors/factor-1/challenge",
+             "steps": [["status": 200, "body": ["id": "challenge-1"]] as [String: Any]]],
+            ["method": "POST", "host": service, "path": "/auth/v1/factors/factor-1/verify",
+             "steps": [session(twoStep: true)]]
+        ]
+    }
+
+    /// Two comics: the older one waits for Mira, so it comes first.
+    static var comics: [[String: Any]] {
+        let stage: [String: Any] = [
+            "v": 1, "stage": "draw", "done": ["story", "style", "plan"], "pages": 4, "planned": 4, "drawn": 2,
+            "current": 2, "outOfDate": 0, "drawing": 0, "withheld": 0, "failed": 0, "redrawing": 0, "redrawFailed": 0,
+            "looks": 0, "paused": false, "next": "draw_pages"
+        ]
+        return [
+            table("projects", rows: [
+                ["id": lighthouseID, "name": "The Lighthouse Garden", "is_public": true,
+                 "updated_at": "2026-12-20T09:41:07.123456+00:00"],
+                ["id": marketID, "name": "Night Market", "is_public": false,
+                 "updated_at": "2026-12-19T09:41:07.123456+00:00", "pages": 4, "drawn": 2]
+            ]),
+            table("comic_docs", rows: [
+                ["project_id": marketID,
+                 "listing": ["activity": ["v": 1, "attention": "approval", "working": false, "stage": stage] as [String: Any]]]
+            ]),
+            table("profiles", rows: [["username": "mira_draws"]]),
+            ["method": "GET", "host": api, "path": "/api/account/deletion",
+             "steps": [["status": 200, "body": ["available": true, "state": "none"] as [String: Any]] as [String: Any]]]
+        ]
+    }
+
+    static func table(_ name: String, rows: [[String: Any]]) -> [String: Any] {
+        ["method": "GET", "host": service, "path": "/rest/v1/\(name)",
+         "steps": [["status": 200, "body": rows] as [String: Any]]]
+    }
+
+    static func table(_ name: String, status: Int) -> [String: Any] {
+        ["method": "GET", "host": service, "path": "/rest/v1/\(name)",
+         "steps": [["status": status, "body": [String: Any]()] as [String: Any]]]
+    }
+}
+
+extension XCUIApplication {
+    /// A card of My comics.
+    func myComic(_ id: String) -> XCUIElement {
+        buttons["myComics.comic.\(id)"]
+    }
+}

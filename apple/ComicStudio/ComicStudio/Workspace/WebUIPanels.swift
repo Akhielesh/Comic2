@@ -1,3 +1,4 @@
+import os
 import UIKit
 
 /// A page's `alert`, `confirm` and `prompt` as native alerts (R77; app-map bugs 3 and 4). Each is presented from the
@@ -50,6 +51,11 @@ enum WebUIPanels {
             reply.sendFallback()
             return
         }
+        #if DEBUG && targetEnvironment(simulator)
+        // For a UI test that waits for the alert: whether the page has asked yet.
+        Logger(subsystem: "ai.dreamstreamstudio.comicstudio", category: "StudioPanel")
+            .notice("The page asked; presenting from \(String(describing: type(of: presenter)), privacy: .public)")
+        #endif
         presenter.present(alert, animated: true)
     }
 

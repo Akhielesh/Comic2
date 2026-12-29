@@ -1,0 +1,250 @@
+import XCTest
+@testable import ComicKit
+
+/// Where the Studio opens, what Back does, and how it comes back.
+final class StudioSessionRulesTests: XCTestCase {
+    private let comic = "0f8fad5b-d9cb-469f-a165-70867728950e"
+
+    // MARK: Paths
+
+    func testPathsOfTheStudio() {
+        for path in ["/", "/?view=dashboard", "/?view=dashboard&look=ink-wash", "/?view=dashboard&design=wide-gutters",
+                     "/?view=dashboard&preset=noir", "/?view=dashboard&starter=paper-boat", "/?view=settings",
+                     "/?view=studio&id=" + comic, "/?view=studio&id=" + comic + "&task=pages"] {
+            XCTAssertEqual(StudioPath(path)?.string, path)
+        }
+    }
+
+    func testPartsNobodyKnowsAreLeftOut() {
+        XCTAssertEqual(StudioPath("/?view=dashboard&starter=unknown&buy=1")?.string, "/?view=dashboard")
+        XCTAssertEqual(StudioPath("/?view=dashboard&look=../x")?.string, "/?view=dashboard")
+        XCTAssertEqual(StudioPath("/?view=studio&id=" + comic + "&task=publish")?.string, "/?view=studio&id=" + comic)
+        XCTAssertEqual(StudioPath("/?view=studio&id=" + comic.uppercased())?.string, "/?view=studio&id=" + comic)
+    }
+
+    func testOtherPlacesAreNotTheStudios() {
+        for path in ["", "studio", "//example.com/", "https://example.com/", "/c/harbor-lantern", "/share/x",
+                     "/auth/callback?token_hash=x", "/?view=admin", "/?view=studio", "/?view=studio&id=1",
+                     "/?view=studio&view=dashboard&id=" + comic] {
+            XCTAssertNil(StudioPath(path), path)
+        }
+    }
+
+    func testAnIdeaTravelsInTheFragment() {
+        let idea = "A fox & a lighthouse + 100% fog"
+        let path = StudioPath.newComic(idea: idea)
+        XCTAssertEqual(path.string, "/?view=dashboard#idea=A%20fox%20%26%20a%20lighthouse%20%2B%20100%25%20fog")
+        XCTAssertEqual(StudioPath(path.string), path)
+        XCTAssertNil(path.url.query?.range(of: "fox"))
+        XCTAssertEqual(StudioPath("/?view=dashboard#idea=two+words"), .newComic(idea: "two words"))
+        XCTAssertEqual(StudioPath.newComic(idea: String(repeating: "a", count: 4_001)).string, "/?view=dashboard")
+        XCTAssertEqual(StudioPath.newComic(idea: "   ").string, "/?view=dashboard")
+    }
+
+    func testComingBackNeverRepeatsWhatActsOnce() throws {
+        func place(_ address: String) throws -> String? {
+            StudioPath(resuming: try XCTUnwrap(URL(string: address)))?.string
+        }
+        let site = "https://comics.dreamstreamstudio.ai"
+        XCTAssertEqual(try place(site + "/"), "/")
+        XCTAssertEqual(try place(site + "/?view=dashboard&starter=paper-boat#idea=x"), "/?view=dashboard")
+        XCTAssertEqual(try place(site + "/?view=settings"), "/?view=settings")
+        XCTAssertEqual(try place(site + "/?view=studio&id=" + comic + "&task=pages"), "/?view=studio&id=" + comic)
+        XCTAssertEqual(try place(site + "/?view=later"), "/")
+        XCTAssertNil(try place(site + "/auth/callback?token_hash=x&type=magiclink"))
+        XCTAssertNil(try place(site + "/c/harbor-lantern"))
+        XCTAssertNil(try place("https://example.com/"))
+    }
+
+    func testAPlaceAlreadyShownIsNotLoadedAgain() throws {
+        let url = try XCTUnwrap(URL(string: "https://comics.dreamstreamstudio.ai/?view=studio&id=" + comic))
+        let id = try XCTUnwrap(UUID(uuidString: comic))
+        XCTAssertTrue(StudioPath.comic(id).isShown(at: url))
+        XCTAssertFalse(StudioPath.comic(id, task: .cast).isShown(at: url), "A step is asked for each time.")
+        XCTAssertFalse(StudioPath.newComic().isShown(at: url))
+        XCTAssertFalse(StudioPath.comic(id).isShown(at: nil))
+    }
+
+    // MARK: Where a page comes back
+
+    private func address(_ path: String) throws -> URL {
+        try XCTUnwrap(URL(string: "https://comics.dreamstreamstudio.ai" + path))
+    }
+
+    func testAPageWhoseAddressIsGoneComesBackWhereItWas() throws {
+        var place = StudioAddress(surface: .studio)
+        XCTAssertNil(place.resume)
+        let pages = try address("/?view=studio&id=" + comic + "&task=pages")
+        place.asked(for: pages)
+        place.isAt(pages)
+        XCTAssertEqual(place.resume, pages, "Nobody has seen it yet, so its step is still asked for.")
+        place.settled()
+        place.isAt(nil)
+        XCTAssertEqual(place.resume, try address("/?view=studio&id=" + comic),
+                       "WebKit forgets the address of a page that ended; the comic is still the place.")
+    }
+
+    func testASignInAddressIsNoPlaceToComeBackTo() throws {
+        var place = StudioAddress(surface: .studio)
+        place.isAt(try address("/?view=studio&id=" + comic))
+        let callback = try address("/auth/callback?token_hash=x&type=magiclink")
+        place.movesOn(to: callback)
+        place.isAt(callback)
+        XCTAssertEqual(place.resume, try address("/?view=studio&id=" + comic))
+        place.settled()
+        XCTAssertEqual(place.resume, try address("/?view=studio&id=" + comic))
+    }
+
+    func testAMoveOfThePagesOwnIsWhereATryAgainGoes() throws {
+        var place = StudioAddress(surface: .studio)
+        place.isAt(try address("/?view=dashboard"))
+        place.movesOn(to: try address("/?view=settings"))
+        XCTAssertEqual(place.resume, try address("/?view=settings"))
+        place.asked(for: try address("/"))
+        place.movesOn(to: try address("/?view=gallery"))
+        XCTAssertEqual(place.resume, try address("/"), "What the app asked for comes first.")
+        var reader = StudioAddress(surface: .publication)
+        reader.isAt(try address("/c/harbor-lantern"))
+        reader.isAt(nil)
+        XCTAssertEqual(reader.resume, try address("/c/harbor-lantern"))
+    }
+
+    func testOnlyARestoredWorkspaceUsesTheKeptPlace() {
+        let kept = "/?view=studio&id=" + comic
+        XCTAssertEqual(StudioRestore.path(saved: kept, isRestored: true, remembersPlace: false)?.string, kept)
+        XCTAssertNil(StudioRestore.path(saved: kept, isRestored: false, remembersPlace: false),
+                     "A place left behind is nobody's wish, and may be another person's.")
+        XCTAssertNil(StudioRestore.path(saved: kept, isRestored: true, remembersPlace: true))
+        XCTAssertNil(StudioRestore.path(saved: "", isRestored: true, remembersPlace: false))
+    }
+
+    func testTheKeptPlaceFollowsTheStudioAndGoesWithTheAccount() {
+        XCTAssertEqual(StudioRestore.saved(from: nil, to: .newComic()), "/?view=dashboard")
+        XCTAssertEqual(StudioRestore.saved(from: .home, to: .newComic()), "/?view=dashboard")
+        XCTAssertEqual(StudioRestore.saved(from: .newComic(), to: nil), "", "Signing out leaves nothing.")
+        XCTAssertNil(StudioRestore.saved(from: nil, to: nil), "A launch keeps what a restore is about to read.")
+    }
+
+    // MARK: Back
+
+    func testBackAsksTheStudioUntilItIsAtItsStart() {
+        XCTAssertEqual(StudioBack.step(nil), .ignore)
+        XCTAssertEqual(StudioBack.step(StudioNavState(canGoBack: true, modalOpen: false)), .askStudio)
+        XCTAssertEqual(StudioBack.step(StudioNavState(canGoBack: false, modalOpen: true)), .askStudio)
+        XCTAssertEqual(StudioBack.step(StudioNavState(canGoBack: false, modalOpen: false)), .closeWorkspace)
+        XCTAssertTrue(StudioBack.closesWorkspace(after: ["status": "root"]))
+        for reply in [["status": "consumed"], ["status": "busy"], ["status": 1], "root", nil] as [Any?] {
+            XCTAssertFalse(StudioBack.closesWorkspace(after: reply))
+        }
+    }
+
+    // MARK: Runs
+
+    func testRunsKeepTheLatestNewsOfEach() throws {
+        let id = try XCTUnwrap(UUID(uuidString: comic))
+        func run(_ name: String, _ phase: StudioRun.Phase, _ done: Int, needsYou: Bool = false) -> StudioRun {
+            StudioRun(comicID: id, runID: name, kind: .pages, phase: phase, done: done, total: 4, needsYou: needsYou)
+        }
+        var runs = StudioRuns()
+        XCTAssertNil(runs.current)
+        runs.note(run("a", .started, 0))
+        runs.note(run("b", .started, 0))
+        runs.note(run("a", .progress, 2))
+        XCTAssertEqual(runs.all.count, 2)
+        XCTAssertEqual(runs.current?.done, 2)
+        runs.note(run("a", .settled, 4, needsYou: true))
+        XCTAssertEqual(runs.current?.runID, "b", "A run still going comes before one that settled.")
+        XCTAssertTrue(runs.all.allSatisfy(\.needsYou), "The comic waits for the person, whichever run said so.")
+        runs.note(run("b", .settled, 4))
+        XCTAssertEqual(runs.current?.runID, "b")
+        runs.clear(run("b", .settled, 4).id)
+        runs.clear(run("a", .settled, 4).id)
+        XCTAssertNil(runs.current)
+        for index in 0..<30 { runs.note(run("n\(index)", .settled, 4)) }
+        XCTAssertEqual(runs.all.count, StudioRuns.most)
+        XCTAssertEqual(runs.current?.runID, "n29")
+    }
+
+    // MARK: Coming back
+
+    func testAWakingServerIsTriedAgainQuietly() {
+        var recovery = StudioRecovery()
+        for wait in QuietRetry.delays { XCTAssertEqual(recovery.loadFailed(.passing), .loadAgain(after: wait)) }
+        XCTAssertEqual(recovery.loadFailed(.passing), .show(.unavailable))
+        recovery.pageLoaded()
+        XCTAssertEqual(recovery.loadFailed(.passing), .loadAgain(after: 1))
+        XCTAssertEqual(recovery.loadFailed(.offline), .show(.offline))
+        XCTAssertEqual(recovery.loadFailed(.lasting), .show(.unavailable))
+    }
+
+    func testAPageThatEndsTwiceInAMomentIsAFailure() {
+        let start = Date(timeIntervalSince1970: 1_000_000)
+        var recovery = StudioRecovery()
+        XCTAssertEqual(recovery.processEnded(at: start), .loadAgain(after: 0))
+        recovery.pageLoaded()
+        XCTAssertEqual(recovery.processEnded(at: start.addingTimeInterval(5)), .show(.unavailable))
+        XCTAssertEqual(recovery.processEnded(at: start.addingTimeInterval(600)), .loadAgain(after: 0))
+        recovery.startOver()
+        XCTAssertEqual(recovery.processEnded(at: start.addingTimeInterval(601)), .loadAgain(after: 0))
+    }
+
+    func testWhatCountsAsAProblem() {
+        XCTAssertNil(StudioRecovery.problem(status: 200))
+        XCTAssertNil(StudioRecovery.problem(status: 304))
+        XCTAssertEqual(StudioRecovery.problem(status: 503), .passing)
+        XCTAssertEqual(StudioRecovery.problem(status: 404), .lasting)
+        XCTAssertEqual(StudioRecovery.problem(status: 500), .lasting)
+        XCTAssertNil(StudioRecovery.problem(domain: "WebKitErrorDomain", code: 102))
+        XCTAssertNil(StudioRecovery.problem(domain: NSURLErrorDomain, code: NSURLErrorCancelled))
+        XCTAssertEqual(StudioRecovery.problem(domain: NSURLErrorDomain, code: NSURLErrorNotConnectedToInternet), .offline)
+        XCTAssertEqual(StudioRecovery.problem(domain: NSURLErrorDomain, code: NSURLErrorTimedOut), .passing)
+        XCTAssertEqual(StudioRecovery.problem(domain: NSURLErrorDomain, code: NSURLErrorServerCertificateUntrusted),
+                       .lasting)
+        XCTAssertEqual(StudioRecovery.problem(domain: "Other", code: 1), .lasting)
+    }
+
+    // MARK: Photos on their way
+
+    func testPhotosAreKeptUntilTheStudioHasThem() {
+        let now = Date(timeIntervalSince1970: 1_000_000)
+        func item(_ id: String, _ age: TimeInterval = 0) -> StudioMediaLedger.Item {
+            StudioMediaLedger.Item(id: id, name: id + ".jpg", heldSince: now.addingTimeInterval(-age))
+        }
+        var ledger = StudioMediaLedger()
+        XCTAssertEqual(ledger.handOver(item("a")), [])
+        XCTAssertEqual(ledger.handOver(item("b")), [])
+        XCTAssertEqual(ledger.pendingCount, 0, "The page on screen has them.")
+        ledger.pageStarted()
+        XCTAssertEqual(ledger.pendingCount, 2)
+        XCTAssertEqual(ledger.takePending(max: 1).map(\.id), ["a"])
+        XCTAssertEqual(ledger.takePending(max: 5).map(\.id), ["b"])
+        XCTAssertEqual(ledger.takePending(max: 5), [])
+        XCTAssertEqual(ledger.acknowledge("a"), ["a"])
+        XCTAssertEqual(ledger.acknowledge("a"), [])
+        ledger.pageStarted()
+        XCTAssertEqual(ledger.pendingCount, 1)
+
+        var old = StudioMediaLedger(items: [item("old", 25 * 3_600), item("new", 60), item("ahead", -60)])
+        XCTAssertEqual(old.expire(at: now), ["old", "ahead"])
+        XCTAssertEqual(old.items.map(\.id), ["new"])
+        XCTAssertEqual(StudioMediaLedger(items: [item("../x")]).items, [])
+
+        var full = StudioMediaLedger()
+        for index in 0..<StudioMediaLedger.most { XCTAssertEqual(full.handOver(item("n\(index)")), []) }
+        XCTAssertEqual(full.handOver(item("last")), ["n0"], "The oldest makes room.")
+    }
+
+    func testPhotoFilesForTheStudio() {
+        let photo = StudioMediaFile(jpeg: Data([1, 2, 3]), name: "Harbor.jpg", id: "m-1")
+        XCTAssertEqual(photo.fields, ["name": .string("Harbor.jpg"), "type": .string("image/jpeg"),
+                                      "data": .string("AQID"), "id": .string("m-1")])
+        XCTAssertNil(StudioMediaFile(jpeg: Data([1]), name: "a.jpg", id: nil).fields["id"])
+        XCTAssertEqual(StudioMediaFile.answer([]), .cancelled)
+        XCTAssertEqual(StudioMediaFile.answer([photo]).fields["files"], .array([.object(photo.fields)]))
+        XCTAssertEqual(StudioMediaFile.unreadable(name: "a.jpg").fields["data"], .string(""))
+        XCTAssertEqual(StudioMediaFile.name(from: "IMG_0042.HEIC", index: 0), "IMG_0042.jpg")
+        XCTAssertEqual(StudioMediaFile.name(from: "../a/b:c", index: 0), "abc.jpg")
+        XCTAssertEqual(StudioMediaFile.name(from: nil, index: 2), "Photo 3.jpg")
+        XCTAssertEqual(StudioMediaFile.name(from: "…", index: 0), "Photo 1.jpg")
+    }
+}

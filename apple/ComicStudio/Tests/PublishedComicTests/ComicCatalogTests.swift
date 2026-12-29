@@ -60,6 +60,90 @@ final class ComicCatalogTests: XCTestCase {
         XCTAssertEqual(parameters["limit"], "48")
     }
 
+    private func parameters(_ url: URL) throws -> [String: String] {
+        let query = try XCTUnwrap(URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems)
+        return Dictionary(uniqueKeysWithValues: query.map { ($0.name, $0.value ?? "") })
+    }
+
+    func testEveryListingLeavesOutComicsWaitingForTheirRelease() throws {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let released = "(state->>releaseAt.is.null,state->>releaseAt.lte.1800000000000)"
+        for url in [try PublicCatalog.memberPageURL(offset: 0, now: now), try PublicCatalog.seriesURL(now: now),
+                    try PublicCatalog.searchURL(title: "lantern", now: now)] {
+            let asked = try parameters(url)
+            XCTAssertEqual(asked["or"], released)
+            XCTAssertEqual(asked["is_public"], "eq.true")
+            XCTAssertEqual(asked["is_forced_private"], "not.is.true")
+            XCTAssertEqual(asked["content_rating"], "in.(G,PG,PG-13)")
+        }
+        XCTAssertEqual(try parameters(PublicCatalog.memberPageURL(offset: 0, now: now))["state->>setKind"], "is.null")
+        XCTAssertEqual(try parameters(PublicCatalog.seriesURL(now: now))["state->>setKind"], "not.is.null")
+
+        // The rows are checked again: later, held for its time, as text, and past.
+        let rows = [changing(member, "releaseAt", 1_800_000_000_001),
+                    changing(changing(member, "shareSlug", "QrStUvWxYzAbCdEfG"), "releaseAt", "1800000000001"),
+                    changing(changing(member, "shareSlug", "KlMnOpQrStUvWxYzA"), "releaseAt", 1_799_999_999_999)]
+        let page = try PublicCatalog.decodeMembers(JSONSerialization.data(withJSONObject: rows), offset: 0, now: now)
+        XCTAssertEqual(page.books.map(\.id), ["KlMnOpQrStUvWxYzA"])
+    }
+
+    func testTitleSearchMatchesTheTypedCharactersOnly() throws {
+        XCTAssertEqual(try parameters(PublicCatalog.searchURL(title: "  50%  off_* C\\D "))["name"],
+                       "ilike.*50\\% off\\_ C\\\\D*")
+        // A plus sign must not reach the server as a space.
+        XCTAssertTrue(try PublicCatalog.searchURL(title: "One + One").absoluteString.contains("One%20%2B%20One"))
+    }
+
+    func testEarlierReadsAreAskedForByTheirSlugsUnderTheSameRule() throws {
+        let url = try PublicCatalog.slugsURL([slug, "not a slug", "QrStUvWxYzAbCdEfG"],
+                                             now: Date(timeIntervalSince1970: 1_800_000_000))
+        let query = try XCTUnwrap(URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems)
+        func values(_ name: String) -> [String] { query.filter { $0.name == name }.compactMap(\.value) }
+        XCTAssertEqual(values("state->>shareSlug"), ["in.(\(slug),QrStUvWxYzAbCdEfG)", "not.is.null"])
+        XCTAssertEqual(values("is_public"), ["eq.true"])
+        XCTAssertEqual(values("is_forced_private"), ["not.is.true"])
+        XCTAssertEqual(values("content_rating"), ["in.(G,PG,PG-13)"])
+        XCTAssertEqual(values("or"), ["(state->>releaseAt.is.null,state->>releaseAt.lte.1800000000000)"])
+    }
+
+    func testACardCarriesItsPublishedFactsAndSurvivesOddOnes() throws {
+        var row = member
+        row["studioPages"] = 12
+        row["shownStyle"] = " Ink and wash "
+        row["shownAspect"] = "3:2"
+        var odd = changing(member, "shareSlug", "QrStUvWxYzAbCdEfG")
+        odd["studioPages"] = ["12"]
+        odd["shownStyle"] = 7
+        odd["shownAspect"] = "wide"
+        let books = try PublicCatalog.decodeMembers(JSONSerialization.data(withJSONObject: [row, odd]), offset: 0).books
+        let first = try XCTUnwrap(books.first)
+        XCTAssertEqual(first.pages, 12)
+        XCTAssertEqual(first.style, "Ink and wash")
+        XCTAssertTrue(first.isLandscape)
+        XCTAssertFalse(first.isOriginal)
+        XCTAssertNil(first.creator, "A listing never says who made a member's comic.")
+        XCTAssertEqual(books.count, 2)
+        XCTAssertNil(books.last?.pages)
+        XCTAssertNil(books.last?.style)
+        XCTAssertEqual(books.last?.isLandscape, false)
+    }
+
+    func testSeriesListTheirIssuesAndNeverSitAmongTheComics() throws {
+        var series = changing(member, "name", "Moon Pirates")
+        series["setKind"] = "series"
+        series["setMembers"] = [["s": "QrStUvWxYzAbCdEfG", "n": 1], ["s": "not a slug", "n": 2], ["s": slug, "n": 3]]
+        var collection = changing(series, "setKind", "collection")
+        collection["shareSlug"] = "KlMnOpQrStUvWxYzA"
+        let rows = [series, collection, member, changing(series, "setKind", "folder"),
+                    changing(changing(series, "shareSlug", "ZzStUvWxYzAbCdEfG"), "setMembers", [[String: Any]]())]
+        let data = try JSONSerialization.data(withJSONObject: rows)
+        let found = try PublicCatalog.decodeSeries(data)
+        XCTAssertEqual(found.map(\.title), ["Moon Pirates", "Moon Pirates"])
+        XCTAssertEqual(found.map(\.isCollection), [false, true])
+        XCTAssertEqual(found.first?.issues, [.init(comic: "QrStUvWxYzAbCdEfG", number: 1), .init(comic: slug, number: 3)])
+        XCTAssertEqual(try PublicCatalog.decodeMembers(data, offset: 0).books.map(\.title), ["Lantern Riders"])
+    }
+
     func testOriginalsHonorTheEditorialCatalogAndRejectMalformedOrDuplicateRows() throws {
         let original: [String: Any] = [
             "slug": "DSOriginalWest001", "title": "West of the Glass Hills", "description": "",
@@ -77,6 +161,9 @@ final class ComicCatalogTests: XCTestCase {
         let books = try PublicCatalog.decodeOriginals(JSONSerialization.data(withJSONObject: rows))
         XCTAssertEqual(books.map(\.id), ["DSOriginalWest001"])
         XCTAssertEqual(books.first?.pages, 20)
+        XCTAssertEqual(books.first?.style, "Western travel poster")
+        XCTAssertEqual(books.first?.isLandscape, true)
+        XCTAssertEqual(books.first?.isOriginal, true)
     }
 
     #if DEBUG

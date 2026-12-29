@@ -1,0 +1,96 @@
+import XCTest
+
+/// Signing in inside the app (EXPERIENCE § 3.2, 3.5, 3.9), with the account service and the person check scripted: from
+/// My comics with a wrong password first, then in, then out again from Account; and the two-step code that an earlier
+/// launch still owed.
+final class SignInTests: XCTestCase {
+    @MainActor
+    func testSignInFromMyComicsAndSignOutFromAccount() throws {
+        continueAfterFailure = false
+        let token = AccountScenario.signIn([AccountScenario.wrongPassword, AccountScenario.session()])
+        let app = launchApp(environment: [
+            "COMIC_UI_TEST_SCENARIO": try AccountScenario.json([token] + AccountScenario.comics),
+            AccountScenario.personCheckKey: "passes"
+        ])
+        openMyComics(in: app)
+        let signIn = app.buttons["myComics.signIn"]
+        XCTAssertTrue(signIn.waitToExist(timeout: 15))
+        signIn.tap()
+
+        let email = app.textFields["signIn.email"]
+        XCTAssertTrue(email.waitToExist(timeout: 15), "Sign in opens the native sheet.")
+        XCTAssertTrue(app.buttons["signIn.submit"].exists)
+        XCTAssertEqual(email.label, "Email", "VoiceOver says which field it is.")
+        XCTAssertEqual(app.secureTextFields["signIn.password"].label, "Password")
+        XCTAssertFalse(app.buttons["signIn.google"].exists, "Google never shows without Apple.")
+        attachDesignScreenshot(app, named: "sign-in")
+        try auditAccessibility(of: app)
+
+        email.tap()
+        email.typeText("mira@example.com")
+        let password = app.secureTextFields["signIn.password"]
+        password.tap()
+        password.typeText("not the one\n")
+        let problem = app.descendants(matching: .any).matching(identifier: "signIn.problem").first
+        XCTAssertTrue(problem.waitToExist(timeout: 15), "A wrong password says so.")
+        XCTAssertEqual(problem.label, "That email and password don’t match.")
+        XCTAssertLessThanOrEqual(problem.frame.maxY, app.buttons["signIn.submit"].frame.minY,
+                                 "It is said under the field, not after the last link.")
+        // With a hardware keyboard there is none on screen, and iOS's question about the password sends this one away:
+        // one look says both.
+        if let keyboard = try? app.keyboards.first.snapshot() {
+            XCTAssertLessThanOrEqual(problem.frame.maxY, keyboard.frame.minY, "The keyboard does not cover it.")
+        }
+        XCTAssertEqual(email.value as? String, "mira@example.com", "What was typed stays.")
+
+        answerSavePassword(in: app)
+        XCTAssertTrue(waitUntil(password, isHittable: true),
+                      "Nothing covers the form for another try. Accessibility tree:\n" + app.debugDescription)
+        password.tap()
+        password.typeText("mira's password\n")
+        waitForDismissal(of: email)
+        let market = app.myComic(AccountScenario.marketID)
+        XCTAssertTrue(market.waitToExist(timeout: 15), "Signed in, My comics shows the person's comics.")
+
+        answerSavePassword(in: app)
+        app.buttons.matching(identifier: "shell.account").first.tap()
+        let signOut = app.buttons["account.signOut"]
+        XCTAssertTrue(signOut.waitToExist(timeout: 15))
+        attachDesignScreenshot(app, named: "account-signed-in")
+        signOut.tap()
+        let confirm = app.buttons
+            .matching(NSPredicate(format: "label == %@ AND identifier != %@", "Sign out", "account.signOut")).first
+        XCTAssertTrue(confirm.waitToExist(timeout: 15), "Signing out asks first.")
+        confirm.tap()
+        XCTAssertTrue(app.buttons["account.signIn"].waitToExist(timeout: 15))
+        app.buttons["account.done"].tap()
+        XCTAssertTrue(app.staticTexts["myComics.signedOut"].waitToExist(timeout: 15))
+        XCTAssertFalse(market.exists, "Nothing of the account's comics stays on screen.")
+    }
+
+    @MainActor
+    func testTheTwoStepCodeStillDueComesBack() throws {
+        continueAfterFailure = false
+        let app = launchApp(environment: [
+            "COMIC_UI_TEST_SCENARIO": try AccountScenario.json(AccountScenario.code + AccountScenario.comics),
+            AccountScenario.accountKey: "owesCode"
+        ])
+        let code = app.textFields["signIn.code"]
+        XCTAssertTrue(code.waitToExist(timeout: 20), "The code step comes back at the next launch.")
+        attachDesignScreenshot(app, named: "sign-in-code")
+        code.tap()
+        code.typeText("123456")
+        app.buttons["signIn.code.submit"].tap()
+        waitForDismissal(of: code)
+
+        openMyComics(in: app)
+        XCTAssertTrue(app.myComic(AccountScenario.marketID).waitToExist(timeout: 15))
+    }
+
+    @MainActor
+    private func openMyComics(in app: XCUIApplication) {
+        let myComics = app.tab("My comics")
+        XCTAssertTrue(myComics.waitToExist(timeout: 15))
+        myComics.tap()
+    }
+}

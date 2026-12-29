@@ -26,9 +26,16 @@ extension XCUIApplication {
         let inTabBar = tabBars.buttons[name]
         if inTabBar.exists { return inTabBar }
         let inSidebar = collectionViews.descendants(matching: .any)
-            .matching(NSPredicate(format: "label == %@", name)).firstMatch
+            .matching(NSPredicate(format: "label == %@", name)).first
         return inSidebar.exists ? inSidebar : inTabBar
     }
+}
+
+extension XCUIElementQuery {
+    /// The first of them. Not XCTest's own `firstMatch`: that one asks the app for one element after another, about
+    /// 30 s a question on a busy CI Mac, where this reads the whole screen at once in a fraction of a second. The lint
+    /// check keeps `firstMatch` out.
+    var first: XCUIElement { element(boundBy: 0) }
 }
 
 extension XCTestCase {
@@ -106,11 +113,18 @@ extension XCTestCase {
                            file: StaticString = #filePath, line: UInt = #line) {
         let inNavigationBar = app.navigationBars[title]
         let ownTitle = app.descendants(matching: .any).matching(identifier: "reader.title")
-            .matching(NSPredicate(format: "label == %@", title)).firstMatch
-        let shown = NSPredicate { _, _ in inNavigationBar.exists || ownTitle.exists }
-        let expectation = XCTNSPredicateExpectation(predicate: shown, object: nil)
-        let result = XCTWaiter().wait(for: [expectation], timeout: timeout)
-        XCTAssertEqual(result, .completed, "The reader's title should be \(title).", file: file, line: line)
+            .matching(NSPredicate(format: "label == %@", title)).first
+        XCTAssertTrue(comesTrue(within: timeout) { inNavigationBar.exists || ownTitle.exists },
+                      "The reader's title should be \(title).", file: file, line: line)
+    }
+
+    /// Whether `condition` holds within `timeout` seconds. One look at the screen has taken 15 seconds on a CI Mac
+    /// that other jobs keep busy, and XCTest's waiter gives up in the middle of a look, also of one that would have
+    /// found it. So when its time is up there is one more look, which is let finish. A quick Mac sees no difference.
+    @MainActor
+    func comesTrue(within timeout: TimeInterval, _ condition: @escaping () -> Bool) -> Bool {
+        let expectation = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in condition() }, object: nil)
+        return XCTWaiter().wait(for: [expectation], timeout: timeout) == .completed || condition()
     }
 
     /// Waits until `element` has gone (a sheet or cover closed). Just after a sheet or cover moves, a busy CI
@@ -118,9 +132,8 @@ extension XCTestCase {
     @MainActor
     func waitForDismissal(of element: XCUIElement, timeout: TimeInterval = 15,
                           file: StaticString = #filePath, line: UInt = #line) {
-        let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: element)
-        XCTAssertEqual(XCTWaiter().wait(for: [gone], timeout: timeout), .completed,
-                       "\(element) should have gone.", file: file, line: line)
+        XCTAssertTrue(comesTrue(within: timeout) { !element.exists }, "\(element) should have gone.",
+                      file: file, line: line)
     }
 
     /// Waits until `element` can be tapped (true) or no longer can (false), as when a pushed screen covers it. An
@@ -130,28 +143,45 @@ extension XCTestCase {
     @MainActor
     func waitUntil(_ element: XCUIElement, isHittable hittable: Bool, timeout: TimeInterval = 15) -> Bool {
         let screen = XCUIApplication().frame
-        let state = NSPredicate { _, _ in
+        return comesTrue(within: timeout) {
             guard element.exists else { return !hittable }
             let frame = element.frame
             guard !frame.isEmpty, screen.intersects(frame) else { return !hittable }
             return element.isHittable == hittable
         }
-        let expectation = XCTNSPredicateExpectation(predicate: state, object: nil)
-        return XCTWaiter().wait(for: [expectation], timeout: timeout) == .completed
+    }
+
+    /// Answers Not Now to iOS's own "Save Password?" and waits until it has gone. On iOS 27 it comes a few seconds after a
+    /// filled-in sign-in was sent, also when the password was wrong, and covers whatever the app shows then. It is iOS's
+    /// to ask or not: when it does not come, there is nothing to answer.
+    @MainActor
+    func answerSavePassword(in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
+        let notNow = app.buttons["Not Now"]
+        guard notNow.waitToExist(timeout: 20) else { return }
+        // It shows a moment before it takes a touch, so one tap may do nothing.
+        for _ in 0..<5 {
+            notNow.tap()
+            if comesTrue(within: 5, { !notNow.exists }) { return }
+        }
+        XCTFail("iOS's question about the password should have gone.", file: file, line: line)
     }
 
     /// Runs the system accessibility audit on what `app` shows (M1 plan § 3.1, critique 11). Issues on controls the
     /// system draws, which the app cannot change, are skipped: the tab bar (also the floating tab bar on iOS 26) and
     /// the search field `.searchable` draws. So are the checks that read the screen's pixels (contrast, text detection,
     /// clipped text) on content the floating tab bar's glass is drawn over, as content scrolls under it by design:
-    /// there the audit reads the glass, not the app's text. A caller may skip more, each with its reason at the call
-    /// site.
+    /// there the audit reads the glass, not the app's text. On iOS 26 and later a navigation bar's buttons are glass
+    /// too: their contrast is skipped (Close on the sign-in sheet, reported there, measures 20 to 1), and so is their
+    /// Dynamic Type, as the system stops a bar's words growing at its own size and shows them large on a long press. A
+    /// caller may skip more, each with its reason at the call site. The test fails once, with every issue the audit
+    /// found.
     @MainActor
     func auditAccessibility(
         of app: XCUIApplication,
+        file: StaticString = #filePath, line: UInt = #line,
         alsoSkipping skip: @escaping (XCUIAccessibilityAuditIssue) -> Bool = { _ in false }
     ) throws {
-        let tabBar = app.tabBars.firstMatch
+        let tabBar = app.tabBars.first
         let tabBarFrame = tabBar.exists ? tabBar.frame : .null
         // Where the tab bar's glass is drawn: on iOS 27 the tab bar element's own frame does not cover the floating
         // glass around its buttons, so the buttons' frames, with the glass's margin, mark it too.
@@ -159,6 +189,11 @@ extension XCTestCase {
             ? tabBar.buttons.allElementsBoundByIndex.map(\.frame).reduce(tabBarFrame) { $0.union($1) }
                 .insetBy(dx: -12, dy: -12)
             : .null
+        var glassBars: [CGRect] = []
+        if #available(iOS 26.0, *) {
+            glassBars = app.navigationBars.allElementsBoundByIndex.map(\.frame)
+        }
+        var found: [String] = []
         try app.performAccessibilityAudit { issue in
             if let element = issue.element {
                 if element.elementType == .searchField { return true }
@@ -166,13 +201,27 @@ extension XCTestCase {
                 let readsPixels = issue.auditType == .contrast || issue.auditType == .elementDetection
                     || issue.auditType == .textClipped
                 if readsPixels && !glass.isNull && glass.intersects(element.frame) { return true }
+                let isDrawnByTheBar = issue.auditType == .contrast || issue.auditType == .dynamicType
+                if isDrawnByTheBar && element.elementType == .button
+                    && glassBars.contains(where: { $0.intersects(element.frame) }) { return true }
             }
             if skip(issue) { return true }
             // Kept in the log, so a report that fails the run says where it was.
             let place = issue.element.map { "type \($0.elementType.rawValue) '\($0.label)' at \($0.frame)" }
                 ?? "no element"
             print("Audit issue: \(issue.compactDescription) on \(place); tab bar \(tabBarFrame), glass \(glass)")
-            return false
+            found.append("\(issue.compactDescription) on \(place)")
+            return true
         }
+        XCTAssertTrue(found.isEmpty, "The accessibility audit found:\n" + found.joined(separator: "\n"),
+                      file: file, line: line)
+    }
+}
+
+extension XCUIElement {
+    /// `waitForExistence` with the last look `comesTrue` gives every wait: a busy CI Mac does not end it halfway.
+    @MainActor
+    func waitToExist(timeout: TimeInterval) -> Bool {
+        waitForExistence(timeout: timeout) || exists
     }
 }

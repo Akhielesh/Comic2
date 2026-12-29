@@ -1,0 +1,621 @@
+import SwiftUI
+import UIKit
+
+/// The surface that turns the book's leaves: it follows the finger, animates turns asked for from outside, zooms, and
+/// reports taps. The SwiftUI side owns the position; the pager shows `index` and reports every turn made by hand.
+struct ReaderPager: UIViewControllerRepresentable {
+    let leaves: ReaderLeaves
+    let index: Int
+    let rendering: PageTurnRendering
+    let rightToLeft: Bool
+    let colorScheme: ColorScheme
+    let paper: UIColor
+    /// The content of the leaf at an index.
+    let leaf: (Int) -> AnyView
+    /// Whether a leaf holds buttons of its own, which then get every tap on it.
+    let hasControls: (Int) -> Bool
+    /// Whether a leaf's artwork is decoded, or has failed: a failed page never holds a turn.
+    let isReady: (Int) -> Bool
+    let onTurn: (Int, ReaderTurnSource) -> Void
+    let onMiddleTap: () -> Void
+    let onZoomChange: (Bool) -> Void
+    /// A Paper turn under the finger crossed the point where it will turn.
+    let onPaperCommit: () -> Void
+
+    func makeUIViewController(context: Context) -> ReaderPagerController {
+        ReaderPagerController(pager: self, environment: context.environment)
+    }
+
+    func updateUIViewController(_ controller: ReaderPagerController, context: Context) {
+        controller.update(self, environment: context.environment)
+    }
+
+    /// Fills what it is offered; the pages inside never ask for a size of their own.
+    func sizeThatFits(_ proposal: ProposedViewSize, uiViewController: ReaderPagerController,
+                      context: Context) -> CGSize? {
+        proposal.replacingUnspecifiedDimensions()
+    }
+}
+
+/// Flip, Slide, Fade and instant turns move the leaves themselves, posed by `PageTurnMotion`; the leaf shown and both
+/// its neighbours stay in the view tree, laid out and decoded, so a turn never starts on an empty page. Paper is the
+/// system's page curl.
+@MainActor
+final class ReaderPagerController: UIViewController, UIGestureRecognizerDelegate, UIPageViewControllerDataSource,
+    UIPageViewControllerDelegate {
+    /// A turn being dragged or animated.
+    private struct Turn {
+        let from: Int
+        let to: Int
+        var progress: Double
+        /// Whether it moves one leaf in the comic's own style; a jump across the book fades instead.
+        let rendering: PageTurnRendering
+
+        var isForward: Bool { to > from }
+    }
+
+    private static let perspective: CGFloat = 1600
+    /// How long a tapped turn waits for the next page to be decoded.
+    private static let readyWait = 0.3
+
+    private var pager: ReaderPager
+    private var environmentValues: EnvironmentValues
+    private var leafControllers: [Int: ReaderLeafController] = [:]
+    /// The leaf on screen, or the one a turn is about to settle on.
+    private var shown: Int
+    private var turn: Turn?
+    private var animator: UIViewPropertyAnimator?
+    private var waiting: Task<Void, Never>?
+    private var curl: UIPageViewController?
+    private var curlIsMoving = false
+    private var curlPassedCommit = false
+    /// The leaf asked for while a page was still curling; it is turned to once that page lands.
+    private var queuedLeaf: Int?
+
+    private let pan = UIPanGestureRecognizer()
+    private let edgeTap = UITapGestureRecognizer()
+    private let middleTap = UITapGestureRecognizer()
+    private let doubleTap = UITapGestureRecognizer()
+
+    init(pager: ReaderPager, environment: EnvironmentValues) {
+        self.pager = pager
+        environmentValues = environment
+        shown = pager.index
+        super.init(nibName: nil, bundle: nil)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not used")
+    }
+
+    override func loadView() {
+        let surface = ReaderPagerSurface()
+        surface.clipsToBounds = true
+        surface.scroll = { [weak self] forward in self?.turnFromVoiceOver(forward: forward) ?? false }
+        surface.isRightToLeft = { [weak self] in self?.pager.rightToLeft ?? false }
+        view = surface
+    }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        pan.addTarget(self, action: #selector(panned(_:)))
+        pan.maximumNumberOfTouches = 1
+        // Two fingers on a trackpad turn like a finger on the glass.
+        pan.allowedScrollTypesMask = .continuous
+        edgeTap.addTarget(self, action: #selector(tappedEdge(_:)))
+        middleTap.addTarget(self, action: #selector(tappedMiddle(_:)))
+        doubleTap.addTarget(self, action: #selector(doubleTapped(_:)))
+        doubleTap.numberOfTapsRequired = 2
+        // Only the middle waits to see whether a second tap follows: a tap at the edge turns at once.
+        middleTap.require(toFail: doubleTap)
+        for recognizer in [pan, edgeTap, middleTap, doubleTap] {
+            recognizer.delegate = self
+            view.addGestureRecognizer(recognizer)
+        }
+        applyAppearance()
+        rebuild()
+    }
+
+    // MARK: Updates from SwiftUI
+
+    func update(_ newPager: ReaderPager, environment: EnvironmentValues) {
+        let old = pager
+        pager = newPager
+        environmentValues = environment
+        guard isViewLoaded else {
+            shown = newPager.index
+            return
+        }
+        applyAppearance()
+        let changesLayout = old.leaves != newPager.leaves || old.rightToLeft != newPager.rightToLeft
+            || (old.rendering == .paper) != (newPager.rendering == .paper)
+        if changesLayout {
+            shown = newPager.index
+            rebuild()
+            return
+        }
+        for controller in leafControllers.values { fill(controller) }
+        if newPager.index != shown {
+            move(to: newPager.index)
+        } else {
+            // The reader went back to the page that is still landing: nothing is left to turn to.
+            queuedLeaf = nil
+        }
+    }
+
+    private func applyAppearance() {
+        // The room can differ from the system's appearance; the hosted pages follow this controller.
+        overrideUserInterfaceStyle = pager.colorScheme == .dark ? .dark : .light
+        view.backgroundColor = pager.paper
+    }
+
+    private func fill(_ controller: ReaderLeafController) {
+        let isEnd = pager.leaves.pages(at: controller.index).isEmpty
+        controller.show(pager.leaf(controller.index), environment: environmentValues, canZoom: !isEnd,
+                        paper: pager.paper)
+    }
+
+    /// Starts again on the leaf to show: at first, and when the leaves themselves change (a spread opened, the
+    /// edition has other pages) or Paper is chosen or left.
+    private func rebuild() {
+        stopTurn()
+        if let curl {
+            curl.willMove(toParent: nil)
+            curl.view.removeFromSuperview()
+            curl.removeFromParent()
+            self.curl = nil
+            curlIsMoving = false
+            queuedLeaf = nil
+        }
+        // A zoomed leaf goes without ever returning to its size, so its zoom ends here.
+        if leafControllers.values.contains(where: { $0.isZoomed }) { reportZoom(false) }
+        for index in Array(leafControllers.keys) { removeLeaf(index) }
+        guard pager.leaves.leaves.indices.contains(shown) else { return }
+        if pager.rendering == .paper {
+            startCurl()
+        } else {
+            settle()
+        }
+    }
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        curl?.view.frame = view.bounds
+        guard curl == nil else { return }
+        if leafControllers.values.contains(where: { $0.view.bounds.size != view.bounds.size }) {
+            // A rotation or a new window size ends a turn where it was going.
+            finishTurn()
+            for controller in leafControllers.values {
+                pose(controller, .flat)
+                controller.view.frame = view.bounds
+            }
+        }
+    }
+
+    // MARK: Leaves
+
+    private func leafController(at index: Int) -> ReaderLeafController {
+        if let known = leafControllers[index] { return known }
+        let controller = ReaderLeafController(index: index)
+        controller.loadViewIfNeeded()
+        controller.view.frame = view.bounds
+        controller.onZoomChange = { [weak self] zoomed in self?.zoomChanged(zoomed, on: index) }
+        // The page's own scroll view gets a drag only once the pager has passed on it.
+        controller.scroll.panGestureRecognizer.require(toFail: pan)
+        fill(controller)
+        leafControllers[index] = controller
+        return controller
+    }
+
+    /// The leaf at `index` in the view tree, below the ones already there. Only for the styles the pager draws; the
+    /// page curl adds its own pages.
+    @discardableResult
+    private func mount(_ index: Int) -> ReaderLeafController? {
+        guard pager.leaves.leaves.indices.contains(index) else { return nil }
+        let controller = leafController(at: index)
+        if controller.parent !== self {
+            addChild(controller)
+            view.insertSubview(controller.view, at: 0)
+            controller.didMove(toParent: self)
+        }
+        return controller
+    }
+
+    private func removeLeaf(_ index: Int) {
+        guard let controller = leafControllers.removeValue(forKey: index) else { return }
+        guard controller.parent === self else { return }
+        controller.willMove(toParent: nil)
+        controller.view.removeFromSuperview()
+        controller.removeFromParent()
+    }
+
+    /// At rest: the leaf shown, flat, with its neighbours ready but hidden.
+    private func settle() {
+        turn = nil
+        let window = (shown - 1)...(shown + 1)
+        for index in leafControllers.keys where !window.contains(index) { removeLeaf(index) }
+        for index in window { mount(index) }
+        for (index, controller) in leafControllers {
+            pose(controller, .flat)
+            controller.view.isHidden = index != shown
+            if index != shown { controller.resetZoom() }
+        }
+    }
+
+    private func zoomChanged(_ zoomed: Bool, on index: Int) {
+        guard index == shown else { return }
+        setCurlPanning(!zoomed)
+        reportZoom(zoomed)
+    }
+
+    private func reportZoom(_ zoomed: Bool) {
+        // A turn from outside resets the zoom while SwiftUI is updating the pager, when its state may not change.
+        Task { @MainActor [weak self] in self?.pager.onZoomChange(zoomed) }
+    }
+
+    // MARK: Drawing a turn
+
+    private func pose(_ controller: ReaderLeafController, _ pose: PageTurnPose) {
+        let hinge = (CGFloat(pose.hinge) - 0.5) * view.bounds.width
+        var transform = CATransform3DIdentity
+        if pose.angle != 0 { transform.m34 = -1 / Self.perspective }
+        transform = CATransform3DTranslate(transform, CGFloat(pose.offset) + hinge, 0, 0)
+        transform = CATransform3DRotate(transform, CGFloat(pose.angle) * .pi / 180, 0, 1, 0)
+        transform = CATransform3DTranslate(transform, -hinge, 0, 0)
+        transform = CATransform3DScale(transform, CGFloat(pose.scale), CGFloat(pose.scale), 1)
+        controller.view.transform3D = transform
+        controller.view.alpha = CGFloat(pose.opacity)
+        controller.shadeOpacity = CGFloat(pose.shade)
+    }
+
+    private func draw(_ turn: Turn) {
+        guard let leaving = leafControllers[turn.from], let arriving = leafControllers[turn.to] else { return }
+        let frame = PageTurnMotion.frame(turn.rendering, progress: turn.progress, forward: turn.isForward,
+                                         rightToLeft: pager.rightToLeft, width: Double(view.bounds.width))
+        pose(leaving, frame.leaving)
+        pose(arriving, frame.arriving)
+    }
+
+    /// Puts both leaves of a turn on screen, the moving one on top.
+    private func begin(_ newTurn: Turn) {
+        guard let leaving = mount(newTurn.from), let arriving = mount(newTurn.to) else { return }
+        turn = newTurn
+        for (index, controller) in leafControllers {
+            controller.view.isHidden = index != newTurn.from && index != newTurn.to
+        }
+        let frame = PageTurnMotion.frame(newTurn.rendering, progress: 0, forward: newTurn.isForward,
+                                         rightToLeft: pager.rightToLeft, width: Double(view.bounds.width))
+        view.bringSubviewToFront(frame.arrivingIsOnTop ? arriving.view : leaving.view)
+        draw(newTurn)
+    }
+
+    /// Carries a turn on to the new page, or back to the old one. `velocity` is the finger's, in widths per second
+    /// towards the target.
+    private func animate(to progress: Double, velocity: Double?) {
+        guard let current = turn else { return }
+        let remaining = abs(progress - current.progress)
+        let landed = Turn(from: current.from, to: current.to, progress: progress, rendering: current.rendering)
+        let animator: UIViewPropertyAnimator
+        if let velocity {
+            let speed = remaining > 0.01 ? min(12, max(0, velocity / remaining)) : 0
+            let spring = UISpringTimingParameters(dampingRatio: 1, initialVelocity: CGVector(dx: speed, dy: 0))
+            animator = UIViewPropertyAnimator(duration: 0.4, timingParameters: spring)
+        } else {
+            // The web's page-turn curve.
+            animator = UIViewPropertyAnimator(duration: landed.rendering.duration,
+                                              controlPoint1: CGPoint(x: 0.22, y: 1),
+                                              controlPoint2: CGPoint(x: 0.36, y: 1))
+        }
+        animator.addAnimations { [weak self] in self?.draw(landed) }
+        animator.addCompletion { [weak self] _ in
+            guard let self else { return }
+            self.animator = nil
+            self.settle()
+        }
+        self.animator = animator
+        animator.startAnimation()
+    }
+
+    /// Ends a turn that is waiting or animating, on the page it was going to.
+    private func finishTurn() {
+        guard turn != nil || waiting != nil || animator != nil else { return }
+        stopTurn()
+        settle()
+    }
+
+    private func stopTurn() {
+        waiting?.cancel()
+        waiting = nil
+        animator?.stopAnimation(true)
+        animator = nil
+        turn = nil
+    }
+
+    // MARK: Turns asked for from outside
+
+    private func move(to target: Int) {
+        guard pager.leaves.leaves.indices.contains(target) else { return }
+        if curl != nil {
+            curlTo(target)
+            return
+        }
+        finishTurn()
+        let from = shown
+        leafControllers[from]?.resetZoom()
+        shown = target
+        if pager.rendering == .instant || view.window == nil {
+            settle()
+            return
+        }
+        let rendering: PageTurnRendering = abs(target - from) == 1 ? pager.rendering : .fade
+        let next = Turn(from: from, to: target, progress: 0, rendering: rendering)
+        if pager.isReady(target) {
+            begin(next)
+            animate(to: 1, velocity: nil)
+            return
+        }
+        waiting = Task { [weak self] in
+            let start = ProcessInfo.processInfo.systemUptime
+            while let self, !Task.isCancelled, !self.pager.isReady(target),
+                  ProcessInfo.processInfo.systemUptime - start < Self.readyWait {
+                try? await Task.sleep(for: .milliseconds(40))
+            }
+            guard let self, !Task.isCancelled else { return }
+            self.waiting = nil
+            self.begin(next)
+            self.animate(to: 1, velocity: nil)
+        }
+    }
+
+    private func turnFromVoiceOver(forward: Bool) -> Bool {
+        let target = shown + (forward ? 1 : -1)
+        guard pager.leaves.leaves.indices.contains(target) else { return false }
+        pager.onTurn(target, .controls)
+        return true
+    }
+
+    // MARK: The finger
+
+    @objc private func panned(_ recognizer: UIPanGestureRecognizer) {
+        let translation = Double(recognizer.translation(in: view).x)
+        let velocity = Double(recognizer.velocity(in: view).x)
+        let width = Double(view.bounds.width)
+        let forward = PageTurnMotion.isForward(translation: translation, rightToLeft: pager.rightToLeft)
+        let target = shown + (forward ? 1 : -1)
+        let progress = PageTurnMotion.progress(translation: translation, forward: forward,
+                                               rightToLeft: pager.rightToLeft, width: width)
+        // With Reduce Motion the page turns once the finger lifts instead of following it.
+        let follows = pager.rendering != .instant
+
+        switch recognizer.state {
+        case .began:
+            finishTurn()
+        case .changed:
+            guard follows, translation != 0 else { return }
+            guard pager.leaves.leaves.indices.contains(target) else {
+                if turn != nil { settle() }
+                if let controller = leafControllers[shown] {
+                    pose(controller, PageTurnPose(offset: PageTurnMotion.resisted(translation: translation,
+                                                                                  width: width)))
+                }
+                return
+            }
+            if turn?.to != target {
+                if turn != nil { settle() }
+                begin(Turn(from: shown, to: target, progress: progress, rendering: pager.rendering))
+            }
+            turn?.progress = progress
+            if let turn { draw(turn) }
+        case .ended:
+            let turns = pager.leaves.leaves.indices.contains(target)
+                && PageTurnMotion.commits(progress: progress, velocity: velocity, forward: forward,
+                                          rightToLeft: pager.rightToLeft)
+            guard follows else {
+                if turns { pager.onTurn(target, .swipe) }
+                return
+            }
+            guard turn != nil else {
+                springBack()
+                return
+            }
+            if turns {
+                leafControllers[shown]?.resetZoom()
+                shown = target
+                animate(to: 1, velocity: abs(velocity) / max(1, width))
+                pager.onTurn(target, .swipe)
+            } else {
+                animate(to: 0, velocity: 0)
+            }
+        case .cancelled, .failed:
+            if turn != nil { animate(to: 0, velocity: 0) } else { springBack() }
+        default:
+            break
+        }
+    }
+
+    /// The page pulled at the first or last leaf goes back to its place.
+    private func springBack() {
+        guard curl == nil, let controller = leafControllers[shown] else { return }
+        let animator = UIViewPropertyAnimator(duration: 0.3, dampingRatio: 1) { [weak self] in
+            self?.pose(controller, .flat)
+        }
+        animator.addCompletion { [weak self] _ in self?.animator = nil }
+        self.animator = animator
+        animator.startAnimation()
+    }
+
+    @objc private func tappedEdge(_ recognizer: UITapGestureRecognizer) {
+        let zone = zone(at: recognizer.location(in: view))
+        let target = shown + (zone == .next ? 1 : -1)
+        guard zone != .middle, pager.leaves.leaves.indices.contains(target) else { return }
+        pager.onTurn(target, .edgeTap)
+    }
+
+    @objc private func tappedMiddle(_ recognizer: UITapGestureRecognizer) {
+        pager.onMiddleTap()
+    }
+
+    @objc private func doubleTapped(_ recognizer: UITapGestureRecognizer) {
+        guard let controller = leafControllers[shown] else { return }
+        controller.toggleZoom(at: recognizer.location(in: controller.view),
+                              animated: pager.rendering != .instant)
+    }
+
+    private func zone(at point: CGPoint) -> ReaderTapZone {
+        ReaderTapZone(x: Double(point.x), width: Double(view.bounds.width), rightToLeft: pager.rightToLeft)
+    }
+
+    func gestureRecognizer(_ recognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+        guard recognizer !== pan else { return true }
+        // A leaf with buttons takes its own taps, the ones beside its buttons too.
+        guard !pager.hasControls(shown) else { return false }
+        let isZoomed = leafControllers[shown]?.isZoomed == true
+        let isMiddle = zone(at: touch.location(in: view)) == .middle
+        return recognizer === edgeTap ? !isZoomed && !isMiddle : isZoomed || isMiddle
+    }
+
+    func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
+        guard recognizer === pan else { return true }
+        // On a zoomed page a swipe pans and never turns (§ 5.2). The page curl follows the finger with a recognizer of
+        // its own.
+        guard curl == nil, leafControllers[shown]?.isZoomed != true else { return false }
+        let velocity = pan.velocity(in: view)
+        return abs(velocity.x) > abs(velocity.y)
+    }
+
+    // MARK: Paper
+
+    private func startCurl() {
+        // The spine is on the side the book opens from, so a right-to-left book is bound on its right.
+        let spine: UIPageViewController.SpineLocation = pager.rightToLeft ? .max : .min
+        let controller = UIPageViewController(transitionStyle: .pageCurl, navigationOrientation: .horizontal,
+                                              options: [.spineLocation: NSNumber(value: spine.rawValue)])
+        controller.dataSource = self
+        controller.delegate = self
+        controller.isDoubleSided = false
+        controller.view.backgroundColor = .clear
+        for recognizer in controller.gestureRecognizers {
+            if let pan = recognizer as? UIPanGestureRecognizer {
+                pan.addTarget(self, action: #selector(curled(_:)))
+            } else {
+                // The reader's own tap zones turn the page.
+                recognizer.isEnabled = false
+            }
+        }
+        addChild(controller)
+        controller.view.frame = view.bounds
+        view.addSubview(controller.view)
+        controller.didMove(toParent: self)
+        controller.setViewControllers([leafController(at: shown)], direction: .forward, animated: false)
+        curl = controller
+    }
+
+    private func setCurlPanning(_ enabled: Bool) {
+        for case let pan as UIPanGestureRecognizer in curl?.gestureRecognizers ?? [] { pan.isEnabled = enabled }
+    }
+
+    private func curlTo(_ target: Int) {
+        guard let curl else { return }
+        guard !curlIsMoving else {
+            queuedLeaf = target
+            return
+        }
+        let from = shown
+        leafControllers[from]?.resetZoom()
+        shown = target
+        let forward = target > from
+        curlIsMoving = abs(target - from) == 1 && view.window != nil
+        // A finger may not start another curl under this one.
+        if curlIsMoving { setCurlPanning(false) }
+        curl.setViewControllers([leafController(at: target)],
+                                direction: forward != pager.rightToLeft ? .forward : .reverse,
+                                animated: curlIsMoving) { [weak self] _ in
+            // The page view controller is still finishing when it calls this; the next turn starts after it has.
+            Task { @MainActor [weak self] in self?.curlLanded() }
+        }
+    }
+
+    private func curlLanded() {
+        curlIsMoving = false
+        setCurlPanning(true)
+        let window = (shown - 1)...(shown + 1)
+        for index in leafControllers.keys where !window.contains(index) { leafControllers[index] = nil }
+        let next = queuedLeaf
+        queuedLeaf = nil
+        if let next, next != shown { curlTo(next) }
+    }
+
+    @objc private func curled(_ recognizer: UIPanGestureRecognizer) {
+        let translation = Double(recognizer.translation(in: view).x)
+        let forward = PageTurnMotion.isForward(translation: translation, rightToLeft: pager.rightToLeft)
+        switch recognizer.state {
+        case .began:
+            curlPassedCommit = false
+        case .changed:
+            let hasPage = pager.leaves.leaves.indices.contains(shown + (forward ? 1 : -1))
+            guard !curlPassedCommit, hasPage, abs(translation) > Double(view.bounds.width) / 2 else { return }
+            curlPassedCommit = true
+            pager.onPaperCommit()
+        default:
+            break
+        }
+    }
+
+    /// Before and after are sides, not reading order: before is the page a finger moving right brings in.
+    func pageViewController(_ controller: UIPageViewController,
+                            viewControllerBefore viewController: UIViewController) -> UIViewController? {
+        neighbour(of: viewController, forward: pager.rightToLeft)
+    }
+
+    func pageViewController(_ controller: UIPageViewController,
+                            viewControllerAfter viewController: UIViewController) -> UIViewController? {
+        neighbour(of: viewController, forward: !pager.rightToLeft)
+    }
+
+    private func neighbour(of viewController: UIViewController, forward: Bool) -> UIViewController? {
+        guard let leaf = viewController as? ReaderLeafController else { return nil }
+        let index = leaf.index + (forward ? 1 : -1)
+        return pager.leaves.leaves.indices.contains(index) ? leafController(at: index) : nil
+    }
+
+    func pageViewController(_ controller: UIPageViewController,
+                            willTransitionTo pendingViewControllers: [UIViewController]) {
+        curlIsMoving = true
+    }
+
+    func pageViewController(_ controller: UIPageViewController, didFinishAnimating finished: Bool,
+                            previousViewControllers: [UIViewController], transitionCompleted completed: Bool) {
+        guard completed, let leaf = controller.viewControllers?.first as? ReaderLeafController else {
+            curlLanded()
+            return
+        }
+        shown = leaf.index
+        // The finger's turn is the latest word, over one asked for while the page was curling.
+        queuedLeaf = nil
+        pager.onTurn(leaf.index, .swipe)
+        Task { @MainActor [weak self] in self?.curlLanded() }
+    }
+
+    func pageViewController(_ controller: UIPageViewController,
+                            spineLocationFor orientation: UIInterfaceOrientation) -> UIPageViewController.SpineLocation {
+        pager.rightToLeft ? .max : .min
+    }
+}
+
+/// The pager's own view: VoiceOver's three-finger swipe turns the page. The direction it reports is the finger's.
+private final class ReaderPagerSurface: UIView {
+    var scroll: ((_ forward: Bool) -> Bool)?
+    var isRightToLeft: (() -> Bool)?
+
+    override func accessibilityScroll(_ direction: UIAccessibilityScrollDirection) -> Bool {
+        let rightToLeft = isRightToLeft?() ?? false
+        switch direction {
+        case .next: return scroll?(true) ?? false
+        case .previous: return scroll?(false) ?? false
+        case .left: return scroll?(!rightToLeft) ?? false
+        case .right: return scroll?(rightToLeft) ?? false
+        default: return super.accessibilityScroll(direction)
+        }
+    }
+}

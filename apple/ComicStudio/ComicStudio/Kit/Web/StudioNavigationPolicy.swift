@@ -85,8 +85,8 @@ public enum StudioNavigationDecision: Sendable, Equatable {
     case cancel
     /// Load it in this view's main frame instead of a new window (a comics page opened with `target="_blank"`).
     case loadInPlace(URL)
-    /// A comic's reader or share link from the Studio: the workspace's `onOpenPublication` (the native reader once P9
-    /// wires it; an in-app Safari sheet until then).
+    /// A comic's reader or share link from the Studio: the workspace's `onOpenPublication` (the native reader; an in-app
+    /// Safari sheet for a link it does not take).
     case openPublication(URL)
     /// Another site, in an in-app Safari sheet (`Platform/SafariSheet`).
     case showInSafariSheet(URL)

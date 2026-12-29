@@ -1,14 +1,21 @@
 import SwiftUI
 
+/// Fold to turn's choice, and whether this device has a hinge to turn with (Reader settings offers it only then).
+enum FoldToTurn {
+    static let optedInKey = "ComicStudio.foldToTurn"
+    static let hasHingeKey = "ComicStudio.foldToTurn.hasHinge"
+}
+
 extension View {
-    /// Attach to the page surface so navigation controls stay still while the paper turns.
+    /// Attach to the page surface so navigation controls stay still while the paper turns. `showsOption` adds the
+    /// choice to the navigation bar, for a reader without settings of its own.
     @ViewBuilder
-    func foldPageTurning(page: Int, canAdvance: Bool, isReading: Bool,
+    func foldPageTurning(page: Int, canAdvance: Bool, isReading: Bool, showsOption: Bool = true,
                          advance: @escaping () -> Void) -> some View {
         #if COMIC_STUDIO_HAS_DUO_SDK && os(iOS) && !targetEnvironment(macCatalyst)
         if #available(iOS 27.1, *) {
-            modifier(HingePageTurning(page: page, canAdvance: canAdvance,
-                                      isReading: isReading, advance: advance))
+            modifier(HingePageTurning(page: page, canAdvance: canAdvance, isReading: isReading,
+                                      showsOption: showsOption, advance: advance))
         } else {
             self
         }
@@ -24,9 +31,11 @@ private struct HingePageTurning: ViewModifier {
     let page: Int
     let canAdvance: Bool
     let isReading: Bool
+    let showsOption: Bool
     let advance: () -> Void
 
-    @AppStorage("ComicStudio.foldToTurn") private var optedIn = false
+    @AppStorage(FoldToTurn.optedInKey) private var optedIn = false
+    @AppStorage(FoldToTurn.hasHingeKey) private var knownHinge = false
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.layoutDirection) private var direction
@@ -36,11 +45,13 @@ private struct HingePageTurning: ViewModifier {
     @State private var openAngle: Double?
     @State private var lastAngle: Double?
     @State private var fold = FoldPageTurn()
+    @State private var completedFolds = 0
 
-    init(page: Int, canAdvance: Bool, isReading: Bool, advance: @escaping () -> Void) {
+    init(page: Int, canAdvance: Bool, isReading: Bool, showsOption: Bool, advance: @escaping () -> Void) {
         self.page = page
         self.canAdvance = canAdvance
         self.isReading = isReading
+        self.showsOption = showsOption
         self.advance = advance
     }
 
@@ -66,7 +77,7 @@ private struct HingePageTurning: ViewModifier {
                 isEnabled: hasHinge && optedIn
             )
             .toolbar {
-                if hasHinge {
+                if hasHinge && showsOption {
                     ToolbarItem(placement: .topBarTrailing) {
                         Menu {
                             Toggle("Fold to turn pages", isOn: $optedIn)
@@ -77,6 +88,7 @@ private struct HingePageTurning: ViewModifier {
                     }
                 }
             }
+            .dsHaptic(.foldTurnCompleted, trigger: completedFolds)
             .onAppear { visible = true }
             .onDisappear {
                 visible = false
@@ -88,6 +100,7 @@ private struct HingePageTurning: ViewModifier {
                     return
                 }
                 hasHinge = true
+                if !knownHinge { knownHinge = true }
                 let degrees = hinge.angle.degrees
                 guard degrees.isFinite, hinge.status == .fullyOpen || hinge.status == .partiallyOpen else {
                     openAngle = nil
@@ -116,6 +129,7 @@ private struct HingePageTurning: ViewModifier {
 
     private func sample() {
         if fold.update(angle: lastAngle, at: ProcessInfo.processInfo.systemUptime, canAdvance: canTurn) {
+            completedFolds += 1
             advance()
         }
     }

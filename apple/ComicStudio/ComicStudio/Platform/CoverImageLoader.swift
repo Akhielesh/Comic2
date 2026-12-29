@@ -1,0 +1,201 @@
+import ImageIO
+import UIKit
+
+/// A cover at the size it is drawn: the picture in the app for a Studio Original, otherwise the published cover.
+struct CoverRequest: Hashable, Sendable {
+    /// The picture's name in the asset catalog, tried first.
+    let asset: String?
+    let url: URL?
+    /// The longer side, in pixels.
+    let pixels: Int
+
+    init(comic: LibraryComic, longEdge: CGFloat, displayScale: CGFloat) {
+        asset = comic.isOriginal ? "Cover-" + comic.id : nil
+        url = comic.cover
+        pixels = CoverCacheLedger.pixels(for: Double(longEdge * displayScale))
+    }
+
+    fileprivate var key: NSString { "\(asset ?? "")|\(url?.absoluteString ?? "")|\(pixels)" as NSString }
+}
+
+/// Loads covers so shelves scroll smoothly: each is decoded off the main thread at the size it is drawn, kept in
+/// memory while there is room, and its file kept on the device (`CoverFiles`), so a cover is downloaded once. The same
+/// cover asked for twice at once is loaded once.
+@MainActor
+final class CoverImageLoader {
+    static let shared = CoverImageLoader()
+
+    private enum Outcome: Sendable {
+        case image(UIImage)
+        /// There is no such picture; asking again would get the same answer.
+        case missing
+        /// The network did not answer; a later try may.
+        case unanswered
+    }
+
+    private let memory = NSCache<NSString, UIImage>()
+    private let files = CoverFiles()
+    private var loading: [CoverRequest: Task<Outcome, Never>] = [:]
+    private var missing: Set<CoverRequest> = []
+
+    private init() {
+        memory.totalCostLimit = 96 * 1_024 * 1_024
+    }
+
+    /// The cover if it is ready now, so a shelf that comes back draws it in its first frame.
+    func ready(_ request: CoverRequest) -> UIImage? {
+        memory.object(forKey: request.key)
+    }
+
+    func image(for request: CoverRequest) async -> UIImage? {
+        if let image = ready(request) { return image }
+        guard !missing.contains(request) else { return nil }
+        let task: Task<Outcome, Never>
+        if let running = loading[request] {
+            task = running
+        } else {
+            let files = files
+            task = Task.detached(priority: .userInitiated) { await Self.load(request, files: files) }
+            loading[request] = task
+        }
+        let outcome = await task.value
+        loading[request] = nil
+        switch outcome {
+        case .image(let image):
+            let pixels = image.size.width * image.scale * image.size.height * image.scale
+            memory.setObject(image, forKey: request.key, cost: Int(pixels) * 4)
+            return image
+        case .missing:
+            missing.insert(request)
+            return nil
+        case .unanswered:
+            return nil
+        }
+    }
+
+    /// Pull to refresh asks again for covers that were not there.
+    func forgetMissing() {
+        missing.removeAll()
+    }
+
+    nonisolated private static func load(_ request: CoverRequest, files: CoverFiles) async -> Outcome {
+        if let asset = request.asset, let bundled = UIImage(named: asset) {
+            return .image(bundled.preparingForDisplay() ?? bundled)
+        }
+        guard let url = request.url, let name = CoverCacheLedger.fileName(for: url) else { return .missing }
+        if let kept = await files.data(named: name) {
+            if let image = decode(kept, pixels: request.pixels) { return .image(image) }
+            await files.remove(name)
+        }
+        var fetch = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20)
+        fetch.httpShouldHandleCookies = false
+        do {
+            let (data, response) = try await AppTransport.shared.send(fetch)
+            guard response.statusCode == 200 else {
+                return (400..<500).contains(response.statusCode) && response.statusCode != 429 ? .missing : .unanswered
+            }
+            guard data.count <= 16 * 1_024 * 1_024, let image = decode(data, pixels: request.pixels) else {
+                return .missing
+            }
+            await files.keep(data, named: name)
+            return .image(image)
+        } catch {
+            return .unanswered
+        }
+    }
+
+    /// Decodes at most `pixels` on the longer side, so a shelf of large covers never holds them at full size.
+    nonisolated private static func decode(_ data: Data, pixels: Int) -> UIImage? {
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceShouldCacheImmediately: true,
+            kCGImageSourceThumbnailMaxPixelSize: pixels
+        ]
+        let whole = [kCGImageSourceShouldCache: false] as CFDictionary
+        guard let source = CGImageSourceCreateWithData(data as CFData, whole), CGImageSourceGetCount(source) > 0,
+              let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return nil }
+        return UIImage(cgImage: image)
+    }
+}
+
+/// The downloaded covers, in the Caches folder, which the system may empty. The app's own index says how large each is
+/// and when it was last shown (`CoverCacheLedger`).
+actor CoverFiles {
+    private static let limit = 150 * 1_024 * 1_024
+    private static let index = "index.json"
+
+    private let folder: URL?
+    private var ledger = CoverCacheLedger()
+    private var isOpen = false
+    private var unsaved = 0
+
+    init() {
+        #if DEBUG && targetEnvironment(simulator)
+        // A UI test starts from its own scenario, not from covers an earlier run left behind.
+        if DebugLaunchRoute.isUITestLaunch {
+            folder = nil
+            return
+        }
+        #endif
+        folder = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?
+            .appendingPathComponent("ComicStudio-Covers", isDirectory: true)
+    }
+
+    func data(named name: String) -> Data? {
+        open()
+        guard let folder, ledger.shown(name, now: Date()) else { return nil }
+        guard let data = try? Data(contentsOf: folder.appendingPathComponent(name)) else {
+            ledger.removed(name)
+            return nil
+        }
+        unsaved += 1
+        if unsaved >= 24 { saveIndex() }
+        return data
+    }
+
+    func keep(_ data: Data, named name: String) {
+        open()
+        guard let folder else { return }
+        do {
+            try data.write(to: folder.appendingPathComponent(name), options: .atomic)
+        } catch {
+            return
+        }
+        ledger.stored(name, bytes: data.count, now: Date())
+        for old in ledger.trim(toFit: Self.limit) {
+            try? FileManager.default.removeItem(at: folder.appendingPathComponent(old))
+        }
+        saveIndex()
+    }
+
+    func remove(_ name: String) {
+        guard let folder else { return }
+        try? FileManager.default.removeItem(at: folder.appendingPathComponent(name))
+        ledger.removed(name)
+        saveIndex()
+    }
+
+    /// Reads the index once, and deletes any file it does not list, so nothing stays outside the limit.
+    private func open() {
+        guard !isOpen, let folder else { return }
+        isOpen = true
+        let files = FileManager.default
+        try? files.createDirectory(at: folder, withIntermediateDirectories: true)
+        if let data = try? Data(contentsOf: folder.appendingPathComponent(Self.index)),
+           let kept = try? JSONDecoder().decode(CoverCacheLedger.self, from: data) {
+            ledger = kept
+        }
+        let known = ledger.names
+        for name in (try? files.contentsOfDirectory(atPath: folder.path)) ?? []
+        where name != Self.index && !known.contains(name) {
+            try? files.removeItem(at: folder.appendingPathComponent(name))
+        }
+    }
+
+    private func saveIndex() {
+        unsaved = 0
+        guard let folder, let data = try? JSONEncoder().encode(ledger) else { return }
+        try? data.write(to: folder.appendingPathComponent(Self.index), options: .atomic)
+    }
+}

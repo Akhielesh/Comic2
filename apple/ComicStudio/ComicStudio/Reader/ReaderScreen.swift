@@ -4,24 +4,46 @@ import UIKit
 /// The shell opens the reader under this name (`PublishedReaderView(initialURL:)`).
 typealias PublishedReaderView = ReaderScreen
 
-/// The published reader. The screen owns the link, the loaded book, the edition, the page and its bookmark, and the
-/// web sheets; the rest of `Reader/` draws it: `ReaderStates` (the link form, loading, failure, refresh and no-pages
-/// states), `ReaderPages` (the page or spread, R56), `ReaderChrome` (the bottom bar, the reader options menu and the
-/// page chooser, R53), `EditionMenu` and `TranscriptPanel` (R57), `ReadToMeBar` and `NarrationHighlight` (R60) and
-/// `ReaderSettingsPage` (R88).
+/// The published reader (EXPERIENCE § 5). The screen owns the link, the loaded book, the edition, the place in it and
+/// where that is kept, whether the bars show, and the sheets; the rest of `Reader/` draws it: `ReaderStates` (the link
+/// form, loading, failure, refresh and no-pages states), `ReaderPages` (the pager and what lies over it),
+/// `ReaderLeafView` (a page or a spread), `ReaderEndCard`, `ReaderChrome` (the bottom bar, the More menu and the page
+/// chooser), `EditionMenu`, `TranscriptPanel`, `ReaderSettingsPage`, and `ReadToMeBar` and `NarrationHighlight`.
 @MainActor
 struct ReaderScreen: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.openURL) private var openURL
     @Environment(\.publicationContent) private var content
+    @Environment(\.colorScheme) private var systemScheme
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverIsOn
+    @Environment(\.accessibilitySwitchControlEnabled) private var switchControlIsOn
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.horizontalSizeClass) private var widthClass
+    @Environment(\.verticalSizeClass) private var heightClass
+    @Environment(\.readerLinkChanged) private var linkChanged
+    @AppStorage(ReaderPreferenceKey.room) private var room = ReaderRoom.system
+    @AppStorage(ReaderPreferenceKey.keepsScreenOn) private var keepsScreenOn = true
+
     @State private var input: String
     @State private var lookup: Lookup?
     @State private var phase: Phase
+    /// The edition on screen; empty until a book has opened.
     @State private var language = ""
     @State private var pageNumber: Int?
+    @State private var isAtEnd = false
+    @State private var chrome = ReaderChromeState()
+    @State private var images = ReaderPageImages()
+    @State private var connection = ReaderConnection()
+    @State private var nextStory: LibraryComic?
     @State private var browser: BrowserPage?
     @State private var choosingPage = false
+    @State private var choosingEdition = false
+    @State private var showsSettings = false
+    @State private var showsTranscript = false
+    /// What was asked for while the transcript's sheet was up: it shows once that sheet has gone.
+    @State private var afterTranscript: (() -> Void)?
     @State private var hasChosenInitialLayout = false
     @State private var refreshProblem: PublishedComicError?
 
@@ -45,52 +67,64 @@ struct ReaderScreen: View {
     var body: some View {
         let activeLookup = scenePhase == .active ? lookup : nil
         NavigationStack {
-            Group {
-                switch phase {
-                case .form:
-                    ReaderLinkForm(input: $input, open: openInput)
-                case .loading:
-                    ReaderLoadingState()
-                case .failed(let error):
-                    ReaderErrorState(error: error, link: lookup?.link, retry: reload, openWeb: openBrowser,
-                                     enterAnotherLink: enterAnotherLink)
-                case .ready(let book):
-                    if let lookup {
-                        reader(book, link: lookup.link)
-                            .safeAreaInset(edge: .top, spacing: 0) {
-                                if let refreshProblem { ReaderRefreshNotice(problem: refreshProblem, retry: retryRefresh) }
-                            }
+            stage
+                .navigationTitle(navigationTitle)
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Close") { dismiss() }
+                            .accessibilityHint("Back to where you were.")
+                            .accessibilityInputLabels(["Close", "Done"])
+                            .accessibilityIdentifier("sharedLink.close")
                     }
                 }
-            }
-            .navigationTitle(navigationTitle)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Close") { dismiss() }
-                        .accessibilityIdentifier("sharedLink.close")
-                }
-            }
         }
+        .tint(DSColor.ink)
         .environment(\.locale, Locale(identifier: "en"))
         .environment(\.layoutDirection, .leftToRight)
-        .sheet(item: browserPage(.original)) { page in
-            NavigationStack {
-                WebStudioView(destination: .publication(page.url))
-                    .navigationTitle("Original layout")
-                    .navigationBarTitleDisplayMode(.inline)
-                    .toolbar {
-                        ToolbarItem(placement: .cancellationAction) {
-                            Button("Done") { browser = nil }
-                        }
-                    }
-            }
-        }
+        .statusBarHidden(!showsChrome)
+        .persistentSystemOverlays(showsChrome ? .automatic : .hidden)
+        .sheet(item: browserPage(.original)) { page in originalLayout(page) }
         .safariSheet(item: browserPage(.browser), url: \.url)
+        .onAppear { images.resume() }
+        .onDisappear { images.pause() }
+        .task { connection.start() }
         .task(id: activeLookup) {
             guard let activeLookup else { return }
             if case .failed(let problem) = phase, problem == .inactive || problem == .denied { return }
             await load(activeLookup)
+        }
+        .onChange(of: connection.kind) { old, new in
+            // Back online: a comic that could not open for want of a connection opens by itself.
+            if old == .offline, new != .offline, case .failed(.temporarilyUnavailable) = phase { reload() }
+        }
+    }
+
+    @ViewBuilder
+    private var stage: some View {
+        switch phase {
+        case .form:
+            ReaderLinkForm(input: $input, open: openInput)
+        case .loading:
+            ReaderLoadingState()
+        case .failed(let error):
+            ReaderErrorState(error: error, isOffline: connection.kind == .offline, link: lookup?.link, retry: reload,
+                             openWeb: openBrowser, enterAnotherLink: enterAnotherLink)
+        case .ready(let book):
+            if let lookup { reader(book, link: lookup.link) }
+        }
+    }
+
+    private func originalLayout(_ page: BrowserPage) -> some View {
+        NavigationStack {
+            WebStudioView(destination: .publication(page.url))
+                .navigationTitle("Original layout")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Done") { browser = nil }
+                    }
+                }
         }
     }
 
@@ -105,16 +139,57 @@ struct ReaderScreen: View {
     }
 
     private var navigationTitle: String {
-        if case .ready(let book) = phase { return book.title(in: language) }
-        return "Open a shared comic"
+        switch phase {
+        case .ready(let book): return book.title(in: language)
+        case .form: return "Open a shared comic"
+        case .loading, .failed: return ""
+        }
     }
+
+    // MARK: The bars
+
+    /// The bars hide only while a book is read, and never while VoiceOver or Switch Control needs them to move
+    /// around the screen.
+    private var showsChrome: Bool {
+        guard case .ready = phase else { return true }
+        return chrome.isShown || barsStay
+    }
+
+    private var barsStay: Bool { voiceOverIsOn || switchControlIsOn }
+
+    private var chromeMotion: Animation? { reduceMotion ? nil : .easeInOut(duration: 0.2) }
+
+    private var transcriptPlace: TranscriptPlace {
+        TranscriptPlace(isCompactWidth: widthClass == .compact, isCompactHeight: heightClass == .compact,
+                        isAccessibilitySize: typeSize.isAccessibilitySize)
+    }
+
+    /// Shows something over the pages. One sheet shows at a time, so the transcript's goes first.
+    private func overPages(_ show: @escaping () -> Void) {
+        guard showsTranscript, transcriptPlace == .sheet else {
+            show()
+            return
+        }
+        afterTranscript = show
+        showsTranscript = false
+    }
+
+    // MARK: Opening
 
     private func openInput() {
         guard let link = PublishedComicLink(input) else { return }
+        open(link)
+    }
+
+    private func open(_ link: PublishedComicLink) {
         language = ""
         pageNumber = nil
+        isAtEnd = false
+        nextStory = nil
         hasChosenInitialLayout = false
         refreshProblem = nil
+        chrome = ReaderChromeState()
+        images.clear()
         phase = .loading
         lookup = Lookup(link: link)
     }
@@ -123,44 +198,64 @@ struct ReaderScreen: View {
         do {
             let book = try await content.loadBook(target.link)
             guard !Task.isCancelled, lookup == target else { return }
-            let edition = book.languages.contains(language) ? language : book.selectedLanguage
-            let pages = book.pages(in: edition)
-            let key = bookmarkKey(target.link)
-            if book.isUnlisted { UserDefaults.standard.removeObject(forKey: key) }
-            let saved = book.isUnlisted || target.link.isEmbed ? nil : UserDefaults.standard.object(forKey: key) as? Int
-            let number = pageNumber ?? target.link.page ?? saved
-            let index = number.map { book.index(for: $0, in: pages) } ?? book.initialPage(in: pages)
-            language = edition
-            pageNumber = pages.indices.contains(index) ? pages[index].number : nil
-            if !book.isUnlisted && !target.link.isEmbed, let pageNumber {
-                UserDefaults.standard.set(pageNumber, forKey: key)
-            }
-            refreshProblem = nil
-            phase = .ready(book)
-            if !hasChosenInitialLayout {
-                hasChosenInitialLayout = true
-                if pages.indices.contains(index), !pages[index].isWithheld, pages[index].needsWebRenderer, browser == nil {
-                    let url = book.webURL(page: pages[index].number, language: edition)
-                    browser = BrowserPage(url: url, mode: .original)
-                }
-            }
+            show(book, link: target.link)
         } catch {
-            guard !Task.isCancelled, lookup == target,
-                  !(error is CancellationError), (error as? URLError)?.code != .cancelled else { return }
-            let problem = publicationError(error)
-            if case .ready = phase, problem == .temporarilyUnavailable || problem == .rateLimited {
-                refreshProblem = problem
-                return
-            }
-            if problem == .inactive || problem == .denied {
-                UserDefaults.standard.removeObject(forKey: bookmarkKey(target.link))
-                pageNumber = nil
-            }
-            refreshProblem = nil
-            choosingPage = false
-            browser = nil
-            phase = .failed(problem)
+            guard !Task.isCancelled, lookup == target, !PageLoadProblem.isCancellation(error) else { return }
+            fail(publicationError(error), link: target.link)
         }
+    }
+
+    /// A book that has just loaded, for the first time or again on returning to the app; the second time the place on
+    /// screen stays.
+    private func show(_ book: PublishedBook, link: PublishedComicLink) {
+        let places = ReadingPlaceStore()
+        if book.isUnlisted { places.forget(link.slug) }
+        let isOpening = language.isEmpty
+        let record = keepsPlace(book, link: link) ? places.record(for: link.slug) : nil
+        if isOpening {
+            let linkEdition = link.language == nil ? nil : book.selectedLanguage
+            let start = ReadingStart(linkPage: link.page, linkEdition: linkEdition, record: record,
+                                     earlierPage: keepsPlace(book, link: link) ? places.earlierPage(for: link.slug) : nil,
+                                     editions: book.languages, defaultEdition: book.selectedLanguage)
+            language = start.edition
+            pageNumber = start.page
+            // Lettering inside art cannot grow, so at the largest text sizes the words open with the page.
+            showsTranscript = typeSize.isAccessibilitySize
+        } else if !book.languages.contains(language) {
+            language = book.selectedLanguage
+        }
+        let pages = book.pages(in: language)
+        let index = pageNumber.map { book.index(for: $0, in: pages) } ?? book.initialPage(in: pages)
+        let page = pages.indices.contains(index) ? pages[index] : nil
+        pageNumber = page?.number
+        // Opening a finished comic to look at its cover does not start it again; turning a page does.
+        if isOpening, record?.isFinished != true { keepPlace(in: book, link: link) }
+        refreshProblem = nil
+        phase = .ready(book)
+        guard !hasChosenInitialLayout else { return }
+        hasChosenInitialLayout = true
+        if let page, !page.isWithheld, page.needsWebRenderer, browser == nil {
+            browser = BrowserPage(url: book.webURL(page: page.number, language: language), mode: .original)
+        }
+    }
+
+    private func fail(_ problem: PublishedComicError, link: PublishedComicLink) {
+        if case .ready = phase, problem == .temporarilyUnavailable || problem == .rateLimited {
+            refreshProblem = problem
+            return
+        }
+        if problem == .inactive || problem == .denied {
+            ReadingPlaceStore().forget(link.slug)
+            pageNumber = nil
+        }
+        refreshProblem = nil
+        choosingPage = false
+        choosingEdition = false
+        showsSettings = false
+        showsTranscript = false
+        afterTranscript = nil
+        browser = nil
+        phase = .failed(problem)
     }
 
     private func publicationError(_ error: Error) -> PublishedComicError {
@@ -194,58 +289,197 @@ struct ReaderScreen: View {
         lookup = Lookup(link: link)
     }
 
+    // MARK: Reading
+
     @ViewBuilder
     private func reader(_ book: PublishedBook, link: PublishedComicLink) -> some View {
         let pages = book.pages(in: language)
-        if !pages.isEmpty {
+        if pages.isEmpty {
+            ReaderNoPagesState(openWeb: { openBrowser(link.url) })
+        } else {
             let index = book.index(for: pageNumber ?? pages[0].number, in: pages)
-            let current = pages[index]
-            let url = book.webURL(page: current.number, language: language)
-            ReaderPages(book: book, pages: pages, index: index, language: language,
-                        isReading: browser == nil && !choosingPage,
-                        select: { go(to: $0, in: book, link: link) },
-                        choosePage: { choosingPage = true },
-                        openOriginal: { browser = BrowserPage(url: book.webURL(page: $0.number, language: language), mode: .original) },
-                        openWeb: { openBrowser(book.webURL(page: $0.number, language: language)) },
-                        reload: reload)
-                .toolbar {
-                    ToolbarItemGroup(placement: .primaryAction) {
-                        if book.languages.count > 1 {
-                            ReaderEditionMenu(languages: book.languages, selection: $language)
-                        }
-                        ReaderOptionsMenu(pageURL: url, openWeb: { openBrowser(url) })
+            let url = book.webURL(page: pages[index].number, language: language)
+            // In steps, so the compiler types each part on its own.
+            let page = pagesView(book, pages: pages, index: index, link: link)
+                .overlay(alignment: .top) {
+                    if let refreshProblem, showsChrome {
+                        ReaderRefreshNotice(problem: refreshProblem, retry: retryRefresh)
                     }
                 }
+                .toolbar { readerToolbar(book, pageURL: url) }
+                .toolbar(showsChrome ? .visible : .hidden, for: .navigationBar)
+                .toolbarBackground(palette.paper, for: .navigationBar)
+                .toolbarBackground(.visible, for: .navigationBar)
+                .toolbarColorScheme(roomScheme, for: .navigationBar)
+            let sheets = page
                 .sheet(isPresented: $choosingPage) {
-                    ReaderPageChooser(pages: pages, current: current,
-                                      choose: { go(to: $0, in: book, link: link) },
+                    ReaderPageChooser(pages: pages, current: index, images: images,
+                                      choose: { move(to: ReaderPosition(page: $0), by: .controls, in: book, link: link) },
                                       close: { choosingPage = false })
                 }
+                .sheet(isPresented: $showsSettings) {
+                    ReaderSettingsPage(creatorTurn: ReaderBookFacts(book, slug: link.slug).creatorTurn)
+                }
+                .confirmationDialog("Edition", isPresented: $choosingEdition, titleVisibility: .visible) {
+                    ForEach(book.languages, id: \.self) { code in
+                        Button(ReaderEditionMenu.name(of: code)) { choose(edition: code, in: book, link: link) }
+                    }
+                }
+            sheets
+                .focusedSceneValue(\.editionCommand, book.languages.count > 1
+                                   ? ScreenCommand { overPages { choosingEdition = true } } : nil)
+                .focusedSceneValue(\.transcriptCommand, ScreenCommand { showsTranscript.toggle() })
+                .readerKeepsScreenOn(keepsScreenOn && scenePhase == .active)
+                .onChange(of: book.webURL(page: pages[0].number, language: language), initial: true) { _, shown in
+                    linkChanged?(shown)
+                }
                 .publishedComicActivity(book.isUnlisted || link.isEmbed || browser != nil ? nil : url)
-        } else {
-            ReaderNoPagesState(openWeb: { openBrowser(link.url) })
+                .task(id: wantsNextStory(at: index, of: pages.count) ? link.slug : nil) {
+                    guard wantsNextStory(at: index, of: pages.count) else { return }
+                    await findNextStory(after: link.slug, rating: book.preview.rating)
+                }
         }
     }
 
-    private func go(to page: PublishedBookPage, in book: PublishedBook, link: PublishedComicLink) {
-        guard pageNumber != page.number else { return }
+    private func pagesView(_ book: PublishedBook, pages: [PublishedBookPage], index: Int,
+                           link: PublishedComicLink) -> some View {
+        ReaderPages(
+            book: book, facts: ReaderBookFacts(book, slug: link.slug),
+            shareURL: book.webURL(page: pages[0].number, language: language),
+            pages: pages, position: ReaderPosition(page: index, isAtEnd: isAtEnd), language: language,
+            images: images, connection: connection.kind, nextStory: nextStory, palette: palette,
+            colorScheme: roomScheme, isReading: isReading, showsChrome: showsChrome, barsStay: barsStay,
+            transcriptPlace: transcriptPlace, showsTranscript: $showsTranscript,
+            move: { move(to: $0, by: $1, in: book, link: link) },
+            toggleChrome: { withAnimation(chromeMotion) { chrome.toggle() } },
+            sawLastPage: {
+                guard keepsPlace(book, link: link), let last = pages.last?.number else { return }
+                ReadingPlaceStore().sawLastPage(last, of: link.slug)
+            },
+            transcriptClosed: {
+                let next = afterTranscript
+                afterTranscript = nil
+                next?()
+            },
+            choosePage: { overPages { choosingPage = true } },
+            openOriginal: { page in
+                let url = book.webURL(page: page.number, language: language)
+                overPages { browser = BrowserPage(url: url, mode: .original) }
+            },
+            openWeb: { page in openBrowser(book.webURL(page: page.number, language: language)) },
+            openNext: { story in
+                if let next = PublishedComicLink(story.link.absoluteString) { open(next) }
+            },
+            close: { dismiss() }
+        )
+        .environment(\.colorScheme, roomScheme)
+    }
+
+    @ToolbarContentBuilder
+    private func readerToolbar(_ book: PublishedBook, pageURL: URL) -> some ToolbarContent {
+        ToolbarItemGroup(placement: .primaryAction) {
+            if book.languages.count > 1, let link = lookup?.link {
+                ReaderEditionMenu(languages: book.languages, selection: language) { code in
+                    choose(edition: code, in: book, link: link)
+                }
+            }
+            ReaderMoreMenu(pageURL: pageURL, openSettings: { overPages { showsSettings = true } },
+                           openWeb: { openBrowser(pageURL) })
+        }
+    }
+
+    private var roomScheme: ColorScheme { room.colorScheme(following: systemScheme) }
+    private var palette: ReaderPalette { ReaderPalette(colorScheme: roomScheme) }
+
+    /// Nothing covers the pages: Read to Me stops, and the keys and the fold rest, under a sheet.
+    private var isReading: Bool {
+        browser == nil && !choosingPage && !choosingEdition && !showsSettings
+    }
+
+    private func move(to target: ReaderPosition, by source: ReaderTurnSource, in book: PublishedBook,
+                      link: PublishedComicLink) {
+        let pages = book.pages(in: language)
+        guard pages.indices.contains(target.page) else { return }
+        let page = pages[target.page]
+        guard page.number != pageNumber || target.isAtEnd != isAtEnd else { return }
         pageNumber = page.number
-        if !book.isUnlisted && !link.isEmbed {
-            UserDefaults.standard.set(page.number, forKey: bookmarkKey(link))
+        isAtEnd = target.isAtEnd
+        withAnimation(chromeMotion) { chrome.turned(by: source, isAtEnd: target.isAtEnd) }
+        if target.isAtEnd {
+            if keepsPlace(book, link: link) { ReadingPlaceStore().finish(link.slug) }
+        } else {
+            keepPlace(in: book, link: link)
         }
-        UIAccessibility.post(notification: .pageScrolled, argument: page.readerLabel)
+        // Read to me says the page itself when its voice is not reading.
+        if source != .narration || target.isAtEnd {
+            UIAccessibility.post(notification: .pageScrolled, argument: target.isAtEnd ? "The End"
+                                 : page.spokenLabel(lastNumber: pages.last?.number ?? 0))
+        }
     }
 
-    private func bookmarkKey(_ link: PublishedComicLink) -> String {
-        "ComicStudio.publication.page." + link.slug
+    /// Only the lettering changes: the page stays.
+    private func choose(edition: String, in book: PublishedBook, link: PublishedComicLink) {
+        guard edition != language, book.languages.contains(edition) else { return }
+        let page = pageNumber
+        language = edition
+        let pages = book.pages(in: edition)
+        if let page, !pages.isEmpty { pageNumber = pages[book.index(for: page, in: pages)].number }
+        if !isAtEnd { keepPlace(in: book, link: link) }
+    }
+
+    // MARK: The place
+
+    /// An unlisted comic and one inside another page leave no place behind.
+    private func keepsPlace(_ book: PublishedBook, link: PublishedComicLink) -> Bool {
+        !book.isUnlisted && !link.isEmbed
+    }
+
+    private func keepPlace(in book: PublishedBook, link: PublishedComicLink) {
+        guard keepsPlace(book, link: link), let pageNumber else { return }
+        ReadingPlaceStore().save(page: pageNumber, edition: language, for: link.slug)
+    }
+
+    // MARK: The next story
+
+    /// The last pages are near, so the End card is ready when it comes.
+    private func wantsNextStory(at index: Int, of count: Int) -> Bool {
+        nextStory == nil && (isAtEnd || index >= count - 2)
+    }
+
+    private func findNextStory(after slug: String, rating: String?) async {
+        async let originals = try? PublicCatalog.originals(transport: AppTransport.shared)
+        async let members = try? PublicCatalog.members(offset: 0, transport: AppTransport.shared)
+        let originalBooks = await originals ?? []
+        let memberBooks = await members?.books ?? []
+        guard !Task.isCancelled, lookup?.link.slug == slug else { return }
+        let catalog = originalBooks.map { NextStoryCandidate(slug: $0.id, rating: $0.rating, isOriginal: true) }
+            + memberBooks.map { NextStoryCandidate(slug: $0.id, rating: $0.rating, isOriginal: false) }
+        let places = ReadingPlaceStore()
+        let next = NextStory.choose(after: slug, rating: rating, in: catalog) {
+            places.record(for: $0)?.isFinished == true
+        }
+        nextStory = next.flatMap { story in (originalBooks + memberBooks).first { $0.id == story.slug } }
     }
 
     private func openBrowser(_ url: URL) {
         #if targetEnvironment(macCatalyst)
         openURL(url)
         #else
-        browser = BrowserPage(url: url, mode: .browser)
+        overPages { browser = BrowserPage(url: url, mode: .browser) }
         #endif
+    }
+}
+
+private struct ReaderLinkChangedKey: EnvironmentKey {
+    static var defaultValue: (@MainActor (URL) -> Void)? { nil }
+}
+
+extension EnvironmentValues {
+    /// Called with the comic's link in the edition on screen when the reader opens one, changes the edition, or goes on
+    /// to the next story, so that whoever brings the reader back after a relaunch brings back that comic.
+    var readerLinkChanged: (@MainActor (URL) -> Void)? {
+        get { self[ReaderLinkChangedKey.self] }
+        set { self[ReaderLinkChangedKey.self] = newValue }
     }
 }
 

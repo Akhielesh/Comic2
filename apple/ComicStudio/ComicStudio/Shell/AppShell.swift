@@ -22,6 +22,8 @@ struct AppShell: View {
     var body: some View {
         let commands = commandActions
         tabs
+            // The app's tint is ink: no colour in the navigation.
+            .tint(DSColor.ink)
             .dsMinimizeTabBarOnScroll(selection == .library)
             .presentsLayers(of: presentations, from: 0)
             .readerZoomNamespace(readerZoom)
@@ -34,11 +36,18 @@ struct AppShell: View {
             .onContinueUserActivity(publishedComicActivityType) { activity in
                 if let url = activity.webpageURL { openLink(url) }
             }
-            .task { restoreOnce() }
+            .task {
+                restoreOnce()
+                // Somebody signed in is likely to open the Studio: its web view is made once the first screen has settled.
+                guard AccountSession.shared.phase == .signedIn, (try? await Task.sleep(for: .seconds(2))) != nil else { return }
+                StudioSession.shared.warmUp()
+            }
             .onChange(of: paths) { _, newPaths in save(newPaths) }
             .onChange(of: presentations.rootRoute) { _, route in
                 savedRoute = route?.encoded() ?? Data()
             }
+            .accountWindow()
+            .environment(\.openStudioPath, { path in openWorkspace(from: selection, destination: .path(path)) })
             // Tab content reads the stack from here; each presented layer passes it on to what it presents.
             .environment(presentations)
     }
@@ -83,13 +92,10 @@ struct AppShell: View {
                 DreamStreamLibrary(
                     onOpen: { url in _ = presentations.present(ReaderLayer(url: url)) },
                     onPaste: { openSharedLinkForm() },
-                    onCreate: { openWorkspace(from: .library) }
+                    onCreate: { startComic(from: .library) }
                 )
             case .myComics:
-                MyComicsView(
-                    onNewComic: { openWorkspace(from: .myComics) },
-                    onSignIn: { openWorkspace(from: .myComics) }
-                )
+                MyComicsView(onNewComic: { startComic(from: .myComics) })
             case .search:
                 SearchTab(focusRequested: $searchFocusRequested, onBrowseLibrary: { show(.library) })
             }
@@ -125,8 +131,13 @@ struct AppShell: View {
 
     // MARK: Presenting
 
-    private func openWorkspace(from section: AppSection) {
-        presentations.present(WorkspaceLayer(origin: section))
+    private func openWorkspace(from section: AppSection, destination: WebStudioDestination = .studio) {
+        presentations.present(WorkspaceLayer(origin: section, destination: destination))
+    }
+
+    /// New comic starts at the Studio's own beginning; the Studio otherwise opens as it was left.
+    private func startComic(from section: AppSection) {
+        openWorkspace(from: section, destination: .path("/?view=dashboard"))
     }
 
     private func openSharedLinkForm() {
@@ -151,13 +162,26 @@ struct AppShell: View {
         return ShellCommandActions(
             select: overTabs ? { section in show(section) } : nil,
             find: overTabs ? { focusSearch() } : nil,
-            newComic: overTabs ? { openWorkspace(from: selection) } : nil,
+            newComic: overTabs ? { startComic(from: selection) } : nil,
             openSharedLink: canOpenLinkForm ? { openSharedLinkForm() } : nil,
-            close: presentations.canCloseTopmost ? { presentations.closeTopmost() } : nil
+            close: closeAction(overWorkspace: overWorkspace)
         )
     }
 
+    /// ⌘W and Escape: the topmost layer that closes on its own, or the workspace once the Studio is at its start.
+    private func closeAction(overWorkspace: Bool) -> (() -> Void)? {
+        if presentations.canCloseTopmost {
+            return { presentations.closeTopmost() }
+        }
+        if overWorkspace, presentations.acceptsPresentation, StudioSession.shared.closesOnCommand {
+            return { StudioSession.shared.closeWorkspace() }
+        }
+        return nil
+    }
+
     private func focusSearch() {
+        // The field is on Search's root, so a comic's page or a list over it goes first.
+        paths[.search] = NavigationPath()
         show(.search)
         searchFocusRequested = true
     }
@@ -187,7 +211,7 @@ struct AppShell: View {
                 }
                 switch PresentationRoute(restoring: savedRoute) {
                 case .workspace?:
-                    presentations.route(WorkspaceLayer(origin: selection))
+                    presentations.route(WorkspaceLayer(origin: selection, isRestored: true))
                 case .reader(let url)?:
                     presentations.route(ReaderLayer(url: url))
                 case nil:

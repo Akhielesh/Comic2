@@ -190,6 +190,29 @@ final class PublishedComicTests: XCTestCase {
         XCTAssertEqual(hindi.first { $0.clipURL != nil }?.text, "कहानी पूरी हुई।")
     }
 
+    func testLinesTellTheNarratorWhoSpeaksAndWhere() throws {
+        let data = try bookFixture("bilingual-book") { root in
+            var publication = root["publication"] as! [String: Any]
+            var card = publication["card"] as! [String: Any]
+            card["creator"] = " Asha Rao "
+            publication["card"] = card
+            root["publication"] = publication
+        }
+        let link = try XCTUnwrap(PublishedComicLink(canonical))
+        let book = try PublishedBook(data: data, for: link)
+        XCTAssertEqual(book.creator, "Asha Rao")
+        XCTAssertNil(try PublishedBook(data: bookFixture("bilingual-book"), for: link).creator)
+        let pages = book.pages(in: "hi").map(\.narrationLines)
+        XCTAssertEqual(pages[0].map(\.key), ["title", "tagline"])
+        XCTAssertEqual(pages[0].map(\.kind), [.title, .tagline])
+        XCTAssertEqual(pages[1].map(\.key), ["ln_go", "ln_caption", "ln_sound"])
+        XCTAssertEqual(pages[1].map(\.kind), [.speech, .caption, .sfx])
+        XCTAssertEqual(pages[1].map(\.speaker), ["c_1", nil, nil])
+        // This book reads right to left, so the panel on the right comes first.
+        XCTAssertEqual(pages[1].map { $0.place?.x }, [0.55, 0.55, 0])
+        XCTAssertTrue(pages[2].allSatisfy { $0.place == nil })
+    }
+
     func testUnavailablePagesAndFallbackWhenNoCover() throws {
         let link = try XCTUnwrap(PublishedComicLink(canonical + "?p=2&lang=de"))
         let data = try bookFixture("bilingual-book") { root in
