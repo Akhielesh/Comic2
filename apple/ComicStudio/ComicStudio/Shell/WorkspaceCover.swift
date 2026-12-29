@@ -27,7 +27,8 @@ struct WorkspaceLayer: Presentable {
 /// The workspace's native frame. A placeholder (`StudioWaitView`) sits under the web view, so it shows until the studio's
 /// page is there; VoiceOver hears "Opening" and the same name once instead. Close floats at the top leading corner inside
 /// the safe area, where the reader's own first button stands, in the system glass style, first in VoiceOver order; it
-/// steps aside only where the studio shows a header with its own way out.
+/// steps aside only where the studio shows a header with its own way out. A swipe from the left edge at the Studio's start
+/// takes the whole page along (`SwipedWorkspace`).
 struct WorkspaceCover: View {
     let origin: AppSection
     var destination: WebStudioDestination = .studio
@@ -42,6 +43,7 @@ struct WorkspaceCover: View {
     @State private var takesLong = false
     /// The last place VoiceOver has been told of, or was already at.
     @State private var announced: String?
+    @State private var swipe = WorkspaceSwipe()
 
     /// A place on its way to the screen, or there.
     private struct Opening: Equatable {
@@ -51,6 +53,13 @@ struct WorkspaceCover: View {
     }
 
     var body: some View {
+        SwipedWorkspace(swipe: swipe) { page }
+            .environment(swipe)
+            .onAppear { swipe.onLeave = leaveAtOnce }
+            .onDisappear { swipe.onLeave = nil }
+    }
+
+    private var page: some View {
         ZStack {
             StudioWaitView(wait: wait, comic: comic, showsProgress: showsProgress, takesLong: takesLong)
             // The Studio's own header has its way out in the corner where a window's controls are.
@@ -59,7 +68,7 @@ struct WorkspaceCover: View {
         }
         .overlay(alignment: .topLeading) {
             // A page that is put aside takes its header, and the way out in it, along.
-            if session.showsClose || web.isPutAside { closeButton }
+            if session.showsClose || web.isPutAside { closeButton.allowsHitTesting(!swipe.isMoving) }
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("workspace")
@@ -128,6 +137,16 @@ struct WorkspaceCover: View {
     private func leave() {
         savedPath = ""
         dismiss()
+    }
+
+    /// After a swipe that has taken the page off the screen: nothing is left to slide away.
+    private func leaveAtOnce() {
+        savedPath = ""
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction) {
+            if let level = presentations.workspaceLevel { presentations.dismiss(from: level) } else { dismiss() }
+        }
     }
 
     /// A published comic opens in the app's own reader over the workspace. A shared link has no native page.

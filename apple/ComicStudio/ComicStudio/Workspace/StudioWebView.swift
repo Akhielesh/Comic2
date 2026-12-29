@@ -14,8 +14,12 @@ struct StudioWebView: UIViewRepresentable {
     /// Where a comic's reader or share link from the Studio goes. Nil, or false for a link it does not take, shows the
     /// link in an in-app Safari sheet.
     var onOpenPublication: ((URL) -> Bool)?
-    /// Whose Back a swipe from the leading edge and VoiceOver's escape gesture run; nil for a web view without either.
+    /// Whose Back a swipe from the left edge and VoiceOver's escape gesture run; nil for a web view without either.
     var session: StudioSession?
+    /// Moves the workspace the view is in with the finger.
+    var swipe: WorkspaceSwipe?
+    /// The app's own words stand over the page.
+    var isCovered = false
     /// SwiftUI is done with this view.
     var onRelease: (() -> Void)?
 
@@ -28,6 +32,8 @@ struct StudioWebView: UIViewRepresentable {
     func updateUIView(_ container: StudioWebContainer, context: Context) {
         container.hold(controller.webView)
         container.session = session
+        container.swipe = swipe
+        container.isCovered = isCovered
         container.onRelease = onRelease
         controller.onOpenPublication = onOpenPublication
         controller.openURL = context.environment.openURL

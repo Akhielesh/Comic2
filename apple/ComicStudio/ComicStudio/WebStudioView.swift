@@ -53,6 +53,8 @@ enum WebStudioDestination {
 @MainActor
 struct WebStudioView: View {
     @StateObject private var web: StudioWebController
+    /// The workspace's, for the swipe that takes it away.
+    @Environment(WorkspaceSwipe.self) private var swipe: WorkspaceSwipe?
     @State private var showsProgress = false
     @State private var showsAddingPhotos = false
     @State private var showsPreparingFile = false
@@ -113,7 +115,8 @@ struct WebStudioView: View {
 
     private var page: some View {
         StudioWebView(controller: web, webViewNumber: web.webViewNumber, onOpenPublication: onOpenPublication,
-                      session: isStudio ? session : nil, onRelease: release)
+                      session: isStudio ? session : nil, swipe: swipe, isCovered: web.failure != nil,
+                      onRelease: release)
             // The Studio pads itself by the safe area and moves its fields above the keyboard, as it does in Safari.
             .ignoresSafeArea(isStudio ? .all : [])
             .accessibilityHidden(web.failure != nil)
@@ -194,7 +197,8 @@ struct WebStudioView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(DSColor.paper.ignoresSafeArea())
+        // The swipe that leaves begins in the web view's container, which keeps the page from any other touch meanwhile.
+        .background(DSColor.paper.ignoresSafeArea().allowsHitTesting(false))
     }
 
     private func failureTitle(_ failure: StudioRecovery.Failure) -> String {

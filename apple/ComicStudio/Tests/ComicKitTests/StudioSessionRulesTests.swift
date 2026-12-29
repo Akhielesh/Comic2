@@ -212,6 +212,8 @@ final class StudioSessionRulesTests: XCTestCase {
         for state in [nil, StudioNavState(canGoBack: true, modalOpen: false),
                       StudioNavState(canGoBack: false, modalOpen: true),
                       StudioNavState(canGoBack: false, modalOpen: false)] {
+            XCTAssertEqual(StudioBack.step(state, hasFailed: true), .closeWorkspace,
+                           "A page that did not load has no Back of its own.")
             XCTAssertEqual(StudioBack.step(state, isOpening: true), .closeWorkspace,
                            "What the hidden page would do nobody would see.")
         }

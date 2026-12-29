@@ -1,9 +1,10 @@
 import XCTest
 
 /// The Studio inside the app (docs/ios/README.md § 3): the page and the app agree on bridge version 2, a swipe from the
-/// edge closes the page's own dialog first and the workspace only at the Studio's start, the native Close steps aside only
-/// while the page shows a header of its own, the page's own way out closes the workspace, and opening it again shows the page as it was. The studio is `studio-bridge-fixture.html`, loaded at the
-/// comics origin without the network.
+/// edge closes the page's own dialog first and the workspace only at the Studio's start, where a swipe let go early leaves
+/// it where it was, the native Close steps aside only while the page shows a header of its own, the page's own way out
+/// closes the workspace, and opening it again shows the page as it was. The studio is `studio-bridge-fixture.html`, loaded
+/// at the comics origin without the network.
 final class StudioBridgeTests: XCTestCase {
     private static let pageWait: TimeInterval = 20
 
@@ -31,6 +32,24 @@ final class StudioBridgeTests: XCTestCase {
         XCTAssertTrue(app.webViews.staticTexts["Panels: 1"].waitToExist(timeout: Self.pageWait),
                       "Opening the workspace again shows the page as it was.")
         attachDesignScreenshot(app, named: "studio-bridge")
+    }
+
+    @MainActor
+    func testASwipeLetGoEarlyStaysAndALongOneLeaves() throws {
+        let app = try launchBridgePage()
+        let close = app.buttons["workspace.close"]
+        swipeSlowly(app, to: 0.25)
+        app.webViews.buttons["Add a panel"].tap()
+        XCTAssertTrue(app.webViews.staticTexts["Panels: 1"].waitToExist(timeout: Self.pageWait),
+                      "The page is back in its place and takes taps again.\n" + app.debugDescription)
+        XCTAssertTrue(close.exists, "A swipe let go early leaves the workspace open.")
+
+        swipeSlowly(app, to: 0.7)
+        XCTAssertTrue(waitUntilGone(close), "Past a third of the way it closes, however slowly.")
+        app.reopenStudioWorkspace()
+        XCTAssertTrue(app.webViews.staticTexts["Panels: 1"].waitToExist(timeout: Self.pageWait),
+                      "The tabs are there again, and the Studio as it was.\n" + app.debugDescription)
+        XCTAssertTrue(close.waitToExist(timeout: Self.pageWait), "The page is in its place.")
     }
 
     @MainActor
@@ -69,6 +88,14 @@ final class StudioBridgeTests: XCTestCase {
     private func swipeBack(_ app: XCUIApplication) {
         let edge = app.coordinate(withNormalizedOffset: CGVector(dx: 0.001, dy: 0.6))
         edge.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.6)))
+    }
+
+    /// From the edge to `end` of the width, at rest before the finger lifts: only the way it went decides.
+    @MainActor
+    private func swipeSlowly(_ app: XCUIApplication, to end: CGFloat) {
+        let edge = app.coordinate(withNormalizedOffset: CGVector(dx: 0.001, dy: 0.6))
+        edge.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: end, dy: 0.6)),
+                   withVelocity: .slow, thenHoldForDuration: 0.3)
     }
 
     @MainActor

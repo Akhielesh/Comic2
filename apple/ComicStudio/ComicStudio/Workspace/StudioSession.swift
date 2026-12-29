@@ -80,9 +80,10 @@ final class StudioSession {
     /// Whether a workspace shows the Studio.
     var isOpen: Bool { holder != nil }
 
-    /// Whether the person has the Studio in front of them, with nothing over it.
+    /// Whether the person has the Studio in front of them, at rest and with nothing over it.
     var isInFront: Bool {
         isOpen && !isInBackground && !showsSystemSheet && WebUIPanels.isUncovered(web.webView)
+            && (web.webView.superview as? StudioWebContainer)?.isMoving != true
     }
 
     /// A file from the page is still being saved.
@@ -159,10 +160,14 @@ final class StudioSession {
         StudioRunFollower.shared.studioClosed()
     }
 
-    /// Native Back (docs/ios/README.md § 3.3).
-    func goBack() {
-        guard web.failure == nil else { return }
-        switch StudioBack.step(navState, isOpening: isOpening) {
+    /// What native Back does now.
+    var backStep: StudioBack.Step {
+        StudioBack.step(navState, isOpening: isOpening, hasFailed: web.failure != nil)
+    }
+
+    /// Native Back (docs/ios/README.md § 3.3). `step` is what it was to do when the person began it.
+    func goBack(_ step: StudioBack.Step) {
+        switch step {
         case .ignore:
             break
         case .closeWorkspace:
@@ -188,10 +193,10 @@ final class StudioSession {
 
     /// VoiceOver's escape gesture: Back, or Close where the Studio has not said where it stands.
     func escape() {
-        if navState == nil || web.failure != nil {
+        if navState == nil {
             onLeave?()
         } else {
-            goBack()
+            goBack(backStep)
         }
     }
 
