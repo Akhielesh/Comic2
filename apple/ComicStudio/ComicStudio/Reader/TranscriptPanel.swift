@@ -3,7 +3,7 @@ import UIKit
 
 /// The words of the page on screen as a script (§ 5.6): panel by panel in reading order, each line with who says it, in
 /// its own language. A sheet on iPhone, a panel beside the page where there is room. It follows the page as it turns and
-/// marks the line Read to me is reading, which can go on from any other line.
+/// marks the line Read to me is reading, which goes on from any other line that is tapped.
 struct ReaderTranscriptPanel: View {
     let pages: [PublishedBookPage]
     let language: String
@@ -133,18 +133,20 @@ private struct TranscriptScript: View {
 
     /// Between the mark of the line being read and its words.
     static let margin: CGFloat = 12
+    /// Between two lines. Half of it, on either side of a line, belongs to that line under a finger.
+    static let spacing: CGFloat = 12
 
     @Environment(\.readToMeNarrator) private var narrator
 
     var body: some View {
         VStack(alignment: .leading, spacing: 24) {
             ForEach(script.panels) { panel in
-                VStack(alignment: .leading, spacing: 12) {
+                VStack(alignment: .leading, spacing: Self.spacing) {
                     ForEach(panel.lines) { line in
                         if let narrator, let id = line.narrationID {
                             TranscriptReadLine(narrator: narrator, line: line).id(id)
                         } else {
-                            TranscriptLine(line: line, isBeingRead: false)
+                            TranscriptLine(line: line, isBeingRead: false, isReadingOn: false)
                         }
                     }
                 }
@@ -165,13 +167,17 @@ private struct TranscriptReadLine: View {
     let line: PageTranscript.Line
 
     var body: some View {
-        TranscriptLine(line: line, isBeingRead: narrator.queue.line?.id == line.narrationID)
+        TranscriptLine(line: line, isBeingRead: narrator.queue.line?.id == line.narrationID,
+                       isReadingOn: narrator.queue.isActive)
     }
 }
 
 private struct TranscriptLine: View {
     let line: PageTranscript.Line
     let isBeingRead: Bool
+    /// Read to me is on, playing or paused: a tap on the line reads from there. While it is off a tap does nothing, so
+    /// nothing starts to speak by accident.
+    let isReadingOn: Bool
 
     @AppStorage(ReadToMePreferences.skipsSoundEffectsKey) private var skipsSoundEffects = false
     @Environment(\.readToMeActions) private var readToMe
@@ -186,7 +192,7 @@ private struct TranscriptLine: View {
             words
         }
         .fixedSize(horizontal: false, vertical: true)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(maxWidth: .infinity, minHeight: 44 - TranscriptScript.spacing, alignment: .leading)
         .padding(.leading, TranscriptScript.margin)
         .overlay(alignment: .leading) {
             Rectangle()
@@ -194,14 +200,18 @@ private struct TranscriptLine: View {
                 .frame(width: 3)
                 .opacity(isBeingRead ? 1 : 0)
         }
-        .contentShape(Rectangle())
+        .contentShape(Rectangle().inset(by: -TranscriptScript.spacing / 2))
+        .gesture(TapGesture().onEnded { tapped?() }, including: tapped == nil ? .subviews : .all)
         .contextMenu {
             Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = line.text }
             if let readFromHere { Button("Read from here", systemImage: "speaker.wave.2", action: readFromHere) }
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(spoken))
-        .accessibilityAddTraits(line.kind == .chapter ? [.isStaticText, .isHeader] : .isStaticText)
+        .accessibilityHint(tapped == nil ? "" : "Reads from here.")
+        .accessibilityAddTraits(tapped == nil ? .isStaticText : .isButton)
+        .accessibilityAddTraits(line.kind == .chapter ? .isHeader : [])
+        .accessibilityAction { tapped?() }
         .accessibilityActions {
             if let readFromHere { Button("Read from here", action: readFromHere) }
         }
@@ -218,12 +228,13 @@ private struct TranscriptLine: View {
         }
     }
 
-    /// With a pointer the words can be selected. Under a finger the system's selection takes the long press for a menu
-    /// with nothing but Copy in it, so there the line's own menu copies.
+    /// With a pointer the words can be selected, but not while a click reads from there: the click that ends a selection
+    /// would move the reading. Under a finger the system's selection takes the long press for a menu with nothing but
+    /// Copy in it, so there the line's own menu copies.
     @ViewBuilder
     private func selectable(_ text: Text) -> some View {
         #if targetEnvironment(macCatalyst)
-        text.textSelection(.enabled)
+        if tapped == nil { text.textSelection(.enabled) } else { text }
         #else
         text
         #endif
@@ -248,6 +259,9 @@ private struct TranscriptLine: View {
         words.languageIdentifier = language
         return words
     }
+
+    /// What a tap does, when it does anything.
+    private var tapped: (() -> Void)? { isReadingOn ? readFromHere : nil }
 
     private var readFromHere: (() -> Void)? {
         guard let readToMe, let id = line.narrationID,
