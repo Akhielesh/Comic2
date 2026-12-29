@@ -172,6 +172,9 @@ export const receiptKeyOf = (op: DocOp): [string, ReceiptKind] | null => {
       return [`page:${op.newId}`, 'page'];
     case 'pages_reorder':
       return ['pages', 'pages'];
+    // The format and the pages changed together (reshape.ts): one row, one Undo, as any change to how pages are built.
+    case 'pages_flow':
+      return [STRUCTURE_ITEM, 'pages'];
     case 'ref_add':
     case 'ref_patch':
     case 'ref_move':

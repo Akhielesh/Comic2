@@ -11,9 +11,11 @@ import { applyOps, type DocOp } from './ops.js';
 import { synthesizeLayout } from './pageGeometry.js';
 import { PANEL_LIMITS, panelCountProblem, panelCountRule } from './panelRules.js';
 import { checkPagePlan } from './pagePlanCheck.js';
-import { i18nOf } from './i18nState.js';
+import { isLoosePage, pagesFlowOp } from './pagesFlow.js';
 import { inferStoryShape, shapesOffered } from './storyShape.js';
 import { inverseOps } from './undo.js';
+
+export { isLoosePage };
 
 /** The page shape each kind starts from, and the ones it can keep (the Format panel's own choices). */
 const SHAPES: Readonly<Record<ComicKind, readonly AspectRatio[]>> = {
@@ -23,14 +25,6 @@ const SHAPES: Readonly<Record<ComicKind, readonly AspectRatio[]>> = {
   strip: ['4:1', '21:9', '16:9', '1:1'],
   storybook: ['4:3', '3:2', '1:1', '4:5', '3:4']
 };
-
-const busy = (p: Page): boolean => p.render.status === 'queued' || p.render.status === 'rendering';
-const drawn = (p: Page): boolean => !!p.render.asset?.path || p.render.history.length > 0;
-
-/** Nothing on it but its script: no picture, no picture on its way, nothing placed, marked or styled by hand. */
-export const isLoosePage = (p: Page): boolean =>
-  !drawn(p) && !busy(p) && !p.balloons.length && !p.layers?.length && !p.motion && p.artMode !== 'panels' && !p.pins?.length && !p.guides?.length &&
-  !p.readerAlt && !p.panels.some((x) => x.lines.some((l) => l.styleId || l.src));
 
 const inOrder = (pages: readonly Page[]): Page[] => [...pages].sort((a, b) => a.n - b.n);
 const numbered = (pages: Page[]): Page[] => pages.map((p, i) => (p.n === i + 1 ? p : { ...p, n: i + 1 }));
@@ -132,6 +126,9 @@ const regroup = (doc: ComicDoc, run: Page[], tight: number): Piece[][] => {
   return groups;
 };
 
+/** What the page's own words may hold (the server's bound on them). */
+const SUMMARY_CHARS = 1000;
+
 const firstSentence = (text: string): string => (/^[\s\S]*?[.!?](?=\s|$)/.exec(text.trim())?.[0] ?? text.trim()).slice(0, 200);
 
 const pageOf = (doc: ComicDoc, group: Piece[], id: string, n: number): Page => {
@@ -142,7 +139,7 @@ const pageOf = (doc: ComicDoc, group: Piece[], id: string, n: number): Page => {
   // A page's sentence goes with the group that holds most of it; a group with none is told by its first panel.
   const sources = [...new Set(group.map((p) => p.page))];
   const mine = sources.filter((page) => group.filter((p) => p.page === page).length * 2 > page.panels.length || (group.some((p) => p.page === page && p.first) && group.filter((p) => p.page === page).length * 2 === page.panels.length));
-  const summary = mine.map((p) => p.summary.trim()).filter(Boolean).join(' ') || firstSentence(group[0].panel.action || group[0].page.summary);
+  const summary = mine.map((p) => p.summary.trim()).filter(Boolean).join(' ').slice(0, SUMMARY_CHARS).replace(/[\uD800-\uDBFF]$/, '').trim() || firstSentence(group[0].panel.action || group[0].page.summary);
   const opens = group[0].first ? group[0].page : null;
   const ends = group[group.length - 1];
   return {
@@ -204,87 +201,22 @@ export function reflowBook(doc: ComicDoc, to: ReshapeTo, newPageId: () => string
   return { format, pages: laid.pages, kept: laid.pages.filter((p) => !fits(p)).map((p) => p.n), regrouped: { from: laid.from, to: laid.to } };
 }
 
-const words = (v: string | undefined): string => v ?? '';
-
-/** What a page says about itself beside its panels, set to what `to` says (null clears). */
-const tellPage = (was: Page | undefined, to: Page): DocOp[] => {
-  const patch: Record<string, string | null> = {};
-  if (was && was.summary !== to.summary) patch.summary = to.summary;
-  if (was && was.layout !== to.layout) patch.layout = to.layout;
-  if (was && words(was.chapterTitle) !== words(to.chapterTitle)) patch.chapterTitle = to.chapterTitle || null;
-  if (words(was?.turnHook) !== words(to.turnHook)) patch.turnHook = to.turnHook || null;
-  if (words(was?.readerNote) !== words(to.readerNote)) patch.readerNote = to.readerNote || null;
-  const ops: DocOp[] = Object.keys(patch).length ? [{ op: 'page', id: to.id, patch: patch as never }] : [];
-  if (JSON.stringify(was?.continuity) !== JSON.stringify(to.continuity)) {
-    if (was?.continuity) ops.push({ op: 'continuity', pageId: to.id, patch: null });
-    if (to.continuity) ops.push({ op: 'continuity', pageId: to.id, patch: to.continuity });
-  }
-  return ops;
-};
-
-const freshPage = (page: Page, after: number): DocOp => ({
-  op: 'page_insert', id: page.id, after, patch: { summary: page.summary, layout: page.layout, ...(page.chapterTitle ? { chapterTitle: page.chapterTitle } : {}) }
-});
-
 /**
- * A reflow as edits the person can undo, with their exact inverse. The whole-plan op has no Undo, so the panels are
- * moved one by one: off the page they leave, onto the page they join, their translations with them.
+ * A reflow as one edit the person can undo, with its exact inverse. The whole-plan op has no Undo and panels moved one by
+ * one lose it as soon as a long comic is cut into parts, so the format and the pages change in one pages_flow.
  */
 export function reflowOps(doc: ComicDoc, flow: Reflow): { forward: DocOp[]; inverse: DocOp[] } {
-  const { pageCount, ...format } = flow.format;
-  const forward: DocOp[] = [];
-  const inverse: DocOp[] = [];
-  let cur = doc;
-  const run = (ops: DocOp[], back?: DocOp[]) => {
-    for (const op of ops) {
-      // Adding or removing a page sets the count itself, so the count is left out of each step's inverse.
-      inverse.unshift(...(back ?? inverseOps(cur, [op]).filter((o) => op.op === 'format' || o.op !== 'format')));
-      forward.push(op);
-      cur = applyOps(cur, [op], doc.updatedAt);
-    }
-  };
-  if (Object.keys(format).length) run([{ op: 'format', patch: format }]);
-
-  const target = new Map(flow.pages.map((p) => [p.id, p]));
-  const pageNow = (id: string) => cur.pages.find((p) => p.id === id);
-  const holds = (page: Page | undefined, panelId: string) => !!page?.panels.some((x) => x.id === panelId);
-  if (flow.regrouped.from) {
-    for (const page of inOrder(doc.pages).filter(isLoosePage)) {
-      const to = target.get(page.id);
-      // A layout made for its old panels goes first, so nothing of it is left on the new ones.
-      if (page.composition) run([{ op: 'page_composition', pageId: page.id, composition: null, restore: { layout: page.layout, sizes: page.panels.map((x) => x.size), frames: page.panels.map(() => null) } }]);
-      for (const panel of page.panels) if (!holds(to, panel.id)) run([{ op: 'panel_remove', pageId: page.id, id: panel.id }]);
-    }
-    for (const page of inOrder(doc.pages)) {
-      if (target.has(page.id)) continue;
-      const empty = pageNow(page.id)!;
-      run([{ op: 'page_delete', id: page.id, deletedAt: 0, purge: true }], [freshPage(empty, empty.n - 1), ...tellPage(undefined, empty)]);
-    }
-    flow.pages.forEach((page, i) => {
-      if (!pageNow(page.id)) run([freshPage(page, i)]);
-    });
-    const editions = Object.entries(i18nOf(doc).editions);
-    for (const page of flow.pages) {
-      page.panels.forEach((panel, index) => {
-        if (holds(pageNow(page.id), panel.id)) return;
-        run([{ op: 'panel_add', pageId: page.id, panel, index }]);
-        for (const [lang, e] of editions) for (const l of panel.lines) if (e.lines[l.id]) run([{ op: 'translation', lang, lineId: l.id, patch: e.lines[l.id] }]);
-      });
-    }
-  }
-  for (const page of flow.pages) {
+  const now = { ...doc, format: { ...doc.format, ...flow.format } };
+  const pages = flow.pages.map((page) => {
     const was = doc.pages.find((p) => p.id === page.id);
-    if (was && !isLoosePage(was)) continue;
+    if (!was || flow.regrouped.from || !was.composition || !isLoosePage(was)) return page;
     // A page that keeps its panels keeps the layout chosen for it, turned to the new format when it can be drawn there.
-    if (!flow.regrouped.from && was?.composition) {
-      run([compositionOpFor(cur, was, was.composition) ?? { op: 'page_composition', pageId: page.id, composition: null, restore: { layout: page.layout, sizes: was.panels.map((x) => x.size), frames: was.panels.map(() => null) } }]);
-      continue;
-    }
-    run(tellPage(pageNow(page.id), page));
-  }
-  if (pageCount !== undefined && cur.format.pageCount !== pageCount) run([{ op: 'format', patch: { pageCount } }]);
-  if (applyOps(cur, inverse, doc.updatedAt).format.pageCount !== doc.format.pageCount) inverse.push({ op: 'format', patch: { pageCount: doc.format.pageCount } });
-  return { forward, inverse };
+    const op = compositionOpFor(now, was, was.composition) ?? { op: 'page_composition' as const, pageId: page.id, composition: null, restore: { layout: page.layout, sizes: was.panels.map((x) => x.size), frames: was.panels.map(() => null) } };
+    const turned = applyOps(now, [op], doc.updatedAt).pages.find((p) => p.id === page.id)!;
+    return { ...turned, n: page.n };
+  });
+  const forward: DocOp[] = [pagesFlowOp(doc, { format: applyOps(doc, [{ op: 'format', patch: flow.format }], doc.updatedAt).format, pages })];
+  return { forward, inverse: inverseOps(doc, forward) };
 }
 
 // ── Another length ──────────────────────────────────────────────────────────

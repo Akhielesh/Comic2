@@ -105,7 +105,7 @@ const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
 /** How far past the page edge a box may reach (rounding of client geometry), as a page fraction. */
 const EDGE_SLACK = 1e-4;
 
-const PANEL_SIZES: readonly PanelSize[] = ['small', 'medium', 'large', 'wide', 'tall', 'splash'];
+export const PANEL_SIZES: readonly PanelSize[] = ['small', 'medium', 'large', 'wide', 'tall', 'splash'];
 const SHOT_TYPES: readonly ShotType[] = ['establishing', 'wide', 'full', 'medium', 'close_up', 'extreme_close_up', 'over_shoulder', 'insert', 'pov'];
 const LINE_KINDS: readonly LineKind[] = ['speech', 'thought', 'caption', 'sfx', 'whisper', 'shout'];
 const SPOKEN: ReadonlySet<LineKind> = new Set<LineKind>(['speech', 'thought', 'whisper', 'shout']);

@@ -35,6 +35,7 @@ import { invertHandmadeOp } from './handmade/ops.js';
 import { invertStyleOp } from './style/ops.js';
 import { invertCompositionOp } from './composition/ops.js';
 import { invertDesignOp } from './composition/designOps.js';
+import { flowRefused, pagesFlowOp } from './pagesFlow.js';
 import { i18nOf } from './i18n.js';
 
 type Rec = Record<string, unknown>;
@@ -537,6 +538,9 @@ const invertOne = (doc: ComicDoc, op: DocOp): DocOp[] | null => {
       return invertCompositionOp(doc, op);
     case 'page_design':
       return invertDesignOp(doc, op);
+    // --- Reshape the book: the same op back, saying what the comic was ---
+    case 'pages_flow':
+      return [pagesFlowOp(after, doc)];
     default:
       return null;
   }
@@ -597,6 +601,7 @@ const LABELS: Partial<Record<DocOp['op'], [string, string?]>> = {
   page_duplicate: ['duplicate a page', 'duplicate {n} pages'],
   page_delete: ['delete a page', 'delete {n} pages'],
   page_restore: ['restore a page', 'restore {n} pages'],
+  pages_flow: ['change the format'],
   book: ['change book pages'],
   reader: ['change reader options'],
   render_use: ['switch versions'],
@@ -781,6 +786,21 @@ export const waitsOnDrawing = (doc: ComicDoc, ops: readonly DocOp[]): boolean =>
         return false;
     }
   });
+
+/**
+ * True when `ops` move the book's panels between pages (pages_flow) and the book is not the one they were made for any
+ * more: a page or a panel added since, a page drawn or lettered since. They change nothing then, and unlike a step whose
+ * target is gone, that has to be said: skipping it would undo something older in its place.
+ */
+export const flowOutdated = (doc: ComicDoc, ops: readonly DocOp[]): boolean => {
+  if (!ops.some((op) => op?.op === 'pages_flow')) return false;
+  let cur = doc;
+  for (const op of ops) {
+    if (op?.op === 'pages_flow' && flowRefused(cur, op)) return true;
+    cur = applyOp(cur, op);
+  }
+  return false;
+};
 
 // ── VIS-2: undo of what the server commits for the person ────────────────────
 

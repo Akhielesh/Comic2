@@ -11,6 +11,7 @@ import { costFormatterFor } from '../costText.js';
 import { defineTool, toolArgError, type DirectorTool, type ToolGroup } from '../extensions.js';
 import { ASPECT_RATIOS, COMIC_KINDS, planPages } from '../jobs.js';
 import { planFlagOn } from '../planFlags.js';
+import { STRUCTURE_COMMIT_LABEL, structureHasUndo } from '../receipts.js';
 import { guardPaidText, planReviewOf, planned, priceOf, repricedPlan, type DirectorTurn } from '../tools.js';
 import type { StudioContext } from '../types.js';
 
@@ -93,9 +94,13 @@ function reformat(ctx: StudioContext, doc: ComicDoc, to: ReshapeTo, confirmed: b
     return { waiting: true, text: `Not changed yet. ${capital(staleWords)} would keep the picture but no longer match the format (redrawing ${redraw()}). Tell the user and ask; call again with confirm:true to go ahead.` };
   const { forward, inverse } = reflowOps(doc, flow);
   const label = to.kind && to.kind !== doc.format.kind ? `Made ${KIND_WORDS[to.kind]}` : 'New format';
-  ctx.session.commit(forward, { origin: 'director', label, undo: { forward, inverse } });
+  // One row on the reply's receipt with one Undo: the format and its pages only make sense together.
+  ctx.session.commit(forward, { origin: 'director', label: `${STRUCTURE_COMMIT_LABEL}: ${label}`, undo: { forward, inverse } });
   const now = ctx.session.doc;
-  const parts = [`Done: ${KIND_WORDS[now.format.kind]} at ${now.format.pageAspect}, read ${now.format.readingDirection === 'rtl' ? 'right to left' : 'left to right'} ($0, with Undo).`];
+  if (now.format.kind === doc.format.kind && now.format.pageAspect === doc.format.pageAspect && now.format.readingDirection === doc.format.readingDirection)
+    return { text: 'Nothing was changed: the pages of this comic could not be regrouped safely.' };
+  const undo = structureHasUndo({ before: doc, ops: forward, structure: label }, now) ? 'with Undo' : 'it has no Undo: they can ask for the old format again';
+  const parts = [`Done: ${KIND_WORDS[now.format.kind]} at ${now.format.pageAspect}, read ${now.format.readingDirection === 'rtl' ? 'right to left' : 'left to right'} ($0, ${undo}).`];
   const { from, to: became } = flow.regrouped;
   if (from) parts.push(`${from === became ? `The panels of ${pagesText(from)} were regrouped` : `The panels of ${pagesText(from)} are ${pagesText(became)} now`}${now.format.kind === 'webtoon' ? ', stacked for scrolling' : ''}; every panel kept its words and its place in the story.`);
   if (flow.format.storyShape) parts.push(`The next plan is paced as: ${STORY_SHAPES[flow.format.storyShape].label}.`);

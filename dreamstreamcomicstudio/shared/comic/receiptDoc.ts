@@ -89,9 +89,10 @@ export const RECEIPT_LIMITS = {
   /** Every item's undo + check in one receipt (receipt.ts drops the Undo of the last items past it). */
   receiptBytes: 12000,
   drawTargets: 60,
-  /** A structure change is one item with one Undo (its pages only make sense together), so it may hold more. */
+  /** A structure change is one item with one Undo (its pages only make sense together), so it may hold more: forty
+   *  pages regrouped, with what each of them says about itself before and after. */
   structureOps: 260,
-  structureBytes: 48000
+  structureBytes: 200000
 } as const;
 
 /** The item a turn's structure change is on (structure/card.ts STRUCTURE_ITEM). */

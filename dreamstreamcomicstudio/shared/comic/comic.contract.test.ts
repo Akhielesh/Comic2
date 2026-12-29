@@ -1108,8 +1108,9 @@ describe('v5 §16.5 sets', () => {
     // Your drawings lead: + style_lead / style_sample (style_profile is the server's); What I learned: + style_trait /
     // style_tune / style_look; Studio Originals as looks: + style_mix; Composed pages: + page_composition; Page designs: +
     // page_design; PUB-1: + release (the link card's design); PUB-3: + collection (a collection's design); PUB-4: +
-    // release_extras / release_print (the Extras section and the print choices, sanitized on the server); K2a: + Ship 2 when on
-    expect(CLIENT_PATCHABLE_OPS.size).toBe(17 + 22 + 10 + 2 + 3 + 1 + 1 + 1 + 1 + 1 + 2 + (PRO_PAGE_OPS_PATCHABLE ? PRO_PAGE_PATCH_OPS.length : 0));
+    // release_extras / release_print (the Extras section and the print choices, sanitized on the server); Reshape the book: +
+    // pages_flow; K2a: + Ship 2 when on
+    expect(CLIENT_PATCHABLE_OPS.size).toBe(17 + 22 + 10 + 2 + 3 + 1 + 1 + 1 + 1 + 1 + 2 + 1 + (PRO_PAGE_OPS_PATCHABLE ? PRO_PAGE_PATCH_OPS.length : 0));
     expect(CLIENT_PATCHABLE_OPS.has('style_profile' as never)).toBe(false);
     expect(SERVER_ONLY_OPS).toContain('style_profile');
   });

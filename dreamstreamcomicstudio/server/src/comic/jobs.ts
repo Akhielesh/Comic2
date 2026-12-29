@@ -267,6 +267,7 @@ import { MODEL_LOCKED_CODE, assertSettingsPatchAllowed, modelLockedError, modelN
 import { LINE_STYLE_MAX_BYTES, lineStyleIdOf } from './sanitize/lettering.js';
 import { clipText, enteredText, storableText } from './sanitize/text.js';
 import { sanitizeDirection } from './sanitize/consistency.js';
+import { sanitizePagesFlow } from './sanitize/flow.js';
 import { sanitizePins } from './sanitize/pins.js';
 import { sayLine, youngCreatorFor } from './voice.js';
 import { finishingCardsOf, offerFinishingFor } from './finishing.js';
@@ -7727,6 +7728,12 @@ export function sanitizePatchOps(doc: ComicDoc, ops: unknown, sanitizeCtx?: Sani
         if (!status) throw badRequest('Invalid plan status.');
         if (status !== 'none' && !doc.pages.length) throw badRequest('There is no page plan yet.');
         out.push({ op: 'plan_status', status });
+        break;
+      }
+      case 'pages_flow': {
+        const clean = sanitizePagesFlow(working, raw, sanitizeCtx, (on, smaller) => sanitizePatchOps(on, smaller, sanitizeCtx));
+        out.push(clean);
+        working = applyOp(working, clean);
         break;
       }
       default: {

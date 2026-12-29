@@ -10,6 +10,7 @@ import { synthRead, SYNTH_MODEL } from './handmade/__fixtures__/synthBook';
 import { readKeyOf } from './handmade/reading';
 import { ORIGINAL_STYLE_KITS, originalLookOf } from './originalStyles';
 import { COMPOSITIONS, drawableFor } from './composition/catalog';
+import { isLoosePage, type FlowPage } from './pagesFlow';
 
 // ── Fixtures ─────────────────────────────────────────────────────────────────
 
@@ -104,7 +105,7 @@ function randomOp(doc: ComicDoc, r: () => number, step: number): DocOp {
   const kinds = [
     'brief', 'note_add', 'format', 'settings', 'source', 'style', 'cover', 'plan_status', 'character', 'character_remove', 'place',
     'place_remove', 'page', 'panel', 'line', 'line_del', 'line_move', 'line_style', 'letter_style', 'balloon', 'balloons', 'pages_reorder',
-    'page_insert', 'page_duplicate', 'page_delete', 'page_restore', 'book', 'reader', 'version_star', 'ref_add', 'ref_patch',
+    'page_insert', 'page_duplicate', 'page_delete', 'page_restore', 'pages_flow', 'book', 'reader', 'version_star', 'ref_add', 'ref_patch',
     'ref_move', 'ref_remove', 'ref_transfer', 'edition', 'translation', 'edition_text', 'edition_balloon', 'glossary_term',
     // --- Ship 2 (K2b): the ten panels/consistency ops, client-patchable since PRO_PAGE_OPS_PATCHABLE (shapes from
     //     comic.contract.test.ts k2Op) ---
@@ -247,6 +248,20 @@ function randomOp(doc: ComicDoc, r: () => number, step: number): DocOp {
       return { op: 'page_duplicate', id: page?.id || 'ghost', newId: uid('dup'), ...(chance(0.5) ? { after: 0 } : {}) };
     case 'page_delete':
       return { op: 'page_delete', id: page?.id || 'ghost', deletedAt: 1000 + step };
+    case 'pages_flow': {
+      // Two pages side by side trade their panels as one list, or become one page; a drawn one refuses.
+      const i = pages.findIndex((p, k) => k + 1 < pages.length && isLoosePage(p) && isLoosePage(pages[k + 1]) && p.panels.length + pages[k + 1].panels.length > 1);
+      if (i < 0) return { op: 'pages_flow', pages: pages.map((p) => ({ id: p.id })), format: { readingDirection: chance(0.5) ? 'rtl' : 'ltr' } };
+      const list = [...pages[i].panels, ...pages[i + 1].panels].map((p) => p.id);
+      const cut = 1 + Math.floor(r() * (list.length - 1));
+      const one = chance(0.4) && list.length <= 9;
+      return {
+        op: 'pages_flow',
+        ...(chance(0.5) ? { format: { kind: pick(['comic', 'webtoon'] as const) } } : {}),
+        pages: pages.flatMap((p, k): FlowPage[] => (k === i ? [{ id: p.id, layout: `Row ${step}`, turnHook: chance(0.3) ? null : `hook ${step}`, panels: one ? list : [{ id: list[0], size: 'wide' }, ...list.slice(1, cut)] }] : k === i + 1 ? (one ? [] : [{ id: p.id, panels: list.slice(cut) }]) : [{ id: p.id }])),
+        ...(one ? { gone: [pages[i + 1].id] } : {})
+      };
+    }
     case 'page_restore': {
       const t = trashOf(doc);
       return { op: 'page_restore', id: t.length ? pick(t).page.id : 'ghost', ...(chance(0.5) ? { n: 1 } : {}) };

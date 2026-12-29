@@ -155,7 +155,7 @@ import { useStudioMode } from './useStudioMode';
 import { requestOpenSettings, settingsSectionOf } from './openSettings';
 import { requestNewComic } from './newComic';
 import { API_KEYS_HREF } from '../usage/links';
-import { explicitUndoEntry, isNoopOn, makeUndoEntry, renderPairCurrent, useUndo, waitsOnDrawing, type UndoEntry } from './useUndo';
+import { explicitUndoEntry, flowOutdated, isNoopOn, makeUndoEntry, renderPairCurrent, useUndo, waitsOnDrawing, type UndoEntry } from './useUndo';
 // --- history (versions plan §8, §6.1; H0 seams — the intents are stubs until H5) ---
 import { handleHistoryIntent, historyUndoFallback, matchHistoryIntent, type HistoryIntentHost } from './history/intents';
 import { requestOpenHistory } from './history/index';
@@ -1321,6 +1321,14 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
           // Can't go back yet (fn-feel's refuse): a nudge and a tick with the words.
           feel('refuse', at);
           say({ kind: 'info', text: `That image is still drawing — ${dir === 'undo' ? 'undo' : 'redo'} it once the drawing finishes.` });
+          return false;
+        }
+        // The whole comic changed format, and pages were drawn, added or changed after it: all of it goes back or none of
+        // it. Said, not skipped: skipping would undo something older instead.
+        if (flowOutdated(doc, ops)) {
+          api.discard(pending[i].id);
+          feel('refuse', at);
+          say({ kind: 'info', text: `You changed these pages since, so this can’t be ${dir === 'undo' ? 'undone' : 'redone'} on its own.` });
           return false;
         }
         if (!isNoopOn(doc, ops)) {

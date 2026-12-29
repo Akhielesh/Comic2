@@ -520,6 +520,7 @@ const tabForOp = (op: DocOp): BoardTab | null => {
     case 'page_duplicate':
     case 'page_delete':
     case 'page_restore':
+    case 'pages_flow':
     case 'book':
       return 'pages';
     case 'render_use':
