@@ -102,6 +102,34 @@ final class PublishedCopyTests: XCTestCase {
         XCTAssertEqual(copy.pageFiles, [names(["page-0123456789ab.webp", "take-2.webp"]), names(["take-2.webp"])])
     }
 
+    func testTheCastsPicturesAreKeptAndItsPageIsNotCounted() throws {
+        let data = try answer { root in
+            self.edit(&root, "urls") { $0[self.key + "cast-maya.webp"] = self.storage + self.key + "cast-maya.webp" }
+            self.edit(&root, "doc") { doc in
+                let asset: [String: Any] = ["path": self.key + "cast-maya.webp", "source": "generated", "at": 0, "w": 600, "h": 800]
+                doc["book"] = ["castPage": true]
+                doc["cast"] = [["id": "c_1", "name": "Maya", "tier": "lead", "sheet": ["status": "ready", "history": [], "asset": asset]]]
+            }
+        }
+        let answer = try read(200, data, link: link())
+        let copy = try XCTUnwrap(answer.copy)
+        XCTAssertEqual(copy.files.map(\.lastPathComponent).filter { !$0.hasSuffix(".wav") },
+                       ["cover-0123456789ab.webp", "cast-maya.webp", "page-0123456789ab.webp", "p2-0123456789ab.webp"])
+        var shelf = OfflineShelf()
+        _ = shelf.take(copy, now: Date(timeIntervalSince1970: 0))
+        let names = copy.files.compactMap(OfflineFile.name(of:)), cast = try XCTUnwrap(names.first { $0.contains("cast-maya") })
+        for name in names where name != cast { shelf.stored(name, bytes: 1_000_000, of: copy.slug) }
+        var kept = try XCTUnwrap(shelf[copy.slug])
+        XCTAssertEqual([kept.pageCount, kept.keptPageCount], [2, 2], "as many as the comic's card and the reader say")
+        XCTAssertEqual(try answer.book.get().preview.pageCount, 2)
+        XCTAssertTrue(OfflineWords.facts(of: kept, state: .notKept).hasSuffix(" · 2 pages"))
+        XCTAssertFalse(kept.isWhole, "it is not kept offline before the cast's picture is here")
+        shelf.stored(cast, bytes: 1_000_000, of: copy.slug)
+        kept = try XCTUnwrap(shelf[copy.slug])
+        XCTAssertEqual([kept.pageCount, kept.keptPageCount], [2, 2])
+        XCTAssertTrue(kept.isWhole)
+    }
+
     func testAPictureOfAWithheldPageStaysWhereAShownPageHasItToo() throws {
         let data = try answer {
             self.frame([(0, 0, "take-2.webp"), (0, 1, "take-3.webp"), (1, 0, "take-2.webp")], in: &$0)

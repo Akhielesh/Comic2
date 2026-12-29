@@ -650,7 +650,8 @@ final class PublishedComicTests: XCTestCase {
         XCTAssertEqual(book.pictures.map(\.lastPathComponent),
                        ["cover-0123456789ab.webp", "cast-maya.webp", "cast-toma.webp", "page-0123456789ab.webp",
                         "p2-0123456789ab.webp"])
-        XCTAssertEqual(book.pagePictures.map(\.count), [2, 1, 1])
+        XCTAssertEqual(book.pagePictures.map { $0.map(\.lastPathComponent) },
+                       [["page-0123456789ab.webp"], ["p2-0123456789ab.webp"]], "it has no number, so it does not count")
     }
 
     func testTheCastIsReadInItsRecording() throws {

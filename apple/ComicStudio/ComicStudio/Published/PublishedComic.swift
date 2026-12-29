@@ -400,7 +400,8 @@ struct PublishedBook: Sendable {
     private let recordings: [String: [String: URL]]
     /// The answer as it came, for a comic whose letters or pages the app draws.
     private let letterBook: LetterBook?
-    /// The pictures of each page that has any, in reading order and in whatever edition, without the cover.
+    /// The pictures of each page that has any, in reading order and in whatever edition. The cover and the page about
+    /// the cast have no number and are not among them.
     private(set) var pagePictures: [[URL]] = []
     private(set) var preview: PublishedComicPreview
     let languages: [String]
@@ -486,7 +487,7 @@ struct PublishedBook: Sendable {
         let names = doc.pages.sorted { $0.n < $1.n }.map { page in
             editions.flatMap { pictureNames(of: page, by: maker(of: page, edition: $0)) }
         }
-        pagePictures = ([castPictures] + names).map { Self.each($0.compactMap { artwork[$0]?.url }) }.filter { !$0.isEmpty }
+        pagePictures = names.map { Self.each($0.compactMap { artwork[$0]?.url }) }.filter { !$0.isEmpty }
     }
 
     private static func each(_ urls: [URL]) -> [URL] {
@@ -634,10 +635,12 @@ struct PublishedBook: Sendable {
         return artwork[path]
     }
 
-    /// Every picture the book shows, the cover first and the pages in reading order. A kept comic has these files, never
-    /// their smaller copies.
+    /// Every picture the book shows, the cover first, then the cast's and the pages in reading order. A kept comic has
+    /// these files, never their smaller copies.
     var pictures: [URL] {
-        Self.each([image(for: doc.cover?.render)?.url].compactMap { $0 } + pagePictures.joined())
+        let cover = [image(for: doc.cover?.render)?.url].compactMap { $0 }
+        let cast = (castPage?.figures ?? []).compactMap { artwork[$0.picture]?.url }
+        return Self.each(([cover, cast] + pagePictures).flatMap { $0 })
     }
 
     /// How many pages at the front stand alone where two show side by side. A page design puts its page numbers on the
