@@ -25,7 +25,7 @@ final class FirstRunCardTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(dismiss.frame.height.rounded(), 44)
         dismiss.tap()
         waitForDismissal(of: title)
-        app.terminate()
+        quitApp(app)
 
         let again = launchApp(environment: [Self.key: "keep", "COMIC_UI_TEST_SCENARIO": scenario])
         XCTAssertTrue(again.buttons["library.featured"].waitToExist(timeout: 30))

@@ -123,7 +123,7 @@ final class StudioPanelTests: XCTestCase {
         if inSheet {
             app.launchEnvironment["COMIC_UI_TEST_STUDIO_SHEET"] = "1"
         }
-        app.launch()
+        startApp(app)
         app.openStudioWorkspace()
         // The page reads Ready once its script has given every button its answer; a tap before that does nothing,
         // which a slow simulator showed as an alert that never came.
