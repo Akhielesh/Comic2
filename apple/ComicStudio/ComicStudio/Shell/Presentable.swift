@@ -35,6 +35,8 @@ struct PresentedLayer: Identifiable {
     let linkPolicy: PresentationLinkPolicy
     let closesOnCommand: Bool
     let route: PresentationRoute?
+    /// The person's own comic it reads. It has no route.
+    let ownComic: UUID?
     let content: @MainActor () -> AnyView
 
     @MainActor
@@ -44,6 +46,7 @@ struct PresentedLayer: Identifiable {
         linkPolicy = item.linkPolicy
         closesOnCommand = item.closesOnCommand
         route = item.route
+        ownComic = (item as? OwnReaderLayer)?.source.comic.id
         content = { AnyView(item.makeContent()) }
     }
 

@@ -55,20 +55,29 @@ final class PresentationStack {
 
     /// The root layer's restorable route, kept in scene storage by the shell (R27).
     var rootRoute: PresentationRoute? {
-        layer(at: 0).flatMap { shownRoutes[$0.id] ?? $0.route }
+        layer(at: 0).flatMap(route(of:))
     }
 
     /// The published comic being read in the topmost reader, wherever its link has moved to since; nil on its End card,
     /// for a comic that will not open, and while the person reads one of their own over it.
     var openComic: URL? {
-        for entry in layers.entries.reversed() {
-            if views[entry.id]?.screen == ObjectIdentifier(OwnReaderLayer.self) { return nil }
-            if case .reader(let url)? = shownRoutes[entry.id] ?? views[entry.id]?.route {
-                return doneReaders.contains(entry.id) ? nil : url
-            }
-        }
-        return nil
+        guard let openReader, case .reader(let url)? = route(of: openReader) else { return nil }
+        return url
     }
+
+    /// The person's own comic being read in the topmost reader; nil on its End card and when it will not open.
+    var openOwnComic: UUID? { openReader?.ownComic }
+
+    /// The topmost reader, unless nothing is left to read there.
+    private var openReader: PresentedLayer? {
+        let readers = layers.entries.compactMap { views[$0.id] }.filter { layer in
+            if case .reader? = route(of: layer) { return true }
+            return layer.ownComic != nil
+        }
+        return readers.last.flatMap { doneReaders.contains($0.id) ? nil : $0 }
+    }
+
+    private func route(of layer: PresentedLayer) -> PresentationRoute? { shownRoutes[layer.id] ?? layer.route }
 
     /// Where the workspace sits in the stack, once it has reached the screen. One restored a moment ago has not opened
     /// its Studio yet.

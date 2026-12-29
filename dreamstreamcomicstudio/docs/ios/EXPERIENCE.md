@@ -419,7 +419,8 @@ Only one link is held at a time: a newer one replaces it. A held link is in memo
   always the public `/c/` link or the read-only share link, never a studio link. "Copy link" confirms with a short
   "Link copied", no haptic.
 - **App Shortcuts** (M2): Continue reading, Open my comic (by name), Read to me (a comic), Open the Library. Each item is
-  an App Entity so Siri and Spotlight can find it. No intent spends, approves or publishes.
+  an App Entity so Siri and Spotlight can find it. No intent spends, approves or publishes. While a comic is being read,
+  also one of the person's own, Continue reading stays on it and Read to me without a name reads it aloud.
 - **Home Screen quick actions** (M2): Continue reading · New comic · Search. Signed out, Continue reading lists public
   places only and New comic opens the sign-in sheet with "Sign in to make comics. Reading stays free."
 

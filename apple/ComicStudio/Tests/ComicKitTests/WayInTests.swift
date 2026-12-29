@@ -45,6 +45,14 @@ final class WayInTests: XCTestCase {
         XCTAssertEqual(destination(.readToMe), .library)
     }
 
+    func testThePersonsOwnComicStaysOpenLikeAnyOther() {
+        let own = "own.aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"
+        XCTAssertEqual(destination(.readToMe, isSignedIn: true, open: own, unfinished: unfinished), .readOpenComicAloud(own))
+        XCTAssertEqual(destination(.continueReading, isSignedIn: true, open: own, unfinished: unfinished), .stay)
+        XCTAssertEqual(destination(.continueReading, isSignedIn: true, open: own, unfinished: unfinished, namesComic: true),
+                       .comic(unfinished, aloud: false), "the Home Screen has named another one")
+    }
+
     func testNewComicAsksForAnAccountFirst() {
         XCTAssertEqual(destination(.newComic, isSignedIn: true), .newComic)
         XCTAssertEqual(destination(.newComic, open: open, unfinished: unfinished), .signInThenNewComic)

@@ -202,7 +202,8 @@ struct ReaderScreen: View {
         switch phase {
         case .ready: return isAtEnd
         case .failed(let problem): return problem.closesComic
-        case .form, .loading, .stopped: return false
+        case .stopped(let reason): return reason == .gone
+        case .form, .loading: return false
         }
     }
 
