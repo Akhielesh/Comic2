@@ -500,6 +500,65 @@ describe('in the page editor', () => {
     expect(screen.queryByTestId('layout-mode')).toBeNull();
   });
 
+  it('a panel picked on the page is the one the Layout panel speaks of, and the other way round', async () => {
+    open(framedDoc(), 'pg_1', ON);
+    await screen.findByTestId('layout-mode');
+    const chips = within(await screen.findByRole('radiogroup', { name: 'Panel to change' }));
+    const ids = makeSampleDoc().pages[0].panels.map((p) => p.id);
+    fireEvent.click(frameButton(ids[1]));
+    await waitFor(() => expect(chips.getByRole('radio', { name: 'Panel 2' })).toBeChecked());
+    fireEvent.click(chips.getByRole('radio', { name: 'Panel 3' }));
+    await waitFor(() => expect(frameButton(ids[2])).toHaveAttribute('aria-pressed', 'true'));
+    expect(frameButton(ids[1])).toHaveAttribute('aria-pressed', 'false');
+  });
+
+  it('in a children’s book the floating card waits until a picture is picked: the panel beside the page has the rest', async () => {
+    open(framedDoc(), 'pg_1', KIDS);
+    await screen.findByTestId('layout-mode');
+    expect(screen.queryByTestId('layout-bar')).toBeNull();
+    fireEvent.click(frameButton(makeSampleDoc().pages[0].panels[0].id));
+    expect(await screen.findByTestId('layout-bar')).toBeTruthy();
+  });
+
+  describe('on a phone', () => {
+    const phone = (doc: ComicDoc, caps: StudioCaps) => (
+      <FormFactorProvider value={formFactorFor({ w: 390, h: 844, coarse: true })}>
+        <PageEditor studio={makeStudio(doc, { focusedPageId: 'pg_1', caps })} doc={doc} pageId="pg_1" />
+      </FormFactorProvider>
+    );
+    const sheet = () => screen.queryByRole('region', { name: 'Page tools sheet' });
+
+    it('Pick a look brings up the layouts, in Layout, with one set of tools at the foot', async () => {
+      render(phone(framedDoc(), KIDS));
+      const look = await screen.findByTestId('layout-pick-look');
+      expect(sheet()).toBeNull();
+      fireEvent.click(look);
+      expect(sheet()).toHaveAttribute('data-detent', 'half');
+      expect(within(sheet()!).getByTestId('pe-layout')).toBeInTheDocument();
+      expect(screen.getByTestId('layout-bar-host')).not.toBeVisible();
+    });
+
+    it('a layout picked in the sheet that gives the page its handles leaves the sheet where it is', async () => {
+      const planned = makeSampleDoc();
+      const { rerender } = render(phone(planned, ON));
+      fireEvent.click(screen.getByRole('radio', { name: 'Layout' }));
+      expect(sheet()).toHaveAttribute('data-detent', 'half');
+      rerender(phone(framedDoc(), ON));
+      expect(await screen.findByTestId('layout-mode')).toBeTruthy();
+      expect(sheet()).toHaveAttribute('data-detent', 'half');
+    });
+  });
+
+  it('a planned page keeps its sketch’s own numbers: the panel buttons are there, with no second number', async () => {
+    const doc = withRender(laidOut(grid()), { status: 'none', asset: undefined, cuts: undefined });
+    render(<LayoutMode studio={makeStudio(doc, { caps: ON })} page={doc.pages[0]} view={{ on: true, drawn: false, kids: false, compose: true, cellsPage: true }} rtl={false} presentation="popover" barHost={null} byok onLeave={() => undefined} />);
+    expect(frameButton('p2')).toHaveAccessibleName(/^Panel 2/);
+    expect(frameButton('p2').textContent).toBe('');
+    cleanup();
+    mount(grid());
+    expect(frameButton('p2').textContent).toBe('2');
+  });
+
   it('Esc in the panel bar puts the handles away, not the editor', async () => {
     const studio = open(framedDoc(), 'pg_1', ON);
     await screen.findByTestId('layout-bar');

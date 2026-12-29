@@ -1328,17 +1328,28 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
     setLayoutPreview(null);
     if (proRef.current.pro && railed) settleTool('select');
   };
-  // "Pick a look" in the bar on the page: the handles go away and the layouts come into view.
+  // "Pick a look" in the bar on the page: the layouts come into view, in the tools sheet on a phone.
   const layoutsRef = useRef<HTMLDivElement | null>(null);
   const showLayouts = () => {
-    leaveLayout();
-    layoutsRef.current?.scrollIntoView?.({ block: 'start', behavior: ff.reducedMotion ? 'auto' : 'smooth' });
+    if (layout.tools === 'sheet') {
+      onTools({ open: true, detent: 'half' });
+      setLayoutTools(true);
+    }
+    requestAnimationFrame(() => {
+      const list = layoutsRef.current?.querySelector('[data-testid="layout-picker"]') ?? layoutsRef.current;
+      list?.scrollIntoView?.({ block: 'start', behavior: ff.reducedMotion ? 'auto' : 'smooth' });
+    });
   };
+  const before = useRef({ area, handles: layoutView.on });
   // ── The editor's four modes: what a tap on the page does follows the mode, and the mode follows what is in hand ──
   // Layout puts the handles on the page where it has frames of its own; a page drawn as a whole (or one that stops
   // offering them: an undone Make panels editable, the flag off) stays in Layout with its tools and no handles.
   useLayoutEffect(() => {
+    const picked = before.current.area === area && !before.current.handles && layoutView.on;
+    before.current = { area, handles: layoutView.on };
     if (area === 'layout') {
+      // The layout just picked in the tools gave the page its handles: the sheet it was picked in stays.
+      if (picked && tools.open) setLayoutTools(true);
       if (layoutView.on && mode !== 'layout') changeMode('layout');
       else if (!layoutView.on && mode === 'layout') leaveLayout();
       else if (mode === 'markup') changeMode('move');
@@ -2514,6 +2525,8 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
                       onPreviewDoc={setLayoutPreview}
                       onLeave={leaveLayout}
                       onDockHeight={setLayoutPopDockH}
+                      {...(panelN ? { panelN } : {})}
+                      onPanelN={pickPanel}
                       {...(canLayout ? { onOpenLayouts: showLayouts } : {})}
                     />
                   </Suspense>
@@ -2529,9 +2542,11 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
         // Layout mode's panel bar (portalled in by the mode): outside the zoomed page, inside the stage.
         <div
           ref={layoutBarHostRef}
+          // One set of tools at the foot of a phone: the bar waits under the sheet that was asked for.
+          hidden={layoutDocks && sheetOpen}
           className={cx(
             'absolute min-w-0',
-            layoutPresentation === 'dock' ? 'inset-x-0 flex flex-col' : layoutPresentation === 'rail' ? 'right-0 top-0' : 'pointer-events-none inset-x-0 top-0'
+            layoutPresentation === 'dock' ? cx('inset-x-0 flex-col', !(layoutDocks && sheetOpen) && 'flex') : layoutPresentation === 'rail' ? 'right-0 top-0' : 'pointer-events-none inset-x-0 top-0'
           )}
           style={
             layoutPresentation === 'rail'

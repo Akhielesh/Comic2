@@ -192,6 +192,10 @@ included.
 - **Nothing is picked for the person.** A card is marked only when the page has that layout now. The larger preview,
   its button and its price appear with the first pick.
 - **On a phone** the panel is the page's tools: tapping Layout lifts them to half the screen, with the page above.
+- **One picked panel.** Where the page has handles of its own (`LayoutMode`), a panel picked on the page is the one picked
+  in the panel, and the other way round (`panelN`, `onPanelN`). On a phone the panel's bar waits while the tools sheet is
+  up, and a layout picked in the sheet leaves the sheet open.
+- **The sketch is the plan.** A page not drawn yet shows slanted and round panels in their own shape (`PlanSketch`).
 - **Money.** A page not drawn yet changes on the tap, free, with Undo. A drawn page shows the page before and after and
   what drawing it again costs, and nothing changes until **Change it and redraw** is pressed. A refused redraw puts the
   page back.
