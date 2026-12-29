@@ -50,11 +50,11 @@ describe('StyleTab palette and "Never" chips', () => {
     expect(screen.getByRole('button', { name: 'Remove' })).toBeInTheDocument();
   });
 
-  it('a "Never" chip’s remove button is 44 px tall on touch, inside its own chip (its hit area never reaches the field below)', () => {
+  it('a "Never" chip’s remove button is 44 px square on touch, inside its own chip (its hit area never reaches the field below)', () => {
     renderStyle(touch);
     const b = within(screen.getByRole('group', { name: 'Never' })).getByRole('button', { name: /^Allow / });
     expect(b.className).toContain('coarse:h-11');
-    expect(b.className).toContain('coarse:w-10');
+    expect(b.className).toContain('coarse:w-11');
   });
 });
 

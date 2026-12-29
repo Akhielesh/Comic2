@@ -83,6 +83,7 @@ export const FrameHandles: React.FC<FrameHandlesProps> = ({
   numbered
 }) => {
   const layerRef = useRef<HTMLDivElement>(null);
+  const buttons = useRef<Record<string, HTMLButtonElement | null>>({});
   const drag = useRef<Drag | null>(null);
   const [dragging, setDragging] = useState<string | null>(null);
   const [drawBox, setDrawBox] = useState<Box | null>(null);
@@ -97,6 +98,14 @@ export const FrameHandles: React.FC<FrameHandlesProps> = ({
   // A panel's button sits just inside its top-left corner, clear of the corner handles (they reach `half` px past a
   // corner on screen) and of the line pills on its top and left edges, so a tap on the button never grabs a corner.
   const frameInset = (half + 2) / zs;
+  // In a panel too small for that (a phone's), the button sits in its middle, as far from every line as it can be.
+  const place = (b: Box) =>
+    ({
+      '--x': `calc(${pct(b.x)} + ${frameInset}px)`,
+      '--y': `calc(${pct(b.y)} + ${frameInset}px)`,
+      '--mid-x': `calc(${pct(b.x + b.w / 2)} - ${half / zs}px)`,
+      '--mid-y': `calc(${pct(b.y + b.h / 2)} - ${half / zs}px)`
+    }) as React.CSSProperties;
   const opts = { compose };
   const ids = page.panels.map((p) => p.id);
   const selIndex = selectedId ? ids.indexOf(selectedId) : -1;
@@ -298,6 +307,8 @@ export const FrameHandles: React.FC<FrameHandlesProps> = ({
             onSelect(ids[i]);
             if (ids[i] !== selectedId) onHandle(undefined);
           }}
+          // The arrow keys then move the panel just picked.
+          onClick={() => buttons.current[ids[i]]?.focus({ preventScroll: true })}
         />
       ))}
 
@@ -406,7 +417,8 @@ export const FrameHandles: React.FC<FrameHandlesProps> = ({
           );
         })}
 
-      {/* One named button per panel (after the lines in the tab order). */}
+      {/* One named button per panel (after the lines in the tab order), for the keyboard and screen readers. A tap goes
+          through it to the panel or the line below, so in a small panel it never covers a line's pill. */}
       {boxes.map((b, i) => {
         const id = ids[i];
         const speech = frameSpeech(doc, page, id, b, { kids });
@@ -414,6 +426,9 @@ export const FrameHandles: React.FC<FrameHandlesProps> = ({
         return (
           <button
             key={`frame-${id}`}
+            ref={(el) => {
+              buttons.current[id] = el;
+            }}
             type="button"
             aria-label={sel && handle ? `${speech}. ${handleWord(handle)}` : speech}
             aria-pressed={sel}
@@ -421,11 +436,12 @@ export const FrameHandles: React.FC<FrameHandlesProps> = ({
             title={waiting}
             data-testid="layout-frame-button"
             data-panel={id}
+            data-hit-exempt="the panel under it takes the tap, all of it"
             className={cn(
-              'absolute flex items-center justify-center rounded-full',
+              'absolute left-[min(var(--x),var(--mid-x))] top-[min(var(--y),var(--mid-y))] pointer-events-none flex items-center justify-center rounded-full',
               FOCUS_RING
             )}
-            style={{ left: `calc(${pct(b.x)} + ${frameInset}px)`, top: `calc(${pct(b.y)} + ${frameInset}px)`, width: size, height: size, ...(unzoom ? { ...unzoom, transformOrigin: 'top left' } : {}) }}
+            style={{ ...place(b), width: size, height: size, ...(unzoom ? { ...unzoom, transformOrigin: 'top left' } : {}) }}
             onPointerDown={(e) => e.stopPropagation()}
             onClick={() => {
               onSelect(id);

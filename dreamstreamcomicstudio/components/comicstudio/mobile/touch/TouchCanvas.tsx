@@ -406,7 +406,7 @@ export const TouchCanvas: React.FC<TouchCanvasProps> = ({
               {own && (
                 <button
                   type="button"
-                  className={cn(btn, 'w-auto px-2.5 text-[12px] font-semibold coarse:w-auto')}
+                  className={cn(btn, 'w-auto px-2.5 text-[12px] font-semibold coarse:w-auto coarse:min-w-11')}
                   aria-label="Fit the page"
                   aria-pressed={Math.abs(scale - 1) < 0.001}
                   onClick={() => commit(IDENTITY)}

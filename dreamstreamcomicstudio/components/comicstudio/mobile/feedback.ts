@@ -101,7 +101,9 @@ const playInApp = (): boolean => {
   return true;
 };
 
-const canVibrate = (): boolean => typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function';
+/** Chrome refuses a vibration before the first tap on the page, and writes an error for each one. */
+const canVibrate = (): boolean =>
+  typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function' && navigator.userActivation?.hasBeenActive !== false;
 
 /**
  * The haptic alone: the iOS app's tick inside the app, Android Chrome's vibration elsewhere, and a silent no-op where

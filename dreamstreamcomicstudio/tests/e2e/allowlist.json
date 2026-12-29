@@ -89,26 +89,6 @@
       "removeBy": "wave3"
     },
     {
-      "id": "style-tile-failed-text-overlap",
-      "check": "collision",
-      "owner": "P2-BOARD",
-      "match": {
-        "label": "^Not drawn yet <> "
-      },
-      "reason": "StyleTab: a FAILED style option tile paints the 'Not drawn yet' placeholder on top of its own error text.",
-      "removeBy": "wave3"
-    },
-    {
-      "id": "recap-lettering-option-spill",
-      "check": "spill",
-      "owner": "P1-CONVERSATION",
-      "match": {
-        "label": "^Editable balloons$"
-      },
-      "reason": "RecapCard / FormatPanel lettering option: 'Editable balloons' label spills out of its tile at 768 px.",
-      "removeBy": "wave3"
-    },
-    {
       "id": "failed-page-sketch-overlap",
       "check": "collision",
       "owner": "P1-LETTER-UI",
@@ -176,60 +156,6 @@
       "removeBy": "wave3"
     },
     {
-      "id": "composer-dictation-split",
-      "check": "hit-target",
-      "owner": "P2-CONVERSATION",
-      "match": {
-        "label": "^(Start voice dictation|Stop voice dictation|Stop dictation|Dictation settings)$"
-      },
-      "reason": "Composer dictation split button (components/chat/DictationButton): the mic is 36 px wide and the settings caret 21–26 px wide on touch.",
-      "removeBy": "wave3"
-    },
-    {
-      "id": "composer-dictation-target-size",
-      "check": "axe",
-      "owner": "P2-CONVERSATION",
-      "match": {
-        "sig": "^target-size$",
-        "ctx": "border-l border-\\[var\\(--ds-hairline-soft\\)\\] px-1"
-      },
-      "reason": "axe target-size: the dictation settings caret is 21x44 with no spacing (same control as composer-dictation-split).",
-      "removeBy": "wave3"
-    },
-    {
-      "id": "composer-chip-names",
-      "check": "axe",
-      "owner": "P2-CONVERSATION",
-      "match": {
-        "sig": "^label-content-name-mismatch$",
-        "ctx": "aria-label=\"(Format|Art style|Quality and price)"
-      },
-      "reason": "Composer option chips: aria-label ('Art style', 'Format: …', 'Quality and price per page') does not contain the visible chip text (label-content-name-mismatch).",
-      "removeBy": "wave3"
-    },
-    {
-      "id": "composer-stop-small",
-      "check": "hit-target",
-      "owner": "P2-CONVERSATION",
-      "match": {
-        "label": "^Stop$",
-        "ctx": "^Conversation"
-      },
-      "reason": "The 'Stop' pill above the composer is 24 px tall and its ::after area runs under the composer surface.",
-      "removeBy": "wave3"
-    },
-    {
-      "id": "nextstep-chip-names",
-      "check": "axe",
-      "owner": "P2-CONVERSATION",
-      "match": {
-        "sig": "^label-content-name-mismatch$",
-        "ctx": "aria-label=\"(Open the reader|Tidy page|Draw pages)"
-      },
-      "reason": "Next-step chips: the aria-label ('Open the reader, free', 'Draw pages 3–5, about $0.18', …) does not contain the visible text (label-content-name-mismatch).",
-      "removeBy": "wave3"
-    },
-    {
       "id": "recap-change-chips",
       "check": "hit-target",
       "owner": "P2-CONVERSATION",
@@ -237,17 +163,6 @@
         "ctx": "What I understood"
       },
       "reason": "RecapCard 'Change the …' chips are 21 px tall; their ::after hit areas overlap the row above.",
-      "removeBy": "wave3"
-    },
-    {
-      "id": "renders-progressbar-name",
-      "check": "axe",
-      "owner": "P2-CONVERSATION",
-      "match": {
-        "sig": "^aria-progressbar-name$",
-        "ctx": "mb-3 h-1 w-full overflow-hidden rounded-full"
-      },
-      "reason": "RendersCard progress bar has role=progressbar but no accessible name.",
       "removeBy": "wave3"
     },
     {
@@ -380,38 +295,6 @@
       "removeBy": "wave3"
     },
     {
-      "id": "style-option-retry-clipped",
-      "check": "clip",
-      "owner": "P2-BOARD",
-      "match": {
-        "label": "^Retry",
-        "ctx": "Style options"
-      },
-      "reason": "StyleTab: a failed style option's 'Retry' label is clipped by its tile.",
-      "removeBy": "wave3"
-    },
-    {
-      "id": "pages-open-nested-interactive",
-      "check": "axe",
-      "owner": "P2-BOARD",
-      "match": {
-        "sig": "^(nested-interactive|label-content-name-mismatch)$",
-        "label": "Open page \\d+ in the editor"
-      },
-      "reason": "PagesTab: the 'Open page n in the editor' button contains focusable controls (nested-interactive) and its aria-label drops the visible text (label-content-name-mismatch).",
-      "removeBy": "wave3"
-    },
-    {
-      "id": "style-option-actions",
-      "check": "hit-target",
-      "owner": "P2-BOARD",
-      "match": {
-        "testid": "^style-option$"
-      },
-      "reason": "StyleTab option tile: 'Check again' (15 px tall) and 'Use …' (43x40) sit on the tile edge, so probes leave the button.",
-      "removeBy": "wave3"
-    },
-    {
       "id": "cast-card-sheet-hint-overlap",
       "check": "collision",
       "owner": "P2-BOARD",
@@ -464,17 +347,6 @@
       "removeBy": "wave3"
     },
     {
-      "id": "timeline-failed-badge-contrast",
-      "check": "axe",
-      "owner": "P1-TIMELINE",
-      "match": {
-        "sig": "^color-contrast$",
-        "ctx": "bg-red-600/90"
-      },
-      "reason": "TimelineClip 'failed' badge: white 8.5 px text on red-600/90 measures 4.35:1 (needs 4.5:1).",
-      "removeBy": "wave3"
-    },
-    {
       "id": "breakdown-inline-links",
       "check": "hit-target",
       "owner": "P1-BOOKMODEL",
@@ -486,16 +358,6 @@
       "removeBy": "wave3"
     },
     {
-      "id": "ref-tile-badges-overlap",
-      "check": "collision",
-      "owner": "P1-REFS",
-      "match": {
-        "label": "^Main <> |<> Main$"
-      },
-      "reason": "RefTile: the 'Main' badge (top-left) overlaps the label chip ('Face close-up') on the first photo of the drawer grid at 768–1440 px.",
-      "removeBy": "wave3"
-    },
-    {
       "id": "book-stage-scroll-focus",
       "check": "axe",
       "owner": "P1-READER",
@@ -504,17 +366,6 @@
         "ctx": "data-testid=\"book-stage\""
       },
       "reason": "ImmersiveReader scroll mode: the book-stage scroller has no keyboard access (scrollable-region-focusable).",
-      "removeBy": "wave3"
-    },
-    {
-      "id": "accent-text-contrast",
-      "check": "axe",
-      "owner": "P3-OVERFLOW",
-      "match": {
-        "sig": "^color-contrast$",
-        "detail": "#d97757"
-      },
-      "reason": "The theme-invariant accent #D97757 gives ~3.1:1 against white text and against the light canvas; small accent text and white-on-accent labels need 4.5:1 (a darker text accent, or large/bold only).",
       "removeBy": "wave3"
     },
     {
@@ -588,17 +439,6 @@
         "detail": "inside the (left|right) "
       },
       "reason": "Phone landscape: the editor's lettering panel (Balloon type: Shout, Robot / radio …) runs into the right notch inset — the editor ignores --sa-left/--sa-right.",
-      "removeBy": "wave3"
-    },
-    {
-      "id": "style-palette-remove-hover-only",
-      "check": "hover-only",
-      "owner": "P2-BOARD",
-      "match": {
-        "label": "^Remove #[0-9a-f]{3,8}$",
-        "ctx": "^Palette"
-      },
-      "reason": "StyleTab palette swatches: the 16 px 'Remove #hex' buttons are opacity-0 until hover (group-hover), so on touch they are invisible yet tappable (StyleTab.tsx; the CastTab ref-remove button uses the same pattern).",
       "removeBy": "wave3"
     },
     {
