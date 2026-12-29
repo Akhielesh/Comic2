@@ -1,6 +1,19 @@
 import SwiftUI
 import UIKit
 
+/// A place on a page's artwork, under a finger.
+struct ReaderSpot {
+    /// The page's id.
+    let page: String
+    /// From the artwork's top left corner, in points of the whole page. Just beside the art it lies outside.
+    let point: CGPoint
+    let art: CGSize
+
+    fileprivate var distanceFromArt: CGFloat {
+        hypot(max(-point.x, 0, point.x - art.width), max(-point.y, 0, point.y - art.height))
+    }
+}
+
 /// One leaf of the book (a page, a spread or the End card): its SwiftUI content in a scroll view that zooms it, scrolls
 /// a page longer than the screen, and carries the shadow a turn casts on it. At rest and unzoomed the scroll view has
 /// nowhere to scroll sideways, so every sideways drag belongs to the pager. While Read to me reads the leaf, its
@@ -168,6 +181,21 @@ final class ReaderLeafController: UIViewController, UIScrollViewDelegate {
                           height: scroll.bounds.height / Self.doubleTapScale)
         scroll.zoom(to: CGRect(x: target.x - size.width / 2, y: target.y - size.height / 2,
                                width: size.width, height: size.height), animated: animated)
+    }
+
+    /// Where on the leaf's pages `point` lies (in this leaf's own coordinates): on the page under it, or the nearest one.
+    /// Nil where no page can come closer to its panels.
+    func spot(at point: CGPoint) -> ReaderSpot? {
+        Self.followers(in: host.view).filter { $0.canZoom }.map { follower in
+            ReaderSpot(page: follower.pageID, point: view.convert(point, to: follower), art: follower.bounds.size)
+        }
+        .min { $0.distanceFromArt < $1.distanceFromArt }
+    }
+
+    /// Each one lies on its page's artwork and is as large.
+    private static func followers(in view: UIView) -> [PanelFollowerView] {
+        if let follower = view as? PanelFollowerView { return [follower] }
+        return view.subviews.flatMap { followers(in: $0) }
     }
 
     /// The leaf is about to be turned away. A zoom of the person's ends now; the reading's goes with the leaf and ends
