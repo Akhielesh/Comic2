@@ -10,17 +10,17 @@ final class RunWatchTests: XCTestCase {
         StudioRun(comicID: comicID, runID: id, kind: kind, phase: phase, done: done, total: total, needsYou: needsYou)
     }
 
-    /// A comic as My comics reads it. `waiting` pages are being drawn.
-    private func comic(pages: Int, drawn: Int, waiting: Int = 0, failed: Int = 0,
-                       needsYou: Bool = false) throws -> MyComic {
+    /// A comic as My comics reads it. `waiting` pages are being drawn, and `redrawing` ones are being drawn again.
+    private func comic(pages: Int, drawn: Int, waiting: Int = 0, redrawing: Int = 0, failed: Int = 0,
+                       isIssue: Bool = false, needsYou: Bool = false, isWorking: Bool = false) throws -> MyComic {
         let steps = drawn == pages ? #"["story","style","plan","draw"]"# : #"["story","style","plan"]"#
         let stage = try JSONDecoder().decode(ComicStage.self, from: Data("""
         {"v":1,"stage":"\(drawn == pages ? "publish" : "draw")","done":\(steps),"pages":\(pages),"planned":\(pages),
-         "drawn":\(drawn),"current":\(drawn),"outOfDate":0,"drawing":\(waiting),"withheld":0,"failed":\(failed),
-         "looks":0,"paused":false,"next":"watch_drawing"}
+         "drawn":\(drawn),"current":\(drawn - redrawing),"outOfDate":0,"drawing":\(waiting),"redrawing":\(redrawing),
+         "withheld":0,"failed":\(failed),"looks":0,"paused":false,"next":"watch_drawing"}
         """.utf8))
         return MyComic(id: comicID.uuidString.lowercased(), name: "Night Market", updatedAt: Date(), stage: stage,
-                       needsYou: needsYou)
+                       isIssue: isIssue, needsYou: needsYou, isWorking: isWorking)
     }
 
     private func words(_ watch: RunWatch) -> String { RunLine.working(watch, title: "Night Market").words }
@@ -180,6 +180,82 @@ final class RunWatchTests: XCTestCase {
         nothing.hear(.joined(revision: 1))
         nothing.hear(change(2, .picture(.page("p2"), .failed)))
         XCTAssertEqual(ended(nothing, try comic(pages: 8, drawn: 5)), "Drawing stopped")
+    }
+
+    // MARK: Found in My comics
+
+    func testAComicFoundBeingDrawnIsCountedFromTheList() throws {
+        var whole = try XCTUnwrap(RunWatch(foundIn: comic(pages: 8, drawn: 2, waiting: 6, isWorking: true)))
+        XCTAssertEqual(words(whole), "Drawing page 3 of 8")
+        XCTAssertFalse(whole.isToldOf)
+        XCTAssertFalse(whole.hasLostCount)
+        whole.hear(.joined(revision: 40))
+        whole.hear(change(41, .picture(.page("p3"), .drawn)))
+        XCTAssertEqual(words(whole), "Drawing page 4 of 8")
+        XCTAssertEqual(ended(whole, try comic(pages: 8, drawn: 8)), "8 pages drawn")
+
+        let few = try XCTUnwrap(RunWatch(foundIn: comic(pages: 8, drawn: 4, waiting: 2, isWorking: true)))
+        XCTAssertEqual(words(few), "Drawing page 1 of 2", "Two pages nobody asked for yet are not in it.")
+        let again = try XCTUnwrap(RunWatch(foundIn: comic(pages: 8, drawn: 8, redrawing: 2, isWorking: true)))
+        XCTAssertEqual(words(again), "Drawing page 7 of 8")
+        XCTAssertNotNil(RunWatch(foundIn: try comic(pages: 8, drawn: 2, waiting: 6, isIssue: true, isWorking: true)),
+                        "An issue of a series is a comic like any other.")
+    }
+
+    func testOnlyDrawingIsFoundInAComic() throws {
+        XCTAssertNil(RunWatch(foundIn: try comic(pages: 8, drawn: 2, waiting: 6)), "Nobody works on it.")
+        XCTAssertNil(RunWatch(foundIn: try comic(pages: 8, drawn: 2, isWorking: true)), "It is planned, not drawn.")
+        XCTAssertNil(RunWatch(foundIn: try comic(pages: 8, drawn: 2, waiting: 6, needsYou: true, isWorking: true)))
+        var set = try comic(pages: 8, drawn: 2, waiting: 6, isWorking: true)
+        set.set = try JSONDecoder().decode(ComicSet.self, from: Data(#"{"kind":"series","count":3}"#.utf8))
+        XCTAssertNil(RunWatch(foundIn: set))
+        XCTAssertNil(RunWatch(foundIn: MyComic(id: comicID.uuidString, name: "A", updatedAt: Date(), isWorking: true)),
+                     "Without a stage there is no saying what is being done.")
+    }
+
+    func testTheStreamNamesTheRunThatWasFound() throws {
+        var watch = try XCTUnwrap(RunWatch(foundIn: comic(pages: 8, drawn: 5, waiting: 3, isWorking: true)))
+        watch.hear(.joined(revision: 1))
+        watch.hear(change(2, .picture(.page("p6"), .drawing)))
+        let all = (1...8).map { RunPicture.page("p\($0)") }
+        watch.hear(change(3, .pictureRun(id: "card-1", pictures: all)))
+        XCTAssertEqual(watch.run.runID, "card-1")
+        XCTAssertEqual(words(watch), "Drawing page 6 of 8", "The same run, no further back.")
+        watch.hear(run("card-1", done: 6, of: 8))
+        XCTAssertEqual(words(watch), "Drawing page 7 of 8")
+
+        // One that begins while the app listens is another.
+        var next = try XCTUnwrap(RunWatch(foundIn: comic(pages: 8, drawn: 7, waiting: 1, isWorking: true)))
+        next.hear(change(2, .picture(.page("p8"), .drawn)))
+        next.hear(change(3, .picture(.page("p1"), .queued), .picture(.page("p2"), .queued)))
+        next.hear(change(4, .pictureRun(id: "card-2", pictures: [.page("p1"), .page("p2")])))
+        XCTAssertEqual(words(next), "Drawing page 1 of 2")
+        XCTAssertTrue(next.isToldOf)
+    }
+
+    func testWorkThatNobodyHeardOfHasNoEnd() throws {
+        let found = try XCTUnwrap(RunWatch(foundIn: comic(pages: 8, drawn: 6, waiting: 2, isWorking: true)))
+        var joined = found
+        joined.hear(.joined(revision: 1))
+        XCTAssertFalse(joined.hasNews(in: nil))
+        XCTAssertFalse(joined.hasNews(in: try comic(pages: 8, drawn: 6, failed: 2)), "The list was old.")
+        XCTAssertTrue(joined.hasNews(in: try comic(pages: 8, drawn: 8)))
+        XCTAssertTrue(joined.hasNews(in: try comic(pages: 8, drawn: 6, needsYou: true)))
+        var heard = found
+        heard.hear(change(2, .picture(.page("p7"), .failed)))
+        XCTAssertTrue(heard.hasNews(in: nil))
+        XCTAssertTrue(RunWatch(run(done: 2, of: 8)).hasNews(in: nil), "The studio saw its own run.")
+    }
+
+    func testThePartOfTheWorkThatIsDone() throws {
+        func part(_ watch: RunWatch) -> Double? { RunLine.working(watch, title: nil).part }
+        XCTAssertEqual(part(RunWatch(run(done: 2, of: 8))), 0.25)
+        XCTAssertEqual(part(RunWatch(run(done: 12, of: 8))), 1, "Never more than all of it.")
+        XCTAssertEqual(part(RunWatch(run("table_read:en", .tableRead, done: 30, of: 120))), 0.25)
+        XCTAssertNil(part(RunWatch(run(done: 2, of: 8), isCurrent: false)), "No count, no part.")
+        XCTAssertNil(part(RunWatch(run(kind: .cover, done: 0, of: 1))))
+        XCTAssertNil(part(RunWatch(run("t", .translate, done: 40, of: 120))))
+        XCTAssertNil(RunLine.ended(RunWatch(run(done: 8, of: 8)), comic: nil, title: nil).part)
     }
 
     // MARK: Table read and translation

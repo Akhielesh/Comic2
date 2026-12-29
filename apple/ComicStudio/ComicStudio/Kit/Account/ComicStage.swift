@@ -155,6 +155,9 @@ public struct ComicStage: Codable, Sendable, Equatable {
     /// Whether pages are being drawn, or drawn again, rather than written or planned.
     var isDrawing: Bool { stage == .draw || drawing > 0 || redrawing > 0 }
 
+    /// Pages with a picture on its way, a first one or a new one.
+    var waiting: Int { drawing + redrawing }
+
     /// The progress while the Studio is at work, with the pages on their way: "2 of 4 pages drawn, 1 being drawn". The
     /// pages being drawn again are in the progress already.
     var progressNow: String {

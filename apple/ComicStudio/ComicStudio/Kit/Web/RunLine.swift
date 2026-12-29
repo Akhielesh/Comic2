@@ -20,6 +20,9 @@ public struct RunLine: Sendable, Equatable {
     public let shortWords: String
     /// "Night Market, drawing page 3 of 8".
     public let spoken: String
+    /// How much of the work is done, from 0 to 1, while it goes on and its count is known. A cover and a translation
+    /// have words only.
+    public let part: Double?
 
     /// How long a line that waits for nobody stays after the end.
     public static let settledStay: TimeInterval = 10
@@ -30,13 +33,14 @@ public struct RunLine: Sendable, Equatable {
         switch watch.run.kind {
         case .pages:
             let words = place.map { "Drawing page \(min($0.done + 1, $0.total)) of \($0.total)" } ?? "Drawing…"
-            return RunLine(watch, .working, title, words)
+            return RunLine(watch, .working, title, words, part: part(place))
         case .cover:
             return RunLine(watch, .working, title, "Drawing the cover")
         case .tableRead:
             let short = "Recording the table read"
             guard let place else { return RunLine(watch, .working, title, short) }
-            return RunLine(watch, .working, title, short + " — \(place.done) of \(lines(place.total))", short: short)
+            return RunLine(watch, .working, title, short + " — \(place.done) of \(lines(place.total))", short: short,
+                           part: part(place))
         case .translate:
             return RunLine(watch, .working, title, "Translating…")
         }
@@ -78,19 +82,26 @@ public struct RunLine: Sendable, Equatable {
 
     private static func lines(_ count: Int) -> String { ComicStage.plural(count, "line") }
 
-    private init(_ watch: RunWatch, _ standing: Standing, words: String, shortWords: String, spoken: String) {
+    private static func part(_ place: RunWatch.Place?) -> Double? {
+        place.map { min(1, max(0, Double($0.done) / Double(max(1, $0.total)))) }
+    }
+
+    private init(_ watch: RunWatch, _ standing: Standing, words: String, shortWords: String, spoken: String,
+                 part: Double? = nil) {
         comicID = watch.run.comicID
         kind = watch.run.kind
         self.standing = standing
         self.words = words
         self.shortWords = shortWords
         self.spoken = spoken
+        self.part = part
     }
 
-    private init(_ watch: RunWatch, _ standing: Standing, _ title: String?, _ words: String, short: String? = nil) {
+    private init(_ watch: RunWatch, _ standing: Standing, _ title: String?, _ words: String, short: String? = nil,
+                 part: Double? = nil) {
         // Read aloud, the dash and the dots are pauses.
         let read = words.replacingOccurrences(of: " — ", with: ", ").replacingOccurrences(of: "…", with: "")
         self.init(watch, standing, words: words, shortWords: short ?? words,
-                  spoken: (title ?? "Your comic") + ", " + read.prefix(1).lowercased() + read.dropFirst())
+                  spoken: (title ?? "Your comic") + ", " + read.prefix(1).lowercased() + read.dropFirst(), part: part)
     }
 }
