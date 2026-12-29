@@ -9,7 +9,7 @@ struct AccountLayer: Presentable {
     }
 }
 
-/// EXPERIENCE § 2.6 and § 4.6.23, in its order: who is signed in, Usage and settings, Reading, Help, the legal pages, Sign
+/// EXPERIENCE § 2.6 and § 4.6.23, in its order: who is signed in, Security, Usage, Reading, Help, the legal pages, Sign
 /// out and, last, Delete my account. A row is here only once its page works; one without a native screen opens where it
 /// lives, in the Studio. Signed out, Sign in is the one filled button.
 struct AccountSheet: View {

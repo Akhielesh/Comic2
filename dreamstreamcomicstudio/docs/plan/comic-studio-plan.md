@@ -4,7 +4,7 @@ This is the living plan for Comic Studio's current programme of work. It is upda
 production (`Dreamstrream-v1`), so a new session can pick the work up from here. The repository is public: this page
 holds no keys, no security details and no one's personal data.
 
-Last updated: 2026-12-28, with the fourth wave of the native iPhone and iPad app.
+Last updated: 2026-12-29, with the fourth wave of the native iPhone and iPad app.
 
 ## How work ships
 
@@ -71,6 +71,10 @@ this comic from the Library, a comic's page and the reader; Hide this comic with
 from a comic's page; Continue reading, New comic and Search from the app's icon; the same and Read to me as App
 Shortcuts, none of which can spend, approve or publish. No SQL and no change to the web app or the server.
 
+**Your account, in the app**: Profile (name and username), Security (a new password, signing out other devices, the
+devices in use, whether two-step sign-in is on), Usage (how much is left as a percentage, in the words of whoever
+pays) and Delete my account, each as the app's own page with the web's rules and words.
+
 ## Shipped in #361 (the native iPhone and iPad app, wave 3)
 
 The app becomes one people can use every day: a Library that opens at once from the copy on the device, with a page for
@@ -99,7 +103,7 @@ given step, and can never send, spend or share. No SQL.
 ## Building now
 
 - **The native iPhone and iPad app, the rest of M1** (simulator only in CI until the Apple developer account is set
-  up): the first run on a real iPhone; native pages for Profile, Security and Delete my account; Block a creator;
+  up): the first run on a real iPhone; Block a creator;
   notifications; links that open the app; and the features that need a signed build (Google and Apple sign-in).
 
 Next for the iPhone app's web side, from `docs/ios/EXPERIENCE.md` § 11: My comics cards and the owner's reading list
