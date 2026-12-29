@@ -4,7 +4,7 @@ import React, { useCallback, useContext, useEffect, useId, useMemo, useRef, useS
 import { createPortal } from 'react-dom';
 import { Check, CornerDownLeft, Plus, Upload, X } from 'lucide-react';
 import { cn } from '../../../../lib/utils';
-import { Button, IconButton, Input, Popover, PopoverContent, PopoverTrigger, Select, Skeleton, Textarea, announce } from '../../../ds';
+import { Button, IconButton, Input, Popover, PopoverContent, PopoverTrigger, Select, Skeleton, Textarea, announce, prefersReducedMotion } from '../../../ds';
 import { CLIP_TEXT, DENSITY, FIELD_EMBEDDED, FIELD_GROUP, FOCUS_ITEM, FOCUS_RING, HEADING, INK, MUTED, RADIUS_CONTROL, SECTION_CARD, TONE_TEXT, TRANSITION, WRAP_TEXT } from '../../studioDesign';
 import type { TileSize } from '../../../../shared/board/types';
 import type { Dataset, DatasetKind, DatasetOf, DatasetShapes } from '../../../../shared/board/data/types';
@@ -212,7 +212,8 @@ export interface AddSpec {
 /** Which tile this is, so its field can take the words the board bar kept for it. */
 export const TileIdContext = React.createContext<string | null>(null);
 
-export const QuickAdd: React.FC<{ spec: AddSpec; autoFocus?: boolean; onClose?: () => void; className?: string }> = ({ spec, autoFocus, onClose, className }) => {
+/** `over`: drawn on top of the tile's header, so a hint would cover the first line of the tile. */
+export const QuickAdd: React.FC<{ spec: AddSpec; autoFocus?: boolean; onClose?: () => void; className?: string; over?: boolean }> = ({ spec, autoFocus, onClose, className, over }) => {
   const [text, setText] = useState('');
   const [hint, setHint] = useState(false);
   const ref = useRef<HTMLInputElement>(null);
@@ -225,10 +226,17 @@ export const QuickAdd: React.FC<{ spec: AddSpec; autoFocus?: boolean; onClose?: 
   useEffect(() => {
     if (kept === undefined || !tileId) return;
     setText(kept);
-    setHint(true);
-    ref.current?.focus({ preventScroll: true });
+    // The bar says what is missing. Over a header there is no room to say it twice.
+    setHint(!over);
+    const input = ref.current;
+    input?.focus({ preventScroll: true });
     dropFieldWords(tileId);
-  }, [kept, tileId]);
+    // In the middle of the screen, clear of the bar's message. A tile still gliding is waited for.
+    window.requestAnimationFrame(() => {
+      const moving = input?.closest('[data-tile-id]')?.getAnimations?.() ?? [];
+      void Promise.allSettled(moving.map((a) => a.finished)).then(() => input?.scrollIntoView?.({ block: 'center', behavior: prefersReducedMotion() ? 'auto' : 'smooth' }));
+    });
+  }, [kept, tileId, over]);
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!text.trim()) return;
@@ -260,7 +268,7 @@ export const QuickAdd: React.FC<{ spec: AddSpec; autoFocus?: boolean; onClose?: 
         <IconButton type="submit" size="sm" label="Add" variant={ready ? 'secondary' : 'ghost'}>{ready ? <CornerDownLeft /> : <Plus />}</IconButton>
         {onClose && <IconButton size="sm" label="Close" onClick={onClose}><X /></IconButton>}
       </div>
-      {hint && !ready && <p id={hintId} role="alert" className={cn(MUTED, 'm-0 px-1 pt-1 text-[12px] leading-4')}>{refused ?? spec.hint}</p>}
+      {hint && !ready && <p id={hintId} role="alert" className={cn(MUTED, 'm-0 px-1 pt-1 text-[12px] leading-4', over && 'pb-2')}>{refused ?? spec.hint}</p>}
     </form>
   );
 };
@@ -273,9 +281,9 @@ export const HeadWithAdd: React.FC<HeadProps & { add?: AddSpec }> = ({ title, sa
   const canAdd = !!add;
   useEffect(() => { if (kept !== undefined && canAdd) setOpen(true); }, [kept, canAdd]);
   if (open && add) {
-    const row = <QuickAdd spec={add} autoFocus onClose={() => setOpen(false)} />;
+    const row = <QuickAdd spec={add} autoFocus over={!!framed} onClose={() => setOpen(false)} />;
     // Over the frame's header, for the same reason: the rows under it stay where they are.
-    return framed ? into(<div data-no-drag="" className="absolute inset-x-0 top-0 bg-[var(--ds-surface)] px-1.5 pt-0.5" style={{ zIndex: 1 }}>{row}</div>, framed.header) : <div className="shrink-0 px-2 pt-1.5">{row}</div>;
+    return framed ? into(<div data-no-drag="" className="absolute inset-x-0 top-0 border-[var(--ds-hairline)] bg-[var(--ds-surface)] px-1.5 pt-0.5 has-[[role=alert]]:border-b" style={{ zIndex: 1 }}>{row}</div>, framed.header) : <div className="shrink-0 px-2 pt-1.5">{row}</div>;
   }
   return (
     <TileHead title={title} says={says} meta={meta}>

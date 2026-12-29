@@ -382,11 +382,12 @@ export const BoardView: React.FC<BoardViewProps> = ({ boards, board, onSwitch, s
         setPanel(null);
         return onSwitch(result.boardId);
       }
-      if (result.kind === 'answer' && result.open) return light([result.open.tileId], true);
+      // The field that opens brings itself into view.
+      if (result.kind === 'answer' && result.open) return light([result.open.tileId]);
       if (result.kind === 'answer' && result.tileIds?.length) return light(result.tileIds, true);
       if (result.kind !== 'applied') return;
       readAgain(result.changedTileIds);
-      light(result.touchedTileIds, true);
+      light(result.touchedTileIds, !result.open);
     },
     [finishIn, light, onSwitch, readAgain]
   );

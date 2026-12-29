@@ -8,6 +8,7 @@ const planDashboard = vi.fn();
 vi.mock('../chatApi', () => ({ planDashboard: (...a: unknown[]) => planDashboard(...a) }));
 
 import { ApiError } from '../apiClient';
+import { personalTile } from '../../shared/board/tileKinds';
 import { createDashboard, getDashboard, listDashboards, saveBoard, updateDashboard } from '../customDashboards';
 import { boardHistory } from './commit';
 import { listDatasets, loadDatasets, resetDatasetsForTests } from './datasets';
@@ -229,6 +230,14 @@ describe('the planner', () => {
     plan({ kind: 'ops', ops: [{ op: 'remove', tileId: 't1' }], dropped: [] });
     await run('freshen this up', b);
     expect(planDashboard.mock.calls[1][2].recent).toBeUndefined();
+  });
+
+  it('is asked for a tile about two things, which is not a payment to write down', async () => {
+    const b = createDashboard('Money', undefined, [personalTile('my_money', 'month')]);
+    const res = await run('add a tile comparing my 2,500 salary with my spending', b);
+    expect(res).toMatchObject({ kind: 'clarify', question: 'That has your own details in it, so it was not sent to the AI.' });
+    plan({ kind: 'answer', text: 'ok', refs: [] });
+    expect(await run('compare my income with my spending', b)).toMatchObject({ kind: 'answer', text: 'ok' });
   });
 
   it.each(['how did my portfolio do in 2024', 'what were my best days in 2025', 'my trip to Japan in 2027, what is on'])('is not asked about a year: %s', async (text) => {

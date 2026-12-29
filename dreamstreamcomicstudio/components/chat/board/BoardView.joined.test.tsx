@@ -50,8 +50,10 @@ const menu = (name: string, item: string | RegExp) => {
 };
 
 const nativeScroll = Element.prototype.scrollIntoView;
+const scrolled = vi.fn();
 beforeEach(() => {
-  Element.prototype.scrollIntoView = vi.fn();
+  scrolled.mockReset();
+  Element.prototype.scrollIntoView = function (this: Element, how?: unknown) { scrolled(this, how); };
   window.localStorage.clear();
   void clearTileCache();
   resetDatasetsForTests();
@@ -204,9 +206,23 @@ describe('a living board', { timeout: 20_000 }, () => {
     expect(slot(tiles()[0].id)).toContainElement(field);
     expect(field).toHaveValue('NVDA');
     expect(field).toHaveFocus();
+    // In the middle of the screen, where the bar's message does not cover it.
+    await waitFor(() => expect(scrolled).toHaveBeenCalledWith(field, expect.objectContaining({ block: 'center' })));
     fireEvent.change(field, { target: { value: '2 NVDA at 900' } });
     fireEvent.submit((field as HTMLInputElement).form!);
     expect(listDatasets('holdings')[0].data.lots.some((l) => l.symbol === 'NVDA' && l.shares === 2 && l.costPerShare === 900)).toBe(true);
+  });
+
+  it('leaves the reason to the bar when the field covers the tile’s header, until Enter is pressed too early', async () => {
+    createDataset('holdings', { data: data.holdings });
+    await show([{ ...personalTile('my_holdings', 'summary'), size: 'm' }]);
+    await say('add NVDA to my holdings');
+    const field = await screen.findByRole('textbox', { name: 'Add a holding' }, wait);
+    const hint = () => within(slot(tiles()[0].id)).queryByRole('alert');
+    expect(screen.getByText(/is not added yet\. Give the shares and the symbol/)).toBeInTheDocument();
+    expect(hint()).toBeNull();
+    fireEvent.submit((field as HTMLInputElement).form!);
+    expect(hint()).toHaveTextContent('Give the shares and the symbol');
   });
 
   it('opens a tile that is too small for a field', async () => {

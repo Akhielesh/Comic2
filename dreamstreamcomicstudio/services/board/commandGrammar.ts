@@ -667,8 +667,12 @@ const aboutPlace = (phrase: string, s: State): Out => {
   return { ask: `What about ${name}?`, options };
 };
 
+/** "My salary against my spending" is about two things, and none of their own tiles shows two. "Than last month" is one. */
+const comparesTwo = (phrase: string): boolean => /\b(?:compare|comparing|comparison|versus|vs)\b/i.test(phrase) && !/\b(?:last|previous)\s+month\b/i.test(phrase) && !!personalKindOf(phrase);
+
 const itemsOf = (raw: string, s: State): Added => {
   const phrase = raw.replace(/\s+(?:to|on|onto|in)\s+(?:this|the|my)\s+(?:board|dashboard|page)$/i, '').replace(/\s+(?:on\s+)?here$/i, (m) => (/\b(?:weather|near|around)\s+here$/i.test(raw) ? m : '')).trim();
+  if (comparesTwo(phrase)) return { tiles: [], unknown: [phrase.replace(/^(?:the|a|an|my)\s+/i, '')] };
   // A question to search for keeps its own "and": "news about cats and dogs", "a map of Rome and Florence".
   const swallow = phrase.match(/^(?:(?:a|an|the|some)\s+)?(?:(?:latest\s+)?(?:news|headlines|videos?|tutorials?)\s+(?:about|on|for|of)|maps?\s+(?:of|with)|notes?\s*(?::|to|saying|that\s+says))\s+/i);
   let parts = listOf(phrase);
