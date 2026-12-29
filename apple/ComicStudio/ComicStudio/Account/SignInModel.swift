@@ -25,7 +25,7 @@ enum SignInReason {
 @Observable
 final class SignInModel {
     enum Step: Equatable {
-        /// Apple, Google or email. Only a build that can offer Apple starts here.
+        /// Apple, Google or email. Only a build that can offer one of the first two starts here.
         case choose
         case email, code, profile
     }
@@ -71,7 +71,7 @@ final class SignInModel {
         if AccountSession.shared.phase == .owesCode {
             step = .code
         } else {
-            step = AppCapabilities.current.isAvailable(.signInWithApple, serverReady: true) ? .choose : .email
+            step = SignInOptions.mayHaveProvider(.current) ? .choose : .email
         }
     }
 

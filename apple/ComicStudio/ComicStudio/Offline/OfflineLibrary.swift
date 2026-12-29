@@ -92,9 +92,10 @@ final class OfflineLibrary {
     }
 
     /// Called at launch, so an account that ended while the app was closed leaves nothing behind. Calling it again
-    /// changes nothing.
+    /// changes nothing. It waits until it is known who is signed in: opening the shelf clears everybody else's copies.
     func start() {
-        guard opening == nil else { return }
+        guard opening == nil, AccountSession.shared.isRead else { return }
+        owner = Self.currentOwner
         watchConnection()
         watchAccount()
         openShelf()

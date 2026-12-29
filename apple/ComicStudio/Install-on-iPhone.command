@@ -275,6 +275,9 @@ def explain(log, phone, sdk):
          "A free Apple Account can have 3 apps of its own on an iPhone. Delete one of them, then run this again."),
         (r"Developer Mode disabled", "Turn on Developer Mode on your iPhone (Settings, Privacy & Security), then run "
                                      "this again."),
+        (r"Timed out waiting for all destinations|is busy: |because it is busy",
+         "Your iPhone is still getting ready to work with Xcode. Keep it connected and unlocked, wait a few minutes, "
+         "then run this again."),
         (r"device is locked|needs to be unlocked|could not be, unlocked", "Unlock your iPhone, keep it unlocked and run this again."),
     )
     for pattern, reason in rules:
@@ -291,17 +294,46 @@ def major(version):
     return int(found.group()) if found else 0
 
 
+PROFILES = ("Library/Developer/Xcode/UserData/Provisioning Profiles", "Library/MobileDevice/Provisioning Profiles")
+
+
+def read_profile(path):
+    decoded = subprocess.run(["security", "cms", "-D", "-i", str(path)], stdin=subprocess.DEVNULL, capture_output=True)
+    try:
+        return plistlib.loads(decoded.stdout)
+    except (plistlib.InvalidFileException, ValueError):
+        return {}
+
+
+def is_for_this_copy(profile, team):
+    entitlements = profile.get("Entitlements") or {}
+    return entitlements.get("application-identifier") == team + "." + bundle_id(team)
+
+
+def forget_old_permission(home, team, read=read_profile):
+    """Xcode signs with the 7-day permission it already has until that ends, so a copy renewed on day 5 would still stop
+    on day 7. Without the old one it asks Apple for a new one. Only this copy's own are removed."""
+    for folder in PROFILES:
+        for path in sorted((Path(home) / folder).glob("*.mobileprovision")):
+            if is_for_this_copy(read(path), team):
+                path.unlink(missing_ok=True)
+
+
 def build(project, team, phone):
     sdk = run(["xcrun", "--sdk", "iphoneos", "--show-sdk-version"], capture_output=True).stdout.strip()
     derived, log = CACHE / "DerivedData", CACHE / "build.log"
+    forget_old_permission(Path.home(), team)
     command = [
         str(Path(os.environ["DEVELOPER_DIR"]) / "usr/bin/xcodebuild"), "-quiet",
         "-project", str(project / "ComicStudio.xcodeproj"), "-scheme", "ComicStudio", "-configuration", "Release",
-        "-destination", "platform=iOS,id=" + phone["udid"], "-destination-timeout", "60",
+        "-destination", "platform=iOS,id=" + phone["udid"], "-destination-timeout", "600",
         "-derivedDataPath", str(derived), "-allowProvisioningUpdates", "-allowProvisioningDeviceRegistration",
         "DEVELOPMENT_TEAM=" + team, "CODE_SIGN_STYLE=Automatic", "PRODUCT_BUNDLE_IDENTIFIER=" + bundle_id(team),
+        # Google sign-in, which a store build shows only beside Sign in with Apple. A free account cannot have that one.
+        "COMIC_STUDIO_PERSONAL=COMIC_STUDIO_PERSONAL",
         "build"]
     say("Building DreamStream for %s. The first time takes several minutes." % phone["name"])
+    say("With a new iPhone, Xcode first copies what it needs from it, which can take a few minutes more.")
     say("If your Mac asks for its password so codesign can use a key, type it and choose Always Allow.")
     for attempt in (1, 2):
         with log.open("w") as output:
@@ -323,13 +355,10 @@ def build(project, team, phone):
 
 
 def works_until(app):
-    profile = subprocess.run(["security", "cms", "-D", "-i", str(app / "embedded.mobileprovision")],
-                             stdin=subprocess.DEVNULL, capture_output=True)
-    try:
-        expires = plistlib.loads(profile.stdout)["ExpirationDate"]
-        return expires.replace(tzinfo=datetime.timezone.utc).astimezone().strftime("%A, %B %-d")
-    except (plistlib.InvalidFileException, KeyError, ValueError):
+    expires = read_profile(app / "embedded.mobileprovision").get("ExpirationDate")
+    if not isinstance(expires, datetime.datetime):
         return None
+    return expires.replace(tzinfo=datetime.timezone.utc).astimezone().strftime("%A, %B %-d")
 
 
 def install(app, team, phone):
@@ -424,6 +453,18 @@ def self_test():
     check("too many apps", "3 apps" in explain("This device has reached the maximum number of installed apps using a "
                                                "free developer profile", phone, ""))
     check("nothing known", explain("error: something else", {"system": "26.5"}, "26.5") is None)
+    check("a phone still being prepared", "still getting ready" in explain(
+        "xcodebuild: error: Timed out waiting for all destinations matching the provided destination specifier to "
+        "become available", {"system": "26.5"}, "26.5"))
+    with tempfile.TemporaryDirectory() as home:
+        folder = Path(home) / PROFILES[0]
+        folder.mkdir(parents=True)
+        for name, app in (("this", bundle_id("ABCDE12345")), ("other", "com.example.other")):
+            (folder / (name + ".mobileprovision")).write_text("ABCDE12345." + app)
+        (folder / "broken.mobileprovision").write_text("")
+        forget_old_permission(home, "ABCDE12345", read=lambda path: {
+            "Entitlements": {"application-identifier": path.read_text()}} if path.read_text() else {})
+        check("only its own old permission goes", sorted(path.stem for path in folder.iterdir()) == ["broken", "other"])
     check("its own identifier", bundle_id("ABCDE12345") == "ai.dreamstreamstudio.comicstudio.mac.abcde12345")
     if sys.platform == "darwin":
         check("this Xcode lists devices", isinstance(connected_phones(), list))

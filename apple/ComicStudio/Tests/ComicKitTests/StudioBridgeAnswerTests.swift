@@ -116,7 +116,7 @@ final class StudioBridgeAnswerTests: XCTestCase {
         XCTAssertEqual(american["storefront"], .string("USA"))
         XCTAssertEqual(american["surface"], .string("studio"))
         XCTAssertEqual(american["embedded"], .bool(true))
-        XCTAssertEqual(american["dictation"], .string("keyboard"))
+        XCTAssertEqual(american["dictation"], .string("native"), "never the page's own speech model")
         for storefront in ["GBR", nil, "none"] as [String?] {
             let fields = StudioContext(storefront: storefront, textScale: 1).fields(version: 2)
             XCTAssertEqual(fields["buyOnWeb"], .bool(false))

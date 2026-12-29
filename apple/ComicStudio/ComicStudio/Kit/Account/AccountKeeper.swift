@@ -1,8 +1,15 @@
 import Foundation
 
+/// The device has not been unlocked since it started, so what is kept cannot be read yet. It does not say that nobody
+/// is signed in.
+public struct AccountStoreLocked: Error, Sendable, Equatable {
+    public init() {}
+}
+
 /// Where the session is kept between launches. The app uses the Keychain; tests use memory.
 public protocol AccountTokenStore: Sendable {
-    func load() -> AccountTokens?
+    /// Throws `AccountStoreLocked` while the store cannot be read.
+    func load() throws -> AccountTokens?
     /// nil removes it.
     func save(_ tokens: AccountTokens?)
 }
@@ -21,8 +28,8 @@ public struct InstalledTokenStore: AccountTokenStore, @unchecked Sendable {
         self.settings = settings
     }
 
-    public func load() -> AccountTokens? {
-        guard let tokens = store.load() else { return nil }
+    public func load() throws -> AccountTokens? {
+        guard let tokens = try store.load() else { return nil }
         guard settings.bool(forKey: Self.mark) else {
             store.save(nil)
             return nil
@@ -48,6 +55,8 @@ public actor AccountKeeper {
     private let store: any AccountTokenStore
     private let now: @Sendable () -> Date
     private var tokens: AccountTokens?
+    /// The store was locked when it was read, so who is signed in is not known yet.
+    private var isUnread = false
     /// Counts sign-ins and sign-outs, so a renewal that ends after one of them is dropped.
     private var generation = 0
     private var renewal: Task<AccountTokens, Error>?
@@ -57,7 +66,22 @@ public actor AccountKeeper {
         self.client = client
         self.store = store
         self.now = now
-        tokens = store.load()
+        do {
+            tokens = try store.load()
+        } catch {
+            isUnread = true
+        }
+    }
+
+    /// Reads what a locked store could not give, once it can. Every way to the session starts here.
+    private func readIfOwed() {
+        guard isUnread else { return }
+        do {
+            tokens = try store.load()
+            isUnread = false
+        } catch {
+            // Still locked: asked again next time.
+        }
     }
 
     /// A finished sign-in (or its next step) takes the place of whatever was kept.
@@ -68,17 +92,22 @@ public actor AccountKeeper {
     /// Forgets the session on this device and answers with it, so the caller can end it on the server too.
     @discardableResult
     public func forget() -> AccountTokens? {
+        readIfOwed()
         let last = tokens
         begin(with: nil)
         return last
     }
 
     /// The session as it is kept, without renewing it.
-    public var kept: AccountTokens? { tokens }
+    public var kept: AccountTokens? {
+        readIfOwed()
+        return tokens
+    }
 
     /// The person as the account has them now, in the kept session. Its tokens, and a renewal under way, stay as they
     /// are. Two-step sign-in turned on or off elsewhere is left to the next renewal, which decides about the code.
     public func take(_ user: AccountUser) {
+        readIfOwed()
         guard let tokens, tokens.user.id == user.id, tokens.user != user else { return }
         let next = tokens.with(user)
         guard next.owesCode == tokens.owesCode else { return }
@@ -89,6 +118,7 @@ public actor AccountKeeper {
     /// A session whose access token is good to send. Throws `Ending.signedOut` when there is none any more; a passing
     /// failure to renew uses the current token while it still works.
     public func current() async throws -> AccountTokens {
+        readIfOwed()
         guard let tokens else { throw Ending.signedOut }
         guard TokenRenewal.isDue(tokens.expiresAt, now: now()) else { return tokens }
         do {
@@ -104,6 +134,7 @@ public actor AccountKeeper {
 
     /// Renews after a request was refused with `access`. If it has been renewed since, that session is the answer.
     public func renew(after access: Redacted<String>) async throws -> AccountTokens {
+        readIfOwed()
         guard let tokens else { throw Ending.signedOut }
         guard tokens.access == access else { return tokens }
         return try await renewed()
@@ -112,6 +143,7 @@ public actor AccountKeeper {
     private func begin(with tokens: AccountTokens?) {
         generation += 1
         renewal = nil
+        isUnread = false
         self.tokens = tokens
         store.save(tokens)
     }
