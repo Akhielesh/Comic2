@@ -1,8 +1,9 @@
 import SwiftUI
 
 /// EXPERIENCE § 2.2, § 4.5 and § 4.6.19: My comics. Signed in, the person's comics, what needs them first; a tap opens one
-/// in the studio. Signed out, one sentence, Sign in, and a comic made in the studio to look into. Either way the comics already on this device follow (R70), and
-/// the top bar carries the account and New comic, which opens the workspace on the studio's own start (R72).
+/// in the studio. Signed out, one sentence, Sign in, and a comic made in the studio to look into. Either way the comics
+/// already on this device follow (R70), and the top bar carries the account and New comic, which opens the workspace on
+/// the studio's own start (R72).
 struct MyComicsView: View {
     let onNewComic: () -> Void
     @State private var session = AccountSession.shared

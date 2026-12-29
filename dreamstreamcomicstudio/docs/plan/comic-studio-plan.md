@@ -75,6 +75,10 @@ Shortcuts, none of which can spend, approve or publish. No SQL and no change to 
 devices in use, whether two-step sign-in is on), Usage (how much is left as a percentage, in the words of whoever
 pays) and Delete my account, each as the app's own page with the web's rules and words.
 
+**Closer to hand**: My comics says what comes next for each comic, and Search finds one of them by its title; the
+Library starts with the comics someone is in the middle of, and a long press on a cover shows how its story begins; a
+comic shows its cover while it loads, and one that needs a connection opens by itself once there is one.
+
 ## Shipped in #361 (the native iPhone and iPad app, wave 3)
 
 The app becomes one people can use every day: a Library that opens at once from the copy on the device, with a page for
