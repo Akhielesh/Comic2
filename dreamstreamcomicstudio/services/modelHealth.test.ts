@@ -69,6 +69,12 @@ describe('what this device just saw', () => {
     expect(knownModelTrouble('vendor/a')).toBeNull();
     expect(getMock).not.toHaveBeenCalled();
   });
+  it('a model one message could not go to is not named, and one that was down for it is', () => {
+    noteModelAttempt({ ...(tried(false, 'MODEL_UNAVAILABLE') as object), private: true } as never);
+    expect(knownModelTrouble('vendor/a')).toBeNull();
+    noteModelAttempt({ ...(tried(false, 'MODEL_DOWN') as object), private: true } as never);
+    expect(knownModelTrouble('vendor/a')).toBe('did not answer');
+  });
   it('a refused key says nothing about the model, and a new ask makes the next opening read again', async () => {
     getMock.mockResolvedValue({ models: {}, providers: {}, checkedAt: 'x' });
     noteModelAttempt(tried(false, 'KEY_INVALID'));

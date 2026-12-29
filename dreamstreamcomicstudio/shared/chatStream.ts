@@ -58,6 +58,11 @@ export interface ChatAttempt {
   ms: number;
   /** Asked with the person's own key: a rate limit then is that key's, not news about the model. */
   byok?: true;
+  /**
+   * The message held content from connected accounts, which only services that keep none of it may answer. "Not
+   * available" is then about that message: the model may well answer any other.
+   */
+  private?: true;
 }
 
 export type ChatFailureAction = 'retry' | 'switch_model' | 'open_keys' | 'open_usage' | 'wait';

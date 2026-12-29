@@ -2037,6 +2037,8 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
           model: failure.model,
           failedModel: failure.model,
           missed: missedModels(failure.attempts?.slice(0, -1)),
+          // The person's key or this message was the cause, not the model: the day's record of models leaves it out.
+          ...(failure.attempts?.length && !countsForHealth(failure.attempts[failure.attempts.length - 1]) ? { aboutModel: false } : {}),
           requestedModel: reqModel,
           source: reqSource,
           reasoningLevel: session.reasoningLevel,
