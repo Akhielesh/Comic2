@@ -24,6 +24,12 @@ All notable user-facing changes. Format loosely follows
   - **A new Style page.** It opens on your own cover and pages, with the look's name, colours, art direction, linework and
     never list edited beside them. Colours are large named bars, and colours found in your pages can be added. Choosing a
     look shows real drawings first and honest colour cards for the rest. The made-up look pictures are gone.
+  - **Pictures no longer disappear while you work.** The private links behind a comic's pictures run out every few minutes,
+    and every page used to go blank while they were renewed. Now what is on screen stays there, comes back at once when
+    you return, and a file that is really missing says so once and offers Try again.
+  - **Story, Cast, Cover, Assets and Languages, redesigned.** Cast is a wall of large pictures with a page for each character
+    and place, Story reads like a page with its acts beside it, the cover has its own tab, Assets holds only this comic's
+    pictures, and Languages is one compact table.
   - **Questions know when they are over.** A question from the Director closes when you answer it, tap Not now, or carry on
     with something else. A finished or published comic no longer asks you to answer an old question, and the Director
     avoids asking the same thing twice.
