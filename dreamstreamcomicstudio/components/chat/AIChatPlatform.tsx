@@ -103,17 +103,20 @@ export const StudioViewHeader: React.FC<{
   title: string;
   sidebarOpen: boolean;
   onToggleSidebar: () => void;
+  sidebarFoldsItself?: boolean;
   compactMeter: boolean;
-}> = ({ title, sidebarOpen, onToggleSidebar, compactMeter }) => (
+}> = ({ title, sidebarOpen, onToggleSidebar, sidebarFoldsItself = false, compactMeter }) => (
   <div className={`relative z-20 flex min-w-0 items-center gap-2 sm:gap-3 px-3 sm:px-4 py-3 border-b border-[var(--ds-hairline)] ${GLASS}`}>
-    <button
-      onClick={onToggleSidebar}
-      className={`${CONTROL_BTN} p-2 sm:p-1.5 tap-target shrink-0`}
-      title={sidebarOpen ? 'Hide sidebar' : 'Show sidebar'}
-      aria-label={sidebarOpen ? 'Hide sidebar' : 'Show sidebar'}
-    >
-      {sidebarOpen ? <PanelLeftClose className="w-4 h-4" /> : <PanelLeftOpen className="w-4 h-4" />}
-    </button>
+    {sidebarFoldsItself ? null : (
+      <button
+        onClick={onToggleSidebar}
+        className={`${CONTROL_BTN} p-2 sm:p-1.5 tap-target shrink-0`}
+        title={sidebarOpen ? 'Hide sidebar' : 'Show sidebar'}
+        aria-label={sidebarOpen ? 'Hide sidebar' : 'Show sidebar'}
+      >
+        {sidebarOpen ? <PanelLeftClose className="w-4 h-4" /> : <PanelLeftOpen className="w-4 h-4" />}
+      </button>
+    )}
     <span className={`min-w-0 truncate text-sm ${HEADING}`}>{title}</span>
     <UsageMeter compact={compactMeter} className="ml-auto" />
   </div>
@@ -822,6 +825,17 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
   // dialog over it takes the key first, or an IME composition owns it (a rename's Escape that cancels
   // a half-typed candidate, components/ds/enterKey.ts).
   const drawerOpen = sidebarOpen && !isDesktop;
+  // Open beside the page, the sidebar has its own button to fold it; the page's header then needs no second one.
+  const sidebarFoldsItself = sidebarOpen && isDesktop;
+  const sidebarControl = sidebarFoldsItself ? undefined : (
+    <button
+      onClick={() => setSidebarOpen((v) => !v)}
+      className={`${CONTROL_BTN} p-2 sm:p-1.5 tap-target shrink-0`}
+      title={sidebarOpen ? 'Hide sidebar' : 'Show sidebar'}
+    >
+      {sidebarOpen ? <PanelLeftClose className="w-4 h-4" /> : <PanelLeftOpen className="w-4 h-4" />}
+    </button>
+  );
   const panelOverAll = Boolean(panel && (!isDesktop || panelFullscreen));
   const dialogOpen = showModelPicker || Boolean(projectModal) || Boolean(settingsTab) || paletteOpen || panelOverAll;
   useEffect(() => {
@@ -2522,6 +2536,7 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
         features={features}
         busy={busy}
         sidebarOpen={sidebarOpen}
+        sidebarFoldsItself={sidebarFoldsItself}
         showModelSelector={showModelSelector}
         lockedModel={lockInfo}
         seedText={composerSeed}
@@ -2546,6 +2561,7 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
         <StudioViewHeader
           title="Home"
           sidebarOpen={sidebarOpen}
+          sidebarFoldsItself={sidebarFoldsItself}
           onToggleSidebar={() => setSidebarOpen((v) => !v)}
           compactMeter={!isDesktop}
         />
@@ -2589,43 +2605,19 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
                 comics={projects}
                 onOpenSource={(sessionId) => { setActiveId(sessionId); setView('chat'); }}
                 onUseInChat={handleUseLibraryItem}
-                sidebarControl={
-                  <button
-                    onClick={() => setSidebarOpen((v) => !v)}
-                    className={`${CONTROL_BTN} p-2 sm:p-1.5 tap-target shrink-0`}
-                    title={sidebarOpen ? 'Hide sidebar' : 'Show sidebar'}
-                  >
-                    {sidebarOpen ? <PanelLeftClose className="w-4 h-4" /> : <PanelLeftOpen className="w-4 h-4" />}
-                  </button>
-                }
+                sidebarControl={sidebarControl}
               />
             )}
             {resolvedView === 'dashboards' && (
               <DashboardsView
                 onAsk={(text) => handleStartChat(text)}
-                sidebarControl={
-                  <button
-                    onClick={() => setSidebarOpen((v) => !v)}
-                    className={`${CONTROL_BTN} p-2 sm:p-1.5 tap-target shrink-0`}
-                    title={sidebarOpen ? 'Hide sidebar' : 'Show sidebar'}
-                  >
-                    {sidebarOpen ? <PanelLeftClose className="w-4 h-4" /> : <PanelLeftOpen className="w-4 h-4" />}
-                  </button>
-                }
+                sidebarControl={sidebarControl}
               />
             )}
             {resolvedView === 'gallery' && (
               <GalleryStudio
                 onTry={(prompt) => { handleStartChat(prompt); setView('chat'); }}
-                sidebarControl={
-                  <button
-                    onClick={() => setSidebarOpen((v) => !v)}
-                    className={`${CONTROL_BTN} p-2 sm:p-1.5 tap-target shrink-0`}
-                    title={sidebarOpen ? 'Hide sidebar' : 'Show sidebar'}
-                  >
-                    {sidebarOpen ? <PanelLeftClose className="w-4 h-4" /> : <PanelLeftOpen className="w-4 h-4" />}
-                  </button>
-                }
+                sidebarControl={sidebarControl}
               />
             )}
           </Suspense>

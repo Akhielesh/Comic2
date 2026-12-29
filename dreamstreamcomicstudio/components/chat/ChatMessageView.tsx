@@ -1,8 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Copy, Check, GitBranch, AlertTriangle, Sparkles, User,
+  Copy, Check, GitBranch, AlertTriangle,
   Download, FileArchive, ChevronDown, ChevronUp, Cpu, Play,
-  RefreshCw, Pencil, ChevronLeft, ChevronRight, X, Info, KeyRound, MessageSquarePlus,
+  RefreshCw, Pencil, ChevronLeft, ChevronRight, Info, KeyRound, MessageSquarePlus,
   MoreHorizontal,
   type LucideIcon
 } from 'lucide-react';
@@ -15,14 +15,12 @@ import { TurnImages } from './artifacts/TurnImages';
 import { TurnActivity } from './TurnActivity';
 import { FailureNotice, InterruptedNoticeCard, RetryButton, TurnNote, type TurnFailureAction } from './TurnNotice';
 import { useChatPanel } from './panelContext';
-import { CHAT_COLUMN_REPLY } from './chatColumn';
 import type { ChatTurn } from '../../services/chatStorage';
 import { extractCodeBlocks, codeBlockFilename, downloadTextFile, triggerDownload, buildPlaygroundFiles } from '../../services/chatUtils';
 import { FeedbackButtons } from '../feedback/FeedbackButtons';
 import {
-  GLASS, HAIRLINE, MENU, MUTED, TRANSITION,
-  ACCENT_BG, ACCENT_BG_HOVER, ACCENT_TEXT,
-  CONTROL_BTN, DENSITY, FIELD, FOCUS_RING, PRESS, PRIMARY_BTN, RADIUS_CONTROL, RADIUS_PANEL, STATUS_INK, STATUS_SURFACE, TONE_SURFACE, TONE_TEXT
+  HAIRLINE, INK, MENU, MUTED, TRANSITION, ACCENT_TEXT, WRAP_TEXT,
+  CONTROL_BTN, DENSITY, FIELD, FOCUS_RING, PRESS, PRIMARY_BTN, RADIUS_CONTROL, RADIUS_PANEL, STATUS_INK, TONE_SURFACE, TONE_TEXT
 } from './studioDesign';
 import { cn } from '../../lib/utils';
 import { CONNECTED_DATA_ACTIONS, type ConnectedDataAction, type ConnectedDataNoticeKind } from './connectorPrivacy';
@@ -230,7 +228,6 @@ export const ChatMessageView: React.FC<ChatMessageViewProps> = ({
     triggerDownload('dreamstream-files.zip', blob);
   };
 
-  const editButton = cn('inline-flex items-center gap-1 px-2.5 text-[length:var(--ds-text-sm)] font-medium', RADIUS_CONTROL, DENSITY.coarse, FOCUS_RING);
   // Copy, Retry and the rest belong to an answer that is there, never to an empty or still-arriving one.
   const showRow = isAnswer && !generating && (hasWords || hasCards || variantCount > 1);
   const continueButton = onContinue ? (
@@ -241,22 +238,12 @@ export const ChatMessageView: React.FC<ChatMessageViewProps> = ({
     <div
       ref={rootRef}
       tabIndex={isUser ? undefined : -1}
-      className={cn('group flex sm:gap-3', isUser ? 'flex-row-reverse' : 'flex-row', !isUser && cn(RADIUS_PANEL, FOCUS_RING))}
+      className={cn('group flex', isUser ? 'flex-row-reverse' : 'flex-row', !isUser && cn(RADIUS_PANEL, FOCUS_RING))}
     >
-      <div
-        aria-hidden
-        className={cn(
-          'hidden size-9 shrink-0 items-center justify-center rounded-full sm:flex',
-          isUser ? `${ACCENT_BG} text-white` : `${GLASS} ${HAIRLINE}`
-        )}
-      >
-        {isUser ? <User className="w-4 h-4" /> : <Sparkles className={`w-4 h-4 ${ACCENT_TEXT}`} />}
-      </div>
-
-      {/* On phones a reply takes the full width (no avatar column), so tables, code and cards get the room; from
-          1440 px it fills the shared reading column (CHAT_COLUMN_REPLY). */}
-      <div className={`min-w-0 ${isUser ? 'max-w-[88%]' : `w-full ${CHAT_COLUMN_REPLY}`} sm:max-w-[80%] flex flex-col ${isUser ? 'items-end' : 'items-start'}`}>
-        <div className={cn('w-full', isUser ? cn('bg-[var(--ds-well-strong)] px-4 py-2.5', RADIUS_PANEL) : 'px-0.5 sm:py-1')}>
+      {/* Who is speaking is said by the side and the shade, so neither side needs a picture column: a reply has the
+          whole reading column (CHAT_COLUMN) for its words, tables and cards. */}
+      <div className={`relative min-w-0 ${isUser ? 'max-w-[88%] sm:max-w-[80%]' : 'w-full'} flex flex-col ${isUser ? 'items-end' : 'items-start'}`}>
+        <div className={cn('w-full', isUser ? cn('bg-[var(--ds-well-strong)] px-4 py-2.5', RADIUS_PANEL) : 'px-0.5')}>
           {turn.attachments && turn.attachments.length > 0 && (
             <div className="flex flex-wrap gap-2 mb-2">
               {turn.attachments.map((att) =>
@@ -304,8 +291,9 @@ export const ChatMessageView: React.FC<ChatMessageViewProps> = ({
                 className={cn(FIELD, 'w-full resize-y p-2 text-base sm:text-[length:var(--ds-text-md)]')}
               />
               <div className="mt-1.5 flex items-center justify-end gap-2">
-                <button type="button" onClick={cancelEdit} className={cn(editButton, MUTED, 'min-h-8 hover:text-[var(--ds-ink)]')}><X className="size-4" /> Cancel</button>
-                <button type="button" onClick={commitEdit} className={cn(editButton, `min-h-8 ${ACCENT_BG} ${ACCENT_BG_HOVER} text-white ${TRANSITION}`)}><Check className="size-4" /> Save & send</button>
+                <Button type="button" variant="ghost" size="sm" onClick={cancelEdit}>Cancel</Button>
+                {/* Sends again, which spends: the plain ink primary, no colour. */}
+                <Button type="button" size="sm" onClick={commitEdit}>Send</Button>
               </div>
             </div>
           ) : isUser ? (
@@ -327,9 +315,10 @@ export const ChatMessageView: React.FC<ChatMessageViewProps> = ({
           {!isUser && <TurnImages images={turn.images} artifacts={turn.artifacts} />}
         </div>
 
-        {/* User message actions: copy + edit & resend. */}
+        {/* Copy, and edit and send again: beside the bubble for a mouse (they show on hover, so they take no room of
+            their own), under it for a finger. */}
         {isUser && !editing && (
-          <div className="flex items-center gap-1 mt-1 px-1 text-[length:var(--ds-text-xs)] text-[var(--ds-muted)] hover-reveal">
+          <div className="absolute right-full top-2 mr-1 flex items-center gap-1 text-[length:var(--ds-text-xs)] text-[var(--ds-muted)] hover-reveal coarse:static coarse:-mb-4 coarse:mr-0">
             <button onClick={handleCopy} className={REPLY_ACTION} title="Copy message" aria-label="Copy message">
               {copied ? <Check className={`size-3.5 ${STATUS_INK.healthy}`} /> : <Copy className="size-3.5" />}
               <ActionLabel>{copied ? 'Copied' : 'Copy'}</ActionLabel>
@@ -378,47 +367,33 @@ export const ChatMessageView: React.FC<ChatMessageViewProps> = ({
             else grouped.set(key, { n, count: 1 });
           }
           const entries = [...grouped.values()];
-          const hasError = entries.some((e) => e.n.level === 'error');
-          const Banner: React.FC<{ n: (typeof turn.notices)[number]; count: number }> = ({ n, count }) => (
-            <div
-              className={`flex items-start gap-1.5 text-[length:var(--ds-text-xs)] rounded px-2 py-1 border ${
-                n.level === 'error' ? `${STATUS_SURFACE.error} ${STATUS_INK.error}` : `${STATUS_SURFACE.attention} ${STATUS_INK.attention}`
-              }`}
-            >
-              {n.level === 'error' ? <AlertTriangle className="w-3 h-3 shrink-0 mt-0.5" /> : <Info className="w-3 h-3 shrink-0 mt-0.5" />}
-              <span>
+          const Line: React.FC<{ n: (typeof turn.notices)[number]; count: number }> = ({ n, count }) => (
+            <li className={cn('flex items-start gap-2 text-[length:var(--ds-text-sm)] leading-5', MUTED)}>
+              {n.level === 'error' ? <AlertTriangle aria-hidden className={cn('mt-0.5 size-4 shrink-0', STATUS_INK.error)} /> : <Info aria-hidden className="mt-0.5 size-4 shrink-0" />}
+              <span className={cn('min-w-0', WRAP_TEXT)}>
                 {n.message}
-                {n.fix ? <span className="font-bold"> ({n.fix})</span> : ''}
-                {count > 1 && <span className="ml-1 opacity-70">×{count}</span>}
+                {n.fix ? <span className={INK}> {n.fix}</span> : null}
+                {count > 1 ? <span className="ml-1 tabular-nums">×{count}</span> : null}
               </span>
-            </div>
+            </li>
           );
-          // A couple of distinct notices read fine inline; many (e.g. a basket of
-          // failed tickers) collapse behind one summary so they aren't a scroll wall.
-          if (entries.length <= 2) {
-            return (
-              <div className="w-full mt-1 space-y-1">
-                {entries.map((e, i) => <Banner key={i} n={e.n} count={e.count} />)}
-              </div>
-            );
-          }
+          const list = <ul className="m-0 w-full list-none space-y-1 p-0">{entries.map((e, i) => <Line key={i} n={e.n} count={e.count} />)}</ul>;
+          // One or two read fine under the answer; many (say, a basket of failed tickers) wait behind one line.
           return (
-            <div className="w-full mt-1">
-              <button
-                onClick={() => setNoticesOpen((v) => !v)}
-                aria-expanded={noticesOpen}
-                className={`flex w-full items-center gap-1.5 rounded border px-2 py-1 text-[length:var(--ds-text-xs)] font-semibold transition-colors ${
-                  hasError ? `${STATUS_SURFACE.error} ${STATUS_INK.error}` : `${STATUS_SURFACE.attention} ${STATUS_INK.attention}`
-                }`}
-              >
-                {hasError ? <AlertTriangle className="w-3 h-3 shrink-0" /> : <Info className="w-3 h-3 shrink-0" />}
-                <span>{entries.length} notices</span>
-                {noticesOpen ? <ChevronUp className="ml-auto w-3 h-3" /> : <ChevronDown className="ml-auto w-3 h-3" />}
-              </button>
-              {noticesOpen && (
-                <div className="mt-1 space-y-1">
-                  {entries.map((e, i) => <Banner key={i} n={e.n} count={e.count} />)}
-                </div>
+            <div className="mt-2 w-full px-0.5">
+              {entries.length <= 2 ? list : (
+                <>
+                  <button
+                    onClick={() => setNoticesOpen((v) => !v)}
+                    aria-expanded={noticesOpen}
+                    className={cn('inline-flex min-h-7 items-center gap-2 text-[length:var(--ds-text-sm)] hover:text-[var(--ds-ink)]', MUTED, RADIUS_CONTROL, DENSITY.coarse, FOCUS_RING)}
+                  >
+                    <Info aria-hidden className="size-4 shrink-0" />
+                    <span>{entries.length} notices</span>
+                    {noticesOpen ? <ChevronUp aria-hidden className="size-4" /> : <ChevronDown aria-hidden className="size-4" />}
+                  </button>
+                  {noticesOpen ? <div className="mt-1">{list}</div> : null}
+                </>
               )}
             </div>
           );
@@ -426,8 +401,8 @@ export const ChatMessageView: React.FC<ChatMessageViewProps> = ({
 
         {showRow && (
           // One quiet row of the actions people actually use; everything else lives in "More". On desktop it fades in
-          // on hover, except under the newest answer where it stays put.
-          <div data-turn-actions="" className={`mt-1 flex flex-wrap items-center gap-x-1 gap-y-1 text-[length:var(--ds-text-xs)] text-[var(--ds-muted)] sm:gap-x-2 ${isLast ? '' : 'hover-reveal'}`}>
+          // on hover, in the space between two turns, except under the newest answer where it stays put.
+          <div data-turn-actions="" className={cn('flex flex-wrap items-center gap-x-1 gap-y-1 text-[length:var(--ds-text-xs)] text-[var(--ds-muted)] sm:gap-x-2 coarse:-mb-3', isLast ? 'mt-1' : 'hover-reveal absolute left-0 top-full coarse:static coarse:mt-1')}>
             {/* Version navigation across regenerated answers. */}
             {variantCount > 1 && (
               <span className="flex items-center gap-0.5 font-bold">

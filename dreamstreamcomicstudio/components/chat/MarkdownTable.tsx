@@ -180,17 +180,18 @@ export const MarkdownTable: React.FC<{ node?: any; children?: React.ReactNode }>
       )}
 
       <div className="max-h-[420px] overflow-auto rounded-xl border border-[var(--ds-hairline)] bg-[var(--ds-surface)] shadow-[0_1px_2px_rgba(0,0,0,0.04)]">
-        <table className="w-full border-collapse text-sm">
+        {/* `!`: .message-body styles a bare table as a scrolling block, and this one has a card that scrolls. */}
+        <table className="!my-0 !table w-full border-collapse text-sm">
           <thead className="sticky top-0 z-10">
             <tr>
               {headers.map((h, i) => {
                 const active = sort?.col === i;
                 const Icon = !active ? ArrowUpDown : sort!.dir === 'asc' ? ArrowUp : ArrowDown;
                 return (
-                  <th key={i} className="border-b border-[var(--ds-hairline)] bg-[var(--ds-surface-strong)] p-0 backdrop-blur-sm">
+                  <th key={i} className="!border-0 bg-[var(--ds-well)] !p-0">
                     <button
                       onClick={() => toggleSort(i)}
-                      className={`flex w-full items-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold uppercase tracking-wider transition-colors duration-200 ${
+                      className={`flex w-full items-center gap-1 px-3 py-2 text-[length:var(--ds-text-xs)] font-semibold transition-colors duration-200 ${
                         active ? 'text-[var(--ds-ink)]' : 'text-[var(--ds-muted)] hover:text-[var(--ds-ink)]'
                       } ${colStats[i].isNumeric ? 'justify-end text-right' : 'text-left'}`}
                       title="Sort"
@@ -205,7 +206,7 @@ export const MarkdownTable: React.FC<{ node?: any; children?: React.ReactNode }>
           </thead>
           <tbody>
             {visible.map((row, ri) => (
-              <tr key={ri} className="group/row border-b border-[var(--ds-hairline-soft)] transition-colors duration-200 last:border-0 hover:bg-[var(--ds-well)]">
+              <tr key={ri} className="group/row transition-colors duration-200 hover:bg-[var(--ds-well)]">
                 {headers.map((_, ci) => {
                   const cell = row[ci];
                   const stat = colStats[ci];
@@ -222,8 +223,8 @@ export const MarkdownTable: React.FC<{ node?: any; children?: React.ReactNode }>
                   return (
                     <td
                       key={ci}
-                      className={`relative px-2.5 py-[7px] align-top ${
-                        stat.isNumeric ? `text-right tabular-nums ${tone || 'text-[var(--ds-ink)]'} font-medium` : ''
+                      className={`relative !border-x-0 !border-b-0 !border-t !bg-transparent !px-3 !py-2 align-top ${
+                        stat.isNumeric ? `!text-right tabular-nums ${tone || 'text-[var(--ds-ink)]'} font-medium` : ''
                       } ${ci === 0 && labelCol ? 'font-medium text-[var(--ds-ink)]' : !stat.isNumeric ? 'text-[var(--ds-muted)]' : ''}`}
                     >
                       {/* Magnitude bar — a clean 3px footer that never fights the number. */}

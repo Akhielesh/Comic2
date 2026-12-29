@@ -25,20 +25,17 @@ and tapping it turns it off. The DOM order is the visual order.
   waits as one line, "Sends when this finishes", with an ✕ that puts it back. It goes by itself when the answer lands. If
   the answer fails or is stopped, or the person opens another chat, it returns to the box (or that chat's draft), before
   anything typed since. A second Enter adds to the same message.
-- **Reading column.** From 1440 px of viewport the composer and the message column share one centred column, 768 px
-  wide (`CHAT_COLUMN`: `mx-auto w-full [@media(min-width:1440px)]:max-w-3xl`). Below 1440 both keep the pane's width
-  and every turn is capped at 80 % of it from `sm`. Inside the 768 px column a reply (its tables, code and dashboards)
-  takes the whole column beside its avatar (`CHAT_COLUMN_REPLY` on ChatMessageView's assistant turns, about 720 px),
-  so it lines up with the composer instead of sitting at 614 px under it; the person's own bubbles keep the 80 % cap.
-- **A new chat** shows its welcome (the sparkle tile, "Chat Studio", the suggestions and "Not sure which model?") in the
-  middle of the thread when it fits. On a short screen (a 320×568 phone, a phone on its side) it is taller than the
-  thread, so it starts at the thread's top and scrolls: the empty column is at least the thread's height
-  (`min-h-full`) and the welcome sits on auto margins, which fall to 0 when it overflows. A fixed-height box centred
-  with `justify-center` spilled half its overflow above the scroller, where no scroll reaches (the tile vanished and
-  the title sat under the header). A chat opened by "Talk by voice" also has the "Tap to talk" sheet at the top of the
-  composer until it is used or closed (`chat-models-voice.md`; one 44 px row under 600 px of height); the thread is
-  shorter then, and the welcome scrolls by the same rule.
-- **The header** holds the sidebar toggle, the chat's title (on phones too; tap to rename), usage left, and one menu:
+- **Reading column.** The composer and the message column share one centred column of at most 768 px at every width
+  (`CHAT_COLUMN`: `mx-auto w-full max-w-3xl`). A reply, its tables, code and cards take the whole column; the person's
+  own bubbles keep to 80 % of it. There is no picture beside a message: the side and the shade say who is speaking.
+- **An empty chat** shows the start screen (below) above its own box: a greeting, six starters and what the person was in
+  the middle of. It sits in the middle of the thread when it fits. On a short screen (a 320×568 phone, a phone on its
+  side) it is taller than the thread, so it starts at the thread's top and scrolls: the empty column is at least the
+  thread's height (`min-h-full`) and the start screen sits on auto margins, which fall to 0 when it overflows (centring
+  with `justify-center` would spill its top above the scroller, where no scroll reaches). A chat opened by "Talk by
+  voice" also has the "Tap to talk" sheet at the top of the composer until it is used or closed
+  (`chat-models-voice.md`).
+- **The header** holds the sidebar toggle (not beside an open sidebar, which has its own), the chat's title (on phones too; tap to rename), usage left, and one menu:
   Rename, Save as a file (`exportChat.ts`, Markdown), Copy chat ID, Copy details for support.
 - **A long chat** says so in one line above the box from three quarters of what the model can take in
   (`ChatContextMeter.tsx`); there is no token count.
@@ -52,15 +49,41 @@ and tapping it turns it off. The DOM order is the visual order.
 a few to start from, and the rest behind search and filters (40 rows at a time). A row says the name, what it is for,
 how it has been doing and its price, all in ink, because the price is in the row.
 
-`services/modelHealth.ts` asks `GET /api/chat/models/health` when the picker opens and keeps the answer for 45 seconds;
-nothing asks on a timer. "Working" is said only of a model that has answered lately. A model nobody has asked says "Not
-used recently", or how long it usually takes when that has been measured. With no report (an older server) no state is
-claimed at all.
+The search takes a name ("claude", "gpt 4o") or a need ("debug a React component"): when no model is called that, the
+ones that suit it are listed under "Good for that", each with the reason. This replaced the old "Not sure which model?"
+box in a new chat. "Working now" shows only the models that answered in the last half hour, and is offered only while
+there are any.
+
+**How a model is doing** is said in the same words everywhere (`shared/modelHealth.ts`: `troubleWords`, `MISSED_WORDS`;
+`services/modelHealth.ts`: `healthWords`):
+
+| What real turns showed | In the picker | Beside the model in the message box |
+| --- | --- | --- |
+| It answered | Working, last answered 2 min ago, starts in about 0.6 s | its service |
+| It answered, then missed one | Working, but was too busy 1 min ago | was too busy |
+| First words usually take 8 s or more, or twice its usual | Slow, starts in about 9 s, last answered 2 min ago | slow |
+| Two misses in a row, or three of the last five | Not answering (or Too busy), last tried 2 min ago | not answering, too busy |
+| Its service no longer offers it (once is enough) | Not available, last tried 2 min ago | not available |
+| Missed once, nothing else known | Did not answer 2 min ago | did not answer |
+| Only answers from hours ago | Last answered 3 hours ago | nothing |
+| Nothing | Not used recently, or Usually answers in about 3 s | nothing |
+
+The picker asks `GET /api/chat/models/health` when it opens and keeps the answer for 45 seconds, or until a chat on this
+device settles with a model. Nothing asks on a timer. What this device just saw is said beside the model at once
+(`noteModelAttempt`), without a request. A model in trouble or slow is never
+recommended, and the ones that just answered are recommended first. A name is said without its maker's prefix in the
+picker, the box and the chat (`spokenModelName`). With no report (an older
+server) no state is claimed at all. All of it is ink: the price is in the row.
+
+**When the chosen model cannot answer.** With "Free only" on, as it is until someone turns it off, the server never moves
+the message to a paid model by itself. The card names the model and what happened, and offers "Retry with Auto", Retry
+and "Choose a model". With it off, another model answers, the live line says so ("Mistral Large did not answer. Using
+GPT-4o mini"), and the finished answer keeps it in its first line.
 
 ## The search box
 
 Command K (`CommandPalette.tsx`): chats by title and by what was said in them, every board and comic by name, and the
-actions in `commandActions.ts`. The best match is first and the typed words can always be asked in a new chat. An action
+actions in `commandActions.ts` (Home, Dashboards, Library, Gallery and Settings among them). The best match is first and the typed words can always be asked in a new chat. An action
 that would spend or save something opens its own confirmation.
 
 ## Home: the start screen
@@ -90,8 +113,7 @@ Dashboards and a comic in Comic Studio. "Add a file" attaches it to a new chat, 
 Chat has no Web toggle, on purpose. Live web grounding is the server's own default (`server/src/routes/chat.ts`): an
 OpenRouter turn that is not small talk gets the web plugin (never on a `:free` model, where the plugin would still be
 billed), and the `web_search` tool stays on the table for every turn that can call tools. The server never reads the client's `webSearch`
-flag, so a pill would have said "Web off" while the reply still searched. The empty chat's suggestion is plain
-"Summarize the latest on a topic", and tapping it sends exactly those words. A real per-chat switch would be a server
+flag, so a pill would have said "Web off" while the reply still searched. A real per-chat switch would be a server
 and cost change (honour the flag: off means no plugin, and never the plugin on free models) for its owner to sign off.
 Until then the composer takes no Web props at all (no `webSearch`, no `onWebToggle`), so nothing reads as a live
 feature that is not one.
@@ -131,6 +153,9 @@ Close, Chat home's starter pills, a code block's Show more, Copy and Save, and i
 project header, the account row, Collapse and the folded rail's buttons (which now have names). The `⌘K` hint in the
 sidebar hides on touch. A code block's sideways-scrolling code takes focus (named "ts code", "Code"…, with the focus
 outline inside its edge), so a keyboard can scroll it.
+
+Turns sit 24 px apart. Actions that only show on hover take no room of their own: an earlier reply's row shows in that
+space, and the person's Copy and Edit show beside their bubble. On touch both have a row, always shown.
 
 The reply's action row (Retry, Copy, Listen, .md, .zip, Playground, Branch, the version arrows) and the person's own
 Copy and Edit are 24 px with a mouse and 44 × 44 on touch, and Listen is named by its word (`chat-models-voice.md`).
@@ -221,10 +246,9 @@ step) goes after the draft instead of over it, and a draft that comes back opens
   line, each failure's words and action, both stream versions, stopping, and what redraws while an answer streams.
 - `components/chat/ChatConversation.scroll.test.tsx`: the restore with mocked 5000/500 px metrics (bottom, an offset,
   nothing saved, a real scroll, an in-place switch, a corrupt store), one write a frame during a fling and a waiting
-  position saved for its own chat on a switch or close, the title's IME Enter, the empty chat's suggestions sending
-  only their own words, and its welcome growing the column (auto margins, never a fixed-height centred box).
+  position saved for its own chat on a switch or close, the title's IME Enter, and the start
+  screen growing an empty chat's column (auto margins, never a fixed-height centred box).
 - `components/chat/CodeBlock.touch.test.tsx`: Show more, Copy and Save at 44 px on touch; the focusable, named scroller.
-- `components/chat/ChatModelSuggester.touch.test.tsx`: the open suggester's controls at 44 px and its 16 px field.
 - `components/chat/ChatComposer.drafts.test.tsx` and `AIChatPlatform.drafts.test.tsx`: drafts per chat, the switch, and a
   pasted file never sent twice.
 - `components/chat/ChatSidebar.touch.test.tsx`: sidebar and Chat home touch sizes, the rename's IME Enter and Escape
@@ -236,9 +260,8 @@ step) goes after the draft instead of over it, and a draft that comes back opens
 - `tests/e2e/chat.responsive.spec.ts` (the `shared-responsive` project, in `npm run test:layout`'s default projects): at
   320×568, 360×740 and 390×844 with touch the message box spans the composer with "+" and Send under it, the thread
   keeps at least 120 px, and Send, "+", a remove ✕ and the DreamStream chip own their 44 px; at 1440, 1920 and
-  2560 px the composer and the message column share one centred column of at most 768 px, the widest reply fills it
-  (the column less its avatar) and the person's own bubbles stay within 80 % of it; at 320×568 and 852×393 a new
-  chat's welcome starts inside the thread and its last control is reachable by scrolling.
+  2560 px the composer and the message column share one centred column of at most 768 px, the widest reply fills it and the person's own bubbles stay within 80 % of it; at 320×568 and 852×393 a new
+  chat's start screen starts inside the thread and its last control is reachable by scrolling.
 - `qa/app/scenes/chat.tsx` and `qa/app/scenes/chat-empty.tsx` in the layout smoke at 320×568, 320×640, 360, 768, 1024, 1280, 1440, 852×393 and the Fold
   (light and dark, the Atlas skin, motion on), and in the declutter and overflow loops. The scene found five things in
   the thread itself that predate this work. The code block's two (its keyboard-unreachable scroller and its 17 px
