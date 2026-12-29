@@ -19,7 +19,7 @@ import type { CardProps } from '../../../extensions';
 import type { StudioController } from '../../../types';
 import { CardShell, GhostButton, PrimaryButton } from '../../ui';
 import { changeThenDraw, DRAW_WORDS, useEdits } from './edits';
-import { PageStage } from './PageStage';
+import { PageStage, STAGE_ART_WIDTH } from './PageStage';
 
 type Done = 'applied' | 'asked' | 'set_aside';
 
@@ -85,8 +85,8 @@ const Idea: React.FC<{ idea: IdeaRow; studio: StudioController; doc: ComicDoc }>
           after={idea.after}
           aspect={aspectValue(doc.format.pageAspect)}
           artOf={(pageId) => {
-            const path = fresh ? doc.pages.find((p) => p.id === pageId)?.render.asset?.path : undefined;
-            return path ? studio.urlFor(path) : undefined;
+            const asset = fresh ? doc.pages.find((p) => p.id === pageId)?.render.asset : undefined;
+            return asset?.path ? studio.urlFor(asset, { width: STAGE_ART_WIDTH }) : undefined;
           }}
           className="max-w-[22rem]"
         />

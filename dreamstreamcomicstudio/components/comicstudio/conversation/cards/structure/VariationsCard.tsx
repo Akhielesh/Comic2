@@ -22,7 +22,7 @@ import { FOCUS_RING, MUTED, RADIUS_CONTROL, TRANSITION, WRAP_TEXT } from '../../
 import type { CardProps } from '../../../extensions';
 import { CardShell, GhostButton, PrimaryButton } from '../../ui';
 import { changeThenDraw, DRAW_WORDS, structureOptionsFor, useEdits } from './edits';
-import { PageStage } from './PageStage';
+import { PageStage, STAGE_ART_WIDTH } from './PageStage';
 
 type Props = Pick<CardProps<VariationsData>, 'card' | 'studio'>;
 const COUNT = ['', 'One', 'Two', 'Three', 'Four'];
@@ -48,7 +48,7 @@ const Versions: React.FC<Props & { doc: ComicDoc }> = ({ card, studio, doc }) =>
       </CardShell>
     );
   }
-  const art = page.render.asset?.path ? studio.urlFor(page.render.asset.path) : undefined;
+  const art = page.render.asset?.path ? studio.urlFor(page.render.asset, { width: STAGE_ART_WIDTH }) : undefined;
   const drawn = !!page.render.asset?.path;
   const drawing = page.render.status === 'queued' || page.render.status === 'rendering';
   const current = rowShape(plainView(doc, page));

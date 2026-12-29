@@ -19,7 +19,7 @@ import { MUTED, WRAP_TEXT } from '../../../../chat/studioDesign';
 import type { CardProps } from '../../../extensions';
 import { CardShell, GhostButton, PrimaryButton } from '../../ui';
 import { changeThenDraw, DRAW_WORDS, useEdits } from './edits';
-import { PageStage, STAGE_PAGES } from './PageStage';
+import { PageStage, STAGE_ART_WIDTH, STAGE_PAGES } from './PageStage';
 
 const Notes: React.FC<{ notes?: readonly string[] }> = ({ notes }) =>
   notes?.length ? (
@@ -142,8 +142,8 @@ export const StructureCard: React.FC<Props> = ({ card, message, studio }) => {
   const staged = card.state === 'staged';
   const artOf = staged
     ? (pageId: string) => {
-        const path = doc.pages.find((p) => p.id === pageId)?.render.asset?.path;
-        return path ? studio.urlFor(path) : undefined;
+        const asset = doc.pages.find((p) => p.id === pageId)?.render.asset;
+        return asset?.path ? studio.urlFor(asset, { width: STAGE_ART_WIDTH }) : undefined;
       }
     : undefined;
   const more = Math.max(card.before.length, card.after.length) - STAGE_PAGES;

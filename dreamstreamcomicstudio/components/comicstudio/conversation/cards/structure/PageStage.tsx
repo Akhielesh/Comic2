@@ -32,6 +32,9 @@ export interface PageStageProps {
   className?: string;
 }
 
+/** A page's drawing here is about 116 px wide: its thumbnail is plenty, even on a sharp screen. */
+export const STAGE_ART_WIDTH = 240;
+
 const W = 100;
 const GAP = 12;
 const ARROW = 30;
