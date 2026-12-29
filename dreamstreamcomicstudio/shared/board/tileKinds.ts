@@ -1,112 +1,119 @@
-// The tiles that hold the person's own data, in words the command bar and the planner both understand:
-// which view a phrase means, how big each tile starts, and which tiles must never send their contents.
+// The tiles that hold the person's own data: what each one shows, in which views, at what size, and which must
+// never send their contents. The one list everybody reads: the board, the picker, the command bar and the planner.
 import type { BoardTile, NewTile, TileSize } from './types.js';
 import type { DatasetKind } from './data/types.js';
 
 export interface PersonalView {
+  /** The tile's name until someone gives it another. */
   label: string;
   size: TileSize;
+  /** One line for the picker. */
+  blurb: string;
 }
 
 export interface PersonalTileKind {
-  /** What a person calls it: "Money". */
+  /** What a person calls it: "My money". */
   label: string;
-  /** The dataset it reads; absent for a connected-account tile. */
+  /** The dataset it reads; absent for mail, which is read from the connected account. */
   dataset?: DatasetKind;
-  defaultView?: string;
+  /** The first view is the one shown when nobody asked for another. */
   views: Record<string, PersonalView>;
 }
 
 export const PERSONAL_TILE_KINDS: Record<string, PersonalTileKind> = {
   my_money: {
-    label: 'Money',
+    label: 'My money',
     dataset: 'ledger',
-    defaultView: 'month',
     views: {
-      month: { label: 'Spending this month', size: 'l' },
-      categories: { label: 'Spending by category', size: 'm' },
-      recurring: { label: 'Recurring charges', size: 'm' },
-      upcoming: { label: 'Upcoming bills', size: 'm' },
-      activity: { label: 'Transactions', size: 'l' }
+      month: { label: 'Spending this month', size: 'l', blurb: 'Spent so far, day by day, against your limit' },
+      categories: { label: 'Spending by category', size: 'm', blurb: 'Where it goes, with a limit for each' },
+      upcoming: { label: 'Upcoming bills', size: 'm', blurb: 'Bills expected in the next 30 days' },
+      recurring: { label: 'Bills and subscriptions', size: 'm', blurb: 'What repeats, and what it adds up to a month' },
+      activity: { label: 'All payments', size: 'l', blurb: 'Search every payment and change its category' }
     }
   },
   my_trip: {
-    label: 'Trip',
+    label: 'My trip',
     dataset: 'trip',
-    defaultView: 'today',
     views: {
-      today: { label: 'Trip today', size: 'l' },
-      timeline: { label: 'Itinerary', size: 'l' },
-      bookings: { label: 'Bookings', size: 'm' },
-      packing: { label: 'Packing list', size: 'm' },
-      budget: { label: 'Trip budget', size: 'm' },
-      countdown: { label: 'Trip countdown', size: 's' }
+      today: { label: 'Trip today', size: 'l', blurb: 'What is next, and where you sleep tonight' },
+      timeline: { label: 'Day by day', size: 'l', blurb: 'The whole plan, one day after another' },
+      bookings: { label: 'Bookings', size: 'm', blurb: 'Flights, trains and stays with their codes' },
+      packing: { label: 'Packing list', size: 'm', blurb: 'Tick things off as they go in' },
+      budget: { label: 'Trip budget', size: 'm', blurb: 'Spent, booked and left for each day' },
+      countdown: { label: 'Days to go', size: 's', blurb: 'How long until you leave' }
     }
   },
-  my_holdings: {
-    label: 'Holdings',
-    dataset: 'holdings',
-    defaultView: 'summary',
-    views: { summary: { label: 'My holdings', size: 'm' }, lots: { label: 'Holdings by lot', size: 'l' } }
-  },
   my_kitchen: {
-    label: 'Kitchen',
+    label: 'My kitchen',
     dataset: 'kitchen',
-    defaultView: 'week',
     views: {
-      week: { label: 'Meal plan', size: 'l' },
-      recipe: { label: 'Recipe', size: 'l' },
-      shopping: { label: 'Shopping list', size: 'm' }
+      week: { label: 'Meals this week', size: 'l', blurb: 'What is for dinner each day' },
+      recipe: { label: 'Recipe', size: 'l', blurb: 'Scale it, shop for it, cook it step by step with timers' },
+      shopping: { label: 'Shopping list', size: 'm', blurb: 'Sorted by aisle' }
     }
   },
   my_study: {
-    label: 'Study',
+    label: 'My study',
     dataset: 'study',
-    defaultView: 'next',
     views: {
-      next: { label: 'Next up', size: 'm' },
-      deadlines: { label: 'Deadlines', size: 'm' },
-      cards: { label: 'Flashcards', size: 'l' },
-      week: { label: 'Study week', size: 'm' }
-    }
-  },
-  my_habits: {
-    label: 'Habits',
-    dataset: 'habits',
-    defaultView: 'today',
-    views: {
-      today: { label: 'Habits today', size: 'm' },
-      streaks: { label: 'Streaks', size: 'm' },
-      trend: { label: 'Trend', size: 'm' }
+      next: { label: 'Up next', size: 'm', blurb: 'The one thing to do now' },
+      deadlines: { label: 'Deadlines', size: 'm', blurb: 'What is due and what it is worth' },
+      cards: { label: 'Flashcards', size: 'l', blurb: 'The cards due today, spaced so they stick' },
+      week: { label: 'Study time', size: 'm', blurb: 'Minutes a day against your goal' }
     }
   },
   my_pad: {
-    label: 'Notes',
+    label: 'My notes',
     dataset: 'pad',
-    defaultView: 'note',
     views: {
-      note: { label: 'Note', size: 'm' },
-      checklist: { label: 'Checklist', size: 'm' },
-      countdown: { label: 'Countdown', size: 's' }
+      note: { label: 'Note', size: 'm', blurb: 'A page to write on' },
+      checklist: { label: 'Checklist', size: 'm', blurb: 'Things to do, with dates if you want them' },
+      countdown: { label: 'Countdown', size: 's', blurb: 'Days until something you name' }
     }
   },
-  important_mail: { label: 'Important email', views: {} }
+  important_mail: { label: 'Mail that needs you', views: { list: { label: 'Mail that needs you', size: 'l', blurb: 'The few worth opening, and why' } } },
+  my_habits: {
+    label: 'My habits',
+    dataset: 'habits',
+    views: {
+      today: { label: 'Habits today', size: 'm', blurb: 'Tick what you did' },
+      streaks: { label: 'Streaks', size: 'm', blurb: 'The last two weeks at a glance' },
+      trend: { label: 'Measure', size: 'm', blurb: 'Weight, sleep or anything you count' }
+    }
+  },
+  my_holdings: {
+    label: 'My holdings',
+    dataset: 'holdings',
+    views: {
+      summary: { label: 'My holdings', size: 'm', blurb: 'What they add up to at the latest prices' },
+      lots: { label: 'Shares and gains', size: 'l', blurb: 'Shares, cost and gain for each' }
+    }
+  }
 };
 
 export const isPersonalTool = (tool: string): boolean => Object.prototype.hasOwnProperty.call(PERSONAL_TILE_KINDS, tool);
 
+/** The view a tile shows: its own, the one an older board kept in its arguments, or the kind's first. */
+export const viewOf = (tile: { tool: string; view?: string; args?: Record<string, unknown> }): string | undefined => {
+  const views = PERSONAL_TILE_KINDS[tile.tool]?.views;
+  if (!views) return tile.view;
+  const asked = tile.view ?? (typeof tile.args?.view === 'string' ? tile.args.view : undefined);
+  return asked && views[asked] ? asked : Object.keys(views)[0];
+};
+
 /** A personal tile ready to add. An unknown view falls back to the kind's first one. */
-export const personalTile = (tool: string, view?: string, extra?: { label?: string; args?: Record<string, unknown>; why?: string }): NewTile => {
-  const kind = PERSONAL_TILE_KINDS[tool];
-  const v = view && kind.views[view] ? view : kind.defaultView;
-  const size = (v && kind.views[v]?.size) || 'l';
+export const personalTile = (tool: string, view?: string, extra?: { label?: string; args?: Record<string, unknown>; why?: string; size?: TileSize }): NewTile => {
+  const v = viewOf({ tool, view })!;
+  const shown = PERSONAL_TILE_KINDS[tool].views[v];
+  const size = extra?.size ?? shown.size;
   return {
     tool,
     args: { ...(extra?.args ?? {}) },
-    label: extra?.label || (v && kind.views[v]?.label) || kind.label,
+    label: extra?.label || shown.label,
     density: size === 'l' || size === 'xl' ? 'detailed' : 'compact',
     size,
-    ...(v ? { view: v } : {}),
+    view: v,
     ...(extra?.why ? { why: extra.why } : {})
   };
 };
@@ -173,20 +180,29 @@ export const shareableArgs = (tool: string, args: Record<string, unknown>): Reco
   return args;
 };
 
+/** What a tile gets until someone picks a size: one number is small, a list or a map is large. */
 const DEFAULT_SIZE: Record<string, TileSize> = {
-  get_stock: 's', crypto_price: 's', exchange_rate: 's', convert_currency: 'm', get_flight_status: 's',
-  get_weather: 'm', get_market_sentiment: 'm', get_yield_curve: 'm', get_national_debt: 'm', get_cot_positioning: 'm',
-  get_funding_rates: 'm', get_stablecoins: 'm', get_predictions: 'm', get_econ_calendar: 'm', get_earnings_calendar: 'm',
-  get_ticker_tape: 'm', show_macro_tiles: 'm', email_compose: 'm'
+  get_stock: 's',
+  crypto_price: 's',
+  exchange_rate: 's',
+  convert_currency: 's',
+  get_flight_status: 's',
+  get_national_debt: 's',
+  get_weather: 'm',
+  get_market_sentiment: 'm',
+  get_yield_curve: 'm',
+  get_ticker_tape: 'm',
+  email_compose: 'm'
 };
 
-/** The size a tile shows at now, so "bigger" has a step to start from. */
-export const sizeOf = (tile: Pick<BoardTile, 'tool' | 'size' | 'colSpan' | 'density' | 'view'>): TileSize => {
+export const defaultSizeOf = (tile: { tool: string; view?: string; args?: Record<string, unknown> }): TileSize =>
+  PERSONAL_TILE_KINDS[tile.tool]?.views[viewOf(tile)!]?.size ?? DEFAULT_SIZE[tile.tool] ?? 'l';
+
+/** The size a tile shows at: the one it was given, the nearest one to an older board's pixels, or its default. */
+export const sizeOf = (tile: Pick<BoardTile, 'tool' | 'size' | 'colSpan' | 'heightPx' | 'view'> & { args?: Record<string, unknown> }): TileSize => {
   if (tile.size) return tile.size;
   if (tile.colSpan === 3) return 'xl';
-  const view = tile.view && PERSONAL_TILE_KINDS[tile.tool]?.views[tile.view];
-  if (view) return view.size;
-  const own = DEFAULT_SIZE[tile.tool];
-  if (own) return tile.density === 'detailed' && own === 's' ? 'm' : own;
-  return tile.density === 'compact' ? 'm' : 'l';
+  // Older boards kept pixels: two of today's rows are 316 px, one is 152.
+  if (tile.heightPx) return tile.heightPx >= 234 ? 'l' : tile.colSpan === 2 ? 'm' : 's';
+  return defaultSizeOf(tile);
 };

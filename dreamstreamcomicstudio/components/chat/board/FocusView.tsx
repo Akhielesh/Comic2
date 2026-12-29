@@ -4,10 +4,11 @@ import { Pencil, RefreshCw } from 'lucide-react';
 import type { BoardTile } from '../../../shared/board/types';
 import { cn } from '../../../lib/utils';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, IconButton } from '../../ds';
-import { MUTED, WRAP_TEXT } from '../studioDesign';
+import { CLIP_TEXT, MUTED, WRAP_TEXT } from '../studioDesign';
 import { Ago } from './Ago';
 import { Card, OwnContent, canEditTile, canRefreshTile, isLiveTile } from './BoardTile';
 import type { BoardActions } from './boardActions';
+import { TileFrameContext, useTileFrame } from './data/parts';
 import { BARE_CARD } from './TileShell';
 import { whyHere } from './TileMenu';
 import { useTileLive } from './tileStore';
@@ -18,12 +19,15 @@ export const FocusView: React.FC<{ tile: BoardTile; locked: boolean; actions: Bo
   const live = useTileLive(tile.id);
   const name = tileName(tile);
   const busy = live.phase === 'loading';
+  const { frame, headerRef, metaRef, actionsRef } = useTileFrame(name);
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent size="lg" aria-describedby={undefined} className="max-w-3xl p-0 sm:p-0">
         <DialogHeader className="px-5 pb-0 pt-5">
-          <div className="flex min-w-0 items-center gap-2">
+          <div ref={headerRef} className="relative flex min-w-0 items-center gap-2 pr-8">
             <DialogTitle className={cn('min-w-0', WRAP_TEXT)}>{name}</DialogTitle>
+            <span ref={metaRef} className={cn('text-[13px] leading-5 empty:hidden', MUTED, CLIP_TEXT)} />
+            <span ref={actionsRef} className="flex shrink-0 items-center empty:hidden" />
             {canRefreshTile(tile) && (
               <IconButton size="sm" label="Refresh" disabled={busy} onClick={() => actions.refresh(tile.id)}>
                 <RefreshCw className={cn(busy && 'animate-spin motion-reduce:animate-none')} />
@@ -47,7 +51,9 @@ export const FocusView: React.FC<{ tile: BoardTile; locked: boolean; actions: Bo
         </DialogHeader>
         <div className="flex min-h-40 min-w-0 flex-col pb-2">
           {!isLiveTile(tile) ? (
-            <OwnContent full tile={tile} size="xl" w={6} h={2} cols={6} actions={actions} round={live.round ?? 0} />
+            <TileFrameContext.Provider value={frame}>
+              <OwnContent full tile={tile} size="xl" w={6} h={2} cols={6} actions={actions} round={live.round ?? 0} />
+            </TileFrameContext.Provider>
           ) : live.artifact ? (
             <div className={BARE_CARD}>
               <Card artifact={live.artifact} density="detailed" />

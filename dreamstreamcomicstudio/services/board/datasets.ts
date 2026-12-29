@@ -238,6 +238,18 @@ const subscribe = (fn: () => void) => {
 };
 const snapshot = () => `${version}|${getLocalOwner() ?? ''}`;
 
+/** For whoever reads every dataset at once (the board's brief and its suggestions). Changes with the account too. */
+export const datasetReader = {
+  /** The tile's own dataset, else the one a tile of this kind falls back to: the same choice the tile makes. */
+  forTile: (kind: DatasetKind, id?: string): Dataset | null => {
+    const own = id ? getDataset(id) : null;
+    return own?.kind === kind ? own : defaultDataset(kind);
+  },
+  ready: (): boolean => loaded,
+  subscribe,
+  version: snapshot
+};
+
 export const useDataset = <K extends DatasetKind>(kind: K, id?: string): { status: DatasetStatus; dataset: DatasetOf<K> | null; unsaved: boolean; waiting: Dataset[] } => {
   const key = useSyncExternalStore(subscribe, snapshot, () => 'server');
   return useMemo(() => {

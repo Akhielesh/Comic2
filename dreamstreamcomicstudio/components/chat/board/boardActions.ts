@@ -21,6 +21,8 @@ export interface BoardActions {
   grabKey(event: React.KeyboardEvent, tileId: string): void;
   /** Drag an edge or the corner. */
   stretch(event: React.PointerEvent, tileId: string, edge: 'right' | 'bottom' | 'corner'): void;
+  /** Something inside the tile was used where it stands: a row ticked, a card turned. Counts as opening it. */
+  used(tileId: string): void;
   /** The tile the person last used, so "make it bigger" knows which. */
   touch(tileId: string): void;
   /** A menu opened or closed: nothing new may appear while one is open. */

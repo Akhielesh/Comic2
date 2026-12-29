@@ -1,12 +1,13 @@
 import React, { useEffect, useState } from 'react';
 import { FolderPlus, History, Lock, LockOpen, MoreHorizontal, Pencil, RefreshCw, Trash2, Wand2 } from 'lucide-react';
-import type { Board, TidyMode } from '../../../shared/board/types';
+import type { Board } from '../../../shared/board/types';
 import { BOARD_HISTORY_CHANGED, boardHistory, type HistoryEntry } from '../../../services/board/commit';
 import { cn } from '../../../lib/utils';
 import {
-  IconButton, Menu, MenuContent, MenuItem, MenuLabel, MenuRadioGroup, MenuRadioItem, MenuSeparator, MenuSub, MenuSubContent, MenuSubTrigger, MenuTrigger
+  IconButton, Menu, MenuContent, MenuItem, MenuLabel, MenuSeparator, MenuSub, MenuSubContent, MenuSubTrigger, MenuTrigger
 } from '../../ds';
 import { CLIP_TEXT, MUTED, TWO_LINE_TEXT } from '../studioDesign';
+import { TidyMenuItems } from './TidyMenu';
 
 export interface BoardMenuProps {
   board: Board;
@@ -15,7 +16,6 @@ export interface BoardMenuProps {
   onRefresh: () => void;
   onNewSection: () => void;
   onLock: (locked: boolean) => void;
-  onTidy: (mode: TidyMode) => void;
   onUndo: (entry: HistoryEntry) => void;
   onDelete: () => void;
 }
@@ -33,7 +33,7 @@ const useHistory = (boardId: string): HistoryEntry[] => {
 
 const BY: Record<HistoryEntry['by'], string> = { you: 'You', ai: 'DreamStream', suggestion: 'A suggestion' };
 
-export const BoardMenu: React.FC<BoardMenuProps> = ({ board, canRefresh, onRename, onRefresh, onNewSection, onLock, onTidy, onUndo, onDelete }) => {
+export const BoardMenu: React.FC<BoardMenuProps> = ({ board, canRefresh, onRename, onRefresh, onNewSection, onLock, onUndo, onDelete }) => {
   const changes = useHistory(board.id);
   const locked = !!board.locked;
   return (
@@ -68,13 +68,8 @@ export const BoardMenu: React.FC<BoardMenuProps> = ({ board, canRefresh, onRenam
               <MenuSubTrigger>
                 <Wand2 /> Tidy this board
               </MenuSubTrigger>
-              <MenuSubContent className="max-w-64">
-                <MenuRadioGroup value={board.tidy ?? 'suggest'} onValueChange={(v) => onTidy(v as TidyMode)}>
-                  <MenuRadioItem value="off">Off</MenuRadioItem>
-                  <MenuRadioItem value="suggest">Suggest changes</MenuRadioItem>
-                  <MenuRadioItem value="auto">Do it for me</MenuRadioItem>
-                </MenuRadioGroup>
-                <p className={cn('m-0 px-2 py-1.5 text-xs leading-4', MUTED)}>It may move, resize and group tiles. It never adds or removes one by itself.</p>
+              <MenuSubContent className="w-72 max-w-[calc(100vw-2rem)]">
+                <TidyMenuItems board={board} />
               </MenuSubContent>
             </MenuSub>
             <MenuSub>

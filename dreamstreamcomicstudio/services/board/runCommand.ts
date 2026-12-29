@@ -4,7 +4,7 @@
 import type { Board, BoardOp, BoardTile, By, TileSummaries } from '../../shared/board/types';
 import type { BoardPlanResult, DroppedChange, PlannedBoard, PlannerBoard } from '../../shared/board/plan';
 import { applyOps } from '../../shared/board/ops';
-import { sendsReading, shareableArgs } from '../../shared/board/tileKinds';
+import { sendsReading, shareableArgs, viewOf } from '../../shared/board/tileKinds';
 import { ApiError } from '../apiClient';
 import { planDashboard, type DashboardPlanResponse, type LegacyDashboardPlan } from '../chatApi';
 import { createDashboard, getDashboard, listDashboards, newBoardId, updateDashboard } from '../customDashboards';
@@ -118,7 +118,7 @@ export const plannerBoardOf = (board: Board, summaries: TileSummaries): { board:
       tool: t.tool,
       args: shareableArgs(t.tool, t.args),
       label: tileName(t),
-      ...(t.view ? { view: t.view } : {}),
+      ...(viewOf(t) ? { view: viewOf(t) } : {}),
       ...(t.size ? { size: t.size } : {}),
       ...(sections.some((x) => x.id === t.sectionId) ? { section: sections.find((x) => x.id === t.sectionId)!.ref } : {}),
       ...(open && sum && !sum.private && sum.state === 'ok' && sum.headline ? { now: sum.headline.slice(0, 120) } : {})

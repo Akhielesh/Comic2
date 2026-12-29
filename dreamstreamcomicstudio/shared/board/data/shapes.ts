@@ -99,6 +99,8 @@ export const safeDataset = (raw: unknown): Dataset | null => {
 /** Nothing in it yet: the tile shows how to start instead of zeros. */
 export const isEmptyDataset = (d: Dataset | null): boolean => {
   if (!d) return true;
-  if (d.kind === 'trip' && (d.data as DatasetShapes['trip']).start) return false;
+  if (d.kind === 'trip' && ((d.data as DatasetShapes['trip']).start || (d.data as DatasetShapes['trip']).destination)) return false;
+  // A course is only a name until something is due, studied or on a card.
+  if (d.kind === 'study') return !['deadlines', 'decks', 'sessions'].some((k) => (d.data as unknown as Record<string, unknown[]>)[k].length > 0);
   return Object.values(d.data as object).every((v) => !Array.isArray(v) || v.length === 0);
 };

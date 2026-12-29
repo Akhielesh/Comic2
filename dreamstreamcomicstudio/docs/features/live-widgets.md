@@ -88,6 +88,23 @@ its tool's cadence (a price: one minute) while it is on screen. There is no boar
 in `board/tileStore.ts`, keyed by what the tile asks for, so an edit during a load is never answered by the old
 question; the last good card is kept in IndexedDB (`services/board/tileCache.ts`), apart from the saved boards.
 
+How the board's parts are joined, all in `board/BoardView.tsx`:
+
+- **One line per tile** (`board/boardSummaries.ts`) feeds the brief, the suggestions and the command bar. Live tiles
+  come from the tile store, the person's own tiles (`my_*`) from their datasets, and mail or priced holdings from what
+  the tile itself says while it is on screen (`board/data/tileSays.ts`, memory only). A tile that is still loading is
+  left out.
+- **What each of the person's own tiles is** (views, names, sizes, dataset) is one list: `shared/board/tileKinds.ts`.
+  Their view is `tile.view`; a view in the arguments is moved there when the tile is added.
+- **What was said when a tile was asked for** ("a note: buy milk", "a trip to Lisbon") goes into the person's data once,
+  when the tile first shows (`services/board/seeds.ts`), and leaves the tile's arguments.
+- **Signals** (`services/board/signals.ts`): an open, a refresh of one tile, a change made inside one of the person's own
+  tiles, and a failure that is the tile's own. Being offline or signed out never counts against a tile.
+- **Receipts**: the command bar and the suggestion strip show their own, with Undo. The board only shows one for changes
+  made on the board itself.
+- The grid has 2, 4, 6 or 12 columns by the board's own width; 12 from 1536 px, so a wide screen shows three large tiles
+  across. A tile the packing grew to close a gap is drawn for the room it got (`roomSize`), not for its saved size.
+
 Settings → Tools (admins) reads provider usage on mount, on Refresh, and on focus or visibility once the reading is
 older than 30 s. A failed read keeps the last reading and says `Couldn't refresh · showing the reading from …`; a
 first read that fails (a backend still starting) still shows the panel, with `Couldn't load provider usage` and

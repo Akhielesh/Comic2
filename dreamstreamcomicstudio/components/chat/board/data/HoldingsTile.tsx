@@ -12,7 +12,8 @@ import { money, parseAmount } from '../../../../shared/board/data/money';
 import { clock } from '../../../../shared/board/data/dates';
 import { newRowId } from '../../../../services/board/datasets';
 import type { PersonalTileProps } from '../slots';
-import { AddBar, DatasetPreviewContext, EditableRow, Figure, HeadWithAdd, MONEY_MARKS, Quiet, RowForm, SplitBar, Swatch, TileCard, TileEmpty, TileLoading, TileScroll, hhmm, isTall, usePersonalData, type AddSpec, type PersonalData } from './parts';
+import { useTileSays } from './tileSays';
+import { AddBar, DatasetPreviewContext, EditableRow, Figure, HeadWithAdd, MONEY_MARKS, Quiet, RowForm, SplitBar, Swatch, TileCard, TileEmpty, TileLoading, TileScroll, TileSmall, hhmm, isTall, usePersonalData, type AddSpec, type PersonalData } from './parts';
 
 type Holdings = PersonalData<'holdings'> & { data: HoldingsData };
 interface Prices { quotes: Record<string, Quote>; at: number; failed?: boolean }
@@ -59,7 +60,7 @@ const lotAdd = (h: PersonalData<'holdings'>): AddSpec => ({
 });
 const pct = (n: number) => `${n > 0 ? '+' : n < 0 ? '\u2212' : ''}${Math.abs(n).toFixed(1)}%`;
 
-const View: React.FC<{ h: Holdings; view: string }> = ({ h, view }) => {
+const View: React.FC<{ h: Holdings; view: string; tileId: string }> = ({ h, view, tileId }) => {
   const { data: d } = h;
   const cur = d.currency;
   const symbols = useMemo(() => [...new Set(d.lots.map((l) => l.symbol))].sort(), [d.lots]);
@@ -81,7 +82,12 @@ const View: React.FC<{ h: Holdings; view: string }> = ({ h, view }) => {
     out && priced.length ? `${out} without a price in ${cur}, left out of the total` : ''
   ].filter(Boolean);
   const figure = priced.length ? money(total, cur, { whole: true }) : `${list.length} ${list.length === 1 ? 'holding' : 'holdings'}`;
-  if (h.size === 's') return <TileCard label="Holdings" unsaved={h.unsaved}><div className="flex flex-1 flex-col justify-between p-3.5"><Quiet>Holdings</Quiet><div className="min-w-0"><Figure className="block truncate">{figure}</Figure><Quiet className="line-clamp-2">{facts[0] ?? when}</Quiet></div></div></TileCard>;
+  // A total with a holding missing would be wrong, so nothing is said until every one has a price.
+  const before = total - day;
+  useTileSays(tileId, priced.length && !out ? {
+    headline: `Your holdings are at ${money(total, cur, { whole: true })}`, value: total, unit: cur, state: 'ok', urgency: 0, ...(before > 0 ? { changePct: (day / before) * 100 } : {})
+  } : null);
+  if (h.size === 's') return <TileSmall label="Holdings" over="Holdings" unsaved={h.unsaved} figure={figure} line={facts[0] ?? when} />;
   const tall = isTall(h.size);
   const marks = list.map((p, i) => ({ ...p, mark: i < MONEY_MARKS.length ? MONEY_MARKS[i] : 'fill-[var(--ds-ink-faint)]' }));
   const again = <IconButton size="sm" label="Check prices again" disabled={busy} onClick={reload}><RefreshCw className={busy ? 'motion-safe:animate-spin' : undefined} /></IconButton>;
@@ -101,7 +107,7 @@ const View: React.FC<{ h: Holdings; view: string }> = ({ h, view }) => {
     <TileCard label="Holdings" unsaved={h.unsaved}>
       <HeadWithAdd title="Holdings" meta={when} add={tall ? undefined : lotAdd(h)}>{again}</HeadWithAdd>
       {(tall || view !== 'lots') && (
-        <div className={cn('grid shrink-0 px-3.5', tall ? 'gap-2 pb-2' : 'min-h-0 flex-1 grid-cols-2 items-end gap-4 pb-3')}>
+        <div className={cn('grid shrink-0 px-3.5', tall ? 'gap-2 pb-2' : 'min-h-0 flex-1 grid-cols-2 items-start gap-4 pb-3')}>
           <div className="min-w-0"><Figure className="block truncate">{figure}</Figure><Quiet className="line-clamp-2">{(tall ? facts : facts.slice(0, 2)).join('. ')}</Quiet></div>
           {tall ? priced.length > 1 && <SplitBar parts={marks.filter((p) => p.share).map((p) => ({ key: p.symbol, share: p.share!, mark: p.mark }))} label={`Split: ${priced.map((p) => `${p.symbol} ${Math.round((p.share ?? 0) * 100)}%`).join(', ')}`} />
             : <ul className="m-0 flex list-none flex-col gap-1 p-0">{marks.slice(0, 3).map((p) => <li key={p.symbol} className="flex min-w-0 items-center gap-1.5 text-[12px] leading-4"><Swatch mark={p.mark} /><span className={cn(INK, CLIP_TEXT)}>{p.symbol}</span><span className={cn(MUTED, 'ml-auto shrink-0 tabular-nums')}>{p.share !== undefined ? `${Math.round(p.share * 100)}%` : `${p.shares}`}</span></li>)}</ul>}
@@ -129,5 +135,5 @@ export const HoldingsTile: React.FC<PersonalTileProps & { view: string }> = (pro
   const h = usePersonalData('holdings', props);
   if (h.status === 'loading') return <TileLoading size={h.size} label="Holdings" />;
   if (h.empty || !h.data) return <TileEmpty size={h.size} label="Holdings" icon={<ChartPie />} waiting={h.waiting} unsaved={h.unsaved} title="What do you hold?" line="Type shares and a symbol, or add a file from your broker. It is a record only: nothing is bought or sold here." add={lotAdd(h)} onImport={() => h.openImport()} importLabel="Add a file from your broker" />;
-  return <View h={h as Holdings} view={props.view} />;
+  return <View h={h as Holdings} tileId={props.tile.id} view={props.view} />;
 };

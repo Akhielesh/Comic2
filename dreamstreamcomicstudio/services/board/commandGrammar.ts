@@ -4,7 +4,7 @@
 import type { Board, BoardOp, BoardTile, NewTile, TileSize, TileSummaries } from '../../shared/board/types';
 import { TILE_SIZES } from '../../shared/board/types';
 import { applyOps, tileIdentityOf } from '../../shared/board/ops';
-import { isPersonalTool, personalKindOf, sizeOf } from '../../shared/board/tileKinds';
+import { isPersonalTool, personalKindOf, sizeOf, viewOf } from '../../shared/board/tileKinds';
 import { newBoardId } from '../customDashboards';
 import { cryptoOf } from '../widgetIntent';
 import { resolveKnownSymbol } from '../symbolResolve';
@@ -746,7 +746,7 @@ const addClause = (text: string, s: State): Out => {
 
   const items = itemsOf(phrase, s);
   const fresh = items.tiles.map((t, i) => addOp(s, t, at.index === undefined ? at : { ...at, index: at.index + i }));
-  const here = (t: NewTile) => s.board.tiles.find((x) => tileIdentityOf(x) === tileIdentityOf({ ...t, args: t.args }) || (t.view && x.tool === t.tool && x.view === t.view && !Object.keys(t.args).length));
+  const here = (t: NewTile) => s.board.tiles.find((x) => tileIdentityOf(x) === tileIdentityOf({ ...t, args: t.args }) || (t.view && x.tool === t.tool && viewOf(x) === t.view && !Object.keys(t.args).length));
 
   if (items.needs) {
     // "weather" alone, with weather on the board: they are pointing at it.

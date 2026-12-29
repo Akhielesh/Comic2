@@ -9,7 +9,7 @@
 import type { WidgetDensity } from '../components/chat/artifacts/kit';
 import { CALENDAR_TILE, EMAIL_COMPOSE_TILE, EMAIL_TILE, EMBED_TILE, GAME_TILE, WIDGET_BY_TOOL, searchWidgets, type WidgetDef } from '../components/chat/widgetCatalog';
 import { isEmbeddableVideo } from '../components/chat/videoEmbed';
-import { PERSONAL_TILE_KINDS, personalKindOf } from '../shared/board/tileKinds';
+import { PERSONAL_TILE_KINDS, personalKindOf, viewOf } from '../shared/board/tileKinds';
 import { resolveKnownSymbol, resolveStockSymbol } from './symbolResolve';
 
 export interface WidgetSuggestion {
@@ -139,10 +139,10 @@ export const resolveWidgetIntent = (queryRaw: string): WidgetSuggestion[] => {
   const own = personalKindOf(q);
   if (own) {
     const kind = PERSONAL_TILE_KINDS[own.tool];
-    const view = own.view ?? kind.defaultView;
-    const label = (view && kind.views[view]?.label) || kind.label;
-    const s = mk(own.tool, label, `Your ${kind.label.toLowerCase()}`, {}, label, true);
-    if (s) add({ ...s, ...(view ? { view } : {}) });
+    const view = viewOf(own)!;
+    const { label, blurb } = kind.views[view];
+    const s = mk(own.tool, label, blurb, {}, label, true);
+    if (s) add({ ...s, view });
   }
 
   // 0c) The person's connected accounts, by the plain word for them.

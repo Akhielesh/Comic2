@@ -247,7 +247,7 @@ export const BoardAgentBar: React.FC<BoardAgentBarProps> = ({ board, summaries, 
       {leading ? <div className="flex px-3 pt-2 sm:hidden">{leading}</div> : null}
       <div data-board-bar className={cn('group/header fixed inset-x-0 bottom-0 sm:sticky sm:bottom-auto sm:top-0', Z.header)} data-scrolled="true">
         <div aria-hidden className={cn(HEADER_GLASS, 'border-b-0 border-t sm:border-b sm:border-t-0')} />
-        <div className="relative mx-auto w-full max-w-6xl px-3 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-2 sm:px-6 sm:pb-2">
+        <div className="relative mx-auto w-full max-w-[110rem] px-3 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-2 sm:px-6 sm:pb-2">
           {ideasStay && ideaRow ? <div className="pb-2 sm:hidden">{ideaRow}</div> : null}
           {plan ? <p className={cn('m-0 truncate px-1 pb-1.5 text-[13px] leading-5 sm:hidden', MUTED)}>{plan}</p> : null}
           <form onSubmit={submit} className="flex items-center gap-2">

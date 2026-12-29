@@ -10,7 +10,7 @@ import { habitView, parseHabit, pointsOf, tickId, ticked, type HabitView } from 
 import { parseAmount } from '../../../../shared/board/data/money';
 import { newRowId } from '../../../../services/board/datasets';
 import type { PersonalTileProps } from '../slots';
-import { AddBar, EditableRow, Figure, HeadWithAdd, Quiet, RowForm, Tick, TileCard, TileEmpty, TileLoading, TileScroll, isTall, usePersonalData, type AddSpec, type PersonalData } from './parts';
+import { AddBar, EditableRow, Figure, HeadWithAdd, Quiet, RowForm, Tick, TileCard, TileEmpty, TileLoading, TileScroll, TileSmall, isTall, usePersonalData, type AddSpec, type PersonalData } from './parts';
 
 type Habits = PersonalData<'habits'> & { data: HabitsData };
 
@@ -29,7 +29,7 @@ const weekLine = (v: HabitView): string => (v.thisWeek >= v.habit.perWeek ? 'Don
 
 const Today: React.FC<{ h: Habits; views: HabitView[] }> = ({ h, views }) => {
   const left = views.filter((v) => !v.today && v.thisWeek < v.habit.perWeek);
-  if (h.size === 's') return <TileCard label="Habits" unsaved={h.unsaved}><div className="flex flex-1 flex-col justify-between p-3.5"><Quiet>Habits today</Quiet><div className="min-w-0"><Figure>{left.length || 'Done'}</Figure><Quiet className="line-clamp-2">{left.length ? left.map((v) => v.habit.name).join(', ') : 'Nothing left for today'}</Quiet></div></div></TileCard>;
+  if (h.size === 's') return <TileSmall label="Habits" over="Habits today" unsaved={h.unsaved} figure={left.length || 'Done'} line={left.length ? left.map((v) => v.habit.name).join(', ') : 'Nothing left for today'} />;
   return (
     <TileCard label="Habits today" unsaved={h.unsaved}>
       <HeadWithAdd title="Habits today" meta={left.length ? `${left.length} left` : 'All done'} add={isTall(h.size) ? undefined : habitAdd(h)} />
@@ -50,10 +50,10 @@ const Today: React.FC<{ h: Habits; views: HabitView[] }> = ({ h, views }) => {
 
 const Streaks: React.FC<{ h: Habits; views: HabitView[] }> = ({ h, views }) => {
   const best = [...views].sort((a, b) => b.streakWeeks - a.streakWeeks)[0];
-  if (h.size === 's') return <TileCard label="Streaks" unsaved={h.unsaved}><div className="flex flex-1 flex-col justify-between p-3.5"><Quiet>{best?.habit.name}</Quiet><div><Figure>{best?.streakWeeks ?? 0}</Figure><Quiet className="block">{best?.streakWeeks === 1 ? 'week on track' : 'weeks on track'}</Quiet></div></div></TileCard>;
+  if (h.size === 's') return <TileSmall label="Streaks" over={best?.habit.name} says unsaved={h.unsaved} figure={best?.streakWeeks ?? 0} line={best?.streakWeeks === 1 ? 'week on track' : 'weeks on track'} />;
   return (
     <TileCard label="Streaks" unsaved={h.unsaved}>
-      <HeadWithAdd title={isTall(h.size) ? 'Last two weeks' : 'Last 7 days'} add={isTall(h.size) ? undefined : habitAdd(h)} />
+      <HeadWithAdd says title={isTall(h.size) ? 'Last two weeks' : 'Last 7 days'} add={isTall(h.size) ? undefined : habitAdd(h)} />
       <TileScroll className={isTall(h.size) ? '' : 'pb-1.5'}>
         <ul className={cn('m-0 flex list-none flex-col p-0', isTall(h.size) ? 'gap-3' : 'gap-1.5')}>
           {isTall(h.size) && <li aria-hidden="true" className="-mb-2 grid grid-cols-[repeat(14,minmax(0,1fr))] gap-1">{views[0].last14.map((x) => <span key={x.day} className={cn('text-center text-[11px] leading-3', x.day === h.today ? INK : MUTED)}>{weekdayName(x.day, 'narrow')}</span>)}</li>}
@@ -117,11 +117,11 @@ const Trend: React.FC<{ h: Habits }> = ({ h }) => {
       <polyline points={points.map((p, i) => `${x(i)},${y(p.value)}`).join(' ')} className="fill-none stroke-[var(--ds-hue-2)]" strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" vectorEffect="non-scaling-stroke" />
     </svg>
   );
-  if (h.size === 's') return <TileCard label={measure?.name ?? 'Measure'} unsaved={h.unsaved}><div className="flex flex-1 flex-col justify-between p-3.5"><Quiet>{measure?.name ?? 'Measure'}</Quiet><div><Figure>{last ? `${last.value}${unit}` : 'None yet'}</Figure><Quiet className="line-clamp-2">{line}</Quiet></div></div></TileCard>;
+  if (h.size === 's') return <TileSmall label={measure?.name ?? 'Measure'} over={measure?.name ?? 'Measure'} says={!!measure} unsaved={h.unsaved} figure={last ? `${last.value}${unit}` : 'None yet'} line={line} />;
   const tall = isTall(h.size);
   return (
     <TileCard label={measure?.name ?? 'Measure'} unsaved={h.unsaved}>
-      <HeadWithAdd title={measure?.name ?? 'Measure'} add={tall ? undefined : add}>{d.measures.length > 1 && <Select size="sm" aria-label="Measure" wrapperClassName="w-28" value={measure!.id} onChange={(e) => setId(e.target.value)} options={d.measures.map((m) => ({ value: m.id, label: m.name }))} />}</HeadWithAdd>
+      <HeadWithAdd says={!!measure} title={measure?.name ?? 'Measure'} add={tall ? undefined : add}>{d.measures.length > 1 && <Select size="sm" aria-label="Measure" wrapperClassName="w-28" value={measure!.id} onChange={(e) => setId(e.target.value)} options={d.measures.map((m) => ({ value: m.id, label: m.name }))} />}</HeadWithAdd>
       <div className={cn('grid min-h-0 flex-1 gap-3 px-3.5 pb-3', tall ? 'grid-rows-[auto_1fr]' : 'grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)] items-end')}>
         {last && measure ? (
           <EditableRow label={`${measure.name}, ${last.value}${unit}. Edit`} className="block" form={(close) => <RowForm onDone={close} fields={[{ key: 'name', label: 'What' }, { key: 'last', label: `Latest, ${relativeDay(last.date, today).toLowerCase()}`, type: 'number', half: true }, { key: 'unit', label: 'Unit', half: true, optional: true }, { key: 'goal', label: 'Goal', type: 'number', optional: true }]} values={{ name: measure.name, last: String(last.value), unit: measure.unit, goal: String(measure.goal ?? '') }}

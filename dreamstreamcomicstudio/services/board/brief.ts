@@ -1,5 +1,6 @@
 // The line at the top of a board: what matters now and what changed since the person was last here, read off the tiles.
 // Every sentence is built from something a tile says, so it is true or it is not there.
+import { viewOf } from '../../shared/board/tileKinds';
 import { currencyName } from '../../shared/board/places';
 import { purposeOf } from '../../shared/board/purpose';
 import { BIG_MOVE, RAINY, degrees, money, move, soundsOutdoors, upCount, usesFahrenheit } from '../../shared/board/summarize';
@@ -140,7 +141,7 @@ const datePoint = (c: Ctx, tile: BoardTile, d: TileDate): Point | null => {
   const time = sayTime(d.at);
   if (time && instantOf(d.at) < c.now.getTime()) return null;
   const at = `${sayDay(day, c.today)}${time ? ` at ${time}` : ''}`;
-  const point = (say: string, chip: string, base: number): Point => ({ about: `date:${tile.id}:${d.label}`, say: sentence(say), chip: cap(chip), tileId: tile.id, rank: base + nearest(n) });
+  const point = (say: string, chip: string, base: number): Point => ({ about: `date:${d.label}:${day}`, say: sentence(say), chip: cap(chip), tileId: tile.id, rank: base + nearest(n) });
   switch (d.kind) {
     case 'bill':
       return n > 7 ? null : point(`${d.label} is due ${at}`, `${d.label} due ${at}`, 20);
@@ -242,10 +243,12 @@ const changePoints = (c: Ctx): Point[] => {
 const tilePoints = (c: Ctx): Point[] => {
   const out: Point[] = [];
   for (const { tile, said } of c.tiles) {
+    const [dated] = (said.dates ?? []).map((d) => datePoint(c, tile, d)).filter((p): p is Point => !!p);
+    if (dated) out.push(dated);
     const own = (say: string, rank: number, chip = say.replace(/\.$/, '')): void => void out.push({ about: `tile:${tile.id}`, say: sentence(say), chip: cap(chip), tileId: tile.id, rank });
     if (tile.tool === 'my_money' || tile.snapshot?.type === 'trip_budget') {
       const m = spentOf(said);
-      const overall = tile.tool !== 'my_money' || !tile.view || tile.view === 'month';
+      const overall = tile.tool !== 'my_money' || viewOf(tile) === 'month';
       if (m && overall) {
         const cur = said.unit && /^[A-Z]{3}$/.test(said.unit) ? said.unit : 'USD';
         const known = typeof said.limit === 'number';
@@ -254,18 +257,16 @@ const tilePoints = (c: Ctx): Point[] => {
         else own(said.headline, 23);
       } else if (said.headline && overall) own(said.headline, 15);
     } else if (tile.tool === 'email_inbox' || tile.tool === 'important_mail') {
-      if (said.value !== 0) own(said.headline, 8 + said.urgency * 5, /unread/.test(said.headline) ? said.headline : `${tileName(tile)}: ${said.headline}`);
+      if (said.value !== 0) own(said.headline, 8 + said.urgency * 5, tile.tool === 'important_mail' || /unread/.test(said.headline) ? said.headline : `${tileName(tile)}: ${said.headline}`);
     } else if (tile.tool === 'get_flight_status' && said.urgency >= 2 && !/^On time/.test(said.headline)) {
       own(`${said.subject ?? tileName(tile)} is ${said.headline.replace(/,.*$/, '').toLowerCase()}`, 36 + said.urgency * 2);
-    } else if (tile.tool.startsWith('my_') && said.headline && !said.dates?.length) {
+    } else if (tile.tool === 'my_pad' && viewOf(tile) === 'note') {
+      // A note is there to be read, not read out.
+    } else if (tile.tool.startsWith('my_') && said.headline && (viewOf(tile) === 'packing' || (!dated && !(tile.tool === 'my_trip' && c.purpose?.kind === 'trip')))) {
       own(said.headline, 10 + said.urgency * 5);
     } else if (said.urgency >= 2 && !said.dates?.length && !said.movers?.length && !said.forecast) {
       own(`${tileName(tile)}: ${said.headline}`, 14 + said.urgency * 4);
     }
-    const [first] = (said.dates ?? [])
-      .map((d) => datePoint(c, tile, d))
-      .filter((p): p is Point => !!p);
-    if (first) out.push(first);
   }
   return out;
 };

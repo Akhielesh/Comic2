@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import type { TileSize } from '../../../shared/board/types';
 import { fillOf, packTiles, roomAfter, type PackItem, type Placed } from './pack';
-import { defaultSizeFor, nearestSize, sizeOf, spanOf, type BoardCols } from './tileSizes';
+import { colsFor, defaultSizeOf, nearestSize, roomSize, sizeOf, spanOf, type BoardCols } from './tileSizes';
 
-const COLS: BoardCols[] = [6, 4, 2];
+const COLS: BoardCols[] = [12, 6, 4, 2];
 const items = (...sizes: TileSize[]): PackItem[] => sizes.map((size, i) => ({ id: `t${i}`, size }));
 const overlaps = (placed: Placed[]) => {
   const seen = new Set<string>();
@@ -24,7 +24,7 @@ const boards = Array.from({ length: 200 }, (_, seed) => {
 
 describe('packTiles', () => {
   it('fills a mixed board: weather, a stock, news, places, a currency, market mood', () => {
-    const sample = ['get_weather', 'get_stock', 'get_news', 'find_places', 'exchange_rate', 'get_market_sentiment'].map((tool, i) => ({ id: `t${i}`, size: defaultSizeFor(tool) }));
+    const sample = ['get_weather', 'get_stock', 'get_news', 'find_places', 'exchange_rate', 'get_market_sentiment'].map((tool, i) => ({ id: `t${i}`, size: defaultSizeOf({ tool }) }));
     for (const cols of COLS) expect(fillOf(packTiles(sample, cols), cols)).toBeGreaterThanOrEqual(0.9);
   });
 
@@ -79,6 +79,23 @@ describe('tile sizes', () => {
     expect(nearestSize(500, 160, 1000, 6)).toBe('m');
     expect(nearestSize(480, 300, 1000, 6)).toBe('l');
     expect(nearestSize(960, 330, 1000, 6)).toBe('xl');
+  });
+});
+
+describe('the room a tile got', () => {
+  it('draws a grown tile for its room, and leaves the rest alone', () => {
+    expect(roomSize('s', 6, 1, 6)).toBe('m');
+    expect(roomSize('m', 3, 2, 6)).toBe('l');
+    expect(roomSize('s', 2, 1, 6)).toBe('s');
+    expect(roomSize('s', 1, 2, 2)).toBe('s');
+    expect(roomSize('xl', 6, 3, 6)).toBe('xl');
+  });
+
+  it('puts three large tiles across on a wide screen and two on a laptop', () => {
+    const across = (width: number) => packTiles(items('l', 'l', 'l'), colsFor(width)).filter((p) => p.row === 0).length;
+    expect(across(1700)).toBe(3);
+    expect(across(1136)).toBe(2);
+    expect(across(358)).toBe(1);
   });
 });
 

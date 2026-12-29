@@ -121,7 +121,7 @@ export const layOut = (tiles: readonly Tile[], sections: readonly BoardSection[]
     const open = !section?.collapsed;
     const items = own.map((t) => ({ id: t.id, size: sizeOf(t) }));
     const isLast = section ? section === sections[sections.length - 1] : !sections.length;
-    const extra = Array.from({ length: isLast && open ? offers : 0 }, (_, i) => ({ id: `offer-${i}`, size: (cols === 6 && offers === 2 ? 'm' : 's') as TileSize }));
+    const extra = Array.from({ length: isLast && open ? offers : 0 }, (_, i) => ({ id: `offer-${i}`, size: (cols >= 6 && offers === 2 ? 'm' : 's') as TileSize }));
     const beside = extra.length > 0 && extra.length <= roomAfter(items, cols, extra.length);
     const placed = open ? packTiles(beside ? [...items, ...extra.map((e) => ({ ...e, size: 's' as const }))] : items, cols) : [];
     const tileRows = placed.reduce((n, p) => Math.max(n, p.row + p.h), 0);
@@ -206,6 +206,8 @@ export const BoardGrid: React.FC<BoardGridProps> = ({ board, cols, held, stretch
             <div
               key={p.id}
               data-flip={p.id}
+              data-tile-id={p.id}
+              data-lit={lit.has(p.id) || undefined}
               data-held={mine || undefined}
               className={cn('relative min-w-0', arrived.has(p.id) && 'ds-scale-in')}
               style={{ gridColumn: `${spot.col + 1} / span ${spot.w}`, gridRow: `${spot.top + spot.row} / span ${spot.h}`, ...(mine ? { zIndex: 2, touchAction: 'none' } : null) }}

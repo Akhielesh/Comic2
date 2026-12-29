@@ -1,5 +1,6 @@
 // Applying, undoing and describing board changes. Pure: no storage, no clock, no ids of its own making
 // (the caller passes `now` and `newId`), so the app, the server and the tests share one behaviour.
+import { PERSONAL_TILE_KINDS, viewOf } from './tileKinds.js';
 import { BOARD_LIMITS, isTileSize, type Board, type BoardOp, type BoardSection, type BoardTile, type By, type RejectReason } from './types.js';
 
 export interface ApplyOptions {
@@ -26,9 +27,18 @@ const stable = (v: unknown): string => {
   return JSON.stringify(v) ?? 'null';
 };
 
+/** The person's own tiles keep their view in `view`. Older boards and the picker's form put it in the arguments. */
+const settleView = <T extends Pick<BoardTile, 'tool' | 'args' | 'view'>>(t: T): T => {
+  if (!PERSONAL_TILE_KINDS[t.tool]) return t;
+  const { view: _asked, ...args } = t.args ?? {};
+  return { ...t, args, view: viewOf(t) };
+};
+
 /** Two tiles with the same identity show the same thing. */
-export const tileIdentityOf = (t: Pick<BoardTile, 'tool' | 'args' | 'datasetId' | 'view'>): string =>
-  [t.tool, stable(t.args ?? {}), t.datasetId ?? '', t.view ?? ''].join('|');
+export const tileIdentityOf = (tile: Pick<BoardTile, 'tool' | 'args' | 'datasetId' | 'view'>): string => {
+  const t = settleView(tile);
+  return [t.tool, stable(t.args ?? {}), t.datasetId ?? '', t.view ?? ''].join('|');
+};
 
 const clip = (s: string, max: number) => s.trim().slice(0, max);
 
@@ -55,14 +65,15 @@ const step = (board: Board, op: BoardOp, opts: ApplyOptions): Step | RejectReaso
   switch (op.op) {
     case 'add': {
       if (board.tiles.length >= BOARD_LIMITS.tiles) return 'limit';
-      const { id, ...rest } = op.tile;
+      const { id, ...given } = op.tile;
+      const rest = settleView({ ...given, args: given.args ?? {} });
       if (id && tileOf(board, id)) return 'duplicate';
       const frozen = rest.tool === 'pinned_artifact';
-      if (!op.allowDuplicate && !frozen && board.tiles.some((t) => tileIdentityOf(t) === tileIdentityOf({ ...rest, args: rest.args ?? {} }))) return 'duplicate';
+      if (!op.allowDuplicate && !frozen && board.tiles.some((t) => tileIdentityOf(t) === tileIdentityOf(rest))) return 'duplicate';
       const sectionId = op.sectionId && sections.some((s) => s.id === op.sectionId) ? op.sectionId : undefined;
       const tile: BoardTile = compact({
         ...rest,
-        args: { ...(rest.args ?? {}) },
+        args: { ...rest.args },
         label: rest.label ? clip(rest.label, BOARD_LIMITS.label) : undefined,
         id: id || opts.newId('tile'),
         // A tile that arrives with an id is one coming back (an undo), so it keeps the record it had.

@@ -5,8 +5,12 @@ import { Plus } from 'lucide-react';
 import type { Board, BoardOp, BoardSuggestion, BoardTile, By, NewTile, TileSummaries } from '../../../shared/board/types';
 import type { DatasetKind } from '../../../shared/board/data/types';
 import { commitOps, undoChange, type CommitResult, type HistoryEntry } from '../../../services/board/commit';
-import { tellTileOpened } from '../../../services/board/events';
+import { BOARD_TILE_OPENED, tellTileOpened, type BoardTileOpened } from '../../../services/board/events';
 import type { CommandResult } from '../../../services/board/runCommand';
+import { datasetReader, defaultDataset, loadDatasets } from '../../../services/board/datasets';
+import { plantBoard } from '../../../services/board/seeds';
+import { recordFailure, recordOpen, recordRefresh } from '../../../services/board/signals';
+import { personalTile } from '../../../shared/board/tileKinds';
 import { getDashboard, newBoardId, removeDashboard, saveBoard, updateDashboard } from '../../../services/customDashboards';
 import { deriveSmartPicks, tileKey, type SmartPick } from '../../../services/smartPicks';
 import { getChatMemory, listChatSessions } from '../../../services/chatStorage';
@@ -15,7 +19,7 @@ import { cn } from '../../../lib/utils';
 import { Button, IconButton, PRESENCE_EXIT_MS, announce, prefersReducedMotion, toast } from '../../ds';
 import { CANVAS_BG, CLIP_TEXT, DENSITY, FOCUS_RING, HEADING, MUTED, RADIUS_PANEL, RADIUS_PILL, Z } from '../studioDesign';
 import { AddPanel, AddSheet } from './AddSheet';
-import { BoardAgentBar } from './agent/BoardAgentBar';
+import { BOARD_BAR_ROOM, BoardAgentBar } from './agent/BoardAgentBar';
 import { BoardCanvas, type CanvasHandle } from './BoardCanvas';
 import { ConnectDialog, DeleteBoardDialog, NameDialog } from './BoardDialogs';
 import type { SectionActions } from './BoardGrid';
@@ -33,22 +37,14 @@ import { SuggestionStrip } from './SuggestionStrip';
 import { TileEditDialog } from './TileForm';
 import { SIZE_NAMES, densityFor } from './tileSizes';
 import { tileStore } from './tileStore';
-import { kindName, tileName } from './tileWords';
+import { tileName } from './tileWords';
 import type { DropPlace } from './useTileDrag';
-
-/** The tile that shows each kind of the person's own data. */
-const TILE_FOR: Record<DatasetKind, string> = {
-  ledger: 'my_money',
-  trip: 'my_trip',
-  holdings: 'my_holdings',
-  kitchen: 'my_kitchen',
-  study: 'my_study',
-  habits: 'my_habits',
-  pad: 'my_pad'
-};
+import { TILE_FOR } from './data/personalTiles';
+import { rememberNote } from './data/shownNote';
 
 const NOT_SAVED = 'Not saved: this browser’s storage is full.';
 const LIT_MS = 2600;
+const NONE: ReadonlySet<string> = new Set();
 /** Pasted text this long, or in rows, is data; anything shorter is something to look up. */
 const DATA_CHARS = 80;
 
@@ -95,7 +91,8 @@ export const BoardView: React.FC<BoardViewProps> = ({ boards, board, onSwitch, s
   const scroller = useRef<HTMLDivElement>(null);
   const canvas = useRef<CanvasHandle>(null);
   const [panel, setPanel] = useState<Panel | null>(null);
-  const [lit, setLit] = useState<ReadonlySet<string>>(() => new Set());
+  const [flashed, setLit] = useState<ReadonlySet<string>>(NONE);
+  const [pointed, setPointed] = useState<ReadonlySet<string>>(NONE);
   const [holding, setHolding] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [typing, setTyping] = useState(false);
@@ -116,10 +113,13 @@ export const BoardView: React.FC<BoardViewProps> = ({ boards, board, onSwitch, s
     if (look && ids[0]) window.requestAnimationFrame(() => canvas.current?.tileElement(ids[0])?.scrollIntoView({ block: 'nearest', behavior: prefersReducedMotion() ? 'auto' : 'smooth' }));
   }, []);
   useEffect(() => {
-    if (!lit.size) return;
-    const timer = window.setTimeout(() => setLit(new Set()), LIT_MS);
+    if (!flashed.size) return;
+    const timer = window.setTimeout(() => setLit(NONE), LIT_MS);
     return () => window.clearTimeout(timer);
-  }, [lit]);
+  }, [flashed]);
+  /** Outlined for as long as the words about them are pointed at. */
+  const point = useCallback((ids: readonly string[]) => setPointed((now) => (ids.length ? new Set(ids) : now.size ? NONE : now)), []);
+  const lit = useMemo(() => (pointed.size ? new Set([...flashed, ...pointed]) : flashed), [flashed, pointed]);
 
   const setLocked = useCallback((id: string, locked: boolean) => {
     updateDashboard(id, { locked });
@@ -178,6 +178,49 @@ export const BoardView: React.FC<BoardViewProps> = ({ boards, board, onSwitch, s
     }
   }, []);
 
+  /** The person asked for this tile again. Refreshing the whole board says nothing about any one tile, so it is not noted. */
+  const refresh = useCallback(
+    (ids: readonly string[]) => {
+      const id = latest.current?.id;
+      if (id) ids.forEach((tileId) => recordRefresh(id, tileId));
+      readAgain(ids);
+    },
+    [readAgain]
+  );
+
+  // What happened to a tile feeds the suggestions: opened ones move up, ones that keep failing are offered a way out.
+  useEffect(() => {
+    const opened = (event: Event) => {
+      const { boardId: id, tileId } = (event as CustomEvent<BoardTileOpened>).detail;
+      recordOpen(id, tileId);
+    };
+    window.addEventListener(BOARD_TILE_OPENED, opened);
+    const failed = tileStore.onFailure((tileId) => {
+      const now = latest.current;
+      if (now?.tiles.some((t) => t.id === tileId)) recordFailure(now.id, tileId);
+    });
+    return () => {
+      window.removeEventListener(BOARD_TILE_OPENED, opened);
+      failed();
+    };
+  }, []);
+
+  // "Add a note: buy milk" already said what the note says: it goes into the person's notes, not into a second question.
+  useEffect(() => {
+    if (!board?.tiles.length) return;
+    let wanted = true;
+    void loadDatasets().then(() => {
+      const now = wanted ? getDashboard(board.id) : undefined;
+      const planted = now && plantBoard(now);
+      if (!planted) return;
+      for (const [tileId, noteId] of Object.entries(planted.notes)) rememberNote(tileId, noteId);
+      saveBoard(planted.board);
+    });
+    return () => {
+      wanted = false;
+    };
+  }, [board?.id, board?.tiles]);
+
   // ---------------------------------------------------------------- what a tile can ask for ----------
 
   const actions = useMemo<BoardActions>(() => {
@@ -185,6 +228,12 @@ export const BoardView: React.FC<BoardViewProps> = ({ boards, board, onSwitch, s
     const touch = (id: string) => setTouched(id);
     return {
       touch,
+      used(id) {
+        const tile = tileOf(id);
+        if (!tile || !latest.current) return;
+        touch(id);
+        tellTileOpened({ boardId: latest.current.id, tileId: id, tool: tile.tool });
+      },
       menu: setMenuOpen,
       open(id) {
         const tile = tileOf(id);
@@ -194,7 +243,7 @@ export const BoardView: React.FC<BoardViewProps> = ({ boards, board, onSwitch, s
         tellTileOpened({ boardId: latest.current.id, tileId: id, tool: tile.tool });
       },
       edit: (id) => setPanel({ kind: 'edit', tileId: id }),
-      refresh: (id) => readAgain([id]),
+      refresh: (id) => refresh([id]),
       resize(id, size) {
         const tile = tileOf(id);
         if (!tile) return;
@@ -228,7 +277,7 @@ export const BoardView: React.FC<BoardViewProps> = ({ boards, board, onSwitch, s
       grabKey: (event, id) => canvas.current?.grabKey(event, id),
       stretch: (event, id, edge) => canvas.current?.stretch(event, id, edge)
     };
-  }, [change, readAgain]);
+  }, [change, refresh]);
 
   const sectionActions = useMemo<SectionActions>(
     () => ({
@@ -241,10 +290,10 @@ export const BoardView: React.FC<BoardViewProps> = ({ boards, board, onSwitch, s
         if (!result.ok) refused(result, board.id);
       },
       rename: (section) => setPanel({ kind: 'section', sectionId: section.id }),
-      refresh: (section) => readAgain((latest.current?.tiles ?? []).filter((t) => t.sectionId === section.id).map((t) => t.id)),
+      refresh: (section) => refresh((latest.current?.tiles ?? []).filter((t) => t.sectionId === section.id).map((t) => t.id)),
       remove: (section) => void change([{ op: 'section_remove', id: section.id }])
     }),
-    [change, readAgain, refused]
+    [change, refresh, refused]
   );
 
   const move = useCallback((id: string, place: DropPlace) => void change([{ op: 'move', tileId: id, toIndex: place.index, sectionId: place.sectionId }]), [change]);
@@ -266,31 +315,31 @@ export const BoardView: React.FC<BoardViewProps> = ({ boards, board, onSwitch, s
 
   const onSuggestion = useCallback(
     (suggestion: BoardSuggestion) => {
-      if (suggestion.ops.length) {
-        const result = change(suggestion.ops, 'suggestion');
-        if (!result?.ok) return;
+      const id = latest.current?.id;
+      if (id && suggestion.ops.length) {
+        // The strip says what it did and holds the Undo, so nothing is said here.
+        const result = commitOps(id, suggestion.ops, { by: 'suggestion' });
+        if (!result.ok) return refused(result, id);
+        readAgain(result.changedTileIds);
         light(result.changedTileIds, true);
       }
       if (suggestion.needsImport) setPanel({ kind: 'import', data: suggestion.needsImport as DatasetKind });
     },
-    [change, light]
+    [light, readAgain, refused]
   );
 
   const onCommand = useCallback(
     (result: CommandResult) => {
       if (result.kind === 'created') {
-        onSwitch(result.boardId);
-        return void toast({ title: result.receipt });
+        setPanel(null);
+        return onSwitch(result.boardId);
       }
       if (result.kind === 'answer' && result.tileIds?.length) return light(result.tileIds, true);
       if (result.kind !== 'applied') return;
       readAgain(result.changedTileIds);
       light(result.changedTileIds, true);
-      const id = latest.current?.id;
-      const { entryId } = result;
-      toast({ title: result.receipt, ...(id && entryId ? { action: { label: 'Undo', onClick: () => undo(id, entryId) } } : {}) });
     },
-    [light, onSwitch, readAgain, undo]
+    [light, onSwitch, readAgain]
   );
 
   const onImported = useCallback(
@@ -299,14 +348,15 @@ export const BoardView: React.FC<BoardViewProps> = ({ boards, board, onSwitch, s
       const current = latest.current ? getDashboard(latest.current.id) : undefined;
       const tool = TILE_FOR[kind];
       if (!current) return;
-      const shown = current.tiles.find((t) => t.datasetId === datasetId);
-      if (shown) return light([shown.id], true);
-      const waiting = current.tiles.find((t) => t.tool === tool && !t.datasetId);
-      if (waiting) {
-        change([{ op: 'update', tileId: waiting.id, datasetId }], 'you', `Filled in ${tileName(waiting)}`);
-        return light([waiting.id], true);
+      const same = current.tiles.filter((t) => t.tool === tool);
+      const showing = same.filter((t) => datasetReader.forTile(kind, t.datasetId)?.id === datasetId);
+      if (showing.length) return light(showing.map((t) => t.id), true);
+      const waiting = same.filter((t) => !t.datasetId);
+      if (waiting.length) {
+        change(waiting.map((t) => ({ op: 'update', tileId: t.id, datasetId })), 'you', waiting.length === 1 ? `Filled in ${tileName(waiting[0])}` : `Filled in ${waiting.length} tiles`);
+        return light(waiting.map((t) => t.id), true);
       }
-      add({ tool, args: {}, datasetId, label: kindName(tool), density: 'detailed' });
+      add({ ...personalTile(tool), ...(defaultDataset(kind)?.id === datasetId ? {} : { datasetId }) });
     },
     [add, change, light]
   );
@@ -450,7 +500,6 @@ export const BoardView: React.FC<BoardViewProps> = ({ boards, board, onSwitch, s
                 onRefresh={() => readAgain(shown.tiles.map((t) => t.id))}
                 onNewSection={() => setPanel({ kind: 'section' })}
                 onLock={(next) => setLocked(shown.id, next)}
-                onTidy={(tidy) => change([{ op: 'board', tidy }], 'you', tidy === 'off' ? 'Tidying is off' : tidy === 'auto' ? 'Tidying is automatic' : 'Tidying suggests changes')}
                 onUndo={(entry: HistoryEntry) => undo(shown.id, entry.id)}
                 onDelete={() => setPanel({ kind: 'delete' })}
               />
@@ -459,29 +508,26 @@ export const BoardView: React.FC<BoardViewProps> = ({ boards, board, onSwitch, s
         </div>
       </div>
 
-      {/* The bar for plain words: under the header on a desk, docked above the home indicator on a phone. */}
-      <div className={cn('relative order-last shrink-0 pb-[env(safe-area-inset-bottom)] md:order-none md:pb-0', Z.chrome, CANVAS_BG)}>
+      <div ref={scroller} className={cn('min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain', BOARD_BAR_ROOM)}>
+        {/* First in the scroller: on a desk it stays at the top while the board moves under it; on a phone it sits at the bottom of the screen. */}
         <WithSummaries board={shown}>
           {(summaries) => <BoardAgentBar board={shown} summaries={summaries} lastTouchedTileId={touched} onAsk={onAsk} onResult={onCommand} />}
         </WithSummaries>
-      </div>
-
-      <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain">
-        <div className="relative min-h-full">
+        <div className="relative">
           {!shown ? (
             <EmptyBoards onStart={start} onBlank={startEmpty} onCancel={board ? close : undefined} />
           ) : (
-            <div className="relative mx-auto w-full max-w-6xl px-4 pb-10 sm:px-6">
+            <div className="relative mx-auto w-full max-w-[110rem] px-4 pb-10 sm:px-6">
               <WithSummaries board={shown}>
                 {(summaries) => (
                   <>
-                    <BoardHero board={shown} summaries={summaries} onFocusTile={(id) => light([id], true)} onRetry={readAgain} />
-                    <SuggestionStrip board={shown} summaries={summaries} busy={busy} onApply={onSuggestion} onHighlight={light} />
+                    <BoardHero board={shown} summaries={summaries} onFocusTile={(id) => light([id], true)} onRetry={refresh} onHighlight={point} />
+                    <SuggestionStrip board={shown} summaries={summaries} busy={busy} onApply={onSuggestion} onHighlight={point} />
                   </>
                 )}
               </WithSummaries>
               {sections.length > 1 && (
-                <nav aria-label="Sections" className={cn('sticky top-0 -mx-4 mb-2 flex gap-1.5 overflow-x-auto px-4 py-1.5 [scrollbar-width:none] sm:-mx-6 sm:px-6 md:hidden', Z.chrome, CANVAS_BG)}>
+                <nav aria-label="Sections" className={cn('sticky top-0 -mx-4 mb-2 flex gap-1.5 overflow-x-auto px-4 py-1.5 [scrollbar-width:none] sm:hidden', Z.chrome, CANVAS_BG)}>
                   {sections.map((s) => (
                     <button
                       key={s.id}
@@ -545,10 +591,10 @@ export const BoardView: React.FC<BoardViewProps> = ({ boards, board, onSwitch, s
           key={panelTile.id}
           tile={panelTile}
           onClose={close}
-          onSave={(args, label) => {
+          onSave={(edited) => {
             close();
             setTouched(panelTile.id);
-            change([{ op: 'update', tileId: panelTile.id, args, label }]);
+            change([{ op: 'update', tileId: panelTile.id, ...edited }]);
           }}
         />
       )}

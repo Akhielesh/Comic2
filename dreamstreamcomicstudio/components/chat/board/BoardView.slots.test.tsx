@@ -19,7 +19,8 @@ vi.mock('./SuggestionStrip', () => ({ SuggestionStrip: (p: SuggestionStripProps)
 vi.mock('./agent/BoardAgentBar', () => ({ BoardAgentBar: (p: BoardAgentBarProps) => { slots.bar = p; return null; } }));
 vi.mock('./import/ImportSheet', () => ({ ImportSheet: (p: ImportSheetProps) => { slots.sheet = p; return null; } }));
 
-import { commitOps } from '../../../services/board/commit';
+import { boardHistory, commitOps, undoChange } from '../../../services/board/commit';
+import { personalTile } from '../../../shared/board/tileKinds';
 import { createDashboard, getDashboard } from '../../../services/customDashboards';
 import { clearTileCache } from '../../../services/board/tileCache';
 import { ToastHost, dismissToast } from '../../ds';
@@ -60,32 +61,52 @@ describe('the parts of a board', () => {
     expect(Object.keys(slots.bar.summaries)).toEqual([tiles()[0].id]);
   });
 
-  it('applies a suggestion, marks who made it, and takes it back with Undo', async () => {
+  it('applies a suggestion in its own name and leaves the receipt to the strip', async () => {
     const add = { tool: 'get_weather', args: { location: 'Oslo' }, label: 'Oslo weather', density: 'compact' as const };
     act(() => slots.strip.onApply({ id: 's1', rule: 'r', subject: 'x', title: 'Add Oslo weather', reason: 'You leave on Friday', ops: [{ op: 'add', tile: add }], score: 1, when: 'now' }));
     await flush();
     expect(tiles().map((t) => [t.label, t.by])).toEqual([['AAA', undefined], ['Oslo weather', 'suggestion']]);
-    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(boardHistory(id)[0]).toMatchObject({ by: 'suggestion' });
+    // The strip says what happened and holds the Undo; a second one from the board would say it twice.
+    expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
+    expect(screen.getByRole('article', { name: 'Oslo weather' }).closest('[data-lit]')).not.toBeNull();
+    act(() => void undoChange(id));
     expect(tiles()).toHaveLength(1);
   });
 
-  it('reads the tiles a command changed and says what it did', async () => {
+  it('reads and outlines the tiles a command changed, and leaves the receipt to the bar', async () => {
     api.refreshArtifact.mockClear();
     const [tile] = tiles();
     const result = commitOps(id, [{ op: 'update', tileId: tile.id, args: { symbol: 'BBB' }, label: 'BBB' }], { by: 'ai' });
     await act(async () => slots.bar.onResult({ kind: 'applied', receipt: 'Changed AAA to BBB', entryId: result.entry?.id, changedTileIds: [tile.id] }));
     expect(api.refreshArtifact.mock.calls.map((c) => (c[1] as { symbol: string }).symbol)).toEqual(['BBB']);
-    expect(screen.getByText('Changed AAA to BBB')).toBeInTheDocument();
+    expect(document.querySelector(`[data-tile-id="${tile.id}"]`)).toHaveAttribute('data-lit');
+    expect(screen.queryByText('Changed AAA to BBB')).toBeNull();
   });
 
-  it('puts imported data on the tile that waits for it, or on a new one', async () => {
+  it('outlines the tiles an answer is about', () => {
+    const [tile] = tiles();
+    const el = document.querySelector(`[data-tile-id="${tile.id}"]`)!;
+    expect(el).not.toHaveAttribute('data-lit');
+    act(() => slots.bar.onResult({ kind: 'answer', text: 'AAA is at 1', tileIds: [tile.id] }));
+    expect(el).toHaveAttribute('data-lit');
+  });
+
+  it('goes to a board the bar just made', async () => {
+    const made = createDashboard('Trip to Oslo', undefined, [{ tool: 'get_stock', args: { symbol: 'CCC' }, label: 'CCC', density: 'compact' }]).id;
+    act(() => slots.bar.onResult({ kind: 'created', receipt: 'Made Trip to Oslo', boardId: made }));
+    await flush();
+    expect(screen.getByRole('heading', { level: 1, name: 'Trip to Oslo' })).toBeInTheDocument();
+  });
+
+  it('shows imported data on every tile that waits for it, or on a new one', async () => {
     act(() => slots.sheet.onDone('data-1', 'ledger'));
-    expect(tiles()[1]).toMatchObject({ tool: 'my_money', datasetId: 'data-1' });
-    commitOps(id, [{ op: 'add', tile: { tool: 'my_trip', args: {}, label: 'Trip', density: 'detailed' } }], { by: 'you' });
+    expect(tiles()[1]).toMatchObject({ tool: 'my_money', view: 'month', datasetId: 'data-1' });
+    commitOps(id, [{ op: 'add', tile: personalTile('my_trip', 'today') }, { op: 'add', tile: personalTile('my_trip', 'packing') }], { by: 'you' });
     await flush();
     act(() => slots.sheet.onDone('data-2', 'trip'));
-    expect(tiles()).toHaveLength(3);
-    expect(tiles()[2]).toMatchObject({ tool: 'my_trip', datasetId: 'data-2' });
+    expect(tiles()).toHaveLength(4);
+    expect(tiles().slice(2).map((t) => t.datasetId)).toEqual(['data-2', 'data-2']);
   });
 
   it('opens the import sheet for a table dropped on the board', () => {

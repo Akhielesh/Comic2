@@ -2,10 +2,7 @@
 import React, { Suspense } from 'react';
 import type { PersonalTileProps } from '../slots';
 import { TileLoading } from './parts';
-import { PERSONAL_TILES, personalTool, personalView } from './personalTiles';
-
-/** Tools drawn by PersonalTile instead of a live read. */
-export const PERSONAL_TOOLS: ReadonlySet<string> = new Set(PERSONAL_TILES.map((t) => t.tool));
+import { personalTool, personalView } from './personalTiles';
 
 type Drawn = PersonalTileProps & { view: string };
 const TILES: Record<string, React.LazyExoticComponent<React.FC<Drawn>>> = {

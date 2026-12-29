@@ -35,13 +35,17 @@ export interface BoardHeroProps {
   summaries: TileSummaries;
   onFocusTile: (id: string) => void;
   onRetry: (tileIds: string[]) => void;
+  /** Outlines the tiles a sentence is about while it is pointed at. */
+  onHighlight?: (tileIds: string[]) => void;
 }
 
-export const BoardHero: React.FC<BoardHeroProps> = ({ board, summaries, onFocusTile, onRetry }) => {
+export const BoardHero: React.FC<BoardHeroProps> = ({ board, summaries, onFocusTile, onRetry, onHighlight }) => {
   const live = board.tiles.filter(isLiveTile).map((t) => ({ id: t.id, state: tileStore.get(t.id) }));
   // The oldest, so the line never promises more than the tile that is furthest behind.
   const read = live.map((t) => t.state.asOf).filter((at): at is string => !!at).sort();
-  const failed = live.filter((t) => t.state.phase === 'failed').map((t) => t.id);
+  const down = live.filter((t) => t.state.phase === 'failed');
+  const failed = down.map((t) => t.id);
+  const offline = down.some((t) => t.state.failure?.passing) && typeof navigator !== 'undefined' && navigator.onLine === false;
   const dates = datesInWords(board.purpose, new Date());
   return (
     <div className="pb-4 pt-4 md:pt-7">
@@ -51,7 +55,7 @@ export const BoardHero: React.FC<BoardHeroProps> = ({ board, summaries, onFocusT
           {/* On a phone the bar above already says the name. */}
           <h1 className={cn('sr-only m-0 md:not-sr-only', HEADING, TEXT_2XL, WRAP_TEXT)}>{board.name}</h1>
           {board.reason && <p className={cn('m-0 max-w-2xl text-pretty text-sm leading-6', MUTED, WRAP_TEXT)}>{board.reason}</p>}
-          <BoardBrief board={board} summaries={summaries} onFocusTile={onFocusTile} />
+          <BoardBrief board={board} summaries={summaries} onFocusTile={onFocusTile} onHighlight={onHighlight} />
           <div className={cn('mt-1 flex min-h-5 min-w-0 flex-wrap items-center gap-x-4 gap-y-1 text-xs leading-5', MUTED)}>
             {dates && (
               <span className="flex items-center gap-1.5 text-[var(--ds-ink)]">
@@ -61,7 +65,7 @@ export const BoardHero: React.FC<BoardHeroProps> = ({ board, summaries, onFocusT
             {read.length > 0 && <Ago iso={read[0]} prefix="Updated " />}
             {failed.length > 0 && (
               <span className="flex items-center gap-1.5">
-                {failed.length === 1 ? '1 tile could not refresh' : `${failed.length} tiles could not refresh`}
+                {offline ? (read.length ? 'You are offline. This is what was saved' : 'You are offline') : failed.length === 1 ? '1 tile could not refresh' : `${failed.length} tiles could not refresh`}
                 <button type="button" onClick={() => onRetry(failed)} className={cn('rounded-[var(--ds-radius-sm)] font-medium text-[var(--ds-ink)] underline underline-offset-2 coarse:min-h-[var(--ds-density-touch)]', FOCUS_RING)}>
                   Retry
                 </button>
