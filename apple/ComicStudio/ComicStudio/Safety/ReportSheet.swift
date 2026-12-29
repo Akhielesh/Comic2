@@ -168,6 +168,8 @@ struct ReportSheet: View {
                 .lineLimit(3...8)
                 .foregroundStyle(DSColor.ink)
                 .focused($isWriting)
+                .accessibilityLabel("Anything else? Optional.")
+                .accessibilityIdentifier("report.note")
                 .padding(12)
                 // The field itself takes taps on its own lines only.
                 .contentShape(Rectangle())
@@ -180,8 +182,6 @@ struct ReportSheet: View {
                     let kept = ComicReport.limited(note)
                     if kept != note { model.note = kept }
                 }
-                .accessibilityLabel("Anything else? Optional.")
-                .accessibilityIdentifier("report.note")
             Text(verbatim: "\(count)/\(ComicReport.noteLimit)")
                 .font(.caption.monospacedDigit())
                 .foregroundStyle(DSColor.muted)
