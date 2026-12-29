@@ -39,7 +39,7 @@ struct ReaderPager: UIViewControllerRepresentable {
 
 /// Flip, Slide, Fade and instant turns move the leaves themselves, posed by `PageTurnMotion`; the leaf shown and both
 /// its neighbours stay in the view tree, laid out and decoded, so a turn never starts on an empty page. Paper is the
-/// system's page curl.
+/// system's page curl, whose neighbours are laid out ahead too.
 @MainActor
 final class ReaderPagerController: UIViewController, UIGestureRecognizerDelegate, UIPageViewControllerDataSource,
     UIPageViewControllerDelegate {
@@ -182,7 +182,10 @@ final class ReaderPagerController: UIViewController, UIGestureRecognizerDelegate
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
         curl?.view.frame = view.bounds
-        guard curl == nil else { return }
+        guard curl == nil else {
+            readyCurl()
+            return
+        }
         if leafControllers.values.contains(where: { $0.view.bounds.size != view.bounds.size }) {
             // A rotation or a new window size ends a turn where it was going.
             finishTurn()
@@ -543,7 +546,19 @@ final class ReaderPagerController: UIViewController, UIGestureRecognizerDelegate
         for index in leafControllers.keys where !window.contains(index) { leafControllers[index] = nil }
         let next = queuedLeaf
         queuedLeaf = nil
-        if let next, next != shown { curlTo(next) }
+        if let next, next != shown { curlTo(next) } else { readyCurl() }
+    }
+
+    /// The system asks for the next page as the curl starts. It is laid out before that, so the finger does not wait.
+    private func readyCurl() {
+        guard !curlIsMoving, view.bounds.width > 0 else { return }
+        for index in [shown + 1, shown - 1] where pager.leaves.leaves.indices.contains(index) {
+            let controller = leafController(at: index)
+            // One that is still in the page curl's hands is laid out already.
+            guard controller.parent == nil else { continue }
+            controller.view.frame = view.bounds
+            controller.view.layoutIfNeeded()
+        }
     }
 
     @objc private func curled(_ recognizer: UIPanGestureRecognizer) {

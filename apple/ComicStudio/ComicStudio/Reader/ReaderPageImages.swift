@@ -11,8 +11,8 @@ import UIKit
 final class ReaderPageImage {
     /// The page at the size the screen shows it, while it is in the reading window.
     fileprivate(set) var picture: UIImage?
-    /// A small copy, kept for the whole book once a page has been loaded: the page while its picture is decoded again,
-    /// and the thumbnail in the scrubber and the page chooser.
+    /// A small copy, kept once a page has been loaded, on a long comic for the pages used last: the page while its
+    /// picture is decoded again, and the thumbnail in the scrubber and the page chooser.
     fileprivate(set) var standIn: UIImage?
     fileprivate(set) var problem: PageLoadProblem?
 
@@ -32,6 +32,7 @@ final class ReaderPageImages {
     @ObservationIgnored private var tasks: [URL: (id: UUID, task: Task<Void, Never>)] = [:]
     @ObservationIgnored private var window: [URL] = []
     @ObservationIgnored private var visible: Set<URL> = []
+    @ObservationIgnored private var standIns = RecentPages<URL>()
     @ObservationIgnored private var mayFetch: Set<URL> = []
     /// Downloaded files of recent pages, so turning back never needs the network again. The system empties it under
     /// memory pressure.
@@ -100,12 +101,13 @@ final class ReaderPageImages {
 
     /// Loads a page's small copy for the scrubber or the page chooser, without holding the full picture.
     func loadStandIn(_ url: URL, load: @escaping @Sendable (URL) async throws -> Data) async {
-        guard page(url).standIn == nil, tasks[url] == nil else { return }
+        if page(url).standIn != nil { return standIns.use(url) }
+        guard tasks[url] == nil else { return }
         do {
             let file = try await file(at: url, load: load)
             let small = try await Self.decode(file, pixels: Self.standInPixels)
             guard !Task.isCancelled else { return }
-            page(url).standIn = small
+            keepStandIn(small, for: url)
         } catch {
             // The thumbnail keeps its page number; the page itself reports a problem when it is opened.
         }
@@ -114,6 +116,18 @@ final class ReaderPageImages {
     /// Memory is short: keep only the pages on screen. The others are decoded again when they come near.
     func trim() {
         for (url, page) in pages where !visible.contains(url) { page.picture = nil }
+        letGoOfStandIns(downTo: 0)
+    }
+
+    private func keepStandIn(_ small: UIImage, for url: URL) {
+        page(url).standIn = small
+        standIns.use(url)
+        letGoOfStandIns(downTo: RecentPages<URL>.limit)
+    }
+
+    /// The pages in the window keep theirs, so a turn never starts on an empty page.
+    private func letGoOfStandIns(downTo limit: Int) {
+        for url in standIns.letGo(downTo: limit, needed: Set(window)) { pages[url]?.standIn = nil }
     }
 
     /// Another book, or none.
@@ -122,6 +136,7 @@ final class ReaderPageImages {
         pages = [:]
         window = []
         visible = []
+        standIns = RecentPages()
         mayFetch = []
         files.removeAllObjects()
         pageAspect = nil
@@ -149,7 +164,7 @@ final class ReaderPageImages {
         guard tasks[url]?.id == id else { return }
         tasks[url] = nil
         let page = page(url)
-        page.standIn = standIn
+        keepStandIn(standIn, for: url)
         page.picture = picture
         page.problem = nil
         if pageAspect == nil, picture.size.height > 0 {
