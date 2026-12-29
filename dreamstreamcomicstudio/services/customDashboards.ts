@@ -17,7 +17,6 @@ import {
   type BoardSection,
   type BoardTile
 } from '../shared/board/types';
-import { BOARD_LIMITS } from '../shared/board/types';
 import { tileIdentityOf } from '../shared/board/ops';
 import { BOARD_OWNER_CHANGED, boardOwner, canSee, ownerTag, rowOwner } from './board/owner';
 import { forgetSignals } from './board/signals';
@@ -68,6 +67,7 @@ const sanitizeTile = (t: unknown): DashboardTile | null => {
     ...(str(tile.sectionId) ? { sectionId: tile.sectionId } : {}),
     ...(isBy(tile.by) ? { by: tile.by } : {}),
     ...(str(tile.addedAt) ? { addedAt: tile.addedAt } : {}),
+    ...(tile.hasRows === true ? { hasRows: true as const } : {}),
     ...(tile.snapshot && typeof tile.snapshot === 'object' && typeof (tile.snapshot as { type?: unknown }).type === 'string'
       ? { snapshot: { type: (tile.snapshot as { type: string }).type, data: (tile.snapshot as { data?: unknown }).data } }
       : {})
@@ -636,7 +636,7 @@ export const boardSpaceStore: SpaceStore = {
     const sections = new Set((first.sections ?? []).map((x) => x.id));
     const joined = added.map(({ sectionId, ...t }): DashboardTile => (sectionId && sections.has(sectionId) ? { ...t, sectionId } : t));
     const winner = localWins ? local : remote;
-    const board = { ...first, tiles: [...kept, ...joined].slice(0, BOARD_LIMITS.tiles), rev: Math.max(mine.rev ?? 0, theirs.rev ?? 0) + 1 };
+    const board = { ...first, tiles: [...kept, ...joined], rev: Math.max(mine.rev ?? 0, theirs.rev ?? 0) + 1 };
     return { keep: { ...winner, rev: board.rev, data: { ...(winner.data as BoardDocData), board } } };
   },
 
