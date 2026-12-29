@@ -71,6 +71,14 @@ describe('tiles that hold the person\u2019s own data', () => {
     expect(screen.getByText(/No place to stay/)).toBeTruthy();
   });
 
+  it('the kinds a short trip budget lists add up to what is used', async () => {
+    const spend = (kinds: [string, number][]) => createDataset('trip', { data: { ...blankData('trip'), destination: 'Lisbon', start: today, end: addDays(today, 3), budget: 1800, expenses: kinds.map(([kind, amount], i) => ({ id: `e${i}`, label: kind, amount, date: today, kind })) } });
+    spend([['Stays', 612], ['Flights', 540], ['Food', 42], ['Things to do', 12], ['Shopping', 10]]);
+    show('my_trip', 'budget', 'm');
+    expect(await screen.findByText('$584', {}, { timeout: 8000 })).toBeTruthy();
+    expect(screen.getAllByRole('listitem').map((li) => li.textContent)).toEqual(['Stays$612', 'Flights$540', 'Food$42', 'Everything else$22']);
+  });
+
   it('adds only what is missing from a recipe to the shopping list', async () => {
     createDataset('kitchen', { data: { ...blankData('kitchen'), recipes: [{ id: 'r', title: 'Soup', servings: 2, tags: [], ingredients: [{ item: 'onions', qty: 2, raw: '2 onions' }, { item: 'leeks', qty: 1, raw: '1 leek' }], steps: ['Fry the onions for 8 minutes.'] }], shopping: [{ id: 's', item: 'Onion', aisle: 'Produce', done: false }] } });
     show('my_kitchen', 'recipe');

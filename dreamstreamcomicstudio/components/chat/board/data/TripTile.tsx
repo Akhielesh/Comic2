@@ -300,7 +300,9 @@ const Budget: React.FC<{ t: Trip }> = ({ t }) => {
   if (t.size === 's') return <TileSmall unsaved={t.unsaved} label="Trip budget" over="Budget" figure={head} line={line}>{meter}</TileSmall>;
   const other = m.other.map((o) => money(o.total, o.currency)).join(' and ');
   const facts = [`${money(m.spent, cur, { whole: true })} spent`, `${money(m.booked, cur, { whole: true })} booked`, m.perDayLeft ? `${money(m.perDayLeft, cur, { whole: true })} for each day left` : '', other ? `${other} booked in another currency` : ''].filter(Boolean);
-  const kinds = m.byKind.slice(0, isTall(t.size) ? 8 : 3);
+  // The short tile has room for four lines: past that the last one is the sum of the rest, so the lines add up.
+  const rest = !isTall(t.size) && m.byKind.length > 4 ? m.byKind.slice(3) : [];
+  const kinds = rest.length ? [...m.byKind.slice(0, 3), { kind: 'Everything else', total: rest.reduce((sum, k) => sum + k.total, 0) }] : m.byKind;
   return (
     <TileCard label="Trip budget" unsaved={t.unsaved}>
       <HeadWithAdd title="Budget" add={isTall(t.size) ? undefined : spendAdd(t)}><TripSettings t={t} /></HeadWithAdd>
