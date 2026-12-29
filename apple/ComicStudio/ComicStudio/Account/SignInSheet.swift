@@ -85,7 +85,7 @@ struct SignInSheet: View {
         .onChange(of: model.problems) { _, _ in tellProblem() }
         .onChange(of: model.isDone) { _, done in if done { signedIn() } }
         .onChange(of: network.isOffline) { _, offline in
-            if !offline && model.check.state == .failed { model.check.renew() }
+            if !offline { Task { await model.connectionReturned() } }
         }
         .onChange(of: webPage?.id) { closed, shown in
             guard shown == nil, let closed, closed == .signUp || closed == .reset else { return }
@@ -104,6 +104,12 @@ struct SignInSheet: View {
             VStack(spacing: 12) {
                 if model.options.apple { AppleButton(model: model) }
                 if model.options.google { GoogleButton(model: model) }
+                if model.isAskingForWays {
+                    // It holds the place, so nothing moves under a finger when the answer comes.
+                    ProviderLabel(title: "Checking Google sign-in…", isWorking: true) { EmptyView() }
+                        .accessibilityElement(children: .combine)
+                        .accessibilityIdentifier("signIn.checkingWays")
+                }
                 Button { model.chooseEmail() } label: {
                     ProviderLabel(title: "Continue with email", isWorking: false) {
                         Image(systemName: "envelope")

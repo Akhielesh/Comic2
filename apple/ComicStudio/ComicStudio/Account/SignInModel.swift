@@ -41,6 +41,8 @@ final class SignInModel {
 
     private(set) var step: Step
     private(set) var options = SignInOptions.emailOnly
+    /// The server has not said yet whether Google or Apple is ready. It may have to wake up first.
+    private(set) var isAskingForWays = SignInOptions.mayHaveProvider(.current)
     private(set) var work: Work?
     /// What went wrong, said once beside what it is about.
     private(set) var problem: String?
@@ -75,21 +77,42 @@ final class SignInModel {
         }
     }
 
-    var canGoBack: Bool { step == .email && options.hasProvider }
+    var canGoBack: Bool { step == .email && mayChoose }
+    /// There is, or may still be, more than email to choose from.
+    private var mayChoose: Bool { options.hasProvider || isAskingForWays }
 
     // MARK: Steps
 
     func opened() async {
         if step == .email { check.prepare() }
-        guard step == .choose else { return }
-        options = await session.providers.options(capabilities: .current)
+        await askForWays()
+    }
+
+    /// The connection is back: a server that could not be asked before is asked again.
+    func connectionReturned() async {
+        if check.state == .failed { check.renew() }
+        guard !mayChoose, SignInOptions.mayHaveProvider(.current) else { return }
+        isAskingForWays = true
+        await askForWays()
+    }
+
+    /// Asked on every step: the code step can lead back to the ways in.
+    private func askForWays() async {
+        guard isAskingForWays else { return }
+        let options = await session.providers.options(capabilities: .current)
+        guard !Task.isCancelled else { return }
+        self.options = options
+        isAskingForWays = false
         // With email as the only way in there is nothing to choose.
         if !options.hasProvider && step == .choose { chooseEmail() }
     }
 
+    /// Google, if it was still connecting, does not come up over the form any more.
     func chooseEmail() {
+        cancelWork()
         clearProblem()
         step = .email
+        check.stop()
         check.prepare()
     }
 
@@ -130,7 +153,7 @@ final class SignInModel {
         usesRecoveryCode = false
         password = ""
         newPerson = nil
-        step = options.hasProvider ? .choose : .email
+        step = mayChoose ? .choose : .email
         if step == .email { check.renew() }
         Task { await session.abandonHalfSignIn() }
     }
@@ -193,7 +216,8 @@ final class SignInModel {
     /// `open` shows Google's page in the system's browser sheet and answers with the address it came back to.
     func continueWithGoogle(open: @escaping @MainActor (URL) async throws -> URL) {
         run(.google) { [self] in
-            defer { check.stop() }
+            // Given up for email, the check belongs to the form by now.
+            defer { if !Task.isCancelled { check.stop() } }
             let secret = try Self.secret()
             let token = try await check.takeToken()
             let start = try await session.providers.startGoogle(
@@ -266,7 +290,7 @@ final class SignInModel {
                 show(refusal.message, fix: refusal.isUsername ? .username : nil)
             } catch SignInProblem.tookTooLong {
                 newPerson = nil
-                step = options.hasProvider ? .choose : .email
+                step = mayChoose ? .choose : .email
                 throw SignInProblem.tookTooLong
             }
         }
