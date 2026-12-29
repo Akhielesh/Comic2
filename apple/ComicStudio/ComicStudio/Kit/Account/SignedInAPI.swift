@@ -26,11 +26,12 @@ public struct SignedInAPI: Sendable {
 
     /// Every comic the person has, in My comics' order. There is no list route on the API: like the web's dashboard,
     /// this reads the listing columns through the data service, where row-level security returns the person's own rows.
-    /// The stages come from a second read; without it the cards say what the listing knows.
-    public func myComics() async throws -> [MyComic] {
+    /// The stages come from a second read; without it the cards say what the listing knows, and what waited for the person
+    /// in `before`, the last list, still does.
+    public func myComics(after before: [MyComic] = []) async throws -> [MyComic] {
         async let stages = try? await self.stages()
         var comics = try await listings()
-        guard let known = await stages else { return MyComic.ordered(comics) }
+        guard let known = await stages else { return MyComic.ordered(MyComic.withoutStages(comics, after: before)) }
         for index in comics.indices {
             guard let row = known[comics[index].id] else {
                 comics[index].isIssue = false

@@ -215,7 +215,8 @@ Tab rules:
   order.
 - My comics carries a badge: the number of comics that need the person, never "new stuff" (the HIG keeps badges for what
   needs action). It is counted from the list the app has, at launch from the copy kept on the device, so it asks neither
-  for notifications nor the network. Signed out there is none.
+  for notifications nor the network. When a read cannot say what waits, the number stays as it was. Signed out there is
+  none.
 - The Library's tab bar minimises while scrolling down (`tabBarMinimizeBehavior(.onScrollDown)`), the system pattern for
   content-first tabs. My comics does not minimise: it is a task list.
 

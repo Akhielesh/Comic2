@@ -140,6 +140,21 @@ public struct MyComic: Codable, Sendable, Equatable, Identifiable {
     /// How many comics wait for the person, for the number on My comics' tab.
     public static func needingYou(_ comics: [MyComic]) -> Int { comics.filter(\.needsYou).count }
 
+    /// A list for which the stages could not be read. What waits for the person goes on waiting until a read says
+    /// otherwise, and a series stays one: a missing answer is not "nothing waits". Nothing else is taken from the list
+    /// before: its pages and its work under way may be over, and with `isIssue` unknown no comic is deleted on old news.
+    static func withoutStages(_ comics: [MyComic], after before: [MyComic]) -> [MyComic] {
+        let known = Dictionary(before.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        return comics.map { comic in
+            guard let old = known[comic.id] else { return comic }
+            var comic = comic
+            comic.needsYou = old.needsYou
+            comic.attention = old.attention
+            comic.set = old.set
+            return comic
+        }
+    }
+
     /// The Studio page that opens it.
     public var studioPath: String { "/?view=studio&id=\(id)" }
 

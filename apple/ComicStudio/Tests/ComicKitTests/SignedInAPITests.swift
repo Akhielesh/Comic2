@@ -252,6 +252,36 @@ final class SignedInAPITests: XCTestCase {
         XCTAssertNil(comics.first?.progress)
     }
 
+    func testWhatWaitedStillWaitsWhenTheStagesAreMissing() async throws {
+        let projects = """
+        [{"id":"\(otherID)","name":"Night Market","updated_at":"2026-12-21T09:41:07+00:00"},
+         {"id":"\(Fixture.comicID)","name":"Paper Boat","updated_at":"2026-12-20T09:41:07+00:00"}]
+        """
+        let series = try JSONDecoder().decode(ComicSet.self, from: Data(#"{"kind":"series","count":3}"#.utf8))
+        let before = [
+            MyComic(id: Fixture.comicID, name: "Paper Boat", updatedAt: Date(), isIssue: false, needsYou: true,
+                    attention: .approval, isWorking: true),
+            MyComic(id: otherID, name: "Night Market", updatedAt: Date(), set: series, isIssue: false),
+            MyComic(id: "cccccccc-bbbb-4ccc-8ddd-eeeeeeeeeeee", name: "Gone", updatedAt: Date(), needsYou: true)
+        ]
+        func read(_ stages: ScriptedTransport.Step) async throws -> [MyComic] {
+            let transport = KeptRequestsTransport([
+                .init(host: Fixture.service, path: "/rest/v1/projects", steps: [.respond(200, json: projects)]),
+                .init(host: Fixture.service, path: "/rest/v1/comic_docs", steps: [stages])
+            ])
+            return try await Fixture.api(transport, MemoryTokenStore(Fixture.tokens())).myComics(after: before)
+        }
+        let without = try await read(.respond(500))
+        XCTAssertEqual(without.map(\.name), ["Paper Boat", "Night Market"], "What waits still comes first.")
+        XCTAssertEqual(MyComic.needingYou(without), 1)
+        XCTAssertEqual(without.first?.attention, .approval)
+        XCTAssertEqual(without.last?.set, series)
+        XCTAssertFalse(without.contains(where: \.isWorking), "Nobody knows what goes on now.")
+        XCTAssertFalse(without.contains(where: \.canBeDeleted))
+        let with = try await read(.respond(200, json: "[]"))
+        XCTAssertEqual(MyComic.needingYou(with), 0, "An answer that names nothing is an answer.")
+    }
+
     func testAReadOutlastsABusyRenewal() async throws {
         // Hours later the session has run out, and the account service is busy as the app opens.
         let transport = KeptRequestsTransport([

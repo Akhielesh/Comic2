@@ -122,7 +122,7 @@ final class MyComicsStore {
         var list: [MyComic]?
         var hasEnded = false
         do {
-            list = try await AccountSession.shared.api.myComics()
+            list = try await AccountSession.shared.api.myComics(after: comics ?? [])
         } catch is AccountKeeper.Ending {
             hasEnded = true
         } catch {
