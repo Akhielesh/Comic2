@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { blankData } from '../data/shapes';
 import type { LedgerData, StudyData, TripData } from '../data/types';
 import { detect, readAs } from './read';
@@ -15,6 +15,8 @@ const bank = (text: string, o: Partial<ReadContext> = {}) => {
   return { r, tx: (data as LedgerData).tx, data: data as LedgerData };
 };
 const trip = (text: string, o: Partial<ReadContext> = {}) => (readAs('trip', text, ctx(o))!.apply(blankData('trip')).data as TripData);
+
+afterEach(() => vi.restoreAllMocks());
 
 const CHASE = `Details,Posting Date,Description,Amount,Type,Balance,Check or Slip #
 DEBIT,12/27/2026,"SQ *BLUE BOTTLE COFFEE OAKLAND CA",-12.50,DEBIT_CARD,2210.12,,
@@ -88,6 +90,22 @@ describe('a bank file', () => {
     expect(r.skipped.map((s) => s.why)).toEqual(['Still pending at the bank', 'A total or a balance, not a payment']);
   });
 
+  it('reads amounts with a currency after them, and leaves out payments that did not go through', () => {
+    const { tx, r } = bank('Type,Started Date,Description,Amount,Currency,State\nCARD,2026-12-20,Blue Bottle,-4.50 USD,USD,COMPLETED\nCARD,2026-12-21,Uber,-US$18.20,USD,REVERTED\nCARD,2026-12-22,Hotel deposit,-200.00 USD,USD,Declined\nCARD,2026-12-23,Cancelled Plans Cafe,-C$9.00,USD,COMPLETED\n');
+    expect(tx.map((t) => t.amount)).toEqual([-9, -4.5]);
+    expect(r.skipped.map((s) => s.why)).toEqual(['This payment did not go through', 'This payment did not go through']);
+  });
+
+  it('starts with the day first for dates with dots, and else with the way this device writes dates, and still asks', () => {
+    const dots = bank('Date;Text;Amount\n05.12.2026;Shell;-40,00\n03.12.2026;Rewe;-8,20\n').r;
+    expect([dots.choices.order, dots.ask.order]).toEqual(['dmy', true]);
+    const slashes = 'Date,Description,Amount\n05/12/2026,Shell,-40.00\n03/12/2026,Rewe,-8.20\n';
+    expect(bank(slashes).r.choices.order).toBe('mdy');
+    vi.spyOn(Intl.DateTimeFormat.prototype, 'formatToParts').mockReturnValue([{ type: 'day', value: '04' }, { type: 'literal', value: '/' }, { type: 'month', value: '03' }]);
+    const here = bank(slashes).r;
+    expect([here.choices.order, here.ask.order]).toEqual(['dmy', true]);
+  });
+
   it('keeps quoted line breaks in one row and puts the person\'s own rule first', () => {
     const current = { ...blankData('ledger'), rules: [{ id: 'x', match: 'cafe strada', category: 'Fun' }] };
     const { tx } = bank('Date,Description,Amount\n12/21/2026,"CAFE STRADA\nBERKELEY",-8.00\n12/22/2026,"Cafe Strada",-9.00\n', { current });
@@ -148,6 +166,51 @@ describe('a trip', () => {
     expect(detect(ics, '2026-12-28')[0].kind).toBe('trip');
     const t = trip(ics);
     expect(t.stops.map((s) => [s.title, s.date, s.time, s.endDate])).toEqual([['Flight to Rome, AZ 611', '2027-02-01', '17:30', '2027-02-02'], ['Hotel Artemoda', '2027-02-02', undefined, '2027-02-05']]);
+  });
+});
+
+describe('events that repeat', () => {
+  const ics = (...events: string[]) => `BEGIN:VCALENDAR\n${events.map((e) => `BEGIN:VEVENT\n${e}\nEND:VEVENT`).join('\n')}\nEND:VCALENDAR`;
+  const study = (text: string) => {
+    const r = readAs('study', text, ctx())!;
+    return { r, due: (r.apply(blankData('study')).data as StudyData).deadlines.map((d) => d.due) };
+  };
+
+  it('writes a weekly one out as its coming dates, without the days it leaves out', () => {
+    const { r, due } = study(ics('UID:q\nSUMMARY:Quiz\nDTSTART;TZID=Europe/Lisbon:20261207T100000\nRRULE:FREQ=WEEKLY;BYDAY=MO,WE;UNTIL=20270120T235959Z\nEXDATE;TZID=Europe/Lisbon:20261230T100000\nEXDATE;TZID=Europe/Lisbon:20270104T100000'));
+    expect(due).toEqual(['2026-12-28', '2027-01-06', '2027-01-11', '2027-01-13', '2027-01-18', '2027-01-20']);
+    expect(r.note).toBe('Repeating events: only the dates from today on are here.');
+  });
+
+  it('counts from the first date when the series has a number of dates, and moves the one that was changed', () => {
+    const { r, due } = study(ics(
+      'UID:e\nSUMMARY:Essay draft\nDTSTART;VALUE=DATE:20270101\nRRULE:FREQ=WEEKLY;INTERVAL=2;COUNT=3',
+      'UID:e\nSUMMARY:Essay draft\nRECURRENCE-ID;VALUE=DATE:20270115\nDTSTART;VALUE=DATE:20270116'
+    ));
+    expect(due).toEqual(['2027-01-01', '2027-01-16', '2027-01-29']);
+    expect(r.note).toBeUndefined();
+  });
+
+  it('stops a daily one at a set number of dates and says so', () => {
+    const { r, due } = study(ics('UID:d\nSUMMARY:Reading report\nDTSTART;VALUE=DATE:20200101\nRRULE:FREQ=DAILY'));
+    expect([due.length, due[0]]).toEqual([60, '2026-12-28']);
+    expect(r.note).toContain('60 dates each');
+  });
+
+  it('says when a repeat could not be read, and keeps its first date', () => {
+    const { r, due } = study(ics('UID:m\nSUMMARY:Lab report\nDTSTART;VALUE=DATE:20270108\nRRULE:FREQ=MONTHLY;BYDAY=2FR'));
+    expect(due).toEqual(['2027-01-08']);
+    expect(r.note).toContain('repeats in a way that could not be read');
+  });
+
+  it('does not make a trip longer than what is planned once', () => {
+    const t = trip(ics(
+      'UID:h\nSUMMARY:Hotel Avenida\nDTSTART;VALUE=DATE:20270301\nDTEND;VALUE=DATE:20270305',
+      'UID:s\nSUMMARY:Standup\nDTSTART:20260105T090000\nRRULE:FREQ=WEEKLY;BYDAY=TU',
+      'UID:g\nSUMMARY:Gym\nDTSTART:20260104T090000\nRRULE:FREQ=WEEKLY'
+    ));
+    expect([t.start, t.end]).toEqual(['2027-03-01', '2027-03-05']);
+    expect(t.stops.filter((s) => s.title !== 'Hotel Avenida').map((s) => [s.title, s.date])).toEqual([['Standup', '2027-03-02']]);
   });
 });
 

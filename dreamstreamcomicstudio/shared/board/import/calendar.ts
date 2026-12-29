@@ -1,11 +1,18 @@
 // Calendar files, and plain text with dates in it: a syllabus into deadlines, an itinerary into stops.
-import { addDays, dayOf, daysBetween, findDate, findTime, shortDay, without } from '../data/dates.js';
+import { addDays, dayOf, daysBetween, deviceOrder, findDate, findTime, shortDay, weekdayOf, without } from '../data/dates.js';
 import { matchCourse } from '../data/study.js';
 import { bySchedule, findRef, isOutdoors, stopKind } from '../data/trip.js';
 import type { Deadline, StudyData, TripData, TripStop } from '../data/types.js';
 import { hashId, type ImportResult, type PreviewRow, type ReadContext, type Skipped } from './types.js';
 
-export interface CalendarEvent { title: string; date: string; time?: string; endDate?: string; endTime?: string; place?: string; text: string; line: number }
+export interface CalendarEvent {
+  title: string; date: string; time?: string; endDate?: string; endTime?: string; place?: string; text: string; line: number;
+  uid?: string;
+  /** The file's own repeat rule, the day it counts from as written there, and the days it leaves out. */
+  repeat?: { rule: string; first: string; until?: string; except: string[] };
+  /** One date of a series that was changed on its own: the day it stands in for. */
+  insteadOf?: string;
+}
 
 const pad = (n: number) => String(n).padStart(2, '0');
 const unescape = (s: string) => s.replace(/\\n/gi, '\n').replace(/\\([,;\\])/g, '$1').trim();
@@ -24,6 +31,15 @@ export const readIcs = (raw: string): CalendarEvent[] => {
     if (!m[7]) return { date: `${m[1]}-${m[2]}-${m[3]}`, time: `${m[4]}:${m[5]}` };
     const d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5]));
     return { date: dayOf(d), time: `${pad(d.getHours())}:${pad(d.getMinutes())}` };
+  };
+  const repeatOf = (e: Record<string, { value: string; params: string }>, date: string): NonNullable<CalendarEvent['repeat']> => {
+    const day = (value: string | undefined) => when(value ? { value, params: '' } : undefined)?.date;
+    const written = e.DTSTART.value.trim();
+    const until = day(/(?:^|;)UNTIL=([^;]+)/i.exec(e.RRULE.value)?.[1]);
+    return {
+      rule: e.RRULE.value.trim().toUpperCase(), first: written.length >= 8 ? `${written.slice(0, 4)}-${written.slice(4, 6)}-${written.slice(6, 8)}` : date,
+      ...(until ? { until } : {}), except: (e.EXDATE?.value ?? '').split(',').map(day).filter((d): d is string => !!d)
+    };
   };
   lines.forEach((l, i) => {
     if (/^BEGIN:VEVENT/i.test(l)) {
@@ -47,17 +63,98 @@ export const readIcs = (raw: string): CalendarEvent[] => {
           ...(end && end.date > from.date ? { endDate: end.date } : {}),
           ...(end && 'time' in end && end.time && end.time !== from.time ? { endTime: end.time } : {}),
           ...(ev.LOCATION?.value ? { place: unescape(ev.LOCATION.value).split('\n')[0].slice(0, 120) } : {}),
-          text: `${title} ${unescape(ev.DESCRIPTION?.value ?? '')}`
+          text: `${title} ${unescape(ev.DESCRIPTION?.value ?? '')}`,
+          ...(ev.UID?.value ? { uid: ev.UID.value.trim() } : {}),
+          ...(ev.RRULE?.value ? { repeat: repeatOf(ev, from.date) } : {}),
+          ...(ev['RECURRENCE-ID'] ? { insteadOf: when(ev['RECURRENCE-ID'])?.date } : {})
         });
       }
       ev = null;
     } else if (/^END:/i.test(l)) depth--;
     else if (!depth) {
       const m = /^([A-Z-]+)((?:;[^:"]*(?:"[^"]*")?)*):(.*)$/i.exec(l);
-      if (m) ev[m[1].toUpperCase()] ??= { value: m[3], params: m[2] };
+      const name = m?.[1].toUpperCase();
+      // Days left out of a series come on as many lines as the calendar likes.
+      if (m && name === 'EXDATE' && ev.EXDATE) ev.EXDATE.value += `,${m[3]}`;
+      else if (m) ev[name!] ??= { value: m[3], params: m[2] };
     }
   });
   return out;
+};
+
+const RULE_DAYS = ['MO', 'TU', 'WE', 'TH', 'FR', 'SA', 'SU'];
+/** How far ahead a repeating event is written out, and how many dates of it, so a daily one does not fill the list. */
+const REPEAT_DAYS = 183;
+const MAX_DATES = 60;
+const MAX_ALL_DATES = 500;
+
+/** The dates of a daily or weekly series between two days. Null for a rule this does not read (monthly, "the last Friday"). */
+const datesOf = (e: CalendarEvent, repeat: NonNullable<CalendarEvent['repeat']>, from: string, to: string, except: ReadonlySet<string>, room: number): { dates: string[]; later: boolean } | null => {
+  const rule = Object.fromEntries(repeat.rule.split(';').filter(Boolean).map((p) => p.split('=') as [string, string]));
+  if (!['DAILY', 'WEEKLY'].includes(rule.FREQ) || Object.keys(rule).some((k) => !['FREQ', 'INTERVAL', 'COUNT', 'UNTIL', 'BYDAY', 'WKST'].includes(k))) return null;
+  const on = rule.BYDAY ? rule.BYDAY.split(',').map((d) => RULE_DAYS.indexOf(d)) : null;
+  if (on?.includes(-1)) return null;
+  const weekly = rule.FREQ === 'WEEKLY';
+  const { first, until } = repeat;
+  const weekStart = Math.max(0, RULE_DAYS.indexOf(rule.WKST));
+  const intoWeek = (day: number) => (day - weekStart + 7) % 7;
+  const base = weekly ? addDays(first, -intoWeek(weekdayOf(first))) : first;
+  const offsets = weekly ? (on ?? [weekdayOf(first)]).map(intoWeek).sort((a, b) => a - b) : [0];
+  const step = Math.max(1, Number(rule.INTERVAL) || 1) * (weekly ? 7 : 1);
+  const times = Number(rule.COUNT) || 0;
+  const count = times > 0 && times <= 5000 ? times : Infinity;
+  // A time in UTC can fall on another day here; the rule counts in the days the file wrote.
+  const shift = daysBetween(first, e.date);
+  const dates: string[] = [];
+  let had = 0;
+  // Only a series with a count has to be walked from its start.
+  for (let n = count === Infinity ? Math.max(0, Math.floor(daysBetween(base, from) / step) - 1) : 0; ; n++) {
+    for (const off of offsets) {
+      const written = addDays(base, n * step + off);
+      if (written < first) continue;
+      const day = addDays(written, shift);
+      if (had >= count || (until && day > until)) return { dates, later: false };
+      if (day > to) return { dates, later: true };
+      if (!weekly && on && !on.includes(weekdayOf(written))) continue;
+      had++;
+      if (day < from || except.has(day)) continue;
+      if (dates.length >= Math.min(MAX_DATES, room)) return { dates, later: true };
+      dates.push(day);
+    }
+  }
+};
+
+/**
+ * Repeating events written out as single dates, and what the person should know was left out: the dates still to come,
+ * or for a trip the ones that fall inside it.
+ */
+const withRepeats = (events: readonly CalendarEvent[], today: string, trip?: { from: string; to: string }): { events: CalendarEvent[]; note?: string } => {
+  const out: CalendarEvent[] = [];
+  let [later, past] = [false, false];
+  let [unread, written] = [0, 0];
+  for (const e of events) {
+    const moved = e.repeat ? events.filter((x) => x.insteadOf && x.uid && x.uid === e.uid).map((x) => x.insteadOf!) : [];
+    const from = trip?.from ?? today;
+    const to = trip?.to ?? addDays(e.date > today ? e.date : today, REPEAT_DAYS);
+    const found = e.repeat && datesOf(e, e.repeat, from, to, new Set([...e.repeat.except, ...moved]), Math.max(1, MAX_ALL_DATES - written));
+    if (e.repeat && !found) unread++;
+    // A series that is over stays the one event it was. One with no date inside the trip is not part of it.
+    if (!found || (!trip && !found.dates.length)) {
+      out.push(e);
+      continue;
+    }
+    written += found.dates.length;
+    later ||= found.later;
+    past ||= e.date < from || !found.dates.length;
+    out.push(...found.dates.map((date) => ({ ...e, date, ...(e.endDate ? { endDate: addDays(e.endDate, daysBetween(e.date, date)) } : {}) })));
+  }
+  const kept = trip ? 'inside the trip are here' : later ? `still to come are here, up to six months and ${MAX_DATES} dates each` : 'from today on are here';
+  const notes = [
+    (past || later) && `Repeating events: only the dates ${kept}.`,
+    unread === 1 && '1 event repeats in a way that could not be read, so only its first date is here.',
+    unread > 1 && `${unread} events repeat in a way that could not be read, so only their first dates are here.`
+  ].filter(Boolean);
+  return { events: out, ...(notes.length ? { note: notes.join(' ') } : {}) };
 };
 
 const DUE_WORDS = /\b(due|exam|examination|quiz|quizzes|midterm|mid-term|final|essay|assignment|problem set|p-?set|homework|hw\s?\d*|paper|project|presentation|lab report|report|test|submission|submit|coursework|portfolio|deadline|draft|proposal)\b/i;
@@ -99,7 +196,7 @@ export const studyResult = (drafts: { item: StudyDraft; off: boolean; check?: bo
 export const readSyllabus = (text: string, ctx: ReadContext): ImportResult<'study'> | null => {
   const courses = ((ctx.current ?? null) as StudyData | null)?.courses ?? [];
   const found = orderIn(text);
-  const order = ctx.choices?.order ?? (found === 'dmy' ? 'dmy' : 'mdy');
+  const order = ctx.choices?.order ?? (found === 'dmy' || found === 'mdy' ? found : deviceOrder());
   const o = { today: ctx.today, lean: 'near' as const, order, year: yearIn(text, ctx.today) };
   const drafts: { item: StudyDraft; off: boolean }[] = [];
   const skipped: Skipped[] = [];
@@ -141,10 +238,11 @@ export const readSyllabus = (text: string, ctx: ReadContext): ImportResult<'stud
 export const studyFromIcs = (events: readonly CalendarEvent[], ctx: ReadContext): ImportResult<'study'> => {
   const courses = ((ctx.current ?? null) as StudyData | null)?.courses ?? [];
   const some = events.some((e) => DUE_WORDS.test(e.title));
-  return studyResult(events.map((e) => {
+  const { events: all, note } = withRepeats(events, ctx.today);
+  return studyResult(all.map((e) => {
     const course = matchCourse(e.text, courses);
     return { off: some && !DUE_WORDS.test(e.title), item: { title: e.title.slice(0, 140), due: e.date, ...(e.time ? { time: e.time } : {}), ...(course ? { courseId: course.id } : {}) } };
-  }), [], ctx, { format: 'calendar' });
+  }), [], ctx, { format: 'calendar', ...(note ? { note } : {}) });
 };
 
 type StopDraft = Omit<TripStop, 'id'>;
@@ -189,7 +287,7 @@ const destinationIn = (text: string): string | undefined => {
 export const readItinerary = (text: string, ctx: ReadContext): ImportResult<'trip'> | null => {
   const trip = (ctx.current ?? null) as TripData | null;
   const found = orderIn(text);
-  const order = ctx.choices?.order ?? (found === 'dmy' ? 'dmy' : 'mdy');
+  const order = ctx.choices?.order ?? (found === 'dmy' || found === 'mdy' ? found : deviceOrder());
   const o = { today: ctx.today, lean: 'future' as const, order, year: yearIn(text, ctx.today) };
   const stops: StopDraft[] = [];
   const skipped: Skipped[] = [];
@@ -307,8 +405,12 @@ export const readItinerary = (text: string, ctx: ReadContext): ImportResult<'tri
   return tripResult(stops, skipped, ctx, { choices: { order }, ask: { order: found === 'ask' }, destination });
 };
 
-export const tripFromIcs = (events: readonly CalendarEvent[], ctx: ReadContext): ImportResult<'trip'> =>
-  tripResult(events.map((e) => {
+export const tripFromIcs = (events: readonly CalendarEvent[], ctx: ReadContext): ImportResult<'trip'> => {
+  // The trip is as long as what is planned once; a class or a standup every week does not make it longer.
+  const known = (ctx.current ?? null) as TripData | null;
+  const days = [known?.start, known?.end, ...events.filter((e) => !e.repeat).flatMap((e) => [e.date, e.endDate])].filter((d): d is string => !!d).sort();
+  const { events: all, note } = withRepeats(events, ctx.today, days.length ? { from: days[0], to: days[days.length - 1] } : undefined);
+  return tripResult(all.map((e) => {
     const ref = findRef(e.text);
     const kind = stopKind(e.title);
     return {
@@ -316,7 +418,8 @@ export const tripFromIcs = (events: readonly CalendarEvent[], ctx: ReadContext):
       ...(e.time ? { time: e.time } : {}), ...(e.endDate ? { endDate: kind === 'stay' && !e.time ? addDays(e.endDate, 1) : e.endDate } : {}), ...(e.endTime ? { endTime: e.endTime } : {}),
       ...(e.place ? { place: e.place } : {}), ...(isOutdoors(e.title) ? { outdoors: true } : {}), ...(ref ? { ref: ref.ref } : {})
     };
-  }), [], ctx, { format: 'calendar', destination: destinationIn(events.map((e) => e.title).join('\n')) });
+  }), [], ctx, { format: 'calendar', destination: destinationIn(events.map((e) => e.title).join('\n')), ...(note ? { note } : {}) });
+};
 
 /** Dates in the text, and how they are spread: a few close days read as a trip, months of them as a term. */
 export const datesIn = (text: string, today: string): { count: number; spread: number } => {

@@ -1,6 +1,6 @@
 // @vitest-environment node
-import { describe, expect, it } from 'vitest';
-import { addDays, findDate, findTime } from './dates';
+import { describe, expect, it, vi } from 'vitest';
+import { addDays, deviceOrder, findDate, findTime } from './dates';
 import { ingredientAmount, missingFor, parseIngredient, parseShopLine, stepIngredients, stepTimers } from './kitchen';
 import { countdownLeft, habitView, parseHabit, parseLot, positions, tickId } from './life';
 import { cleanPayee, monthView, parseAmount, parseQuickBill, parseQuickMoney, recurringCharges, upcomingCharges } from './money';
@@ -40,6 +40,19 @@ describe('quick words', () => {
   });
   it('reads amounts in both styles', () => {
     expect(['1,234.56', '1.234,56', '(12.00)', '12.00-', '$5', '-\u20ac3,20', 'abc', ''].map((s) => parseAmount(s))).toEqual([1234.56, 1234.56, -12, -12, 5, -3.2, null, null]);
+  });
+  it('reads an amount with its currency written out, and tells it from the bank\'s own marks', () => {
+    expect(['-4.50 USD', '12.50cad', '9 SGD', 'US$12.50', '-C$8', 'A$5.00', 'kr 40', '12.00 DR', '12.00CR', '7.20 D'].map((s) => parseAmount(s))).toEqual([-4.5, 12.5, 9, 12.5, -8, 5, 40, -12, 12, -7.2]);
+    const said = (t: string) => { const q = parseQuickMoney(t, { today }); return q && [q.amount, q.payee]; };
+    expect([said('12.50 usd coffee'), said('C$30 books'), said('100 sek lunch'), said('2k rent')]).toEqual([[-12.5, 'Coffee'], [-30, 'Books'], [-100, 'Lunch'], [-2000, 'Rent']]);
+  });
+  it('reads a numeric date after a price, day first with dots, and the device\'s way with slashes', () => {
+    const on = (t: string, order?: 'mdy' | 'dmy') => findDate(t, { today, order })?.day;
+    expect([on('coffee 4.50 05/12', 'mdy'), on('lunch 12.50 on 05.12.2026', 'mdy'), on('3/4', 'dmy'), on('paid 12.50')]).toEqual(['2027-05-12', '2026-12-05', '2027-04-03', undefined]);
+    expect([deviceOrder('en-US'), deviceOrder('en-GB'), deviceOrder('de-DE'), deviceOrder('fr-FR')]).toEqual(['mdy', 'dmy', 'dmy', 'dmy']);
+    const parts = vi.spyOn(Intl.DateTimeFormat.prototype, 'formatToParts').mockReturnValue([{ type: 'day', value: '04' }, { type: 'month', value: '03' }]);
+    expect(on('3/4')).toBe('2027-04-03');
+    parts.mockRestore();
   });
   it('keeps payee names people would recognise', () => {
     expect(['SQ *BLUE BOTTLE COFFEE OAKLAND CA', 'POS PURCHASE 12/03 TARGET 00012 SAN FRANCISCO CA', 'Netflix.com', "Mum's cafe"].map(cleanPayee)).toEqual(['Blue Bottle Coffee', 'Target', 'Netflix.com', "Mum's cafe"]);

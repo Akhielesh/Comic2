@@ -64,19 +64,21 @@ export const categorize = (payee: string, amount: number, rules: readonly MoneyR
 
 /** A number the way people and banks write it: 1,234.56 / 1.234,56 / (12.00) / 12.00- / 12,00 CR. Null when it is not one. */
 export const parseAmount = (raw: string, decimalComma?: boolean): number | null => {
-  let s = raw.replace(/[\u2212\u2013]/g, '-').replace(/[\s\u00a0\u202f]/g, '').trim();
+  let s = raw.replace(/[\u2212\u2013]/g, '-').replace(/[\u00a0\u202f]/g, ' ').trim();
   if (!s) return null;
   let sign = 1;
-  if (/^\(.*\)$/.test(s)) {
-    sign = -1;
-    s = s.slice(1, -1);
-  }
-  const mark = /(CR|DR|C|D)$/i.exec(s);
+  // Only on its own: the D of "12.50 USD" is not the bank's mark for money out.
+  const mark = /(?:^|[^A-Za-z])(CR|DR|C|D)$/i.exec(s);
   if (mark && /\d/.test(s)) {
     if (/^D/i.test(mark[1])) sign = -1;
     s = s.slice(0, -mark[1].length);
   }
-  s = s.replace(/^(?:[A-Z]{3}|[$\u20ac\u00a3\u00a5\u20b9\u20a9]|CHF|kr|z\u0142|R\$)+|(?:[A-Z]{3}|[$\u20ac\u00a3\u00a5\u20b9\u20a9]|kr|z\u0142)+$/gi, '');
+  s = s.replace(/\s/g, '');
+  if (/^\(.*\)$/.test(s)) {
+    sign = -1;
+    s = s.slice(1, -1);
+  }
+  s = s.replace(/^(?:[A-Z]{1,3}\$|[A-Z]{3}|[$\u20ac\u00a3\u00a5\u20b9\u20a9]|kr|z\u0142)+|(?:[A-Z]{1,3}\$|[A-Z]{3}|[$\u20ac\u00a3\u00a5\u20b9\u20a9]|kr|z\u0142)+$/gi, '');
   if (/-$/.test(s)) {
     sign *= -1;
     s = s.slice(0, -1);
@@ -85,7 +87,7 @@ export const parseAmount = (raw: string, decimalComma?: boolean): number | null 
     if (s[0] === '-') sign *= -1;
     s = s.slice(1);
   }
-  s = s.replace(/^[$\u20ac\u00a3\u00a5\u20b9\u20a9]/, '');
+  s = s.replace(/^(?:[A-Z]{1,3}\$|[A-Z]{3}|[$\u20ac\u00a3\u00a5\u20b9\u20a9]|kr|z\u0142)/i, '');
   if (!/^\d[\d.,']*$|^[.,]\d+$/.test(s)) return null;
   s = s.replace(/'/g, '');
   const dot = s.lastIndexOf('.');
@@ -132,13 +134,14 @@ export const parseQuickMoney = (text: string, o: { today: string; rules?: readon
   if (!raw) return null;
   const date = findDate(raw, { today: o.today, lean: 'past' });
   const rest = date ? `${raw.slice(0, date.start)} ${raw.slice(date.end)}` : raw;
-  const numbers = [...rest.matchAll(/(?:^|\s)([+\u2212-]?\s?[$\u20ac\u00a3\u00a5\u20b9\u20a9]?\s?\d[\d.,]*(?:\s?(?:k|eur|usd|gbp|[$\u20ac\u00a3]))?)(?=\s|$)/gi)];
+  const numbers = [...rest.matchAll(/(?:^|\s)([+\u2212-]?\s?(?:[a-z]{1,2}\$|[$\u20ac\u00a3\u00a5\u20b9\u20a9])?\s?\d[\d.,]*(?:\s?(?:k|eur|usd|gbp|cad|aud|nzd|sgd|hkd|inr|jpy|chf|sek|nok|dkk|[$\u20ac\u00a3]))?)(?=\s|$)/gi)];
   // The amount carries a sign or a cents part when there is a choice ("2 coffees 9.50"); otherwise the first number.
   const best = numbers.find((m) => /[$\u20ac\u00a3\u00a5\u20b9\u20a9+\u2212-]/.test(m[1])) ?? numbers.find((m) => /[.,]\d{1,2}(?!\d)/.test(m[1])) ?? numbers[0];
   if (!best) return null;
   const token = best[1].trim();
-  const thousands = /k$/i.test(token);
-  const value = parseAmount(token.replace(/k$/i, '').replace(/\s/g, ''));
+  // "2k", but not "100 sek".
+  const thousands = /\d\s?k$/i.test(token);
+  const value = parseAmount(thousands ? token.slice(0, -1) : token);
   if (value === null || value === 0) return null;
   const at = (best.index ?? 0) + best[0].indexOf(best[1]);
   const payee = without(rest, [{ start: at, end: at + best[1].length }]) || '';

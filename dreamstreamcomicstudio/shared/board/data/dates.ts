@@ -105,7 +105,7 @@ export interface FoundDate {
 
 export interface DateOptions {
   today: string;
-  /** For 03/04: which comes first. */
+  /** For 03/04: which comes first. Left out, it is the way this device writes dates. */
   order?: 'mdy' | 'dmy';
   /** Without a year: pick the next one ('future', the default), the last one ('past') or the nearest. */
   lean?: 'future' | 'past' | 'near';
@@ -128,6 +128,16 @@ const withYear = (m: number, d: number, o: DateOptions): string | null => {
 };
 const fullYear = (y: string): number => (y.length === 2 ? 2000 + Number(y) : Number(y));
 
+/** Which comes first in 03/04 where this device is set: the 3rd of April in most of the world, March 4 in the US. */
+export const deviceOrder = (locale?: string): 'mdy' | 'dmy' => {
+  try {
+    const parts = new Intl.DateTimeFormat(locale, { year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date(2027, 2, 4, 12)).map((p) => p.type);
+    return parts.indexOf('day') < parts.indexOf('month') ? 'dmy' : 'mdy';
+  } catch {
+    return 'mdy';
+  }
+};
+
 /** The first date in a piece of text, in the ways people write one. Null when there is none: never a guess. */
 export const findDate = (text: string, o: DateOptions): FoundDate | null => {
   const hits: FoundDate[] = [];
@@ -149,14 +159,19 @@ export const findDate = (text: string, o: DateOptions): FoundDate | null => {
     const mon = monthIndex(m[1]) + 1;
     add(m, m[3] ? makeDay(+m[3], mon, +m[2]) : withYear(mon, +m[2], o), !!m[3]);
   }
-  m = /\b(\d{1,2})([/.])(\d{1,2})(?:\2(\d{4}|\d{2}))?\b/.exec(text);
-  // "12.50" is money, not the 12th of the 50th; a dotted date needs its year or a trailing dot.
-  if (m && (m[2] === '/' || m[4])) {
-    const a = +m[1];
-    const b = +m[3];
-    const dmy = a > 12 || (b <= 12 && o.order === 'dmy');
+  // The first one that is a date: in "4.50 on 05/12" the price comes before it.
+  for (const n of text.matchAll(/\b(\d{1,2})([/.])(\d{1,2})(?:\2(\d{4}|\d{2}))?\b/g)) {
+    // "12.50" is money, not the 12th of the 50th; a dotted date needs its year.
+    if (n[2] === '.' && !n[4]) continue;
+    const a = +n[1];
+    const b = +n[3];
+    // Dates with dots are written day first everywhere they are used.
+    const dmy = a > 12 || (b <= 12 && (n[2] === '.' || (o.order ?? deviceOrder()) === 'dmy'));
     const [mon, d] = dmy ? [b, a] : [a, b];
-    add(m, m[4] ? makeDay(fullYear(m[4]), mon, d) : withYear(mon, d, o), !!m[4]);
+    const day = n[4] ? makeDay(fullYear(n[4]), mon, d) : withYear(mon, d, o);
+    if (!day) continue;
+    add(n, day, !!n[4]);
+    break;
   }
   m = /\b(today|tonight|tomorrow|yesterday)\b/i.exec(text);
   if (m) {

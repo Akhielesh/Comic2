@@ -1,5 +1,5 @@
 // A bank or card export, read on the device. Every row is either kept or listed with the reason it was not.
-import { findDate, makeDay, monthIndex, shortDay } from '../data/dates.js';
+import { deviceOrder, findDate, makeDay, monthIndex, shortDay } from '../data/dates.js';
 import { categorize, cleanPayee, parseAmount, money } from '../data/money.js';
 import { MAX_LEDGER_ROWS, type LedgerData, type MoneyRule, type MoneyTx } from '../data/types.js';
 import { readTable, type Table } from './csv.js';
@@ -124,8 +124,10 @@ export const readBank = (text: string, ctx: ReadContext): ImportResult<'ledger'>
   const header = table.header ?? Array.from({ length: width }, (_, i) => `Column ${i + 1}`);
   const cell = (r: { cells: string[] }, role: ColumnRole) => (map[role] === undefined ? '' : (r.cells[map[role]!] ?? ''));
 
-  const found = dateOrder(table.rows.map((r) => cell(r, 'date')));
-  const order = ctx.choices?.order ?? (found === 'dmy' ? 'dmy' : 'mdy');
+  const dates = table.rows.map((r) => cell(r, 'date'));
+  const found = dateOrder(dates);
+  // Not settled by the file: start with day first for dates written with dots, else the way this device writes them.
+  const order = ctx.choices?.order ?? (found === 'dmy' || found === 'mdy' ? found : dates.some((d) => /^\s*\d{1,2}\.\d{1,2}\./.test(d)) ? 'dmy' : deviceOrder());
   const amounts = table.rows.flatMap((r) => [cell(r, 'amount'), cell(r, 'debit'), cell(r, 'credit')]).filter(Boolean);
   // One value like "12,50" or "1.234,56" settles how the whole file writes decimals.
   const decimalComma = amounts.some((a) => /\d,\d{1,2}\D*$/.test(a)) && !amounts.some((a) => /\d\.\d{1,2}\D*$/.test(a));
@@ -144,6 +146,10 @@ export const readBank = (text: string, ctx: ReadContext): ImportResult<'ledger'>
     }
     if (/^pending$/i.test(rawDate) || r.cells.some((c) => /^pending$/i.test(c))) {
       skip('Still pending at the bank');
+      continue;
+    }
+    if (r.cells.some((c) => /^(?:reverted|reversed|declined|failed|cancell?ed)$/i.test(c.trim()))) {
+      skip('This payment did not go through');
       continue;
     }
     const date = parseBankDate(rawDate, order) ?? (rawDate && /[A-Za-z]/.test(rawDate) ? (findDate(rawDate, { today: ctx.today, lean: 'past', order })?.day ?? null) : null);
