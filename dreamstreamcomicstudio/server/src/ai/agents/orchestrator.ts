@@ -340,8 +340,9 @@ const runSwarmWith = async (params: RunSwarmParams, usageParts: ApiUsage[]): Pro
         if (r.images) images.push(...r.images);
         agents[i] = {
           ...agents[i],
-          status: 'done',
-          summary: (r.text || '').slice(0, 400),
+          // Its tools worked but no model wrote them up: the cards are kept, the finding is missing.
+          status: r.partial ? 'error' : 'done',
+          summary: r.partial ? 'Found the data, but could not write it up' : (r.text || '').slice(0, 400),
           toolEvents: r.toolEvents
         };
         emit();
@@ -351,7 +352,7 @@ const runSwarmWith = async (params: RunSwarmParams, usageParts: ApiUsage[]): Pro
           task: p.task,
           text: r.text || '',
           citations: r.citations || [],
-          status: 'done' as const,
+          status: r.partial ? ('error' as const) : ('done' as const),
           toolEvents: r.toolEvents
         };
       } catch (err) {

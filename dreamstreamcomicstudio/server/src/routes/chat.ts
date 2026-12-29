@@ -1,5 +1,5 @@
 import { MAX_IMAGE_ATTACHMENTS, MAX_INLINE_ATTACHMENT_CHARS } from '../../../shared/attachmentLimits.js';
-import { Router } from 'express';
+import { Router, type Response } from 'express';
 import type { ChatRequest, ChatResponse, ChatClientContext } from '../../../apiTypes.js';
 import { REFRESHABLE_TOOLS } from '../../../apiTypes.js';
 import {
@@ -28,9 +28,13 @@ import { makeImageTool, imageGenAvailable, type ImageKeys } from '../ai/tools/im
 import { sanitizeCustomAgents } from '../ai/agents/registry.js';
 import type { AgentDefinition } from '../ai/agents/registry.js';
 import { loadCustomAgentDefinitions } from '../services/customAgents.js';
-import { pickTextModel, pickTextModelChain, pickSmartChatModel, markModelDown, TEXT_FALLBACK } from '../ai/autoRouter.js';
+import { pickTextModel, pickTextModelChain, pickSmartChatModel, TEXT_FALLBACK } from '../ai/autoRouter.js';
 import type { AnnotatedModel } from '../ai/catalogAnnotations.js';
 import { isSharedKeyCapped } from '../ai/providerCircuit.js';
+import { wantsReferenceDocs } from '../ai/chatIntent.js';
+import { createTurnReport, wantsStreamV2, type SendEvent, type TurnReport } from '../ai/chatTurnReport.js';
+import { seedTextModelHealth, textModelHealthReport } from '../ai/textModelHealth.js';
+import { errorHandler } from '../middleware/errors.js';
 import { defaultModelForProvider } from '../ai/gateway.js';
 import { NVIDIA_TEXT_MODEL, OPENROUTER_TEXT_MODEL, OPENROUTER_SMART_TEXT_MODEL, TEXT_REQUEST_TIMEOUT_MS, JSON_TOOL_PROTOCOL_ENABLED } from '../config.js';
 import { listConnections, type ConnectionRow } from '../connectors/store.js';
@@ -40,6 +44,7 @@ import { safeClientMessage } from '../ai/providers/errors.js';
 import { isTextProvider, providerLabel } from '../../../shared/providers.js';
 import { assertModelAllowedForUser } from '../services/modelAccessPolicy.js';
 import { getCatalog } from '../services/modelCatalog.js';
+import { getActiveModelPricingCatalog } from '../services/pricingCatalog.js';
 import { productFitForModel } from '../../../shared/modelCapabilities.js';
 import {
   rememberUserMemories,
@@ -56,7 +61,7 @@ import { resolveTools, type ChatTool } from '../ai/tools/registry.js';
 import { parseDashboardPlan, plannerSystemPrompt, tileToolCheatsheet, type PlannerBoard } from '../ai/dashboardPlanner.js';
 import { selectRelevantTools, ROUTABLE_TOOL_NAMES, PLATFORM_ROLLOUT_TOOL_NAMES } from '../../../toolCatalog.js';
 import { addressesPastedIn, addressesTypedIn, bindPlatformScope, platformDocsFor, platformToolContext } from '../ai/tools/platformDocs.js';
-import { buildMcpTools } from '../ai/tools/mcpClient.js';
+import { buildMcpTools, MCP_LIST_BUDGET_MS } from '../ai/tools/mcpClient.js';
 import { enabledMcpConfigs } from '../services/mcpRegistry.js';
 import { ALWAYS_ON_STUDIO_MCP_SERVERS, envDesignMcpServers, externalMcpEnabled } from '../ai/studio/designSystem.js';
 import { applyGuardrails } from '../ai/guardrails.js';
@@ -283,6 +288,10 @@ type PreparedChat = {
    * withholds the turn after prepareChat ran.
    */
   memoryNoQueryEmbedding?: boolean;
+  /** The person asked for this pinned model and no other (ChatRequest.onlyThisModel). */
+  onlyThisModel?: boolean;
+  /** Notices about the turn's set-up, shown with the answer (a server of theirs that did not answer). */
+  prepNotices?: CapabilityNotice[];
 };
 
 /** What prepareChat decided about connected-account content for one turn (see ai/privacy/connectorData.ts). */
@@ -350,6 +359,73 @@ type PrepResult = { error: { status: number; body: unknown } } | { prepared: Pre
 /** Models whose advisory plan-policy miss was already logged (see prepareChat). */
 const policyAdvisoryLogged = new Set<string>();
 
+/** The messages of a chat request, or why it cannot be answered. No lookups: a stream opens after this. */
+const readTurnMessages = (body: Partial<ChatRequest>): { error: { status: number; body: unknown } } | { incoming: ChatRequest['messages']; messages: ChatMessage[] } => {
+  const incoming = Array.isArray(body.messages) ? body.messages : [];
+  const latestContent = incoming.at(-1)?.content;
+  const exceedsCount = (Array.isArray(latestContent) && latestContent.filter(p => p?.type === 'image_url').length > MAX_IMAGE_ATTACHMENTS)
+    || (Array.isArray(body.attachments) && body.attachments.length > MAX_IMAGE_ATTACHMENTS);
+  const chars = incoming.reduce((n, m) => n + (Array.isArray(m?.content) ? m.content.reduce((sum, part) =>
+    sum + (part?.type === 'image_url' && typeof part.image_url?.url === 'string' ? part.image_url.url.length : 0), 0) : 0), 0)
+    + (Array.isArray(body.attachments) ? body.attachments.reduce((n, a) => n + (a && typeof a === 'object' && 'dataUri' in a && typeof a.dataUri === 'string' ? a.dataUri.length : 0), 0) : 0);
+  if (exceedsCount || chars > MAX_INLINE_ATTACHMENT_CHARS) {
+    return { error: { status: 400, body: { error: { message: 'Attach up to ten files and keep the total under 6 MB.' } } } };
+  }
+  const messages = incoming.map(sanitizeMessage).filter((m): m is ChatMessage => m !== null).slice(-MAX_HISTORY);
+
+  if (messages.length === 0) {
+    return { error: { status: 400, body: { error: { message: 'At least one message is required.' } } } };
+  }
+  if (messages[messages.length - 1].role !== 'user') {
+    return { error: { status: 400, body: { error: { message: 'The last message must be from the user.' } } } };
+  }
+  return { incoming, messages };
+};
+
+/**
+ * The lookups a turn may need, started together before anything waits for one of them: planning then
+ * reads each where it needs it. A lookup that fails is handled where it is read, as before.
+ */
+const startTurnLookups = (req: any, body: Partial<ChatRequest>, provider: string) => {
+  const userId: string | undefined = req.user?.id;
+  const quiet = <T>(p: Promise<T>): Promise<T> => {
+    p.catch(() => undefined);
+    return p;
+  };
+  const openrouter = provider === 'openrouter';
+  const swarm = openrouter && ((Array.isArray(body.tools) && body.tools.includes(SWARM_TOOL_NAME)) || req.path?.endsWith('/swarm'));
+  // Not awaited here: the reservation prices the turn from both.
+  if (openrouter) quiet(getCatalog());
+  if (userId) quiet(getActiveModelPricingCatalog());
+  return {
+    connections: userId ? listConnections(userId).catch(() => null) : Promise.resolve([] as ConnectionRow[]),
+    platformDocs: quiet(platformDocsFor(req)),
+    savedMcpServers: openrouter && userId ? enabledMcpConfigs(userId).catch(() => []) : Promise.resolve([] as McpServerConfig[]),
+    savedAgents: swarm && userId ? quiet(loadCustomAgentDefinitions(userId)) : Promise.resolve([] as AgentDefinition[])
+  };
+};
+
+/** Tools offered to the model in one turn: every spec rides on every call of the tool loop. */
+const MAX_MODEL_TOOLS = 14;
+/** Room kept for the tools of the person's own MCP servers. */
+const MCP_MIN_TOOLS = 6;
+
+/** The MCP tools closest to the message, best first; the servers' own order decides between equals. */
+const closestTools = (tools: ChatTool[], text: string, max: number): ChatTool[] => {
+  if (tools.length <= max) return tools;
+  const words = Array.from(new Set(text.toLowerCase().match(/[a-z0-9]{4,}/g) || []));
+  const score = (t: ChatTool) => {
+    const name = t.name.toLowerCase();
+    const about = t.description.toLowerCase();
+    return words.reduce((n, w) => n + (name.includes(w) ? 3 : about.includes(w) ? 1 : 0), 0);
+  };
+  return tools
+    .map((tool, at) => ({ tool, at, score: score(tool) }))
+    .sort((a, b) => b.score - a.score || a.at - b.at)
+    .slice(0, max)
+    .map((x) => x.tool);
+};
+
 // Shared request validation + resolution for both the JSON and streaming handlers.
 // Exported so sibling routes (e.g. /api/recipes) resolve provider, model, billing
 // context and user memory identically instead of duplicating that logic.
@@ -375,24 +451,10 @@ export const prepareChat = async (req: any): Promise<PrepResult> => {
     };
   }
 
-  const incoming = Array.isArray(body.messages) ? body.messages : [];
-  const latestContent = incoming.at(-1)?.content;
-  const exceedsCount = (Array.isArray(latestContent) && latestContent.filter(p => p?.type === 'image_url').length > MAX_IMAGE_ATTACHMENTS)
-    || (Array.isArray(body.attachments) && body.attachments.length > MAX_IMAGE_ATTACHMENTS);
-  const chars = incoming.reduce((n, m) => n + (Array.isArray(m?.content) ? m.content.reduce((sum, part) =>
-    sum + (part?.type === 'image_url' && typeof part.image_url?.url === 'string' ? part.image_url.url.length : 0), 0) : 0), 0)
-    + (Array.isArray(body.attachments) ? body.attachments.reduce((n, a) => n + (a && typeof a === 'object' && 'dataUri' in a && typeof a.dataUri === 'string' ? a.dataUri.length : 0), 0) : 0);
-  if (exceedsCount || chars > MAX_INLINE_ATTACHMENT_CHARS) {
-    return { error: { status: 400, body: { error: { message: 'Attach up to ten files and keep the total under 6 MB.' } } } };
-  }
-  const messages = incoming.map(sanitizeMessage).filter((m): m is ChatMessage => m !== null).slice(-MAX_HISTORY);
-
-  if (messages.length === 0) {
-    return { error: { status: 400, body: { error: { message: 'At least one message is required.' } } } };
-  }
-  if (messages[messages.length - 1].role !== 'user') {
-    return { error: { status: 400, body: { error: { message: 'The last message must be from the user.' } } } };
-  }
+  const read = readTurnMessages(body);
+  if ('error' in read) return read;
+  const { incoming, messages } = read;
+  const lookups = startTurnLookups(req, body, resolved.provider);
 
   // The latest user message, flattened to text — drives web-search gating, tool routing
   // and study-intent detection below, so it's computed once here.
@@ -403,6 +465,13 @@ export const prepareChat = async (req: any): Promise<PrepResult> => {
       : Array.isArray(lastUserMessage?.content)
         ? lastUserMessage!.content.map((p) => ('text' in p ? p.text : '')).join(' ')
         : '';
+
+  // The question may be in the message before ("yes, look it up").
+  const recentUserText = messages
+    .filter((m) => m.role === 'user')
+    .slice(-2)
+    .map((m) => (typeof m.content === 'string' ? m.content : m.content.map((p) => ('text' in p ? p.text : '')).join(' ')))
+    .join('\n');
 
   // Does this turn carry attachments (images/files)? Those want the strong, multimodal path,
   // so they never take the fast lane even if the prompt text reads simple.
@@ -429,9 +498,7 @@ export const prepareChat = async (req: any): Promise<PrepResult> => {
   const knownHistoryLookup: Promise<boolean> = historyLookupRuns
     ? historyHasConnectorReply(req.user.id, incoming)
     : Promise.resolve(false);
-  let connectionsMemo: Promise<ConnectionRow[] | null> | undefined;
-  const connectorRows = (): Promise<ConnectionRow[] | null> =>
-    (connectionsMemo ??= req.user?.id ? listConnections(req.user.id).catch(() => null) : Promise.resolve([]));
+  const connectorRows = (): Promise<ConnectionRow[] | null> => lookups.connections;
   /** A free-model fallback must not take this conversation (history carries, or may carry, connector content). */
   const freeFallbackBlocked = async (): Promise<boolean> =>
     markedHistory || (await knownHistoryLookup) || (priorAssistantTurn && ((await connectorRows())?.length ?? 0) > 0);
@@ -513,35 +580,23 @@ export const prepareChat = async (req: any): Promise<PrepResult> => {
     }
   }
 
-  if (resolved.provider === 'openrouter' && req.user?.id) {
-    try {
-      const access = await assertModelAllowedForUser({ userId: req.user.id, scope: 'text', requestedModel: model });
-      // Only adopt the policy's effective model if it's a provider-valid (namespaced)
-      // OpenRouter id. The legacy plan policy can emit BARE Gemini ids (e.g.
-      // 'gemini-2.5-flash') which 404 on OpenRouter and then silently fall back to
-      // gpt-4o-mini — so the user never runs the model they think they picked. Never
-      // coerce onto a bare id here. (Unifying the model decider is a separate workstream.)
-      if (access?.effectiveModel && access.effectiveModel.includes('/')) {
-        model = access.effectiveModel;
-      }
-    } catch (err) {
-      // Decision (gate S9): the legacy plan list is ADVISORY for chat. It only knows bare Gemini
-      // ids, so enforcing it would refuse every OpenRouter model, Auto included. What actually
-      // governs a non-admin, non-BYOK user's pick is the usage budget: reserveChat prices the
-      // hold at the model they pinned (its live catalog price — see catalogHoldFloorUsd), the
-      // turn settles at the provider's real cost, and an exhausted budget re-plans onto free
-      // models. So a pin outside the plan list is metered in full — never free and never silent.
-      // Logged once per model per process (the legacy list refuses nearly every id, so a line per
-      // turn would only be noise).
-      if (!policyAdvisoryLogged.has(model) && policyAdvisoryLogged.size < 500) {
-        policyAdvisoryLogged.add(model);
-        logger.info('chat_model_policy_advisory', {
-          model,
-          pinned: Boolean(requestedModel),
-          code: (err as { publicCode?: string })?.publicCode || 'POLICY_CHECK_FAILED'
-        });
-      }
-    }
+  // Decision (gate S9): the legacy plan list is ADVISORY for chat. It only knows bare Gemini ids, so
+  // enforcing it would refuse every OpenRouter model, Auto included. What actually governs a
+  // non-admin, non-BYOK user's pick is the usage budget: reserveChat prices the hold at the model they
+  // pinned (its live catalog price — see catalogHoldFloorUsd), the turn settles at the provider's real
+  // cost, and an exhausted budget re-plans onto free models. So a pin outside the plan list is metered
+  // in full — never free and never silent. It changes nothing about the turn, so nobody waits for it:
+  // it is read in the background, once per model per process, for the log line alone.
+  if (resolved.provider === 'openrouter' && req.user?.id && !policyAdvisoryLogged.has(model) && policyAdvisoryLogged.size < 500) {
+    const checked = model;
+    policyAdvisoryLogged.add(checked);
+    void assertModelAllowedForUser({ userId: req.user.id, scope: 'text', requestedModel: checked }).catch((err) => {
+      logger.info('chat_model_policy_advisory', {
+        model: checked,
+        pinned: Boolean(requestedModel),
+        code: (err as { publicCode?: string })?.publicCode || 'POLICY_CHECK_FAILED'
+      });
+    });
   }
 
   // Build a SERVER-SIDE fallback chain (≤3) so a dead/rate-limited free model never yields
@@ -566,12 +621,13 @@ export const prepareChat = async (req: any): Promise<PrepResult> => {
     !isTripIntent(lastUserText) &&
     isFastLaneChat(lastUserText);
 
+  const onlyThisModel = body.onlyThisModel === true && Boolean(requestedModel);
   let fallbackModels: string[] | undefined;
   let cappedFree = false;
   if (resolved.provider === 'openrouter') {
     if (requestedModel) {
-      // Pinned model: keep it primary; add the cheap paid net (unless free-only).
-      fallbackModels = freeOnly || model === TEXT_FALLBACK ? [model] : [model, TEXT_FALLBACK];
+      // Pinned model: keep it primary; add the cheap paid net (unless free-only, or only this model).
+      fallbackModels = onlyThisModel || freeOnly || model === TEXT_FALLBACK ? [model] : [model, TEXT_FALLBACK];
     } else if (freeOnly) {
       // Free-only: cooldown-aware FREE chain (a free model that just failed is skipped so we
       // don't re-pay its ~15-20s fallback latency).
@@ -702,7 +758,7 @@ export const prepareChat = async (req: any): Promise<PrepResult> => {
   // sanitizeClientContext and would not count anyway (only an answer platformDocsFor issued does). Off: no change.
   // Only the addresses the person TYPED are trusted; those inside a pasted-text block folded into the message (a
   // pasted email thread, say) are passed as `pasted` and stay flagged (plan §7, §9).
-  const platformDocs = await platformDocsFor(req);
+  const platformDocs = await lookups.platformDocs;
   if (platformDocs.enabled) {
     clientContext = clientContext || {};
     bindPlatformScope(clientContext, platformDocs, addressesTypedIn(lastUserText), addressesPastedIn(lastUserText));
@@ -749,9 +805,8 @@ export const prepareChat = async (req: any): Promise<PrepResult> => {
   // specs at once, smart-route to the handful most relevant to THIS message by
   // keyword scoring; web_search is always retained as the internet backstop.
   // (`lastUserText` is computed once near the top of prepareChat.)
-  // 14, not 20: every spec rides on every call of the tool loop (20 specs were ~6k tokens a round),
-  // and a long menu made models reach for tools they didn't need.
-  const MAX_MODEL_TOOLS = 14;
+  // MAX_MODEL_TOOLS is 14, not 20: every spec rides on every call of the tool loop (20 specs were ~6k
+  // tokens a round), and a long menu made models reach for tools they didn't need.
   // OpenRouter gets native function-calling; other providers get the same tools through
   // the JSON protocol when it's enabled (Phase 10). Either way, smart-route to the most
   // relevant handful for this message rather than handing over the whole suite.
@@ -828,7 +883,7 @@ export const prepareChat = async (req: any): Promise<PrepResult> => {
   if (withheldTurn && (hasConnections !== false || memoryConnected)) {
     systemPrompt = withheldSystemPrompt(withoutClientMemoryBlock(systemPrompt), hasConnections, freeOnly, freeTurn ? undefined : unconfirmedLabel);
   }
-  const builtinTools = toolsEnabledForProvider ? resolveTools(routedToolNames, toolContext) : [];
+  let builtinTools = toolsEnabledForProvider ? resolveTools(routedToolNames, toolContext) : [];
 
   // The agent-swarm meta-tool needs provider credentials, so it's built here (not in
   // resolveTools) and appended when the user enabled the Swarm toggle. OpenRouter only.
@@ -839,10 +894,7 @@ export const prepareChat = async (req: any): Promise<PrepResult> => {
   // when the swarm is actually reachable this turn (the swarm tool is enabled, or this is
   // the /swarm route), so ordinary chats don't pay for a DB lookup. Request-scoped agents
   // win on an id collision.
-  const swarmReachable =
-    resolved.provider === 'openrouter' && (swarmRequested || req.path.endsWith('/swarm'));
-  const savedAgents =
-    swarmReachable && req.user?.id ? await loadCustomAgentDefinitions(req.user.id) : [];
+  const savedAgents = await lookups.savedAgents;
   const requestAgentIds = new Set(requestCustomAgents.map((a) => a.id));
   const customAgents = [...requestCustomAgents, ...savedAgents.filter((a) => !requestAgentIds.has(a.id))];
 
@@ -961,13 +1013,15 @@ export const prepareChat = async (req: any): Promise<PrepResult> => {
   // request body (legacy/localStorage clients) AND the user's server-side registry
   // (Phase 10), merged + deduped by url so saved servers sync across devices.
   let mcpTools: ChatTool[] = [];
+  const prepNotices: CapabilityNotice[] = [];
   if (resolved.provider === 'openrouter') {
     const requestServers = Array.isArray(body.mcpServers)
       ? body.mcpServers.filter((s) => s && typeof s.url === 'string' && typeof s.id === 'string')
       : [];
-    const savedServers = req.user?.id ? await enabledMcpConfigs(req.user.id).catch(() => []) : [];
-    // DreamStream chat gets the always-on reference MCPs (Context7, DeepWiki) and any operator
-    // self-hosted design/connector MCPs (ai/studio/designSystem.ts), plus the user's own servers.
+    const savedServers = await lookups.savedMcpServers;
+    // DreamStream chat gets the always-on reference MCPs (Context7, DeepWiki) when the message is
+    // about code, a library or a repository (they are third parties: nobody waits for them to say
+    // hello), any operator self-hosted design/connector MCPs (ai/studio/designSystem.ts), plus the user's own servers.
     // Operator-set servers are trusted (may use http/internal hosts); user servers stay strict.
     const byUrl = new Map<string, McpServerConfig & { trusted?: boolean }>();
     // Inject the curated defaults only when the user is already using tools (some tool enabled, or
@@ -975,12 +1029,34 @@ export const prepareChat = async (req: any): Promise<PrepResult> => {
     const userUsingTools = routedToolNames.length > 0 || savedServers.length > 0 || requestServers.length > 0;
     if (userUsingTools) {
       // Always-on reference MCPs are third-party; skip them when external MCP is disabled (privacy).
-      if (externalMcpEnabled()) for (const s of ALWAYS_ON_STUDIO_MCP_SERVERS) byUrl.set(s.url, s as McpServerConfig);
+      if (externalMcpEnabled() && wantsReferenceDocs(recentUserText)) for (const s of ALWAYS_ON_STUDIO_MCP_SERVERS) byUrl.set(s.url, s as McpServerConfig);
       for (const s of envDesignMcpServers()) byUrl.set(s.url, s as McpServerConfig & { trusted?: boolean });
     }
     for (const s of [...savedServers, ...requestServers]) byUrl.set(s.url, s as McpServerConfig);
     const servers = [...byUrl.values()].slice(0, 10);
-    if (servers.length) mcpTools = await buildMcpTools(servers);
+    if (servers.length) {
+      const theirs = new Set([...savedServers, ...requestServers].map((s) => s.url));
+      mcpTools = await buildMcpTools(servers, undefined, {
+        budgetMs: MCP_LIST_BUDGET_MS,
+        onSkipped: (server) => {
+          if (!theirs.has(server.url)) return;
+          prepNotices.push({
+            tool: 'mcp',
+            level: 'warn',
+            message: `Your server ${server.name || server.url} did not answer, so its tools were left out.`,
+            at: new Date().toISOString()
+          });
+        }
+      });
+      // MCP tools share the menu's limit with the built-in ones; the least relevant of each go.
+      mcpTools = closestTools(mcpTools, lastUserText, Math.max(MCP_MIN_TOOLS, MAX_MODEL_TOOLS - builtinTools.length));
+      const room = MAX_MODEL_TOOLS - mcpTools.length;
+      if (builtinTools.length > room) {
+        const forced = (t: ChatTool) => t.name === 'web_search' || isConnectorToolName(t.name) || (attachments.length > 0 && t.name === 'run_python');
+        let spare = Math.max(0, room - builtinTools.filter(forced).length);
+        builtinTools = builtinTools.filter((t) => forced(t) || spare-- > 0);
+      }
+    }
   }
 
   // The operator's Nango MCP (`mcp_nango_*`) can proxy the user's own connections whether or not they
@@ -1083,7 +1159,9 @@ export const prepareChat = async (req: any): Promise<PrepResult> => {
       // silently charging a paid fallback"). Only OpenRouter turns ever carry one.
       ...(freeOnly && resolved.provider === 'openrouter' ? { noPaidRetry: true } : {}),
       ...(connectorPrivacy ? { connectorPrivacy } : {}),
-      ...(memoryNoQueryEmbedding ? { memoryNoQueryEmbedding: true } : {})
+      ...(memoryNoQueryEmbedding ? { memoryNoQueryEmbedding: true } : {}),
+      ...(onlyThisModel ? { onlyThisModel: true } : {}),
+      ...(prepNotices.length ? { prepNotices } : {})
     }
   };
 };
@@ -1128,7 +1206,7 @@ const buildPayload = (p: PreparedChat, result: Awaited<ReturnType<typeof runChat
     toolEvents: result.toolEvents,
     images: result.images,
     artifacts: result.artifacts,
-    notices: withWithheldNotice(p, withGuardrailNotices(result)),
+    notices: withPrepNotices(p, withWithheldNotice(p, withGuardrailNotices(result))),
     usage: result.usage
   });
 
@@ -1170,6 +1248,9 @@ const markConnectorData = <T extends { text?: string }>(p: PreparedChat, entered
   void recordConnectorReply(p.userId, payload.text);
   return { ...payload, connectorData: true };
 };
+
+const withPrepNotices = (p: PreparedChat, notices: CapabilityNotice[] | undefined): CapabilityNotice[] | undefined =>
+  p.prepNotices ? [...p.prepNotices, ...(notices || [])] : notices;
 
 /** A free turn that asked for connected data says honestly why the accounts weren't used. */
 const withWithheldNotice = (p: PreparedChat, notices: CapabilityNotice[] | undefined): CapabilityNotice[] | undefined =>
@@ -1252,11 +1333,13 @@ const runChatParams = (p: PreparedChat, reserve: ChatReservation | null = null, 
   attachments: p.attachments,
   // The provider-level paid retry is never sent on a free-models-only plan (nothing reserved for
   // it) nor on a free-only turn (the user asked for free models only).
-  fallbackModel: p.resolved.provider === 'openrouter' && !p.freeModelsOnly && !p.noPaidRetry ? TEXT_FALLBACK : undefined,
+  fallbackModel:
+    p.resolved.provider === 'openrouter' && !p.freeModelsOnly && !p.noPaidRetry && !p.onlyThisModel ? TEXT_FALLBACK : undefined,
   // …and the engine's own timeout / empty-answer retry never switches to a paid model either.
   noPaidRetry: Boolean(p.freeModelsOnly || p.noPaidRetry),
   fallbackModels: p.fallbackModels,
   autoRouted: !p.requestedModel,
+  ...(p.onlyThisModel ? { onlyThisModel: true } : {}),
   timeoutMs: TEXT_REQUEST_TIMEOUT_MS,
   // Governed per-turn cap: no further tool round once the metered spend exceeds the hold.
   budget: turnBudgetFor(reserve, p),
@@ -1477,7 +1560,16 @@ export const turnBudgetFor = (reserve: ChatReservation | null, p: Pick<PreparedC
     spentUsd: async (usage) =>
       typeof usage.providerCostUsd === 'number'
         ? usage.providerCostUsd
-        : (await buildSettleEstimateFromUsage({ ...reserve!.seed, model: p.model }, usage)).estimatedProviderCostUsd
+        : (await buildSettleEstimateFromUsage({ ...reserve!.seed, model: p.model }, usage)).estimatedProviderCostUsd,
+    // One more call of another model, sized like the hold: its catalog price, else the pricing table's.
+    callUsd: async (model, inputTokens) =>
+      (await catalogHoldFloorUsd([model], inputTokens, CHAT_HOLD_OUTPUT_TOKENS)) ??
+      (
+        await buildSettleEstimateFromUsage(
+          { ...reserve!.seed, model },
+          { promptTokens: inputTokens, candidatesTokens: CHAT_HOLD_OUTPUT_TOKENS, totalTokens: inputTokens + CHAT_HOLD_OUTPUT_TOKENS }
+        )
+      ).estimatedProviderCostUsd
   };
 };
 
@@ -1675,6 +1767,8 @@ export const reserveChat = async (req: any, p: PreparedChat, metadata: Record<st
   // Connected-account content never goes to a free model: a conversation that carries (or may carry)
   // it gets no free re-plan — the refusal says why and what to do, nothing is spent.
   if (p.connectorPrivacy?.blocksFreeFallback) return { ok: false, details: connectedDataDetails(first.details) };
+  // "Only this model": a free model in its place is not what was asked for.
+  if (p.onlyThisModel && !hasFreeSuffix(p.model)) return { ok: false, details: first.details };
   const free = await freeModelsOnlyPlan(p);
   // Only OpenRouter has free models: elsewhere the honest refusal stands as it is (not "busy").
   if (!free) return { ok: false, details: p.resolved.provider === 'openrouter' ? noFreeModelDetails(first.details) : first.details };
@@ -2143,6 +2237,14 @@ chatRouter.post('/memory', async (req, res, next) => {
   } catch (err) {
     next(err);
   }
+});
+
+// How each model has been answering, for the picker: from turns this server ran, never a probe. Memory
+// only, and the same for everyone (ai/textModelHealth.ts).
+chatRouter.get('/models/health', (_req, res) => {
+  void seedTextModelHealth();
+  res.setHeader('Cache-Control', 'no-store');
+  res.json(textModelHealthReport());
 });
 
 // ── Cross-product memory management (the privacy surface) ───────────────────────
@@ -2621,9 +2723,6 @@ chatRouter.post('/', async (req, res, next) => {
       // probe learns whether connector content was actually sent (it decides the reply's mark).
       const probe = connectorEgressProbe();
       const result = await runWithConnectorPrivacy(connectorTurn(p), () => runChat(runChatParams(p, reserve, stop)), probe);
-      if (p.resolved.provider === 'openrouter' && result.model && p.model && result.model !== p.model) {
-        markModelDown(p.model);
-      }
       settleStarted = true;
       const settled = reserve
         ? await settleReservedOperation({
@@ -2754,6 +2853,70 @@ const startHeartbeat = (res: any) =>
     }
   }, 15_000);
 
+/** A version 2 stream, opened before the turn was prepared (shared/chatStream.ts). */
+type LiveStream = { send: SendEvent; report: TurnReport; heartbeat: ReturnType<typeof setInterval> };
+
+/** Model names for the status line, from the catalog; none until it has loaded. */
+const modelNames = () => {
+  let models: { id: string; name?: string }[] = [];
+  getCatalog()
+    .then((c) => {
+      models = c.models;
+    })
+    .catch(() => undefined);
+  return (id: string): string | undefined => {
+    const name = catalogEntryFor(models, id)?.name?.trim();
+    // "Anthropic: Claude Sonnet 4.5" is said as "Claude Sonnet 4.5"; an id is no name.
+    return name && name !== id && !name.includes('/') ? name.replace(/^[^:]{1,40}:\s+/, '') : undefined;
+  };
+};
+
+/** The JSON answer an error would have had, for a stream that is already open (logged the same way). */
+const refusalFor = (err: unknown, req: any): { status: number; body: unknown } => {
+  const out: { status: number; body: unknown } = { status: 500, body: {} };
+  const answer = {
+    status: (status: number) => {
+      out.status = status;
+      return answer;
+    },
+    json: (body: unknown) => {
+      out.body = body;
+      return answer;
+    }
+  };
+  errorHandler(err as Error, req, answer as unknown as Response, () => undefined);
+  return out;
+};
+
+/**
+ * POST /stream in version 2: the stream opens as soon as the request is readable, so the person sees
+ * the turn being prepared. `meta` still means "reserved"; a refusal after opening is sent as `refused`.
+ */
+const streamChatTurnV2 = async (req: any, res: any, stop: AbortSignal): Promise<void> => {
+  const read = readTurnMessages((req.body || {}) as Partial<ChatRequest>);
+  if ('error' in read) return res.status(read.error.status).json(read.error.body);
+  void seedTextModelHealth();
+  const send = openEventStream(res, stop);
+  const live: LiveStream = { send, report: createTurnReport(send, modelNames()), heartbeat: startHeartbeat(res) };
+  live.report.status({ phase: 'preparing' });
+  const refuse = (refusal: { status: number; body: unknown }) => {
+    send('refused', refusal);
+    clearInterval(live.heartbeat);
+    if (!res.writableEnded) res.end();
+  };
+  let gate: Extract<ChatGate, { ok: true }>;
+  try {
+    const prep = await prepareChat(req);
+    if ('error' in prep) return refuse(prep.error);
+    const reserved = await reserveChat(req, prep.prepared, { route: req.path, historyLength: prep.prepared.messages.length });
+    if ('details' in reserved) return refuse({ status: 402, body: { error: formatLimitErrorResponse(reserved.details) } });
+    gate = reserved;
+  } catch (err) {
+    return refuse(refusalFor(err, req));
+  }
+  await streamChatTurn(req, res, gate, stop, { live });
+};
+
 /**
  * One streamed chat turn on an already-reserved gate: `delta`/`reasoning`/`reset`/`agent_step`
  * events, then `final` (with billing) or `error`. Shared by /stream and by /swarm when the
@@ -2765,15 +2928,17 @@ const streamChatTurn = async (
   gate: Extract<ChatGate, { ok: true }>,
   /** The turn's stop, made by the handler before it prepared and reserved the turn (stopOnClose). */
   stop: AbortSignal,
-  opts: { swarm?: boolean } = {}
+  opts: { swarm?: boolean; live?: LiveStream } = {}
 ): Promise<void> => {
   const { p, reserve } = gate;
   // Stop, delete, reload or a closed tab ends the turn's work here.
-  const send = openEventStream(res, stop);
+  const send = opts.live?.send ?? openEventStream(res, stop);
+  const report = opts.live?.report;
+  report?.reserved();
   // `connectorPrivacy`: this turn may carry connected content (deny). The client keeps it for a reply
   // the user stops before `final`, so a stopped connector reply still goes back marked.
   send('meta', { model: p.model, requestedModel: p.requestedModel || p.model, source: p.resolved.provider, connectorPrivacy: connectorTurn(p) });
-  const heartbeat = startHeartbeat(res);
+  const heartbeat = opts.live?.heartbeat ?? startHeartbeat(res);
   const metadata = { route: req.path, historyLength: p.messages.length, ...(opts.swarm ? { swarm: true } : {}) };
 
   // Once the settle has started, never release (see POST /).
@@ -2785,9 +2950,12 @@ const streamChatTurn = async (
     const result = await runWithConnectorPrivacy(connectorTurn(p), () => runChat({
       ...runChatParams(p, reserve, stop),
       onDelta: (d) => {
-        if (d.content) send('delta', { content: d.content });
-        else if (d.reasoning) send('reasoning', { reasoning: d.reasoning });
+        if (d.content) {
+          report?.words();
+          send('delta', { content: d.content });
+        } else if (d.reasoning) send('reasoning', { reasoning: d.reasoning });
       },
+      ...(report ? { onStatus: report.status, onAttempt: report.attempt, onArtifact: report.artifact, failWhenEmpty: true } : {}),
       // Tell the client to drop the previous turn's streamed pre-tool narration before
       // the next turn streams, so multi-step answers don't accumulate preamble on screen.
       onReset: () => send('reset', {}),
@@ -2797,13 +2965,8 @@ const streamChatTurn = async (
       onToolEvent: (e) => send('agent_step', e)
     }), probe);
 
-    // Adaptive speed: if the served model differs from the (free) primary we led the chain
-    // with, that primary is currently unavailable/rate-limited — cool it down so the next
-    // requests skip it and respond fast instead of re-paying its fallback latency.
-    if (p.resolved.provider === 'openrouter' && result.model && p.model && result.model !== p.model) {
-      markModelDown(p.model);
-    }
-
+    // Before the billing writes: the words are all there, so the person can already go on.
+    report?.answerDone(result);
     settleStarted = true;
     const settled = reserve
       ? await settleReservedOperation({
@@ -2814,6 +2977,12 @@ const streamChatTurn = async (
           seed: { provider: p.resolved.provider, model: result.model, operation: 'chat.completion', stage: 'chat', byok: reserve.reservation.byokBypass },
           usage: result.usage,
           metadata: stop.aborted ? { ...metadata, stopped: true } : metadata
+        }).catch((err) => {
+          // The person has the whole answer (`answer_done`): a billing write that failed is ours to fix,
+          // not a failed turn. The hold keeps counting for its window.
+          if (!report) throw err;
+          logger.error('chat_settle_failed', { route: req.path, message: (err as Error)?.message });
+          return null;
         })
       : null;
     // Finished just as the connection closed: settled at its real usage; no `final`, no auto-memory.
@@ -2822,7 +2991,8 @@ const streamChatTurn = async (
     const payload = withAllowanceNotices(req, withFreeModelsNotice(buildPayload(p, result, probe), gate, result.model, opts));
     maybeAutoRemember(req, p, result.text || '', (payload as { connectorData?: boolean }).connectorData === true);
     recordModelUsage('chat_studio', p.resolved.provider, result.model || p.model);
-    send('final', reserve ? attachBillingToPayload(payload as unknown as Record<string, unknown>, reserve.reservation, settled) : payload);
+    const answer = report ? { ...payload, ...report.receipt(result) } : payload;
+    send('final', reserve ? attachBillingToPayload(answer as unknown as Record<string, unknown>, reserve.reservation, settled) : answer);
   } catch (error) {
     const stopped = stop.aborted || isTurnStopped(error);
     if (reserve && !settleStarted) {
@@ -2841,7 +3011,14 @@ const streamChatTurn = async (
       logger.error('chat_after_settle_failed', { route: req.path, message: (error as Error)?.message });
     }
     if (stopped) logStoppedTurn(req);
-    else send('error', { message: safeClientMessage(error, 'The request failed. Please try again.') });
+    else if (report) {
+      send('error', report.failure(error, {
+        model: p.model,
+        provider: p.resolved.provider,
+        byok: hasByokForProvider(req, p.resolved.provider),
+        pinned: Boolean(p.requestedModel)
+      }));
+    } else send('error', { message: safeClientMessage(error, 'The request failed. Please try again.') });
   } finally {
     clearInterval(heartbeat);
     if (!res.writableEnded) res.end();
@@ -2853,6 +3030,7 @@ const streamChatTurn = async (
 chatRouter.post('/stream', async (req, res, next) => {
   // Before any await, so a stop while the turn is prepared and reserved is seen (stopOnClose).
   const stop = stopOnClose(res, req);
+  if (wantsStreamV2(req)) return streamChatTurnV2(req, res, stop).catch(next);
   let gate: Extract<ChatGate, { ok: true }>;
   try {
     const prep = await prepareChat(req);

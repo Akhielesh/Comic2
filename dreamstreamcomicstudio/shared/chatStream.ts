@@ -93,6 +93,8 @@ export interface ChatFinalReceipt {
   finishReason?: 'stop' | 'length' | 'cut';
   /** The tools worked but the model could not write it up: the cards are real, the text is not complete. */
   partial?: boolean;
+  /** The `artifact` key of each entry of `final.artifacts`, in the same order. */
+  artifactKeys?: string[];
   timings?: { prepareMs: number; ttftMs?: number; totalMs: number };
 }
 

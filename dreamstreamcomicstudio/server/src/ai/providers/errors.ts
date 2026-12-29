@@ -7,6 +7,8 @@
 // "pick a faster model" guidance reaches the user instead of "Unexpected server error".
 
 import { redactSecrets } from '../../lib/redact.js';
+import type { ChatFailure, ChatFailureAction, ChatFailureCode } from '../../../../shared/chatStream.js';
+import type { GenerateTextResult } from './types.js';
 
 export type TaggedError = Error & {
   status?: number;
@@ -15,6 +17,12 @@ export type TaggedError = Error & {
   publicMessage?: string;
   /** The vendor's own HTTP status (vendorHttpError); `status` is what our API answers. */
   vendorStatus?: number;
+  /** The failed call used the person's own key. */
+  byok?: boolean;
+  /** Seconds the vendor asked us to wait (a Retry-After header). */
+  retryAfterSec?: number;
+  /** The request had gone out and we cut it: the vendor had the prompt, so it is metered. */
+  cutInFlight?: boolean;
 };
 
 // Build a tagged 504 timeout error. `message` is kept for logs; `publicMessage`
@@ -32,29 +40,65 @@ export const modelTimeoutError = (timeoutMs: number): TaggedError => {
   return makeTimeoutError(`The model took too long to respond (timed out after ${seconds}s). Please try again, or pick a faster model.`);
 };
 
+/** A stream we cancelled because nothing (or nothing more) came: the vendor had the prompt. */
+export const streamTimeoutError = (timeoutMs: number): TaggedError => {
+  const err = modelTimeoutError(timeoutMs);
+  err.cutInFlight = true;
+  return err;
+};
+
+/** Seconds from a Retry-After header (a number, or an HTTP date). Undefined when absent or unreadable. */
+export const retryAfterSeconds = (value: string | null | undefined, now = Date.now()): number | undefined => {
+  const raw = String(value ?? '').trim();
+  if (!raw) return undefined;
+  const seconds = /^\d+(\.\d+)?$/.test(raw) ? Number(raw) : (Date.parse(raw) - now) / 1000;
+  return Number.isFinite(seconds) && seconds > 0 ? Math.min(3_600, Math.ceil(seconds)) : undefined;
+};
+
+/**
+ * Keep the words that had already streamed on the error of a stream that broke part-way, so the chat
+ * engine can meter them and show them. Non-enumerable: it never reaches a log line or a payload.
+ */
+export const withPartialResult = <E extends object>(err: E, partial: GenerateTextResult): E => {
+  Object.defineProperty(err, 'partialResult', { value: partial, enumerable: false, configurable: true });
+  return err;
+};
+
+export const partialResultOf = (err: unknown): GenerateTextResult | undefined =>
+  (err as { partialResult?: GenerateTextResult } | null | undefined)?.partialResult;
+
 // Map an upstream provider HTTP failure to a tagged error that carries a server-safe status
 // and a user-safe publicMessage. Without this, a provider 403/402/4xx/5xx is thrown as a bare
 // Error with no `.status`, so the error handler defaults it to 500 "Unexpected server error"
 // (mislabeling it in server_error telemetry) and the raw provider JSON can leak via the SSE
 // path. The original `logMessage` is preserved as the Error message for logs AND so the
 // existing message-based retriable checks (which look for "404"/"429"/"rate limit") still work.
-export const makeProviderError = (status: number, logMessage: string): TaggedError => {
+export const makeProviderError = (
+  status: number,
+  logMessage: string,
+  opts: { byok?: boolean; retryAfterSec?: number } = {}
+): TaggedError => {
   const err = new Error(logMessage) as TaggedError;
   const lower = logMessage.toLowerCase();
+  err.vendorStatus = status;
+  if (opts.byok !== undefined) err.byok = opts.byok;
+  if (opts.retryAfterSec !== undefined) err.retryAfterSec = opts.retryAfterSec;
   // Shared-key spend cap (OpenRouter 403 "Key limit exceeded (total limit)") → capacity, not a bug.
   if (status === 403 && /key limit|limit exceeded|quota|insufficient/.test(lower)) {
     err.status = 503;
     err.publicCode = 'PROVIDER_CAPACITY';
-    err.publicMessage =
-      'The shared AI service is at capacity right now. Try again shortly, switch to a free model, or add your own API key in Settings.';
+    err.publicMessage = opts.byok
+      ? 'Your key is over its spending limit. Raise the limit or top it up, then try again.'
+      : 'The shared AI service is at capacity right now. Try again shortly, switch to a free model, or add your own API key in Settings.';
     return err;
   }
   // Out of credits (402 "requires more credits, or fewer max_tokens").
   if (status === 402 || /requires more credits|insufficient credits|payment required/.test(lower)) {
     err.status = 503;
     err.publicCode = 'PROVIDER_CAPACITY';
-    err.publicMessage =
-      'The shared AI service is temporarily out of credits. Switch to a free model or add your own API key in Settings.';
+    err.publicMessage = opts.byok
+      ? 'Your key is out of credit. Top it up, then try again.'
+      : 'The shared AI service is temporarily out of credits. Switch to a free model or add your own API key in Settings.';
     return err;
   }
   // Rate limited.
@@ -76,6 +120,15 @@ export const makeProviderError = (status: number, logMessage: string): TaggedErr
     err.status = 502;
     err.publicCode = 'BAD_GATEWAY';
     err.publicMessage = 'The AI provider had a temporary problem. Please try again.';
+    return err;
+  }
+  // A refused key (a 403 about the content is not one). The status is kept for existing callers.
+  if (status === 401 || (status === 403 && !/moderation|flagged|safety|content.?policy/.test(lower))) {
+    err.status = status;
+    err.publicCode = 'PROVIDER_KEY_REJECTED';
+    err.publicMessage = opts.byok
+      ? 'Your API key was refused. Check it in Settings → API keys.'
+      : 'The AI service refused the request. Please try again later.';
     return err;
   }
   // Other 4xx: preserve the status but don't expose the raw body.
@@ -187,7 +240,7 @@ export const vendorHttpError = (
   status: number,
   statusText: string,
   bodyText: string,
-  opts: { byok?: boolean } = {}
+  opts: { byok?: boolean; retryAfterSec?: number } = {}
 ): TaggedError => {
   const body = typeof bodyText === 'string' ? bodyText : '';
   const { code, message } = readVendorBody(body);
@@ -201,6 +254,8 @@ export const vendorHttpError = (
   if (detail) parts.push(detail);
   const err = new Error(parts.join(' ')) as TaggedError;
   err.vendorStatus = status;
+  if (opts.byok !== undefined) err.byok = opts.byok;
+  if (opts.retryAfterSec !== undefined) err.retryAfterSec = opts.retryAfterSec;
   const mapped = mapVendorStatus(label, status, `${code ?? ''} ${detail}`, Boolean(opts.byok));
   err.status = mapped.status;
   err.publicCode = mapped.publicCode;
@@ -226,4 +281,95 @@ export const safeClientMessage = (error: unknown, fallback = 'The request failed
     return msg;
   }
   return fallback;
+};
+
+// ── What went wrong, for the chat chain and the person ──────────────────────────────────────────
+
+/** The vendor could not be reached, or the connection dropped. */
+const UNREACHABLE_RE = /fetch failed|network|ECONNRESET|ECONNREFUSED|ETIMEDOUT|EAI_AGAIN|socket hang up|other side closed|\bterminated\b/i;
+/** Words of a refusal of the content itself (a safety filter), not of the key. */
+const CONTENT_REFUSED_RE = /content.?policy|content.?filter|safety|moderation|flagged|prohibited content/i;
+/** A model that cannot serve this account, region or request shape at all. */
+const NOT_SERVED_RE = /no endpoints|not a valid model|valid model id|unknown model|no such model|model.{0,20}not (?:found|available|exist)|not (?:supported|available) in your (?:country|region)|region.{0,20}not supported/i;
+
+const isTimeoutLike = (err: TaggedError | undefined, text: string): boolean =>
+  err?.publicCode === 'MODEL_TIMEOUT' || /timed out|took too long|stopped responding/i.test(text);
+
+/** The cause of a failed model call. Total: anything it cannot read is UNKNOWN. */
+export const chatFailureCode = (error: unknown): ChatFailureCode => {
+  const err = (error && typeof error === 'object' ? error : undefined) as TaggedError | undefined;
+  const text = String(err?.message || error || '');
+  const code = err?.publicCode;
+  // The HTTP status the vendor answered: tagged, or in the "failed: NNN" shape every adapter writes.
+  const status = err?.vendorStatus ?? (Number(/\bfailed:\s*(\d{3})\b/.exec(text)?.[1]) || undefined);
+  if (code === 'EMPTY_ANSWER') return 'EMPTY_ANSWER';
+  if (code === 'CONNECTED_DATA_NEEDS_STANDARD_MODEL') return 'REFUSED';
+  if (code === 'CONNECTED_DATA_NO_PRIVATE_ENDPOINT') return 'MODEL_UNAVAILABLE';
+  if (code === 'PROVIDER_CAPACITY') return err?.byok ? 'KEY_LIMIT' : 'PLATFORM_CAPPED';
+  if (isTimeoutLike(err, text)) return 'MODEL_TIMEOUT';
+  if (code === 'RATE_LIMITED' || status === 429) return 'RATE_LIMITED';
+  if (code === 'MODEL_NOT_FOUND' || status === 404 || NOT_SERVED_RE.test(text)) return 'MODEL_UNAVAILABLE';
+  if ((status === undefined || status < 500) && CONTENT_REFUSED_RE.test(text)) return 'REFUSED';
+  if (code === 'PROVIDER_KEY_REJECTED' || status === 401 || status === 403) return 'KEY_INVALID';
+  if (code === 'BAD_GATEWAY' || (status !== undefined && status >= 500) || /\boverloaded\b/i.test(text)) return 'MODEL_OVERLOADED';
+  return 'UNKNOWN';
+};
+
+/** Causes another model can fix. A key, a spend cap or a refusal follows the person to the next model. */
+export const canSwitchAfter = (code: ChatFailureCode): boolean =>
+  code !== 'KEY_INVALID' && code !== 'KEY_LIMIT' && code !== 'PLATFORM_CAPPED' && code !== 'REFUSED';
+
+/**
+ * A failed chat turn as the person should hear it: the cause, one plain sentence and the one thing
+ * that helps. `open_keys` is offered only when the turn ran on the person's own key.
+ */
+export const classifyChatError = (
+  error: unknown,
+  ctx: { model?: string; modelName?: string; provider?: string; byok?: boolean; pinned?: boolean } = {}
+): ChatFailure => {
+  const err = (error && typeof error === 'object' ? error : undefined) as TaggedError | undefined;
+  const code = chatFailureCode(error);
+  const own = err?.byok ?? ctx.byok ?? false;
+  const name = ctx.modelName || 'The model';
+  const words: Record<ChatFailureCode, { message: string; action: ChatFailureAction; retryable: boolean }> = {
+    MODEL_TIMEOUT: { message: `${name} did not answer in time. Try again, or use another model.`, action: 'retry', retryable: true },
+    MODEL_OVERLOADED: { message: `${name} is overloaded right now. Try again, or use another model.`, action: 'retry', retryable: true },
+    RATE_LIMITED: {
+      message: err?.retryAfterSec
+        ? `${name} is taking too many requests. Wait ${err.retryAfterSec} seconds, or use another model.`
+        : `${name} is taking too many requests. Wait a moment, or use another model.`,
+      action: 'wait',
+      retryable: true
+    },
+    MODEL_UNAVAILABLE: { message: `${name} is not available right now. Use another model.`, action: 'switch_model', retryable: false },
+    KEY_INVALID: own
+      ? { message: 'Your API key was refused. Check it in Settings.', action: 'open_keys', retryable: false }
+      : { message: 'The AI service refused the request. This is on our side, not yours. Use another model, or try again later.', action: 'switch_model', retryable: false },
+    KEY_LIMIT: { message: 'Your API key is out of credit or over its spending limit. Top it up, then try again.', action: 'open_keys', retryable: false },
+    // Auto plans the next turn on free models (ai/providerCircuit.ts), so trying again works there; a
+    // pinned paid model would only hit the same limit.
+    PLATFORM_CAPPED: ctx.pinned
+      ? { message: 'The shared AI service has reached its limit. Pick a free model, or add your own API key in Settings.', action: 'switch_model', retryable: false }
+      : { message: 'The shared AI service has reached its limit. Try again to use a free model, or add your own API key in Settings.', action: 'retry', retryable: true },
+    EMPTY_ANSWER: { message: `${name} sent back an empty answer. Try again, or use another model.`, action: 'retry', retryable: true },
+    REFUSED: { message: `${name} declined this request. Rephrase it, or use another model.`, action: 'switch_model', retryable: false },
+    UNKNOWN: {
+      message: UNREACHABLE_RE.test(String(err?.message || '')) ? `${name} could not be reached. Try again.` : 'The request failed. Try again.',
+      action: 'retry',
+      retryable: true
+    }
+  };
+  const picked = words[code];
+  // The connected-account sentences say exactly what was and was not sent: keep them whole.
+  const keep = /^CONNECTED_DATA_/.test(err?.publicCode || '') || (code === 'UNKNOWN' && Boolean(err?.publicMessage?.trim()));
+  return {
+    code,
+    message: keep ? String(err?.publicMessage) : picked.message,
+    ...(ctx.model ? { model: ctx.model } : {}),
+    ...(ctx.modelName ? { modelName: ctx.modelName } : {}),
+    ...(ctx.provider ? { provider: ctx.provider } : {}),
+    retryable: picked.retryable,
+    action: picked.action,
+    ...(err?.retryAfterSec ? { retryAfterSec: err.retryAfterSec } : {})
+  };
 };

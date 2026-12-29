@@ -6,6 +6,7 @@ import type {
   PricingCatalogResponse
 } from '../../../shared/types/billing.js';
 import { getSupabaseAdmin } from './supabase.js';
+import { TtlCache } from '../lib/cache.js';
 import { getPlanPricingCatalog } from './stripePriceConfig.js';
 import { IMAGE_MODELS } from '../../../shared/comic/models.js';
 
@@ -469,7 +470,28 @@ export const selectEffectiveModelPricing = (rows: Record<string, unknown>[]) => 
   return Array.from(merged.values());
 };
 
-export const getActiveModelPricingCatalog = async (): Promise<{ models: ModelPricing[]; lastSyncedAt?: string }> => {
+type PricingCatalog = { models: ModelPricing[]; lastSyncedAt?: string };
+
+// The whole table was read two or three times per paid call. It changes when the daily price sync
+// writes it, which clears this copy. A fallback answer (no rows, or the read failed) is kept only
+// long enough for one turn, so real prices return as soon as the table does.
+const PRICING_CACHE_MS = 5 * 60_000;
+const PRICING_FALLBACK_CACHE_MS = 15_000;
+const pricingCache = new TtlCache<PricingCatalog>(PRICING_CACHE_MS, 1);
+const PRICING_KEY = 'active';
+
+/** Call after writing model_pricing_snapshots. */
+export const clearModelPricingCache = (): void => pricingCache.delete(PRICING_KEY);
+
+export const getActiveModelPricingCatalog = async (): Promise<PricingCatalog> => {
+  const known = pricingCache.get(PRICING_KEY);
+  if (known) return known;
+  const catalog = await pricingCache.getOrSet(PRICING_KEY, readActiveModelPricing);
+  if (catalog.models === FALLBACK_MODEL_PRICING) pricingCache.set(PRICING_KEY, catalog, PRICING_FALLBACK_CACHE_MS);
+  return catalog;
+};
+
+const readActiveModelPricing = async (): Promise<PricingCatalog> => {
   try {
     const admin = getSupabaseAdmin();
     const { data, error } = await admin

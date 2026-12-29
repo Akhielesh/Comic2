@@ -136,9 +136,12 @@ describe('runChat reports the whole turn’s real provider usage', () => {
   it('a turn that fails after a paid round carries what it spent on the error', async () => {
     fake.steps = [
       () => ({ text: '', toolCalls: [{ id: 'c1', name: 'run_agent_swarm', arguments: '{}' }], usage: { promptTokens: 100_000, completionTokens: 10, costUsd: 0.9 } }),
+      // The write-up fails on both models of the chain.
+      () => Object.assign(new Error('context length exceeded'), { status: 400 }),
       () => Object.assign(new Error('context length exceeded'), { status: 400 })
     ];
     const err = await runChat({ ...base, tools: [probeTool()] }).catch((e) => e);
+    expect(fake.requests.map((q) => q.model)).toEqual(['acme/strong', 'acme/strong', TEXT_FALLBACK]);
     expect(err).toBeInstanceOf(Error);
     expect(spentUsageOf(err)?.providerCostUsd).toBeCloseTo(0.9, 9);
   });

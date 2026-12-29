@@ -289,8 +289,10 @@ describe('free-only mode (X-Free-Only, the client default) for a governed user w
 
   it('a slow free model is NOT retried on the paid model: the turn fails honestly and nothing is spent', async () => {
     const user = freshUser();
-    engine.script = [{ timeout: true }];
+    engine.script = [{ timeout: true }, { timeout: true }];
     const r = await post('/api/chat', ASK, { 'x-test-user': user, 'X-Free-Only': 'true' });
+    // Both free models of the chain were asked, one after the other, and nothing else.
+    expect(turnCalls()).toHaveLength(2);
     // Without the fix: 200, a second call on TEXT_FALLBACK, chat.completion SETTLED at $0.002 and a
     // "used a faster model" notice.
     expect(turnCalls().some((c) => c.model === TEXT_FALLBACK || isPaid(c.model))).toBe(false);
@@ -300,6 +302,17 @@ describe('free-only mode (X-Free-Only, the client default) for a governed user w
     expect(events).toHaveLength(1);
     expect(events[0].status).toBe('RELEASED');
     expect(db.events.filter((e) => e.userId === user && e.status === 'SETTLED')).toHaveLength(0);
+  });
+
+  it('one slow free model: the next FREE model of the chain answers, at $0', async () => {
+    const user = freshUser();
+    engine.script = [{ timeout: true }];
+    const r = await post('/api/chat', ASK, { 'x-test-user': user, 'X-Free-Only': 'true' });
+    expect(r.status).toBe(200);
+    expect(turnCalls()).toHaveLength(2);
+    expect(turnCalls().every((c) => /:free$/.test(c.model) && c.freeOnly === true)).toBe(true);
+    expect(new Set(turnCalls().map((c) => c.model)).size).toBe(2);
+    expect(turnEvents(user)[0]).toMatchObject({ status: 'SETTLED', costUsd: 0 });
   });
 
   it('same over /stream: the provider request carries freeOnly and no paid fallback', async () => {

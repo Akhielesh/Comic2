@@ -1,0 +1,37 @@
+// @vitest-environment node
+import { describe, expect, it, vi } from 'vitest';
+import type { ChatTool } from './types.js';
+import { ToolDeadlineError, deadlineResult, runToolWithDeadline, toolDeadlineMs } from './toolDeadline.js';
+
+const tool = (execute: ChatTool['execute'], name = 'get_weather'): ChatTool => ({ name, description: '', parameters: { type: 'object', properties: {} }, execute });
+
+describe('how long a tool may take', () => {
+  it('a lookup 12 s, a build 20 s, a tool server 30 s, a model run keeps its own limit', () => {
+    expect(toolDeadlineMs('get_weather')).toBe(12_000);
+    expect(toolDeadlineMs('build_table')).toBe(20_000);
+    expect(toolDeadlineMs('read_url')).toBe(20_000);
+    expect(toolDeadlineMs('mcp_probe_search')).toBe(30_000);
+    expect(toolDeadlineMs('deep_research')).toBeUndefined();
+    expect(toolDeadlineMs('generate_image')).toBeUndefined();
+  });
+
+  it('a tool that never answers is cut off and cancelled', async () => {
+    let signal: AbortSignal | undefined;
+    const stuck = tool((_args, s) => {
+      signal = s;
+      return new Promise(() => undefined);
+    });
+    const err = await runToolWithDeadline(stuck, {}, undefined, 20).catch((e) => e);
+    expect(err).toBeInstanceOf(ToolDeadlineError);
+    expect(signal?.aborted).toBe(true);
+    expect(deadlineResult(new ToolDeadlineError('get_weather', 12_000))).toContain('did not answer within 12 seconds');
+  });
+
+  it('a quick answer is returned, and the turn’s stop still reaches the tool', async () => {
+    const stop = new AbortController();
+    const execute = vi.fn(async (_args: Record<string, unknown>, s?: AbortSignal) => ({ content: String(s?.aborted) }));
+    expect(await runToolWithDeadline(tool(execute), {}, stop.signal, 1_000)).toEqual({ content: 'false' });
+    stop.abort();
+    expect(execute.mock.calls[0][1]?.aborted).toBe(true);
+  });
+});

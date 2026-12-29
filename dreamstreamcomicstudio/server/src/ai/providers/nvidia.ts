@@ -17,8 +17,8 @@
 import { NVIDIA_BASE_URL, NVIDIA_REQUEST_TIMEOUT_MS } from '../../config.js';
 import { withRetry } from '../utils.js';
 import { TurnStoppedError, throwIfStopped } from '../abort.js';
-import { modelTimeoutError } from './errors.js';
-import { redactSecrets } from '../../lib/redact.js';
+import { modelTimeoutError, retryAfterSeconds, vendorHttpError } from './errors.js';
+import { createOpenAICompatibleProvider } from './openaiCompatible.js';
 import { PROVIDER_REGISTRY } from '../../../../shared/providers.js';
 import { coerceJson, coerceJsonOrNull } from '../jsonCoerce.js';
 import type {
@@ -72,7 +72,10 @@ const nvidiaFetch = async <T = any>(
     });
     if (!res.ok) {
       const errBody = await res.text().catch(() => '');
-      throw new Error(`NVIDIA ${path} failed: ${res.status} ${res.statusText} ${redactSecrets(errBody).slice(0, 500)}`);
+      throw vendorHttpError('NVIDIA', path, res.status, res.statusText, errBody, {
+        byok: Boolean(ctx?.byok),
+        retryAfterSec: retryAfterSeconds(res.headers?.get?.('retry-after'))
+      });
     }
     return (await res.json()) as T;
   } catch (err) {
@@ -254,9 +257,20 @@ const listModels = async (_ctx?: ProviderContext): Promise<CatalogModel[]> => {
   return rows.map(normalizeCatalogModel).filter((model) => Boolean(model.id));
 };
 
+// The words as they are written. Tools stay on the JSON protocol: support for native ones varies by model.
+const { generateTextStream } = createOpenAICompatibleProvider({
+  id: 'nvidia',
+  label: 'NVIDIA',
+  baseUrl: NVIDIA_BASE_URL,
+  timeoutMs: NVIDIA_REQUEST_TIMEOUT_MS,
+  modelsPath: null,
+  supportsTools: false
+});
+
 export const nvidiaProvider: AIProvider = {
   id: 'nvidia',
   generateText,
+  generateTextStream,
   generateImage,
   listModels
 };

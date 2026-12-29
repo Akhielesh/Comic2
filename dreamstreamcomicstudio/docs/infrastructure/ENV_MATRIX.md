@@ -62,6 +62,7 @@ from `Dockerfile.cloudflare`. Railway-injected `RAILWAY_*` vars were deliberatel
 | `AI_PROVIDER` | `config.ts` | ⭕ | — | Default `gemini`; set `openrouter` for the gateway cost model |
 | `PLATFORM_MONTHLY_ALLOWANCE_USD` | `services/platformAllowance.ts` | ⭕ | 💸 | Default $5/user/mo cap |
 | `PROVIDER_BUDGETS` | `lib/providerUsage.ts` | ⭕ | — | JSON override of per-provider caps |
+| `CHAT_FIRST_TOKEN_MS` | server (`ai/chatChain.ts`) | ⭕ | — | How long a chat model may take to start before the next one is asked. Unset: 8 s to 45 s by kind of turn (`docs/chat/streaming-and-billing.md`). For tuning; not needed in production |
 
 ## Image generation
 

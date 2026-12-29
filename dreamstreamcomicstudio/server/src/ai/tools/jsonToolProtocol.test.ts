@@ -1,5 +1,7 @@
 import { describe, it, expect } from 'vitest';
-import { buildJsonToolSystemBlock, extractToolCall, stripToolCallJson } from './jsonToolProtocol.js';
+import {
+  createToolCallGate,
+  extractToolCalls, buildJsonToolSystemBlock, extractToolCall, stripToolCallJson } from './jsonToolProtocol.js';
 import type { ChatTool } from './types.js';
 
 const tool = (name: string): ChatTool => ({
@@ -71,5 +73,55 @@ describe('stripToolCallJson', () => {
 
   it('leaves a normal answer untouched', () => {
     expect(stripToolCallJson('Paris is the capital of France.')).toBe('Paris is the capital of France.');
+  });
+});
+
+describe('several calls in one reply', () => {
+  const two = '{"tool_calls": [{"name": "get_weather", "arguments": {"location": "Lisbon"}}, {"name": "get_news", "arguments": {"query": "reef"}}]}';
+  it('reads a list, bare or fenced, and still reads a single call', () => {
+    const calls = [
+      { name: 'get_weather', arguments: { location: 'Lisbon' } },
+      { name: 'get_news', arguments: { query: 'reef' } }
+    ];
+    expect(extractToolCalls(two)).toEqual(calls);
+    expect(extractToolCalls('```json\n' + two + '\n```')).toEqual(calls);
+    expect(extractToolCalls('{"tool_call": {"name": "get_weather", "arguments": {}}}')).toEqual([{ name: 'get_weather', arguments: {} }]);
+  });
+  it('an answer that is a JSON list is not a list of calls', () => {
+    expect(extractToolCalls('[{"city": "Lisbon"}, {"city": "Porto"}]')).toEqual([]);
+    expect(extractToolCalls('Here you go: [1, 2, 3]')).toEqual([]);
+  });
+  it('runs at most six calls from one reply', () => {
+    const many = JSON.stringify({ tool_calls: Array.from({ length: 20 }, (_, i) => ({ name: `t${i}`, arguments: {} })) });
+    expect(extractToolCalls(many)).toHaveLength(6);
+  });
+});
+
+describe('createToolCallGate: what the person sees while the reply arrives', () => {
+  /** Feed the text in small pieces; returns what was shown before and after the end. */
+  const run = (text: string, size = 3) => {
+    let shown = '';
+    const gate = createToolCallGate((t) => (shown += t));
+    for (let i = 0; i < text.length; i += size) gate.push(text.slice(i, i + size));
+    const live = shown;
+    gate.flush();
+    return { live, all: shown };
+  };
+  it('prose goes out as it arrives', () => {
+    const text = 'The reef is healthy. Use {braces} freely.';
+    expect(run(text)).toEqual({ live: text, all: text });
+  });
+  it('an answer that opens with a link is not held', () => {
+    expect(run('[The survey](https://example.org) says so.').live).toContain('says so');
+  });
+  it('a tool call is never shown, alone, fenced or after some prose', () => {
+    const call = '{"tool_call": {"name": "get_weather", "arguments": {"location": "Lisbon"}}}';
+    expect(run(call).live).toBe('');
+    expect(run('```json\n' + call + '\n```').live).toBe('');
+    expect(run('Checking the forecast. ' + call).live).toBe('Checking the forecast. ');
+  });
+  it('an answer that is JSON is shown once it turned out not to be a call', () => {
+    const text = '{"city": "Lisbon"}';
+    expect(run(text)).toEqual({ live: '', all: text });
   });
 });

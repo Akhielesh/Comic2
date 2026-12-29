@@ -11,11 +11,19 @@ import type { ChatArtifact, ChatClientContext, CapabilityNotice, AgentActivityEv
 import { logCapabilityNotice } from './capabilities.js';
 import { composePersona } from './persona.js';
 import { getProvider, resolveProviderContext } from './gateway.js';
-import { markModelDown } from './autoRouter.js';
 import { buildUsage, createUsageMeter, withSpentUsage, type MeteredUsage, type UsageMeter } from './usage.js';
 import type { AIProviderId, GenerateTextResult } from './providers/types.js';
 import { toToolSpec, type ChatTool } from './tools/registry.js';
-import { buildJsonToolSystemBlock, extractToolCall, stripToolCallJson, formatToolResult } from './tools/jsonToolProtocol.js';
+import {
+  buildJsonToolSystemBlock,
+  createToolCallGate,
+  extractToolCalls,
+  formatToolResult,
+  stripToolCallJson
+} from './tools/jsonToolProtocol.js';
+import { isAboutThePerson, isTrivialChat } from './chatIntent.js';
+import { recordTextOutcome } from './textModelHealth.js';
+import { ToolDeadlineError, deadlineResult, runToolWithDeadline } from './tools/toolDeadline.js';
 import { capToolOutput, CHAT_TOOL_OUTPUT_MAX } from './tools/capToolOutput.js';
 import { spotlightToolOutput } from './tools/spotlight.js';
 import { verifyToolOutput } from './tools/verifyToolOutput.js';
@@ -23,7 +31,12 @@ import { coerceJsonOrNull } from './jsonCoerce.js';
 import { JSON_TOOL_PROTOCOL_ENABLED, CHAT_MAX_OUTPUT_TOKENS } from '../config.js';
 import { buildUserMemoryBlock } from '../services/userMemory.js';
 import { buildConnectorContextBlock } from '../connectors/retrieval.js';
-import { throwIfStopped, wasCutInFlight } from './abort.js';
+import { isTurnStopped, throwIfStopped, wasCutInFlight } from './abort.js';
+import { chainSteps, firstTokenDeadlineMs, runModelChain, type ChainStep } from './chatChain.js';
+import { partialResultOf, type TaggedError } from './providers/errors.js';
+import { connectorPrivacyActive } from './privacy/scope.js';
+import { hasFreeSuffix } from '../../../shared/pricing.js';
+import type { ChatArtifactEvent, ChatAttempt, ChatFailureCode, ChatStatusEvent } from '../../../shared/chatStream.js';
 
 export type ChatReasoningLevel = 'none' | 'low' | 'medium' | 'high';
 
@@ -115,6 +128,12 @@ export interface TurnBudget {
    * falls back to the reported cost; the decision is never lower than it.
    */
   spentUsd?: (usage: MeteredUsage) => number | Promise<number>;
+  /**
+   * What one more call of `model` may cost (USD) with this many prompt tokens and a full answer, sized
+   * the way the hold is. Asked before another model takes over from one that failed; without it (or
+   * when it cannot price the model) a governed turn does not switch to a paid model.
+   */
+  callUsd?: (model: string, inputTokens: number) => number | undefined | Promise<number | undefined>;
   /** Observability (and tests): the decision taken before each tool round. */
   onRound?: (round: TurnBudgetRound) => void;
 }
@@ -256,6 +275,16 @@ export interface RunChatParams {
    * completely unaffected.
    */
   onToolEvent?: (event: AgentActivityEvent) => void;
+  /** What the turn is doing now: which model is asked, thinking, writing, or being replaced. */
+  onStatus?: (event: ChatStatusEvent) => void;
+  /** One settled model attempt, failed ones included (never one the person stopped). */
+  onAttempt?: (attempt: ChatAttempt) => void;
+  /** A card is ready before the answer is. The finished list arrives with the result. */
+  onArtifact?: (event: ChatArtifactEvent) => void;
+  /** Report a reply with nothing in it as a failure instead of returning a blank one. */
+  failWhenEmpty?: boolean;
+  /** The person asked for this model and no other: a failure is reported, nothing takes over. */
+  onlyThisModel?: boolean;
 }
 
 // Guardrail framing for the DreamStream connector. The context is read-only and
@@ -476,81 +505,7 @@ ${manifest.join('\n')}`;
   return block;
 };
 
-// A clearly trivial / conversational message that needs no live web grounding:
-// greetings, thanks, acknowledgements, or a bare arithmetic ask. Used to skip the
-// always-on web plugin (which fires a search round-trip on EVERY message) for inputs
-// like "hi"/"thanks"/"2+2" — the single biggest reason the SIMPLEST chats felt slow.
-// The model still keeps the web_search TOOL, so a real question grounds the instant it
-// needs to; we're only dropping the reflexive search on inputs that can't benefit.
-const TRIVIAL_CHAT_RE =
-  /^(?:hi+|hey+|hello+|yo|sup|hiya|howdy|gm|gn|good (?:morning|afternoon|evening|night)|thanks?|thank you|thank you so much|thx|ty|tysm|ok(?:ay)?|k|cool|nice|great|awesome|perfect|got it|gotcha|sounds good|understood|lol|haha|hehe|np|no problem|yw|you're welcome|please|yes|no|yep|yup|nope|nah|sure|right|bye|goodbye|see ya|cya|later|cheers)[\s!.?,]*$/i;
-const PURE_ARITHMETIC_RE = /^[\d\s().,+\-*/×÷%^]+\??$/;
-const ARITHMETIC_ASK_RE = /^(?:what(?:'s| is| are)?|calc(?:ulate)?|compute|solve|how much is)\s+[\d\s().,+\-*/×÷%^]+\s*\??$/i;
-
-export const isTrivialChat = (text: string): boolean => {
-  const t = (text || '').trim();
-  if (!t) return true;
-  if (t.length <= 80 && TRIVIAL_CHAT_RE.test(t)) return true;
-  if (t.length <= 40 && PURE_ARITHMETIC_RE.test(t)) return true;
-  if (t.length <= 60 && ARITHMETIC_ASK_RE.test(t)) return true;
-  return false;
-};
-
-// "Fast lane": a focused, general-knowledge or conversational question the model can answer
-// well from its OWN training — it does NOT need live/fresh data (news, prices, weather,
-// "latest"), a specific recent year, a web lookup, the user's connected accounts, or a
-// multi-step build. For these we lead with the FAST model and skip the always-on web
-// round-trip, the same way trivial greetings do — but the web_search TOOL stays on the table,
-// so if the model decides it actually needs to ground live, it still can. This is what keeps
-// "why is the sky blue?" / "explain recursion" at ~1s instead of paying strong-model + reflexive
-// search latency on EVERY message. Deliberately conservative: anything that smells like current
-// events, real-time data, a web/connector action or an artifact build stays on the strong path.
-const FAST_LANE_DISQUALIFIERS: RegExp[] = [
-  // Freshness / current events / real-time
-  /\b(latest|current(?:ly)?|today|tonight|right now|as of|this (?:week|month|year|morning|afternoon|evening)|yesterday|tomorrow|recent(?:ly)?|upcoming|news|headlines?|breaking|live|trending|nowadays)\b/i,
-  // A specific recent calendar year usually implies "as of <year>" / current state
-  /\b20[12]\d\b/,
-  // Markets / finance / real-time numbers
-  /\b(price[sd]?|stock|shares?|ticker|market cap|quotes?|exchange rate|conversion rate|crypto|bitcoin|ethereum|ipo|earnings)\b/i,
-  // Weather / location / "near me"
-  /\b(weather|forecast|near me|nearby|open now|opening hours|directions to)\b/i,
-  // Events / results / schedules
-  /\b(who won|final score|standings|fixtures?|election|when (?:is|are|was|were|does|do|did|will)|release date|out yet)\b/i,
-  // Explicit web action
-  /\b(search (?:for|the web|online)|look ?up|google (?:it|for)|browse|find (?:me )?(?:online|on the web|on the internet)|on the web|https?:\/\/|www\.)\b/i,
-  // The user's connected accounts (needs tools/connectors, not knowledge)
-  /\b(my (?:e-?mail|inbox|calendar|drive|files?|messages?|account|schedule)|send (?:an? )?(?:e-?mail|message)|reply to|draft (?:an? )?(?:e-?mail|reply)|add to (?:my )?calendar|schedule (?:a|an|my))\b/i,
-  // Multi-step builds / artifact generation (these want the tool loop + strong model)
-  /\b(build|generate|create|make|render|design|code|write)\b.{0,24}\b(app|application|website|web ?page|landing page|dashboard|chart|graph|diagram|comic|component|game|spreadsheet|table|report|essay|story)\b/i
-];
-
-/**
- * Does this message need FRESH data (news, prices, weather, events, "latest", a recent year, an
- * explicit web lookup)? Only these turns get the always-on web plugin up front; every other turn
- * keeps the web_search tool and searches only if the model decides it must. The first six
- * fast-lane disqualifiers are exactly the freshness signals (connector and build intents are
- * not — they want tools, not a web search).
- */
-const FRESHNESS_RES = FAST_LANE_DISQUALIFIERS.slice(0, 6);
-const STILL_TRUE_RE = /\b(still|anymore|any more|nowadays|these days|is it open|who (?:is|runs|leads|owns) (?:the )?(?:current|new))\b/i;
-export const needsFreshData = (text: string): boolean => {
-  const t = (text || '').trim();
-  if (!t) return false;
-  return FRESHNESS_RES.some((re) => re.test(t)) || STILL_TRUE_RE.test(t);
-};
-
-// Shapes that read as an answerable knowledge question rather than an open-ended instruction.
-const ANSWERABLE_SHAPE_RE =
-  /(?:\?\s*$)|^(?:what|why|how|when|where|who|which|whose|whom|is|are|was|were|do(?:es)?|did|can|could|should|would|will|define|explain|describe|summari[sz]e|tell me|give me (?:a |an |the )?(?:summary|overview|example|definition)|list|name|compare|difference between|meaning of|pros and cons|how (?:do(?: i| you)?|to)|what(?:'s| is) the (?:difference|syntax|meaning))\b/i;
-
-export const isFastLaneChat = (text: string): boolean => {
-  const t = (text || '').trim();
-  if (!t) return false; // empty is "trivial", handled elsewhere
-  if (isTrivialChat(t)) return false; // keep the two sets distinct — trivial already routes fast
-  if (t.length > 240) return false; // long prompts tend to be real, multi-part tasks
-  if (FAST_LANE_DISQUALIFIERS.some((re) => re.test(t))) return false;
-  return ANSWERABLE_SHAPE_RE.test(t);
-};
+export { isFastLaneChat, isTrivialChat, needsFreshData } from './chatIntent.js';
 
 // Output-token budget for a chat answer. The old flat 2048 cap truncated long answers and —
 // worse — cut off render_react/render_chart tool-call arguments mid-JSON (the entire component
@@ -641,6 +596,30 @@ export const detectUnsourcedFigures = (
 const UNSOURCED_FIGURE_NOTICE =
   'The answer states a monetary figure that no tool or source confirmed — treat that number as unverified, not a current/live value.';
 
+/** How long a turn waits for the person's memory and account context, and for a message about themselves. */
+const LOOKUP_MS = 800;
+const PERSONAL_LOOKUP_MS = 2_500;
+
+/** Notices about how the answer ended (`finishReason` says the same to a client that reads it). */
+export const FINISH_NOTICE_TOOL = 'answer_end';
+const LENGTH_NOTICE = 'This answer reached the length limit, so it stops early. Ask it to continue for the rest.';
+const CUT_NOTICE = 'The model stopped part-way, so this answer is not complete. Ask it to continue, or try again.';
+const PARTIAL_NOTICE = 'Got the data below, but the model could not write it up. Try again for the written answer.';
+
+/** Why another model took over, in the words of the notice. */
+const REROUTE_REASON: Record<ChatFailureCode, string> = {
+  MODEL_TIMEOUT: 'did not answer in time',
+  MODEL_OVERLOADED: 'is overloaded',
+  RATE_LIMITED: 'is taking too many requests',
+  MODEL_UNAVAILABLE: 'is not available right now',
+  EMPTY_ANSWER: 'sent back an empty answer',
+  KEY_INVALID: 'could not be used',
+  KEY_LIMIT: 'could not be used',
+  PLATFORM_CAPPED: 'could not be used',
+  REFUSED: 'declined',
+  UNKNOWN: 'could not answer'
+};
+
 type RunChatResult = {
   text: string;
   usage: ReturnType<typeof buildUsage>;
@@ -650,7 +629,13 @@ type RunChatResult = {
   toolEvents?: ChatToolEvent[];
   images?: ChatToolImage[];
   artifacts?: ChatArtifact[];
+  /** The key each entry of `artifacts` was announced with (onArtifact), in the same order. */
+  artifactKeys?: string[];
   notices?: CapabilityNotice[];
+  /** How the answer ended: finished, at the length limit, or part-way (the connection or the model stopped). */
+  finishReason: 'stop' | 'length' | 'cut';
+  /** The tools worked but no model could write the answer: the cards are real, the text is not complete. */
+  partial?: true;
   /**
    * The connector RAG block (the user's connected-account content) was added to the system prompt
    * of this turn. routes/chat.ts reads it to mark the reply as connected content (ai/privacy).
@@ -728,48 +713,42 @@ const runChatMetered = async (params: RunChatParams, meter: UsageMeter): Promise
   let systemContent = extra ? `${base}\n\nAdditional instructions:\n${extra}` : base;
   const sharedData = [buildContextBlock(params.clientContext)];
   if (params.conversationPreferences) sharedData.push('User preferences and memory:\n' + params.conversationPreferences);
-  // Cross-product user memory: retrieved fresh per request and injected as plain
-  // text, so it works identically for every provider and model. Time-boxed so a
-  // slow lookup can never stall the chat; failures simply mean "no memory".
+  // The person's memory and their connected accounts, looked up side by side (a greeting needs neither).
+  // Time-boxed so a slow lookup never stalls the chat (it means "no memory" or "no account context"),
+  // with a longer box when the message is about the person.
+  const personalQuery = lastUserTextOf(params.messages);
+  const wantsMemory = Boolean(params.userId && params.userMemory) && !isTrivialChat(personalQuery);
+  const wantsConnectors = Boolean(params.userId && params.connectorContext) && !isTrivialChat(personalQuery);
   let connectedMemoryUsed = false;
-  if (params.userId && params.userMemory) {
-    const lastUser = [...params.messages].reverse().find((m) => m.role === 'user');
-    const memoryQuery =
-      typeof lastUser?.content === 'string'
-        ? lastUser.content
-        : Array.isArray(lastUser?.content)
-          ? lastUser!.content.map((p) => ('text' in p ? p.text : '')).join(' ')
-          : '';
+  let connectorContextUsed = false;
+  if (wantsMemory || wantsConnectors) {
+    const lookupMs = isAboutThePerson(personalQuery) ? PERSONAL_LOOKUP_MS : LOOKUP_MS;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const outOfTime = new Promise<null>((resolve) => {
+      timer = setTimeout(() => resolve(null), lookupMs);
+    });
     const memoryReport = { connected: false };
-    const memoryBlock = await Promise.race([
-      buildUserMemoryBlock(params.userId, memoryQuery, {
-        excludeConnected: params.userMemoryExcludeConnected === true,
-        noQueryEmbedding: params.userMemoryNoQueryEmbedding === true,
-        report: memoryReport
-      }).catch(() => null),
-      new Promise<null>((resolve) => setTimeout(() => resolve(null), 2_500))
+    const [memoryBlock, connectorBlock] = await Promise.all([
+      wantsMemory
+        ? Promise.race([
+            buildUserMemoryBlock(params.userId!, personalQuery, {
+              excludeConnected: params.userMemoryExcludeConnected === true,
+              noQueryEmbedding: params.userMemoryNoQueryEmbedding === true,
+              report: memoryReport
+            }).catch(() => null),
+            outOfTime
+          ])
+        : null,
+      wantsConnectors
+        ? Promise.race([buildConnectorContextBlock(params.userId!, personalQuery).catch(() => null), outOfTime])
+        : null
     ]);
+    clearTimeout(timer);
     if (memoryBlock) {
       sharedData.push(memoryBlock);
       // Memory distilled from connected content is in this prompt: deny data collection on it.
       if (memoryReport.connected) connectedMemoryUsed = true;
     }
-  }
-  // RAG over the user's connected ACCOUNT connectors (Gmail/Drive/…). Same fail-open,
-  // time-boxed contract as memory: a slow or failing lookup just means "no connector context".
-  let connectorContextUsed = false;
-  if (params.userId && params.connectorContext) {
-    const lastUser = [...params.messages].reverse().find((m) => m.role === 'user');
-    const connectorQuery =
-      typeof lastUser?.content === 'string'
-        ? lastUser.content
-        : Array.isArray(lastUser?.content)
-          ? lastUser!.content.map((p) => ('text' in p ? p.text : '')).join(' ')
-          : '';
-    const connectorBlock = await Promise.race([
-      buildConnectorContextBlock(params.userId, connectorQuery).catch(() => null),
-      new Promise<string | null>((resolve) => setTimeout(() => resolve(null), 2_500))
-    ]);
     if (connectorBlock) {
       sharedData.push(connectorBlock);
       connectorContextUsed = true;
@@ -845,9 +824,9 @@ const runChatMetered = async (params: RunChatParams, meter: UsageMeter): Promise
     maxTokens: params.maxTokens ?? answerTokenBudget(params.provider, params.reasoningLevel),
     timeoutMs: params.timeoutMs,
     retries: 2,
-    fallbackModel: params.noPaidRetry ? undefined : params.fallbackModel,
+    fallbackModel: params.noPaidRetry || params.onlyThisModel ? undefined : params.fallbackModel,
     ...(params.noPaidRetry ? { freeOnly: true } : {}),
-    ...(params.provider === 'openrouter' && params.fallbackModels?.length ? { models: params.fallbackModels } : {}),
+    ...(params.provider === 'openrouter' && params.fallbackModels?.length && !params.onlyThisModel ? { models: params.fallbackModels } : {}),
     ...(useReasoning ? { reasoningEffort: params.reasoningLevel as 'low' | 'medium' | 'high' } : {}),
     // NOTE: the web plugin is NOT part of the base request. It grounds the FIRST call only (see
     // callModel): re-running a 5-result web search on every tool round re-paid its latency and
@@ -864,6 +843,7 @@ const runChatMetered = async (params: RunChatParams, meter: UsageMeter): Promise
   const images: ChatToolImage[] = [];
   const citations: { url: string; title?: string }[] = [];
   const artifacts: ChatArtifact[] = [];
+  const artifactKeys: string[] = [];
   const notices: CapabilityNotice[] = [];
   const addNotice = (n: CapabilityNotice) => {
     notices.push(n);
@@ -874,16 +854,6 @@ const runChatMetered = async (params: RunChatParams, meter: UsageMeter): Promise
   // supports it (intermediate tool-call turns emit no content, so streaming the final
   // answer "just works"); otherwise a normal request.
   const provider = getProvider(params.provider);
-  // Track whether any content/reasoning has streamed yet. If a slow model times out
-  // BEFORE producing any output (the common free-tier "queued for 90s" case), we can
-  // safely retry on a fast model without the client seeing duplicate text.
-  let streamedAny = false;
-  const trackedOnDelta = params.onDelta
-    ? (d: { content?: string; reasoning?: string }) => {
-        if (d.content || d.reasoning) streamedAny = true;
-        params.onDelta!(d);
-      }
-    : undefined;
   // Huge :free models (550B-class reasoners) routinely sit QUEUED for the whole 90s
   // budget on the free tier. Give them a shorter first-attempt deadline so the
   // timeout-fallback below fires while the user is still waiting, not after.
@@ -909,112 +879,169 @@ const runChatMetered = async (params: RunChatParams, meter: UsageMeter): Promise
   const meterCutCall = async (
     call: () => Promise<GenerateTextResult>,
     msgs: ChatMessage[],
+    model: string,
     extraSentChars = 0
   ): Promise<GenerateTextResult> => {
     try {
       return await call();
     } catch (err) {
-      if (wasCutInFlight(err)) meter.addCall(undefined, messageChars(msgs) + extraSentChars, 0);
+      const sent = messageChars(msgs) + extraSentChars;
+      // A stream that broke part-way: what it wrote was billed too. A free model's cut call costs $0,
+      // said outright so it does not turn the turn's exact cost into an estimate.
+      const partial = partialResultOf(err);
+      const free = hasFreeSuffix(model) ? { costUsd: 0 } : undefined;
+      if (partial && replyChars(partial) > 0) meter.addCall({ ...free, ...partial.usage }, sent, replyChars(partial));
+      else if (wasCutInFlight(err)) meter.addCall(undefined, sent, 0);
+      else if ((err as TaggedError)?.cutInFlight) meter.addCall(free, sent, 0);
       throw err;
     }
   };
 
+  // The models this turn may use, in order. The step that answered is where the next round starts, so
+  // a model that failed once is not asked (and waited for) again on every tool round.
+  const steps = params.onlyThisModel
+    ? [{ provider: params.provider, model: params.model }]
+    : chainSteps({
+        provider: params.provider,
+        model: params.model,
+        models: params.fallbackModels,
+        fallbackModel: engineRetryModel,
+        noFree: connectedMemoryUsed || connectorPrivacyActive()
+      });
+  let stepIndex = 0;
+  const chainPolicy = {
+    firstTokenMs: params.onDelta
+      ? firstTokenDeadlineMs({
+          model: params.model,
+          userText: lastUserTextOf(params.messages),
+          reasoning: Boolean(useReasoning),
+          autoRouted: params.autoRouted === true,
+          webSearch: useWeb
+        })
+      : undefined,
+    // A buffered reply shows nothing while it waits, so it tries fewer models before saying so.
+    maxAttempts: params.onDelta ? 3 : 2
+  };
+
   // The web plugin grounds the turn's first model call only (one search per turn, not per round).
   let webPending = useWeb;
-  const callModel = async (msgs: ChatMessage[], withTools: boolean, modelOverride?: string) => {
+  /** How the last model call ended; the turn's own ending is that of its final answer. */
+  let finishReason: 'stop' | 'length' | 'cut' = 'stop';
+  const callModel = async (msgs: ChatMessage[], withTools: boolean, startAt = stepIndex): Promise<GenerateTextResult> => {
     // A stopped turn starts no model call (no tool round, no retry, no closing answer).
     throwIfStopped(signal);
     const sendTools = withTools && Boolean(toolSpecs);
-    const web = webPending && !modelOverride;
-    webPending = false;
-    const r = {
-      ...baseReq,
-      messages: msgs,
-      timeoutMs: modelOverride ? params.timeoutMs : firstAttemptTimeoutMs,
-      ...(web ? { webSearch: true } : {}),
-      ...(sendTools ? { tools: toolSpecs } : {}),
-      // On a timeout-triggered retry, pin a single fast model and drop reasoning so the
-      // reply actually fits the budget (no `models` chain, no reasoning effort).
-      ...(modelOverride ? { model: modelOverride, models: undefined, reasoningEffort: undefined } : {})
-    };
-    // Pre-tool narration hold. When a call carries tools, the model often opens with a line of
-    // narration ("Let me look that up…") and THEN asks for tools — which streamed to the screen
-    // and was wiped a moment later by the reset (the flicker that made answers feel patchy).
-    // Hold the first few hundred characters of a tool-carrying call: if the call ends in tool
-    // calls the narration is dropped unseen; otherwise (a real answer) it is released at once —
-    // a sub-second delay on the first words, never on the rest.
-    const deliver = trackedOnDelta;
-    let held = '';
-    let releasing = !sendTools;
-    const onDelta = deliver
-      ? (d: { content?: string; reasoning?: string }) => {
-          if (d.reasoning) deliver({ reasoning: d.reasoning });
-          if (!d.content) return;
-          if (releasing) {
-            deliver({ content: d.content });
-            return;
-          }
-          held += d.content;
-          if (held.length >= NARRATION_HOLD_CHARS) {
-            releasing = true;
-            deliver({ content: held });
-            held = '';
-          }
-        }
-      : undefined;
     const sentChars = sendTools ? toolSpecChars : 0;
-    const result = await meterCutCall(
-      () => (onDelta && provider.generateTextStream ? provider.generateTextStream(r, ctx, onDelta) : provider.generateText(r, ctx)),
-      msgs,
-      sentChars
+    params.onStatus?.({ phase: 'asking', model: steps[startAt].model, provider: params.provider });
+    const { result, index } = await runModelChain(
+      steps,
+      chainPolicy,
+      async (step, opts, progress) => {
+        throwIfStopped(signal);
+        const planned = opts.index === 0;
+        const web = webPending && planned;
+        webPending = false;
+        const r = {
+          ...baseReq,
+          messages: msgs,
+          timeoutMs: planned ? firstAttemptTimeoutMs : params.timeoutMs,
+          // The chain picks the next model itself, so a failure comes back instead of being retried
+          // unseen; the last step may still wait out a short vendor hiccup.
+          callerSwitches: true,
+          ...(opts.index < steps.length - 1 ? { retries: 1 } : {}),
+          ...(opts.firstTokenMs ? { firstTokenMs: opts.firstTokenMs } : {}),
+          ...(web ? { webSearch: true } : {}),
+          ...(sendTools ? { tools: toolSpecs } : {}),
+          // A stand-in is one plain model: no routing list, no reasoning effort.
+          ...(planned ? {} : { model: step.model, models: undefined, reasoningEffort: undefined, fallbackModel: undefined })
+        };
+        const askedAt = Date.now();
+        const firstToken = () => {
+          progress.ttftMs ??= Date.now() - askedAt;
+        };
+        const deliver = params.onDelta
+          ? (d: { content?: string; reasoning?: string }) => {
+              if (d.content && !progress.answerShown) params.onStatus?.({ phase: 'writing', model: step.model, provider: step.provider });
+              else if (d.reasoning && !progress.anythingShown) params.onStatus?.({ phase: 'thinking', model: step.model, provider: step.provider });
+              progress.anythingShown = true;
+              if (d.content) progress.answerShown = true;
+              params.onDelta!(d);
+            }
+          : undefined;
+        // Pre-tool narration hold. When a call carries tools, the model often opens with a line of
+        // narration ("Let me look that up…") and THEN asks for tools — which streamed to the screen
+        // and was wiped a moment later by the reset (the flicker that made answers feel patchy).
+        // Hold the first few hundred characters of a tool-carrying call: if the call ends in tool
+        // calls the narration is dropped unseen; otherwise (a real answer) it is released at once —
+        // a sub-second delay on the first words, never on the rest.
+        let held = '';
+        let releasing = !sendTools;
+        // JSON tool protocol: a tool call is text, so it is held back instead of being shown.
+        const gate = deliver && useJsonTools ? createToolCallGate((content) => deliver({ content })) : undefined;
+        const onDelta = deliver
+          ? (d: { content?: string; reasoning?: string }) => {
+              if (d.reasoning || d.content) firstToken();
+              if (d.reasoning) deliver({ reasoning: d.reasoning });
+              if (!d.content) return;
+              if (gate) {
+                gate.push(d.content);
+                return;
+              }
+              if (releasing) {
+                deliver({ content: d.content });
+                return;
+              }
+              held += d.content;
+              if (held.length >= NARRATION_HOLD_CHARS) {
+                releasing = true;
+                deliver({ content: held });
+                held = '';
+              }
+            }
+          : undefined;
+        const answer = await meterCutCall(
+          () => (onDelta && provider.generateTextStream ? provider.generateTextStream(r, ctx, onDelta) : provider.generateText(r, ctx)),
+          msgs,
+          step.model,
+          sentChars
+        );
+        // Held words of a call that ended without asking for a tool are the answer (or, on a stop, the
+        // words that had arrived): release them. Held words before a tool call are narration: dropped.
+        if (deliver && held && !answer?.toolCalls?.length) deliver({ content: held });
+        if (gate && !extractToolCalls(answer?.text || '').length) gate.flush();
+        // A stream cut by the stop returns what it streamed, and a buffered call the stop landed on
+        // finishes: either is metered here, then the turn ends.
+        const out = metered(answer, msgs, sentChars);
+        throwIfStopped(signal);
+        return out;
+      },
+      {
+        onStatus: (event) => {
+          if (event.from && event.model && event.reason) rerouted(event.from, event.model, event.reason);
+          params.onStatus?.(event);
+        },
+        onReset: params.onReset,
+        onAttempt: (attempt) => {
+          recordTextOutcome({ ...attempt, byok: ctx.byok });
+          params.onAttempt?.(attempt);
+        },
+        isEmpty: (r) => !String(r.text || '').trim() && !r.toolCalls?.length && !images.length && !artifacts.length,
+        canSpend: (step) => stepAffordable(step, messageChars(msgs) + sentChars)
+      },
+      signal,
+      startAt
     );
-    // Held words of a call that ended without asking for a tool are the answer (or, on a stop, the
-    // words that had arrived): release them. Held words before a tool call are narration: dropped.
-    if (deliver && held && !result?.toolCalls?.length) deliver({ content: held });
-    // A stream cut by the stop returns what it streamed, and a buffered call the stop landed on
-    // finishes: either is metered here, then the turn ends.
-    const out = metered(result, msgs, sentChars);
-    throwIfStopped(signal);
-    return out;
-  };
-
-  // One call of the JSON tool-protocol loop, under the same stop rule.
-  const callJson = async (msgs: ChatMessage[]): Promise<GenerateTextResult> => {
-    throwIfStopped(signal);
-    const out = metered(await meterCutCall(() => provider.generateText({ ...baseReq, messages: msgs }, ctx), msgs), msgs);
-    throwIfStopped(signal);
-    return out;
+    stepIndex = index;
+    finishReason = result.finishReason ?? 'stop';
+    return result;
   };
 
   // A reroute the user should hear about only when they pinned the model themselves; on Auto it
   // is routine resilience (logged for the model-health dashboards, not shown as a warning).
-  const rerouteNotice = (message: string) => {
-    if (params.autoRouted) logCapabilityNotice({ tool: 'agent', level: 'warn', message });
+  const rerouted = (from: string, to: string, reason: ChatFailureCode) => {
+    const message = `Your selected model (${from}) ${REROUTE_REASON[reason]}, so this reply used ${to} instead.`;
+    if (params.autoRouted || from !== params.model) logCapabilityNotice({ tool: 'agent', level: 'warn', message });
     else addNotice({ tool: 'agent', level: 'warn', message });
-  };
-
-  // OpenRouter only: when the chosen model is merely SLOW (not erroring), OpenRouter's
-  // server-side `models` fallback never triggers — our AbortController fires at timeoutMs
-  // and the whole turn fails with MODEL_TIMEOUT (the dominant production chat error: a
-  // 550B :free reasoner queued for minutes). The honest recovery is exactly what the error
-  // tells the user to do ("pick a faster model") — so do it for them: retry once on the
-  // fast fallback, mark the slow model down so Auto skips it, and surface a notice.
-  const isTimeoutError = (e: unknown): boolean =>
-    (e as { publicCode?: string })?.publicCode === 'MODEL_TIMEOUT' ||
-    /timed out|took too long/i.test(String((e as Error)?.message || ''));
-  const callModelResilient = async (msgs: ChatMessage[], withTools: boolean) => {
-    try {
-      return await callModel(msgs, withTools);
-    } catch (err) {
-      // Only onto the paid net the caller reserved for; a free-models-only turn has none and
-      // surfaces the timeout honestly instead.
-      if (!engineRetryModel || !isTimeoutError(err) || streamedAny) throw err;
-      markModelDown(params.model);
-      rerouteNotice(
-        `Your selected model (${params.model}) was too slow and timed out, so this reply used a faster model (${engineRetryModel}). Pick a faster model in the switcher to avoid this.`
-      );
-      return await callModel(msgs, withTools, engineRetryModel);
-    }
   };
 
   const lastUserSeed = (): string => lastUserTextOf(params.messages);
@@ -1044,106 +1071,199 @@ const runChatMetered = async (params: RunChatParams, meter: UsageMeter): Promise
     return !stop;
   };
 
-  // --- JSON tool-protocol loop (non-OpenRouter providers) -------------------------
-  // Mirrors the native loop below, but the model signals tool calls as JSON text rather
-  // than `tool_calls`. Kept as a self-contained branch so the native path is untouched.
-  if (useJsonTools) {
-    const convo: ChatMessage[] = [...messages];
-    let final = '';
-    let lastModel = params.model;
-    for (let i = 0; i <= MAX_TOOL_ITERATIONS; i += 1) {
-      const r = await callJson(convo);
-      lastModel = r.model || lastModel;
-      if (r.citations) citations.push(...r.citations);
-      // On the final allowed turn, force an answer (ignore any further tool call).
-      const call = i < MAX_TOOL_ITERATIONS ? extractToolCall(r.text || '') : null;
-      if (!call) {
-        final = stripToolCallJson(r.text || '') || (r.text || '');
-        break;
-      }
-      convo.push({ role: 'assistant', content: r.text || '' });
-      if (!(await toolRoundAllowed(i + 1))) {
-        // The turn's metered spend already exceeds its hold (governed cap): this call is not run.
-        // The model gets an honest "not run" result and one tool-less closing answer.
-        convo.push({ role: 'user', content: formatToolResult(call.name, TOOL_BUDGET_TOOL_RESULT) });
-        addNotice({ tool: 'usage_budget', level: 'info', message: TOOL_BUDGET_NOTICE });
-        const closing = await callJson(convo);
-        lastModel = closing.model || lastModel;
-        if (closing.citations) citations.push(...closing.citations);
-        final = stripToolCallJson(closing.text || '') || (closing.text || '');
-        break;
-      }
-      // The budget check above can take a moment: a turn stopped meanwhile runs no tool.
-      throwIfStopped(signal);
-      const query = typeof call.arguments.query === 'string' ? call.arguments.query : undefined;
-      // Announce the tool as it STARTS so the client can show the agent working live.
-      params.onToolEvent?.({ phase: 'start', tool: call.name, query, index: 0, iteration: i });
-      const toolDef = tools.find((t) => t.name === call.name);
-      if (!toolDef) {
-        params.onToolEvent?.({ phase: 'end', tool: call.name, query, ok: false, summary: 'Unknown tool', index: 0, iteration: i });
-        toolEvents.push({ tool: call.name, ok: false, summary: 'Unknown tool' });
-        convo.push({ role: 'user', content: formatToolResult(call.name, `Unknown tool: ${call.name}`) });
-        continue;
-      }
-      try {
-        const out = await toolDef.execute(call.arguments, params.signal);
-        // A meta-tool's own model calls (swarm / delegate / deep research) bill to this turn.
-        meter.addNested(out.usage);
-        if (out.images) images.push(...out.images);
-        if (out.citations) citations.push(...out.citations);
-        // Stamp each artifact with the call that produced it so the client's widget
-        // refresh control can re-execute the same tool for live data.
-        if (out.artifacts) artifacts.push(...out.artifacts.map((a) => ({ ...a, origin: { tool: call.name, args: call.arguments } })));
-        if (out.notice) addNotice({ tool: call.name, ...out.notice });
-        // Deterministic post-check: flag silently-degraded output (e.g. a chart whose
-        // non-numeric values were coerced to 0) so the model knows not to trust it.
-        const verify = verifyToolOutput(call.name, call.arguments, out);
-        if (verify) addNotice({ tool: call.name, ...verify });
-        toolEvents.push({ tool: call.name, query, ok: true, summary: out.content.slice(0, 160) });
-        params.onToolEvent?.({ phase: 'end', tool: call.name, query, ok: true, summary: out.content.slice(0, 160), index: 0, iteration: i });
-        // Bound the model-facing text (the trace summary above stays full-fidelity).
-        convo.push({ role: 'user', content: formatToolResult(call.name, spotlightToolOutput(call.name, capToolOutput(out.content, { max: CHAT_TOOL_OUTPUT_MAX, toolName: call.name }))) });
-      } catch (err) {
-        const message = (err as Error)?.message || 'tool failed';
-        addNotice({ tool: call.name, level: 'error', message });
-        toolEvents.push({ tool: call.name, query, ok: false, summary: message });
-        params.onToolEvent?.({ phase: 'end', tool: call.name, query, ok: false, summary: message, index: 0, iteration: i });
-        convo.push({ role: 'user', content: formatToolResult(call.name, `Error: ${message}`) });
-      }
+  // May another model be asked after a failure? What the turn spent so far plus one full call of that
+  // model has to fit the hold. A price the caller cannot give fails closed: the failure is reported.
+  const stepAffordable = async (step: ChainStep, sentChars: number): Promise<boolean> => {
+    const budget = params.budget;
+    if (!budget || hasFreeSuffix(step.model)) return true;
+    const usage = meter.usage(lastUserSeed());
+    try {
+      const spentUsd = Math.max(reportedUsd(usage), meter.calls && budget.spentUsd ? Number(await budget.spentUsd(usage)) : 0);
+      const nextUsd = Number(await budget.callUsd?.(step.model, Math.ceil(sentChars / 4)));
+      // The hold is rounded to a millionth of a dollar; the same call must not fail by that much.
+      return spentUsd + nextUsd <= budget.holdUsd + 2e-6;
+    } catch {
+      return false;
     }
-    // Same empty-answer recovery as the native loop: a 200-with-no-content turn should
-    // retry once (tool-less) instead of handing the user a blank bubble.
-    if (!final.trim() && images.length === 0 && artifacts.length === 0) {
-      const retryConvo: ChatMessage[] = [...convo, { role: 'user', content: 'Answer the request above now, in plain text.' }];
-      const retry = await callJson(retryConvo);
-      lastModel = retry.model || lastModel;
-      final = stripToolCallJson(retry.text || '') || (retry.text || '');
-      if (final.trim()) {
-        addNotice({ tool: 'agent', level: 'warn', message: 'The model initially returned an empty answer — retried once and recovered.' });
-      }
-    }
+  };
 
+  type Asked = { id: string; name: string; args: Record<string, unknown>; malformed: boolean };
+  type Settled = { asked: Asked; ok: boolean; content: string };
+
+  // Run the calls of one round together (they are independent) and gather what they produced in the
+  // order they were asked for. Each card is announced the moment its tool settles.
+  const runTools = async (calls: Asked[], iteration: number): Promise<Settled[]> => {
+    params.onStatus?.({ phase: 'tools', tools: calls.map((c) => c.name), model: steps[stepIndex].model, provider: params.provider });
+    const settled = await Promise.all(
+      calls.map(async (asked, index) => {
+        const { name, args } = asked;
+        const tool = tools.find((t) => t.name === name);
+        const query = typeof args.query === 'string' ? args.query : undefined;
+        const end = (ok: boolean, summary: string) => params.onToolEvent?.({ phase: 'end', tool: name, query, ok, summary, index, iteration });
+        const failed = (content: string, summary: string) => {
+          end(false, summary);
+          return { asked, query, ok: false, content, summary, out: undefined, cards: [] as ChatArtifact[] };
+        };
+        params.onToolEvent?.({ phase: 'start', tool: name, query, index, iteration });
+        if (!tool) return failed(`Unknown tool: ${name}`, 'Unknown tool');
+        if (asked.malformed) {
+          // The streamed arguments were truncated/garbled (the output-token budget can cut
+          // off a big render_chart/render_react payload mid-JSON). Don't run the tool on
+          // empty args and hand back a fake "no input" result — tell the model so it
+          // re-issues the call with complete JSON next round (within MAX_TOOL_ITERATIONS).
+          return failed(
+            `The arguments for ${name} were truncated or malformed and could not be parsed. Re-issue the call with complete, valid JSON arguments (split a large payload into smaller pieces if needed).`,
+            'Unreadable tool arguments'
+          );
+        }
+        try {
+          const out = await runToolWithDeadline(tool, args, signal);
+          // Stamp each card with the call that made it, so its refresh control can re-run that call.
+          const cards = (out.artifacts || []).map((a) => ({ ...a, origin: { tool: name, args } }));
+          const summary = out.content.slice(0, 160);
+          end(true, summary);
+          cards.forEach((artifact, n) =>
+            params.onArtifact?.({ key: `${iteration}:${index}:${n}`, round: iteration, index, tool: name, artifact })
+          );
+          return { asked, query, ok: true, content: out.content, summary, out, cards };
+        } catch (err) {
+          if (err instanceof ToolDeadlineError) return failed(deadlineResult(err), 'Did not answer in time');
+          const message = (err as Error)?.message || 'tool failed';
+          return failed(`Error: ${message}`, message);
+        }
+      })
+    );
+    settled.forEach((r, index) => {
+      const { name, args } = r.asked;
+      if (r.out) {
+        // A meta-tool's own model calls (swarm / delegate / deep research) bill to this turn.
+        meter.addNested(r.out.usage);
+        if (r.out.images) images.push(...r.out.images);
+        if (r.out.citations) citations.push(...r.out.citations);
+        artifacts.push(...r.cards);
+        artifactKeys.push(...r.cards.map((_, n) => `${iteration}:${index}:${n}`));
+        // A tool can flag a degraded/missing-data situation it wants surfaced.
+        if (r.out.notice) addNotice({ tool: name, ...r.out.notice });
+        // Deterministic post-check: flag silently-degraded output (coerced/dropped chart
+        // data, a no-op python run) so the model doesn't treat a mangled result as good.
+        const verify = verifyToolOutput(name, args, r.out);
+        if (verify) addNotice({ tool: name, ...verify });
+      } else {
+        // A tool that errored is itself a capability gap worth recording.
+        addNotice({ tool: name, level: 'error', message: r.summary || 'Tool failed.' });
+      }
+      toolEvents.push({ tool: name, query: r.query, ok: r.ok, summary: r.summary });
+    });
+    // Bound the model-facing tool result so one chatty tool/MCP can't overflow the context window (a
+    // turn-killing provider 400) or inflate every later round's payload. Spotlight successful
+    // (untrusted) results as data; our own short error strings stay unwrapped.
+    return settled.map(({ asked, ok, content }) => {
+      const capped = capToolOutput(content, { max: CHAT_TOOL_OUTPUT_MAX, toolName: asked.name });
+      return { asked, ok, content: ok ? spotlightToolOutput(asked.name, capped) : capped };
+    });
+  };
+
+  const finish = (text: string, model: string, reasoning?: string, extra: { partial?: true } = {}): RunChatResult => {
     const merged = dedupeCitations(citations);
-    if (detectUnsourcedFigures(final, toolEvents, merged)) {
+    if (detectUnsourcedFigures(text, toolEvents, merged)) {
       addNotice({ tool: 'agent', level: 'warn', message: UNSOURCED_FIGURE_NOTICE });
     }
+    // A helper's own ending (swarm agents and the like run with a systemOverride) says nothing about
+    // the answer the person reads; its caller has finishReason and partial.
+    const ending = extra.partial ? PARTIAL_NOTICE : finishReason === 'length' ? LENGTH_NOTICE : finishReason === 'cut' ? CUT_NOTICE : '';
+    if (ending && !params.systemOverride) addNotice({ tool: FINISH_NOTICE_TOOL, level: 'warn', message: ending });
     return {
-      text: final,
+      text,
+      // The whole turn's provider usage (every call + nested meta-tool runs), summed by the meter.
       usage: meter.usage(lastUserSeed()),
-      model: lastModel,
+      model,
+      reasoning,
       citations: merged.length ? merged : undefined,
       toolEvents: toolEvents.length ? toolEvents : undefined,
       images: images.length ? images : undefined,
       artifacts: artifacts.length ? artifacts : undefined,
+      artifactKeys: artifactKeys.length ? artifactKeys : undefined,
       notices: notices.length ? notices : undefined,
+      finishReason,
+      ...extra,
       ...(connectorContextUsed ? { connectorContextUsed: true as const } : {}),
       ...(connectedMemoryUsed ? { connectedMemoryUsed: true as const } : {})
     };
+  };
+
+  /**
+   * A model call after tools ran. When no model of the chain can write the answer but there are cards
+   * to show, the turn ends with them (null) instead of throwing them away; a stop still ends the turn.
+   */
+  const callAfterTools = async (msgs: ChatMessage[], withTools: boolean): Promise<GenerateTextResult | null> => {
+    try {
+      return await callModel(msgs, withTools);
+    } catch (err) {
+      if (signal?.aborted || isTurnStopped(err) || (!artifacts.length && !images.length)) throw err;
+      finishReason = 'cut';
+      params.onReset?.();
+      return null;
+    }
+  };
+
+  const nothingToShow = (text: string | undefined): boolean => !String(text || '').trim() && !images.length && !artifacts.length;
+  const emptyAnswer = (): Error =>
+    Object.assign(new Error('The model returned an empty answer.'), {
+      status: 502,
+      publicCode: 'EMPTY_ANSWER',
+      publicMessage: 'The model sent back an empty answer. Try again, or use another model.'
+    });
+
+  // --- JSON tool-protocol loop (non-OpenRouter providers) -------------------------
+  // The same loop as the native one below, but the model asks for tools as JSON text rather than
+  // `tool_calls`, and reads the results as user messages.
+  if (useJsonTools) {
+    const convo: ChatMessage[] = [...messages];
+    const answerOf = (r: GenerateTextResult) => stripToolCallJson(r.text || '') || r.text || '';
+    let r: GenerateTextResult | null = await callModel(convo, false);
+    for (let i = 0; ; i += 1) {
+      if (!r) return finish('', params.model, undefined, { partial: true });
+      if (r.citations) citations.push(...r.citations);
+      // On the final allowed turn, force an answer (ignore any further tool call).
+      const calls = i < MAX_TOOL_ITERATIONS ? extractToolCalls(r.text || '') : [];
+      if (!calls.length) break;
+      convo.push({ role: 'assistant', content: r.text || '' });
+      const allowed = await toolRoundAllowed(i + 1);
+      if (!allowed) {
+        // The turn's metered spend already exceeds its hold (governed cap): these calls are not run.
+        // The model gets an honest "not run" result and one tool-less closing answer.
+        for (const call of calls) convo.push({ role: 'user', content: formatToolResult(call.name, TOOL_BUDGET_TOOL_RESULT) });
+        addNotice({ tool: 'usage_budget', level: 'info', message: TOOL_BUDGET_NOTICE });
+      } else {
+        // The budget check above can take a moment: a turn stopped meanwhile runs no tool.
+        throwIfStopped(signal);
+        const settled = await runTools(calls.map((c, n) => ({ id: `json_${i}_${n}`, name: c.name, args: c.arguments, malformed: false })), i);
+        for (const s of settled) convo.push({ role: 'user', content: formatToolResult(s.asked.name, s.content) });
+      }
+      params.onReset?.();
+      r = await callAfterTools(convo, false);
+      if (!allowed) {
+        if (!r) return finish('', params.model, undefined, { partial: true });
+        if (r.citations) citations.push(...r.citations);
+        break;
+      }
+    }
+    // Same empty-answer recovery as the native loop: a 200-with-no-content turn should
+    // retry once (tool-less) instead of handing the user a blank bubble.
+    if (nothingToShow(answerOf(r)) && !params.onlyThisModel && (await stepAffordable(steps[0], messageChars(convo)))) {
+      params.onReset?.();
+      r = await callModel([...convo, { role: 'user', content: 'Answer the request above now, in plain text.' }], false);
+      if (answerOf(r).trim()) {
+        addNotice({ tool: 'agent', level: 'warn', message: 'The model initially returned an empty answer — retried once and recovered.' });
+      }
+    }
+    if (params.failWhenEmpty && nothingToShow(answerOf(r))) throw emptyAnswer();
+    return finish(answerOf(r), r.model || params.model, r.reasoning);
   }
 
   // Agentic loop: call the model, run any tools it asks for, feed results back, repeat.
   // A single call (no tools enabled) collapses to one iteration with no tool round-trips.
-  let result = await callModelResilient(messages, true);
+  let result = await callModel(messages, true);
 
   let iterations = 0;
   while (result.toolCalls && result.toolCalls.length && iterations < MAX_TOOL_ITERATIONS) {
@@ -1160,7 +1280,8 @@ const runChatMetered = async (params: RunChatParams, meter: UsageMeter): Promise
       }))
     });
 
-    if (!(await toolRoundAllowed(iterations))) {
+    const allowed = await toolRoundAllowed(iterations);
+    if (!allowed) {
       // The turn's metered spend already exceeds its hold (governed cap): the tools just asked
       // for are NOT run. The provider requires a result per call, so each gets an honest "not
       // run" result; the model is then asked once more WITHOUT tools to answer from what it has,
@@ -1169,91 +1290,27 @@ const runChatMetered = async (params: RunChatParams, meter: UsageMeter): Promise
         messages.push({ role: 'tool', tool_call_id: call.id, content: TOOL_BUDGET_TOOL_RESULT });
       }
       addNotice({ tool: 'usage_budget', level: 'info', message: TOOL_BUDGET_NOTICE });
-      params.onReset?.();
-      result = await callModelResilient(messages, false);
-      break;
+    } else {
+      // A turn stopped while the budget was priced runs none of these tools.
+      throwIfStopped(signal);
+      const settled = await runTools(
+        result.toolCalls.map((c) => {
+          const { args, malformed } = parseToolArguments(c.arguments);
+          return { id: c.id, name: c.name, args, malformed };
+        }),
+        iterations
+      );
+      for (const s of settled) messages.push({ role: 'tool', tool_call_id: s.asked.id, content: s.content });
     }
 
-    // A turn stopped while the budget was priced runs none of these tools.
-    throwIfStopped(signal);
-    // Run all tool calls for this turn concurrently (they're independent), then
-    // append their results in the original call order. This cuts latency sharply
-    // when the model requests several tools at once (e.g. news + weather + map).
-    const settled = await Promise.all(
-      result.toolCalls.map(async (call, index) => {
-        const tool = tools.find((t) => t.name === call.name);
-        const { args: parsed, malformed } = parseToolArguments(call.arguments);
-        const query = typeof parsed.query === 'string' ? parsed.query : undefined;
-        // Announce every tool in this round as it STARTS (all light up at once), then
-        // settle each independently below — the client renders this as a live step list.
-        params.onToolEvent?.({ phase: 'start', tool: call.name, query, index, iteration: iterations });
-        if (!tool) {
-          params.onToolEvent?.({ phase: 'end', tool: call.name, query, ok: false, summary: 'Unknown tool', index, iteration: iterations });
-          return { call, query, args: parsed, ok: false as const, content: `Unknown tool: ${call.name}`, summary: 'Unknown tool' };
-        }
-        if (malformed) {
-          // The streamed arguments were truncated/garbled (the output-token budget can cut
-          // off a big render_chart/render_react payload mid-JSON). Don't run the tool on
-          // empty args and hand back a fake "no input" result — tell the model so it
-          // re-issues the call with complete JSON next round (within MAX_TOOL_ITERATIONS).
-          const summary = 'Unreadable tool arguments';
-          params.onToolEvent?.({ phase: 'end', tool: call.name, query, ok: false, summary, index, iteration: iterations });
-          return {
-            call,
-            query,
-            args: parsed,
-            ok: false as const,
-            content: `The arguments for ${call.name} were truncated or malformed and could not be parsed. Re-issue the call with complete, valid JSON arguments (split a large payload into smaller pieces if needed).`,
-            summary
-          };
-        }
-        try {
-          const out = await tool.execute(parsed, params.signal);
-          params.onToolEvent?.({ phase: 'end', tool: call.name, query, ok: true, summary: out.content.slice(0, 160), index, iteration: iterations });
-          return { call, query, args: parsed, ok: true as const, out, content: out.content, summary: out.content.slice(0, 160) };
-        } catch (err) {
-          const message = (err as Error)?.message || 'tool failed';
-          params.onToolEvent?.({ phase: 'end', tool: call.name, query, ok: false, summary: message, index, iteration: iterations });
-          return { call, query, args: parsed, ok: false as const, content: `Error: ${message}`, summary: message };
-        }
-      })
-    );
-
-    for (const r of settled) {
-      if (r.ok && r.out) {
-        // A meta-tool's own model calls (swarm / delegate / deep research) bill to this turn.
-        meter.addNested(r.out.usage);
-        if (r.out.images) images.push(...r.out.images);
-        if (r.out.citations) citations.push(...r.out.citations);
-        // Stamp origins so widgets can re-run the producing call for live refresh.
-        if (r.out.artifacts) artifacts.push(...r.out.artifacts.map((a) => ({ ...a, origin: { tool: r.call.name, args: r.args ?? {} } })));
-        // A tool can flag a degraded/missing-data situation it wants surfaced.
-        if (r.out.notice) addNotice({ tool: r.call.name, ...r.out.notice });
-        // Deterministic post-check: flag silently-degraded output (coerced/dropped chart
-        // data, a no-op python run) so the model doesn't treat a mangled result as good.
-        const verify = verifyToolOutput(r.call.name, r.args ?? {}, r.out);
-        if (verify) addNotice({ tool: r.call.name, ...verify });
-      } else if (!r.ok) {
-        // A tool that errored is itself a capability gap worth recording.
-        addNotice({ tool: r.call.name, level: 'error', message: r.summary || 'Tool failed.' });
-      }
-      toolEvents.push({ tool: r.call.name, query: r.query, ok: r.ok, summary: r.summary });
-      // Bound the model-facing tool result so one chatty tool/MCP can't overflow the
-      // context window (a turn-killing provider 400) or inflate every later round's
-      // payload. The trace summary above keeps the full short summary; only the text
-      // re-fed to the model is capped. MCP results are pre-capped tighter at their source.
-      // Spotlight successful (untrusted) tool results as data; leave our own short
-      // error/"unknown tool" strings unwrapped.
-      const capped = capToolOutput(r.content, { max: CHAT_TOOL_OUTPUT_MAX, toolName: r.call.name });
-      messages.push({ role: 'tool', tool_call_id: r.call.id, content: r.ok ? spotlightToolOutput(r.call.name, capped) : capped });
-    }
-
-    // Next turn. On the final allowed iteration, drop tools to force a written answer.
-    const allowMoreTools = iterations < MAX_TOOL_ITERATIONS;
     // Discard the just-streamed pre-tool narration on the client before the next turn
     // streams, so the live view doesn't accumulate "let me check…" preambles.
     params.onReset?.();
-    result = await callModelResilient(messages, allowMoreTools);
+    // On the final allowed iteration (or past the allowance), drop tools to force a written answer.
+    const written = await callAfterTools(messages, allowed && iterations < MAX_TOOL_ITERATIONS);
+    if (!written) return finish('', result.model || params.model, undefined, { partial: true });
+    result = written;
+    if (!allowed) break;
   }
 
   // If we exhausted the tool-round budget, the model was forced to answer mid-plan —
@@ -1269,47 +1326,28 @@ const runChatMetered = async (params: RunChatParams, meter: UsageMeter): Promise
   // Empty-answer recovery. Some free/preview models return HTTP 200 with EMPTY content
   // (the production "says no response" failure) — the turn "succeeds" but the user gets a
   // blank bubble. If nothing renderable came back (no text, no images, no artifacts),
-  // retry once: on OpenRouter switch to the reserved fast fallback and mark the silent model
-  // down so Auto skips it; otherwise (other providers, or a free-models-only turn with no
-  // paid net) retry the same model tool-less (some models only go silent when tools are attached).
-  if (!String(result.text || '').trim() && images.length === 0 && artifacts.length === 0 && !streamedAny) {
-    if (engineRetryModel) {
-      markModelDown(params.model);
-      rerouteNotice(
-        `Your selected model (${params.model}) returned an empty answer, so this reply used a faster model (${engineRetryModel}). Pick a different model in the switcher to avoid this.`
-      );
-      params.onReset?.();
-      result = await callModel(messages, false, engineRetryModel);
+  // retry once: on OpenRouter with the next model the turn may use; otherwise (other providers, or a
+  // free-models-only turn with no paid net) retry the same model tool-less (some models only go
+  // silent when tools are attached). Thinking that streamed is not an answer: it is recovered too.
+  const recoverOn = engineRetryModel && stepIndex < steps.length - 1 ? steps[stepIndex + 1] : steps[stepIndex];
+  if (nothingToShow(result.text) && !params.onlyThisModel && (await stepAffordable(recoverOn, messageChars(messages)))) {
+    params.onReset?.();
+    if (recoverOn !== steps[stepIndex]) {
+      const from = steps[stepIndex].model;
+      rerouted(from, recoverOn.model, 'EMPTY_ANSWER');
+      params.onStatus?.({ phase: 'switching', model: recoverOn.model, provider: params.provider, from, reason: 'EMPTY_ANSWER' });
+      result = await callModel(messages, false, stepIndex + 1);
     } else {
-      params.onReset?.();
       result = await callModel(messages, false);
       if (String(result.text || '').trim()) {
         addNotice({ tool: 'agent', level: 'warn', message: 'The model initially returned an empty answer — retried once and recovered.' });
       }
     }
   }
+  if (params.failWhenEmpty && nothingToShow(result.text)) throw emptyAnswer();
 
   if (result.citations) citations.push(...result.citations);
-
-  const mergedCitations = dedupeCitations(citations);
-  if (detectUnsourcedFigures(result.text || '', toolEvents, mergedCitations)) {
-    addNotice({ tool: 'agent', level: 'warn', message: UNSOURCED_FIGURE_NOTICE });
-  }
-
-  return {
-    text: result.text,
-    // The whole turn's provider usage (every call + nested meta-tool runs), summed by the meter.
-    usage: meter.usage(lastUserSeed()),
-    model: result.model || params.model,
-    reasoning: result.reasoning,
-    citations: mergedCitations.length ? mergedCitations : undefined,
-    toolEvents: toolEvents.length ? toolEvents : undefined,
-    images: images.length ? images : undefined,
-    artifacts: artifacts.length ? artifacts : undefined,
-    notices: notices.length ? notices : undefined,
-    ...(connectorContextUsed ? { connectorContextUsed: true as const } : {}),
-    ...(connectedMemoryUsed ? { connectedMemoryUsed: true as const } : {})
-  };
+  return finish(result.text, result.model || params.model, result.reasoning);
 };
 
 /**

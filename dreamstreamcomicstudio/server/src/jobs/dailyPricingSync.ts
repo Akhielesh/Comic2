@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import { getSupabaseAdmin } from '../services/supabase.js';
-import { FALLBACK_MODEL_PRICING } from '../services/pricingCatalog.js';
+import { clearModelPricingCache, FALLBACK_MODEL_PRICING } from '../services/pricingCatalog.js';
 
 type ParsedModel = {
   provider: 'gemini' | 'pixazo';
@@ -279,6 +279,7 @@ const writeSnapshots = async (models: EvaluatedModel[], alerts: PricingAlert[], 
   }));
 
   await admin.from('model_pricing_snapshots').insert(rows);
+  clearModelPricingCache();
 
   const grouped = new Map<string, ParsedModel[]>();
   models.forEach((model) => {

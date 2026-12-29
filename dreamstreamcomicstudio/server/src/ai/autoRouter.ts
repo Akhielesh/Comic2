@@ -12,6 +12,7 @@
 import { getCatalog } from '../services/modelCatalog.js';
 import { loadScoreMap } from '../services/modelStats.js';
 import { getModelLatency } from '../services/telemetryAnalytics.js';
+import { isInTrouble } from './textModelHealth.js';
 import type { AnnotatedModel } from './catalogAnnotations.js';
 
 // Last-resort fallbacks if the live catalog can't be reached. Kept to current,
@@ -20,25 +21,13 @@ import type { AnnotatedModel } from './catalogAnnotations.js';
 export const TEXT_FALLBACK = 'openai/gpt-4o-mini';
 export const IMAGE_FALLBACK = 'google/gemini-2.5-flash-image';
 
-// --- Adaptive model health: skip recently-failed (404/429) models ----------------
-// Free models are frequently rate-limited; leading the fallback chain with one that's
-// down makes OpenRouter burn ~15-20s waiting before it routes to a working model. We
-// learn from that: when a chain falls OVER (the served model isn't the free one we led
-// with), mark that model "down" for a short window so the next requests skip it and stay
-// fast — then retry it once the window passes. Process-local, best-effort, self-healing.
-const MODEL_DOWN_TTL_MS = 8 * 60_000;
-const downUntil = new Map<string, number>();
-export const markModelDown = (id: string, ttlMs = MODEL_DOWN_TTL_MS): void => {
-  if (id) downUntil.set(id, Date.now() + ttlMs);
-};
-export const isModelDown = (id: string): boolean => {
-  const until = downUntil.get(id);
-  if (!until) return false;
-  if (Date.now() > until) {
-    downUntil.delete(id);
-    return false;
-  }
-  return true;
+// --- Models in trouble --------------------------------------------------------------
+// Auto does not lead with a model whose recent turns failed (ai/textModelHealth.ts): a free model
+// that is rate-limited makes the person wait out its timeout before another one answers. When every
+// candidate is in trouble the list is used as it is: trying one beats refusing to answer.
+const withoutTrouble = (models: AnnotatedModel[]): AnnotatedModel[] => {
+  const fine = models.filter((m) => !isInTrouble(m.id));
+  return fine.length ? fine : models;
 };
 
 // Preference order among FREE text models (capable, generally reliable families), refreshed
@@ -193,10 +182,10 @@ export const pickTextModel = async (opts?: PickOpts): Promise<string> => {
     }
     const allFree = models.filter(isTextModel).filter(gate).filter(isFreeVerified);
     if (allFree.length === 0) throw new NoFreeModelAvailableError('text', opts?.stageHint);
-    // Skip recently-failed and huge (200B+) frees that queue past the timeout; if that
+    // Skip frees in trouble and huge (200B+) ones that queue past the timeout; if that
     // empties the pool, fall back to the full free set rather than blocking.
-    const healthy = allFree.filter((m) => !isModelDown(m.id) && !isTimeoutProneFree(m));
-    const text = healthy.length ? healthy : allFree;
+    const quick = allFree.filter((m) => !isTimeoutProneFree(m));
+    const text = withoutTrouble(quick.length ? quick : allFree);
     const ranked = opts?.prefer ? [...text.filter(opts.prefer), ...text.filter((m) => !opts.prefer!(m))] : text;
     for (const needle of (opts?.rankOrder ?? FREE_TEXT_PRIORITY)) {
       const hit = ranked.find((m) => m.id.toLowerCase().includes(needle));
@@ -213,12 +202,13 @@ export const pickTextModel = async (opts?: PickOpts): Promise<string> => {
       if (preferred.length) text = preferred;
     }
     if (costPref === 'quality') {
-      // Apply the same health hygiene the free path uses: skip recently-failed models and the
+      // Apply the same health hygiene the free path uses: skip models in trouble and the
       // huge (200B+) free reasoners that queue past the timeout. This path previously skipped it
       // and fell through to "largest context wins", which on a free/unfunded key selected exactly
       // those 30-320s :free models (the production "Auto is slow" root cause).
-      const healthy = text.filter((m) => !isModelDown(m.id) && !isTimeoutProneFree(m) && !NON_INTERACTIVE_RE.test(m.id));
-      const pool = healthy.length ? healthy : text.filter((m) => !NON_INTERACTIVE_RE.test(m.id));
+      const interactive = text.filter((m) => !NON_INTERACTIVE_RE.test(m.id));
+      const quick = interactive.filter((m) => !isTimeoutProneFree(m));
+      const pool = withoutTrouble(quick.length ? quick : interactive);
       // Honor an explicit strength ranking first (the studio passes STRONG_CODING_PRIORITY / chat
       // passes STRONG_CHAT_PRIORITY so a frontier model wins when the key can call it), then rank
       // the remainder by MEASURED speed + bench quality instead of raw context size.
@@ -229,10 +219,10 @@ export const pickTextModel = async (opts?: PickOpts): Promise<string> => {
       return (await rankBySpeedThenQuality(pool)) || TEXT_FALLBACK;
     }
     if (costPref === 'free') {
-      // Same hygiene as pickTextModelChain: skip recently-failed models and the huge
+      // Same hygiene as pickTextModelChain: skip models in trouble and the huge
       // (200B+) free models that routinely queue past the request timeout — picking one
       // here was how single-model routes (analyze-script, story-tool) hit bare 504s.
-      const free = text.filter(isFreeVerified).filter((m) => !isModelDown(m.id) && !isTimeoutProneFree(m));
+      const free = withoutTrouble(text.filter(isFreeVerified).filter((m) => !isTimeoutProneFree(m)));
       if (free.length) {
         for (const needle of (opts?.rankOrder ?? FREE_TEXT_PRIORITY)) {
           const hit = free.find((m) => m.id.toLowerCase().includes(needle));
@@ -272,15 +262,17 @@ export const pickTextModelChain = async (
     const preferred = text.filter(opts.prefer);
     if (preferred.length) text = preferred;
   }
-  // Skip models we recently saw fail (404/429) so we don't lead the chain with a known-bad
-  // free model and pay OpenRouter's ~15-20s wait before it routes onward.
-  const free = text.filter(isFreeVerified).filter((m) => !isModelDown(m.id) && !isTimeoutProneFree(m));
+  // Models in trouble neither lead the chain nor take a slot from one that is answering.
+  const allFree = text.filter(isFreeVerified).filter((m) => !isTimeoutProneFree(m));
+  const free = withoutTrouble(allFree);
   const ranked: string[] = [];
   const push = (id: string) => { if (id && !ranked.includes(id)) ranked.push(id); };
   for (const needle of (opts?.rankOrder ?? FREE_TEXT_PRIORITY)) {
     for (const m of free) if (m.id.toLowerCase().includes(needle)) push(m.id);
   }
   for (const m of free) push(m.id);
+  // With no paid net behind them, the ones in trouble are still a better last resort than nothing.
+  if (opts?.freeOnly) for (const m of allFree) push(m.id);
   // Reserve the last slot for the paid safety net unless we're strictly free-only.
   const freeSlots = opts?.freeOnly ? max : Math.max(1, max - 1);
   const chain = ranked.slice(0, freeSlots);
