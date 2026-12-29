@@ -105,6 +105,8 @@ export interface ArtifactTurn {
   settle: (state: ChatArtifactState | null) => void;
   /** This artifact's key in the in-flight write registry (services/chatStreams). */
   writeKey: string;
+  /** A calendar list: each listed event's own key there, the one a card that proposes only that event uses. */
+  rowKeys?: string[];
 }
 
 /** One assistant turn, as AIChatPlatform describes it to its artifacts. */
@@ -139,19 +141,24 @@ export const ACTING_ARTIFACT_TYPES: readonly string[] = Object.freeze(Object.key
 /** These act on arrival and wait on nobody, but keep their outcome on the turn too. */
 const TOLD_TYPES = new Set(['live_board']);
 
+/** Everything a card may be waiting on: its own write, or one of its events that another card is adding. */
+const keysOf = (turn: ArtifactTurn): string[] => [turn.writeKey, ...(turn.rowKeys ?? [])];
+
 /** The ArtifactTurn of artifact `index` of a turn's cards (for the cards that act). */
 export const artifactTurnOf = (ref: ArtifactTurnRef, artifacts: readonly ChatArtifact[], index: number, writing?: boolean): ArtifactTurn => {
   const { key, state, of, events } = outcomeOfCard(ref, artifacts, index, ref.busy);
   // By what the card does, so a write that is still running is known wherever the card has moved to.
   const writeKey = artifactWriteKey(ref.sessionId, ref.turnId, of ?? key);
-  return {
+  const turn: ArtifactTurn = {
     passed: ref.passed,
     busy: ref.busy,
     state,
-    writing: writing ?? isArtifactWriteInFlight(writeKey),
+    writing: false,
     settle: (next) => ref.settle(key, next && of ? { ...next, of, ...(events ? { result: { ...next.result, events } } : {}) } : next),
-    writeKey
+    writeKey,
+    ...(events ? { rowKeys: events.map((event) => artifactWriteKey(ref.sessionId, ref.turnId, event)) } : {})
   };
+  return { ...turn, writing: writing ?? keysOf(turn).some(isArtifactWriteInFlight) };
 };
 
 /** An answer's cards without those the person already settled while it was still arriving (the alert asks for nothing twice). */
@@ -489,7 +496,7 @@ export const ChatArtifacts: React.FC<{ artifacts?: ChatArtifact[] }> = ({ artifa
   const ref = artifacts && artifacts.length ? turns?.turnFor(artifacts) ?? null : null;
   // Re-render when a write of one of THIS turn's acting artifacts starts or ends (a calendar Confirm
   // started by a view that has since unmounted), and only then.
-  const writeKeys = ref && artifacts ? artifacts.map((a, i) => (ACTING_TYPES[a.type] ? artifactTurnOf(ref, artifacts, i, false).writeKey : '')).filter(Boolean) : [];
+  const writeKeys = ref && artifacts ? artifacts.flatMap((a, i) => (ACTING_TYPES[a.type] ? keysOf(artifactTurnOf(ref, artifacts, i, false)) : [])) : [];
   const writing = useSyncExternalStore(
     subscribeChatStreams,
     () => writeKeys.filter(isArtifactWriteInFlight).join('|'),
@@ -500,7 +507,7 @@ export const ChatArtifacts: React.FC<{ artifacts?: ChatArtifact[] }> = ({ artifa
   const turnOf = (i: number): ArtifactTurn | undefined => {
     if (!ref || !(ACTING_TYPES[artifacts[i].type] || TOLD_TYPES.has(artifacts[i].type))) return undefined;
     const t = artifactTurnOf(ref, artifacts, i, false);
-    return { ...t, writing: inFlight.has(t.writeKey) };
+    return { ...t, writing: keysOf(t).some((k) => inFlight.has(k)) };
   };
   const keys = artifactKeys(artifacts);
   if (artifacts.length === 1) return <>{renderArtifact(artifacts[0], 0, keys[0], turnOf(0))}</>;

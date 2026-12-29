@@ -402,6 +402,51 @@ describe('a calendar card that arrives before the words (stream version 2)', () 
     expect(vi.mocked(mutateEvent).mock.calls.map((c) => (c[2] as { title: string }).title)).toEqual(['Gym', 'Review', 'Swim']);
     expect(screen.getByText('Added 3 events to your calendar')).toBeTruthy();
   });
+
+  // Add all writes one event after another: the ones still waiting are spoken for too.
+  const event = (title: string, day: number) => ({ title, start: `2026-11-1${day}T09:00:00Z` });
+  const listOf = (...events: object[]) => ({ type: 'calendar_event_draft', data: { ...CALENDAR.data, event: events[0], events } });
+  const landWrites = async (...done: number[]) => {
+    for (const i of done) await act(async () => { net.mutate[i].resolve({ action: 'create', event: {} }); });
+    await flush();
+  };
+  const written = () => vi.mocked(mutateEvent).mock.calls.map((c) => (c[2] as { title: string }).title);
+
+  it('a card for one event of a list that is being added waits for it, then shows it as added', async () => {
+    const hotel = { type: 'calendar_event_draft', data: { ...CALENDAR.data, event: event('Hotel', 2) } };
+    await mountChat();
+    await startReply();
+    await answer(0, 'Your trip.', [listOf(event('Flight', 1), event('Hotel', 2)), hotel]);
+    fireEvent.click(screen.getByRole('button', { name: /add all 2/i }));
+    await flush();
+    expect((create() as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(create() as HTMLButtonElement);
+    await landWrites(0);
+    await landWrites(1);
+    expect(written()).toEqual(['Flight', 'Hotel']);
+    expect(create()).toBeNull();
+    expect(added()).toBeTruthy();
+  });
+
+  it('Retry while a list is being added: a new list offers only what the first one is not adding', async () => {
+    await mountChat();
+    await startReply();
+    await answer(0, 'Your trip.', [listOf(event('Flight', 1), event('Hotel', 2), event('Dinner', 3))]);
+    fireEvent.click(screen.getByRole('button', { name: /add all 3/i }));
+    await flush();
+    await retry(2);
+    await answer(1, 'Your trip, again.', [listOf(event('Dinner', 3), event('Museum', 4))]);
+    expect(screen.queryByRole('button', { name: /add all|add the/i })).toBeNull();
+    expect((screen.getByRole('button', { name: /adding/i }) as HTMLButtonElement).disabled).toBe(true);
+    await landWrites(0);
+    await landWrites(1);
+    await landWrites(2);
+    fireEvent.click(screen.getByRole('button', { name: /add the 1 left/i }));
+    await flush();
+    await landWrites(3);
+    expect(written()).toEqual(['Flight', 'Hotel', 'Dinner', 'Museum']);
+    expect(screen.getByText('Added 2 events to your calendar')).toBeTruthy();
+  });
 });
 
 describe('a batch calendar card remounted while an earlier view is still adding (CHAT-0 review)', () => {
