@@ -697,14 +697,16 @@ struct ReaderScreen: View {
         }
     }
 
-    /// Only the lettering changes: the page stays.
+    /// Only the lettering changes: the page stays, and a comic that was read stays read.
     private func choose(edition: String, in book: PublishedBook, link: PublishedComicLink) {
         guard edition != language, book.languages.contains(edition) else { return }
         let page = pageNumber
         language = edition
         let pages = editions.pages(of: book, in: edition)
         if let page, !pages.isEmpty { pageNumber = pages[book.index(for: page, in: pages)].number }
-        if !isAtEnd { keepPlace(in: book, link: link) }
+        if let slug = keptComic(book, link: link), !isGlancing {
+            ReadingPlaceStore().choose(edition: edition, for: slug)
+        }
     }
 
     // MARK: The place

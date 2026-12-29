@@ -57,6 +57,13 @@ public struct ReadingRecord: Codable, Equatable, Sendable {
         self.readAt = readAt
     }
 
+    /// The person goes on in another edition. Only the lettering is another: the place, its time and an end that was
+    /// reached are what they were.
+    mutating func choose(edition: String) {
+        pages[edition] = place
+        self.edition = edition
+    }
+
     /// The page stays, and only its time is another: the last page is on screen beside it, or the time was not known.
     mutating func wasReached(at date: Date) {
         readAt = date
@@ -150,6 +157,15 @@ public struct ReadingPlaceStore {
         guard isNew else { return nil }
         defaults.set(page, forKey: Self.pageKey(slug))
         return now
+    }
+
+    /// The person chose another edition, and no page was turned: that is no newer place, and nothing to tell the account.
+    /// A comic read to its end stays read. Where nothing is kept of the comic, as when only the account knows of its end,
+    /// nothing is kept of this either.
+    public func choose(edition: String, for slug: String) {
+        guard var record = record(for: slug), record.edition != edition else { return }
+        record.choose(edition: edition)
+        write(record, for: slug)
     }
 
     /// The last page is on screen beside an earlier one, whose number was kept. The record keeps that one and says that

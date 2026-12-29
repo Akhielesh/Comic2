@@ -915,10 +915,10 @@ page stays where it was, on this device only, and reading it again brings it bac
 **A comic that was read.** The reader writes down when the last page was on screen, by itself or in a spread, whether or
 not the person went on to the End card. From then on the comic is a read one: its cover has a small check mark before its
 facts, its page says "You've read this" and **Read again**, and it opens, and is read aloud, from the beginning. Turning a
-page starts it again and takes the mark away. The published book decides what the last page is, not the catalog's page
-count: pages added later leave the mark alone. A place kept by an earlier version goes by that count until the comic is
-opened, and then by the book. A link that names a page still opens there. Clear reading history clears the marks, and
-what was taken off the shelf.
+page starts it again and takes the mark away; choosing another edition does not. The published book decides what the last
+page is, not the catalog's page count: pages added later leave the mark alone. A place kept by an earlier version goes by
+that count until the comic is opened, and then by the book. A link that names a page still opens there. Clear reading
+history clears the marks, and what was taken off the shelf.
 
 **Block** (App Review 1.2 requires it; IOS-4):
 

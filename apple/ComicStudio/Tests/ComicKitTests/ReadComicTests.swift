@@ -109,6 +109,54 @@ final class ReadComicTests: XCTestCase {
         XCTAssertTrue(store.isFinished(slug, account: nil))
     }
 
+    func testChoosingAnotherEditionOfAReadComicLeavesItRead() throws {
+        turn(to: 12, at: now)
+        open(at: minutes(1))
+        let before = try XCTUnwrap(store.record(for: slug))
+        store.choose(edition: "hi", for: slug)
+        let after = try XCTUnwrap(store.record(for: slug))
+        XCTAssertEqual(after.edition, "hi")
+        XCTAssertTrue(after.isFinished)
+        XCTAssertEqual(after.readAt, before.readAt, "no newer place, here or for the other devices")
+        XCTAssertNil(store.plainPage(for: slug))
+        XCTAssertTrue(shown(LibrarySamples.comic(1)).isRead)
+        XCTAssertNil(open(at: minutes(2)))
+        XCTAssertEqual(turn(to: 1, edition: "hi", at: minutes(3)), minutes(3))
+        XCTAssertFalse(store.isFinished(slug, account: nil), "turning a page starts it again")
+    }
+
+    func testChoosingAnotherEditionKeepsThePlaceAndTheEndThatWasReached() {
+        turn(to: 4, at: now)
+        store.choose(edition: "hi", for: slug)
+        XCTAssertEqual(store.record(for: slug)?.edition, "hi")
+        XCTAssertEqual(store.record(for: slug)?.readAt, now)
+        XCTAssertEqual(open(at: minutes(1)), 4)
+        XCTAssertNil(turn(to: 4, edition: "hi", at: minutes(2)), "it is the same page")
+        // The page before the last, with the last one beside it.
+        turn(to: 11, edition: "hi", at: minutes(3))
+        store.sawLastPage(12, of: slug, now: minutes(4))
+        store.choose(edition: "en", for: slug)
+        XCTAssertTrue(store.isFinished(slug, account: nil))
+        XCTAssertEqual(store.record(for: slug)?.readAt, minutes(4))
+        XCTAssertEqual(store.plainPage(for: slug), 12)
+    }
+
+    func testChoosingAnEditionLeavesTheEndOnAnotherDeviceAlone() {
+        let end = account(page: 12, at: minutes(5))
+        open(account: end, at: minutes(6))
+        store.choose(edition: "hi", for: slug)
+        XCTAssertNil(store.record(for: slug), "nothing of it was read here")
+        XCTAssertTrue(store.isFinished(slug, account: end))
+        // With a place of its own here, from before.
+        turn(to: 4, at: now)
+        open(account: end, at: minutes(7))
+        store.choose(edition: "hi", for: slug)
+        XCTAssertTrue(store.isFinished(slug, account: end))
+        XCTAssertTrue(shown(LibrarySamples.comic(1), account: [end]).isRead)
+        XCTAssertEqual(open(at: minutes(8)), 4, "after signing out")
+        XCTAssertEqual(store.record(for: slug)?.edition, "hi")
+    }
+
     func testALinkToAPageWinsAndTheComicStaysReadUntilAPageIsTurned() {
         turn(to: 12, at: now)
         XCTAssertEqual(open(linkPage: 5, at: minutes(1)), 5)
