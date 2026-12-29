@@ -21,6 +21,8 @@ final class NarrationSession: NSObject {
     private static let givenBack = Notification.Name("ComicStudio.narrationSession.givenBack")
     private static var isLent = false
     private static var isAwaited = false
+    /// Read to me ended while it waited: nobody needs the session that the dictation leaves on for it.
+    private static var isUnwanted = false
 
     private(set) var isActive = false
     private let report: @MainActor (Event) -> Void
@@ -47,6 +49,7 @@ final class NarrationSession: NSObject {
     static func lend() -> Bool {
         isLent = true
         isAwaited = false
+        isUnwanted = false
         NotificationCenter.default.post(name: lent, object: nil)
         return isAwaited
     }
@@ -54,6 +57,8 @@ final class NarrationSession: NSObject {
     /// `goesOn`: false when the system took the sound from the dictation. It says itself when Read to me may go on.
     static func giveBack(goesOn: Bool) {
         isLent = false
+        if isUnwanted { end() }
+        isUnwanted = false
         if goesOn { NotificationCenter.default.post(name: givenBack, object: nil) }
     }
 
@@ -83,9 +88,17 @@ final class NarrationSession: NSObject {
     func deactivate() {
         request += 1
         isActive = false
+        let wasWaiting = waitsForDictation
         waitsForDictation = false
-        guard !Self.isLent else { return }
-        Self.queue.async {
+        guard !Self.isLent else {
+            if wasWaiting { Self.isUnwanted = true }
+            return
+        }
+        Self.end()
+    }
+
+    private static func end() {
+        queue.async {
             try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
         }
     }
