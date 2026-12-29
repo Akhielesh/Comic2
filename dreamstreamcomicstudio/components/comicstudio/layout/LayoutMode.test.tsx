@@ -187,6 +187,15 @@ describe('the lines between pictures are sliders', () => {
 });
 
 describe('handles under a pinch, and the phone dock', () => {
+  it('in a panel too small for its corner, the panel’s button sits in the middle, clear of the lines around it', () => {
+    mount(grid());
+    const button = frameButton('p1');
+    expect(button.className).toContain('left-[min(var(--x),var(--mid-x))]');
+    expect(button.className).toContain('top-[min(var(--y),var(--mid-y))]');
+    expect(button.style.getPropertyValue('--mid-x')).toMatch(/^calc\([\d.]+% - 22px\)$/);
+    expect(button.style.getPropertyValue('--mid-y')).toMatch(/^calc\([\d.]+% - 22px\)$/);
+  });
+
   it('handles keep their screen size at any zoom: 44 px (56 px for kids) divided back out of the page’s scale', () => {
     mount(tiers(), { zoom: 3 });
     const [line] = gutters();
@@ -206,11 +215,11 @@ describe('handles under a pinch, and the phone dock', () => {
     mount(tiers());
     pick('p1');
     // 44 px handles reach 22 px past a corner on screen; the button starts 24 px in, so a tap on it never grabs a corner.
-    expect(frameButton('p1').style.left).toMatch(/\+ 24px\)$/);
-    expect(frameButton('p1').style.top).toMatch(/\+ 24px\)$/);
+    expect(frameButton('p1').style.getPropertyValue('--x')).toMatch(/\+ 24px\)$/);
+    expect(frameButton('p1').style.getPropertyValue('--y')).toMatch(/\+ 24px\)$/);
     cleanup();
     mount(tiers(), { zoom: 2 });
-    expect(frameButton('p1').style.left).toMatch(/\+ 12px\)$/);
+    expect(frameButton('p1').style.getPropertyValue('--x')).toMatch(/\+ 12px\)$/);
   });
 
   it('docked on a phone, the bar scrolls inside its cap instead of growing over the page', () => {

@@ -97,6 +97,14 @@ export const FrameHandles: React.FC<FrameHandlesProps> = ({
   // A panel's button sits just inside its top-left corner, clear of the corner handles (they reach `half` px past a
   // corner on screen) and of the line pills on its top and left edges, so a tap on the button never grabs a corner.
   const frameInset = (half + 2) / zs;
+  // In a panel too small for that (a phone's), the button sits in its middle, as far from every line as it can be.
+  const place = (b: Box) =>
+    ({
+      '--x': `calc(${pct(b.x)} + ${frameInset}px)`,
+      '--y': `calc(${pct(b.y)} + ${frameInset}px)`,
+      '--mid-x': `calc(${pct(b.x + b.w / 2)} - ${half / zs}px)`,
+      '--mid-y': `calc(${pct(b.y + b.h / 2)} - ${half / zs}px)`
+    }) as React.CSSProperties;
   const opts = { compose };
   const ids = page.panels.map((p) => p.id);
   const selIndex = selectedId ? ids.indexOf(selectedId) : -1;
@@ -422,10 +430,10 @@ export const FrameHandles: React.FC<FrameHandlesProps> = ({
             data-testid="layout-frame-button"
             data-panel={id}
             className={cn(
-              'absolute flex items-center justify-center rounded-full',
+              'absolute left-[min(var(--x),var(--mid-x))] top-[min(var(--y),var(--mid-y))] flex items-center justify-center rounded-full',
               FOCUS_RING
             )}
-            style={{ left: `calc(${pct(b.x)} + ${frameInset}px)`, top: `calc(${pct(b.y)} + ${frameInset}px)`, width: size, height: size, ...(unzoom ? { ...unzoom, transformOrigin: 'top left' } : {}) }}
+            style={{ ...place(b), width: size, height: size, ...(unzoom ? { ...unzoom, transformOrigin: 'top left' } : {}) }}
             onPointerDown={(e) => e.stopPropagation()}
             onClick={() => {
               onSelect(id);
