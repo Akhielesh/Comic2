@@ -1284,7 +1284,7 @@ async function directorTurnBody(
         }
         if (!tool || malformed) turn.log.push({ tool: call.name, ok: false, cost: tool?.cost ?? 'free', result: output.slice(0, 400), ops: 0 });
         let content = output.slice(0, 16_000);
-        if (call.name === 'plan_pages' && turn.plannedThisTurn && wantsIdeas && !turn.simpleStart) content += planIdeasNote(ideasNow(ctx, tv.voice));
+        if (call.name === 'plan_pages' && turn.plannedThisTurn && wantsIdeas && !turn.simpleStart) content += planIdeasNote(ideasNow(ctx, tv.voice, true));
         if (call.name === 'read_pages' && content.length > 240 && /^PAGE \d+:/.test(content)) {
           const earlier = pageReadResults.get(content);
           if (earlier !== undefined) content = `Unchanged page details. Use the full read_pages result from tool call ${earlier} earlier in this turn.`;
@@ -1473,7 +1473,7 @@ async function directorTurnBody(
   // with a question open, nor on a Simple start (its Book card is the one next step).
   const planned = turn.log.some((l) => l.ok && l.tool === 'plan_pages') && !!turn.plannedThisTurn;
   if (wantsIdeas && (asksIdeas || planned) && !turn.simpleStart && !cancelled && !refused && !failure && !turn.askedUser) {
-    const card = ideasTurnCard(ctx, tv.voice);
+    const card = ideasTurnCard(ctx, tv.voice, planned);
     if (card) cards.push(card);
   }
   // The kids book, unless a tool already set it up (or priced the pages as they were) this turn: one clause at the end

@@ -265,13 +265,17 @@ export function pageDoctor(doc: ComicDoc, opts: StructureOptions & { all?: boole
 /** How every idea's name starts: a name reads as something to ask for, because its chip is sent as the person's words. */
 export const IDEA_TITLE_RE = /^(?:give page \d+ its own|one big picture on|slow down for the big|give the words on|move the camera on|bring .{1,60} back before|give the story one|let page \d+ breathe)/i;
 
-/** At most this many on one card; a young creator hears one at a time. */
-export const ideasFor = (doc: ComicDoc, opts: StructureOptions, voice?: string): Idea[] => {
+/** What the plan card says already: it marks every panel too full for its words and holds that page back. */
+export const PLAN_CARD_SAYS: ReadonlySet<IdeaKind> = new Set<IdeaKind>(['crowded_words']);
+
+/** At most this many on one card; a young creator hears one at a time. `skip`: kinds something beside it already says. */
+export const ideasFor = (doc: ComicDoc, opts: StructureOptions, voice?: string, skip?: ReadonlySet<IdeaKind>): Idea[] => {
   const max = voice === 'young' ? 1 : 3;
   const seen = new Set<string>();
   // One idea a page: two for the same page would undo each other.
   return pageDoctor(doc, opts)
     .filter((i) => {
+      if (skip?.has(i.kind)) return false;
       const page = i.id.slice(i.id.indexOf(':') + 1);
       return seen.has(page) ? false : (seen.add(page), true);
     })

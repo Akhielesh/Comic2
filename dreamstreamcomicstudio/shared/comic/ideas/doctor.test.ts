@@ -8,7 +8,7 @@ import { normalizeIdeasCard, ideaNoteHash, ideaNoteKey } from '../structure/card
 import { planPlaced, type StructureOptions } from '../structure/edit';
 import { rowShape } from '../structure/layouts';
 import { plainView } from '../structure/views';
-import { climaxPage, IDEA_TITLE_RE, IDEAS_ASK_RE, ideasCard, ideasFor, pageDoctor, type IdeaKind } from './doctor';
+import { climaxPage, IDEA_TITLE_RE, IDEAS_ASK_RE, ideasCard, ideasFor, PLAN_CARD_SAYS, pageDoctor, type IdeaKind } from './doctor';
 
 interface PageSpec {
   panels: number;
@@ -176,6 +176,15 @@ describe('pageDoctor', () => {
     expect(new Set(shown.map((i) => i.id.split(':')[1])).size).toBe(3);
     for (const i of all) expect(IDEA_TITLE_RE.test(i.title), i.title).toBe(true);
     expect(ideasFor(doc, opts(), 'young')).toHaveLength(1);
+  });
+
+  it('beside a plan card it leaves out what that card says itself: the pages too full for their words', () => {
+    const long = 'We have to get across the harbor before the light goes out, and nobody here has ever sailed in weather like this before tonight.';
+    const doc = book([{ panels: 3 }, { panels: 4, text: [long, long] }, { panels: 2, text: 'But then...' }]);
+    expect(ideasFor(doc, opts()).map((i) => i.kind)).toContain('crowded_words');
+    const beside = ideasFor(doc, opts(), undefined, PLAN_CARD_SAYS).map((i) => i.kind);
+    expect(beside).not.toContain('crowded_words');
+    expect(beside).toContain('open_ending');
   });
 
   it('an idea on a drawn page says it costs a drawing, and a page still to draw is preferred', () => {
