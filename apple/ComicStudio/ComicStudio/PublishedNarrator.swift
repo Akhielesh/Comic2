@@ -162,6 +162,16 @@ final class PublishedNarrator: NSObject, ObservableObject, AVAudioPlayerDelegate
         send { $0.setSpeed(speed) }
     }
 
+    /// The person chose another narrator, or a voice came or went. It counts from the next line on: the one under way is
+    /// read to its end as it began.
+    func voicesChanged() {
+        sounds.changeVoice(after: voice?.line)
+        loadingNext?.cancel()
+        upNext = nil
+        // In a pause, going on makes the next line ready.
+        if queue.isPlaying, case .line(let index) = queue.stop { prepareNext(after: index) }
+    }
+
     func setSleep(_ choice: NarrationSleepTimer.Choice) {
         send { queue in
             queue.setSleep(choice, now: Date())
@@ -434,6 +444,13 @@ final class PublishedNarrator: NSObject, ObservableObject, AVAudioPlayerDelegate
     private var elapsed: Double {
         guard let voice, voice.line.id == queue.line?.id else { return 0 }
         return voice.hasEnded ? .infinity : voice.player?.currentTime ?? 0
+    }
+
+    /// How much of the queue's line has been said, from 0 to 1; nil while nobody can tell: before it starts, and when the
+    /// synthesizer speaks the line itself. A recording counts its own time, so the speed does not matter.
+    var lineShare: Double? {
+        guard let voice, voice.line.id == queue.line?.id, let player = voice.player, player.duration > 0 else { return nil }
+        return min(1, elapsed / player.duration)
     }
 
     // MARK: What the system says

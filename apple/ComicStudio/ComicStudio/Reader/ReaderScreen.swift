@@ -512,7 +512,8 @@ struct ReaderScreen: View {
                                       close: { choosingPage = false })
                 }
                 .sheet(isPresented: $showsSettings) {
-                    ReaderSettingsPage(creatorTurn: ReaderBookFacts(book, slug: link.slug).creatorTurn)
+                    ReaderSettingsPage(creatorTurn: ReaderBookFacts(book, slug: link.slug).creatorTurn,
+                                       language: language)
                 }
                 .overlay(alignment: .topTrailing) {
                     // On iPad the list is a popover: it points to the menus at the top, not to the middle of the page.

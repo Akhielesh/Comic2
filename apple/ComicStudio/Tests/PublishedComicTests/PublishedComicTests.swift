@@ -19,6 +19,16 @@ final class PublishedComicTests: XCTestCase {
         XCTAssertEqual(PublishedComicLink("\(canonical)?p=1e3&lang=invalid")?.url.absoluteString, canonical)
     }
 
+    func testPastedWordsLeaveTheirLinkInTheField() {
+        XCTAssertEqual(PublishedComicLink.field(pasting: "\(canonical)?p=2&lang=hi"), "\(canonical)?p=2&lang=hi")
+        XCTAssertEqual(PublishedComicLink.field(pasting: "Read “The Lantern”:\n\(canonical)?p=2. See https://example.test/c/x"),
+                       "\(canonical)?p=2")
+        XCTAssertEqual(PublishedComicLink.field(pasting: "<\(canonical)>"), canonical)
+        XCTAssertEqual(PublishedComicLink.field(pasting: " no\nlink here "), "no link here")
+        XCTAssertEqual(PublishedComicLink.field(pasting: String(repeating: "a", count: 9000)).count, 600)
+        XCTAssertEqual(PublishedComicLink.field(pasting: ""), "")
+    }
+
     func testRejectsForeignHostsCredentialsAndMalformedPaths() {
         for input in [
             "https://evil.test/c/\(slug)", "https://comics.dreamstreamstudio.ai.evil.test/c/\(slug)",

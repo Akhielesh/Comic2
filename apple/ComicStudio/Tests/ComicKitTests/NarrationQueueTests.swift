@@ -377,6 +377,28 @@ final class NarrationQueueTests: XCTestCase {
         XCTAssertEqual(summary(queue.play()), ["speak 2"])
     }
 
+    func testTheWordsAreOthersInAnotherEditionAndTheSameAfterARefresh() {
+        var queue = NarrationQueue()
+        XCTAssertNil(queue.passage)
+        _ = queue.start(book(), page: 0)
+        let title = queue.passage
+        XCTAssertNotNil(title)
+        _ = queue.replace(book(clips: true))
+        XCTAssertEqual(queue.passage, title, "a recording was added; the words are read on")
+        _ = queue.pause()
+        XCTAssertEqual(queue.passage, title)
+        _ = queue.play()
+        _ = queue.nextLine()
+        let tagline = queue.passage, line = queue.line
+        XCTAssertNotEqual(tagline, title)
+        _ = queue.replace(book(edition: "hi"))
+        XCTAssertEqual(queue.line, line, "a line this edition does not translate")
+        XCTAssertNotEqual(queue.passage, tagline, "it is read from its start again all the same")
+        _ = queue.previousLine()
+        XCTAssertEqual(queue.line?.id, "cover:title")
+        XCTAssertNotEqual(queue.passage, title)
+    }
+
     func testAnEditionWithoutTheLineGoesToTheNextOneItHas() {
         let other = Script(edition: "hi", pages: [.init(id: "p1", lines: [words("l2", "धम्म", language: "hi", kind: .sfx)]),
                                                   .init(id: "p3", lines: [words("l3", "घर", language: "hi")])])

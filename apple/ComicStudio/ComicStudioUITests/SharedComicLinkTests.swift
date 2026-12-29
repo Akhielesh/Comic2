@@ -1,7 +1,7 @@
 import XCTest
 
 /// The Library's Open shared link form (`library.toolbar.openShared`, ⌘⇧O): it validates what is typed, closes, opens
-/// again empty, and the three tabs keep the Library as it was. The Library reads a scripted catalog, never the network.
+/// again empty, has the system's Paste button, and the three tabs keep the Library as it was. The Library reads a scripted catalog, never the network.
 final class SharedComicLinkTests: XCTestCase {
     @MainActor
     func testLibrarySharedLinkValidationDismissalAndTabNavigation() throws {
@@ -23,6 +23,11 @@ final class SharedComicLinkTests: XCTestCase {
         let preview = app.buttons["sharedLink.preview"]
         XCTAssertTrue(preview.exists)
         XCTAssertFalse(preview.isEnabled)
+        // The system draws it, so it is looked for by its name. It is not tapped: the clipboard is the simulator's own,
+        // and with nothing on it the button is dim.
+        let paste = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Paste")).first
+        XCTAssertTrue(paste.waitToExist(timeout: 15), "The form should have the system's Paste button.")
+        attachDesignScreenshot(app, named: "shared-link-form")
 
         field.tapToType()
         field.typeText("not-a-comic")

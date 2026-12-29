@@ -24,6 +24,8 @@ enum ReadToMePreferences {
     static let skipsSoundEffectsKey = "ComicStudio.readToMe.skipsSoundEffects"
     /// On until it is switched off.
     static let followsPanelsKey = "ComicStudio.readToMe.followsPanels"
+    /// The narrator's voice for each language, as `VoiceChoices` writes it.
+    static let voicesKey = "ComicStudio.readToMe.voices"
 
     static var speed: NarrationSpeed {
         get { NarrationSpeed(nearest: UserDefaults.standard.double(forKey: speedKey)) }
@@ -31,6 +33,8 @@ enum ReadToMePreferences {
     }
 
     static var skipsSoundEffects: Bool { UserDefaults.standard.bool(forKey: skipsSoundEffectsKey) }
+
+    static var voices: VoiceChoices { VoiceChoices(stored: UserDefaults.standard.string(forKey: voicesKey) ?? "") }
 }
 
 /// What a published line may tell besides its words. `PublishedNarrationLine` answers with its own properties of these

@@ -18,7 +18,8 @@ final class NarrationSpeech {
     /// The rendering before this one: a synthesizer renders one line at a time.
     private var last: Task<Data?, Never>?
 
-    /// Looks at the installed voices again for the next line: the person may have just added one in Settings.
+    /// Looks at the installed voices and at the person's choice again for the next line: they may have just added one in
+    /// Settings, or chosen another narrator.
     func refreshVoices() {
         casting = nil
     }
@@ -41,12 +42,13 @@ final class NarrationSpeech {
         await cast().sound(for: line).map { Self.utterance(line.text, $0, speed: speed.rawValue) }
     }
 
-    /// Listing the voices asks another process and can take a moment, so it happens off the main thread.
     private func cast() async -> NarrationCasting {
         if let casting { return await casting.value }
-        let task = Task.detached(priority: .userInitiated) {
-            NarrationCasting(voices: Self.installedVoices(),
-                             preferredLanguages: [AVSpeechSynthesisVoice.currentLanguageCode()] + Locale.preferredLanguages)
+        let chosen = ReadToMePreferences.voices
+        let task = Task {
+            var casting = await InstalledVoices.shared.look()
+            casting.chosen = chosen
+            return casting
         }
         casting = task
         return await task.value
@@ -88,20 +90,6 @@ final class NarrationSpeech {
         let rate = AVSpeechUtteranceDefaultSpeechRate * Float(sound.rate * speed)
         utterance.rate = min(max(rate, AVSpeechUtteranceMinimumSpeechRate), AVSpeechUtteranceMaximumSpeechRate)
         return utterance
-    }
-
-    private nonisolated static func installedVoices() -> [NarrationVoice] {
-        AVSpeechSynthesisVoice.speechVoices().map { voice in
-            let quality: NarrationVoice.Quality
-            switch voice.quality {
-            case .premium: quality = .premium
-            case .enhanced: quality = .enhanced
-            default: quality = .standard
-            }
-            let traits: AVSpeechSynthesisVoice.Traits = [.isNoveltyVoice, .isPersonalVoice]
-            return NarrationVoice(identifier: voice.identifier, name: voice.name, language: voice.language,
-                                  quality: quality, isUnsuitable: !voice.voiceTraits.isDisjoint(with: traits))
-        }
     }
 }
 
