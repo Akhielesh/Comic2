@@ -57,6 +57,7 @@ import { sendOutcomeOf } from '../../messageQueue';
 import { DraftOwnerContext, useComposerDraft } from '../../../../services/composerDrafts';
 import { CardShell, ChipButton, PrimaryButton } from '../ui';
 import { CastAvatar, KindIcon } from './castVisual';
+import { PagesGlyph, TILE_BASE, TILE_OFF, TILE_ON } from './tiles';
 import { SpeakChoices } from './SpeakChoices';
 import { useVoice } from '../../voice/useVoice';
 import { messageOf } from './messageOf';
@@ -75,38 +76,6 @@ export const joinChoices = (items: string[]): string =>
 
 const isVisual = (v: unknown): v is OptionVisual =>
   !!v && typeof v === 'object' && typeof (v as { kind?: unknown }).kind === 'string';
-
-/** A small stack of pages with the count on top ("pages" visual). */
-export const PagesGlyph: React.FC<{ count: number; size?: number }> = ({ count, size = 44 }) => {
-  const n = Math.max(1, Math.min(99, Math.floor(count) || 1));
-  const layers = Math.min(3, n);
-  const w = 26;
-  const h = 32;
-  return (
-    <svg width={size} height={size} viewBox="0 0 44 44" aria-hidden focusable="false" className="text-[var(--ds-muted)]">
-      {Array.from({ length: layers }, (_, i) => {
-        const off = (layers - 1 - i) * 3.5;
-        return (
-          <rect
-            key={i}
-            x={9 + off}
-            y={4 + (layers - 1) * 3.5 - off}
-            width={w}
-            height={h}
-            rx={2.5}
-            style={{ fill: 'var(--ds-surface)' }}
-            stroke="currentColor"
-            strokeWidth={1.4}
-            opacity={i === layers - 1 ? 1 : 0.55}
-          />
-        );
-      })}
-      <text x={22} y={4 + (layers - 1) * 3.5 + h / 2 + 4} textAnchor="middle" fontSize={12} fontWeight={700} style={{ fill: 'var(--ds-ink)' }} fontFamily="system-ui, sans-serif">
-        {n}
-      </text>
-    </svg>
-  );
-};
 
 type UrlFor = ComicStudioController['urlFor'];
 
@@ -369,10 +338,7 @@ const lineOf = (c: OptionChoice): string | undefined => (c.consequence?.trim() |
 
 // ── Picture tiles ────────────────────────────────────────────────────────────
 
-export const TILE_BASE = `group relative flex min-w-0 max-w-full flex-col overflow-hidden rounded-[var(--ds-radius-control)] border text-start transition-colors duration-[var(--ds-motion-medium)] motion-reduce:transition-none ${FOCUS_RING} disabled:cursor-not-allowed aria-disabled:cursor-not-allowed`;
-/** Chosen or picked: an ink edge on the pressed tint (no hue). */
-export const TILE_ON = 'border-[var(--ds-ink)] bg-[var(--ds-active)]';
-export const TILE_OFF = 'border-[var(--ds-hairline)] bg-[var(--ds-surface-soft)] enabled:hover:border-[var(--ds-control-border-hover)] enabled:hover:bg-[var(--ds-hover)]';
+export { PagesGlyph, TILE_BASE, TILE_OFF, TILE_ON };
 
 /** Pictures of the comic itself (a style preview, a balloon crop, a page spot, a drawing) fill the tile edge to edge. */
 const fillsTile = (v: OptionVisual | undefined): boolean =>

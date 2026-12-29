@@ -107,10 +107,11 @@ const settle = async () => {
     await new Promise((r) => setTimeout(r, 50));
   });
 };
-/** New comic's idea box once it holds `words` (a Library look opens it at once; the path's words follow a moment later). */
+/** New comic's story box once it holds `words` (a Library look opens it at once; the path's words follow a moment later). */
 const ideaHolding = async (words: string) => {
-  await waitFor(() => expect((screen.getByLabelText('Your comic idea or script') as HTMLTextAreaElement).value).toContain(words), SLOW);
-  return screen.getByLabelText('Your comic idea or script') as HTMLTextAreaElement;
+  const box = () => screen.getByRole('textbox', { name: 'Your story' }) as HTMLTextAreaElement;
+  await waitFor(() => expect(box().value).toContain(words), SLOW);
+  return box();
 };
 
 beforeEach(() => {
@@ -150,8 +151,10 @@ describe('App: Studio paths across sign-in and sign-out', { timeout: 60_000 }, (
     auth.user = ALICE;
     const view = render(<App />);
     const box = await ideaHolding('A private letter');
-    // The look's lines came with it, once.
-    expect(box.value.match(/^Format:/gm)).toHaveLength(1);
+    // The look came with it, as New comic's Look chip; its art direction is not in the box. Nothing was made or sent.
+    expect(box.value).toBe('A private letter');
+    expect(screen.getByRole('button', { name: /^Look: Like / })).toBeTruthy();
+    expect(screen.queryByTestId('studio')).toBeNull();
     // Alice signs out from the menu: no reload.
     auth.user = null;
     view.rerender(<App />);

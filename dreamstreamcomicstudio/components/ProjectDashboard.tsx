@@ -1,13 +1,11 @@
 import React, { useState, useEffect, useLayoutEffect, useMemo, useRef, Suspense } from 'react';
-import { AlertTriangle, ArrowLeft, ArrowUpDown, Clock, Filter, Loader2, Plus, Search, Star, X } from 'lucide-react';
+import { AlertTriangle, ArrowUpDown, Clock, Filter, Loader2, Plus, Search, Star, X } from 'lucide-react';
 import { AppStep, Project } from '../types';
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, Button, EmptyState, IconButton, Input, Menu, MenuContent, MenuRadioGroup, MenuRadioItem, MenuTrigger, Select, Skeleton, announce } from './ds';
-import { FIELD_LABEL } from './ds/Field';
 import { FILTER_CHIP, FILTER_CHIP_ON } from './ds/FilterChips';
 import {
   FOCUS_RING,
   HEADING,
-  RADIUS_CONTROL,
   RADIUS_PANEL,
   RISE_IN,
   CANVAS_BG,
@@ -31,14 +29,10 @@ import { peekCaps, streamStudio } from './comicstudio/studioApi';
 import { audienceOf } from './comicstudio/share/shareModel';
 import { isStudioV4Project, studioPageProgress } from '../services/studioDeepLink';
 import { ComicWorkspaceFrame, WORKSPACE_NAV_DRAWER_BELOW } from './comicstudio/ComicWorkspaceFrame';
-import { ComicIdeaForm, SimpleStart, startForms } from './comicstudio/start/startForms';
-import { useSimpleStart } from './comicstudio/start/useSimpleStart';
+import { StartComicScreen, startForms } from './comicstudio/start/startForms';
 import type { PreparedImage } from './comicstudio/refs/downscale';
-import { Segmented } from './ds/Segmented';
 import { useFormFactor } from './comicstudio/mobile/useFormFactor';
 import { useComicIdeaDraft } from './comicstudio/comicIdeaDraft';
-import { SavedDefaultsLine } from './comicstudio/creatorDefaults';
-import { youngCreatorOf } from '../shared/comic/capabilities';
 import { ContinueCard } from './comicstudio/home/ContinueCard';
 import { OwnKeyLimitLine } from './comicstudio/home/OwnKeyLimitLine';
 import { MyComicCard, MyComicCardPlaceholder, type MyComicCardActions } from './comicstudio/home/MyComicCard';
@@ -138,13 +132,6 @@ function useCardModels(projects: readonly Project[], rows: ReadonlyMap<string, C
   }, [projects, rows, status, now, locale]);
 }
 
-/** Creation failures from the studio API carry user-safe messages; anything else gets ours. */
-const friendlyCreateError = (err: unknown): string => {
-  const e = (err && typeof err === 'object' ? err : {}) as { kind?: unknown; message?: unknown };
-  if (typeof e.kind === 'string' && typeof e.message === 'string' && e.message.trim()) return e.message.trim();
-  return "Couldn't create your comic. Check your connection and try again.";
-};
-
 /**
  * Keep a v4 comic's title in its studio document. The doc is the source of truth — the
  * server re-mirrors projects.name from it on every save — so renaming only the listing
@@ -193,9 +180,9 @@ interface ProjectDashboardProps {
   /** May return a promise: the dashboard shows progress and an inline error if it rejects. */
   /**
    * `start`: 'handmade' opens the Book bench; 'simple' is New comic's Make my comic (KID-4): the comic's first message
-   * goes out on its own, with the `drawings` the Simple start made ready (App uploads them to the comic's inbox).
+   * goes out on its own, with the `drawings` it made ready (App uploads them to the comic's inbox).
    */
-  /** `fixed`: how many words typing help fixed in the Simple start's box (KID-5), the first message's hint.fixed. */
+  /** `fixed`: how many words typing help fixed in New comic's box (KID-5), the first message's hint.fixed. */
   onCreateProject: (name: string, mode: NewComicMode, initialIdea?: string, directorCreationId?: string, start?: 'handmade' | 'simple', drawings?: readonly PreparedImage[], fixed?: number) => void | Promise<void>;
   onOpenProject: (id: string) => void;
   onOpenStudioWork?: (id: string) => void;
@@ -230,11 +217,7 @@ const PHONE_BELOW = 600;
 const SORT_LABEL: Record<MyComicsSort, string> = { updated: 'Needs you, then recent', created: 'Recently created', az: 'A–Z', za: 'Z–A' };
 const SORTS = Object.keys(SORT_LABEL) as MyComicsSort[];
 
-/**
- * New comic before its start is known (KID-4): the caps are on their way and no stored choice says Simple or Full, so
- * neither form shows yet (a young creator would otherwise see the Full form flash before Make my comic). Same
- * footprint as the starts, quiet shimmer, busy for a screen reader.
- */
+/** New comic while its code is still on the way: its own footprint, quiet shimmer, busy for a screen reader. */
 const NewComicStartHold: React.FC = () => (
   <section aria-label="New comic, getting ready" aria-busy="true" data-new-comic-start="pending"
     className="mx-auto flex w-full min-w-0 max-w-[720px] flex-col gap-5 px-4 pb-6 pt-6 medium:px-8 medium:pt-10">
@@ -265,8 +248,7 @@ export const ProjectDashboard: React.FC<ProjectDashboardProps> = ({
   const [isCreating, setIsCreating] = useState(openNewComic || (comicWorkspace && projectsLoaded && !projectsFailed && !projects.length));
   const ff = useFormFactor();
   const initialEntryChosen = useRef(openNewComic || (projectsLoaded && !projectsFailed));
-  const [classicForm, setClassicForm] = useState(false);
-  // The frame's title says New comic (or Classic editor) while the form shows: the tab says so too.
+  // The frame's title says New comic while the form shows: the tab says so too.
   const newComicForm = isCreating;
   useEffect(() => {
     if (!onNewComicFormChange) return;
@@ -295,26 +277,18 @@ export const ProjectDashboard: React.FC<ProjectDashboardProps> = ({
     if (idea !== draft.idea) draft.setIdea(idea);
     initialEntryChosen.current = true;
     setIsCreating(true);
-    setClassicForm(false);
     onNewComicOpened?.();
   }, [openNewComic, initialLookBrief, initialIdea, onNewComicOpened, draft.idea, draft.setIdea]);
-  const { name: newProjectName, setName: setNewProjectName } = draft;
-  // New comic's Simple start (KID-4): the account's caps are read only while the New comic form shows.
-  const simpleStart = useSimpleStart(accountId, isCreating && !classicForm);
-  const [createPending, setCreatePending] = useState<NewComicMode | null>(null);
-  // Synchronous guard: Enter + click in the same tick must not create two comics.
-  const createInFlightRef = useRef(false);
-  const [createError, setCreateError] = useState<string | null>(null);
+  // A start is on its way (StartComicScreen owns it, its error and Try again).
+  const [createPending, setCreatePending] = useState(false);
   useEffect(() => whenSettled(startForms.fetch), []);
-  const beginNewComic = () => { initialEntryChosen.current = true; setClassicForm(false); setIsCreating(true); };
+  const beginNewComic = () => { initialEntryChosen.current = true; setIsCreating(true); };
   // The frame's brand opens the member's own comics, never the visitor landing ('home' keeps meaning the landing):
   // My comics when there are comics, the idea form when there are none. While the list is still loading it shows the
   // loading state and lets the first-entry rule above choose once the list arrives. Ignored while a create runs (the
   // frame's other links are disabled then too).
   const showMyComics = () => {
-    if (createInFlightRef.current) return;
-    setClassicForm(false);
-    setCreateError(null);
+    if (createPending) return;
     if (!projectsLoaded || projectsFailed) {
       initialEntryChosen.current = false;
       setIsCreating(false);
@@ -378,7 +352,7 @@ export const ProjectDashboard: React.FC<ProjectDashboardProps> = ({
   const models = useCardModels(projects, stages.rows, stages.status, now);
   // PUB-2: a young or simple creator's cards say "Make book 2" (and "Setting up Book 2"), from the caps this page session
   // already knows (a studio load or New comic's read; studioApi peekCaps). My comics alone never asks for them.
-  const kidsWords = audienceOf((accountId ? peekCaps(accountId) : undefined) ?? simpleStart.caps ?? null) === 'kid';
+  const kidsWords = audienceOf((accountId ? peekCaps(accountId) : undefined) ?? null) === 'kid';
 
   const filteredProjects = useMemo(() => {
     const now = Date.now();
@@ -541,93 +515,6 @@ export const ProjectDashboard: React.FC<ProjectDashboardProps> = ({
     setStepFilter('all');
   };
 
-  // The studio asks for a title as before but doesn't require one ("Untitled comic" until
-  // the user or the director names it). Creating talks to the server, so the form stays
-  // open with a spinner and shows the failure inline (offline, expired session…).
-  const handleCreate = async (mode: NewComicMode) => {
-    if (createInFlightRef.current) return;
-    createInFlightRef.current = true;
-    setCreateError(null);
-    setCreatePending(mode);
-    try {
-      await onCreateProject(newProjectName.trim().slice(0, PROJECT_NAME_MAX), mode);
-      setNewProjectName('');
-      setIsCreating(false);
-    } catch (err) {
-      setCreateError(friendlyCreateError(err));
-    } finally {
-      createInFlightRef.current = false;
-      setCreatePending(null);
-    }
-  };
-
-  // `drawings` (STY-2, style-from-drawings.md § New comic): the Full form's ready drawings, which go to the new comic's
-  // Style and lead its look (only where caps.styleSamples showed the tray).
-  const startIdea = async (intent: 'hands-on' | 'director' | 'blank' = 'hands-on', drawings?: readonly PreparedImage[]) => {
-    const blank = intent === 'blank';
-    if (createInFlightRef.current || (!blank && !draft.idea.trim())) return;
-    createInFlightRef.current = true;
-    setCreateError(null);
-    setCreatePending('studio');
-    try {
-      const title = newProjectName.trim().slice(0, PROJECT_NAME_MAX);
-      const withDrawings = !blank && drawings?.length ? drawings : undefined;
-      if (intent === 'director') {
-        await (withDrawings ? onCreateProject(title, 'studio', draft.idea, draft.directorCreationId(), undefined, withDrawings) : onCreateProject(title, 'studio', draft.idea, draft.directorCreationId()));
-      } else if (withDrawings) {
-        await onCreateProject(title, 'studio', draft.idea, undefined, undefined, withDrawings);
-      } else {
-        await onCreateProject(title, 'studio', blank ? undefined : draft.idea);
-      }
-      // Start blank leaves an unfinished idea available when the author returns.
-      if (!blank) draft.clear();
-      setIsCreating(false);
-    } catch (err) {
-      setCreateError(friendlyCreateError(err));
-    } finally {
-      createInFlightRef.current = false;
-      setCreatePending(null);
-    }
-  };
-
-  // Make my comic (KID-4, simple-creation.md § Make my comic): the comic opens and its first message (the words and the
-  // ready drawings) goes out on its own; the Director sets the book up for free and ends on the Book card.
-  const startSimple = async ({ text, drawings, fixed }: { text: string; drawings: readonly PreparedImage[]; fixed?: number }) => {
-    if (createInFlightRef.current || !text.trim()) return;
-    createInFlightRef.current = true;
-    setCreateError(null);
-    setCreatePending('studio');
-    try {
-      const name = newProjectName.trim().slice(0, PROJECT_NAME_MAX);
-      // The count only when typing help fixed something (no trailing undefined for the common case).
-      await (fixed ? onCreateProject(name, 'studio', text, undefined, 'simple', drawings, fixed) : onCreateProject(name, 'studio', text, undefined, 'simple', drawings));
-      draft.clear();
-      setIsCreating(false);
-    } catch (err) {
-      setCreateError(friendlyCreateError(err));
-    } finally {
-      createInFlightRef.current = false;
-      setCreatePending(null);
-    }
-  };
-
-  // "From a handmade book": a private comic that opens on its Book bench; nothing is spent.
-  const startHandmade = async () => {
-    if (createInFlightRef.current) return;
-    createInFlightRef.current = true;
-    setCreateError(null);
-    setCreatePending('studio');
-    try {
-      await onCreateProject(newProjectName.trim().slice(0, PROJECT_NAME_MAX), 'studio', undefined, undefined, 'handmade');
-      setIsCreating(false);
-    } catch (err) {
-      setCreateError(friendlyCreateError(err));
-    } finally {
-      createInFlightRef.current = false;
-      setCreatePending(null);
-    }
-  };
-
   const commitRename = (project: Project, value: string | null) => {
     setRenamingId(null);
     if (value === null) return;
@@ -740,42 +627,7 @@ export const ProjectDashboard: React.FC<ProjectDashboardProps> = ({
         </div>
       )}
 
-      {isCreating && (
-        <div className={cn('mb-12 mx-auto max-w-2xl border border-[var(--ds-hairline)] bg-[var(--ds-surface)] p-6 text-[var(--ds-ink)]', RADIUS_PANEL, SHADOW_SOFT)}>
-          <label htmlFor="new-comic-title" className={cn(FIELD_LABEL, 'mb-2 block')}>Comic title</label>
-          <Input
-            id="new-comic-title"
-            autoFocus
-            type="text"
-            value={newProjectName}
-            maxLength={PROJECT_NAME_MAX}
-            disabled={!!createPending}
-            onChange={(e) => setNewProjectName(e.target.value)}
-            placeholder="The Amazing Adventures of..."
-            onKeyDown={(e) => e.key === 'Enter' && void handleCreate('classic')}
-          />
-
-          <p className="mt-3 text-[length:var(--ds-text-sm)] leading-5 text-[var(--ds-muted)]">
-            The classic editor goes step by step: add your script, choose a style and build your pages.
-          </p>
-
-          {createError && (
-            <div role="alert" className={cn('mt-4 flex items-start gap-2 border px-3 py-2 text-[length:var(--ds-text-base)] font-medium leading-6', STATUS_SURFACE.error, STATUS_INK.error, RADIUS_CONTROL)}>
-              <AlertTriangle className="mt-1 h-4 w-4 shrink-0" aria-hidden />
-              <span className="min-w-0">{createError}</span>
-            </div>
-          )}
-
-          <div className="flex flex-wrap items-center gap-3 mt-5">
-            <Button onClick={() => void handleCreate('classic')} loading={createPending === 'classic'} disabled={!!createPending}>
-              {createPending === 'classic' ? 'Creating…' : 'Create'}
-            </Button>
-            <Button variant="outline" onClick={() => { setClassicForm(false); setCreateError(null); }} disabled={!!createPending}>Cancel</Button>
-          </div>
-        </div>
-      )}
-
-      {/* No comics yet: the empty state, until its Create opens the form above (the form is then the one action). */}
+      {/* No comics yet: the empty state, whose Create opens New comic. */}
       {projects.length === 0 ? (!projectsLoaded ? <ComicsLoading /> : isCreating ? null : projectsFailed ? (
         <ErrorState title="Your comics could not be loaded" description="Your saved work is safe. Check your connection and try again." onRetry={onReloadProjects} />
       ) : <MyComicsEmpty onCreate={beginNewComic} />) : (
@@ -1026,52 +878,23 @@ export const ProjectDashboard: React.FC<ProjectDashboardProps> = ({
       )}
     </div>
   );
-  // New comic is one form on both sites. The start forms own the page while they show.
-  const newComic = isCreating && !classicForm ? (
-    <>
-      {/* Simple | Full (KID-4): one remembered choice, above whichever start shows, so it keeps its focus when it switches. */}
-      {simpleStart.available && <div className="mx-auto flex w-full max-w-[1080px] justify-end px-4 pt-4 medium:px-8" data-new-comic-start={simpleStart.on ? 'simple' : 'full'}>
-        <Segmented label="How to start" size="sm" value={simpleStart.on ? 'simple' : 'full'} onChange={(v) => simpleStart.setOn(v === 'simple')} disabled={!!createPending}
-          options={[{ value: 'simple', label: 'Simple' }, { value: 'full', label: 'Full' }]} />
-      </div>}
-      {/* dr-chatlink: what the next comic starts with, when the person saved defaults (never for a young creator). */}
-      {!simpleStart.pending && <SavedDefaultsLine accountId={accountId} young={youngCreatorOf(simpleStart.caps ?? undefined)} />}
-      <Suspense fallback={<NewComicStartHold />}>
-      {simpleStart.pending ? <NewComicStartHold />
-      : simpleStart.on ? <SimpleStart idea={draft.idea} onIdea={draft.setIdea} pending={!!createPending} error={createError} onMake={(make) => void startSimple(make)}
-        ways={{ onDraft: () => void startIdea('director'), onStart: () => void startIdea(), onStartBlank: () => void startIdea('blank'), onClassic: () => setClassicForm(true),
-          onHandmade: () => void startHandmade(), onImages: onNavigate && (() => onNavigate('images')) }} />
-      : <ComicIdeaForm name={newProjectName} idea={draft.idea} pending={!!createPending} error={createError}
-        onName={setNewProjectName} onIdea={draft.setIdea} onStart={(drawings) => void startIdea('hands-on', drawings)} onDraft={(drawings) => void startIdea('director', drawings)} onStartBlank={() => void startIdea('blank')}
-        onImages={onNavigate && (() => onNavigate('images'))} onClassic={() => setClassicForm(true)} onLibrary={() => onNavigate?.('gallery')}
-        onHandmade={() => void startHandmade()} caps={simpleStart.caps} />}
-      </Suspense>
-    </>
-  ) : null;
+  const newComic = isCreating && (
+    <Suspense fallback={<NewComicStartHold />}>
+      <StartComicScreen accountId={accountId} draft={draft} onCreate={onCreateProject} onCreated={() => setIsCreating(false)} onBusy={setCreatePending}
+        onImages={onNavigate && (() => onNavigate('images'))} onBack={comicWorkspace ? undefined : () => setIsCreating(false)} />
+    </Suspense>
+  );
   // The apex dashboard paints its own canvas and ink across the full width, so the page reads in both themes.
-  if (!comicWorkspace) {
-    return (
-      <div className={cn('min-h-full text-[var(--ds-ink)]', CANVAS_BG)}>
-        {newComic ? (
-          <div className={cn('mx-auto max-w-[1080px]', SAFE_AREA, RISE_IN)}>
-            <div className="px-4 pt-4 medium:px-8">
-              <Button variant="ghost" size="sm" className="-ml-2" disabled={!!createPending} onClick={() => { setIsCreating(false); setCreateError(null); }}><ArrowLeft aria-hidden /> My comics</Button>
-            </div>
-            {newComic}
-          </div>
-        ) : dashboard}
-      </div>
-    );
-  }
-  return <ComicWorkspaceFrame title={isCreating ? (classicForm ? 'Classic editor' : 'New comic') : 'My comics'}
+  if (!comicWorkspace) return <div className={cn('min-h-full text-[var(--ds-ink)]', CANVAS_BG)}>{newComic || dashboard}</div>;
+  return <ComicWorkspaceFrame title={isCreating ? 'New comic' : 'My comics'}
     onHome={showMyComics}
-    navigation={{ projects, projectsLoaded: projectsLoaded || projects.length > 0, projectsFailed, accountId, onOpenStudioWork, activeView: isCreating ? 'new' : 'all', disabled: !!createPending,
+    navigation={{ projects, projectsLoaded: projectsLoaded || projects.length > 0, projectsFailed, accountId, onOpenStudioWork, activeView: isCreating ? 'new' : 'all', disabled: createPending,
       stageRows: stages.rows,
       onNewComic: beginNewComic,
       onImages: onNavigate && (() => onNavigate('images')),
       onChat: onNavigate && (() => onNavigate('chat')),
-      onAllComics: () => { initialEntryChosen.current = true; setIsCreating(false); setCreateError(null); },
+      onAllComics: () => { initialEntryChosen.current = true; setIsCreating(false); },
       onLibrary: () => onNavigate?.('gallery'), onOpenProject }}>
-    {newComic ?? dashboard}
+    {newComic || dashboard}
   </ComicWorkspaceFrame>;
 };

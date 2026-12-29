@@ -9,11 +9,11 @@
  * 2. The studio's frame: the header is `--header-h` tall (56, 48 under 600) on the canvas with the soft hairline, as
  *    ComicStudio's StudioHeader; the left column is the rail's 14rem on `--ds-surface-soft` with the rail's hairline;
  *    the header's controls in the side panel's hover tint (components/comicstudio/panel/panelStyles.ts, the one panel
- *    in the frame and the studio); the FOCUS_RING outline and the FIELD ring, with FIELD's transparent outline so forced colours
- *    still paints focus; FIELD edges and the canvas on the fields; the z-ladder and the overlay shadow on the phone
- *    drawer; transitions only when motion is welcome.
+ *    in the frame and the studio); the FOCUS_RING outline; the z-ladder and the overlay shadow on the phone drawer;
+ *    transitions only when motion is welcome. New comic itself is components/comicstudio/start/StartComic.tsx, built from
+ *    the shared recipes, so this stylesheet has none of its rules.
  * 3. One fill per view, and no cobalt on work surfaces: the panel's New comic is the My comics view's fill, an outline
- *    while the New comic view shows Start (the view's one fill), a plain row elsewhere, and neither carries
+ *    while the New comic view shows Make my comic (the view's one fill), a plain row elsewhere, and neither carries
  *    `.comics-primary-action` (whose Paper block is the public chrome's cobalt, decision Q5).
  * 4. comicsShell.css: the Atlas values of `.comics-primary-action` are the skin's tokens, and under Atlas they resolve
  *    to the same pixels the literals painted, in light and dark. Outside a skin they take the root accent; that is
@@ -25,7 +25,6 @@ import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { APP_ROOT, indexCss, norm, parseRules, resolveColor, rgbaString, stripComments, tokenBlocks, tokensOf, type Rule } from './cssTokens';
-import { ComicIdeaForm } from '../../components/comicstudio/ComicCreationWorkspace';
 import { ComicSidePanel } from '../../components/comicstudio/panel/ComicSidePanel';
 import { PANEL_CURRENT_TINT, PANEL_FILL, PANEL_HOVER_TINT, PANEL_OUTLINE, PANEL_ROW_CURRENT, PANEL_ROW_IDLE, PANEL_ROW_INK } from '../../components/comicstudio/panel/panelStyles';
 import { PHONE_HEADER_PX, phoneChromeVars } from '../../components/comicstudio/mobile/shell/phoneChrome';
@@ -35,6 +34,7 @@ import { COMICS_HOST, comicsSkin } from '../../services/productHost';
 const read = (rel: string) => readFileSync(path.join(APP_ROOT, rel), 'utf8');
 const CSS = 'components/comicstudio/comicCreationWorkspace.css';
 const TSX = 'components/comicstudio/ComicCreationWorkspace.tsx';
+const START = 'components/comicstudio/start/StartComic.tsx';
 const SHELL = 'components/comicshost/comicsShell.css';
 
 const css = read(CSS);
@@ -84,13 +84,14 @@ describe('comicCreationWorkspace.css: tokens only', () => {
     for (const { selector, value } of z) expect(value, selector).toMatch(/^var\(--ds-z-[a-z]+\)$/);
   });
 
-  it('sets no face of its own: the skin’s IBM Plex Sans applies, and editorial headings and captions use the display token', () => {
+  it('sets no face of its own: the skin’s IBM Plex Sans applies', () => {
     expect(source).not.toContain('--ds-font-ui');
-    expect(baseDecls('.comic-creation-workspace').has('font-family')).toBe(false);
-    for (const { selector, value } of valuesOf('font-family')) {
-      expect(['.comic-idea-entry h1', '.comic-starters-heading h2', '.comic-starter-caption']).toContain(selector);
-      expect(value).toBe('var(--ds-font-display)');
-    }
+    expect(valuesOf('font-family')).toEqual([]);
+  });
+
+  it('holds only the frame: New comic’s own look is the shared recipes', () => {
+    expect(source).not.toMatch(/\.comic-idea-|\.comic-starter|\.comic-story-starters/);
+    expect(read(START)).not.toMatch(/import '[^']+\.css'/);
   });
 
   it('gives no token a spelled fallback', () => {
@@ -174,44 +175,19 @@ describe('comicCreationWorkspace.css: the studio’s frame', () => {
     expect(rail.get('border-right')).toBe('1px solid var(--ds-hairline)');
   });
 
-  it('every control shows the FOCUS_RING outline, the fields the FIELD ring', () => {
+  it('every control shows the FOCUS_RING outline', () => {
     const outlines = valuesOf('outline').filter((v) => /button:focus-visible/.test(v.selector));
     expect(outlines.length).toBeGreaterThan(0);
     for (const { selector, value } of outlines) expect(value, selector).toBe('2px solid var(--ds-focus)');
     for (const sel of ['.comic-creation-workspace button:focus-visible', '.comic-workspace-drawer button:focus-visible']) {
       expect(baseDecls(sel).get('outline-offset'), sel).toBe('2px');
     }
-    for (const sel of ['.comic-idea-form input:focus-visible', '.comic-idea-compose:focus-within']) {
-      const field = baseDecls(sel);
-      expect(field.get('border-color'), sel).toBe('var(--ds-focus)');
-      expect(field.get('box-shadow'), sel).toBe('0 0 0 2px var(--ds-canvas), 0 0 0 4px var(--ds-focus)');
-      // Forced colours drops box-shadow and recolours borders, so focus needs an outline there. FIELD's
-      // `focus-visible:outline-none` compiles (Tailwind 3) to a 2 px transparent outline 2 px off, which forced colours
-      // paints in a system colour; `outline: none` would leave the field with no focus at all.
-      expect(field.get('outline'), sel).toBe('2px solid transparent');
-      expect(field.get('outline-offset'), sel).toBe('2px');
-    }
-    expect(read('components/chat/studioDesign.ts')).toMatch(/export const FIELD = `[^`]*\bfocus-visible:outline-none\b/);
     // Under "increase contrast" the outline is 3 px, as FOCUS_RING's contrast-more step.
     const more = rules.filter((r) => r.parents.join(' ').includes('prefers-contrast: more') && /:focus-visible/.test(r.selector));
     expect(more.map((r) => declsOf(r).get('outline-width'))).toContain('3px');
   });
 
-  it('the fields have the FIELD edges on the canvas', () => {
-    for (const sel of ['.comic-idea-form input', '.comic-idea-compose']) {
-      const d = baseDecls(sel);
-      expect(d.get('border'), sel).toBe('1px solid var(--ds-control-border)');
-      expect(d.get('background'), sel).toBe('var(--ds-canvas)');
-      expect(baseDecls(`${sel}:hover`).get('border-color'), sel).toBe('var(--ds-control-border-hover)');
-      for (const [prop, value] of baseDecls(sel)) expect(value, `${sel} ${prop}`).not.toMatch(/--ds-(?:hairline|surface-strong)\b/);
-    }
-  });
-
-  it('one fill per view: Start keeps the ink fill; the panel’s New comic is the ink fill on My comics, an outline on its own view', () => {
-    const start = baseDecls('.comic-idea-start');
-    expect(start.get('background')).toBe('var(--ds-accent-fill)');
-    expect(start.get('color')).toBe('var(--ds-on-accent)');
-    expect(baseDecls('.comic-idea-start:hover:not(:disabled)').get('background')).toBe('var(--ds-accent-fill-hover)');
+  it('one fill per view: the panel’s New comic is the ink fill on My comics, an outline on its own view', () => {
     expect(PANEL_FILL).toContain('bg-[var(--ds-accent-fill)]');
     expect(PANEL_FILL).toContain('text-[var(--ds-on-accent)]');
     expect(PANEL_OUTLINE).not.toMatch(/accent|spark/);
@@ -236,15 +212,6 @@ describe('comicCreationWorkspace.css: the studio’s frame', () => {
     expect(drawerRule).toBeGreaterThan(sidebar);
   });
 
-  it('the heading is the studio heading size in the display face, and the error reads in --ds-danger-text', () => {
-    const h1 = baseDecls('.comic-idea-entry h1');
-    expect(h1.get('font-size')).toBe(norm('clamp(var(--ds-text-3xl), 4vw, var(--ds-text-5xl))'));
-    expect(h1.get('font-family')).toBe('var(--ds-font-display)');
-    expect(h1.get('letter-spacing') ?? '').not.toMatch(/px/);
-    expect(rulesFor('.comic-idea-entry h1').filter((r) => r.parents.length > 0 && /font-size/.test(r.body))).toEqual([]);
-    expect(baseDecls('.comic-idea-error').get('color')).toBe('var(--ds-danger-text)');
-  });
-
   it('transitions run only when motion is welcome, at the token speed', () => {
     const transitions = valuesOf('transition');
     expect(transitions.length).toBeGreaterThan(0);
@@ -255,20 +222,16 @@ describe('comicCreationWorkspace.css: the studio’s frame', () => {
   });
 });
 
-describe('ComicCreationWorkspace.tsx: no cobalt on work surfaces', () => {
+describe('New comic and its frame: no cobalt on work surfaces', () => {
   const noop = () => undefined;
   const links = { projects: [], onNewComic: noop, onAllComics: noop, onLibrary: noop, onOpenProject: noop };
 
   it('the sources never name the public chrome’s primary class', () => {
-    expect(read(TSX)).not.toContain('comics-primary-action');
-    expect(read('components/comicstudio/panel/ComicSidePanel.tsx')).not.toContain('comics-primary-action');
+    for (const file of [TSX, START, 'components/comicstudio/panel/ComicSidePanel.tsx']) expect(read(file), file).not.toContain('comics-primary-action');
   });
 
-  it('New comic (current on the New comic view) and Start render without it; New comic fills only on My comics', () => {
-    const html = renderToStaticMarkup(React.createElement(React.Fragment, null,
-      React.createElement(ComicSidePanel, { place: 'new', links }),
-      React.createElement(ComicIdeaForm, { name: '', idea: 'A lighthouse keeper finds a map.', pending: false, error: null, onName: noop, onIdea: noop, onStart: noop, onDraft: noop, onStartBlank: noop, onClassic: noop, onLibrary: noop })
-    ));
+  it('New comic (current on the New comic view) renders without it; New comic fills only on My comics', () => {
+    const html = renderToStaticMarkup(React.createElement(ComicSidePanel, { place: 'new', links }));
     const tagOf = (pattern: RegExp) => {
       const tag = pattern.exec(html);
       expect(tag, String(pattern)).not.toBeNull();
@@ -279,9 +242,6 @@ describe('ComicCreationWorkspace.tsx: no cobalt on work surfaces', () => {
     expect(newComic).not.toContain('comics-primary-action');
     expect(newComic).not.toContain('data-panel-fill');
     expect(newComic).not.toContain('--ds-accent-fill');
-    const start = tagOf(/<button[^>]*class="[^"]*\bcomic-idea-start\b[^"]*"[^>]*>/);
-    expect(start).toContain('type="submit"');
-    expect(start).not.toContain('comics-primary-action');
     const all = renderToStaticMarkup(React.createElement(ComicSidePanel, { place: 'all', links }));
     expect(all.match(/data-panel-fill="true"/g)).toHaveLength(1);
     expect(all).not.toContain('comics-primary-action');

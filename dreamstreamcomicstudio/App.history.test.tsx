@@ -227,8 +227,11 @@ const openComic = async (name: RegExp, id: string) => {
   expect(await screen.findByText(`Studio open on ${id}`, undefined, SLOW)).toBeInTheDocument();
 };
 
-// My comics is a lazy page: its code first, so no test waits for it on its own clock.
-beforeAll(() => import('./components/ProjectDashboard'), 120_000);
+// My comics and New comic are lazy: their code first, so no test waits for it on its own clock.
+beforeAll(async () => {
+  await import('./components/ProjectDashboard');
+  await (await import('./components/comicstudio/start/startForms')).startForms.fetch();
+}, 120_000);
 
 beforeEach(() => {
   vi.stubGlobal('fetch', vi.fn(async () => new Response('{}', { status: 404, headers: { 'content-type': 'application/json' } })));

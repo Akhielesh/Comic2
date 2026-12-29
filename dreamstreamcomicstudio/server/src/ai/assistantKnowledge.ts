@@ -49,7 +49,7 @@ export const PUBLIC_FAQ_ENTRIES = [
 
 export const PUBLIC_SETUP_STEPS = [
   'Sign in or create an account. The usage meter shows how much of your included usage is left, as a percent.',
-  'Start a new comic: describe your idea or paste a script, then choose "Draft it for me" or "Work step by step".',
+  'Start a new comic: describe your idea, paste a script or add a drawing, pick a format, length, feel and look (or leave them to us), then choose "Make my comic".',
   'Talk it through with the Comic Director. It shapes the story, the cast and the look with you, and asks before anything is drawn.',
   'Review the page plan: the pages, their panels and their words. Ask the Director for changes, or edit the plan yourself.',
   'Approve the drawing estimate. It shows what drawing will use as a share of your usage, and nothing is drawn until you approve.',

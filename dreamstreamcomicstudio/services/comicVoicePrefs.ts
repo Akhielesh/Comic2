@@ -1,6 +1,6 @@
 // How the Director talks to this account (docs/features/simple-creation.md § Preferences): the account's voice
-// preference (Automatic, Simple, Balanced or Detailed), "Start new comics the simple way" (KID-4's SimpleStart reads
-// it; this package only stores it), typing help (KID-5's), the finger taps that undo on the page canvas (VIS-2's) and Haptics
+// preference (Automatic, Simple, Balanced or Detailed), the retired "Start new comics the simple way" (kept so
+// it round-trips; New comic is one screen now and reads nothing), typing help (KID-5's), the finger taps that undo on the page canvas (VIS-2's) and Haptics
 // (fn-feel's; every write mirrors it to this device's HAPTICS_KEY, which the gesture handlers read at once). Per account: kept in this browser under the account's id (every read and write in
 // try/catch: a private window or blocked storage keeps the choice for this page only) and synced to the account through
 // services/cloudSync.ts as `studios.comic`, so every device the account signs in on talks the same way.
@@ -18,7 +18,7 @@ export type VoicePreference = VoiceChoice | 'auto';
 export interface ComicVoicePrefs {
   /** Absent: never chosen on any device (reads as Automatic). */
   voice?: VoicePreference;
-  /** "Start new comics the simple way" (KID-4 reads it). */
+  /** Retired: New comic is one screen. Kept so an older build's choice is not lost. */
   startSimple?: boolean;
   /** Typing help (KID-5 owns it; kept here so the account's copy round-trips through every build). */
   typingHelp?: boolean;

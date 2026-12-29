@@ -464,8 +464,9 @@ hold, so the next account to sign in on a shared device never gets it.
 | `/?view=studio&id=<id>&task=premiere` | A finished comic's "Your comic is ready": played for the first time, or again (nothing written) for one that premiered before; the plain studio for a comic still being drawn |
 
 The New comic parts combine (`?view=dashboard&starter=paper-boat&preset=noir-ink#idea=…`): the idea, then the
-starter's words, then the preset's line, with words already in New comic kept under them. The words wait for the
-person's own Draft it for me, Work step by step or Make my comic.
+starter's words, then the preset's line, with words already in New comic kept under them. The lines show as
+New comic's chips (Format, Length, Feel, Look), not as text in the box, and the words wait for the person's own Make my
+comic.
 
 ## 4. App Store decisions (made by the owner on 2026-12-10)
 

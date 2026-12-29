@@ -30,8 +30,8 @@ but pausing while the usage is used up (the assistant minimum and the usage gate
 little left, and the panel says so in one of the 402 sentences under Errors; `routes/assistant.money.test.ts` pins the
 answer to the gate),
 ownership, and downloads (the owner's Reader tab: Share & export → PDF, or Download while reading full screen; a shared
-link's readers use its Download menu). Its setup steps are the **Comic Director flow**: idea or script ("Draft it for
-me" or "Work step by step"), the Director conversation, the page plan, Approve the drawing estimate, read, share or
+link's readers use its Download menu). Its setup steps are the **Comic Director flow**: idea, script or drawing
+("Make my comic"), the Director conversation, the page plan, Approve the drawing estimate, read, share or
 publish from the Share sheet. It names **no money amount, currency, Comic Token (CT) figure or conversion rate** for
 anyone, and no payment processor, stored payment method or credit packs (billing is off in production; there is
 nothing to buy in the app). The legal pointers say only that DreamStream never stores raw card details.

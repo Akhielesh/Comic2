@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { CHAT_IDEA_LEAD } from '../../services/chatComicLink';
+import { splitIdea } from '../../shared/comic/startLines';
 
 const PREFIX = 'comicstudio.new-idea.';
 let activeAccount: string | null | undefined;
@@ -26,12 +27,12 @@ export function clearOtherComicIdeaDrafts(accountId: string | null) {
   } catch { /* Storage can be disabled. The in-memory draft still works. */ }
 }
 
-/** The person's own words in a New comic idea, without an earlier chat idea (its lead line and its labelled lines). */
+/** The person's own words in a New comic idea, without an earlier chat idea (its lead line, its cast and the chips' lines). */
 const withoutChatIdea = (text: string): string => {
-  const parts = text.trim().split(/\n\n+/);
-  if (!parts[0]?.startsWith(CHAT_IDEA_LEAD)) return text.trim();
-  const labelled = (block: string | undefined) => !!block && block.split('\n').every((line) => /^(Format|Look|Cast): /.test(line));
-  return parts.slice(labelled(parts[1]) ? 2 : 1).join('\n\n').trim();
+  const { words } = splitIdea(text);
+  const parts = words.split(/\n\n+/);
+  if (!parts[0]?.startsWith(CHAT_IDEA_LEAD)) return words;
+  return parts.slice(/^Cast: /.test(parts[1] ?? '') ? 2 : 1).join('\n\n').trim();
 };
 
 /**
@@ -41,8 +42,8 @@ const withoutChatIdea = (text: string): string => {
  */
 export function seedComicIdeaDraft(accountId: string, seed: { name: string; idea: string }): boolean {
   if (!accountId || (activeAccount !== undefined && activeAccount !== accountId)) return false;
-  // Words the person already typed in New comic are never lost: their idea stays under the new one, and their title
-  // stays (an earlier chat idea, and the title it filled in, are replaced, not stacked).
+  // Words the person already typed in New comic are never lost: they stay under the new idea, and their title stays (an
+  // earlier chat idea, the title it filled in and the chips picked for it are replaced, not stacked).
   const prior = read(accountId);
   const before = withoutChatIdea(prior.idea);
   const kept = before && !before.includes(seed.idea.trim()) ? `\n\n${before}` : '';
@@ -56,6 +57,8 @@ export function seedComicIdeaDraft(accountId: string, seed: { name: string; idea
     return false;
   }
 }
+
+export type ComicIdeaDraft = ReturnType<typeof useComicIdeaDraft>;
 
 /** Flush on leaving, backgrounding or reload; a large pasted script never serializes per keystroke. */
 export function useComicIdeaDraft(accountId?: string) {

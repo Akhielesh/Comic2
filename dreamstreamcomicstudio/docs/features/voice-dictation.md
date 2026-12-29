@@ -365,8 +365,8 @@ first under the words for young and simple, and absent there without a voice),
 Say it or type it: talking is one way in, and for people who type, small slips are fixed **on the device**, after a
 pause, with an exact Undo. Free, no model, no `/api` call, and the words never leave the device.
 
-**Where it runs:** Comic Studio's box (`StudioComposer`: the docked composer and the phone's Ask sheet), New comic's
-Simple start box (`start/SimpleStart.tsx`) and the Full idea form (`ComicIdeaForm`). Chat, the classic editor and
+**Where it runs:** Comic Studio's box (`StudioComposer`: the docked composer and the phone's Ask sheet), and New comic's
+box (`start/StartComic.tsx`). Chat, the classic editor and
 caption fields are left as they are.
 
 **What it does** (`components/comicstudio/typing/useTypingHelp.ts`, the rules in `typingHelp.ts`):
@@ -500,8 +500,7 @@ back at the fix's own place after an earlier edit, a fixed word typed into no lo
 the count kept while paused and given back, no fetch before focus, no timer after unmount),
 `typing/TypingHelpGallery.test.tsx` (the list's own `dir`, focus), `conversation/StudioComposer.typingHelp.test.tsx`
 (320 and 1024 px, LTR and RTL, IME, the count on the send and again after a refused send, the cast, a French comic,
-the preference off, the large mic), `start/SimpleStart.test.tsx` (the Simple start's fixes and count),
-`ComicIdeaForm.typingHelp.test.tsx` (the idea form's fixes, Undo, a pasted script left alone after more typing),
+the preference off, the large mic), `start/StartComic.test.tsx` (New comic's fixes and count),
 `components/chat/DictationButton.test.tsx` (the large mic), `qa/app/scenes/typing-help.test.tsx` (the portalled list
 mirrors in RTL).
 
