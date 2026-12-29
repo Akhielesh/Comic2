@@ -57,14 +57,16 @@ struct UsageAllowance: Decodable {
         func unreadable(_ key: Key) -> DecodingError {
             .dataCorruptedError(forKey: key, in: values, debugDescription: "No usage to show.")
         }
-        // The server could not read the usage just now. It still sends 100 percent, which is not true.
-        guard (try? values.decodeIfPresent(Bool.self, forKey: .enabled)) != false else { throw unreadable(.enabled) }
+        hasLimit = (try? values.decodeIfPresent(Bool.self, forKey: .governed)) != false
+        // With a limit, not enabled means the server could not read the usage: the 100 percent it still sends is not
+        // true. Without one, it means nothing is being counted, and that is an answer.
+        let isEnabled = (try? values.decodeIfPresent(Bool.self, forKey: .enabled)) != false
+        guard isEnabled || !hasLimit else { throw unreadable(.enabled) }
         let used = share(.pctUsed)
         guard let left = share(.pctLeft) ?? used.map({ ((100 - $0) * 10).rounded() / 10 }) else {
             throw unreadable(.pctLeft)
         }
         let isUsedUp = (try? values.decodeIfPresent(Bool.self, forKey: .exhausted)) == true || (used ?? 0) >= 100
-        hasLimit = (try? values.decodeIfPresent(Bool.self, forKey: .governed)) != false
         self.left = UsageLeft(
             percent: isUsedUp ? 0 : left,
             pages: Self.pages(in: values),

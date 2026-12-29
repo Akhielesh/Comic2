@@ -123,13 +123,18 @@ final class AccountUsageTests: XCTestCase {
     }
 
     func testAnAccountWithoutALimitHasNoFigure() async throws {
-        let json = #"{"enabled":true,"governed":false,"pctUsed":0,"pctLeft":100,"exhausted":false}"#
-        let standing = try await usage(json)
-        XCTAssertEqual(standing, .noLimit(isYoung: false))
-        let words = UsageWords(standing)
-        XCTAssertEqual([words.title, words.figure], ["Usage", nil])
-        XCTAssertNil(words.fill)
-        XCTAssertEqual(words.lines, ["Your account has no usage limit."])
+        // Not enabled and not governed is what the server sends while it counts nobody's usage: an answer, not a failure.
+        for enabled in [true, false] {
+            let json = #"{"enabled":\#(enabled),"governed":false,"pctUsed":0,"pctLeft":100,"exhausted":false}"#
+            let standing = try await usage(json)
+            XCTAssertEqual(standing, .noLimit(isYoung: false), json)
+            let words = UsageWords(standing)
+            XCTAssertEqual([words.title, words.figure], ["Usage", nil])
+            XCTAssertNil(words.fill)
+            XCTAssertEqual(words.lines, ["Your account has no usage limit."])
+            let young = try await usage(json, caps: #","youngCreator":true"#)
+            XCTAssertEqual(young, .noLimit(isYoung: true), json)
+        }
     }
 
     func testNoAmountInTheAnswerReachesTheWords() async throws {
