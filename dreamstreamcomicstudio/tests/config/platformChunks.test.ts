@@ -78,6 +78,10 @@ const PRO_ONLY: ProOnly[] = [
  */
 const LAZY_ONLY: ProOnly[] = [
   { name: 'translation helpers and the language registry', markers: ['This language has not been added yet.', 'Use the Arabic comma'] },
+  // The classic Studio's drawing engine rode along with the library (hooks/useProjectManager.ts), and took the image
+  // model catalogue with it once its prices came from there: together about 60 kB gzip on every page's first load.
+  { name: 'classic drawing engine', markers: ['STRICT_STYLE_LOCK_UNRESOLVED'] },
+  { name: 'image model catalogue', markers: ['The everyday choice: pages up to 4K, and careful edits.'] },
 ];
 
 /**
@@ -114,8 +118,11 @@ const LAZY_ONLY: ProOnly[] = [
  * R02 (the colour layer, the landing in colour, whole-word studio switches, the Settings phone layout), measured on a
  * lockfile-exact production build of the merged head: index.html 323,727 B (+148 B on R01's 323,579 B),
  * live.html 328,552 B (+0 B). The ceilings are unchanged.
+ *
+ * The drawing engine left the first load (LAZY_ONLY above): CI measured 328,848 B before the cut, a build of the same
+ * tree 32,042 B less after it, so about 296,800 B. The ceiling comes down with it, to 300,000 B; live.html is unchanged.
  */
-const EAGER_GZ_CEILING: Record<string, number> = { 'index.html': 325_300, 'live.html': 330_850 };
+const EAGER_GZ_CEILING: Record<string, number> = { 'index.html': 300_000, 'live.html': 330_850 };
 
 /**
  * The first-load STYLESHEET ceiling per HTML entry (CL-6): the gzip -9 bytes of the stylesheets the page

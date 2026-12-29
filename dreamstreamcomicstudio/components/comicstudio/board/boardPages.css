@@ -1,0 +1,49 @@
+/* The board pages' wide layouts (boardLayout.tsx, CoverTab, LanguagesTab, MediaBin). A file of their own, so they load
+   with the board and not with every page of the site. Each answers to the pane's width, narrowest first: a later rule
+   takes over from the one before it. */
+.board-split,
+.board-split-reading,
+.board-cover-grid,
+.board-languages {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+@container (min-width: 680px) {
+  .board-split { grid-template-columns: minmax(0, 1.15fr) minmax(260px, 1fr); }
+  .board-split-below { grid-template-rows: auto 1fr; }
+  .board-split-below > aside { grid-row: span 2 / span 2; }
+}
+@container (min-width: 1000px) {
+  .board-split { grid-template-columns: minmax(0, min(60cqw, var(--subject-w, 60cqw))) minmax(340px, 1fr); }
+}
+@container (min-width: 860px) {
+  .board-split-reading { grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); }
+}
+@container (min-width: 1240px) {
+  .board-split-reading { grid-template-columns: minmax(0, 42rem) minmax(0, 1fr); }
+}
+
+@container (min-width: 620px) {
+  .board-cover-grid { grid-template-columns: minmax(0, min(46cqw, var(--cover-w))) minmax(0, 1fr); }
+  .board-cover-design { grid-column: span 2 / span 2; }
+}
+@container (min-width: 1320px) {
+  .board-cover-grid { grid-template-columns: minmax(0, min(46cqw, var(--cover-w))) minmax(0, 1fr) minmax(0, 1.35fr); }
+  .board-cover-design { grid-column: auto; }
+}
+
+@container (min-width: 860px) {
+  .board-languages { grid-template-columns: minmax(0, 1.3fr) minmax(300px, 1fr); }
+  .board-languages-beside { border-left: 1px solid var(--ds-hairline-soft); padding-left: 2rem; }
+}
+@container (min-width: 1300px) {
+  .board-languages { grid-template-columns: minmax(0, 42rem) minmax(0, 1fr); }
+}
+
+.board-media-wall { --tile-h: 7.5rem; column-gap: 0.5rem; }
+@container (min-width: 640px) {
+  .board-media-wall { --tile-h: 10.5rem; column-gap: 0.625rem; }
+}
+@container (min-width: 1240px) {
+  .board-media-wall { --tile-h: 12.5rem; }
+}

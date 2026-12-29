@@ -1,6 +1,5 @@
 import { PricingConfig } from "../types";
 import { IMAGE_MODEL, TEXT_MODEL } from "./modelPolicy";
-import { getImageModel, imagePriceUsd } from "../shared/comic/models";
 
 export const PRICING_AS_OF = "2026-02-02 UTC";
 export const CT_PER_USD = 10_000;
@@ -26,8 +25,10 @@ export const FLASH_PRICING = {
 
 export const FLASH_IMAGE_STANDARD = 0.039;
 // One row holds one price, so it is the larger size this studio draws (2K), with the thinking billed on top: an
-// estimate never reads under what a picture can cost.
-const everydayImageUsd = (id: string) => imagePriceUsd(getImageModel(id)!, "2K");
+// estimate never reads under what a picture can cost. Written out, because this file is in every page's first load and
+// the image model catalogue is not: pricingConfig.test.ts holds both to the catalogue's price.
+const IMAGE_MODEL_2K = 0.0579;
+const NANO_BANANA_21_2K = 0.0579;
 export const FLASH_IMAGE_BATCH = 0.0195;
 
 export const BANANA_PRO_IMAGE_1K = 0.134;
@@ -49,12 +50,12 @@ export const DEFAULT_PRICING_CONFIG: PricingConfig = {
       outputPer1k: FLASH_PRICING.outputPer1k
     },
     [IMAGE_MODEL]: {
-      imagePerOutput: everydayImageUsd(IMAGE_MODEL),
+      imagePerOutput: IMAGE_MODEL_2K,
       inputPer1k: 0,
       outputPer1k: 0
     },
     [NANO_BANANA_21_MODEL]: {
-      imagePerOutput: everydayImageUsd(NANO_BANANA_21_MODEL)
+      imagePerOutput: NANO_BANANA_21_2K
     },
     [FLASH_IMAGE_MODEL]: {
       imagePerOutput: FLASH_IMAGE_STANDARD

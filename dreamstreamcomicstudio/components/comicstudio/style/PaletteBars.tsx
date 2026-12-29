@@ -9,6 +9,7 @@ import { FIELD, FOCUS_RING, HAIRLINE, INK, MUTED, OVERLINE, RADIUS_CONTROL } fro
 import { Button } from '../../ds/Button';
 import { Popover, PopoverContent, PopoverTrigger } from '../../ds/Popover';
 import { HEX, colourName } from './colours';
+import './paletteBars.css';
 
 export const PALETTE_MAX = 8;
 /** Where the picker opens with nothing to start from. */
@@ -36,7 +37,7 @@ const ColourPick: React.FC<{ value: string; label: string; onDraft(hex: string):
       value={HEX.test(value) ? value : NEUTRAL}
       aria-label={label}
       onChange={(e) => onDraft(e.target.value.toLowerCase())}
-      className={cn('block h-14 w-full cursor-pointer border-0 bg-transparent p-0 [&::-moz-color-swatch]:rounded-[var(--ds-radius-control)] [&::-moz-color-swatch]:border-0 [&::-webkit-color-swatch-wrapper]:p-0 [&::-webkit-color-swatch]:rounded-[var(--ds-radius-control)] [&::-webkit-color-swatch]:border-0', RADIUS_CONTROL, FOCUS_RING)}
+      className={cn('palette-swatch block h-14 w-full cursor-pointer border-0 bg-transparent p-0', RADIUS_CONTROL, FOCUS_RING)}
     />
   );
 };
@@ -91,7 +92,7 @@ const Swatch: React.FC<{ colour: string; index: number; tall?: boolean; barHeigh
         <PopoverTrigger asChild>
           <button type="button" aria-label={`Change ${name}, ${colour}`} data-colour={colour} className={cn('group block w-full min-w-0 text-left', RADIUS_CONTROL, FOCUS_RING)}>
             <span
-              className={cn('block w-full border-y border-[color:color-mix(in_srgb,var(--ds-ink)_14%,transparent)] transition-[filter] duration-[var(--ds-motion-medium)] can-hover:group-hover:brightness-95 motion-reduce:transition-none', tall ? 'h-32 sm:h-52' : 'h-16 [@container(min-width:30rem)]:h-28', edges)}
+              className={cn('palette-bar block w-full border-y transition-[filter] duration-[var(--ds-motion-medium)] can-hover:group-hover:brightness-95 motion-reduce:transition-none', tall ? 'h-32 sm:h-52' : 'h-16 [@container(min-width:30rem)]:h-28', edges)}
               style={{ background: HEX.test(colour) ? colour : 'var(--ds-well)', ...(barHeight ? { height: barHeight } : {}) }}
             />
             <span className={cn('mt-1.5 block truncate pr-1 text-[12px] font-medium leading-4', INK)}>{name}</span>
@@ -163,7 +164,7 @@ export const PaletteBars: React.FC<PaletteBarsProps> = ({ palette, onChange, fou
             <ul key={r} className="flex min-w-0">
               {row.map((colour, i) => {
                 const at = r * perRow + i;
-                const edges = cn(i === 0 && 'rounded-l-[var(--ds-radius-control)] border-l', i === row.length - 1 && 'rounded-r-[var(--ds-radius-control)] border-r');
+                const edges = cn(i === 0 && 'palette-bar-first', i === row.length - 1 && 'palette-bar-last');
                 return (
                   <Swatch
                     key={`${at}-${colour}`}

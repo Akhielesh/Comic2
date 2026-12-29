@@ -1,0 +1,23 @@
+/* The palette's own shapes (PaletteBars.tsx): the browser's colour field drawn as a plain swatch, and one hairline
+   around the whole row of colours. Loads with the Style page. */
+.palette-swatch::-moz-color-swatch {
+  border: 0;
+  border-radius: var(--ds-radius-control);
+}
+.palette-swatch::-webkit-color-swatch-wrapper { padding: 0; }
+.palette-swatch::-webkit-color-swatch {
+  border: 0;
+  border-radius: var(--ds-radius-control);
+}
+
+.palette-bar { border-color: color-mix(in srgb, var(--ds-ink) 14%, transparent); }
+.palette-bar-first {
+  border-left-width: 1px;
+  border-top-left-radius: var(--ds-radius-control);
+  border-bottom-left-radius: var(--ds-radius-control);
+}
+.palette-bar-last {
+  border-right-width: 1px;
+  border-top-right-radius: var(--ds-radius-control);
+  border-bottom-right-radius: var(--ds-radius-control);
+}

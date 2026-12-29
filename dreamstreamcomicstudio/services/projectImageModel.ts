@@ -9,13 +9,10 @@
 // A model somebody chose in Settings always wins; this only takes the place of the default.
 
 import type { ComicPanel, GenerationArtifact, ImageResolution } from '../types';
-import { getImageModel, imageJobUsd, nearestResolution } from '../shared/comic/models';
 import { getModelForTask } from './appSettings';
-import { UNKNOWN_USAGE_SHARE, costContextFromAllowance, formatCostForUser } from './costDisplay';
 import { createSystemNotification, loadArtifactsForProject } from './db';
 import { GEMINI_IMAGE_MODEL_ID, getImageModelById } from './imageModels';
 import { getSelectedImageModel } from './modelSelection';
-import { getLastAllowanceStatus } from './usageAllowance';
 
 type Drawn = Pick<ComicPanel, 'imageId' | 'imageUrl'>;
 
@@ -45,27 +42,39 @@ export const panelModelsOnRecord = (artifacts: readonly GenerationArtifact[]): {
   return { ...(keep ? { keep: bareId(keep.model) } : {}), ...(drawn[0] ? { last: bareId(drawn[0].model) } : {}) };
 };
 
+type CostWords = typeof import('./costDisplay');
+type Allowance = typeof import('./usageAllowance');
+
 const told = new Set<string>();
 
 /** "Each one costs about $0.07." · "Each one costs about 2% of your usage." · "Each one uses a little of your usage." */
-const costSentence = (usd: number): string => {
+const costSentence = (usd: number, { UNKNOWN_USAGE_SHARE, costContextFromAllowance, formatCostForUser }: CostWords, { getLastAllowanceStatus }: Allowance): string => {
   const cost = formatCostForUser(usd, costContextFromAllowance(getLastAllowanceStatus()));
   if (cost === UNKNOWN_USAGE_SHARE) return `Each one ${cost}.`;
   return `Each one costs ${cost.startsWith('<') ? `less than ${cost.slice(1)}` : `about ${cost.replace(/^≈/, '')}`}.`;
 };
 
-/** Said once a visit to a project: which model draws now, and what one image costs. Best effort, never throws. */
-const tellModelChanged = (projectId: string, last: string | undefined, resolution: ImageResolution | undefined): void => {
-  const spec = getImageModel(GEMINI_IMAGE_MODEL_ID);
-  if (!spec || told.has(projectId)) return;
+/**
+ * Said once a visit to a project: which model draws now, and what one image costs. Best effort, never throws. The model
+ * catalogue and the cost words load here, when there is something to say: this module is in every page's first load.
+ */
+const tellModelChanged = async (projectId: string, last: string | undefined, resolution: ImageResolution | undefined): Promise<void> => {
+  if (told.has(projectId)) return;
   told.add(projectId);
+  const [{ getImageModel, imageJobUsd, nearestResolution }, words, allowance] = await Promise.all([
+    import('../shared/comic/models'),
+    import('./costDisplay'),
+    import('./usageAllowance')
+  ]);
+  const spec = getImageModel(GEMINI_IMAGE_MODEL_ID);
+  if (!spec) return;
   const before = last ? getImageModelById(last)?.label ?? last : undefined;
   const size = nearestResolution(spec, resolution === '2K' || resolution === '4K' ? resolution : '1K');
-  void createSystemNotification(
+  await createSystemNotification(
     `${before ? `This project's earlier panels were drawn with ${before}.` : "We have no record of which model drew this project's earlier panels."}` +
-      ` New images use ${spec.nickname}. ${costSentence(imageJobUsd(spec, size, 'panel'))}`,
+      ` New images use ${spec.nickname}. ${costSentence(imageJobUsd(spec, size, 'panel'), words, allowance)}`,
     { projectId, stage: 'panel' }
-  ).catch(() => undefined);
+  );
 };
 
 /** generateImage options that keep a project's own model (empty: draw as before). */
@@ -90,7 +99,7 @@ export const keepProjectModel = async (
     /* no record: said below */
   }
   if (record.keep) return { lockedModelId: record.keep, keepsProjectModel: true };
-  tellModelChanged(project.id, record.last, project.resolution);
+  void tellModelChanged(project.id, record.last, project.resolution).catch(() => undefined);
   return {};
 };
 

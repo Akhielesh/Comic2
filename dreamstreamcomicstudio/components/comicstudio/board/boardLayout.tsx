@@ -18,6 +18,7 @@ import type { StudioController } from '../types';
 import { Picture } from './Picture';
 import { aspectNumber } from './balloonGeometry';
 import { cx, useElementSize } from './ui';
+import './boardPages.css';
 
 /** The comic's own colours, for a picture's box while it loads: each picture keeps one of them. */
 export const artTint = (palette: readonly string[] | undefined, key: string): React.CSSProperties => {
@@ -68,18 +69,15 @@ export const BoardSplit: React.FC<{
   <div
     className={cx(
       // Two rows: the first is only as tall as the subject, so what is `below` it sits right under it.
-      'grid min-w-0 grid-cols-[minmax(0,1fr)] items-start gap-x-8 gap-y-6',
-      // One rule per width: two that both match would be settled by the order they are written into the stylesheet.
-      reading
-        ? '[@container(min-width:860px)_and_(max-width:1239.9px)]:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)] [@container(min-width:1240px)]:grid-cols-[minmax(0,42rem)_minmax(0,1fr)]'
-        : '[@container(min-width:680px)_and_(max-width:999.9px)]:grid-cols-[minmax(0,1.15fr)_minmax(260px,1fr)] [@container(min-width:1000px)]:grid-cols-[minmax(0,min(60cqw,var(--subject-w,60cqw)))_minmax(340px,1fr)]',
-      !!below && '[@container(min-width:680px)]:grid-rows-[auto_1fr]',
+      'grid min-w-0 items-start gap-x-8 gap-y-6',
+      reading ? 'board-split-reading' : 'board-split',
+      !!below && 'board-split-below',
       className
     )}
     style={subjectWidth ? ({ '--subject-w': subjectWidth } as React.CSSProperties) : undefined}
   >
     <div className="min-w-0 space-y-5">{children}</div>
-    <aside aria-label={asideLabel} className={cx('min-w-0 space-y-5', !!below && '[@container(min-width:680px)]:row-span-2')}>
+    <aside aria-label={asideLabel} className="min-w-0 space-y-5">
       {aside}
     </aside>
     {below && <div className="min-w-0 space-y-5">{below}</div>}

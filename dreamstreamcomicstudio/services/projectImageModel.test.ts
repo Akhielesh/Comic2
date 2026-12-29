@@ -83,13 +83,13 @@ describe('keepProjectModel', () => {
     vi.mocked(getLastAllowanceStatus).mockReturnValue({ governed: false } as ReturnType<typeof getLastAllowanceStatus>);
     expect(await keepProjectModel('panel', { id: 'p1', panels })).toEqual({});
     expect(await keepProjectModel('cover', { id: 'p1', panels })).toEqual({});
-    expect(said()).toHaveLength(1);
+    await vi.waitFor(() => expect(said()).toHaveLength(1));
     expect(said()[0]).toMatch(/^We have no record of which model drew this project's earlier panels\. New images use Nano Banana 3\. Each one costs about \$0\.\d\d\.$/);
     expect(vi.mocked(createSystemNotification).mock.calls[0][1]).toEqual({ projectId: 'p1', stage: 'panel' });
 
     vi.mocked(getLastAllowanceStatus).mockReturnValue(null); // not known yet: never a dollar
     await keepProjectModel('panel', { id: 'p2', panels });
-    expect(said()).toHaveLength(2);
+    await vi.waitFor(() => expect(said()).toHaveLength(2));
     expect(said()[1]).toContain('New images use Nano Banana 3.');
     expect(said()[1]).not.toContain('$');
   });
@@ -97,12 +97,13 @@ describe('keepProjectModel', () => {
   it('names the model the earlier panels were drawn with when it is known but cannot be kept', async () => {
     vi.mocked(loadArtifactsForProject).mockResolvedValue([drew('ideogram/ideogram-v2')]);
     await keepProjectModel('panel', { id: 'p1', panels });
+    await vi.waitFor(() => expect(said()).toHaveLength(1));
     expect(said()[0]).toMatch(/^This project's earlier panels were drawn with Ideogram 2\.0\. New images use Nano Banana 3\. /);
   });
 
   it('a record that cannot be read is treated as no record', async () => {
     vi.mocked(loadArtifactsForProject).mockRejectedValue(new Error('offline'));
     expect(await keepProjectModel('panel', { id: 'p1', panels })).toEqual({});
-    expect(said()).toHaveLength(1);
+    await vi.waitFor(() => expect(said()).toHaveLength(1));
   });
 });

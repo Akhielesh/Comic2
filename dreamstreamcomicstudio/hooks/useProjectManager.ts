@@ -1,6 +1,5 @@
 import { useState, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { Project, ComicState, AppStep, ComicPanel, Character, Item, Location, StyleVariant, PageStudioPage } from '../types';
-import { startBackgroundGeneration, cancelGeneration } from '../services/generationManager';
 import { DEFAULT_PRICING_CONFIG } from '../services/pricingConfig';
 import { buildDefaultContinuityState, validateContinuityState } from '../services/continuity';
 import {
@@ -28,6 +27,17 @@ import { isStudioV4Project } from '../services/studioDeepLink';
 import { ProjectStateLoadError } from '../services/projectOpen';
 import { readLibraryCache, writeLibraryCache } from '../services/libraryCache';
 import { TOAST, Z } from '../components/chat/studioDesign';
+
+/**
+ * The classic drawing engine (prompts, layouts, image services) loads when a comic is drawn, not with every page. One
+ * load is shared by every press; one that failed is forgotten, so the next press tries again.
+ */
+let generationEngine: Promise<typeof import('../services/generationManager')> | undefined;
+const loadGeneration = () =>
+  (generationEngine ??= import('../services/generationManager').catch((error) => {
+    generationEngine = undefined;
+    throw error;
+  }));
 
 const SAVE_DEBOUNCE_MS = 500;
 const FLOW_VERSION = 4;
@@ -305,6 +315,8 @@ type QueuedUpdate = { updates: ProjectUpdate; card?: Project };
 
 export const STATE_LOAD_FAILED_SAVE = "Couldn't load this comic to save your change. Try again.";
 export const STATE_LOAD_FAILED = "Couldn't load this comic. Try again.";
+/** The drawing engine itself didn't arrive (offline, or a new version went live): nothing was drawn or charged. */
+export const DRAW_START_FAILED = "Couldn't start drawing. Check your connection and try again.";
 /** A change made on a comic shown from its library card after it failed to open: nothing of it is saved. */
 export const STATE_NOT_OPENED_SAVE = "This comic didn't open, so your change wasn't saved. Open it again to keep editing.";
 
@@ -434,6 +446,7 @@ export const useProjectManager = () => {
   const { user, loading: authLoading } = useAuth();
   const owner = useMemo(() => ({ id: user?.id }), [user?.id]);
   const activeOwner = useRef(owner);
+  const generationPresses = useRef(new Map<string, symbol>());
   activeOwner.current = owner;
   const listSequence = useRef(0);
   /** The account whose current list is in `projects`. */
@@ -1259,6 +1272,16 @@ export const useProjectManager = () => {
   };
 
   const startGeneration = async (projectId: string) => {
+    // The latest press wins: a Stop, or a second Start, while this one is still loading takes its place.
+    const press = Symbol(projectId);
+    generationPresses.current.set(projectId, press);
+    let generation: Awaited<ReturnType<typeof loadGeneration>>;
+    try {
+      generation = await loadGeneration();
+    } catch {
+      if (generationPresses.current.get(projectId) === press) showProjectNotice(DRAW_START_FAILED);
+      return;
+    }
     // A generation reads and writes the whole comic: never from a card.
     let project: Project | undefined;
     try {
@@ -1267,7 +1290,7 @@ export const useProjectManager = () => {
       showProjectNotice(STATE_LOAD_FAILED);
       return;
     }
-    if (!project) return;
+    if (!project || generationPresses.current.get(projectId) !== press) return;
     const { state: repairedState, resolution, changed } = applyStyleLockResolution(project.state);
     if (!resolution.resolved) {
       updateProject(projectId, {
@@ -1289,7 +1312,7 @@ export const useProjectManager = () => {
 
     // Start the background process
     const projectName = project.name;
-    startBackgroundGeneration(
+    generation.startBackgroundGeneration(
       generationProject,
       updateProject, // Pass the updater
       (pid, panels) => {
@@ -1299,7 +1322,9 @@ export const useProjectManager = () => {
   };
 
   const stopGeneration = (projectId: string) => {
-    cancelGeneration(projectId);
+    generationPresses.current.delete(projectId);
+    // Already here when something is being drawn; when it never loaded there is nothing to stop.
+    void loadGeneration().then((generation) => generation.cancelGeneration(projectId), () => undefined);
   };
 
   const recoverSave = async (id: string) => {

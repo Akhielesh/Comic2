@@ -632,7 +632,7 @@ export const LanguagesTab: React.FC<{ studio: StudioController }> = ({ studio })
       </BoardHead>
       <GlossaryDrawer studio={studio} open={glossaryOpen} onClose={() => setGlossaryOpen(false)} />
       <LetteringNotices studio={studio} doc={doc} />
-      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] items-start gap-x-8 gap-y-6 [@container(min-width:860px)_and_(max-width:1299.9px)]:grid-cols-[minmax(0,1.3fr)_minmax(300px,1fr)] [@container(min-width:1300px)]:grid-cols-[minmax(0,42rem)_minmax(0,1fr)]">
+      <div className="board-languages grid min-w-0 items-start gap-x-8 gap-y-6">
         <div className="min-w-0 space-y-4 [container-type:inline-size]">
           <table aria-label="Translations" className="w-full border-collapse overflow-hidden rounded-xl">
             <thead>
@@ -672,7 +672,7 @@ export const LanguagesTab: React.FC<{ studio: StudioController }> = ({ studio })
             </EmptyHint>
           )}
         </div>
-        <div ref={beside} className="min-w-0 [container-type:inline-size] [@container(min-width:860px)]:border-l [@container(min-width:860px)]:border-[var(--ds-hairline-soft)] [@container(min-width:860px)]:pl-8">
+        <div ref={beside} className="board-languages-beside min-w-0 [container-type:inline-size]">
           {adding && hasLines ? (
             <AddLanguages studio={studio} doc={doc} exclude={new Set(editions)} workKey={workKey} onDone={() => setAdding(false)} />
           ) : chosen === source ? (

@@ -414,4 +414,22 @@ describe('useProjectManager with library cards', () => {
     expect((project.state as unknown as Record<string, unknown>).versions).toEqual(VERSIONS);
     expect(project.state.script).toBe('The whole script');
   });
+
+  it('Stop while the comic is still loading means nothing is drawn', async () => {
+    const hook = await mount();
+    await act(async () => {
+      const starting = hook.result.current.startGeneration('classic-1');
+      hook.result.current.stopGeneration('classic-1');
+      await starting;
+    });
+    expect(generation.startBackgroundGeneration).not.toHaveBeenCalled();
+  });
+
+  it('two presses of Start draw once', async () => {
+    const hook = await mount();
+    await act(async () => {
+      await Promise.all([hook.result.current.startGeneration('classic-1'), hook.result.current.startGeneration('classic-1')]);
+    });
+    expect(generation.startBackgroundGeneration).toHaveBeenCalledTimes(1);
+  });
 });

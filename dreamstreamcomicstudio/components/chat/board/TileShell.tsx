@@ -13,13 +13,12 @@ import { TileFrameContext, useTileFrame } from './data/parts';
 import { PERSONAL_TOOLS } from './data/personalTiles';
 import { TileMenu } from './TileMenu';
 import { tileIcon, tileName } from './tileWords';
+import './boardTile.css';
 
 export const DRAG_HELP_ID = 'board-drag-help';
 
-export const BARE_CARD =
-  '[&>*]:!m-0 [&>*]:!animate-none [&>*]:!pt-1 [&>*]:!rounded-none [&>*]:!border-0 [&>*]:!bg-transparent [&>*]:!shadow-none ' +
-  // Some cards wrap their surface once more (news, to measure itself).
-  '[&>*>[data-surface]]:!m-0 [&>*>[data-surface]]:!animate-none [&>*>[data-surface]]:!rounded-none [&>*>[data-surface]]:!border-0 [&>*>[data-surface]]:!bg-transparent [&>*>[data-surface]]:!shadow-none';
+/** The card inside drops its own frame (boardTile.css). */
+export const BARE_CARD = 'board-bare-card';
 
 /** A full card in a fixed space: it scrolls (extra large), or it is cut with a fade and a way to see the rest. */
 export const CardWindow: React.FC<{ scroll: boolean; name: string; onOpen: () => void; children: React.ReactNode }> = ({ scroll, name, onOpen, children }) => {
@@ -138,7 +137,7 @@ export const TileShell = React.forwardRef<HTMLElement, TileShellProps>(function 
           <span
             data-grip="corner"
             onPointerDown={(event) => actions.stretch(event, tile.id, 'corner')}
-            className="absolute bottom-0 right-0 size-6 cursor-nwse-resize opacity-0 transition-opacity duration-[var(--ds-motion-fast)] after:absolute after:bottom-1.5 after:right-1.5 after:size-2 after:rounded-br-[3px] after:border-b-2 after:border-r-2 after:border-[color:var(--ds-control-border)] group-hover/tile:opacity-100"
+            className="board-tile-corner absolute bottom-0 right-0 size-6 cursor-nwse-resize opacity-0 transition-opacity duration-[var(--ds-motion-fast)] group-hover/tile:opacity-100"
           />
         </div>
       )}

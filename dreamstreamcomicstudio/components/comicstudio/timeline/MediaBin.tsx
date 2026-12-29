@@ -212,7 +212,7 @@ export const MediaBin: React.FC<MediaBinProps> = ({ studio, initialFilter = 'all
       ) : (
         <ul
           aria-label={sort === 'newest' ? 'Pictures, newest first' : 'Pictures in book order'}
-          className="flex min-w-0 flex-wrap gap-x-2 gap-y-3 [--tile-h:7.5rem] [@container(min-width:640px)]:gap-x-2.5 [@container(min-width:640px)_and_(max-width:1239.9px)]:[--tile-h:10.5rem] [@container(min-width:1240px)]:[--tile-h:12.5rem]"
+          className="board-media-wall flex min-w-0 flex-wrap gap-y-3"
         >
           {flat.map((it) => (
             <MediaTile key={it.path} item={it} studio={studio} tint={artTint(doc.style.palette, it.owner.key)} several={(versionsOf.get(it.owner.key) ?? 0) > 1} onOpen={() => setPreviewPath(it.path)} />

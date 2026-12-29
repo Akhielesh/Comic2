@@ -1,6 +1,7 @@
 // The board pages' shared layout: a wall of large pictures leaves no near-empty last row, and what belongs under the
 // subject is read after the facts when there is one column.
 
+import { readFileSync } from 'node:fs';
 import React from 'react';
 import { describe, expect, it } from 'vitest';
 import { render, screen } from '@testing-library/react';
@@ -40,7 +41,7 @@ describe('BoardSplit', () => {
     expect(split.textContent).toBe('SheetFactsPhotos');
   });
 
-  it('has one grid rule per width, so none depends on the order of the stylesheet', () => {
+  it('lays the picture out one way and text to read another, and widens each only as the pane does', () => {
     const { container } = render(
       <>
         <BoardSplit asideLabel="A" aside="a">
@@ -51,10 +52,13 @@ describe('BoardSplit', () => {
         </BoardSplit>
       </>
     );
-    for (const split of Array.from(container.children)) {
-      const rules = split.className.split(/\s+/).filter((c) => c.startsWith('[@container') && c.includes(':grid-cols-'));
-      expect(rules).toHaveLength(2);
-      expect(rules.filter((c) => !c.includes('max-width'))).toHaveLength(1);
+    expect(Array.from(container.children).map((c) => c.className.split(/\s+/).filter((n) => n.startsWith('board-split')))).toEqual([['board-split'], ['board-split-reading']]);
+    const css = readFileSync('components/comicstudio/board/boardPages.css', 'utf8');
+    for (const name of ['board-split', 'board-split-reading', 'board-cover-grid', 'board-languages', 'board-media-wall']) {
+      // Both rules match a wide pane, so the wider one has to be written last.
+      const widths = [...css.matchAll(/@container \(min-width: (\d+)px\) \{([\s\S]*?)\n\}/g)].filter((m) => m[2].includes(`.${name} {`)).map((m) => Number(m[1]));
+      expect(widths, name).toHaveLength(2);
+      expect(widths, name).toEqual([...widths].sort((a, b) => a - b));
     }
   });
 });

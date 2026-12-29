@@ -45,7 +45,6 @@ const FontLab = import.meta.env.DEV
   : null;
 
 import { useProjectManager } from './hooks/useProjectManager';
-import { checkSystemDiagnostics } from './services/geminiService';
 import { useAuth } from './contexts/AuthContext';
 import { useIsAdmin } from './hooks/useIsAdmin';
 import { useAdminAccess } from './components/account/useAdminAccess';
@@ -846,7 +845,9 @@ const App: React.FC = () => {
       return;
     }
 
-    checkSystemDiagnostics()
+    // Asked for by an admin only, so its module is not part of everybody's first load.
+    import('./services/geminiService')
+      .then((m) => m.checkSystemDiagnostics())
       .then((res) => {
         setSystemDiagnostics(res);
         if (res.status === 'error') {

@@ -2,6 +2,7 @@
 // board's own width (container queries, so nothing here measures). The browser check at 1920x1080 and 2560x1440 is in
 // tests/e2e/layout.smoke.spec.ts ("board: the Story words keep a readable width").
 
+import { readFileSync } from 'node:fs';
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, within } from '@testing-library/react';
@@ -22,9 +23,11 @@ describe('StoryTab width', () => {
     const aside = screen.getByRole('complementary', { name: 'Pages' });
     const split = aside.parentElement!;
     expect(split.contains(screen.getByRole('region', { name: 'Brief' }))).toBe(true);
-    expect(split.className).toContain('grid-cols-[minmax(0,42rem)_minmax(0,1fr)]');
-    // One column until the board is wide enough: the class starts from a single track.
-    expect(split.className.split(/\s+/)).toContain('grid-cols-[minmax(0,1fr)]');
+    expect(split).toHaveClass('board-split-reading');
+    const css = readFileSync('components/comicstudio/board/boardPages.css', 'utf8');
+    // One column until the board is wide enough, then the words stop at 42rem.
+    expect(css).toMatch(/\.board-split-reading,[^{]*\{\s*grid-template-columns: minmax\(0, 1fr\);/);
+    expect(css).toMatch(/@container \(min-width: 1240px\) \{\s*\.board-split-reading \{ grid-template-columns: minmax\(0, 42rem\) minmax\(0, 1fr\); \}/);
   });
 
   it('the words come first, in one order at every width: title, logline, premise, then the facts', () => {
