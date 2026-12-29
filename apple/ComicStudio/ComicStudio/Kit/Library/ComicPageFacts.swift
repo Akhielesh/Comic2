@@ -1,0 +1,56 @@
+import Foundation
+
+/// What a comic's own page says about it in few words: the line under its title, how far the person is, and the table
+/// further down.
+public enum ComicPageFacts {
+    /// "20 pages · Rated PG · Indian illustrated folktale". It says only what the Library's card already knows, so it
+    /// does not change under the person's eyes when the published comic itself has answered.
+    public static func line(_ comic: LibraryComic) -> String {
+        [comic.facts, comic.style, comic.readsRightToLeft ? "Reads right to left" : nil]
+            .compactMap { $0 }.joined(separator: " · ")
+    }
+
+    /// Under the title, always there: the creator's name when they show it.
+    public static func byline(_ comic: LibraryComic) -> String {
+        comic.creator.map { "By " + $0 } ?? "Made in Comic Studio"
+    }
+
+    /// Under the progress bar of a comic that was started. The button beside it names the page.
+    public static func left(from page: Int, of pages: Int) -> String {
+        let left = pages - page
+        return left < 1 ? "Last page" : left == 1 ? "1 page left" : "\(left) pages left"
+    }
+
+    /// One row of the table.
+    public struct Row: Equatable, Identifiable, Sendable {
+        public let name: String
+        /// Nil while it is still being read: its place is held.
+        public let value: String?
+        public var id: String { name }
+
+        public init(name: String, value: String?) {
+            self.name = name
+            self.value = value
+        }
+    }
+
+    /// `languages` is nil while the published comic has not answered, and `isWaiting` false once it will not.
+    public static func rows(_ comic: LibraryComic, pages: Int?, languages: [String]?, readsRightToLeft: Bool,
+                            isWaiting: Bool) -> [Row] {
+        var rows: [Row] = []
+        if let pages, pages > 0 { rows.append(Row(name: "Length", value: LibraryComic.pageCount(pages))) }
+        rows.append(Row(name: "Rating", value: comic.rating))
+        if let style = comic.style { rows.append(Row(name: "Style", value: style)) }
+        if readsRightToLeft { rows.append(Row(name: "Reading", value: "Right to left")) }
+        // The last one, so nothing under it moves when it comes.
+        if let languages {
+            if !languages.isEmpty {
+                rows.append(Row(name: languages.count == 1 ? "Language" : "Languages",
+                                value: languages.joined(separator: ", ")))
+            }
+        } else if isWaiting {
+            rows.append(Row(name: "Language", value: nil))
+        }
+        return rows
+    }
+}
