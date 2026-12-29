@@ -58,6 +58,19 @@ Web asked for C1–C12 on Apple PR #337. The experience plan reached the product
 - **Ask for iOS:** please try Scan pages from Take photos with a real book. The bench finds the page's corners itself, so
   we want to know whether pages your scanner has already straightened come out right. Nobody has tried that yet.
 
+### 2026-12-29 · Web · The owner's reading: a person's own comic for the native reader
+
+- **New route:** `GET /api/comic/projects/:id/reading[?audio=<language>]`, for the comic's owner alone, in the public
+  snapshot's shape with links that last minutes. The contract is [README § 2.1](README.md#21-the-owners-reading-ios-3).
+  Nothing else changes: no web page asks for it, and `/api/comic/public/:id` and publishing are as they were.
+- **More than pages from the start:** panel frames, overlays and Meet the cast come with their pictures and links, so
+  the app can learn to draw them without a change here. `comic.webOnly` speaks only of what the answer cannot carry;
+  what the app's version cannot draw yet, the app decides from `doc`.
+- **Meet the cast needs the web's crop rule.** The sheets come whole, because nothing is cut or stored for a reading. Find
+  the figure from the asset's `w` and `h` (`castCropBox`, `shared/comic/finish.ts`). The same rule takes a
+  publication's cut copy whole, so one path draws both.
+- **An older server** has no such route and answers 404 without `code: "NOT_FOUND"`.
+
 ### 2026-12-29 · Web · Closed questions, new card types, and a chat picture list
 
 - **Nothing here needs an app change to keep working.** The published snapshot and `listing.activity` keep their names and

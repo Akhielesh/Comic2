@@ -11,8 +11,8 @@
 //     /api/moderation/comic-cases moderator queue         — before /api/moderation
 //     /api/comic/models/lab       Model Lab (W-M)         — requireAdmin + admin rate limit, before the owner model routes
 //     /api/comic/models/*         model status + catalog  — W-M routers, text rate limit on their exact paths only
-//     /api/comic                  feature owner routers (publication, refs, i18n, safety appeal, models, model status, lab,
-//                                 classic history before history — so "legacy" is never a version id)
+//     /api/comic                  feature owner routers (publication, the owner's reading, refs, i18n, safety appeal, models,
+//                                 model status, lab, classic history before history — so "legacy" is never a version id)
 //     /api/comic                  the studio (existing, text rate limit; also serves the static GET /models)
 //
 // Feature routers answer ONLY their own paths, so everything else falls through to the
@@ -35,6 +35,7 @@ import { comicModelLabRouter } from './comicModelLab.js';
 import { comicModelStatusRouter } from './comicModelStatus.js';
 import { comicModelsRouter } from './comicModels.js';
 import { comicPublicationRouter } from './comicPublication.js';
+import { comicReadingRouter, READING_GATE_PATH, readingHeaders } from './comicReading.js';
 import { comicSetsRouter } from './comicSets.js';
 import { comicRefsRouter } from './comicRefs.js';
 import { comicModerationRouter, comicReportRouter, comicSafetyRouter } from './comicSafety.js';
@@ -93,7 +94,7 @@ const EARLY_REFUSALS: ReadonlySet<number> = new Set([401, 429]);
 /** Path segments that are routes, never ids (kept verbatim in the logged pattern). */
 const STATIC_SEGMENTS: ReadonlySet<string> = new Set([
   'api', 'comic', 'moderation', 'comic-cases', 'public', 'library', 's', 'report', 'admin', 'storage', 'migrate-refs', 'projects',
-  'stream', 'publication', 'regenerate', 'next-issue', 'sets', 'set', 'members', 'leave-sets', 'refs', 'inbox', 'crop', 'translation-quote', 'safety-review', 'urls', 'cancel', 'runs',
+  'stream', 'publication', 'reading', 'regenerate', 'next-issue', 'sets', 'set', 'members', 'leave-sets', 'refs', 'inbox', 'crop', 'translation-quote', 'safety-review', 'urls', 'cancel', 'runs',
   'step', 'quote', 'assets', 'reject', 'publish', 'manifest', 'appeal', 'og', 'embed', 'tail', 'steer',
   'models', 'catalog', 'trends', 'status', 'lab',
   // --- history ---
@@ -210,6 +211,8 @@ export function mountComicOwnerRoutes(app: Express, deps: ComicOwnerMountDeps): 
   // Per-route limits for the feature owner routes (exact paths only).
   app.use('/api/comic/projects/:id/refs', requireActive, ...deps.limits.upload);
   app.use('/api/comic/projects/:id/publication', requireActive, deps.textRateLimit, onlyWrites(deps.limits.publish));
+  // The owner's reading: its headers first, so a refusal given here (403, 429) is as private as the answer.
+  app.use(READING_GATE_PATH, readingHeaders, requireActive, deps.textRateLimit);
   // PUB-2: Start issue N copies a comic's pictures: free, owner-only, counted like publishing.
   app.use('/api/comic/projects/:id/next-issue', requireActive, deps.textRateLimit, onlyWrites(deps.limits.publish));
   // PUB-3: membership (add, remove, reorder, leave before a delete) and making a set: free edits on their own budget, so
@@ -231,6 +234,7 @@ export function mountComicOwnerRoutes(app: Express, deps: ComicOwnerMountDeps): 
     '/api/comic',
     ...(deps.featureRouters ?? [
       comicPublicationRouter,
+      comicReadingRouter,
       comicSetsRouter,
       comicRefsRouter,
       comicI18nRouter,

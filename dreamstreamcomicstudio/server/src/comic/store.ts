@@ -566,7 +566,7 @@ export function createSupabaseDocStore(opts: SupabaseDocStoreOptions = {}): DocS
     }
   };
 
-  const load: DocStore['load'] = async (projectId, userId) => {
+  const load: DocStore['load'] = async (projectId, userId, opts) => {
     if (!projectId || !userId) return null;
     const { data, error } = await admin()
       .from('comic_docs')
@@ -581,9 +581,24 @@ export function createSupabaseDocStore(opts: SupabaseDocStoreOptions = {}): DocS
     if (!data) return null;
     const rawDoc = (data as { doc?: unknown }).doc;
     const doc = hydrateDoc(projectId, rawDoc, (data as { rev?: unknown }).rev);
-    const fill = doc ? listingToFill(rawDoc, doc) : null;
+    const fill = doc && opts?.fillListing !== false ? listingToFill(rawDoc, doc) : null;
     if (doc && fill) void fillListing(projectId, userId, doc, fill);
     return doc;
+  };
+
+  const exists: NonNullable<DocStore['exists']> = async (projectId, userId) => {
+    if (!projectId || !userId) return false;
+    const { data, error } = await admin()
+      .from('comic_docs')
+      .select('project_id')
+      .eq('project_id', projectId)
+      .eq('user_id', userId)
+      .maybeSingle();
+    if (error) {
+      if (isInvalidId(error)) return false;
+      throw storeError(error, 'load');
+    }
+    return !!data;
   };
 
   const create: DocStore['create'] = async ({ projectId, userId, doc }) => {
@@ -735,7 +750,7 @@ export function createSupabaseDocStore(opts: SupabaseDocStoreOptions = {}): DocS
     return { name: typeof row.name === 'string' ? row.name : '', state: isRecord(row.state) ? row.state : {} };
   };
 
-  return { load, create, save, loadPublic, loadLegacyState };
+  return { load, exists, create, save, loadPublic, loadLegacyState };
 }
 
 // ── In-memory store (tests, local tooling) ───────────────────────────────────
@@ -781,14 +796,18 @@ export function createMemoryDocStore(): MemoryDocStore {
     seedLegacyProject({ projectId, userId, name, state }) {
       rows.set(projectId, { userId, name, state: clone(state), isPublic: false, forcedPrivate: false, rev: 0 });
     },
-    async load(projectId, userId) {
+    async load(projectId, userId, opts) {
       const row = rows.get(projectId);
       if (!row || row.userId !== userId || !row.doc) return null;
       const doc = hydrateDoc(projectId, clone(row.doc), row.rev);
       // The Supabase store's fill on load: the stored doc gains its stage summary at the same revision (not a save).
-      const fill = doc ? listingToFill(row.doc, doc) : null;
+      const fill = doc && opts?.fillListing !== false ? listingToFill(row.doc, doc) : null;
       if (doc && fill && row.rev === doc.rev) row.doc = clone(jsonbSafe({ ...doc, id: projectId, workspaceActivity: fill }));
       return doc;
+    },
+    async exists(projectId, userId) {
+      const row = rows.get(projectId);
+      return !!row?.doc && row.userId === userId;
     },
     async create({ projectId, userId, doc }) {
       if (rows.has(projectId)) throw new StudioError('BAD_REQUEST', 'A project with this id already exists.', { status: 409 });
