@@ -69,6 +69,7 @@ import { estimateJobs, getImageModel, resolveImageJob } from '../../../shared/co
 import { deriveLock } from '../../../shared/comic/modelLock.js';
 import { REF_LIMITS } from '../../../shared/comic/refs.js';
 import { panelBoxesFor } from '../../../shared/comic/pageGeometry.js';
+import { layoutForKind } from '../../../shared/comic/composition/audience.js';
 import { letterBoxesOn } from '../../../shared/comic/composition/letterBox.js';
 import { panelBudgetSentence } from '../../../shared/comic/pagePlanCheck.js';
 import { OFF_PANEL_SHOTS, PANEL_LIMITS, panelCountNote } from '../../../shared/comic/panelRules.js';
@@ -1204,6 +1205,8 @@ export function buildDirectorTools(ctx: StudioContext, turn?: DirectorTurn): Dir
           clampedLine = ` Say it in one line: "${studioLine('book_clamped', tv.voice, { asked, pages: `${patch.pageCount} pages` }, tv.seed)}"`;
         }
         const before = doc();
+        // Another kind brings its own page layouts, unless the person chose the ones the comic has.
+        if (patch.kind) Object.assign(patch, layoutForKind(before, patch.kind, ctx.caps));
         // Tell BEFORE staling paid art (director.md §3.8.4): count drawn pages this change would make out of date.
         const preview: ComicDoc = { ...before, format: { ...before.format, ...patch } };
         const staled = before.pages.filter((p) => p.render.status === 'ready' && !isPageStale(before, p) && isPageStale(preview, p));

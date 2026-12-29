@@ -11,6 +11,7 @@ import { applyOps, type DocOp } from './ops.js';
 import { synthesizeLayout } from './pageGeometry.js';
 import { PANEL_LIMITS, panelCountProblem, panelCountRule } from './panelRules.js';
 import { checkPagePlan } from './pagePlanCheck.js';
+import { layoutForKind, type LayoutCaps } from './composition/audience.js';
 import { isLoosePage, pagesFlowOp } from './pagesFlow.js';
 import { inferStoryShape, shapesOffered } from './storyShape.js';
 import { inverseOps } from './undo.js';
@@ -35,6 +36,8 @@ export interface ReshapeTo {
   kind?: ComicKind;
   aspect?: AspectRatio;
   readingDirection?: 'ltr' | 'rtl';
+  /** Whose comic it is: a young person's layouts stay calm. */
+  caps?: LayoutCaps;
 }
 
 export interface Reflow {
@@ -46,8 +49,9 @@ export interface Reflow {
   regrouped: { from: number; to: number };
 }
 
-/** What the format becomes: a page shape and a reading direction that suit the new kind, unless they were named. */
-export const formatFor = (doc: Pick<ComicDoc, 'format' | 'brief'>, to: ReshapeTo): Partial<Format> => {
+/** What the format becomes: a page shape, a reading direction and page layouts that suit the new kind, unless they were
+ *  named or chosen. */
+export const formatFor = (doc: Pick<ComicDoc, 'format' | 'brief' | 'settings'>, to: ReshapeTo): Partial<Format> => {
   const was = doc.format;
   const kind = to.kind ?? was.kind;
   const patch: Partial<Format> = {};
@@ -56,6 +60,7 @@ export const formatFor = (doc: Pick<ComicDoc, 'format' | 'brief'>, to: ReshapeTo
   if (aspect !== was.pageAspect) patch.pageAspect = aspect;
   const reading = to.readingDirection ?? (kind === was.kind ? was.readingDirection : kind === 'manga' ? 'rtl' : was.kind === 'manga' ? 'ltr' : was.readingDirection);
   if (reading !== was.readingDirection) patch.readingDirection = reading;
+  Object.assign(patch, layoutForKind(doc, kind, to.caps));
   // The pace goes with the format unless the person picked one the new format can keep.
   if (was.storyShape && kind !== was.kind && (was.storyShapeBy !== 'person' || !shapesOffered(kind).some((s) => s.id === was.storyShape))) {
     patch.storyShape = inferStoryShape({ brief: doc.brief, format: { ...was, kind } });

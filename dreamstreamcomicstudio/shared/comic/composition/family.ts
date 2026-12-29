@@ -40,6 +40,13 @@ export const defaultLayoutFormat = (kind: ComicKind, kids: boolean): { layoutFam
   return { layoutFamily: 'cinematic', layoutVariety: 'varied' };
 };
 
+/** Whether the comic still has the family and variety its kind started it with: nobody chose others. */
+export const hasStartingFamily = (format: Pick<Format, 'kind' | 'layoutFamily' | 'layoutVariety'>): boolean =>
+  [false, true].some((kids) => {
+    const d = defaultLayoutFormat(format.kind, kids);
+    return format.layoutFamily === d.layoutFamily && (format.layoutVariety ?? 'varied') === d.layoutVariety;
+  });
+
 /** Composed pages are on: the book has a family and is not a handmade book (handmade keeps its own look). */
 export const isComposed = (doc: Pick<ComicDoc, 'format'> & { handmade?: unknown }): boolean => !!doc.format?.layoutFamily && !doc.handmade;
 

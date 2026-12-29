@@ -18,6 +18,7 @@ import { BookHeart, BookOpen, ChevronDown, GalleryHorizontal, Info, Minus, Plus,
 import { isPageStale, type AspectRatio, type ComicDoc, type ComicKind, type Format, type LetteringMode, type Page } from '../../../../shared/comic/doc';
 import type { DocOp } from '../../../../shared/comic/ops';
 import { nearestAspect, resolveImageJob, type ImageModelSpec } from '../../../../shared/comic/models';
+import { layoutForKind } from '../../../../shared/comic/composition/audience';
 import { drawnPageAspect } from '../../../../shared/comic/pageShape';
 import { estimateDocJobs, quoteLockOf, unitPrice } from '../../../../shared/comic/plan';
 import { PANEL_LIMITS, panelCountNote, panelCountRule } from '../../../../shared/comic/panelRules';
@@ -311,7 +312,9 @@ export const FormatPanel: React.FC<FormatPanelProps> = ({ doc, patch, byok = fal
   const [undoStale, setUndoStale] = React.useState<Partial<Pick<Format, StalingKey>> | null>(null);
   const drawn = drawnCurrentPages(doc);
   const staleNow = doc.pages.filter((p) => isPageStale(doc, p)).length;
-  const set = (p: Partial<Format>) => {
+  const set = (picked: Partial<Format>) => {
+    // Another kind brings its own page layouts, unless the person chose the ones the comic has.
+    const p = picked.kind ? { ...picked, ...layoutForKind(doc, picked.kind, caps) } : picked;
     if (isStalingChange(format, p) && drawn.length) {
       const before: Partial<Pick<Format, StalingKey>> = {};
       for (const k of STALING_FORMAT_KEYS) if (p[k] !== undefined && p[k] !== format[k]) (before as Record<string, unknown>)[k] = format[k];

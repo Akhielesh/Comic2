@@ -80,7 +80,7 @@ function reshapeBookTool(ctx: StudioContext, turn: DirectorTurn): DirectorTool {
 
 function reformat(ctx: StudioContext, doc: ComicDoc, to: ReshapeTo, confirmed: boolean): { text: string; waiting?: true } {
   const most = Math.max(doc.pages.length, Math.min(MAX_PAGES, ctx.caps?.maxPages ?? MAX_PAGES));
-  const flow = reflowBook(doc, to, () => newId('pg'), most);
+  const flow = reflowBook(doc, { ...to, caps: ctx.caps }, () => newId('pg'), most);
   if (!flow) return { text: `Already ${KIND_WORDS[doc.format.kind]} at ${doc.format.pageAspect}, read ${doc.format.readingDirection === 'rtl' ? 'right to left' : 'left to right'}: nothing to change.` };
   if (flow.pages.length > most) return { text: `As ${KIND_WORDS[to.kind ?? doc.format.kind]} this would come to ${pagesText(flow.pages.length)} and comics here go up to ${most}, so nothing was changed.` };
   // What a redraw would cost is said before drawn pictures go out of date (director.md §3.8.4). They are kept either way.
