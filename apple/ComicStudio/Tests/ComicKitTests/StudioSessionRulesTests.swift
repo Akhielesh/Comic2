@@ -15,6 +15,17 @@ final class StudioSessionRulesTests: XCTestCase {
         }
     }
 
+    func testAComicStartsFromAStudioOriginal() {
+        let path = StudioPath.newComic(look: "DSOriginalWest001")
+        XCTAssertEqual(path.string, "/?view=dashboard&look=DSOriginalWest001")
+        XCTAssertEqual(StudioPath(path.string), path)
+        XCTAssertTrue(path.actsOnce, "a Studio that is already open goes there too")
+        XCTAssertEqual(StudioPath.newComic(design: "DSOriginalWest001").string,
+                       "/?view=dashboard&design=DSOriginalWest001")
+        XCTAssertEqual(StudioPath.newComic(look: "DSOriginalNobody1").string, "/?view=dashboard")
+        XCTAssertEqual(StudioPath.newComic(preset: "DSOriginalWest001").string, "/?view=dashboard")
+    }
+
     func testPartsNobodyKnowsAreLeftOut() {
         XCTAssertEqual(StudioPath("/?view=dashboard&starter=unknown&buy=1")?.string, "/?view=dashboard")
         XCTAssertEqual(StudioPath("/?view=dashboard&look=../x")?.string, "/?view=dashboard")

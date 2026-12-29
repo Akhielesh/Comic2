@@ -25,7 +25,11 @@ public struct StudioPath: Sendable, Hashable {
                                 starter: String? = nil, idea: String? = nil) -> StudioPath {
         var string = "/?view=dashboard"
         for (name, value) in [("look", look), ("design", design), ("preset", preset)] {
-            if let value, value.isWhole("[a-z0-9][a-z0-9-]{0,79}") { string += "&" + name + "=" + value }
+            // A Studio Original's look and page design go by its slug, which has capitals; no preset does.
+            if let value, value.isWhole("[a-z0-9][a-z0-9-]{0,79}")
+                || (name != "preset" && StudioOriginals.edition(value) != nil) {
+                string += "&" + name + "=" + value
+            }
         }
         if let starter, starters.contains(starter) { string += "&starter=" + starter }
         if let idea = idea?.trimmingCharacters(in: .whitespacesAndNewlines), !idea.isEmpty, idea.count <= longestIdea,

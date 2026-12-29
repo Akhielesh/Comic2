@@ -34,7 +34,9 @@ final class OfflineReadingTests: XCTestCase {
         app.terminate()
 
         app = open(["COMIC_UI_TEST_OFFLINE_COPIES": "keep", "COMIC_UI_TEST_PUBLICATION": "gone"])
-        XCTAssertTrue(app.staticTexts["This comic is no longer available."].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.staticTexts["This comic isn’t available any more."].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.buttons["Go to the Library"].exists)
+        XCTAssertFalse(app.buttons["Enter another link"].exists, "Nobody typed this one.")
         app.terminate()
 
         app = open(["COMIC_UI_TEST_OFFLINE_COPIES": "keep", "COMIC_UI_TEST_NETWORK": "none"])

@@ -2,13 +2,14 @@ import AVKit
 import SwiftUI
 
 /// Read to me's bar while it is on (EXPERIENCE § 4.6.9): the line being read, play and pause, by line and by page, the
-/// speed, the sleep timer, AirPlay and Close. The player's controls keep their left-to-right order in every book, as
-/// the system's do.
+/// speed, the sleep timer, AirPlay and Close. It is drawn in the reader's own paper and ink. The player's controls keep
+/// their left-to-right order in every book, as the system's do.
 @MainActor
 struct ReadToMePlayerBar: View {
     @ObservedObject var narrator: PublishedNarrator
     @Binding var skipsSoundEffects: Bool
     let isRightToLeft: Bool
+    let palette: ReaderPalette
 
     /// The speed can also be chosen in Reader settings, before or during the reading.
     @AppStorage(ReadToMePreferences.speedKey) private var chosenSpeed = NarrationSpeed.normal.rawValue
@@ -26,9 +27,9 @@ struct ReadToMePlayerBar: View {
                 .frame(maxWidth: 700)
         }
         .frame(maxWidth: .infinity)
-        .foregroundStyle(DSColor.ink)
-        .tint(DSColor.ink)
-        .background(DSColor.paper, ignoresSafeAreaEdges: [.bottom, .horizontal])
+        .foregroundStyle(palette.ink)
+        .tint(palette.ink)
+        .background(palette.paper, ignoresSafeAreaEdges: [.bottom, .horizontal])
         .environment(\.layoutDirection, .leftToRight)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Read to me")
@@ -147,7 +148,6 @@ struct ReadToMePlayerBar: View {
     private var words: some View {
         let line = queue.line
         return Text(line.map(tagged) ?? AttributedString("No words on this page."))
-            .foregroundStyle(line == nil ? DSColor.muted : DSColor.ink)
             .accessibilityIdentifier("readToMe.line")
             .frame(maxWidth: .infinity, alignment: .leading)
             .environment(\.layoutDirection, isRightToLeftText(line?.language ?? "en") ? .rightToLeft : .leftToRight)
@@ -174,9 +174,9 @@ struct ReadToMePlayerBar: View {
             Image(systemName: isPlaying ? "pause.fill" : "play.fill")
                 .font(.title2)
                 .dynamicTypeSize(...DynamicTypeSize.accessibility1)
-                .foregroundStyle(DSColor.onInk)
+                .foregroundStyle(palette.paper)
                 .frame(width: 56, height: 56)
-                .background(DSColor.ink, in: Circle())
+                .background(palette.ink, in: Circle())
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)
@@ -217,7 +217,7 @@ struct ReadToMePlayerBar: View {
     }
 
     private var routeButton: some View {
-        RoutePicker().frame(width: 44, height: 44)
+        RoutePicker(tint: palette.ink).frame(width: 44, height: 44)
     }
 
     private func control(_ title: String, symbol: String, id: String, action: @escaping () -> Void) -> some View {
@@ -319,13 +319,18 @@ struct ReadToMePlayerBar: View {
 
 /// The system's AirPlay button, which names itself.
 private struct RoutePicker: UIViewRepresentable {
+    let tint: Color
+
     func makeUIView(context: Context) -> AVRoutePickerView {
         let picker = AVRoutePickerView()
-        picker.tintColor = .dsInk
-        picker.activeTintColor = .dsInk
         picker.prioritizesVideoDevices = false
         return picker
     }
 
-    func updateUIView(_ picker: AVRoutePickerView, context: Context) { }
+    func updateUIView(_ picker: AVRoutePickerView, context: Context) {
+        // The reader's room can differ from the system's appearance, which a UIKit view would follow.
+        picker.overrideUserInterfaceStyle = context.environment.colorScheme == .dark ? .dark : .light
+        picker.tintColor = UIColor(tint)
+        picker.activeTintColor = UIColor(tint)
+    }
 }

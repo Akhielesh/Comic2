@@ -213,6 +213,34 @@ final class PublishedComicTests: XCTestCase {
         XCTAssertTrue(pages[2].allSatisfy { $0.place == nil })
     }
 
+    func testOnlyABusyStudioOrADroppedConnectionIsAskedAgain() {
+        for error in [PublishedComicError.temporarilyUnavailable, PublishedComicError.rateLimited,
+                      URLError(.timedOut), URLError(.networkConnectionLost)] as [Error] {
+            XCTAssertEqual(PublishedComicError.outcome(of: error), .transient(retryAfter: nil), "\(error)")
+        }
+        for error in [PublishedComicError.inactive, .denied, .unavailable] {
+            XCTAssertEqual(PublishedComicError.outcome(of: error), .definite(status: nil, code: nil), "\(error)")
+        }
+        XCTAssertEqual(PublishedComicError.outcome(of: CancellationError()), .cancelled)
+    }
+
+    func testAFailureIsSaidAsTheReaderKnowsIt() {
+        XCTAssertEqual(PublishedComicError(loading: PublishedComicError.denied), .denied)
+        XCTAssertEqual(PublishedComicError(loading: URLError(.notConnectedToInternet)), .temporarilyUnavailable)
+        XCTAssertEqual(PublishedComicError(loading: URLError(.dataNotAllowed)), .temporarilyUnavailable)
+        XCTAssertEqual(PublishedComicError(loading: URLError(.badServerResponse)), .unavailable)
+        XCTAssertEqual(PublishedComicError(loading: CocoaError(.fileReadCorruptFile)), .unavailable)
+    }
+
+    /// A hotel's sign-in page is no reason to take the pages away; a comic that is gone is.
+    func testOnlyAComicThatIsGoneOrClosedLeavesTheScreen() {
+        XCTAssertTrue(PublishedComicError.inactive.closesComic)
+        XCTAssertTrue(PublishedComicError.denied.closesComic)
+        for problem in [PublishedComicError.rateLimited, .temporarilyUnavailable, .unavailable] {
+            XCTAssertFalse(problem.closesComic)
+        }
+    }
+
     func testUnavailablePagesAndFallbackWhenNoCover() throws {
         let link = try XCTUnwrap(PublishedComicLink(canonical + "?p=2&lang=de"))
         let data = try bookFixture("bilingual-book") { root in
