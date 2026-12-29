@@ -19,7 +19,6 @@
  *     .ds-rise-in            fade and rise 10 px        (studioDesign RISE_IN)
  *     .ds-fade-in            fade
  *     .ds-scale-in           fade and grow from 96 %
- *     .ds-slide-in-right     fade and slide 14 px in from the right
  *     .ds-blur-in            fade and sharpen (swapping a label or a number)
  *     .ds-pop                springy scale-in (a success check, a new badge)
  *     .ds-draw               on an SVG icon: strokes it in (--ds-draw-length, default 24)
@@ -31,7 +30,6 @@
  *                            moves `translate`, so hover lifts on the same element still work
  *     .ds-disclosure         on a <details>: the body's height glides open and shut, its content rises in
  *   Interaction
- *     .ds-lift               hover-capable pointers: rises 2 px with the lift shadow (studioDesign LIFT)
  *     .ds-link               the underline draws in on hover or focus
  *   Studio feel (fn-feel; components/comicstudio/mobile/feedback.ts names the moments)
  *     .ds-lifted             held while picked up: 4 % larger (`scale`) on the lift shadow (studioDesign LIFTED)
@@ -49,11 +47,10 @@
  *                            tile on its own layer (::after, transform only); still glint under reduced motion.
  *                            Always beside words ("Drawing page 3 of 6"); studioDesign MAKING_SWEEP
  *     .ds-caret              a blinking text caret
- *     .ds-marquee > .ds-marquee-track  an endless row that pauses on hover and focus
- *     [data-inview="false"]  holds the live dot, caret, marquee, skeleton, shimmer-text and making-sweep loops
+ *     [data-inview="false"]  holds the live dot, caret, skeleton, shimmer-text and making-sweep loops
  *                            while their host is off screen (components/ds/useInViewPause.ts)
  *   Containers
- *     .ds-fade-edge-x, .ds-fade-edge-y  a scroller fades its content at an edge only while there is more
+ *     .ds-fade-edge-x        a sideways scroller fades its content at an edge only while there is more
  *                            to scroll that way (--ds-fade-size, 24 px); masks clip, so keep unportaled
  *                            popovers out of it
  *     .ds-grid-backdrop      a faint dot grid (--ds-grid-dot) fading toward the edges
@@ -61,12 +58,10 @@
  *                            edges: behind landing hero art and empty states only. On the host's own ::before
  *                            layer behind its content (the content never fades). Static; studioDesign BENDAY
  *   Type
- *     .ds-overline           the small uppercase label (11 px, 600, 0.12em, muted); studioDesign OVERLINE
- *                            is the utility spelling of the same thing
- *     .ds-overline-display   the larger one over public page sections (12 px, 500, 0.18em)
- *     .ds-display            the display face (--ds-font-display), unconditionally
+ *     .ds-overline-display   the uppercase label over public page sections (12 px, 500, 0.18em); the small one
+ *                            is studioDesign OVERLINE
  *
- * Reduced motion: ONE block at the end. Entrances and loops do not run, the marquee wraps into rows,
+ * Reduced motion: ONE block at the end. Entrances and loops do not run,
  * shimmer-text is plain muted text, hover lifts and underline draws land without travelling.
  * Never collides with .studio-*, .animate-*, .press or .ds-gallery-* / .ds-map* (index.css).
  * ============================================================================================ */
@@ -83,11 +78,6 @@
 
 @keyframes ds-scale-in {
   from { opacity: 0; transform: scale(0.96); }
-  to { opacity: 1; transform: none; }
-}
-
-@keyframes ds-slide-in-right {
-  from { opacity: 0; transform: translateX(14px); }
   to { opacity: 1; transform: none; }
 }
 
@@ -133,11 +123,6 @@
 @keyframes ds-shimmer-text {
   from { background-position: 0 0; }
   to { background-position: -200% 0; }
-}
-
-@keyframes ds-marquee {
-  from { transform: translateX(0); }
-  to { transform: translateX(-50%); }
 }
 
 @keyframes ds-caret {
@@ -190,10 +175,6 @@
 
 .ds-scale-in {
   animation: ds-scale-in var(--ds-motion-enter-quick) var(--ds-ease-enter) backwards;
-}
-
-.ds-slide-in-right {
-  animation: ds-slide-in-right var(--ds-motion-enter-quick) var(--ds-ease-enter) backwards;
 }
 
 .ds-blur-in {
@@ -274,22 +255,6 @@
 
 /* ---- Interaction ---- */
 /* Hover lifts only where hovering is real (a sticky :hover after a tap would leave a card raised). */
-.ds-lift {
-  transition:
-    transform var(--ds-motion-panel) var(--ds-ease),
-    box-shadow var(--ds-motion-panel) var(--ds-ease),
-    border-color var(--ds-motion-panel) var(--ds-ease),
-    background-color var(--ds-motion-panel) var(--ds-ease);
-}
-
-@media (hover: hover) and (pointer: fine) {
-  .ds-lift:hover {
-    transform: translateY(-2px);
-    border-color: color-mix(in srgb, var(--ds-hairline) 60%, var(--ds-ink) 40%);
-    box-shadow: var(--ds-shadow-lift);
-  }
-}
-
 .ds-link {
   background-image: linear-gradient(currentColor, currentColor);
   background-position: 0 100%;
@@ -435,27 +400,8 @@
   animation: ds-caret 1s steps(1) infinite;
 }
 
-/* Endless row: the track holds the items twice and slides by half its width. */
-.ds-marquee {
-  overflow: hidden;
-  mask-image: linear-gradient(90deg, transparent, #000 8%, #000 92%, transparent);
-  -webkit-mask-image: linear-gradient(90deg, transparent, #000 8%, #000 92%, transparent);
-}
-
-.ds-marquee-track {
-  display: flex;
-  width: max-content;
-  animation: ds-marquee 38s linear infinite;
-}
-
-.ds-marquee:hover .ds-marquee-track,
-.ds-marquee:focus-within .ds-marquee-track {
-  animation-play-state: paused;
-}
-
 /* Off screen a loop still costs a frame every 16 ms: useInViewPause marks its host (or an ancestor)
    data-inview="false" and the loop holds still until it is back. Without the attribute loops run. */
-[data-inview="false"] .ds-marquee-track,
 [data-inview="false"] .ds-live-dot::after,
 .ds-live-dot[data-inview="false"]::after,
 [data-inview="false"] .ds-caret,
@@ -523,7 +469,6 @@
 }
 
 @supports (animation-timeline: scroll()) {
-  .ds-fade-edge-y,
   .ds-fade-edge-x {
     --ds-fade-size: 24px;
     animation:
@@ -534,12 +479,6 @@
       calc(100% - var(--ds-fade-size)) 100%;
   }
 
-  .ds-fade-edge-y {
-    animation-timeline: scroll(self block), scroll(self block);
-    mask-image: linear-gradient(to bottom, transparent, #000 var(--ds-fade-start), #000 calc(100% - var(--ds-fade-end)), transparent);
-    -webkit-mask-image: linear-gradient(to bottom, transparent, #000 var(--ds-fade-start), #000 calc(100% - var(--ds-fade-end)), transparent);
-  }
-
   .ds-fade-edge-x {
     animation-timeline: scroll(self inline), scroll(self inline);
     mask-image: linear-gradient(to right, transparent, #000 var(--ds-fade-start), #000 calc(100% - var(--ds-fade-end)), transparent);
@@ -548,15 +487,6 @@
 }
 
 /* ---- Type ---- */
-.ds-overline {
-  font-size: 11px;
-  font-weight: 600;
-  line-height: 1rem;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  color: var(--ds-muted);
-}
-
 .ds-overline-display {
   font-size: 12px;
   font-weight: 500;
@@ -566,16 +496,11 @@
   color: var(--ds-muted);
 }
 
-.ds-display {
-  font-family: var(--ds-font-display);
-}
-
 /* ---- Reduced motion (the OS setting): one block for every class above ---- */
 @media (prefers-reduced-motion: reduce) {
   .ds-rise-in,
   .ds-fade-in,
   .ds-scale-in,
-  .ds-slide-in-right,
   .ds-blur-in,
   .ds-pop,
   .ds-draw :is(path, polyline, line),
@@ -599,19 +524,12 @@
     transform: none;
   }
 
-  .ds-marquee-track {
-    animation: none;
-    flex-wrap: wrap;
-    width: auto;
-  }
-
   .ds-shimmer-text {
     animation: none;
     background: none;
     -webkit-text-fill-color: currentColor;
   }
 
-  .ds-lift,
   .ds-link,
   .ds-disclosure::details-content {
     transition: none;
@@ -623,15 +541,10 @@
     transition: none;
   }
 
-  .ds-lift:hover {
-    transform: none;
-  }
-
   /* The edge fades are scroll-linked, not timed, but they still run as animations: under reduced motion the
      scroller simply shows its content edge to edge (no mask), so nothing animates at all, and nothing stays in
      document.getAnimations() (DS-R1). */
-  .ds-fade-edge-x,
-  .ds-fade-edge-y {
+  .ds-fade-edge-x {
     animation: none;
     mask-image: none;
     -webkit-mask-image: none;

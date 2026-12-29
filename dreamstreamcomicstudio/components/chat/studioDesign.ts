@@ -200,7 +200,7 @@ export const HOVER_LIFT = 'hover:-translate-y-px';
  * The card lift (M1a; Atlas .atlas-lift): on a pointer that really hovers, the card rises 2 px and takes
  * the lift shadow (--ds-shadow-lift: Atlas shadow-xl in light, the deep dark drop in dark). The rise is
  * motion-safe only; under reduced motion the shadow still answers the hover, without travelling. A touch
- * tap never leaves a card raised (no sticky :hover). styles/ds-motion.css `.ds-lift` is the same in CSS.
+ * tap never leaves a card raised (no sticky :hover).
  */
 export const LIFT =
   'transition-[transform,box-shadow] duration-[var(--ds-motion-panel)] ease-[var(--ds-ease)] motion-reduce:transition-none can-hover:hover:shadow-[shadow:var(--ds-shadow-lift)] can-hover:motion-safe:hover:-translate-y-0.5';
