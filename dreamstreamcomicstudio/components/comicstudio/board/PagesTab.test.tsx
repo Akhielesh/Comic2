@@ -9,6 +9,7 @@ import { quoteRenderPages } from '../../../shared/comic/plan';
 import { layoutFitFix } from '../../../shared/comic/layoutFit';
 import { splitHeldBack } from '../../../shared/comic/pagePlanCheck';
 import type { Page } from '../../../shared/comic/doc';
+import type { StudioController } from '../types';
 import { PagesTab, DENSITY_KEY } from './PagesTab';
 import { chooseCompositions, withChoices } from '../../../shared/comic/composition/choose';
 import { layoutCaptionOf } from '../../../shared/comic/composition/change';
@@ -515,6 +516,38 @@ describe('PagesTab', () => {
     expect(within(card(1)).getByText('Maya slips a saffron tin into her satchel.')).toBeInTheDocument();
     fireEvent.click(menuRow(1, 'Show the art'));
     expect(within(card(1)).getByRole('img', { name: /Page 1/ })).toBeInTheDocument();
+  });
+
+  describe('a page whose script is open shows its new picture when it is drawn', () => {
+    const pageRender = (n: number, patch: Partial<ComicDoc['pages'][number]['render']> = {}) =>
+      makeStudio(makeSampleDoc((d) => void (d.pages[n - 1].render = { ...d.pages[n - 1].render, ...patch })));
+    const show = (studio: StudioController) => <PagesTab studio={studio} doc={studio.doc!} />;
+    const picture = (path: string) => ({ status: 'ready' as const, asset: asset(path), updatedAt: SAMPLE_NOW });
+    const script = (n: number) => within(card(n)).queryByLabelText(`Page ${n} script`);
+
+    it('the first drawing of a planned page', () => {
+      const view = render(show(pageRender(2)));
+      fireEvent.click(menuRow(2, 'Show the script'));
+      expect(script(2)).toBeInTheDocument();
+      view.rerender(show(pageRender(2, { status: 'rendering' })));
+      view.rerender(show(pageRender(2, picture('u/proj/pages/p2.png'))));
+      expect(within(card(2)).getByRole('img', { name: /Page 2/ })).toHaveAttribute('src', 'https://cdn.test/u/proj/pages/p2.png');
+      expect(script(2)).toBeNull();
+      // Asked for again it stays, whatever else changes on the page.
+      fireEvent.click(menuRow(2, 'Show the script'));
+      expect(script(2)).toBeInTheDocument();
+      view.rerender(show(pageRender(2, { ...picture('u/proj/pages/p2.png'), status: 'stale' })));
+      expect(script(2)).toBeInTheDocument();
+    });
+
+    it('a new take of a drawn page, drawn while this tab was away', () => {
+      const view = render(show(pageRender(1)));
+      fireEvent.click(menuRow(1, 'Show the script'));
+      expect(script(1)).toBeInTheDocument();
+      view.rerender(show(pageRender(1, picture('u/proj/pages/p1-take2.png'))));
+      expect(script(1)).toBeNull();
+      expect(within(card(1)).getByRole('img', { name: /Page 1/ })).toHaveAttribute('src', 'https://cdn.test/u/proj/pages/p1-take2.png');
+    });
   });
 
   it('leads with the cover and designs it on request', () => {

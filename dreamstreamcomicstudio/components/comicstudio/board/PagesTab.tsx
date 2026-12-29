@@ -257,7 +257,10 @@ export const PageCard: React.FC<{
   const prices = useStudioPrices(studio);
   const rating = ratingProp ?? effectiveRating(doc, studio.caps?.ratingCeiling).rating;
   const status = pageVisualStatus(doc, page);
-  const [showScript, setShowScript] = useState(false);
+  // The script is asked for over the picture the card shows then (none yet: the plan). A new picture shows itself.
+  const picture = page.render.asset?.path ?? '';
+  const [scriptOver, setScriptOver] = useState<string | null>(null);
+  const showScript = scriptOver === picture;
   const [reviewContinuity, setReviewContinuity] = useState(false);
   const { busyKey, fire } = useClickGuard();
   const asset = page.render.asset;
@@ -338,7 +341,7 @@ export const PageCard: React.FC<{
       rows.push({ action: `card:${id}`, label, icon, run, ...more });
     if (canPick && !busy) {
       row('pick', 'Change a panel', <SquareMousePointer className="h-4 w-4" />, () => {
-        setShowScript(false);
+        setScriptOver(null);
         setPicking(true);
       });
     }
@@ -348,7 +351,7 @@ export const PageCard: React.FC<{
       row('panels', MAKE_EDITABLE, <LayoutGrid className="h-4 w-4" />, () => fire('panels', () => studio.act({ type: 'panelize_page', pageId: page.id })), { meta: 'Free', disabled: editable.disabled, ...(why ? { reason: why } : {}) });
     }
     if (letteringEntry) row('lettering', 'Edit lettering', <PenLine className="h-4 w-4" />, openLettering, { meta: 'Free' });
-    if ((drawn || sketched) && !compact) row('script', showScript ? (drawn ? 'Show the art' : 'Show the page') : 'Show the script', showScript ? <ImageIcon className="h-4 w-4" /> : <ScrollText className="h-4 w-4" />, () => setShowScript((v) => !v));
+    if ((drawn || sketched) && !compact) row('script', showScript ? (drawn ? 'Show the art' : 'Show the page') : 'Show the script', showScript ? <ImageIcon className="h-4 w-4" /> : <ScrollText className="h-4 w-4" />, () => setScriptOver(showScript ? null : picture));
     row('continuity', 'Check continuity', <ScanSearch className="h-4 w-4" />, () => setReviewContinuity(true));
     if (page.panels.length) row('select', selected ? 'Unselect this page' : 'Select this page', <CheckSquare className="h-4 w-4" />, onToggleSelect);
     return rows;
