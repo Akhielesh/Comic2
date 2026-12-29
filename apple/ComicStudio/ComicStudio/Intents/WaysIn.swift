@@ -1,7 +1,7 @@
 import SwiftUI
 import UIKit
 
-/// What a quick action, an App Shortcut or an intent asked for. It can arrive before there is a window, so it is kept until the
+/// What a quick action or an App Shortcut asked for. It can arrive before there is a window, so it is kept until the
 /// window the person is using takes it; the newest one wins.
 @MainActor
 @Observable
