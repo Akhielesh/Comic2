@@ -70,7 +70,9 @@ A bar with nothing left to chance means three things, each testable:
   reader's chrome buttons use the system glass button style (`.buttonStyle(.glass)`). Content runs under the bars with
   the system's scroll edge effect. Paper: shelves, cards, lists, the reader's page and every sheet's content stay
   opaque ink and paper; no custom blur, no tinted glass. Reduce Transparency and Increase Contrast are the system's to
-  apply.
+  apply. One thing lies on the paper beside ink: a comic's own colours, behind its cover. They are a still, opaque
+  picture made from the cover, never a blur, they go over into paper before the first word, and Increase Contrast turns
+  them into paper.
 - **App icon** (Recommended: B below): made in Icon Composer with the light, dark, clear and tinted appearances, so the
   Home Screen never shows a flat square in dark or tinted mode.
 
@@ -823,7 +825,7 @@ or guesses one.
 | # | Screen | The one next step | Native or web | Seamless |
 | --- | --- | --- | --- | --- |
 | 1 | Library | Tap a cover | Native | Shelves are kept on a return and refreshed behind, only if the last read is older than 10 minutes (a check on return, not a timer) or on pull to refresh. A failed refresh never clears a shelf |
-| 2 | Cover card (inside the reader) | **Start reading** | Native | Title, rating, page count, "Reads right to left" when it does, and the edition question in English when the device's language matches another edition |
+| 2 | The comic's page | **Read** (or "Continue from page 12") | Native | The cover on its own colours, the title, page count, rating, "Reads right to left" when it does, Read to me, Keep offline, the first pages under **Look inside**, and **Read in Hindi** when the device's language matches another edition. A link that names no language opens the reader, which asks "Read in Hindi?" once; a comic with a kept place never asks |
 | 3 | Reader | Next page | Native, or the embedded first-party reader for composed pages (§ 5.8) | Place kept per book and edition |
 | 4 | Read to me | Play | Native | Keeps playing on the lock screen (§ 5.9) |
 | 5 | End card | Read again / the next story | Native | |
@@ -961,20 +963,20 @@ Tab moves between groups, the arrow keys move within one.
 | Haptic | The system's own on lift; none of ours |
 | Primary | None. Block this creator has the destructive role |
 
-#### 4.6.4 Cover cell and cover card
+#### 4.6.4 Cover cell and the comic's page
 
 | Line | Standard |
 | --- | --- |
-| HIG rule | Collections (cell); Full-screen experience and Buttons (the reader's cover card) |
-| VoiceOver | Cell, one element: **Spice Market. PG. 12 pages. Liked.** · on Continue reading "Page 4 of 12"; when kept "Kept offline" · "Opens the reader." Actions: Read, Read to me, Share, Report (and the rest of § 4.6.3). Cover card: 1. **Close** · — · "Back to the Library." 2. The title (header, marked with its edition's language). 3. The byline when shown. 4. **Rated PG**, **12 pages**, "Reads right to left" when it does. 5. When the device's language matches another edition: "Read in Hindi?" with **Read in Hindi** and **Read in English**. 6. **Start reading** · — · "Opens page 1." |
-| Rotors and actions | Headings; on the card: Read to me, Edition |
-| AX5 | The cell restacks as § 4.6.1. The card's cover shrinks to 40% of the height; facts stack; Start reading is full width |
-| Voice Control | "Start reading", "Read", "Close", "Hindi", "English" |
-| Keyboard | Close → edition choice → Start reading; Return starts; Escape closes |
-| Contrast | Card text K1 on paper, never on the art (a paper plate sits behind it); facts K3 |
+| HIG rule | Collections (cell); Buttons and Menus (the comic's page) |
+| VoiceOver | Cell, one element: **Spice Market. PG. 12 pages. Liked.** · on Continue reading "Page 4 of 12"; when kept "Kept offline" · "Opens the reader." Actions: Read, Read to me, Share, Report (and the rest of § 4.6.3). The comic's page: 1. The title (header). 2. **12 pages, Rated PG**, the style, "Reads right to left" when it does. 3. The byline. 4. **Read** · — · "Opens the reader." 5. When the device's language matches another edition: **Read in Hindi**. 6. **Read to me**. 7. **Keep offline**, then **Kept offline** · "3 MB", whose menu has **Remove download**. 8. What it is about, whole. 9. **Look inside** (header): **Page 1** · — · "Opens the reader here.", and so on to page 4. 10. The facts. The title and the Read that the bar shows after scrolling are the page's own: only the button is read out. |
+| Rotors and actions | Headings |
+| AX5 | The cell restacks as § 4.6.1. The page's cover shrinks to 40% of the height; everything stacks from the margin, each button full width, and nothing is cut |
+| Voice Control | "Read", "Continue", "Read in Hindi", "Read to me", "Keep offline", "Show more" |
+| Keyboard | Read → edition → Read to me → Keep offline; Return opens; Escape closes the reader |
+| Contrast | Text K1 on paper, never on the art or on its colours; facts K3 |
 | Motion | Zoom from the cell; Reduce Motion cross-fade |
 | Haptic | None |
-| Primary | **Start reading** (ink) |
+| Primary | **Read** (ink) |
 
 #### 4.6.5 Edition menu
 
