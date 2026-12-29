@@ -46,7 +46,7 @@ export const layoutCopy = (kids: boolean, n: number) => ({
   group: kids ? `Ways to lay out page ${n}` : `Layouts for page ${n}`,
   pick: kids ? 'The Director picked this' : "The Director's pick",
   now: 'On the page now',
-  open: `Pick one and page ${n} changes at once, free. Undo takes it back.`,
+  open: `Pick a layout and page ${n} changes at once, free. Undo takes it back.`,
   drawn: kids ? `Page ${n} is drawn. Pick a new look to draw it again.` : `Page ${n} is drawn. Pick a layout to see it, then redraw the page to it.`,
   redraw: `Redraw page ${n} to this layout`,
   recrop: kids
@@ -99,7 +99,8 @@ export const LayoutPicker: React.FC<LayoutPickerProps> = ({ studio, pageId, byok
   const groups = useMemo(() => (inline && !kids && view ? layoutGroupsOf(view.options) : null), [inline, kids, view]);
   // The arrows walk the cards in the order they are seen.
   const options = useMemo(() => (groups ? groups.flatMap((g) => g.options) : view?.options ?? []), [groups, view]);
-  const startKey = (options.find((o) => o.current) ?? options[0])?.key;
+  // In the editor's panel nothing is picked until the person picks: the page beside it is what they have now.
+  const startKey = (options.find((o) => o.current) ?? (inline ? undefined : options[0]))?.key;
   const [selected, setSelected] = useState<string | undefined>(startKey);
   const [mirror, setMirror] = useState<boolean | undefined>(undefined);
   const [star, setStar] = useState<number | undefined>(undefined);
@@ -108,7 +109,8 @@ export const LayoutPicker: React.FC<LayoutPickerProps> = ({ studio, pageId, byok
   const keysId = useId();
   const priceId = useId();
 
-  const chosen = options.find((o) => o.key === selected) ?? options.find((o) => o.current) ?? options[0];
+  const chosen = options.find((o) => o.key === selected) ?? options.find((o) => o.current) ?? (inline ? undefined : options[0]);
+  const tabStop = chosen?.key ?? options[0]?.key;
   useEffect(() => {
     if (!autoFocus) return;
     groupRef.current?.querySelector<HTMLElement>('[role="radio"][tabindex="0"]')?.focus({ preventScroll: true });
@@ -166,8 +168,8 @@ export const LayoutPicker: React.FC<LayoutPickerProps> = ({ studio, pageId, byok
   const onKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === 'ArrowRight' || e.key === 'ArrowDown' || e.key === ']') step(1);
     else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp' || e.key === '[') step(-1);
-    else if (e.key === 'Home') step(-options.findIndex((o) => o.key === chosen?.key));
-    else if (e.key === 'End') step(options.length - 1 - options.findIndex((o) => o.key === chosen?.key));
+    else if (e.key === 'Home') step(-Math.max(0, options.findIndex((o) => o.key === chosen?.key)));
+    else if (e.key === 'End') step(options.length - 1 - Math.max(0, options.findIndex((o) => o.key === chosen?.key)));
     else if ((e.key === 'Enter' || e.key === ' ') && chosen && (e.target as HTMLElement).getAttribute('role') === 'radio') apply(chosen);
     else return;
     e.preventDefault();
@@ -251,7 +253,7 @@ export const LayoutPicker: React.FC<LayoutPickerProps> = ({ studio, pageId, byok
   const preview = chosen ? thumbFor(doc, chosen.entry, chosenParams) : { cells: [] };
   const changed = chosen && (!chosen.current || !sameParams(chosenParams, page.composition?.params));
   const art = inline ? pageArtOf(studio, doc, page) : undefined;
-  const showPreview = !inline || drawn || recrop;
+  const showPreview = !inline || recrop || (drawn && changed);
 
   const card = (o: LayoutOption) => {
     const on = o.key === chosen?.key;
@@ -261,7 +263,7 @@ export const LayoutPicker: React.FC<LayoutPickerProps> = ({ studio, pageId, byok
         type="button"
         role="radio"
         aria-checked={on}
-        tabIndex={on ? 0 : -1}
+        tabIndex={o.key === tabStop ? 0 : -1}
         data-key={o.key}
         data-same={o.sameAs ?? undefined}
         data-drawing={o.drawing ? (o.drawing.word === 'Fits the drawing' ? 'fits' : 'redraw') : undefined}
@@ -338,12 +340,13 @@ export const LayoutPicker: React.FC<LayoutPickerProps> = ({ studio, pageId, byok
       {chosen && showPreview && (
         // In the panel it stays in view while the layouts scroll under it: the button that spends is never out of sight.
         <div className={cn('flex items-start gap-3', inline && cn('sticky top-0 -mx-1 border-b border-[var(--ds-hairline)] bg-[var(--ds-surface)] px-1 py-2', Z.stage))} data-testid="layout-preview">
-          <div className={cn('shrink-0', inline ? 'w-[112px]' : 'w-[88px]')}>
+          <div className={cn('shrink-0', inline ? 'w-16 sm:w-[112px]' : 'w-[88px]')}>
             <CompositionThumb {...preview} aspect={aspect} star={chosenParams?.hero} numbered morph {...(art ? { art } : {})} />
           </div>
           <div className="min-w-0 flex-1 text-[12.5px] leading-snug">
             <p className="m-0 font-semibold text-[var(--ds-ink)]">{chosen.name}</p>
-            <p className={cn('m-0 mt-0.5', MUTED)}>{chosen.reason}</p>
+            {/* On a phone the panel is half the screen: the button keeps its room. */}
+            <p className={cn('m-0 mt-0.5', MUTED, inline && 'max-sm:hidden')}>{chosen.reason}</p>
             <p className={cn('m-0 mt-1 text-[11.5px]', MUTED)}>
               {[chosen.drawing ? (chosen.drawing.word === 'Needs a redraw to fit' ? `${chosen.drawing.word} · ${cost.quote(usd)}` : chosen.drawing.word) : '', chosen.pick ? copy.pick : '', !kids && chosen.fit ? chosen.fit : '', chosen.sameAs !== null ? `Same as page ${chosen.sameAs}` : ''].filter(Boolean).join(' · ')}
             </p>

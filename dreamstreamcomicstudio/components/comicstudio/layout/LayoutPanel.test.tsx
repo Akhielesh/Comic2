@@ -106,6 +106,9 @@ describe('the layouts in the panel', () => {
   it('a page not drawn yet takes a layout on the tap, free, with Undo; an older book too', () => {
     for (const older of [false, true]) {
       const { patch, act, seen } = mount(bookOf({ older }));
+      // Marked as on the page only when it is: an older book's page has none of these yet, and the first card takes Tab.
+      expect(document.querySelectorAll('[data-key][aria-checked="true"]')).toHaveLength(older ? 0 : 1);
+      expect(document.querySelectorAll('[data-key][tabindex="0"]')).toHaveLength(1);
       const other = screen.getAllByRole('radio').find((r) => r.getAttribute('data-key') && r.getAttribute('aria-checked') === 'false')!;
       const key = other.getAttribute('data-key');
       fireEvent.click(other);
@@ -124,8 +127,12 @@ describe('the layouts in the panel', () => {
     const { patch, act } = mount(doc);
     const card = document.querySelector('[data-key]')!;
     expect(card.querySelectorAll('image').length).toBeGreaterThan(0);
+    // The page beside it is what they have: no redraw is offered, and no price shown, until a layout is picked.
+    expect(screen.queryByTestId('layout-redraw')).toBeNull();
+    expect(screen.queryByTestId('layout-preview')).toBeNull();
     const other = [...document.querySelectorAll<HTMLElement>('[data-key]')].find((el) => el.getAttribute('aria-checked') === 'false')!;
     fireEvent.click(other);
+    expect(screen.getByTestId('layout-preview')).toBeInTheDocument();
     expect(patch).not.toHaveBeenCalled();
     expect(act).not.toHaveBeenCalled();
     const ask = screen.getByTestId('layout-redraw');
@@ -180,6 +187,9 @@ describe('one panel by hand', () => {
       fireEvent.click(bigger);
       expect(patch).toHaveBeenCalledTimes(1);
       expect(area(seen.doc, 1)).toBeGreaterThan(before);
+      // Said as what was asked for, not as the layout that does it.
+      expect(lastLabel(patch)).toBe('Make panel 2 bigger');
+      expect(screen.getByText(/^Panel 2 is bigger\./)).toBeInTheDocument();
     } else expect(resizeChoice(doc, page, 1, 'bigger')).toBeNull();
   });
 

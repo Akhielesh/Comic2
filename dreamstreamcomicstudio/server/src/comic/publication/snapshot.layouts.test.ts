@@ -16,7 +16,7 @@ function drawnIn(entry: CompositionEntry): ComicDoc {
   const doc = createEmptyDoc('doc_layouts', 'Synthetic', 1);
   doc.format = { ...doc.format, lettering: 'overlay', layoutFamily: entry.families[0], layoutVariety: 'varied', kind: entry.kinds.includes('comic') ? 'comic' : entry.kinds[0] };
   doc.reader = { ...DEFAULT_READER, turn: 'slide', turnChosen: true };
-  doc.pageDesign = { id: 'classic' };
+  doc.pageDesign = { id: 'editorial' };
   doc.cast = [{ id: 'ch_1', name: 'Ada', tier: 'lead', look: { summary: '' }, refs: [], sheet: emptyRender() }] as unknown as ComicDoc['cast'];
   doc.pages = [
     {
@@ -60,7 +60,7 @@ function drawnIn(entry: CompositionEntry): ComicDoc {
 }
 
 const publish = (doc: ComicDoc): ComicDoc => {
-  const plan = planSnapshot(doc, { assetKey: 'key', pageIds: ['pg_1'], includeCover: false, languages: ['en'] });
+  const plan = planSnapshot(doc, { assetKey: 'K'.repeat(22), pageIds: ['pg_1'], includeCover: false, languages: ['en'] });
   // What a viewer's app is sent.
   return JSON.parse(JSON.stringify(buildSnapshot(doc, plan))) as ComicDoc;
 };
@@ -88,7 +88,7 @@ describe('a published page keeps the names the iPhone app reads, in every layout
       expect(snap.format).toMatchObject({ lettering: 'overlay', readingDirection: doc.format.readingDirection });
       expect(snap.reader).toMatchObject({ turn: 'slide', turnChosen: true });
       const [page] = snap.pages;
-      expect(snap.pageDesign?.id).toBe('classic');
+      expect(snap.pageDesign?.id).toBe('editorial');
       expect(page).toMatchObject({ id: 'pg_1', n: 1, artMode: 'panels' });
       expect(page.render.asset?.path).toMatch(/^pub\//);
       expect(page.render.withheld).toBeUndefined();

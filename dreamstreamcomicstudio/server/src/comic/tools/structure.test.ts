@@ -195,8 +195,8 @@ describe('the Director’s own ideas', () => {
   it('right after a plan, neither the card nor the reply repeats a page the plan card marks as too full', () => {
     const doc = openEnded();
     const long = 'We have to get across the harbor before the light goes out, and nobody here has ever sailed in weather like this before tonight.';
-    const full = doc.pages[1].panels[0];
-    full.lines = [0, 1, 2].map((i) => ({ ...(full.lines[0] ?? { kind: 'speech' as const }), id: `ln_full_${i}`, text: long }));
+    const full = doc.pages[1].panels[1];
+    full.lines = [0, 1, 2, 3, 4].map((i) => ({ ...(full.lines[0] ?? { kind: 'speech' as const }), id: `ln_full_${i}`, text: long }));
     const ctx = testContext(newSession(doc));
     const kinds = (besidePlan: boolean) => ideasNow(ctx, undefined, besidePlan).map((i) => i.kind);
     // Asked on its own it is worth saying; under a plan card it is said already.

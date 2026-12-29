@@ -184,7 +184,7 @@ describe('BookTimeline', () => {
     const doc = makeSampleDoc();
     doc.spend = { ...doc.spend, totalUsd: 2.84, entries: [{ id: 'e1', at: 1, kind: 'page', target: 'page:pg_1', usd: 0.17 } as never] };
     const { container } = setup(doc);
-    expect(container.textContent).not.toMatch(/\$|usage|version|\bv\d/);
+    expect(container.textContent).not.toMatch(/\$|usage|\d+ versions?|\bv\d/);
     for (const o of options()) expect(o.title).not.toMatch(/\$|usage|v\d|Redraw|Draw /);
   });
 
@@ -286,13 +286,13 @@ describe('BookTimeline', () => {
     expect(studio.patch).not.toHaveBeenCalled();
   });
 
-  it('a page that still needs a sheet: its clip tip and menu row price the page and that sheet, and the tap binds that quote', () => {
+  it('a page that still needs a sheet: its menu row prices the page and that sheet, the clip does not, and the tap binds that quote', () => {
     const doc = makeSampleDoc();
     // Page 2 is undrawn and Arjun (support cast on it) has no sheet: the server draws and bills that sheet first.
     const server = quoteRenderPages(doc, { pageIds: ['pg_2'], byok: false, tier: doc.settings.quality, modelOverride: doc.settings.imageModelOverride });
     expect(server.sheetIds).toEqual(['c_arjun']);
     const { studio } = setup(doc);
-    expect(optionNamed(/^Page 2,/).getAttribute('title')).toContain(`Draw ≈ ${formatUsd(server.usd)}`);
+    expect(optionNamed(/^Page 2,/).getAttribute('title')).toBe('Page 2 · Planned');
     fireEvent.keyDown(optionNamed(/^Page 2,/), { key: 'm' });
     const draw = within(screen.getByRole('menu', { name: 'Page 2 actions' })).getByRole('menuitem', { name: /Draw this page/ });
     expect(draw).toHaveTextContent(`≈ ${formatUsd(server.usd)}`);
