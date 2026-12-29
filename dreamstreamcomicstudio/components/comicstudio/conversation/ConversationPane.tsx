@@ -25,6 +25,7 @@ import { WRAP_TEXT } from '../../chat/studioDesign';
 import { buildSettleIndex, settledCardsOn } from '../../../shared/comic/settle';
 import type { ComicStudioController } from '../useStudio';
 import { conversationEntries } from '../studioReducer';
+import { useVisitFrom } from './useVisitFrom';
 import { ActivityLine, ellipsize } from './ActivityLine';
 import { DirectorDraftControl } from './DirectorDraftControl';
 import { QueuedMessages } from './QueuedMessages';
@@ -121,9 +122,11 @@ export const useConversationRows = (studio: ComicStudioController) => {
   // Settled cards: one index per doc revision and this tab's sending message (a waiting "Wait and retry" is on its card).
   const settleOn = settledCardsOn(studio.caps?.admin);
   const working = !!studio.busy || messageBusy;
+  // A question asked before this visit to an already published comic is over (questionVisit.ts).
+  const visitFrom = useVisitFrom(doc);
   const settles = useMemo(
-    () => (settleOn && doc ? buildSettleIndex(doc, { pending: pendingMessage, working }) : undefined),
-    [settleOn, doc, pendingMessage, working]
+    () => (settleOn && doc ? buildSettleIndex(doc, { pending: pendingMessage, working, visitFrom }) : undefined),
+    [settleOn, doc, pendingMessage, working, visitFrom]
   );
   const latestUserId = useMemo(() => {
     if (!settleOn || pendingMessage?.status === 'sending') return undefined;

@@ -82,6 +82,7 @@ import { AXIS_LABEL, foldAccents, hasRead, STYLE_NAME_RE, TRAIT_AXES, TRAIT_CUST
 import { HELD_TITLES, KIT_KEYS, ORIGINAL_STYLE_KITS, isKitKey, kitTitleIn, withoutKitTitles } from '../../../shared/comic/originalStyles.js';
 import { lookProfileOf } from '../../../shared/comic/style/mix.js';
 import { logger } from '../lib/logger.js';
+import { repeatAskRefusal } from './asked.js';
 import { castOpsForUncast, describeUncast, findUncastBeings } from './castScan.js';
 import { costFormatterFor, governDollars, type CostFormatter } from './costText.js';
 import { clipText, enteredText, storableText } from './sanitize/text.js';
@@ -2224,6 +2225,9 @@ export function buildDirectorTools(ctx: StudioContext, turn?: DirectorTurn): Dir
           });
         if (choices.length < 2) throw argError('Give 2–5 distinct options.');
         if (state.askedUser) throw argError('You already asked a question this turn — end your turn now.');
+        // Never the same question twice in one comic (asked.ts), unless their message brings it up.
+        const repeat = asksMust ? undefined : repeatAskRefusal(d, question, choices.map((c) => c.label), state.userText);
+        if (repeat) throw argError(repeat);
         state.cards.push({
           type: 'options',
           id: newId('card'),

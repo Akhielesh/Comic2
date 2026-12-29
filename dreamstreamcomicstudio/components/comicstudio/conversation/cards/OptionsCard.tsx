@@ -1,6 +1,11 @@
-// "options" card: the director's one question, answered with a tap. Single choice sends
-// the choice's reply right away; multi-select collects picks until Done; allowCustom adds
-// a free-text answer. Once answered (server-marked or just tapped) the card locks.
+// "options" card: the Director's one question, answered with a tap. Single choice sends the choice's reply right away;
+// multi-select collects picks until Done. Its choices are rows that say what each one means, or short buttons where the
+// name is enough (QuestionRows.tsx). One line of quiet actions ends it: "You decide", "Something else" (which opens the
+// one-line answer box; the message box under the chat takes any reply too, so a second box never sits open) and "Not
+// now". Once answered (server-marked or just tapped) the card locks.
+//
+// A question that is over is one quiet line (shared/comic/questions.ts); a tap on it brings this card back (`reopened`,
+// CardRenderer), and an answer then names its question, since other talk has come between.
 //
 // When choices carry a `visual` (contract §4.7 OptionVisual), they render as picture tiles —
 // a panel-layout glyph, a page stack, a style preview, a cast avatar, a balloon swatch or a crop of the child's own
@@ -21,12 +26,12 @@
 //    change of its own sends its words instead. Arrow keys move between tiles (mirrored right to left), Enter or Space
 //    picks: a pick changes the comic, so it never happens just by moving.
 //  - Sizes follow the screen: picture tiles are 88 px wide at 320, 104 px from 390, 128 px on a tablet and 160 px on a
-//    desktop, and a phone held sideways shows 4 across; text options are one per row (full width) on a phone, two per
-//    row on a tablet and up to three on a desktop with room for them; a phone shows at most 4 options (the picked, the
-//    chosen and the Recommended one always stay).
+//    desktop, and a phone held sideways shows 4 across; a Picked card's text options are one per row (full width) on a
+//    phone, two per row on a tablet and up to three on a desktop with room for them; a phone shows at most 4 options
+//    (the picked, the chosen and the Recommended one always stay).
 //  - An open question offers "You decide" (the Director picks, says what in one clause and carries on), except a
-//    must-ask (who is in a photo, which edit wins, who says a line). On a phone the own-answer box waits behind
-//    "Something else" until it is wanted (or already holds a draft).
+//    must-ask (who is in a photo, which edit wins, who says a line). The own-answer box waits behind "Something else"
+//    until it is wanted (or already holds a draft).
 //  - Picture options (STY-4; style-from-drawings.md § Reuse and refusals): an `image` visual is a picture the person
 //    already has (another of their comics, their Images, this comic). On a question card one tap adopts it (pick_option,
 //    free, no model call) and the toast says "Added … from “…” · free · Undo". A phone shows 4 at most, as above.
@@ -40,6 +45,7 @@ import { LETTERING_PRESETS, type LetteringPresetId } from '../../../../shared/co
 import { aspectRatioOf } from '../../../../shared/comic/models';
 import { panelBoxesFor } from '../../../../shared/comic/pageGeometry';
 import { tileHolds } from '../../../../shared/comic/pickedTile';
+import { reopenedReply } from '../../../../shared/comic/settle';
 import { getStylePreset } from '../../../../shared/comic/stylePresets';
 import type { Surface } from '../../../../shared/comic/voice';
 import { cn } from '../../../../lib/utils';
@@ -55,16 +61,20 @@ import type { ComicStudioController } from '../../useStudio';
 import { surfaceOf } from '../../voice/studioHint';
 import { sendOutcomeOf } from '../../messageQueue';
 import { DraftOwnerContext, useComposerDraft } from '../../../../services/composerDrafts';
-import { CardShell, ChipButton, PrimaryButton } from '../ui';
+import { CardShell, PrimaryButton } from '../ui';
+import { NOT_NOW, QUESTION_LIST, QuestionFoot, QuestionPick, QuestionRow, QuietAction, choiceLine as lineOf, isRtl, onChoiceKeys, plainChoices } from './QuestionRows';
 import { CastAvatar, KindIcon } from './castVisual';
 import { PagesGlyph, TILE_BASE, TILE_OFF, TILE_ON } from './tiles';
 import { SpeakChoices } from './SpeakChoices';
 import { useVoice } from '../../voice/useVoice';
 import { messageOf } from './messageOf';
+import { useAction } from './useAction';
 import { adoptToastWords, kitAdoptItem } from '../../style/sourceModel';
 import { titleOfProject, useAdopt, useSourceImageUrl, useSourceProjects } from '../../style/useAdopt';
 
-import { FOCUS_RING, MUTED, SHADOW_SOFT } from '../../../chat/studioDesign';
+import { ACCENT_FILL, ACCENT_FILL_HOVER, FIELD_EMBEDDED, FIELD_GROUP, FOCUS_RING, MUTED, ON_ACCENT_TEXT, RADIUS_CONTROL, SHADOW_SOFT } from '../../../chat/studioDesign';
+
+export { isRtl } from './QuestionRows';
 
 type OptionsCardData = Extract<Card, { type: 'options' }>;
 
@@ -268,7 +278,7 @@ export const TILE_ROW_3: Readonly<Record<number, string>> = {
   128: 'grid grid-cols-[repeat(3,minmax(0,128px))] gap-2',
   160: 'grid grid-cols-[repeat(3,minmax(0,160px))] gap-2'
 };
-/** Text options per row: one (full width) on a phone, two on a tablet or a phone held sideways, three on a desktop
+/** A Picked card's text options per row: one (full width) on a phone, two on a tablet or a phone held sideways, three on a desktop
  *  once the card itself is 36rem wide (a narrow chat column keeps two, so words never squeeze). */
 const TEXT_GRID: Readonly<Record<1 | 2 | 3, string>> = {
   1: 'grid-cols-1',
@@ -307,17 +317,6 @@ export const capChoices = (choices: OptionChoice[], cap: number | null, keep: Re
   return out;
 };
 
-/** The page runs right to left here (arrow keys mirror). */
-export const isRtl = (el: HTMLElement | null): boolean => {
-  if (!el) return false;
-  try {
-    if (getComputedStyle(el).direction === 'rtl') return true;
-  } catch {
-    /* no layout (tests) */
-  }
-  return (el.closest('[dir]')?.getAttribute('dir') || '').toLowerCase() === 'rtl';
-};
-
 // ── One option's words ───────────────────────────────────────────────────────
 
 /** "Recommended": a word, never a colour. */
@@ -333,8 +332,6 @@ const ConsequenceLine: React.FC<{ text: React.ReactNode; clamp?: boolean }> = ({
     {text}
   </span>
 );
-
-const lineOf = (c: OptionChoice): string | undefined => (c.consequence?.trim() || c.description?.trim() || undefined);
 
 // ── Picture tiles ────────────────────────────────────────────────────────────
 
@@ -400,52 +397,11 @@ const tileRowOf = (layout: OptionLayout, count: number): { row: string; fit: boo
   return three ? { row: three, fit: true } : { row: 'flex flex-wrap gap-2', fit: false };
 };
 
-// ── A text option ────────────────────────────────────────────────────────────
-
-/** One text option (KID-2's recipe): its label, what picking it means in muted ink, and "Recommended" as a word. Also the
- *  conflict card's Keep mine / Use the Director's (ag-queue), each with its whole version as the line under it: `line`
- *  replaces the choice's own words there, so the card can isolate a version written right to left (`bdi`). */
-export const TextOption: React.FC<React.ButtonHTMLAttributes<HTMLButtonElement> & { choice: OptionChoice; on: boolean; faded?: boolean; line?: React.ReactNode }> = ({
-  choice: c,
-  on,
-  faded,
-  line: lineNode,
-  className,
-  ...rest
-}) => {
-  const line = lineNode ?? lineOf(c);
-  return (
-    <button
-      type="button"
-      aria-pressed={on}
-      data-option-text={c.id}
-      className={cn(
-        `flex min-h-11 w-full min-w-0 items-start gap-2 rounded-[var(--ds-radius-control)] border px-3 py-2 text-start transition-colors duration-[var(--ds-motion-medium)] motion-reduce:transition-none ${FOCUS_RING} disabled:cursor-not-allowed`,
-        on ? `${TILE_ON} disabled:opacity-100` : `${TILE_OFF} disabled:opacity-50`,
-        faded && 'opacity-45',
-        className
-      )}
-      {...rest}
-    >
-      {on && <Check className="mt-0.5 size-3.5 shrink-0 text-[var(--ds-ink)]" strokeWidth={2.75} aria-hidden />}
-      <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <span className="text-[13px] font-medium leading-snug text-[var(--ds-ink)] [overflow-wrap:anywhere] coarse:text-[14px]">{c.label}</span>
-        {line && <ConsequenceLine text={line} clamp={false} />}
-        {c.recommended && <RecommendedWord />}
-      </span>
-    </button>
-  );
-};
-
 // ── The card ─────────────────────────────────────────────────────────────────
 
 
 type CardStudio = ComicStudioController;
 
-/**
- * A Picked-for-you card: the choice the Director made, checked, and the others one free tap away. A radiogroup: the
- * checked tile takes Tab, arrows move (mirrored right to left), Enter or Space picks.
- */
 /**
  * The question, with the speaker beside it (fn-readaloud) when `speaker` is set and this device has a voice: it reads
  * the question and the choices' words aloud. Without a question the speaker still reads the choices.
@@ -461,6 +417,10 @@ const QuestionHead: React.FC<{ question?: string; choices: OptionChoice[]; speak
   );
 };
 
+/**
+ * A Picked-for-you card: the choice the Director made, checked, and the others one free tap away. A radiogroup: the
+ * checked tile takes Tab, arrows move (mirrored right to left), Enter or Space picks.
+ */
 const PickedCard: React.FC<{ card: OptionsCardData; studio: CardStudio; message?: Msg; layout: OptionLayout; choices: OptionChoice[]; kid: boolean }> = ({ card, studio, message, layout, choices, kid }) => {
   // The tap shows at once; the server's stamp (card.picked) takes over when it lands, or a refusal puts it back. The stamp
   // checks its tile only while the comic still holds it (shared/comic/pickedTile.ts, the rule pick_option uses): an Undo
@@ -617,7 +577,17 @@ const PickedCard: React.FC<{ card: OptionsCardData; studio: CardStudio; message?
   );
 };
 
-export const OptionsCard: React.FC<{ card: OptionsCardData; studio: ComicStudioController; message?: Msg }> = ({ card, studio, message }) => {
+export interface OptionsCardProps {
+  card: OptionsCardData;
+  studio: ComicStudioController;
+  message?: Msg;
+  /** The question was over and the person tapped its line (CardRenderer). */
+  reopened?: boolean;
+  /** What "Not now" does here (CardRenderer folds the card at once); without it the tap asks the studio itself. */
+  onNotNow?: () => void;
+}
+
+export const OptionsCard: React.FC<OptionsCardProps> = ({ card, studio, message, reopened, onNotNow }) => {
   const ff = useFormFactor();
   // A young or simple creator hears a question read aloud on a 48 px speaker (fn-readaloud).
   const { voice: creatorVoice } = useVoice(studio);
@@ -636,9 +606,11 @@ export const OptionsCard: React.FC<{ card: OptionsCardData; studio: ComicStudioC
   const customDraft = useComposerDraft(draftScope);
   const custom = customDraft.draft.text;
   const setCustom = customDraft.setText;
-  // On a phone the own-answer box waits behind "Something else" (it opens on its own when it already holds words).
+  // The own-answer box waits behind "Something else" (it opens on its own when it already holds words).
   const [customOpen, setCustomOpen] = useState(false);
   const customRef = useRef<HTMLInputElement>(null);
+  const otherRef = useRef<HTMLButtonElement>(null);
+  const { run, isPending } = useAction(studio.act);
   const adopter = useAdopt(studio);
   const projects = useSourceProjects();
   const all = Array.isArray(card.choices) ? card.choices.filter((c) => c && typeof c.label === 'string') : [];
@@ -667,8 +639,9 @@ export const OptionsCard: React.FC<{ card: OptionsCardData; studio: ComicStudioC
     // Name the card this answers (DIR-8): the server records it on THIS card — a typed answer
     // too — instead of guessing from the text (two open cards can share a label). "You decide" names no card: the
     // Director picks and says what in its reply, and the question it moves past settles on its own.
-    const ref = opts.decide || !(typeof card.id === 'string' && card.id) ? undefined : { card: ids.length ? { id: card.id, choiceIds: ids } : { id: card.id, custom: reply } };
-    const sent = studio.send(reply, ref);
+    const id = typeof card.id === 'string' && !opts.decide ? card.id : '';
+    const ref = id ? { card: { id, ...(ids.length ? { choiceIds: ids } : { custom: reply }), ...(reopened ? { reopened: true } : {}) } } : undefined;
+    const sent = studio.send(reopened ? reopenedReply(card.question, reply) : reply, ref);
     // Refused (the turn was locked after all; send() says why): the card opens again so the question can be answered,
     // with a typed answer back in its box.
     void Promise.resolve(sent)
@@ -690,7 +663,8 @@ export const OptionsCard: React.FC<{ card: OptionsCardData; studio: ComicStudioC
   const adoptPicture = (c: OptionChoice) => {
     const act = c.action;
     const msgId = (message ?? messageOf(studio.doc, card.id))?.id;
-    if (!act || act.type !== 'library_use' || !msgId || disabled) return false;
+    // A reopened question answers in words: the free tap belongs to the question while it is asked.
+    if (!act || act.type !== 'library_use' || !msgId || disabled || reopened) return false;
     const v = isVisual(c.visual) && c.visual.kind === 'image' ? c.visual : undefined;
     const title = v?.from === 'comic' && v.projectId && v.projectId !== studio.doc?.id ? titleOfProject(projects, v.projectId) : undefined;
     const where = v?.from === 'image' ? ({ kind: 'image' } as const) : title ? ({ kind: 'comic', title } as const) : ({ kind: 'this' } as const);
@@ -705,18 +679,37 @@ export const OptionsCard: React.FC<{ card: OptionsCardData; studio: ComicStudioC
     return true;
   };
   const onPick = (c: OptionChoice) => (card.multi ? toggle(c) : adoptPicture(c) ? undefined : answer([c.id], replyFor(c)));
-  const youDecide = offersYouDecide(card) && choices.length > 1;
-  const phone = layout.surface === 'phone';
-  const showCustom = !!card.allowCustom && !isAnswered && (!phone || customOpen || !!custom.trim());
+  // Reopened, there is no open question for the Director to decide: the person came back to choose.
+  const youDecide = offersYouDecide(card) && choices.length > 1 && !reopened;
+  const showCustom = !!card.allowCustom && !isAnswered && (customOpen || !!custom.trim());
   const decided = isAnswered && !choices.some(wasChosen) && answered[0] === YOU_DECIDE;
   const tileRow = tileRowOf(layout, choices.length);
+  // Free, and never waits on the Director: the question closes, the comic stays as it is.
+  const notNow = onNotNow ?? (() => void run('not_now', { type: 'close_question', cardId: card.id }));
+  const closeCustom = () => {
+    setCustomOpen(false);
+    requestAnimationFrame(() => otherRef.current?.focus());
+  };
+  const plain = !visual && plainChoices(choices);
+  // A phone's tile is too narrow for what a choice means: there the picture leads a row and the words get the width.
+  const pictureRows = visual && !!layout.tilePx && layout.tilePx <= 104 && choices.some((c) => lineOf(c) || c.recommended);
+  const tiles = visual && !pictureRows;
+  const artOf = (c: OptionChoice) => {
+    const v = isVisual(c.visual) ? c.visual : undefined;
+    return (
+      <span className={cn('grid aspect-[4/3] w-[88px] shrink-0 place-items-center overflow-hidden rounded-[var(--ds-radius-control)] bg-[var(--ds-well)]', !fillsTile(v) && 'p-1.5')} aria-hidden>
+        {v ? <OptionVisualArt visual={v} doc={studio.doc} urlFor={studio.urlFor} /> : null}
+      </span>
+    );
+  };
+  const Choice = plain ? QuestionPick : QuestionRow;
 
   return (
     <CardShell aria-label={card.question || 'Question'} className="min-w-0 max-w-full">
       <QuestionHead question={card.question} choices={choices} speaker={kid && !isAnswered ? 'kid' : undefined} />
-      {visual ? (
-        <div className={tileRow.row} role="group" aria-label="Choices">
-          {choices.map((c) => {
+      {tiles ? (
+        <div className={cn(tileRow.row, 'mb-4')} role="group" aria-label="Choices" onKeyDown={onChoiceKeys}>
+          {choices.map((c, i) => {
             const chosen = card.multi ? picked.includes(c.id) || wasChosen(c) : wasChosen(c);
             return (
               <Tile
@@ -727,6 +720,7 @@ export const OptionsCard: React.FC<{ card: OptionsCardData; studio: ComicStudioC
                 fit={tileRow.fit}
                 studio={studio}
                 aria-pressed={chosen}
+                aria-keyshortcuts={i < 9 ? String(i + 1) : undefined}
                 disabled={disabled}
                 title={c.description}
                 onClick={() => onPick(c)}
@@ -737,44 +731,76 @@ export const OptionsCard: React.FC<{ card: OptionsCardData; studio: ComicStudioC
           })}
         </div>
       ) : (
-        <div className="[container-type:inline-size]">
-          <div className={cn('grid gap-2', TEXT_GRID[layout.textCols])} role="group" aria-label="Choices">
-            {choices.map((c) => {
-              const chosen = card.multi ? picked.includes(c.id) || wasChosen(c) : wasChosen(c);
-              return <TextOption key={c.id} choice={c} on={chosen} disabled={disabled} title={c.description} onClick={() => onPick(c)} faded={isAnswered && !chosen} />;
-            })}
+        <div className={plain ? 'mb-4 flex flex-wrap gap-2' : cn(QUESTION_LIST, isAnswered && '-mb-4')} role="group" aria-label="Choices" onKeyDown={onChoiceKeys}>
+          {choices.map((c, i) => {
+            const chosen = card.multi ? picked.includes(c.id) || wasChosen(c) : wasChosen(c);
+            return <Choice key={c.id} choice={c} n={i + 1} multi={card.multi} on={chosen} art={pictureRows ? artOf(c) : undefined} disabled={disabled} onClick={() => onPick(c)} faded={isAnswered && !chosen} />;
+          })}
+        </div>
+      )}
+
+      {showCustom && (
+        <form
+          className={cn('-mx-4 px-4 py-2', tiles || plain ? '-mt-2' : 'border-t border-[var(--ds-hairline)]')}
+          onSubmit={(e) => {
+            e.preventDefault();
+            answer([], custom);
+            setCustom('');
+          }}
+        >
+          <div className={cn(FIELD_GROUP, 'min-h-10 py-1 pe-1 ps-3 coarse:min-h-[3.25rem]')}>
+            <input
+              ref={customRef}
+              value={custom}
+              onChange={(e) => setCustom(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key !== 'Escape' || custom.trim()) return;
+                e.stopPropagation();
+                closeCustom();
+              }}
+              disabled={disabled}
+              placeholder="Your own answer"
+              aria-label="Your own answer"
+              className={cn(FIELD_EMBEDDED, 'text-[14px] text-[var(--ds-ink)] outline-none placeholder:text-[var(--ds-muted)] disabled:opacity-50 coarse:text-[16px]')}
+            />
+            <button
+              type="submit"
+              disabled={!custom.trim() || disabled}
+              aria-label="Send answer"
+              className={cn(`grid size-8 shrink-0 place-items-center ${RADIUS_CONTROL} ${ACCENT_FILL} ${ACCENT_FILL_HOVER} ${ON_ACCENT_TEXT} ${FOCUS_RING} transition-colors duration-[var(--ds-motion-fast)] motion-reduce:transition-none disabled:bg-transparent disabled:text-[var(--ds-muted)] coarse:size-11`)}
+            >
+              <CornerDownLeft className="size-4" aria-hidden />
+            </button>
           </div>
-        </div>
+        </form>
       )}
 
-      {card.multi && !isAnswered && (
-        <div className="mt-3">
-          <PrimaryButton
-            size="sm"
-            className="tap-target"
-            disabled={!picked.length || disabled}
-            onClick={() => {
-              const chosen = choices.filter((c) => picked.includes(c.id));
-              answer(
-                chosen.map((c) => c.id),
-                joinChoices(chosen.map(replyFor))
-              );
-            }}
-          >
-            Done{picked.length ? ` (${picked.length})` : ''}
-          </PrimaryButton>
-        </div>
-      )}
-
-      {!isAnswered && (youDecide || (card.allowCustom && !showCustom)) && (
-        <div className="mt-3 flex flex-wrap gap-2">
+      {!isAnswered && (
+        <QuestionFoot>
+          {card.multi && (
+            <PrimaryButton
+              size="sm"
+              className="tap-target me-1 ms-2"
+              disabled={!picked.length || disabled}
+              onClick={() => {
+                const chosen = choices.filter((c) => picked.includes(c.id));
+                answer(
+                  chosen.map((c) => c.id),
+                  joinChoices(chosen.map(replyFor))
+                );
+              }}
+            >
+              Done{picked.length ? ` (${picked.length})` : ''}
+            </PrimaryButton>
+          )}
           {youDecide && (
-            <ChipButton disabled={disabled} data-you-decide onClick={() => answer([], YOU_DECIDE, { decide: true })}>
+            <QuietAction disabled={disabled} data-you-decide onClick={() => answer([], YOU_DECIDE, { decide: true })}>
               {YOU_DECIDE}
-            </ChipButton>
+            </QuietAction>
           )}
           {card.allowCustom && !showCustom && (
-            <ChipButton
+            <QuietAction
+              ref={otherRef}
               disabled={disabled}
               aria-expanded={false}
               onClick={() => {
@@ -783,38 +809,12 @@ export const OptionsCard: React.FC<{ card: OptionsCardData; studio: ComicStudioC
               }}
             >
               Something else
-            </ChipButton>
+            </QuietAction>
           )}
-        </div>
-      )}
-
-      {showCustom && (
-        <form
-          className="mt-3 flex items-center gap-2"
-          onSubmit={(e) => {
-            e.preventDefault();
-            answer([], custom);
-            setCustom('');
-          }}
-        >
-          <input
-            ref={customRef}
-            value={custom}
-            onChange={(e) => setCustom(e.target.value)}
-            disabled={disabled}
-            placeholder="Or type your own answer…"
-            aria-label="Your own answer"
-            className="h-11 min-w-0 flex-1 rounded-xl border border-[var(--ds-hairline)] bg-[var(--ds-surface-soft)] px-3 text-[13px] text-[var(--ds-ink)] outline-none placeholder:text-[var(--ds-muted)] focus:border-[var(--ds-focus)] disabled:opacity-50 coarse:text-[16px]"
-          />
-          <button
-            type="submit"
-            disabled={!custom.trim() || disabled}
-            aria-label="Send answer"
-            className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-[var(--ds-accent-fill)] text-[var(--ds-on-accent)] transition-all duration-[var(--ds-motion-medium)] hover:bg-[var(--ds-accent-fill-hover)] disabled:bg-[var(--ds-well-strong)] disabled:text-[var(--ds-muted)]"
-          >
-            <CornerDownLeft className="h-4 w-4" />
-          </button>
-        </form>
+          <QuietAction end data-not-now aria-disabled={isPending('not_now') || undefined} onClick={notNow}>
+            {NOT_NOW}
+          </QuietAction>
+        </QuestionFoot>
       )}
 
       {adopter.toast}

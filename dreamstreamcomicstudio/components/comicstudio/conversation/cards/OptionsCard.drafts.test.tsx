@@ -20,6 +20,7 @@ const card: OptionsCardData = {
   allowCustom: true
 };
 const answerBox = () => screen.getByRole('textbox', { name: 'Your own answer' }) as HTMLInputElement;
+const openBox = () => fireEvent.click(screen.getByRole('button', { name: 'Something else' }));
 const show = (studio = makeFakeStudio({ doc: makeSampleDoc() })) =>
   render(
     <DraftOwnerContext.Provider value="acct-card">
@@ -33,6 +34,7 @@ afterEach(resetUsageStatus);
 describe('an options card’s own answer', () => {
   it('comes back when the comic opens again and after a reload', () => {
     const first = show();
+    openBox();
     fireEvent.change(answerBox(), { target: { value: 'Captain Whiskers' } });
     first.unmount();
     const second = show();
@@ -47,6 +49,7 @@ describe('an options card’s own answer', () => {
     let answer: (v: unknown) => void = () => undefined;
     const studio = makeFakeStudio({ doc: makeSampleDoc(), send: vi.fn(() => new Promise((r) => (answer = r))) as never });
     const view = show(studio);
+    openBox();
     fireEvent.change(answerBox(), { target: { value: 'Captain Whiskers' } });
     fireEvent.click(screen.getByRole('button', { name: 'Send answer' }));
     expect(studio.send).toHaveBeenCalledWith('Captain Whiskers', { card: { id: 'q_name', custom: 'Captain Whiskers' } });

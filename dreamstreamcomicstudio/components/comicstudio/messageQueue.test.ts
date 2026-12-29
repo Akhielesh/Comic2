@@ -222,6 +222,12 @@ describe('holdReason', () => {
     expect(holdReason({ doc: withConversation([resolved]) })).toBeNull();
   });
 
+  it('a question put off with "Not now", passed by something they did, or answered by finished work holds nothing', () => {
+    for (const how of ['not_now', 'acted'] as const) expect(holdReason({ doc: withConversation([{ ...question, closedAsks: { card_q: { how, at: 9 } } }]) })).toBeNull();
+    const drawn: Msg = { ...reply([]), id: 'm_done', at: question.at + 5, runAt: question.at - 1, text: '8 pages drawn.', nextSteps: [{ label: 'Read it', client: { type: 'open_reader' }, usd: 0 }] };
+    expect(holdReason({ doc: withConversation([question, drawn]) })).toBeNull();
+  });
+
   // Settled cards (PROGRAM3 SETTLE-UI; settle.md §5.10): the rule is shared/comic/settle.ts isOpenQuestion. Before it,
   // a question the creator had moved past kept holding the queue whenever no newer reply came (a director turn that
   // ended without one, a refused turn): every note waited behind "Answer the question above first".

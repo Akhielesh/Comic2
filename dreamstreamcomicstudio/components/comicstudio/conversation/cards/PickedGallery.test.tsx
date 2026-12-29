@@ -1,5 +1,6 @@
 // The Picked for you Gallery demos (Settings → Gallery → Comic Studio): the Picked card at 320 and on a desktop, the
-// drawings card, a v2 question with "You decide", a must-ask without it, and the settled row; no dollar anywhere.
+// drawings card, a question with "You decide" and "Not now", a must-ask without "You decide", a conflict, and the line each
+// question leaves when it is over; no dollar anywhere.
 import React from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
@@ -15,7 +16,7 @@ describe('PickedGallery', () => {
   it('shows every demo with its sizes and words, and no dollar', () => {
     const { container } = render(<PickedGallery />);
     const figures = Array.from(container.querySelectorAll('figure'));
-    expect(figures).toHaveLength(6);
+    expect(figures).toHaveLength(9);
     expect(container.textContent).not.toMatch(/\$\s?\d/);
     const phone = figures.find((f) => /a phone at 320/.test(f.textContent ?? ''))!;
     for (const t of within(phone).getAllByRole('radio')) expect(t).toHaveAttribute('data-tile-px', '88');
@@ -29,8 +30,23 @@ describe('PickedGallery', () => {
     expect(within(question).getByText('Recommended')).toBeInTheDocument();
     const mustAsk = figures.find((f) => /Only you can answer/.test(f.textContent ?? ''))!;
     expect(within(mustAsk).queryByRole('button', { name: 'You decide' })).toBeNull();
-    const settled = figures.find((f) => /Settled/.test(f.textContent ?? ''))!;
-    expect(settled.querySelector('[data-settled-detail]')!.textContent).toBe(' · Page 1 opens in the woods · Recommended');
+    for (const f of [question, mustAsk, figures.find((x) => /You both changed/.test(x.textContent ?? ''))!]) expect(within(f).getByRole('button', { name: 'Not now' })).toBeInTheDocument();
+  });
+
+  it('a question that is over is one line; a tap brings back one that was never answered', () => {
+    const { container } = render(<PickedGallery />);
+    const over = Array.from(container.querySelectorAll('figure')).find((f) => /^Over/.test(f.textContent ?? ''))!;
+    const lines = Array.from(over.querySelectorAll('[data-settled]'));
+    expect(lines.map((l) => l.textContent)).toEqual([
+      'You chose The foxWho is the hero?',
+      'Not nowWho is the hero?',
+      'You moved onKeep the rain in the last scene?',
+      'Closed when the comic was publishedWhich pages get one big picture?'
+    ]);
+    fireEvent.click(within(over).getByRole('button', { name: /^You moved on: Keep the rain/ }));
+    expect(within(over).getByRole('button', { name: 'Clear skies' })).toBeInTheDocument();
+    fireEvent.click(within(over).getByRole('button', { name: 'Not now' }));
+    expect(over.querySelectorAll('[data-settled]')).toHaveLength(4);
   });
 
   it('a tap in a demo moves its own check (and offers Undo) without touching another demo', async () => {

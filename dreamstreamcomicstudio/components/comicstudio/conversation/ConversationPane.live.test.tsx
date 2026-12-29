@@ -122,10 +122,12 @@ describe('a waiting "wait and retry"', () => {
     expect(within(slot).getByRole('button', { name: /Don.t retry/ })).toBeEnabled();
   });
 
-  it('a non-admin sees the heist question nobody answered disappear (R00 SF-1; Q-SETTLE: nothing chosen, nothing left)', async () => {
+  it('a non-admin sees the heist question nobody answered fold to one quiet line (R00 SF-1; questions.ts)', async () => {
     const { container } = render(<ConversationPane studio={makeFakeStudio({ doc: makeQaDoc('heist-12p'), caps: DEFAULT_CAPS })} />);
     await flush();
-    expect(container.querySelector('[data-card-slot="o1"]')).toBeNull();
+    const slot = container.querySelector<HTMLElement>('[data-card-slot="o1"]')!;
+    expect(slot.querySelectorAll('[data-settled]')).toHaveLength(1);
+    expect(slot.querySelector('[data-option-text],[data-option-tile],input')).toBeNull();
   });
 });
 

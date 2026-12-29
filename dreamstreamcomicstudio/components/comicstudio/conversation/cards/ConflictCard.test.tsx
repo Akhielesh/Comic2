@@ -90,14 +90,19 @@ describe('ConflictCard', () => {
     expect(diff.textContent).toBe('What differs: Yours “We have to go” · Director’s “Run!”');
   });
 
-  it('options sit one per row in a narrow card and two across from 24rem of the card’s own width (never the window)', () => {
+  it('the versions are rows that measure the card’s own width (never the window’s)', () => {
     setup(card([item('cf_1')]));
-    const grid = document.querySelector('[data-conflict-options]')!;
-    const cls = grid.getAttribute('class')!.split(/\s+/);
-    expect(cls).toContain('grid-cols-1');
-    expect(cls).toContain('[@container(min-width:24rem)]:grid-cols-2');
-    expect(cls.some((c) => /^(sm|md|lg):grid-cols-/.test(c))).toBe(false);
-    expect(grid.parentElement!.className).toContain('[container-type:inline-size]');
+    const rows = document.querySelector('[data-conflict-options]')!;
+    expect(rows.className).toContain('[container-type:inline-size]');
+    expect(rows.innerHTML).not.toMatch(/\b(sm|md|lg):grid-cols-/);
+    expect(rows.querySelectorAll('button')).toHaveLength(2);
+  });
+
+  it('"Not now" closes the question and changes nothing: the page keeps the creator’s version', () => {
+    const { studio } = setup(card([item('cf_1')]));
+    fireEvent.click(screen.getByRole('button', { name: 'Not now' }));
+    expect(studio.act).toHaveBeenCalledTimes(1);
+    expect(studio.act).toHaveBeenCalledWith({ type: 'close_question', cardId: expect.any(String) });
   });
 
   it('right to left: logical sides, and each version isolated so lettering in another script never scrambles the line', () => {

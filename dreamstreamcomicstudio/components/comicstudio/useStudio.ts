@@ -241,6 +241,8 @@ export interface OptionCardAnswer {
   id: string;
   choiceIds?: string[];
   custom?: string;
+  /** The person reopened a question that was over and answered it now (shared/comic/questions.ts). */
+  reopened?: boolean;
 }
 
 /** send()'s options: SendOptions plus the option card the message answers. */

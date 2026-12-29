@@ -417,6 +417,34 @@ describe('createSupabaseDocStore', () => {
     expect(docWrites()).toBe(1);
   });
 
+  it('a saved summary that still says a question is waiting is put right on open, and one that is right writes nothing', async () => {
+    const { db, store } = setup();
+    const doc = docWith({ rev: 4, brief: { title: 'Spice Market', premise: 'Rivals cook.', notes: [] }, pages: [page(1, 'ready', 'u/a/p1.webp')] });
+    await store.create({ projectId: PID, userId: USER, doc });
+    const row = db.tables.comic_docs[0];
+    const right = JSON.parse(JSON.stringify(row.doc.workspaceActivity));
+    const docWrites = () => db.calls.filter((c) => c.table === 'comic_docs' && c.op === 'update').length;
+    const open = async (from: ReturnType<typeof createSupabaseDocStore>) => {
+      await from.load(PID, USER);
+      await new Promise((r) => setTimeout(r, 0));
+    };
+    // As it was saved: right already. `working` and `finished` follow time, so they never cause a write.
+    row.doc.workspaceActivity = { ...right, working: !right.working, finished: [] };
+    await open(store);
+    expect(docWrites()).toBe(0);
+    // Saved before questions closed by themselves (a second server process, so nothing is remembered of this comic).
+    row.doc.workspaceActivity = { ...right, attention: 'question', stage: { ...right.stage, next: 'answer_director' } };
+    row.updated_at = '2026-01-02T03:04:05.000Z';
+    const later = createSupabaseDocStore({ admin: () => db.client, now: () => 20_000 });
+    await open(later);
+    expect(docWrites()).toBe(1);
+    expect(row.doc.workspaceActivity).toMatchObject({ attention: null, stage: right.stage });
+    expect(row.rev).toBe(4);
+    expect(row.updated_at).toBe('2026-01-02T03:04:05.000Z');
+    await open(later);
+    expect(docWrites()).toBe(1);
+  });
+
   it('the fill never touches a newer save, and a failed fill is only logged', async () => {
     const db = makeDb();
     // A save lands at rev 3 between the read and the fill: the fill's own update is sent after it.
@@ -808,6 +836,11 @@ describe('createMemoryDocStore', () => {
     await store.load(PID, USER);
     expect((row.doc as Record<string, any>).workspaceActivity.stage).toMatchObject({ v: 1, stage: 'story', next: 'tell_story' });
     expect(row.rev).toBe(2);
+    expect(store.saveCount).toBe(0);
+    // A question that is over by now, still in the saved summary: put right the same way.
+    (row.doc as Record<string, any>).workspaceActivity.attention = 'question';
+    await store.load(PID, USER);
+    expect((row.doc as Record<string, any>).workspaceActivity.attention).toBeNull();
     expect(store.saveCount).toBe(0);
   });
 

@@ -85,7 +85,7 @@ export interface PendingUserMessage {
   attachmentTargets?: AttachmentTarget[];
   focus?: StudioFocus;
   /** The option card the message answers (OptionCardAnswer in useStudio), re-sent by "Try again". */
-  card?: { id: string; choiceIds?: string[]; custom?: string };
+  card?: { id: string; choiceIds?: string[]; custom?: string; reopened?: boolean };
   /** The words came from dictation (SendOptions.input), kept for "Try again". */
   input?: 'voice';
   /** A Simple start's first message (SendOptions.start), kept for "Try again". */

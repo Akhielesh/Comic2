@@ -1,23 +1,24 @@
 // "conflict" card (agent-editor plan §3 A3.1, owner decision D3; ag-queue's pass): the creator and the Director changed
-// the same thing while the Director was working. The creator's edit already won; the card asks once, in KID-2's
-// options recipe (TextOption, the OptionsCard v2 look): per item a one-line diff of what differs (only when it leaves
-// out words the two share; otherwise the versions under the answers already say it), then **Keep mine** and **Use the
-// Director’s**, each with its whole version as the line under it (the label says whose it is), and Show me. Free; "Use the Director’s" is
-// undoable (resolve_conflict commits it with origin 'director'). Never silent: an item that can't be applied from here
-// says so, items past the card's cap are counted ("…and 3 more I left alone"), and a switched-off guard or a busy
-// Director say why the answers are gone or waiting. The options sit one per row in a narrow card and two across from
-// 24rem of the card's own width (never the window's). Each version is user text in the comic's lettering language, so it
-// is isolated (`bdi`) inside the English chrome, and right to left reads right. No colour on the options: ink on hairline.
+// the same thing while the Director was working. The creator's edit already won; the card asks once, with a question's own
+// rows (QuestionRows.tsx): per item a one-line diff of what differs (only when it leaves out words the two share;
+// otherwise the versions beside the answers already say it) and Show me, then **Keep mine** and **Use the Director’s**,
+// each with its whole version (the label says whose it is). Free; "Use the Director’s" is undoable (resolve_conflict
+// commits it with origin 'director'), and "Not now" leaves the creator's edit where it is. Never silent: an item that
+// can't be applied from here says so, items past the card's cap are counted ("…and 3 more I left alone"), and a
+// switched-off guard or a busy Director say why the answers are gone or waiting. A wide card puts the two versions in one
+// column to compare, a narrow one under their names (the card's own width, never the window's). Each version is user text
+// in the comic's lettering language, so it is isolated (`bdi`) inside the English chrome, and right to left reads right.
+// No colour on the answers.
 
 import React from 'react';
-import { Check, Eye, GitCompareArrows } from 'lucide-react';
+import { Check, GitCompareArrows } from 'lucide-react';
 import { conflictGuardOn } from '../../../../shared/comic/capabilities';
 import type { ConflictCard as ConflictCardData, ConflictItem, OptionChoice } from '../../../../shared/comic/doc';
 import { cn } from '../../../../lib/utils';
-import { FOCUS_RING, MUTED, OVERLINE, RADIUS_CONTROL, STATUS_CHIP, STATUS_CHIP_TONE, TONE_CHIP, WRAP_TEXT } from '../../../chat/studioDesign';
+import { MUTED, OVERLINE, RADIUS_CONTROL, STATUS_CHIP, STATUS_CHIP_TONE, WRAP_TEXT } from '../../../chat/studioDesign';
 import type { ComicStudioController } from '../../useStudio';
-import { CardShell, GhostButton, PrimaryButton } from '../ui';
-import { TextOption } from './OptionsCard';
+import { CardShell } from '../ui';
+import { NOT_NOW, QUESTION_LIST, QuestionFoot, QuestionRow, QuietAction, onChoiceKeys } from './QuestionRows';
 import { useAction } from './useAction';
 
 type Studio = Pick<ComicStudioController, 'act' | 'caps' | 'openPage' | 'setSelection'> & { messageBusy?: boolean };
@@ -123,7 +124,8 @@ const choicesOf = (it: ConflictItem): { mine: OptionChoice; theirs: OptionChoice
 /** A version under its answer: user text in the comic's lettering language, isolated inside the English chrome. */
 const versionLine = (text: string): React.ReactNode => <bdi>{text || '—'}</bdi>;
 
-export const ConflictCard: React.FC<{ card: ConflictCardData; studio: Studio }> = ({ card, studio }) => {
+/** `onNotNow`: what "Not now" does here (CardRenderer folds the card at once); without it the tap asks the studio itself. */
+export const ConflictCard: React.FC<{ card: ConflictCardData; studio: Studio; onNotNow?: () => void }> = ({ card, studio, onNotNow }) => {
   const { run, isPending } = useAction(studio.act);
   const items = Array.isArray(card.items) ? card.items.filter((it) => it && typeof it.id === 'string' && it.where && typeof it.where.label === 'string') : [];
   if (!items.length) return null;
@@ -141,66 +143,65 @@ export const ConflictCard: React.FC<{ card: ConflictCardData; studio: Studio }> 
   };
   const more = moreText(card.more);
   const applicable = open.filter((it) => !it.tooBig);
+  const notNow = onNotNow ?? (() => void run('not_now', { type: 'close_question', cardId: card.id }));
 
   return (
     <CardShell title={conflictHeading(items)} icon={<GitCompareArrows className="h-4 w-4" aria-hidden />} aria-label="Conflict" className="min-w-0 max-w-full">
-      <p className={cn('-mt-1 mb-3 text-start text-[12.5px] leading-snug', MUTED)}>
-        {open.length ? 'Your edit stays. I held mine back — pick which version to keep.' : 'Answered. Your choice is on the page.'}
-      </p>
-      <ul className="space-y-3" aria-label="Changes we both made">
-        {items.map((it) => {
+      <p className={cn('-mt-1 text-start text-[13px] leading-snug', MUTED)}>{open.length ? 'Your edit is on the page. Which version should stay?' : 'Answered. Your choice is on the page.'}</p>
+      <ul aria-label="Changes we both made">
+        {items.map((it, i) => {
           const choice = choicesOf(it);
           const mineKey = `mine:${it.id}`;
           const theirsKey = `theirs:${it.id}`;
+          // Both whole versions show below (the two answers, or the read-only tiles): the diff only if it trims.
+          const bothShown = !it.resolved && (!on || !it.tooBig);
+          const showDiff = conflictDiff(it.mine, it.theirs) !== null && (!bothShown || diffTrims(it.mine, it.theirs));
+          const canShow = !it.resolved && !!it.where.pageId;
           return (
-            <li key={it.id} className="min-w-0 space-y-2" aria-label={it.where.label}>
-              {items.length > 1 && <p className={cn(OVERLINE, 'text-start [overflow-wrap:anywhere]')}>{it.where.label}</p>}
-              {/* Both whole versions show below (the two answers, or the read-only tiles): the diff only if it trims. */}
-              <DiffLine item={it} onlyIfTrimmed={!it.resolved && (!on || !it.tooBig)} />
-              {it.resolved ? (
-                <ResolvedChip how={it.resolved} />
-              ) : on ? (
-                // The card's own width decides two across (a 768 px tablet's chat column is narrow; FX-15).
-                <div className="[container-type:inline-size]">
-                  <div className="grid min-w-0 grid-cols-1 gap-2 [@container(min-width:24rem)]:grid-cols-2" data-conflict-options>
-                    <TextOption
-                      choice={choice.mine}
-                      line={versionLine(it.mine)}
-                      on={false}
-                      disabled={!canAnswer || isPending(mineKey)}
-                      aria-busy={isPending(mineKey) || undefined}
-                      onClick={() => answer(mineKey, [it.id], 'mine')}
-                    />
-                    {!it.tooBig && (
-                      <TextOption
-                        choice={choice.theirs}
-                        line={versionLine(it.theirs)}
-                        on={false}
-                        disabled={!canAnswer || isPending(theirsKey)}
-                        aria-busy={isPending(theirsKey) || undefined}
-                        onClick={() => answer(theirsKey, [it.id], 'theirs')}
-                      />
-                    )}
+            <li key={it.id} className={cn('-mx-4 min-w-0', i > 0 && 'border-t border-[var(--ds-hairline)]')} aria-label={it.where.label}>
+              {(items.length > 1 || showDiff || canShow || it.resolved) && (
+                <div className="flex min-h-11 min-w-0 items-center gap-2 px-4 py-1.5">
+                  <div className="min-w-0 flex-1">
+                    {items.length > 1 && <p className="text-start text-[13px] font-medium leading-5 text-[var(--ds-ink)] [overflow-wrap:anywhere]">{it.where.label}</p>}
+                    <DiffLine item={it} onlyIfTrimmed={bothShown} />
                   </div>
+                  {it.resolved && <ResolvedChip how={it.resolved} />}
+                  {canShow && (
+                    <QuietAction className="-me-2 shrink-0" onClick={() => showMe(it)} aria-label={`Show me ${it.where.label}`}>
+                      Show me
+                    </QuietAction>
+                  )}
+                </div>
+              )}
+              {it.resolved ? null : on ? (
+                <div className={cn(QUESTION_LIST, 'mx-0')} role="group" aria-label={`Which version for ${it.where.label}`} data-conflict-options onKeyDown={onChoiceKeys}>
+                  <QuestionRow
+                    choice={choice.mine}
+                    line={versionLine(it.mine)}
+                    disabled={!canAnswer || isPending(mineKey)}
+                    aria-busy={isPending(mineKey) || undefined}
+                    onClick={() => answer(mineKey, [it.id], 'mine')}
+                  />
+                  {!it.tooBig && (
+                    <QuestionRow
+                      choice={choice.theirs}
+                      line={versionLine(it.theirs)}
+                      disabled={!canAnswer || isPending(theirsKey)}
+                      aria-busy={isPending(theirsKey) || undefined}
+                      onClick={() => answer(theirsKey, [it.id], 'theirs')}
+                    />
+                  )}
                 </div>
               ) : (
                 // Switched off: both versions stay readable, side by side only when each tile has room for its label
                 // (12rem; "THE DIRECTOR’S" is one unbreakable word), by the card's width, never the window's (FX-15).
-                <div className="grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,12rem),1fr))] gap-2" data-conflict-versions>
+                <div className="grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,12rem),1fr))] gap-2 px-4 pb-1 pt-1" data-conflict-versions>
                   <Version who="Yours" text={it.mine} tone="mine" />
                   <Version who="The Director’s" text={it.theirs} tone="theirs" />
                 </div>
               )}
-              {!it.resolved && it.where.pageId && (
-                <div className="flex min-w-0 flex-wrap gap-2">
-                  <GhostButton size="sm" className={FOCUS_RING} onClick={() => showMe(it)} aria-label={`Show me ${it.where.label}`}>
-                    <Eye className="h-3.5 w-3.5" aria-hidden />
-                    Show me
-                  </GhostButton>
-                </div>
-              )}
               {!it.resolved && it.tooBig && on && (
-                <p role="note" className={cn(RADIUS_CONTROL, 'border px-2.5 py-1.5 text-start text-[12px] leading-snug [overflow-wrap:anywhere]', TONE_CHIP.info)}>
+                <p role="note" className={cn('border-t border-[var(--ds-hairline)] px-4 py-2.5 text-start text-[12px] leading-snug [overflow-wrap:anywhere]', MUTED)}>
                   {it.where.pageId ? TOO_BIG_NOTE : TOO_BIG_NO_PAGE_NOTE}
                 </p>
               )}
@@ -208,28 +209,35 @@ export const ConflictCard: React.FC<{ card: ConflictCardData; studio: Studio }> 
           );
         })}
       </ul>
-      {open.length > 1 && on && (
-        <div className="mt-3 flex min-w-0 flex-wrap gap-2 border-t border-[var(--ds-hairline)] pt-3">
-          <PrimaryButton size="sm" className={FOCUS_RING} disabled={!canAnswer} busy={isPending('mine:all')} onClick={() => answer('mine:all', open.map((it) => it.id), 'mine')}>
-            Keep all mine
-          </PrimaryButton>
-          {applicable.length > 0 && (
-            <GhostButton size="sm" className={FOCUS_RING} disabled={!canAnswer} busy={isPending('theirs:all')} onClick={() => answer('theirs:all', applicable.map((it) => it.id), 'theirs')}>
-              Use all the Director’s
-            </GhostButton>
-          )}
-        </div>
-      )}
-      {more && <p className={cn('mt-3 text-start text-[12px]', MUTED)}>{more}</p>}
+      {more && <p className={cn('-mx-4 border-t border-[var(--ds-hairline)] px-4 pt-2.5 text-start text-[12px]', open.length > 0 && on && 'pb-2.5', MUTED)}>{more}</p>}
       {open.length > 0 && !on && (
         <p role="note" className={cn('mt-3 text-start text-[12px] leading-snug', MUTED)}>
           {OFF_NOTE}
         </p>
       )}
       {open.length > 0 && on && busy && (
-        <p role="status" className={cn('mt-3 text-start text-[12px] leading-snug', MUTED)}>
+        <p role="status" className={cn('-mx-4 border-t border-[var(--ds-hairline)] px-4 py-2.5 text-start text-[12px] leading-snug', MUTED)}>
           {BUSY_NOTE}
         </p>
+      )}
+      {open.length > 0 && on && (
+        <QuestionFoot>
+          {open.length > 1 && (
+            <>
+              <QuietAction disabled={!canAnswer || isPending('mine:all')} aria-busy={isPending('mine:all') || undefined} onClick={() => answer('mine:all', open.map((it) => it.id), 'mine')}>
+                Keep all mine
+              </QuietAction>
+              {applicable.length > 0 && (
+                <QuietAction disabled={!canAnswer || isPending('theirs:all')} aria-busy={isPending('theirs:all') || undefined} onClick={() => answer('theirs:all', applicable.map((it) => it.id), 'theirs')}>
+                  Use all the Director’s
+                </QuietAction>
+              )}
+            </>
+          )}
+          <QuietAction end data-not-now aria-disabled={isPending('not_now') || undefined} onClick={notNow}>
+            {NOT_NOW}
+          </QuietAction>
+        </QuestionFoot>
       )}
     </CardShell>
   );

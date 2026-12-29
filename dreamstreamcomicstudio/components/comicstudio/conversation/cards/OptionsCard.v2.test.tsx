@@ -1,7 +1,7 @@
 // ask_user v2 and Picked for you on screen (docs/features/live-agent.md § Asking, § Picked for you): sizes per screen at
 // 320, 768 and 1440 (and right to left), the radiogroup and its keys, a free pick with Undo, "Recommended" and the
-// consequence as words with no colour, "You decide" (never on a must-ask), and the phone's 4-option cap with
-// "Something else". Synthetic data only.
+// consequence as words with no colour, "You decide" (never on a must-ask), "Not now", the rows and their keys, and the
+// phone's 4-option cap with "Something else". Synthetic data only.
 import React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -281,24 +281,86 @@ describe('a question (ask_user v2)', () => {
     }
   });
 
-  it('text options: one per row at 320 (4 at most), two per row at 768, up to three at 1440', () => {
-    const { unmount } = renderAt(SCREENS.phone320, question());
-    let group = screen.getByRole('group', { name: 'Choices' });
-    expect(group.className).toContain('grid-cols-1');
-    expect(within(group).getAllByRole('button')).toHaveLength(4);
-    for (const b of within(group).getAllByRole('button')) expect(b.className).toContain('w-full');
-    unmount();
+  it('picture choices with words are rows on a phone (picture, name, what it means), tiles on a wider screen; names alone stay tiles', () => {
+    const looks = question({
+      choices: [
+        { id: 'noir', label: 'Noir ink', consequence: 'Black and white, hard shadows.', recommended: true, visual: { kind: 'preset', presetId: 'noir-ink' } },
+        { id: 'line', label: 'Ligne claire', consequence: 'Even lines, flat colour.', visual: { kind: 'preset', presetId: 'ligne-claire' } }
+      ]
+    });
+    const phone = renderAt(SCREENS.phone320, looks);
+    expect(phone.container.querySelectorAll('[data-option-tile]')).toHaveLength(0);
+    const row = screen.getByRole('button', { name: /Noir ink/ });
+    expect(row).toHaveAttribute('data-option-text', 'noir');
+    expect(row.querySelector('img')).not.toBeNull();
+    expect(within(row).getByText('Recommended')).toBeInTheDocument();
+    fireEvent.click(row);
+    expect(phone.studio.send).toHaveBeenCalledWith(expect.any(String), { card: expect.objectContaining({ choiceIds: ['noir'] }) });
+    phone.unmount();
+    const desktop = renderAt(SCREENS.desktop1440, looks);
+    expect(desktop.container.querySelectorAll('[data-option-tile]')).toHaveLength(2);
+    desktop.unmount();
+    const names = renderAt(SCREENS.phone320, question({ choices: looks.choices.map(({ id, label, visual }) => ({ id, label, visual })) }));
+    expect(names.container.querySelectorAll('[data-option-tile]')).toHaveLength(2);
+  });
 
-    const tablet = renderAt(SCREENS.tablet768, question());
-    group = screen.getByRole('group', { name: 'Choices' });
-    expect(group.className).toContain('grid-cols-2');
-    expect(within(group).getAllByRole('button')).toHaveLength(5);
-    tablet.unmount();
+  it('text choices are rows edge to edge on every screen (4 at most on a phone); the card’s width puts what each means beside it', () => {
+    for (const [ff, count] of [[SCREENS.phone320, 4], [SCREENS.tablet768, 5], [SCREENS.desktop1440, 5]] as const) {
+      const { unmount } = renderAt(ff, question());
+      const group = screen.getByRole('group', { name: 'Choices' });
+      const rows = within(group).getAllByRole('button');
+      expect(rows).toHaveLength(count);
+      // The rows are the card's own (hairlines between them), never boxes in a grid with empty cells.
+      expect(group.className).toContain('divide-y');
+      expect(group.className).toContain('[container-type:inline-size]');
+      expect(group.className).not.toMatch(/\bgrid\b|gap-/);
+      for (const b of rows) {
+        expect(b.className).toContain('w-full');
+        expect(b.className).toContain('min-h-11');
+        expect(b.className).not.toMatch(/\bborder\b|rounded/);
+        expect(b.querySelector('[data-consequence]')!.parentElement!.className).toContain('[@container(min-width:32rem)]:grid');
+      }
+      unmount();
+    }
+  });
 
-    renderAt(SCREENS.desktop1440, question());
-    group = screen.getByRole('group', { name: 'Choices' });
-    expect(group.className).toContain('[@container(min-width:36rem)]:grid-cols-3');
-    expect(within(group).getAllByRole('button')).toHaveLength(5);
+  it('choices whose names say it all are short buttons side by side', () => {
+    renderAt(SCREENS.desktop1440, question({ choices: [{ id: 'y', label: 'Yes' }, { id: 'n', label: 'No' }] }));
+    const group = screen.getByRole('group', { name: 'Choices' });
+    expect(group.className).toContain('flex-wrap');
+    for (const b of within(group).getAllByRole('button')) expect(b.className.split(' ')).not.toContain('w-full');
+  });
+
+  it('keys: arrows move between the choices, and a number picks one; the message box’s keys are never taken', () => {
+    const { studio } = renderAt(SCREENS.desktop1440, question());
+    const rows = within(screen.getByRole('group', { name: 'Choices' })).getAllByRole('button');
+    expect(rows.map((r) => r.querySelector('[data-choice-number]')!.textContent)).toEqual(['1', '2', '3', '4', '5']);
+    rows[0].focus();
+    fireEvent.keyDown(rows[0], { key: 'ArrowDown' });
+    expect(rows[1]).toHaveFocus();
+    fireEvent.keyDown(rows[1], { key: 'End' });
+    expect(rows[4]).toHaveFocus();
+    fireEvent.keyDown(rows[4], { key: 'ArrowDown' });
+    expect(rows[0]).toHaveFocus();
+    fireEvent.keyDown(rows[0], { key: '1', ctrlKey: true });
+    fireEvent.keyDown(document.body, { key: '2' });
+    fireEvent.keyDown(rows[0], { key: '9' });
+    expect(studio.send).not.toHaveBeenCalled();
+    fireEvent.keyDown(rows[0], { key: '3' });
+    expect(studio.send).toHaveBeenCalledWith('The cat', { card: { id: 'q1', choiceIds: ['cat'] } });
+  });
+
+  it('"Not now" is on every live question, a must-ask included: free, no message, and it works while the Director is busy', async () => {
+    for (const card of [question(), question({ about: 'photo_person', allowCustom: false, choices: [{ id: 'y', label: 'Yes' }, { id: 'n', label: 'No' }] })]) {
+      const { studio, unmount } = renderAt(SCREENS.phone390, card, { studio: makeFakeStudio({ act: okAct(), messageBusy: true }) });
+      const notNow = screen.getByRole('button', { name: 'Not now' });
+      expect(notNow).toBeEnabled();
+      expect(notNow.className).toContain('coarse:min-h-11');
+      await act(async () => void fireEvent.click(notNow));
+      expect(studio.act).toHaveBeenCalledWith({ type: 'close_question', cardId: 'q1' });
+      expect(studio.send).not.toHaveBeenCalled();
+      unmount();
+    }
   });
 
   it('right to left at 320, 768 and 1440 the words start at the right edge (logical sides)', () => {
@@ -344,16 +406,24 @@ describe('a question (ask_user v2)', () => {
     expect(screen.queryByRole('button', { name: YOU_DECIDE })).toBeNull();
   });
 
-  it('on a phone the own-answer box waits behind "Something else"; elsewhere it shows', () => {
-    const { unmount } = renderAt(SCREENS.phone320, question());
-    expect(screen.queryByRole('textbox', { name: 'Your own answer' })).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Something else' }));
-    expect(screen.getByRole('textbox', { name: 'Your own answer' })).toBeInTheDocument();
-    unmount();
-
-    renderAt(SCREENS.tablet768, question());
-    expect(screen.getByRole('textbox', { name: 'Your own answer' })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Something else' })).toBeNull();
+  it('the own-answer box waits behind "Something else" on every screen, takes the focus, and Escape puts it away', async () => {
+    for (const ff of [SCREENS.phone320, SCREENS.tablet768, SCREENS.desktop1440]) {
+      const { unmount } = renderAt(ff, question());
+      expect(screen.queryByRole('textbox', { name: 'Your own answer' })).toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: 'Something else' }));
+      const box = screen.getByRole('textbox', { name: 'Your own answer' });
+      await waitFor(() => expect(box).toHaveFocus());
+      expect(screen.queryByRole('button', { name: 'Something else' })).toBeNull();
+      // Words in it are never thrown away by Escape.
+      fireEvent.change(box, { target: { value: 'A heron' } });
+      fireEvent.keyDown(box, { key: 'Escape' });
+      expect(screen.getByRole('textbox', { name: 'Your own answer' })).toHaveValue('A heron');
+      fireEvent.change(box, { target: { value: '' } });
+      fireEvent.keyDown(box, { key: 'Escape' });
+      expect(screen.queryByRole('textbox', { name: 'Your own answer' })).toBeNull();
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Something else' })).toHaveFocus());
+      unmount();
+    }
   });
 
   it('a tap on a choice still answers this card by name', () => {

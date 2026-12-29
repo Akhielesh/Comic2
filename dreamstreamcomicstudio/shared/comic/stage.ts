@@ -12,7 +12,8 @@
 //
 // What waits on the person (attention.ts needsYouOf: an approval, a question from the Director, the page plan's OK, a
 // look to pick) is the next step whatever the stage, so the strip, the stage map, My comics' card and the side panel's
-// "Needs you" row all name the one step the Director is waiting on.
+// "Needs you" row all name the one step the Director is waiting on. A finished or published comic is never asked to
+// answer an old question: its next step is its own (questions.ts).
 //
 // A handmade book (docs/features/handmade-books.md) is made on the Book bench, not by telling the Director an idea or
 // planning on the Pages tab: until its pages are all drawn, its own next step is the bench's step (Photos, Read, Check,
@@ -349,6 +350,15 @@ export function stageFacts(doc: ComicDoc, options: StageOptions = {}): StageFact
     ...(payer ? { payer } : {}),
     ...(young ? { young: true as const } : {})
   };
+}
+
+/**
+ * A stored summary of a published comic that still leads with the Director's question (saved before questions closed by
+ * themselves, questions.ts): the finished comic's own step instead. Anything else is returned as it is.
+ */
+export function withoutOldQuestion(facts: StageFacts): StageFacts {
+  if (facts.next !== 'answer_director' || facts.done.length !== COMIC_STAGES.length) return facts;
+  return { ...facts, next: (facts.redrawing ?? 0) > 0 ? 'watch_drawing' : (facts.redrawFailed ?? 0) > 0 ? 'review_failed' : 'read' };
 }
 
 /** Who pays on the live credit card needsYouOf names (`card:<message id>:<card id>`), when it says. */

@@ -3,7 +3,7 @@
 // request, no control. Every case below fails without the settled branch (the live card mounts and reaches out).
 
 import React from 'react';
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Card, ComicDoc, Msg } from '../../../../shared/comic/doc';
 import { DEFAULT_CAPS } from '../../../../shared/comic/capabilities';
@@ -163,6 +163,87 @@ describe('a settled notice', () => {
   });
 });
 
+describe('a tap brings a closed question back', () => {
+  const q: Card = { type: 'options', id: 'q', question: 'Which look?', allowCustom: true, choices: [{ id: 'c1', label: 'Noir ink' }, { id: 'c2', label: 'Crayon' }] };
+  const MOVED_ON: CardSettle = { state: 'settled', outcome: 'skipped', closed: 'sent' };
+  const line = () => screen.getByRole('button', { name: /Open this question again/ });
+  const show = (card: Card = q, settle: CardSettle = MOVED_ON, over: Partial<ComicDoc> = {}) => {
+    const studio = makeFakeStudio({ doc: docWith(card, over), caps: { ...DEFAULT_CAPS, liveAgent: { queue: false, steer: false, conflicts: true } } });
+    const view = render(<CardRenderer card={card} studio={studio} settle={settle} />);
+    return { studio, ...view, again: (next: { doc?: ComicDoc; settle?: CardSettle }) => view.rerender(<CardRenderer card={card} studio={{ ...studio, ...(next.doc ? { doc: next.doc } : {}) }} settle={next.settle ?? settle} />) };
+  };
+
+  it('shows the choices again, on this screen only, and focus follows; "Not now" folds it and focus comes back', () => {
+    const { studio, container } = show();
+    expect(container.textContent).toBe('You moved onWhich look?');
+    fireEvent.click(line());
+    expect(screen.getByRole('button', { name: /Noir ink/ })).toHaveFocus();
+    // There is no open question for the Director to decide: they came back to choose.
+    expect(screen.queryByRole('button', { name: 'You decide' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Not now' }));
+    expect(line()).toHaveFocus();
+    expect(studio.act).not.toHaveBeenCalled();
+    expect(studio.send).not.toHaveBeenCalled();
+  });
+
+  it('"Not now" on a live question folds it at once, and a tap that did not go through puts it back', async () => {
+    const { studio, container } = show(q, { state: 'open' }, { conversation: [reply(q)] });
+    fireEvent.click(screen.getByRole('button', { name: 'Not now' }));
+    expect(container.textContent).toBe('Not nowWhich look?');
+    expect(line()).toHaveFocus();
+    await act(async () => undefined);
+    expect(studio.act).toHaveBeenCalledWith({ type: 'close_question', cardId: 'q' });
+    // Tapped again straight away: it opens again.
+    fireEvent.click(line());
+    expect(screen.getByRole('button', { name: /Noir ink/ })).toBeInTheDocument();
+    studio.act.mockImplementation(async () => ({ ok: false, gated: false, aborted: false, retryable: true }));
+    cleanup();
+    const second = render(<CardRenderer card={q} studio={studio} settle={{ state: 'open' }} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Not now' }));
+    await act(async () => undefined);
+    expect(second.container.querySelector('[data-settled]')).toBeNull();
+    expect(screen.getByRole('button', { name: /Noir ink/ })).toBeEnabled();
+  });
+
+  it('an answer names its question, since other talk came between', () => {
+    const { studio } = show();
+    fireEvent.click(line());
+    fireEvent.click(screen.getByRole('button', { name: /Crayon/ }));
+    expect(studio.send).toHaveBeenCalledWith('About “Which look”: Crayon', { card: { id: 'q', choiceIds: ['c2'], reopened: true } });
+  });
+
+  it('folds again once it is answered, or once they say something else', () => {
+    const { again } = show();
+    fireEvent.click(line());
+    again({ doc: makeSampleDoc({ conversation: [reply(q), { id: 'u_new', role: 'user', text: 'Draw page 2', at: 9 }] }) });
+    expect(line()).toBeInTheDocument();
+    fireEvent.click(line());
+    again({ settle: { state: 'settled', outcome: 'picked', picked: ['c1'] } });
+    expect(screen.getByText('You chose Noir ink')).toBeInTheDocument();
+    expect(screen.queryByRole('button')).toBeNull();
+  });
+
+  it('one about something that is gone does not come back, and neither does one this tab is answering past', () => {
+    const gone = show(q, { state: 'settled', outcome: 'skipped', closed: 'gone' });
+    expect(screen.queryByRole('button')).toBeNull();
+    gone.unmount();
+    show(q, { ...MOVED_ON, pending: true });
+    expect(screen.queryByRole('button')).toBeNull();
+  });
+
+  it('a conflict comes back until their next message, as the server takes its answers', () => {
+    const conflict: Card = { type: 'conflict', id: 'cf', items: [{ id: 'i1', where: { label: 'page 1 · panel 1' }, mine: 'A', theirs: 'B', proposed: [] }] };
+    const closed: CardSettle = { state: 'settled', outcome: 'left', closed: 'not_now' };
+    const passed = show(conflict, closed);
+    expect(screen.queryByRole('button')).toBeNull();
+    passed.unmount();
+    const { studio } = show(conflict, closed, { conversation: [reply(conflict)] });
+    fireEvent.click(line());
+    fireEvent.click(screen.getByRole('button', { name: /^Use the Director’s/ }));
+    expect(studio.act).toHaveBeenCalledWith({ type: 'resolve_conflict', cardId: 'cf', itemIds: ['i1'], choice: 'theirs' });
+  });
+});
+
 describe('settled gate, options and the rest', () => {
   it('a gate the studio closed reads its stamp, never "Not now", and has no Approve', () => {
     const gate: GateCardStamped = { type: 'gate', id: 'cg', gateId: 'g_old', closed: { status: 'declined', by: 'system', at: 1 } };
@@ -181,7 +262,7 @@ describe('settled gate, options and the rest', () => {
     expect(container.querySelector('[data-settle-mark="done"] svg')).not.toBeNull();
   });
 
-  it('an options card the creator moved past is one quiet line with no chip, no box and no Done', () => {
+  it('an options card settled with no word of why (an older caller) shows nothing: no chip, no box and no Done', () => {
     const q: Card = {
       type: 'options',
       id: 'q',

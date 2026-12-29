@@ -324,7 +324,8 @@ export function myComicCard(project: Project, row: CardStageRow | undefined, sta
   const pending = status === 'loading' && !row;
   const facts = row?.stage ?? null;
   const view = facts ? stageView(facts) : null;
-  const attention = row?.attention ?? null;
+  // A published comic reads and shares: an old question never takes its next step or says it needs the person.
+  const attention = row?.attention === 'question' && view?.complete ? null : row?.attention ?? null;
   const canRead = hasDrawnPage(project, facts);
   let next: MyComicNext | null;
   if (view && facts) {

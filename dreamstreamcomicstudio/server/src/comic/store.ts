@@ -364,24 +364,30 @@ function storedOwnerDoc(doc: ComicDoc, projectId: string) {
   }
 }
 
-/**
- * A stored doc whose listing summary has no stage the lists can read (saved before stages, or by an older server): its
- * comic shows "Open to see" on My comics, the Continue card and the side panel until it is saved again.
- */
-const listingLacksStage = (rawDoc: unknown): boolean => {
-  const activity = isRecord(rawDoc) ? rawDoc.workspaceActivity : undefined;
-  return !readStageFacts(isRecord(activity) ? activity.stage : undefined);
+/** Two values say the same whatever order their keys come back in (jsonb keeps its own). */
+const sameJson = (a: unknown, b: unknown): boolean => {
+  if (Array.isArray(a) || Array.isArray(b)) return Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((v, i) => sameJson(v, b[i]));
+  if (!isRecord(a) || !isRecord(b)) return a === b;
+  const keys = Object.keys(a).filter((k) => a[k] !== undefined);
+  return keys.length === Object.keys(b).filter((k) => b[k] !== undefined).length && keys.every((k) => sameJson(a[k], b[k]));
 };
 
 /**
- * The listing summary to fill in for a loaded doc whose stored one lacks a stage, or null when there is nothing to fill
- * (the summary cannot be made, or its stage would not read either: writing it would not change what the lists show).
+ * The listing summary to fill in for a loaded doc, or null when the stored one still says what the lists need. Filled:
+ * - one with no stage the lists can read (saved before stages, or by an older server): its comic shows "Open to see" on
+ *   My comics, the Continue card and the side panel until it is saved again;
+ * - one whose stage or attention is no longer what this doc gives (a question that is over by now, questions.ts): opening
+ *   the comic once puts its lists right. `working` and `finished` follow time and other processes, so they never write.
+ * Null too when the summary cannot be made, or its stage would not read either: writing it would change nothing shown.
  */
 const listingToFill = (rawDoc: unknown, doc: ComicDoc): ComicWorkSummary | null => {
-  if (!listingLacksStage(rawDoc)) return null;
+  const activity = isRecord(rawDoc) ? rawDoc.workspaceActivity : undefined;
+  const stored = isRecord(activity) ? activity : {};
   try {
     const summary = summarizeComicWork(doc);
-    return readStageFacts(summary.stage) ? summary : null;
+    if (!readStageFacts(summary.stage)) return null;
+    const right = !!readStageFacts(stored.stage) && (stored.attention ?? null) === summary.attention && sameJson(stored.stage, summary.stage);
+    return right ? null : summary;
   } catch {
     return null;
   }
