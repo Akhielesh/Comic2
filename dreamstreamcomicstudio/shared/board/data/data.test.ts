@@ -158,6 +158,10 @@ describe('trip, habits, holdings, countdown', () => {
     const days = ['2026-12-14', '2026-12-16', '2026-12-21', '2026-12-23', today];
     const d = { ...blankData('habits'), habits: [{ id: 'g', name: 'Gym', perWeek: 2 }], ticks: days.map((date) => ({ id: tickId('g', date), habitId: 'g', date })) };
     expect(habitView(d, d.habits[0], today)).toMatchObject({ today: true, thisWeek: 1, streakWeeks: 2 });
+    // The days shown under a habit are the days its count is made of.
+    const v = habitView(d, d.habits[0], today);
+    expect(v.week).toHaveLength(7);
+    expect(v.week.filter((x) => x.done)).toHaveLength(v.thisWeek);
     expect(habitView({ ...d, ticks: [...d.ticks, { id: 'x', habitId: 'g', date: addDays(today, 1) }] }, d.habits[0], today).streakWeeks).toBe(3);
   });
   it('shows a gain only when every share has a cost', () => {

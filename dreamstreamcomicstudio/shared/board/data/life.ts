@@ -1,12 +1,12 @@
 // Habits and measures, holdings, notes and countdowns.
-import { addDays, atNoon, daysBetween, findDate, findTime, weekStart, without } from './dates.js';
+import { addDays, atNoon, daysBetween, findDate, findTime, weekOf, weekStart, without } from './dates.js';
 import type { Countdown, Habit, HabitsData, HoldingsData, MeasurePoint } from './types.js';
 
 // --------------------------------------------------------------- habits ------
 
 export const tickId = (habitId: string, day: string): string => `${habitId}@${day}`;
 export const ticked = (d: HabitsData, habitId: string, day: string): boolean => d.ticks.some((t) => t.habitId === habitId && t.date === day);
-export interface HabitView { habit: Habit; today: boolean; thisWeek: number; /** Weeks in a row that met the goal; this week counts once it is met. */ streakWeeks: number; last14: { day: string; done: boolean }[] }
+export interface HabitView { habit: Habit; today: boolean; thisWeek: number; /** Weeks in a row that met the goal; this week counts once it is met. */ streakWeeks: number; last14: { day: string; done: boolean }[]; /** This week, Monday to Sunday: the days `thisWeek` counts. */ week: { day: string; done: boolean }[] }
 export const habitView = (d: HabitsData, habit: Habit, today: string): HabitView => {
   const days = new Set(d.ticks.filter((t) => t.habitId === habit.id).map((t) => t.date));
   const inWeek = (start: string) => Array.from({ length: 7 }, (_, i) => addDays(start, i)).filter((x) => days.has(x)).length;
@@ -14,7 +14,7 @@ export const habitView = (d: HabitsData, habit: Habit, today: string): HabitView
   const thisWeek = inWeek(start);
   let streakWeeks = thisWeek >= habit.perWeek ? 1 : 0;
   for (let w = addDays(start, -7); inWeek(w) >= habit.perWeek && streakWeeks < 520; w = addDays(w, -7)) streakWeeks++;
-  return { habit, today: days.has(today), thisWeek, streakWeeks, last14: Array.from({ length: 14 }, (_, i) => addDays(today, i - 13)).map((day) => ({ day, done: days.has(day) })) };
+  return { habit, today: days.has(today), thisWeek, streakWeeks, last14: Array.from({ length: 14 }, (_, i) => addDays(today, i - 13)).map((day) => ({ day, done: days.has(day) })), week: weekOf(today).map((day) => ({ day, done: days.has(day) })) };
 };
 /** "Read 5x a week", "gym three times a week", "walk daily". */
 export const parseHabit = (text: string): { name: string; perWeek: number } | null => {

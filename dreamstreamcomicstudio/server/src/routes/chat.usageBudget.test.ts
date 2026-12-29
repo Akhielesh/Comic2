@@ -675,14 +675,14 @@ describe('chat image tool — never platform image money outside the budget', ()
     const r = await post('/api/chat', ask, { 'x-test-user': freshUser(), 'x-test-gemini': 'byok' });
     expect(r.status).toBe(200);
     await imageTool()!.execute({ prompt: 'a cat' });
-    expect(images.gemini).toHaveBeenCalledWith('gemini-byok', 'a cat', '1:1', '1K');
+    expect(images.gemini).toHaveBeenCalledWith('gemini-byok', 'a cat', '1:1', '1K', [], undefined);
   });
 
   it('admin: the platform image key works as before', async () => {
     const r = await post('/api/chat', ask, { 'x-test-user': freshUser(), 'x-test-admin': '1', 'x-test-gemini': 'platform' });
     expect(r.status).toBe(200);
     await imageTool()!.execute({ prompt: 'a cat' });
-    expect(images.gemini).toHaveBeenCalledWith('gemini-platform', 'a cat', '1:1', '1K');
+    expect(images.gemini).toHaveBeenCalledWith('gemini-platform', 'a cat', '1:1', '1K', [], undefined);
   });
 
   it('metering off (kill switch): unchanged — the platform image key works', async () => {
