@@ -915,12 +915,12 @@ is the app starting again with this screen restored. "Signed out" says what a si
 | Search | The last five searches, the Originals, then the art styles, each with a cover; no results: "No comics match 'fox'." and **Clear filters** | Cached titles first, then the server's title search after a short pause | "Search isn't available right now." with Try again; cached matches stay | Matches from the cached catalog and own cards, labelled | Same query and results | Same query; results from the cache, then the server's search once | Library only; the My comics scope is hidden, not disabled |
 | Cover context menu | n/a | The preview uses the cached cover | Each action's own line (Report, Block, Like) | Items that need a connection say so in their subtitle ("Needs a connection") | Closed by the system | n/a | Like and Block open the sign-in sheet with their reasons; **Hide this comic** is offered; Start a comic like this opens the sign-in sheet |
 | Cover card | n/a | The cover from the Library's cache at once; facts redacted until the snapshot answers | The comic gone: the unavailable state | A kept comic reads fully; otherwise the cover and "This comic isn't saved for offline reading." | Same | The reader restores past the cover card to the page | Same as signed in, without Like |
-| Reader | "This comic has no pages yet." and Close | The cover at once (cached from the Library), then pages; paper-tone stand-ins | One page: "Artwork couldn't load" on that page with Try again; the comic gone: the unavailable state | Kept comics read fully; others read cached pages, then "This page isn't saved for offline reading." | Same page, edition, chrome state; a refresh only if the publication changed | Same page and edition from scene storage; Read to me paused | Public and shared comics fully. A link to the person's own private comic: the sign-in sheet with "Sign in to open this comic.", then the comic; never the unavailable state |
+| Reader | "This comic has no pages yet." and Close | The cover at once (cached from the Library), then pages; paper-tone stand-ins. Progress after 2 seconds; after 8, under it, "This is taking longer than usual." | One page: "Artwork couldn't load" on that page with Try again; the comic gone: the unavailable state | Kept comics read fully; others read cached pages, then "This page isn't saved for offline reading." | Same page, edition, chrome state; a refresh only if the publication changed | Same page and edition from scene storage; Read to me paused | Public and shared comics fully. A link to the person's own private comic: the sign-in sheet with "Sign in to open this comic.", then the comic; never the unavailable state |
 | Edition menu | One edition: no menu (the button is hidden, not disabled) | The page's stand-in, then the new lettering | "Hindi couldn't load. Try again." and the current edition stays | Only editions held on the device are listed as ready; others say "Needs a connection" | Same edition | Same edition | Same |
 | Transcript | A wordless page: "No words on this page." | From the snapshot already held | n/a | From the cached snapshot | Open state kept | Open state kept | Same |
 | Reader settings | n/a | n/a (on the device) | n/a | Works | Same | Same | Same (stored on the device) |
 | End card | No next story: **More from the Library** is the filled button | The next story's place is kept while it is looked for | The catalog does not answer: a story the Library already knows | The next story is one kept on this device; Read again works; Share copies the link | Same | Same | Like and Start a comic like this open the sign-in sheet with their reasons |
-| Read to me bar | No words in this edition: no Read to me button | A recording not fetched within 8 seconds: the device voice reads that line | No voice for the language and no recording: "This device has no voice for Telugu. Add a Telugu voice in Settings › Accessibility › Spoken Content › Voices." | Device voices work; kept comics keep their recordings | Paused on the same line; never starts by itself | Paused on the same line | Same |
+| Read to me bar | No words in this edition: no Read to me button | A recording not fetched within 8 seconds: the device voice reads that line | No voice for the language and no recording: "This device has no voice for Telugu. Add a Telugu voice in Settings › Accessibility › Spoken Content › Voices." (from iOS 26 "Read & Speak") | Device voices work; kept comics keep their recordings | Paused on the same line; never starts by itself | Paused on the same line | Same |
 | Report sheet (a comic, or a picture) | n/a | Only Send shows progress | "That didn't send. Try again." and the sheet stays open | Queued on the device and said so ("We'll send this when you're back online.") | Sheet kept with its text | A queued report is sent at the first online return | Works for a comic; Report this picture is owner-only, so never signed out |
 | Block sheet | n/a | Only Block shows progress | "That didn't go through. Try again." | "Blocking needs a connection." | Sheet kept | Not restored | **Hide this comic** on this device, and "Sign in to block a creator." |
 | Sign-in sheet | n/a | Only the pressed button | § 3.3 table | All controls off: "You're offline. Connect to sign in." | Same sheet; Google's browser sheet stays open across the trip to another app; Apple's is the system's | Shown with "Sign-in was interrupted. Try again." only if a sign-in was under way when the process ended | It is the signed-out screen |
@@ -1042,7 +1042,7 @@ Tab moves between groups, the arrow keys move within one.
 | --- | --- |
 | HIG rule | Sheets (medium and large detents) on iPhone; an inspector on iPad and the Duo's inner display |
 | VoiceOver | 1. **Page 5** (header). 2. **Pause** or **Play**, when the sheet lies over the Read to me bar. 3. **Done** · — · "Closes the transcript." 4. Each line in reading order, panel by panel, "Maya whispers: Look out!", spoken in its own language |
-| Rotors and actions | Headings (one per page); on a line: Read from here, Copy |
+| Rotors and actions | Headings (one per page); on a line: Read from here, Copy. While Read to me is on, each line is a button · — · "Reads from here." |
 | AX5 | Full height; at accessibility sizes it opens under the page by default (§ 5.6) |
 | Voice Control | "Done", "Transcript" |
 | Keyboard | ⌘T toggles; ↑ ↓ scroll; the text can be selected with a pointer on a Mac; Escape closes |
@@ -1056,10 +1056,10 @@ Tab moves between groups, the arrow keys move within one.
 | Line | Standard |
 | --- | --- |
 | HIG rule | Sheets; Pickers; Toggles |
-| VoiceOver | 1. **Page turn** · "Flip" (Flip, Paper, Slide, Fade). 2. **Room** · "Follow appearance" (Night, Day). 3. **Read to me speed** · "1×" (adjustable). 4. **Skip sound effects** · on or off. 5. **Fold to turn** (iPhone Duo only) · on or off · "Turns one page each time you fold and open." 6. **Done** |
+| VoiceOver | 1. **Page turn** · "Flip" (Flip, Paper, Slide, Fade). 2. **Room** · "Follow appearance" (Night, Day). 3. **Read to me speed** · "1×" (adjustable). 4. **Narrator's voice** · "Automatic", or a voice's name (with two voices or more for the language). 5. **Skip sound effects** · on or off. 6. **Fold to turn** (iPhone Duo only) · on or off · "Turns one page each time you fold and open." 7. **Done** |
 | Rotors and actions | Speed is adjustable (swipe up and down) |
 | AX5 | Labels above their controls |
-| Voice Control | "Page turn", "Room", "Speed", "Sound effects", "Fold to turn", "Done" |
+| Voice Control | "Page turn", "Room", "Speed", "Voice", "Sound effects", "Fold to turn", "Done" |
 | Keyboard | Top to bottom; Space toggles a switch; ← → change a picker; Escape closes |
 | Contrast | K1, K3; switches K7 |
 | Motion | The sheet; no preview animation |
@@ -1092,7 +1092,7 @@ Tab moves between groups, the arrow keys move within one.
 | Voice Control | "Play", "Pause", "Next line", "Previous line", "Speed", "Stop" |
 | Keyboard | Space plays and pauses while it plays; ← → by line; ⌘R starts or stops; Tab through the bar |
 | Contrast | Night: K8's HUD pair; Day: the reader's ink on paper (K8) |
-| Motion | The ink ring follows the line; the view eases to the panel; Reduce Motion: the ring only, the view never moves |
+| Motion | The ink ring follows the line; the view eases to the panel; a line longer than its two rows moves along by whole rows. Reduce Motion: the ring only, the view never moves, and the rows change at once |
 | Haptic | None |
 | Primary | **Play/Pause** (56 pt, ink) |
 
@@ -1617,8 +1617,9 @@ a low-power device. No haptic on a normal turn.
   the page, plays `.selection`. Every control stays English.
 - **Transcript**: a sheet on iPhone, a side panel on iPad and the Duo's inner display; the page's words as a script,
   panel by panel in reading order, each line under the name of whoever says it and marked with its language, Dynamic
-  Type. The line being read is marked, and any line offers Copy and Read from here. At accessibility text sizes the
-  transcript opens under the page by default, since lettering inside art cannot grow.
+  Type. The line being read is marked, and any line offers Copy and Read from here. While Read to me is on, playing or
+  paused, a tap on a line reads from there; while it is off a tap does nothing, so no voice starts by accident. At
+  accessibility text sizes the transcript opens under the page by default, since lettering inside art cannot grow.
 
 ### 5.7 The End card
 
@@ -1651,6 +1652,9 @@ VoiceOver still reads the transcript.
 - **Read to me** on any comic, with the web's narration order: the cover's title and tagline, then each page's panels
   in Guided View order, each panel's lines in order; a steady voice per character seeded from its id; whispers softer
   and slower, shouts quicker; sound effects skippable. Only the device's own voices; nothing is sent anywhere.
+- **The narrator's voice** is the best one installed for the language (Automatic), or the one the person picks in
+  Reader settings: one choice per language, kept on this device, from the next line on. It reads captions and titles.
+  Characters keep their own voices; only the one who had the chosen voice takes the narrator's old one.
 - **Readers hear the cast**: when the author published recordings, each line plays its recording for the edition being
   read (`doc.castAudio.editions[edition][lineKey]`, resolved through the snapshot's `urls`), fetched just ahead of the
   line, and falls back to the device voice when absent or failing.
@@ -1668,6 +1672,8 @@ VoiceOver still reads the transcript.
   and Pause (56 pt), Next line, speed (0.75×, 1×, 1.25×), Stop, AirPlay route picker. With a keyboard, while it plays,
   Space pauses and resumes and ← → move by line; when it stops, the keys turn pages again. A "Stop after this page"
   choice in the bar's menu for bedtime.
+- A line longer than its place in the bar moves along with the voice by whole rows, the row being read on top. A finger
+  that scrolls it stops that until the next line. With VoiceOver on it stays at its top.
 
 **One audio pipeline** (Recommended): synthesize device speech to audio buffers with
 `AVSpeechSynthesizer.write(_:toBufferCallback:)` and play them, and the cast's clips, through one `AVAudioEngine` player.
@@ -2305,7 +2311,7 @@ Measured with the WCAG relative-luminance formula on the token values:
 | K4 | Muted text on a raised surface | `#5c5c5c` on `#f4f4f4`: 6.1:1 | `#a3a3a3` on `#1a1a1a`: 6.9:1 | `#404040`: 9.4:1 / `#d4d4d4`: 11.7:1 |
 | K5 | Control edges (fields, bordered buttons): ink at 45% | `#919191` on `#ffffff`: 3.2:1 | `#7f7f7f` on `#1a1a1a`: 4.4:1 | Ink at 70%, `#545454`: 7.6:1 / unchanged: 4.4:1 |
 | K6 | Label on an ink-filled button | `#ffffff` on `#0a0a0a`: 19.8:1 | `#0a0a0a` on `#fafafa`: 19.0:1 | Same |
-| K7 | Switches and selection: on-track and knob | Ink track `#0a0a0a`, white knob: 19.8:1 | Track `#737373` (not ink, which would be white on white at 1.04:1): white knob 4.7:1, track on `#1a1a1a` 3.7:1 | Same |
+| K7 | Switches and selection: on-track and knob; the system's Paste button | Ink track `#0a0a0a`, white knob: 19.8:1 | Track `#737373` (not ink, which would be white on white at 1.04:1): white knob 4.7:1, track on `#1a1a1a` 3.7:1 | Same |
 | K8 | The reader: its ink on its paper; the HUD over the Night room | `#3b3026` on `#f3eee4`: 11.1:1; `#fafafa` on `#0e0d0c`: 18.6:1 | Same (the reader's paper does not change with the theme) | Same |
 | K9 | The spark, only on a Live Activity's progress fill | `#3d44e8` on `#ffffff`: 6.6:1 | `#8b9bfe` on `#0a0a0a`: 7.8:1 | Same |
 | K10 | The reader's outlined buttons: its ink at 60% on its paper | `#857c72` on `#f3eee4`: 3.5:1; `#9c9b9b` on `#0e0d0c`: 7.0:1 | Same | Same |
@@ -2338,7 +2344,7 @@ the app runs in Assistive Access.
 
 **(g) No private settings links.** There is no public link to the system's voice settings, and private settings URLs
 are not public API (2.5.1). The Read to me bar says, in words: "Add a Telugu voice in Settings › Accessibility › Spoken
-Content › Voices." The only settings button is Notifications › **Open Settings**, which uses
+Content › Voices." iOS 26 calls that page Read & Speak, and there the app does too. The only settings button is Notifications › **Open Settings**, which uses
 `UIApplication.openNotificationSettingsURLString`.
 
 **(h) Accessibility Nutrition Labels.** Declared in App Store Connect for iPhone and iPad. A feature is claimed only if
