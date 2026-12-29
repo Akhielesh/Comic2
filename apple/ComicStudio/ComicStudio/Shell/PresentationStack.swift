@@ -139,6 +139,13 @@ final class PresentationStack {
         afterChange()
     }
 
+    /// Words typed in a shown layer are not kept yet, or are now. Use `holdsUnsavedWork(while:key:)` rather than calling
+    /// this directly.
+    func setUnsavedWork(_ key: String, isThere: Bool) {
+        guard layers.unsavedWork.contains(key) != isThere else { return }
+        layers.setUnsavedWork(key, isThere: isThere)
+    }
+
     /// Nobody is signed in any more: a Studio that waits for the sheets to close would only ask to sign in again.
     func forgetHeldWorkspace() {
         guard let held = layers.held, views[held.id]?.route == .workspace else { return }
@@ -234,6 +241,28 @@ extension View {
     /// waits until no layer is shown (`showsLayers`).
     func holdsLinks(while isShown: Bool, key: String) -> some View {
         modifier(OutsideModalHold(isShown: isShown, key: key))
+    }
+
+    /// For a page with something typed and not kept yet: a link waits, and a swipe down, ⌘W and Escape leave the page
+    /// open. Its own Back has to ask.
+    func holdsUnsavedWork(while isThere: Bool, key: String) -> some View {
+        modifier(UnsavedWorkHold(isThere: isThere, key: key))
+    }
+}
+
+private struct UnsavedWorkHold: ViewModifier {
+    let isThere: Bool
+    let key: String
+    @Environment(PresentationStack.self) private var presentations
+
+    func body(content: Content) -> some View {
+        content
+            .holdsLinks(while: isThere, key: key)
+            .interactiveDismissDisabled(isThere)
+            .onChange(of: isThere, initial: true) { _, isThere in
+                presentations.setUnsavedWork(key, isThere: isThere)
+            }
+            .onDisappear { presentations.setUnsavedWork(key, isThere: false) }
     }
 }
 

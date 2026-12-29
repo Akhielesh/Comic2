@@ -61,6 +61,10 @@ final class PresentationLayersTests: XCTestCase {
         XCTAssertNil(layers.commandCloseLevel, "The workspace keeps ⌘W for the studio until it reports its root (R75).")
         layers.present(layer("account", .formSheet))
         XCTAssertEqual(layers.commandCloseLevel, 1)
+        layers.setUnsavedWork("profile", isThere: true)
+        XCTAssertNil(layers.commandCloseLevel, "Typed words are not thrown away by a key.")
+        layers.setUnsavedWork("profile", isThere: false)
+        XCTAssertEqual(layers.commandCloseLevel, 1)
         layers.dismiss(from: 1)
         XCTAssertNil(layers.commandCloseLevel)
     }

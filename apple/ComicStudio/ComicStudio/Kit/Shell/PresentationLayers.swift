@@ -43,7 +43,7 @@ public enum PresentationLinkPolicy: String, Sendable, CaseIterable {
 /// - A full-screen layer and a sheet never swap places at one level in one step: the new one waits for the old one's
 ///   view to leave (`didDisappear`), or for `finishWaiting()` if no such report comes.
 /// - ⌘W and Escape close only the topmost layer, and only when it allows it (never a gate; the workspace only once the
-///   studio says it is at its root, R75).
+///   studio says it is at its root, R75; nothing while typed words would be lost with it).
 public struct PresentationLayers<ID: Hashable & Sendable>: Sendable, Equatable {
     public struct Entry: Sendable, Equatable {
         public let id: ID
@@ -96,6 +96,8 @@ public struct PresentationLayers<ID: Hashable & Sendable>: Sendable, Equatable {
     /// Modals a screen shows outside the stack that are up now, such as the Files picker from My comics. SwiftUI cannot
     /// present the stack's root from the shell while one is up (app-map bug 15), so links wait for them to close.
     public private(set) var outsideModals: Set<String> = []
+    /// Screens in the shown layers with something typed and not kept yet. ⌘W and Escape do not throw it away.
+    public private(set) var unsavedWork: Set<String> = []
 
     public init() {}
 
@@ -116,9 +118,10 @@ public struct PresentationLayers<ID: Hashable & Sendable>: Sendable, Equatable {
         !outsideModals.isEmpty || entries.contains { $0.linkPolicy != .closeThenRoute }
     }
 
-    /// The level ⌘W and Escape close, or nil when the topmost layer does not close that way (or nothing is shown).
+    /// The level ⌘W and Escape close, or nil when the topmost layer does not close that way, somebody's work would go
+    /// with it, or nothing is shown.
     public var commandCloseLevel: Int? {
-        guard waiting == nil, let top = entries.last, top.closesOnCommand else { return nil }
+        guard waiting == nil, unsavedWork.isEmpty, let top = entries.last, top.closesOnCommand else { return nil }
         return entries.count - 1
     }
 
@@ -226,6 +229,11 @@ public struct PresentationLayers<ID: Hashable & Sendable>: Sendable, Equatable {
         let leaving = entries.first
         entries.removeAll()
         waiting = Waiting(after: leaving?.id, entry: link)
+    }
+
+    /// A screen (`key` names it) got something worth keeping, or it was kept, discarded or left.
+    public mutating func setUnsavedWork(_ key: String, isThere: Bool) {
+        if isThere { unsavedWork.insert(key) } else { unsavedWork.remove(key) }
     }
 
     @discardableResult
