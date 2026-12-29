@@ -2,20 +2,23 @@ import SwiftUI
 import UIKit
 
 /// Read to me's mark on the artwork: an ink ring around the panel being read, where the comic says where it is. It
-/// moves from panel to panel, and a page longer than the screen scrolls along with it; with Reduce Motion the ring
-/// changes place at once and the page never moves. A page that is one panel has no ring.
-/// `ReaderPages` applies it to every page's artwork; the player comes from the environment (`readToMeLifecycle`).
+/// moves from panel to panel, and the view goes with it: closer to the panel on a page shown whole, along a page longer
+/// than the screen. With Reduce Motion the ring changes place at once and the page never moves. A page that is one
+/// panel has no ring.
+/// `ReaderPageArt` applies it to every page's artwork; the player comes from the environment (`readToMeLifecycle`).
 struct NarrationHighlight: ViewModifier {
     let page: PublishedBookPage
-    /// What covers the top and the bottom of the screen.
+    /// What covers the top and the bottom of the screen while the bars show.
     let covered: EdgeInsets
+    /// Whether the view may come closer to a panel: not on a page whose words are set outside its art.
+    let canZoom: Bool
 
     @Environment(\.readToMeNarrator) private var narrator
 
     func body(content: Content) -> some View {
         content.overlay {
             if let narrator {
-                NarrationRing(narrator: narrator, pageID: page.id, covered: covered)
+                NarrationRing(narrator: narrator, pageID: page.id, covered: covered, canZoom: canZoom)
             }
         }
     }
@@ -26,20 +29,25 @@ private struct NarrationRing: View {
     @ObservedObject var narrator: PublishedNarrator
     let pageID: String
     let covered: EdgeInsets
+    let canZoom: Bool
 
+    /// How close the view has come, so the ring is not drawn thicker for it.
+    @State private var leafScale: CGFloat = 1
+    @AppStorage(ReadToMePreferences.followsPanelsKey) private var followsPanels = true
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
 
     var body: some View {
         GeometryReader { geometry in
             if let place {
                 let size = geometry.size
                 // Paper outside and inside the ink, so the ring shows on dark and light art alike.
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .strokeBorder(DSColor.readerPaper, lineWidth: 6)
+                RoundedRectangle(cornerRadius: 8 / leafScale, style: .continuous)
+                    .strokeBorder(DSColor.readerPaper, lineWidth: 6 / leafScale)
                     .overlay {
-                        RoundedRectangle(cornerRadius: 6.5, style: .continuous)
-                            .inset(by: 1.5)
-                            .strokeBorder(DSColor.readerInk, lineWidth: 3)
+                        RoundedRectangle(cornerRadius: 6.5 / leafScale, style: .continuous)
+                            .inset(by: 1.5 / leafScale)
+                            .strokeBorder(DSColor.readerInk, lineWidth: 3 / leafScale)
                     }
                     .frame(width: size.width * place.width, height: size.height * place.height)
                     .offset(x: size.width * place.x, y: size.height * place.y)
@@ -47,11 +55,20 @@ private struct NarrationRing: View {
             }
         }
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.3), value: place)
-        .background { PanelFollower(place: reduceMotion ? nil : place, covered: covered) }
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.3), value: leafScale)
+        .background {
+            // VoiceOver's three-finger swipe turns the page only while the page is whole.
+            PanelFollower(pageID: pageID, wish: wish, covered: covered, canZoom: canZoom && !voiceOver,
+                          leafScale: $leafScale)
+        }
         // The place is measured from the artwork's left edge in every language.
         .environment(\.layoutDirection, .leftToRight)
         .allowsHitTesting(false)
         .accessibilityHidden(true)
+    }
+
+    private var wish: PanelFollowing.Wish {
+        followsPanels && !reduceMotion ? narrator.queue.following(page: pageID) : .nothing
     }
 
     private var place: NarrationPlace? {
@@ -62,69 +79,74 @@ private struct NarrationRing: View {
     }
 }
 
-/// Scrolls the page to the panel being read. It lies behind the ring, as large as the artwork, and finds the leaf's
-/// scroll view around itself.
+/// Tells the leaf around the artwork which panel is being read. It lies behind the ring, as large as the artwork.
 private struct PanelFollower: UIViewRepresentable {
-    let place: NarrationPlace?
+    let pageID: String
+    let wish: PanelFollowing.Wish
     let covered: EdgeInsets
+    let canZoom: Bool
+    @Binding var leafScale: CGFloat
 
     func makeUIView(context: Context) -> PanelFollowerView {
         PanelFollowerView()
     }
 
     func updateUIView(_ view: PanelFollowerView, context: Context) {
-        view.covered = covered
-        view.place = place
+        let leafScale = $leafScale
+        view.onLeafScale = { leafScale.wrappedValue = $0 }
+        view.follow(wish, on: pageID, covered: covered, canZoom: canZoom)
     }
 }
 
-private final class PanelFollowerView: UIView {
-    var covered = EdgeInsets()
-    /// A new panel moves the page once. Where the person scrolls after that, it stays until the next panel.
-    var place: NarrationPlace? {
+final class PanelFollowerView: UIView {
+    private(set) var pageID = ""
+    private(set) var wish = PanelFollowing.Wish.nothing
+    private(set) var covered = EdgeInsets()
+    private(set) var canZoom = false
+    var onLeafScale: ((CGFloat) -> Void)?
+    var leafScale: CGFloat = 1 {
         didSet {
-            guard place != oldValue else { return }
-            isDue = place != nil
-            follow()
+            guard leafScale != oldValue else { return }
+            // A turn can put the leaf away while SwiftUI is updating it, when its state may not change.
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                self.onLeafScale?(self.leafScale)
+            }
         }
     }
-    private var isDue = false
+
+    func follow(_ wish: PanelFollowing.Wish, on pageID: String, covered: EdgeInsets, canZoom: Bool) {
+        guard wish != self.wish || pageID != self.pageID || covered != self.covered || canZoom != self.canZoom else {
+            return
+        }
+        self.wish = wish
+        self.pageID = pageID
+        self.covered = covered
+        self.canZoom = canZoom
+        report()
+    }
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        follow()
+        report()
     }
 
-    private func follow() {
-        guard isDue else { return }
-        // Once this update is over: the page may still be growing to its size, and nothing scrolls during one.
-        DispatchQueue.main.async { [weak self] in self?.scrollToPanel() }
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        report()
     }
 
-    private func scrollToPanel() {
-        guard isDue, let place, window != nil, bounds.height > 0, let scroll = enclosingScrollView else { return }
-        isDue = false
-        // A page the person has zoomed or is moving is theirs.
-        guard scroll.zoomScale == 1, !scroll.isTracking, !scroll.isDecelerating else { return }
-        let panel = convert(CGRect(x: 0, y: bounds.height * place.y, width: bounds.width,
-                                   height: bounds.height * place.height), to: scroll)
-        guard let y = PanelScroll.offset(panel: Double(panel.minY)...Double(panel.maxY),
-                                         current: Double(scroll.contentOffset.y), screen: Double(scroll.bounds.height),
-                                         above: Double(covered.top), below: Double(covered.bottom),
-                                         page: Double(scroll.contentSize.height)) else { return }
-        scroll.setContentOffset(CGPoint(x: scroll.contentOffset.x, y: y), animated: true)
-    }
-
-    private var enclosingScrollView: UIScrollView? {
+    private func report() {
+        guard window != nil, bounds.height > 0 else { return }
         var view = superview
-        while let current = view, !(current is UIScrollView) { view = current.superview }
-        return view as? UIScrollView
+        while let current = view, !(current is ReaderLeafScrollView) { view = current.superview }
+        (view as? ReaderLeafScrollView)?.guide.hear(self)
     }
 }
 
 extension View {
     /// The overlay that marks the panel Read to me is reading on `page`.
-    func narrationHighlight(page: PublishedBookPage, covered: EdgeInsets) -> some View {
-        modifier(NarrationHighlight(page: page, covered: covered))
+    func narrationHighlight(page: PublishedBookPage, covered: EdgeInsets, canZoom: Bool) -> some View {
+        modifier(NarrationHighlight(page: page, covered: covered, canZoom: canZoom))
     }
 }

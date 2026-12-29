@@ -3,14 +3,21 @@ import UIKit
 
 /// One leaf of the book (a page, a spread or the End card): its SwiftUI content in a scroll view that zooms it, scrolls
 /// a page longer than the screen, and carries the shadow a turn casts on it. At rest and unzoomed the scroll view has
-/// nowhere to scroll sideways, so every sideways drag belongs to the pager.
+/// nowhere to scroll sideways, so every sideways drag belongs to the pager. While Read to me reads the leaf, its
+/// `guide` moves it.
 @MainActor
 final class ReaderLeafController: UIViewController, UIScrollViewDelegate {
     let index: Int
-    let scroll = UIScrollView()
+    let scroll = ReaderLeafScrollView()
     /// Called when the leaf goes from its natural size to zoomed, or back.
     var onZoomChange: ((Bool) -> Void)?
+    /// By the person. A leaf that only the reading has brought closer still turns like a whole one.
     private(set) var isZoomed = false
+    /// No turn is moving the leaf, so the reading may.
+    var isAtRest: Bool {
+        get { scroll.guide.isAtRest }
+        set { scroll.guide.isAtRest = newValue }
+    }
 
     private let host = UIHostingController(rootView: AnyView(EmptyView()))
     private let shade = UIView()
@@ -49,6 +56,8 @@ final class ReaderLeafController: UIViewController, UIScrollViewDelegate {
         addChild(host)
         scroll.addSubview(host.view)
         host.didMove(toParent: self)
+        scroll.guide.content = host.view
+        scroll.guide.onWhole = { [weak self] in self?.layoutContent() }
 
         shade.backgroundColor = .black
         shade.alpha = 0
@@ -77,10 +86,11 @@ final class ReaderLeafController: UIViewController, UIScrollViewDelegate {
         super.viewDidLayoutSubviews()
         guard view.bounds.size != laidOutSize else { return }
         laidOutSize = view.bounds.size
-        resetZoom()
+        putAway()
         scroll.frame = view.bounds
         shade.frame = view.bounds
         layoutContent()
+        scroll.guide.moveSoon()
     }
 
     private func contentHeightChanged(_ height: CGFloat) {
@@ -95,6 +105,8 @@ final class ReaderLeafController: UIViewController, UIScrollViewDelegate {
         let size = CGSize(width: laidOutSize.width, height: max(laidOutSize.height, contentHeight))
         host.view.frame = CGRect(origin: .zero, size: size)
         scroll.contentSize = size
+        // The reading may have left it a little past its edge.
+        if size.height <= laidOutSize.height { scroll.contentOffset = .zero }
     }
 
     // MARK: Turning
@@ -111,21 +123,41 @@ final class ReaderLeafController: UIViewController, UIScrollViewDelegate {
     }
 
     func scrollViewDidZoom(_ scrollView: UIScrollView) {
-        let zoomed = scrollView.zoomScale > 1.01
+        updateZoomed()
+    }
+
+    private func updateZoomed() {
+        let zoomed = scroll.zoomScale > 1.01 && !scroll.guide.isLeading
         guard zoomed != isZoomed else { return }
         isZoomed = zoomed
         onZoomChange?(zoomed)
     }
 
+    func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
+        personTakesOver()
+    }
+
+    func scrollViewWillBeginZooming(_ scrollView: UIScrollView, with view: UIView?) {
+        personTakesOver()
+    }
+
+    private func personTakesOver() {
+        scroll.guide.personMoved()
+        updateZoomed()
+    }
+
     func scrollViewDidEndZooming(_ scrollView: UIScrollView, with view: UIView?, atScale scale: CGFloat) {
+        guard !scroll.guide.isMovingIt else { return }
         // Almost back is back, so the next swipe turns the page.
         if scale != 1 && scale <= 1.01 { resetZoom() }
         if !isZoomed { layoutContent() }
+        scroll.guide.fitRing()
     }
 
     /// Double-tap: closer to `point` (in this leaf's own coordinates), or back to the whole page.
     func toggleZoom(at point: CGPoint, animated: Bool) {
         guard canZoom else { return }
+        personTakesOver()
         if isZoomed {
             scroll.setZoomScale(1, animated: animated)
             if !animated { layoutContent() }
@@ -138,7 +170,19 @@ final class ReaderLeafController: UIViewController, UIScrollViewDelegate {
                                width: size.width, height: size.height), animated: animated)
     }
 
-    func resetZoom() {
+    /// The leaf is about to be turned away. A zoom of the person's ends now; the reading's goes with the leaf and ends
+    /// out of sight.
+    func willTurnAway() {
+        if !scroll.guide.isLeading { resetZoom() }
+    }
+
+    /// The leaf is out of sight, or laid out anew: whole again, and the reading's when it is read again.
+    func putAway() {
+        scroll.guide.left()
+        resetZoom()
+    }
+
+    private func resetZoom() {
         guard scroll.zoomScale != 1 else { return }
         scroll.setZoomScale(1, animated: false)
         layoutContent()

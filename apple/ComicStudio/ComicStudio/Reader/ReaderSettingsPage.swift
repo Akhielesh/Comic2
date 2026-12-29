@@ -38,6 +38,7 @@ struct ReaderSettingsForm: View {
     @AppStorage(ReaderPreferenceKey.keepsScreenOn) private var keepsScreenOn = true
     @AppStorage(ReadToMePreferences.speedKey) private var speed = NarrationSpeed.normal.rawValue
     @AppStorage(ReadToMePreferences.skipsSoundEffectsKey) private var skipsSoundEffects = false
+    @AppStorage(ReadToMePreferences.followsPanelsKey) private var followsPanels = true
     @AppStorage(FoldToTurn.optedInKey) private var foldToTurn = false
     @AppStorage(FoldToTurn.hasHingeKey) private var hasHinge = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -89,6 +90,13 @@ struct ReaderSettingsForm: View {
                     .tint(DSColor.switchTrack)
                     .accessibilityInputLabels(["Skip sound effects", "Sound effects"])
                     .accessibilityIdentifier("reader.settings.skipSoundEffects")
+                Toggle("Follow the panels", isOn: $followsPanels)
+                    .tint(DSColor.switchTrack)
+                    .accessibilityInputLabels(["Follow the panels", "Follow panels"])
+                    .accessibilityIdentifier("reader.settings.followPanels")
+            } footer: {
+                Text(reduceMotion ? "Reduce Motion is on, so the page stays still while it is read to you."
+                     : "The page moves to each panel as it is read to you.")
             }
         }
         .dsHaptic(.filterChosen, trigger: pageTurn + room.rawValue + String(speed))

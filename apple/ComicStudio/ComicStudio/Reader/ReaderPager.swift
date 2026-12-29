@@ -242,7 +242,8 @@ final class ReaderPagerController: UIViewController, UIGestureRecognizerDelegate
         for (index, controller) in leafControllers {
             pose(controller, .flat)
             controller.view.isHidden = index != shown
-            if index != shown { controller.resetZoom() }
+            if index != shown { controller.putAway() }
+            controller.isAtRest = index == shown
         }
     }
 
@@ -285,6 +286,7 @@ final class ReaderPagerController: UIViewController, UIGestureRecognizerDelegate
         guard let leaving = mount(newTurn.from), let arriving = mount(newTurn.to) else { return }
         turn = newTurn
         for (index, controller) in leafControllers {
+            controller.isAtRest = false
             controller.view.isHidden = index != newTurn.from && index != newTurn.to
         }
         let frame = PageTurnMotion.frame(newTurn.rendering, progress: 0, forward: newTurn.isForward,
@@ -345,7 +347,7 @@ final class ReaderPagerController: UIViewController, UIGestureRecognizerDelegate
         }
         finishTurn()
         let from = shown
-        leafControllers[from]?.resetZoom()
+        leafControllers[from]?.willTurnAway()
         shown = target
         if pager.rendering == .instant || view.window == nil {
             settle()
@@ -423,7 +425,6 @@ final class ReaderPagerController: UIViewController, UIGestureRecognizerDelegate
                 return
             }
             if turns {
-                leafControllers[shown]?.resetZoom()
                 shown = target
                 animate(to: 1, velocity: abs(velocity) / max(1, width))
                 pager.onTurn(target, .swipe)
@@ -510,7 +511,9 @@ final class ReaderPagerController: UIViewController, UIGestureRecognizerDelegate
         controller.view.frame = view.bounds
         view.addSubview(controller.view)
         controller.didMove(toParent: self)
-        controller.setViewControllers([leafController(at: shown)], direction: .forward, animated: false)
+        let leaf = leafController(at: shown)
+        controller.setViewControllers([leaf], direction: .forward, animated: false)
+        leaf.isAtRest = true
         curl = controller
     }
 
@@ -525,7 +528,8 @@ final class ReaderPagerController: UIViewController, UIGestureRecognizerDelegate
             return
         }
         let from = shown
-        leafControllers[from]?.resetZoom()
+        leafControllers[from]?.willTurnAway()
+        leafControllers[from]?.isAtRest = false
         shown = target
         let forward = target > from
         curlIsMoving = abs(target - from) == 1 && view.window != nil
@@ -544,6 +548,10 @@ final class ReaderPagerController: UIViewController, UIGestureRecognizerDelegate
         setCurlPanning(true)
         let window = (shown - 1)...(shown + 1)
         for index in leafControllers.keys where !window.contains(index) { leafControllers[index] = nil }
+        for (index, controller) in leafControllers {
+            if index != shown { controller.putAway() }
+            controller.isAtRest = index == shown
+        }
         let next = queuedLeaf
         queuedLeaf = nil
         if let next, next != shown { curlTo(next) } else { readyCurl() }
@@ -597,6 +605,7 @@ final class ReaderPagerController: UIViewController, UIGestureRecognizerDelegate
     func pageViewController(_ controller: UIPageViewController,
                             willTransitionTo pendingViewControllers: [UIViewController]) {
         curlIsMoving = true
+        leafControllers[shown]?.isAtRest = false
     }
 
     func pageViewController(_ controller: UIPageViewController, didFinishAnimating finished: Bool,

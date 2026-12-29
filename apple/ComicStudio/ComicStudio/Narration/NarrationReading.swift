@@ -20,6 +20,8 @@ struct NarrationReading {
 enum ReadToMePreferences {
     static let speedKey = "ComicStudio.readToMe.speed"
     static let skipsSoundEffectsKey = "ComicStudio.readToMe.skipsSoundEffects"
+    /// On until it is switched off.
+    static let followsPanelsKey = "ComicStudio.readToMe.followsPanels"
 
     static var speed: NarrationSpeed {
         get { NarrationSpeed(nearest: UserDefaults.standard.double(forKey: speedKey)) }

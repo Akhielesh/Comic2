@@ -224,10 +224,10 @@ struct ReaderPages: View {
             minimumPageWidth: Double(minimumWidth))
         let regions = ComicReadingArea(size: area.size, division: fold, minimumPageWidth: minimumWidth,
                                        allowsSpreads: fits && !typeSize.isAccessibilitySize)
-        // Bars that stay have their room from the area already.
-        let overlaid = showsChrome && !barsStay
-        let covered = EdgeInsets(top: area.minY + (overlaid ? 52 : 0), leading: 0,
-                                 bottom: size.height - area.maxY + (overlaid ? controlsHeight : 0), trailing: 0)
+        // Bars that stay have their room from the area already. The others count also while they are hidden, so the
+        // panel Read to me has brought closer stays clear of them, and still, when they come back.
+        let covered = EdgeInsets(top: area.minY + (barsStay ? 0 : 52), leading: 0,
+                                 bottom: size.height - area.maxY + (barsStay ? 0 : controlsHeight), trailing: 0)
         return ReaderLeafLayout(surface: size, area: area, regions: regions, roomAbove: barsStay ? 0 : 52,
                                 roomBelow: barsStay ? 12 : max(116, controlsHeight + 12), covered: covered)
     }
