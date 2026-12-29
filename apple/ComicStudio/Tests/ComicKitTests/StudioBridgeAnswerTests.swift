@@ -61,7 +61,7 @@ final class StudioBridgeAnswerTests: XCTestCase {
         let agreement = StudioBridgeBuild().agree(with: everything)
         XCTAssertEqual(agreement.version, 2)
         XCTAssertEqual(Set(agreement.actions), [.hello, .context, .pickMedia, .requestMic, .playHaptic, .share, .leave,
-                                                .navState, .runState, .acknowledgeMedia])
+                                                .navState, .runState, .dictate, .acknowledgeMedia])
     }
 
     func testTheAccountAddsItsOwn() {
@@ -71,7 +71,7 @@ final class StudioBridgeAnswerTests: XCTestCase {
         build.opensAccount = true
         let agreement = build.agree(with: everything)
         for action in [StudioBridgeAction.signIn, .handoff, .account] { XCTAssertTrue(agreement.offers(action)) }
-        for action in [StudioBridgeAction.askToNotify, .openReader, .dictate] {
+        for action in [StudioBridgeAction.askToNotify, .openReader] {
             XCTAssertFalse(agreement.offers(action), "\(action) has nothing behind it yet.")
         }
     }
@@ -95,7 +95,7 @@ final class StudioBridgeAnswerTests: XCTestCase {
     }
 
     func testNothingComesUpForAStudioThatIsClosed() {
-        for action in [StudioBridgeAction.signIn, .pickMedia, .share, .account, .requestMic] {
+        for action in [StudioBridgeAction.signIn, .pickMedia, .share, .account, .requestMic, .dictate] {
             XCTAssertTrue(action.needsWorkspace, "\(action) shows something of the app's.")
         }
         for action in [StudioBridgeAction.hello, .context, .handoff, .navState, .runState, .acknowledgeMedia] {
@@ -105,6 +105,19 @@ final class StudioBridgeAnswerTests: XCTestCase {
 
     func testOnlyChosenPhotosOutliveTheWorkspace() {
         XCTAssertEqual(StudioBridgeAction.allCases.filter(\.outlivesWorkspace), [.pickMedia])
+    }
+
+    // MARK: Dictation
+
+    func testWhatATakeOfDictationAnswers() {
+        XCTAssertEqual(StudioBridgeAnswer.dictation(.words("A fox")),
+                       StudioBridgeAnswer(.success, fields: ["text": .string("A fox")]))
+        XCTAssertEqual(StudioBridgeAnswer.dictation(.nothingHeard),
+                       StudioBridgeAnswer(.success, fields: ["text": .string("")]),
+                       "The page says that it did not catch anything.")
+        XCTAssertEqual(StudioBridgeAnswer.dictation(.cancelled), .cancelled)
+        XCTAssertEqual(StudioBridgeAnswer.dictation(.denied), .denied)
+        XCTAssertEqual(StudioBridgeAnswer.dictation(.unavailable), .unavailable)
     }
 
     // MARK: The context

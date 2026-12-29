@@ -25,6 +25,18 @@ public struct StudioBridgeAnswer: Sendable, Equatable {
     public static let unavailable = StudioBridgeAnswer(.unavailable)
     public static let denied = StudioBridgeAnswer(.denied)
 
+    /// The end of a take of dictation. Hearing nothing is a success without words: the page then says so and offers the
+    /// microphone again.
+    public static func dictation(_ answer: DictationAnswer) -> StudioBridgeAnswer {
+        switch answer {
+        case .words(let words): return StudioBridgeAnswer(.success, fields: ["text": .string(words)])
+        case .nothingHeard: return StudioBridgeAnswer(.success, fields: ["text": .string("")])
+        case .cancelled: return .cancelled
+        case .denied: return .denied
+        case .unavailable: return .unavailable
+        }
+    }
+
     /// The reply as WebKit takes it. The envelope's three fields always win over a field of the same name.
     public func wire(id: String) -> [String: Any] {
         var reply = fields.mapValues(\.foundation)
@@ -92,12 +104,16 @@ public struct StudioBridgeBuild: Sendable, Equatable {
         case .hello, .context, .pickMedia, .requestMic, .playHaptic, .share, .leave, .navState, .runState,
              .acknowledgeMedia:
             return true
+        // Also where nothing can be recognised on the device: whether it can shows only at the first tap, and the page
+        // then says once that the person can type instead. Without the offer it says so at every tap; told to use its
+        // own engine it would load a large model or send the voice to a server.
+        case .dictate: return true
         case .handoff: return handsOffSignIn
         // Signing in is only half the way: without the hand-off after it the Studio would still be signed out.
         case .signIn: return signsIn && handsOffSignIn
         case .account: return opensAccount
-        // Notifications need the server's push route; the owner's reader and dictation are not native yet.
-        case .askToNotify, .openReader, .dictate: return false
+        // Notifications need the server's push route; the owner's reader is not native yet.
+        case .askToNotify, .openReader: return false
         }
     }
 
@@ -158,7 +174,6 @@ public struct StudioContext: Sendable, Equatable {
         fields["textScale"] = .number(textScale)
         fields["embedded"] = .bool(true)
         // Never the page's own engine: it downloads a large speech model, more than a phone's web view is sure to hold.
-        // Until the app offers `dictate`, the Studio points to the keyboard, which has a microphone of its own.
         fields["dictation"] = .string("native")
         return fields
     }

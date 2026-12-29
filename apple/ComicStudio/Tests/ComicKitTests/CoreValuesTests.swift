@@ -38,7 +38,7 @@ final class CoreValuesTests: XCTestCase {
         let byKind = Dictionary(grouping: HapticMoment.allCases, by: \.kind)
         XCTAssertEqual(Set(byKind.keys), Set(HapticKind.allCases), "every kind is used")
         XCTAssertEqual(byKind[.selection], [.editionChosen, .pageChosen, .filterChosen])
-        XCTAssertEqual(byKind[.lightImpact], [.liked, .foldTurnCompleted, .paperTurnCommitted])
+        XCTAssertEqual(byKind[.lightImpact], [.liked, .foldTurnCompleted, .paperTurnCommitted, .dictationBegan])
         XCTAssertEqual(byKind[.success], [.signedIn, .runAccepted, .purchaseLanded, .accountKept])
         XCTAssertEqual(byKind[.error], [.failureShown])
     }

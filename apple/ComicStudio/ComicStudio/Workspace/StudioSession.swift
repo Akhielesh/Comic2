@@ -16,7 +16,7 @@ final class StudioSession {
     private(set) var runs = StudioRuns()
     /// Where the Studio is, or is going, without anything of the person's but the comic's id. Nil until its first page.
     private(set) var place: StudioPath?
-    /// A photo picker, the camera or the share sheet is up, or photos are being made ready: links wait.
+    /// A photo picker, the camera, the share sheet or dictation is up, or photos are being made ready: links wait.
     private(set) var showsSystemSheet = false
     private(set) var isAddingPhotos = false
     private(set) var selectionHaptics = 0
@@ -40,6 +40,7 @@ final class StudioSession {
     @ObservationIgnored private let media = StudioMediaStore()
     @ObservationIgnored private let picker = StudioMediaPicker()
     @ObservationIgnored private let shareSheet = StudioShareSheet()
+    @ObservationIgnored private let dictation = StudioDictation()
     /// The view that shows the workspace now, and how it closes.
     @ObservationIgnored private var holder: UUID?
     @ObservationIgnored private var onLeave: (() -> Void)?
@@ -133,6 +134,7 @@ final class StudioSession {
         bridge.workspaceClosed()
         picker.cancel()
         shareSheet.cancel()
+        dictation.cancel()
         updateShown()
     }
 
@@ -222,7 +224,7 @@ final class StudioSession {
             return .cancelled
         }
         switch message {
-        case .hello, .askToNotify, .openReader, .dictate:
+        case .hello, .askToNotify, .openReader:
             return .unavailable
         case .context:
             return StudioBridgeAnswer(.success, fields: await context().fields(version: agreement?.version ?? 1))
@@ -243,6 +245,8 @@ final class StudioSession {
             return play(style)
         case .share(let request):
             return await share(request)
+        case .dictate(let language):
+            return await dictate(in: language)
         case .navState(let state):
             navState = state
             return .success
@@ -339,6 +343,13 @@ final class StudioSession {
         return await shareSheet.open(request, over: web.webView) ? .success : .cancelled
     }
 
+    private func dictate(in language: String?) async -> StudioBridgeAnswer {
+        guard !showsSystemSheet else { return .cancelled }
+        systemSheet(isShown: true)
+        defer { systemSheet(isShown: false) }
+        return .dictation(await dictation.take(language: language, over: web.webView))
+    }
+
     private func play(_ style: StudioHaptic?) -> StudioBridgeAnswer {
         switch style {
         case .selection?: selectionHaptics += 1
@@ -374,6 +385,7 @@ final class StudioSession {
 
     private func pageChanged() {
         bridge.pageChanged()
+        dictation.cancel()
         agreement = nil
         navState = nil
         showsStudioHeader = false
