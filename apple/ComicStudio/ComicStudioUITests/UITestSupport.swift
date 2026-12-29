@@ -62,10 +62,26 @@ extension XCTestCase {
         return app
     }
 
-    /// Launches the app, after closing the one that is open.
+    /// Launches the app, after closing the one that is open. XCTest gives an app up when the system's accessibility code in
+    /// it is not ready after a minute. That code runs at the lowest priority there is, so on a busy CI Mac this once
+    /// happened to an app that had long been waiting for a tap. Such an app is closed and launched once more, and one
+    /// that is not ready then either fails the test.
     @MainActor
     func startApp(_ app: XCUIApplication) {
         if app.state != .notRunning && app.state != .unknown { quitApp(app) }
+        let goesOn = continueAfterFailure
+        var isReady = true
+        continueAfterFailure = true
+        XCTExpectFailure("XCTest did not hear that the app is ready.", strict: false) {
+            app.launch()
+        } issueMatcher: { issue in
+            guard issue.compactDescription.contains("has not loaded accessibility") else { return false }
+            isReady = false
+            return true
+        }
+        continueAfterFailure = goesOn
+        guard !isReady else { return }
+        quitApp(app)
         app.launch()
     }
 
