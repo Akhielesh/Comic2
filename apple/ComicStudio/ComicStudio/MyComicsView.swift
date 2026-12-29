@@ -22,6 +22,7 @@ struct MyComicsView: View {
     @State private var showsBarTitle = false
     /// Reads asked for here that have gone on for longer than a moment.
     @State private var slowReads = 0
+    @State private var showsSlowRead = false
     @AccessibilityFocusState private var isOnAwayLine: Bool
     /// When the edit times were last worked out: with the list, not on a clock of its own.
     @State private var now = Date()
@@ -129,6 +130,8 @@ struct MyComicsView: View {
         }
         .onChange(of: filter) { _, _ in held = nil }
         .dsHaptic(.filterChosen, trigger: filter)
+        .onChange(of: slowReads > 0) { _, _ in placeSlowRead() }
+        .onChange(of: topComic == nil) { _, _ in placeSlowRead() }
         // Back from the studio or a sheet: what changed there shows here.
         .onChange(of: presentations.showsLayers) { _, shows in if !shows { cameBack() } }
     }
@@ -170,6 +173,12 @@ struct MyComicsView: View {
         }
     }
 
+    /// The line about a slow read comes and goes only while the list is at its top. Further down it would move the comics
+    /// under the thumb, and nobody would see why.
+    private func placeSlowRead() {
+        if topComic == nil { showsSlowRead = slowReads > 0 }
+    }
+
     /// The Library's masthead, at the top of the page. Like the system's own large titles it stops growing before the
     /// text under it does, and leaves the first screen to the comics.
     private func masthead(edge: CGFloat) -> some View {
@@ -200,7 +209,7 @@ struct MyComicsView: View {
                               : "Offline — showing what you had")
             } else if store.hasFailed {
                 failure
-            } else if slowReads > 0, store.comics != nil {
+            } else if showsSlowRead, store.comics != nil {
                 quietLine("Reconnecting…", id: "myComics.reconnecting")
                     .transition(.opacity)
             }
@@ -218,7 +227,7 @@ struct MyComicsView: View {
             }
         }
         .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: store.awayLine)
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: slowReads > 0)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: showsSlowRead)
     }
 
     /// EXPERIENCE § 7.1: what happened meanwhile, for ten seconds. It does not go while VoiceOver reads it, nor while the
