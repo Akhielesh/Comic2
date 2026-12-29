@@ -163,17 +163,18 @@ extension ReadingPlaceStore {
     public func isFinished(_ slug: String, account: SyncedPlace?) -> Bool {
         let record = record(for: slug)
         if let account, account.isNewer(than: record) { return account.isAtTheEnd }
-        return record?.isFinished == true
+        return record?.isRead == true
     }
 }
 
 extension ReadingLog {
     /// The places of this device and of the person's account together, for everything that shows where they are: the
     /// newer of the two for each comic. Nothing of the account's is ever put into the log itself. `record` is what the
-    /// reader keeps of a comic here; it also remembers a finished one, which has no place any more.
+    /// reader keeps of a comic here; it also remembers a finished one, which has no place any more, and says of the
+    /// others whether their end was reached.
     public func with(_ account: [SyncedPlace], record: (String) -> ReadingRecord?) -> ReadingLog {
-        guard !account.isEmpty else { return self }
         var places = self.places
+        for index in places.indices { places[index].endReached = record(places[index].comic)?.endReached }
         for place in account where place.isNewer(than: record(place.comic)) {
             var readAt = place.readAt
             if let own = places.firstIndex(where: { $0.comic == place.comic }) {
@@ -182,6 +183,22 @@ extension ReadingLog {
             }
             places.append(Place(comic: place.comic, page: place.page, readAt: readAt, lastPage: place.lastPage))
         }
-        return ReadingLog(places: Self.newestFirst(places), cards: cards)
+        return ReadingLog(places: account.isEmpty ? places : Self.newestFirst(places), cards: cards, removed: removed)
+    }
+
+    /// The comics read to their end, here or on another device, and not started again since. The newer place decides,
+    /// as everywhere: the account's by its own last page, this device's by what the reader wrote down. `comic` is only
+    /// asked for a place from before the reader did. This is the log `with(_:record:)` gives, and `records` all there
+    /// are.
+    public func read(account: [SyncedPlace], records: [String: ReadingRecord],
+                     comic: (String) -> LibraryComic?) -> Set<String> {
+        var read = Set(records.filter { $0.value.isRead }.keys)
+        for place in places where records[place.comic]?.endReached == nil && !read.contains(place.comic) {
+            if let card = comic(place.comic), place.isAtTheEnd(of: card) { read.insert(place.comic) }
+        }
+        for place in account where place.isNewer(than: records[place.comic]) {
+            if place.isAtTheEnd { read.insert(place.comic) } else { read.remove(place.comic) }
+        }
+        return read
     }
 }

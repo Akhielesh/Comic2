@@ -196,8 +196,10 @@ struct LibraryComicPage: View {
             // Share gives its place to Read and waits in the menu: on an iPhone SE the title needs the rest.
             ToolbarItem(placement: .primaryAction) {
                 if readIsGone {
-                    Button(savedPage(in: comic) == nil ? "Read" : "Continue") { read(comic) }
+                    let title = ComicPageFacts.shortReadTitle(savedPage: savedPage(in: comic), isRead: isRead)
+                    Button(title) { read(comic) }
                         .accessibilityHint("Opens the reader.")
+                        .accessibilityInputLabels([title, "Read"])
                         .accessibilityIdentifier("comic.barRead")
                 } else {
                     LibraryShareLink(comic: comic)
@@ -302,6 +304,9 @@ struct LibraryComicPage: View {
 
     private func savedPage(in comic: LibraryComic) -> Int? { store.reading.unfinishedPage(of: comic) }
 
+    /// Read to its end, here or on another of the person's devices.
+    private var isRead: Bool { store.read.contains(id) }
+
     /// "Read in Hindi", for a comic that has not been opened on this device yet.
     private func offer(for comic: LibraryComic) -> EditionOffer? {
         guard let details else { return nil }
@@ -328,7 +333,12 @@ struct LibraryComicPage: View {
         let savedPage = savedPage(in: comic)
         let offer = offer(for: comic)
         return VStack(alignment: .leading, spacing: 10) {
-            if let savedPage { progress(in: comic, page: savedPage) }
+            if let savedPage {
+                progress(in: comic, page: savedPage)
+            } else if isRead {
+                readNote
+                    .frame(maxWidth: .infinity, alignment: layout.isCentred ? .center : .leading)
+            }
             ComicPageRow {
                 readButton(comic, savedPage: savedPage)
                 if let offer, !typeSize.stacksComicControls { editionButton(comic, offer) }
@@ -352,7 +362,8 @@ struct LibraryComicPage: View {
     /// How far the person is. The button under it names the page.
     @ViewBuilder
     private func progress(in comic: LibraryComic, page: Int) -> some View {
-        let pages = comic.pages ?? details?.pages
+        // The Library's card can still count the pages from before the comic grew.
+        let pages = [comic.pages, details?.pages].compactMap { $0 }.first { $0 > page }
         if pages != nil || isWaiting {
             VStack(alignment: .leading, spacing: 6) {
                 LibraryProgress(fraction: pages.map { min(1, Double(page) / Double(max(1, $0))) } ?? 0)
@@ -366,14 +377,24 @@ struct LibraryComicPage: View {
         }
     }
 
+    /// In the place of the progress bar, for a comic with nothing left to read. The button under it starts it again.
+    private var readNote: some View {
+        (Text(Image(systemName: "checkmark.circle")) + Text("\u{00A0}You’ve read this"))
+            .font(.footnote.weight(.semibold))
+            .foregroundStyle(DSColor.ink)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityLabel("You’ve read this")
+            .accessibilityIdentifier("comic.isRead")
+    }
+
     private func readButton(_ comic: LibraryComic, savedPage: Int?) -> some View {
-        Button { read(comic) } label: {
-            LibraryPrimaryLabel(title: savedPage.map { "Continue from page \($0)" } ?? "Read", systemImage: "book",
-                                fillsWidth: true)
+        let title = ComicPageFacts.readTitle(savedPage: savedPage, isRead: isRead)
+        return Button { read(comic) } label: {
+            LibraryPrimaryLabel(title: title, systemImage: "book", fillsWidth: true)
         }
         .buttonStyle(.plain)
         .accessibilityHint("Opens the reader.")
-        .accessibilityInputLabels(["Read", "Continue"])
+        .accessibilityInputLabels([title, "Read", "Continue"])
         .accessibilityIdentifier("comic.read")
     }
 
@@ -430,7 +451,7 @@ struct LibraryComicPage: View {
                 LookInsideRow(pages: pages,
                               shape: details.pageShape ?? (comic.isOriginal && comic.isLandscape ? 1.5 : 2.0 / 3.0),
                               metrics: library, viewport: height, round: pictureRound + store.coverRound) { page in
-                    screen.read(comic, from: place) { _ in open(ReadingGlance.link(to: comic.link, page: page.number)) }
+                    screen.look(into: comic, at: page.number, from: place, open: open)
                 }
             }
         } else if isWaiting, LookInside.holdsPlace(pages: comic.pages, on: connection) {

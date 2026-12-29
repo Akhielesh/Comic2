@@ -59,7 +59,7 @@ extension ReadingLog {
     /// from its link still says where the person stopped.
     public func without(_ hidden: Set<String>) -> ReadingLog {
         guard !hidden.isEmpty else { return self }
-        return ReadingLog(places: places, cards: cards.filter { !hidden.contains($0.id) })
+        return ReadingLog(places: places, cards: cards.filter { !hidden.contains($0.id) }, removed: removed)
     }
 }
 

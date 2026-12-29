@@ -36,13 +36,12 @@ struct LibraryHero: View {
 
     private var savedPage: Int? { LibraryStore.shared.reading.unfinishedPage(of: comic) }
 
-    private var readTitle: String {
-        guard let savedPage else { return "Read" }
-        return "Continue from page \(savedPage)"
-    }
+    private var isRead: Bool { LibraryStore.shared.read.contains(comic.id) }
+
+    private var readTitle: String { ComicPageFacts.readTitle(savedPage: savedPage, isRead: isRead) }
 
     private var readName: String {
-        guard let savedPage else { return "Read " + comic.title }
+        guard let savedPage else { return "Read " + comic.title + (isRead ? " again" : "") }
         return "Continue \(comic.title) from page \(savedPage)"
     }
 
@@ -131,7 +130,8 @@ struct LibraryHero: View {
 
     private var readInputLabels: [String] {
         let read = ["Read", "Read comic", "Read " + comic.title]
-        return savedPage == nil ? read : ["Continue", readTitle] + read
+        if savedPage != nil { return ["Continue", readTitle] + read }
+        return isRead ? [readTitle] + read : read
     }
 
     private var readButton: some View {

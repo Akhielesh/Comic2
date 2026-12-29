@@ -30,8 +30,9 @@ final class LibraryStore {
     /// What a comic's own page learned, by slug.
     private(set) var details: [String: ComicDetails] = [:]
     private var daily: DailyOriginal
-    /// The Originals read to their End card on this device.
-    private var finished: Set<String> = []
+    /// The comics read to their end, here or on the person's other devices, and not started again since. It is worked
+    /// out when a place changes, so a cover's mark, a comic's page and a menu only look it up here.
+    private(set) var read: Set<String> = []
 
     @ObservationIgnored private let files: LibraryFiles
     @ObservationIgnored private var refreshing: Task<Void, Never>?
@@ -45,6 +46,9 @@ final class LibraryStore {
         recent = files.read(.searches, as: RecentSearches.self) ?? RecentSearches()
         daily = files.read(.daily, as: DailyOriginal.self) ?? DailyOriginal(today: Self.firstDay)
         ReadingPlaceStore().takeTimes(from: readingLog)
+        #if DEBUG && targetEnvironment(simulator)
+        for slug in Self.uiTestReads { ReadingPlaceStore().forget(slug) }
+        #endif
         noteReading()
         chooseFeatured()
     }
@@ -84,29 +88,18 @@ final class LibraryStore {
         let catalog = catalog
         let filter = LibraryFilterStore.shared.filter
         if let id = daily.comic, let comic = catalog.comic(id), filter.includes(comic) { return comic }
-        return LibraryShelves.featured(in: catalog, reading: reading, finished: finished, filter: filter,
+        return LibraryShelves.featured(in: catalog, reading: reading, finished: read, filter: filter,
                                        day: daily.number, now: Date())
     }
 
     /// The Library comes on screen: another day has another Original, and so has one the person has started meanwhile.
     func chooseFeatured() {
-        finished = finishedOriginals()
         var next = daily
-        next.choose(in: catalog, reading: reading, finished: finished, filter: LibraryFilterStore.shared.filter,
+        next.choose(in: catalog, reading: reading, finished: read, filter: LibraryFilterStore.shared.filter,
                     today: Self.today, now: Date())
         guard next != daily else { return }
         daily = next
         files.write(next, as: .daily)
-    }
-
-    private func finishedOriginals() -> Set<String> {
-        #if DEBUG && targetEnvironment(simulator)
-        // What an earlier test read to its end is not this one's.
-        if DebugLaunchRoute.isUITestLaunch { return [] }
-        #endif
-        let places = ReadingPlaceStore()
-        let account = ReadingSyncStore.shared
-        return Set(whole.originals.map(\.id).filter { places.isFinished($0, account: account.place(in: $0)) })
     }
 
     private static var today: Int {
@@ -198,6 +191,8 @@ final class LibraryStore {
         if originalsTrouble == nil || membersTrouble == nil { coverRound += 1 }
         if originalsTrouble == nil && membersTrouble == nil && isWhole { whole.refreshedAt = Date() }
         if let copy = whole.keptCopy() { files.write(data: copy, as: .catalog) }
+        // A place an earlier version kept is measured by the catalog's page count.
+        takeAccountPlaces()
         if membersTrouble == nil { await confirmReading() }
     }
 
@@ -314,11 +309,28 @@ final class LibraryStore {
         readingLog.places.contains { $0.comic == id }
     }
 
-    /// The places from the person's account have changed, or are gone with them.
+    /// Puts this device's places, what the reader wrote down of them and the account's places together: whenever one of
+    /// them has changed, or the account's are gone with the person.
     func takeAccountPlaces() {
-        let places = ReadingPlaceStore()
-        let next = readingLog.with(ReadingSyncStore.shared.places) { places.record(for: $0) }
+        let account = ReadingSyncStore.shared.places
+        let records = Self.records()
+        let next = readingLog.with(account) { records[$0] }
         if next != everyPlace { everyPlace = next }
+        let nextRead = next.read(account: account, records: records) { comic($0) }
+        if nextRead != read { read = nextRead }
+    }
+
+    /// Remove from Continue reading. The comic's place stays, and reading on brings it back.
+    func removeFromContinueReading(_ id: String) {
+        var next = readingLog
+        next.remove(id, now: Date())
+        keep(next)
+    }
+
+    func putBackOnContinueReading(_ id: String) {
+        var next = readingLog
+        next.putBack(id)
+        keep(next)
     }
 
     /// Asks whether the comics that Continue reading shows from their kept cards alone are still listed. A comic that
@@ -351,6 +363,7 @@ final class LibraryStore {
         HeldComics.shared.forget(id)
         ReadingPlaceStore().forget(id)
         ReadingSyncStore.shared.forget(id)
+        putBackOnContinueReading(id)
         noteReading()
         forgottenRound += 1
     }
@@ -358,6 +371,7 @@ final class LibraryStore {
     /// Whether there is anything for `forgetReading` to forget.
     var keepsReading: Bool {
         !ReadingHistory().isEmpty || !readingLog.places.isEmpty || !readingLog.cards.isEmpty
+            || !readingLog.removed.isEmpty
     }
 
     /// Clear reading history (Account, Reading): every place on this device, the hidden comics' too, and the cards kept
@@ -382,17 +396,49 @@ final class LibraryStore {
         keep(next)
     }
 
+    /// Look inside opens the reader on one page: that is not reading on.
+    func looked(at comic: LibraryComic) {
+        var next = readingLog
+        next.looked(at: comic)
+        keep(next)
+    }
+
+    /// The pages the reader keeps.
     private static func bookmarks() -> [String: Int] {
+        let kept = ReadingLog.bookmarks(in: UserDefaults.standard.dictionaryRepresentation())
         #if DEBUG && targetEnvironment(simulator)
         // COMIC_UI_TEST_READING names a UI test's saved pages ({"<slug>": 4}); without it nothing has been read.
         if DebugLaunchRoute.isUITestLaunch {
             let pages = ProcessInfo.processInfo.environment["COMIC_UI_TEST_READING"]
                 .flatMap { try? JSONDecoder().decode([String: Int].self, from: Data($0.utf8)) }
-            return pages ?? [:]
+            return (pages ?? [:]).merging(kept.filter { uiTestReads.contains($0.key) }) { $1 }
         }
         #endif
-        return ReadingLog.bookmarks(in: UserDefaults.standard.dictionaryRepresentation())
+        return kept
     }
+
+    /// What the reader wrote down of each comic.
+    private static func records() -> [String: ReadingRecord] {
+        let places = ReadingPlaceStore()
+        return recorded.reduce(into: [:]) { records, slug in records[slug] = places.record(for: slug) }
+    }
+
+    private static var recorded: Set<String> {
+        #if DEBUG && targetEnvironment(simulator)
+        if DebugLaunchRoute.isUITestLaunch { return uiTestReads }
+        #endif
+        return ReadingHistory().slugs
+    }
+
+    #if DEBUG && targetEnvironment(simulator)
+    /// COMIC_UI_TEST_READS names the comics ("<slug>,<slug>") whose real pages a UI test's Library looks at; nothing of
+    /// them is left from before. What an earlier test read in any other comic is not this one's.
+    private static var uiTestReads: Set<String> {
+        guard DebugLaunchRoute.isUITestLaunch else { return [] }
+        let slugs = ProcessInfo.processInfo.environment["COMIC_UI_TEST_READS"]?.split(separator: ",").map(String.init)
+        return Set(slugs ?? [])
+    }
+    #endif
 
     // MARK: Search
 

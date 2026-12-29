@@ -1,33 +1,56 @@
 import XCTest
 
-/// From the Library's shelves into a comic, with no network: a cover opens the comic's page, Read opens the reader over
-/// it, Look inside opens it at a page without keeping the place, and Continue reading goes straight to the saved page.
-/// The catalog is LibraryOriginalsScenario.json, the comic itself the Seventh Parrot fixture in six pages, and the
-/// saved pages COMIC_UI_TEST_READING ({"<slug>": page}, Debug simulator builds only).
+/// From the Library's shelves into a comic, with no network: a cover opens the comic's page, Read opens the reader
+/// over it, Look inside opens it at a page without keeping the place, and Continue reading goes straight to the saved
+/// page. The catalog is LibraryOriginalsScenario.json, the comic itself the Seventh Parrot fixture in six pages, and
+/// the saved pages COMIC_UI_TEST_READING ({"<slug>": page}), or what the reader itself keeps of the comics
+/// COMIC_UI_TEST_READS names; both are Debug simulator seams.
 final class LibraryBrowseTests: XCTestCase {
     private let parrot = "library.comic.DSOriginalBird001"
 
+    /// Read to its last page and closed there, without the End card, the comic is a read one: on its page, on its cover
+    /// and when it opens again.
     @MainActor
     func testACoverOpensTheComicsPageAndReadOpensTheReader() throws {
         continueAfterFailure = false
-        let app = try launchLibrary()
+        let app = try launchLibrary(environment: ["COMIC_UI_TEST_READS": "DSOriginalBird001"])
         let cover = app.buttons.matching(identifier: parrot).first
         bringIntoReach(cover, in: app)
+        XCTAssertFalse(cover.label.contains("Already read"))
         cover.tap()
 
         let read = app.buttons["comic.read"]
         XCTAssertTrue(read.waitToExist(timeout: 15), "A cover opens the comic's page.")
+        XCTAssertEqual(read.label, "Read")
         XCTAssertTrue(app.staticTexts["comic.title"].exists)
         XCTAssertTrue(app.buttons["comic.share"].waitToExist(timeout: 15), "Share is in the bar.")
         attachDesignScreenshot(app, named: "comic-page")
         read.tap()
         // The comic's page has the same title, so the reader's own controls show that the comic opened; they come only
         // with its pages.
-        XCTAssertTrue(app.buttons["reader.nextPage"].waitToExist(timeout: 15), "Read opens the comic in the reader.")
+        let next = app.buttons["reader.nextPage"]
+        XCTAssertTrue(next.waitToExist(timeout: 15), "Read opens the comic in the reader.")
+        assertPage(1, in: app)
+        for number in 2...6 {
+            next.tap()
+            assertPage(number, in: app)
+        }
         let close = app.buttons["sharedLink.close"]
         XCTAssertTrue(close.waitToExist(timeout: 15))
         close.tap()
         XCTAssertTrue(waitUntil(read, isHittable: true), "Closing the reader comes back to the comic's page.")
+        XCTAssertTrue(comesTrue(within: 15) { read.label == "Read again" }, "It is \(read.label).")
+        XCTAssertTrue(app.staticTexts["comic.isRead"].exists, "The page says so where the progress bar was.")
+        attachDesignScreenshot(app, named: "comic-page-read")
+
+        read.tap()
+        XCTAssertTrue(next.waitToExist(timeout: 30))
+        assertPage(1, in: app)
+        close.tap()
+        waitForDismissal(of: close)
+        app.navigationBars.buttons.first.tap()
+        XCTAssertTrue(waitUntil(cover, isHittable: true))
+        XCTAssertTrue(cover.label.contains("Already read"), "The cover has its mark: \(cover.label)")
     }
 
     /// A look at page 2 is not reading up to it: Read opens the comic where the person really was. It is the bar's Read
@@ -82,7 +105,22 @@ final class LibraryBrowseTests: XCTestCase {
                           "The comic someone is in the middle of comes before the featured one.")
         XCTAssertTrue(app.staticTexts["Page 2 of 20"].exists)
         // Continue reading is above the Originals, so its card is the first of the two.
-        let cover = app.buttons.matching(identifier: parrot).first
+        let covers = app.buttons.matching(identifier: parrot)
+        let cover = covers.first
+        bringIntoReach(cover, in: app)
+        cover.press(forDuration: 1.2)
+        let remove = app.comicMenuItem("comic.removeFromContinueReading", named: "Remove from Continue reading")
+        XCTAssertTrue(remove.waitToExist(timeout: 15))
+        attachDesignScreenshot(app, named: "continue-reading-menu")
+        remove.tap()
+        let undo = app.buttons["removed.undo"]
+        XCTAssertTrue(undo.waitToExist(timeout: 15), "Undo is offered where the comic was.")
+        waitForDismissal(of: heading)
+        undo.tap()
+        XCTAssertTrue(heading.waitToExist(timeout: 15), "Undo brings the comic back, and its shelf with it.")
+        XCTAssertTrue(app.staticTexts["Page 2 of 20"].exists, "It is at its page.")
+        waitForDismissal(of: undo)
+
         bringIntoReach(cover, in: app)
         cover.tap()
         assertReaderTitle("The Weaver and the Seventh Parrot", in: app, timeout: 15)

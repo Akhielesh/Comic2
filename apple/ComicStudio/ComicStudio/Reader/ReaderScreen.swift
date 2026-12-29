@@ -358,8 +358,9 @@ struct ReaderScreen: View {
             let account = keepsPlace(book, link: link) ? ReadingSyncStore.shared.place(in: link.slug) : nil
             let linkEdition = link.language == nil ? nil : book.selectedLanguage
             let start = ReadingStart(linkPage: link.page, linkEdition: linkEdition, record: record,
-                                     earlierPage: keepsPlace(book, link: link) ? places.earlierPage(for: link.slug) : nil,
-                                     account: account, editions: book.languages, defaultEdition: book.selectedLanguage)
+                                     earlierPage: keepsPlace(book, link: link) ? places.plainPage(for: link.slug) : nil,
+                                     account: account, editions: book.languages, defaultEdition: book.selectedLanguage,
+                                     lastPage: { book.pages(in: $0).last?.number })
             language = start.edition
             pageNumber = start.page
             opened = start
@@ -379,10 +380,16 @@ struct ReaderScreen: View {
         let page = pages.indices.contains(index) ? pages[index] : nil
         pageNumber = page?.number
         // Opening a finished comic to look at its cover does not start it again; turning a page does.
-        if let opened, !opened.isFinished, let page, keepsPlace(book, link: link), !isGlancing {
-            places.open(opened, at: page.number, for: link.slug)
-            // Opening is no turn of a page, but a link to one is.
-            if link.page != nil, let readAt = opened.readAt { reached(page.number, in: book, link: link, at: readAt) }
+        if let opened, let page, keepsPlace(book, link: link), !isGlancing {
+            if opened.isFinished {
+                places.openAgain(link.slug, lastPage: pages.last?.number)
+            } else {
+                places.open(opened, at: page.number, of: pages.map(\.number), for: link.slug)
+                // Opening is no turn of a page, but a link to one is.
+                if link.page != nil, let readAt = opened.readAt {
+                    reached(page.number, in: book, link: link, at: readAt)
+                }
+            }
         }
         phase = .ready(book)
         guard !hasChosenInitialLayout else { return }
@@ -718,8 +725,10 @@ struct ReaderScreen: View {
     }
 
     private func keepPlace(in book: PublishedBook, link: PublishedComicLink) {
-        guard keepsPlace(book, link: link), !isGlancing, let pageNumber,
-              let readAt = ReadingPlaceStore().save(page: pageNumber, edition: language, for: link.slug) else { return }
+        guard keepsPlace(book, link: link), !isGlancing, let pageNumber else { return }
+        let isLast = editions.pages(of: book, in: language).last?.number == pageNumber
+        guard let readAt = ReadingPlaceStore().save(page: pageNumber, edition: language, isLast: isLast,
+                                                    for: link.slug) else { return }
         reached(pageNumber, in: book, link: link, at: readAt)
     }
 

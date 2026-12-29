@@ -188,7 +188,7 @@ or a person symbol when signed out. It is the last button on both, so it keeps i
 | C. One mixed feed | Simplest to scroll | Hides the Originals among everything; a feed is the "social media capability" Apple's age questions ask about, more strongly than shelves (§ 10.6); no landmarks for VoiceOver | Cheap to build, costly in rating and findability |
 
 Under Continue reading and above the shelves the Library opens with one Studio Original, another one each day: never one
-that Continue reading shows, and a finished one only when all are finished. A new install starts with West of the Glass
+the person is in the middle of, and a finished one only when all are finished. A new install starts with West of the Glass
 Hills. The day and the reading places on the device decide, with no request, and the choice does not change while the
 Library is on screen. On a phone a portrait cover stands on a stage as wide as a landscape cover, in the cover's own
 colours.
@@ -890,7 +890,7 @@ or guesses one.
 | # | Screen | The one next step | Native or web | Seamless |
 | --- | --- | --- | --- | --- |
 | 1 | Library | Tap a cover | Native | Shelves are kept on a return and refreshed behind, only if the last read is older than 10 minutes (a check on return, not a timer) or on pull to refresh. A failed refresh never clears a shelf |
-| 2 | The comic's page | **Read** (or "Continue from page 12") | Native | The cover on its own colours, the title, page count, rating, "Reads right to left" when it does, Read to me, Keep offline, the first pages under **Look inside**, and **Read in Hindi** when the device's language matches another edition. A link that names no language opens the reader, which asks "Read in Hindi?" once; a comic with a kept place never asks |
+| 2 | The comic's page | **Read** (or "Continue from page 12"; for a comic read to its end **Read again**, under "You've read this") | Native | The cover on its own colours, the title, page count, rating, "Reads right to left" when it does, Read to me, Keep offline, the first pages under **Look inside**, and **Read in Hindi** when the device's language matches another edition. A link that names no language opens the reader, which asks "Read in Hindi?" once; a comic with a kept place never asks |
 | 3 | Reader | Next page | Native, or the embedded first-party reader for composed pages (§ 5.8) | Place kept per book and edition |
 | 4 | Read to me | Play | Native | Keeps playing on the lock screen (§ 5.9) |
 | 5 | End card | Read again / the next story | Native | |
@@ -902,7 +902,16 @@ or guesses one.
 
 **Long press on a cover** (context menu with a cover and logline preview): Read, Read to me, Keep offline, Share, Like
 (signed in), Report, Block this creator, Start a comic like this (an Original or an allowed look; signed out, the sign-in
-sheet comes first).
+sheet comes first). On Continue reading also **Remove from Continue reading**, with **Undo** for ten seconds: the comic's
+page stays where it was, on this device only, and reading it again brings it back to the shelf.
+
+**A comic that was read.** The reader writes down when the last page was on screen, by itself or in a spread, whether or
+not the person went on to the End card. From then on the comic is a read one: its cover has a small check mark before its
+facts, its page says "You've read this" and **Read again**, and it opens, and is read aloud, from the beginning. Turning a
+page starts it again and takes the mark away. The published book decides what the last page is, not the catalog's page
+count: pages added later leave the mark alone. A place kept by an earlier version goes by that count until the comic is
+opened, and then by the book. A link that names a page still opens there. Clear reading history clears the marks, and
+what was taken off the shelf.
 
 **Block** (App Review 1.2 requires it; IOS-4):
 
@@ -927,7 +936,7 @@ IOS-4): a generated page or cover can be reported by the person it was made for,
 **Reading progress sync** uses the web's consent exactly: off until the person turns it on, and then only what is read
 from then on goes to the account. The account's places are kept apart from this device's own and leave it at sign-out.
 A comic opens, and Continue reading shows it, at the newer of the two; a link that names a page or an edition still
-decides, and a comic finished on one device is finished on all. Only a page the person turns to, or that a link names,
+decides, and a comic finished on one device is finished on all, with the same mark in the Library. Only a page the person turns to, or that a link names,
 is a new place: opening a comic where it was left is not. A page is saved once it has rested two seconds, and at once
 when the reader closes or the app leaves the screen; a save that fails says nothing and goes with the next page. The
 account is read after a sign-in, when the Reading page opens, on pull to refresh, when the Library or the app comes back
@@ -941,7 +950,7 @@ is the app starting again with this screen restored. "Signed out" says what a si
 
 | Screen | Empty | Loading | Error (true failure only) | Offline | Warm return | Cold launch | Signed out |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| Library | Never an empty shelf: the Studio Originals alone; a filter with no results: "No kids-friendly comics yet." and **Clear filter** | Covers at final size in paper tone, words redacted; never a shimmer | Per shelf: "Studio Originals couldn't load." with Try again, shelf contents kept; a later page: "The next comics couldn't be loaded. Your place is saved." | Last catalog with "Offline — showing what you had"; kept comics marked with a small ink symbol | Same shelf and offset; refresh behind only if older than 10 minutes; pull to refresh | The last catalog from the device at once (the bundled Originals on a first launch); no `/api` request (B6) | Works fully; Continue reading from this device's own places only |
+| Library | Never an empty shelf: the Studio Originals alone; a filter with no results: "No kids-friendly comics yet." and **Clear filter** | Covers at final size in paper tone, words redacted; never a shimmer | Per shelf: "Studio Originals couldn't load." with Try again, shelf contents kept; a later page: "The next comics couldn't be loaded. Your place is saved." | Last catalog with "Offline — showing what you had"; kept comics, and those that were read, marked with small ink symbols | Same shelf and offset; refresh behind only if older than 10 minutes; pull to refresh | The last catalog from the device at once (the bundled Originals on a first launch); no `/api` request (B6) | Works fully; Continue reading from this device's own places only |
 | Search | The last five searches, the Originals, then the art styles, each with a cover; no results: "No comics match 'fox'." and **Clear filters** | Cached titles first, then the server's title search after a short pause | "Search isn't available right now." with Try again; cached matches stay | Matches from the cached catalog and own cards, labelled | Same query and results | Same query; results from the cache, then the server's search once | Library only; the My comics scope is hidden, not disabled |
 | Cover context menu | n/a | The preview uses the cached cover | Each action's own line (Report, Block, Like) | Items that need a connection say so in their subtitle ("Needs a connection") | Closed by the system | n/a | Like and Block open the sign-in sheet with their reasons; **Hide this comic** is offered; Start a comic like this opens the sign-in sheet |
 | Cover card | n/a | The cover from the Library's cache at once; facts redacted until the snapshot answers | The comic gone: the unavailable state | A kept comic reads fully; otherwise the cover and "This comic isn't saved for offline reading." | Same | The reader restores past the cover card to the page | Same as signed in, without Like |
@@ -1001,7 +1010,7 @@ Tab moves between groups, the arrow keys move within one.
 | AX5 | Shelves become one-column lists of row cards: the cover on the leading third, title and facts wrapping beside it; See all moves under the shelf header; the filter moves into a menu beside the account, and "Kids-friendly" shows under the title while it is on; the bar's symbols stay their size and show large on a long press; "Featured original" is only spoken; the first cover starts above 40% of a 420 by 912 pt screen |
 | Voice Control | Account: "Account", "Profile". Filter: "Filter". New comic: "New comic", "Create comic". Read: "Read", "Read comic", and "Continue" once it is started. See all: "See all". Each cover: its title |
 | Keyboard | Open shared link → Account → Filter → New comic → each shelf (← → within it, Return opens) → tab bar. ⌘F Search, ⌘1–⌘3 tabs |
-| Contrast | Titles K1; facts and shelf captions K3; the kept-offline mark K1 |
+| Contrast | Titles K1; facts and shelf captions K3; the check mark and the kept-offline mark K1 |
 | Motion | Zoom from the tapped cover into the reader; shelves scroll natively; the tab bar minimises on scroll down. Reduce Motion: cross-fade, no minimise animation |
 | Haptic | `.selection` when the filter changes; none otherwise |
 | Primary | None; when the first-run card shows, its **Get started** is the one filled control |
@@ -1026,7 +1035,7 @@ Tab moves between groups, the arrow keys move within one.
 | Line | Standard |
 | --- | --- |
 | HIG rule | Context menus; Previews |
-| VoiceOver | The same choices are custom actions on the cover, in this order: **Read**, **Read to me**, **Keep offline** (or **Remove download**), **Share**, **Like** (or **Unlike**), **Report**, **Block this creator**, **Start a comic like this** (where the look may be borrowed). The system menu reads them in the same order |
+| VoiceOver | The same choices are custom actions on the cover, in this order: **Read**, **Read to me**, **Keep offline** (or **Remove download**), **Share**, **Like** (or **Unlike**), **Remove from Continue reading** (on that shelf only), **Report**, **Block this creator**, **Start a comic like this** (where the look may be borrowed). The system menu reads them in the same order |
 | Rotors and actions | The Actions rotor lists them |
 | AX5 | The system menu wraps; the preview shrinks to the cover alone |
 | Voice Control | "Show menu" (the system's); each item by its title |
@@ -1041,10 +1050,10 @@ Tab moves between groups, the arrow keys move within one.
 | Line | Standard |
 | --- | --- |
 | HIG rule | Collections (cell); Buttons and Menus (the comic's page) |
-| VoiceOver | Cell, one element: **Spice Market. PG. 12 pages. Liked.** · on Continue reading "Page 4 of 12"; when kept "Kept offline" · "Opens the reader." Actions: Read, Read to me, Share, Report (and the rest of § 4.6.3). The comic's page: 1. The title (header). 2. **12 pages, Rated PG**, the style, "Reads right to left" when it does. 3. The byline. 4. **Read** · — · "Opens the reader." 5. When the device's language matches another edition: **Read in Hindi**. 6. **Read to me**. 7. **Keep offline**, then **Kept offline** · "3 MB", whose menu has **Remove download**. 8. What it is about, whole. 9. **Look inside** (header): **Page 1** · — · "Opens the reader here.", and so on to page 4. 10. The facts. The title and the Read that the bar shows after scrolling are the page's own: only the button is read out. |
+| VoiceOver | Cell, one element: **Spice Market. PG. 12 pages. Liked.** · on Continue reading "Page 4 of 12"; when read "Already read"; when kept "Kept offline" · "Opens the reader." Actions: Read, Read to me, Share, Report (and the rest of § 4.6.3). The comic's page: 1. The title (header). 2. **12 pages, Rated PG**, the style, "Reads right to left" when it does. 3. The byline. 4. **Read** · — · "Opens the reader."; for a comic read to its end, "You've read this" and then **Read again**. 5. When the device's language matches another edition: **Read in Hindi**. 6. **Read to me**. 7. **Keep offline**, then **Kept offline** · "3 MB", whose menu has **Remove download**. 8. What it is about, whole. 9. **Look inside** (header): **Page 1** · — · "Opens the reader here.", and so on to page 4. 10. The facts. The title and the Read that the bar shows after scrolling are the page's own: only the button is read out. |
 | Rotors and actions | Headings |
 | AX5 | The cell restacks as § 4.6.1. The page's cover shrinks to 40% of the height; everything stacks from the margin, each button full width, and nothing is cut |
-| Voice Control | "Read", "Continue", "Read in Hindi", "Read to me", "Keep offline", "Show more" |
+| Voice Control | "Read", "Read again", "Continue", "Read in Hindi", "Read to me", "Keep offline", "Show more" |
 | Keyboard | Read → edition → Read to me → Keep offline; Return opens; Escape closes the reader |
 | Contrast | Text K1 on paper, never on the art or on its colours; facts K3 |
 | Motion | Zoom from the cell; Reduce Motion cross-fade |

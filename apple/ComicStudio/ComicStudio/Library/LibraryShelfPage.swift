@@ -17,8 +17,7 @@ struct LibraryShelfPage: View {
                         Text(LibraryComic.comicCount(shelf.items.count))
                             .font(.subheadline)
                             .foregroundStyle(DSColor.muted)
-                        LibraryGrid(items: shelf.items, metrics: metrics, place: "all/" + kind.name,
-                                    continuesReading: kind == .continueReading)
+                        LibraryGrid(items: shelf.items, metrics: metrics, place: "all/" + kind.name, shelf: kind)
                     } else {
                         ContentUnavailableView("These comics aren’t here any more", systemImage: "books.vertical")
                             .frame(maxWidth: .infinity)

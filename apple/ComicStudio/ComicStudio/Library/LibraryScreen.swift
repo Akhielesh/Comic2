@@ -19,12 +19,21 @@ final class LibraryScreen {
     let notice = ShortNotice()
     /// The comic hidden last, while Undo is offered for it.
     var justHidden: HiddenComics.Entry?
+    /// The comic taken off Continue reading last, while Undo is offered for it.
+    var justRemoved: LibraryComic?
 
     /// Opens the reader at the person's saved page, or at the cover when they start over.
     func read(_ comic: LibraryComic, from place: String?, startingOver: Bool = false, open: OpenLibraryComic) {
         zoomPlace = place
         LibraryStore.shared.opened(comic)
         open(startingOver ? comic.link.appending(queryItems: [URLQueryItem(name: "p", value: "0")]) : comic.link)
+    }
+
+    /// Opens the reader on one page of a comic the person only looks into.
+    func look(into comic: LibraryComic, at page: Int, from place: String, open: OpenLibraryComic) {
+        zoomPlace = place
+        LibraryStore.shared.looked(at: comic)
+        open(ReadingGlance.link(to: comic.link, page: page))
     }
 
     func copyLink(to comic: LibraryComic) {
@@ -37,8 +46,18 @@ final class LibraryScreen {
         withAnimation(UIAccessibility.isReduceMotionEnabled ? nil : .default) {
             HiddenComicsStore.shared.hide(entry)
             justHidden = entry
+            justRemoved = nil
         }
         HiddenComicNotice.announce(entry)
+    }
+
+    func removeFromContinueReading(_ comic: LibraryComic) {
+        withAnimation(UIAccessibility.isReduceMotionEnabled ? nil : .default) {
+            LibraryStore.shared.removeFromContinueReading(comic.id)
+            justRemoved = comic
+            justHidden = nil
+        }
+        RemovedFromShelfNotice.announce(comic)
     }
 }
 
@@ -106,11 +125,16 @@ private struct LibraryScreenSupport: ViewModifier {
                         HiddenComicNotice(comic: comic) { screen.justHidden = nil }
                             .transition(.opacity)
                     }
+                    if let comic = screen.justRemoved {
+                        RemovedFromShelfNotice(comic: comic) { screen.justRemoved = nil }
+                            .transition(.opacity)
+                    }
                 }
                 .padding(16)
             }
             .animation(.easeOut(duration: 0.2), value: screen.notice.words)
             .animation(.easeOut(duration: 0.2), value: screen.justHidden)
+            .animation(.easeOut(duration: 0.2), value: screen.justRemoved)
     }
 }
 
@@ -171,12 +195,13 @@ struct LibraryComicActions {
     let openWindow: (@MainActor (LibraryComic) -> Void)?
     /// Starts a comic with an Original's look (`\.startComicLike`).
     let startLike: ((String) -> Void)?
+    /// The shelf the cover stands on, where that matters.
+    var shelf: LibraryShelf.Kind?
 
     private var savedPage: Int? { LibraryStore.shared.reading.unfinishedPage(of: comic) }
 
     var readTitle: String {
-        guard let savedPage else { return "Read" }
-        return "Continue from page \(savedPage)"
+        ComicPageFacts.readTitle(savedPage: savedPage, isRead: LibraryStore.shared.read.contains(comic.id))
     }
 
     var keepOffline: KeepOfflineAction { KeepOfflineAction(slug: comic.id, ask: offlineAsk) }
@@ -216,6 +241,25 @@ struct LibraryComicActions {
             }
             .accessibilityIdentifier("comic.openWindow")
         }
+    }
+
+    static let removeTitle = "Remove from Continue reading"
+
+    /// Only on that shelf: elsewhere nobody would see what it does.
+    private var remove: (() -> Void)? {
+        shelf == .continueReading ? { screen.removeFromContinueReading(comic) } : nil
+    }
+
+    @ViewBuilder private var removeItem: some View {
+        if let remove {
+            Button(action: remove) { Label(Self.removeTitle, systemImage: "minus.circle") }
+                .accessibilityIdentifier("comic.removeFromContinueReading")
+        }
+    }
+
+    /// The same among VoiceOver's actions.
+    @ViewBuilder var removeAction: some View {
+        if let remove { Button(Self.removeTitle, action: remove) }
     }
 
     static let startLikeThisTitle = "Start a comic like this"
@@ -263,6 +307,7 @@ struct LibraryComicActions {
         Button { screen.copyLink(to: comic) } label: { Label("Copy link", systemImage: "link") }
         startLikeThisItem
         Divider()
+        removeItem
         ComicSafetyItems(safety: safety)
     }
 }
@@ -272,7 +317,7 @@ struct LibraryComicActions {
 struct LibraryComicLink<Content: View>: View {
     let comic: LibraryComic
     let place: String
-    var continuesReading = false
+    var shelf: LibraryShelf.Kind?
     @ViewBuilder let label: () -> Content
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(LibraryScreen.self) private var screen
@@ -294,6 +339,7 @@ struct LibraryComicLink<Content: View>: View {
             .accessibilityAction(named: actions.keepOffline.title) { actions.keepOffline.run() }
             .accessibilityAction(named: "Copy link") { screen.copyLink(to: comic) }
             .accessibilityActions { actions.otherWaysToUse }
+            .accessibilityActions { actions.removeAction }
             .accessibilityAction(named: ComicSafetyItems.reportTitle) { actions.safety.report() }
             .accessibilityAction(named: ComicSafetyItems.hideTitle) { actions.safety.hide() }
             .contextMenu {
@@ -304,18 +350,21 @@ struct LibraryComicLink<Content: View>: View {
     }
 
     @ViewBuilder private var link: some View {
-        if continuesReading {
+        if opensReader {
             Button { actions.read() } label: { label() }
         } else {
             NavigationLink(value: LibraryRoute.comic(comic.id, place: place)) { label() }
         }
     }
 
-    private var hint: String { continuesReading ? "Opens the reader." : "Shows the comic’s page." }
+    private var opensReader: Bool { shelf?.opensReader == true }
+
+    private var hint: String { opensReader ? "Opens the reader." : "Shows the comic’s page." }
 
     private var actions: LibraryComicActions {
         LibraryComicActions(comic: comic, place: place, screen: screen, open: open, presentations: presentations,
-                            offlineAsk: offlineAsk, openWindow: openInNewWindow, startLike: startComicLike)
+                            offlineAsk: offlineAsk, openWindow: openInNewWindow, startLike: startComicLike,
+                            shelf: shelf)
     }
 }
 

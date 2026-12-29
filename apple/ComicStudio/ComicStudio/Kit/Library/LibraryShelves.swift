@@ -8,6 +8,9 @@ public struct LibraryShelf: Equatable, Identifiable, Sendable {
         case series(String)
         /// Comics in one art style.
         case style(String)
+
+        /// A cover here opens the reader, not the comic's page: the person has already chosen to read it.
+        public var opensReader: Bool { self == .continueReading }
     }
 
     public struct Item: Equatable, Identifiable, Sendable {
@@ -61,14 +64,15 @@ public enum LibraryShelves {
     static let seriesLimit = 6
     static let relatedLimit = 10
 
-    /// The comic the Library opens with: another Studio Original each `day`, never one that Continue reading shows above
-    /// it, and one the person has finished only when they have finished them all. Nil while they are reading every one.
+    /// The comic the Library opens with: another Studio Original each `day`, never one the person is in the middle of,
+    /// whether Continue reading shows it or they took it off, and one they have finished only when they have finished
+    /// them all. Nil while they are reading every one.
     /// `current` stays when it still may, so that starting another comic does not change it. Without an Original it is
     /// the newest comic that has a cover.
     public static func featured(in catalog: LibraryCatalog, reading: ReadingLog, finished: Set<String>,
                                 filter: LibraryFilter, day: Int, keeping current: String? = nil,
                                 now: Date) -> LibraryComic? {
-        let started = Set(reading.unfinished(in: catalog, now: now).map(\.comic.id))
+        let started = Set(reading.started(in: catalog, now: now).map(\.comic.id))
         let originals = catalog.originals.filter(filter.includes)
         guard !originals.isEmpty else {
             return catalog.members.first { filter.includes($0) && $0.cover != nil && !started.contains($0.id) }
