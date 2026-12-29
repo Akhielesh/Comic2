@@ -252,14 +252,18 @@ On iPad and Mac the workspace can also open in its own window (§ 2.10).
 
 When a person closes the workspace while work is running (pages, a cover, a Table read recording, a translation), the tab
 bar carries a bottom accessory (`tabViewBottomAccessory`), the way Music shows what is playing: the cover thumbnail,
-"Drawing page 3 of 8" (or "Recording the table read"), and a tap returns to the workspace at the run.
+"Drawing page 3 of 8" (or "Recording the table read"), and a tap returns to the workspace at the run. Before iOS 26.1,
+and on a Mac, the same line is a bar of the app's own over the tab bar; it takes its room from the page and covers
+nothing. It steps aside while a comic is being read.
 
 - **Who owns the stream.** Whoever is on screen: the web while the workspace is visible; the app's own attach
-  (`POST /api/comic/projects/:id/stream` with `{"kind":"attach"}` read with `URLSession.bytes(for:)`, as § 3.1 of the
-  contract allows) while the accessory shows; nobody in the background. The web learns the run from `run.state` (§ 6.3)
-  before the workspace closes.
-- **When it ends.** On settle it reads "8 pages drawn" (or "Your comic needs you") for 10 seconds, then goes. A settle
-  that needs the person keeps the accessory until tapped or the run ends.
+  (`POST /api/comic/projects/:id/stream` with `{"kind":"attach"}`, read as it arrives, as § 3.1 of the contract allows)
+  while the accessory shows; nobody in the background. The app learns the run from `run.state` (§ 6.3) before the
+  workspace closes.
+- **When it ends.** Once the server ends the stream, one read of My comics says what came of it. The line reads
+  "8 pages drawn" for 10 seconds in sight, then goes; "Your comic needs you" stays until tapped, or until My comics says
+  that the comic no longer waits. The app never shows a number it does not know: "Drawing…" and "Drawing finished" stand
+  in for it.
 - No buttons on it: Stop belongs to the studio, and nothing on it spends.
 - Signed out it is never shown; signing out ends it at once.
 
@@ -888,7 +892,7 @@ is the app starting again with this screen restored. "Signed out" says what a si
 | My comics | "No comics yet.", one sentence, **New comic**; the one warm empty-state wash the design allows | Placeholder rows of the same height for up to 1.2 s so a comic that needs the person is first from the start | "Couldn't load your comics. They're safe." with Try again; cached cards stay | Cached cards with the offline line; Read works for kept comics; Next step says it needs a connection | Last cards at once; one read if older than 30 s; pull to refresh reads once | Last cards at once; one read when the tab is shown (the backend's first wake) | One sentence ("Make comics, and keep them on every device."), **Sign in**, and a Studio Original to peek at |
 | My comics detail column | "Choose a comic" with nothing selected | The cover at once from the card | Per action, as the card | Next step says it needs a connection | Same selection | Same selection | Not shown |
 | Workspace (native frame and placeholder) | The web's empty conversation | Native placeholder (cover, title, "Opening…"), then the web's snapshot; a native progress capsule only after 2 s | After quiet retries (1, 2, 4, 8, 15 s): "Couldn't open the studio just now. Your comic is as you left it." with Try again; never a raw status code | The web's own offline line; native adds nothing on top | The web's seamless return; the app never reloads the page on return | The placeholder, then the web's "comic as you left it" | A studio deep link: the sign-in sheet first, then the workspace at that step |
-| Run accessory | Not shown | "Drawing…" until the first event | Removed quietly if the attach fails twice; My comics carries the state | Not shown | Re-attaches only if the return read says work is live | Not shown until My comics' read says work is live; never a read of its own at launch | Never shown; ended at sign-out |
+| Run accessory | Not shown | "Drawing…" until the first event | Removed quietly if the attach fails twice; My comics carries the state | Not shown | Attaches once more; the stream itself says whether work is live. After missed news, one read of My comics gives the count | Not shown until My comics' read says work is live; never a read of its own at launch | Never shown; ended at sign-out |
 | Account sheet | n/a | Usage shows its last value with "Updated 2 minutes ago" while it reads | Per row; the sheet never blocks | Everything from cache; Buy, Delete and Blocked creators say they need a connection | Same section | Same section | Sign in, Reading, Downloads (public comics only), Help, Terms, Privacy. No Usage, Notifications, Blocked creators, Sign out or Delete |
 | Usage page | n/a | The last value with "Updated …" | The last value kept with "Couldn't update. Updated …"; never 0% | The last value with "Updated …" | Same; the caps refresh in the later lane only | The last value | Not shown |
 | Reading page | n/a | n/a | "Couldn't save. Try again." for the sync switch | The sync switch says it needs a connection; Clear reading history works on this device | Same | Same | Shown; reading places on this device; turning on sync opens the sign-in sheet with its reason |
@@ -1827,8 +1831,8 @@ On `scenePhase` becoming `.active` after `.background`:
 
 1. **Paint what was there.** No spinner, no placeholder swap, no reload.
 2. **One catch-up, in lanes**, mirroring the web's coordinator: first the open workspace or native progress screen (the
-   web's `?since=<rev>` read and attach; or the app's own for the accessory), then private art renewal, then everything
-   else (My comics if older than 30 s, the account's caps, the badge) 1.2 s later. The caps refresh only in this later
+   web's `?since=<rev>` read and attach; or the app's own attach for the accessory), then private art renewal, then
+   everything else (My comics if older than 30 s, the account's caps, the badge) 1.2 s later. The caps refresh only in this later
    lane, never at launch and never on their own. Hiding again cancels lanes not yet started.
 3. **A waking backend is quiet**: retry after 1, 2, 4, 8 and 15 s; "Reconnecting…" only if the first lane still runs after
    2 s.
@@ -1842,7 +1846,7 @@ On `scenePhase` becoming `.active` after `.background`:
 | On screen | Who catches up |
 | --- | --- |
 | The workspace | The web only. The app does no project read of its own |
-| The run accessory | The app: one `?since=` read, then attach if live |
+| The run accessory | The app: one attach, which ends at once when nothing is live |
 | My comics, Library, Account | The app, per § 7.1 |
 | The reader | Nothing, unless the publication changed |
 
