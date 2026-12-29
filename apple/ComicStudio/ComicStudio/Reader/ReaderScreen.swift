@@ -49,6 +49,10 @@ struct ReaderScreen: View {
     /// What was asked for while the transcript's sheet was up: it shows once that sheet has gone.
     @State private var afterTranscript: (() -> Void)?
     @State private var hasChosenInitialLayout = false
+    /// The comic has an edition in the person's own language, and they have not said yet which one to read.
+    @State private var editionOffer: EditionOffer?
+    /// Opened from Look inside: the page is not the person's place until they turn one.
+    @State private var isGlancing: Bool
     /// This comic, just after it was hidden here, while Undo is offered.
     @State private var justHidden: HiddenComics.Entry?
     /// The reader opened on the link form, so there the person can enter another link.
@@ -69,6 +73,7 @@ struct ReaderScreen: View {
         _input = State(initialValue: text)
         _lookup = State(initialValue: initial)
         _phase = State(initialValue: initial == nil ? .form : .loading)
+        _isGlancing = State(initialValue: ReadingGlance.isGlance(initialURL))
         opensLinkForm = initial == nil
     }
 
@@ -98,6 +103,10 @@ struct ReaderScreen: View {
         .sheet(item: browserPage(.original)) { page in originalLayout(page) }
         .safariSheet(item: browserPage(.browser), url: \.url)
         .keepsOffline(showsModal: showsModal || showsTranscriptSheet)
+        .asksForEdition($editionOffer, isCovered: showsSheet || showsTranscriptSheet || !isOnTop) { edition in
+            if case .ready(let book) = phase, let link = lookup?.link { choose(edition: edition, in: book, link: link) }
+            showsTranscript = typeSize.isAccessibilitySize
+        }
         .onAppear { images.resume() }
         .onDisappear { images.pause() }
         .task { connection.start() }
@@ -262,6 +271,8 @@ struct ReaderScreen: View {
         isAtEnd = false
         nextStory = nil
         hasChosenInitialLayout = false
+        editionOffer = nil
+        isGlancing = false
         justHidden = nil
         chrome = ReaderChromeState()
         images.clear()
@@ -272,6 +283,11 @@ struct ReaderScreen: View {
     /// Opens the comic, or looks whether the open one has changed. A slow or waking studio is asked again quietly while
     /// the comic opens; pages already on screen stay until the person or the connection comes back.
     private func load(_ target: Lookup) async {
+        // The comic's own page has just read it: it opens at once, and is then asked for as when coming back to it.
+        if case .loading = phase, ReadingConnection.now != .offline, connection.kind != .offline,
+           let held = HeldComics.shared.book(for: target.link) {
+            show(held, link: target.link)
+        }
         var policy = RequestPolicy.safe
         if case .ready = phase { policy = .once }
         let content = content
@@ -285,6 +301,7 @@ struct ReaderScreen: View {
                 try await content.loadBook(target.link)
             }
             guard !Task.isCancelled, lookup == target else { return }
+            HeldComics.shared.keep(book, for: target.link)
             show(book, link: target.link)
         } catch {
             guard !Task.isCancelled, lookup == target, !PageLoadProblem.isCancellation(error) else { return }
@@ -306,8 +323,14 @@ struct ReaderScreen: View {
                                      editions: book.languages, defaultEdition: book.selectedLanguage)
             language = start.edition
             pageNumber = start.page
-            // Lettering inside art cannot grow, so at the largest text sizes the words open with the page.
-            showsTranscript = typeSize.isAccessibilitySize
+            if link.language == nil, !link.isEmbed, !isGlancing {
+                let hasPlace = record != nil || places.earlierPage(for: link.slug) != nil
+                editionOffer = EditionOffer(preferred: DeviceLanguages.preferred, editions: book.languages,
+                                            original: start.edition, hasPlace: hasPlace)
+            }
+            // Lettering inside art cannot grow, so at the largest text sizes the words open with the page, in the
+            // edition the person asks for.
+            showsTranscript = typeSize.isAccessibilitySize && editionOffer == nil
         } else if !book.languages.contains(language) {
             language = book.selectedLanguage
         }
@@ -331,9 +354,11 @@ struct ReaderScreen: View {
         // Pages on screen stay unless the comic is gone, and nothing is said about it.
         if case .ready = phase, !problem.closesComic { return }
         if problem.closesComic {
+            HeldComics.shared.forget(link.slug)
             ReadingPlaceStore().forget(link.slug)
             pageNumber = nil
         }
+        editionOffer = nil
         choosingPage = false
         choosingEdition = false
         showsSettings = false
@@ -466,7 +491,7 @@ struct ReaderScreen: View {
             move: { move(to: $0, by: $1, in: book, link: link) },
             toggleChrome: { withAnimation(chromeMotion) { chrome.toggle() } },
             sawLastPage: {
-                guard keepsPlace(book, link: link), let last = pages.last?.number else { return }
+                guard keepsPlace(book, link: link), !isGlancing, let last = pages.last?.number else { return }
                 ReadingPlaceStore().sawLastPage(last, of: link.slug)
             },
             transcriptClosed: {
@@ -535,12 +560,14 @@ struct ReaderScreen: View {
 
     /// Nothing covers the pages: Read to me stops, and the keys and the fold rest, under a sheet, whether it is the
     /// reader's own or a layer over it, such as a report.
-    private var isReading: Bool {
-        !showsModal && presentations.layers.entries.last?.style.isFullScreen != false
-    }
+    private var isReading: Bool { !showsModal && isOnTop }
 
-    /// Something of the reader's own covers the pages. The transcript does not: it goes along with them.
-    private var showsModal: Bool { browser != nil || choosingPage || choosingEdition || showsSettings }
+    private var isOnTop: Bool { presentations.layers.entries.last?.style.isFullScreen != false }
+
+    /// Something of the reader's own covers the pages, or is about to. The transcript does not: it goes along with them.
+    private var showsModal: Bool { showsSheet || editionOffer != nil }
+
+    private var showsSheet: Bool { browser != nil || choosingPage || choosingEdition || showsSettings }
 
     private func move(to target: ReaderPosition, by source: ReaderTurnSource, in book: PublishedBook,
                       link: PublishedComicLink) {
@@ -550,6 +577,7 @@ struct ReaderScreen: View {
         guard page.number != pageNumber || target.isAtEnd != isAtEnd else { return }
         pageNumber = page.number
         isAtEnd = target.isAtEnd
+        isGlancing = false
         withAnimation(chromeMotion) { chrome.turned(by: source, isAtEnd: target.isAtEnd) }
         if target.isAtEnd {
             if keepsPlace(book, link: link) { ReadingPlaceStore().finish(link.slug) }
@@ -581,7 +609,7 @@ struct ReaderScreen: View {
     }
 
     private func keepPlace(in book: PublishedBook, link: PublishedComicLink) {
-        guard keepsPlace(book, link: link), let pageNumber else { return }
+        guard keepsPlace(book, link: link), !isGlancing, let pageNumber else { return }
         ReadingPlaceStore().save(page: pageNumber, edition: language, for: link.slug)
     }
 

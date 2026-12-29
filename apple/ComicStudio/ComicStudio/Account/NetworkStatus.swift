@@ -10,6 +10,8 @@ final class NetworkStatus {
     static let shared = NetworkStatus()
 
     private(set) var isOffline = false
+    /// Low Data Mode: nothing is fetched that nobody asked for.
+    private(set) var isLowData = false
     @ObservationIgnored private let monitor = NWPathMonitor()
 
     private init() {
@@ -19,9 +21,11 @@ final class NetworkStatus {
         #endif
         monitor.pathUpdateHandler = { [weak self] path in
             let offline = path.status == .unsatisfied
+            let lowData = path.isConstrained
             Task { @MainActor [weak self] in
-                guard let self, self.isOffline != offline else { return }
-                self.isOffline = offline
+                guard let self else { return }
+                if self.isOffline != offline { self.isOffline = offline }
+                if self.isLowData != lowData { self.isLowData = lowData }
             }
         }
         monitor.start(queue: DispatchQueue(label: "ai.dreamstreamstudio.comicstudio.network"))

@@ -1,59 +1,72 @@
 import SwiftUI
 
-/// A comic before it is read: its cover, Read, what it is about, its pages, rating and languages. Share and the rest are
-/// in the bar, so the story starts near the top. It draws at once from the card the Library has; the languages come from
-/// the published comic itself.
+/// A comic before it is read: its cover on a band of the cover's own colours, Read, what it is about, its first pages
+/// and its facts. It draws at once from the card the Library has. What only the published comic itself says comes a
+/// moment later, into places that are kept for it. Share and the rest are in the bar, which takes over the title, and
+/// then Read, when they have scrolled away.
 struct LibraryComicPage: View {
     let id: String
     let filter: LibraryFilter
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(LibraryScreen.self) private var screen
     @Environment(PresentationStack.self) private var presentations
     @Environment(OfflineAsk.self) private var offlineAsk: OfflineAsk?
     @Environment(\.openLibraryComic) private var open
     @OpenComicWindow private var openInNewWindow
+    /// The controls beside the cover do not grow with the window, only with the text.
+    @ScaledMetric(relativeTo: .headline) private var controlsWidth: CGFloat = 420
     @State private var problem: PublishedComicError?
     @State private var attempt = 0
+    @State private var reading: Task<Void, Never>?
+    @State private var pictureRound = 0
+    @State private var scroll = ComicPageScroll()
+    @State private var titleIsGone = false
+    @State private var readIsGone = false
 
     private var store: LibraryStore { .shared }
     private var place: String { "page/" + id }
     private var details: ComicDetails? { store.details[id] }
 
     /// The comic was taken down: there is nothing to read or to share.
-    private var isGone: Bool { problem == .inactive }
+    private var isGone: Bool { problem?.closesComic == true }
+
+    /// What the published comic says is still on its way.
+    private var isWaiting: Bool { details == nil && problem == nil }
 
     /// The Library's card, or, for a page brought back after its comic left the kept copy, the published comic's own.
     private var comic: LibraryComic? {
         if let known = store.comic(id) { return known }
         guard let details, let link = DreamStreamHosts.publicComicLink(id) else { return nil }
         let comic = LibraryComic(id: id, link: link, title: details.title, summary: details.summary,
-                                 rating: details.rating ?? "", pages: details.pages,
+                                 rating: details.rating ?? "", pages: details.pages, cover: details.cover,
                                  readsRightToLeft: details.readsRightToLeft)
         return comic.isListable ? comic : nil
     }
 
     var body: some View {
         GeometryReader { geometry in
-            let metrics = LibraryMetrics(width: geometry.size.width)
+            let library = LibraryMetrics(width: geometry.size.width)
             ScrollView {
-                VStack(alignment: .leading, spacing: 32) {
-                    if let comic {
-                        about(comic, metrics, height: geometry.size.height)
-                            .padding(.horizontal, metrics.margin)
-                        if let related = LibraryShelves.related(to: comic, in: store.catalog, filter: filter) {
-                            LibraryShelfRow(shelf: LibraryShelf(kind: .new, title: related.title, items: related.items),
-                                            metrics: metrics, place: "related/" + id)
-                        }
-                    } else if let problem {
-                        unavailable(problem)
-                            .padding(.horizontal, metrics.margin)
-                    } else {
-                        ProgressView("Opening the comic…")
-                            .frame(maxWidth: .infinity, minHeight: 240)
+                page(library, height: geometry.size.height)
+                    .padding(.top, ComicPageMetrics.topSpace)
+                    .padding(.bottom, 32)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .onGeometryChange(for: CGFloat.self) { page in
+                        // Further up the band has left the screen, and there is nothing to move.
+                        max(-1_200, page.frame(in: .named(ComicPageScroll.space)).minY)
+                    } action: { top in
+                        scroll.top = top
                     }
+            }
+            .coordinateSpace(.named(ComicPageScroll.space))
+            .refreshable { await refresh() }
+            .background(alignment: .topLeading) {
+                if let comic {
+                    ComicPageBand(comic: comic, layout: layout(of: comic, library, height: geometry.size.height),
+                                  library: library, insets: geometry.safeAreaInsets, scroll: scroll)
                 }
-                .padding(.vertical, 16)
-                .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
         .background(DSColor.paper.ignoresSafeArea())
@@ -61,40 +74,138 @@ struct LibraryComicPage: View {
         .navigationTitle(comic?.title ?? "Comic")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible, for: .navigationBar)
-        .toolbar {
-            // The page's own heading is the title; the bar's would repeat it.
-            ToolbarItem(placement: .principal) {
-                Color.clear.frame(width: 1, height: 1).accessibilityHidden(true)
+        .toolbar { bar }
+        .task(id: attempt) { await read() }
+        .onDisappear {
+            reading?.cancel()
+            reading = nil
+        }
+        // The connection or the person is back: what the page still lacks is read once more.
+        .onChange(of: NetworkStatus.shared.isOffline) { _, isOffline in
+            if !isOffline { readWhatIsMissing() }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active, problem != nil { readWhatIsMissing() }
+        }
+        // The reader over this page, or the check of the kept copies, was told that the comic is gone.
+        .onChange(of: details == nil) { _, isMissing in
+            if isMissing, problem == nil, reading == nil { attempt += 1 }
+        }
+    }
+
+    private func layout(of comic: LibraryComic, _ library: LibraryMetrics, height: CGFloat) -> ComicPageMetrics {
+        ComicPageMetrics(library, height: height, isLandscape: comic.isOriginal && comic.isLandscape,
+                         isAccessibilitySize: typeSize.isAccessibilitySize)
+    }
+
+    @ViewBuilder
+    private func page(_ library: LibraryMetrics, height: CGFloat) -> some View {
+        VStack(alignment: .leading, spacing: 32) {
+            if let comic {
+                let layout = layout(of: comic, library, height: height)
+                about(comic, layout)
+                    .padding(.horizontal, library.margin)
+                lookInside(comic, library, height: height)
+                if !layout.isSideBySide {
+                    facts(comic)
+                        .libraryReadableWidth()
+                        .padding(.horizontal, library.margin)
+                }
+                if let related = LibraryShelves.related(to: comic, in: store.catalog, filter: filter) {
+                    LibraryShelfRow(shelf: LibraryShelf(kind: .new, title: related.title, items: related.items),
+                                    metrics: library, place: "related/" + id)
+                }
+            } else if let problem {
+                unavailable(problem)
+                    .padding(.horizontal, library.margin)
+            } else {
+                ComicPageWait()
             }
-            if let comic, !isGone {
-                ToolbarItem(placement: .primaryAction) {
+        }
+    }
+
+    // MARK: Reading what the published comic says
+
+    private func readWhatIsMissing() {
+        if details == nil, !isGone { attempt += 1 }
+    }
+
+    /// Pull to refresh.
+    private func refresh() async {
+        await read(again: true)
+        pictureRound += 1
+    }
+
+    /// One read at a time: whoever asks while one is under way waits for that one.
+    private func read(again: Bool = false) async {
+        if let reading { return await reading.value }
+        let task = Task { await readDetails(again: again) }
+        reading = task
+        await task.value
+        if reading == task { reading = nil }
+    }
+
+    private func readDetails(again: Bool) async {
+        guard let address = DreamStreamHosts.publicComicLink(id),
+              let link = PublishedComicLink(address.absoluteString) else { return }
+        let isKnown = details != nil
+        // A page opened again reads its comic again, so the reader can open with it; not in Low Data Mode.
+        let isDue = !isKnown || again
+            || (HeldComics.shared.book(for: link) == nil && LookInside.mayFetch(on: .now))
+        if isDue {
+            do {
+                let loaded = try await ComicDetails.load(link, policy: isKnown ? .once : .safe)
+                guard !Task.isCancelled else { return }
+                store.keep(loaded, for: id)
+                problem = nil
+            } catch {
+                guard !Task.isCancelled, !PageLoadProblem.isCancellation(error) else { return }
+                let found = PublishedComicError(loading: error)
+                if found.closesComic { store.forgetPlace(in: id) }
+                // While the page has all it shows, there is nothing to say.
+                if found.closesComic || !isKnown { problem = found }
+                return
+            }
+        }
+        await fetchOpeningPicture(of: link)
+    }
+
+    /// The one picture the reader would open at, so it opens on the page itself.
+    private func fetchOpeningPicture(of link: PublishedComicLink) async {
+        guard LookInside.mayFetch(on: .now), let picture = HeldComics.shared.openingPicture(of: link) else { return }
+        _ = try? await PublicationContentSource.current.loadGlimpse(picture)
+    }
+
+    // MARK: The bar
+
+    @ToolbarContentBuilder private var bar: some ToolbarContent {
+        // The page's own heading is the title, and VoiceOver's: the bar only shows it once that has scrolled away.
+        ToolbarItem(placement: .principal) {
+            Text(comic?.title ?? "")
+                .font(.headline)
+                .lineLimit(1)
+                .foregroundStyle(DSColor.ink)
+                .dynamicTypeSize(...DynamicTypeSize.xLarge)
+                .opacity(titleIsGone ? 1 : 0)
+                .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: titleIsGone)
+                .accessibilityHidden(true)
+        }
+        if let comic, !isGone {
+            // Share gives its place to Read and waits in the menu: on an iPhone SE the title needs the rest.
+            ToolbarItem(placement: .primaryAction) {
+                if readIsGone {
+                    Button(savedPage(in: comic) == nil ? "Read" : "Continue") { read(comic) }
+                        .accessibilityHint("Opens the reader.")
+                        .accessibilityIdentifier("comic.barRead")
+                } else {
                     LibraryShareLink(comic: comic)
                         .accessibilityLabel("Share")
                         .accessibilityIdentifier("comic.share")
                 }
             }
-            ToolbarItem(placement: .primaryAction) {
-                if let comic { more(comic) }
-            }
         }
-        .task(id: attempt) { await loadDetails() }
-        // The connection is back, which counts as a return: what the page still lacks is read once more.
-        .onChange(of: NetworkStatus.shared.isOffline) { _, isOffline in
-            if !isOffline && details == nil { attempt += 1 }
-        }
-    }
-
-    private func loadDetails() async {
-        guard details == nil, let address = DreamStreamHosts.publicComicLink(id),
-              let link = PublishedComicLink(address.absoluteString) else { return }
-        do {
-            let loaded = try await ComicDetails.load(link)
-            store.keep(loaded, for: id)
-            problem = nil
-        } catch {
-            guard !Task.isCancelled else { return }
-            problem = error as? PublishedComicError ?? .temporarilyUnavailable
-            if problem == .inactive || problem == .denied { store.forgetPlace(in: id) }
+        ToolbarItem(placement: .primaryAction) {
+            if let comic { more(comic) }
         }
     }
 
@@ -105,6 +216,7 @@ struct LibraryComicPage: View {
         return Menu {
             if !isGone {
                 actions.windowItem
+                if readIsGone { LibraryShareLink(comic: comic) }
                 Button { screen.copyLink(to: comic) } label: { Label("Copy link", systemImage: "link") }
                 Divider()
             }
@@ -120,89 +232,141 @@ struct LibraryComicPage: View {
 
     // MARK: The page
 
-    private func about(_ comic: LibraryComic, _ metrics: LibraryMetrics, height: CGFloat) -> some View {
-        // An iPhone SE is this short: the smaller cover keeps Read on its screen under a long title.
-        let isShort = height < 600
-        let isLandscape = comic.isOriginal && comic.isLandscape
-        let sideBySide = metrics.isWide && !typeSize.isAccessibilitySize
-        let coverWidth = sideBySide
-            ? metrics.pageCoverWidth(isLandscape: isLandscape, height: height)
-            : min(metrics.contentWidth, isLandscape ? 520 : (isShort ? 200 : 236))
-        let layout = sideBySide
-            ? AnyLayout(HStackLayout(alignment: .top, spacing: 36))
-            : AnyLayout(VStackLayout(alignment: .leading, spacing: 22))
-        return layout {
-            LibraryCoverArt(comic: comic, longEdge: isLandscape ? coverWidth : coverWidth * 1.5,
-                            alignment: sideBySide ? .topLeading : .bottom)
-                .frame(width: coverWidth, height: isLandscape ? coverWidth * 2 / 3 : coverWidth * 1.5)
+    private func about(_ comic: LibraryComic, _ layout: ComicPageMetrics) -> some View {
+        let arrangement = layout.isSideBySide
+            ? AnyLayout(HStackLayout(alignment: .top, spacing: ComicPageMetrics.gap))
+            : AnyLayout(VStackLayout(alignment: .leading, spacing: 20))
+        let edge: HorizontalAlignment = layout.isCentred ? .center : .leading
+        return arrangement {
+            LibraryCoverArt(comic: comic, longEdge: layout.longEdge,
+                            alignment: layout.isSideBySide ? .topLeading : .bottom)
+                .frame(width: layout.cover.width, height: layout.cover.height)
                 .libraryZoomSource(comic, place: place)
-                .frame(maxWidth: sideBySide ? nil : .infinity)
-            VStack(alignment: .leading, spacing: 20) {
-                heading(comic)
+                .shadow(color: DSColor.readerNight.opacity(0.22), radius: 14, x: 0, y: 10)
+                .frame(maxWidth: layout.isCentred ? .infinity : nil)
+            VStack(alignment: edge, spacing: 20) {
+                heading(comic, layout, edge)
                 if isGone {
-                    Text("This comic is no longer available.")
+                    Text("This comic isn’t available any more.")
                         .font(.headline)
                         .foregroundStyle(DSColor.ink)
+                        .multilineTextAlignment(layout.isCentred ? .center : .leading)
                         .fixedSize(horizontal: false, vertical: true)
                 } else {
-                    actions(comic)
+                    controls(comic, layout)
+                        .frame(maxWidth: layout.isSideBySide ? controlsWidth : .infinity)
                 }
                 if !comic.summary.isEmpty {
-                    Text(comic.summary)
-                        .font(.body)
-                        .foregroundStyle(DSColor.ink)
-                        .lineSpacing(3)
-                        .fixedSize(horizontal: false, vertical: true)
+                    ComicSynopsis(text: comic.summary, mayCut: layout.isCentred)
                         .libraryReadableWidth()
                 }
-                facts(comic)
-                    .libraryReadableWidth()
+                if layout.isSideBySide {
+                    facts(comic)
+                        .libraryReadableWidth()
+                }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(maxWidth: .infinity, alignment: layout.isCentred ? .center : .leading)
         }
     }
 
-    private func heading(_ comic: LibraryComic) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
+    private func heading(_ comic: LibraryComic, _ layout: ComicPageMetrics, _ edge: HorizontalAlignment) -> some View {
+        VStack(alignment: edge, spacing: 6) {
             Text(comic.title)
-                .font(.system(.largeTitle, design: .serif, weight: .bold))
+                .font(.system(layout.isSideBySide ? .largeTitle : .title, design: .serif, weight: .bold))
                 .foregroundStyle(DSColor.ink)
+                .lineLimit(layout.isCentred ? 3 : nil)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityIdentifier("comic.title")
-            Text(comic.creator.map { "By " + $0 } ?? "Made in Comic Studio")
-                .font(.subheadline)
-                .foregroundStyle(DSColor.muted)
-                .fixedSize(horizontal: false, vertical: true)
+                .onGeometryChange(for: Bool.self) { title in
+                    title.frame(in: .named(ComicPageScroll.space)).maxY < 0
+                } action: { isGone in
+                    titleIsGone = isGone
+                }
+            VStack(alignment: edge, spacing: 2) {
+                Text(ComicPageFacts.line(comic))
+                    .accessibilityIdentifier("comic.facts")
+                Text(ComicPageFacts.byline(comic))
+            }
+            .font(.subheadline)
+            .foregroundStyle(DSColor.muted)
+            .fixedSize(horizontal: false, vertical: true)
+        }
+        .multilineTextAlignment(layout.isCentred ? .center : .leading)
+    }
+
+    // MARK: The controls
+
+    private func savedPage(in comic: LibraryComic) -> Int? { store.reading.unfinishedPage(of: comic) }
+
+    /// "Read in Hindi", for a comic that has not been opened on this device yet.
+    private func offer(for comic: LibraryComic) -> EditionOffer? {
+        guard let details else { return nil }
+        let places = ReadingPlaceStore()
+        let hasPlace = savedPage(in: comic) != nil || places.record(for: id) != nil
+            || places.earlierPage(for: id) != nil
+        return EditionOffer(preferred: DeviceLanguages.preferred, editions: details.editions,
+                            original: details.originalEdition, hasPlace: hasPlace)
+    }
+
+    /// Opens the comic where the person is in it. The page has asked which edition already, so the reader does not.
+    private func read(_ comic: LibraryComic, in edition: String? = nil) {
+        guard let edition = edition ?? offer(for: comic)?.original else {
+            screen.read(comic, from: place, open: open)
+            return
+        }
+        let link = comic.link.appending(queryItems: [URLQueryItem(name: "lang", value: edition)])
+        screen.read(comic, from: place) { _ in open(link) }
+    }
+
+    /// Read across the page, and under it two halves: Read to me and Keep offline. Another edition stands beside Read
+    /// where the row has room for two; at larger text it comes under the others, so none of them moves when it does.
+    private func controls(_ comic: LibraryComic, _ layout: ComicPageMetrics) -> some View {
+        let savedPage = savedPage(in: comic)
+        let offer = offer(for: comic)
+        return VStack(alignment: .leading, spacing: 10) {
+            if let savedPage { progress(in: comic, page: savedPage) }
+            ComicPageRow {
+                readButton(comic, savedPage: savedPage)
+                if let offer, !typeSize.stacksComicControls { editionButton(comic, offer) }
+            }
+            .onGeometryChange(for: Bool.self) { row in
+                row.frame(in: .named(ComicPageScroll.space)).maxY < 0
+            } action: { isGone in
+                readIsGone = isGone
+            }
+            ComicPageRow {
+                // Only a comic that is known to have no words goes without it.
+                if details?.readsAloud != false { readToMeButton(comic) }
+                KeepOfflineControl(comic: comic)
+            }
+            if let offer, typeSize.stacksComicControls { editionButton(comic, offer) }
+            KeepOfflineLine(comic: comic)
+            if savedPage != nil { startOverButton(comic, layout) }
         }
     }
 
-    /// Read first, then the others beside it, in a row under it, or each on a line of its own, as the width allows.
-    /// "Continue from page 12" leaves no room beside it on iPhone.
-    private func actions(_ comic: LibraryComic) -> some View {
-        let savedPage = store.reading.unfinishedPage(of: comic)
-        return VStack(alignment: .leading, spacing: 10) {
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 10) {
-                    readButton(comic, savedPage: savedPage)
-                    otherWaysToRead(comic, savedPage: savedPage)
-                }
-                VStack(alignment: .leading, spacing: 10) {
-                    readButton(comic, savedPage: savedPage)
-                    HStack(spacing: 10) { otherWaysToRead(comic, savedPage: savedPage) }
-                }
-                VStack(alignment: .leading, spacing: 10) {
-                    readButton(comic, savedPage: savedPage)
-                    otherWaysToRead(comic, savedPage: savedPage)
-                }
+    /// How far the person is. The button under it names the page.
+    @ViewBuilder
+    private func progress(in comic: LibraryComic, page: Int) -> some View {
+        let pages = comic.pages ?? details?.pages
+        if pages != nil || isWaiting {
+            VStack(alignment: .leading, spacing: 6) {
+                LibraryProgress(fraction: pages.map { min(1, Double(page) / Double(max(1, $0))) } ?? 0)
+                Text(pages.map { ComicPageFacts.left(from: page, of: $0) } ?? " ")
+                    .font(.footnote)
+                    .foregroundStyle(DSColor.muted)
+                    .fixedSize(horizontal: false, vertical: true)
             }
-            KeepOfflineControl(comic: comic)
+            .opacity(pages == nil ? 0 : 1)
+            .accessibilityHidden(pages == nil)
         }
     }
 
     private func readButton(_ comic: LibraryComic, savedPage: Int?) -> some View {
-        Button { screen.read(comic, from: place, open: open) } label: {
-            LibraryPrimaryLabel(title: savedPage.map { "Continue from page \($0)" } ?? "Read", systemImage: "book")
+        Button { read(comic) } label: {
+            LibraryPrimaryLabel(title: savedPage.map { "Continue from page \($0)" } ?? "Read", systemImage: "book",
+                                fillsWidth: true)
         }
         .buttonStyle(.plain)
         .accessibilityHint("Opens the reader.")
@@ -210,91 +374,105 @@ struct LibraryComicPage: View {
         .accessibilityIdentifier("comic.read")
     }
 
-    /// Read to me once the comic is known to have words to read; until then its place is kept, so nothing moves when it
-    /// comes. Then Start over, for a comic that was started.
-    @ViewBuilder
-    private func otherWaysToRead(_ comic: LibraryComic, savedPage: Int?) -> some View {
-        if details?.readsAloud == true {
-            Button {
-                screen.read(comic, from: place, open: open)
-                ReadToMeRequest.shared.ask(for: comic.id, in: presentations)
-            } label: {
-                readToMeLabel
+    private func editionButton(_ comic: LibraryComic, _ offer: EditionOffer) -> some View {
+        Button { read(comic, in: offer.edition) } label: {
+            ComicPageButtonLabel(title: "Read in " + ReaderEditionMenu.name(of: offer.edition)) {
+                Image(systemName: "globe")
             }
-            .buttonStyle(.plain)
-            .accessibilityHint("Opens the reader and reads the comic aloud.")
-            .accessibilityInputLabels(["Read to me", "Read aloud"])
-            .accessibilityAddTraits(.startsMediaSession)
-            .accessibilityIdentifier("comic.readToMe")
-        } else if details == nil && problem == nil {
-            readToMeLabel.hidden()
         }
-        if savedPage != nil {
-            Button { screen.read(comic, from: place, startingOver: true, open: open) } label: {
-                LibrarySecondaryLabel(title: "Start over", systemImage: "arrow.counterclockwise")
-            }
-            .buttonStyle(.plain)
-            .accessibilityHint("Opens the comic at its cover.")
-        }
+        .buttonStyle(.plain)
+        .accessibilityHint("Opens the reader.")
+        .accessibilityIdentifier("comic.readEdition")
     }
 
-    private var readToMeLabel: some View {
-        LibrarySecondaryLabel(title: "Read to me", systemImage: "speaker.wave.2.fill")
+    private func readToMeButton(_ comic: LibraryComic) -> some View {
+        Button {
+            read(comic)
+            ReadToMeRequest.shared.ask(for: comic.id, in: presentations)
+        } label: {
+            ComicPageButtonLabel(title: "Read to me") { Image(systemName: "speaker.wave.2.fill") }
+        }
+        .buttonStyle(.plain)
+        .accessibilityHint("Opens the reader and reads the comic aloud.")
+        .accessibilityInputLabels(["Read to me", "Read aloud"])
+        .accessibilityAddTraits(.startsMediaSession)
+        .accessibilityIdentifier("comic.readToMe")
+    }
+
+    private func startOverButton(_ comic: LibraryComic, _ layout: ComicPageMetrics) -> some View {
+        Button { screen.read(comic, from: place, startingOver: true, open: open) } label: {
+            Label("Start over", systemImage: "arrow.counterclockwise")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(DSColor.ink)
+                .frame(maxWidth: .infinity, minHeight: 48, alignment: typeSize.isAccessibilitySize ? .leading : .center)
+                .contentShape([.interaction, .hoverEffect], RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .hoverEffect(.highlight)
+        }
+        .buttonStyle(.plain)
+        .accessibilityHint("Opens the comic at its cover.")
+        .accessibilityIdentifier("comic.startOver")
+    }
+
+    // MARK: Look inside
+
+    @ViewBuilder
+    private func lookInside(_ comic: LibraryComic, _ library: LibraryMetrics, height: CGFloat) -> some View {
+        let connection = ReadingConnection.now
+        if let details, !isGone {
+            let copy = OfflineLibrary.shared.shelf[comic.id]
+            let pages = LookInside.shown(details.lookInside, on: connection) {
+                copy?.holds($0) == true || HeldComics.shared.look(at: $0) != nil
+            }
+            if !pages.isEmpty {
+                LookInsideRow(pages: pages,
+                              shape: details.pageShape ?? (comic.isOriginal && comic.isLandscape ? 1.5 : 2.0 / 3.0),
+                              metrics: library, viewport: height, round: pictureRound + store.coverRound) { page in
+                    screen.read(comic, from: place) { _ in open(ReadingGlance.link(to: comic.link, page: page.number)) }
+                }
+            }
+        } else if isWaiting, LookInside.holdsPlace(pages: comic.pages, on: connection) {
+            LookInsideRow.place(metrics: library)
+        }
     }
 
     // MARK: Facts
 
-    private struct Fact: Identifiable {
-        let name: String
-        let value: String
-        var id: String { name }
-    }
-
-    private func facts(for comic: LibraryComic) -> [Fact] {
-        var facts: [Fact] = []
-        if let pages = comic.pages ?? details?.pages, pages > 0 {
-            facts.append(Fact(name: "Length", value: LibraryComic.pageCount(pages)))
-        }
-        facts.append(Fact(name: "Rating", value: "Rated " + comic.rating))
-        if let style = comic.style { facts.append(Fact(name: "Style", value: style)) }
-        if let languages = details?.languages, !languages.isEmpty {
-            facts.append(Fact(name: languages.count == 1 ? "Language" : "Languages",
-                              value: languages.joined(separator: ", ")))
-        }
-        if comic.readsRightToLeft || details?.readsRightToLeft == true {
-            facts.append(Fact(name: "Reading", value: "Reads right to left"))
-        }
-        return facts
-    }
-
     private func facts(_ comic: LibraryComic) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            ForEach(facts(for: comic)) { fact in
+        let rows = ComicPageFacts.rows(comic, pages: comic.pages ?? details?.pages, languages: details?.languages,
+                                       readsRightToLeft: comic.readsRightToLeft || details?.readsRightToLeft == true,
+                                       isWaiting: isWaiting)
+        return VStack(alignment: .leading, spacing: 0) {
+            ForEach(rows) { row in
                 let layout = typeSize.isAccessibilitySize
                     ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2))
                     : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 16))
-                Divider().overlay(DSColor.controlEdge.opacity(0.5))
-                layout {
-                    Text(fact.name)
-                        .foregroundStyle(DSColor.muted)
-                        .frame(minWidth: 96, alignment: .leading)
-                    Text(fact.value)
-                        .foregroundStyle(DSColor.ink)
-                        .fixedSize(horizontal: false, vertical: true)
+                VStack(alignment: .leading, spacing: 0) {
+                    Divider().overlay(DSColor.controlEdge.opacity(0.5))
+                    layout {
+                        Text(row.name)
+                            .foregroundStyle(DSColor.muted)
+                            .frame(minWidth: 96, alignment: .leading)
+                        Text(row.value ?? " ")
+                            .foregroundStyle(DSColor.ink)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .font(.subheadline)
+                    .padding(.vertical, 10)
                 }
-                .font(.subheadline)
-                .padding(.vertical, 10)
+                // Its place is held until the comic has answered.
+                .opacity(row.value == nil ? 0 : 1)
                 .accessibilityElement(children: .combine)
+                .accessibilityHidden(row.value == nil)
             }
         }
     }
 
     private func unavailable(_ problem: PublishedComicError) -> some View {
         ContentUnavailableView {
-            Label(problem == .inactive ? "This comic is no longer available." : "This comic couldn’t load.",
+            Label(problem.closesComic ? "This comic isn’t available any more." : "This comic couldn’t load.",
                   systemImage: "book.closed")
         } actions: {
-            if problem != .inactive {
+            if !problem.closesComic {
                 Button {
                     self.problem = nil
                     attempt += 1
@@ -305,5 +483,20 @@ struct LibraryComicPage: View {
             }
         }
         .frame(maxWidth: .infinity)
+    }
+}
+
+/// A page whose comic the Library does not know waits for the comic itself. A quick answer shows no sign of it.
+private struct ComicPageWait: View {
+    @State private var isLate = false
+
+    var body: some View {
+        ProgressView("Opening the comic…")
+            .frame(maxWidth: .infinity, minHeight: 240)
+            .opacity(isLate ? 1 : 0)
+            .task {
+                try? await Task.sleep(for: .milliseconds(400))
+                if !Task.isCancelled { isLate = true }
+            }
     }
 }

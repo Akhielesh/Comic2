@@ -28,6 +28,10 @@ struct LibraryShelfPage: View {
                 .padding(.vertical, 12)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
+            .refreshable {
+                CoverImageLoader.shared.forgetMissing()
+                await store.refresh(keepingLaterPages: true)
+            }
         }
         .background(DSColor.paper.ignoresSafeArea())
         .tint(DSColor.ink)

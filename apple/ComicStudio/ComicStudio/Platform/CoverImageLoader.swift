@@ -118,7 +118,7 @@ final class CoverImageLoader {
     }
 
     /// Decodes at most `pixels` on the longer side, so a shelf of large covers never holds them at full size.
-    nonisolated private static func decode(_ data: Data, pixels: Int) -> UIImage? {
+    nonisolated static func decode(_ data: Data, pixels: Int) -> UIImage? {
         let options: [CFString: Any] = [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
             kCGImageSourceCreateThumbnailWithTransform: true,

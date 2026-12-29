@@ -259,96 +259,135 @@ struct KeepOfflineMenuItem: View {
     }
 }
 
-/// Keep offline on the comic's page: the button, then the download's progress with Stop, then the size it takes and
-/// Remove download. Without a connection it says whether the comic can be read.
+/// Keep offline on the comic's page: one control that keeps its place and its size, whatever the state. It asks, then
+/// shows the download with Stop in it, then says quietly that the comic is kept, with the way back in its menu
+/// (`OfflineControlFace`).
 struct KeepOfflineControl: View {
     let comic: LibraryComic
 
     var body: some View {
-        KeepOfflineControls(slug: comic.id)
+        KeepOfflineButton(slug: comic.id)
             .keepsOffline()
     }
 }
 
-private struct KeepOfflineControls: View {
+/// Under the comic's controls, only without a connection: whether it can be read now.
+struct KeepOfflineLine: View {
+    let comic: LibraryComic
+
+    var body: some View {
+        if let line = OfflineLibrary.shared.offlineLine(of: comic.id) {
+            Text(line)
+                .font(.subheadline)
+                .foregroundStyle(DSColor.muted)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("comic.offline.state")
+        }
+    }
+}
+
+private struct KeepOfflineButton: View {
     let slug: String
     @Environment(OfflineAsk.self) private var ask
     private var library: OfflineLibrary { .shared }
 
     var body: some View {
         let state = library.state(of: slug)
-        VStack(alignment: .leading, spacing: 10) {
-            if case .downloading(let done, let total, _) = state {
-                ProgressView(value: Double(done), total: Double(max(1, total)))
-                    .tint(DSColor.ink)
-                    .frame(maxWidth: 320)
-                    // The line under it says the same in words.
-                    .accessibilityHidden(true)
-            }
-            if let line = line(for: state) {
-                Text(line)
-                    .font(.subheadline)
-                    .foregroundStyle(DSColor.ink)
-                    .monospacedDigit()
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityIdentifier("comic.offline.state")
-            }
-            controls(for: state)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    private func line(for state: OfflineState) -> String? {
-        if state == .notKept, library.connection == .none {
-            return OfflineWords.offlineLine(library.shelf[slug], device: OnDeviceWords.deviceName)
-        }
-        return library.line(of: slug)
-    }
-
-    @ViewBuilder
-    private func controls(for state: OfflineState) -> some View {
-        switch state {
-        case .notKept:
-            // Without a connection there is nothing it could do.
-            if library.connection != .none { keepButton("Keep offline") }
-        case .downloading:
-            button("Stop", systemImage: "stop.circle", id: "comic.offline.stop") { await library.stop(slug) }
-                .accessibilityHint("Stops the download.")
-        case .unfinished:
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 10) { unfinishedButtons }
-                VStack(alignment: .leading, spacing: 10) { unfinishedButtons }
-            }
-        case .kept:
-            removeButton
-        }
-    }
-
-    @ViewBuilder
-    private var unfinishedButtons: some View {
-        keepButton("Finish downloading")
-        removeButton
-    }
-
-    private func keepButton(_ title: String) -> some View {
-        let isChecking = ask.checking == slug
-        return Button { ask.keep(slug, fromMenu: false) } label: {
-            LibrarySecondaryLabel(title: isChecking ? "Checking the size…" : title, systemImage: "arrow.down.circle")
-        }
-        .buttonStyle(.plain)
-        .disabled(ask.checking != nil)
-        .accessibilityHint(isChecking ? "" : "Shows the size before anything downloads.")
-        .accessibilityIdentifier("comic.offline.keep")
-    }
-
-    private var removeButton: some View {
-        button("Remove download", systemImage: "trash", id: "comic.offline.remove") { await library.remove(slug) }
-    }
-
-    private func button(_ title: String, systemImage: String, id: String,
-                        action: @escaping @MainActor () async -> Void) -> some View {
-        Button { Task { await action() } } label: { LibrarySecondaryLabel(title: title, systemImage: systemImage) }
+        let face = library.control(for: slug, isChecking: ask.checking == slug)
+        control(face)
             .buttonStyle(.plain)
-            .accessibilityIdentifier(id)
+            .disabled(!face.isEnabled)
+            .accessibilityLabel(face.label)
+            .accessibilityValue(face.value)
+            .accessibilityHint(face.hint)
+            .accessibilityIdentifier(Self.identifier(of: state))
+            .onChange(of: state) { old, new in
+                // The change is small and may be far from where VoiceOver is.
+                if case .downloading = old, new == .kept {
+                    AccessibilityNotification.Announcement("Kept offline").post()
+                }
+            }
+    }
+
+    @ViewBuilder
+    private func control(_ face: OfflineControlFace) -> some View {
+        switch face.tap {
+        case .keep:
+            Button { ask.keep(slug, fromMenu: false) } label: { label(face) }
+        case .stop:
+            Button { Task { await library.stop(slug) } } label: { label(face) }
+        case .menu(let heading, let items):
+            Menu {
+                Section(heading) {
+                    ForEach(items) { item in
+                        Button(role: item == .remove ? .destructive : nil) { run(item) } label: {
+                            Label(item.title, systemImage: Self.symbol(of: item))
+                        }
+                        .accessibilityIdentifier("comic.offline." + item.rawValue)
+                    }
+                }
+            } label: {
+                label(face)
+            }
+        }
+    }
+
+    private func label(_ face: OfflineControlFace) -> some View {
+        ComicPageButtonLabel(title: face.title) {
+            switch face.symbol {
+            case .download: Image(systemName: "arrow.down.circle")
+            case .waiting: Image(systemName: "clock")
+            case .partly: Image(systemName: "circle.lefthalf.filled")
+            case .kept: Image(systemName: "checkmark.circle.fill")
+            case .progress(let fraction): DownloadRing(fraction: fraction)
+            }
+        }
+    }
+
+    private func run(_ item: OfflineControlFace.Item) {
+        switch item {
+        case .finish: ask.keep(slug, fromMenu: false)
+        case .stop: Task { await library.stop(slug) }
+        case .remove: Task { await library.remove(slug) }
+        }
+    }
+
+    private static func symbol(of item: OfflineControlFace.Item) -> String {
+        switch item {
+        case .finish: return "arrow.down.circle"
+        case .stop: return "stop.circle"
+        case .remove: return "trash"
+        }
+    }
+
+    private static func identifier(of state: OfflineState) -> String {
+        switch state {
+        case .notKept: return "comic.offline.keep"
+        case .downloading: return "comic.offline.downloading"
+        case .unfinished: return "comic.offline.partly"
+        case .kept: return "comic.offline.kept"
+        }
+    }
+}
+
+/// How far a download is: a ring that fills around the sign for Stop. It grows with the words beside it.
+private struct DownloadRing: View {
+    let fraction: Double
+    @ScaledMetric(relativeTo: .subheadline) private var side: CGFloat = 16
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        ZStack {
+            Circle().stroke(DSColor.controlEdge.opacity(0.5), lineWidth: 2)
+            Circle()
+                .trim(from: 0, to: min(1, max(0.02, fraction)))
+                .stroke(DSColor.ink, lineWidth: 2)
+                .rotationEffect(.degrees(-90))
+                .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: fraction)
+            RoundedRectangle(cornerRadius: 1, style: .continuous)
+                .fill(DSColor.ink)
+                .frame(width: side * 0.34, height: side * 0.34)
+        }
+        .frame(width: side, height: side)
     }
 }

@@ -58,12 +58,7 @@ public enum OfflineWords {
         }
     }
 
-    /// The line on the comic's page once it is kept.
-    public static func kept(_ copy: OfflineCopy) -> String {
-        "Kept offline, " + size(copy.bytes) + (copy.lettersOnline ? ". " + lettering : "")
-    }
-
-    /// The state next to the control on the comic's page; nil where the control says it all.
+    /// The state in words, for the Downloads page; nil where there is nothing to say.
     public static func state(_ state: OfflineState, bytes: Int) -> String? {
         switch state {
         case .notKept: return nil

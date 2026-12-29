@@ -75,8 +75,8 @@ final class LibraryStore {
         !whole.isEmpty && (originalsTrouble == .offline || membersTrouble == .offline)
     }
 
-    /// On appearing and on coming back to the app: once after launch, then only when the catalog is ten minutes old, or to
-    /// make good a read that failed meanwhile.
+    /// On appearing and on coming back to the app: once after launch, then only when the catalog is ten minutes old, or
+    /// to make good a read that failed meanwhile.
     func refreshIfNeeded() {
         guard refreshing == nil else { return }
         if hasAnswered { catchUp() } else { Task { await refresh() } }
@@ -208,9 +208,9 @@ final class LibraryStore {
         }
     }
 
-    /// A read, asked again quietly while the server wakes or the connection comes and goes (R18). Only a device known to
-    /// have no connection is not waited for: its return asks again (`connectionReturned`). The first moment after the app
-    /// comes back can look the same, so the error alone is not believed.
+    /// A read, asked again quietly while the server wakes or the connection comes and goes (R18). Only a device known
+    /// to have no connection is not waited for: its return asks again (`connectionReturned`). The first moment after
+    /// the app comes back can look the same, so the error alone is not believed.
     nonisolated private static func answer<Value: Sendable>(
         _ read: @Sendable () async throws -> Value
     ) async -> Result<Value, LibraryTrouble> {
@@ -250,7 +250,8 @@ final class LibraryStore {
     }
 
     /// Asks whether the comics that Continue reading shows from their kept cards alone are still listed. A comic that
-    /// is not leaves nothing behind, as in the reader. Asked once: nobody waits for it, and the next refresh asks again.
+    /// is not leaves nothing behind, as in the reader. Asked once: nobody waits for it, and the next refresh asks
+    /// again.
     private func confirmReading() async {
         let asked = readingLog.unconfirmed(in: whole, now: Date())
         guard !asked.isEmpty,
@@ -266,8 +267,10 @@ final class LibraryStore {
         files.write(next, as: .reading)
     }
 
-    /// The comic's own page was told that the comic is gone or refused.
+    /// The comic is gone or refused, or shows only to people with its link: nothing of it stays here.
     func forgetPlace(in id: String) {
+        details[id] = nil
+        HeldComics.shared.forget(id)
         ReadingPlaceStore().forget(id)
         noteReading()
         forgottenRound += 1
@@ -346,31 +349,56 @@ final class LibraryStore {
     }
 }
 
-/// What only the published comic itself says: its languages and whether it can be read aloud.
+/// What only the published comic itself says: its languages, whether it can be read aloud and how its first pages look.
 struct ComicDetails: Equatable, Sendable {
     let title: String
     let summary: String
     let rating: String?
     let pages: Int
-    /// The editions' names, in English as everywhere in the app, the author's own language first.
-    let languages: [String]
+    /// The cover the reader shows, for a comic the Library has no card of any more.
+    let cover: URL?
+    /// The editions' language tags, the author's own language first, and the one the comic opens in by itself.
+    let editions: [String]
+    let originalEdition: String
     let readsAloud: Bool
     let readsRightToLeft: Bool
+    let lookInside: [LookInside.Page]
+    /// The width of a page over its height, when it is known before a picture is here.
+    let pageShape: Double?
 
-    static func load(_ link: PublishedComicLink) async throws -> ComicDetails {
-        #if DEBUG && targetEnvironment(simulator)
-        let content = PublicationContentSource.simulatorSource
-        #else
-        let content = PublicationContentSource.live
-        #endif
-        let book = try await content.loadBook(link)
-        let english = Locale(identifier: "en")
-        return ComicDetails(
-            title: book.preview.title, summary: book.preview.synopsis, rating: book.preview.rating,
-            pages: book.preview.pageCount,
-            languages: book.languages.map { english.localizedString(forIdentifier: $0) ?? $0 },
-            readsAloud: book.pages(in: book.selectedLanguage).contains { !$0.isWithheld && !$0.narrationLines.isEmpty },
-            readsRightToLeft: book.isRightToLeft
-        )
+    /// The editions' names, in English as everywhere in the app.
+    var languages: [String] { editions.map(ReaderEditionMenu.name(of:)) }
+
+    init(_ book: PublishedBook) {
+        let pages = book.pages(in: book.defaultLanguage)
+        title = book.preview.title
+        summary = book.preview.synopsis
+        rating = book.preview.rating
+        self.pages = book.preview.pageCount
+        cover = pages.first { $0.number == 0 }?.imageURL
+        editions = book.languages
+        originalEdition = book.defaultLanguage
+        readsAloud = pages.contains { !$0.isWithheld && !$0.narrationLines.isEmpty }
+        readsRightToLeft = book.isRightToLeft
+        lookInside = LookInside.first(of: pages.compactMap {
+            LookInside.Page(number: $0.number, picture: $0.imageURL, isWithheld: $0.isWithheld,
+                            needsWebRenderer: $0.needsWebRenderer)
+        })
+        pageShape = book.pageShape
+    }
+
+    /// Reads the published comic. With `policy` `.safe` a waking studio or a dropped connection is asked again quietly,
+    /// as in the reader; without any connection there is nothing to wait for. The book is held for the reader, which
+    /// often opens it next.
+    static func load(_ link: PublishedComicLink, policy: RequestPolicy) async throws -> ComicDetails {
+        let content = PublicationContentSource.current
+        let book = try await QuietRetry.run(policy: policy, sleep: { seconds in
+            guard await !NetworkStatus.shared.isOffline else { throw PublishedComicError.temporarilyUnavailable }
+            try await QuietRetry.taskSleep(seconds)
+        }, classify: PublishedComicError.outcome(of:)) {
+            try await content.loadBook(link)
+        }
+        await HeldComics.shared.keep(book, for: link)
+        return ComicDetails(book)
     }
 }

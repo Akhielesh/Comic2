@@ -69,6 +69,8 @@ struct PublicationNetwork: Sendable {
 struct PublicationContentSource: Sendable {
     var loadBook: @Sendable (PublishedComicLink) async throws -> PublishedBook
     var loadArtwork: @Sendable (URL) async throws -> Data
+    /// A page's picture for a look at it outside the reader (`OfflineReading.glimpse`).
+    var loadGlimpse: @Sendable (URL) async throws -> Data
     var loadAudio: @Sendable (URL) async throws -> Data
     /// Fetches pages of the comic being read before they are shown, so they are there without a connection.
     var keepAhead: @Sendable ([URL]) async -> Void
@@ -78,6 +80,7 @@ struct PublicationContentSource: Sendable {
     init(reading: OfflineReading) {
         loadBook = { try await reading.book($0) }
         loadArtwork = { try await reading.artwork($0) }
+        loadGlimpse = { try await reading.glimpse($0) }
         loadAudio = { try await reading.audio($0) }
         keepAhead = { await reading.keepAhead($0) }
     }
@@ -85,6 +88,15 @@ struct PublicationContentSource: Sendable {
     #if DEBUG && targetEnvironment(simulator)
     static var simulatorSource: Self { Self(reading: OfflineReading(network: .simulator)) }
     #endif
+
+    /// The one this launch uses.
+    static var current: Self {
+        #if DEBUG && targetEnvironment(simulator)
+        return simulatorSource
+        #else
+        return live
+        #endif
+    }
 }
 
 private struct PublicationContentKey: EnvironmentKey {
