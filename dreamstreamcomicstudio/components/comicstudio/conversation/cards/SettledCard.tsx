@@ -150,7 +150,7 @@ const QuestionLine: React.FC<{ card: Card; summary: SettledSummary; onReopen?: (
       </span>
       <span className="flex min-w-0 flex-1 flex-wrap gap-x-2 text-start text-[13px] leading-[1.125rem]">
         <span className={cn('min-w-0 [overflow-wrap:anywhere]', done ? 'text-[var(--ds-ink)]' : cn(MUTED, 'font-medium'))}>{summary.text}</span>{' '}
-        <span data-settled-question className={cn('min-w-0 flex-[1_1_9rem] truncate', MUTED)} title={summary.about}>
+        <span data-settled-question className={cn('line-clamp-2 min-w-0 flex-[1_1_9rem] [overflow-wrap:anywhere]', MUTED)} title={summary.about}>
           {summary.about}
         </span>
       </span>
