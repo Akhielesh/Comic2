@@ -2849,7 +2849,7 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
             busy={busyKey === 'panels'}
             disabled={editable.disabled}
             title={editable.reason ?? editable.hint}
-            aria-label={`${MAKE_EDITABLE} on page ${sourcePage.n}, free`}
+            aria-label={`${MAKE_EDITABLE}. Free, for page ${sourcePage.n}`}
             onClick={() => fire('panels', () => studio.act({ type: 'panelize_page', pageId: sourcePage.id }))}
             className="min-w-0"
             data-testid="editor-make-editable"
