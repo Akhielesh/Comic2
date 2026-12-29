@@ -44,6 +44,13 @@ describe('another format', () => {
     expect(flow.format.pageCount ?? doc.format.pageCount).toBe(flow.pages.length);
   });
 
+  it('a page told by its first panel ends on a whole character, with no space after it', () => {
+    const long = 'x'.repeat(199);
+    const flow = reflowBook(book([page(1, 6, { summary: '', panels: Array.from({ length: 6 }, (_, i) => panel(i + 1, 1, { action: i % 2 ? `${long} and more` : `${long}🎏 and more` })) })]), { kind: 'webtoon' }, newId)!;
+    expect(flow.pages.length).toBeGreaterThan(1);
+    for (const p of flow.pages) expect(p.summary).toBe(long);
+  });
+
   it('cuts between scenes rather than inside one', () => {
     const scene = (pl: string, n: number, count: number) => page(n, count, { panels: Array.from({ length: count }, (_, i) => panel(i + 1, n, { placeId: pl })) });
     const flow = reflowBook(book([scene('roof', 1, 3), scene('street', 2, 3), scene('dock', 3, 3)]), { kind: 'webtoon' }, newId)!;

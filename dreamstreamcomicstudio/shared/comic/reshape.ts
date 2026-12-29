@@ -134,7 +134,10 @@ const regroup = (doc: ComicDoc, run: Page[], tight: number): Piece[][] => {
 /** What the page's own words may hold (the server's bound on them). */
 const SUMMARY_CHARS = 1000;
 
-const firstSentence = (text: string): string => (/^[\s\S]*?[.!?](?=\s|$)/.exec(text.trim())?.[0] ?? text.trim()).slice(0, 200);
+/** Cut without splitting a pair (an emoji) or leaving a space at the end, so it is saved and put back as it is. */
+const clip = (s: string, max: number): string => s.slice(0, max).replace(/[\uD800-\uDBFF]$/, '').trim();
+
+const firstSentence = (text: string): string => clip(/^[\s\S]*?[.!?](?=\s|$)/.exec(text.trim())?.[0] ?? text.trim(), 200);
 
 const pageOf = (doc: ComicDoc, group: Piece[], id: string, n: number): Page => {
   const panels = group.map((p, i) => {
@@ -144,7 +147,7 @@ const pageOf = (doc: ComicDoc, group: Piece[], id: string, n: number): Page => {
   // A page's sentence goes with the group that holds most of it; a group with none is told by its first panel.
   const sources = [...new Set(group.map((p) => p.page))];
   const mine = sources.filter((page) => group.filter((p) => p.page === page).length * 2 > page.panels.length || (group.some((p) => p.page === page && p.first) && group.filter((p) => p.page === page).length * 2 === page.panels.length));
-  const summary = mine.map((p) => p.summary.trim()).filter(Boolean).join(' ').slice(0, SUMMARY_CHARS).replace(/[\uD800-\uDBFF]$/, '').trim() || firstSentence(group[0].panel.action || group[0].page.summary);
+  const summary = clip(mine.map((p) => p.summary.trim()).filter(Boolean).join(' '), SUMMARY_CHARS) || firstSentence(group[0].panel.action || group[0].page.summary);
   const opens = group[0].first ? group[0].page : null;
   const ends = group[group.length - 1];
   return {

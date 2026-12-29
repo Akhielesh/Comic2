@@ -160,8 +160,15 @@ export const applyPagesFlowOp = (doc: ComicDoc, op: PagesFlowOp): ComicDoc => {
   return still && same(format, doc.format) ? doc : { ...doc, format, pages };
 };
 
-/** Whether the op no longer fits the book: something the person did since would be lost. A book that already has these
- *  pages is not outdated: there is nothing left to do. */
-export const flowRefused = (doc: Pick<ComicDoc, 'pages'>, op: PagesFlowOp): boolean =>
-  !flowedPages(doc, op) &&
-  !(same(doc.pages.map((p) => p.id), op.pages.map((p) => p.id)) && op.pages.every((e, i) => !e.panels || same(e.panels.map(idOf), doc.pages[i].panels.map((p) => p.id))));
+/** Whether the op no longer fits the book: something the person did since would be lost. A book that is already as the
+ *  op leaves it is not outdated: there is nothing left to do. */
+export const flowRefused = (doc: Pick<ComicDoc, 'format' | 'pages'>, op: PagesFlowOp): boolean => !flowedPages(doc, op) && !asLeft(doc, op);
+
+const asLeft = (doc: Pick<ComicDoc, 'format' | 'pages'>, op: PagesFlowOp): boolean =>
+  same(doc.pages.map((p) => p.id), op.pages.map((p) => p.id)) &&
+  op.pages.every((e, i) => {
+    const page = doc.pages[i];
+    const panels = !e.panels || (e.panels.length === page.panels.length && e.panels.every((p, k) => idOf(p) === page.panels[k].id && asPlaced(page.panels[k], p, k + 1) === page.panels[k]));
+    return panels && WORDS.every((k) => e[k] === undefined || same(e[k], page[k]));
+  }) &&
+  (Object.keys(op.format ?? {}) as Array<keyof Format>).every((k) => same(op.format![k], doc.format[k]));
