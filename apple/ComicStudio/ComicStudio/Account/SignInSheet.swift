@@ -367,6 +367,8 @@ struct SignInFieldBox<Content: View>: View {
             .font(.subheadline.weight(.medium))
             .accessibilityHidden(true)
             content
+                // The words above are only seen. Without a prompt, iOS 27 leaves a field with no name of its own.
+                .accessibilityLabel(title)
                 .font(.body)
                 .foregroundStyle(DSColor.ink)
                 .padding(.horizontal, 12)
