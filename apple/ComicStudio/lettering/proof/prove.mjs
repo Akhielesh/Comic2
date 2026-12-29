@@ -4,7 +4,7 @@
 //
 //   node apple/ComicStudio/lettering/proof/prove.mjs [folder with node_modules] [folder for the pictures] [folder for fixtures]
 //
-// ONLY_WHOLE=1 leaves the letters out. The app's tests read five of the letter fixtures and four of the whole pages
+// ONLY_WHOLE=1 leaves the letters out. The app's tests read five of the letter fixtures and six of the whole pages
 // (Tests/ComicKitTests/Fixtures/letters-….json and pages-….json and, for a Mac, the web's pictures of them and what is on
 // them in Tests/LetteringTests/Pictures): copy those again after a change.
 //

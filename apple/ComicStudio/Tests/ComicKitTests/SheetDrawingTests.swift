@@ -78,6 +78,18 @@ final class SheetDrawingTests: XCTestCase {
         XCTAssertNil(page.drawn)
     }
 
+    func testTheStorySoFarNeedsNoPicture() throws {
+        let page = try recorded("previously")
+        XCTAssertEqual(page.pictures, [])
+        XCTAssertTrue(page.panels.isEmpty)
+        let words = all(page.drawing.commands).compactMap { command -> String? in
+            if case .text(let text, _) = command.action { return text.words }
+            return nil
+        }
+        XCTAssertEqual(words.first, RecapPage.title)
+        XCTAssertEqual(words.last, "began to hum.", "all of it")
+    }
+
     func testAPageTheAppDoesNotDrawSaysWhy() {
         let answers: [(String, SheetDrawing.Cannot)] = [("sticker", .sticker), ("effect", .effect), ("words", .words), ("picture", .picture),
                                                         ("drawing", .drawing), ("something newer", .drawing)]

@@ -193,8 +193,8 @@ async function paintWhole(one: WholePage, made: Made, width: number): Promise<HT
   const doc = localizeDoc(JSON.parse(JSON.stringify(one.doc)) as ComicDoc, one.language);
   const measure = (text: string, font: string) => measured(text, font);
   const k = width / 1000;
-  if (one.page === 'cast') {
-    const layout = plateLayout(doc, 'cast', 0);
+  if (one.page === 'cast' || one.page === 'previously') {
+    const layout = plateLayout(doc, one.page, 0);
     const { canvas, c } = blank(width, Math.round(layout.height * k));
     c.scale(k, k);
     drawPlate(c, layout, null, made);

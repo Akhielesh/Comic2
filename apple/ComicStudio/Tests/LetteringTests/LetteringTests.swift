@@ -235,7 +235,8 @@ final class LetteringTests: XCTestCase {
         }
     }
 
-    private static let wholePages = ["frames-other-pictures", "design-story_under", "overlays-pictures", "overlays-shapes", "cast-4"]
+    private static let wholePages = ["frames-other-pictures", "design-story_under", "overlays-pictures", "overlays-shapes", "cast-4",
+                                     "previously"]
     /// The room the proof planned them for: a phone's width, and as long as it gets.
     private static let room = LetterPlace(width: 390, height: 1_000_000, scale: 3)
 
@@ -273,8 +274,8 @@ final class LetteringTests: XCTestCase {
         }
     }
 
-    /// The same measure as for letters. The cast page's words are in the device's own typefaces, which the browser that
-    /// painted the web's picture did not have, so there the rows with words are left out.
+    /// The same measure as for letters. The words of the cast page and of the story so far are in the device's own
+    /// typefaces, which the browser that painted the web's picture did not have, so there the rows with words are left out.
     func testThePainterPaintsTheWebsWholePage() throws {
         let faces = try LetterFaces(Self.files)
         for name in Self.wholePages {
@@ -296,7 +297,7 @@ final class LetteringTests: XCTestCase {
             attachment.name = "pages-\(name)"
             add(attachment)
             let unit = Double(web.width) / sheet.drawing.width
-            let words = name.hasPrefix("cast") ? lines(sheet.drawing.commands).map {
+            let words = ["cast-4", "previously"].contains(name) ? lines(sheet.drawing.commands).map {
                 Int(($0.place.y - $0.size) * unit)...Int(($0.place.y + $0.size * 0.4) * unit)
             } : []
             var (far, counted) = (0, 0)

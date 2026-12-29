@@ -29,7 +29,7 @@ public struct CastPage: Equatable, Sendable {
     /// What the web calls the page, in its recordings too.
     public static let id = "cast"
     public static let title = "Meet the cast"
-    /// Its place among the pages, which are told apart by their numbers. The cover has 0.
+    /// Its place among the pages, which are told apart by their numbers. The cover has 0, and `RecapPage` its own.
     public static let place = -1
 
     static let most = 6

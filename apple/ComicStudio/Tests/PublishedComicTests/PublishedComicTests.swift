@@ -705,6 +705,79 @@ final class PublishedComicTests: XCTestCase {
         XCTAssertEqual(without.pagesAlone, 1)
     }
 
+    /// An issue opens with the story so far, before its cast. The app draws the page and does not read it aloud.
+    func testTheStorySoFarHasAPageOfItsOwnBeforeTheCast() throws {
+        let recap = ["on": true, "text": "Maya found the lamp.\n It hums. "] as [String: Any]
+        let maya = castMember("c_1", "Maya", "lead", picture: "cast-maya.webp")
+        func book(castPage: Bool = true, _ previously: Any?,
+                  change: @escaping (inout [String: Any]) -> Void = { _ in }) throws -> PublishedBook {
+            try castBook([maya]) { doc in
+                var settings = ["castPage": castPage] as [String: Any]
+                settings["previously"] = previously
+                doc["book"] = settings
+                change(&doc)
+            }
+        }
+        let issue = try book(recap)
+        XCTAssertFalse(issue.needsWebRenderer)
+        for language in ["en", "hi"] {
+            let pages = issue.pages(in: language)
+            XCTAssertEqual(pages.map(\.id), ["cover", "previously", "cast", "pg_1", "pg_2"])
+            XCTAssertEqual(pages.map(\.number), [0, 0, 0, 1, 2])
+            XCTAssertEqual(pages.map(\.place), [0, -2, -1, 1, 2])
+            XCTAssertEqual(pages.map { issue.index(for: $0.place, in: pages) }, [0, 1, 2, 3, 4])
+            XCTAssertEqual(pages.map { issue.index(atOrBefore: $0.place, in: pages) }, [0, 1, 2, 3, 4])
+            XCTAssertEqual(pages.map { issue.index(for: $0.number, in: pages) }, [0, 0, 0, 3, 4])
+            let page = pages[1]
+            XCTAssertTrue(page.isRecap)
+            XCTAssertNil(page.imageURL)
+            XCTAssertEqual(page.sheet?.letters.page, "previously")
+            XCTAssertEqual(page.sheet?.letters.language, language)
+            XCTAssertEqual(page.sheet?.pictures, [])
+            XCTAssertEqual(page.transcriptRuns.map(\.text), ["Maya found the lamp. It hums."])
+            XCTAssertEqual(page.transcriptRuns.map(\.language), ["en"], "nobody has translated it")
+            XCTAssertEqual(page.script.panels.map { $0.lines.map(\.text) }, [["Previously…", "Maya found the lamp. It hums."]])
+            XCTAssertEqual(page.narrationLines, [])
+        }
+        // A book that is all pictures otherwise is drawn here for this page alone.
+        let plain = try book(castPage: false, recap) { $0["format"] = ["language": "en", "lettering": "in_art"] }
+        XCTAssertEqual(plain.pages(in: "en").map { $0.sheet != nil }, [false, true, false, false])
+
+        for (what, previously) in [("off", ["on": false, "text": "Maya found the lamp."]), ("empty", ["on": true, "text": " "]),
+                                   ("without words", ["on": true]), ("another kind", "odd"), ("another kind of words", ["on": true, "text": 7]),
+                                   ("none", nil)] as [(String, Any?)] {
+            XCTAssertEqual(try book(previously).pages(in: "en").map(\.id), ["cover", "cast", "pg_1", "pg_2"], what)
+        }
+    }
+
+    /// The page numbers of a design stand on the outer edges as if there were no recap, so the pairs are the same with it.
+    func testTheStorySoFarPartsNoPair() throws {
+        for number in 0..<16 {
+            let (hasCover, isRight, hasCast, isDesigned) = (number & 1 == 0, number & 2 == 0, number & 4 == 0, number & 8 == 0)
+            func pairs(hasRecap: Bool) throws -> [[String]] {
+                let book = try castBook([castMember("c_1", "Maya", "lead", picture: "a.webp")]) { doc in
+                    var settings = ["castPage": hasCast, "firstPageRight": isRight] as [String: Any]
+                    if hasRecap { settings["previously"] = ["on": true, "text": "Maya found the lamp."] }
+                    doc["book"] = settings
+                    if isDesigned { doc["pageDesign"] = ["id": "editorial"] }
+                    if !hasCover { doc["cover"] = nil }
+                }
+                let pages = book.pages(in: "en")
+                XCTAssertEqual(pages.contains(where: \.isRecap), hasRecap)
+                return stride(from: book.pagesAlone, to: pages.count, by: 2).map { first in
+                    pages[first..<min(first + 2, pages.count)].filter { !$0.isRecap }.map(\.id)
+                }.filter { $0.count == 2 }
+            }
+            XCTAssertEqual(try pairs(hasRecap: true), try pairs(hasRecap: false),
+                           "cover \(hasCover), first page right \(isRight), cast \(hasCast), design \(isDesigned)")
+        }
+        let design = try castBook([], castPage: false) {
+            $0["pageDesign"] = ["id": "editorial"]
+            $0["book"] = ["previously": ["on": true, "text": "Maya found the lamp."]]
+        }
+        XCTAssertEqual(design.pagesAlone, 1, "the recap is on the left of the first page")
+    }
+
     func testAMissingPictureOfTheCastCostsOnlyItsPage() throws {
         let path = "pub/K1234567890abcdefghijk/cast-maya.webp"
         let book = try castBook([castMember("c_1", "Maya", "lead", picture: "cast-maya.webp")], without: path)

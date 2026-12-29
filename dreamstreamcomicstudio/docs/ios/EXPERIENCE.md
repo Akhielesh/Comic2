@@ -1664,7 +1664,8 @@ a low-power device. No haptic on a normal turn.
 - iPhone portrait: one page. Landscape: one page fitted to the height, or a spread when both pages are readable.
 - iPad, Mac, iPhone Duo inner display: spreads when wide enough, with the web's spread rules (cover alone, right to left
   respected, an unpaired last page). A book with a page design pairs as its page numbers do: page 1 stands alone after
-  the cover, or the cast's page (§ 5.8) in its stead. Back to one page keeps the exact page.
+  the cover, or the cast's page (§ 5.8) in its stead, and Previously… goes beside that page. Back to one page keeps the
+  exact page.
 - Vertical (webtoon) comics scroll and keep their own position.
 - iPhone Duo partly folded: lettering and controls stay out of the folding region; book pose shows facing pages;
   tabletop pose shows the art above and the transcript or Read to me bar below.
@@ -1710,6 +1711,9 @@ A book whose author introduces the cast has the page **Meet the cast** after its
 names and roles. It has no number: it says its name where another page says "Page 3 of 12", stands alone among facing
 pages as the cover does, and is never in Look inside. A link, a kept place and a report know it as the cover.
 
+An issue whose author tells the story so far has the page **Previously…** before that one, with the author's words in the
+comic's own language. It has no number either, and among facing pages it never parts two pages of the story.
+
 The app cannot draw a page in motion, with a sticker from the web's library or an effect newer than the app, or with
 more than 24 lines or 3,000 letters over its art. Such a page shows its drawing with **Read original layout**, which
 opens the first-party reader at that page inside the app; without a connection it says **Show transcript** instead. It
@@ -1723,7 +1727,7 @@ still reads the transcript.
 - **Read to me** on any comic, with the web's narration order: the cover's title and tagline, "Meet the cast" and the
   names where the book has that page, then each page's panels in Guided View order, each panel's lines in order; a
   steady voice per character seeded from its id; whispers softer and slower, shouts quicker; sound effects skippable.
-  Only the device's own voices; nothing is sent anywhere.
+  Previously… is read on screen, not aloud. Only the device's own voices; nothing is sent anywhere.
 - **The narrator's voice** is the best one installed for the language (Automatic), or the one the person picks in
   Reader settings: one choice per language, kept on this device, from the next line on. It reads captions and titles.
   Characters keep their own voices; only the one who had the chosen voice takes the narrator's old one.

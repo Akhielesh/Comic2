@@ -136,8 +136,9 @@ interface Sheet {
 
 /**
  * A whole page as JSON: `{ v, w, h, pictures, panels, drawn?, list }`, or `{ v, cannot }`. `pageId` may be "cast" (Meet
- * the cast). `aspect` is the shape of the page's drawing once its file is here, and 0 before: then the document's own
- * record of it counts. The page is shown as large as it fits in a room of `roomWidth` by `roomHeight` points.
+ * the cast) or "previously" (an issue's story so far). `aspect` is the shape of the page's drawing once its file is here,
+ * and 0 before: then the document's own record of it counts. The page is shown as large as it fits in a room of
+ * `roomWidth` by `roomHeight` points.
  *
  * `pictures` has each picture once, with the widest and tallest the whole of it is drawn at. `panels` has where each
  * panel of the script stands on the sheet, words set under the drawing included, as fractions.
@@ -147,7 +148,9 @@ export function page(pageId: string, language: string, aspect: number, roomWidth
   if (!((aspect === 0 || (aspect > 0.05 && aspect < 20)) && roomWidth > 0 && roomHeight > 0)) throw new Error('size');
   const trouble: Trouble = {};
   try {
-    const sheet = pageId === 'cast' ? castSheet(doc, language, trouble) : pageSheet(doc, measure, pageId, language, aspect, roomWidth, roomHeight, trouble);
+    const sheet = pageId === 'cast' || pageId === 'previously'
+      ? plateSheet(doc, pageId, language, trouble)
+      : pageSheet(doc, measure, pageId, language, aspect, roomWidth, roomHeight, trouble);
     // The web's renderers skip what throws, so it is looked for here.
     if (trouble.reason) throw new Refusal('drawing');
     return JSON.stringify({
@@ -161,11 +164,14 @@ export function page(pageId: string, language: string, aspect: number, roomWidth
 
 const named = (path: string): ComposeImage => ({ source: new NamedPicture(path) as unknown as CanvasImageSource, width: 1, height: 1 });
 
-function castSheet(whole: ComicDoc, language: string, trouble: Trouble): Sheet {
-  const layout = plateLayout(localizeDoc({ ...whole, pages: [] }, language), 'cast', 0);
-  if (!layout.figures?.length) throw new Refusal('picture');
+function plateSheet(whole: ComicDoc, kind: 'cast' | 'previously', language: string, trouble: Trouble): Sheet {
+  const layout = plateLayout(localizeDoc({ ...whole, pages: [] }, language), kind, 0);
+  const figures = layout.figures ?? [];
+  // A heading alone is no page.
+  if (kind === 'cast' && !figures.length) throw new Refusal('picture');
+  if (kind === 'previously' && !layout.texts.some((text) => text.id === 'recap')) throw new Refusal('drawing');
   const canvas = new RecordingCanvas(layout.width, layout.height, trouble);
-  drawPlate(canvas.context, layout, null, new Map(layout.figures.map((f) => [f.path, named(f.path)])));
+  drawPlate(canvas.context, layout, null, new Map(figures.map((f) => [f.path, named(f.path)])));
   return { canvas, w: layout.width, h: layout.height, panels: [] };
 }
 

@@ -1,4 +1,5 @@
-// Made-up whole pages: panel frames, page designs, overlays, the cast page. No real person's comic is in here.
+// Made-up whole pages: panel frames, page designs, overlays, the cast page, the story so far. No real person's comic is
+// in here.
 //
 // layouts.json holds one framed page for each cell layout of the web's catalogue (shared/comic/composition), as a
 // publication carries it, in turn with every page design.
@@ -12,7 +13,7 @@ import layouts from './layouts.json';
 export interface WholePage {
   name: string;
   doc: ComicDoc;
-  /** 'cast' or a page's id. */
+  /** 'cast', 'previously' or a page's id. */
   page: string;
   language: string;
   /** The shape the drawing's file has, when the document does not know better (0: as recorded). */
@@ -84,6 +85,8 @@ const framed = (change?: Change) =>
 const designed = (id: PageDesignId, change?: Change) => book((doc, page) => { doc.pageDesign = { id }; change?.(doc, page); });
 const withCast = (change?: (doc: ComicDoc) => void) =>
   book((doc) => { doc.book = { ...doc.book, castPage: true } as ComicDoc['book']; change?.(doc); });
+const withRecap = (text: string, change?: (doc: ComicDoc) => void) =>
+  book((doc) => { doc.book = { ...doc.book, previously: { on: true, text } } as ComicDoc['book']; change?.(doc); });
 const layer = (id: string, more: object): PageLayer => ({ id: `ly_${id}`, kind: 'shape', box: { x: 0.1, y: 0.1, w: 0.4, h: 0.2 }, ...more }) as PageLayer;
 
 export function wholePages(): WholePage[] {
@@ -149,6 +152,12 @@ export function wholePages(): WholePage[] {
     doc.format.language = 'ar';
     doc.cast.forEach((one, i) => { one.name = ['ورد', 'توما العجوز', 'المصباح', 'القبطان', 'بيب'][i]; });
   }), { page: 'cast' });
+
+  const RECAP = 'Wren found the paper lighthouse folded in her coat, and Old Toma swore that he had never seen it. That night the lamp began to hum.';
+  add('previously', withRecap(RECAP), { page: 'previously' });
+  add('previously-long', withRecap(`${RECAP} ${RECAP}`.slice(0, 300), (doc) => { doc.format.pageAspect = '3:2'; }), { page: 'previously' });
+  add('previously-design', withRecap(RECAP, (doc) => { doc.pageDesign = { id: 'story_under' }; }), { page: 'previously' });
+  add('previously-ar', withRecap('وجدت ورد المنارة الورقية مطوية في معطفها، وفي تلك الليلة بدأ المصباح يهمهم.', (doc) => { doc.format.language = 'ar'; }), { page: 'previously' });
 
   for (const one of layouts as unknown as { name: string; doc: ComicDoc }[]) add(one.name, one.doc, { page: 'pg_1' });
   return out;

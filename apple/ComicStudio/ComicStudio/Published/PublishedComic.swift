@@ -360,7 +360,7 @@ struct PublishedTranscriptRun: Equatable, Sendable {
 
 struct PublishedBookPage: Identifiable, Equatable, Sendable {
     let id: String
-    /// The page's own number; 0 for the cover and for the cast's page, which have none.
+    /// The page's own number; 0 for the cover, the recap and the cast's page, which have none.
     let number: Int
     let imageURL: URL?
     /// The words as VoiceOver reads them, on the page.
@@ -386,10 +386,11 @@ struct PublishedBookPage: Identifiable, Equatable, Sendable {
     var smallImageURL: URL?
     var mediumImageURL: URL?
 
+    var isRecap: Bool { id == RecapPage.id }
     var isCast: Bool { id == CastPage.id }
-    /// What tells the pages of a book apart: the number, and a place of its own for the cast's page. It is for the
-    /// screen alone. Everything that is kept, sent or said goes by the number.
-    var place: Int { isCast ? CastPage.place : number }
+    /// What tells the pages of a book apart: the number, and a place of its own for the recap and for the cast's page. It
+    /// is for the screen alone. Everything that is kept, sent or said goes by the number.
+    var place: Int { isRecap ? RecapPage.place : isCast ? CastPage.place : number }
 
     /// Every picture the app may show for it.
     var files: [URL] {
@@ -409,8 +410,8 @@ struct PublishedBook: Sendable {
     private let recordings: [String: [String: URL]]
     /// The answer as it came, for a comic whose letters or pages the app draws.
     private let letterBook: LetterBook?
-    /// The pictures of each page that has any, in reading order and in whatever edition. The cover and the page about
-    /// the cast have no number and are not among them.
+    /// The pictures of each page that has any, in reading order and in whatever edition. The cover, the recap and the page
+    /// about the cast have no number and are not among them.
     private(set) var pagePictures: [[URL]] = []
     private(set) var preview: PublishedComicPreview
     let languages: [String]
@@ -642,6 +643,9 @@ struct PublishedBook: Sendable {
                                             smallImageURL: image(for: render)?.small,
                                             mediumImageURL: image(for: render)?.medium))
         }
+        if let recap = doc.recapPage, let letters = letters(of: RecapPage.id) {
+            output.append(page(of: recap, letters: letters, language: sourceLanguage))
+        }
         if let castPage, let letters = letters(of: CastPage.id) {
             output.append(page(of: castPage, letters: letters, names: sourceLanguage, clip: clips[CastPage.id]))
         }
@@ -676,6 +680,16 @@ struct PublishedBook: Sendable {
                                             smallImageURL: picture?.small, mediumImageURL: picture?.medium))
         }
         return output
+    }
+
+    private func page(of recap: RecapPage, letters: LetterSource, language: String) -> PublishedBookPage {
+        let lines = [PageTranscript.Line(id: RecapPage.id, kind: .spoken(.title), text: RecapPage.title, language: "en"),
+                     PageTranscript.Line(id: "\(RecapPage.id).text", kind: .spoken(.caption), text: recap.text, language: language)]
+        return PublishedBookPage(id: RecapPage.id, number: 0, imageURL: nil,
+                                 // VoiceOver says the page's name before them.
+                                 transcriptRuns: [PublishedTranscriptRun(recap.text, language)],
+                                 script: PageTranscript(page: lines, panels: []), narrationLines: [], panels: [],
+                                 isWithheld: false, needsWebRenderer: false, sheet: PageSheet(letters: letters, pictures: []))
     }
 
     /// The names are in the comic's own language and the rest of the page is in English, as the web has it.
@@ -715,8 +729,15 @@ struct PublishedBook: Sendable {
 
     /// How many pages at the front stand alone where two show side by side. A page design puts its page numbers on the
     /// outer edges, so its book pairs as the design counts: the cover, and then the first page on the right. So does one
-    /// with a page about its cast, and the story's pages keep their pairs.
+    /// with a page about its cast, and the story's pages keep their pairs. The design does not count the recap: it goes
+    /// beside a first page that would be alone on the right, and elsewhere it stands alone.
     var pagesAlone: Int {
+        let alone = pagesAloneWithoutRecap
+        guard doc.recapPage != nil else { return alone }
+        return alone == 2 ? 1 : alone + 1
+    }
+
+    private var pagesAloneWithoutRecap: Int {
         guard doc.isDesigned || castPage != nil else { return 1 }
         guard doc.cover?.render?.isReadable == true else { return 0 }
         return doc.book?.firstPageRight == false ? 1 : 2
@@ -732,10 +753,9 @@ struct PublishedBook: Sendable {
     }
 
     /// The web reader resolves undrawn page numbers to the nearest numbered page, earlier first on a tie. A `place` finds
-    /// the cast's page too.
+    /// the recap and the cast's page too.
     func index(for pageNumber: Int, in pages: [PublishedBookPage]) -> Int {
-        if pageNumber == CastPage.place { return pages.firstIndex(where: \.isCast) ?? 0 }
-        guard pageNumber > 0 else { return 0 }
+        guard pageNumber > 0 else { return pages.firstIndex { $0.place == pageNumber } ?? 0 }
         let page = min(pageNumber, 500)
         return pages.indices.filter { pages[$0].number > 0 }.min {
             abs(pages[$0].number - page) < abs(pages[$1].number - page)
@@ -743,7 +763,7 @@ struct PublishedBook: Sendable {
     }
 
     /// Where the person is once a page may have gone from the comic: on the same page, or on the one before it. A `place`
-    /// finds the cast's page too.
+    /// finds the recap and the cast's page too.
     func index(atOrBefore pageNumber: Int, in pages: [PublishedBookPage]) -> Int {
         guard pageNumber > 0 else { return index(for: pageNumber, in: pages) }
         return pages.lastIndex { $0.number <= pageNumber } ?? 0
@@ -788,7 +808,11 @@ private struct Artwork: Sendable {
 
 private struct Snapshot: Decodable, Sendable {
     struct Format: Decodable { let language, readingDirection, lettering, kind: String? }
-    struct Book: Decodable { let castPage, firstPageRight: Bool? }
+    struct Book: Decodable {
+        struct Previously: Decodable { let on: Bool?; let text: String? }
+        let castPage, firstPageRight: Bool?
+        let previously: Candidate<Previously>?
+    }
     struct Design: Decodable { let id: String }
     struct Reader: Decodable { let turn: String?; let turnChosen: Bool? }
     struct Brief: Decodable { let title, logline: String? }
@@ -1092,12 +1116,17 @@ private struct Snapshot: Decodable, Sendable {
     /// Few enough, each with a name and a number of its own. Numbers may leave gaps.
     var hasSoundPages: Bool {
         pages.count <= 500
-            && pages.allSatisfy { (1...500).contains($0.n) && !["", "cover", CastPage.id].contains($0.id) }
+            && pages.allSatisfy { (1...500).contains($0.n) && !["", "cover", RecapPage.id, CastPage.id].contains($0.id) }
             && Set(pages.map(\.id)).count == pages.count && Set(pages.map(\.n)).count == pages.count
     }
     /// The book's pages have a design of their own around their drawings.
     var isDesigned: Bool {
         pageDesign.map { $0.id != "classic" } ?? false && handmade == nil && format?.kind != "webtoon"
+    }
+    /// The page with the story so far, where the book has one.
+    var recapPage: RecapPage? {
+        let previously = book?.previously?.value
+        return RecapPage(isOn: previously?.on, text: previously?.text)
     }
     /// The page about the cast, where the book has one.
     var castPage: CastPage? {
@@ -1107,9 +1136,9 @@ private struct Snapshot: Decodable, Sendable {
     var extraPictures: [String] {
         (castPage?.figures.map(\.picture) ?? []) + pages.filter { $0.render?.withheld != "safety" }.flatMap(\.extraPictures)
     }
-    /// The app draws something of it: letters, whole pages or the page about the cast.
+    /// The app draws something of it: letters, whole pages, the recap or the page about the cast.
     var isDrawnHere: Bool {
-        cover?.hasLetters == true || format?.lettering != "in_art" || isDesigned || castPage != nil
+        cover?.hasLetters == true || format?.lettering != "in_art" || isDesigned || recapPage != nil || castPage != nil
             || pages.contains { $0.isFramed || !$0.overlays.isEmpty }
     }
 }

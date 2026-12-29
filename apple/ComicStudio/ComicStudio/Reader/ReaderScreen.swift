@@ -852,7 +852,7 @@ struct ReaderScreen: View {
         reached(page, in: book, slug: slug, at: readAt)
     }
 
-    /// The number of the page on screen, which for the cast's page is the cover's.
+    /// The number of the page on screen, which for the recap and the cast's page is the cover's.
     private var ownNumber: Int? { pageNumber.map { max(0, $0) } }
 
     /// A place the person has just come to goes along to their other devices, if they sync them.

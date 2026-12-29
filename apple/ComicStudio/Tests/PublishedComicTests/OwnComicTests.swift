@@ -144,7 +144,8 @@ final class OwnComicTests: XCTestCase {
     }
 
     func testPagesWithoutANameOrANumberOfTheirOwnAreRefused() throws {
-        for change in [["id": "cover"], ["id": "cast"], ["id": ""], ["id": "pg_2"], ["n": 0], ["n": 501], ["n": 2]] as [[String: Any]] {
+        for change in [["id": "cover"], ["id": "previously"], ["id": "cast"], ["id": ""], ["id": "pg_2"],
+                       ["n": 0], ["n": 501], ["n": 2]] as [[String: Any]] {
             let manifest = try answer { doc in self.changePage(0, of: &doc) { $0.merge(change) { $1 } } }
             XCTAssertThrowsError(try PublishedBook(own: manifest), "\(change)")
         }
