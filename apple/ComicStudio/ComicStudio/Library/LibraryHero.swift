@@ -1,11 +1,13 @@
 import SwiftUI
 
-/// The comic the Library opens with: its cover large, its name, Read, and a few words about it.
+/// The comic the Library opens with: its cover large, its name, Read, and how its story begins.
 struct LibraryHero: View {
     let comic: LibraryComic
     let metrics: LibraryMetrics
     /// False while the first-run card has the Library's one filled control.
     var hasFilledControl = true
+    /// A window as short as an iPhone SE's.
+    var isShort = false
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(LibraryScreen.self) private var screen
     @Environment(PresentationStack.self) private var presentations
@@ -16,25 +18,14 @@ struct LibraryHero: View {
     private var place: String { "hero/" + comic.id }
     private var isAccessibilitySize: Bool { typeSize.isAccessibilitySize }
 
-    /// The words go under the cover when there is no room beside it, and under a landscape cover on a phone, where the
-    /// art takes the full width.
-    private var isStacked: Bool {
-        isAccessibilitySize
-            || !metrics.isWide && (typeSize >= .xxxLarge || isLandscape || metrics.contentWidth < 300)
+    private var layout: LibraryMetrics.Hero {
+        metrics.hero(for: comic, isShort: isShort, isAccessibilitySize: isAccessibilitySize)
     }
 
-    private var isLandscape: Bool { comic.isOriginal && comic.isLandscape }
-
-    private var coverWidth: CGFloat {
-        if isStacked { return isLandscape ? min(520, metrics.contentWidth) : min(220, metrics.contentWidth * 0.66) }
-        if metrics.isWide { return metrics.contentWidth * (isLandscape ? 0.5 : 0.28) }
-        return metrics.contentWidth * 0.4
-    }
-
-    /// On top of its words the cover stands on them; beside them it lines up with them.
+    /// Over its words the cover stands on them, beside them it lines up with them, and on its stage it is in the middle.
     private var coverAlignment: Alignment {
-        if isStacked { return .bottomLeading }
-        return metrics.isWide ? .leading : .topLeading
+        if layout.stageHeight != nil { return .center }
+        return layout.isStacked ? .bottomLeading : .leading
     }
 
     private var actions: LibraryComicActions {
@@ -45,7 +36,7 @@ struct LibraryHero: View {
     private var savedPage: Int? { LibraryStore.shared.reading.unfinishedPage(of: comic) }
 
     private var readTitle: String {
-        guard let savedPage else { return "Read comic" }
+        guard let savedPage else { return "Read" }
         return "Continue from page \(savedPage)"
     }
 
@@ -55,16 +46,11 @@ struct LibraryHero: View {
     }
 
     var body: some View {
-        let layout = isStacked
+        let stack = layout.isStacked
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 14))
-            : AnyLayout(HStackLayout(alignment: metrics.isWide ? .center : .top, spacing: metrics.isWide ? 32 : 16))
-        layout {
-            NavigationLink(value: LibraryRoute.comic(comic.id, place: place)) {
-                LibraryCoverArt(comic: comic, longEdge: isLandscape ? coverWidth : coverWidth * 1.5,
-                                alignment: coverAlignment)
-                    .frame(width: coverWidth, height: isLandscape ? coverWidth * 2 / 3 : coverWidth * 1.5)
-                    .libraryZoomSource(comic, place: place)
-            }
+            : AnyLayout(HStackLayout(alignment: .center, spacing: 32))
+        stack {
+            NavigationLink(value: LibraryRoute.comic(comic.id, place: place)) { picture }
             .buttonStyle(LibraryCoverButtonStyle())
             .hoverEffect(.lift)
             .contextMenu {
@@ -79,17 +65,38 @@ struct LibraryHero: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
+    @ViewBuilder private var picture: some View {
+        let size = layout.cover
+        let cover = LibraryCoverArt(comic: comic, longEdge: max(size.width, size.height), alignment: coverAlignment)
+            .frame(width: size.width, height: size.height)
+            .libraryZoomSource(comic, place: place)
+        if let stageHeight = layout.stageHeight {
+            cover
+                .frame(maxWidth: .infinity, minHeight: stageHeight, maxHeight: stageHeight)
+                .background { CoverColourField(comic: comic) }
+                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        } else {
+            cover
+        }
+    }
+
+    private var eyebrow: String { comic.isOriginal ? "Featured original" : "Featured comic" }
+
     private var words: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(comic.isOriginal ? "Featured original" : "Featured comic")
-                .font(.caption.weight(.bold))
-                .textCase(.uppercase)
-                .tracking(1.2)
-                .foregroundStyle(DSColor.muted)
+            // At the accessibility sizes it would take two lines from the comic itself, so there it is only spoken.
+            if !isAccessibilitySize {
+                Text(eyebrow)
+                    .font(.caption.weight(.bold))
+                    .textCase(.uppercase)
+                    .tracking(1.2)
+                    .foregroundStyle(DSColor.muted)
+            }
             Text(comic.title)
                 .font(.system(metrics.isWide ? .largeTitle : .title2, design: .serif, weight: .bold))
                 .foregroundStyle(DSColor.ink)
                 .fixedSize(horizontal: false, vertical: true)
+                .accessibilityLabel(isAccessibilitySize ? eyebrow + ", " + comic.title : comic.title)
                 .accessibilityAddTraits(.isHeader)
             LibraryFacts(comic: comic)
                 .font(.caption.weight(.semibold))
@@ -107,11 +114,11 @@ struct LibraryHero: View {
             }
             .padding(.vertical, 8)
             // After the buttons, so Read shows without scrolling on the smallest iPhone.
-            if !comic.summary.isEmpty {
-                Text(comic.summary)
+            if !comic.hook.isEmpty {
+                Text(comic.hook)
                     .font(.subheadline)
                     .foregroundStyle(DSColor.ink)
-                    .lineLimit(isAccessibilitySize ? nil : (metrics.isWide ? 6 : 2))
+                    .lineLimit(isAccessibilitySize || metrics.isWide ? nil : 3)
                     .libraryReadableWidth()
             }
         }

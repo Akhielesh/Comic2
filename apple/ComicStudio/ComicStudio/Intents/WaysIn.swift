@@ -144,6 +144,7 @@ final class ComicStudioAppDelegate: NSObject, UIApplicationDelegate {
 
 final class QuickActionSceneDelegate: NSObject, UIWindowSceneDelegate {
     func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options connectionOptions: UIScene.ConnectionOptions) {
+        if let window = scene as? UIWindowScene { LibraryFirstPictures.start(in: window) }
         if let item = connectionOptions.shortcutItem {
             // The same request the app's delegate may have passed on already; it is answered once.
             WaysIn.shared.ask(quickAction: item.type)

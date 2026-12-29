@@ -26,4 +26,16 @@ final class LibraryLiveTests: XCTestCase {
         XCTAssertFalse(app.descendants(matching: .any)["library.offline"].exists)
         attachDesignScreenshot(app, named: "public-library")
     }
+
+    /// How long a cold launch takes to its first frame, for the nightly report. It fails on no number, because one Mac is
+    /// not as fast as another.
+    @MainActor
+    func testHowLongALaunchTakes() {
+        XCUIDevice.shared.orientation = .portrait
+        let options = XCTMeasureOptions()
+        options.iterationCount = 3
+        measure(metrics: [XCTApplicationLaunchMetric()], options: options) {
+            startApp(XCUIApplication())
+        }
+    }
 }

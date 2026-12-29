@@ -16,32 +16,44 @@ struct DreamStreamLibrary: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.horizontalSizeClass) private var width
     @Environment(PresentationStack.self) private var presentations
-    @SceneStorage("library.filter") private var filter: LibraryFilter = .all
     @State private var screen = LibraryScreen()
+    @Bindable private var filters = LibraryFilterStore.shared
 
     private static let top = "library.top"
     private var store: LibraryStore { .shared }
     private var firstRun: FirstRunCardStore { .shared }
+    private var session: AccountSession { .shared }
+    private var filter: LibraryFilter { filters.filter }
+    /// The first-run card asks for a sign-in too, and one of them at a time is enough.
+    private var showsFirstRun: Bool { firstRun.isShown && session.signedOutNotice == nil }
 
     var body: some View {
         GeometryReader { geometry in
             let metrics = LibraryMetrics(width: geometry.size.width)
             ScrollViewReader { proxy in
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 32) {
+                    VStack(alignment: .leading, spacing: 16) {
                         VStack(alignment: .leading, spacing: 12) {
-                            LibraryMasthead(filter: $filter, onPaste: onPaste, onCreate: onCreate,
-                                            isShort: geometry.size.height < 640, isInCorner: !hasTabBarOnTop)
-                            if firstRun.isShown {
-                                FirstRunCard(metrics: metrics, onStart: getStarted, onDismiss: endFirstRun)
+                            LibraryMasthead(filter: $filters.filter, onPaste: onPaste, onCreate: onCreate,
+                                            isInCorner: !hasTabBarOnTop)
+                            if let notice = session.signedOutNotice {
+                                LibrarySignedOutNote(message: notice, onSignIn: signIn)
                                     .transition(.opacity)
                             }
                             if store.showsKeptCopyOffline { LibraryOfflineLine() }
                         }
                         .padding(.horizontal, metrics.margin)
                         .id(Self.top)
-                        catalog(metrics)
+                        VStack(alignment: .leading, spacing: 32) {
+                            if showsFirstRun {
+                                FirstRunCard(metrics: metrics, onStart: getStarted, onDismiss: endFirstRun)
+                                    .padding(.horizontal, metrics.margin)
+                                    .transition(.opacity)
+                            }
+                            catalog(metrics, isShort: LibraryMetrics.isShort(height: geometry.size.height))
+                        }
                     }
+                    .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: session.signedOutNotice)
                     .padding(.bottom, 32)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
@@ -60,15 +72,23 @@ struct DreamStreamLibrary: View {
         .navigationTitle("Library")
         .toolbar(.hidden, for: .navigationBar)
         .libraryScreens(screen, filter: filter, open: onOpen)
+        .dsHaptic(.filterChosen, trigger: filters.choices)
         .onAppear(perform: comeBack)
         .onChange(of: scenePhase) { _, phase in
-            if phase == .active { comeBack() }
+            if phase == .active {
+                comeBack()
+                Task { await filters.askAgain() }
+            }
         }
         .onChange(of: presentations.showsLayers) { _, showsLayers in
-            // The reader has closed: Continue reading shows where it stopped.
-            if !showsLayers { store.noteReading() }
+            // The reader has closed: Continue reading shows where it stopped, and a comic that is there now is not
+            // featured under it as well.
+            if !showsLayers {
+                store.noteReading()
+                store.chooseFeatured()
+            }
         }
-        .onChange(of: AccountSession.shared.phase, initial: true) { _, phase in firstRun.meet(phase) }
+        .onChange(of: session.phase, initial: true) { _, phase in firstRun.meet(phase) }
     }
 
     private func endFirstRun() {
@@ -78,6 +98,10 @@ struct DreamStreamLibrary: View {
     private func getStarted() {
         endFirstRun()
         onGetStarted()
+    }
+
+    private func signIn() {
+        presentations.present(SignInLayer(reason: .account))
     }
 
     /// Whether the system's tab bar is along the top: in a wide iPad or Mac window, from iPadOS 18 on. Everywhere else it
@@ -102,6 +126,7 @@ struct DreamStreamLibrary: View {
 
     private func comeBack() {
         store.noteReading()
+        store.chooseFeatured()
         store.refreshIfNeeded()
     }
 
@@ -119,13 +144,14 @@ struct DreamStreamLibrary: View {
     // MARK: The shelves
 
     @ViewBuilder
-    private func catalog(_ metrics: LibraryMetrics) -> some View {
-        let shelves = LibraryShelves.home(store.catalog, reading: store.reading, filter: filter, now: Date())
-        let featured = LibraryShelves.featured(in: store.catalog, filter: filter)
+    private func catalog(_ metrics: LibraryMetrics, isShort: Bool) -> some View {
+        let featured = store.featured
+        let shelves = LibraryShelves.home(store.catalog, reading: store.reading, featured: featured?.id, filter: filter,
+                                          now: Date())
         // The comic someone is in the middle of comes before the one the Library features (EXPERIENCE § 2.2).
         ForEach(shelves.filter { $0.kind == .continueReading }) { shelf in row(shelf, metrics) }
         if let featured {
-            LibraryHero(comic: featured, metrics: metrics, hasFilledControl: !firstRun.isShown)
+            LibraryHero(comic: featured, metrics: metrics, hasFilledControl: !showsFirstRun, isShort: isShort)
                 .padding(.horizontal, metrics.margin)
         }
         // What is said about the Originals follows them.
@@ -192,7 +218,7 @@ struct DreamStreamLibrary: View {
             ContentUnavailableView {
                 Label("No kids-friendly comics yet.", systemImage: "books.vertical")
             } actions: {
-                Button { filter = .all } label: { LibrarySecondaryLabel(title: "Clear filter", systemImage: nil) }
+                Button { filters.filter = .all } label: { LibrarySecondaryLabel(title: "Clear filter", systemImage: nil) }
                     .buttonStyle(.plain)
             }
         } else if store.hidesEverything {

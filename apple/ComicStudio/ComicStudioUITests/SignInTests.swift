@@ -1,15 +1,16 @@
 import XCTest
 
 /// Signing in inside the app (EXPERIENCE § 3.2, 3.5, 3.9), with the account service and the person check scripted: from
-/// My comics with a wrong password first, then in, then out again from Account; and the two-step code that an earlier
-/// launch still owed.
+/// My comics with a wrong password first, then in, then out again from Account, with what that does to a young creator's
+/// Library; and the two-step code that an earlier launch still owed.
 final class SignInTests: XCTestCase {
     @MainActor
     func testSignInFromMyComicsAndSignOutFromAccount() throws {
         continueAfterFailure = false
         let token = AccountScenario.signIn([AccountScenario.wrongPassword, AccountScenario.session()])
         let app = launchApp(environment: [
-            "COMIC_UI_TEST_SCENARIO": try AccountScenario.json([token] + AccountScenario.comics),
+            "COMIC_UI_TEST_SCENARIO": try AccountScenario.json([token, AccountScenario.youngCreator]
+                                                               + AccountScenario.comics),
             AccountScenario.personCheckKey: "passes"
         ])
         openMyComics(in: app)
@@ -53,6 +54,13 @@ final class SignInTests: XCTestCase {
         XCTAssertTrue(market.waitToExist(timeout: 15), "Signed in, My comics shows the person's comics.")
 
         answerSavePassword(in: app)
+        app.tab("Library").tap()
+        let filter = app.buttons["library.filter"]
+        XCTAssertTrue(filter.waitToExist(timeout: 15))
+        XCTAssertTrue(comesTrue(within: 15) { filter.value as? String == "Kids-friendly" },
+                      "A young creator's Library starts with the kids-friendly comics.")
+        openMyComics(in: app)
+        XCTAssertTrue(waitUntil(market, isHittable: true))
         app.buttons.matching(identifier: "shell.account").first.tap()
         XCTAssertTrue(app.buttons["account.settings"].waitToExist(timeout: 15))
         attachDesignScreenshot(app, named: "account-signed-in")
@@ -71,6 +79,10 @@ final class SignInTests: XCTestCase {
         app.buttons["account.done"].tap()
         XCTAssertTrue(app.staticTexts["myComics.signedOut"].waitToExist(timeout: 15))
         XCTAssertFalse(market.exists, "Nothing of the account's comics stays on screen.")
+        app.tab("Library").tap()
+        XCTAssertTrue(filter.waitToExist(timeout: 15))
+        XCTAssertEqual(filter.value as? String, "All comics", "Nor does its filter.")
+        XCTAssertFalse(app.staticTexts["library.signedOut"].exists, "They signed out themselves, so there is nothing to say.")
     }
 
     @MainActor

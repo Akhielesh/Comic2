@@ -28,6 +28,44 @@ public struct LibraryMetrics: Equatable, Sendable {
     /// The height of the covers on a shelf at the default text size.
     public var coverHeight: CGFloat { isWide ? 252 : 204 }
 
+    /// A comic's place on a shelf: every cover as high as the others and as wide as its own shape. The covers grow with
+    /// the text up to half as large again.
+    public func shelfCover(of comic: LibraryComic, textScale: CGFloat) -> CGSize {
+        let height = coverHeight * min(textScale, 1.5)
+        return CGSize(width: height * comic.coverShape, height: height)
+    }
+
+    /// How the comic the Library opens with is laid out.
+    public struct Hero: Equatable, Sendable {
+        /// Its words are under the cover, not beside it.
+        public let isStacked: Bool
+        public let cover: CGSize
+        /// On a phone a portrait cover stands on a stage as wide as the page, so it opens the Library as large as a
+        /// landscape one.
+        public let stageHeight: CGFloat?
+    }
+
+    /// Whether the Library has as little height as on an iPhone SE, between the clock and the tab bar.
+    public static func isShort(height: CGFloat) -> Bool { height < 640 }
+
+    /// In a short window the stage is lower, so that Read stays above the tab bar.
+    public func hero(for comic: LibraryComic, isShort: Bool, isAccessibilitySize: Bool) -> Hero {
+        let shape = CGFloat(comic.coverShape)
+        func cover(width: CGFloat) -> CGSize { CGSize(width: width, height: width / shape) }
+        if isWide && !isAccessibilitySize {
+            return Hero(isStacked: false, cover: cover(width: contentWidth * (shape > 1 ? 0.5 : 0.28)), stageHeight: nil)
+        }
+        if shape > 1 {
+            return Hero(isStacked: true, cover: cover(width: min(520, contentWidth)), stageHeight: nil)
+        }
+        if isAccessibilitySize {
+            return Hero(isStacked: true, cover: cover(width: min(220, contentWidth * 0.66)), stageHeight: nil)
+        }
+        let stage: CGFloat = isShort ? 240 : 292
+        let height = stage - 32
+        return Hero(isStacked: true, cover: CGSize(width: height * shape, height: height), stageHeight: stage)
+    }
+
     /// Even columns of covers, so nothing sits across the fold on iPhone Duo's inner display. Where three would fit, as on
     /// an iPad mini or in half a large iPad, four smaller covers look like a shelf and two would fill the screen.
     public var gridColumns: Int {

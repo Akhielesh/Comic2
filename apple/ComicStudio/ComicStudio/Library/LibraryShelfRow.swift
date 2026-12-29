@@ -37,7 +37,7 @@ struct LibraryShelfRow: View {
             LazyHStack(alignment: .top, spacing: 16) {
                 ForEach(shelf.items) { item in
                     LibraryCoverCell(item: item, place: coverPlace(item),
-                                     coverHeight: metrics.coverHeight * min(textScale, 1.5),
+                                     cover: metrics.shelfCover(of: item.comic, textScale: textScale),
                                      continuesReading: continuesReading)
                 }
             }
@@ -100,19 +100,14 @@ struct LibraryShelfRow: View {
 private struct LibraryCoverCell: View {
     let item: LibraryShelf.Item
     let place: String
-    let coverHeight: CGFloat
+    let cover: CGSize
     let continuesReading: Bool
-
-    /// A landscape Original keeps its own shape beside the portrait covers.
-    private var coverWidth: CGFloat {
-        item.comic.isOriginal && item.comic.isLandscape ? coverHeight * 1.5 : coverHeight * 2 / 3
-    }
 
     var body: some View {
         LibraryComicLink(comic: item.comic, place: place, continuesReading: continuesReading) {
             VStack(alignment: .leading, spacing: 4) {
-                LibraryCoverArt(comic: item.comic, longEdge: max(coverHeight, coverWidth))
-                    .frame(width: coverWidth, height: coverHeight)
+                LibraryCoverArt(comic: item.comic, longEdge: max(cover.width, cover.height))
+                    .frame(width: cover.width, height: cover.height)
                     .libraryZoomSource(item.comic, place: place)
                     .padding(.bottom, 4)
                 if continuesReading {
@@ -130,7 +125,7 @@ private struct LibraryCoverCell: View {
                     .minimumScaleFactor(0.8)
             }
             .multilineTextAlignment(.leading)
-            .frame(width: coverWidth, alignment: .leading)
+            .frame(width: cover.width, alignment: .leading)
         }
     }
 }

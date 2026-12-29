@@ -65,6 +65,16 @@ final class DeleteAccountTests: XCTestCase {
         let notice = app.staticTexts.matching(NSPredicate(format: "label == %@", DeletionScenario.notice)).first
         XCTAssertTrue(notice.waitToExist(timeout: Self.wait), "The date to come back by stays on the screen.")
         XCTAssertFalse(row.exists)
+
+        app.buttons["account.done"].tap()
+        let line = app.staticTexts["library.signedOut"]
+        XCTAssertTrue(line.waitToExist(timeout: Self.wait), "The Library says it too, where they come back to.")
+        XCTAssertEqual(line.label, DeletionScenario.notice)
+        let signIn = app.buttons["library.signedOut.signIn"]
+        XCTAssertTrue(waitUntil(signIn, isHittable: true))
+        attachDesignScreenshot(app, named: "library-signed-out")
+        signIn.tap()
+        XCTAssertTrue(app.textFields["signIn.email"].waitToExist(timeout: Self.wait), "The way back is right there.")
     }
 
     @MainActor

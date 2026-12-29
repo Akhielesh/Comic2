@@ -44,7 +44,8 @@ final class LibraryCatalogTests: XCTestCase {
         XCTAssertNotEqual(answer.map(\.id), bundled.map(\.id))
         XCTAssertEqual(StudioOriginals.inOrder(answer), bundled)
         let read = LibraryCatalog(originals: StudioOriginals.inOrder(answer))
-        XCTAssertEqual(LibraryShelves.featured(in: read, filter: .all), bundled.first)
+        XCTAssertEqual(LibraryShelves.featured(in: read, reading: ReadingLog(), finished: [], filter: .all, day: 0, now: now),
+                       bundled.first)
 
         let new = LibrarySamples.comic(1, isOriginal: true)
         XCTAssertEqual(StudioOriginals.inOrder([new, fox, bundled[0]]), [bundled[0], fox, new],
