@@ -85,6 +85,7 @@ import { CANVAS_BG, INK } from './components/chat/studioDesign';
 import { Button } from './components/ds/Button';
 import { EmptyState } from './components/ds/EmptyState';
 import { ErrorState } from './components/ds/ErrorState';
+import { KeptView } from './components/ds/viewActive';
 import { LoadingState } from './components/ds/LoadingState';
 import { toast, ToastHost, TOAST_DURATION_MS } from './components/ds/Toast';
 import { AlertsHost } from './components/alerts/AlertsHost';
@@ -1825,10 +1826,10 @@ const App: React.FC = () => {
 
           {(effectiveView === 'images' || (effectiveView === 'settings' && settingsReturnView === 'images')) && user && (
             // Keep private reference images and the generation retry key in memory during a trip to API settings.
-            <div hidden={effectiveView !== 'images'}>
+            <KeptView active={effectiveView === 'images'}>
               {/* On the comics host Images sits in the same frame and side panel as My comics and New comic. */}
               <ImageWorkspace key={user.id} userId={user.id} onBack={() => handleNavigate('dashboard')} panel={comicsHost.active ? comicPanelLinks : undefined} />
-            </div>
+            </KeptView>
           )}
 
           {effectiveView === 'learn' && (
