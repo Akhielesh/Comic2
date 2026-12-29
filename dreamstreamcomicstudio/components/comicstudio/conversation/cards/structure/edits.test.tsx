@@ -243,9 +243,9 @@ describe('a change whose drawing is refused', () => {
     expect(now.trash?.length ?? 0).toBe(0);
   });
 
-  it('goes back on pages with a great deal written on them too', async () => {
+  it.each(EDITS)('%s: goes back on pages with a great deal written on them too', async (_what, edit) => {
     const long: ComicDoc = { ...doc, pages: doc.pages.map((p) => ({ ...p, panels: p.panels.map((x) => ({ ...x, action: `${x.id} ${'far out at sea '.repeat(800)}` })) })) };
-    const { now, out } = await run(EDITS[4][1], undefined, long);
+    const { now, out } = await run(edit, undefined, long);
     expect(out.words).toBe(`${REFUSED.error} The pages are back as they were.`);
     expect(timeless(now)).toEqual(timeless(long));
   });
