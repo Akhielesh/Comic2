@@ -32,6 +32,7 @@ final class ReadToMePlayerTests: XCTestCase {
         showReaderBars(on: "Page 2", in: app)
         attachDesignScreenshot(app, named: "read-to-me-bar")
     }
+
     /// At the largest text size, where most lines are longer than their place. The page is full of such lines, so one of
     /// them is being read however long the simulator takes to look.
     @MainActor
@@ -68,22 +69,8 @@ final class ReadToMePlayerTests: XCTestCase {
 
     /// Page 2 with twelve lines, each with thirty seconds of a recording. No two next to each other are the same.
     private func longLinesFixture() throws -> String {
-        var fixture = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(try fullyRecordedFixture().utf8)) as? [String: Any])
-        var document = try XCTUnwrap(fixture["doc"] as? [String: Any])
-        var pages = try XCTUnwrap(document["pages"] as? [[String: Any]])
-        var panels = try XCTUnwrap(pages[1]["panels"] as? [[String: Any]])
-        var cast = try XCTUnwrap(document["castAudio"] as? [String: Any])
-        var editions = try XCTUnwrap(cast["editions"] as? [String: [String: Any]])
-        let recording = try XCTUnwrap(editions["hi"]?["ln_end"])
         let texts = ["The lanterns went out, and the long street was quiet.",
                      "Nobody saw the small boat leave before it was light."]
-        panels[0]["lines"] = (0..<12).map { ["id": "ln_long_\($0)", "kind": "caption", "text": texts[$0 % 2]] }
-        for number in 0..<12 { editions["hi"]?["ln_long_\(number)"] = recording }
-        pages[1]["panels"] = panels
-        document["pages"] = pages
-        cast["editions"] = editions
-        document["castAudio"] = cast
-        fixture["doc"] = document
-        return String(decoding: try JSONSerialization.data(withJSONObject: fixture), as: UTF8.self)
+        return try recordedFixture(pageTwo: (0..<12).map { texts[$0 % 2] })
     }
 }

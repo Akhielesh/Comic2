@@ -47,14 +47,18 @@ final class ReadToMeTests: XCTestCase {
     @MainActor
     func testATapOnALineReadsFromThereOnlyWhileReading() throws {
         continueAfterFailure = false
+        // The tapped line has a minute and a half of recordings before it and as long from its start to the end of the book,
+        // so a simulator that is slow to look finds the reading on the same side of it.
+        let lines = ["The market opens early.", "Baskets of pepper come first.", "Then the lamps go out.",
+                     "Somebody knocks twice.", "Nobody answers the door.", "The street is quiet again."]
+        let chosen = lines[3], fromThere = lines[3...]
         let app = launchReader(link: "https://comics.dreamstreamstudio.ai/c/Ab3dEf6hIj9kLm2nP?p=2&lang=hi",
-                               publication: try fullyRecordedFixture(), audio: try silentRecording())
+                               publication: try recordedFixture(pageTwo: lines), audio: try silentRecording())
         let transcript = app.buttons["Transcript"]
         XCTAssertTrue(transcript.waitToExist(timeout: 30))
         transcript.tap()
-        let last = "Come back tomorrow."
-        XCTAssertTrue(transcriptLine(last, in: app).waitToExist(timeout: Self.wait))
-        transcriptLine(last, in: app).tap()
+        XCTAssertTrue(transcriptLine(chosen, in: app).waitToExist(timeout: Self.wait))
+        transcriptLine(chosen, in: app).tap()
         // While something is read, the transcript has the voice's Pause or Play over the words.
         let voice = NSPredicate(format: "(label == 'Pause' OR label == 'Play') AND identifier != %@", "readToMe.playPause")
         XCTAssertFalse(comesTrue(within: 3) { app.buttons.matching(voice).first.exists },
@@ -66,19 +70,20 @@ final class ReadToMeTests: XCTestCase {
         XCTAssertTrue(waitUntil(app.buttons["reader.readToMe"], isHittable: true))
         app.buttons["reader.readToMe"].tap()
         pauseReading(in: app, timeout: Self.wait)
-        XCTAssertNotEqual(app.staticTexts["readToMe.line"].label, last)
+        let line = app.staticTexts["readToMe.line"]
+        XCTAssertTrue(line.waitToExist(timeout: Self.wait))
+        XCTAssertFalse(fromThere.contains(line.label), "The page is read from its first line.")
         showReaderBars(on: "Page 2", in: app)
         transcript.tap()
-        XCTAssertTrue(transcriptLine(last, in: app).waitToExist(timeout: Self.wait))
-        transcriptLine(last, in: app).tap()
+        XCTAssertTrue(transcriptLine(chosen, in: app).waitToExist(timeout: Self.wait))
+        transcriptLine(chosen, in: app).tap()
         let pause = app.buttons.matching(voice).matching(NSPredicate(format: "label == %@", "Pause")).first
         XCTAssertTrue(pause.waitToExist(timeout: Self.wait), "A tap on a line reads on.")
         pause.tap()
         done.tap()
         waitForDismissal(of: done)
-        let moved = app.staticTexts.matching(identifier: "readToMe.line")
-            .matching(NSPredicate(format: "label == %@", last)).first
-        XCTAssertTrue(moved.waitToExist(timeout: Self.wait), "It reads from the line that was tapped.")
+        XCTAssertTrue(line.waitToExist(timeout: Self.wait))
+        XCTAssertTrue(fromThere.contains(line.label), "It reads from the line that was tapped.")
     }
 }
 
@@ -93,6 +98,25 @@ extension XCTestCase {
         var editions = try XCTUnwrap(cast["editions"] as? [String: [String: Any]])
         let recording = try XCTUnwrap(editions["hi"]?["ln_end"])
         for line in ["title", "tagline", "ln_missing"] { editions["hi"]?[line] = recording }
+        cast["editions"] = editions
+        document["castAudio"] = cast
+        fixture["doc"] = document
+        return String(decoding: try JSONSerialization.data(withJSONObject: fixture), as: UTF8.self)
+    }
+
+    /// `fullyRecordedFixture` with these lines on page 2, each with a recording.
+    func recordedFixture(pageTwo texts: [String]) throws -> String {
+        var fixture = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(try fullyRecordedFixture().utf8)) as? [String: Any])
+        var document = try XCTUnwrap(fixture["doc"] as? [String: Any])
+        var pages = try XCTUnwrap(document["pages"] as? [[String: Any]])
+        var panels = try XCTUnwrap(pages[1]["panels"] as? [[String: Any]])
+        var cast = try XCTUnwrap(document["castAudio"] as? [String: Any])
+        var editions = try XCTUnwrap(cast["editions"] as? [String: [String: Any]])
+        let recording = try XCTUnwrap(editions["hi"]?["ln_end"])
+        panels[0]["lines"] = texts.enumerated().map { ["id": "ln_two_\($0.offset)", "kind": "caption", "text": $0.element] }
+        for number in texts.indices { editions["hi"]?["ln_two_\(number)"] = recording }
+        pages[1]["panels"] = panels
+        document["pages"] = pages
         cast["editions"] = editions
         document["castAudio"] = cast
         fixture["doc"] = document
