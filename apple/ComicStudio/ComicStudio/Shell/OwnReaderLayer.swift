@@ -33,15 +33,17 @@ extension PresentationStack {
     /// The Studio asked for one of the person's comics in this reader (bridge `reader.open`, docs/ios/README.md § 3.4).
     /// It is read before anything shows, once, so the Studio's own reader opens in its place when it cannot be shown.
     func read(_ request: StudioReaderRequest, for person: String) async -> StudioBridgeAnswer {
-        guard canReadOverStudio else { return .cancelled }
+        guard let studio = studioInFront else { return .cancelled }
         let isTableRead = request.mode == .tableRead
         let comic = OwnComic(id: request.comicID, person: person, page: request.page ?? (isTableRead ? 0 : nil),
                              language: request.language)
         let source = OwnComicSource(comic)
         let opening = Task { await source.open(.once, audio: isTableRead ? request.language : nil) }
         let outcome = await FirstAnswer<OwnComicOutcome?>.value(of: opening, within: Self.patience) ?? .failed
-        // Meanwhile the Studio may have closed, something else may have come up, or somebody else signed in.
-        if outcome.step(at: .studio) == .show, canReadOverStudio, AccountSession.shared.user?.id == person,
+        // Meanwhile the Studio may have closed, or been opened again with another comic, something may have come up over it,
+        // or somebody else signed in.
+        if outcome.step(at: .studio) == .show, request.hasEdition(in: source.book?.languages ?? []),
+           studioInFront == studio, AccountSession.shared.user?.id == person,
            present(OwnReaderLayer(source: source, origin: .myComics)) {
             if isTableRead { ReadToMeRequest.shared.ask(for: ReaderComic.readAloudID(of: comic.id.uuidString), in: self) }
             return .success
@@ -50,8 +52,10 @@ extension PresentationStack {
         return outcome.step(at: .studio) == .declineForGood ? .unavailable : .cancelled
     }
 
-    private var canReadOverStudio: Bool {
-        workspaceLevel != nil && acceptsPresentation && !shows(OwnReaderLayer.self)
+    /// The Studio on screen, with nothing over it and while the reader can come up there.
+    private var studioInFront: UUID? {
+        guard let level = workspaceLevel, let front = layers.front, layers.entry(at: level)?.id == front else { return nil }
+        return front
     }
 }
 

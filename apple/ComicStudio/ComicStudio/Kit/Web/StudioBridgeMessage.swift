@@ -118,6 +118,12 @@ public struct StudioReaderRequest: Sendable, Equatable {
         self.page = page
         self.language = language
     }
+
+    /// Whether the edition that was on screen in the Studio is among the comic's. In another one the person would find
+    /// other words than they left, so the Studio's own reader opens then.
+    public func hasEdition(in languages: [String]) -> Bool {
+        language == nil || EditionTag.match(language, in: languages) != nil
+    }
 }
 
 /// One message from the Studio, read and checked.

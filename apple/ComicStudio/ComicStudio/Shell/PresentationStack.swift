@@ -45,11 +45,8 @@ final class PresentationStack {
         !layers.entries.isEmpty || layers.waiting != nil
     }
 
-    /// Whether a new layer can be presented over the topmost one now: no gate, no replacement under way, and no modal
-    /// shown outside the stack (the Studio's Safari sheet, say), over which SwiftUI would refuse to present it.
-    var acceptsPresentation: Bool {
-        !layers.isGateShown && layers.waiting == nil && layers.outsideModals.isEmpty
-    }
+    /// Whether a new layer can be presented over the topmost one now.
+    var acceptsPresentation: Bool { layers.acceptsPresentation }
 
     /// Whether ⌘W and Escape have something to close.
     var canCloseTopmost: Bool {

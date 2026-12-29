@@ -27,6 +27,29 @@ final class PresentationLayersTests: XCTestCase {
         }
     }
 
+    func testALateAnswerFindsOnlyTheLayerThatWaitedForItInFront() {
+        var layers = Layers()
+        XCTAssertNil(layers.front)
+        layers.present(layer("studio", .cover))
+        XCTAssertEqual(layers.front, "studio")
+        layers.present(layer("account", .formSheet))
+        XCTAssertEqual(layers.front, "account", "It lies over the Studio.")
+        layers.dismiss(from: 1)
+        XCTAssertEqual(layers.front, "studio")
+        layers.outsideModal("photos", isShown: true)
+        XCTAssertNil(layers.front, "Nothing can come up over the photo picker.")
+        layers.outsideModal("photos", isShown: false)
+        XCTAssertEqual(layers.front, "studio")
+        layers.dismiss(from: 0)
+        layers.present(layer("studio again", .cover))
+        XCTAssertEqual(layers.front, "studio again", "Another opening is another layer.")
+        layers.route(layer("account", .formSheet))
+        XCTAssertNil(layers.front, "It still waits for the Studio to leave.")
+        layers.finishWaiting()
+        layers.present(layer("gate", .gate))
+        XCTAssertNil(layers.front)
+    }
+
     func testClosingALayerClosesEverythingAboveIt() {
         var layers = Layers()
         layers.present(layer("workspace", .cover))
