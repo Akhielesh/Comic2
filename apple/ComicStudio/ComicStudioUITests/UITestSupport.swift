@@ -152,8 +152,10 @@ extension XCTestCase {
     /// the search field `.searchable` draws. So are the checks that read the screen's pixels (contrast, text detection,
     /// clipped text) on content the floating tab bar's glass is drawn over, as content scrolls under it by design:
     /// there the audit reads the glass, not the app's text. On iOS 26 and later a navigation bar's buttons are glass
-    /// too: their contrast is skipped (Close on the sign-in sheet, reported there, measures 20 to 1). A caller may skip
-    /// more, each with its reason at the call site. The test fails once, with every issue the audit found.
+    /// too: their contrast is skipped (Close on the sign-in sheet, reported there, measures 20 to 1), and so is their
+    /// Dynamic Type, as the system stops a bar's words growing at its own size and shows them large on a long press. A
+    /// caller may skip more, each with its reason at the call site. The test fails once, with every issue the audit
+    /// found.
     @MainActor
     func auditAccessibility(
         of app: XCUIApplication,
@@ -180,7 +182,8 @@ extension XCTestCase {
                 let readsPixels = issue.auditType == .contrast || issue.auditType == .elementDetection
                     || issue.auditType == .textClipped
                 if readsPixels && !glass.isNull && glass.intersects(element.frame) { return true }
-                if issue.auditType == .contrast && element.elementType == .button
+                let isDrawnByTheBar = issue.auditType == .contrast || issue.auditType == .dynamicType
+                if isDrawnByTheBar && element.elementType == .button
                     && glassBars.contains(where: { $0.intersects(element.frame) }) { return true }
             }
             if skip(issue) { return true }

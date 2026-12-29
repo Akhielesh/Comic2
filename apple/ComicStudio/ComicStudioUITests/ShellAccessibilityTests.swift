@@ -35,10 +35,12 @@ final class ShellAccessibilityTests: XCTestCase {
     /// audit's clipped-text check and its text detection (which reads the cut line on screen and finds no element with
     /// those words) report them. Text detection also reads words with no element at all: the titles lettered on the
     /// covers, and the cards' lines blurred under the floating tab bar's glass; each card's VoiceOver label carries
-    /// its title.
+    /// its title. The contrast check reads such words too, and names no element for them. Every line the app writes is
+    /// an element, so its contrast is still checked; a report with none is listed in the output.
     @MainActor
     private func auditShelves(of app: XCUIApplication, named screen: String) throws {
         var dynamicTypeReports: [String] = []
+        var paintedWords = 0
         try auditAccessibility(of: app) { issue in
             switch issue.auditType {
             case .dynamicType:
@@ -48,6 +50,10 @@ final class ShellAccessibilityTests: XCTestCase {
                 return true
             case .textClipped: return issue.element?.elementType == .staticText
             case .elementDetection: return issue.element == nil || issue.element?.elementType == .staticText
+            case .contrast:
+                guard issue.element == nil else { return false }
+                paintedWords += 1
+                return true
             default: return false
             }
         }
@@ -55,6 +61,7 @@ final class ShellAccessibilityTests: XCTestCase {
             print("\(screen) Dynamic Type reports, checked at AX5 instead:\n"
                   + dynamicTypeReports.joined(separator: "\n"))
         }
+        if paintedWords > 0 { print("\(screen) contrast reports with no element (words in the art): \(paintedWords)") }
     }
 
     @MainActor

@@ -20,6 +20,8 @@ final class SignInTests: XCTestCase {
         let email = app.textFields["signIn.email"]
         XCTAssertTrue(email.waitForExistence(timeout: 15), "Sign in opens the native sheet.")
         XCTAssertTrue(app.buttons["signIn.submit"].exists)
+        XCTAssertEqual(email.label, "Email", "VoiceOver says which field it is.")
+        XCTAssertEqual(app.secureTextFields["signIn.password"].label, "Password")
         XCTAssertFalse(app.buttons["signIn.google"].exists, "Google never shows without Apple.")
         attachDesignScreenshot(app, named: "sign-in")
         try auditAccessibility(of: app)
