@@ -166,6 +166,7 @@ struct ShelfCover: View {
 struct ReaderView: View {
     let comicID: UUID
     @EnvironmentObject private var store: ComicStore
+    @Environment(\.horizontalSizeClass) private var widthClass
     #if COMIC_STUDIO_PROTOTYPE
     @Environment(PresentationStack.self) private var presentations
     #endif
@@ -233,6 +234,8 @@ struct ReaderView: View {
             }
             .navigationTitle(comic.title)
             .navigationBarTitleDisplayMode(.inline)
+            // A comic has the whole screen to itself. On iPad the app's sidebar stays.
+            .toolbar(widthClass == .compact ? .hidden : .automatic, for: .tabBar)
             #if COMIC_STUDIO_PROTOTYPE
             .toolbar {
                 if !comic.isImported {
@@ -316,7 +319,7 @@ struct ReaderView: View {
                     .font(.subheadline.weight(.semibold).monospacedDigit())
                     .frame(minHeight: 44)
             }
-            .accessibilityHint("Choose a page number")
+            .accessibilityHint("Choose a page number.")
             Spacer()
             Button { go(to: navigation.next) } label: {
                 Image(systemName: "chevron.right").frame(minWidth: 44, minHeight: 44)
@@ -325,10 +328,12 @@ struct ReaderView: View {
             .disabled(navigation.next == nil)
             .accessibilityLabel("Next page")
         }
-        // Ink, not the accent: the accent on the bar's material falls just short of the contrast the audit asks for.
         .tint(DSColor.ink)
         .padding(.horizontal)
-        .background(.bar)
+        .background(StudioTheme.paper)
+        .overlay(alignment: .top) { Divider() }
+        // The page's paper is light in both appearances, so the ink on it is dark.
+        .environment(\.colorScheme, .light)
     }
 }
 
