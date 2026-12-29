@@ -1,0 +1,86 @@
+#!/usr/bin/env node
+// Proves that the engine's commands draw the web's lettering: every case of comics.ts, drawn in Chromium by the web's own
+// renderer and from the commands, compared pixel by pixel.
+//
+//   node apple/ComicStudio/lettering/proof/prove.mjs [folder with node_modules] [folder for the pictures] [folder for fixtures]
+//
+// It needs esbuild and Playwright's Chromium (CHROMIUM names another browser). It runs the engine and the typefaces as
+// the app ships them. A page fails when more than 1 in 5 000 of its pixels are more than 16 of 255 off: the smoothing of
+// an edge may differ by a hair, a balloon or a letter may not.
+
+import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { inflateRawSync } from 'node:zlib';
+
+const here = dirname(fileURLToPath(import.meta.url));
+const app = resolve(here, '../..');
+const web = resolve(app, '../../dreamstreamcomicstudio');
+const tools = resolve(process.argv[2] ?? web);
+const [pictures, fixtures] = [process.argv[3], process.argv[4]].map((path) => path && path !== '-' && resolve(path));
+const need = createRequire(join(tools, 'package.json'));
+const esbuild = need('esbuild');
+const { chromium } = need('playwright');
+
+const shipped = join(app, 'ComicStudio/Lettering');
+const faces = JSON.parse(readFileSync(join(shipped, 'LetterFaces.json'), 'utf8'));
+const archive = readFileSync(join(shipped, 'LetterFaces.zip'));
+const css = faces.faces.map(
+  (f, i) =>
+    `@font-face{font-family:"${f.family}";font-weight:${f.weight};font-style:${f.italic ? 'italic' : 'normal'};src:url(/face/${i});` +
+    `unicode-range:${faces.slices[f.slice].map(([a, b]) => `U+${a.toString(16)}-${b.toString(16)}`).join(',')}}`
+);
+// Other scripts: the app uses the system's faces, the browser here the web's.
+const fontsource = join(tools, 'node_modules/@fontsource');
+for (const name of readdirSync(fontsource).filter((n) => n.startsWith('noto-')))
+  for (const weight of [400, 500, 600, 700, 800, 900]) {
+    try {
+      css.push(readFileSync(join(fontsource, name, `${weight}.css`), 'utf8').replace(/url\(\.\//g, `url(/noto/${name}/`));
+    } catch {
+      // This one has no such weight.
+    }
+  }
+
+const script = await esbuild.build({
+  entryPoints: [join(here, 'page.ts')], bundle: true, write: false, format: 'iife', tsconfigRaw: { compilerOptions: { jsx: 'react' } },
+  define: { 'import.meta.env': '{}' }, logOverride: { 'empty-import-meta': 'silent' },
+  plugins: [{ name: 'none', setup: (b) => { b.onResolve({ filter: /^(@fontsource|react)/ }, (a) => ({ path: a.path, namespace: 'none' })); b.onLoad({ filter: /.*/, namespace: 'none' }, () => ({ contents: 'module.exports = {}' })); } }]
+});
+const html = `<!doctype html><meta charset="utf-8"><style>${css.join('\n')}</style><script>${readFileSync(join(shipped, 'LetteringEngine.txt'), 'utf8')}</script><script>${script.outputFiles[0].text}</script>`;
+
+const browser = await chromium.launch({ executablePath: process.env.CHROMIUM });
+let failed = 0;
+try {
+  const page = await browser.newPage();
+  page.on('pageerror', (error) => console.log('page:', error.message));
+  await page.route('**/*', (route) => {
+    const { pathname } = new URL(route.request().url());
+    const [, kind, ...rest] = pathname.split('/');
+    if (kind === 'face') {
+      const f = faces.faces[Number(rest[0])];
+      return route.fulfill({ body: inflateRawSync(archive.subarray(f.at, f.at + f.size)), contentType: 'font/ttf' });
+    }
+    if (kind === 'noto') return route.fulfill({ path: join(fontsource, ...rest), contentType: 'font/woff2' });
+    return kind === '' ? route.fulfill({ body: html, contentType: 'text/html' }) : route.fulfill({ status: 404 });
+  });
+  await page.goto('http://proof.test/');
+  for (const folder of [pictures, fixtures]) if (folder) mkdirSync(folder, { recursive: true });
+  for (const name of await page.evaluate(() => Proof.names)) {
+    for (const width of [1206, 640]) {
+      const got = await page.evaluate(([n, w, p]) => Proof.compare(n, w, p), [name, width, !!pictures && width === 1206]);
+      const bad = got.far > got.pixels / 5_000 || !got.inked;
+      failed += bad ? 1 : 0;
+      console.log(
+        `${bad ? 'FAIL' : 'ok  '} ${name} ${width}px: ${got.differ} of ${got.pixels} differ (${got.inked} lettered), ${got.far} by more than 16, most ${got.most}; ` +
+          `${Object.entries(got.kinds).map(([k, n]) => `${n} ${k}`).join(', ')}; ${got.bytes} bytes`
+      );
+      if (got.web) for (const which of ['web', 'mine']) writeFileSync(join(pictures, `${name}.${which}.png`), Buffer.from(got[which].split(',')[1], 'base64'));
+    }
+  }
+  if (fixtures) for (const name of await page.evaluate(() => Proof.names)) writeFileSync(join(fixtures, `${name}.json`), JSON.stringify(await page.evaluate((n) => Proof.answerOf(n), name)));
+} finally {
+  await browser.close();
+}
+console.log(failed ? `${failed} FAILED` : 'ALL THE SAME');
+process.exitCode = failed ? 1 : 0;
