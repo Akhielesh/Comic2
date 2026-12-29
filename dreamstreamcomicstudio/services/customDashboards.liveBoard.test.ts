@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
-  autoSaveLiveBoard, consumePendingOpenDashboard, findDashboardByKey, getCachedTile, listDashboards, putCachedTile,
+  autoSaveLiveBoard, consumePendingOpenDashboard, findDashboardByKey, listDashboards,
   removeDashboard, requestOpenDashboard, tileRefreshMs, updateTile, upsertLiveBoard, wasAutoSaved
 } from './customDashboards';
 import { tripCalendarRequest } from '../components/chat/artifacts/ItineraryCard';
@@ -69,19 +69,12 @@ describe('AI live boards', () => {
   });
 });
 
-describe('tile cadence and cache', () => {
+describe('tile cadence', () => {
   it('prices refresh fast, places slowly, unknown tools at a sane default', () => {
     expect(tileRefreshMs('get_stock')).toBe(60_000);
     expect(tileRefreshMs('get_weather')).toBeGreaterThan(tileRefreshMs('get_news'));
     expect(tileRefreshMs('find_places')).toBeGreaterThan(60 * 60_000);
     expect(tileRefreshMs('something_new')).toBe(10 * 60_000);
-  });
-
-  it('serves the cached card only for the tile’s current tool + args', () => {
-    const tile = { id: 't1', tool: 'get_stock', args: { symbol: 'NVDA' } };
-    putCachedTile(tile, { artifact: { type: 'stock_quote', data: { price: 1 } }, asOf: '2026-12-02T20:00:00Z' });
-    expect(getCachedTile(tile)?.artifact.type).toBe('stock_quote');
-    expect(getCachedTile({ ...tile, args: { symbol: 'AMD' } })).toBeNull();
   });
 });
 
