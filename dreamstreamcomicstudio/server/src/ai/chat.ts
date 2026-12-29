@@ -808,6 +808,7 @@ const runChatMetered = async (params: RunChatParams, meter: UsageMeter): Promise
   // Native tools are OpenRouter-only (function-calling + tool_calls parsing); other
   // providers reach the same tools through the JSON protocol when it's enabled.
   const tools = params.provider === 'openrouter' ? params.tools || [] : useJsonTools ? params.tools || [] : [];
+  const toolNames: ReadonlySet<string> = new Set(tools.map((t) => t.name));
   const toolSpecs = params.provider === 'openrouter' && tools.length ? tools.map(toToolSpec) : undefined;
 
   const ctx = resolveProviderContext(params.apiKey, params.provider);
@@ -977,7 +978,7 @@ const runChatMetered = async (params: RunChatParams, meter: UsageMeter): Promise
         let held = '';
         let releasing = !sendTools;
         // JSON tool protocol: a tool call is text, so it is held back instead of being shown.
-        const gate = deliver && useJsonTools ? createToolCallGate((content) => deliver({ content })) : undefined;
+        const gate = deliver && useJsonTools ? createToolCallGate((content) => deliver({ content }), toolNames) : undefined;
         const onDelta = deliver
           ? (d: { content?: string; reasoning?: string }) => {
               if (d.reasoning || d.content) firstToken();
@@ -1008,7 +1009,7 @@ const runChatMetered = async (params: RunChatParams, meter: UsageMeter): Promise
         // Held words of a call that ended without asking for a tool are the answer (or, on a stop, the
         // words that had arrived): release them. Held words before a tool call are narration: dropped.
         if (deliver && held && !answer?.toolCalls?.length) deliver({ content: held });
-        if (gate && !extractToolCalls(answer?.text || '').length) gate.flush();
+        if (gate && !extractToolCalls(answer?.text || '', toolNames).length) gate.flush();
         // A stream cut by the stop returns what it streamed, and a buffered call the stop landed on
         // finishes: either is metered here, then the turn ends.
         const out = metered(answer, msgs, sentChars);
@@ -1219,13 +1220,14 @@ const runChatMetered = async (params: RunChatParams, meter: UsageMeter): Promise
   // `tool_calls`, and reads the results as user messages.
   if (useJsonTools) {
     const convo: ChatMessage[] = [...messages];
-    const answerOf = (r: GenerateTextResult) => stripToolCallJson(r.text || '') || r.text || '';
+    // A reply that is only a call leaves nothing: it is asked for words below, never shown as the answer.
+    const answerOf = (r: GenerateTextResult) => stripToolCallJson(r.text || '', toolNames);
     let r: GenerateTextResult | null = await callModel(convo, false);
     for (let i = 0; ; i += 1) {
       if (!r) return finish('', params.model, undefined, { partial: true });
       if (r.citations) citations.push(...r.citations);
       // On the final allowed turn, force an answer (ignore any further tool call).
-      const calls = i < MAX_TOOL_ITERATIONS ? extractToolCalls(r.text || '') : [];
+      const calls = i < MAX_TOOL_ITERATIONS ? extractToolCalls(r.text || '', toolNames) : [];
       if (!calls.length) break;
       convo.push({ role: 'assistant', content: r.text || '' });
       const allowed = await toolRoundAllowed(i + 1);

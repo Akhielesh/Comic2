@@ -74,6 +74,52 @@ describe('stripToolCallJson', () => {
   it('leaves a normal answer untouched', () => {
     expect(stripToolCallJson('Paris is the capital of France.')).toBe('Paris is the capital of France.');
   });
+
+  it('removes a whole list, nested arguments and an emptied fence included, and keeps the words around it', () => {
+    const list = '{"tool_calls": [{"name": "get_stock", "arguments": {"symbol": "NVDA"}}, {"name": "get_news", "arguments": {"query": "NVIDIA"}}]}';
+    expect(stripToolCallJson('Let me look up both.\n' + list)).toBe('Let me look up both.');
+    expect(stripToolCallJson('Let me look up both.\n```json\n' + list + '\n```')).toBe('Let me look up both.');
+    expect(stripToolCallJson(list)).toBe('');
+    expect(stripToolCallJson('One moment.\n{"name": "get_stock", "arguments": {"symbol": "NVDA"}}')).toBe('One moment.');
+  });
+
+  it('cuts a call that was never finished, or that cannot be read', () => {
+    expect(stripToolCallJson('Let me look up both. {"tool_calls": [{"name": "get_stock", "argu')).toBe('Let me look up both.');
+    expect(stripToolCallJson('Checking. {"tool_call": {"name": "get_stock", "arguments": {"symbol": "NVDA"},}} Done.')).toBe('Checking.  Done.');
+  });
+
+  it('keeps JSON the person asked for', () => {
+    const record = 'Here it is:\n```json\n{\n  "name": "Ada",\n  "role": {"title": "admin"}\n}\n```';
+    expect(stripToolCallJson(record)).toBe(record);
+    const schema = '{"name": "get_weather", "description": "The weather.", "parameters": {"type": "object"}}';
+    expect(stripToolCallJson(schema)).toBe(schema);
+  });
+});
+
+describe('JSON the person asked for, when the tools of the turn are known', () => {
+  const offered = new Set(['get_weather', 'get_news']);
+  const cast = '[\n  {"name": "Ana", "role": "pilot"},\n  {"name": "Bo", "role": "cook"}\n]';
+  it.each([cast, '```json\n' + cast + '\n```', '{"name": "Ana", "role": "pilot"}', '[{"name": "get_weather", "description": "The weather."}]'])('stays the answer, whole: %s', (answer) => {
+    expect(extractToolCalls(answer, offered)).toEqual([]);
+    expect(stripToolCallJson(answer, offered)).toBe(answer);
+  });
+  it('a list of names is no list of calls even when the tools are not known', () => {
+    expect(extractToolCalls(cast)).toEqual([]);
+    expect(stripToolCallJson(cast)).toBe(cast);
+  });
+  it('a bare list of calls to tools of the turn still runs', () => {
+    const calls = [{ name: 'get_weather', arguments: { location: 'Lisbon' } }, { name: 'get_news', arguments: {} }];
+    expect(extractToolCalls(JSON.stringify(calls), offered)).toEqual(calls);
+    expect(extractToolCalls('{"name": "get_news"}', offered)).toEqual([{ name: 'get_news', arguments: {} }]);
+  });
+  it('a reply that is only calls leaves no words, whatever tool they name', () => {
+    expect(stripToolCallJson('[{"name": "get_weather", "arguments": {}}, {"name": "get_news", "arguments": {}}]', offered)).toBe('');
+    expect(stripToolCallJson('{"name": "look_up", "arguments": {"q": "x"}}', offered)).toBe('');
+  });
+  it('a call to a tool that does not exist still reaches the engine, which tells the model so', () => {
+    expect(extractToolCalls('{"name": "look_up", "arguments": {"q": "x"}}', offered)).toHaveLength(1);
+    expect(extractToolCalls('{"tool_call": {"name": "look_up"}}', offered)).toHaveLength(1);
+  });
 });
 
 describe('several calls in one reply', () => {
@@ -90,6 +136,17 @@ describe('several calls in one reply', () => {
   it('an answer that is a JSON list is not a list of calls', () => {
     expect(extractToolCalls('[{"city": "Lisbon"}, {"city": "Porto"}]')).toEqual([]);
     expect(extractToolCalls('Here you go: [1, 2, 3]')).toEqual([]);
+  });
+  it('reads the list after a line of prose, bare or fenced, and with words after it', () => {
+    const names = ['get_weather', 'get_news'];
+    expect(extractToolCalls('Let me look up both.\n' + two).map((c) => c.name)).toEqual(names);
+    expect(extractToolCalls('Let me look up both.\n```json\n' + two + '\n```').map((c) => c.name)).toEqual(names);
+    expect(extractToolCalls(two + '\n\nI will wait for the results.').map((c) => c.name)).toEqual(names);
+  });
+  it('an answer that shows another service’s tool_calls message is an answer', () => {
+    const lesson = 'The reply carries them like this:\n```json\n{"role": "assistant", "tool_calls": [{"id": "call_1", "type": "function", "function": {"name": "get_weather", "arguments": "{}"}}]}\n```\nThen you run each one.';
+    expect(extractToolCalls(lesson)).toEqual([]);
+    expect(stripToolCallJson(lesson)).toBe(lesson);
   });
   it('runs at most six calls from one reply', () => {
     const many = JSON.stringify({ tool_calls: Array.from({ length: 20 }, (_, i) => ({ name: `t${i}`, arguments: {} })) });
@@ -119,6 +176,13 @@ describe('createToolCallGate: what the person sees while the reply arrives', () 
     expect(run(call).live).toBe('');
     expect(run('```json\n' + call + '\n```').live).toBe('');
     expect(run('Checking the forecast. ' + call).live).toBe('Checking the forecast. ');
+  });
+  it.each([1, 3, 7, 500])('nor is a list of calls after some prose, in pieces of %i', (size) => {
+    const list = '{"tool_calls": [{"name": "get_weather", "arguments": {"location": "Lisbon"}}, {"name": "get_news", "arguments": {}}]}';
+    expect(run('Looking up both. ' + list, size).live).toBe('Looking up both. ');
+  });
+  it('a call that was cut off part-way is not shown at the end either', () => {
+    expect(run('Looking up both. {"tool_calls": [{"name": "get_wea').all).toBe('Looking up both. ');
   });
   it('an answer that is JSON is shown once it turned out not to be a call', () => {
     const text = '{"city": "Lisbon"}';
