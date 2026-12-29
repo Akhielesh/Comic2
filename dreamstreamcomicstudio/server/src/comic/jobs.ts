@@ -617,6 +617,10 @@ export const modelUnavailableText = (model: string, reason: string): string =>
 export const steppedBackText = (newest: string, used: string): string =>
   `${newest} isn't available with this key yet, so this comic is drawn with ${used}. It costs no more.`;
 
+/** The same for a run of style tests in a comic whose pages are drawn with another model: only the tests moved. */
+export const swatchSteppedBackText = (newest: string, used: string): string =>
+  `${newest} isn't available with this key yet, so the style tests are drawn with ${used}. They cost no more, and your comic keeps its own model.`;
+
 /** The chip under G and H: opens the picker (changing still needs the confirm). */
 export const SEE_OTHER_MODELS_STEP: NextStep = { label: 'See other models', client: { type: 'open_model_picker' } };
 
@@ -3281,6 +3285,9 @@ class RenderRun {
     };
   }
 
+  /** The everyday model this run's style tests moved to on their own (stepBackModel); the comic's own model is untouched. */
+  private swatchModelId?: string;
+
   /** VIS-4: jobs that sent a POSE GUIDE (their page check also looks for the figure's lines left in the art). */
   private readonly posedJobs = new WeakSet<ImageJob>();
 
@@ -3343,7 +3350,7 @@ class RenderRun {
     // An anchor sheet at its own resolution is priced as its quote line was (anchorSheetJobFor).
     if (job.resolution) return round4(anchorSheetUnitUsd(this.pinned, this.prices) * (this.byok ? 1 : PLATFORM_MARKUP));
     // The basis the run was reserved at (its PriceBook), so shares and chip quotes agree with the reservation.
-    return priceImageJobs(this.session.doc, [{ kind: job.kind, count: 1 }], this.byok, this.prices, this.pinned).usd;
+    return priceImageJobs(this.session.doc, [{ kind: job.kind, count: 1 }], this.byok, this.prices, this.pinFor(job.kind)).usd;
   }
 
   private commit(ops: DocOp[], label?: string) {
@@ -4053,7 +4060,15 @@ class RenderRun {
 
   /** The model a job of this run draws on (the lock, else the tier/override at the run's start). */
   private specOf(job: ImageJob): ImageModelSpec {
-    return resolveJobFor(this.pinned, job.kind).spec;
+    return resolveJobFor(this.pinFor(job.kind), job.kind).spec;
+  }
+
+  /**
+   * What a job of this kind resolves on: the run's pin, except style tests that stepped back on their own (stepBackModel).
+   * They are always drawn with an everyday model, whatever the comic's own is, so their model never belongs in its settings.
+   */
+  private pinFor(kind: ImageJobKind): RunPin {
+    return kind === 'style_option' && this.swatchModelId ? { ...this.pinned, imageModelOverride: this.swatchModelId } : this.pinned;
   }
 
   /**
@@ -4368,26 +4383,34 @@ class RenderRun {
    * the everyday model before it. Only for a comic with nothing drawn (a lock is never re-pointed), only when the comic
    * was on the default and not on the person's own pick, only with a key of the same payer, and never at a higher price
    * than the one approved. The comic keeps that model (its own preference), so its pages match and its quotes are right.
+   *
+   * Style tests are drawn with an everyday model whatever the comic's own is (models.ts styleOptionModelId). So a test
+   * refused in a comic whose pages draw on something else (Pro quality, or a picked Nano Banana Pro) says nothing about
+   * that comic's model: only the tests of this run step back, and its settings stay as they are.
    */
   private stepBackModel(job: ImageJob, spec: ImageModelSpec, byok: boolean, raw: unknown): boolean {
     if (!modelUnavailableReason(raw) || this.pinned.lock || lockOf(this.session.doc) || job.singleRequest) return false;
     if (job.steppedBack) return false;
     job.steppedBack = true;
     if (this.specOf(job).id !== spec.id) return true; // a parallel job of this run already stepped back
-    if (this.pinned.imageModelOverride || spec.id !== defaultImageModelId()) return false;
+    if (spec.id !== defaultImageModelId() || getImageModel(this.pinned.imageModelOverride)?.id === spec.id) return false;
+    const comicMoves = !this.pinned.imageModelOverride && resolveImageJob('page', this.pinned.quality).spec.id === spec.id;
+    if (!comicMoves && job.kind !== 'style_option') return false;
     const back = previousEverydayModel(spec.id);
     const route = back ? this.routeFor(back) : null;
     if (!back || !route || route.byok !== byok) return false;
     const before = this.priceOf(job);
     const was = this.pinned;
-    this.pinned = { ...was, imageModelOverride: back.id };
+    if (comicMoves) this.pinned = { ...was, imageModelOverride: back.id };
+    else this.swatchModelId = back.id;
     if (this.priceOf(job) > before) {
       this.pinned = was;
+      this.swatchModelId = undefined;
       return false;
     }
-    this.commit([{ op: 'settings', patch: { imageModelOverride: back.id } }]);
-    this.continuedNotes.push(noticeCard('info', steppedBackText(spec.nickname, back.nickname)));
-    logger.warn('comic_image_model_stepped_back', { projectId: this.ctx.projectId, from: spec.id, to: back.id });
+    if (comicMoves) this.commit([{ op: 'settings', patch: { imageModelOverride: back.id } }]);
+    this.continuedNotes.push(noticeCard('info', (comicMoves ? steppedBackText : swatchSteppedBackText)(spec.nickname, back.nickname)));
+    logger.warn('comic_image_model_stepped_back', { projectId: this.ctx.projectId, from: spec.id, to: back.id, scope: comicMoves ? 'comic' : 'style_tests' });
     return true;
   }
 
@@ -5250,7 +5273,7 @@ class RenderRun {
    * (§2.1), so the compiled job is re-targeted (same prompt, the locked spec's resolution and nearest aspect).
    */
   private onLockedModel(job: ImageJob, compiled: CompiledImageJob): CompiledImageJob {
-    const want = resolveJobFor(this.pinned, job.kind);
+    const want = resolveJobFor(this.pinFor(job.kind), job.kind);
     // An anchor sheet draws at the resolution its quote line priced (ImageJob.resolution), locked or not.
     const resolution = job.resolution ? nearestResolution(want.spec, job.resolution) : want.resolution;
     if (compiled.spec.id === want.spec.id && compiled.resolution === resolution) return compiled;
@@ -5327,7 +5350,7 @@ class RenderRun {
     const live = this.session.doc;
     // The prompt compilers resolve the model from settings (override-only): on a locked comic they get the locked
     // id as the override, so pages, sheets, places, covers and edits compile for the locked model's own limits.
-    const pinnedDoc: ComicDoc = { ...live, settings: { ...live.settings, quality: this.pinned.quality, imageModelOverride: quoteOverride(this.pinned) } };
+    const pinnedDoc: ComicDoc = { ...live, settings: { ...live.settings, quality: this.pinned.quality, imageModelOverride: quoteOverride(this.pinFor(job.kind)) } };
     const docAtCompile = job.docFor ? job.docFor(pinnedDoc) : pinnedDoc;
     // Blocked or quarantined images are never sent to a model (safety.md §3.2 reference gate).
     const missing = blockedPaths(docAtCompile);

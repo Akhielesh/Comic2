@@ -7,7 +7,7 @@ import { DEFAULT_CAPS, type StudioCaps } from '../../../shared/comic/capabilitie
 import type { DocOp } from '../../../shared/comic/ops.js';
 import { logger } from '../lib/logger.js';
 import { castOpsForUncast, findUncastBeings } from './castScan.js';
-import { JOB_TIMINGS, MODEL_LOCKED, estimateSpendAction, lockOf, nextStepsFor, runAction, sanitizePatchOps, startAction, steppedBackText, type RunActionOptions } from './jobs.js';
+import { JOB_TIMINGS, MODEL_LOCKED, estimateSpendAction, lockOf, nextStepsFor, runAction, sanitizePatchOps, startAction, steppedBackText, swatchSteppedBackText, type RunActionOptions } from './jobs.js';
 import { createImageGenerator, __resetImageClientForTests, type GeminiModelsLike } from './imageClient.js';
 import { priceBookFromSources } from './models/pricing.js';
 import { fakeImageCalls, fakeImages, newSession, plannedDoc, testContext, type TestContext } from './orchestrator.fakes.js';
@@ -569,6 +569,42 @@ describe('locked model edge cases (models.md §3.9)', () => {
     images.calls.length = 0;
     await runAction(ctx, { type: 'render_pages', pageIds: ['pg_1'] }, UI);
     expect(new Set(images.calls.map((c) => c.spec.id))).toEqual(new Set(['nano-banana-2.1']));
+  });
+
+  it('a refused style test in a comic whose pages use another model steps back for the tests only: Pro quality and a picked Pro keep their model', async () => {
+    const setups: Array<[string, (doc: ComicDoc) => void]> = [
+      ['Pro quality', (doc) => { doc.settings.quality = 'pro'; }],
+      ['a picked Nano Banana Pro', (doc) => { doc.settings.imageModelOverride = 'nano-banana-pro'; }]
+    ];
+    for (const [label, choose] of setups) {
+      const doc = plannedDoc();
+      choose(doc);
+      const before = { ...doc.settings };
+      const images = fakeImages((req) => (req.spec.id === 'nano-banana-3' ? gone() : undefined));
+      const { session, ctx } = setup(doc, { images });
+      await runAction(ctx, { type: 'render_style_options', directions: [{ name: 'Ink', spec: 'Bold ink.' }, { name: 'Wash', spec: 'Soft wash.' }] }, UI);
+      expect(session.doc.style.options.map((o) => [o.render.status, o.render.model]), label).toEqual([['ready', 'nano-banana-2.1'], ['ready', 'nano-banana-2.1']]);
+      // The book was never moved: no override written, no lock, and the notice says which part changed.
+      expect(session.doc.settings, label).toEqual(before);
+      expect(session.doc.imageModel, label).toBeUndefined();
+      const said = cardsOf(session.doc).filter((c) => c.type === 'notice' && c.text === swatchSteppedBackText('Nano Banana 3', 'Nano Banana 2.1'));
+      expect(said, label).toHaveLength(1);
+      expect(cardsOf(session.doc).some((c) => c.type === 'notice' && c.text === steppedBackText('Nano Banana 3', 'Nano Banana 2.1')), label).toBe(false);
+      images.calls.length = 0;
+      await runAction(ctx, { type: 'render_sheets', characterIds: ['c_maya'] }, UI);
+      expect(images.calls.map((c) => c.spec.id), label).toEqual(['nano-banana-pro']);
+      expect(session.doc.imageModel, label).toMatchObject({ modelId: 'nano-banana-pro', origin: 'first_render' });
+    }
+  });
+
+  it('a refused style test in a comic on the everyday default still moves the whole comic, so its pages match', async () => {
+    const images = fakeImages((req) => (req.spec.id === 'nano-banana-3' ? gone() : undefined));
+    const { session, ctx } = setup(plannedDoc(), { images });
+    await runAction(ctx, { type: 'render_style_options', directions: [{ name: 'Ink', spec: 'Bold ink.' }] }, UI);
+    expect(session.doc.settings.imageModelOverride).toBe('nano-banana-2.1');
+    images.calls.length = 0;
+    await runAction(ctx, { type: 'render_sheets', characterIds: ['c_maya'] }, UI);
+    expect(images.calls.map((c) => c.spec.id)).toEqual(['nano-banana-2.1']);
   });
 
   it("the person's own pick is never swapped for another model, and a dearer one is never drawn with instead", async () => {
