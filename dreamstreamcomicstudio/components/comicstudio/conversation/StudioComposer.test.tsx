@@ -63,6 +63,14 @@ import { enterAction, IME_KEY_CODE } from '../../ds/enterKey';
 import type { ComicStudioController } from '../useStudio';
 
 const textarea = () => screen.getByLabelText('Message the Comic Director') as HTMLTextAreaElement;
+/** Everything but the words, the mic and Send lives in +. */
+const plusButton = () => screen.getByRole('button', { name: 'Add images, a script or research, or change the format and style' });
+const openPlus = () => {
+  fireEvent.click(plusButton());
+  return screen.getByRole('menu', { name: 'Add to your message' });
+};
+const pickFromPlus = (name: RegExp) => fireEvent.click(within(openPlus()).getByRole('menuitem', { name }));
+const closePlus = () => fireEvent.keyDown(document.body, { key: 'Escape' });
 
 beforeEach(() => {
   window.localStorage.clear();
@@ -164,13 +172,13 @@ describe('StudioComposer — sending', () => {
   });
 });
 
-describe('StudioComposer — option chips', () => {
-  it('Format chip shows aspect and pages and opens the format panel; picking a kind patches instantly', () => {
+describe('StudioComposer — the comic’s options', () => {
+  it('Format in + shows the shape and pages and opens the format panel; picking a kind patches instantly', () => {
     const studio = makeFakeStudio();
     render(<StudioComposer studio={studio} />);
-    const chip = screen.getByRole('button', { name: /Format/ });
-    expect(chip).toHaveTextContent('2:3 · 6p');
-    fireEvent.click(chip);
+    const row = within(openPlus()).getByRole('menuitem', { name: /^Format/ });
+    expect(row).toHaveTextContent('2:3 · 6 pages');
+    fireEvent.click(row);
     const panel = screen.getByRole('dialog', { name: 'Format' });
     fireEvent.click(within(panel).getByRole('radio', { name: /Manga/ }));
     expect(studio.patch).toHaveBeenCalledWith([{ op: 'format', patch: { kind: 'manga', readingDirection: 'rtl' } }]);
@@ -185,7 +193,7 @@ describe('StudioComposer — option chips', () => {
     fireEvent.keyDown(document.body, { key: 'Escape' });
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: /Art style/ }));
+    pickFromPlus(/^Art style/);
     expect(screen.getByRole('dialog', { name: 'Style' })).toBeInTheDocument();
     fireEvent.pointerDown(document.body);
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
@@ -214,8 +222,8 @@ describe('StudioComposer — option chips', () => {
     expect(chip).toHaveTextContent(`${TIER_PRESETS[doc.settings.quality]!.label} · ${model}`);
     expect(chip.textContent).not.toMatch(/[$¢]/);
     expect(within(chip).queryByTestId('composer-quality-lock')).toBeNull();
-    // The other chips carry no action id.
-    expect(screen.getByRole('button', { name: /^Format/ })).not.toHaveAttribute('data-action');
+    // One home of it: + does not list quality a second time.
+    expect(within(openPlus()).queryByRole('menuitem', { name: /^Quality/ })).toBeNull();
   });
 
   it('a locked comic shows the locked model, the lock glyph and the words ", locked for this comic"', () => {
@@ -235,9 +243,9 @@ describe('StudioComposer — option chips', () => {
     doc.style = { ...doc.style, options: [] };
     const studio = makeFakeStudio({ doc });
     render(<StudioComposer studio={studio} />);
-    const chip = screen.getByRole('button', { name: /Art style/ });
-    expect(chip).toHaveTextContent('Noir ink');
-    fireEvent.click(chip);
+    const row = within(openPlus()).getByRole('menuitem', { name: /^Art style/ });
+    expect(row).toHaveTextContent('Noir ink');
+    fireEvent.click(row);
     const panel = screen.getByRole('dialog', { name: 'Style' });
     expect(within(panel).getByRole('radio', { name: /Noir ink/ })).toHaveAttribute('aria-checked', 'true');
     fireEvent.click(within(panel).getByRole('radio', { name: /^Manga/ }));
@@ -253,7 +261,7 @@ describe('StudioComposer — option chips', () => {
 
   it('exploring is disabled while style options are still drawing', () => {
     render(<StudioComposer studio={makeFakeStudio()} />);
-    fireEvent.click(screen.getByRole('button', { name: /Art style/ }));
+    pickFromPlus(/^Art style/);
     expect(screen.getByRole('button', { name: /Drawing style options/ })).toBeDisabled();
   });
 
@@ -262,7 +270,7 @@ describe('StudioComposer — option chips', () => {
     doc.style = { ...doc.style, status: 'locked', board: { path: 'u/x/board.webp', source: 'generated', at: 1 } };
     const studio = makeFakeStudio({ doc });
     render(<StudioComposer studio={studio} />);
-    fireEvent.click(screen.getByRole('button', { name: /Art style/ }));
+    pickFromPlus(/^Art style/);
     fireEvent.click(screen.getByRole('radio', { name: /Retro pop/ }));
     expect(studio.patch).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Replace style' }));
@@ -271,7 +279,7 @@ describe('StudioComposer — option chips', () => {
 
   it('"Describe your own…" prefills the composer', () => {
     render(<StudioComposer studio={makeFakeStudio()} />);
-    fireEvent.click(screen.getByRole('button', { name: /Art style/ }));
+    pickFromPlus(/^Art style/);
     fireEvent.click(screen.getByRole('button', { name: /Describe your own/ }));
     expect(textarea().value).toBe('Art style: ');
     expect(textarea().placeholder).toMatch(/Describe the look/);
@@ -285,6 +293,16 @@ describe('StudioComposer — voice', () => {
     act(() => {
       mic.props!.onFinal(words, info);
     });
+  /** "Send when I tap Done" in +, where the mic's other setting is; + is closed again. */
+  const sendOnDone = () => {
+    const row = within(openPlus()).queryByRole('menuitemcheckbox', { name: /^Send when I tap Done/ });
+    closePlus();
+    return row;
+  };
+  const toggleSendOnDone = () => {
+    fireEvent.click(within(openPlus()).getByRole('menuitemcheckbox', { name: /^Send when I tap Done/ }));
+    closePlus();
+  };
   const chooseAutoSend = () => window.localStorage.setItem(VOICE_AUTOSEND_KEY, 'true');
   const setLanguage = (lang: string) => Object.defineProperty(window.navigator, 'language', { configurable: true, get: () => lang });
 
@@ -298,7 +316,7 @@ describe('StudioComposer — voice', () => {
   it('with nothing chosen, a Done take puts the words in the box and sends nothing', () => {
     const studio = makeFakeStudio();
     render(<StudioComposer studio={studio} />);
-    expect(screen.getByRole('button', { name: 'Send when I tap Done' })).toHaveAttribute('aria-pressed', 'false');
+    expect(sendOnDone()).toHaveAttribute('aria-checked', 'false');
     speak('make it rain');
     expect(textarea().value).toBe('make it rain');
     expect(studio.send).not.toHaveBeenCalled();
@@ -316,7 +334,7 @@ describe('StudioComposer — voice', () => {
     }
     const studio = makeFakeStudio();
     render(<StudioComposer studio={studio} />);
-    expect(screen.getByRole('button', { name: 'Send when I tap Done' })).toHaveAttribute('aria-pressed', 'true');
+    expect(sendOnDone()).toHaveAttribute('aria-checked', 'true');
     speak('make it rain');
     // Dictated words go out marked as spoken (the hint's input: 'voice'; simple-creation.md § The hint).
     expect(studio.send).toHaveBeenCalledWith('make it rain', { attachments: [], input: 'voice' });
@@ -342,7 +360,7 @@ describe('StudioComposer — voice', () => {
     setLanguage('es-ES');
     const spanish = makeFakeStudio();
     render(<StudioComposer studio={spanish} />);
-    expect(screen.queryByRole('button', { name: 'Send when I tap Done' })).toBeNull(); // it could never act here
+    expect(sendOnDone()).toBeNull(); // it could never act here
     speak('haz que llueva');
     expect(spanish.send).not.toHaveBeenCalled();
   });
@@ -383,17 +401,16 @@ describe('StudioComposer — voice', () => {
   });
 
   it('the toggle says exactly what it does and is remembered', () => {
-    const studio = makeFakeStudio();
-    const { unmount } = render(<StudioComposer studio={studio} />);
-    const toggle = screen.getByRole('button', { name: 'Send when I tap Done' });
-    expect(toggle.getAttribute('title')).toMatch(/^Off: your words wait in the box for you to read and send/);
+    const { unmount } = render(<StudioComposer studio={makeFakeStudio()} />);
+    const toggle = within(openPlus()).getByRole('menuitemcheckbox', { name: /^Send when I tap Done/ });
+    expect(toggle.getAttribute('title')).toBe('Off: your words wait in the box for you to read and send.');
     fireEvent.click(toggle);
     expect(window.localStorage.getItem(VOICE_AUTOSEND_KEY)).toBe('true');
-    expect(toggle.getAttribute('title')).toMatch(/^On: browser dictation in English sends when you tap Done\. The private voice model, and messages that ask to remove something, always wait/);
+    expect(toggle.getAttribute('title')).toMatch(/^On: browser dictation in English sends when you tap Done\. Messages that ask to remove something always wait/);
     unmount();
 
     render(<StudioComposer studio={makeFakeStudio()} />);
-    expect(screen.getByRole('button', { name: 'Send when I tap Done' })).toHaveAttribute('aria-pressed', 'true');
+    expect(sendOnDone()).toHaveAttribute('aria-checked', 'true');
     expect(screen.queryByText(/stop talking/i)).toBeNull();
   });
 
@@ -401,13 +418,13 @@ describe('StudioComposer — voice', () => {
     mic.engine = 'whisper'; // the default: the private voice model, which never sends by itself
     chooseAutoSend();
     render(<StudioComposer studio={makeFakeStudio()} />);
-    expect(screen.queryByRole('button', { name: 'Send when I tap Done' })).toBeNull();
+    expect(sendOnDone()).toBeNull();
     expect(mic.props?.sendsOnDone).toBe(false);
     act(() => mic.props!.onEngineChange!('webspeech'));
-    expect(screen.getByRole('button', { name: 'Send when I tap Done' })).toHaveAttribute('aria-pressed', 'true');
+    expect(sendOnDone()).toHaveAttribute('aria-checked', 'true');
     expect(mic.props?.sendsOnDone).toBe(true);
     act(() => mic.props!.onEngineChange!('whisper'));
-    expect(screen.queryByRole('button', { name: 'Send when I tap Done' })).toBeNull();
+    expect(sendOnDone()).toBeNull();
   });
 
   it('the mic is told Done sends exactly when it will: the setting on, browser dictation, English, ready to send', () => {
@@ -418,7 +435,7 @@ describe('StudioComposer — voice', () => {
     chooseAutoSend();
     const on = render(<StudioComposer studio={makeFakeStudio()} />);
     expect(mic.props?.sendsOnDone).toBe(true);
-    fireEvent.click(screen.getByRole('button', { name: 'Send when I tap Done' })); // turned off again
+    toggleSendOnDone(); // turned off again
     expect(mic.props?.sendsOnDone).toBe(false);
     on.unmount();
 
@@ -441,7 +458,7 @@ describe('StudioComposer — voice', () => {
     mic.webSpeech = false;
     render(<StudioComposer studio={makeFakeStudio()} />);
     expect(screen.getByText('mock-mic')).toBeInTheDocument(); // the mic itself stays
-    expect(screen.queryByRole('button', { name: /send when|auto-send/i })).toBeNull();
+    expect(sendOnDone()).toBeNull();
   });
 });
 
@@ -647,11 +664,14 @@ describe('StudioComposer — the quality chip is quality’s home from 1024 px (
     return spy;
   };
 
-  it('leads the chip row, so the row’s scroller can never clip it, and the lock leads its words', () => {
+  it('sits right before Send, says what it shows (WCAG 2.5.3), and the lock leads its words', () => {
     renderAt(DESKTOP, makeFakeStudio({ doc: lockedDoc() }));
-    const chips = within(screen.getByRole('toolbar', { name: 'Comic options' })).getAllByRole('button');
-    expect(chips[0]).toHaveAttribute('data-action', 'quality');
-    const chip = chips[0];
+    const actions = document.querySelector('[data-composer-actions]') as HTMLElement;
+    const buttons = within(actions).getAllByRole('button');
+    expect(buttons.map((b) => b.getAttribute('data-action') || b.getAttribute('aria-label'))).toEqual(['quality', 'Send']);
+    const chip = buttons[0];
+    const named = labelInName(chip);
+    expect(named.ok, `"${named.visible}" ⊄ "${named.name}"`).toBe(true);
     const lock = within(chip).getByTestId('composer-quality-lock');
     const words = within(chip).getByText(/·|Standard|Pro|Draft/);
     expect(lock.compareDocumentPosition(words) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
@@ -673,21 +693,9 @@ describe('StudioComposer — the quality chip is quality’s home from 1024 px (
       }
       // Below 1024 the header has the chip, so a narrow composer still steps aside.
       renderAt(formFactorFor({ w: 900, h: 800, coarse: false }), makeFakeStudio({ doc: lockedDoc() }));
-      expect(document.querySelector<HTMLElement>('[data-action="quality"]')!.className.split(/\s+/)).toContain('hidden');
+      expect(document.querySelector('[data-action="quality"]')).toBeNull();
     } finally {
       spy.mockRestore();
-    }
-  });
-});
-
-describe('StudioComposer — option chips say what they show (composer-chip-names, WCAG 2.5.3)', () => {
-  it('each chip’s accessible name contains its visible text', () => {
-    renderAt(TABLET, makeFakeStudio());
-    const chips = within(screen.getByRole('toolbar', { name: 'Comic options' })).getAllByRole('button');
-    expect(chips.length).toBeGreaterThanOrEqual(2);
-    for (const c of chips) {
-      const r = labelInName(c);
-      expect(r.ok, `"${r.visible}" ⊄ "${r.name}"`).toBe(true);
     }
   });
 });
@@ -702,9 +710,9 @@ describe('StudioComposer — short windows (phones in landscape)', () => {
     const row = box.closest('[data-composer-row="inline"]') as HTMLElement;
     expect(row).not.toBeNull();
     expect(row.className).toContain('flex');
-    // The Send button and the option chips sit in the same row as the box.
+    // Send and the tools sit in the same row as the box.
     expect(row.contains(screen.getByRole('button', { name: 'Send' }))).toBe(true);
-    expect(row.contains(screen.getByRole('toolbar', { name: 'Comic options' }))).toBe(true);
+    expect(row.contains(plusButton())).toBe(true);
     expect(box.className).toContain('flex-1');
     expect(box.className).not.toMatch(/(^| )w-full( |$)/);
     unmount();
@@ -715,258 +723,51 @@ describe('StudioComposer — short windows (phones in landscape)', () => {
   });
 });
 
-// ── Fit (fx-composer: ux-studio-composer-toolbar-overflow-phone, ux-studio-composer-chips-unreachable-mouse) ──
+// ── One row, one shape ──────────────────────────────────────────────────────
 
-/**
- * jsdom has no layout: pin the sizes the composer measures (its root, the toolbar row, the tools, the action group and
- * each chip), as the QA harness measured them.
- */
-const layoutAt = (sizes: { composer: number; row: number; tools: number; actions: number; chips: number[] }) => {
-  const rect = (left: number, width: number) => ({ x: left, y: 0, left, top: 0, right: left + width, bottom: 32, width, height: 32, toJSON: () => ({}) }) as DOMRect;
-  const rectSpy = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
-    if (this.hasAttribute('data-composer')) return rect(0, sizes.composer);
-    if (this.hasAttribute('data-composer-tools')) return rect(0, sizes.tools);
-    if (this.hasAttribute('data-composer-actions')) return rect(0, sizes.actions);
-    const strip = this.parentElement?.getAttribute('aria-label') === 'Comic options' ? this.parentElement : null;
-    if (strip) {
-      const i = Array.from(strip.children).indexOf(this);
-      const left = sizes.chips.slice(0, i).reduce((n, w) => n + w + 6, 2);
-      return rect(left, this.className.split(/\s+/).includes('hidden') ? 0 : (sizes.chips[i] ?? 0));
-    }
-    return rect(0, 0);
-  });
-  const widthSpy = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(function (this: HTMLElement) {
-    return this.hasAttribute('data-composer-toolbar') ? sizes.row : 0;
-  });
-  return () => {
-    rectSpy.mockRestore();
-    widthSpy.mockRestore();
-  };
-};
-const chipsRow = () => document.querySelector('[data-composer-chips]') as HTMLElement;
-const optionsStrip = () => screen.getByRole('toolbar', { name: 'Comic options' });
+describe('StudioComposer — one row of tools at every width', () => {
+  const roundSizes = (el: Element) => el.className.split(/\s+/).filter((c) => /^(coarse:)?(h|min-w)-\d+$/.test(c)).sort();
+  const actions = () => document.querySelector('[data-composer-actions]') as HTMLElement;
+  const SIZES = [
+    ['a short phone', formFactorFor({ w: 320, h: 568, coarse: true })],
+    ['a phone', PHONE],
+    ['a touch tablet', TABLET],
+    ['a desktop', DESKTOP]
+  ] as const;
 
-describe('StudioComposer — fits its own width (composerFit)', () => {
-  it('a phone composer stacks the chips under the box and folds Research into +, which opens it', async () => {
-    renderAt(PHONE, makeFakeStudio());
-    expect(chipsRow()).toHaveAttribute('data-composer-chips', 'stacked');
-    expect(chipsRow().className.split(/\s+/)).toContain('basis-full');
-    // The chips come right after the box in reading order, before the tools and Send.
+  it.each(SIZES)('on %s: + and the mic, then Send, in that order in the DOM, and no strip of chips', (_label, ff) => {
+    renderAt(ff, makeFakeStudio());
     const toolbar = document.querySelector('[data-composer-toolbar]') as HTMLElement;
-    expect(Array.from(toolbar.children).filter((c) => c.tagName !== 'INPUT').map((c) => [...c.attributes].find((a) => a.name.startsWith('data-composer-'))?.name)).toEqual([
-      'data-composer-chips',
-      'data-composer-tools',
-      'data-composer-actions'
-    ]);
-    expect(screen.queryByRole('button', { name: 'Research for your comic' })).toBeNull();
-    // + names what it now holds, so neither a screen reader nor a hover hides Research behind it.
-    const plus = screen.getByRole('button', { name: 'Add images, a script or research' });
-    expect(plus).toHaveAttribute('title', 'Attach an image or script, or research your comic');
-    fireEvent.click(plus);
-    const research = within(screen.getByRole('menu', { name: 'Add to your message' })).getByRole('menuitem', { name: /Research for your comic/ });
-    expect(research).toHaveTextContent('Wikipedia and Wikimedia Commons');
+    const order = within(toolbar).getAllByRole('button').filter((b) => b.getAttribute('data-action') !== 'quality');
+    expect(order).toEqual([plusButton(), screen.getByText('mock-mic'), screen.getByRole('button', { name: 'Send' })]);
+    // Tab follows what you see (WCAG 2.4.3): no CSS order on any group.
+    for (const group of Array.from(toolbar.children)) expect(group.className).not.toMatch(/(^|\s)order-/);
+    expect(screen.queryByRole('toolbar', { name: 'Comic options' })).toBeNull();
+    // One size for the round controls, 44 px on touch.
+    expect(roundSizes(plusButton())).toEqual(roundSizes(screen.getByRole('button', { name: 'Send' })));
+    expect(roundSizes(plusButton())).toEqual(expect.arrayContaining(['coarse:h-11', 'coarse:min-w-11']));
+  });
+
+  it('+ holds everything else: files, research, the comic’s options and how the mic listens', async () => {
+    renderAt(PHONE, makeFakeStudio());
+    const menu = openPlus();
+    const options = within(menu).getByRole('group', { name: 'Comic options' });
+    expect(within(options).getByRole('menuitem', { name: /^Format/ })).toHaveTextContent(/2:3 · \d+ pages?/);
+    expect(within(options).getByRole('menuitem', { name: /^Art style/ })).toBeInTheDocument();
+    expect(within(menu).getByRole('menuitem', { name: /^Voice typing/ })).toBeInTheDocument();
+    const research = within(menu).getByRole('menuitem', { name: /^Research for your comic/ });
+    expect(research).toHaveAttribute('title', expect.stringContaining('Wikimedia Commons'));
     fireEvent.click(research);
     expect(await screen.findByRole('dialog', { name: 'Research for your comic' })).toBeInTheDocument();
-  });
-
-  it('a short phone (320 × 568) keeps one toolbar row: Format and Style are rows of + under "Comic options"', async () => {
-    const SHORT = formFactorFor({ w: 320, h: 568, coarse: true });
-    renderAt(SHORT, makeFakeStudio({ queue: [], queueHold: null, messageBusy: true, busy: true, turnLocked: true }));
-    // No chips row: the strip is hidden (still mounted), and the box keeps the tight padding.
-    expect(chipsRow()).toHaveAttribute('data-composer-chips', 'menu');
-    expect(chipsRow().className.split(/\s+/)).toContain('hidden');
-    expect(chipsRow().className.split(/\s+/)).not.toContain('basis-full');
-    expect(document.querySelector('[data-composer-box]')!.className.split(/\s+/)).toEqual(expect.arrayContaining(['pt-1.5', 'pb-1.5']));
-    // Stop and Queue keep their group while the director works.
-    const actions = document.querySelector('[data-composer-actions]') as HTMLElement;
-    expect(within(actions).getByRole('button', { name: 'Queue' })).toBeInTheDocument();
-    // + names everything it holds.
-    const plus = screen.getByRole('button', { name: 'Add images, a script or research, or change format and style' });
-    expect(plus).toHaveAttribute('title', 'Attach an image or script, research your comic, or change its format and style');
-    expect(plus).toHaveAttribute('aria-haspopup', 'menu');
-    fireEvent.click(plus);
-    const options = within(screen.getByRole('menu', { name: 'Add to your message' })).getByRole('group', { name: 'Comic options' });
-    const format = within(options).getByRole('menuitem', { name: /^Format/ });
-    expect(format).toHaveTextContent(/2:3 · \d+ pages?/);
-    expect(within(options).getByRole('menuitem', { name: /^Art style/ })).toBeInTheDocument();
-    fireEvent.click(format);
-    expect(await screen.findByRole('dialog', { name: 'Format' })).toBeInTheDocument();
     expect(screen.queryByRole('menu', { name: 'Add to your message' })).toBeNull();
-    cleanup();
-    // The Ask sheet and a taller phone keep the chips' own row; a phone in landscape keeps its one inline row.
-    renderAt(SHORT, makeFakeStudio(), { variant: 'sheet' });
-    expect(chipsRow()).toHaveAttribute('data-composer-chips', 'stacked');
-    cleanup();
-    renderAt(formFactorFor({ w: 360, h: 740, coarse: true }), makeFakeStudio());
-    expect(chipsRow()).toHaveAttribute('data-composer-chips', 'stacked');
-    expect(screen.getByRole('button', { name: 'Add images, a script or research' })).toBeInTheDocument();
-    cleanup();
-    renderAt(formFactorFor({ w: 568, h: 320, coarse: true }), makeFakeStudio());
-    expect(chipsRow()).toHaveAttribute('data-composer-chips', 'inline');
   });
 
-  it('the Ask sheet composer (a phone sheet) stacks too', () => {
-    renderAt(PHONE, makeFakeStudio(), { variant: 'sheet' });
-    expect(chipsRow()).toHaveAttribute('data-composer-chips', 'stacked');
-    expect(screen.queryByRole('button', { name: 'Research for your comic' })).toBeNull();
-  });
-
-  it('a mouse composer measured at 387 px (1280 × 800) stacks; Research moves into +, which then opens a menu', () => {
-    const restore = layoutAt({ composer: 387, row: 363, tools: 140, actions: 36, chips: [114, 67, 89] });
-    try {
-      renderAt(formFactorFor({ w: 1280, h: 800, coarse: false }), makeFakeStudio());
-      expect(chipsRow()).toHaveAttribute('data-composer-chips', 'stacked');
-      expect(screen.queryByRole('button', { name: 'Research for your comic' })).toBeNull();
-      expect(screen.getByRole('button', { name: 'Add images, a script or research' })).toHaveAttribute('aria-haspopup', 'menu');
-    } finally {
-      restore();
-    }
-  });
-
-  it('from 420 px the chips stay beside the tools only while they fit (measured), else they get their own row', () => {
-    const wide = layoutAt({ composer: 820, row: 796, tools: 220, actions: 36, chips: [218, 94, 89] });
-    try {
-      renderAt(DESKTOP, makeFakeStudio());
-      expect(chipsRow()).toHaveAttribute('data-composer-chips', 'inline');
-      // Inline, the screen shows the DOM order (chips, tools, Send), so Tab follows what you see (WCAG 2.4.3): no
-      // CSS `order` on any group.
-      const toolbar = document.querySelector('[data-composer-toolbar]') as HTMLElement;
-      expect(Array.from(toolbar.children).filter((c) => c.tagName !== 'INPUT').map((c) => [...c.attributes].find((a) => a.name.startsWith('data-composer-'))?.name)).toEqual([
-        'data-composer-chips',
-        'data-composer-tools',
-        'data-composer-actions'
-      ]);
-      for (const group of Array.from(toolbar.children)) expect(group.className).not.toMatch(/(^|\s)order-/);
-      // Research has its own button again, and + names only what it attaches.
-      expect(screen.getByRole('button', { name: 'Research for your comic' })).toBeInTheDocument();
-      expect(screen.getByRole('button', { name: 'Add images or a script' })).toBeInTheDocument();
-    } finally {
-      wide();
-    }
-    cleanup();
-    // 1440 × 900 at base: 451 px composer, 417 px of chips beside 256 px of tools — never fits.
-    const tight = layoutAt({ composer: 451, row: 427, tools: 220, actions: 36, chips: [218, 94, 89] });
-    try {
-      renderAt(DESKTOP, makeFakeStudio());
-      expect(chipsRow()).toHaveAttribute('data-composer-chips', 'stacked');
-      expect(screen.getByRole('button', { name: 'Research for your comic' })).toBeInTheDocument();
-    } finally {
-      tight();
-    }
-  });
-
-  it('with the queue on, the chips decide their row against Stop + Queue, so a turn starting never moves them', () => {
-    // A 768 px chat-only pane: the chips fit beside Send (166 + 36 + 440 + 12 ≤ 744) but not beside Stop + Queue.
-    const sizes = { composer: 768, row: 744, tools: 166, actions: 36, chips: [218, 120, 96] };
-    const restore = layoutAt(sizes);
-    // A ResizeObserver the test can fire, as the browser does when the action group changes size.
-    const fire: Array<() => void> = [];
-    vi.stubGlobal(
-      'ResizeObserver',
-      class {
-        constructor(cb: ResizeObserverCallback) {
-          fire.push(() => cb([], this as unknown as ResizeObserver));
-        }
-        observe() {}
-        unobserve() {}
-        disconnect() {}
-      }
-    );
-    try {
-      const { rerender } = renderAt(DESKTOP, makeFakeStudio({ queue: [], queueHold: null }));
-      expect(chipsRow()).toHaveAttribute('data-composer-chips', 'stacked');
-      // The turn starts: Stop and Queue (about 132 px) take the action group; the chips stay where they were.
-      sizes.actions = 132;
-      rerender(
-        <FormFactorProvider value={DESKTOP}>
-          <StudioComposer studio={makeFakeStudio({ queue: [], queueHold: null, messageBusy: true, busy: true, turnLocked: true })} />
-        </FormFactorProvider>
-      );
-      act(() => fire.forEach((f) => f()));
-      expect(screen.getByRole('button', { name: 'Queue' })).toBeInTheDocument();
-      expect(chipsRow()).toHaveAttribute('data-composer-chips', 'stacked');
-      // And back at the end of the turn: still the same row.
-      sizes.actions = 36;
-      rerender(
-        <FormFactorProvider value={DESKTOP}>
-          <StudioComposer studio={makeFakeStudio({ queue: [], queueHold: null })} />
-        </FormFactorProvider>
-      );
-      act(() => fire.forEach((f) => f()));
-      expect(chipsRow()).toHaveAttribute('data-composer-chips', 'stacked');
-    } finally {
-      vi.unstubAllGlobals();
-      restore();
-    }
-    cleanup();
-    // Without the queue the group is Send or Stop, both 36 px: the same composer keeps its chips inline.
-    const plain = layoutAt({ composer: 768, row: 744, tools: 166, actions: 36, chips: [218, 120, 96] });
-    try {
-      renderAt(DESKTOP, makeFakeStudio());
-      expect(chipsRow()).toHaveAttribute('data-composer-chips', 'inline');
-    } finally {
-      plain();
-    }
-  });
-
-  it('busy with a queue at 320 px: Stop and Queue sit in the action group, never inside the chips’ scroller', () => {
+  it('while the Director works with a queue, Stop and Queue take Send’s place in the same group', () => {
     renderAt(PHONE, makeFakeStudio({ messageBusy: true, busy: true, turnLocked: true, queue: [], queueHold: null }));
-    const actions = document.querySelector('[data-composer-actions]') as HTMLElement;
-    expect(within(actions).getByRole('button', { name: 'Stop' })).toBeInTheDocument();
-    expect(within(actions).getByRole('button', { name: 'Queue' })).toBeInTheDocument();
-    expect(optionsStrip().contains(actions)).toBe(false);
-    expect(actions.className.split(/\s+/)).toEqual(expect.arrayContaining(['shrink-0', 'ml-auto']));
-    // 44 px targets on touch.
-    expect(within(actions).getByRole('button', { name: 'Queue' }).className).toContain('coarse:h-11');
-  });
-
-  it('a mouse wheel scrolls overflowing chips sideways; at the end the wheel is the page’s again', () => {
-    renderAt(DESKTOP, makeFakeStudio());
-    const strip = optionsStrip();
-    Object.defineProperty(strip, 'scrollWidth', { configurable: true, value: 417 });
-    Object.defineProperty(strip, 'clientWidth', { configurable: true, value: 238 });
-    const wheel = (deltaY: number) => {
-      const e = new WheelEvent('wheel', { deltaY, bubbles: true, cancelable: true });
-      strip.dispatchEvent(e);
-      return e.defaultPrevented;
-    };
-    expect(wheel(100)).toBe(true);
-    expect(strip.scrollLeft).toBe(100);
-    strip.scrollLeft = 179;
-    expect(wheel(100)).toBe(false);
-    expect(strip.scrollLeft).toBe(179);
-    // Ctrl/⌘ + wheel and a trackpad pinch (a ctrlKey wheel) zoom the page: never taken over.
-    strip.scrollLeft = 0;
-    const zoom = new WheelEvent('wheel', { deltaY: 100, ctrlKey: true, bubbles: true, cancelable: true });
-    strip.dispatchEvent(zoom);
-    expect(zoom.defaultPrevented).toBe(false);
-    expect(strip.scrollLeft).toBe(0);
-  });
-
-  it('chevrons show on a clipped edge for a mouse (hidden from AT, out of the Tab order) and never on touch', () => {
-    renderAt(DESKTOP, makeFakeStudio());
-    const strip = optionsStrip();
-    Object.defineProperty(strip, 'scrollWidth', { configurable: true, value: 417 });
-    Object.defineProperty(strip, 'clientWidth', { configurable: true, value: 238 });
-    const scrollBy = vi.fn();
-    (strip as unknown as { scrollBy: typeof scrollBy }).scrollBy = scrollBy;
-    expect(document.querySelector('[data-chips-chevron]')).toBeNull();
-    fireEvent.scroll(strip);
-    const end = document.querySelector('[data-chips-chevron="end"]') as HTMLElement;
-    expect(end).not.toBeNull();
-    expect(end).toHaveAttribute('aria-hidden', 'true');
-    expect(end).toHaveAttribute('tabindex', '-1');
-    expect(document.querySelector('[data-chips-chevron="start"]')).toBeNull();
-    fireEvent.click(end);
-    expect(scrollBy).toHaveBeenCalledWith(expect.objectContaining({ left: expect.any(Number) }));
-    expect(scrollBy.mock.calls[0][0].left).toBeGreaterThan(0);
-    cleanup();
-    renderAt(PHONE, makeFakeStudio());
-    const phoneStrip = optionsStrip();
-    Object.defineProperty(phoneStrip, 'scrollWidth', { configurable: true, value: 417 });
-    Object.defineProperty(phoneStrip, 'clientWidth', { configurable: true, value: 238 });
-    fireEvent.scroll(phoneStrip);
-    expect(document.querySelector('[data-chips-chevron]')).toBeNull();
+    expect(within(actions()).getAllByRole('button').map((b) => b.getAttribute('aria-label'))).toEqual(['Stop', 'Queue']);
+    expect(within(actions()).getByRole('button', { name: 'Queue' }).className).toContain('coarse:h-11');
+    // + still opens: photos can be attached to the note.
+    expect(within(openPlus()).getByRole('menuitem', { name: /Photo library/ })).toBeInTheDocument();
   });
 });
 
@@ -1036,15 +837,14 @@ describe('StudioComposer — the Enter rule by pointer', () => {
     renderAt(PHONE, makeFakeStudio());
     expect(textarea().style.maxHeight).toContain('var(--app-h');
     expect(screen.getByRole('button', { name: 'Send' }).className).toContain('coarse:h-11');
-    expect(screen.getByRole('button', { name: 'Add images, a script or research' }).className).toContain('coarse:h-11');
+    expect(plusButton().className).toContain('coarse:h-11');
   });
 });
 
 describe('StudioComposer — attach sheet and inbox uploads', () => {
   it('on touch, + opens Photo library · Take a photo · Script — the camera input captures', () => {
     renderAt(PHONE, makeFakeStudio());
-    fireEvent.click(screen.getByRole('button', { name: 'Add images, a script or research' }));
-    const menu = screen.getByRole('menu', { name: 'Add to your message' });
+    const menu = openPlus();
     expect(within(menu).getByRole('menuitem', { name: /Photo library/ })).toBeInTheDocument();
     expect(within(menu).getByRole('menuitem', { name: /Script or document/ })).toBeInTheDocument();
     const camera = screen.getByTestId('composer-camera-input') as HTMLInputElement;
@@ -1087,8 +887,7 @@ describe('StudioComposer — attach sheet and inbox uploads', () => {
       const studio = makeFakeStudio({ uploadRef: uploadRef as never });
       renderAt(PHONE, studio);
       const library = vi.spyOn(screen.getByTestId('composer-photo-input') as HTMLInputElement, 'click');
-      fireEvent.click(screen.getByRole('button', { name: 'Add images, a script or research' }));
-      fireEvent.click(within(screen.getByRole('menu', { name: 'Add to your message' })).getByRole('menuitem', { name: /Photo library/ }));
+      pickFromPlus(/Photo library/);
       expect(await screen.findByText('That photo is over 15 MB — choose a smaller one.')).toBeInTheDocument();
       // The photo it could take still comes along.
       await waitFor(() => expect(screen.getByRole('button', { name: 'Send' })).toBeEnabled());
@@ -1103,10 +902,12 @@ describe('StudioComposer — attach sheet and inbox uploads', () => {
     }
   });
 
-  it('a mouse on a roomy composer gets the file dialog directly (no camera row)', () => {
+  it('with a mouse + opens the same menu, without a camera row', () => {
     renderAt(DESKTOP, makeFakeStudio());
-    const click = vi.spyOn(screen.getByTestId('composer-file-input') as HTMLInputElement, 'click').mockImplementation(() => undefined);
-    fireEvent.click(screen.getByRole('button', { name: 'Add images or a script' }));
+    const menu = openPlus();
+    expect(within(menu).queryByRole('menuitem', { name: /Take a photo/ })).toBeNull();
+    const click = vi.spyOn(screen.getByTestId('composer-photo-input') as HTMLInputElement, 'click').mockImplementation(() => undefined);
+    fireEvent.click(within(menu).getByRole('menuitem', { name: /Photo library/ }));
     expect(click).toHaveBeenCalled();
     expect(screen.queryByRole('menu')).toBeNull();
   });
@@ -1117,10 +918,7 @@ describe('StudioComposer — attach sheet and inbox uploads', () => {
     const uploadRef = vi.fn();
     const studio = makeFakeStudio({ doc, uploadRef });
     renderAt(DESKTOP, studio);
-    const chooseSaved = () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Add images or a script' }));
-      fireEvent.click(screen.getByRole('menuitem', { name: /Saved images/ }));
-    };
+    const chooseSaved = () => pickFromPlus(/Saved images/);
     chooseSaved();
     fireEvent.click(screen.getByRole('button', { name: 'Toolbox' }));
     expect(screen.getByAltText('Toolbox')).toBeInTheDocument();
@@ -1350,7 +1148,7 @@ describe('StudioComposer — the selection focus chip', () => {
 describe('StudioComposer — phones and the sheet variant', () => {
   it('option panels open as bottom sheets on phones', () => {
     renderAt(PHONE, makeFakeStudio());
-    fireEvent.click(screen.getByRole('button', { name: /^Format:/ }));
+    pickFromPlus(/^Format/);
     expect(screen.getByRole('dialog', { name: 'Format' })).toHaveAttribute('data-sheet', 'bottom');
   });
 
@@ -1430,8 +1228,7 @@ describe('StudioComposer — the app’s temporary copies (media.ack)', () => {
       });
       const studio = makeFakeStudio({ uploadRef: uploadRef as never });
       renderAt(PHONE, studio);
-      fireEvent.click(screen.getByRole('button', { name: 'Add images, a script or research' }));
-      fireEvent.click(within(screen.getByRole('menu', { name: 'Add to your message' })).getByRole('menuitem', { name: /Photo library/ }));
+      pickFromPlus(/Photo library/);
       await waitFor(() => expect(uploadRef).toHaveBeenCalledTimes(4));
       await waitFor(() => expect(acks()).toEqual(['d-hero', 'd-lost']));
       // Taken out while it was still on its way: the person does not want it, so the app need not offer it back.
@@ -1471,7 +1268,8 @@ describe('StudioComposer — the app’s own dictation', () => {
     try {
       await bridge.startAppBridge();
       render(<StudioComposer studio={makeFakeStudio()} />);
-      await waitFor(() => expect(screen.queryByRole('button', { name: 'Send when I tap Done' })).toBeNull());
+      await waitFor(() => expect(within(openPlus()).queryByRole('menuitemcheckbox', { name: /Send when I tap Done/ })).toBeNull());
+      closePlus();
       expect(mic.props?.sendsOnDone).toBe(false);
       expect(screen.getByRole('button', { name: 'mock-mic' })).toBeInTheDocument();
     } finally {

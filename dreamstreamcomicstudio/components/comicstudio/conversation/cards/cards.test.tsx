@@ -354,7 +354,7 @@ describe('PlanCard', () => {
   it('renders the page breakdown ABOVE the kept approve-all button (decisions-final #3)', async () => {
     const studio = renderCard(card);
     const breakdown = screen.getByRole('region', { name: 'Page breakdown' });
-    const filmstrip = within(breakdown).getByRole('list');
+    const filmstrip = within(breakdown).getByRole('list', { name: /Pages in this book/ });
     const approve = within(breakdown).getByRole('button', { name: /Approve & (draw|render) all/ });
     // the filmstrip comes first in reading order, then the button
     expect(filmstrip.compareDocumentPosition(approve) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();

@@ -1,6 +1,8 @@
 // The conversation column: messages + live cards, the activity line and the docked
 // composer. Auto-scrolls while the user is at the bottom; if they scrolled up to read,
 // new content waits behind a "Jump to latest" button instead of yanking them down.
+// Words, the composer and the mark beside them share one centred measure; cards of pictures grow past it evenly
+// (measure.ts). The list fades out at both edges, and the button sits where it has faded, never over a line.
 //
 // The v5 shell keeps this pane mounted (hidden + inert) when phones show the board, so scroll
 // position and the composer draft survive; `replaceList` stays for compatibility only.
@@ -21,7 +23,8 @@
 
 import React, { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ArrowDown } from 'lucide-react';
-import { WRAP_TEXT } from '../../chat/studioDesign';
+import { FOCUS_RING, GLASS_STRONG, HAIRLINE, SCALE_IN, SHADOW_SOFT, TRANSITION, WRAP_TEXT } from '../../chat/studioDesign';
+import { cn } from '../../../lib/utils';
 import { buildSettleIndex, settledCardsOn } from '../../../shared/comic/settle';
 import type { ComicStudioController } from '../useStudio';
 import { conversationEntries } from '../studioReducer';
@@ -31,7 +34,9 @@ import { DirectorDraftControl } from './DirectorDraftControl';
 import { QueuedMessages } from './QueuedMessages';
 import { composeInStudio } from './composerBus';
 import { EmptyConversation } from './EmptyConversation';
-import { AssistantMessageRow, DirectorMark, assistantRowEmpty, PendingMessageRow, UserMessageRow, seedEntrances, useRowStudio } from './MessageItem';
+import { AssistantMessageRow, DirectorMark, GutterMark, assistantRowEmpty, PendingMessageRow, UserMessageRow, seedEntrances, useRowStudio } from './MessageItem';
+import { ART_MEASURE, MEASURE, logFade } from './measure';
+import { bookTint } from '../breakdown/bookTint';
 import { rateableReplyIds } from './replyRating';
 import { StudioComposer, type ComposerSeed, type StudioComposerHandle } from './StudioComposer';
 import { ResumeLine, SavedByEditorNote, StudioErrorBanner, StudioNoticeToast } from './StudioNotices';
@@ -53,9 +58,9 @@ const NEAR_BOTTOM_PX = 96;
 export function DirectorProgress({ activity }: { activity: ActivityItem[] }) {
   const now = [...activity].reverse().find((step) => step.source === 'director' && step.phase === 'start' && step.label.trim());
   return (
-    <div className="flex min-w-0 items-start gap-3" data-director-progress="">
-      <DirectorMark />
-      <div className="min-w-0 [overflow-wrap:anywhere]">
+    <div className="relative min-w-0" data-director-progress="">
+      <GutterMark />
+      <div className={cx(MEASURE, 'min-w-0 [overflow-wrap:anywhere]')}>
         <AgentThinking label={now ? ellipsize(now.label) : 'Thinking…'} />
       </div>
     </div>
@@ -261,9 +266,13 @@ export const ConversationPane: React.FC<ConversationPaneProps> = ({ studio, repl
   );
   const pinnedRef = useRef(true);
   const [pinned, setPinned] = useState(true);
+  /** Something is scrolled past the top edge (it fades there instead of being cut through). */
+  const [scrolled, setScrolled] = useState(false);
 
   const rows = useConversationRows(studio);
   const { entries, isEmpty, lastEntry, showThinking } = rows;
+  /** The book's own colours, for every picture still loading in the log. */
+  const art = bookTint(doc);
 
   // ── Scrolling ──────────────────────────────────────────────────────────────
 
@@ -282,6 +291,7 @@ export const ConversationPane: React.FC<ConversationPaneProps> = ({ studio, repl
     const near = el.scrollHeight - el.scrollTop - el.clientHeight < NEAR_BOTTOM_PX;
     pinnedRef.current = near;
     setPinned(near);
+    setScrolled(el.scrollTop > 4);
   };
 
   const draftLength = Object.values(drafts).reduce((n, t) => n + t.length, 0);
@@ -369,15 +379,22 @@ export const ConversationPane: React.FC<ConversationPaneProps> = ({ studio, repl
       {replaceList ? (
         <div className="min-h-0 flex-1 overflow-hidden">{replaceList}</div>
       ) : (
-        <div ref={scrollRef} onScroll={onScroll} className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+        <div
+          ref={scrollRef}
+          onScroll={onScroll}
+          className="min-h-0 flex-1 overflow-y-auto overscroll-contain [container-type:inline-size]"
+          // Every picture in the log waits in the book's own colours, never in a blank box.
+          style={{ maskImage: logFade({ scrolled, pinned }), ...(art ? ({ '--ds-art': art } as React.CSSProperties) : {}) }}
+        >
           <div
             ref={contentRef}
             role="log"
             aria-label="Messages"
             aria-live="polite"
             aria-relevant="additions"
-            className={cx('mx-auto flex min-h-full w-full min-w-0 max-w-3xl flex-col gap-6 px-4 pt-6 sm:px-6', pinned ? 'pb-6' : 'pb-14')}
+            className="flex min-h-full w-full min-w-0 flex-col px-4 pb-6 pt-5 sm:px-6"
           >
+            <div className={cx(ART_MEASURE, 'flex min-w-0 flex-1 flex-col gap-6')}>
             {isEmpty ? (
               doc?.directorDraft && doc.directorDraft.status !== 'hands_on' ? (
                 <div className="mx-auto my-auto w-full max-w-xl space-y-3 py-5">
@@ -389,23 +406,34 @@ export const ConversationPane: React.FC<ConversationPaneProps> = ({ studio, repl
             ) : (
               <ConversationRows studio={studio} model={rows} composer={() => composerRef.current} />
             )}
+            </div>
           </div>
         </div>
       )}
 
       <div className={cx('relative shrink-0 px-3 pt-0.5 sm:px-4', insetBottom ? 'pb-[max(0.75rem,var(--sa-bottom-eff,0px))]' : 'pb-2')} data-composer-dock>
         {!replaceList && !pinned && (
-          <div className="pointer-events-none absolute inset-x-0 bottom-full z-20 mb-2 flex justify-center">
+          <div className="pointer-events-none absolute inset-x-0 bottom-full mb-1 flex justify-center">
             <button
               type="button"
-              onClick={() => scrollToBottom(true)}
-              className="pointer-events-auto inline-flex items-center gap-1.5 rounded-full border border-[var(--ds-hairline)] bg-[var(--ds-surface-strong)] px-3 py-1.5 text-[12px] font-medium text-[var(--ds-ink)] shadow-[0_4px_16px_rgba(0,0,0,0.12)] backdrop-blur-md animate-scale-in hover:bg-[var(--ds-raised)] coarse:min-h-[44px] coarse:px-4"
+              onClick={() => scrollToBottom(!prefersReducedMotion())}
+              aria-label="Jump to latest"
+              title="Jump to latest"
+              className={cn(
+                'pointer-events-auto grid h-9 w-9 place-items-center rounded-full text-[var(--ds-ink)] hover:bg-[var(--ds-raised)] coarse:h-11 coarse:w-11',
+                GLASS_STRONG,
+                HAIRLINE,
+                SHADOW_SOFT,
+                SCALE_IN,
+                TRANSITION,
+                FOCUS_RING
+              )}
             >
-              <ArrowDown className="h-3.5 w-3.5" aria-hidden /> Jump to latest
+              <ArrowDown className="h-[18px] w-[18px]" aria-hidden />
             </button>
           </div>
         )}
-        <div className="mx-auto w-full max-w-3xl">
+        <div className={MEASURE}>
           {/* Calm, docked messages: the last error (tailored by its code), the undo/redo notice and
               the "done by the editor" savings line — never a silent studio. */}
           <ResumeLine studio={studio} className="mb-1" />

@@ -25,8 +25,55 @@ describe('clampSheetX / placeSheet (pure)', () => {
     });
     const low = { left: 20, right: 60, top: 780, bottom: 820 };
     expect(placeSheet(low, { width: 300, height: 300 }, { width: 390, height: 844 }, 'below', 'start').placement).toBe('above');
-    const wide = placeSheet(anchor, { width: 900, height: 100 }, { width: 390, height: 844 }, 'below', 'stretch');
+    const wide = placeSheet({ ...anchor, left: 0, right: 900 }, { width: 900, height: 100 }, { width: 390, height: 844 }, 'below', 'stretch');
     expect(wide.width).toBeLessThanOrEqual(390 - SHEET_GUTTER * 2);
+  });
+
+  // The blank white pill over the composer: a sheet anchored to a 32 px round button stretched to that button, so all
+  // that was left of it was an empty 32 px pill with its first control's focus ring.
+  it('a sheet stretches along a field, and never shrinks to a small button', () => {
+    const vp = { width: 1440, height: 900 };
+    const field = { left: 400, right: 1000, top: 700, bottom: 760 };
+    expect(placeSheet(field, { width: 320, height: 300 }, vp, 'above', 'stretch').width).toBe(600);
+    const button = { left: 500, right: 532, top: 800, bottom: 832 };
+    const p = placeSheet(button, { width: 320, height: 300 }, vp, 'above', 'stretch');
+    expect(p.width ?? 320).toBe(320);
+    expect(p.left).toBeLessThanOrEqual(500);
+    expect(p.left).toBeGreaterThanOrEqual(SHEET_GUTTER);
+  });
+});
+
+describe('a menu opened from inside the message box', () => {
+  it('stays clear of the box, so it never covers the words being written', () => {
+    const at = (top: number, bottom: number, left = 380, right = 416) => ({ left, right, top, bottom, width: right - left, height: bottom - top, x: left, y: top, toJSON: () => ({}) }) as DOMRect;
+    const Probe: React.FC = () => {
+      const box = useRef<HTMLDivElement>(null);
+      const plus = useRef<HTMLButtonElement>(null);
+      const [open, setOpen] = useState(false);
+      return (
+        <div ref={box} data-box>
+          <button ref={plus} type="button" onClick={() => setOpen(true)}>
+            Add
+          </button>
+          <PopSheet open={open} onClose={() => undefined} label="Add to your message" anchorRef={plus} clearOfRef={box} placement="above" align="start" strategy="fixed">
+            <p>rows</p>
+          </PopSheet>
+        </div>
+      );
+    };
+    const spy = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      return this.hasAttribute('data-box') ? at(640, 740, 360, 1000) : at(700, 736);
+    });
+    try {
+      render(<Probe />);
+      fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+      const sheet = screen.getByRole('dialog', { name: 'Add to your message' });
+      const height = 240; // PopSheet's own guess where nothing is laid out
+      expect(parseFloat(sheet.style.top) + height).toBeLessThanOrEqual(640);
+      expect(parseFloat(sheet.style.left)).toBe(380); // still in line with the button that opened it
+    } finally {
+      spy.mockRestore();
+    }
   });
 });
 

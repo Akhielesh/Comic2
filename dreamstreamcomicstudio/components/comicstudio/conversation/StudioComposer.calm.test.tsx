@@ -1,7 +1,6 @@
 // The calmer composer for the young and simple voices (KID-3, docs/features/simple-creation.md § The right book): no
-// Quality or Format chip, the mic first among the tools, and the book's shape one row of + away ("Book shape", which
-// opens the Format panel as Shape tiles). Quality stays reachable from 1024 px, where its chip was its only home. The
-// balanced voice keeps today's row.
+// quality chip, the same +, mic, Send as everyone, and the book's shape one row of + away ("Book shape", which opens the
+// Format panel as Shape tiles). Quality stays reachable from 1024 px, where its chip is its only home: a row of +.
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
@@ -24,7 +23,7 @@ import type { StudioCaps } from '../../../shared/comic/capabilities';
 import type { ComicDoc } from '../../../shared/comic/doc';
 import { FormFactorProvider, formFactorFor } from '../mobile/useFormFactor';
 import type { ComicStudioController } from '../useStudio';
-import { StudioComposer, plusName } from './StudioComposer';
+import { StudioComposer } from './StudioComposer';
 import { makeFakeStudio, makeSampleDoc, resetUsageStatus, showDollarPrices } from './testing/fixtures';
 
 const SIMPLE = { simple: true } as Partial<StudioCaps> as StudioCaps;
@@ -54,23 +53,18 @@ const renderAt = (ff: ReturnType<typeof formFactorFor>, studio: ComicStudioContr
   );
 
 const tools = () => document.querySelector('[data-composer-tools]') as HTMLElement;
-const chipNames = () => {
-  const strip = screen.queryByRole('toolbar', { name: 'Comic options' });
-  return strip ? within(strip).queryAllByRole('button').map((b) => b.getAttribute('aria-label') || b.textContent || '') : [];
-};
+const qualityChip = () => document.querySelector('[data-action="quality"]');
+const CALM_PLUS = 'Add images, a script or research, or change the book shape and style';
 
 describe('StudioComposer — the calm voices', () => {
-  it('a simple voice on a desktop: no Quality or Format chip, the mic before +, and Book shape and Quality in +', async () => {
+  it('a simple voice on a desktop: no quality chip, the mic right after +, and Book shape and Quality in +', async () => {
     const studio = makeFakeStudio({ doc: simpleDoc(), caps: SIMPLE });
     renderAt(DESKTOP, studio);
-    expect(chipNames().some((n) => /^Quality/.test(n))).toBe(false);
-    expect(chipNames().some((n) => /^Format/.test(n))).toBe(false);
-    expect(chipNames().some((n) => /Art style/.test(n))).toBe(true);
-    // The mic first among the tools, in the DOM (Tab follows what you see).
+    expect(qualityChip()).toBeNull();
     const buttons = within(tools()).getAllByRole('button');
-    const plus = screen.getByRole('button', { name: plusName({ researchInMenu: false, optionsInMenu: false }, true) });
-    expect(buttons.indexOf(screen.getByTestId('mic'))).toBeLessThan(buttons.indexOf(plus));
-    expect(plus).toHaveAccessibleName('Add images or a script, or change the book shape');
+    const plus = screen.getByRole('button', { name: CALM_PLUS });
+    // The order never flips with the voice: a tool stays where the hand left it.
+    expect(buttons.indexOf(screen.getByTestId('mic'))).toBeGreaterThan(buttons.indexOf(plus));
     expect(plus).toHaveAttribute('aria-haspopup', 'menu');
 
     fireEvent.click(plus);
@@ -79,29 +73,28 @@ describe('StudioComposer — the calm voices', () => {
     expect(shape).toHaveTextContent('6-page comic');
     // From 1024 px the composer chip was quality's only home: it is a row here instead.
     expect(within(options).getByRole('menuitem', { name: /^Quality/ })).toBeInTheDocument();
-    expect(within(options).queryByRole('menuitem', { name: /^Art style/ })).toBeNull();
+    expect(within(options).getByRole('menuitem', { name: /^Art style/ })).toBeInTheDocument();
     fireEvent.click(shape);
     const panel = await screen.findByRole('dialog', { name: 'Book shape' });
     expect(within(panel).getByRole('radiogroup', { name: 'Length' })).toBeInTheDocument();
     expect(within(panel).getByRole('radiogroup', { name: 'Kind' })).toBeInTheDocument();
   });
 
-  it('a young creator on a phone: no Quality or Format chip, the mic first, Book shape in + (no Quality row: the header has it)', () => {
+  it('a young creator on a phone: no quality chip, + then the mic, Book shape in + (no Quality row: the header has it)', () => {
     const studio = makeFakeStudio({ caps: YOUNG });
     renderAt(PHONE, studio);
-    expect(chipNames().some((n) => /^Quality|^Format/.test(n))).toBe(false);
+    expect(qualityChip()).toBeNull();
     const buttons = within(tools()).getAllByRole('button');
-    expect(buttons[0]).toBe(screen.getByTestId('mic'));
-    fireEvent.click(screen.getByRole('button', { name: 'Add images, a script or research, or change the book shape' }));
+    expect(buttons.slice(0, 2)).toEqual([screen.getByRole('button', { name: CALM_PLUS }), screen.getByTestId('mic')]);
+    fireEvent.click(screen.getByRole('button', { name: CALM_PLUS }));
     const options = within(screen.getByRole('menu', { name: 'Add to your message' })).getByRole('group', { name: 'Comic options' });
     expect(within(options).getByRole('menuitem', { name: /^Book shape/ })).toBeInTheDocument();
     expect(within(options).queryByRole('menuitem', { name: /^Quality/ })).toBeNull();
   });
 
-  it('the balanced voice keeps today’s row: Quality and Format chips, the mic after +', () => {
+  it('the balanced voice has the quality chip, and the mic after +', () => {
     renderAt(DESKTOP, makeFakeStudio({ caps: SIMPLE }));
-    expect(chipNames().some((n) => /^Quality/.test(n))).toBe(true);
-    expect(chipNames().some((n) => /^Format/.test(n))).toBe(true);
+    expect(qualityChip()).not.toBeNull();
     const buttons = within(tools()).getAllByRole('button');
     const plus = buttons.find((b) => /^Add images/.test(b.getAttribute('aria-label') || ''))!;
     expect(buttons.indexOf(screen.getByTestId('mic'))).toBeGreaterThan(buttons.indexOf(plus));

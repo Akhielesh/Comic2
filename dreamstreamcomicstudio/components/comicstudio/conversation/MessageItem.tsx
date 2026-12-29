@@ -24,8 +24,8 @@
 //     only the row it streams into.
 
 import React, { useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { AlertCircle, Feather, FileText, Pencil, RotateCcw, UserRound, X } from 'lucide-react';
-import { newId, refInboxOf, resolveCharacter, type AssetRef, type Card, type ComicDoc, type Msg, type RefAsset, type RefOwner } from '../../../shared/comic/doc';
+import { AlertCircle, Feather, FileText, ImageOff, Pencil, RotateCcw, UserRound, X } from 'lucide-react';
+import { newId, refInboxOf, resolveCharacter, type AssetRef, type Card, type ComicDoc, type Msg, type NextStep, type RefAsset, type RefOwner } from '../../../shared/comic/doc';
 import { isHiddenSettle, settleOf, type CardSettle, type SettleIndex } from '../../../shared/comic/settle';
 import type { DocOp } from '../../../shared/comic/ops';
 import type { AttachmentTarget } from '../../../shared/comic/events';
@@ -39,11 +39,12 @@ import { CARD_TYPES, CardRenderer } from './cards/CardRenderer';
 import { tileSources, type IsUnsignable, type TileSources } from './cards/renderTile';
 import { registeredCard } from '../features';
 import { NextStepChips, chipsFor } from './cards/NextStepChips';
+import { MEASURE, isPictureCard } from './measure';
 import { ReplyRating } from './ReplyRating';
 import { ReadReplyAloud, replyReadingOf } from '../../chat/ReadReplyAloud';
 import { ReceiptRow } from './ReceiptRow';
 import { receiptShows } from '../../../shared/comic/receipt';
-import { DENSITY, FOCUS_RING, INK_TILE, RADIUS_CONTROL, RISE_IN, STATUS_EDGE, TONE_TEXT } from '../../chat/studioDesign';
+import { ART_PLACEHOLDER, DENSITY, FOCUS_RING, INK_TILE, RADIUS_CONTROL, RISE_IN, STATUS_EDGE, TONE_TEXT } from '../../chat/studioDesign';
 import { cx } from './ui';
 import { Button } from '../../ds/Button';
 import { Collapse } from '../../ds/Collapse';
@@ -68,6 +69,17 @@ export const DirectorMark: React.FC<{ className?: string }> = ({ className }) =>
   >
     <Feather className="h-3.5 w-3.5" />
   </span>
+);
+
+/**
+ * The Director's mark beside a reply, hung in the margin left of the words so the words, the cards and the message box
+ * keep one left edge. Only where the pane has that margin: in a narrow column a reply needs no mark (yours are the
+ * bubbles on the right), and the words get the room.
+ */
+export const GutterMark: React.FC = () => (
+  <div aria-hidden className={cx(MEASURE, 'pointer-events-none absolute inset-x-0 top-0 hidden [@container(min-width:56rem)]:block')}>
+    <DirectorMark className="absolute right-full top-0 mr-3" />
+  </div>
 );
 
 const isLong = (text: string) => text.length > CLAMP_CHARS || text.split('\n').length > CLAMP_LINES;
@@ -281,7 +293,7 @@ export const UserBubble: React.FC<UserBubbleProps> = ({ text, attachments = [], 
     })();
   };
   return (
-    <div className={cx('flex flex-col items-end gap-1.5 pl-10', fresh && RISE_IN)} data-role="user">
+    <div className={cx(MEASURE, 'flex flex-col items-end gap-1.5 pl-10', fresh && RISE_IN)} data-role="user">
       {attachments.length > 0 && (
         <div className="flex flex-wrap justify-end gap-1.5">
           {attachments.map((a, i) => {
@@ -303,11 +315,13 @@ export const UserBubble: React.FC<UserBubbleProps> = ({ text, attachments = [], 
                 alt={name}
                 loading="lazy"
                 decoding="async"
-                className="h-16 w-16 rounded-xl border border-[var(--ds-hairline)] object-cover"
+                className={cx('h-16 w-16 rounded-xl border border-[var(--ds-hairline)] object-cover', ART_PLACEHOLDER)}
                 {...(src.heavy ? { 'data-heavy-img': '' } : {})}
               />
             ) : src.unavailable ? (
-              <span className="block h-16 w-16 rounded-xl border border-[var(--ds-hairline)] bg-[var(--ds-surface-soft)]" role="img" aria-label={`${name}: preview unavailable`} />
+              <span className="grid h-16 w-16 place-items-center rounded-xl border border-[var(--ds-hairline)] bg-[var(--ds-surface-soft)] text-[var(--ds-muted)]" role="img" aria-label={`${name}: preview unavailable`}>
+                <ImageOff className="h-4 w-4" aria-hidden />
+              </span>
             ) : (
               <span className="studio-shimmer block h-16 w-16 rounded-xl" aria-label="Loading attachment" />
             );
@@ -581,6 +595,17 @@ const LISTEN_FIRST_BUTTON = cx(
 const REPLY_QUIET =
   'transition-opacity duration-[var(--ds-motion-medium)] ease-[var(--ds-ease)] motion-reduce:transition-none can-hover:opacity-0 can-hover:group-hover/reply:opacity-100 can-hover:group-focus-within/reply:opacity-100';
 
+/**
+ * What "Your book" already does: it shows the pages, and once everything is drawn its one button is Read it. The reply
+ * under it offers neither again.
+ */
+const onBookCard = (step: NextStep, doc: ComicDoc | null | undefined): boolean =>
+  (step.client?.type === 'open_tab' && step.client.tab === 'pages') ||
+  ((step.client?.type === 'open_reader' && !step.client.readAloud) || (step.client?.type === 'open_tab' && step.client.tab === 'read')) && !!doc && doc.pages.length > 0 && [...doc.pages, doc.cover].every((p) => p.render.status === 'ready');
+
+/** The next steps a translation card already carries as its own buttons (Review, Publish): never said twice. */
+const onTranslationCard = (step: NextStep): boolean => step.client?.type === 'open_share' || (step.client?.type === 'open_tab' && step.client.tab === 'languages');
+
 export const AssistantMessage: React.FC<AssistantMessageProps> = ({ msg, draft, streaming, showSuggestions, studio, settles, fresh, rating }) => {
   const sv = useVoice(studio);
   const idScope = useContext(MessageIdScope);
@@ -611,6 +636,8 @@ export const AssistantMessage: React.FC<AssistantMessageProps> = ({ msg, draft, 
         voiceChips(chipsFor(msg, studio.doc, { fallback: true }), sv.voice, studio.doc, (c) => c.step, (step) => ({ step })).filter((c) => canReadAloud || !isReadToMeStep(c.step)),
         { voice: sv.voice, cards: liveCards, doc: studio.doc, stepOf: (c) => c.step }
       )
+        .filter((c) => !(liveCards.some((card) => card.type === 'translation') && onTranslationCard(c.step)))
+        .filter((c) => !(liveCards.some((card) => card.type === 'breakdown') && onBookCard(c.step, studio.doc)))
     : [];
   // A reply that only asked something the chat has moved past, with no words of its own, leaves nothing behind.
   if (assistantRowEmpty(msg, { draft, streaming, settles, showSuggestions, doc: studio.doc })) return null;
@@ -659,10 +686,11 @@ export const AssistantMessage: React.FC<AssistantMessageProps> = ({ msg, draft, 
       listen || ratingRow
     );
   return (
-    <div className="group/reply flex min-w-0 gap-3 pr-2" data-role="assistant">
-      <DirectorMark className="mt-0.5" />
-      {/* Consecutive settled rows sit 4 px apart (a compact log); everything else keeps the reply's 12 px. */}
-      <div className={cx('min-w-0 flex-1 space-y-3 [&>[data-settled-slot]+[data-settled-slot]]:!mt-1', fresh && 'ds-stagger')}>
+    <div className="group/reply relative min-w-0" data-role="assistant">
+      <GutterMark />
+      {/* Every block sits on the words' measure; a card of pictures may grow past it (measure.ts). Consecutive settled
+          rows sit 4 px apart (a compact log); everything else keeps the reply's 12 px. */}
+      <div className={cx('min-w-0 space-y-3 [&>*]:mx-auto [&>*]:w-full [&>*]:max-w-[46rem] [&>[data-picture-card]]:max-w-[64rem] [&>[data-settled-slot]+[data-settled-slot]]:!mt-1', fresh && 'ds-stagger')}>
         {(text || streaming) && (
           <div className="min-w-0 text-[14px] leading-relaxed text-[var(--ds-ink)] [overflow-wrap:anywhere]">
             {text ? <ChatMarkdown text={text} className="comicstudio-md" /> : null}
@@ -678,7 +706,7 @@ export const AssistantMessage: React.FC<AssistantMessageProps> = ({ msg, draft, 
           if (isHiddenSettle(card, settle)) return null;
           const settled = settle?.state === 'settled';
           return (
-            <div key={card.id} className="min-w-0" data-card-slot={card.id} {...(settled ? { 'data-settled-slot': '' } : {})}>
+            <div key={card.id} className="min-w-0" data-card-slot={card.id} {...(settled ? { 'data-settled-slot': '' } : isPictureCard(card.type) ? { 'data-picture-card': '' } : {})}>
               <CardRenderer card={card} studio={studio} message={msg} {...(settles ? { settle: settle ?? null } : {})} />
             </div>
           );

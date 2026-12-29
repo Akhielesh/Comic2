@@ -150,6 +150,12 @@ export const useSheetBehaviour = (
 /** Gutter kept between a fixed popover and the viewport edge. */
 export const SHEET_GUTTER = 12;
 
+/**
+ * The narrowest anchor a 'stretch' sheet takes its width from. Under it (an icon button, a small chip) the sheet keeps
+ * its own width: stretched to a 32 px button, a whole sheet collapsed into a blank pill over that button.
+ */
+export const STRETCH_MIN_PX = 240;
+
 /** Left edge for a popover of `width` aligned to an anchor's right edge, clamped inside the viewport. */
 export const clampSheetX = (anchorRight: number, width: number, vw: number, gutter = SHEET_GUTTER): number =>
   Math.round(Math.max(gutter, Math.min(anchorRight - width, vw - width - gutter)));
@@ -182,8 +188,8 @@ export const segmentBoundsFor = (anchor: { left: number; right: number }, segmen
 };
 
 /**
- * Where a fixed popover goes: aligned to the anchor (start/end/stretch), clamped horizontally,
- * placed on the requested side and flipped when the other side has clearly more room.
+ * Where a fixed popover goes: aligned to the anchor (start/end/stretch; stretch only for an anchor wide enough to lend
+ * its width, STRETCH_MIN_PX), clamped horizontally, placed on the requested side and flipped when the other side has clearly more room.
  */
 export const placeSheet = (
   anchor: { left: number; right: number; top: number; bottom: number },
@@ -201,7 +207,8 @@ export const placeSheet = (
   const lo = bounds ? Math.max(0, bounds.left) : 0;
   const hi = bounds ? Math.min(vw, bounds.right) : vw;
   const span = Math.max(0, hi - lo - gutter * 2);
-  const width = align === 'stretch' ? Math.min(anchor.right - anchor.left, span) : Math.min(sheet.width, span);
+  const stretch = align === 'stretch' && anchor.right - anchor.left >= STRETCH_MIN_PX;
+  const width = stretch ? Math.min(anchor.right - anchor.left, span) : Math.min(sheet.width, span);
   let left: number;
   if (align === 'end') left = Math.round(Math.max(lo + gutter, Math.min(anchor.right - width, hi - width - gutter)));
   else left = Math.round(Math.max(lo + gutter, Math.min(anchor.left, hi - width - gutter)));
@@ -216,7 +223,7 @@ export const placeSheet = (
   return {
     left,
     top: Math.round(top),
-    ...(align === 'stretch' || (bounds && sheet.width > width) ? { width: Math.round(width) } : {}),
+    ...(stretch || (bounds && sheet.width > width) ? { width: Math.round(width) } : {}),
     maxHeight: Math.round(room),
     placement: side,
     ...(bounds ? { maxWidth: Math.round(span) } : {})
@@ -239,6 +246,11 @@ export interface PopSheetProps {
   /** 'absolute' (default): relative to the positioned parent. 'fixed': portalled, viewport-clamped (needs anchorRef). */
   strategy?: 'absolute' | 'fixed';
   /**
+   * 'fixed' only: an element the sheet stays clear of as well, above or below. The message box: a menu opened from a
+   * button inside it never covers the words being written.
+   */
+  clearOfRef?: React.RefObject<HTMLElement | null>;
+  /**
    * 'fixed' only: the viewport's side-by-side segments (a dual-screen device). The sheet stays on the
    * screen that holds its anchor instead of straddling the fold.
    */
@@ -258,6 +270,7 @@ export const PopSheet: React.FC<PopSheetProps> = ({
   className,
   children,
   strategy = 'absolute',
+  clearOfRef,
   segments
 }) => {
   const ref = useRef<HTMLDivElement>(null);
@@ -279,7 +292,9 @@ export const PopSheet: React.FC<PopSheetProps> = ({
       const vv = window.visualViewport;
       const viewport = { width: vv?.width || window.innerWidth, height: vv?.height || window.innerHeight };
       const bounds = segmentBoundsFor(r, segRef.current);
-      const next = placeSheet(r, { width: el.offsetWidth || 320, height: el.scrollHeight || el.offsetHeight || 240 }, viewport, placement, align, 8, SHEET_GUTTER, bounds);
+      const clear = clearOfRef?.current?.getBoundingClientRect();
+      const from = clear ? { left: r.left, right: r.right, top: Math.min(r.top, clear.top), bottom: Math.max(r.bottom, clear.bottom) } : r;
+      const next = placeSheet(from, { width: el.offsetWidth || 320, height: el.scrollHeight || el.offsetHeight || 240 }, viewport, placement, align, 8, SHEET_GUTTER, bounds);
       setPos((cur) =>
         cur && cur.left === next.left && cur.top === next.top && cur.maxHeight === next.maxHeight && cur.width === next.width && cur.maxWidth === next.maxWidth ? cur : next
       );
@@ -288,12 +303,16 @@ export const PopSheet: React.FC<PopSheetProps> = ({
     window.addEventListener('resize', place);
     window.addEventListener('scroll', place, true);
     window.visualViewport?.addEventListener('resize', place);
+    // What is inside can load or grow after the sheet opened (search results): it grows away from its anchor, not over it.
+    const grows = typeof ResizeObserver !== 'undefined' && ref.current ? new ResizeObserver(place) : null;
+    if (grows && ref.current) for (const child of [ref.current, ...ref.current.children]) grows.observe(child);
     return () => {
+      grows?.disconnect();
       window.removeEventListener('resize', place);
       window.removeEventListener('scroll', place, true);
       window.visualViewport?.removeEventListener('resize', place);
     };
-  }, [open, fixed, anchorRef, placement, align, segKey]);
+  }, [open, fixed, anchorRef, clearOfRef, placement, align, segKey]);
 
   if (!open) return null;
 

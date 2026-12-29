@@ -24,7 +24,7 @@ afterEach(() => {
 });
 
 describe('simple-empty QA scene', () => {
-  it.each(SIMPLE_EMPTY_WHO)('%s: the picture starters, a tap sends the premise, and no Quality or Format chip', (who) => {
+  it.each(SIMPLE_EMPTY_WHO)('%s: the picture starters, a tap sends the premise, and no quality chip', (who) => {
     at(who === 'young' ? '&who=young' : '');
     render(<scene.Scene />);
     expect(scene.id).toBe('simple-empty');
@@ -32,9 +32,7 @@ describe('simple-empty QA scene', () => {
     const group = screen.getByRole('group', { name: 'Picture starters' });
     expect(within(group).getAllByRole('button')).toHaveLength(3);
     expect(screen.queryByRole('group', { name: 'Starter ideas' })).toBeNull();
-    const strip = screen.queryByRole('toolbar', { name: 'Comic options' });
-    const chips = strip ? within(strip).queryAllByRole('button').map((b) => b.getAttribute('aria-label') || b.textContent || '') : [];
-    expect(chips.some((n) => /^Quality|^Format/.test(n))).toBe(false);
+    expect(document.querySelector('[data-action="quality"]')).toBeNull();
     fireEvent.click(within(group).getByRole('button', { name: 'The smallest rescuer' }));
     expect(ops().some((o) => o.kind === 'send' && JSON.stringify(o.payload).includes(STORY_SEEDS[0].text))).toBe(true);
   });

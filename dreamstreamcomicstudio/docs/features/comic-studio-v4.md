@@ -73,8 +73,7 @@ Mobile: one column with a `Chat | Board` segmented switch; the composer stays do
 
 ### The flow (nothing is a mandatory step)
 1. **Empty state**: "What's your comic about?" + starter chips, "Paste a script",
-   "Add character photos". The composer's option chips are visible from the start (on a phone under 740 px tall,
-   Format and Style are rows of + under "Comic options", see "The composer fits its own width").
+   "Add character photos". The comic's format and style are rows of the composer's + ("The composer is one row").
 2. User talks. The director **immediately writes what it understood** into the doc
    (brief, cast, places, format, style direction) and replies briefly with what it
    captured + the single most useful next question, as tappable option chips.
@@ -379,41 +378,29 @@ is deterministic and free, and each idea it can show carries edits the planner a
 The director can also *open* a panel for the user by emitting an `options` card.
 Changing a panel = a `patch` action (instant, no LLM), and the director sees it next turn.
 
-### The composer fits its own width (fx-composer)
-The composer lays out by the width it is given, measured on its own root (`conversation/composerFit.ts`, a
-ResizeObserver), never the viewport's: the studio's chat column is 287 px on a 768 px iPad, 352 px at 1024, 387 px at
-1280 and 451 px at 1440, narrower than most phones.
-- **From 400 px (roomy):** the long placeholder, the quality chip's "{Tier} · {Model}", the voice toggle beside the mic.
-- **Under 420 px (narrow):** Research is a row of the **+** menu ("Research for your comic", "Wikipedia and Wikimedia
-  Commons"), so + always opens the menu there and says so: its name is "Add images, a script or research" and its tip
-  "Attach an image or script, or research your comic". The option chips (Quality, Format, Style) take **their own row
-  under the box** (on a short phone they are rows of + instead, below); with two rows of controls the box keeps a little less padding above and below and the rows sit 4 px
-  apart, so on a phone the chips' row costs the message list as little as it can.
-- **From 420 px:** the chips share the toolbar row only when their natural width fits beside the tools and the action
-  group (both measured; the action group counts at its widest for the mode, Stop + Queue with the queue on, so a turn
-  starting or ending never moves the chips). The measured widths do not depend on the row the chips sit on, so the
-  layout never flips back and forth, and the chips never remount (an open Format or Style panel keeps its place and
-  gives focus back to its chip). The chips come first, then the tools, then the actions, in the DOM and on screen in
-  both layouts, so Tab follows what you see.
-- **Stop / Queue / Send / Stop drawing** are one group that never shrinks and never sits inside the chips' scroller, so
-  they are always whole on screen, at 320 px with notes queued and in the phone board's "Ask the Director" sheet too
-  (it is the same composer). The toolbar wraps as a last resort; nothing is clipped.
-- Chips that still overflow their row keep the faded edge; with a mouse, a chevron sits on each clipped edge
-  (mouse-only: hidden from assistive tech and out of the Tab order, since Tab already reaches every chip), and a
-  vertical wheel over the row scrolls it sideways until an end, where the wheel goes back to the page (Ctrl/⌘ + wheel
-  and a trackpad pinch still zoom the page). The fade and the clipped-edge measure are the board's (`useEdgeClip`,
-  `edgeFadeMask` in `board/ui.tsx`).
-- **Short phones** (portrait, a window under `SHORT_PHONE_PX` = 740 px tall: the iPhone SE and most phones inside a
-  browser's own bars) never give the chips a row of their own: Format and Style are rows of the **+** menu under a
-  "Comic options" heading ("Format · 2:3 · 12 pages", "Art style · {style}"), each opening its usual sheet from +, which
-  gets focus back. + says so: its name is "Add images, a script or research, or change format and style" and its tip
-  "Attach an image or script, research your comic, or change its format and style". The toolbar is one row, so the
-  message list keeps its 45 % (at 360 x 740 the chips' own row leaves exactly 45 % with notes queued, so any shorter
-  window would fall under it). The height is the keyboard-less one (`useFormFactor`), so the layout never flips while
-  you type; the Ask sheet's composer keeps the stacked row (its sheet has the height). Quality is the header's chip on
-  a phone, as before.
+### The conversation's two widths
+Words, questions and the composer sit on one centred measure of 46rem; cards made of pictures (the book, looks, cast,
+pages) grow to 64rem (`conversation/measure.ts`). The list fades out at its top edge once it is scrolled and at its foot
+while there is more below, so a line or a card is never cut by a hard edge, and "Jump to latest" is a round arrow in
+that cleared foot, never over words. Pictures ask for a file the size they are shown, keep their space before they
+load, and wait in the book's own colours (`breakdown/bookTint.ts` sets `--ds-art` on the list) instead of a grey box.
+
+### The composer is one row (fx-composer)
+The box, then one row at every width and on every device: **+**, the **mic**, then **Send** (Stop, or Stop and Queue,
+while the Director works). All of them are round and the same size: 36 px, 44 on touch, 44 everywhere for the young and
+simple voices. Their order is the same in every voice, and nothing opened from them covers the words in the box.
+- **+ holds everything else** and always opens: Photo library, Saved images, Take a photo (touch), Script or document,
+  From a chat, Research for your comic; then the comic's own options, Format ("Book shape" for the calm voices), Art
+  style, Drafting, each with its current value; then Voice typing and "Send when I tap Done". Its name says so.
+- **The quality chip** sits before Send from 1024 px, where the header has none ("{Tier} · {Model}" from 400 px of
+  composer, the tier alone under it), and in any roomy composer below that. The calm voices have a Quality row in +.
+- A panel opened from + is anchored to +, keeps its own width (`PopSheet` STRETCH_MIN_PX: a sheet takes its anchor's
+  width only from a real field, never from a small button) and gives the focus back to it.
+- `composerFit.ts` keeps one question, `composerRoomy`: is the composer at least 400 px wide (measured on its own root,
+  never the viewport's). It decides the long placeholder and the words on the quality chip, Queue and Stop drawing.
+- **Drafting** is a row of + in hands-on mode, the normal state. A slim line above the conversation appears only while
+  the Director leads, is planning or is paused (`DirectorDraftControl.tsx`).
 - Phones in landscape (`single-rail`) keep the box and every control on one row (height is the scarce thing there).
-- Touch keeps 44 px targets for every control and chip.
 - Cards in the conversation size to the column as well: the "Styles that fit" tiles are two across, three once the
   card is 22rem wide, and the empty conversation's starters go two across from 22rem (CSS container queries on the
   card and on the empty state; Tailwind arbitrary `[@container(min-width:…)]` variants). Next-step chips wrap their
@@ -429,17 +416,17 @@ ResizeObserver), never the viewport's: the studio's chat column is 287 px on a 7
   plain words with no disclosure. Opening and folding change only the clamp, never the alert's words, so a screen
   reader is not read the alert again and always has the whole message.
 Checked by `composerFit.test.ts`, the composer, banner and card tests, and `tests/e2e/layout.smoke.spec.ts` `@composer`
-(idle, queued, error and the Ask sheet with the `clip` and `phone-content` checks on every smoke viewport and
-smoke-320x568, where Format and Style must be rows of + and open their sheet from it; the states still under the
-45 % message-list floor are named in `tests/e2e/allowlist.json`, each above where production left it: at 320 x 568
-idle keeps 47 % and passes, queued 38 % (36 % before) and the error banner 34 % (18 %); at 360 x 740 the error banner
-43 % (39 %)).
+(idle, queued, error and the Ask sheet with the `clip` and `phone-content` checks, and every row of + opening its sheet
+whole, on every smoke viewport and smoke-320x568; the states still under the 45 % message-list floor are named in
+`tests/e2e/allowlist.json`).
 
 ### Voice
 Mic in the composer reuses `hooks/useDictation` (private on-device Whisper, or the browser's online dictation).
 While you talk, the words heard so far show in the mic's bar (the newest two lines); when the take ends they land
 in the box at the cursor (replacing a selection), for you to read and send. **Nothing sends by itself by
-default.** Text you type during a take is kept. "Send when I tap Done" (off by default; shown only while browser
+default.** Text you type during a take is kept. The first tap ever asks one short question, "How should it listen?":
+"With your browser" or "On this device"; the answer is kept on this device and starts the take. After that the mic just
+listens, and + › Voice typing opens the settings. "Send when I tap Done" (off by default, in +; shown only while browser
 dictation is the chosen engine, the browser has it and the language is English) sends a take only when you tap
 Done with browser dictation, and never a message that asks to remove something (`services/dictation/autoSend.ts`);
 while it is armed, Done reads Send. A pause, the 2-minute limit, a hidden tab, Esc, a disconnected mic and a take
@@ -938,7 +925,7 @@ acting entry is about 30–40 tokens):
   with its panels (count, format, sizes), else the blueprint synthesized from the panel sizes. It lives in
   `shared/comic/pageGeometry.ts` with `harmonizePanelSizes` and `layoutConflicts` (one implementation; `prompts.ts`
   re-exports them under the same names, and `ops.ts layoutFixOps` uses them). The page-plan check
-  (`pagePlanCheck.ts planBoxes`), the Render-all hold-back and its quote, the breakdown card's fit dots
+  (`pagePlanCheck.ts planBoxes`), the Render-all hold-back and its quote, the breakdown card's fit marks
   (`summarizeBook` planFit; `drawnPanelBoxes` for a drawn page without measured boxes) and the director's line-edit
   budget all measure that layout. So a stored page whose layout text contradicts its panel sizes is held back exactly
   when it would be drawn overfull, and never because of layout text the prompt does not draw. The prompt's own panel
@@ -965,10 +952,15 @@ acting entry is about 30–40 tokens):
   pages wait and why; when every page left is held back the header has no draw button or price, only that line, the
   free layout fix when one exists (`shared/comic/layoutFit.ts`, shared with the breakdown card) and "Open page N"
   (`board/HeldBackNote.tsx`; pricing.md § 2).
-- **Plan fit in the UI** (Ship 1 A5). Every wireframe panel carries a fit dot: green fits, amber tight, red too
-  full, in the readable status tones (`--ds-success-text`, `--ds-warning-text`, `--ds-danger-text`, `FIT_DOT_COLOR`)
-  and in different shapes (a filled dot, a ring, a diamond), and the tile and its detail row say it in words
-  ("Fits (12 of 18 words)", "Tight — …", "Too full — 34 words, fits about 32"). A held-back page is a red tile, left
+- **Your book in the chat** (`breakdown/BreakdownCard.tsx`). A drawn page and a drawn cover are always shown as their
+  art; a page still to draw shows its planned panels as plain numbered boxes. The strip is the whole book in small; the
+  chosen page stands large beside its panels in plain words (what happens, "From the waist up", who is in it, how much
+  is said). Two views: **Pages** and **Cost**; no page carries a price outside Cost, and the total stays on the button
+  that spends it. A stored or posted `'status'` view opens Pages.
+- **Plan fit in the UI** (Ship 1 A5). A planned panel in trouble carries a mark: amber tight, red too full, in the
+  readable status tones (`--ds-warning-text`, `--ds-danger-text`, `FIT_DOT_COLOR`) and in different shapes (a ring, a
+  diamond with a red outline); a panel that fits carries none. The tile and its panel row say it in words
+  ("Tight — …", "Too full — 34 words, fits about 32"; "Fits (12 of 18 words)" in Pro). A held-back page is a red tile, left
   out of the quote and the run. Its free fixes come first: the layout that fits (`layoutFixOps`), the page editor,
   then "Split the page…" / "Shorten it…", which only prefill the composer for the director. "Draw anyway" outside a
   gate is a toggle that adds the page to `drawOverfull` and re-quotes (`summarizeBook(…, { drawOverfull })`). Inside
@@ -1039,7 +1031,7 @@ acting entry is about 30–40 tokens):
     (`recheck_page`) quoted in the user's terms. A face-aware check stores its `keepOut`/`heads` even when it
     found no faces, so a page re-checked once is not offered the paid re-check again (`busyGrid.ts hasFaceData`).
   - The board's page script shows each lettered panel's "N words / fits about M", with "too full" said in words on
-    an overfull panel. It is measured on the same boxes as the breakdown's dots, the Render-all gate and the
+    an overfull panel. It is measured on the same boxes as the breakdown's marks, the Render-all gate and the
     director's line-edit budget (`pagePlanCheck fitBoxesFor`): a page Render all would draw (undrawn, failed or out
     of date) on the layout it will be drawn on, a drawn, current page on the panels it was drawn with — so a free
     "Use the layout that fits" shows in the script at once.
