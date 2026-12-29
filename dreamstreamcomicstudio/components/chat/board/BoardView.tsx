@@ -8,10 +8,10 @@ import { commitOps, undoChange, type CommitResult, type HistoryEntry } from '../
 import { BOARD_TILE_OPENED, tellTileOpened, type BoardTileOpened } from '../../../services/board/events';
 import type { CommandResult } from '../../../services/board/runCommand';
 import { datasetReader, defaultDataset, loadDatasets, useStayingRows } from '../../../services/board/datasets';
-import { plantBoard } from '../../../services/board/seeds';
+import { markRows, plantBoard } from '../../../services/board/seeds';
 import { recordFailure, recordOpen, recordRefresh } from '../../../services/board/signals';
 import { personalTile } from '../../../shared/board/tileKinds';
-import { getDashboard, newBoardId, removeDashboard, saveBoard, updateDashboard } from '../../../services/customDashboards';
+import { getDashboard, listDashboards, newBoardId, removeDashboard, saveBoard, updateDashboard } from '../../../services/customDashboards';
 import { deriveSmartPicks, tileKey, type SmartPick } from '../../../services/smartPicks';
 import { getChatMemory, listChatSessions } from '../../../services/chatStorage';
 import { useAuth } from '../../../contexts/AuthContext';
@@ -229,6 +229,21 @@ export const BoardView: React.FC<BoardViewProps> = ({ boards, board, onSwitch, s
       wanted = false;
     };
   }, [board?.id, board?.tiles, stayingRows]);
+
+  // The person's other boards show the same money, so they are marked with this one.
+  useEffect(() => {
+    let wanted = true;
+    void loadDatasets().then(() => {
+      if (!wanted) return;
+      for (const other of listDashboards()) {
+        const marked = other.id !== latest.current?.id && markRows(other);
+        if (marked) saveBoard(marked);
+      }
+    });
+    return () => {
+      wanted = false;
+    };
+  }, [stayingRows]);
 
   // ---------------------------------------------------------------- what a tile can ask for ----------
 

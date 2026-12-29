@@ -142,11 +142,12 @@ export const defaultDataset = <K extends DatasetKind>(kind: K): DatasetOf<K> | n
   return [...all].sort((a, b) => rank(a) - rank(b) || (rank(a) === 3 ? -1 : 1) * (a.data as DatasetShapes['trip']).start.localeCompare((b.data as DatasetShapes['trip']).start))[0];
 };
 
+export const rowsStayHere = (kind: DatasetKind): boolean => STAYS_HERE.has(kind);
 /** This device has rows of a kind that stays on it, so its tiles can be marked for the person's other devices. */
 export const staysHereWithRows = (kind: DatasetKind): boolean => STAYS_HERE.has(kind) && listDatasets(kind).some((d) => !isEmptyDataset(d));
 /** The rows a tile showed are on another device: it had some, and this one never held any for this account or for nobody yet. */
-const isElsewhere = (kind: DatasetKind, id?: string, hasRows?: boolean): boolean =>
-  loaded && STAYS_HERE.has(kind) && (!!hasRows || !!id) && ![...records.values()].some((r) => r.kind === kind && (mine(r) || !r.ownerUserId));
+const isElsewhere = (kind: DatasetKind, hasRows?: boolean): boolean =>
+  loaded && STAYS_HERE.has(kind) && !!hasRows && ![...records.values()].some((r) => r.kind === kind && (mine(r) || !r.ownerUserId));
 
 /** Made on this device while signed out. Shown to nobody else and never uploaded until its maker brings it in. */
 export const signedOutDatasets = (kind?: DatasetKind): Dataset[] => (boardOwner() ? alive().filter((r) => !r.ownerUserId && (!kind || r.kind === kind)) : []);
@@ -277,7 +278,7 @@ export const useDataset = <K extends DatasetKind>(kind: K, id?: string, hasRows?
   return useMemo(() => {
     const own = id ? getDataset(id) : null;
     const dataset = (own?.kind === kind ? (own as DatasetOf<K>) : null) ?? defaultDataset(kind);
-    return { status: loaded ? 'ready' : 'loading', dataset, unsaved, waiting: dataset ? [] : signedOutDatasets(kind), elsewhere: !dataset && isElsewhere(kind, id, hasRows) };
+    return { status: loaded ? 'ready' : 'loading', dataset, unsaved, waiting: dataset ? [] : signedOutDatasets(kind), elsewhere: !dataset && isElsewhere(kind, hasRows) };
     // The key stands for everything the store holds and whose it is.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, id, kind, hasRows]);

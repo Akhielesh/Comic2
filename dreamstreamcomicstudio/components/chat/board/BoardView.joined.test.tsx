@@ -14,7 +14,7 @@ vi.mock('../../../services/chatStorage', () => ({ listChatSessions: async () => 
 import type { NewTile } from '../../../shared/board/types';
 import { personalTile } from '../../../shared/board/tileKinds';
 import { boardHistory } from '../../../services/board/commit';
-import { createDataset, listDatasets, resetDatasetsForTests } from '../../../services/board/datasets';
+import { createDataset, listDatasets, removeDataset, resetDatasetsForTests } from '../../../services/board/datasets';
 import { signalsFor } from '../../../services/board/signals';
 import { createDashboard, getDashboard } from '../../../services/customDashboards';
 import { clearTileCache } from '../../../services/board/tileCache';
@@ -144,6 +144,16 @@ describe('a living board', { timeout: 20_000 }, () => {
     expect(listDatasets('pad')[0].data.notes).toHaveLength(1);
     expect(listDatasets('trip').map((d) => [d.data.destination, d.data.start])).toEqual([['Lisbon', start]]);
     expect(boardHistory(id)).toHaveLength(0);
+  });
+
+  it('marks the money tiles of the other boards too, and takes the mark off with the last row', async () => {
+    const other = createDashboard('Other', undefined, [personalTile('my_money', 'upcoming')]).id;
+    const { id: ledger } = createDataset('ledger', { data: data.ledger }).dataset;
+    await show([personalTile('my_money', 'month')]);
+    const marks = () => [tiles()[0].hasRows, getDashboard(other)!.tiles[0].hasRows];
+    await waitFor(() => expect(marks()).toEqual([true, true]));
+    act(() => void removeDataset(ledger));
+    await waitFor(() => expect(marks()).toEqual([undefined, undefined]));
   });
 
   it('lets one of the person’s own tiles show something else', async () => {
