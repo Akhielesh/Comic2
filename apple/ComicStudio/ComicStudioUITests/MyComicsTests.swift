@@ -9,7 +9,7 @@ final class MyComicsTests: XCTestCase {
         let app = launchSignedIn(try AccountScenario.json(AccountScenario.comics))
         let market = app.myComic(AccountScenario.marketID)
         let lighthouse = app.myComic(AccountScenario.lighthouseID)
-        XCTAssertTrue(market.waitForExistence(timeout: 15))
+        XCTAssertTrue(market.waitToExist(timeout: 15))
         XCTAssertTrue(lighthouse.exists)
         XCTAssertEqual(market.label, "Night Market. Drawing, 2 of 4 pages drawn. Needs you.")
         XCTAssertEqual(lighthouse.label, "The Lighthouse Garden. Published.")
@@ -23,7 +23,7 @@ final class MyComicsTests: XCTestCase {
 
         market.tap()
         let close = app.buttons["workspace.close"]
-        XCTAssertTrue(close.waitForExistence(timeout: 15), "A card opens the studio.")
+        XCTAssertTrue(close.waitToExist(timeout: 15), "A card opens the studio.")
         close.tap()
         waitForDismissal(of: close)
         XCTAssertTrue(waitUntil(market, isHittable: true))
@@ -35,7 +35,7 @@ final class MyComicsTests: XCTestCase {
         let app = launchSignedIn(try AccountScenario.json(AccountScenario.comics),
                                  arguments: UITestLaunch.largestTextArguments)
         let market = app.myComic(AccountScenario.marketID)
-        XCTAssertTrue(market.waitForExistence(timeout: 15))
+        XCTAssertTrue(market.waitToExist(timeout: 15))
         XCTAssertGreaterThan(market.frame.height, 300, "The card's words grow, with the cover above them.")
         XCTAssertGreaterThanOrEqual(market.frame.minX, 0)
         XCTAssertLessThanOrEqual(market.frame.maxX, app.frame.maxX, "The card stays inside the screen at AX5.")
@@ -46,7 +46,7 @@ final class MyComicsTests: XCTestCase {
     func testAListThatCannotBeReadSaysSo() throws {
         continueAfterFailure = false
         let app = launchSignedIn(try AccountScenario.json([AccountScenario.table("projects", status: 400)]))
-        XCTAssertTrue(app.staticTexts["myComics.failed"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.staticTexts["myComics.failed"].waitToExist(timeout: 15))
         XCTAssertTrue(app.buttons["myComics.retry"].exists)
         XCTAssertFalse(app.staticTexts["myComics.empty"].exists, "A failed read never looks like having no comics.")
     }
@@ -56,7 +56,7 @@ final class MyComicsTests: XCTestCase {
         let app = launchApp(environment: ["COMIC_UI_TEST_SCENARIO": scenario, AccountScenario.accountKey: "signedIn"],
                             arguments: arguments)
         let myComics = app.tab("My comics")
-        XCTAssertTrue(myComics.waitForExistence(timeout: 15))
+        XCTAssertTrue(myComics.waitToExist(timeout: 15))
         myComics.tap()
         return app
     }

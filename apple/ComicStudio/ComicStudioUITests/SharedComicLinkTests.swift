@@ -9,16 +9,16 @@ final class SharedComicLinkTests: XCTestCase {
         let app = launchApp(environment: ["COMIC_UI_TEST_SCENARIO": try libraryScenario()])
 
         let libraryTab = app.tab("Library")
-        XCTAssertTrue(libraryTab.waitForExistence(timeout: 15))
+        XCTAssertTrue(libraryTab.waitToExist(timeout: 15))
         libraryTab.tap()
 
         let openLink = app.buttons["library.toolbar.openShared"]
-        XCTAssertTrue(openLink.waitForExistence(timeout: 15))
+        XCTAssertTrue(openLink.waitToExist(timeout: 15))
         openLink.tap()
 
         let fields = app.textFields.matching(identifier: "sharedLink.input")
         let field = fields.first
-        XCTAssertTrue(field.waitForExistence(timeout: 15))
+        XCTAssertTrue(field.waitToExist(timeout: 15))
         XCTAssertEqual(fields.count, 1)
         let preview = app.buttons["sharedLink.preview"]
         XCTAssertTrue(preview.exists)
@@ -27,7 +27,7 @@ final class SharedComicLinkTests: XCTestCase {
         field.tap()
         field.typeText("not-a-comic")
         let validation = app.staticTexts["sharedLink.validation"]
-        XCTAssertTrue(validation.waitForExistence(timeout: 15))
+        XCTAssertTrue(validation.waitToExist(timeout: 15))
         XCTAssertFalse(validation.label.isEmpty)
         XCTAssertFalse(preview.isEnabled)
 
@@ -35,7 +35,7 @@ final class SharedComicLinkTests: XCTestCase {
         waitForDismissal(of: field)
         XCTAssertTrue(openLink.isHittable)
         openLink.tap()
-        XCTAssertTrue(field.waitForExistence(timeout: 15))
+        XCTAssertTrue(field.waitToExist(timeout: 15))
         XCTAssertEqual(fields.count, 1)
         XCTAssertFalse(validation.exists)
         XCTAssertFalse(preview.isEnabled)
@@ -47,9 +47,9 @@ final class SharedComicLinkTests: XCTestCase {
         XCTAssertTrue(myComicsTab.isSelected)
         let searchTab = app.tab("Search")
         searchTab.tap()
-        XCTAssertTrue(app.searchFields.first.waitForExistence(timeout: 15), "The Search tab shows its field.")
+        XCTAssertTrue(app.searchFields.first.waitToExist(timeout: 15), "The Search tab shows its field.")
         libraryTab.tap()
-        XCTAssertTrue(openLink.waitForExistence(timeout: 15))
+        XCTAssertTrue(openLink.waitToExist(timeout: 15))
         XCTAssertTrue(openLink.isHittable)
     }
 }

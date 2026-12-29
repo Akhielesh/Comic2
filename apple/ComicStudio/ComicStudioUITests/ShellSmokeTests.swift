@@ -10,20 +10,20 @@ final class ShellSmokeTests: XCTestCase {
         continueAfterFailure = false
         let app = launchApp()
         let library = app.tab("Library")
-        XCTAssertTrue(library.waitForExistence(timeout: 15), "The tab bar never appeared.")
+        XCTAssertTrue(library.waitToExist(timeout: 15), "The tab bar never appeared.")
         library.tap()
         XCTAssertTrue(library.isSelected)
-        XCTAssertTrue(app.buttons["library.toolbar.openShared"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.buttons["library.toolbar.openShared"].waitToExist(timeout: 15))
         XCTAssertTrue(app.buttons["shell.account"].exists, "The Library's top bar carries the account avatar.")
 
         let myComics = app.tab("My comics")
         myComics.tap()
         XCTAssertTrue(myComics.isSelected)
-        XCTAssertTrue(app.buttons["myComics.signIn"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.buttons["myComics.signIn"].waitToExist(timeout: 15))
         XCTAssertTrue(app.buttons["shell.account"].exists, "My comics' top bar carries the account avatar.")
 
         app.tab("Search").tap()
-        XCTAssertTrue(app.searchFields.first.waitForExistence(timeout: 15), "The Search tab shows its field.")
+        XCTAssertTrue(app.searchFields.first.waitToExist(timeout: 15), "The Search tab shows its field.")
 
         XCTAssertFalse(app.tabBars.buttons["Studio"].exists, "The studio is a workspace, not a tab.")
         XCTAssertFalse(app.tabBars.buttons["On device"].exists, "On-device comics live in My comics.")
@@ -34,14 +34,14 @@ final class ShellSmokeTests: XCTestCase {
         continueAfterFailure = false
         let app = launchApp()
         let myComics = app.tab("My comics")
-        XCTAssertTrue(myComics.waitForExistence(timeout: 15))
+        XCTAssertTrue(myComics.waitToExist(timeout: 15))
         myComics.tap()
         let newComic = app.buttons["myComics.newComic"]
-        XCTAssertTrue(newComic.waitForExistence(timeout: 15))
+        XCTAssertTrue(newComic.waitToExist(timeout: 15))
         newComic.tap()
 
         let close = app.buttons["workspace.close"]
-        XCTAssertTrue(close.waitForExistence(timeout: 15), "New comic opens the workspace.")
+        XCTAssertTrue(close.waitToExist(timeout: 15), "New comic opens the workspace.")
         XCTAssertTrue(close.isHittable)
         XCTAssertEqual(app.buttons.first.identifier, "workspace.close", "Close Studio comes first.")
         XCTAssertEqual(close.label, "Close Studio")
@@ -63,20 +63,20 @@ final class ShellSmokeTests: XCTestCase {
         continueAfterFailure = false
         let app = launchApp()
         let myComics = app.tab("My comics")
-        XCTAssertTrue(myComics.waitForExistence(timeout: 15))
+        XCTAssertTrue(myComics.waitToExist(timeout: 15))
         myComics.tap()
         let signIn = app.buttons["myComics.signIn"]
-        XCTAssertTrue(signIn.waitForExistence(timeout: 15))
+        XCTAssertTrue(signIn.waitToExist(timeout: 15))
 
         // A comic on this device to push; a Debug build can make one when the simulator has none.
         let item = app.buttons
             .matching(NSPredicate(format: "identifier BEGINSWITH %@", "localLibrary.comic.")).first
-        if !item.waitForExistence(timeout: 3) {
+        if !item.waitToExist(timeout: 3) {
             app.buttons["myComics.newDraft"].tap()
             let save = app.buttons["localEditor.save"]
-            XCTAssertTrue(save.waitForExistence(timeout: 15))
+            XCTAssertTrue(save.waitToExist(timeout: 15))
             save.tap()
-            XCTAssertTrue(item.waitForExistence(timeout: 15))
+            XCTAssertTrue(item.waitToExist(timeout: 15))
         }
         XCTAssertTrue(waitUntil(item, isHittable: true))
         item.tap()

@@ -15,16 +15,16 @@ final class ReaderOriginalPageTests: XCTestCase {
                                artwork: try Data(contentsOf: image))
         assertReaderTitle("The Weaver and the Seventh Parrot", in: app)
         let artwork = app.descendants(matching: .any).matching(identifier: "Page 2 artwork").first
-        XCTAssertTrue(artwork.waitForExistence(timeout: 15))
+        XCTAssertTrue(artwork.waitToExist(timeout: 15))
         attachDesignScreenshot(app, named: "published-reader")
         // A tap in the middle leaves the page alone on the screen; another brings the bars back.
         let close = app.buttons["sharedLink.close"]
-        XCTAssertTrue(close.waitForExistence(timeout: 15))
+        XCTAssertTrue(close.waitToExist(timeout: 15))
         let middle = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
         middle.tap()
         waitForDismissal(of: close)
         attachDesignScreenshot(app, named: "focused-page")
         middle.tap()
-        XCTAssertTrue(close.waitForExistence(timeout: 15))
+        XCTAssertTrue(close.waitToExist(timeout: 15))
     }
 }

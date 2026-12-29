@@ -21,36 +21,36 @@ final class StudioPanelTests: XCTestCase {
 
         app.webViews.buttons["Show alert"].tap()
         let alert = app.alerts["Saved to your comic."]
-        XCTAssertTrue(alert.waitForExistence(timeout: Self.firstPanelWait), "alert() must show a native alert.")
+        XCTAssertTrue(alert.waitToExist(timeout: Self.firstPanelWait), "alert() must show a native alert.")
         alert.buttons["OK"].tap()
-        XCTAssertTrue(app.webViews.staticTexts["alert: done"].waitForExistence(timeout: Self.pageWait))
+        XCTAssertTrue(app.webViews.staticTexts["alert: done"].waitToExist(timeout: Self.pageWait))
 
         app.webViews.buttons["Ask confirm"].tap()
         let confirm = app.alerts["Delete this page?"]
-        XCTAssertTrue(confirm.waitForExistence(timeout: Self.pageWait), "confirm() must show a native alert.")
+        XCTAssertTrue(confirm.waitToExist(timeout: Self.pageWait), "confirm() must show a native alert.")
         confirm.buttons["OK"].tap()
-        XCTAssertTrue(app.webViews.staticTexts["confirm: yes"].waitForExistence(timeout: Self.pageWait))
+        XCTAssertTrue(app.webViews.staticTexts["confirm: yes"].waitToExist(timeout: Self.pageWait))
 
         app.webViews.buttons["Ask confirm"].tap()
-        XCTAssertTrue(confirm.waitForExistence(timeout: Self.pageWait))
+        XCTAssertTrue(confirm.waitToExist(timeout: Self.pageWait))
         confirm.buttons["Cancel"].tap()
-        XCTAssertTrue(app.webViews.staticTexts["confirm: no"].waitForExistence(timeout: Self.pageWait))
+        XCTAssertTrue(app.webViews.staticTexts["confirm: no"].waitToExist(timeout: Self.pageWait))
 
         app.webViews.buttons["Ask prompt"].tap()
         let prompt = app.alerts["Name this comic"]
-        XCTAssertTrue(prompt.waitForExistence(timeout: Self.pageWait),
+        XCTAssertTrue(prompt.waitToExist(timeout: Self.pageWait),
                       "prompt() must show a native alert with a field.")
         let field = prompt.textFields.first
         XCTAssertEqual(field.value as? String, "Harbor", "The field starts with the page's default text.")
         field.tap()
         field.typeText(" Lantern")
         prompt.buttons["OK"].tap()
-        XCTAssertTrue(app.webViews.staticTexts["prompt: Harbor Lantern"].waitForExistence(timeout: Self.pageWait))
+        XCTAssertTrue(app.webViews.staticTexts["prompt: Harbor Lantern"].waitToExist(timeout: Self.pageWait))
 
         app.webViews.buttons["Ask prompt"].tap()
-        XCTAssertTrue(prompt.waitForExistence(timeout: Self.pageWait))
+        XCTAssertTrue(prompt.waitToExist(timeout: Self.pageWait))
         prompt.buttons["Cancel"].tap()
-        XCTAssertTrue(app.webViews.staticTexts["prompt: cancelled"].waitForExistence(timeout: Self.pageWait))
+        XCTAssertTrue(app.webViews.staticTexts["prompt: cancelled"].waitToExist(timeout: Self.pageWait))
     }
 
     /// Before, confirm() answered Cancel whenever anything was presented over the app's root.
@@ -60,10 +60,10 @@ final class StudioPanelTests: XCTestCase {
 
         app.webViews.buttons["Ask confirm"].tap()
         let confirm = app.alerts["Delete this page?"]
-        XCTAssertTrue(confirm.waitForExistence(timeout: Self.firstPanelWait),
+        XCTAssertTrue(confirm.waitToExist(timeout: Self.firstPanelWait),
                       "confirm() in a sheet must still ask.")
         confirm.buttons["OK"].tap()
-        XCTAssertTrue(app.webViews.staticTexts["confirm: yes"].waitForExistence(timeout: Self.pageWait))
+        XCTAssertTrue(app.webViews.staticTexts["confirm: yes"].waitToExist(timeout: Self.pageWait))
     }
 
     @MainActor
@@ -72,10 +72,10 @@ final class StudioPanelTests: XCTestCase {
 
         app.webViews.links["Ask for a top-up"].tap()
         // Mail opens outside the app; a simulator has none, so nothing opens. The page neither moves nor fails.
-        XCTAssertFalse(app.alerts.first.waitForExistence(timeout: 2), "mailto: must not ask anything in the app.")
+        XCTAssertFalse(app.alerts.first.waitToExist(timeout: 2), "mailto: must not ask anything in the app.")
         XCTAssertEqual(app.state, .runningForeground)
         XCTAssertTrue(app.webViews.staticTexts["Ready"].exists, "The page must stay where it was.")
-        XCTAssertFalse(safariSheet(in: app).waitForExistence(timeout: 2), "No sheet may cover the page.")
+        XCTAssertFalse(safariSheet(in: app).waitToExist(timeout: 2), "No sheet may cover the page.")
     }
 
     @MainActor
@@ -86,7 +86,7 @@ final class StudioPanelTests: XCTestCase {
         for link in ["Read the guide", "Open the guide in a new window"] {
             app.webViews.links[link].tap()
             // Safari's own process can take several seconds to start on a CI simulator.
-            XCTAssertTrue(sheet.waitForExistence(timeout: 15),
+            XCTAssertTrue(sheet.waitToExist(timeout: 15),
                           "\(link): another site must open in a sheet over the page. Accessibility tree:\n"
                               + app.debugDescription)
             XCTAssertEqual(app.state, .runningForeground, "\(link): another site must not leave the app.")
@@ -94,7 +94,7 @@ final class StudioPanelTests: XCTestCase {
             closeSafariSheet(app)
             XCTAssertTrue(waitUntilGone(sheet, timeout: Self.pageWait),
                           "\(link): Done must close the sheet. Accessibility tree:\n" + app.debugDescription)
-            XCTAssertTrue(app.webViews.staticTexts["Ready"].waitForExistence(timeout: Self.pageWait),
+            XCTAssertTrue(app.webViews.staticTexts["Ready"].waitToExist(timeout: Self.pageWait),
                           "\(link): the page must stay where it was.")
         }
     }
@@ -105,7 +105,7 @@ final class StudioPanelTests: XCTestCase {
         let app = try launchStudioTestPage()
 
         app.webViews.buttons["Leave by script"].tap()
-        XCTAssertFalse(safariSheet(in: app).waitForExistence(timeout: 3),
+        XCTAssertFalse(safariSheet(in: app).waitToExist(timeout: 3),
                        "A script's move to another site must not open a sheet over the page.")
         XCTAssertEqual(app.state, .runningForeground, "A script's move to another site must not leave the app.")
         XCTAssertFalse(app.alerts.first.exists, "No \"Open …?\" confirmation.")
@@ -129,7 +129,7 @@ final class StudioPanelTests: XCTestCase {
         app.openStudioWorkspace()
         // The page reads Ready once its script has given every button its answer; a tap before that does nothing,
         // which a slow simulator showed as an alert that never came.
-        XCTAssertTrue(app.webViews.staticTexts["Ready"].waitForExistence(timeout: 30),
+        XCTAssertTrue(app.webViews.staticTexts["Ready"].waitToExist(timeout: 30),
                       "The studio test page did not load. Accessibility tree:\n" + app.debugDescription)
         return app
     }
@@ -143,8 +143,7 @@ final class StudioPanelTests: XCTestCase {
     /// Whether `element` has gone within `timeout` seconds.
     @MainActor
     private func waitUntilGone(_ element: XCUIElement, timeout: TimeInterval) -> Bool {
-        let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: element)
-        return XCTWaiter().wait(for: [gone], timeout: timeout) == .completed
+        comesTrue(within: timeout) { !element.exists }
     }
 
     /// The Safari sheet's Done button; when a system version shows it differently, a drag down from the sheet's top
@@ -152,7 +151,7 @@ final class StudioPanelTests: XCTestCase {
     @MainActor
     private func closeSafariSheet(_ app: XCUIApplication) {
         let done = app.buttons["Done"]
-        if done.waitForExistence(timeout: 5) {
+        if done.waitToExist(timeout: 5) {
             done.tap()
             return
         }

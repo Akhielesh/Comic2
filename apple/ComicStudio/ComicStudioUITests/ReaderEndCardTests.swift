@@ -17,19 +17,19 @@ final class ReaderEndCardTests: XCTestCase {
             "COMIC_UI_TEST_ARTWORK": try Data(contentsOf: image).base64EncodedString()
         ])
         let next = app.buttons["reader.nextPage"]
-        XCTAssertTrue(next.waitForExistence(timeout: 30))
+        XCTAssertTrue(next.waitToExist(timeout: 30))
         next.tap()
 
         let end = app.descendants(matching: .any).matching(identifier: "reader.end").first
-        XCTAssertTrue(end.waitForExistence(timeout: Self.wait))
+        XCTAssertTrue(end.waitToExist(timeout: Self.wait))
         let story = app.buttons["reader.end.next"]
-        XCTAssertTrue(story.waitForExistence(timeout: Self.wait))
+        XCTAssertTrue(story.waitToExist(timeout: Self.wait))
         XCTAssertTrue(story.label.hasPrefix("Next: "), "The card names the next story.")
         XCTAssertFalse(next.isEnabled, "Nothing comes after the End card.")
 
         let again = app.buttons["reader.end.readAgain"]
-        XCTAssertTrue(again.waitForExistence(timeout: Self.wait))
+        XCTAssertTrue(again.waitToExist(timeout: Self.wait))
         again.tap()
-        XCTAssertTrue(app.buttons["Page 2"].waitForExistence(timeout: Self.wait), "The fixture's first page is page 2.")
+        XCTAssertTrue(app.buttons["Page 2"].waitToExist(timeout: Self.wait), "The fixture's first page is page 2.")
     }
 }

@@ -16,11 +16,11 @@ extension XCUIApplication {
     @MainActor
     func openOnDeviceShelf(showing item: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
         let tabBar = tabBars.first
-        XCTAssertTrue(tabBar.waitForExistence(timeout: 15), "The tab bar never appeared.", file: file, line: line)
+        XCTAssertTrue(tabBar.waitToExist(timeout: 15), "The tab bar never appeared.", file: file, line: line)
         let onDevice = tabBar.buttons["On device"]
         (onDevice.exists ? onDevice : tabBar.buttons["My comics"]).tap()
         for _ in 0..<8 {
-            if item.waitForExistence(timeout: 2) && item.isHittable { return }
+            if item.waitToExist(timeout: 2) && item.isHittable { return }
             swipeUp()
         }
         XCTAssertTrue(item.exists && item.isHittable, "The on-device comic is not on the shelf.", file: file, line: line)
