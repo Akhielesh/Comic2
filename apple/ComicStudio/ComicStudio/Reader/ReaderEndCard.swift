@@ -38,7 +38,7 @@ struct ReaderEndCard: View {
             VStack(spacing: 10) {
                 Button(action: readAgain) { label("Read again", symbol: "arrow.counterclockwise") }
                     .accessibilityIdentifier("reader.end.readAgain")
-                ShareLink(item: shareURL) { label("Share", symbol: "square.and.arrow.up") }
+                ComicShareLink(published: shareURL, title: title) { label("Share", symbol: "square.and.arrow.up") }
                     .accessibilityHint("Shares a link to \(title).")
                 Button(action: goToLibrary) { label("More from the Library", symbol: "books.vertical") }
                     .accessibilityIdentifier("reader.end.library")
