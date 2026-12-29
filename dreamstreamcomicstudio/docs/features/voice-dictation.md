@@ -19,7 +19,7 @@ DictationButton (composer UI: mic + settings caret, the take's bar, the error bo
         │    └─ whisperEngine.ts  transformers.js ASR pipeline (WebGPU q4 / WASM q8)
         └─ engine 'webspeech'
              └─ window.SpeechRecognition (the browser's online speech service)
-ChatComposer, DashboardsView — write partial/final text into their own input
+ChatComposer, AddSheet (dashboards) — write partial/final text into their own input
 StudioComposer (Comic Studio) — words wait in the bar, then go in at the cursor
 ```
 

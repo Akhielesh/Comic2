@@ -82,9 +82,11 @@ A monitor in an old chat, scrolled away or in a background tab asks for nothing.
 clock is visual: a 30 s re-render keeps "Updated …" honest. The Gallery demo passes
 `refreshOnReturn={false}`, so opening the Gallery makes no call.
 
-Custom dashboards (`components/chat/DashboardsView.tsx`) follow the same rule per tile: a
-tile reads when it first comes on screen, on Refresh or edit, and on focus or visibility once
-its data is older than five minutes while it is on screen. There is no board-wide refresh timer.
+Custom dashboards (`components/chat/DashboardsView.tsx`, `components/chat/board/`) follow the same rule per tile: a
+tile reads when it first comes on screen, on Refresh or edit, and on focus or visibility once its data is older than
+its tool's cadence (a price: one minute) while it is on screen. There is no board-wide refresh timer. Tile state lives
+in `board/tileStore.ts`, keyed by what the tile asks for, so an edit during a load is never answered by the old
+question; the last good card is kept in IndexedDB (`services/board/tileCache.ts`), apart from the saved boards.
 
 Settings → Tools (admins) reads provider usage on mount, on Refresh, and on focus or visibility once the reading is
 older than 30 s. A failed read keeps the last reading and says `Couldn't refresh · showing the reading from …`; a
