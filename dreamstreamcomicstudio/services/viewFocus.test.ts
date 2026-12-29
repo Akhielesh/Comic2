@@ -49,6 +49,41 @@ it('waits for a heading that is on its way, and falls back to the page’s main 
   expect(frames).toHaveLength(0);
 });
 
+it('follows a page whose loading state is replaced by the real one', () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+  try {
+    focusShownView('dashboard');
+    document.body.innerHTML = '<main>Opening…</main>';
+    const stop = focusShownView('comicstudio');
+    for (let i = 0; i < 70; i += 1) frame();
+    expect(document.activeElement).toBe(document.querySelector('main'));
+    document.body.innerHTML = '<main><p>Pages</p></main>';
+    expect(document.activeElement).toBe(document.body);
+    vi.advanceTimersByTime(250);
+    expect(document.activeElement).toBe(document.querySelector('main'));
+    // Somewhere else by the person's own hand: that is the end of it.
+    document.body.insertAdjacentHTML('beforeend', '<button>Read</button>');
+    document.querySelector('button')!.focus();
+    document.querySelector('main')!.remove();
+    vi.advanceTimersByTime(1_000);
+    expect(document.activeElement).toBe(document.querySelector('button'));
+    stop();
+    expect(vi.getTimerCount()).toBe(0);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('starts over when it was stopped before it found a place', () => {
+  focusShownView('dashboard');
+  document.body.innerHTML = '<main></main>';
+  focusShownView('comicstudio')();
+  focusShownView('comicstudio');
+  document.querySelector('main')!.innerHTML = '<h1>Salt Road</h1>';
+  frame();
+  expect(document.activeElement).toBe(document.querySelector('h1'));
+});
+
 it('never takes the focus from the page itself, from a dialog, or for a screen kept out of sight', () => {
   focusShownView('dashboard');
   document.body.innerHTML = '<main><h1>Chat</h1><input /></main>';
