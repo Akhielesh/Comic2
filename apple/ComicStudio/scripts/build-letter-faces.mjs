@@ -74,10 +74,19 @@ const ranges = (css) =>
     return [parseInt(from, 16), parseInt(to, 16)];
   });
 
+/** The named typefaces of a CSS stack, up to the first one that stands for the device's own. */
+const named = (stack) => {
+  const names = stack.split(',').map((name) => name.trim().replace(/^"|"$/g, ''));
+  const own = names.findIndex((name) => ['system-ui', 'ui-monospace', '-apple-system', 'serif', 'sans-serif', 'monospace'].includes(name));
+  return own < 0 ? names : names.slice(0, own);
+};
+
 const slices = {};
+const fallbacks = {};
 const files = [];
 for (const [id, list] of [...Object.entries(FONT_FILES), ...Object.entries(PRO_FONT_FILES)]) {
-  const { family } = FONT_REGISTRY[id] ?? PRO_FONT_REGISTRY[id];
+  const { family, fallback } = FONT_REGISTRY[id] ?? PRO_FONT_REGISTRY[id];
+  fallbacks[family] = named(fallback);
   for (const file of list) {
     if (file.weight < LIGHTEST) continue;
     if (!existsSync(join(tools, 'node_modules', file.url))) {
@@ -108,6 +117,9 @@ writeFileSync(
  "note": "Made by scripts/build-letter-faces.mjs. Do not edit.",
  "slices": {
 ${lines(Object.entries(slices).map(([name, list]) => `${JSON.stringify(name)}: ${JSON.stringify(list)}`))}
+ },
+ "fallbacks": {
+${lines(Object.entries(fallbacks).map(([family, names]) => `${JSON.stringify(family)}: ${JSON.stringify(names)}`))}
  },
  "faces": [
 ${lines(files.map(({ from, ...face }, i) => JSON.stringify({ ...face, ...packed.files[i] })))}

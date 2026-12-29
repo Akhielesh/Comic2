@@ -24,7 +24,7 @@ const measured = (text: string, font: string) => {
   return ruler.measureText(text).width;
 };
 
-const sheet = (width: number, aspect: number) => {
+const sheet = (width: number, aspect: number, flat?: string) => {
   const canvas = document.createElement('canvas');
   canvas.width = width;
   canvas.height = Math.round(width / aspect);
@@ -34,12 +34,29 @@ const sheet = (width: number, aspect: number) => {
   sky.addColorStop(0, '#264653');
   sky.addColorStop(0.5, '#e9c46a');
   sky.addColorStop(1, '#e76f51');
-  c.fillStyle = sky;
+  c.fillStyle = flat ?? sky;
   c.fillRect(0, 0, canvas.width, canvas.height);
   return { canvas, c };
 };
 
 export const names = all.map((one) => one.name);
+
+/** The web's own renderer, over a sheet. */
+function paintWeb(web: ReturnType<typeof sheet>, one: (typeof all)[number], width: number) {
+  // A ruler of its own: the planner remembers what a ruler said, and the first drawing's had no faces yet.
+  const measure = (text: string, font: string) => measured(text, font);
+  const doc = localizeDoc(JSON.parse(JSON.stringify(one.doc)) as ComicDoc, one.language);
+  web.c.save();
+  web.c.scale(width / 1000, width / 1000);
+  if (one.page === 'cover') drawSvgNodes(web.c, coverTitleNodes(doc, one.aspect, measure), {});
+  else {
+    const page = doc.pages[0];
+    const recorded = letteringAspect(doc, page);
+    const aspect = Math.abs(Math.log(one.aspect / recorded)) <= 0.01 ? recorded : one.aspect;
+    drawLetterPlan(web.c, planLettering(doc, page, aspect, measure), { aspect: one.aspect, widthPx: one.shown });
+  }
+  web.c.restore();
+}
 
 /** Pixels that differ, how far, and (asked for) the pictures. */
 export async function compare(name: string, width: number, pictures: boolean) {
@@ -52,19 +69,7 @@ export async function compare(name: string, width: number, pictures: boolean) {
     replay(mine.canvas, drawing.list, width / drawing.w, stackOf);
 
     const web = sheet(width, one.aspect);
-    // A ruler of its own: the planner remembers what a ruler said, and the first drawing's had no faces yet.
-    const measure = (text: string, font: string) => measured(text, font);
-    const doc = localizeDoc(JSON.parse(answer).doc as ComicDoc, one.language);
-    web.c.save();
-    web.c.scale(width / 1000, width / 1000);
-    if (one.page === 'cover') drawSvgNodes(web.c, coverTitleNodes(doc, one.aspect, measure), {});
-    else {
-      const page = doc.pages[0];
-      const recorded = letteringAspect(doc, page);
-      const aspect = Math.abs(Math.log(one.aspect / recorded)) <= 0.01 ? recorded : one.aspect;
-      drawLetterPlan(web.c, planLettering(doc, page, aspect, measure), { aspect: one.aspect, widthPx: one.shown });
-    }
-    web.c.restore();
+    paintWeb(web, one, width);
     return { drawing, mine, web };
   };
   // The first drawing says which faces the page needs; the pictures count once all are there.
@@ -92,10 +97,20 @@ export async function compare(name: string, width: number, pictures: boolean) {
   };
 }
 
-/** The published answer and the drawing, for the app's tests. */
+/** The published answer and what the engine draws of it, for the app's tests. After `compare`, which loads the typefaces. */
 export function answerOf(name: string) {
-  const one = all.find((c) => c.name === name)!;
-  return { ...one, doc: undefined, answer: JSON.stringify({ doc: one.doc }) };
+  const { doc, ...one } = all.find((c) => c.name === name)!;
+  const answer = JSON.stringify({ doc });
+  Letters.open(answer, (text, family, weight, italic, size) => measured(text, `${italic ? 'italic ' : ''}${weight} ${size}px ${stackOf(family)}`));
+  return { ...one, answer, drawing: JSON.parse(Letters.letters(one.page, one.language, one.aspect, one.shown)) };
 }
 
-Object.assign(window, { Proof: { names, compare, answerOf } });
+/** The web's picture of a page over one plain colour, for the app's painter to be compared with on a Mac. */
+export function pictureOf(name: string) {
+  const one = all.find((c) => c.name === name)!;
+  const web = sheet(480, one.aspect, '#2a9d8f');
+  paintWeb(web, one, 480);
+  return web.canvas.toDataURL();
+}
+
+Object.assign(window, { Proof: { names, compare, answerOf, pictureOf } });

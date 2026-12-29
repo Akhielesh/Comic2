@@ -4,6 +4,9 @@
 //
 //   node apple/ComicStudio/lettering/proof/prove.mjs [folder with node_modules] [folder for the pictures] [folder for fixtures]
 //
+// The app's tests read five of the fixtures (Tests/ComicKitTests/Fixtures/letters-….json and, for a Mac, the web's
+// pictures of them in Tests/LetteringTests/Pictures): copy those again after a change.
+//
 // It needs esbuild and Playwright's Chromium (CHROMIUM names another browser). It runs the engine and the typefaces as
 // the app ships them. A page fails when more than 1 in 5 000 of its pixels are more than 16 of 255 off: the smoothing of
 // an edge may differ by a hair, a balloon or a letter may not.
@@ -78,7 +81,10 @@ try {
       if (got.web) for (const which of ['web', 'mine']) writeFileSync(join(pictures, `${name}.${which}.png`), Buffer.from(got[which].split(',')[1], 'base64'));
     }
   }
-  if (fixtures) for (const name of await page.evaluate(() => Proof.names)) writeFileSync(join(fixtures, `${name}.json`), JSON.stringify(await page.evaluate((n) => Proof.answerOf(n), name)));
+  for (const name of fixtures ? await page.evaluate(() => Proof.names) : []) {
+    writeFileSync(join(fixtures, `${name}.json`), JSON.stringify(await page.evaluate((n) => Proof.answerOf(n), name)));
+    writeFileSync(join(fixtures, `${name}.png`), Buffer.from((await page.evaluate((n) => Proof.pictureOf(n), name)).split(',')[1], 'base64'));
+  }
 } finally {
   await browser.close();
 }
