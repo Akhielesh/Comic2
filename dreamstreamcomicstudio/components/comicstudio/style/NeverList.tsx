@@ -29,7 +29,7 @@ export const NeverList: React.FC<{ avoid: readonly string[]; onChange(next: stri
                 type="button"
                 aria-label={`Allow ${a}`}
                 onClick={() => onChange(avoid.filter((x) => x !== a), `${a} allowed again`)}
-                className={cn('grid h-6 w-6 shrink-0 place-items-center text-[var(--ds-muted)] hover:bg-[var(--ds-hover)] hover:text-[var(--ds-ink)] coarse:h-11 coarse:w-10', RADIUS_PILL, FOCUS_RING)}
+                className={cn('grid h-6 w-6 shrink-0 place-items-center text-[var(--ds-muted)] hover:bg-[var(--ds-hover)] hover:text-[var(--ds-ink)] coarse:h-11 coarse:w-11', RADIUS_PILL, FOCUS_RING)}
               >
                 <X className="h-3.5 w-3.5" aria-hidden />
               </button>
