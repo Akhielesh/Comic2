@@ -305,7 +305,7 @@ analytics kit and shares nothing with data brokers.
 | Device ID | **Yes** | App functionality | Yes | When the Studio signs in, it stores a random number for this device, its kind and when it was last used, for the list of signed-in devices (`services/deviceSessions.ts`). Not the advertising number |
 | **Purchases** | No | | | Nothing is sold. Change this before anything is |
 | **Usage data** | | | | |
-| Product interaction | Yes | App functionality. Analytics: [U4](#not-settled-by-the-code) | Yes | In the Studio: likes, reading places when a person turns syncing on, which notices were opened. Reading places in the app’s own reader stay on the device |
+| Product interaction | Yes | App functionality. Analytics: [U4](#not-settled-by-the-code) | Yes | In the Studio: likes, reading places when a person turns syncing on, which notices were opened. In the app itself: the page reached in up to 24 public comics, for 30 days, once the person turns on Sync my reading progress; until then, and for everything read before, reading places stay on the device |
 | Advertising data | No | | | No ads |
 | Other usage data | No | | | |
 | **Diagnostics** | | | | |

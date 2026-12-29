@@ -894,8 +894,13 @@ IOS-4): a generated page or cover can be reported by the person it was made for,
   **Send** (the one filled control); "Thanks. We'll look at it within 24 hours." (O14) once it is sent.
 - It never stops, redraws or charges anything; a redraw stays the studio's own priced step.
 
-**Reading progress sync** uses the web's consent exactly: off until the person turns it on; until then places stay on
-this device.
+**Reading progress sync** uses the web's consent exactly: off until the person turns it on, and then only what is read
+from then on goes to the account. The account's places are kept apart from this device's own and leave it at sign-out.
+A comic opens, and Continue reading shows it, at the newer of the two; a link that names a page or an edition still
+decides, and a comic finished on one device is finished on all. A page is saved once it has rested two seconds, and at
+once when the reader closes or the app leaves the screen; a save that fails says nothing and goes with the next page.
+The account is read after a sign-in, when the Reading page opens, on pull to refresh, and when the Library or the app
+comes back after five minutes, never on a timer, and no screen waits for it.
 
 ### 4.5 Every screen's states
 
@@ -904,7 +909,7 @@ is the app starting again with this screen restored. "Signed out" says what a si
 
 | Screen | Empty | Loading | Error (true failure only) | Offline | Warm return | Cold launch | Signed out |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| Library | Never an empty shelf: the Studio Originals alone; a filter with no results: "No kids-friendly comics yet." and **Clear filter** | Covers at final size in paper tone, words redacted; never a shimmer | Per shelf: "Studio Originals couldn't load." with Try again, shelf contents kept; a later page: "The next comics couldn't be loaded. Your place is saved." | Last catalog with "Offline — showing what you had"; kept comics marked with a small ink symbol | Same shelf and offset; refresh behind only if older than 10 minutes; pull to refresh | The last catalog from the device at once (the bundled Originals on a first launch); no `/api` request (B6) | Works fully; Continue reading from public places on this device only |
+| Library | Never an empty shelf: the Studio Originals alone; a filter with no results: "No kids-friendly comics yet." and **Clear filter** | Covers at final size in paper tone, words redacted; never a shimmer | Per shelf: "Studio Originals couldn't load." with Try again, shelf contents kept; a later page: "The next comics couldn't be loaded. Your place is saved." | Last catalog with "Offline — showing what you had"; kept comics marked with a small ink symbol | Same shelf and offset; refresh behind only if older than 10 minutes; pull to refresh | The last catalog from the device at once (the bundled Originals on a first launch); no `/api` request (B6) | Works fully; Continue reading from this device's own places only |
 | Search | The last five searches, the Originals, then the art styles, each with a cover; no results: "No comics match 'fox'." and **Clear filters** | Cached titles first, then the server's title search after a short pause | "Search isn't available right now." with Try again; cached matches stay | Matches from the cached catalog and own cards, labelled | Same query and results | Same query; results from the cache, then the server's search once | Library only; the My comics scope is hidden, not disabled |
 | Cover context menu | n/a | The preview uses the cached cover | Each action's own line (Report, Block, Like) | Items that need a connection say so in their subtitle ("Needs a connection") | Closed by the system | n/a | Like and Block open the sign-in sheet with their reasons; **Hide this comic** is offered; Start a comic like this opens the sign-in sheet |
 | Cover card | n/a | The cover from the Library's cache at once; facts redacted until the snapshot answers | The comic gone: the unavailable state | A kept comic reads fully; otherwise the cover and "This comic isn't saved for offline reading." | Same | The reader restores past the cover card to the page | Same as signed in, without Like |
@@ -929,7 +934,7 @@ is the app starting again with this screen restored. "Signed out" says what a si
 | Run accessory | Not shown | "Drawing…" until the first event | Removed quietly if the attach fails twice; My comics carries the state | Not shown | Attaches once more; the stream itself says whether work is live. After missed news, one read of My comics gives the count | Not shown until My comics' read says work is live; never a read of its own at launch | Never shown; ended at sign-out |
 | Account sheet | n/a | Usage shows its last value with "Updated 2 minutes ago" while it reads | Per row; the sheet never blocks | Everything from cache; Buy, Delete and Blocked creators say they need a connection | Same section | Same section | Sign in, Reading, Downloads (public comics only), Help, Terms, Privacy. No Usage, Notifications, Blocked creators, Sign out or Delete |
 | Usage page | n/a | The last value with "Updated …" | The last value kept with "Couldn't update. Updated …"; never 0% | The last value with "Updated …" | Same; the caps refresh in the later lane only | The last value | Not shown |
-| Reading page | n/a | n/a | "Couldn't save. Try again." for the sync switch | The sync switch says it needs a connection; Clear reading history works on this device | Same | Same | Shown; reading places on this device; turning on sync opens the sign-in sheet with its reason |
+| Reading page | n/a | n/a | "Couldn't save. Try again." for the sync switch | The sync switch says it needs a connection; Clear reading history works on this device, and says when the account's copy is still there | Same | Same | Shown; reading places on this device; turning on sync opens the sign-in sheet with its reason |
 | Notification settings | n/a | Last known settings | "Couldn't save. Try again." | Changes need a connection | Same | Same | Hidden |
 | Downloads | "No comics kept offline." and how to keep one | Sizes appear as measured | "Couldn't remove that comic." | Remove works offline | Same | Same | Public comics only |
 | Blocked creators | "You haven't blocked anyone." | Placeholder rows | "Couldn't load blocked creators." with Try again | The cached list; Unblock says it needs a connection | Same | Same | Hidden |
@@ -1319,7 +1324,7 @@ Tab moves between groups, the arrow keys move within one.
 | Line | Standard |
 | --- | --- |
 | HIG rule | Toggles; Lists and tables |
-| VoiceOver | 1. **Sync my reading progress** · on or off · the web's consent words. 2. **Clear reading history** · — · "Asks first." 3. **Reader settings** |
+| VoiceOver | 1. **Sync my reading progress** · on or off · the web's consent words, and "Asks first." while it is on. 2. **Clear reading history** · — · "Asks first." 3. **Reader settings** |
 | Rotors and actions | None |
 | AX5 | The consent words wrap under the switch |
 | Voice Control | "Sync", "Clear history", "Reader settings" |
@@ -1327,7 +1332,7 @@ Tab moves between groups, the arrow keys move within one.
 | Contrast | K1, K3, the switch K7 |
 | Motion | None |
 | Haptic | None |
-| Primary | None. Clear reading history confirms in an action sheet with the destructive role |
+| Primary | None. Clear reading history, and turning sync off, confirm in an action sheet with the destructive role; with sync on, Clear says that it clears the account's places too |
 
 #### 4.6.26 Notifications page
 
