@@ -57,6 +57,45 @@ final class ReaderEndCardTests: XCTestCase {
         waitForDismissal(of: end)
     }
 
+    /// The voice comes to the end by itself, and there, not on a card the person turned to, it offers to read on.
+    @MainActor
+    func testAComicReadToItsEndOffersToReadTheNextOne() throws {
+        continueAfterFailure = false
+        let image = try XCTUnwrap(Bundle(for: ReaderEndCardTests.self).url(forResource: "OriginalParrotPage",
+                                                                           withExtension: "webp"))
+        let app = launchApp(environment: [
+            "COMIC_UI_TEST_SCENARIO": try libraryScenario(),
+            UITestLaunch.openURLKey: "https://comics.dreamstreamstudio.ai/c/Ab3dEf6hIj9kLm2nP?p=2&lang=hi",
+            "COMIC_UI_TEST_PUBLICATION": try fullyRecordedFixture(),
+            "COMIC_UI_TEST_ARTWORK": try Data(contentsOf: image).base64EncodedString(),
+            "COMIC_UI_TEST_AUDIO": try secondOfSilence().base64EncodedString()
+        ])
+        let readToMe = app.buttons["reader.readToMe"]
+        XCTAssertTrue(readToMe.waitToExist(timeout: 30))
+        readToMe.tap()
+
+        let readOn = app.buttons["reader.end.readNext"]
+        XCTAssertTrue(readOn.waitToExist(timeout: 60), "The last line leads to the End card.")
+        XCTAssertTrue(app.buttons["reader.end.next"].exists)
+        attachDesignScreenshot(app, named: "end-card-read-on")
+
+        app.buttons["reader.previousPage"].tap()
+        XCTAssertTrue(app.buttons["Page 2"].waitToExist(timeout: Self.wait))
+        app.buttons["reader.nextPage"].tap()
+        XCTAssertTrue(app.buttons["reader.end.next"].waitToExist(timeout: Self.wait))
+        XCTAssertTrue(comesTrue(within: Self.wait) { !readOn.exists })
+    }
+
+    /// The first second of the silent recording, with its new length in the header.
+    private func secondOfSilence() throws -> Data {
+        let second = 8_000
+        var wav = try silentRecording().prefix(44 + second)
+        for (place, length) in [(4, 36 + second), (40, second)] {
+            withUnsafeBytes(of: UInt32(length).littleEndian) { wav.replaceSubrange(place..<place + 4, with: $0) }
+        }
+        return wav
+    }
+
     /// Opened from Search, the comic is not over the Library, and that is where the button says it goes.
     @MainActor
     func testMoreFromTheLibraryGoesToTheLibrary() throws {

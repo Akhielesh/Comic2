@@ -48,7 +48,7 @@ final class HideComicTests: XCTestCase {
         XCTAssertTrue(next.waitToExist(timeout: 30))
         next.tap()
 
-        // The next story comes above the buttons and moves them down, so it is there before anything is tapped.
+        // The next story comes above the buttons, so it is there before anything is tapped.
         XCTAssertTrue(app.buttons["reader.end.next"].waitToExist(timeout: 15))
         let more = app.buttons["reader.end.more"]
         XCTAssertTrue(more.waitToExist(timeout: 15))
