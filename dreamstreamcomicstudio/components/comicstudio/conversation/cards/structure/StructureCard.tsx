@@ -56,7 +56,9 @@ const Done: React.FC<Props> = ({ card, message, studio }) => {
         ? 'You changed these pages since, so this can’t be undone on its own.'
         : state === 'waiting'
           ? 'One of these pages is drawing. You can undo this when it lands.'
-          : '';
+          : state === 'fixed'
+            ? 'This one has no Undo. Say what to put back and I’ll change it.'
+            : '';
   return (
     <div className="flex min-h-8 flex-wrap items-center gap-x-3 gap-y-1 coarse:min-h-11">
       {(state === 'live' || state === 'undone') && (

@@ -31,7 +31,7 @@ import { estimateSpendAction, priceBookFor, spendActionIsByok } from '../jobs.js
 import { costFormatterFor } from '../costText.js';
 import type { DirectorTurn } from '../tools.js';
 import type { StudioContext } from '../types.js';
-import { STRUCTURE_COMMIT_LABEL } from '../receipts.js';
+import { STRUCTURE_COMMIT_LABEL, structureHasUndo } from '../receipts.js';
 import { commitGuarded } from './lettering.js';
 
 export const STRUCTURE_RULE =
@@ -153,7 +153,8 @@ export async function runPlacedEdits(ctx: StudioContext, turn: DirectorTurn, pla
     const g = commitGuarded(ctx, turn, plan.ops, `${STRUCTURE_COMMIT_LABEL}: ${plan.note}`, { unitOf: () => 'structure' });
     if (g.allowed.length) {
       turn.cards.push(structureCard(newId('card'), before, plan, 'done'));
-      said.push(`${plan.note} Free, nothing drawn. Undo is on the card.`, ...plan.notes);
+      const undo = structureHasUndo({ before, ops: g.allowed, structure: plan.note }, ctx.session.doc) ? 'Undo is on the card.' : 'It has no Undo: to go back, they ask for the change the other way round.';
+      said.push(`${plan.note} Free, nothing drawn. ${undo}`, ...plan.notes);
     }
     if (g.note) said.push(g.note);
   }

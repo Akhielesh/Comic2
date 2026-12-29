@@ -153,10 +153,33 @@ describe('buildReceipt — one golden item per tool kind', () => {
     expect(only(sample(), [{ op: 'line_style', pageId: 'pg_1', lineIds: ['pg_1_l2'], patch: { shape: 'cloud' } }]).item.label).toBe('Balloon style changed');
   });
 
-  it('insert_page has no Undo here (its undo is a purged delete with no exact inverse)', () => {
-    const { item } = only(sample(), [{ op: 'page_insert', id: 'pg_new', after: 6 }]);
-    expect(item).toMatchObject({ id: 'page:pg_new', target: 'Page 7', label: 'Added page 7', undoable: false });
-    expect(item.undo).toBeUndefined();
+  it('an added page is taken out again by its Undo, and Do it again adds it back', () => {
+    const { item, doc } = only(sample(), [{ op: 'page_insert', id: 'pg_new', after: 6, patch: { summary: 'The quiet dock' } }]);
+    expect(item).toMatchObject({ id: 'page:pg_new', target: 'Page 7', label: 'Added page 7', undoable: true });
+    expect(receiptItemState(doc, item)).toBe('live');
+    const undone = apply(doc, item.undo);
+    expect(undone.pages.map((p) => p.id)).toEqual(sample().pages.map((p) => p.id));
+    // Taken out, not thrown away: there was nothing on it, so nothing goes to Trash.
+    expect(undone.trash ?? []).toEqual(sample().trash ?? []);
+    expect(receiptItemState(undone, item)).toBe('undone');
+    const again = apply(undone, item.check);
+    expect(again.pages[6]).toEqual(doc.pages[6]);
+    expect(receiptItemState(again, item)).toBe('live');
+  });
+
+  it('an added page that was drawn or written on since is never taken out', () => {
+    const { item, doc } = only(sample(), [{ op: 'page_insert', id: 'pg_new', after: 6 }]);
+    const drawnSince = { ...doc, pages: doc.pages.map((p) => (p.id === 'pg_new' ? { ...p, render: { status: 'ready', history: [], asset: { path: 'u/proj/pages/new.webp', source: 'generated', at: 3 } } } : p)) } as ComicDoc;
+    expect(receiptItemState(drawnSince, item)).toBe('changed');
+    expect(receiptItemState(apply(doc, [{ op: 'page', id: 'pg_new', patch: { summary: 'Mine' } }]), item)).toBe('changed');
+  });
+
+  it('a page put back in Trash by Do it again can be undone again, whenever the server says it was deleted', () => {
+    const { item, doc } = only(sample(), [{ op: 'page_delete', id: 'pg_2', deletedAt: 9 }]);
+    const later = applyOps(apply(doc, item.undo), item.check!.map((op) => (op.op === 'page_delete' ? { ...op, deletedAt: 5000 } : op)), 3);
+    expect(receiptItemState(later, item)).toBe('live');
+    // Another page deleted after it changes nothing about this one.
+    expect(receiptItemState(apply(later, [{ op: 'page_delete', id: 'pg_3', deletedAt: 6000 }]), item)).toBe('live');
   });
 
   it('delete_page moves it to the trash and is undone by restoring it', () => {

@@ -98,7 +98,9 @@ other work beside the turn (a plan's run, renders landing), else nothing. Scroll
   Undo's own inverse), reversed, made sendable and compacted. An item is undoable only when every commit was exact,
   every op is client-patchable and has an exact inverse, the undo really changes something, `check` (the inverse
   of the undo on the item's after-doc, "still in effect" proof and Redo) holds on the doc the turn ended with, and the
-  undo then `check` gives that doc back exactly. Undo work on a cast member or place the same item removes is dropped
+  undo then `check` gives that doc back exactly. The undo of an added page takes it out for good (the studio Undo's
+  inverse), which has no inverse of its own, so there `check` is the change itself; a page drawn or written on since
+  fails the round trip and stays. Undo work on a cast member or place the same item removes is dropped
   (an added-then-edited character's undo is one removal). An add whose removal would also reach into another item (a
   character added and put in a panel in the same turn: removing a cast member also takes them out of every panel) has
   no Undo.
@@ -127,8 +129,6 @@ same breath. Talking it through (discuss, side) has no why clause. Every VOICE b
 
 - **Replies outside a Director turn** (the dialogue fast path, "talk simpler", a plan-of-work run's messages) carry no
   receipt: they have their own Undo chip, are a setting, or report their drawings in the plan's card.
-- **Undo of an added page:** its inverse is a purged delete with no exact inverse to prove it still holds, so the item
-  says what happened without a button (the studio's Undo still covers it in the session).
 - **Amounts on drawing items:** the reply and the approval already said the price; a receipt stays free of money for
   governed people and of colour near a price.
 - **Shrinking old receipts:** a receipt is at most 12000 bytes of ops and sits inside the doc's own size guard; old
