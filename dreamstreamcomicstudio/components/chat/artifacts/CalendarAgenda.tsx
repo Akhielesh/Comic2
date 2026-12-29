@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   CalendarPlus, ChevronLeft, ChevronRight, Clock, ExternalLink, MapPin, Pencil, Trash2, Users, Video, Loader2, Check, Sparkles
 } from 'lucide-react';
@@ -8,7 +8,7 @@ import {
   type PopoverAnchor, BULL, BEAR, NEUTRAL, withAlpha
 } from './kit';
 import { TONE_CHIP } from '../studioDesign';
-import { fetchAgenda, mutateEvent, type CalendarAction } from '../../../services/calendarApi';
+import { fetchAgenda, mutateEvent, type CalendarAction, type MutateResult } from '../../../services/calendarApi';
 import { findFreeSlots, subtractBusy } from '../../../shared/freeTime';
 
 // The connected Google Calendar, as a calm-studio widget.
@@ -251,6 +251,25 @@ const Detail: React.FC<{
   );
 };
 
+const inOrder = (events: CalendarEventView[] | undefined): CalendarEventView[] => (events ?? []).filter((e) => e?.id).slice().sort(sortByStart);
+
+/** The event a write left on the calendar, from what the calendar answered and, where it said nothing, what was sent. */
+const savedEvent = (params: Record<string, unknown>, result: MutateResult | undefined, before?: CalendarEventView): CalendarEventView => {
+  const text = (k: string) => (typeof params[k] === 'string' ? (params[k] as string) : undefined);
+  const said = Object.fromEntries(Object.entries(result?.event ?? {}).filter(([, v]) => v !== undefined && v !== null)) as Partial<CalendarEventView>;
+  const start = text('start');
+  return {
+    ...before,
+    title: text('title') ?? before?.title ?? 'Event',
+    start: start ?? before?.start,
+    end: text('end') ?? before?.end,
+    allDay: typeof params.allDay === 'boolean' ? params.allDay : before?.allDay,
+    location: text('location') ?? before?.location,
+    ...said,
+    id: said.id ?? result?.eventId ?? before?.id ?? `saved:${start}`
+  } as CalendarEventView;
+};
+
 // --------------------------------------------------------------------- Widget --
 export const CalendarAgenda: React.FC<{ data: CalendarAgendaArtifact; initialView?: View }> = ({ data, initialView }) => {
   const compact = useCompact();
@@ -258,7 +277,9 @@ export const CalendarAgenda: React.FC<{ data: CalendarAgendaArtifact; initialVie
   const [view, setView] = useState<View>(initialView ?? data.view ?? 'agenda');
   // Free time: shown when the AI found it (calendar_find_free_time), or on demand from the toggle.
   const [showFree, setShowFree] = useState<boolean>(Boolean(data.freeSlots?.length));
-  const [events, setEvents] = useState<CalendarEventView[]>((data.events || []).filter((e) => e?.id).slice().sort(sortByStart));
+  const [events, setEvents] = useState<CalendarEventView[]>(() => inOrder(data.events));
+  const eventsNow = useRef(events);
+  eventsNow.current = events;
   const [popover, setPopover] = useState<Popover>(null);
   const [cursor, setCursor] = useState<number>(now); // month/week navigation anchor
   const [busy, setBusy] = useState(false);
@@ -266,6 +287,24 @@ export const CalendarAgenda: React.FC<{ data: CalendarAgendaArtifact; initialVie
   const [flash, setFlash] = useState<string | undefined>();
 
   const canWrite = Boolean(data.canWrite && data.connectionId);
+
+  // What was just saved here and has not come back in a read yet. It counts as busy at once: a read that fails, or that
+  // is a moment behind, must not offer the same time again.
+  const unread = useRef(new Map<string, CalendarEventView>());
+  const take = useCallback((list: CalendarEventView[] | undefined) => {
+    const read = inOrder(list);
+    for (const e of read) unread.current.delete(e.id);
+    setEvents(unread.current.size ? inOrder([...read, ...unread.current.values()]) : read);
+  }, []);
+
+  // A refresh hands this card a new answer: show it.
+  const given = useMemo(() => JSON.stringify(data.events ?? []), [data.events]);
+  const shown = useRef(given);
+  useEffect(() => {
+    if (shown.current === given) return;
+    shown.current = given;
+    take(data.events);
+  }, [given, data.events, take]);
 
   const reload = useCallback(async () => {
     if (!data.connectionId) return;
@@ -275,15 +314,23 @@ export const CalendarAgenda: React.FC<{ data: CalendarAgendaArtifact; initialVie
         ...(data.window?.timeMin ? { timeMin: data.window.timeMin } : {}),
         ...(data.window?.timeMax ? { timeMax: data.window.timeMax } : { days: 45 })
       });
-      setEvents((r.events || []).filter((e) => e?.id).slice().sort(sortByStart));
+      take(r.events);
     } catch { /* keep the last good list */ }
-  }, [data.connectionId, data.window?.timeMin, data.window?.timeMax]);
+  }, [data.connectionId, data.window?.timeMin, data.window?.timeMax, take]);
 
   const runWrite = useCallback(async (action: CalendarAction, params: Record<string, unknown>, okMsg: string) => {
     if (!data.connectionId) { setError('Calendar isn’t connected.'); return; }
     setBusy(true); setError(undefined);
     try {
-      await mutateEvent(data.connectionId, action, params);
+      const result = await mutateEvent(data.connectionId, action, params);
+      if (action === 'delete') {
+        unread.current.delete(String(params.eventId));
+        setEvents((list) => list.filter((e) => e.id !== params.eventId));
+      } else if (action !== 'rsvp') {
+        const saved = savedEvent(params, result, eventsNow.current.find((e) => e.id === params.eventId));
+        unread.current.set(saved.id, saved);
+        setEvents((list) => inOrder([...list.filter((e) => e.id !== saved.id), saved]));
+      }
       await reload();
       setPopover(null);
       setFlash(okMsg);

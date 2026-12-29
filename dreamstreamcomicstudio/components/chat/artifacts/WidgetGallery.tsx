@@ -12,7 +12,7 @@ import { ChevronLeft, ChevronRight } from 'lucide-react';
 
 export interface GalleryItem {
   /** Stable React key for the card. */
-  key: number;
+  key: string | number;
   /** The fully-wrapped card node (WidgetFrame + boundary already applied upstream). */
   node: React.ReactNode;
   /** Wide/interactive cards (maps, itineraries, code) get a roomier column. */

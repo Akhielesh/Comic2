@@ -123,8 +123,12 @@
 }
 
 /* ---- Rich-output Primitive Kit motion ---- */
-@keyframes kitDrawLine { from { stroke-dashoffset: 1000; } to { stroke-dashoffset: 0; } }
-.kit-draw-line { stroke-dasharray: 1000; animation: kitDrawLine 0.9s ease-out both; }
+/* A plot uncovers itself left to right, once. A wipe, not a dash offset: a dash of a fixed length broke any line
+   longer than it into pieces. */
+@keyframes kitReveal { from { clip-path: inset(-8px 100% -8px -8px); } to { clip-path: inset(-8px); } }
+@media (prefers-reduced-motion: no-preference) {
+  .kit-reveal { animation: kitReveal 520ms var(--ds-ease-enter) backwards; }
+}
 
 /* ---- Studio Motion Kit: skeleton shimmer (components/studio/kit/Shimmer.tsx) ---- */
 @keyframes studioShimmer { 0% { background-position: -180% 0; } 100% { background-position: 180% 0; } }
@@ -181,7 +185,6 @@
 .wx-flash { animation: wxFlash 5s ease-in-out infinite; }
 
 @media (prefers-reduced-motion: reduce) {
-  .kit-draw-line { animation: none; stroke-dasharray: none; }
   .wx-drift, .wx-drift2, .wx-spin, .wx-fall, .wx-twinkle, .wx-flash { animation: none; }
 }
 
@@ -849,11 +852,15 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 .comicstudio-md a { overflow-wrap: anywhere; }
 
 /* ==========================================================================
-   Leaflet map — restyled to the calm studio language (CARTO basemaps set in
-   MapPanel.tsx). Popups, zoom controls and attribution all use the --ds-*
+   Leaflet map — restyled to the calm studio language (the background comes from
+   services/basemap.ts). Popups, zoom controls and attribution all use the --ds-*
    tokens so the map matches the surrounding widgets in both themes.
    ========================================================================== */
 .ds-map { background: var(--ds-well); }
+/* The street map is drawn for daylight and is louder than the cards around it. Only the tile layer is filtered, so
+   pins and routes keep their colours. */
+.ds-map .leaflet-tile-pane { filter: saturate(0.55) contrast(0.96); }
+.ds-map .leaflet-tile-pane:has(.ds-map-dark) { filter: invert(1) hue-rotate(180deg) saturate(0.35) brightness(0.92) contrast(0.88); }
 .ds-map .leaflet-pane,
 .ds-map .leaflet-control { z-index: 1; }
 
@@ -874,7 +881,7 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 .ds-map .leaflet-popup-close-button:hover { color: var(--ds-ink); }
 
 /* Zoom control — calm rounded glass buttons. */
-.ds-map .leaflet-control-zoom { border: none; box-shadow: 0 1px 3px rgba(0,0,0,0.12); border-radius: 0.6rem; overflow: hidden; }
+.ds-map.leaflet-container .leaflet-control-zoom { border: none; box-shadow: 0 1px 3px rgba(0,0,0,0.12); border-radius: 0.6rem; overflow: hidden; }
 .ds-map .leaflet-control-zoom a {
   background: var(--ds-surface-strong);
   color: var(--ds-ink);
@@ -882,18 +889,22 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
   width: 28px; height: 28px; line-height: 28px;
   backdrop-filter: blur(8px);
 }
+@media (pointer: coarse) {
+  .ds-map.leaflet-container .leaflet-control-zoom a { width: 44px; height: 44px; line-height: 44px; }
+}
 .ds-map .leaflet-control-zoom a:hover { background: var(--ds-hover); color: var(--ds-ink); }
 .ds-map .leaflet-bar a:last-child { border-bottom: none; }
 
-/* Attribution — quiet, legible, theme-aware (CARTO/OSM attribution is required). */
-.ds-map .leaflet-control-attribution {
+/* Attribution: quiet, legible, in both themes (the map's authors must be named). Leaflet's own sheet loads later, so
+   this has to be the stronger rule. */
+.ds-map.leaflet-container .leaflet-control-attribution {
   background: var(--ds-surface-soft);
   color: var(--ds-muted);
   border-top-left-radius: 0.4rem;
-  font-size: 9px;
+  font-size: 10px;
   backdrop-filter: blur(6px);
 }
-.ds-map .leaflet-control-attribution a { color: var(--ds-muted); }
+.ds-map.leaflet-container .leaflet-control-attribution a { color: var(--ds-muted); }
 .ds-map-pin { background: transparent; border: none; }
 
 /* Route summary chip (mode · ≈time · distance · tolls) — bottom-left glass pill. */
@@ -908,6 +919,8 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
   box-shadow: 0 1px 3px rgba(0,0,0,0.12);
   backdrop-filter: blur(8px);
 }
+/* Clear of the line that names the map's authors, which runs across a narrow map. */
+.ds-map.leaflet-container .ds-map-route-chip { margin-bottom: 24px; }
 .ds-map-route-chip i { width: 1px; height: 0.8em; background: var(--ds-hairline); }
 
 /* Zoomed-in pin labels — quiet glass tags that appear past street-level zoom. */

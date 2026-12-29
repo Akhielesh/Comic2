@@ -2141,8 +2141,10 @@ export interface StockQuoteArtifact {
   series?: StockPoint[];
   /** Pre-bucketed history per range. When present the timeline switches between them; otherwise sub-ranges are derived from `series`. */
   ranges?: Partial<Record<StockRange, StockPoint[]>>;
-  /** OHLC sessions enabling the candlestick chart variant. */
+  /** OHLC sessions enabling the candlestick chart variant (daily, the most recent ones). */
   candles?: StockCandle[];
+  /** The same as weeks and months, so candles work past the last few weeks. Absent on cards saved before they existed. */
+  candleSets?: { week?: StockCandle[]; month?: StockCandle[] };
   /** Fundamentals for the expanded view. */
   stats?: StockStats;
   /** A few recent headlines about this ticker for the expanded view. */
@@ -2215,6 +2217,8 @@ export interface ChartArtifact {
   yLabel?: string;
   /** Unit suffix appended to values in tooltips/axis (e.g. "%", "ms", "$"). */
   unit?: string;
+  /** Start the value axis at zero. Bars always do; a line does only when this says so. */
+  yFromZero?: boolean;
   /** A named kit palette ("brand" | "ocean" | "sunset" | "violet" | "bull" | "bear" | "mono"). */
   palette?: string;
 }
@@ -2229,6 +2233,8 @@ export interface MetricTile {
   delta?: number;
   /** Percent change for the trend pill. */
   deltaPercent?: number;
+  /** Which way is good news for this number. Without it the change is shown in plain ink: a rise in errors is not a win. */
+  goodWhen?: 'up' | 'down' | 'neutral';
   /** Inline sparkline values. */
   spark?: number[];
   /** Progress ring as value/max. */

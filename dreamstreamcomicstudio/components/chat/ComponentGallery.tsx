@@ -115,6 +115,7 @@ import type {
 } from '../../apiTypes';
 import type { Balloon, ComicDoc, Page } from '../../shared/comic/doc';
 import { emailComposeLinks, type DeckDraftArtifact, type EmailDraftArtifact } from '../../apiTypes';
+import { candleSetsOf } from '../../shared/priceHistory';
 
 const sqlExerciseDemo: SqlExerciseArtifact = {
   title: 'SQL practice — filter & sort',
@@ -257,7 +258,10 @@ const dateOffset = (daysAgo: number): string => new Date(Date.now() - daysAgo * 
 const toSeries = (vals: number[]): { date: string; close: number }[] =>
   vals.map((close, i) => ({ date: dateOffset(vals.length - i), close }));
 const maxVals = walk(260, 150, 0.22, 5);
-const candleVals = maxVals.slice(-40);
+const sessions = maxVals.map((close, i) => {
+  const open = i === 0 ? close - 1 : maxVals[i - 1];
+  return { date: dateOffset(maxVals.length - i), open, high: Math.max(open, close) + Math.abs(Math.sin(i)) * 2, low: Math.min(open, close) - Math.abs(Math.cos(i)) * 2, close };
+});
 // Intraday 1D walk (78 5-min bars across a trading session).
 const intradayVals = walk(78, 202, 0.03, 1.1);
 const intraday = intradayVals.map((close, i) => ({ date: new Date(Date.now() - (intradayVals.length - i) * 5 * 60_000).toISOString(), close }));
@@ -275,12 +279,9 @@ const stock: StockQuoteArtifact = {
     '1Y': toSeries(maxVals.slice(-252)),
     MAX: toSeries(maxVals)
   },
-  candles: candleVals.map((close, i) => {
-    const open = i === 0 ? close - 1 : candleVals[i - 1];
-    const high = Math.max(open, close) + Math.abs(Math.sin(i)) * 2;
-    const low = Math.min(open, close) - Math.abs(Math.cos(i)) * 2;
-    return { date: dateOffset(candleVals.length - i), open, high, low, close };
-  }),
+  candles: sessions.slice(-40),
+  // Weeks for 6 months and a year, months for all of it.
+  candleSets: candleSetsOf(sessions),
   stats: { marketCap: 3.12e12, peRatio: 31.4, eps: 6.5, dividendYield: 0.52, avgVolume: 58_000_000, beta: 1.21, week52Low: 164.1, week52High: 237.2 },
   headlines: [
     { title: 'Apple unveils on-device model toolkit at WWDC', url: 'https://example.com/a', source: 'TechDaily', publishedAt: new Date(Date.now() - 5400_000).toISOString() },
@@ -405,10 +406,10 @@ const donutChart: ChartArtifact = {
 const board: MetricBoardArtifact = {
   title: 'Site KPIs · last 30 days', columns: 4,
   tiles: [
-    { label: 'Visitors', value: 84230, delta: 5120, deltaPercent: 6.5, spark: [60, 62, 65, 63, 70, 74, 78], status: 'good' },
-    { label: 'Bounce rate', value: 38, unit: '%', delta: -2.1, deltaPercent: -5.2, status: 'good', progress: { value: 38, max: 100 } },
+    { label: 'Visitors', value: 84230, delta: 5120, deltaPercent: 6.5, spark: [60, 62, 65, 63, 70, 74, 78], goodWhen: 'up', status: 'good' },
+    { label: 'Bounce rate', value: 38, unit: '%', delta: -2.1, deltaPercent: -5.2, goodWhen: 'down', status: 'good', progress: { value: 38, max: 100 } },
     { label: 'Avg. order', value: '$72', delta: 3, deltaPercent: 4.3, spark: [64, 66, 65, 68, 70, 71, 72] },
-    { label: 'Errors', value: 12, delta: 4, deltaPercent: 50, status: 'bad', spark: [4, 6, 5, 8, 7, 10, 12] }
+    { label: 'Errors', value: 12, delta: 4, deltaPercent: 50, goodWhen: 'down', status: 'bad', spark: [4, 6, 5, 8, 7, 10, 12] }
   ]
 };
 

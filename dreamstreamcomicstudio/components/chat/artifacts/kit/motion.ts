@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { prefersReducedMotion } from './Chart';
+import { prefersReducedMotion } from './measure';
 
 // Shared motion primitives for the calm-studio cards. Tasteful, dependency-free, and
 // always reduced-motion aware (they snap straight to the final value when the user

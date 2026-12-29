@@ -80,35 +80,47 @@ Everything exported from `components/chat/artifacts/kit/index.ts`:
 
 ## Dual density: two versions per widget
 
-Every artifact is wrapped by `components/chat/artifacts/WidgetFrame.tsx`, which owns a
-`compact` ⇄ `detailed` toggle (floating pill, top-right, `WidgetFrame.tsx:150-157`):
+Every artifact is wrapped by `components/chat/artifacts/WidgetFrame.tsx`. The frame never draws over
+the card. With a mouse, a small bar sits on the card's top edge (Expand, Add to dashboard, Refresh,
+`compact` ⇄ `detailed`); with a finger there is one 44 px More button in a row under the card. That row also
+says how fresh the numbers are, or that a refresh failed, with "Try again".
 
 - **Density-aware cards** implement a real glance layout by branching on
   `useCompact()` / `useDensity()`. They are listed in `DENSITY_AWARE_TYPES`
   (`ChatArtifacts.tsx:77-95`).
 - **Everything else** still gets a working compact mode: the frame clamps the card to
-  `CLAMP_HEIGHT = 210px` with a fade + "Show more" scrim (`WidgetFrame.tsx:57`,
-  `130-178`). So every widget has two sizes even before a bespoke compact design.
+  `CLAMP_HEIGHT = 210px` with a fade + "Show more" scrim. So every widget has two sizes even before a bespoke compact design.
 - **AI hint:** the model can pre-pick a mode by emitting `density: 'compact' |
   'detailed'` inside the artifact `data`. `LiveArtifact` reads it
-  (`ChatArtifacts.tsx:132`) and passes it as `densityHint`; the user's saved choice
-  per type wins over the hint (`WidgetFrame.tsx:62-66`).
-- **Persistence:** the chosen density is saved per artifact *type* in localStorage key
-  `ds.widget.density.v1` (`WidgetFrame.tsx:22`).
+  and passes it as `densityHint`; the person's saved choice for that card wins over the hint.
+- **Persistence:** size and density are saved per *card* (its type and what it is about, so two stock cards
+  keep their own) in localStorage key `ds.widget.prefs.v2` (`kit/widgetPrefs.ts`). The old per-type keys are
+  still read as a starting point.
 - The gallery's global compact/detailed switch uses the `forcedDensity` prop, which
-  hides the per-card toggle (`WidgetFrame.tsx:52`, `150`).
+  hides the per-card controls.
 
 ## Resize behavior
 
-Detailed mode only (compact is fixed-small by design, `WidgetFrame.tsx:182`):
+Detailed mode only (compact is fixed-small by design):
 
-- Bottom drag handle adjusts widget **height** (width is owned by the grid). Clamped
-  to 140–1400 px (`WidgetFrame.tsx:58-59`).
-- Double-click the handle resets to natural/auto height (`WidgetFrame.tsx:112-115`).
-- `Escape` cancels an in-flight drag, macOS-style (`WidgetFrame.tsx:118-128`).
-- Heights persist per artifact type in localStorage key `ds.widget.height.v1`
-  (`WidgetFrame.tsx:23`); toggling density resets any manual height so the new layout
-  sizes naturally (`WidgetFrame.tsx:78-85`).
+- The handle under the card adjusts its **height** (width is owned by the grid), clamped to 140–1400 px. Arrow
+  keys move it too.
+- Double-click the handle (or Home) goes back to the automatic height; `Escape` cancels a drag.
+- Toggling density drops a manual height, so the new layout sizes naturally.
+
+## Charts
+
+One core draws every chart in `components/chat/artifacts/kit/`, so they are all read the same way:
+
+- `useScrub` reads a chart with a mouse, a finger (sideways is the chart's, up and down is the page's), two
+  fingers or a pressed drag to measure between two points, and the arrow keys.
+- `useChartMorph` moves the drawing from the shape on screen to the new one, values and scale together, straight
+  onto the paths with no React render per frame.
+- `scale.ts` picks the range: a line fits its own values, bars always stand on zero, `yFromZero` on a chart
+  artifact asks a line to include it. `shared/downsample.ts` (LTTB) thins long lines to what the width can show.
+- `Chart` (one line or candles), `MultiLineChart`, `BarPlot`, `ScatterPlot`, `PiePlot`, `Sparkline` and
+  `treemap.ts` are built on it. Use these for a new chart; do not hand-roll an SVG with its own hover code.
+- `MetricTile.goodWhen` (`up`, `down`, `neutral`) says which way is good news. Without it a change takes no colour.
 
 ## Theming / AI customization
 

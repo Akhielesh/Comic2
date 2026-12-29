@@ -10,6 +10,8 @@ interface Props {
   children: React.ReactNode;
   /** Optional label for the failed artifact (its `type`), used only in the dev console. */
   label?: string;
+  /** The artifact shown. When it changes, a card that failed on the old one is tried again. */
+  of?: unknown;
 }
 interface State {
   failed: boolean;
@@ -26,6 +28,10 @@ export class ArtifactBoundary extends React.Component<Props, State> {
     if (typeof console !== 'undefined') {
       console.warn(`[artifact] failed to render${this.props.label ? ` "${this.props.label}"` : ''}:`, error);
     }
+  }
+
+  componentDidUpdate(prev: Props): void {
+    if (this.state.failed && prev.of !== this.props.of) this.setState({ failed: false });
   }
 
   render(): React.ReactNode {

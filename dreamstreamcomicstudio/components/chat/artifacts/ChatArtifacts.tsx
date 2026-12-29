@@ -1,11 +1,12 @@
-import React, { createContext, useCallback, useContext, useState, useSyncExternalStore } from 'react';
+import React, { createContext, useCallback, useContext, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { REFRESHABLE_TOOLS } from '../../../apiTypes';
-import { LiveDataContext } from './kit';
+import { LiveDataContext, type LiveDataApi } from './kit';
 import type { ChatArtifact, WeatherArtifact, VideoResultsArtifact, MapArtifact, NewsResultsArtifact, StockQuoteArtifact, SwarmTraceArtifact, PlacesResultsArtifact, ChartArtifact, MetricBoardArtifact, DataTableArtifact, HeatmapArtifact, FinanceTerminalArtifact, RecipeCardArtifact, RecipeRunArtifact, ResearchReportArtifact, QuizArtifact, DocumentArtifact, FlashcardsArtifact, SqlExerciseArtifact, ResourceBundleArtifact, CodeExerciseArtifact, GenerativeUIArtifact, LearningPathArtifact, ItineraryArtifact, StockComparisonArtifact, ReactComponentArtifact, LegacyCodeStudioArtifact } from '../../../apiTypes';
 import type { DashboardArtifact, LiveBoardArtifact, TickerTapeArtifact, MarketSentimentArtifact, YieldCurveArtifact, PortfolioArtifact, WhatsChangedArtifact, BoardingPassArtifact, CurrencyConverterArtifact, WorldClocksArtifact, PackingListArtifact, TripCountdownArtifact, GoalTrackerArtifact, CodeReviewArtifact, LiveMonitorArtifact } from '../../../apiTypes';
 import type { MacroTilesArtifact, EconCalendarArtifact, EarningsCalendarArtifact, CentralBankWatchArtifact, PnlCalendarArtifact, DebtClockArtifact, FlightStatusArtifact, TripBudgetArtifact, LocalCheatsheetArtifact, LoyaltyWalletArtifact, WidgetStackArtifact, DirectionsArtifact } from '../../../apiTypes';
 import { ArtifactBoundary } from './ArtifactBoundary';
 import { WidgetFrame } from './WidgetFrame';
+import { widgetInstanceKey, widgetTitle } from './kit/widgetPrefs';
 import { WidgetGallery } from './WidgetGallery';
 import { WeatherStation } from './WeatherStation';
 import { VideoResults } from './VideoResults';
@@ -301,36 +302,114 @@ export const DENSITY_AWARE_TYPES = new Set([
   'comic_status'
 ]);
 
-// Holds the freshest version of a single artifact. When the server stamped an
-// `origin` (the tool call that produced it) and that tool is refresh-whitelisted,
-// the widget gets a live-refresh control (WidgetFrame) and cards can re-query with
-// patched args (e.g. news topic chips) via useLiveData() — no model round-trip.
+/** True when two artifacts say the same thing: a synced or restored chat hands over equal copies. */
+const sameArtifact = (a: ChatArtifact, b: ChatArtifact): boolean => {
+  if (a === b) return true;
+  if (a.type !== b.type) return false;
+  try {
+    return JSON.stringify(a) === JSON.stringify(b);
+  } catch {
+    return false;
+  }
+};
+
+/**
+ * Cards that report work in progress: the server sends them again and again while an answer runs, so they must take
+ * the new data in place. Any other card whose incoming data really changes is another card (another answer version), and
+ * starts clean instead of keeping the ticks, tabs and answers someone left on the old one.
+ */
+const PROGRESS_TYPES = new Set(['agent_activity', 'swarm_trace']);
+
+/** What a refresh changed, on top of the artifact the answer holds. */
+interface FreshCopy {
+  artifact: ChatArtifact;
+  asOf?: string;
+  /** What was on the card before a step to other data (a related ticker), newest last. */
+  trail: { artifact: ChatArtifact; asOf?: string }[];
+}
+
+// Shows one artifact and its refreshes. When the server stamped an `origin` (the tool call that produced it) and
+// that tool is refresh-whitelisted, the widget gets a live-refresh control (WidgetFrame) and cards can re-query with
+// patched args (e.g. news topic chips) via useLiveData(), with no model round-trip.
+//
+// The incoming artifact is always the truth: a running answer updates it, a finished answer or another answer version
+// replaces it. A refresh is only a layer over the artifact it was started for, so when the artifact changes the layer
+// goes, and a result or an error that arrives late for the old one is ignored (the epoch).
 const LiveArtifact: React.FC<{ artifact: ChatArtifact; turn?: ArtifactTurn }> = ({ artifact, turn }) => {
-  const [current, setCurrent] = useState(artifact);
-  const [refreshing, setRefreshing] = useState(false);
-  const [asOf, setAsOf] = useState<string | undefined>(undefined);
+  const [source, setSource] = useState(artifact);
+  const [epoch, setEpoch] = useState(0);
+  const [freshCopy, setFresh] = useState<(FreshCopy & { epoch: number }) | null>(null);
+  const [running, setRunning] = useState<{ epoch: number; id: number; patch?: Record<string, unknown> } | null>(null);
+  const [failure, setFailure] = useState<{ epoch: number; message: string; patch?: Record<string, unknown> } | null>(null);
+  const lastId = useRef(0);
+
+  let now = epoch;
+  if (source !== artifact) {
+    setSource(artifact);
+    if (!sameArtifact(source, artifact)) {
+      now = epoch + 1;
+      setEpoch(now);
+    }
+  }
+  const fresh = freshCopy?.epoch === now ? freshCopy : null;
+  const current = fresh?.artifact ?? artifact;
+  const asOf = fresh?.asOf;
+  const refreshing = running?.epoch === now;
+  const failed = failure?.epoch === now ? failure : null;
   const origin = current.origin ?? artifact.origin;
   const canRefresh = !!origin && (REFRESHABLE_TOOLS as readonly string[]).includes(origin.tool);
+  const trail = fresh?.trail;
 
   const refresh = useCallback(
     async (argsPatch?: Record<string, unknown>) => {
       if (!origin) return;
-      setRefreshing(true);
+      const id = ++lastId.current;
+      setRunning({ epoch: now, id, patch: argsPatch });
+      setFailure(null);
       try {
         const { refreshArtifact } = await import('../../../services/chatApi');
         const result = await refreshArtifact(origin.tool, { ...origin.args, ...(argsPatch ?? {}) });
+        // A newer refresh of the same card was started meanwhile: that one decides.
+        if (lastId.current !== id) return;
         const next = result.artifacts.find((a) => a.type === current.type) ?? result.artifacts[0];
-        if (next) {
-          setCurrent(next);
-          setAsOf(result.asOf);
-        }
-      } catch {
-        /* keep showing the last good snapshot */
+        if (!next) throw new Error('The refresh came back empty.');
+        const step = argsPatch && Object.keys(argsPatch).length > 0;
+        const kept = trail ?? [];
+        setFresh({ epoch: now, artifact: next, asOf: result.asOf, trail: step ? [...kept, { artifact: current, asOf }].slice(-8) : kept });
+      } catch (err) {
+        if (lastId.current === id) setFailure({ epoch: now, message: (err as Error)?.message || 'The refresh did not go through.', patch: argsPatch });
       } finally {
-        setRefreshing(false);
+        setRunning((r) => (r?.id === id ? null : r));
       }
     },
-    [origin, current.type]
+    [origin, current, now, trail, asOf]
+  );
+
+  const back = useCallback(() => {
+    const last = trail?.[trail.length - 1];
+    if (!last) return;
+    // Whatever is still on its way belongs to the step being undone.
+    lastId.current += 1;
+    setRunning(null);
+    setFailure(null);
+    setFresh({ epoch: now, artifact: last.artifact, asOf: last.asOf, trail: trail.slice(0, -1) });
+  }, [trail, now]);
+
+  const runningPatch = refreshing ? running?.patch : undefined;
+  const failedMessage = failed?.message;
+  const failedPatch = failed?.patch;
+  const live = useMemo<LiveDataApi>(
+    () => ({
+      canRefresh,
+      refreshing,
+      patch: runningPatch,
+      asOf,
+      refresh,
+      error: failedMessage,
+      retry: () => refresh(failedPatch),
+      back: trail && trail.length > 0 ? back : undefined
+    }),
+    [canRefresh, refreshing, runningPatch, asOf, refresh, failedMessage, failedPatch, back, trail]
   );
 
   const node = ARTIFACT_RENDERERS[current.type]?.(current.data, 0, turn) ?? null;
@@ -338,13 +417,16 @@ const LiveArtifact: React.FC<{ artifact: ChatArtifact; turn?: ArtifactTurn }> = 
   // The AI can pre-pick a glance card by emitting `density: 'compact'` in the data.
   const hint = (current.data as { density?: string } | null | undefined)?.density;
   return (
-    <LiveDataContext.Provider value={{ canRefresh, refreshing, asOf, refresh }}>
+    <LiveDataContext.Provider value={live}>
       <WidgetFrame
+        key={PROGRESS_TYPES.has(artifact.type) ? 'progress' : now}
         type={current.type}
         densityHint={hint === 'compact' || hint === 'detailed' ? hint : undefined}
         densityAware={DENSITY_AWARE_TYPES.has(current.type)}
         origin={canRefresh ? origin : undefined}
         snapshot={canRefresh ? undefined : { type: current.type, data: current.data }}
+        instanceKey={widgetInstanceKey(artifact)}
+        title={widgetTitle(current)}
       >
         {node}
       </WidgetFrame>
@@ -352,7 +434,13 @@ const LiveArtifact: React.FC<{ artifact: ChatArtifact; turn?: ArtifactTurn }> = 
   );
 };
 
-const renderArtifact = (artifact: ChatArtifact, key: number, turn?: ArtifactTurn): React.ReactNode => {
+/**
+ * A card's place in its answer: the type and the index. Keyed by both, so a running step card that is replaced by the
+ * finished card (another type at the same index) starts fresh, and the same type keeps its place and follows its data.
+ */
+const artifactKey = (artifact: ChatArtifact, index: number): string => `${artifact.type}:${index}`;
+
+const renderArtifact = (artifact: ChatArtifact, index: number, turn?: ArtifactTurn): React.ReactNode => {
   if (!ARTIFACT_RENDERERS[artifact.type]) return null;
   // A settled acting card is one quiet line with no controls (D3): no widget chrome either (no
   // density toggle, no resize handle, no refresh).
@@ -360,8 +448,8 @@ const renderArtifact = (artifact: ChatArtifact, key: number, turn?: ArtifactTurn
   // Every artifact is wrapped so a malformed `data` payload (artifact.data is `unknown`)
   // can't blank the whole message — it degrades to a small inline notice instead.
   return (
-    <ArtifactBoundary key={key} label={artifact.type}>
-      {settled ? ARTIFACT_RENDERERS[artifact.type](artifact.data, key, turn) : <LiveArtifact artifact={artifact} turn={turn} />}
+    <ArtifactBoundary key={artifactKey(artifact, index)} label={artifact.type} of={artifact}>
+      {settled ? ARTIFACT_RENDERERS[artifact.type](artifact.data, index, turn) : <LiveArtifact artifact={artifact} turn={turn} />}
     </ArtifactBoundary>
   );
 };
@@ -399,7 +487,7 @@ export const ChatArtifacts: React.FC<{ artifacts?: ChatArtifact[] }> = ({ artifa
   const items = artifacts
     .map((a, i) => ({ a, i }))
     .filter(({ a }) => ARTIFACT_RENDERERS[a.type])
-    .map(({ a, i }) => ({ key: i, node: renderArtifact(a, i, turnOf(i)), wide: WIDE_IN_GALLERY.has(a.type) }));
+    .map(({ a, i }) => ({ key: artifactKey(a, i), node: renderArtifact(a, i, turnOf(i)), wide: WIDE_IN_GALLERY.has(a.type) }));
   if (items.length === 0) return null;
   if (items.length === 1) return <>{items[0].node}</>;
   return <WidgetGallery items={items} />;
