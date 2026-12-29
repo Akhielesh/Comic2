@@ -12,7 +12,13 @@ final class RunAccessoryTests: XCTestCase {
             stream([hello, "event: done\ndata: {\"rev\":44,\"spentUsd\":0}\n\n"])
         ])
         let line = app.buttons["run.accessory"]
-        app.openStudioWorkspace()
+        // From its card: only a studio that is at the comic when it closes hands its count over.
+        let myComics = app.tab("My comics")
+        XCTAssertTrue(myComics.waitToExist(timeout: 15))
+        myComics.tap()
+        let market = app.myComic(AccountScenario.marketID)
+        XCTAssertTrue(market.waitToExist(timeout: 15))
+        market.tap()
         waitForTheRun(in: app)
         XCTAssertFalse(line.exists, "Nothing over the studio.")
         close(app)
@@ -22,9 +28,6 @@ final class RunAccessoryTests: XCTestCase {
         XCTAssertTrue(comesTrue(within: 20) { line.label == "Night Market, drawing page 4 of 4" }, line.label)
         XCTAssertGreaterThanOrEqual(line.frame.height, 44)
         assertIsOverTheTabBar(line, in: app)
-        app.tab("My comics").tap()
-        let market = app.myComic(AccountScenario.marketID)
-        XCTAssertTrue(market.waitToExist(timeout: 15))
         XCTAssertTrue(waitUntil(market, isHittable: true), "The line covers no comic.")
         attachDesignScreenshot(app, named: "run-accessory")
 

@@ -52,6 +52,11 @@ final class StudioRunFollower {
         return MyComicsStore.shared.comics?.first { $0.id == id }
     }
 
+    /// The comic whose end the line tells, or will.
+    var toldComic: String? {
+        hasGivenUp ? nil : (watch?.run.comicID ?? line?.comicID)?.uuidString.lowercased()
+    }
+
     /// Where the line leads.
     func path(for line: RunLine) -> String {
         line.path(studioIsAt: StudioSession.shared.place, comic: comic(line.comicID))

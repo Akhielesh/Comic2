@@ -127,7 +127,7 @@ private struct ReaderPageView: View {
     @ViewBuilder
     private var content: some View {
         if page.isWithheld {
-            ReaderPageNote(title: "This page is not shown", symbol: "eye.slash", page: page)
+            ReaderPageNote(title: "This page is not shown", symbol: "eye.slash", page: page, palette: palette)
                 .padding(room)
         } else if images.needsOriginal(page) {
             composed
@@ -141,7 +141,7 @@ private struct ReaderPageView: View {
                 art(picture, fit: PageFit(hasWordsBelow: false, pageAspect: aspect(picture)), noteRoom: room)
             }
         } else {
-            ReaderPageNote(title: "This page has no picture", symbol: "photo", page: page) {
+            ReaderPageNote(title: "This page has no picture", symbol: "photo", page: page, palette: palette) {
                 Button("Open in browser") { actions.openWeb(page) }
             }
             .padding(room)
@@ -159,7 +159,7 @@ private struct ReaderPageView: View {
                 ReaderPageArt(page: page, image: images.page(picture), fit: .whole,
                               limit: CGSize(width: size.width,
                                             height: max(120, size.height - 190 - layout.roomAbove - layout.roomBelow)),
-                              lastNumber: lastNumber, actions: actions, covered: layout.covered, canZoom: false)
+                              lastNumber: lastNumber, palette: palette, actions: actions, covered: layout.covered, canZoom: false)
             }
             Group {
                 if isOffline {
@@ -168,7 +168,7 @@ private struct ReaderPageView: View {
                     Button("Read original layout", systemImage: "book") { actions.openOriginal(page) }
                 }
             }
-            .buttonStyle(OutlineButtonStyle())
+            .buttonStyle(OutlineButtonStyle(words: palette.ink, edge: palette.controlEdge))
             Text(isOffline ? "This page’s lettering needs a connection. Its words are in the transcript."
                  : "This page’s lettering shows in its original layout.")
                 .font(.subheadline)
@@ -182,7 +182,7 @@ private struct ReaderPageView: View {
 
     private func art(_ picture: ReaderPicture, fit: PageFit, noteRoom: EdgeInsets = EdgeInsets()) -> some View {
         ReaderPageArt(page: page, image: images.page(picture), fit: fit, limit: size, lastNumber: lastNumber,
-                      actions: actions, covered: layout.covered, canZoom: fit == .whole, noteRoom: noteRoom)
+                      palette: palette, actions: actions, covered: layout.covered, canZoom: fit == .whole, noteRoom: noteRoom)
     }
 
     private func aspect(_ picture: ReaderPicture) -> Double {
@@ -200,6 +200,7 @@ private struct ReaderPageArt: View {
     let fit: PageFit
     let limit: CGSize
     let lastNumber: Int
+    let palette: ReaderPalette
     let actions: ReaderPageActions
     let covered: EdgeInsets
     /// Whether Read to me may come closer to a panel. Words set outside the art would leave the screen.
@@ -228,7 +229,7 @@ private struct ReaderPageArt: View {
             ReaderPageNote(title: problem == .offline ? "You’re offline" : "This page couldn’t load",
                            symbol: problem == .offline ? "wifi.slash" : "photo",
                            message: problem == .offline ? "This page isn’t saved for offline reading. It shows by itself once you’re back online." : nil,
-                           page: page) {
+                           page: page, palette: palette) {
                 Button("Try again") { if let picture = page.picture { actions.retry(picture) } }
                     .accessibilityIdentifier("reader.page.retry")
                 if problem == .failed {
@@ -364,14 +365,16 @@ private struct ReaderPageNote<Actions: View>: View {
     let symbol: String
     var message: String?
     let page: PublishedBookPage
+    let palette: ReaderPalette
     @ViewBuilder let actions: () -> Actions
 
-    init(title: String, symbol: String, message: String? = nil, page: PublishedBookPage,
+    init(title: String, symbol: String, message: String? = nil, page: PublishedBookPage, palette: ReaderPalette,
          @ViewBuilder actions: @escaping () -> Actions) {
         self.title = title
         self.symbol = symbol
         self.message = message
         self.page = page
+        self.palette = palette
         self.actions = actions
     }
 
@@ -389,7 +392,7 @@ private struct ReaderPageNote<Actions: View>: View {
             .fixedSize(horizontal: false, vertical: true)
             .accessibilityElement(children: .combine)
             VStack(spacing: 10) { actions() }
-                .buttonStyle(OutlineButtonStyle())
+                .buttonStyle(OutlineButtonStyle(words: palette.ink, edge: palette.controlEdge))
         }
         .padding(24)
         .frame(maxWidth: 420)
@@ -397,7 +400,7 @@ private struct ReaderPageNote<Actions: View>: View {
 }
 
 extension ReaderPageNote where Actions == EmptyView {
-    init(title: String, symbol: String, page: PublishedBookPage) {
-        self.init(title: title, symbol: symbol, page: page) { EmptyView() }
+    init(title: String, symbol: String, page: PublishedBookPage, palette: ReaderPalette) {
+        self.init(title: title, symbol: symbol, page: page, palette: palette) { EmptyView() }
     }
 }

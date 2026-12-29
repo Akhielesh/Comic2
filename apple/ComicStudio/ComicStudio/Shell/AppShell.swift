@@ -62,6 +62,7 @@ struct AppShell: View {
             .environment(\.startComicLike, { slug in startComic(like: slug) })
             // Tab content reads the stack from here; each presented layer passes it on to what it presents.
             .environment(presentations)
+            .background { WindowFinder { presentations.window = $0 }.accessibilityHidden(true) }
     }
 
     /// The tabs and what is presented over them, with every way in from outside the app.

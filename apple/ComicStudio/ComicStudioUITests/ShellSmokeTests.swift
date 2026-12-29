@@ -69,29 +69,20 @@ final class ShellSmokeTests: XCTestCase {
     @MainActor
     func testTappingTheShownTabPopsToItsRoot() throws {
         continueAfterFailure = false
-        let app = launchApp()
-        let myComics = app.tab("My comics")
-        XCTAssertTrue(myComics.waitToExist(timeout: 15))
-        myComics.tap()
-        let signIn = app.buttons["myComics.signIn"]
-        XCTAssertTrue(signIn.waitToExist(timeout: 15))
+        let app = launchApp(environment: ["COMIC_UI_TEST_SCENARIO": try libraryScenario()])
+        let library = app.tab("Library")
+        XCTAssertTrue(library.waitToExist(timeout: 15))
+        library.tap()
+        // A comic's page keeps the tab bar; a comic kept on this device has the whole screen to itself.
+        let about = app.buttons["library.featured.about"]
+        XCTAssertTrue(about.waitToExist(timeout: 15))
+        XCTAssertTrue(waitUntil(about, isHittable: true))
+        about.tap()
+        XCTAssertTrue(app.staticTexts["comic.title"].waitToExist(timeout: 15), "About pushes the comic's page on the Library's stack.")
+        XCTAssertTrue(waitUntil(about, isHittable: false))
 
-        // A comic on this device to push; a Debug build can make one when the simulator has none.
-        let item = app.buttons
-            .matching(NSPredicate(format: "identifier BEGINSWITH %@", "localLibrary.comic.")).first
-        if !item.waitToExist(timeout: 3) {
-            app.buttons["myComics.newDraft"].tap()
-            let save = app.buttons["localEditor.save"]
-            XCTAssertTrue(save.waitToExist(timeout: 15))
-            save.tap()
-            XCTAssertTrue(item.waitToExist(timeout: 15))
-        }
-        XCTAssertTrue(waitUntil(item, isHittable: true))
-        item.tap()
-        XCTAssertTrue(waitUntil(signIn, isHittable: false), "Opening an on-device comic pushes it on My comics' stack.")
-
-        myComics.tap()
-        XCTAssertTrue(waitUntil(signIn, isHittable: true), "Tapping the shown tab pops its stack to the root.")
-        XCTAssertTrue(isShown(myComics))
+        library.tap()
+        XCTAssertTrue(waitUntil(about, isHittable: true), "Tapping the shown tab pops its stack to the root.")
+        XCTAssertTrue(isShown(library))
     }
 }

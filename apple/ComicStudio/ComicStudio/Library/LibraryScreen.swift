@@ -122,7 +122,7 @@ private struct LibraryDestination: View {
         switch route {
         case .comic(let id, _):
             LibraryComicPage(id: id, filter: filter)
-        case .shelf(let kind, let filter):
+        case .shelf(let kind, _):
             LibraryShelfPage(kind: kind, filter: filter)
         }
     }
@@ -241,9 +241,7 @@ struct LibraryComicActions {
 
     /// The system's share button only answers a tap, so VoiceOver's action opens the sheet itself.
     private func share() {
-        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-        let window = scenes.first { $0.activationState == .foregroundActive }?.keyWindow
-        guard let view = window?.rootViewController?.view else { return }
+        guard let view = presentations.window?.rootViewController?.view else { return }
         let request = StudioShareRequest(title: comic.title, url: comic.link, text: nil)
         Task { _ = await StudioShareSheet().open(request, over: view) }
     }

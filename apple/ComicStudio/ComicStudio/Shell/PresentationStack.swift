@@ -21,6 +21,8 @@ final class PresentationStack {
     /// When each shown layer joined the stack, and which of them have appeared on screen.
     @ObservationIgnored private var shownAt: [UUID: ContinuousClock.Instant] = [:]
     @ObservationIgnored private var appeared: Set<UUID> = []
+    /// The window these layers are in, for what UIKit has to show.
+    @ObservationIgnored weak var window: UIWindow?
 
     /// The shown layer at `level` (0 is the root), if any.
     func layer(at level: Int) -> PresentedLayer? {
@@ -371,6 +373,26 @@ private struct PresentedLayerView: View {
             content.presentationDetents([.large]).dsFormSheetSizing()
         case .gate:
             content.interactiveDismissDisabled()
+        }
+    }
+}
+
+/// Tells which window it is in.
+struct WindowFinder: UIViewRepresentable {
+    let found: (UIWindow?) -> Void
+
+    func makeUIView(context: Context) -> Finder { Finder() }
+
+    func updateUIView(_ view: Finder, context: Context) { view.found = found }
+
+    final class Finder: UIView {
+        var found: ((UIWindow?) -> Void)? {
+            didSet { found?(window) }
+        }
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            found?(window)
         }
     }
 }

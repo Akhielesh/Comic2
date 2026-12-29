@@ -184,7 +184,7 @@ private struct ReaderMessage<Actions: View>: View {
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
                     VStack(spacing: 10) { actions() }
-                        .buttonStyle(OutlineButtonStyle(fillsWidth: true))
+                        .buttonStyle(OutlineButtonStyle(fillsWidth: true, words: palette.ink, edge: palette.controlEdge))
                 }
                 .frame(maxWidth: 360)
                 .padding(24)

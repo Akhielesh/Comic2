@@ -74,6 +74,8 @@ extension PublishedNarrator {
         if queue.isActive {
             stop()
         } else {
+            // From the End card, back to the page it reads.
+            context.turn(context.page)
             start(context.reading, source: source)
         }
     }
@@ -82,6 +84,7 @@ extension PublishedNarrator {
         if queue.isActive {
             read(from: line)
         } else {
+            context.turn(context.page)
             start(context.reading, source: source, from: line)
         }
     }

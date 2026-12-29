@@ -246,8 +246,7 @@ struct ReaderEndCard: View {
             .contentShape(Rectangle())
     }
 
-    /// An outlined button, as wide as its place and, beside another, as tall as that one. The app's own edge is too
-    /// faint on the reader's paper.
+    /// An outlined button, as wide as its place and, beside another, as tall as that one.
     private func label(_ title: String, symbol: String, fillsHeight: Bool = false) -> some View {
         let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
         return HStack(spacing: 8) {
@@ -259,7 +258,7 @@ struct ReaderEndCard: View {
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
         .frame(maxWidth: .infinity, minHeight: 48, maxHeight: fillsHeight ? .infinity : nil)
-        .overlay { shape.strokeBorder(palette.ink.opacity(0.6), lineWidth: 1) }
+        .overlay { shape.strokeBorder(palette.controlEdge, lineWidth: 1) }
         .contentShape([.interaction, .hoverEffect], shape)
         .hoverEffect(.highlight)
     }

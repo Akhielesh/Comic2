@@ -136,7 +136,7 @@ struct LibraryHero: View {
         .buttonStyle(.plain)
         .accessibilityLabel(readName)
         .accessibilityHint("Opens the reader.")
-        .accessibilityInputLabels(["Read", "Read comic", "Read \(comic.title)"])
+        .accessibilityInputLabels((savedPage == nil ? [] : ["Continue", readTitle]) + ["Read", "Read comic", "Read \(comic.title)"])
         .accessibilityIdentifier("library.featured")
     }
 

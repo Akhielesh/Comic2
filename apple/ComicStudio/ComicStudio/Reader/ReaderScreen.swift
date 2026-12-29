@@ -299,6 +299,9 @@ struct ReaderScreen: View {
         nextStory = .looking
         hasChosenInitialLayout = false
         editionOffer = nil
+        // Not the person's doing, so nothing is kept of it: the next comic opens its words once its edition is settled.
+        showsTranscript = false
+        afterTranscript = nil
         isGlancing = false
         justHidden = nil
         chrome = ReaderChromeState()

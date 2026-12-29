@@ -1229,7 +1229,7 @@ Tab moves between groups, the arrow keys move within one.
 | Line | Standard |
 | --- | --- |
 | HIG rule | Lists and tables; Refresh content controls; Tab bars |
-| VoiceOver | 1. **Filter** · "All". 2. **New comic** · — · "Starts a new comic in the studio." 3. **Account** (as § 4.6.1). 4. **My comics** (header). 5. Each card, one element: **Spice Market. Needs you. Drawing, 9 of 12 pages.** · "Edited 3 minutes ago" · "Opens the next step." Actions: **Next step** (named by the card, "Next: review the plan"), **Read**, **Share link** or **Share…**, **Open in New Window** (iPad) |
+| VoiceOver | 1. **Filter** · "All". 2. **New comic** · — · "Asks what your story is about." 3. **Account** (as § 4.6.1). 4. **My comics** (header). 5. Each card, one element: **Spice Market. Needs you. Drawing, 9 of 12 pages.** · "Edited 3 minutes ago" · "Opens the next step." Actions: **Next step** (named by the card, "Next: review the plan"), **Read**, **Share link** or **Share…**, **Open in New Window** (iPad) |
 | Rotors and actions | Headings; a custom **Needs you** rotor that jumps between comics that need the person; the card actions above |
 | AX5 | The card restacks: the words first, the cover under them, buttons full width; the stage marks become one line of words |
 | Voice Control | New comic: "New comic", "Plus", "Add". Filter: "Filter". Each card: its title; "Next", "Read" |

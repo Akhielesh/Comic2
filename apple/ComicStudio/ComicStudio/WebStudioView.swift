@@ -32,7 +32,7 @@ enum WebStudioDestination {
         switch self {
         case .studio, .path: return "the studio"
         case .myComics: return "My comics"
-        case .publication: return "Comic reader"
+        case .publication: return "the comic"
         }
     }
 

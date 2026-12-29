@@ -122,7 +122,9 @@ final class MyComicsStore {
         if isInFront, !studioWasOpen {
             let tells = absence.readList()
             keepAbsence()
-            if tells, let line = before.flatMap({ WhileAway.line(from: $0, to: list) }) {
+            // The line over the tabs tells of the comic it follows.
+            let told = StudioRunFollower.shared.toldComic
+            if tells, let line = before.flatMap({ WhileAway.line(from: $0.filter { $0.id != told }, to: list) }) {
                 awayLine = line
                 awayLineEnd = nil
             }

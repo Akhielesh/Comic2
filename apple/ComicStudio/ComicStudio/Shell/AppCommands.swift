@@ -61,7 +61,7 @@ struct ShellCommandActions {
     var select: ((AppSection) -> Void)?
     /// ⌘F: the Search tab with its field focused.
     var find: (() -> Void)?
-    /// ⌘N: the workspace on the studio's own start.
+    /// ⌘N: New comic, which leads to the studio.
     var newComic: (() -> Void)?
     /// ⌘⇧O: the reader's link form.
     var openSharedLink: (() -> Void)?

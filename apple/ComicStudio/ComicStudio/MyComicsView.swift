@@ -2,8 +2,8 @@ import SwiftUI
 
 /// EXPERIENCE § 2.2, § 4.5 and § 4.6.19: My comics, under a masthead like the Library's. Signed in, the person's comics,
 /// what needs them first; a tap opens one in the studio. Signed out, one sentence, Sign in, and a comic made in the studio
-/// to look into. Either way the comics already on this device follow (R70), and the top bar carries New comic, which opens
-/// the workspace on the studio's own start (R72), and the account, in the same corner as in the Library.
+/// to look into. Either way the comics already on this device follow (R70), and the top bar carries New comic, which asks
+/// for the story and leads to the studio (§ 2.6), and the account, in the same corner as in the Library.
 struct MyComicsView: View {
     let onNewComic: () -> Void
     @State private var session = AccountSession.shared
@@ -91,7 +91,7 @@ struct MyComicsView: View {
                         .imageScale(.large)
                 }
                 .accessibilityLabel("New comic")
-                .accessibilityHint("Starts a new comic in the studio.")
+                .accessibilityHint("Asks what your story is about.")
                 .accessibilityInputLabels(["New comic", "Plus", "Add"])
                 .accessibilityIdentifier("myComics.newComic")
                 // Last, so it stays in the corner whatever stands beside it.
@@ -336,6 +336,8 @@ struct MyComicsView: View {
     }
 
     private func read(_ link: URL) {
+        // Read last, it comes first on Continue reading.
+        if let slug = PublishedComicLink(link.absoluteString)?.slug, let comic = library.comic(slug) { library.opened(comic) }
         presentations.present(ReaderLayer(url: link))
     }
 
