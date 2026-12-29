@@ -5,9 +5,12 @@ import UIKit
 /// What a take listens with: this device's microphone and recogniser, or the words of a UI test.
 @MainActor
 protocol DictationEar: AnyObject {
+    /// Asks for speech recognition when the person has not been asked yet. Nil when they allow it.
+    func allowRecognition() async -> DictationTake.Ending?
+    /// Only once recognition is allowed.
     func languages(asked: String?) async -> DictationLanguages
-    /// Asks for what the person has not been asked yet. Nil when they allow it.
-    func allow() async -> DictationTake.Ending?
+    /// The same for the microphone, once there is a language to listen for.
+    func allowMicrophone() async -> DictationTake.Ending?
     /// Begins to listen. Nil once it does.
     func open(language: String, report: @escaping @MainActor (DictationSound) -> Void) async -> DictationTake.Ending?
     /// Goes on with a new recognition, in `language`. False when it cannot.
@@ -54,13 +57,26 @@ final class DictationDeviceEar: DictationEar {
     private var isAwaited = false
     private var wasInterrupted = false
 
-    func languages(asked: String?) async -> DictationLanguages {
+    // MARK: Permission and languages
+
+    /// First of all: Apple asks for the permission before anything else is done with speech recognition, and a recogniser
+    /// made without it may say that it cannot run on the device.
+    func allowRecognition() async -> DictationTake.Ending? {
         #if targetEnvironment(macCatalyst)
         // A Mac has dictation of its own in every field, and this build no microphone of its own there.
-        return DictationLanguages()
+        return .unsupported
         #else
+        // Somebody who said no to one is not asked for the other.
+        let microphone = AVCaptureDevice.authorizationStatus(for: .audio)
+        if microphone != .notDetermined, let ending = Self.ending(for: microphone) { return ending }
+        let speech = SFSpeechRecognizer.authorizationStatus()
+        return Self.ending(for: speech == .notDetermined ? await Self.askForSpeech() : speech)
+        #endif
+    }
+
+    func languages(asked: String?) async -> DictationLanguages {
         let preferred = Locale.preferredLanguages
-        let found = await Task.detached(priority: .userInitiated) { () -> (Recognisers, [String]) in
+        let found = await Task.detached(priority: .userInitiated) { () -> (Recognisers, DictationLanguages) in
             let supported = SFSpeechRecognizer.supportedLocales().map(\.identifier)
             let candidates = DictationLanguage.candidates(asked: asked, preferred: preferred, supported: supported)
             var recognisers = Recognisers()
@@ -71,28 +87,25 @@ final class DictationDeviceEar: DictationEar {
             for _ in 0..<3 where recognisers.running.isEmpty && !recognisers.byLanguage.isEmpty {
                 try? await Task.sleep(for: .milliseconds(300))
             }
-            return (recognisers, supported)
+            return (recognisers, DictationLanguages(running: recognisers.running, supported: supported))
         }.value
         recognisers = found.0
-        return DictationLanguages(running: recognisers.running, supported: found.1)
-        #endif
+        return found.1
     }
 
-    // MARK: Permission
-
-    func allow() async -> DictationTake.Ending? {
-        // Somebody who said no to one is not asked for the other.
-        let speech = SFSpeechRecognizer.authorizationStatus()
-        if speech != .notDetermined, let ending = Self.ending(for: speech) { return ending }
+    func allowMicrophone() async -> DictationTake.Ending? {
         if AVCaptureDevice.authorizationStatus(for: .audio) == .notDetermined {
             _ = await AVCaptureDevice.requestAccess(for: .audio)
         }
-        switch AVCaptureDevice.authorizationStatus(for: .audio) {
-        case .authorized: break
+        return Self.ending(for: AVCaptureDevice.authorizationStatus(for: .audio))
+    }
+
+    private static func ending(for status: AVAuthorizationStatus) -> DictationTake.Ending? {
+        switch status {
+        case .authorized: return nil
         case .restricted: return .unsupported
         default: return .refused
         }
-        return Self.ending(for: speech == .notDetermined ? await Self.askForSpeech() : speech)
     }
 
     private static func ending(for status: SFSpeechRecognizerAuthorizationStatus) -> DictationTake.Ending? {

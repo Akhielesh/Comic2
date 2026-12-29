@@ -91,6 +91,8 @@ final class DictationRun {
 
     /// After each wait the take may be over: then nothing comes up any more.
     private func begin(asked: String?, over view: UIView) async {
+        if let refusal = await ear.allowRecognition() { return end(refusal) }
+        guard !isOver else { return }
         let found = await ear.languages(asked: asked)
         guard !isOver else { return }
         let last = UserDefaults.standard.string(forKey: Self.lastLanguage)
@@ -98,7 +100,7 @@ final class DictationRun {
                                                   supported: found.supported) else { return end(.unsupported) }
         languages = found.running
         language = first
-        if let refusal = await ear.allow() { return end(refusal) }
+        if let refusal = await ear.allowMicrophone() { return end(refusal) }
         guard !isOver else { return }
         presenter.onClose = { [weak self] in self?.end(.closed) }
         // An alert of the page's own is up, or its window is gone.

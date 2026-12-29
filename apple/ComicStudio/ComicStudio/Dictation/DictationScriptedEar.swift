@@ -20,11 +20,13 @@ final class DictationScriptedEar: DictationEar {
         self.results = results
     }
 
+    func allowRecognition() async -> DictationTake.Ending? { nil }
+
     func languages(asked: String?) async -> DictationLanguages {
         DictationLanguages(running: ["en-US", "es-ES"], supported: ["en-US", "es-ES"])
     }
 
-    func allow() async -> DictationTake.Ending? { nil }
+    func allowMicrophone() async -> DictationTake.Ending? { nil }
 
     func open(language: String, report: @escaping @MainActor (DictationSound) -> Void) async -> DictationTake.Ending? {
         self.report = report
