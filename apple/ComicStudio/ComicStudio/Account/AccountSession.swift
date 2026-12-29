@@ -180,6 +180,14 @@ final class AccountSession {
         endOnServer(last)
     }
 
+    /// The account is set to be deleted: signs out here in the same order. The server has ended every session of the
+    /// account by itself, so there is none to end there.
+    func endAfterDeletion(notice: String) async {
+        await keeper.forget()
+        endHere(notice: notice)
+        await StudioSession.shared.forgetAccount()
+    }
+
     /// Call when a signed-in request says the session is over. Signs out here if the kept session is really gone, or if
     /// it owes its code again: that happens when the authenticator app it was verified with was removed.
     func sessionMayHaveEnded() async {
