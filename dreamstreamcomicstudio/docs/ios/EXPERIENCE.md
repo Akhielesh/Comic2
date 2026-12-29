@@ -175,8 +175,9 @@ avatar in the top bar, where Apple's own App Store and Music put it, so no tab i
 | My comics | `square.stack` (filled when selected) | Needs you first, then most recent. **+** (New comic) in the top bar | One sentence ("Make comics, and keep them on every device."), **Sign in**, and a Studio Original made in Comic Studio to peek at |
 | Search | the system search tab role | Library titles; with a scope for My comics when signed in. Recent searches kept on this device, with Clear | Library only; the My comics scope is hidden, not disabled |
 
-The top bar of Library and My comics carries the account avatar: the person's initials, or a person symbol when signed
-out. It is the last button on both, so it keeps its corner, and opens the Account sheet (§ 2.6).
+The top bar of Library and My comics carries the account avatar: the person's photo, their initials while there is none,
+or a person symbol when signed out. It is the last button on both, so it keeps its corner, and opens the Account sheet
+(§ 2.6).
 
 **The Library's home** (Recommended: A):
 
@@ -211,8 +212,8 @@ Tab rules:
 
 - The tab bar is visible everywhere except under the reader and the studio, which are modal.
 - Tabs are never hidden or disabled. Each tab keeps its own navigation stack and scroll position.
-- Tapping the selected tab first pops to the root; tapping it again at the root scrolls to the top. This is the system's
-  order.
+- Tapping the selected tab first pops to the root; tapping it again at the root scrolls to the top, and on Search it
+  also puts the cursor in the field. This is the system's order.
 - My comics carries a badge only with notifications allowed: the number of comics that need the person, set by a push or
   a foreground read, never "new stuff" (the HIG keeps badges for what needs action).
 - The Library's tab bar minimises while scrolling down (`tabBarMinimizeBehavior(.onScrollDown)`), the system pattern for
@@ -297,8 +298,12 @@ nothing. It steps aside while a comic is being read.
 
 Opened from the avatar, as a sheet (large detent on iPhone, form sheet on iPad). Grouped list, in this order:
 
-1. **Profile**: name, username, and the sign-in method in words ("Using Sign in with Apple"), as the HIG suggests. Going
-   back from a name typed and not saved asks "Discard changes?"; a swipe down, ⌘W and Escape leave it open.
+1. **Profile**: photo, name, username, and the sign-in method in words ("Using Sign in with Apple"), as the HIG suggests.
+   Going back from a name typed and not saved asks "Discard changes?"; a swipe down, ⌘W and Escape leave it open.
+   **Add photo** or **Change photo** opens the system's photo picker, which needs no permission; the middle square is
+   saved as soon as it is chosen, where the web keeps it. **Remove photo** asks nothing. The new picture shows at once
+   under a small ring; when it could not be saved the one before returns and a line says why. Only a photo in
+   DreamStream's own storage is shown; the initials stand for any other.
 2. **Usage**: in the payer's words (§ 8.9). Buy on the web only where § 8.4 allows.
 3. **Reading**: Sync my reading progress (off by default, the web's consent words), Clear reading history, Reader
    settings (page turn style, Read to me speed, Skip sound effects).
@@ -309,10 +314,16 @@ Opened from the avatar, as a sheet (large detent on iPhone, form sheet on iPad).
 7. **Help**: Contact us and Report a problem (published contact details, App Review 1.2).
 8. **Terms**, **Privacy**, **Acknowledgements**.
 9. **Sign out** (confirmed, § 3.9), then **Delete my account** last, away from anything that spends, as on the web.
-10. Under everything, the app's version as one quiet line; a long press copies it.
+10. Under everything, the app's version as one quiet line; a long press copies it. A copy installed from the person's own
+    Mac says under it how long it opens ("Opens until Friday, January 9."), and in its last two days the Library's
+    masthead says so too ("This copy opens until Friday. Install it again from your Mac.").
 
 A row that opens something outside the sheet (the studio, a web page, a new email) ends in a small arrow; a page inside
-it has the system's chevron.
+it has the system's chevron. Terms and Privacy are off without a connection, and say "Needs a connection" under their
+name.
+
+Over the studio (§ 6.1 b) it is the same sheet. Studio settings closes it and takes the studio behind it to its settings;
+signing out closes both (§ 3.9).
 
 Signed out, the sheet holds only **Sign in** (the one filled control) with one line that says what it is for, Reading, Downloads (public comics only), Help,
 Terms, Privacy and Acknowledgements. No Usage, Notifications, Blocked creators, Sign out or Delete.
@@ -679,8 +690,9 @@ In order:
 2. Clear the comics site's website data (contract).
 3. Delete this account's device copies: My comics cards, private covers and pages, private audio, Spotlight entries for
    own comics, widget and Live Activity data, synced reading places, and media the bridge was holding (§ 6.7).
-4. Close the workspace and any reader of an own comic; end the run accessory; end any Live Activity at once with no
-   final content.
+4. Close the workspace, with an Account sheet over it, and any reader of an own comic; end the run accessory; end any
+   Live Activity at once with no final content. The person is back at the tab they opened the studio from, and nothing
+   asks them to sign in.
 5. Unregister this device's notification token (IOS-5), forget the Keychain copy of it, and clear the badge.
 6. Keep public reading places, public offline copies and a queued Report (reporting works signed out): they are not
    personal to the account.
@@ -934,7 +946,7 @@ is the app starting again with this screen restored. "Signed out" says what a si
 | My comics detail column | "Choose a comic" with nothing selected | The cover at once from the card | Per action, as the card | Next step says it needs a connection | Same selection | Same selection | Not shown |
 | Workspace (native frame and placeholder) | The web's empty conversation | Native placeholder (cover, title, how far it is, "Opening…"), then the studio; a sign of progress only after 2 s, "Still opening." after 8 s | After quiet retries (1, 2, 4, 8, 15 s): "Couldn't open Spice Market just now" ("the studio" for no comic), "It's as you left it. Give it another try in a moment." with Try again; never a raw status code | The web's own offline line; native adds nothing on top | The web's seamless return; the app never reloads the page on return | The placeholder, then the web's "comic as you left it" | A studio deep link: the sign-in sheet first, then the workspace at that step |
 | Run accessory | Not shown | "Drawing…" until the first event | Removed quietly if the attach fails twice; My comics carries the state | Not shown | Attaches once more; the stream itself says whether work is live. After missed news, one read of My comics gives the count | Not shown until My comics' read says work is live; never a read of its own at launch | Never shown; ended at sign-out |
-| Account sheet | n/a | Usage shows its last value with "Updated 2 minutes ago" while it reads | Per row; the sheet never blocks | Everything from cache; Buy, Delete and Blocked creators say they need a connection | Same section | Same section | Sign in, Reading, Downloads (public comics only), Help, Terms, Privacy. No Usage, Notifications, Blocked creators, Sign out or Delete |
+| Account sheet | n/a | Usage shows its last value with "Updated 2 minutes ago" while it reads | Per row; the sheet never blocks | Everything from cache; Terms, Privacy, Buy, Delete and Blocked creators say they need a connection; the photo cannot be changed | Same section | Same section | Sign in, Reading, Downloads (public comics only), Help, Terms, Privacy. No Usage, Notifications, Blocked creators, Sign out or Delete |
 | Usage page | n/a | The last value with "Updated …" | The last value kept with "Couldn't update. Updated …"; never 0% | The last value with "Updated …" | Same; the caps refresh in the later lane only | The last value | Not shown |
 | Reading page | n/a | n/a | "Couldn't save. Try again." for the sync switch | The sync switch says it needs a connection; Clear reading history works on this device, and says when the account's copy is still there, also after a session that ended meanwhile | Same | Same | Shown; reading places on this device; turning on sync opens the sign-in sheet with its reason |
 | Notification settings | n/a | Last known settings | "Couldn't save. Try again." | Changes need a connection | Same | Same | Hidden |
@@ -966,7 +978,7 @@ Tab moves between groups, the arrow keys move within one.
 | Line | Standard |
 | --- | --- |
 | HIG rule | Tab bars; Collections; Layout; Materials (glass bars, paper content) |
-| VoiceOver | 1. **Library** (header) · — · "DreamStream Comic Studio". 2. **Open shared link**. 3. **Account** · the person's name, or "Signed out" · "Opens your account." 4. **Filter** · "All comics" or "Kids-friendly" · "Changes which comics the shelves show." 5. **New comic**. 6. Why they were signed out, then **Sign in**, when it was not their choice (§ 3.8). 7. "Offline — showing what you had" when offline. 8. The first-run card (§ 4.6.34) when shown. 9. The featured comic: its title (header), **Read**, **About**. 10. Each shelf: its header ("Studio Originals"), **See all Studio Originals** · — · —, then its covers (§ 4.6.4's cover cell). 11. The tab bar |
+| VoiceOver | 1. **Library** (header) · — · "DreamStream Comic Studio". 2. **Open shared link**. 3. **Account** · the person's name, or "Signed out" · "Opens your account." 4. **Filter** · "All comics" or "Kids-friendly" · "Changes which comics the shelves show." 5. **New comic**. 6. Why they were signed out, then **Sign in**, when it was not their choice (§ 3.8). 7. "Offline — showing what you had" when offline, then how long the person's own copy opens, in its last two days (§ 2.6). 8. The first-run card (§ 4.6.34) when shown. 9. The featured comic: its title (header), **Read**, **About**. 10. Each shelf: its header ("Studio Originals"), **See all Studio Originals** · — · —, then its covers (§ 4.6.4's cover cell). 11. The tab bar |
 | Rotors and actions | Headings (one per shelf); Containers. Each cover carries the custom actions in § 4.6.3's order |
 | AX5 | Shelves become one-column lists of row cards: the cover on the leading third, title and facts wrapping beside it; See all moves under the shelf header; the filter moves into a menu beside the account, and "Kids-friendly" shows under the title while it is on; the bar's symbols stay their size and show large on a long press; "Featured original" is only spoken; the first cover starts above 40% of a 420 by 912 pt screen |
 | Voice Control | Account: "Account", "Profile". Filter: "Filter". New comic: "New comic", "Create comic". Read: "Read", "Read comic", and "Continue" once it is started. See all: "See all". Each cover: its title |
@@ -985,7 +997,7 @@ Tab moves between groups, the arrow keys move within one.
 | Rotors and actions | Headings; on a recent search: Remove. Results carry the cover actions |
 | AX5 | Results as one-column rows; the scope bar becomes a menu under the field |
 | Voice Control | Field: "Search". Scope: "Library", "My comics". Clear: "Clear", "Clear recent" |
-| Keyboard | ⌘F focuses the field; ↓ moves into results; Escape clears the field, then leaves it; Tab: field → scope → recent → results |
+| Keyboard | ⌘F, or a second tap on the tab, focuses the field; ↓ moves into results; Escape clears the field, then leaves it; Tab: field → scope → recent → results |
 | Contrast | Query K1; placeholder and "Recent" K3 |
 | Motion | The system's search transitions; Reduce Motion as the system |
 | Haptic | None |
@@ -1108,7 +1120,7 @@ Tab moves between groups, the arrow keys move within one.
 | Keyboard | Reasons (↑ ↓) → Details → Send; ⌘Return sends; Escape cancels |
 | Contrast | K1; the field edge K5 |
 | Motion | The sheet |
-| Haptic | None (the words confirm it) |
+| Haptic | `.error` when a report could not be sent; none otherwise (the words confirm it) |
 | Primary | **Send** |
 
 #### 4.6.11 Block sheet
@@ -1296,14 +1308,14 @@ Tab moves between groups, the arrow keys move within one.
 | Line | Standard |
 | --- | --- |
 | HIG rule | Managing accounts; Lists and tables (grouped); Sheets |
-| VoiceOver | 1. **Account** (header). 2. **<First and last name>, @<username>** · "Using Sign in with Apple". 3. **Usage left** · "62%" (in the payer's words, § 8.9). 4. **Reading**. 5. **Notifications**. 6. **Downloads** · "3 comics, 120 MB". 7. **Blocked creators** · "2". 8. **Help**. 9. **Terms**, **Privacy**, **Acknowledgements**. 10. **Sign out**. 11. **Delete my account**. 12. The app's version. 13. **Done**. Signed out: **Sign in**, Reading, Downloads, Help, Terms, Privacy, the version, Done |
+| VoiceOver | 1. **Account** (header). 2. **<First and last name>, @<username>** · "Using Sign in with Apple". 3. **Usage left** · "62%" (in the payer's words, § 8.9). 4. **Reading**. 5. **Notifications**. 6. **Downloads** · "3 comics, 120 MB". 7. **Blocked creators** · "2". 8. **Help**. 9. **Terms**, **Privacy**, **Acknowledgements**. 10. **Sign out**. 11. **Delete my account**. 12. The app's version, and how long the person's own copy opens. 13. **Done**. On the Profile page: **Your photo** or **No photo yet** (image), **Change photo** or **Add photo**, **Remove photo**, then the fields; "Photo saved", "Photo removed" or what went wrong is announced. Signed out: **Sign in**, Reading, Downloads, Help, Terms, Privacy, the version, Done |
 | Rotors and actions | Headings (one per group) |
 | AX5 | Values move under their labels |
 | Voice Control | Each row by its title; "Done" |
 | Keyboard | ↑ ↓; Return opens a row; Escape closes |
 | Contrast | Rows K2 (ink on the raised group); values K4 |
 | Motion | The sheet; rows push their pages |
-| Haptic | None |
+| Haptic | `.error` when the photo could not be changed; none otherwise |
 | Primary | None; signed out, **Sign in** (ink) |
 
 #### 4.6.24 Usage page
@@ -1423,7 +1435,7 @@ Tab moves between groups, the arrow keys move within one.
 | Keyboard | The field → Delete → Cancel; Escape cancels |
 | Contrast | K1, K3, field edge K5 |
 | Motion | The sheet |
-| Haptic | None (the person is signed out after; no celebration) |
+| Haptic | `.error` with each new problem; none otherwise (the person is signed out after; no celebration) |
 | Primary | **Delete my account**, in the destructive role |
 
 #### 4.6.32 Sign out confirmation
