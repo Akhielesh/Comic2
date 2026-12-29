@@ -89,9 +89,11 @@ extension XCTestCase {
     }
 
     /// Opens `link` in the reader at launch through the Debug launch route, with the publication, artwork and audio
-    /// the reader's simulator source answers with (COMIC_UI_TEST_PUBLICATION, _ARTWORK, _AUDIO).
+    /// the reader's simulator source answers with (COMIC_UI_TEST_PUBLICATION, _ARTWORK, _AUDIO). `languages` are the
+    /// device's ("hi,en"); without them it is set to English.
     @MainActor
-    func launchReader(link: String, publication: String, artwork: Data? = nil, audio: Data? = nil) -> XCUIApplication {
+    func launchReader(link: String, publication: String, artwork: Data? = nil, audio: Data? = nil,
+                      languages: String? = nil) -> XCUIApplication {
         let image = artwork ?? UIGraphicsImageRenderer(size: CGSize(width: 96, height: 32)).pngData { draw in
             UIColor.systemBlue.setFill()
             draw.fill(CGRect(x: 0, y: 0, width: 96, height: 32))
@@ -104,6 +106,7 @@ extension XCTestCase {
         if let audio {
             environment["COMIC_UI_TEST_AUDIO"] = audio.base64EncodedString()
         }
+        if let languages { environment["COMIC_UI_TEST_LANGUAGES"] = languages }
         return launchApp(environment: environment)
     }
 

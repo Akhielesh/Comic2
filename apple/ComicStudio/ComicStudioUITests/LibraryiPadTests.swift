@@ -91,25 +91,11 @@ final class LibraryiPadTests: XCTestCase {
         let page = try XCTUnwrap(bundle.url(forResource: "OriginalParrotPage", withExtension: "webp"))
         let app = launchApp(environment: [
             "COMIC_UI_TEST_SCENARIO": try libraryScenario(),
-            "COMIC_UI_TEST_PUBLICATION": try sixPages(),
+            "COMIC_UI_TEST_PUBLICATION": try parrotInSixPages(),
             "COMIC_UI_TEST_ARTWORK": try Data(contentsOf: page).base64EncodedString()
         ])
         XCTAssertTrue(app.buttons["library.featured"].waitToExist(timeout: 30))
         return app
-    }
-
-    /// The Seventh Parrot fixture holds one page of the comic; here it is six pages, all with that page's art.
-    private func sixPages() throws -> String {
-        let bundle = Bundle(for: LibraryiPadTests.self)
-        let url = try XCTUnwrap(bundle.url(forResource: "OriginalParrotPage", withExtension: "json"))
-        var book = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
-        var document = try XCTUnwrap(book["doc"] as? [String: Any])
-        let page = try XCTUnwrap((document["pages"] as? [[String: Any]])?.first)
-        document["pages"] = (1...6).map { number in
-            page.merging(["id": "page-\(number)", "n": number]) { _, new in new }
-        }
-        book["doc"] = document
-        return String(decoding: try JSONSerialization.data(withJSONObject: book), as: UTF8.self)
     }
 
     /// Waits until exactly `numbers` of the comic's six pages are on the screen. The next page may be ready beside it.
