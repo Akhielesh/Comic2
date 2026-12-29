@@ -10,6 +10,8 @@ enum AccountScenario {
 
     static let marketID = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"
     static let lighthouseID = "bbbbbbbb-cccc-4ddd-8eee-ffffffffffff"
+    /// Where it is published.
+    static let lighthouseSlug = "Li3gHt5hOuSe7gRdN"
 
     private static let service = "bdjfmxfmhqhzvgrhbbzm.supabase.co"
     private static let api = "dreamstreamstudio.ai"
@@ -68,7 +70,7 @@ enum AccountScenario {
         ]
         return [
             table("projects", rows: [
-                ["id": lighthouseID, "name": "The Lighthouse Garden", "is_public": true,
+                ["id": lighthouseID, "name": "The Lighthouse Garden", "is_public": true, "slug": lighthouseSlug,
                  "updated_at": "2026-12-20T09:41:07.123456+00:00"],
                 ["id": marketID, "name": "Night Market", "is_public": false,
                  "updated_at": "2026-12-19T09:41:07.123456+00:00", "pages": 4, "drawn": 2]
@@ -103,6 +105,11 @@ extension XCUIApplication {
     /// The step a card of My comics offers.
     func myComicNextStep(_ id: String) -> XCUIElement {
         buttons["myComics.next.\(id)"]
+    }
+
+    /// Read on a card of My comics.
+    func myComicRead(_ id: String) -> XCUIElement {
+        buttons["myComics.read.\(id)"]
     }
 }
 

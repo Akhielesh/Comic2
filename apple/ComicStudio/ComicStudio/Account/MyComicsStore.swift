@@ -1,11 +1,12 @@
+import Accessibility
 import CryptoKit
 import Foundation
 import Observation
 import UIKit
 
 /// The person's comics for My comics: the kept copy at once, then the server's list. Reads happen when the screen
-/// appears, when the app comes back and when the person pulls, never on a timer. The copy and the covers live in the
-/// caches folder, under the account they belong to, and go when it signs out.
+/// appears, when the app comes back, when the Studio closes and when the person pulls, never on a timer. The copy and the
+/// covers live in the caches folder, under the account they belong to, and go when it signs out.
 @MainActor
 @Observable
 final class MyComicsStore {
@@ -19,13 +20,41 @@ final class MyComicsStore {
     /// Goes up when the covers that could not load are worth another try: the server has answered, or the connection is
     /// back.
     private(set) var coverRound = 0
+    /// The list was read since the person came to the app, so it may say what is happening now. A kept copy never does.
+    private(set) var isCurrent = false
+    /// What happened while the person was away, until it has been on screen for its time.
+    private(set) var awayLine: String?
 
     @ObservationIgnored private var owner: String?
     @ObservationIgnored private var lastRead: Date?
     @ObservationIgnored private var reading: Task<Void, Never>?
     @ObservationIgnored private let pictures = NSCache<NSString, UIImage>()
+    @ObservationIgnored private var absence = MyComicsAbsence()
+    /// When the line has been there long enough; nil until somebody sees it.
+    @ObservationIgnored private var awayLineEnd: Date?
+    /// The Studio was open since the last read, and the list does not know yet what was done there.
+    @ObservationIgnored private var studioWasOpen = false
 
-    private init() {}
+    private init() {
+        follow(UIApplication.didEnterBackgroundNotification) { store in
+            store.awayLine = nil
+            store.absence.leave(at: Date())
+            store.keepAbsence()
+        }
+        follow(UIApplication.willEnterForegroundNotification) { store in
+            store.absence.comeBack(at: Date())
+            store.keepAbsence()
+            if MyComicsRefresh.isDue(lastRead: store.lastRead, now: Date()) { store.isCurrent = false }
+        }
+    }
+
+    private func follow(_ name: Notification.Name, _ act: @escaping @MainActor @Sendable (MyComicsStore) -> Void) {
+        _ = NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                if let self { act(self) }
+            }
+        }
+    }
 
     private struct KeptList: Codable {
         let comics: [MyComic]
@@ -38,22 +67,36 @@ final class MyComicsStore {
         guard owner != person.id else { return }
         reset()
         owner = person.id
-        guard let file = Self.listFile(person.id), let data = try? Data(contentsOf: file) else { return }
-        comics = (try? JSONDecoder().decode(KeptList.self, from: data))?.comics
+        if let file = Self.listFile(person.id), let data = try? Data(contentsOf: file) {
+            comics = (try? JSONDecoder().decode(KeptList.self, from: data))?.comics
+        }
+        // What an earlier test did to its list is no news in the next one.
+        guard WindowRestoration.isOn, let file = Self.absenceFile(person.id), let data = try? Data(contentsOf: file),
+              let kept = try? JSONDecoder().decode(MyComicsAbsence.self, from: data) else { return }
+        absence = kept
+        absence.comeBack(at: Date())
     }
 
-    /// Reads the list again if the last read is old enough, or whenever the person asked for it.
-    func refresh(asked: Bool = false) async {
+    /// Reads the list again if the last read is old enough, after the Studio was open, or whenever the person asked for
+    /// it. `isInFront` is false while something lies over the list: nobody is told anything then, and what is done in the
+    /// Studio still counts afterwards.
+    func refresh(asked: Bool = false, isInFront: Bool = true) async {
         guard let owner else { return }
-        if let reading { return await reading.value }
-        guard asked || hasFailed || MyComicsRefresh.isDue(lastRead: lastRead, now: Date()) else { return }
+        while let reading {
+            await reading.value
+            // That read may have started before the Studio closed.
+            guard isInFront, studioWasOpen else { return }
+        }
+        guard asked || hasFailed || (isInFront && studioWasOpen)
+                || MyComicsRefresh.isDue(lastRead: lastRead, now: Date()) else { return }
+        if isInFront { studioWasOpen = false }
         // Its own task: leaving the screen, or letting go of the pull, does not throw the answer away.
-        let task = Task { await read(for: owner) }
+        let task = Task { await read(for: owner, isInFront: isInFront) }
         reading = task
         await task.value
     }
 
-    private func read(for person: String) async {
+    private func read(for person: String, isInFront: Bool) async {
         isReading = true
         var list: [MyComic]?
         var hasEnded = false
@@ -70,11 +113,45 @@ final class MyComicsStore {
         isReading = false
         if hasEnded { return await AccountSession.shared.sessionMayHaveEnded() }
         hasFailed = list == nil
+        isCurrent = list != nil
         guard let list else { return }
         lastRead = Date()
+        let before = comics
         comics = list
+        // The Studio may have opened while the answer was on its way: then the next read is the one to compare with.
+        if isInFront, !studioWasOpen {
+            let tells = absence.readList()
+            keepAbsence()
+            if tells, let line = before.flatMap({ WhileAway.line(from: $0, to: list) }) {
+                awayLine = line
+                awayLineEnd = nil
+            }
+        }
         retryCovers()
         keep(list, for: person)
+    }
+
+    /// The Studio is on screen, where the person sees everything that happens to their comics.
+    func studioOpened() {
+        if let person = AccountSession.shared.user { open(for: person) }
+        studioWasOpen = true
+        absence.openStudio()
+        keepAbsence()
+    }
+
+    /// My comics shows the line now: it is spoken once, and goes when its time is over. Cancelled, it stays for the next
+    /// call, which waits only for the rest.
+    func showAwayLine() async {
+        guard let line = awayLine else { return }
+        if awayLineEnd == nil {
+            awayLineEnd = Date().addingTimeInterval(WhileAway.stay)
+            var spoken = AttributedString(line)
+            // It waits for what VoiceOver is saying of the screen.
+            spoken.accessibilitySpeechAnnouncementPriority = .low
+            AccessibilityNotification.Announcement(spoken).post()
+        }
+        try? await Task.sleep(for: .seconds(max(0, awayLineEnd?.timeIntervalSinceNow ?? 0)))
+        if !Task.isCancelled { awayLine = nil }
     }
 
     /// Signing out: nothing of the account's comics stays on the device.
@@ -91,6 +168,10 @@ final class MyComicsStore {
         isReading = false
         hasFailed = false
         lastRead = nil
+        isCurrent = false
+        studioWasOpen = false
+        awayLine = nil
+        absence = MyComicsAbsence()
         comics = nil
         pictures.removeAllObjects()
     }
@@ -142,6 +223,10 @@ final class MyComicsStore {
         home(person)?.appendingPathComponent("comics.json")
     }
 
+    private static func absenceFile(_ person: String) -> URL? {
+        home(person)?.appendingPathComponent("absence.json")
+    }
+
     private static func coversFolder(_ person: String) -> URL? {
         home(person)?.appendingPathComponent("covers", isDirectory: true)
     }
@@ -164,6 +249,11 @@ final class MyComicsStore {
                 try? FileManager.default.removeItem(at: file)
             }
         }
+    }
+
+    private func keepAbsence() {
+        guard let file = owner.flatMap(Self.absenceFile), let data = try? JSONEncoder().encode(absence) else { return }
+        Self.write(data, to: file)
     }
 
     private static func write(_ data: Data, to file: URL) {

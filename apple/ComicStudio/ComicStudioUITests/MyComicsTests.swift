@@ -1,7 +1,7 @@
 import XCTest
 
 /// My comics while signed in (EXPERIENCE § 2.2, § 4.6.19), with an invented person and a scripted list: what needs them
-/// comes first, a card opens the studio, and a list that cannot be read says so.
+/// comes first, a card opens the studio, Read opens what is there to read, and a list that cannot be read says so.
 final class MyComicsTests: XCTestCase {
     @MainActor
     func testTheListShowsWhatNeedsThePersonFirst() throws {
@@ -11,19 +11,26 @@ final class MyComicsTests: XCTestCase {
         let lighthouse = app.myComic(AccountScenario.lighthouseID)
         XCTAssertTrue(market.waitToExist(timeout: 15))
         XCTAssertTrue(lighthouse.exists)
-        XCTAssertEqual(market.label, "Night Market. Drawing, 2 of 4 pages drawn. Needs you.")
+        XCTAssertEqual(market.label, "Night Market. Needs you. Drawing, 2 of 4 pages drawn.")
         XCTAssertEqual(lighthouse.label, "The Lighthouse Garden. Published.")
         XCTAssertLessThan(market.frame.minY, lighthouse.frame.minY, "What needs the person comes first.")
         let next = app.myComicNextStep(AccountScenario.marketID)
         XCTAssertEqual(next.label, "Next: review the estimate", "The card says what it needs.")
         XCTAssertFalse(app.myComicNextStep(AccountScenario.lighthouseID).exists, "Nothing is known to come next.")
+        XCTAssertEqual(app.myComicRead(AccountScenario.marketID).label, "Read Night Market", "Two pages are drawn.")
+        XCTAssertTrue(app.myComicRead(AccountScenario.lighthouseID).exists, "A published comic can be read.")
         XCTAssertFalse(app.buttons["myComics.filter"].exists, "Two comics need no filter.")
         XCTAssertFalse(app.buttons["myComics.signIn"].exists)
         XCTAssertEqual(app.buttons.matching(identifier: "shell.account").first.value as? String, "Mira Vale")
         attachDesignScreenshot(app, named: "my-comics-signed-in")
         // As on the Library's shelves, the audit's own Dynamic Type check names a different line each run ("partially
         // unsupported") with no fixed size behind it; the growth is checked at the largest size below.
-        try auditAccessibility(of: app) { $0.auditType == .dynamicType }
+        // Text detection and contrast also read the title lettered on a cover without a picture, and name no element for
+        // it; the card's label says it.
+        try auditAccessibility(of: app) { issue in
+            issue.auditType == .dynamicType
+                || (issue.element == nil && (issue.auditType == .elementDetection || issue.auditType == .contrast))
+        }
 
         market.tap()
         let close = app.buttons["workspace.close"]
@@ -54,13 +61,43 @@ final class MyComicsTests: XCTestCase {
                                  arguments: UITestLaunch.largestTextArguments)
         let market = app.myComic(AccountScenario.marketID)
         XCTAssertTrue(market.waitToExist(timeout: 15))
-        XCTAssertGreaterThan(market.frame.height, 300, "The card's words grow, with the cover above them.")
+        XCTAssertGreaterThan(market.frame.height, 300, "The card's words grow, with the cover under them.")
         XCTAssertGreaterThanOrEqual(market.frame.minX, 0)
         XCTAssertLessThanOrEqual(market.frame.maxX, app.frame.maxX, "The card stays inside the screen at AX5.")
         let next = app.myComicNextStep(AccountScenario.marketID)
         XCTAssertGreaterThanOrEqual(next.frame.minY, market.frame.maxY - 1, "The next step stands under the card’s words.")
         XCTAssertLessThanOrEqual(next.frame.maxX, app.frame.maxX, "The next step stays inside the screen at AX5.")
+        XCTAssertGreaterThanOrEqual(app.myComicRead(AccountScenario.marketID).frame.minY, next.frame.maxY - 1,
+                                    "Read stands under the next step.")
         attachDesignScreenshot(app, named: "my-comics-signed-in-ax5")
+    }
+
+    /// Read on the card: a comic of their own with drawn pages in the studio, a published one in the reader.
+    @MainActor
+    func testReadOpensTheStudioOrTheReader() throws {
+        continueAfterFailure = false
+        let bundle = Bundle(for: MyComicsTests.self)
+        let book = try XCTUnwrap(bundle.url(forResource: "OriginalParrotPage", withExtension: "json"))
+        let page = try XCTUnwrap(bundle.url(forResource: "OriginalParrotPage", withExtension: "webp"))
+        let app = launchSignedIn(try AccountScenario.json(AccountScenario.comics), environment: [
+            // The answer to a comic's link names that comic.
+            "COMIC_UI_TEST_PUBLICATION": try String(contentsOf: book, encoding: .utf8)
+                .replacingOccurrences(of: "DSOriginalBird001", with: AccountScenario.lighthouseSlug),
+            "COMIC_UI_TEST_ARTWORK": try Data(contentsOf: page).base64EncodedString()
+        ])
+        let market = app.myComicRead(AccountScenario.marketID)
+        XCTAssertTrue(market.waitToExist(timeout: 15))
+        XCTAssertTrue(waitUntil(market, isHittable: true))
+        market.tap()
+        let close = app.buttons["workspace.close"]
+        XCTAssertTrue(close.waitToExist(timeout: 15), "It is not published: the studio has its reader.")
+        close.tap()
+        waitForDismissal(of: close)
+
+        let lighthouse = app.myComicRead(AccountScenario.lighthouseID)
+        XCTAssertTrue(waitUntil(lighthouse, isHittable: true))
+        lighthouse.tap()
+        assertReaderTitle("The Weaver and the Seventh Parrot", in: app, timeout: 30)
     }
 
     @MainActor
@@ -73,12 +110,13 @@ final class MyComicsTests: XCTestCase {
     }
 
     @MainActor
-    private func launchSignedIn(_ scenario: String, arguments: [String] = []) -> XCUIApplication {
+    private func launchSignedIn(_ scenario: String, environment: [String: String] = [:],
+                                arguments: [String] = []) -> XCUIApplication {
         // Nothing kept on the device: the lettering on a draft's cover would lie half under the tab bar's glass, where
         // the audit reads the glass. OnDeviceTests audits that shelf.
-        let app = launchApp(environment: ["COMIC_UI_TEST_SCENARIO": scenario, AccountScenario.accountKey: "signedIn",
-                                          "COMIC_UI_TEST_ON_DEVICE": "[]"],
-                            arguments: arguments)
+        let signedIn = ["COMIC_UI_TEST_SCENARIO": scenario, AccountScenario.accountKey: "signedIn",
+                        "COMIC_UI_TEST_ON_DEVICE": "[]"]
+        let app = launchApp(environment: signedIn.merging(environment) { _, new in new }, arguments: arguments)
         let myComics = app.tab("My comics")
         XCTAssertTrue(myComics.waitToExist(timeout: 15))
         myComics.tap()

@@ -53,6 +53,7 @@ final class ShellAccessibilityTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["myComics.signedOut"].exists)
         XCTAssertTrue(waitUntil(signIn, isHittable: true), "Sign in stays on screen at AX5, under its sentence.")
         XCTAssertTrue(app.buttons["myComics.newComic"].exists)
+        XCTAssertGreaterThan(app.staticTexts["myComics.masthead"].frame.height, 72, "The name over it grows with the text.")
         attachDesignScreenshot(app, named: "my-comics-ax5")
 
         app.tab("Search").tap()

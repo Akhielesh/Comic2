@@ -27,7 +27,7 @@ struct OnThisDeviceSection: View {
         if showsSection {
             VStack(alignment: .leading, spacing: 12) {
                 Text(title)
-                    .font(.title3.weight(.semibold))
+                    .font(.system(.title2, design: .serif, weight: .bold))
                     .foregroundStyle(DSColor.ink)
                     .accessibilityAddTraits(.isHeader)
                     .accessibilityIdentifier("myComics.onThisDevice")

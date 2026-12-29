@@ -59,6 +59,7 @@ final class SearchTabTests: XCTestCase {
         field.typeText("market")
         XCTAssertTrue(app.myComic(AccountScenario.marketID).waitToExist(timeout: 15))
         XCTAssertTrue(app.myComicNextStep(AccountScenario.marketID).exists, "The same card as on My comics.")
+        XCTAssertTrue(app.myComicRead(AccountScenario.marketID).exists)
         XCTAssertFalse(app.myComic(AccountScenario.lighthouseID).exists, "Only the titles that match.")
         attachDesignScreenshot(app, named: "search-my-comics")
     }
