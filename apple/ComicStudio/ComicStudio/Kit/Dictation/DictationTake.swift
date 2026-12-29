@@ -216,7 +216,7 @@ extension DictationTake.Ending {
         case .microphoneBusy:
             return "The microphone isn’t free right now. If you’re on a call, try again when it ends, or type instead."
         case .turnedOff:
-            return "Dictation is off. Turn on Enable Dictation in Settings, under General and Keyboard."
+            return "Dictation is off. Turn on Enable Dictation in Settings › General › Keyboard."
         default:
             return nil
         }

@@ -55,7 +55,7 @@ final class AccountSecurityTests: XCTestCase {
         XCTAssertEqual(problem("abcdefgh"), "Password must include letters and numbers.")
         XCTAssertEqual(problem("12345678"), "Password must include letters and numbers.")
         XCTAssertEqual(problem("éééééééé1"), "Password must include letters and numbers.", "a to z, as on the web")
-        XCTAssertEqual(problem("abcdefg1", "abcdefg2"), "Passwords do not match.")
+        XCTAssertEqual(problem("abcdefg1", "abcdefg2"), "Those passwords don’t match.")
         XCTAssertNil(problem("a1😀😀😀"), "counted as the web counts")
         XCTAssertNil(problem(" abcdef1"), "nothing is trimmed")
         XCTAssertEqual(PasswordRules.problem(password: "abcdefg1", confirmation: "")?.field, .confirmation)

@@ -49,7 +49,7 @@ public enum OfflineWords {
         public func message(device: String) -> String {
             switch self {
             case .needsConnection: return "Connect to keep this comic offline."
-            case .needsWiFi: return "Comics download on Wi-Fi only. You can change that in Account, under Downloads."
+            case .needsWiFi: return "Comics download on Wi-Fi only. You can change that in Account › Downloads."
             case .gone: return ""
             case .notInLibrary: return "Only comics in the Library can be kept on this \(device)."
             case .noAnswer: return "Try again in a moment."

@@ -186,7 +186,7 @@ struct WebStudioView: View {
     private func failureTitle(_ failure: StudioRecovery.Failure) -> String {
         switch failure {
         case .offline: return "You’re offline"
-        case .unavailable: return isStudio ? "Couldn’t open the Studio just now" : "Couldn’t open this comic just now"
+        case .unavailable: return isStudio ? "Couldn’t open the studio just now" : "Couldn’t open this comic just now"
         }
     }
 
@@ -196,7 +196,7 @@ struct WebStudioView: View {
             return failure == .offline ? "It opens again once you’re back online." : "Give it another try in a moment."
         }
         switch failure {
-        case .offline: return "The Studio opens again once you’re back online. Your comics are safe."
+        case .offline: return "The studio opens again once you’re back online. Your comics are safe."
         case .unavailable: return "Your comics are safe. Give it another try in a moment."
         }
     }

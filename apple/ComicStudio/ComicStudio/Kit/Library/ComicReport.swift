@@ -89,8 +89,8 @@ public struct ComicReport: Equatable, Sendable {
     }
 }
 
-/// Why a report was not sent, in the web's words. Offline is the app's own: the report is not kept to be sent later,
-/// and the person should know.
+/// Why a report was not sent. The first two are in the web's words. Offline is the app's own: the report is not kept to
+/// be sent later, and the person should know. The last one blames nobody, because the server may be the one at fault.
 public enum ReportProblem: Error, Equatable, Sendable {
     case tooMany
     case checkFailed
@@ -102,7 +102,7 @@ public enum ReportProblem: Error, Equatable, Sendable {
         case .tooMany: return "You’ve sent a few reports already — please try again in a little while."
         case .checkFailed: return "Please complete the quick check and send it again."
         case .offline: return "You’re offline, so your report hasn’t been sent. What you wrote stays here until you close this."
-        case .notSent: return "Couldn’t send the report — check your connection and try again."
+        case .notSent: return "That didn’t send. Try again."
         }
     }
 

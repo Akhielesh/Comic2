@@ -159,7 +159,7 @@ struct DictationPanel: View {
         Button { run.done() } label: { Text("Done").fixedSize() }
             .buttonStyle(InkButtonStyle())
             .keyboardShortcut(.defaultAction)
-            .accessibilityHint("Adds your words to the Studio.")
+            .accessibilityHint("Adds your words to the studio.")
             .accessibilityIdentifier("dictation.done")
     }
 }

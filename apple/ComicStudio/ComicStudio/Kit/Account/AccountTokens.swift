@@ -57,12 +57,18 @@ public struct AccountUser: Codable, Sendable, Equatable {
         return letters.isEmpty ? nil : String(letters).uppercased()
     }
 
-    /// The way in, in words, for the Account sheet; nil when it is not known.
-    public var signInMethod: String? {
-        if providers.contains("apple") { return "Using Sign in with Apple" }
-        if providers.contains("google") { return "Using Google" }
-        if providers.contains("email") { return "Using email" }
+    /// The way in by its name, for a row whose title already asks how; nil when it is not known.
+    public var signInWay: String? {
+        if providers.contains("apple") { return "Sign in with Apple" }
+        if providers.contains("google") { return "Google" }
+        if providers.contains("email") { return "Email" }
         return nil
+    }
+
+    /// The way in as a line of its own, for the Account sheet; nil when it is not known.
+    public var signInMethod: String? {
+        guard let way = signInWay else { return nil }
+        return "Using " + (way == "Email" ? "email" : way)
     }
 
     static func filled(_ text: String?) -> String? {
