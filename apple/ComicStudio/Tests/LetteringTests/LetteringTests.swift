@@ -221,6 +221,145 @@ final class LetteringTests: XCTestCase {
         } catch {}
     }
 
+    // MARK: Whole pages
+
+    private struct WholePage {
+        let letters: LetterSource
+        let sheet: SheetDrawing
+    }
+
+    private static let wholePages = ["frames-other-pictures", "design-story_under", "overlays-pictures", "overlays-shapes", "cast-4"]
+    /// The room the proof planned them for: a phone's width, and as long as it gets.
+    private static let room = LetterPlace(width: 390, height: 1_000_000, scale: 3)
+
+    private func wholePage(_ name: String, change: (String) -> String = { $0 }) throws -> WholePage {
+        let file = Self.project.appendingPathComponent("Tests/ComicKitTests/Fixtures/pages-\(name).json")
+        let written = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any])
+        let answer = change(try XCTUnwrap(written["answer"] as? String))
+        return WholePage(letters: LetterSource(book: LetterBook(answer: Data(answer.utf8)), page: try XCTUnwrap(written["page"] as? String),
+                                               language: try XCTUnwrap(written["language"] as? String)),
+                         sheet: try SheetDrawing(JSONSerialization.data(withJSONObject: XCTUnwrap(written["drawing"]))))
+    }
+
+    /// "pub/…/lamp.webp" is Pictures/picture-lamp.webp here, a quarter of its size.
+    private static func pictureFile(_ name: String) throws -> Data {
+        let last = try XCTUnwrap(name.split(separator: "/").last)
+        return try Data(contentsOf: XCTUnwrap(Bundle.module.url(forResource: "picture-\(last)", withExtension: nil, subdirectory: "Pictures")))
+    }
+
+    func testTheEnginePlansAWholePageAsTheWebDoes() async throws {
+        let engine = LetterEngine(files: Self.files)
+        for name in Self.wholePages {
+            let page = try wholePage(name)
+            let answer = await engine.page(page.letters, place: Self.room)
+            let here = try answer.get().sheet
+            XCTAssertEqual(here.pictures, page.sheet.pictures, name)
+            XCTAssertEqual(here.drawn, page.sheet.drawn, name)
+            XCTAssertEqual(here.panels.map(\.id), page.sheet.panels.map(\.id), name)
+            for (one, other) in zip(here.panels, page.sheet.panels) {
+                XCTAssertEqual(one.frame.y, other.frame.y, accuracy: 0.003, "\(name): \(one.id)")
+                XCTAssertEqual(one.frame.height, other.frame.height, accuracy: 0.003, "\(name): \(one.id)")
+            }
+            XCTAssertEqual(lines(here.drawing.commands).map(\.words), lines(page.sheet.drawing.commands).map(\.words), name)
+        }
+    }
+
+    /// The same measure as for letters. The cast page's words are in the device's own typefaces, which the browser that
+    /// painted the web's picture did not have, so there the rows with words are left out.
+    func testThePainterPaintsTheWebsWholePage() throws {
+        let faces = try LetterFaces(Self.files)
+        for name in Self.wholePages {
+            let sheet = try wholePage(name).sheet
+            let saved = try XCTUnwrap(Bundle.module.url(forResource: "pages-\(name)", withExtension: "webp", subdirectory: "Pictures"))
+            let source = try XCTUnwrap(CGImageSourceCreateWithURL(saved as CFURL, nil))
+            let web = try Pixels(XCTUnwrap(CGImageSourceCreateImageAtIndex(source, 0, nil)))
+            let context = try self.sheet(width: web.width, height: web.height)
+            var missing: [String] = []
+            LetterPainter.paint(sheet.drawing, with: faces, in: context) { name in
+                let picture = (try? Self.pictureFile(name)).flatMap { CGImageSourceCreateWithData($0 as CFData, nil) }
+                    .flatMap { CGImageSourceCreateImageAtIndex($0, 0, nil) }
+                if picture == nil { missing.append(name) }
+                return picture
+            }
+            XCTAssertEqual(missing, [], name)
+            let here = try Pixels(XCTUnwrap(context.makeImage()))
+            let attachment = XCTAttachment(data: try file(of: context), uniformTypeIdentifier: "public.png")
+            attachment.name = "pages-\(name)"
+            add(attachment)
+            let unit = Double(web.width) / sheet.drawing.width
+            let words = name.hasPrefix("cast") ? lines(sheet.drawing.commands).map {
+                Int(($0.place.y - $0.size) * unit)...Int(($0.place.y + $0.size * 0.4) * unit)
+            } : []
+            var (far, counted) = (0, 0)
+            for y in 0..<web.height where !words.contains(where: { $0.contains(y) }) {
+                counted += web.width
+                for x in 0..<web.width where web.at(x, y).isFar(from: here.at(x, y)) { far += 1 }
+            }
+            XCTAssertGreaterThan(counted, web.width * web.height / 2, name)
+            XCTAssertLessThan(Double(far) / Double(counted), 0.005, name)
+        }
+    }
+
+    func testAWholePageIsPaintedFromTheFilesOfItsPictures() async throws {
+        let engine = LetterEngine(files: Self.files)
+        let phone = LetterPlace(width: 402, height: 874, scale: 3)
+        let page = try wholePage("frames-other-pictures")
+        let made = try await SheetPicture.make(page.letters, place: phone, engine: engine) { try Self.pictureFile($0) }
+        XCTAssertEqual(made.picture.map { [$0.width, $0.height] }, [1_206, 1_809])
+        XCTAssertEqual([made.small.width, made.small.height], [320, 480])
+        let small = try await SheetPicture.make(page.letters, place: phone, onlySmall: true, smallPixels: 720, engine: engine) {
+            try Self.pictureFile($0)
+        }
+        XCTAssertNil(small.picture)
+        XCTAssertEqual([small.small.width, small.small.height], [480, 720])
+    }
+
+    /// The words and the frames stay where they are planned for the shape the drawing really has.
+    func testAPageTakesTheShapeOfItsDrawingsFile() async throws {
+        let engine = LetterEngine(files: Self.files)
+        let page = try wholePage("design-story_under")
+        let phone = LetterPlace(width: 402, height: 874, scale: 3)
+        let wide = try file(of: sheet(width: 900, height: 900))
+        let made = try await SheetPicture.make(page.letters, place: phone, engine: engine) { _ in wide }
+        let own = try await SheetPicture.make(page.letters, place: phone, engine: engine) { try Self.pictureFile($0) }
+        let (square, tall) = (try XCTUnwrap(made.picture), try XCTUnwrap(own.picture))
+        // 850 of the page's 1000 units across, so 425 fewer down.
+        XCTAssertEqual(Double(tall.height) / Double(tall.width) - Double(square.height) / Double(square.width), 0.425, accuracy: 0.01)
+    }
+
+    func testAPageThatCannotBeDrawnSaysWhyAndHarmsNoOther() async throws {
+        let engine = LetterEngine(files: Self.files)
+        let phone = LetterPlace(width: 402, height: 874, scale: 3)
+        let sticker = try wholePage("overlays-pictures") { $0.replacingOccurrences(of: #""src":{"path""#, with: #""src":{"lib":{"id":"star"},"path""#) }
+        let effect = try wholePage("overlays-shapes") { $0.replacingOccurrences(of: #""kind":"shape""#, with: #""kind":"effect","fx":{"gen":"newer","v":1,"seed":1,"params":{}}"#) }
+        for (page, reason) in [(sticker, SheetDrawing.Cannot.sticker), (effect, .effect)] {
+            do {
+                _ = try await SheetPicture.make(page.letters, place: phone, engine: engine) { try Self.pictureFile($0) }
+                XCTFail("\(reason)")
+            } catch { XCTAssertEqual(error as? SheetPicture.Problem, .cannot(reason)) }
+        }
+        let good = try wholePage("frames-other-pictures")
+        struct Offline: Error {}
+        do {
+            _ = try await SheetPicture.make(good.letters, place: phone, engine: engine) { name in
+                if name.hasSuffix("lamp.webp") { throw Offline() }
+                return try Self.pictureFile(name)
+            }
+            XCTFail("a page without one of its pictures")
+        } catch { XCTAssertTrue(error is Offline) }
+        do {
+            _ = try await SheetPicture.make(good.letters, place: phone, engine: engine) { name in
+                name.hasSuffix("lamp.webp") ? Data("no picture".utf8) : try Self.pictureFile(name)
+            }
+            XCTFail("a page with a file that is no picture")
+        } catch {
+            guard case .unreadable(let name)? = error as? SheetPicture.Problem else { return XCTFail("\(error)") }
+            XCTAssertTrue(name.hasSuffix("lamp.webp"))
+        }
+        let made = try await SheetPicture.make(good.letters, place: phone, engine: engine) { try Self.pictureFile($0) }
+        XCTAssertNotNil(made.picture)
+    }
+
     // MARK: Pictures
 
     /// A page of one colour, the one under the web's pictures.

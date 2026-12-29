@@ -1,7 +1,7 @@
 import Foundation
 
-/// One page's letters, ready to paint: balloons, tails, caption boxes and words as the lettering engine wrote them down
-/// (lettering/recorder.ts says what each field is). The sheet is `width` by `height` in its own unit, y down, and the
+/// What to paint of one page: balloons, tails, caption boxes and words, or the whole page, as the lettering engine wrote it
+/// down (lettering/recorder.ts says what each field is). The sheet is `width` by `height` in its own unit, y down, and the
 /// commands are painted in order.
 ///
 /// The engine ran a document that came from the network. So everything is checked before anything is painted, and a
@@ -26,6 +26,8 @@ public struct LetterDrawing: Equatable, Sendable {
         public static let pathNumbers = 400_000
         public static let textLength = 4_000
         public static let layers = 4
+        /// The pictures of one page: its drawing, what its frames show, and one for each overlay.
+        public static let pictures = 64
         static let clips = 8
         static let stops = 16
         static let dashes = 16
@@ -33,29 +35,115 @@ public struct LetterDrawing: Equatable, Sendable {
         static let distance = 100_000.0
     }
 
+    /// Letters alone. A picture has no place among them.
     public init(_ data: Data) throws {
-        guard data.count <= Limits.bytes else { throw Refusal.tooMuch }
-        let sheet: Sheet
-        do {
-            sheet = try JSONDecoder().decode(Sheet.self, from: data)
-        } catch {
-            throw error as? Refusal ?? Refusal.notUnderstood
-        }
-        guard sheet.v == 1, (1...10_000).contains(sheet.w), (1...100_000).contains(sheet.h) else {
-            throw Refusal.notUnderstood
-        }
-        var reader = Reader()
-        width = sheet.w
-        height = sheet.h
-        commands = try reader.commands(sheet.list.items)
+        try self.init(Sheet(data), pictures: [])
+    }
+
+    fileprivate init(_ sheet: Sheet, pictures: Set<String>) throws {
+        guard let width = sheet.w, let height = sheet.h, let list = sheet.list,
+              (1...10_000).contains(width), (1...100_000).contains(height) else { throw Refusal.notUnderstood }
+        var reader = Reader(pictures: pictures)
+        self.width = width
+        self.height = height
+        commands = try reader.commands(list.items)
     }
 }
 
-/// One thing to paint, from a clean state: `matrix` leads from its own space to the sheet's, and nothing outside any of
-/// `clips` is touched.
+/// A page the app draws whole: paper, pictures in their frames, overlays, letters, the running head and the page number,
+/// as the engine's `page` wrote it down (lettering/entry.ts).
+public struct SheetDrawing: Equatable, Sendable {
+    /// Why the app does not draw a page. The engine's own words for it; what else goes wrong is `drawing`.
+    public enum Cannot: String, Error, Sendable {
+        /// A sticker from the web's library, which the app does not have.
+        case sticker
+        /// An effect this version of the app does not know.
+        case effect
+        /// More words than can be placed while somebody waits.
+        case words
+        /// One of its pictures has no file.
+        case picture
+        case drawing
+    }
+
+    /// A picture the page needs, and the widest and tallest the whole of it is drawn at, in units of the sheet.
+    public struct Picture: Equatable, Sendable {
+        public let name: String
+        public let across, down: Double
+
+        static let longest = 4_096.0
+        static let mostPixels = 8_000_000.0
+
+        /// How long the longer side of its file is worth reading, for a sheet with `scale` pixels to a unit. `aspect` is
+        /// the file's width over its height. A frame that shows a corner of a drawing would ask for a very large one.
+        public func pixels(aspect: Double, scale: Double) -> Int {
+            let wanted = max(across, down) * scale
+            let slim = aspect > 0 && aspect.isFinite ? min(aspect, 1 / aspect) : 1
+            return max(1, Int(min(wanted, Self.longest, (Self.mostPixels / slim).squareRoot()).rounded(.up)))
+        }
+    }
+
+    /// The page's own drawing, where all of it lies on the page, and the shape the page was planned for.
+    public struct Drawn: Equatable, Sendable {
+        public let name: String
+        public let aspect: Double
+
+        /// Whether a file of this shape would be pulled out of its own.
+        public func isAnother(than aspect: Double) -> Bool {
+            aspect > 0 && abs(self.aspect / aspect - 1) > 0.01
+        }
+    }
+
+    /// Where a panel of the script stands, the words set under the drawing included, as fractions of the sheet.
+    public struct Panel: Equatable, Sendable {
+        public let id: String
+        public let frame: LetterFrame
+    }
+
+    public let drawing: LetterDrawing
+    public let pictures: [Picture]
+    public let drawn: Drawn?
+    public let panels: [Panel]
+
+    public init(_ data: Data) throws {
+        let sheet: Sheet
+        do { sheet = try Sheet(data) } catch { throw Cannot.drawing }
+        if let reason = sheet.cannot { throw Cannot(rawValue: reason) ?? .drawing }
+        do { try self.init(sheet) } catch { throw Cannot.drawing }
+    }
+
+    private init(_ sheet: Sheet) throws {
+        let refusal = LetterDrawing.Refusal.notUnderstood
+        guard let pictures = sheet.pictures, let panels = sheet.panels else { throw refusal }
+        guard pictures.count <= LetterDrawing.Limits.pictures else { throw LetterDrawing.Refusal.tooMuch }
+        let names = Set(pictures.map(\.name))
+        guard names.count == pictures.count, pictures.allSatisfy({ !$0.name.isEmpty && $0.across > 0 && $0.down > 0 }) else {
+            throw refusal
+        }
+        if let drawn = sheet.drawn {
+            guard names.contains(drawn.name), (0.01...100).contains(drawn.aspect) else { throw refusal }
+        }
+        drawing = try LetterDrawing(sheet, pictures: names)
+        self.pictures = pictures.map { Picture(name: $0.name, across: $0.across, down: $0.down) }
+        drawn = sheet.drawn.map { Drawn(name: $0.name, aspect: $0.aspect) }
+        // A frame may reach a little over the edge. One that is not on the page at all is no place to look at.
+        self.panels = panels.compactMap { panel in
+            let (left, top) = (max(0, panel.x), max(0, panel.y))
+            let (width, height) = (min(1, panel.x + panel.w) - left, min(1, panel.y + panel.h) - top)
+            guard width > 0, height > 0 else { return nil }
+            return Panel(id: panel.id, frame: LetterFrame(x: left, y: top, width: width, height: height))
+        }
+    }
+}
+
+/// One thing to paint, from a clean state: `matrix` leads from its own space to the sheet's, nothing outside any of
+/// `clips` is touched, and `blend` says how it mixes with what is there.
 public struct LetterCommand: Equatable, Sendable {
+    public enum Blend: String, Sendable { case normal, multiply, screen, overlay }
+
     public indirect enum Action: Equatable, Sendable {
         case fill(LetterPath, LetterPaint)
+        case picture(LetterPicture)
         case stroke(LetterPath, LetterPaint, LetterPen)
         case text(LetterText, LetterPaint)
         case outline(LetterText, LetterPaint, LetterPen)
@@ -68,6 +156,19 @@ public struct LetterCommand: Equatable, Sendable {
     public let action: Action
     public let matrix: LetterMatrix
     public let clips: [LetterClip]
+    public var blend = Blend.normal
+}
+
+/// Part of a picture, laid onto a rectangle.
+public struct LetterPicture: Equatable, Sendable {
+    /// What the comic's document calls it.
+    public let name: String
+    /// The part that is shown, as fractions of the whole.
+    public let part: LetterFrame
+    public let frame: LetterFrame
+    public let opacity: Double
+
+    public var isWhole: Bool { part == LetterFrame(x: 0, y: 0, width: 1, height: 1) }
 }
 
 /// x′ = ax + cy + tx, y′ = bx + dy + ty, as Core Graphics has it.
@@ -99,6 +200,8 @@ public struct LetterPath: Equatable, Sendable {
     }
 
     public let steps: [Step]
+    /// Where two shapes of the path lie over each other is outside.
+    public var isEvenOdd = false
 }
 
 public struct LetterClip: Equatable, Sendable {
@@ -144,9 +247,11 @@ public struct LetterText: Equatable, Sendable {
     public let origin: LetterPoint
     public let anchor: Double
     public let isRightToLeft: Bool
+    /// Room added after every letter.
+    public let gap: Double
 
     public init(words: String, family: String, weight: Int, isItalic: Bool, size: Double,
-                origin: LetterPoint = LetterPoint(x: 0, y: 0), anchor: Double = 0, isRightToLeft: Bool = false) {
+                origin: LetterPoint = LetterPoint(x: 0, y: 0), anchor: Double = 0, isRightToLeft: Bool = false, gap: Double = 0) {
         self.words = words
         self.family = family
         self.weight = weight
@@ -155,15 +260,67 @@ public struct LetterText: Equatable, Sendable {
         self.origin = origin
         self.anchor = anchor
         self.isRightToLeft = isRightToLeft
+        self.gap = gap
     }
 }
 
 // What the engine writes, before it is checked.
 
 private struct Sheet: Decodable {
+    /// Written as a list each: its name first, then its numbers.
+    struct Picture: Decodable {
+        let name: String
+        let across, down: Double
+
+        init(from decoder: Decoder) throws {
+            var list = try decoder.unkeyedContainer()
+            name = try list.decode(String.self)
+            across = try list.decode(Double.self)
+            down = try list.decode(Double.self)
+        }
+    }
+    struct Drawn: Decodable {
+        let name: String
+        let aspect: Double
+
+        init(from decoder: Decoder) throws {
+            var list = try decoder.unkeyedContainer()
+            name = try list.decode(String.self)
+            aspect = try list.decode(Double.self)
+        }
+    }
+    struct Panel: Decodable {
+        let id: String
+        let x, y, w, h: Double
+
+        init(from decoder: Decoder) throws {
+            var list = try decoder.unkeyedContainer()
+            id = try list.decode(String.self)
+            x = try list.decode(Double.self)
+            y = try list.decode(Double.self)
+            w = try list.decode(Double.self)
+            h = try list.decode(Double.self)
+        }
+    }
+
     let v: Int
-    let w, h: Double
-    let list: RawList
+    let w, h: Double?
+    let list: RawList?
+    // Of a whole page only.
+    let cannot: String?
+    let pictures: [Picture]?
+    let drawn: Drawn?
+    let panels: [Panel]?
+
+    init(_ data: Data) throws {
+        guard data.count <= LetterDrawing.Limits.bytes else { throw LetterDrawing.Refusal.tooMuch }
+        do {
+            self = try JSONDecoder().decode(Sheet.self, from: data)
+        } catch {
+            throw error as? LetterDrawing.Refusal ?? LetterDrawing.Refusal.notUnderstood
+        }
+        guard v == 1 else { throw LetterDrawing.Refusal.notUnderstood }
+    }
 }
 
 /// Counts how deep it is before reading on: a sheet inside a sheet inside a sheet must not use up the stack.
@@ -202,15 +359,25 @@ private struct Raw: Decodable {
     let size: Double?
     let weight: Int?
     let italic, rtl: Bool?
-    let x, y, at: Double?
+    let x, y, at, gap: Double?
+    let n: String?
+    let s: [Double]?
+    let even: Bool?
+    let b: String?
     let list: RawList?
 }
 
 /// Turns what the engine wrote into commands, counting as it goes.
 private struct Reader {
     private typealias Limits = LetterDrawing.Limits
+    /// The names a picture may have here.
+    let pictures: Set<String>
     private var commandCount = 0
     private var numberCount = 0
+
+    init(pictures: Set<String>) {
+        self.pictures = pictures
+    }
 
     mutating func commands(_ list: [Raw]) throws -> [LetterCommand] {
         commandCount += list.count
@@ -219,14 +386,18 @@ private struct Reader {
             guard let action = try action(raw) else { return nil }
             guard (raw.clip ?? []).count <= Limits.clips else { throw LetterDrawing.Refusal.tooMuch }
             let clips = try (raw.clip ?? []).map { LetterClip(path: try path($0.p), matrix: try matrix($0.m)) }
-            return LetterCommand(action: action, matrix: try matrix(raw.m), clips: clips)
+            return LetterCommand(action: action, matrix: try matrix(raw.m), clips: clips, blend: try blend(raw))
         }
     }
 
     /// nil for a line without width, which a canvas leaves out and Core Graphics would draw.
     private mutating func action(_ raw: Raw) throws -> LetterCommand.Action? {
         switch raw.k {
-        case "fill": return .fill(try path(raw.p), try paint(raw))
+        case "fill":
+            var path = try path(raw.p)
+            path.isEvenOdd = raw.even ?? false
+            return .fill(path, try paint(raw))
+        case "picture": return .picture(try picture(raw))
         case "stroke":
             guard let pen = try pen(raw) else { return nil }
             return .stroke(try path(raw.p), try paint(raw), pen)
@@ -245,6 +416,25 @@ private struct Reader {
     }
 
     private var notUnderstood: LetterDrawing.Refusal { .notUnderstood }
+
+    /// Words and cuts are never mixed with what is under them, so one that asks for it is a mistake.
+    private func blend(_ raw: Raw) throws -> LetterCommand.Blend {
+        guard let name = raw.b else { return .normal }
+        guard ["fill", "stroke", "picture", "layer"].contains(raw.k), let blend = LetterCommand.Blend(rawValue: name),
+              blend != .normal else { throw notUnderstood }
+        return blend
+    }
+
+    private func picture(_ raw: Raw) throws -> LetterPicture {
+        let frame = LetterFrame(x: try distance(raw.x), y: try distance(raw.y),
+                                width: try distance(raw.w), height: try distance(raw.h))
+        // The engine rounds, so a part that ends at the edge may end a hair beyond it.
+        guard let name = raw.n, pictures.contains(name), frame.width > 0, frame.height > 0,
+              let part = raw.s, part.count == 4, part[0] >= 0, part[1] >= 0, part[2] > 0, part[3] > 0,
+              part[0] + part[2] <= 1.00001, part[1] + part[3] <= 1.00001 else { throw notUnderstood }
+        return LetterPicture(name: name, part: LetterFrame(x: part[0], y: part[1], width: part[2], height: part[3]),
+                             frame: frame, opacity: try self.part(raw.a ?? 1))
+    }
 
     private func distance(_ value: Double?) throws -> Double {
         guard let value, value.magnitude <= Limits.distance else { throw notUnderstood }
@@ -334,6 +524,6 @@ private struct Reader {
         guard words.utf16.count <= Limits.textLength else { throw LetterDrawing.Refusal.tooMuch }
         return LetterText(words: words, family: family, weight: weight, isItalic: raw.italic ?? false, size: size,
                           origin: LetterPoint(x: try distance(raw.x), y: try distance(raw.y)), anchor: try part(raw.at),
-                          isRightToLeft: raw.rtl ?? false)
+                          isRightToLeft: raw.rtl ?? false, gap: try distance(raw.gap ?? 0))
     }
 }

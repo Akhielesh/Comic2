@@ -1,18 +1,28 @@
 // The browser's half of prove.mjs: draws one page with the web's own renderer and once from the engine's commands.
 
 import type { ComicDoc } from '../../../../dreamstreamcomicstudio/shared/comic/doc';
+import { drawPlateNodes, platePage, withoutBandLines, type PlateCanvas, type PlateNode } from '../../../../dreamstreamcomicstudio/shared/comic/composition/plate';
+import '../../../../dreamstreamcomicstudio/shared/comic/fx/generators';
 import { localizeDoc } from '../../../../dreamstreamcomicstudio/shared/comic/i18n';
 import { letteringAspect, planLettering } from '../../../../dreamstreamcomicstudio/shared/comic/lettering/layout';
 import { FONT_REGISTRY, PRO_FONT_REGISTRY } from '../../../../dreamstreamcomicstudio/shared/comic/lettering/fonts';
+import { composePage, pageComposes } from '../../../../dreamstreamcomicstudio/shared/comic/panelize/compose';
+import { drawComposeScene } from '../../../../dreamstreamcomicstudio/components/comicstudio/compose/composeCanvas';
+import { composeScene, composeSvgNodes } from '../../../../dreamstreamcomicstudio/components/comicstudio/compose/pageNodes';
 import { drawLetterPlan, drawSvgNodes } from '../../../../dreamstreamcomicstudio/components/comicstudio/export/canvasDraw';
 import { coverTitleNodes } from '../../../../dreamstreamcomicstudio/components/comicstudio/export/coverTitle';
+import { drawPlate } from '../../../../dreamstreamcomicstudio/components/comicstudio/export/plateDraw';
+import { nodesToMarkup } from '../../../../dreamstreamcomicstudio/components/comicstudio/lettering/svgMarkup';
+import { plateLayout } from '../../../../dreamstreamcomicstudio/components/comicstudio/timeline/plates';
 import type { Command } from '../recorder';
 import { cases } from './comics';
+import { EDGES_DIFFER, PICTURES, wholePages, type WholePage } from './pages';
 import { replay } from './replay';
 
 declare const Letters: {
   open(answer: string, measure: (text: string, family: string, weight: number, italic: boolean, size: number) => number): void;
   letters(page: string, language: string, aspect: number, shown: number): string;
+  page(page: string, language: string, aspect: number, roomWidth: number, roomHeight: number): string;
 };
 
 const all = cases();
@@ -58,12 +68,22 @@ function paintWeb(web: ReturnType<typeof sheet>, one: (typeof all)[number], widt
   web.c.restore();
 }
 
+type Texts = Extract<Command, { t: string }>[];
+const textsOf = (list: Command[]): Texts => list.flatMap((c) => ('t' in c ? [c] : c.k === 'layer' ? textsOf(c.list) : []));
+const faceOf = (t: Texts[number], size: number) => `${t.italic ? 'italic ' : ''}${t.weight} ${size}px ${stackOf(t.font)}`;
+const loadFaces = async (list: Command[]) => {
+  for (const t of textsOf(list)) await document.fonts.load(faceOf(t, 20), t.t);
+};
+const openIn = (answer: string) =>
+  Letters.open(answer, (text, family, weight, italic, size) => measured(text, `${italic ? 'italic ' : ''}${weight} ${size}px ${stackOf(family)}`));
+const dataOf = (canvas: HTMLCanvasElement) => canvas.getContext('2d')!.getImageData(0, 0, canvas.width, canvas.height).data;
+
 /** Pixels that differ, how far, and (asked for) the pictures. */
 export async function compare(name: string, width: number, pictures: boolean) {
   const one = all.find((c) => c.name === name)!;
   const answer = JSON.stringify({ doc: one.doc });
   const drawTwice = () => {
-    Letters.open(answer, (text, family, weight, italic, size) => measured(text, `${italic ? 'italic ' : ''}${weight} ${size}px ${stackOf(family)}`));
+    openIn(answer);
     const drawing = JSON.parse(Letters.letters(one.page, one.language, one.aspect, one.shown)) as { w: number; list: Command[] };
     const mine = sheet(width, one.aspect);
     replay(mine.canvas, drawing.list, width / drawing.w, stackOf);
@@ -73,13 +93,10 @@ export async function compare(name: string, width: number, pictures: boolean) {
     return { drawing, mine, web };
   };
   // The first drawing says which faces the page needs; the pictures count once all are there.
-  const textOf = (list: Command[]): Extract<Command, { t: string }>[] => list.flatMap((c) => ('t' in c ? [c] : c.k === 'layer' ? textOf(c.list) : []));
-  for (const t of textOf(drawTwice().drawing.list)) await document.fonts.load(`${t.italic ? 'italic ' : ''}${t.weight} 20px ${stackOf(t.font)}`, t.t);
+  await loadFaces(drawTwice().drawing.list);
   const { drawing, mine, web } = drawTwice();
 
-  const a = web.c.getImageData(0, 0, web.canvas.width, web.canvas.height).data;
-  const b = mine.c.getImageData(0, 0, web.canvas.width, web.canvas.height).data;
-  const bare = sheet(width, one.aspect).c.getImageData(0, 0, web.canvas.width, web.canvas.height).data;
+  const [a, b, bare] = [web.canvas, mine.canvas, sheet(width, one.aspect).canvas].map(dataOf);
   const count = { differ: 0, far: 0, inked: 0, most: 0 };
   for (let i = 0; i < a.length; i += 4) {
     const by = Math.max(Math.abs(a[i] - b[i]), Math.abs(a[i + 1] - b[i + 1]), Math.abs(a[i + 2] - b[i + 2]));
@@ -101,7 +118,7 @@ export async function compare(name: string, width: number, pictures: boolean) {
 export function answerOf(name: string) {
   const { doc, ...one } = all.find((c) => c.name === name)!;
   const answer = JSON.stringify({ doc });
-  Letters.open(answer, (text, family, weight, italic, size) => measured(text, `${italic ? 'italic ' : ''}${weight} ${size}px ${stackOf(family)}`));
+  openIn(answer);
   return { ...one, answer, drawing: JSON.parse(Letters.letters(one.page, one.language, one.aspect, one.shown)) };
 }
 
@@ -113,4 +130,187 @@ export function pictureOf(name: string) {
   return web.canvas.toDataURL();
 }
 
-Object.assign(window, { Proof: { names, compare, answerOf, pictureOf } });
+// ── Whole pages ───────────────────────────────────────────────────────────────
+
+const wholes = wholePages();
+/** What prove.mjs asks of each: how many of a page's pixels may be more than 16 of 255 off. */
+export const wholeNames = wholes.map((one) => ({ name: one.name, limit: EDGES_DIFFER.has(one.name) ? 1 / 800 : 1 / 5_000 }));
+
+type Made = Map<string, { source: HTMLImageElement; width: number; height: number }>;
+
+/** For a file in the app's tests. */
+const smaller = (canvas: HTMLCanvasElement) => canvas.toDataURL('image/webp', 0.92);
+
+/** The invented pictures, `scale` of their size, with fine detail everywhere: one that is off by a hair shows. */
+async function inventedPictures(scale: number): Promise<Made> {
+  return new Map(await Promise.all(Object.entries(PICTURES).map(async ([name, [w, h]], n) => {
+    const canvas = document.createElement('canvas');
+    [canvas.width, canvas.height] = [w * scale, h * scale];
+    const c = canvas.getContext('2d')!;
+    c.scale(scale, scale);
+    const hue = n * 50;
+    const sky = c.createLinearGradient(0, 0, w, h);
+    sky.addColorStop(0, `hsl(${hue} 60% 30%)`);
+    sky.addColorStop(1, `hsl(${hue + 90} 70% 75%)`);
+    c.fillStyle = sky;
+    c.fillRect(0, 0, w, h);
+    for (let i = 0; i < 60; i += 1) {
+      c.fillStyle = `hsl(${(hue + i * 37) % 360} 70% 55%)`;
+      c.beginPath();
+      c.arc((i * 197) % w, (i * 331) % h, 12 + ((i * 7) % 50), 0, 2 * Math.PI);
+      c.fill();
+    }
+    c.strokeStyle = '#ffffff';
+    c.lineWidth = 3;
+    c.beginPath();
+    for (let x = 0; x < w; x += 64) { c.moveTo(x, 0); c.lineTo(x, h); }
+    for (let y = 0; y < h; y += 64) { c.moveTo(0, y); c.lineTo(w, y); }
+    c.stroke();
+    // A file, as the web and the app have it: a browser makes a canvas smaller in another way.
+    const source = new Image();
+    source.src = scale < 1 ? smaller(canvas) : canvas.toDataURL();
+    await source.decode();
+    return [name, { source, width: canvas.width, height: canvas.height }] as const;
+  })));
+}
+const pictures = inventedPictures(1);
+
+const blank = (width: number, height: number) => {
+  const canvas = document.createElement('canvas');
+  [canvas.width, canvas.height] = [width, height];
+  const c = canvas.getContext('2d', { willReadFrequently: true })!;
+  c.imageSmoothingQuality = 'high';
+  c.fillStyle = '#ffffff';
+  c.fillRect(0, 0, width, height);
+  return { canvas, c };
+};
+
+/**
+ * The web's own page, `width` wide: its functions in the order of components/comicstudio/export/rasterize.ts, which itself
+ * takes its size from a picture. Overlays on a page that is one drawing are the reader's SVG, where they mix with it.
+ */
+async function paintWhole(one: WholePage, made: Made, width: number): Promise<HTMLCanvasElement> {
+  const doc = localizeDoc(JSON.parse(JSON.stringify(one.doc)) as ComicDoc, one.language);
+  const measure = (text: string, font: string) => measured(text, font);
+  const k = width / 1000;
+  if (one.page === 'cast') {
+    const layout = plateLayout(doc, 'cast', 0);
+    const { canvas, c } = blank(width, Math.round(layout.height * k));
+    c.scale(k, k);
+    drawPlate(c, layout, null, made);
+    return canvas;
+  }
+  const page = doc.pages.find((p) => p.id === one.page)!;
+  const composition = pageComposes(page) ? composePage(doc, page) : undefined;
+  const isFramed = composition?.mode === 'panels';
+  const recorded = letteringAspect(doc, page);
+  const aspect = isFramed ? composition.aspect : one.aspect && Math.abs(Math.log(one.aspect / recorded)) > 0.01 ? one.aspect : recorded;
+  const plate = platePage(doc, page, aspect, { measure });
+  const h = (plate ? plate.h : 1000 / aspect) * k;
+  const { canvas, c } = blank(width, Math.round(h));
+  const live = plate
+    ? { x: plate.live.x * width, y: plate.live.y * h, width: plate.live.w * width, height: plate.live.h * h }
+    : { x: 0, y: 0, width, height: h };
+  const nodes = (parts: PlateNode['part'][]) => {
+    if (!plate) return;
+    // As the reader's SVG does: in the page's own units, enlarged.
+    c.save();
+    c.scale(k, k);
+    drawPlateNodes(c as unknown as PlateCanvas, plate, parts, 1, (d) => new Path2D(d));
+    c.restore();
+  };
+
+  nodes(['paper']);
+  c.save();
+  c.translate(live.x, live.y);
+  const drawing = page.render.asset?.path ?? '';
+  if (!isFramed) c.drawImage(made.get(drawing)!.source, 0, 0, live.width, live.height);
+  if (composition) {
+    const resolve = { rasterUrl: drawing, urlForPath: (path: string) => path, widthPx: Math.round(live.width) };
+    if (isFramed || plate) drawComposeScene(c, composeScene(doc, page, { composition, resolve }), live.width, live.height, { images: made });
+    else c.drawImage(await overlaid(doc, page, drawing, made, width), 0, 0, live.width, live.height);
+  }
+  c.restore();
+  if (doc.format.lettering === 'overlay') {
+    const plans = planLettering(doc, plate ? withoutBandLines(page, plate.routed) : page, aspect, measure);
+    c.save();
+    c.translate(live.x, live.y);
+    c.scale(live.width / 1000, live.width / 1000);
+    drawLetterPlan(c, plans, { aspect: live.width / live.height, widthPx: live.width });
+    c.restore();
+  }
+  nodes(['furniture', 'words']);
+  return canvas;
+}
+
+/** A page's drawing with its overlays, as the web's reader has them. */
+async function overlaid(doc: ComicDoc, page: ComicDoc['pages'][number], drawing: string, made: Made, width: number): Promise<HTMLImageElement> {
+  const data = new Map([...made].map(([name, one]) => [name, one.source.src]));
+  const scene = composeScene(doc, page, { composition: composePage(doc, page), resolve: { rasterUrl: data.get(drawing), urlForPath: (path) => data.get(path) } });
+  const under = { tag: 'image', attrs: { href: data.get(drawing)!, x: 0, y: 0, width: 1000, height: scene.H, preserveAspectRatio: 'none' } };
+  const svg =
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${(width * scene.H) / 1000}" viewBox="0 0 1000 ${scene.H}">` +
+    `${nodesToMarkup([under, ...composeSvgNodes(scene)])}</svg>`;
+  const picture = new Image();
+  picture.src = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }));
+  await picture.decode();
+  return picture;
+}
+
+interface Drawing {
+  w: number;
+  h: number;
+  cannot?: string;
+  panels: [string, number, number, number, number][];
+  list: Command[];
+}
+/** What the engine draws of a page in a room as wide as `width` and without a bottom. */
+const drawWhole = (one: WholePage, width: number): Drawing => {
+  openIn(JSON.stringify({ doc: one.doc }));
+  const drawing = JSON.parse(Letters.page(one.page, one.language, one.aspect, width, 1e6)) as Drawing;
+  if (drawing.cannot) throw new Error(`${one.name}: ${drawing.cannot}`);
+  return drawing;
+};
+/** A face the page needs may be named only once another is there to measure with. */
+const loadWholeFaces = async (one: WholePage, width: number) => {
+  for (let i = 0; i < 2; i += 1) await loadFaces(drawWhole(one, width).list);
+};
+
+export async function compareWhole(name: string, width: number, wanted: boolean) {
+  const one = wholes.find((c) => c.name === name)!;
+  await loadWholeFaces(one, width);
+  const web = await paintWhole(one, await pictures, width);
+  const drawing = drawWhole(one, width);
+  const { canvas: mine, c } = blank(web.width, web.height);
+  replay(mine, drawing.list, width / drawing.w, stackOf, await pictures);
+  const [a, b] = [web, mine].map(dataOf);
+  const count = { differ: 0, far: 0, most: 0 };
+  for (let i = 0; i < a.length; i += 4) {
+    const by = Math.max(Math.abs(a[i] - b[i]), Math.abs(a[i + 1] - b[i + 1]), Math.abs(a[i + 2] - b[i + 2]));
+    if (by > 0) count.differ += 1;
+    if (by > 16) count.far += 1;
+    count.most = Math.max(count.most, by);
+  }
+  const sizes = { width: web.width, height: web.height, asked: Math.round((drawing.h * width) / drawing.w) };
+  if (!wanted) return { ...count, ...sizes };
+  // Where Panel by panel and Read to me look.
+  c.strokeStyle = '#ff00ff';
+  c.lineWidth = 4;
+  for (const [, x, y, w, h] of drawing.panels) c.strokeRect(x * mine.width, y * mine.height, w * mine.width, h * mine.height);
+  return { ...count, ...sizes, web: web.toDataURL(), mine: mine.toDataURL() };
+}
+
+/** A page for the app's tests: the published answer, what the engine draws of it, and the web's picture of it. */
+export async function wholeFixture(name: string) {
+  const { doc, ...one } = wholes.find((c) => c.name === name)!;
+  await loadWholeFaces({ doc, ...one }, 390);
+  return {
+    json: { ...one, answer: JSON.stringify({ doc }), room: [390, 1_000_000], drawing: drawWhole({ doc, ...one }, 390) },
+    picture: smaller(await paintWhole({ doc, ...one }, await inventedPictures(1 / 4), 480))
+  };
+}
+/** The pictures those pages show, a quarter of their size. */
+export const wholeFixturePictures = async () =>
+  Object.fromEntries([...(await inventedPictures(1 / 4))].map(([name, one]) => [name.replace(/^.*\/|\.webp$/g, ''), one.source.src]));
+
+Object.assign(window, { Proof: { names, compare, answerOf, pictureOf, wholeNames, compareWhole, wholeFixture, wholeFixturePictures } });

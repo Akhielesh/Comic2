@@ -48,13 +48,13 @@ struct LetteredPicture: @unchecked Sendable {
         return LetteredPicture(picture: picture, small: try sheet(smallSize, over: picture), hasLetters: true)
     }
 
-    private static func small(aspect: Double, side: Int) -> (width: Int, height: Int) {
+    static func small(aspect: Double, side: Int) -> (width: Int, height: Int) {
         let other = max(1, Int((Double(side) * min(aspect, 1 / aspect)).rounded()))
         return aspect < 1 ? (other, side) : (side, other)
     }
 
     /// `picture` at another size, with whatever `paint` puts on it, in the colours of the art.
-    private static func sheet(_ size: (width: Int, height: Int), over picture: CGImage,
+    static func sheet(_ size: (width: Int, height: Int), over picture: CGImage,
                               paint: (CGContext) -> Void = { _ in }) throws -> CGImage {
         let own = picture.colorSpace.flatMap { $0.model == .rgb && $0.supportsOutput ? $0 : nil }
         // Art without holes stays without: such a picture costs less to show.
@@ -72,7 +72,7 @@ struct LetteredPicture: @unchecked Sendable {
 }
 
 /// A page's art file, read at the size it is needed.
-private struct ArtSource: @unchecked Sendable {
+struct ArtSource: @unchecked Sendable {
     private let source: CGImageSource
     /// Its width over its height, the right way up.
     let aspect: Double

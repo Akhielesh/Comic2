@@ -5,15 +5,18 @@ import CoreGraphics
 import CoreText
 import Foundation
 
-/// Paints a page's letters with Core Graphics, command by command, as a canvas would. lettering/proof/replay.ts does
-/// the same on a canvas, where it is compared with the web's own lettering pixel by pixel.
+/// Paints a page's letters, or a whole page, with Core Graphics, command by command, as a canvas would.
+/// lettering/proof/replay.ts does the same on a canvas, where it is compared with the web's own page pixel by pixel.
 struct LetterPainter {
     private let context: CGContext
     private let faces: LetterFaces
+    private let picture: (String) -> CGImage?
 
     /// Paints `drawing` over what is already in `context`, as large as the whole of it. The context has its corner at
-    /// the bottom left, as a new one does.
-    static func paint(_ drawing: LetterDrawing, with faces: LetterFaces, in context: CGContext) {
+    /// the bottom left, as a new one does. `picture` gives each picture when its turn comes, once for every time it is
+    /// painted; what it has none for is left out.
+    static func paint(_ drawing: LetterDrawing, with faces: LetterFaces, in context: CGContext,
+                      picture: @escaping (String) -> CGImage? = { _ in nil }) {
         context.saveGState()
         defer { context.restoreGState() }
         // The commands count from the top left.
@@ -22,7 +25,8 @@ struct LetterPainter {
         context.setAllowsAntialiasing(true)
         context.setShouldAntialias(true)
         context.setMiterLimit(10)
-        LetterPainter(context: context, faces: faces).paint(drawing.commands)
+        context.interpolationQuality = .high
+        LetterPainter(context: context, faces: faces, picture: picture).paint(drawing.commands)
     }
 
     private func paint(_ commands: [LetterCommand]) {
@@ -30,6 +34,7 @@ struct LetterPainter {
             context.saveGState()
             if clip(to: command.clips) {
                 context.concatenate(CGAffineTransform(command.matrix))
+                context.setBlendMode(CGBlendMode(command.blend))
                 paint(command.action)
             }
             context.restoreGState()
@@ -50,7 +55,9 @@ struct LetterPainter {
     private func paint(_ action: LetterCommand.Action) {
         switch action {
         case .fill(let path, let paint):
-            fill(.path(path), with: paint)
+            fill(.path(path), with: paint, rule: path.isEvenOdd ? .evenOdd : .winding)
+        case .picture(let picture):
+            draw(picture)
         case .stroke(let path, let paint, let pen):
             stroke(.path(path), with: paint, pen: pen)
         case .text(let text, let paint):
@@ -68,6 +75,7 @@ struct LetterPainter {
             let frame = CGRect(x: frame.x, y: frame.y, width: frame.width, height: frame.height)
             context.clip(to: frame)
             context.setAlpha(CGFloat(opacity))
+            // The opacity and the blend are for the whole of it. Each command inside sets its own.
             context.beginTransparencyLayer(in: frame, auxiliaryInfo: nil)
             paint(commands)
             context.endTransparencyLayer()
@@ -76,15 +84,15 @@ struct LetterPainter {
 
     // MARK: Paint
 
-    private func fill(_ path: CGPath, with paint: LetterPaint) {
+    private func fill(_ path: CGPath, with paint: LetterPaint, rule: CGPathFillRule = .winding) {
         guard !path.isEmpty else { return }
         context.addPath(path)
         switch paint {
         case .colour(let colour):
             context.setFillColor(colour.cgColor)
-            context.fillPath()
+            context.fillPath(using: rule)
         case .gradient(let start, let end, let stops, let opacity):
-            context.clip()
+            context.clip(using: rule)
             shade(from: start, to: end, stops: stops, opacity: opacity)
         }
     }
@@ -124,6 +132,23 @@ struct LetterPainter {
         context.setAlpha(CGFloat(opacity))
         context.drawLinearGradient(gradient, start: CGPoint(start), end: CGPoint(end),
                                    options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
+    }
+
+    // MARK: Pictures
+
+    private func draw(_ picture: LetterPicture) {
+        guard let image = self.picture(picture.name) else { return }
+        let part = picture.part
+        let frame = CGRect(x: picture.frame.x, y: picture.frame.y, width: picture.frame.width, height: picture.frame.height)
+        if !picture.isWhole { context.clip(to: frame) }
+        context.setAlpha(CGFloat(picture.opacity))
+        // The whole picture, laid so that the part asked for falls on the frame. A copy of the part alone would cost
+        // memory for every frame, and its edge would be a pixel of the picture, not a place in it.
+        let (width, height) = (frame.width / part.width, frame.height / part.height)
+        context.translateBy(x: frame.minX - part.x * width, y: frame.minY - part.y * height + height)
+        // A picture is laid down upwards, the page counts downwards.
+        context.scaleBy(x: 1, y: -1)
+        context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
     }
 
     // MARK: Words
@@ -211,6 +236,17 @@ private extension CGPath {
             }
         }
         return result
+    }
+}
+
+private extension CGBlendMode {
+    init(_ blend: LetterCommand.Blend) {
+        switch blend {
+        case .normal: self = .normal
+        case .multiply: self = .multiply
+        case .screen: self = .screen
+        case .overlay: self = .overlay
+        }
     }
 }
 

@@ -73,6 +73,11 @@ public struct LetterPlace: Equatable, Sendable {
         LetterPlace(width: width, height: height, scale: scale, isClose: close, pages: pages)
     }
 
+    /// The room for a page whose shape is not known yet: a phone's width where nothing has been laid out.
+    public var room: (width: Double, height: Double) {
+        width > 0 && height > 0 ? (width, height) : (390, 100_000)
+    }
+
     /// The width in points of a whole page of this shape.
     public func shownWidth(aspect: Double) -> Int {
         guard aspect > 0, aspect.isFinite, width > 0, height > 0 else { return 390 }
