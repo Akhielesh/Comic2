@@ -233,6 +233,17 @@ test.describe('layout scanner', () => {
     const f = await scanLayout(p, { checks: ['landmarks', 'layout-class'], expectLayout: 'single' });
     expect(f.map((x) => x.check).sort()).toEqual(['landmarks', 'landmarks', 'layout-class']);
   });
+
+  test('the page resting behind an open modal still counts as its one main', async ({ page: p }) => {
+    const resting = (dialog: string, main = '<main>a</main>') => page(`<div inert>${main}</div>${dialog}`);
+    const dialog = '<div role="dialog" aria-modal="true" aria-label="Pick" style="width:200px;height:80px">Pick one</div>';
+    await p.setContent(resting(dialog));
+    expect(await scanLayout(p, { checks: ['landmarks'] })).toEqual([]);
+    await p.setContent(resting(''));
+    expect((await scanLayout(p, { checks: ['landmarks'] })).map((x) => x.label)).toEqual(['0 main landmarks']);
+    await p.setContent(resting(dialog, '<main>a</main><main>b</main>'));
+    expect((await scanLayout(p, { checks: ['landmarks'] })).map((x) => x.label)).toEqual(['2 main landmarks']);
+  });
 });
 
 test.describe('allowlist', () => {
