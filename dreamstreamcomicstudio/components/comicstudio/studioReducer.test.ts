@@ -299,6 +299,38 @@ describe('studioReducer — streaming text, activity and errors', () => {
   });
 });
 
+describe('studioReducer — the page plan as it is written', () => {
+  const page = (n: number, summary = `Page ${n}.`) => ({ n, summary, panels: [{ n: 1, box: { x: 0, y: 0, w: 1, h: 1 }, shot: 'wide' as const, speech: 1, captions: 0, sfx: 0 }] });
+  const plan = (event: Partial<Extract<StudioEvent, { type: 'plan_progress' }>>): StudioEvent => ({ type: 'plan_progress', id: 'plan_1', phase: 'pages', total: 3, done: 0, ...event });
+
+  it('grows from an outline to pages, replaces a page in place, and leaves nothing behind', () => {
+    const doc = loaded();
+    let s = run(doc, start('a'), ev('a', plan({ phase: 'outline' })));
+    expect(s.planPreview).toMatchObject({ phase: 'outline', total: 3, done: 0, outline: [], pages: {}, startedAt: T });
+    s = run(s, ev('a', plan({ outline: [{ n: 1, summary: 'One' }] })), ev('a', plan({ done: 1, pages: [page(1)] })), ev('a', plan({ done: 2, pages: [page(1, 'Better.'), page(2)] })));
+    expect(s.planPreview).toMatchObject({ phase: 'pages', done: 2, outline: [{ n: 1, summary: 'One' }] });
+    expect(Object.values(s.planPreview!.pages).map((p) => p.summary)).toEqual(['Better.', 'Page 2.']);
+    // Never part of the comic.
+    expect(s.doc!.pages).toBe(doc.doc!.pages);
+    expect(run(s, ev('a', plan({ phase: 'checking', done: 3 }))).planPreview?.phase).toBe('checking');
+    expect(run(s, ev('a', plan({ phase: 'done', done: 3 }))).planPreview).toBeUndefined();
+    expect(run(s, ev('a', plan({ phase: 'failed' }))).planPreview).toBeUndefined();
+  });
+
+  it('heard on two streams it is one plan, and it goes only when the last of them ends', () => {
+    let s = run(loaded(), start('a'), start('b'), ev('a', plan({ done: 1, pages: [page(1)] })), ev('b', plan({ done: 1, pages: [page(1)] })));
+    expect(Object.keys(s.planPreview!.pages)).toEqual(['1']);
+    s = run(s, end('a'));
+    expect(s.planPreview?.done).toBe(1);
+    expect(run(s, end('b')).planPreview).toBeUndefined();
+  });
+
+  it('the end of an older plan never clears the newer one', () => {
+    const s = run(loaded(), start('a'), ev('a', plan({ id: 'plan_2', done: 1 })), ev('a', plan({ id: 'plan_1', phase: 'failed' })));
+    expect(s.planPreview?.id).toBe('plan_2');
+  });
+});
+
 describe('studioReducer — optimistic user message', () => {
   const pending = (streamId: string): StudioReducerAction => ({
     type: 'message_pending',

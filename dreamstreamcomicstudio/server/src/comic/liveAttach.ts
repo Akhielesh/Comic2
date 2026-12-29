@@ -15,6 +15,7 @@
 import type { Response } from 'express';
 import { encodeStudioEvent, hasLiveWork, type StudioEvent } from '../../../shared/comic/events.js';
 import { newId } from '../../../shared/comic/doc.js';
+import { runningPlanProgress } from './planProgress.js';
 import type { StudioSession } from './session.js';
 
 /** The longest an attach stays open (a backstop: work that never settles must not hold a stream, or the container). */
@@ -49,6 +50,9 @@ export async function streamLiveWork(session: StudioSession, res: Response, opts
   // subscription happen in one tick, so no word is lost or doubled.
   const drafts = session.replyDrafts;
   send({ type: 'hello', rev: session.doc.rev, turnId: newId('attach'), ...(drafts ? { drafts } : {}) });
+  // A page plan being written: every page finished so far, then the next ones as they come.
+  const plan = runningPlanProgress(session);
+  if (plan) send({ type: 'plan_progress', ...plan });
   const unsubscribe = session.subscribe(send);
   const heartbeat = setInterval(() => {
     if (res.writableEnded || res.destroyed) return;

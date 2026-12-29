@@ -26,6 +26,7 @@ import { GateCard } from './GateCard';
 import { NoticeCard } from './NoticeCard';
 import { OptionsCard } from './OptionsCard';
 import { messageOf } from './messageOf';
+import { shownOnPlanCard } from './PlanApprovalCard';
 import { PlanCard } from './PlanCard';
 import { RecapCard } from './RecapCard';
 import { ResearchCard } from './ResearchCard';
@@ -75,6 +76,8 @@ export const CardRenderer: React.FC<{ card: Card; studio: ComicStudioController;
   } else if (!settled) focusOnSettle.current = false;
   wasSettled.current = settled;
   if (!card || typeof card !== 'object' || typeof (card as { type?: unknown }).type !== 'string') return null;
+  // The plan card draws these pages itself (§ One approval).
+  if (card.type === 'breakdown' && shownOnPlanCard(studio.doc, card, message || messageOf(studio.doc, card.id))) return null;
   let body: React.ReactNode = null;
   if (settled) {
     const own = CARD_TYPES.includes(card.type) ? undefined : registeredCard((card as { type: string }).type)?.settledSummary;

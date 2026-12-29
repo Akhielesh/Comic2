@@ -1,6 +1,6 @@
 // A creator explicitly requested one private first draft. The action handler owns the
 // durable reservation and takeover state. The creator approves a single itemized drawing run after the plan is ready.
-import { pageSpecHash, planInputHashOf, type ComicDoc, type Format, type PageDesignId, type StyleBible } from '../../../shared/comic/doc.js';
+import { pageSpecHash, planInputHashOf, type ComicDoc, type Format, type PageDesignId } from '../../../shared/comic/doc.js';
 import { styleSamplesOn } from '../../../shared/comic/capabilities.js';
 import { DOC_LIMITS } from '../../../shared/comic/limits.js';
 import { applyShapeOps, draftShape, type BookShape } from '../../../shared/comic/bookShape.js';
@@ -157,7 +157,7 @@ export function delegatedIdea(doc: ComicDoc, text: string): string {
 async function draftHandmadeBook(ctx: StudioContext, assertActive: () => void, signal: AbortSignal): Promise<{ pageId?: string }> {
   const session = ctx.session;
   // The storyboard checks nothing a writer plan would (no source, brief or look of the idea is saved): the draft is live.
-  const result = await planPages(ctx, { mode: 'verbatim' }, { origin: 'director', draft: { assertActive, assertPlanUnchanged: assertActive, signal } });
+  const result = await planPages(ctx, { mode: 'verbatim' }, { origin: 'director', draft: { assertActive, signal } });
   if (result.status === 'blocked' && result.code === 'BILLING_DENIED' && session.doc.directorDraft?.status === 'planning') {
     session.commit([{ op: 'director_draft', draft: { idea: session.doc.directorDraft.idea, status: 'interrupted' } }], { origin: 'job' });
     return {};
@@ -194,14 +194,6 @@ const ART_LINE = /^art direction:[ \t]*(\S[^\r\n]*)/gim;
 const untitled = (title: string | undefined): boolean => !title?.trim() || /^untitled(?: comic)?$/i.test(title.trim());
 
 /**
- * The look as the writer's plan depends on it: the style without what the studio measures or reads on its own while the
- * writer runs (the drawings' profile and each drawing's measures), so a measure or a read landing meanwhile never
- * refuses the draft as "changed".
- */
-const styleSignature = (style: StyleBible): string =>
-  JSON.stringify({ ...style, profile: undefined, refs: style.refs.map(({ fp: _fp, ...ref }) => ref) });
-
-/**
  * The draft's read: started as approved with the draft (no gate of its own). 'stopped' when the payer had too little
  * (the "Not enough credit" card is in the chat). A comic spend budget the read would cross refuses the draft the way a
  * planning estimate over the budget does (BUDGET_EXCEEDED, said to the person): a draft's step never opens a card of its
@@ -235,10 +227,13 @@ export async function runDirectorDraft(ctx: StudioContext, idea: string, screenN
   // The writer stops on Stop (the session) and on the draft's deadline (the turn): a queued writer call leaves the
   // text queue at once instead of waiting for a slot it no longer needs.
   const writerSignal = AbortSignal.any([ctx.signal, signal]);
-  const assertActive = () => {
+  const assertRunning = () => {
     if (signal.aborted || ctx.signal.aborted || session.doc.directorDraft?.status !== 'planning') {
       throw new StudioError('CANCELLED', 'AI-led drafting stopped.', { status: 409 });
     }
+  };
+  const assertActive = () => {
+    assertRunning();
     if (session.doc.gate?.status === 'open') {
       throw new StudioError('CONFLICT', 'Review the existing approval before starting a draft.', { status: 409 });
     }
@@ -374,54 +369,41 @@ export async function runDirectorDraft(ctx: StudioContext, idea: string, screenN
     assertActive();
   }
 
-  // Check the actual source, brief, format, cast, and visual decisions after each await.
-  // Unrelated billing/activity events may advance the document revision while the writer runs.
-  const inputHash = planInputHashOf(session.doc);
-  const originalStyle = styleSignature(session.doc.style);
-  const assertPlanUnchanged = () => {
-    assertActive();
-    if (session.doc.pages.length || session.doc.planStatus !== 'none' || planInputHashOf(session.doc) !== inputHash || styleSignature(session.doc.style) !== originalStyle) {
-      throw new StudioError('CONFLICT', 'The project changed while the draft was being prepared. Your edits were kept.', { status: 409 });
-    }
-  };
   // Existing source is never replaced. The full added idea remains in directorDraft;
   // writePagePlan applies its usual long-source context policy to this combined input.
   const script = session.doc.source.script?.trim() ? session.doc.source.script : '';
   // Not saved as the source (a chat idea, a studio direction): the writer reads it as its input.
   const writerSource = script && script !== idea ? script + '\n\n' + idea : !script ? idea : undefined;
   const instructions = [guidance, screenNote?.trim()].filter(Boolean).join('\n\n');
-  // An untitled comic asks the writer for a title (the brief cannot change while it writes: assertPlanUnchanged). A
-  // titled one asks for none, so the writer is never paid for a title nobody uses.
+  // An untitled comic asks the writer for a title. A titled one asks for none, so the writer is never paid for a title
+  // nobody uses. A title the person types while it writes is theirs (checked again below).
   let writerTitle = '';
   const written = untitled(session.doc.brief.title)
     ? (plan: { title?: string }) => {
       writerTitle = typeof plan.title === 'string' ? plan.title.trim().slice(0, 100) : '';
     }
     : undefined;
-  const result = await planPages(ctx, { instructions }, { origin: 'director', draft: { assertActive, assertPlanUnchanged, writerSource, signal: writerSignal, ...(written ? { written } : {}) } });
+  // An untitled comic takes the title the writer gave its plan (the creator's own title always stays). The plan's input
+  // fingerprint is restamped so an unchanged re-plan stays free (the writer chose this title itself); a plan whose
+  // story moved on while it was written keeps its stamp, so planning again writes.
+  const landed = () => {
+    if (!writerTitle || !untitled(session.doc.brief.title)) return;
+    const current = session.doc.planInputHash === planInputHashOf(session.doc);
+    session.commit([{ op: 'brief', patch: { title: writerTitle } }], { origin: 'director', label: 'Name the comic' });
+    if (current) session.commit([{ op: 'plan_input_hash', hash: planInputHashOf(session.doc) }], { origin: 'job' });
+  };
+  // The plan comes back on its one card: the pages, the price of drawing them and Approve (jobs.ts quotePlan), quoted on
+  // the pages as they are when the prices are in, so an edit made meanwhile is in the quote.
+  const result = await planPages(ctx, { instructions }, { origin: 'director', draft: { assertActive, writerSource, signal: writerSignal, landed, ...(written ? { written } : {}) } });
   // Not enough credit to plan (credit-safety.md §2): the "Not enough credit" card is already in the chat and nothing
   // was written or charged. The draft stops there, with the idea kept, so it can start again after a top-up.
   if (result.status === 'blocked' && result.code === 'BILLING_DENIED' && session.doc.directorDraft?.status === 'planning') {
     session.commit([{ op: 'director_draft', draft: { idea, status: 'interrupted', ...(opts.fromChat ? { fromChat: true as const } : {}) } }], { origin: 'job' });
     return {};
   }
-  assertActive();
+  assertRunning();
   if (result.status !== 'done') throw new StudioError(result.status === 'blocked' && result.code ? result.code : 'CONFLICT', result.message);
   const page = [...session.doc.pages].sort((a, b) => a.n - b.n)[0];
   if (!page) throw new StudioError('PROVIDER_ERROR', 'The writer returned no pages. Your idea was saved.');
-  // An untitled comic takes the title the writer gave its plan (the creator's own title always stays). The plan's input
-  // fingerprint is restamped so an unchanged re-plan stays free (the writer chose this title itself).
-  if (writerTitle && untitled(session.doc.brief.title)) {
-    session.commit([{ op: 'brief', patch: { title: writerTitle } }], { origin: 'director', label: 'Name the comic' });
-    session.commit([{ op: 'plan_input_hash', hash: planInputHashOf(session.doc) }], { origin: 'job' });
-  }
-  const planSignature = () => JSON.stringify(session.doc.pages.map(p => [p.id, p.n, p.render.status, pageSpecHash(session.doc, p)]));
-  const savedPlan = planSignature();
-  await offerDirectorDraftBook(ctx, () => {
-    assertActive();
-    if (planSignature() !== savedPlan) {
-      throw new StudioError('CONFLICT', 'Your page plan changed. Open the saved plan for a fresh drawing estimate.', { status: 409 });
-    }
-  });
   return { pageId: page.id };
 }

@@ -1838,7 +1838,8 @@ describe('planPages (v5)', () => {
     expect(session.doc.cast.find((c) => c.name === 'Ducklings')).toMatchObject({ kind: 'animal', count: 3, tier: 'extra' });
     expect(session.doc.cast.map((c) => c.name)).toContain('Frog');
     expect(outcome.message).toContain('Also added to the cast so they stay consistent: Ducklings ×3, Frog.');
-    expect(cards).toEqual([expect.objectContaining({ type: 'breakdown', view: 'plan' })]);
+    // The plan comes with its price and one Approve.
+    expect(cards).toEqual([expect.objectContaining({ type: 'breakdown', view: 'plan' }), expect.objectContaining({ type: 'gate', gateId: session.doc.gate!.id })]);
     expect(session.doc.pages[0].id).toBe('pg_lake_1'); // nothing drawn: identity by position is kept
   });
 

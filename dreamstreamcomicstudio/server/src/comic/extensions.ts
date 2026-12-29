@@ -56,7 +56,9 @@ export type ToolGroupId =
   // --- dr-eye (comic-studio-v4.md § The Director's eye): look_at_pages, set_continuity ---
   | 'look'
   // --- comic-studio-v4.md § Change the structure: edit_structure ---
-  | 'structure';
+  | 'structure'
+  // --- Reshape the book (comic-studio-v4.md § Reshape the book): reshape_book ---
+  | 'reshape';
 
 export interface ToolGroup {
   id: ToolGroupId;

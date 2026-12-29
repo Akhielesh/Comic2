@@ -97,6 +97,9 @@ export function makeUndoEntry(before: ComicDoc, ops: readonly DocOp[], opts: Mak
   const list = ops.filter((op) => op && typeof op === 'object' && typeof op.op === 'string');
   const forward = compactOps(list.filter((op) => CLIENT_PATCHABLE_OPS.has(op.op)));
   if (!forward.length) return null;
+  // Written pages have no inverse: taking back only the page count and status that landed with them would leave the
+  // pages in place under "Undid: Plan pages".
+  if (list.some((op) => op.op === 'pages' || op.op === 'page_panels')) return null;
   // Contract §6: a change that cannot be undone EXACTLY (render_use with no previous image, a purged
   // page delete) is not undoable — never record a partial undo that would claim "Undid: …".
   let cur = before;

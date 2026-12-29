@@ -25,7 +25,7 @@ import { opActor } from '../../shared/comic/history/touched';
 import type { VersionRow } from '../../shared/comic/history/types';
 import { STEER_LIMITS, hasLiveWork, type AttachmentTarget, type OpsOrigin, type StudioEvent, type StudioFocus, type StudioLive } from '../../shared/comic/events';
 import { getRender, renderTargetKey, type AssetRef, type ComicDoc, type Msg, type RefOwner, type RenderTarget } from '../../shared/comic/doc';
-import type { ActivityItem, BoardTab, PendingAttachment, StudioPresence } from './types';
+import type { ActivityItem, BoardTab, PendingAttachment, PlanPreview, StudioPresence } from './types';
 // --- live agent: the visible message queue (agent-editor plan §3 A1) ---
 import { add as addNote, edit as editNote, move as moveNote, moveTo as moveNoteTo, remove as removeNote, requeue, type QueuedNote, type QueueEventHold } from './messageQueue';
 
@@ -291,6 +291,8 @@ export interface StudioState {
   // --- live agent: presence (plan §3 A2/A4; optional; absent = nobody is anywhere) ---
   /** Live activity lines that named where they work, oldest first (presenceOf reads the newest). */
   presence?: PresenceEntry[];
+  // --- the page plan as it is written (optional; absent = none is being written) ---
+  planPreview?: PlanPreview;
   // --- live work (fx-sleep; optional; absent = no reply streaming) ---
   /**
    * The stream each streaming reply takes its words from (msgId → streamId). Every open stream of a comic hears the
@@ -389,6 +391,7 @@ export type StudioReducerAction =
       drafts?: Record<string, string>;
       activity?: ActivityItem[];
       presence?: PresenceEntry[];
+      planPreview?: PlanPreview | null;
       doc?: ComicDoc | null;
       urls?: Record<string, UrlEntry>;
       pendingMessage?: PendingUserMessage | null;
@@ -809,6 +812,40 @@ const joinDrafts = (state: StudioState, streamId: string, incoming: Record<strin
   return drafts ? { ...state, drafts, draftFeeds: draftFeeds ?? state.draftFeeds } : state;
 };
 
+// ── The page plan as it is written ────────────────────────────────────────────
+
+const withPlanPreview = (state: StudioState, next: PlanPreview | undefined): StudioState => {
+  if (next === state.planPreview) return state;
+  const { planPreview: _gone, ...rest } = state;
+  return next ? { ...rest, planPreview: next } : rest;
+};
+
+/**
+ * The preview after one plan_progress event. Pages join by number, so a page the writer corrected replaces its own
+ * wireframe in place. The same event heard on two streams (this tab's own and an attach) changes nothing twice. A
+ * finished or failed plan leaves no preview: the plan itself arrives as ops.
+ */
+export const planPreviewAfter = (
+  prev: PlanPreview | undefined,
+  streamId: string,
+  event: Extract<StudioEvent, { type: 'plan_progress' }>,
+  now: number
+): PlanPreview | undefined => {
+  if (event.phase === 'done' || event.phase === 'failed') return prev && prev.id !== event.id ? prev : undefined;
+  const own = prev?.id === event.id ? prev : undefined;
+  const pages = event.pages?.length ? { ...own?.pages, ...Object.fromEntries(event.pages.map((p) => [p.n, p])) } : own?.pages ?? {};
+  return {
+    id: event.id,
+    phase: event.phase,
+    total: event.total,
+    done: Math.max(own?.done ?? 0, event.done),
+    outline: event.outline ?? own?.outline ?? [],
+    pages,
+    startedAt: own?.startedAt ?? now,
+    streamIds: own ? (own.streamIds.includes(streamId) ? own.streamIds : [...own.streamIds, streamId]) : [streamId]
+  };
+};
+
 const handleEvent = (state: StudioState, streamId: string, event: StudioEvent, now: number): StudioState => {
   switch (event.type) {
     case 'hello': {
@@ -841,6 +878,8 @@ const handleEvent = (state: StudioState, streamId: string, event: StudioEvent, n
         : state;
     case 'urls':
       return { ...state, urls: mergeUrls(state.urls, event.urls, now) };
+    case 'plan_progress':
+      return withPlanPreview(state, planPreviewAfter(state.planPreview, streamId, event, now));
     case 'error': {
       const message = (event.message || '').trim() || 'Something went wrong in the studio.';
       const stream = state.streams[streamId];
@@ -959,6 +998,8 @@ const endStream = (state: StudioState, action: Extract<StudioReducerAction, { ty
 
   // Presence ends with the stream that brought it (all of it once the studio is idle), like the activity lines.
   const presence = anyLeft ? presenceWithoutStream(state.presence, action.streamId) : state.presence?.length ? [] : state.presence;
+  const feeds = state.planPreview?.streamIds.filter((id) => id !== action.streamId && !!streams[id]);
+  const planPreview = !state.planPreview || !feeds?.length ? undefined : feeds.length === state.planPreview.streamIds.length ? state.planPreview : { ...state.planPreview, streamIds: feeds };
 
   return {
     ...state,
@@ -968,6 +1009,8 @@ const endStream = (state: StudioState, action: Extract<StudioReducerAction, { ty
     pendingMessage,
     ...(queue !== state.queue ? { queue } : {}),
     ...(presence !== state.presence ? { presence } : {}),
+    // A plan heard on no open stream any more says nothing: its next words come with the read that follows.
+    ...(planPreview !== state.planPreview ? { planPreview } : {}),
     drafts,
     activity,
     draftFeeds,
@@ -1043,6 +1086,7 @@ const adoptStreams = (state: StudioState, action: Extract<StudioReducerAction, {
     activity,
     urls: mergeUrlEntries(state.urls, action.urls),
     ...(presence !== state.presence ? { presence } : {}),
+    ...(!state.planPreview && action.planPreview ? { planPreview: action.planPreview } : {}),
     pendingMessage: state.pendingMessage ?? action.pendingMessage ?? null,
     ...(missed ? { error: missed.message, errorCode: missed.code ?? null } : {}),
     behindRev: base ? Math.max(state.behindRev, base.rev) : state.behindRev

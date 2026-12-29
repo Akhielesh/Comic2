@@ -27,6 +27,8 @@ import { directToolGroup } from './direct.js';
 import { lookToolGroup } from './look.js';
 // --- Structure by conversation: edit_structure, on every book with pages. ---
 import { structureToolGroup } from './structure.js';
+// --- Reshape the book: reshape_book (another format or length). ---
+import { reshapeToolGroup } from './reshape.js';
 // --- Ship 2 (pro plan §4.7; K2b stub, B10 replaces it). Listed only once its package enables it. ---
 import { consistencyToolGroup, consistencyToolGroupEnabled } from './consistency.js';
 
@@ -55,6 +57,7 @@ const registry = createKeyedRegistry<ToolGroup>({
       effectsToolGroup,
       directToolGroup, // Release 5 (direct, VIS-5): direct_panel, redraw_changes
       lookToolGroup, // Release 5 (direct, dr-eye): look_at_pages, set_continuity
+      reshapeToolGroup, // Reshape the book: reshape_book, behind the group's one `when` (RESHAPE_HINT_RE)
       historyToolGroup,
       ...(consistencyToolGroupEnabled() ? [consistencyToolGroup] : [])
     ]

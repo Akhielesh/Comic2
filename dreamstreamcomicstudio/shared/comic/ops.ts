@@ -2353,6 +2353,8 @@ export const applyOp = (doc: ComicDoc, op: DocOp): ComicDoc => {
       // A page family or variety cleared (null: the Undo of a book's first family, undo.ts prevValues) is absent.
       if ((format.layoutFamily as unknown) === null) delete format.layoutFamily;
       if ((format.layoutVariety as unknown) === null) delete format.layoutVariety;
+      // The same for a story shape and a page count nobody has picked.
+      for (const key of ['storyShape', 'storyShapeBy', 'pageCountBy'] as const) if (format[key] == null) delete format[key];
       return { ...doc, format };
     }
     case 'settings':

@@ -13,7 +13,7 @@ import { del, get, patch as apiPatch, post, postStream } from '../../services/ap
 import { buildApiUrl } from '../../services/clientConfig';
 import { readSSEStream } from '../../services/sse';
 import { REDRAW_SCOPES, normalizeDoc, type ComicDoc, type QualityTier, type RedrawScope, type RefAsset, type RefLabel, type RefOwner, type RenderTarget } from '../../shared/comic/doc';
-import { STREAM_EVENT_NAMES, hasLiveWork, helloDraftsOf, liveWorkOf, type SteerRequest, type SteerResponse, type StreamAttachRequest, type StreamRequest, type StudioEvent, type StudioLive } from '../../shared/comic/events';
+import { STREAM_EVENT_NAMES, hasLiveWork, helloDraftsOf, liveWorkOf, planProgressOf, type SteerRequest, type SteerResponse, type StreamAttachRequest, type StreamRequest, type StudioEvent, type StudioLive } from '../../shared/comic/events';
 import { getImageModel, type ImageModelSpec, type TierPreset } from '../../shared/comic/models';
 import type { DocOp, StudioAction } from '../../shared/comic/ops';
 import type { StudioActOutcome } from './types';
@@ -729,6 +729,10 @@ export const parseStudioEvent = (eventName: string, data: string): StudioEvent |
     }
     case 'urls':
       return { type: 'urls', urls: asUrls(parsed.urls) };
+    case 'plan_progress': {
+      const progress = planProgressOf(parsed);
+      return progress ? { type: 'plan_progress', ...progress } : null;
+    }
     case 'error': {
       // Coded refusals get calm copy; a raw/technical message never reaches the UI.
       const code = str(parsed.code) && CODE_RE.test(str(parsed.code)!) ? str(parsed.code) : undefined;

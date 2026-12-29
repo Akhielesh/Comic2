@@ -11,6 +11,7 @@
 import type { ComicKind, Format, Panel, ShotType } from './doc.js';
 import { lineLengthRule } from './languages.js';
 import { graphemes } from './textLayout.js';
+import { plannedShapeOf } from './storyShape.js';
 
 /**
  * The single table of plan limits. Areas are fractions of the page; fits are a panel's lettering need divided
@@ -110,7 +111,7 @@ const kindRule = (kind: ComicKind): PanelCountRule => {
 };
 
 /** The panel-count rule for a format (plan §4.1 table). */
-export function panelCountRule(format: Pick<Format, 'kind' | 'panelsPerPage'>): PanelCountRule {
+export function panelCountRule(format: Pick<Format, 'kind' | 'panelsPerPage'> & Partial<Pick<Format, 'storyShape'>>): PanelCountRule {
   const ppp = format.panelsPerPage;
   if (typeof ppp === 'number' && Number.isFinite(ppp) && ppp > 0) {
     const asked = Math.min(PANEL_LIMITS.codeMax, Math.max(1, Math.round(ppp)));
@@ -120,7 +121,9 @@ export function panelCountRule(format: Pick<Format, 'kind' | 'panelsPerPage'>): 
     }
     return { typical: asked, min: asked, max: asked, exact: asked };
   }
-  return kindRule(format.kind);
+  // Story shapes: a comic or a manga planned to one holds the panels that shape does (the fit check still applies).
+  const shape = format.kind === 'comic' || format.kind === 'manga' ? plannedShapeOf(format) : null;
+  return shape ? { ...shape.panels } : kindRule(format.kind);
 }
 
 /** The visible note when a storybook's fixed panel count is clamped for new pages (decision 4), else undefined. */
@@ -135,7 +138,7 @@ export function panelCountNote(format: Pick<Format, 'kind' | 'panelsPerPage'>): 
  * (PD-2): a page planned before it keeps up to its own count (never more than the format asks for). Otherwise the
  * rule's own limit (for auto formats, the usual maximum; the fast-sequence exception is panelCountProblem's).
  */
-export function revisionPanelLimit(format: Pick<Format, 'kind' | 'panelsPerPage'>, existing?: number): number {
+export function revisionPanelLimit(format: Parameters<typeof panelCountRule>[0], existing?: number): number {
   const rule = panelCountRule(format);
   const limit = rule.exact ?? rule.max;
   if (rule.clampedFrom === undefined || !(typeof existing === 'number' && existing > limit)) return limit;
@@ -222,7 +225,7 @@ export function minAreaFor(panel: Pick<Panel, 'shot' | 'lines'>): number {
  * chosen number — or, re-planning an existing page (`existing` = its panel count), up to revisionPanelLimit.
  */
 export function panelCountProblem(
-  format: Pick<Format, 'kind' | 'panelsPerPage'>,
+  format: Parameters<typeof panelCountRule>[0],
   panels: Pick<Panel, 'lines'>[],
   opts: { unit?: TextUnit; existing?: number } = {}
 ): { max: number; words: number; rule: PanelCountRule; fastWords?: number } | undefined {

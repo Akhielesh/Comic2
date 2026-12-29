@@ -1859,6 +1859,8 @@ const HandmadeShowcase = React.lazy(() => import('../comicstudio/handmade/Handma
 const WorkPlanShowcase = React.lazy(() => import('../comicstudio/conversation/cards/WorkPlanGallery'));
 /** Change the structure: panels and pages before and after, versions of a page, the Director's ideas (a synthetic comic only). */
 const StructureShowcase = React.lazy(() => import('../comicstudio/conversation/cards/structure/StructureGallery'));
+/** Planning a comic: the pages as the Director writes them, and the plan card with its price and one Approve (synthetic comic only). */
+const PlanningShowcase = React.lazy(() => import('../comicstudio/board/PlanningGallery'));
 /** Adaptive reply: one ask in the four voices, folded behind More and with the voice's chips (synthetic replies only). */
 const AdaptiveReplyShowcase = React.lazy(() => import('../comicstudio/voice/AdaptiveReplyGallery'));
 /** Asks less, asks well: Picked for you tiles, a v2 question (consequence, Recommended, You decide), a must-ask, the drawings card and the settled row (synthetic cards only). */
@@ -1996,6 +1998,14 @@ export const ComicStudioGallerySection: React.FC = () => (
     <ShowcaseBoundary>
       <React.Suspense fallback={<div className="studio-shimmer h-48 rounded-xl" role="status" aria-label="Loading the structure showcase" />}>
         <StructureShowcase />
+      </React.Suspense>
+    </ShowcaseBoundary>
+    <p className="mb-3 mt-5 text-[12px] text-[var(--ds-muted)]">
+      Planning: the pages appear as they are written, then one card shows the plan, its price and one Approve.
+    </p>
+    <ShowcaseBoundary>
+      <React.Suspense fallback={<div className="studio-shimmer h-48 rounded-xl" role="status" aria-label="Loading the planning showcase" />}>
+        <PlanningShowcase />
       </React.Suspense>
     </ShowcaseBoundary>
     <p className="mb-3 mt-5 text-[12px] text-[var(--ds-muted)]">

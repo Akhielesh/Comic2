@@ -34,6 +34,7 @@ import { resolveImageJob } from '../../../shared/comic/models.js';
 import { PLAN_WRITER_PASSES } from '../../../shared/comic/priceBook.js';
 import { quoteLockOf } from '../../../shared/comic/plan.js';
 import { checkPagePlan, splashIssues, type LayoutChoice } from '../../../shared/comic/pagePlanCheck.js';
+import { plannedShapeOf, type PageRange, type StoryShape } from '../../../shared/comic/storyShape.js';
 import {
   OFF_PANEL_SHOTS,
   PANEL_LIMITS,
@@ -59,6 +60,7 @@ import { prefilterText } from './safety/index.js';
 import { StudioError, type LlmClient, type LlmResult, type StudioErrorCode, type TextRole } from './types.js';
 import { OUTLINE_CHANGE_FIELDS, outlinePageContinuity, readOutlineChanges, writerHandoff, type OutlineChange } from './outlineContinuity.js';
 import { longStorySource } from './storySource.js';
+import { streamedPages, type PlanWatcher } from './planProgress.js';
 import { composePlanPages, compositionRules, layoutHintOf, withoutStaleComposition, type LayoutHint } from './planLayout.js';
 import {
   fallbackPlan,
@@ -227,6 +229,8 @@ export async function completeStructured<T>(args: {
   mustFix?: (value: T) => string[];
   /** false: one call only, no repair round (a call that resends images would cost about its quote again). */
   repair?: boolean;
+  /** The first reply's text as it arrives (LlmRequest.onJsonText): a preview, never what is used. */
+  onJsonText?: (text: string) => void;
 }): Promise<{
   value: T;
   costUsd?: number;
@@ -273,6 +277,7 @@ export async function completeStructured<T>(args: {
         maxTokens: args.maxTokens,
         signal: args.signal,
         ...(args.imageTokens !== undefined ? { imageTokens: args.imageTokens } : {}),
+        ...(attempt === 1 && args.onJsonText ? { onJsonText: args.onJsonText } : {}),
         ...(attempt > 1 ? { repair: true } : {})
       });
     } catch (err) {
@@ -534,8 +539,12 @@ const panelsRule = (doc: ComicDoc): string => {
   if (doc.format.kind === 'strip') return `Panels per page: ${rule.min}–${rule.max}.`;
   if (doc.format.kind === 'storybook') return `Panels per page: ${rule.min}–${rule.max} large panels (usually ${rule.typical}).`;
   if (doc.format.kind === 'webtoon') return `Panels per page: ${rule.min}–${rule.max} (usually ${rule.typical}).`;
-  const fast = rule.fast!;
   const unit = textUnitFor(doc.format.language);
+  if (!rule.fast) {
+    const small = rule.max >= 5 ? ` On a page of 5 or more, small panels are silent or carry one line of ${scaledLimit(PANEL_LIMITS.quietShotMaxWords, unit)} ${unit.noun}s or fewer.` : '';
+    return `Panels per page: usually ${rule.typical} (${rule.min}–${rule.max}). Let the beat decide and vary the count from page to page${doc.format.storyShape === 'silent' ? '' : '; fewer, larger panels wherever people talk'}.${small} Never more than ${rule.max}. When the story needs more moments, compress the smaller ones.`;
+  }
+  const fast = rule.fast;
   return (
     `Panels per page: usually ${rule.typical} big panels (${rule.min}–${rule.max}) — fewer, larger panels give the art and the words room; let the dialogue and the beats decide. ` +
     `Use ${fast.panels} only for a fast, nearly silent sequence (${scaledLimit(fast.maxWords, unit)} ${unit.noun}s or fewer on the whole page). Never more than ${fast.panels}. When the story needs more moments, compress the smaller ones.`
@@ -543,10 +552,43 @@ const panelsRule = (doc: ComicDoc): string => {
 };
 
 /** The splash line of PAGES, or none when the author fixed one panel per page (every page is single-panel by choice). */
-const splashRule = (doc: ComicDoc): string[] =>
-  panelCountRule(doc.format).exact === 1
-    ? []
-    : [`- At most 1 splash (one dominant panel) per ${PANEL_LIMITS.splashEvery} pages, never on two pages in a row, saved for the biggest moment.`];
+const splashRule = (doc: ComicDoc, shape: StoryShape | null = null): string[] => {
+  if (panelCountRule(doc.format).exact === 1) return [];
+  const every = shape?.splash.everyPages ?? PANEL_LIMITS.splashEvery;
+  if (shape?.splash.allowConsecutive) return [`- At most 1 splash (one dominant panel) per ${every} pages, saved for the biggest moments. One moment in the book may take two splash pages back to back.`];
+  return [`- At most 1 splash (one dominant panel) per ${every} pages, never on two pages in a row, saved for the biggest moment.`];
+};
+
+// ── Story shapes (shared/comic/storyShape.ts) ────────────────────────────────
+//
+// What paces a story is built from its shape: where a page pulls the reader on, when the place is shown, its rhythm.
+// Everything that makes a page drawable (panels, lettering budget, identity slots, language, rating) stays in its own
+// sections below, the same words for every shape. No shape (or Classic) = the lines every comic had before shapes.
+
+const hookRules = (shape: StoryShape | null): string[] => {
+  if (shape?.hook === 'none')
+    return [
+      '- Every page is complete in itself: it ends finished, never on a teaser for the next page. turnHook is "" on every page.',
+      '- Carry the actual state of the characters and important objects from page to page (who has what, what changed and what is done).'
+    ];
+  if (shape?.hook === 'scene_end')
+    return [
+      '- A page may rest: end most pages on a look, a small change or a line left in the air. End the last page of a scene on something that makes the reader want the next one, and the final page on the ending. turnHook: what the reader carries over (one sentence), or "" when the page simply rests.',
+      '- The next page picks up where the last one rested, or makes the change of time or place clear. Carry the actual state of the characters and important objects across the cut (who has what, what changed and what is still in progress).'
+    ];
+  return [
+    '- Every page ends on a turn-hook: its last panel raises a question, reveals something or tightens tension so the reader turns the page. The final page lands the ending. Write it in turnHook (one sentence).',
+    '- The next page opens on the result of that turn-hook or makes the change of time or place clear. Carry the actual state of the characters and important objects across the cut (who has what, what changed and what is still in progress).'
+  ];
+};
+
+/** A story with no source, and how strictly its length is held (`range`: a count nobody stated may land near its target). */
+const arcRule = (shape: StoryShape | null, range: PageRange | null): string => {
+  const paced = range ? 'paced over about the requested number of pages' : 'paced across exactly the requested pages';
+  if (!shape?.arc) return `- Without a source, build a complete story from the brief: a hook on page 1, escalation, a climax and a resolution (or the cliffhanger the brief asks for), ${paced}.`;
+  // An arc that ends on "Pace it" takes the length into its own last sentence.
+  return shape.arc.endsWith('Pace it') ? `- ${shape.arc} ${paced.replace(/^paced /, '')}.` : `- ${shape.arc} It is ${paced}.`;
+};
 
 /**
  * The word-budget lines of the writer prompt: what a panel holds by its size (density.ts wordBudget, the speech
@@ -595,7 +637,8 @@ const ROW_LAYOUT_RULES = [
  * The writer's instructions. `layoutKids` (layoutAudienceOf) keeps a composed book's MENU to calm kids layouts; a book
  * without a layout family gets exactly the prompt it always had.
  */
-export const writerSystemPrompt = (doc: ComicDoc, rating?: ContentRating, opts: { layoutKids?: boolean; layoutCells?: boolean } = {}): string => {
+export const writerSystemPrompt = (doc: ComicDoc, rating?: ContentRating, opts: { layoutKids?: boolean; layoutCells?: boolean; pageRange?: PageRange | null } = {}): string => {
+  const shape = plannedShapeOf(doc.format);
   const slots = characterSlots(doc);
   const language = languageName(doc.format.language);
   const inArt = doc.format.lettering === 'in_art';
@@ -610,24 +653,29 @@ export const writerSystemPrompt = (doc: ComicDoc, rating?: ContentRating, opts: 
     '- When a SOURCE is provided, adapt it faithfully: keep its events in order, its characters and the substance of its dialogue. Compress to fit the page count and trim long speeches to the limits below without changing their meaning. Never invent major plot beats, new major characters or a different ending, and never contradict the source.',
     '- If the source is already a comic script with PAGE/PANEL breaks, follow its breakdown as closely as the page count allows.',
     '- When the source is only notes or a short synopsis, expand it into a complete story that honors every stated beat, name and detail.',
-    '- Without a source, build a complete story from the brief: a hook on page 1, escalation, a climax and a resolution (or the cliffhanger the brief asks for), paced across exactly the requested pages.',
+    arcRule(shape, opts.pageRange ?? null),
     '- Brief notes and the author\'s instructions are binding.',
     '',
     'PAGES',
-    '- Every page ends on a turn-hook: its last panel raises a question, reveals something or tightens tension so the reader turns the page. The final page lands the ending. Write it in turnHook (one sentence).',
-    '- The next page opens on the result of that turn-hook or makes the change of time or place clear. Carry the actual state of the characters and important objects across the cut (who has what, what changed and what is still in progress).',
+    ...(shape ? [`- Pace this comic as: ${shape.label}.`] : []),
+    ...hookRules(shape),
+    ...(shape?.rhythm ?? []).map((r) => `- ${r}`),
     `- ${panelsRule(doc)}`,
-    ...splashRule(doc),
-    '- Open every scene (a new place or a jump in time) with an establishing panel in a full-width row.',
+    ...splashRule(doc, shape),
+    shape?.establishing === 'when_useful'
+      ? '- Show where we are as soon as it matters, in any panel of the scene: a scene may open on a face, a hand or a sound first.'
+      : '- Open every scene (a new place or a jump in time) with an establishing panel in a full-width row.',
     '- summary: 1–2 sentences of what happens on the page.',
     ...(composed ? compositionRules(doc, opts.layoutKids === true, opts.layoutCells === true) : ROW_LAYOUT_RULES),
     '',
     'PANELS',
     '- One frozen moment per panel. Begin each action with the one thing the panel must show (one short sentence), then add who is where (left/right, foreground/background), doing what, with which expression and key props, plus light or weather when it matters. Present tense, concrete, at most 45 words; call characters by their CAST names. No inner thoughts, backstory, dialogue or "then" sequences — if it can\'t be drawn, it doesn\'t belong in action.',
-    '- Open with an establishing (or wide) shot whenever the scene changes place or time.',
+    ...(shape?.establishing === 'when_useful' ? [] : ['- Open with an establishing (or wide) shot whenever the scene changes place or time.']),
     '- In a continuous scene, each panel shows the next visible change or reaction to the previous panel. Keep the same objects, their positions and condition, costume, light, and direction of movement until the action changes them.',
     '- A pov shot shows what a character sees, so that character is not in the frame; in pov, insert and establishing shots a speaker may be heard off-panel.',
-    '- Vary the camera: never more than 2 panels in a row with the same shot type. Close-ups for emotion, inserts for important objects, wide shots for geography and action.',
+    shape?.steadyCamera
+      ? '- Hold one framing over several panels when the change inside it is the point; otherwise vary the camera. Close-ups for emotion, inserts for important objects, wide shots for geography and action.'
+      : '- Vary the camera: never more than 2 panels in a row with the same shot type. Close-ups for emotion, inserts for important objects, wide shots for geography and action.',
     '- Keep the 180° rule within a scene: characters keep their screen sides (say "on the left"/"on the right") unless the action motivates a change.',
     '- angle: "" or one of eye level, low angle, high angle, bird\'s-eye view, worm\'s-eye view, dutch tilt.',
     '- mood: a few words of emotion and light ("tense, cold blue dusk").',
@@ -843,6 +891,10 @@ export const writerUserMessage = (
     title?: boolean;
     /** COMIC_STYLE_SAMPLES on for this person (style-from-drawings.md): a comic its drawings lead says so in STYLE. */
     styleSamples?: boolean;
+    /** Story shapes: a page count nobody stated may land in this range, wherever the story ends well. */
+    pageRange?: PageRange | null;
+    /** The targets are new, empty pages. */
+    newPages?: boolean;
   }
 ): string => {
   const b = doc.brief;
@@ -939,7 +991,7 @@ export const writerUserMessage = (
   if (targets) {
     const fixed = doc.pages.filter((p) => !targets.some((t) => t.id === p.id));
     if (fixed.length) parts.push(`FIXED PAGES (context only — do not return them; keep continuity with them)\n${fixed.map((p) => pageHeadline(doc, p)).join('\n')}`);
-    parts.push(`PAGES TO REWRITE (current version)\n${targets.map((p) => pageDetail(doc, p)).join('\n\n')}`);
+    if (!opts.newPages) parts.push(`PAGES TO REWRITE (current version)\n${targets.map((p) => pageDetail(doc, p)).join('\n\n')}`);
     // PD-2: the storybook clamp is for new pages; a page planned before it may keep its own panel count.
     const keep = targets.filter((t) => revisionPanelLimit(f, t.panels.length) > (panelCountRule(f).exact ?? Infinity));
     if (keep.length) {
@@ -976,8 +1028,12 @@ export const writerUserMessage = (
   parts.push(
     opts.task
       ? `TASK: ${opts.task}`
+      : targets && opts.newPages
+      ? `TASK: Write the new page${targets.length > 1 ? 's' : ''} ${targets.map((t) => t.n).join(', ')}. ${targets.length > 1 ? 'They are' : 'It is'} empty now; every fixed page stays exactly as it is, so carry on from the page before and lead into the page after without repeating either. Return exactly ${targets.length} page${targets.length > 1 ? 's' : ''} in "pages", each with its n (${targets.map((t) => t.n).join(', ')}).`
       : targets
       ? `TASK: Rewrite only page${targets.length > 1 ? 's' : ''} ${targets.map((t) => t.n).join(', ')}, applying the author's instructions and keeping everything else that works. Return exactly ${targets.length} page${targets.length > 1 ? 's' : ''} in "pages", each with its original n (${targets.map((t) => t.n).join(', ')}).`
+      : opts.pageRange
+      ? `TASK: Write the complete plan: about ${pageCount} pages (${opts.pageRange.min} to ${opts.pageRange.max}), numbered from 1. Use as many as the story needs to land well; never pad it and never rush the ending.${opts.title ? ` ${PLAN_TITLE_TASK}` : ''}`
       : `TASK: Write the complete plan: exactly ${pageCount} page${pageCount > 1 ? 's' : ''}, n = 1 to ${pageCount}.${opts.title ? ` ${PLAN_TITLE_TASK}` : ''}`
   );
   return parts.join('\n\n');
@@ -1247,6 +1303,8 @@ interface PlanNormalizeContext {
   /** Revision targets (pageIds mode), or null for a full plan. */
   targets: Page[] | null;
   pageCount: number;
+  /** A count nobody stated: any number of pages in this range is right (Story shapes). */
+  pageRange?: PageRange | null;
   /** Effective content rating (post-plan pre-filter). */
   rating?: ContentRating;
   /** P5-TRUTH (COMIC_STORY_FIXES): crowd lines stay crowd lines; a line praising its own speaker gets a free note. */
@@ -1387,8 +1445,11 @@ const keepBeats = (from: number, to: number): string =>
   'outline entry, and no beat moves to another page.';
 
 /** The must-fix check of a whole plan or outline: its page count. */
-const exactPages = (wanted: number, outline = false) => (value: { pages: unknown[] }): string[] =>
-  value.pages.length === wanted ? [] : [pageCountProblem(wanted, value.pages.length, outline)];
+const exactPages = (wanted: number, outline = false, range: PageRange | null = null) => (value: { pages: unknown[] }): string[] =>
+  value.pages.length === landing(value.pages.length, wanted, range) ? [] : [pageCountProblem(landing(value.pages.length, wanted, range), value.pages.length, outline)];
+
+/** The count a plan of `got` pages should have: its target, or with some leeway the nearest count the range allows. */
+const landing = (got: number, wanted: number, range: PageRange | null): number => (range ? clamp(got, range.min, range.max) : wanted);
 
 /** A whole plan that still has the wrong page count after the targeted repair: said plainly, nothing changes. */
 const pageCountFailure = (wanted: number): StudioError =>
@@ -1575,7 +1636,8 @@ export const normalizePlan = (json: unknown, ctx: PlanNormalizeContext): Structu
   problems.push(...splashIssues(doc, book).filter((s) => returned.has(s.pageId)).map((s) => s.issue.text));
   problems.push(...ratingProblems(pages, ctx.rating ?? effectiveRating(doc).rating));
   // The page count leads the problems (the repair prompt carries only the first 20).
-  if (!targets && pages.length !== ctx.pageCount) problems.unshift(pageCountProblem(ctx.pageCount, pages.length));
+  const wanted = landing(pages.length, ctx.pageCount, ctx.pageRange ?? null);
+  if (!targets && pages.length !== wanted) problems.unshift(pageCountProblem(wanted, pages.length));
 
   // New characters: keep only the ones actually used; promote frequent speakers and recurring extras
   // (on ≥ 2 pages and in ≥ 3 panels: they get a model sheet, so they stay on model from page to page).
@@ -1696,7 +1758,7 @@ interface OutlineResult {
   newCast: Record<string, unknown>[];
 }
 
-const normalizeOutline = (json: unknown, pageCount: number, source: string): StructuredCheck<OutlineResult> => {
+const normalizeOutline = (json: unknown, target: number, source: string, range: PageRange | null = null): StructuredCheck<OutlineResult> => {
   if (!isObject(json) || !Array.isArray(json.pages)) return { problems: ['The reply must be a JSON object with a "pages" array.'] };
   // Use declared chronology just as finished page replies do. Ambiguous (missing/duplicate)
   // labels retain encounter order; valid entries are still renumbered and count-checked below.
@@ -1712,6 +1774,7 @@ const normalizeOutline = (json: unknown, pageCount: number, source: string): Str
     .filter((p) => p.summary)
     .map((p, i) => ({ ...p, n: i + 1 }));
   if (!pages.length) return { problems: ['The outline has no pages with a summary.'] };
+  const pageCount = landing(pages.length, target, range);
   const problems = pages.length === pageCount ? [] : [pageCountProblem(pageCount, pages.length, true)];
   return { value: { pages, newCast: asArray(json.newCast).filter(isObject) }, problems };
 };
@@ -1791,6 +1854,14 @@ export async function writePagePlan(args: {
   layoutCells?: boolean;
   /** VIS-1 USER-SET: panel ids the turn names; the person's picks on every other panel are kept (normalizePlan). */
   userSetTargets?: readonly string[];
+  /** Watch the plan (planProgress.ts): the outline and each finished page as they are written. A whole new plan only. */
+  watch?: PlanWatcher;
+  /** COMIC_PLAN_STREAM: read the pages out of the reply as it streams, instead of when the whole reply is in. */
+  streamPages?: boolean;
+  /** Story shapes: a whole new plan whose page count nobody stated may land in this range around format.pageCount. */
+  pageRange?: PageRange | null;
+  /** Reshape the book: the target pages are new and empty. They are written in order, each batch reading the last. */
+  newPages?: boolean;
 }): Promise<{
   pages: Page[];
   newCast: Character[];
@@ -1806,16 +1877,19 @@ export async function writePagePlan(args: {
   const rating = args.rating ?? effectiveRating(doc).rating;
   const storyFixes = args.storyFixes === true;
   // Every writer message of this plan, with the style-from-drawings flag as the caller read it.
-  const userMessage = (o: Parameters<typeof writerUserMessage>[1]) => writerUserMessage(doc, args.styleSamples ? { ...o, styleSamples: true } : o);
+  const userMessage = (o: Parameters<typeof writerUserMessage>[1], from: ComicDoc = doc) => writerUserMessage(from, { ...o, ...(args.styleSamples ? { styleSamples: true } : {}), ...(range ? { pageRange: range } : {}) });
   const revising = Array.isArray(args.pageIds) && args.pageIds.length > 0;
   const targets = revising ? doc.pages.filter((p) => args.pageIds!.includes(p.id)).sort((a, b) => a.n - b.n) : null;
   if (revising && !targets!.length) throw new StudioError('BAD_REQUEST', 'Those pages are no longer in the plan.', { status: 400 });
-  const pageCount = clamp(Math.round(doc.format.pageCount || 1), 1, MAX_PAGES);
+  const target = clamp(Math.round(doc.format.pageCount || 1), 1, MAX_PAGES);
+  const range = revising ? null : args.pageRange ?? null;
+  // How many pages this plan has: the target, or with some leeway what the writer's outline (or its pages) came to.
+  let pageCount = target;
   const layoutKids = args.layoutKids === true;
   const layoutCells = args.layoutCells === true;
   const userSetTargets: ReadonlySet<string> = new Set(args.userSetTargets ?? []);
   const composed = isComposed(doc);
-  const system = writerSystemPrompt(doc, rating, { ...(layoutKids ? { layoutKids } : {}), ...(layoutCells ? { layoutCells } : {}) });
+  const system = writerSystemPrompt(doc, rating, { ...(layoutKids ? { layoutKids } : {}), ...(layoutCells ? { layoutCells } : {}), ...(range ? { pageRange: range } : {}) });
   const failure = "The writer couldn't produce a usable page plan this time. Please try again.";
   let costUsd: number | undefined;
   let model = '';
@@ -1832,6 +1906,29 @@ export async function writePagePlan(args: {
   const keepTitle = (json: unknown) => {
     planTitle = replyTitle(json) || planTitle;
   };
+  // Watch the plan: a finished page (or part) goes out as a preview, normalized the way the finished plan will be. It is
+  // never used for the plan itself, and a preview that cannot be made is left out.
+  const watch = revising ? undefined : args.watch;
+  const shown = new Set<number>();
+  const showPages = (raws: Record<string, unknown>[], cast: Record<string, unknown>[], from: number, last?: true) => {
+    if (!watch?.onPages || !raws.length) return;
+    const numbered = raws.map((page, i) => ({ ...page, n: i + 1 }));
+    const check = normalizePlan({ pages: numbered, newCast: cast }, { doc, targets: null, pageCount: raws.length, rating, storyFixes, layoutKids, layoutCells });
+    if (check.value?.pages.length !== raws.length) return;
+    const pages = check.value.pages.map((page, i) => ({ ...page, n: from + i }));
+    for (const page of pages) shown.add(page.n);
+    watch.onPages(last ? pages.slice(-1) : pages, shown.size, pageCount);
+  };
+  /** Reads finished pages out of one streaming reply that holds pages `from`…; undefined when nobody is watching. */
+  const readStream = (from: number, count: number, cast: Record<string, unknown>[] = []) => {
+    if (!args.streamPages || !watch?.onPages) return undefined;
+    const raws: Record<string, unknown>[] = [];
+    return streamedPages((page, newCast) => {
+      if (raws.length >= count) return;
+      raws.push(page);
+      showPages(raws, [...cast, ...newCast], from, true);
+    });
+  };
   /** Why the count could still be wrong when the writer's targeted repair never answered (completeStructured mustFixError). */
   let countRepairFailed: StudioError | undefined;
   const pagesToWrite = targets ? targets.length : pageCount;
@@ -1840,32 +1937,37 @@ export async function writePagePlan(args: {
       llm: args.llm,
       role: 'writer',
       system,
-      user: userMessage({ instructions: args.instructions, targets, ...(titled ? { title: true } : {}) }),
+      user: userMessage({ instructions: args.instructions, targets, ...(titled ? { title: true } : {}), ...(args.newPages ? { newPages: true } : {}) }),
       schemaName: 'comic_page_plan',
       schema: planSchemaFor(doc, titled),
       validate: (json) => {
-        const check = normalizePlan(json, { doc, targets, pageCount, rating, storyFixes, layoutKids, layoutCells, userSetTargets });
+        const check = normalizePlan(json, { doc, targets, pageCount, pageRange: range, rating, storyFixes, layoutKids, layoutCells, userSetTargets });
         if (titled && check.value) keepTitle(json);
         return check;
       },
       failure,
       temperature: 0.7,
-      maxTokens: 2_500 + pagesToWrite * 1_400,
+      maxTokens: 2_500 + (range ? range.max : pagesToWrite) * 1_400,
       signal: args.signal,
+      onJsonText: readStream(1, range ? range.max : pageCount),
       // A whole plan's page count is fixed by the writer (a targeted repair), never by padding or dropping.
-      ...(targets ? {} : { mustFix: exactPages(pageCount) })
+      ...(targets ? {} : { mustFix: exactPages(pageCount, false, range) })
     });
     track(result);
     normalized = result.value;
+    if (range) pageCount = landing(normalized.pages.length, pageCount, range);
     countRepairFailed = result.mustFixError;
+    if (!targets) watch?.onPages?.(normalized.pages, pageCount, pageCount);
   } else if (targets) {
     // Many pages to revise: rewrite them in chunks, each with everything else as context.
-    const parts = await mapLimit(chunk(targets, CHUNK_PAGES), CHUNK_CONCURRENCY, async (group) => {
+    // New pages carry the story on, so each batch waits for the one before it and reads its beats.
+    let known = doc;
+    const parts = await mapLimit(chunk(targets, CHUNK_PAGES), args.newPages ? 1 : CHUNK_CONCURRENCY, async (group) => {
       const result = await completeStructured<RawPlan>({
         llm: args.llm,
         role: 'writer',
         system,
-        user: userMessage({ instructions: args.instructions, targets: group }),
+        user: userMessage({ instructions: args.instructions, targets: group, ...(args.newPages ? { newPages: true } : {}) }, known),
         schemaName: 'comic_page_plan',
         schema: planSchemaFor(doc),
         validate: (json) => {
@@ -1879,6 +1981,10 @@ export async function writePagePlan(args: {
         signal: args.signal
       });
       track(result);
+      if (args.newPages) {
+        const beats = new Map(group.map((p, i) => [p.id, clean((result.value.pages[i] as Record<string, unknown> | undefined)?.summary)]));
+        known = { ...known, pages: known.pages.map((p) => (beats.get(p.id) ? { ...p, summary: beats.get(p.id)! } : p)) };
+      }
       return result.value;
     });
     const combined = { pages: parts.flatMap((p) => p.pages), newCast: parts.flatMap((p) => p.newCast) };
@@ -1895,7 +2001,9 @@ export async function writePagePlan(args: {
       user: userMessage({
         instructions: args.instructions,
         task:
-          `Step 1 of 2 — OUTLINE ONLY. Pace the whole story across exactly ${pageCount} pages and return one entry per page (n = 1 to ${pageCount}): ` +
+          (range
+            ? `Step 1 of 2 — OUTLINE ONLY. Pace the whole story over about ${pageCount} pages (${range.min} to ${range.max}: as many as it needs to land well, never padded, never a rushed ending) and return one entry per page, numbered from 1: `
+            : `Step 1 of 2 — OUTLINE ONLY. Pace the whole story across exactly ${pageCount} pages and return one entry per page (n = 1 to ${pageCount}): `) +
           'summary = the page\'s beats in order (2–3 sentences), turnHook, characters = names of the named characters on the page, place = where it happens. ' +
           'Introduce any new named character in newCast with a full look. ' +
           'For changes, record only a visible, lasting change on this page (up to four). Use the exact character name for outfit, holding or marks, or a prop name for prop. ' +
@@ -1906,22 +2014,24 @@ export async function writePagePlan(args: {
       schemaName: 'comic_page_outline',
       schema: titled ? TITLED_OUTLINE_SCHEMA : OUTLINE_SCHEMA,
       validate: (json) => {
-        const check = normalizeOutline(json, pageCount, sourceForEvidence);
+        const check = normalizeOutline(json, target, sourceForEvidence, range);
         if (titled && check.value) keepTitle(json);
         return check;
       },
       failure,
       temperature: 0.7,
-      maxTokens: 2_000 + pageCount * 220,
+      maxTokens: 2_000 + (range ? range.max : pageCount) * 220,
       signal: args.signal,
-      mustFix: exactPages(pageCount, true)
+      mustFix: exactPages(pageCount, true, range)
     });
     track(outlineResult);
+    if (range) pageCount = landing(outlineResult.value.pages.length, pageCount, range);
     const fitted = fitOutline(outlineResult.value.pages, pageCount);
     // A targeted repair that failed (a timeout, a provider error) is the reason, not the writer's pacing.
     if ('needsRepair' in fitted) throw outlineResult.mustFixError ?? fitted.needsRepair;
     const outline = fitted.outline;
     acceptedOutline = outline;
+    watch?.onOutline?.({ ...(planTitle ? { title: planTitle } : {}), pages: outline.map((o) => ({ n: o.n, summary: o.summary })) });
     const outlineCast = outlineResult.value.newCast
       .filter((c) => clean(c.name))
       .map((c) => ({ name: clean(c.name), role: clean(c.role), look: lookLine({ look: cleanLook(c.look) }) }));
@@ -1965,9 +2075,11 @@ export async function writePagePlan(args: {
         failure: `The writer couldn't produce pages ${from}–${to} this time. Please try again.`,
         temperature: 0.7,
         maxTokens: 2_500 + group.length * 1_400,
-        signal: args.signal
+        signal: args.signal,
+        onJsonText: readStream(from, group.length, outlineResult.value.newCast)
       });
       track(result);
+      showPages(result.value.pages, [...outlineResult.value.newCast, ...result.value.newCast], from);
       return result.value;
     });
     const combined = {
@@ -2025,7 +2137,9 @@ export async function writePagePlan(args: {
   });
   // The storybook clamp note is about new pages: only a full plan states it (revised pages keep their count).
   const countNote = revising ? undefined : panelCountNote(doc.format);
+  const lengthNote = range && pages.length !== target ? `The story came to ${pages.length} pages instead of ${target}. Say “make it ${target} pages” to hold it to that.` : undefined;
   const notes = [
+    ...(lengthNote ? [lengthNote] : []),
     ...(countNote ? [countNote] : []),
     ...(repacedNote ? [repacedNote] : []),
     ...pages.filter((p) => fixes.has(p.id)).map((p) => layoutFixNote(p, fixes.get(p.id)!)),
