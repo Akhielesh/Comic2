@@ -260,6 +260,26 @@ final class RunWatchTests: XCTestCase {
         XCTAssertTrue(RunWatch(run(done: 2, of: 8)).hasNews(in: nil), "The studio saw its own run.")
     }
 
+    func testAFoundDrawingOutlastsAVisitToTheStudio() throws {
+        let found = try XCTUnwrap(RunWatch(foundIn: comic(pages: 8, drawn: 2, waiting: 6, isWorking: true)))
+        var visit = StudioVisit(after: found)
+        XCTAssertEqual(visit.goesOn, found, "Closed before it had read the comic, the studio has said nothing of it.")
+        visit.hear(StudioRun(comicID: UUID(), runID: "card-9", kind: .pages, phase: .started, done: 0, total: 4,
+                             needsYou: false))
+        XCTAssertEqual(visit.goesOn, found, "That was another comic.")
+        XCTAssertFalse(visit.hasTold(of: comicID))
+        var told = visit
+        told.hear(run(done: 8, of: 8, phase: .settled))
+        XCTAssertTrue(told.hasTold(of: comicID))
+        XCTAssertNil(told.goesOn, "It ended in front of the person.")
+        visit.forget(UUID())
+        XCTAssertEqual(visit.goesOn, found)
+        visit.forget(comicID)
+        XCTAssertNil(visit.goesOn, "A deleted comic is not gone back to.")
+        XCTAssertNil(StudioVisit(after: RunWatch(run(done: 2, of: 8))).goesOn, "The studio goes on with its own runs.")
+        XCTAssertNil(StudioVisit().goesOn)
+    }
+
     func testThePartOfTheWorkThatIsDone() throws {
         func part(_ watch: RunWatch) -> Double? { RunLine.working(watch, title: nil).part }
         XCTAssertEqual(part(RunWatch(run(done: 2, of: 8))), 0.25)

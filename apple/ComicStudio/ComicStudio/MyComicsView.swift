@@ -156,7 +156,6 @@ struct MyComicsView: View {
 
     private func refresh(asked: Bool) async {
         guard isSignedIn, !network.isOffline else { return }
-        let lastRead = store.lastRead
         let slow = Task {
             try await Task.sleep(for: .seconds(QuietRetry.progressGrace))
             slowReads += 1
@@ -165,8 +164,10 @@ struct MyComicsView: View {
         slow.cancel()
         if case .success = await slow.result { slowReads -= 1 }
         now = Date()
-        // Only a list that came just now can tell of a comic that is being drawn.
-        if store.lastRead != lastRead, let comics = store.comics { StudioRunFollower.shared.listWasRead(comics) }
+        // Only a list that may say what happens now can tell of a comic that is being drawn.
+        if store.isCurrent, let comics = store.comics {
+            StudioRunFollower.shared.look(through: comics, readAt: store.lastRead)
+        }
     }
 
     /// The Library's masthead, at the top of the page. Like the system's own large titles it stops growing before the

@@ -72,3 +72,28 @@ public struct StudioRuns: Sendable, Equatable {
         all.removeAll { $0.phase == .settled }
     }
 }
+
+/// One opening of the studio, for the line over the tabs (EXPERIENCE.md § 2.5): the drawing My comics had found before,
+/// and which comics the studio has spoken of itself since. It speaks of a comic only once it has read it anew.
+public struct StudioVisit: Sendable, Equatable {
+    private var found: RunWatch?
+    private var told: Set<UUID> = []
+
+    /// `watch` is what the app followed until now. A run that was told of is the studio's to go on with.
+    public init(after watch: RunWatch? = nil) {
+        if let watch, !watch.isToldOf { found = watch }
+    }
+
+    public mutating func hear(_ run: StudioRun) { told.insert(run.comicID) }
+
+    /// Whether the person saw there how the work on this comic stands.
+    public func hasTold(of comic: UUID) -> Bool { told.contains(comic) }
+
+    /// The comic was deleted.
+    public mutating func forget(_ comic: UUID) {
+        if found?.run.comicID == comic { found = nil }
+    }
+
+    /// What the app goes on with after it: nil when the studio has said what became of it, or nothing was found.
+    public var goesOn: RunWatch? { found.flatMap { hasTold(of: $0.run.comicID) ? nil : $0 } }
+}

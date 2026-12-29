@@ -277,7 +277,8 @@ nothing. It steps aside while a comic is being read. While it follows a comic, t
 same words and its bar moves along.
 
 After a launch, and for a run begun on another device, the line starts once My comics is read because the person came to
-it: the first comic in the list that is being drawn and does not wait for them. Nothing is asked at launch.
+it: the first comic in the list that is being drawn and does not wait for them. Nothing is asked at launch. Such a line
+is there again after a visit to the studio, unless the studio itself has said how that comic stands.
 
 - **Who owns the stream.** Whoever is on screen: the web while the workspace is visible; the app's own attach
   (`POST /api/comic/projects/:id/stream` with `{"kind":"attach"}`, read as it arrives, as § 3.1 of the contract allows)
