@@ -1,7 +1,7 @@
 // Which tile does a phrase mean? "the weather", "gold", "the first one", "all the stocks", "it".
 // One clear match is acted on; several are asked about; none changes nothing.
 import type { Board, BoardTile } from '../../shared/board/types';
-import { PERSONAL_TILE_KINDS } from '../../shared/board/tileKinds';
+import { PERSONAL_TILE_KINDS, viewOf } from '../../shared/board/tileKinds';
 import { cryptoOf, currencyOf } from '../widgetIntent';
 import { resolveKnownSymbol, symbolName } from '../symbolResolve';
 
@@ -98,7 +98,7 @@ export const tileName = (t: Pick<BoardTile, 'label' | 'tool' | 'args' | 'view'>)
   if (t.label) return t.label;
   if (typeof t.args.symbol === 'string') return symbolName(t.args.symbol);
   const kind = PERSONAL_TILE_KINDS[t.tool];
-  if (kind) return (t.view && kind.views[t.view]?.label) || kind.label;
+  if (kind) return kind.views[viewOf(t)!].label;
   const noun = TILE_NOUNS.find((n) => n.tools.includes(t.tool));
   const value = strings(t.args)[0];
   const name = noun ? noun.name.charAt(0).toUpperCase() + noun.name.slice(1) : t.tool.replace(/^(get|show|find)_/, '').replace(/_/g, ' ');
@@ -176,7 +176,7 @@ export const resolveTiles = (phraseRaw: string, board: Pick<Board, 'tiles' | 'se
 
   // The kind of tile, and whatever words are left after it.
   const noun = TILE_NOUNS.find((n) => n.re.test(phrase));
-  const pool = noun ? tiles.filter((t) => noun.tools.includes(t.tool) && (!noun.view || t.view === noun.view || (!t.view && noun.tools.length === 1))) : tiles;
+  const pool = noun ? tiles.filter((t) => noun.tools.includes(t.tool) && (!noun.view || viewOf(t) === noun.view || (!viewOf(t) && noun.tools.length === 1))) : tiles;
   const left = (noun ? phrase.replace(noun.re, ' ') : phrase).split(' ').filter((w) => w && !FILLER.has(w));
   const group =
     /\b(all|both|every|each|these|those)\b/.test(phrase) || /\b(tiles|widgets|cards)$/.test(phrase) || !!noun?.plural?.test(phrase);

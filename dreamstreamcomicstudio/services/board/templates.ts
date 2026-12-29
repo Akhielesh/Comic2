@@ -88,7 +88,7 @@ const PLANS: { re: RegExp; build: () => BoardPlan }[] = [
 const study = (subject: string | undefined): BoardPlan => ({
   name: subject ? `Study · ${subject}` : 'Study', icon: '📚', reason: subject ? `Studying ${subject}.` : 'What to study next, and when it is due.', purpose: { kind: 'study', ...(subject ? { subject } : {}), source: 'you' },
   tiles: [
-    personalTile('my_study', 'next'), personalTile('my_study', 'deadlines'), personalTile('my_study', 'cards'),
+    personalTile('my_study', 'next', subject ? { args: { course: subject } } : undefined), personalTile('my_study', 'deadlines'), personalTile('my_study', 'cards'),
     ...(subject ? [live('video_search', { query: `${subject} tutorial` }, `Learn ${subject}`, 'l')] : [])
   ]
 });

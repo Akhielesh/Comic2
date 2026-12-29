@@ -2,7 +2,7 @@
 // tile at something else ("change the weather to Porto"). Nothing here guesses: words that do not name one
 // clear thing give null, and the planner or a question takes over.
 import type { BoardOp, BoardTile, NewTile } from '../../shared/board/types';
-import { PERSONAL_TILE_KINDS, personalKindOf, personalTile } from '../../shared/board/tileKinds';
+import { PERSONAL_TILE_KINDS, personalKindOf, personalTile, viewOf } from '../../shared/board/tileKinds';
 import { isEmbeddableVideo } from '../../components/chat/videoEmbed';
 import { EMBED_TILE } from '../../components/chat/widgetCatalog';
 import { CURRENCIES, cryptoOf, currencyOf, resolveWidgetIntent } from '../widgetIntent';
@@ -212,7 +212,7 @@ export const changeTile = (t: BoardTile, raw: string): Extract<BoardOp, { op: 'u
   if (kind) {
     const own = personalKindOf(v);
     const view = own?.tool === t.tool ? own.view : Object.keys(kind.views).find((k) => k === v.toLowerCase());
-    return view && view !== t.view ? { op: 'update', tileId: t.id, view, label: kind.views[view].label } : null;
+    return view && view !== viewOf(t) ? { op: 'update', tileId: t.id, view, label: kind.views[view].label } : null;
   }
   const other = carriedNounOf(v);
   switch (t.tool) {

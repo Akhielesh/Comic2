@@ -10,7 +10,7 @@ import { parseAmount } from '../../../../shared/board/data/money';
 import { GRADES, courseName, dueCards, gradeCard, knownCount, minutesWords, newCard, nextInterval, nextUp, openDeadlines, parseQuickDeadline, parseSession, studyWeek, type Grade, type NextUp } from '../../../../shared/board/data/study';
 import { newRowId } from '../../../../services/board/datasets';
 import type { PersonalTileProps } from '../slots';
-import { AddBar, EditableRow, Figure, FormButton, HeadWithAdd, Meter, Quiet, RowForm, Tick, TileCard, TileEmpty, TileLoading, TileScroll, isTall, usePersonalData, type AddSpec, type PersonalData } from './parts';
+import { AddBar, EditableRow, Figure, FormButton, HeadWithAdd, Meter, Quiet, ROWS, RowForm, Tick, TileCard, TileEmpty, TileLoading, TileScroll, TileSmall, isTall, usePersonalData, type AddSpec, type PersonalData } from './parts';
 
 type Study = PersonalData<'study'> & { data: StudyData };
 const GRADE_WORDS: Record<Grade, string> = { again: 'Again', hard: 'Hard', good: 'Good', easy: 'Easy' };
@@ -82,12 +82,12 @@ const Deadlines: React.FC<{ s: Study }> = ({ s }) => {
   const open = useMemo(() => openDeadlines(s.data), [s.data]);
   const done = s.data.deadlines.filter((d) => d.done);
   const week = open.filter((d) => daysBetween(s.today, d.due) <= 7).length;
-  if (s.size === 's') return <Small s={s} label="Deadlines" over="Next due" figure={open[0] ? relativeDay(open[0].due, s.today) : 'Clear'} line={open[0]?.title ?? 'Nothing due'} />;
+  if (s.size === 's') return <TileSmall unsaved={s.unsaved} label="Deadlines" over="Next due" figure={open[0] ? relativeDay(open[0].due, s.today) : 'Clear'} line={open[0]?.title ?? 'Nothing due'} />;
   return (
     <TileCard label="Deadlines" unsaved={s.unsaved}>
       <HeadWithAdd title="Deadlines" meta={open.length ? `${week} in the next 7 days` : undefined} add={isTall(s.size) ? undefined : dueAdd(s)} />
       <TileScroll className={isTall(s.size) ? '' : 'pb-1'}>
-        <ul className="m-0 list-none p-0">{(isTall(s.size) ? open : open.slice(0, 4)).map((d) => <DeadlineRow key={d.id} s={s} d={d} />)}</ul>
+        <ul className={ROWS}>{(isTall(s.size) ? open : open.slice(0, 4)).map((d) => <DeadlineRow key={d.id} s={s} d={d} />)}</ul>
         {!open.length && <Quiet className="block leading-5">Nothing due. Add the next one, or paste a syllabus.</Quiet>}
         {isTall(s.size) && done.length > 0 && (
           <>
@@ -103,9 +103,6 @@ const Deadlines: React.FC<{ s: Study }> = ({ s }) => {
 
 // ------------------------------------------------------------------- next ------
 
-const Small: React.FC<{ s: Study; label: string; over: string; figure: string; line: string; children?: React.ReactNode }> = ({ s, label, over, figure, line, children }) => (
-  <TileCard label={label} unsaved={s.unsaved}><div className="flex min-h-0 flex-1 flex-col justify-between p-3.5"><Quiet>{over}</Quiet><div className="min-w-0"><Figure className="block truncate">{figure}</Figure><Quiet className="line-clamp-2">{line}</Quiet></div>{children}</div></TileCard>
-);
 const nextWords = (s: Study, n: NextUp): { title: string; line: string } => {
   if (n.kind === 'cards') return { title: `${n.count} ${n.count === 1 ? 'card' : 'cards'} to review`, line: `About ${Math.max(1, Math.round(n.count / 6))} min` };
   if (n.kind === 'exam') return { title: `${n.course.name} exam`, line: `${relativeDay(n.course.exam!, s.today)}, ${inDays(n.course.exam!, s.today)}` };
@@ -117,14 +114,14 @@ const Next: React.FC<{ s: Study }> = ({ s }) => {
   const list = useMemo(() => nextUp(s.data, s.today), [s.data, s.today]);
   if (review) return <Cards s={s} onBack={() => setReview(false)} />;
   const first = list[0];
-  if (!first) return <Small s={s} label="Up next" over="Up next" figure="All clear" line="Nothing due and no cards to review" />;
+  if (!first) return <TileSmall unsaved={s.unsaved} label="Up next" over="Up next" figure="All clear" line="Nothing due and no cards to review" />;
   const w = nextWords(s, first);
-  if (s.size === 's') return <TileCard label="Up next" unsaved={s.unsaved}><div className="flex flex-1 flex-col justify-between p-3.5"><Quiet>Up next</Quiet><div className="min-w-0"><span className={cn(HEADING, 'line-clamp-2 text-base leading-5 [overflow-wrap:anywhere]')}>{w.title}</span><Quiet className="line-clamp-1">{w.line}</Quiet></div></div></TileCard>;
+  if (s.size === 's') return <TileSmall label="Up next" over="Up next" words unsaved={s.unsaved} figure={w.title} line={w.line} />;
   const act = first.kind === 'cards' ? <Button size="sm" onClick={() => setReview(true)}><Layers />Review</Button> : first.kind === 'deadline' ? <Button size="sm" variant="outline" onClick={() => setDone(s, first.deadline, true)}>Mark done</Button> : null;
   return (
     <TileCard label="Up next" unsaved={s.unsaved}>
       <HeadWithAdd title="Up next" add={isTall(s.size) ? undefined : dueAdd(s)} />
-      <div className={cn('flex min-w-0 items-end gap-3 px-3.5 pb-3', !isTall(s.size) && 'flex-1')}>
+      <div className={cn('flex min-w-0 items-start gap-3 px-3.5 pb-3', !isTall(s.size) && 'flex-1')}>
         <div className="min-w-0 flex-1"><span className={cn(HEADING, 'line-clamp-2 text-lg leading-6 [overflow-wrap:anywhere]')}>{w.title}</span><Quiet className="line-clamp-2">{w.line}</Quiet></div>
         {act}
       </div>
@@ -170,13 +167,13 @@ const Cards: React.FC<{ s: Study; onBack?: () => void }> = ({ s, onBack }) => {
     box.current?.focus({ preventScroll: true });
   };
   const show = () => { setShown(true); if (at) announce(at.card.back); };
-  if (s.size === 's') return <Small s={s} label="Flashcards" over="Cards today" figure={due.length ? String(due.length) : 'Done'} line={due.length ? 'to review' : `${total} cards, none due`} />;
+  if (s.size === 's') return <TileSmall unsaved={s.unsaved} label="Flashcards" over="Cards today" figure={due.length ? String(due.length) : 'Done'} line={due.length ? 'to review' : `${total} cards, none due`} />;
   const title = at ? d.decks.find((k) => k.id === at.deckId)?.title : 'Flashcards';
   const deckForm = d.decks.length > 0 && <FormButton label="Decks" icon={<Settings2 />} form={(close) => <DeckList s={s} deckId={deckId} onPick={(id) => { setDeckId(id); close(); }} />} />;
   const tall = isTall(s.size);
   return (
     <TileCard label="Flashcards" unsaved={s.unsaved}>
-      <HeadWithAdd title={title ?? 'Flashcards'} meta={due.length ? `${due.length} left today` : undefined} add={tall ? undefined : cardAdd(s, deckId ?? undefined)}>
+      <HeadWithAdd says={!!title} title={title ?? 'Flashcards'} meta={due.length ? `${due.length} left today` : undefined} add={tall ? undefined : cardAdd(s, deckId ?? undefined)}>
         {onBack && <Button size="sm" variant="ghost" onClick={onBack}>Back</Button>}
         {tall && deckForm}
       </HeadWithAdd>
@@ -239,7 +236,7 @@ const Week: React.FC<{ s: Study }> = ({ s }) => {
   const goal = d.weeklyGoalMinutes;
   const line = goal ? (w.total >= goal ? `Goal of ${minutesWords(goal)} met` : `${minutesWords(goal - w.total)} to your goal`) : 'this week';
   const meter = goal ? <Meter share={w.total / goal} mark="fill-[var(--ds-ink)]" label={`${Math.round((w.total / goal) * 100)}% of the goal`} /> : null;
-  if (s.size === 's') return <Small s={s} label="Study time" over="This week" figure={minutesWords(w.total)} line={line}>{meter}</Small>;
+  if (s.size === 's') return <TileSmall unsaved={s.unsaved} label="Study time" over="This week" says figure={minutesWords(w.total)} line={line}>{meter}</TileSmall>;
   const top = Math.max(...w.days.map((x) => x.minutes), 30);
   const byCourse = d.courses.map((c) => ({ name: c.name, minutes: d.sessions.filter((x) => x.courseId === c.id && x.date >= w.days[0].day && x.date <= w.days[6].day).reduce((n, x) => n + x.minutes, 0) })).filter((c) => c.minutes).sort((a, b) => b.minutes - a.minutes);
   return (
@@ -247,7 +244,7 @@ const Week: React.FC<{ s: Study }> = ({ s }) => {
       <HeadWithAdd title="Study time" meta={w.streak > 1 ? `${w.streak} days in a row` : undefined} add={isTall(s.size) ? undefined : timeAdd(s)}>
         <FormButton label="Weekly goal" icon={<Settings2 />} form={(close) => <RowForm onDone={close} fields={[{ key: 'goal', label: 'Hours a week', type: 'number', optional: true }]} values={{ goal: goal ? String(goal / 60) : '' }} onSave={(v) => { const h = parseAmount(v.goal); s.edit((x) => ({ ...x, weeklyGoalMinutes: h && h > 0 ? Math.min(6000, Math.round(h * 60)) : undefined }), 'Changed the goal', { say: 'Saved' }); }} />} />
       </HeadWithAdd>
-      <div className={cn('grid min-h-0 flex-1 gap-4 px-3.5 pb-3', isTall(s.size) ? 'grid-rows-[auto_1fr_auto]' : 'grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)] items-end')}>
+      <div className={cn('grid min-h-0 flex-1 gap-4 px-3.5 pb-3', isTall(s.size) ? 'grid-rows-[auto_1fr_auto]' : 'grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)] items-start')}>
         <div className="min-w-0"><Figure className="block truncate">{minutesWords(w.total)}</Figure><Quiet className="block">{line}</Quiet>{meter && <div className="pt-1.5">{meter}</div>}</div>
         <ol className="m-0 flex h-full min-h-0 list-none items-end gap-1.5 p-0" aria-label="Minutes each day">
           {w.days.map((x) => (

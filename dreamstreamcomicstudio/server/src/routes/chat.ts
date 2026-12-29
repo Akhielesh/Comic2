@@ -39,6 +39,7 @@ import { defaultModelForProvider } from '../ai/gateway.js';
 import { NVIDIA_TEXT_MODEL, OPENROUTER_TEXT_MODEL, OPENROUTER_SMART_TEXT_MODEL, TEXT_REQUEST_TIMEOUT_MS, JSON_TOOL_PROTOCOL_ENABLED } from '../config.js';
 import { listConnections, type ConnectionRow } from '../connectors/store.js';
 import { primaryConnectorToolNames } from '../ai/tools/connectors.js';
+import { LIVE_BOARD_INTENT } from '../ai/tools/liveBoard.js';
 import type { AIProviderId, ChatMessage, MessagePart } from '../ai/providers/types.js';
 import { safeClientMessage } from '../ai/providers/errors.js';
 import { isTextProvider, providerLabel } from '../../../shared/providers.js';
@@ -2755,9 +2756,6 @@ chatRouter.post('/', async (req, res, next) => {
 
 /** Market tools whose subject is usually worth following on a live board. */
 const LIVE_BOARD_TRIGGER_TOOLS = new Set(['get_stock', 'compare_stocks', 'crypto_price', 'build_portfolio', 'get_flight_status', 'get_directions']);
-/** "track / watch / keep an eye on / watchlist / every morning…" — the user wants to keep following it. */
-const LIVE_BOARD_INTENT =
-  /\b(track(?:ing)?|watch ?list|keep (?:an )?eye on|keep (?:me )?(?:posted|updated)|monitor(?:ing)?|follow(?:ing)? (?:the|my)|dashboard|live board|every (?:morning|day|week))\b/i;
 
 /** The run of each person's chat turn this process is serving, by user id and the client's turn id. */
 const runningTurns = new Map<string, AbortController>();

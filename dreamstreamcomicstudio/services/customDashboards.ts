@@ -536,56 +536,6 @@ const CADENCE: Record<string, number> = {
 /** How long a tile's data stays fresh before the board re-fetches it. */
 export const tileRefreshMs = (tool: string): number => CADENCE[tool] ?? 10 * MIN;
 
-// ---------------------------------------------------------- tile cache --------
-// The last good card per tile, kept on this device so a board paints instantly on open (then
-// refreshes whatever is stale) instead of a wall of spinners.
-
-export interface CachedTile {
-  artifact: { type: string; data: unknown };
-  asOf: string;
-}
-
-const TILE_CACHE = 'ds.dashboards.tileCache.v1';
-const TILE_CACHE_MAX_ENTRIES = 80;
-const TILE_CACHE_MAX_ENTRY_CHARS = 60_000;
-
-const readTileCache = (): Record<string, CachedTile & { key: string }> => {
-  if (typeof window === 'undefined') return {};
-  try {
-    const parsed: unknown = JSON.parse(window.localStorage.getItem(TILE_CACHE) || '{}');
-    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? (parsed as Record<string, CachedTile & { key: string }>) : {};
-  } catch {
-    return {};
-  }
-};
-
-/** The cached card for a tile, only if it was fetched for the tile's CURRENT tool + args. */
-export const getCachedTile = (tile: Pick<DashboardTile, 'id' | 'tool' | 'args'>): CachedTile | null => {
-  const hit = readTileCache()[tile.id];
-  if (!hit || hit.key !== tileIdentity(tile) || !hit.artifact || typeof hit.asOf !== 'string') return null;
-  return { artifact: hit.artifact, asOf: hit.asOf };
-};
-
-export const putCachedTile = (tile: Pick<DashboardTile, 'id' | 'tool' | 'args'>, entry: CachedTile) => {
-  if (typeof window === 'undefined') return;
-  try {
-    const serialized = JSON.stringify(entry.artifact);
-    if (serialized.length > TILE_CACHE_MAX_ENTRY_CHARS) return; // a huge card isn't worth the storage
-    const cache = readTileCache();
-    cache[tile.id] = { ...entry, key: tileIdentity(tile) };
-    const ids = Object.keys(cache);
-    if (ids.length > TILE_CACHE_MAX_ENTRIES) {
-      ids
-        .sort((a, b) => Date.parse(cache[a].asOf) - Date.parse(cache[b].asOf))
-        .slice(0, ids.length - TILE_CACHE_MAX_ENTRIES)
-        .forEach((id) => delete cache[id]);
-    }
-    window.localStorage.setItem(TILE_CACHE, JSON.stringify(cache));
-  } catch {
-    /* storage full or unavailable — the board just fetches live */
-  }
-};
-
 export const onDashboardsChanged = (handler: () => void): (() => void) => {
   if (typeof window === 'undefined') return () => undefined;
   const h = () => handler();

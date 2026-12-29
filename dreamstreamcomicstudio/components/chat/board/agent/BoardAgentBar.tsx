@@ -93,7 +93,7 @@ export const BoardAgentBar: React.FC<BoardAgentBarProps> = ({ board, summaries, 
     (done: CommandResult, asked: string) => {
       switch (done.kind) {
         case 'applied':
-          if (done.changedTileIds.length === 1) touched.current = done.changedTileIds[0];
+          if (done.touchedTileIds.length === 1) touched.current = done.touchedTileIds[0];
           setPanel({ kind: 'receipt', text: done.receipt, entryId: done.entryId, boardId, dropped: done.dropped ?? [] });
           // Undo has no words of its own; anything half typed stays.
           if (asked) setDraft('');
@@ -182,7 +182,7 @@ export const BoardAgentBar: React.FC<BoardAgentBarProps> = ({ board, summaries, 
       setPanel({ kind: 'unavailable', message: res?.reason === 'storage' ? 'Not undone: this browser’s storage is full.' : 'That change can no longer be undone.', asked: '' });
       return;
     }
-    show({ kind: 'applied', receipt: res.receipt, changedTileIds: res.changedTileIds }, '');
+    show({ kind: 'applied', receipt: res.receipt, changedTileIds: res.changedTileIds, touchedTileIds: res.touchedTileIds }, '');
     field.current?.focus();
   };
 
@@ -208,7 +208,7 @@ export const BoardAgentBar: React.FC<BoardAgentBarProps> = ({ board, summaries, 
     [calm, board, summaries, busy, panel]
   );
   const wantIdeas = !draft && !busy && !panel && (focused || (!ideasOff && !board?.tiles.length));
-  const ideas = useMemo(() => (wantIdeas ? boardIdeas(board) : []), [wantIdeas, board]);
+  const ideas = useMemo(() => (wantIdeas ? boardIdeas(board, 4, summaries) : []), [wantIdeas, board, summaries]);
   const append = (spoken: string) => setDraft(dictationBase.current ? `${dictationBase.current} ${spoken}`.trim() : spoken);
   const close = () => setPanel(null);
 
@@ -247,7 +247,7 @@ export const BoardAgentBar: React.FC<BoardAgentBarProps> = ({ board, summaries, 
       {leading ? <div className="flex px-3 pt-2 sm:hidden">{leading}</div> : null}
       <div data-board-bar className={cn('group/header fixed inset-x-0 bottom-0 sm:sticky sm:bottom-auto sm:top-0', Z.header)} data-scrolled="true">
         <div aria-hidden className={cn(HEADER_GLASS, 'border-b-0 border-t sm:border-b sm:border-t-0')} />
-        <div className="relative mx-auto w-full max-w-6xl px-3 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-2 sm:px-6 sm:pb-2">
+        <div className="relative mx-auto w-full max-w-[110rem] px-3 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-2 sm:px-6 sm:pb-2">
           {ideasStay && ideaRow ? <div className="pb-2 sm:hidden">{ideaRow}</div> : null}
           {plan ? <p className={cn('m-0 truncate px-1 pb-1.5 text-[13px] leading-5 sm:hidden', MUTED)}>{plan}</p> : null}
           <form onSubmit={submit} className="flex items-center gap-2">
@@ -364,7 +364,7 @@ const PanelBody: React.FC<{
     case 'answer':
       return (
         <div role="status" className="flex items-center gap-2">
-          <p className={cn(text, 'm-0 flex-1')}>{panel.text}</p>
+          <p className={cn(text, 'm-0 flex-1 whitespace-pre-line')}>{panel.text}</p>
           {dismiss}
         </div>
       );

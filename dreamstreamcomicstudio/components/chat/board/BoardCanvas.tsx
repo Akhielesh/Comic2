@@ -76,7 +76,7 @@ export const BoardCanvas = React.forwardRef<CanvasHandle, BoardCanvasProps>(func
       const span = spanOf(from, latest.current.cols);
       const width = root.current.clientWidth;
       const cell = (width - GAP_PX * (latest.current.cols - 1)) / latest.current.cols;
-      const box = { w: span.w * cell + (span.w - 1) * GAP_PX, h: heightOf(span.h) };
+      const box = { w: span.w * cell + (span.w - 1) * GAP_PX, h: heightOf(span.h, latest.current.cols) };
       let size = from;
       // The outline follows the pointer through two variables; React hears only when the named size changes.
       const draw = (w: number, h: number) => {
@@ -97,7 +97,7 @@ export const BoardCanvas = React.forwardRef<CanvasHandle, BoardCanvasProps>(func
       const move = (e: PointerEvent) => {
         if (e.pointerId !== start.id) return;
         const w = Math.max(cell, Math.min(width, box.w + (edge === 'bottom' ? 0 : e.clientX - start.x)));
-        const h = Math.max(heightOf(1), Math.min(heightOf(3), box.h + (edge === 'right' ? 0 : e.clientY - start.y)));
+        const h = Math.max(heightOf(1, latest.current.cols), Math.min(heightOf(3, latest.current.cols), box.h + (edge === 'right' ? 0 : e.clientY - start.y)));
         draw(w, h);
         const next = nearestSize(w, h, width, latest.current.cols);
         if (next === size) return;

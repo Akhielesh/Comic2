@@ -1,7 +1,7 @@
 // What a board is for. The person's own choice wins; otherwise it is read off the tiles, then the name.
-import { cityOf, placeInText } from './places';
-import type { Board, BoardPurpose, BoardTile, PurposeKind, TileSummaries, TileSummary } from './types';
-import { dayOf, daysInText } from './when';
+import { cityOf, placeInText } from './places.js';
+import type { Board, BoardPurpose, BoardTile, PurposeKind, TileSummaries, TileSummary } from './types.js';
+import { dayOf, daysInText } from './when.js';
 
 type Weights = Partial<Record<PurposeKind, number>>;
 

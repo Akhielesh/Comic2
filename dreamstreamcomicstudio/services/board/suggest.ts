@@ -1,5 +1,6 @@
 // What this board could do for the person right now: a fixed list of rules, read on the device from what the tiles say and
 // how the board is used. Each suggestion is a list of ordinary board changes, so taking one has a receipt and an Undo.
+import { PERSONAL_TILE_KINDS, sizeOf, viewOf } from '../../shared/board/tileKinds';
 import { currencyOfPlace, currencyOfRegion, samePlace } from '../../shared/board/places';
 import { purposeOf } from '../../shared/board/purpose';
 import { applyOps, tileIdentityOf } from '../../shared/board/ops';
@@ -47,17 +48,19 @@ export const homeCurrency = (): string | null => {
 
 const TOOL_NAME: Record<string, string> = {
   get_weather: 'Weather', get_news: 'News', get_flight_status: 'Flight', find_places: 'Places', get_directions: 'Directions', convert_currency: 'Exchange rate', exchange_rate: 'Exchange rate',
-  show_map: 'Map', get_earnings_calendar: 'Earnings', get_econ_calendar: 'Economic calendar', calendar_agenda: 'Calendar', email_inbox: 'Inbox', important_mail: 'Mail', video_search: 'Videos',
-  build_portfolio: 'Portfolio', get_ticker_tape: 'Prices', my_money: 'Money', my_trip: 'Trip', my_holdings: 'Holdings', my_kitchen: 'Kitchen', my_study: 'Study', my_habits: 'Habits', my_pad: 'Notes'
+  show_map: 'Map', get_earnings_calendar: 'Earnings', get_econ_calendar: 'Economic calendar', calendar_agenda: 'Calendar', email_inbox: 'Inbox', video_search: 'Videos',
+  build_portfolio: 'Portfolio', get_ticker_tape: 'Prices'
 };
-export const tileName = (t: Pick<BoardTile, 'label' | 'tool'>): string => t.label || TOOL_NAME[t.tool] || t.tool.replace(/^(get|show|find|my)_/, '').replace(/_/g, ' ');
+export const tileName = (t: Pick<BoardTile, 'label' | 'tool'> & { view?: string }): string => t.label || PERSONAL_TILE_KINDS[t.tool]?.views[viewOf(t)!]?.label || TOOL_NAME[t.tool] || t.tool.replace(/^(get|show|find|my)_/, '').replace(/_/g, ' ');
 
 const listed = (names: string[]): string => (names.length < 2 ? names[0] ?? '' : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`);
 const kindOf = (t: BoardTile): string => (t.tool === PINNED ? t.snapshot?.type ?? '' : t.tool);
 const text = (v: unknown): string => (typeof v === 'string' ? v.trim() : '');
-const sizeOf = (t: BoardTile): TileSize => t.size ?? 'm';
 const bigger: Record<TileSize, TileSize> = { s: 'm', m: 'l', l: 'xl', xl: 'xl' };
 const add = (tile: NewTile, index?: number, sectionId?: string): BoardOp => ({ op: 'add', tile, ...(index === undefined ? {} : { index }), ...(sectionId ? { sectionId } : {}) });
+
+/** A new tile beside one reads the same data: its own dataset when it has one, else the one both fall back to. */
+const sameData = (t: BoardTile) => (t.datasetId ? { datasetId: t.datasetId } : {});
 
 /** Bring tiles to the front of the board, or of the section each one lives in. Empty when they are there already. */
 const toFront = (look: Look, chosen: Seen[]): BoardOp[] => {
@@ -146,7 +149,7 @@ const RULES: Record<string, (look: Look) => Draft[]> = {
     const { trip } = look;
     if (!trip || trip.startsIn < 1 || trip.startsIn > 3) return [];
     const lead = [...look.tiles.filter((s) => kindOf(s.tile) === 'get_flight_status' || kindOf(s.tile) === 'boarding_pass'), ...look.tiles.filter((s) => s.tile.tool === 'get_weather')];
-    const packing = look.tiles.find((s) => (s.tile.tool === 'my_trip' && s.tile.view === 'packing') || kindOf(s.tile) === 'packing_list');
+    const packing = look.tiles.find((s) => (s.tile.tool === 'my_trip' && viewOf(s.tile) === 'packing') || kindOf(s.tile) === 'packing_list');
     const grow: BoardOp[] = packing && sizeOf(packing.tile) !== 'l' && sizeOf(packing.tile) !== 'xl' ? [{ op: 'size', tileId: packing.tile.id, size: 'l' }] : [];
     const front = lead.length ? toFront(look, lead) : [];
     if (!front.length && !grow.length) return [];
@@ -169,7 +172,7 @@ const RULES: Record<string, (look: Look) => Draft[]> = {
     const out: Draft[] = [];
     const todays = look.tiles.filter(
       (s) =>
-        (s.tile.tool === 'my_trip' && s.tile.view === 'today') || s.tile.tool === 'get_weather' || s.tile.tool === 'get_directions' ||
+        (s.tile.tool === 'my_trip' && viewOf(s.tile) === 'today') || s.tile.tool === 'get_weather' || s.tile.tool === 'get_directions' ||
         (kindOf(s.tile) === 'get_flight_status' && !!s.said?.dates?.some((d) => dayOf(d.at) === look.today)) || kindOf(s.tile) === 'itinerary'
     );
     const has = (look.board.sections ?? []).some((s) => /^today\b/i.test(s.title));
@@ -204,7 +207,7 @@ const RULES: Record<string, (look: Look) => Draft[]> = {
     if (!trip || trip.endedFor <= 2) return [];
     const spent = new Set(['get_flight_status', 'get_weather', 'get_directions', 'convert_currency', 'exchange_rate', 'boarding_pass', 'packing_list', 'trip_countdown', 'flight_results', 'find_places']);
     const folded = new Set((look.board.sections ?? []).filter((s) => s.collapsed).map((s) => s.id));
-    const away = look.tiles.filter((s) => (spent.has(kindOf(s.tile)) || (s.tile.tool === 'my_trip' && (s.tile.view === 'packing' || s.tile.view === 'countdown' || s.tile.view === 'today'))) && !folded.has(s.tile.sectionId ?? ''));
+    const away = look.tiles.filter((s) => (spent.has(kindOf(s.tile)) || (s.tile.tool === 'my_trip' && (viewOf(s.tile) === 'packing' || viewOf(s.tile) === 'countdown' || viewOf(s.tile) === 'today'))) && !folded.has(s.tile.sectionId ?? ''));
     if (away.length < 2 || away.length === look.tiles.length) return [];
     return [
       {
@@ -362,9 +365,9 @@ const RULES: Record<string, (look: Look) => Draft[]> = {
       const ratio = m ? m.spent / m.limit : 0;
       if (ratio < 0.8) return [];
       const level = ratio >= 1 ? 'over' : 'near';
-      const upcoming = s.tile.datasetId && !look.tiles.some((x) => x.tile.tool === 'my_money' && (x.tile.view === 'upcoming' || x.tile.view === 'recurring'));
+      const upcoming = s.tile.tool === 'my_money' && !look.tiles.some((x) => x.tile.tool === 'my_money' && (viewOf(x.tile) === 'upcoming' || viewOf(x.tile) === 'recurring'));
       const front = toFront(look, [s]);
-      const ops: BoardOp[] = [...front, ...(upcoming ? [add({ tool: 'my_money', args: {}, datasetId: s.tile.datasetId, view: 'upcoming', label: 'Upcoming bills', density: 'detailed', size: 'm', why: 'What is still to come this month.' }, s.tile.sectionId ? undefined : 1, s.tile.sectionId)] : [])];
+      const ops: BoardOp[] = [...front, ...(upcoming ? [add({ tool: 'my_money', args: {}, ...sameData(s.tile), view: 'upcoming', label: 'Upcoming bills', density: 'detailed', size: 'm', why: 'What is still to come this month.' }, s.tile.sectionId ? undefined : 1, s.tile.sectionId)] : [])];
       if (!ops.length) return [];
       return [
         {
@@ -385,8 +388,8 @@ const RULES: Record<string, (look: Look) => Draft[]> = {
       .filter((x) => x.in >= 0 && x.in <= 3)
       .sort((a, b) => a.in - b.in)[0];
     if (!due) return [];
-    const list = look.tiles.find((s) => s.tile.tool === 'my_money' && s.tile.view === 'upcoming');
-    const ops = list ? toFront(look, [list]) : due.s.tile.datasetId ? [add({ tool: 'my_money', args: {}, datasetId: due.s.tile.datasetId, view: 'upcoming', label: 'Upcoming bills', density: 'detailed', size: 'm', why: `${due.d.label} is due on ${sayDate(dayOf(due.d.at)!)}.` }, 0)] : toFront(look, [due.s]);
+    const list = look.tiles.find((s) => s.tile.tool === 'my_money' && viewOf(s.tile) === 'upcoming');
+    const ops = list ? toFront(look, [list]) : !look.tiles.some((s) => viewOf(s.tile) === 'recurring') ? [add({ tool: 'my_money', args: {}, ...sameData(due.s.tile), view: 'upcoming', label: 'Upcoming bills', density: 'detailed', size: 'm', why: `${due.d.label} is due on ${sayDate(dayOf(due.d.at)!)}.` }, 0)] : toFront(look, [due.s]);
     if (!ops.length) return [];
     return [{ subject: `${due.d.label}:${dayOf(due.d.at)}`, title: list ? 'Put upcoming bills first' : 'Show upcoming bills', reason: `${due.d.label} is due ${onDay(dayOf(due.d.at)!, look.today)}.`, ops, score: 67, when: due.in <= 1 ? 'now' : 'soon' }];
   },
@@ -398,10 +401,10 @@ const RULES: Record<string, (look: Look) => Draft[]> = {
       .filter((x) => x.in >= 0 && x.in <= 7)
       .sort((a, b) => (a.d.kind === 'exam' ? 0 : 1) - (b.d.kind === 'exam' ? 0 : 1) || a.in - b.in)[0];
     if (!due) return [];
-    const cards = mine.find((s) => s.tile.view === 'cards');
-    const next = mine.find((s) => s.tile.view === 'next');
+    const cards = mine.find((s) => viewOf(s.tile) === 'cards');
+    const next = mine.find((s) => viewOf(s.tile) === 'next');
     const front = toFront(look, [cards, next].filter((s): s is Seen => !!s));
-    const make = !cards && due.d.kind === 'exam' && due.s.tile.datasetId ? [add({ tool: 'my_study', args: {}, datasetId: due.s.tile.datasetId, view: 'cards', label: 'Cards', density: 'detailed', size: 'l', why: `${due.d.label} is on ${sayDate(dayOf(due.d.at)!)}.` }, 0)] : [];
+    const make = !cards && due.d.kind === 'exam' ? [add({ tool: 'my_study', args: {}, ...sameData(due.s.tile), view: 'cards', label: 'Cards', density: 'detailed', size: 'l', why: `${due.d.label} is on ${sayDate(dayOf(due.d.at)!)}.` }, 0)] : [];
     const ops = [...front, ...make];
     if (!ops.length) return [];
     return [{ subject: `${due.d.label}:${dayOf(due.d.at)}`, title: make.length ? 'Add your cards' : cards ? 'Put your cards first' : 'Put what is next first', reason: `${due.d.label} is ${onDay(dayOf(due.d.at)!, look.today)}.`, ops, score: 65, when: due.in <= 2 ? 'now' : 'soon' }];

@@ -42,7 +42,7 @@ export const StartingSpaces: React.FC<{ onStart: (space: StartingSpace) => void 
       {groups.map((g) => (
         <section key={g.title}>
           {groups.length > 1 && <h2 className={cn('m-0 mb-2', OVERLINE)}>{g.title}</h2>}
-          <div className="ds-stagger grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="ds-stagger grid gap-3 [grid-template-columns:repeat(auto-fill,minmax(min(100%,16rem),1fr))]">
             {g.spaces.map((s) => (
               <SpaceCard key={s.id} space={s} onStart={() => onStart(s)} />
             ))}
@@ -61,8 +61,8 @@ export interface EmptyBoardsProps {
 }
 
 export const EmptyBoards: React.FC<EmptyBoardsProps> = ({ onStart, onBlank, onCancel }) => (
-  <div className="relative mx-auto w-full max-w-5xl px-4 pb-10 sm:px-6">
-    <div className="pb-8 pt-10 sm:pt-14">
+  <div className="relative mx-auto w-full max-w-[110rem] px-4 pb-10 sm:px-6">
+    <div className="pb-7 pt-7 sm:pt-9">
       <h1 className={cn('m-0 max-w-xl text-balance', HEADING, TEXT_2XL, 'sm:text-[length:var(--ds-text-3xl)] sm:leading-9')}>{onCancel ? 'Start a new board' : 'A space for the things you keep checking'}</h1>
       <p className={cn('m-0 mt-2 max-w-xl text-pretty text-sm leading-6', MUTED)}>
         Put a trip, your spending, a few stocks or the weekend forecast in one place. It catches up when you come back to it.

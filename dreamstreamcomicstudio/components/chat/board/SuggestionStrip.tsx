@@ -280,7 +280,7 @@ const Strip: React.FC<SuggestionStripProps> = ({ board, summaries, busy, onApply
 
   return (
     <Collapse open={showing}>
-      <section ref={section} aria-label="Suggestions" data-slot="suggestion-strip">
+      <section ref={section} aria-label="Suggestions" data-slot="suggestion-strip" className="pb-2">
         <div key={receipt ? `r:${receipt.text}` : first?.id ?? (keep ? KEEP : 'none')} className={FADE_IN}>
           {body ?? last.current}
         </div>

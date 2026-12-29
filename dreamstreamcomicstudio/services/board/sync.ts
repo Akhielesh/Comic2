@@ -14,6 +14,8 @@
 // Trouble is silent: everything is already saved in this browser, and the next edit or return tries again.
 import { ApiError, del, get, post, put } from '../apiClient';
 import '../customDashboards';
+// Loads the person's own data with the boards, so both reach a new device at the same sign-in.
+import './datasets';
 import { isAbort, isWakeError, onPageHidden, onReturn, quietRetry } from '../resume';
 import { BOARD_OWNER_CHANGED, boardOwner } from './owner';
 import { onSpaceStore, spaceStores, type SpaceDoc, type SpaceStore } from './spaceStore';

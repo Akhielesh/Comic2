@@ -76,6 +76,8 @@ describe('board ops', () => {
     expect(applyOps(board(), cases.update, opts()).changedTileIds).toEqual(['a']);
     expect(applyOps(board(), [{ op: 'update', tileId: 'a', label: 'AAPL' }], opts()).changedTileIds).toEqual([]);
     expect(applyOps(board(), cases.size, opts()).changedTileIds).toEqual([]);
+    // Resizing needs no reading, but the person still wants to see which tile it was.
+    expect(applyOps(board(), cases.size, opts()).touchedTileIds).toEqual(['b']);
   });
 
   it('writes the receipt from what took effect', () => {

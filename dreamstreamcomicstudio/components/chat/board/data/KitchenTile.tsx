@@ -9,7 +9,7 @@ import { addDays, dayWords, findDate, relativeDay, shortDay, weekOf, weekdayName
 import { byAisle, ingredientAmount, missingFor, parseIngredient, parseShopLine, shopKey, type ShopLine } from '../../../../shared/board/data/kitchen';
 import { newRowId } from '../../../../services/board/datasets';
 import type { PersonalTileProps } from '../slots';
-import { AddBar, EditableRow, Figure, FormButton, HeadWithAdd, Quiet, RowForm, TickRow, TileCard, TileEmpty, TileHead, TileLoading, TileScroll, isTall, usePersonalData, type AddSpec, type PersonalData } from './parts';
+import { AddBar, EditableRow, Figure, FormButton, HeadWithAdd, Quiet, RowForm, TickRow, TileCard, TileEmpty, TileHead, TileLoading, TileScroll, TileSmall, isTall, usePersonalData, type AddSpec, type PersonalData } from './parts';
 import { TimerStrip } from './CookMode';
 
 const CookMode = React.lazy(() => import('./CookMode').then((m) => ({ default: m.CookMode })));
@@ -81,7 +81,7 @@ const Week: React.FC<{ k: Kitchen }> = ({ k }) => {
   const { data: d, today } = k;
   const days = weekOf(addDays(today, shift * 7));
   const tonight = mealName(d, today, 'dinner');
-  if (k.size === 's') return <TileCard label="Tonight" unsaved={k.unsaved}><div className="flex flex-1 flex-col justify-between p-3.5"><Quiet>Tonight</Quiet><span className={cn(HEADING, 'line-clamp-3 text-lg leading-6 [overflow-wrap:anywhere]')}>{tonight ?? 'Nothing planned'}</span></div></TileCard>;
+  if (k.size === 's') return <TileSmall label="Tonight" over="Tonight" says words unsaved={k.unsaved} figure={tonight ?? 'Nothing planned'} />;
   const cell = (day: string, meal: Meal, className: string) => {
     const name = mealName(d, day, meal);
     return (
@@ -105,7 +105,7 @@ const Week: React.FC<{ k: Kitchen }> = ({ k }) => {
   const wide = k.size === 'xl';
   return (
     <TileCard label="Meals this week" unsaved={k.unsaved}>
-      <TileHead title={shift === 0 ? 'Meals this week' : `Week of ${shortDay(days[0])}`}>
+      <TileHead says={shift !== 0} title={shift === 0 ? 'Meals this week' : `Week of ${shortDay(days[0])}`}>
         <IconButton size="sm" label="Earlier week" onClick={() => setShift(shift - 1)}><ChevronLeft /></IconButton>
         <IconButton size="sm" label="Later week" onClick={() => setShift(shift + 1)}><ChevronRight /></IconButton>
         {planned.length > 0 && <IconButton size="sm" label="Add what is missing to the shopping list" onClick={() => shopFor(k, planned)}><ShoppingBasket /></IconButton>}
@@ -171,7 +171,7 @@ const RecipeView: React.FC<{ k: Kitchen; recipeId?: string }> = ({ k, recipeId }
   }
   return (
     <TileCard label={recipe.title} unsaved={k.unsaved}>
-      <TileHead title={recipe.title}>
+      <TileHead says title={recipe.title}>
         {d.recipes.length > 1 && (
           <FormButton label="All recipes" icon={<BookOpen />} form={(close) => (
             <ul className="m-0 max-h-72 list-none overflow-y-auto p-0" aria-label="Recipes">
@@ -215,7 +215,7 @@ const Shopping: React.FC<{ k: Kitchen }> = ({ k }) => {
   const clear = () => k.edit((x) => ({ ...x, shopping: x.shopping.filter((i) => !i.done) }), 'Cleared what is bought', { say: `Cleared ${done.length} bought` });
   const row = (s: ShoppingItem, remove = true) => <TickRow key={s.id} on={s.done} text={s.item} detail={s.qty} onChange={(on) => set(s, on)} onRemove={remove ? () => drop(s) : undefined} />;
   const count = left.length ? `${left.length} to buy` : 'Nothing to buy';
-  if (k.size === 's') return <TileCard label="Shopping list" unsaved={k.unsaved}><div className="flex flex-1 flex-col justify-between p-3.5"><Quiet>Shopping</Quiet><div className="min-w-0"><Figure>{left.length || 'Done'}</Figure><Quiet className="line-clamp-2">{left.length ? left.slice(0, 3).map((s) => s.item).join(', ') : 'Nothing to buy'}</Quiet></div></div></TileCard>;
+  if (k.size === 's') return <TileSmall label="Shopping list" over="Shopping" unsaved={k.unsaved} figure={left.length || 'Done'} line={left.length ? left.slice(0, 3).map((s) => s.item).join(', ') : 'Nothing to buy'} />;
   const sorted = byAisle(left);
   return (
     <TileCard label="Shopping list" unsaved={k.unsaved}>
@@ -233,7 +233,7 @@ const Shopping: React.FC<{ k: Kitchen }> = ({ k }) => {
             ))}
             {done.length > 0 && <section aria-label="Bought" className="pt-2"><Quiet className="block font-medium">Bought</Quiet><ul className="m-0 grid list-none gap-x-4 p-0 [@container(min-width:28rem)]:grid-cols-2">{done.map((s) => row(s))}</ul></section>}
           </>
-        ) : <ul className="m-0 grid list-none grid-cols-2 gap-x-4 p-0">{sorted.flatMap((g) => g.items).slice(0, 6).map((s) => row(s, false))}</ul>}
+        ) : <ul className="m-0 grid list-none grid-cols-2 gap-x-4 p-0 [@container(min-width:44rem)]:gap-x-10 [@container(min-width:80rem)]:grid-cols-3">{sorted.flatMap((g) => g.items).slice(0, 6).map((s) => row(s, false))}</ul>}
         {!d.shopping.length && <Quiet className="block leading-5">Type what you need, or add it from a recipe.</Quiet>}
       </TileScroll>
       {isTall(k.size) && <AddBar spec={shopAdd(k)} onImport={() => k.openImport()} importLabel="Paste a list or a recipe" />}

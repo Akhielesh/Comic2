@@ -1,6 +1,7 @@
 // What every tile of the person's own data is built from: the card, the row you add things in, the small form
 // that opens on a row, and the marks for money and time.
-import React, { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import React, { useCallback, useContext, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { createPortal } from 'react-dom';
 import { Check, CornerDownLeft, Plus, Upload, X } from 'lucide-react';
 import { cn } from '../../../../lib/utils';
 import { Button, IconButton, Input, Popover, PopoverContent, PopoverTrigger, Select, Skeleton, Textarea, announce, toast } from '../../../ds';
@@ -93,42 +94,99 @@ export const isTall = (size: TileSize): boolean => size === 'l' || size === 'xl'
 
 // ------------------------------------------------------------------ card ------
 
-export const TileCard: React.FC<{ label: string; unsaved?: boolean; className?: string; children: React.ReactNode }> = ({ label, unsaved, className, children }) => (
-  <section aria-label={label} data-personal-tile="" className={cn(SECTION_CARD, 'flex h-full min-h-0 min-w-0 flex-col [container-type:inline-size]', className)}>
+/** Set by a frame that already draws the card and says the tile's name: what belongs in a head goes into its header. */
+export interface TileFrame { name: string; header: HTMLElement | null; meta: HTMLElement | null; actions: HTMLElement | null }
+export const TileFrameContext = React.createContext<TileFrame | null>(null);
+/** A frame's header parts, and the refs that fill them in. */
+export const useTileFrame = (name: string) => {
+  const [header, headerRef] = useState<HTMLElement | null>(null);
+  const [meta, metaRef] = useState<HTMLElement | null>(null);
+  const [actions, actionsRef] = useState<HTMLElement | null>(null);
+  const frame = useMemo<TileFrame>(() => ({ name, header, meta, actions }), [name, header, meta, actions]);
+  return { frame, headerRef, metaRef, actionsRef };
+};
+const into = (node: React.ReactNode, slot: HTMLElement | null) => (slot && node ? createPortal(node, slot) : null);
+
+export const TileCard: React.FC<{ label: string; unsaved?: boolean; className?: string; children: React.ReactNode }> = ({ label, unsaved, className, children }) => {
+  const framed = useContext(TileFrameContext);
+  const box = cn(!framed && SECTION_CARD, 'flex h-full min-h-0 min-w-0 flex-1 flex-col [container-type:inline-size]', className);
+  const inside = (
+    <>
     {children}
     {unsaved && (
       <p role="status" className={cn('m-0 border-t border-[var(--ds-hairline)] px-3.5 py-1 text-[12px] leading-4', TONE_TEXT.warning)}>
         Not saved. This browser&rsquo;s storage is full or blocked.
       </p>
     )}
-  </section>
-);
+    </>
+  );
+  // Inside a frame the frame carries the name, so this is only a box.
+  return framed ? <div data-personal-tile="" className={box}>{inside}</div> : <section aria-label={label} data-personal-tile="" className={box}>{inside}</section>;
+};
 
-export const TileHead: React.FC<{ title: React.ReactNode; meta?: React.ReactNode; children?: React.ReactNode }> = ({ title, meta, children }) => (
-  <div className="flex min-h-9 shrink-0 items-center gap-2 pl-3.5 pr-2 pt-1">
-    <h3 className={cn(HEADING, CLIP_TEXT, 'm-0 shrink text-[13px] leading-5')}>{title}</h3>
-    {meta !== undefined && <span className={cn(MUTED, CLIP_TEXT, 'text-[12px] leading-5')}>{meta}</span>}
-    <span className="ml-auto flex shrink-0 items-center gap-0.5">{children}</span>
-  </div>
-);
+export interface HeadProps {
+  title: React.ReactNode;
+  /** The title is data (a place, a month, a recipe), so a frame shows it beside the tile's own name. */
+  says?: boolean;
+  meta?: React.ReactNode;
+  children?: React.ReactNode;
+}
+export const TileHead: React.FC<HeadProps> = ({ title, says, meta, children }) => {
+  const framed = useContext(TileFrameContext);
+  if (framed) {
+    // "Day by day, Lisbon" already says Lisbon.
+    const own = says && !(typeof title === 'string' && framed.name.includes(title));
+    const said = own ? <>{title}{meta !== undefined && <>, {meta}</>}</> : meta;
+    return <>{into(said, framed.meta)}{into(children, framed.actions)}</>;
+  }
+  return (
+    <div className="flex min-h-9 shrink-0 items-center gap-2 pl-3.5 pr-2 pt-1">
+      <h3 className={cn(HEADING, CLIP_TEXT, 'm-0 shrink text-[13px] leading-5')}>{title}</h3>
+      {meta !== undefined && <span className={cn(MUTED, CLIP_TEXT, 'text-[12px] leading-5')}>{meta}</span>}
+      <span className="ml-auto flex shrink-0 items-center gap-0.5">{children}</span>
+    </div>
+  );
+};
+/** A small tile: one figure and the line under it. `over` names it, which a frame has done already unless it is data. */
+export const TileSmall: React.FC<{ label: string; over: React.ReactNode; says?: boolean; figure: React.ReactNode; line?: React.ReactNode; words?: boolean; unsaved?: boolean; children?: React.ReactNode }> = ({ label, over, says, figure, line, words, unsaved, children }) => {
+  const framed = !!useContext(TileFrameContext);
+  const long = typeof figure === 'string' && figure.length > 9;
+  return (
+    <TileCard label={label} unsaved={unsaved}>
+      <div className={cn('flex min-h-0 flex-1 flex-col gap-1', framed ? 'px-3 pb-3' : 'justify-between p-3.5')}>
+        {(!framed || says) && <Quiet className={CLIP_TEXT}>{over}</Quiet>}
+        <div className="min-w-0">
+          {words ? <span className={cn(HEADING, 'line-clamp-2 text-base leading-5 [overflow-wrap:anywhere]')}>{figure}</span> : <Figure className={long ? 'line-clamp-2 text-lg leading-6' : 'block truncate'}>{figure}</Figure>}
+          {line && <Quiet className="line-clamp-2">{line}</Quiet>}
+        </div>
+        {children && <div className="mt-auto">{children}</div>}
+      </div>
+    </TileCard>
+  );
+};
+/** Rows of a list. A tile as wide as the board sets them side by side, so a name and its number stay close together. */
+export const ROWS = 'm-0 grid list-none gap-x-10 p-0 [@container(min-width:44rem)]:grid-cols-2 [@container(min-width:80rem)]:grid-cols-3';
 /** The part under the head that scrolls inside the tile. */
 export const TileScroll: React.FC<{ className?: string; children: React.ReactNode; label?: string }> = ({ className, children, label }) => (
-  <div {...(label ? { role: 'region', 'aria-label': label, tabIndex: 0 } : {})} className={cn('min-h-0 flex-1 overflow-y-auto overscroll-contain px-3.5 pb-3', label && FOCUS_RING, className)}>{children}</div>
+  <div {...(label ? { role: 'region', 'aria-label': label, tabIndex: 0 } : {})} className={cn('min-h-0 flex-1 overflow-y-auto px-3.5 pb-3', label && FOCUS_RING, className)}>{children}</div>
 );
 export const Figure: React.FC<{ children: React.ReactNode; className?: string }> = ({ children, className }) => (
   <span className={cn(HEADING, 'text-2xl leading-8 tabular-nums', className)}>{children}</span>
 );
 export const Quiet: React.FC<{ children: React.ReactNode; className?: string }> = ({ children, className }) => <span className={cn(MUTED, 'text-[12px] leading-4', className)}>{children}</span>;
 
-export const TileLoading: React.FC<{ size: TileSize; label: string }> = ({ size, label }) => (
+export const TileLoading: React.FC<{ size: TileSize; label: string }> = ({ size, label }) => {
+  const framed = !!useContext(TileFrameContext);
+  return (
   <TileCard label={label}>
-    <div className="flex flex-1 flex-col gap-2.5 p-3.5" aria-busy="true">
-      <Skeleton className="h-3.5 w-24" />
+    <div className={cn('flex flex-1 flex-col gap-2.5 p-3.5', framed && 'pt-1')} aria-busy="true">
+      {!framed && <Skeleton className="h-3.5 w-24" />}
       <Skeleton className="h-7 w-32" />
       {isTall(size) && [0, 1, 2, 3].map((i) => <Skeleton key={i} className="h-5 w-full" />)}
     </div>
   </TileCard>
-);
+  );
+};
 
 // ------------------------------------------------------------- adding things ------
 
@@ -189,11 +247,16 @@ export const QuickAdd: React.FC<{ spec: AddSpec; autoFocus?: boolean; onClose?: 
 };
 
 /** The head of a short tile: a plus turns it into the add row, so nothing under it moves. */
-export const HeadWithAdd: React.FC<{ title: React.ReactNode; meta?: React.ReactNode; add?: AddSpec; children?: React.ReactNode }> = ({ title, meta, add, children }) => {
+export const HeadWithAdd: React.FC<HeadProps & { add?: AddSpec }> = ({ title, says, meta, add, children }) => {
   const [open, setOpen] = useState(false);
-  if (open && add) return <div className="shrink-0 px-2 pt-1.5"><QuickAdd spec={add} autoFocus onClose={() => setOpen(false)} /></div>;
+  const framed = useContext(TileFrameContext);
+  if (open && add) {
+    const row = <QuickAdd spec={add} autoFocus onClose={() => setOpen(false)} />;
+    // Over the frame's header, for the same reason: the rows under it stay where they are.
+    return framed ? into(<div data-no-drag="" className="absolute inset-x-0 top-0 bg-[var(--ds-surface)] px-1.5 pt-0.5" style={{ zIndex: 1 }}>{row}</div>, framed.header) : <div className="shrink-0 px-2 pt-1.5">{row}</div>;
+  }
   return (
-    <TileHead title={title} meta={meta}>
+    <TileHead title={title} says={says} meta={meta}>
       {children}
       {add && <IconButton size="sm" label={add.label} onClick={() => setOpen(true)}><Plus /></IconButton>}
     </TileHead>

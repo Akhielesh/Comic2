@@ -10,7 +10,7 @@ import { REFRESHABLE_TOOLS } from '../../../apiTypes.js';
 import type { BoardPlanResult, DroppedChange, PlannedBoard, PlannerBoard, PlannerTile } from '../../../shared/board/plan.js';
 import { applyOps } from '../../../shared/board/ops.js';
 import { BOARD_LIMITS, PURPOSE_KINDS, isTileSize, type Board, type BoardOp, type BoardPurpose, type NewTile, type PurposeKind, type TileSize } from '../../../shared/board/types.js';
-import { PERSONAL_TILE_KINDS, isPersonalTool, personalTile, sendsContent, sendsReading, shareableArgs } from '../../../shared/board/tileKinds.js';
+import { PERSONAL_TILE_KINDS, defaultSizeOf, isPersonalTool, personalTile, sendsContent, sendsReading, shareableArgs } from '../../../shared/board/tileKinds.js';
 import type { ChatTool, ToolContext } from './tools/types.js';
 import { checkTile, LIVE_BOARD_CLIENT_TILES, missingRequired } from './tools/liveBoard.js';
 import { coerceJsonOrNull } from './jsonCoerce.js';
@@ -157,8 +157,6 @@ const coercePurpose = (raw: unknown): BoardPurpose | undefined => {
   return { kind: p.kind as PurposeKind, ...(subject ? { subject } : {}), ...(start ? { start } : {}), ...(start && end && end >= start ? { end } : {}), source: 'ai' };
 };
 
-const DEFAULT_SIZE: Record<string, TileSize> = { get_stock: 's', crypto_price: 's', exchange_rate: 's', convert_currency: 's', get_flight_status: 's', get_market_sentiment: 'm', get_weather: 'm' };
-
 /** A tile the app can really show, or why not. */
 const coerceTile = (raw: Rec, resolve: Resolver, ctx?: ToolContext): { tile: NewTile } | { label: string; reason: string } => {
   const tool = str(raw.tool, 60) ?? '';
@@ -177,7 +175,7 @@ const coerceTile = (raw: Rec, resolve: Resolver, ctx?: ToolContext): { tile: New
     const missing = missingRequired(impl, args);
     if (missing.length) return { label: label || tool, reason: `no ${missing.join(' or ')} given` };
   }
-  const size: TileSize = isTileSize(raw.size) ? raw.size : raw.size === 'compact' ? 's' : DEFAULT_SIZE[tool] ?? 'l';
+  const size: TileSize = isTileSize(raw.size) ? raw.size : raw.size === 'compact' ? 's' : defaultSizeOf({ tool });
   return { tile: { tool, args: CLIENT_TILES.has(tool) ? {} : args, ...(label ? { label } : {}), size, density: size === 's' || size === 'm' ? 'compact' : 'detailed', ...(why ? { why } : {}) } };
 };
 

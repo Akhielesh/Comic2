@@ -1,5 +1,6 @@
 // Applying, undoing and describing board changes. Pure: no storage, no clock, no ids of its own making
 // (the caller passes `now` and `newId`), so the app, the server and the tests share one behaviour.
+import { PERSONAL_TILE_KINDS, viewOf } from './tileKinds.js';
 import { BOARD_LIMITS, isTileSize, type Board, type BoardOp, type BoardSection, type BoardTile, type By, type RejectReason } from './types.js';
 
 export interface ApplyOptions {
@@ -16,7 +17,12 @@ export interface ApplyResult {
   rejected: { op: BoardOp; reason: RejectReason }[];
   /** Tiles whose content must be read again: added, re-argued or asked to refresh. */
   changedTileIds: string[];
+  /** Tiles the change was about, moved and resized ones too: where to look for what happened. */
+  touchedTileIds: string[];
 }
+
+const touchedBy = (op: BoardOp): string[] =>
+  op.op === 'add' ? (op.tile.id ? [op.tile.id] : []) : 'tileId' in op ? [op.tileId] : op.op === 'refresh' ? op.tileIds : [];
 
 const stable = (v: unknown): string => {
   if (Array.isArray(v)) return `[${v.map(stable).join(',')}]`;
@@ -26,9 +32,18 @@ const stable = (v: unknown): string => {
   return JSON.stringify(v) ?? 'null';
 };
 
+/** The person's own tiles keep their view in `view`. Older boards and the picker's form put it in the arguments. */
+const settleView = <T extends Pick<BoardTile, 'tool' | 'args' | 'view'>>(t: T): T => {
+  if (!PERSONAL_TILE_KINDS[t.tool]) return t;
+  const { view: _asked, ...args } = t.args ?? {};
+  return { ...t, args, view: viewOf(t) };
+};
+
 /** Two tiles with the same identity show the same thing. */
-export const tileIdentityOf = (t: Pick<BoardTile, 'tool' | 'args' | 'datasetId' | 'view'>): string =>
-  [t.tool, stable(t.args ?? {}), t.datasetId ?? '', t.view ?? ''].join('|');
+export const tileIdentityOf = (tile: Pick<BoardTile, 'tool' | 'args' | 'datasetId' | 'view'>): string => {
+  const t = settleView(tile);
+  return [t.tool, stable(t.args ?? {}), t.datasetId ?? '', t.view ?? ''].join('|');
+};
 
 const clip = (s: string, max: number) => s.trim().slice(0, max);
 
@@ -55,14 +70,15 @@ const step = (board: Board, op: BoardOp, opts: ApplyOptions): Step | RejectReaso
   switch (op.op) {
     case 'add': {
       if (board.tiles.length >= BOARD_LIMITS.tiles) return 'limit';
-      const { id, ...rest } = op.tile;
+      const { id, ...given } = op.tile;
+      const rest = settleView({ ...given, args: given.args ?? {} });
       if (id && tileOf(board, id)) return 'duplicate';
       const frozen = rest.tool === 'pinned_artifact';
-      if (!op.allowDuplicate && !frozen && board.tiles.some((t) => tileIdentityOf(t) === tileIdentityOf({ ...rest, args: rest.args ?? {} }))) return 'duplicate';
+      if (!op.allowDuplicate && !frozen && board.tiles.some((t) => tileIdentityOf(t) === tileIdentityOf(rest))) return 'duplicate';
       const sectionId = op.sectionId && sections.some((s) => s.id === op.sectionId) ? op.sectionId : undefined;
       const tile: BoardTile = compact({
         ...rest,
-        args: { ...(rest.args ?? {}) },
+        args: { ...rest.args },
         label: rest.label ? clip(rest.label, BOARD_LIMITS.label) : undefined,
         id: id || opts.newId('tile'),
         // A tile that arrives with an id is one coming back (an undo), so it keeps the record it had.
@@ -195,7 +211,8 @@ export const applyOps = (board: Board, ops: readonly BoardOp[], opts: ApplyOptio
   const structural = applied.some((o) => o.op !== 'refresh');
   if (structural) current = { ...current, rev: (board.rev ?? 0) + 1, editedAt: opts.now };
   const present = new Set(current.tiles.map((t) => t.id));
-  return { board: current, applied, rejected, changedTileIds: [...changed].filter((id) => present.has(id)) };
+  const here = (ids: Iterable<string>) => [...new Set(ids)].filter((id) => present.has(id));
+  return { board: current, applied, rejected, changedTileIds: here(changed), touchedTileIds: here(applied.flatMap(touchedBy)) };
 };
 
 const NOOP_OPTS: ApplyOptions = { now: '', newId: (p) => p };

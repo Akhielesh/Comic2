@@ -18,6 +18,7 @@ import type { WidgetDensity } from './artifacts/kit';
 import type { DashboardTile } from '../../services/customDashboards';
 import { coerceSymbol } from '../../services/symbolResolve';
 import { personalTool, type PersonalTool } from './board/data/personalTiles';
+import { personalTile } from '../../shared/board/tileKinds';
 
 // 'ai_chat' is a special tile: a mini assistant box on the board (no live-data tool).
 export const AI_CHAT_TILE = 'ai_chat';
@@ -557,10 +558,8 @@ export const buildTileFromFields = (
     }
   }
   // The person's own data: the view decides the label and the size it was drawn for.
-  const own = personalTool(def.tool);
-  if (own) {
-    const view = own.views.find((v) => v.view === args.view) ?? own.views[0];
-    return { tool: def.tool, args: own.views.length > 1 ? { view: view.view } : {}, size: view.size, label: view.label, density: 'compact' };
+  if (personalTool(def.tool)) {
+    return personalTile(def.tool, typeof args.view === 'string' ? args.view : undefined);
   }
   // embed: a pinned video — keep the label clean ("Video") rather than the raw URL.
   if (def.tool === EMBED_TILE) {

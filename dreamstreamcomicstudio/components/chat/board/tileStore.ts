@@ -52,6 +52,7 @@ const shows = new Map<string, Asks>();
 const running = new Map<string, Promise<RefreshArtifactResult>>();
 const listeners = new Map<string, Set<() => void>>();
 const everyone = new Set<() => void>();
+const onFailed = new Set<(id: string) => void>();
 let version = 0;
 
 const set = (id: string, next: TileLive) => {
@@ -59,6 +60,12 @@ const set = (id: string, next: TileLive) => {
   version += 1;
   listeners.get(id)?.forEach((l) => l());
   everyone.forEach((l) => l());
+};
+
+/** A read that did not work. Told apart from what the tile shows: a tile with an old card on it failed too. */
+const fail = (id: string, next: TileLive) => {
+  set(id, { ...next, phase: 'failed', since: undefined });
+  if (!next.failure?.passing) onFailed.forEach((l) => l(id));
 };
 
 /** Two tiles that ask the same thing at the same moment share one request. */
@@ -106,7 +113,7 @@ export const tileStore = {
       if (artifact) putTile(tile, { artifact: { type: artifact.type, data: artifact.data }, asOf });
       const now = states.get(id);
       if (!now || now.key !== key) return;
-      if (!artifact) return set(id, { ...now, phase: 'failed', failure: describeEmptyRead(result.notice?.message || result.summary), since: undefined });
+      if (!artifact) return fail(id, { ...now, failure: describeEmptyRead(result.notice?.message || result.summary) });
       const change = now.artifact && now.asOf && !now.previous ? changeBetween({ artifact: now.artifact, asOf: now.asOf }, artifact, new Date()) : null;
       shows.set(id, tile);
       set(id, { key, phase: 'ready', artifact, asOf, change: change ?? undefined, changes: now.changes + (change ? 1 : 0) });
@@ -114,7 +121,7 @@ export const tileStore = {
       const now = states.get(id);
       if (!now || now.key !== key) return;
       const online = typeof navigator === 'undefined' || navigator.onLine !== false;
-      set(id, { ...now, phase: 'failed', failure: describeReadError(cause, online), since: undefined });
+      fail(id, { ...now, failure: describeReadError(cause, online) });
     }
   },
 
@@ -141,6 +148,10 @@ export const tileStore = {
   subscribeAll(listener: () => void): () => void {
     everyone.add(listener);
     return () => void everyone.delete(listener);
+  },
+  onFailure(listener: (id: string) => void): () => void {
+    onFailed.add(listener);
+    return () => void onFailed.delete(listener);
   },
   version: () => version,
   /** Back to an empty store (tests, a new account). */

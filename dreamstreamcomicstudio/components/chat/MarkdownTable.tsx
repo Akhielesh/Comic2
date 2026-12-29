@@ -180,7 +180,7 @@ export const MarkdownTable: React.FC<{ node?: any; children?: React.ReactNode }>
       )}
 
       <div className="max-h-[420px] overflow-auto rounded-xl border border-[var(--ds-hairline)] bg-[var(--ds-surface)] shadow-[0_1px_2px_rgba(0,0,0,0.04)]">
-        <table className="w-full border-collapse text-sm">
+        <table className="w-full border-collapse text-sm [overflow-wrap:normal] [word-break:normal]">
           <thead className="sticky top-0 z-10">
             <tr>
               {headers.map((h, i) => {

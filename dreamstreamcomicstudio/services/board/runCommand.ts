@@ -4,7 +4,7 @@
 import type { Board, BoardOp, BoardTile, By, TileSummaries } from '../../shared/board/types';
 import type { BoardPlanResult, DroppedChange, PlannedBoard, PlannerBoard } from '../../shared/board/plan';
 import { applyOps } from '../../shared/board/ops';
-import { sendsReading, shareableArgs } from '../../shared/board/tileKinds';
+import { sendsReading, shareableArgs, viewOf } from '../../shared/board/tileKinds';
 import { ApiError } from '../apiClient';
 import { planDashboard, type DashboardPlanResponse, type LegacyDashboardPlan } from '../chatApi';
 import { createDashboard, getDashboard, listDashboards, newBoardId, updateDashboard } from '../customDashboards';
@@ -29,7 +29,7 @@ export interface CommandOption {
 }
 
 export type CommandResult =
-  | { kind: 'applied'; receipt: string; entryId?: string; changedTileIds: string[]; dropped?: { label: string; reason: string }[] }
+  | { kind: 'applied'; receipt: string; entryId?: string; changedTileIds: string[]; touchedTileIds: string[]; dropped?: { label: string; reason: string }[] }
   | { kind: 'created'; boardId: string; receipt: string }
   | { kind: 'answer'; text: string; tileIds?: string[] }
   /** `fill` is the start of the sentence to finish, when the answer is a word only the person has. */
@@ -72,7 +72,7 @@ const commit = (boardId: string, ops: readonly BoardOp[], notes: readonly Droppe
   const label = retargetReceipt(board, preview.applied);
   const res = commitOps(boardId, ops, { by: 'you', ...(label ? { label } : {}) });
   const dropped = [...notes, ...res.rejected.filter((r) => r.reason !== 'no_change').map((r) => ({ label: nameOfOp(board, r.op), reason: REASONS[r.reason] ?? 'not done' }))];
-  if (res.ok) return { kind: 'applied', receipt: res.receipt, ...(res.entry ? { entryId: res.entry.id } : {}), changedTileIds: res.changedTileIds, ...(dropped.length ? { dropped } : {}) };
+  if (res.ok) return { kind: 'applied', receipt: res.receipt, ...(res.entry ? { entryId: res.entry.id } : {}), changedTileIds: res.changedTileIds, touchedTileIds: res.touchedTileIds, ...(dropped.length ? { dropped } : {}) };
   if (res.reason === 'storage') return { kind: 'unavailable', message: STORAGE_FULL };
   if (dropped.length) return { kind: 'answer', text: `Nothing changed. ${dropped.slice(0, 3).map((d) => `${d.label}: ${d.reason}`).join('. ')}.` };
   return { kind: 'answer', text: 'This board already looks like that. Nothing changed.' };
@@ -118,7 +118,7 @@ export const plannerBoardOf = (board: Board, summaries: TileSummaries): { board:
       tool: t.tool,
       args: shareableArgs(t.tool, t.args),
       label: tileName(t),
-      ...(t.view ? { view: t.view } : {}),
+      ...(viewOf(t) ? { view: viewOf(t) } : {}),
       ...(t.size ? { size: t.size } : {}),
       ...(sections.some((x) => x.id === t.sectionId) ? { section: sections.find((x) => x.id === t.sectionId)!.ref } : {}),
       ...(open && sum && !sum.private && sum.state === 'ok' && sum.headline ? { now: sum.headline.slice(0, 120) } : {})
@@ -284,7 +284,7 @@ export const runCommand = async (text: string, ctx: CommandContext): Promise<Com
     case 'undo': {
       const res = board ? undoChange(board.id) : null;
       if (!res) return { kind: 'unavailable', message: 'There is no board open to undo on.' };
-      if (res.ok) return { kind: 'applied', receipt: res.receipt, changedTileIds: res.changedTileIds };
+      if (res.ok) return { kind: 'applied', receipt: res.receipt, changedTileIds: res.changedTileIds, touchedTileIds: res.touchedTileIds };
       if (res.reason === 'storage') return { kind: 'unavailable', message: STORAGE_FULL };
       if (res.reason === 'locked') return { kind: 'clarify', question: LOCKED, options: [{ label: 'Unlock and undo', command: 'unlock then undo' }] };
       return { kind: 'answer', text: 'There is nothing to undo on this board.' };
@@ -294,7 +294,7 @@ export const runCommand = async (text: string, ctx: CommandContext): Promise<Com
       if (!!board.locked === local.locked) return { kind: 'answer', text: `This board is already ${local.locked ? 'locked' : 'unlocked'}.` };
       updateDashboard(board.id, { locked: local.locked });
       if (!!getDashboard(board.id)?.locked !== local.locked) return { kind: 'unavailable', message: STORAGE_FULL };
-      return { kind: 'applied', receipt: local.locked ? 'Locked this board' : 'Unlocked this board', changedTileIds: [] };
+      return { kind: 'applied', receipt: local.locked ? 'Locked this board' : 'Unlocked this board', changedTileIds: [], touchedTileIds: [] };
     }
     case 'answer':
       return board || !local.tileIds ? { kind: 'answer', text: local.text, ...(local.tileIds ? { tileIds: local.tileIds } : {}) } : { kind: 'unavailable', message: 'There is no board open.' };

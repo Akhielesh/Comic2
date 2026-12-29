@@ -9,12 +9,17 @@ import { Button, LiveDot } from '../../ds';
 import { CLIP_TEXT, DENSITY, FOCUS_RING, MUTED, RADIUS_CONTROL, SECTION_CARD, TONE_TEXT } from '../studioDesign';
 import { Ago } from './Ago';
 import type { BoardActions } from './boardActions';
+import { TileFrameContext, useTileFrame } from './data/parts';
+import { PERSONAL_TOOLS } from './data/personalTiles';
 import { TileMenu } from './TileMenu';
 import { tileIcon, tileName } from './tileWords';
 
 export const DRAG_HELP_ID = 'board-drag-help';
 
-export const BARE_CARD = '[&>*]:!m-0 [&>*]:!animate-none [&>*]:!pt-1 [&>*]:!rounded-none [&>*]:!border-0 [&>*]:!bg-transparent [&>*]:!shadow-none';
+export const BARE_CARD =
+  '[&>*]:!m-0 [&>*]:!animate-none [&>*]:!pt-1 [&>*]:!rounded-none [&>*]:!border-0 [&>*]:!bg-transparent [&>*]:!shadow-none ' +
+  // Some cards wrap their surface once more (news, to measure itself).
+  '[&>*>[data-surface]]:!m-0 [&>*>[data-surface]]:!animate-none [&>*>[data-surface]]:!rounded-none [&>*>[data-surface]]:!border-0 [&>*>[data-surface]]:!bg-transparent [&>*>[data-surface]]:!shadow-none';
 
 /** A full card in a fixed space: it scrolls (extra large), or it is cut with a fade and a way to see the rest. */
 export const CardWindow: React.FC<{ scroll: boolean; name: string; onOpen: () => void; children: React.ReactNode }> = ({ scroll, name, onOpen, children }) => {
@@ -32,7 +37,7 @@ export const CardWindow: React.FC<{ scroll: boolean; name: string; onOpen: () =>
   }, []);
   return (
     <div className="relative flex min-h-0 flex-1 flex-col">
-      <div ref={box} className={cn('min-h-0 flex-1 overflow-x-hidden', scroll ? 'overflow-y-auto overscroll-contain [scrollbar-width:thin]' : 'overflow-y-hidden')}>
+      <div ref={box} className={cn('min-h-0 flex-1 overflow-x-hidden', scroll ? 'overflow-y-auto [scrollbar-width:thin]' : 'overflow-y-hidden')}>
         <div ref={inner} className={BARE_CARD}>
           {children}
         </div>
@@ -75,9 +80,13 @@ export const TileShell = React.forwardRef<HTMLElement, TileShellProps>(function 
 ) {
   const Icon = tileIcon(tile.tool);
   const name = tileName(tile);
+  // The person's own tiles put their count and their buttons in this header instead of drawing a second one.
+  const own = PERSONAL_TOOLS.has(tile.tool);
+  const { frame, headerRef, metaRef, actionsRef } = useTileFrame(name);
   return (
     <article ref={ref} aria-label={name} className={cn(SECTION_CARD, 'group/tile relative flex h-full min-h-0 w-full flex-col')}>
       <header
+        ref={own ? headerRef : undefined}
         onPointerDown={locked ? undefined : (event) => actions.grab(event, tile.id)}
         className={cn('relative flex h-9 shrink-0 select-none items-center gap-1.5 pr-1 coarse:h-11 coarse:[-webkit-touch-callout:none]', narrow ? 'pl-3' : 'pl-2', !locked && 'fine:cursor-grab')}
       >
@@ -99,9 +108,10 @@ export const TileShell = React.forwardRef<HTMLElement, TileShellProps>(function 
             <GripVertical className="absolute size-4 opacity-0 can-hover:group-hover/tile:opacity-100" aria-hidden="true" />
           </button>
         )}
-        <h3 title={name} className={cn('m-0 flex-1 text-[13px] font-medium leading-5 text-[var(--ds-ink)]', CLIP_TEXT)}>
+        <h3 title={name} className={cn('m-0 text-[13px] font-medium leading-5 text-[var(--ds-ink)]', CLIP_TEXT, own ? 'shrink' : 'flex-1')}>
           {name}
         </h3>
+        {own && <span ref={metaRef} className={cn('flex-1 text-[12px] leading-5', MUTED, CLIP_TEXT)} />}
         {live && (
           <span className={cn('flex shrink-0 items-center', TONE_TEXT.success)} title={live}>
             <LiveDot />
@@ -116,9 +126,10 @@ export const TileShell = React.forwardRef<HTMLElement, TileShellProps>(function 
         ) : (
           !narrow && <Ago iso={asOf} className={cn('shrink-0 text-[11px] leading-4 tabular-nums', MUTED)} />
         )}
+        {own && <span ref={actionsRef} className="flex shrink-0 items-center" />}
         <TileMenu tile={tile} size={size} sections={sections} locked={locked} canRefresh={canRefresh} canEdit={canEdit} actions={actions} />
       </header>
-      <div className="flex min-h-0 flex-1 flex-col">{children}</div>
+      <div className="flex min-h-0 flex-1 flex-col">{own ? <TileFrameContext.Provider value={frame}>{children}</TileFrameContext.Provider> : children}</div>
       {note}
       {!locked && (
         <div aria-hidden="true" className="hidden fine:contents">

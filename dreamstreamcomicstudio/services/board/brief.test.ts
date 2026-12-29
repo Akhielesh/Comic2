@@ -57,6 +57,14 @@ describe('the line at the top of a board', () => {
     expect(out.facts).toEqual([{ text: '2 new stories about chips', tileId: 'news' }, { text: '2 of 3 up', tileId: 'tape' }]);
   });
 
+  it('keeps a place for what changed since last time, however much is due', () => {
+    const b = board([tile('my_money', {}, { id: 'u', view: 'upcoming' }), tile('my_study', {}, { id: 's' }), tile('my_pad', {}, { id: 'p', view: 'checklist' }), tile('my_habits', {}, { id: 'h' }), tile('my_kitchen', {}, { id: 'k' }), tile('get_stock', { symbol: 'NVDA' }, { id: 'n' })]);
+    const due = (label: string, kind: 'bill' | 'deadline' | 'exam' | 'meal') => says('', { dates: [{ at: '2026-12-29', label, kind }] });
+    const s = { u: due('Rent', 'bill'), s: due('Lab report', 'deadline'), p: due('Book the dentist', 'deadline'), h: due('Final', 'exam'), k: due('Red lentil dal', 'meal'), n: { ...stock('NVDA', 'NVIDIA', 1), value: 212.4 } };
+    expect(brief(b, s, lastTime({ n: 200 })).facts[0]).toEqual({ text: 'NVIDIA 6.2% higher than on Tuesday', tileId: 'n' });
+    expect(brief(b, s).facts.map((f) => f.tileId)).not.toContain('n');
+  });
+
   it('says a quiet board is quiet', () => {
     const b = board([tile('get_ticker_tape', {}, { id: 'tape' })]);
     expect(brief(b, { tape: says('', { movers: [{ name: 'Gold', changePct: 0.7 }, { name: 'Oil', changePct: -0.3 }, { name: 'Silver', changePct: 0.1 }] }) }).lead).toBe('Quiet here: Gold moved most, up 0.7%.');

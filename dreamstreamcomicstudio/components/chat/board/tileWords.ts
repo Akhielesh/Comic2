@@ -1,27 +1,21 @@
 // What a tile is called, which icon it carries, and what the board says while it loads.
-import { BookOpen, Briefcase, CalendarDays, ChefHat, ListChecks, Mail, Map as MapIcon, NotebookPen, Pin, Wallet, LayoutGrid, type LucideIcon } from 'lucide-react';
+import { CalendarDays, LayoutGrid, Pin, type LucideIcon } from 'lucide-react';
 import type { BoardTile } from '../../../shared/board/types';
 import { PINNED_TILE } from '../../../services/customDashboards';
 import { TOOL_LABELS, WIDGET_BY_TOOL } from '../widgetCatalog';
+import { PERSONAL_TILE_KINDS, viewOf } from '../../../shared/board/tileKinds';
 
-type T = Pick<BoardTile, 'tool' | 'args' | 'label'>;
+type T = Pick<BoardTile, 'tool' | 'args' | 'label' | 'view'>;
 
-const PERSONAL: Record<string, { name: string; icon: LucideIcon }> = {
-  my_money: { name: 'My money', icon: Wallet },
-  my_trip: { name: 'My trip', icon: MapIcon },
-  my_holdings: { name: 'My holdings', icon: Briefcase },
-  my_kitchen: { name: 'My kitchen', icon: ChefHat },
-  my_study: { name: 'My study', icon: BookOpen },
-  my_habits: { name: 'My habits', icon: ListChecks },
-  my_pad: { name: 'My notes', icon: NotebookPen },
-  important_mail: { name: 'Important mail', icon: Mail },
+/** Tiles that are not in the catalog, and the calendar under a shorter name. */
+const OTHERS: Record<string, { name: string; icon: LucideIcon }> = {
   calendar_agenda: { name: 'Calendar', icon: CalendarDays },
   [PINNED_TILE]: { name: 'Pinned card', icon: Pin }
 };
 
-export const tileIcon = (tool: string): LucideIcon => WIDGET_BY_TOOL[tool]?.icon ?? PERSONAL[tool]?.icon ?? LayoutGrid;
-export const kindName = (tool: string): string => TOOL_LABELS[tool] ?? PERSONAL[tool]?.name ?? 'Card';
-export const tileName = (tile: T): string => tile.label || kindName(tile.tool);
+export const tileIcon = (tool: string): LucideIcon => WIDGET_BY_TOOL[tool]?.icon ?? OTHERS[tool]?.icon ?? LayoutGrid;
+export const kindName = (tool: string): string => TOOL_LABELS[tool] ?? OTHERS[tool]?.name ?? 'Card';
+export const tileName = (tile: T): string => tile.label || PERSONAL_TILE_KINDS[tile.tool]?.views[viewOf(tile)!]?.label || kindName(tile.tool);
 
 const text = (v: unknown): string => (typeof v === 'string' ? v.trim() : typeof v === 'number' ? String(v) : '');
 

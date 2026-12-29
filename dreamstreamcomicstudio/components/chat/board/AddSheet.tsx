@@ -11,7 +11,7 @@ import { CLIP_TEXT, FIELD_EMBEDDED, FIELD_GROUP, FOCUS_RING, HEADING, MUTED, OVE
 import { DictationButton } from '../DictationButton';
 import { WIDGET_CATEGORIES, buildTileFromFields, searchWidgets, type WidgetDef } from '../widgetCatalog';
 import { TileFields, defaultsOf, type FieldValues } from './TileForm';
-import { defaultSizeFor, densityFor } from './tileSizes';
+import { defaultSizeOf, densityFor } from './tileSizes';
 import { tileIcon } from './tileWords';
 
 export interface AddPanelProps {
@@ -54,7 +54,10 @@ const Group: React.FC<{ title: string; children: React.ReactNode }> = ({ title, 
 
 const Configure: React.FC<{ def: WidgetDef; start: FieldValues; onAdd: (tile: NewTile) => void }> = ({ def, start, onAdd }) => {
   const [values, setValues] = useState<FieldValues>({ ...defaultsOf(def), ...start });
-  const [size, setSize] = useState<TileSize>(defaultSizeFor(def.tool));
+  const [picked, setSize] = useState<TileSize | null>(null);
+  // Until someone picks a size it follows what is chosen: a countdown is small, a whole trip is not.
+  const sizeFor = (args: Record<string, unknown>) => picked ?? defaultSizeOf({ tool: def.tool, args });
+  const size = sizeFor(values);
   const draft = buildTileFromFields(def, values, densityFor(size));
   return (
     <form
@@ -68,7 +71,7 @@ const Configure: React.FC<{ def: WidgetDef; start: FieldValues; onAdd: (tile: Ne
       {def.presets && def.presets.length > 0 && (
         <div className="grid gap-2 sm:grid-cols-2">
           {def.presets.map((preset) => (
-            <Choice key={preset.label} tool={def.tool} title={preset.label} onClick={() => onAdd({ tool: def.tool, args: preset.args, label: preset.tileLabel ?? preset.label, size, density: densityFor(size) })} />
+            <Choice key={preset.label} tool={def.tool} title={preset.label} onClick={() => onAdd({ tool: def.tool, args: preset.args, label: preset.tileLabel ?? preset.label, size: sizeFor(preset.args), density: densityFor(sizeFor(preset.args)) })} />
           ))}
         </div>
       )}
@@ -104,7 +107,7 @@ export const AddPanel: React.FC<AddPanelProps> = ({ focus, picks, initialText = 
   const all = useMemo(() => searchWidgets(browsing ? asked : ''), [asked, browsing]);
 
   const take = (s: WidgetSuggestion) => {
-    if (s.ready) onAdd({ tool: s.def.tool, args: s.args, label: s.label, density: s.density });
+    if (s.ready) onAdd({ tool: s.def.tool, args: s.args, label: s.label, density: s.density, ...(s.view ? { view: s.view } : {}) });
     else setChosen({ def: s.def, values: s.values ?? {} });
   };
   const speak = (words: string) => setText(spokenAfter.current ? `${spokenAfter.current} ${words}`.trim() : words);

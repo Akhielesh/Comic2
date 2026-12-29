@@ -9,9 +9,9 @@ import type {
   StockComparisonArtifact, StockQuoteArtifact, TickerTapeArtifact, TripBudgetArtifact, TripCountdownArtifact, VideoResultsArtifact,
   WeatherArtifact, WhatsChangedArtifact, WidgetStackArtifact, WorldClocksArtifact, YieldCurveArtifact
 } from '../../apiTypes';
-import { cityOf } from './places';
-import type { BoardTile, TileDate, TileForecastDay, TileSummary } from './types';
-import { addDays, dayOf, daysBetween, instantOf, onDay, sayDay, sayIn, sayTime } from './when';
+import { cityOf } from './places.js';
+import type { BoardTile, TileDate, TileForecastDay, TileSummary } from './types.js';
+import { addDays, dayOf, daysBetween, instantOf, onDay, sayDay, sayIn, sayTime } from './when.js';
 
 export interface TileArtifact {
   type: string;

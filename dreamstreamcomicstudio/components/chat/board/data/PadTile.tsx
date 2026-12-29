@@ -1,5 +1,5 @@
 // A page to write on, a list to tick off, and a day to look forward to.
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useContext, useEffect, useRef, useState } from 'react';
 import { CalendarHeart, ChevronLeft, ChevronRight, ListChecks, NotebookPen, Plus, Trash2 } from 'lucide-react';
 import { cn } from '../../../../lib/utils';
 import { Button, IconButton } from '../../../ds';
@@ -9,15 +9,12 @@ import { clock, dayWords, findDate, relativeDay, without } from '../../../../sha
 import { countdownLeft, parseCountdown } from '../../../../shared/board/data/life';
 import { newRowId } from '../../../../services/board/datasets';
 import type { PersonalTileProps } from '../slots';
-import { AddBar, EditableRow, Figure, HeadWithAdd, Quiet, RowForm, Tick, TileCard, TileEmpty, TileHead, TileLoading, TileScroll, isTall, usePersonalData, type AddSpec, type PersonalData } from './parts';
+import { rememberNote, shownNote } from './shownNote';
+import { AddBar, EditableRow, Figure, HeadWithAdd, Quiet, ROWS, RowForm, Tick, TileCard, TileEmpty, TileFrameContext, TileHead, TileLoading, TileScroll, TileSmall, isTall, usePersonalData, type AddSpec, type PersonalData } from './parts';
 
 type Pad = PersonalData<'pad'> & { data: PadData };
 
 // ------------------------------------------------------------------- note ------
-
-const SHOWN_KEY = 'ds.board.padNote.v1';
-const shownNote = (tileId: string): string | undefined => { try { return (JSON.parse(localStorage.getItem(SHOWN_KEY) ?? '{}') as Record<string, string>)[tileId]; } catch { return undefined; } };
-const rememberNote = (tileId: string, id: string) => { try { localStorage.setItem(SHOWN_KEY, JSON.stringify({ ...(JSON.parse(localStorage.getItem(SHOWN_KEY) ?? '{}') as object), [tileId]: id })); } catch { /* it opens on the newest */ } };
 
 const NoteEditor: React.FC<{ value: string; onSave: (text: string) => void; label: string }> = ({ value, onSave, label }) => {
   const [text, setText] = useState(value);
@@ -100,14 +97,14 @@ const ItemRow: React.FC<{ p: Pad; i: CheckItem }> = ({ p, i }) => (
 const Checklist: React.FC<{ p: Pad }> = ({ p }) => {
   const open = p.data.checklist.filter((i) => !i.done).map((i, n) => ({ i, n })).sort((a, b) => (a.i.due ?? '9999').localeCompare(b.i.due ?? '9999') || a.n - b.n).map((x) => x.i);
   const done = p.data.checklist.filter((i) => i.done);
-  if (p.size === 's') return <TileCard label="Checklist" unsaved={p.unsaved}><div className="flex flex-1 flex-col justify-between p-3.5"><Quiet>To do</Quiet><div className="min-w-0"><Figure>{open.length || 'Done'}</Figure><Quiet className="line-clamp-2">{open[0]?.text ?? 'Nothing left'}</Quiet></div></div></TileCard>;
+  if (p.size === 's') return <TileSmall label="Checklist" over="To do" unsaved={p.unsaved} figure={open.length || 'Done'} line={open[0]?.text ?? 'Nothing left'} />;
   return (
     <TileCard label="Checklist" unsaved={p.unsaved}>
       <HeadWithAdd title="Checklist" meta={open.length ? `${open.length} left` : p.data.checklist.length ? 'All done' : undefined} add={isTall(p.size) ? undefined : itemAdd(p)}>
         {done.length > 0 && <IconButton size="sm" label={`Clear ${done.length} finished`} onClick={() => p.edit((d) => ({ ...d, checklist: d.checklist.filter((i) => !i.done) }), 'Cleared what is done', { say: `Cleared ${done.length} finished` })}><Trash2 /></IconButton>}
       </HeadWithAdd>
       <TileScroll className={isTall(p.size) ? '' : 'pb-1'}>
-        <ul className="m-0 list-none p-0">{(isTall(p.size) ? [...open, ...done] : [...open, ...done].slice(0, 12)).map((i) => <ItemRow key={i.id} p={p} i={i} />)}</ul>
+        <ul className={ROWS}>{(isTall(p.size) ? [...open, ...done] : [...open, ...done].slice(0, 12)).map((i) => <ItemRow key={i.id} p={p} i={i} />)}</ul>
         {!p.data.checklist.length && <Quiet className="block leading-5">Type the first thing. Add a day and it sorts itself.</Quiet>}
       </TileScroll>
       {isTall(p.size) && <AddBar spec={itemAdd(p)} onImport={() => p.openImport()} importLabel="Paste a list" />}
@@ -128,6 +125,7 @@ const CountForm: React.FC<{ p: Pad; c: Countdown; close: () => void }> = ({ p, c
     onRemove={() => p.edit((d) => ({ ...d, countdowns: d.countdowns.filter((x) => x.id !== c.id) }), `Removed ${c.title}`, { say: `Removed ${c.title}` })} />
 );
 const Countdowns: React.FC<{ p: Pad }> = ({ p }) => {
+  const framed = !!useContext(TileFrameContext);
   const list = [...p.data.countdowns].sort((a, b) => Number(a.date < p.today) - Number(b.date < p.today) || a.date.localeCompare(b.date));
   const first = list[0];
   if (!first) return <PadEmpty p={p} view="countdown" />;
@@ -136,8 +134,8 @@ const Countdowns: React.FC<{ p: Pad }> = ({ p }) => {
   if (p.size === 's') {
     return (
       <TileCard label={first.title} unsaved={p.unsaved}>
-        <div className="flex min-h-0 flex-1 flex-col p-3.5">
-          <EditableRow label={`${first.title}, ${when}. Edit`} className="flex h-full min-w-0 flex-col justify-between" form={(close) => <CountForm p={p} c={first} close={close} />}>
+        <div className={cn('flex min-h-0 flex-1 flex-col', framed ? 'px-3 pb-3' : 'p-3.5')}>
+          <EditableRow label={`${first.title}, ${when}. Edit`} className={cn('flex h-full min-w-0 flex-col', framed ? 'gap-1' : 'justify-between')} form={(close) => <CountForm p={p} c={first} close={close} />}>
             <Quiet className="block truncate">{first.title}</Quiet>
             <span className="block min-w-0"><Figure className="text-3xl leading-9">{left.big}</Figure>{left.unit && <Quiet className="pl-1.5">{left.past ? `${left.unit} ago` : left.unit}</Quiet>}<Quiet className="block truncate">{when}</Quiet></span>
           </EditableRow>

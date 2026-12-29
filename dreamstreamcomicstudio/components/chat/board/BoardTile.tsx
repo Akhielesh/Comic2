@@ -11,10 +11,11 @@ import { renderArtifactNode } from '../artifacts/ChatArtifacts';
 import { DensityProvider } from '../artifacts/kit';
 import { AI_CHAT_TILE, CALENDAR_TILE, EMAIL_COMPOSE_TILE, EMAIL_TILE, EMBED_TILE, GAME_TILE } from '../widgetCatalog';
 import type { BoardActions } from './boardActions';
-import { PERSONAL_TOOLS, PersonalTile } from './data/PersonalTile';
+import { PersonalTile } from './data/PersonalTile';
+import { PERSONAL_TOOLS } from './data/personalTiles';
 import { FaceView } from './FaceView';
 import { faceOf, sinceWords } from './tileFace';
-import { densityFor, type BoardCols } from './tileSizes';
+import { densityFor, isWide, roomSize, type BoardCols } from './tileSizes';
 import { tileStore, useTileLive, type TileLive } from './tileStore';
 import { loadingWords, tileName } from './tileWords';
 import { BARE_CARD, CardWindow, TileShell } from './TileShell';
@@ -104,9 +105,6 @@ export interface BoardTileProps {
   locked: boolean;
   actions: BoardActions;
 }
-
-/** Room for two things side by side. */
-const isWide = (w: number, cols: BoardCols, size: TileSize) => (cols === 6 ? w >= 3 : cols === 4 ? w > 2 || size !== 's' : w === 2);
 
 const PAD = 'flex min-h-0 flex-1 flex-col px-3 pb-3';
 
@@ -212,7 +210,10 @@ export const OwnContent: React.FC<OwnContentProps> = ({ tile, size, w, h, cols, 
       )}
     </DensityProvider>
   );
-  if (PERSONAL_TOOLS.has(tile.tool)) return <PersonalTile tile={tile} size={full ? 'xl' : size} density={density} onImport={actions.importData} />;
+  if (PERSONAL_TOOLS.has(tile.tool)) {
+    const drawn = full ? 'xl' : roomSize(size, w, h, cols);
+    return <PersonalTile tile={tile} size={drawn} density={full ? density : densityFor(drawn)} onImport={actions.importData} />;
+  }
   switch (tile.tool) {
     case PINNED_TILE: {
       if (!tile.snapshot)
@@ -254,13 +255,31 @@ export const OwnContent: React.FC<OwnContentProps> = ({ tile, size, w, h, cols, 
 
 /** True for a tile that can be asked to load again. */
 export const canRefreshTile = (tile: Pick<Tile, 'tool'>): boolean => isLiveTile(tile) || tile.tool === EMAIL_TILE || tile.tool === CALENDAR_TILE;
-export const canEditTile = (tile: Pick<Tile, 'tool'>): boolean => tile.tool !== PINNED_TILE && tile.tool !== AI_CHAT_TILE && !PERSONAL_TOOLS.has(tile.tool);
+export const canEditTile = (tile: Pick<Tile, 'tool'>): boolean => tile.tool !== PINNED_TILE && tile.tool !== AI_CHAT_TILE;
+
+const USED_AGAIN_MS = 30 * 60_000;
+/** When each of the person's own tiles last counted as opened: ticking ten things off is one visit, not ten. */
+const usedAt = new Map<string, number>();
 
 const OwnTile: React.FC<BoardTileProps> = ({ tile, size, w, h, cols, sections, locked, actions }) => {
   const live = useTileLive(tile.id);
+  const noteUse = (event: React.MouseEvent) => {
+    if (!(event.target as Element).closest?.('button, input, textarea, a, [role="checkbox"], [role="button"]')) return;
+    const now = Date.now();
+    if (now - (usedAt.get(tile.id) ?? 0) < USED_AGAIN_MS) return;
+    usedAt.set(tile.id, now);
+    actions.used(tile.id);
+  };
+  const content = <OwnContent tile={tile} size={size} w={w} h={h} cols={cols} actions={actions} round={live.round ?? 0} />;
   return (
     <TileShell tile={tile} size={size} sections={sections} locked={locked} narrow={cols === 2 && w === 1} actions={actions} canRefresh={canRefreshTile(tile)} canEdit={canEditTile(tile)}>
-      <OwnContent tile={tile} size={size} w={w} h={h} cols={cols} actions={actions} round={live.round ?? 0} />
+      {PERSONAL_TOOLS.has(tile.tool) ? (
+        <div className="contents" onClickCapture={noteUse}>
+          {content}
+        </div>
+      ) : (
+        content
+      )}
     </TileShell>
   );
 };

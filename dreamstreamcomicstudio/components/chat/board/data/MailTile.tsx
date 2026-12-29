@@ -13,7 +13,8 @@ import { Button, IconButton, toast } from '../../../ds';
 import { CLIP_TEXT, FOCUS_ITEM, INK, MUTED, RADIUS_CONTROL, TRANSITION } from '../../studioDesign';
 import { safeHref } from '../../artifacts/kit/format';
 import type { PersonalTileProps } from '../slots';
-import { Figure, FormButton, Quiet, TileCard, TileHead, TileLoading, TileScroll, hhmm, isTall, useNow } from './parts';
+import { useTileSays } from './tileSays';
+import { Figure, FormButton, Quiet, TileCard, TileHead, TileLoading, TileScroll, TileSmall, hhmm, isTall, useNow } from './parts';
 
 type MailState = { status: 'loading' | 'ready' | 'none' | 'expired' | 'failed'; mails: EmailMessage[]; me: string[]; at: number };
 const STALE = 5 * 60_000;
@@ -110,7 +111,7 @@ const useConnectGmail = (onDone: () => void) => {
   return { busy, start };
 };
 
-const MailView: React.FC<PersonalTileProps & { state: MailState; busy: boolean; onRead: () => void; onConnect: () => void }> = ({ size, state, busy, onRead, onConnect }) => {
+const MailView: React.FC<PersonalTileProps & { state: MailState; busy: boolean; onRead: () => void; onConnect: () => void }> = ({ tile, size, state, busy, onRead, onConnect }) => {
   const now = useNow();
   const today = dayOf(now);
   const [snoozed, setSnoozed] = useState(readSnoozed);
@@ -121,10 +122,15 @@ const MailView: React.FC<PersonalTileProps & { state: MailState; busy: boolean; 
     toast({ title: said, action: { label: 'Undo', onClick: () => keep(before) } });
   };
   const list = useMemo(() => rankMail(state.mails, { now, me: state.me, snoozed, limit: 12 }), [state.mails, state.me, snoozed, now]);
+  const first = list[0];
+  useTileSays(tile.id, state.status !== 'ready' ? null : {
+    headline: first ? `${list.length} ${list.length === 1 ? 'email needs' : 'emails need'} you, first ${sender(first)}: ${first.mail.subject}` : 'No email is waiting on you',
+    value: list.length, state: 'ok', urgency: list.length ? 1 : 0
+  });
   if (state.status === 'loading') return <TileLoading size={size} label="Mail" />;
   const title = 'Mail that needs you';
   if (state.status !== 'ready') {
-    const words = { none: { t: 'See the few emails that matter', l: 'Connect Gmail and the ones that need an answer come first. Sorting happens on this device.', b: 'Connect Gmail' }, expired: { t: 'Gmail needs you to sign in again', l: 'Google ended the connection. Your mail shows again once you reconnect.', b: 'Reconnect' }, failed: { t: 'Your inbox did not answer', l: 'Nothing is lost. Try again in a moment.', b: 'Try again' } }[state.status];
+    const words = { none: { t: 'See the few emails that matter', l: 'Connect Gmail and the ones that need an answer come first. Sorting happens on this device.', b: 'Connect Gmail' }, expired: { t: 'Gmail needs you to sign in again', l: 'Google ended the connection. Your mail shows again once you reconnect.', b: 'Reconnect' }, failed: navigator.onLine === false ? { t: 'You are offline', l: 'Your mail shows again once you are connected.', b: 'Try again' } : { t: 'Your inbox did not answer', l: 'Nothing is lost. Try again in a moment.', b: 'Try again' } }[state.status];
     const act = <Button size="sm" variant={state.status === 'none' ? 'default' : 'outline'} disabled={busy} onClick={state.status === 'failed' ? onRead : onConnect}>{busy && state.status !== 'failed' ? 'Waiting for Google' : words.b}</Button>;
     return (
       <TileCard label={title}>
@@ -136,8 +142,7 @@ const MailView: React.FC<PersonalTileProps & { state: MailState; busy: boolean; 
       </TileCard>
     );
   }
-  const first = list[0];
-  if (size === 's') return <TileCard label={title}><div className="flex flex-1 flex-col justify-between p-3.5"><Quiet>Needs you</Quiet><div className="min-w-0"><Figure>{list.length || 'Clear'}</Figure><Quiet className="line-clamp-2">{first ? `${sender(first)}: ${first.mail.subject}` : 'Nothing is waiting on you'}</Quiet></div></div></TileCard>;
+  if (size === 's') return <TileSmall label={title} over="Needs you" figure={list.length || 'Clear'} line={first ? `${sender(first)}: ${first.mail.subject}` : 'Nothing is waiting on you'} />;
   const tall = isTall(size);
   return (
     <TileCard label={title}>

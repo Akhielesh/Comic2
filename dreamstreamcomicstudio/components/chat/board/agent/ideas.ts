@@ -1,6 +1,7 @@
 // What to offer on the board bar before anything is typed: things that fit what the board is for and are not on
 // it yet, all in words the device can act on without the AI.
-import type { Board } from '../../../../shared/board/types';
+import type { Board, TileSummaries } from '../../../../shared/board/types';
+import { agendaAnswer } from '../../../../services/board/agenda';
 import { parseLocal } from '../../../../services/board/commandGrammar';
 import { subjectOf } from '../../../../services/board/retarget';
 
@@ -49,10 +50,13 @@ const forBoard = (board: Board): BoardIdea[] => {
   return [{ label: 'My spending', command: 'Track my spending' }, add('My calendar'), add('My important emails'), add('A checklist'), add('The weather', 'Add weather in ')];
 };
 
+const DUE: BoardIdea = { label: 'What is due this week', command: 'What is due this week' };
+
 /** At most `max`, without anything the board already has. */
-export const boardIdeas = (board: Board | null, max = 4): BoardIdea[] => {
+export const boardIdeas = (board: Board | null, max = 4, summaries: TileSummaries = {}): BoardIdea[] => {
   if (!board) return NEW_BOARDS.slice(0, max);
-  return forBoard(board)
-    .filter((i) => i.command.endsWith(' ') || parseLocal(i.command, board).kind === 'ops' || /^sort/i.test(i.command))
+  const due = agendaAnswer(DUE.command, board, summaries, new Date())?.tileIds.length ? [DUE] : [];
+  return [...due, ...forBoard(board)]
+    .filter((i) => i === DUE || i.command.endsWith(' ') || parseLocal(i.command, board).kind === 'ops' || /^sort/i.test(i.command))
     .slice(0, max);
 };

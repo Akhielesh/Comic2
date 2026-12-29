@@ -10,7 +10,7 @@ import { money, parseAmount } from '../../../../shared/board/data/money';
 import { EXPENSE_KINDS, bySchedule, expenseKind, nextBooking, nextStop, packGroup, packingStarter, parseQuickExpense, parseQuickStop, parseQuickTrip, stayOn, stopsOn, tripDay, tripDays, tripGaps, tripLength, tripMoney, tripPhase } from '../../../../shared/board/data/trip';
 import { newRowId } from '../../../../services/board/datasets';
 import type { PersonalTileProps } from '../slots';
-import { AddBar, EditableRow, Figure, FormButton, HeadWithAdd, MONEY_MARKS, Meter, Quiet, RowForm, Swatch, TickRow, TileCard, TileEmpty, TileHead, TileLoading, TileScroll, hhmm, isTall, markOf, usePersonalData, type AddSpec, type FormField, type FormValues, type PersonalData } from './parts';
+import { AddBar, EditableRow, Figure, FormButton, HeadWithAdd, MONEY_MARKS, Meter, Quiet, RowForm, Swatch, TickRow, TileCard, TileEmpty, TileHead, TileLoading, TileScroll, TileSmall, hhmm, isTall, markOf, usePersonalData, type AddSpec, type FormField, type FormValues, type PersonalData } from './parts';
 
 type Trip = PersonalData<'trip'> & { data: TripData };
 
@@ -102,16 +102,6 @@ const StopRow: React.FC<{ t: Trip; stop: TripStop; past?: boolean; next?: boolea
   </EditableRow>
 );
 
-const Glance: React.FC<{ t: Trip; label: string; over: string; figure: string; line: string; children?: React.ReactNode }> = ({ t, label, over, figure, line, children }) => (
-  <TileCard label={label} unsaved={t.unsaved}>
-    <div className="flex min-h-0 flex-1 flex-col justify-between p-3.5">
-      <Quiet className="truncate">{over}</Quiet>
-      <div className="min-w-0"><Figure className={cn(figure.length > 9 ? 'line-clamp-2 text-lg leading-6' : 'block truncate')}>{figure}</Figure><Quiet className="line-clamp-2">{line}</Quiet></div>
-      {children}
-    </div>
-  </TileCard>
-);
-
 // ------------------------------------------------------------------ today ------
 
 const lead = (t: Trip): { big: string; line: string } => {
@@ -134,13 +124,13 @@ const Today: React.FC<{ t: Trip }> = ({ t }) => {
   const gaps = useMemo(() => tripGaps(d), [d]);
   const [earlier, setEarlier] = useState(false);
   const toPack = d.packing.filter((p) => !p.done).length;
-  if (t.size === 's') return <Glance t={t} label="Trip" over={d.destination} figure={big} line={next && phase === 'during' ? `Next: ${next.title}${next.time ? `, ${clock(next.time)}` : ''}` : line} />;
+  if (t.size === 's') return <TileSmall unsaved={t.unsaved} label="Trip" over={d.destination} says={phase === 'during' && !!next} figure={big} line={next && phase === 'during' ? `Next: ${next.title}${next.time ? `, ${clock(next.time)}` : ''}` : line} />;
   const upNext = next ?? booking;
   if (!isTall(t.size)) {
     return (
       <TileCard label={`Trip to ${d.destination}`} unsaved={t.unsaved}>
-        <HeadWithAdd title={d.destination || 'Your trip'} meta={phase === 'during' ? `Day ${tripDay(d, today)} of ${tripLength(d)}` : `${shortDay(d.start)} to ${shortDay(d.end)}`} add={stopAdd(t)} />
-        <div className="flex min-h-0 flex-1 flex-col justify-end px-3.5 pb-3">
+        <HeadWithAdd says={!!d.destination} title={d.destination || 'Your trip'} meta={phase === 'during' ? `Day ${tripDay(d, today)} of ${tripLength(d)}` : `${shortDay(d.start)} to ${shortDay(d.end)}`} add={stopAdd(t)} />
+        <div className="flex min-h-0 flex-1 flex-col px-3.5 pb-3">
           {upNext ? (
             <>
               <span className={cn(HEADING, TWO, 'text-lg leading-6')}>{upNext.title}</span>
@@ -162,7 +152,7 @@ const Today: React.FC<{ t: Trip }> = ({ t }) => {
   ].filter((x): x is string => !!x) : [];
   return (
     <TileCard label={`Trip to ${d.destination}`} unsaved={t.unsaved}>
-      <TileHead title={d.destination || 'Your trip'} meta={d.start ? `${shortDay(d.start)} to ${shortDay(d.end)}` : undefined}><TripSettings t={t} /></TileHead>
+      <TileHead says={!!d.destination} title={d.destination || 'Your trip'} meta={d.start ? `${shortDay(d.start)} to ${shortDay(d.end)}` : undefined}><TripSettings t={t} /></TileHead>
       <TileScroll className="flex flex-col gap-2.5">
         <div className="flex items-baseline gap-2"><Figure>{big}</Figure><Quiet>{line}</Quiet></div>
         {phase === 'during' && stay && (
@@ -206,8 +196,8 @@ const Timeline: React.FC<{ t: Trip }> = ({ t }) => {
   const wide = t.size === 'xl';
   return (
     <TileCard label={`${d.destination}, day by day`} unsaved={t.unsaved}>
-      <TileHead title={d.destination || 'Your trip'} meta={d.start ? `${tripLength(d)} days from ${shortDay(d.start)}` : undefined}><TripSettings t={t} /></TileHead>
-      <div ref={box} role="region" aria-label="Days" tabIndex={0} className="relative min-h-0 flex-1 overflow-auto overscroll-contain px-3.5 pb-3 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--ds-ring)]">
+      <TileHead says={!!d.destination} title={d.destination || 'Your trip'} meta={d.start ? `${tripLength(d)} days from ${shortDay(d.start)}` : undefined}><TripSettings t={t} /></TileHead>
+      <div ref={box} role="region" aria-label="Days" tabIndex={0} className="relative min-h-0 flex-1 overflow-auto px-3.5 pb-3 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--ds-ring)]">
         <ol className={cn('m-0 list-none p-0', wide && '[@container(min-width:44rem)]:grid [@container(min-width:44rem)]:auto-cols-[minmax(15rem,1fr)] [@container(min-width:44rem)]:grid-flow-col [@container(min-width:44rem)]:gap-5')}>
           {days.map((x) => {
             const stops = x.stops.filter((s) => s.kind !== 'stay' || s.date === x.day);
@@ -237,7 +227,7 @@ const Bookings: React.FC<{ t: Trip }> = ({ t }) => {
   const ahead = all.filter((s) => (s.endDate ?? s.date) >= today);
   const list = isTall(t.size) ? all : (ahead.length ? ahead : all).slice(0, 3);
   const first = nextBooking(d, today, hhmm(t.now));
-  if (t.size === 's') return <Glance t={t} label="Next booking" over="Next booking" figure={first?.ref?.split(',')[0] ?? first?.title ?? 'None'} line={first ? `${first.ref ? `${first.title}, ` : ''}${first.ref ? dayWords(first.date, today) : relativeDay(first.date, today)}` : 'Paste a booking email to add one'} />;
+  if (t.size === 's') return <TileSmall unsaved={t.unsaved} label="Next booking" over="Next booking" figure={first?.ref?.split(',')[0] ?? first?.title ?? 'None'} line={first ? `${first.ref ? `${first.title}, ` : ''}${first.ref ? dayWords(first.date, today) : relativeDay(first.date, today)}` : 'Paste a booking email to add one'} />;
   return (
     <TileCard label="Bookings" unsaved={t.unsaved}>
       <HeadWithAdd title="Bookings" meta={all.length ? `${all.length}` : undefined} add={isTall(t.size) ? undefined : stopAdd(t)} />
@@ -273,7 +263,7 @@ const Packing: React.FC<{ t: Trip }> = ({ t }) => {
   const drop = (p: PackItem) => t.edit((x) => ({ ...x, packing: x.packing.filter((i) => i.id !== p.id) }), `Removed ${p.text}`, { say: `Removed ${p.text}` });
   const starter = () => t.edit((x) => ({ ...x, packing: [...x.packing, ...packingStarter(x).map((p) => ({ id: newRowId('p'), done: false, ...p }))] }), 'Added a starting list', { say: 'Added a starting list' });
   const count = !d.packing.length ? 'No list yet' : left ? `${left} left` : 'All packed';
-  if (t.size === 's') return <Glance t={t} label="Packing" over="Packing" figure={d.packing.length ? (left ? String(left) : 'Done') : 'No list'} line={left ? 'left to pack' : 'Everything is in the bag'}>{d.packing.length > 0 && <Meter share={share} mark={MONEY_MARKS[1]} label={`${Math.round(share * 100)}% packed`} />}</Glance>;
+  if (t.size === 's') return <TileSmall unsaved={t.unsaved} label="Packing" over="Packing" figure={d.packing.length ? (left ? String(left) : 'Done') : 'No list'} line={left ? 'left to pack' : 'Everything is in the bag'}>{d.packing.length > 0 && <Meter share={share} mark={MONEY_MARKS[1]} label={`${Math.round(share * 100)}% packed`} />}</TileSmall>;
   const groups = [...new Set(d.packing.map((p) => p.group))];
   // The short tile shows what is still out; ticking one brings up the next.
   const short = [...d.packing].sort((a, b) => Number(a.done) - Number(b.done)).slice(0, 6);
@@ -306,14 +296,14 @@ const Budget: React.FC<{ t: Trip }> = ({ t }) => {
   const head = m.left === undefined ? money(used, cur, { whole: true }) : money(Math.abs(m.left), cur, { whole: true });
   const line = m.left === undefined ? 'spent and booked' : `${m.left < 0 ? 'over' : 'left of'} ${money(d.budget!, cur, { whole: true })}`;
   const meter = d.budget ? <Meter share={used / d.budget} label={`${Math.round((used / d.budget) * 100)}% of the budget used`} /> : null;
-  if (t.size === 's') return <Glance t={t} label="Trip budget" over="Budget" figure={head} line={line}>{meter}</Glance>;
+  if (t.size === 's') return <TileSmall unsaved={t.unsaved} label="Trip budget" over="Budget" figure={head} line={line}>{meter}</TileSmall>;
   const other = m.other.map((o) => money(o.total, o.currency)).join(' and ');
   const facts = [`${money(m.spent, cur, { whole: true })} spent`, `${money(m.booked, cur, { whole: true })} booked`, m.perDayLeft ? `${money(m.perDayLeft, cur, { whole: true })} for each day left` : '', other ? `${other} booked in another currency` : ''].filter(Boolean);
   const kinds = m.byKind.slice(0, isTall(t.size) ? 8 : 3);
   return (
     <TileCard label="Trip budget" unsaved={t.unsaved}>
       <HeadWithAdd title="Budget" add={isTall(t.size) ? undefined : spendAdd(t)}><TripSettings t={t} /></HeadWithAdd>
-      <div className={cn('grid min-h-0 flex-1 gap-4 px-3.5 pb-3', isTall(t.size) ? 'grid-rows-[auto_1fr]' : 'grid-cols-2 items-end')}>
+      <div className={cn('grid min-h-0 flex-1 gap-4 px-3.5 pb-3', isTall(t.size) ? 'grid-rows-[auto_1fr]' : 'grid-cols-2 items-start')}>
         <div className="min-w-0">
           <div className="flex min-w-0 flex-wrap items-baseline gap-x-2"><Figure className="truncate">{head}</Figure><Quiet className="truncate">{line}</Quiet></div>
           {meter && <div className="py-1.5">{meter}</div>}
@@ -359,6 +349,6 @@ export const TripTile: React.FC<PersonalTileProps & { view: string }> = (props) 
   if (props.view === 'bookings') return <Bookings t={trip} />;
   if (props.view === 'packing') return <Packing t={trip} />;
   if (props.view === 'budget') return <Budget t={trip} />;
-  if (props.view === 'countdown') { const { big, line } = lead(trip); return t.size === 's' ? <Glance t={trip} label="Days to go" over={trip.data.destination} figure={big} line={line} /> : <Today t={trip} />; }
+  if (props.view === 'countdown') { const { big, line } = lead(trip); return t.size === 's' ? <TileSmall unsaved={trip.unsaved} label="Days to go" over={trip.data.destination} figure={big} line={line} /> : <Today t={trip} />; }
   return <Today t={trip} />;
 };

@@ -9,7 +9,7 @@ import { addMonths, dayWords, daysInMonth, monthName, monthOf, monthYear, relati
 import { CADENCE_WORDS, CATEGORIES, money, monthView, parseAmount, parseQuickBill, parseQuickMoney, payeeKey, recurringCharges, upcomingCharges, type MonthView, type Recurring } from '../../../../shared/board/data/money';
 import { newRowId } from '../../../../services/board/datasets';
 import type { PersonalTileProps } from '../slots';
-import { AddBar, DayColumns, EditableRow, Figure, FormButton, HeadWithAdd, Meter, MoreRows, Quiet, RowForm, SplitBar, Swatch, TileCard, TileEmpty, TileHead, TileLoading, TileScroll, isTall, markOf, usePaged, usePersonalData, type AddSpec, type FormValues, type PersonalData } from './parts';
+import { AddBar, DayColumns, EditableRow, Figure, FormButton, HeadWithAdd, Meter, MoreRows, Quiet, ROWS, RowForm, SplitBar, Swatch, TileCard, TileEmpty, TileHead, TileLoading, TileScroll, TileSmall, isTall, markOf, usePaged, usePersonalData, type AddSpec, type FormValues, type PersonalData } from './parts';
 
 export type MoneyView = 'month' | 'categories' | 'recurring' | 'upcoming' | 'activity';
 type Money = PersonalData<'ledger'> & { data: LedgerData };
@@ -83,23 +83,16 @@ const Month: React.FC<{ m: Money }> = ({ m }) => {
 
   if (m.size === 's') {
     return (
-      <TileCard label={`Spending in ${label}`} unsaved={m.unsaved}>
-        <div className="flex flex-1 flex-col justify-between p-3.5">
-          <Quiet>{label}</Quiet>
-          <div className="min-w-0">
-            <Figure className="block truncate">{money(v.spent, cur, { whole: true })}</Figure>
-            <Quiet className="line-clamp-2">{left || 'spent'}</Quiet>
-          </div>
-          {v.limit !== undefined && <Meter share={share} label={`${Math.round(share * 100)}% of the limit used`} />}
-        </div>
-      </TileCard>
+      <TileSmall label={`Spending in ${label}`} over={label} unsaved={m.unsaved} figure={money(v.spent, cur, { whole: true })} line={left || 'spent'}>
+        {v.limit !== undefined && <Meter share={share} label={`${Math.round(share * 100)}% of the limit used`} />}
+      </TileSmall>
     );
   }
   const columns = <DayColumns values={v.daily} upTo={month === thisMonth ? v.day : v.days} label={`Spending by day in ${label}, ${money(v.spent, cur)} in all`} title={(i) => `${shortDay(`${month}-${String(i + 1).padStart(2, '0')}`)}: ${money(v.daily[i], cur)}`} className={isTall(m.size) ? 'h-16' : 'h-11'} />;
   if (!isTall(m.size)) {
     return (
       <TileCard label={`Spending in ${label}`} unsaved={m.unsaved}>
-        <HeadWithAdd title={label} add={spendAdd(m)} />
+        <HeadWithAdd says={month !== thisMonth} title={label} add={spendAdd(m)} />
         <div className="grid min-h-0 flex-1 grid-cols-2 items-end gap-4 px-3.5 pb-3.5">
           <div className="min-w-0">
             <Figure className="block truncate">{money(v.spent, cur, { whole: true })}</Figure>
@@ -120,7 +113,7 @@ const Month: React.FC<{ m: Money }> = ({ m }) => {
   const daysLeft = month === thisMonth ? daysInMonth(month) - v.day + 1 : 0;
   return (
     <TileCard label={`Spending in ${label}`} unsaved={m.unsaved}>
-      <TileHead title={label}>
+      <TileHead says title={label}>
         <IconButton size="sm" label="Earlier month" disabled={month <= months[0]} onClick={() => setPicked(addMonths(month, -1))}><ChevronLeft /></IconButton>
         <IconButton size="sm" label="Later month" disabled={month >= thisMonth} onClick={() => setPicked(addMonths(month, 1))}><ChevronRight /></IconButton>
         <Settings m={m} />
@@ -169,7 +162,7 @@ const Categories: React.FC<{ m: Money }> = ({ m }) => {
   const label = monthName(monthOf(m.today));
   const top = v.categories[0];
   if (m.size === 's') {
-    return <Glance m={m} label={`Categories in ${label}`} over={label} figure={top?.category ?? 'Nothing yet'} line={top ? `${money(top.spent, cur, { whole: true })}, the most this month` : 'No spending this month'} />;
+    return <TileSmall unsaved={m.unsaved} label={`Categories in ${label}`} over={label} figure={top?.category ?? 'Nothing yet'} line={top ? `${money(top.spent, cur, { whole: true })}, the most this month` : 'No spending this month'} />;
   }
   const list = isTall(m.size) ? v.categories : v.categories.slice(0, 3);
   return (
@@ -204,15 +197,6 @@ const Categories: React.FC<{ m: Money }> = ({ m }) => {
     </TileCard>
   );
 };
-
-const Glance: React.FC<{ m: Money; label: string; over: string; figure: string; line: string }> = ({ m, label, over, figure, line }) => (
-  <TileCard label={label} unsaved={m.unsaved}>
-    <div className="flex flex-1 flex-col justify-between p-3.5">
-      <Quiet>{over}</Quiet>
-      <div className="min-w-0"><Figure className="block truncate">{figure}</Figure><Quiet className="line-clamp-2">{line}</Quiet></div>
-    </div>
-  </TileCard>
-);
 
 // --------------------------------------------------- recurring and upcoming ------
 
@@ -254,8 +238,8 @@ const Bills: React.FC<{ m: Money; view: 'recurring' | 'upcoming' }> = ({ m, view
   const first = list[0];
   if (m.size === 's') {
     return view === 'recurring'
-      ? <Glance m={m} label={title} over="Every month" figure={list.length ? money(total, cur, { whole: true }) : 'None yet'} line={list.length ? `${list.length} ${list.length === 1 ? 'bill' : 'bills'} and subscriptions` : 'Bills show here once they repeat'} />
-      : <Glance m={m} label={title} over="Next bill" figure={first ? money(first.amount, cur) : 'None'} line={first ? `${first.payee}, ${dayWords(first.next, m.today)}` : 'Nothing in the next 30 days'} />;
+      ? <TileSmall unsaved={m.unsaved} label={title} over="Every month" says figure={list.length ? money(total, cur, { whole: true }) : 'None yet'} line={list.length ? `${list.length} ${list.length === 1 ? 'bill' : 'bills'} and subscriptions` : 'Bills show here once they repeat'} />
+      : <TileSmall unsaved={m.unsaved} label={title} over="Next bill" figure={first ? money(first.amount, cur) : 'None'} line={first ? `${first.payee}, ${dayWords(first.next, m.today)}` : 'Nothing in the next 30 days'} />;
   }
   const tall = isTall(m.size);
   return (
@@ -263,7 +247,7 @@ const Bills: React.FC<{ m: Money; view: 'recurring' | 'upcoming' }> = ({ m, view
       <HeadWithAdd title={title} meta={list.length ? (view === 'recurring' ? `${money(total, cur, { whole: true })} a month` : `${money(total, cur, { whole: true })} in 30 days`) : undefined} add={tall ? undefined : billAdd(m)} />
       <TileScroll className={tall ? '' : 'pb-2'}>
         {list.length ? (
-          <ul className="m-0 list-none p-0">{(tall ? list : list.slice(0, 3)).map((r, i) => <li key={`${r.key}${r.next}${i}`}><BillRow m={m} r={r} when={view === 'upcoming'} /></li>)}</ul>
+          <ul className={ROWS}>{(tall ? list : list.slice(0, 3)).map((r, i) => <li key={`${r.key}${r.next}${i}`}><BillRow m={m} r={r} when={view === 'upcoming'} /></li>)}</ul>
         ) : (
           <Quiet className="block leading-5">{view === 'recurring' ? 'A charge that comes back at the same amount shows here by itself. You can also add one.' : 'Nothing expected in the next 30 days. Add a bill, or a few months of bank rows.'}</Quiet>
         )}
@@ -342,7 +326,7 @@ const Activity: React.FC<{ m: Money }> = ({ m }) => {
   const [find, setFind] = useState(false);
   const newest = useMemo(() => [...m.data.tx].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 3), [m.data.tx]);
   const last = newest[0];
-  if (m.size === 's') return <Glance m={m} label="Latest spending" over={last ? relativeDay(last.date, m.today) : 'Latest'} figure={last ? money(Math.abs(last.amount), m.data.currency) : 'None'} line={last ? `${last.payee}, ${last.category}` : ''} />;
+  if (m.size === 's') return <TileSmall unsaved={m.unsaved} label="Latest spending" over={last ? relativeDay(last.date, m.today) : 'Latest'} says={!!last} figure={last ? money(Math.abs(last.amount), m.data.currency) : 'None'} line={last ? `${last.payee}, ${last.category}` : ''} />;
   if (!isTall(m.size)) {
     return (
       <TileCard label="Latest rows" unsaved={m.unsaved}>

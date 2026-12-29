@@ -9,7 +9,7 @@ import { CLIP_TEXT, FOCUS_RING, HEADING, LIFTED, MUTED, RADIUS_PANEL } from '../
 import { BoardTile, isLiveTile } from './BoardTile';
 import type { BoardActions } from './boardActions';
 import { packTiles, roomAfter, type Placed } from './pack';
-import { GAP_PX, ROW_PX, SIZE_NAMES, colsFor, sizeOf, type BoardCols } from './tileSizes';
+import { GAP_PX, SIZE_NAMES, colsFor, rowPx, sizeOf, type BoardCols } from './tileSizes';
 import { useFlip } from './useFlip';
 import type { Held } from './useTileDrag';
 
@@ -121,14 +121,14 @@ export const layOut = (tiles: readonly Tile[], sections: readonly BoardSection[]
     const open = !section?.collapsed;
     const items = own.map((t) => ({ id: t.id, size: sizeOf(t) }));
     const isLast = section ? section === sections[sections.length - 1] : !sections.length;
-    const extra = Array.from({ length: isLast && open ? offers : 0 }, (_, i) => ({ id: `offer-${i}`, size: (cols === 6 && offers === 2 ? 'm' : 's') as TileSize }));
+    const extra = Array.from({ length: isLast && open ? offers : 0 }, (_, i) => ({ id: `offer-${i}`, size: (cols >= 6 && offers === 2 ? 'm' : 's') as TileSize }));
     const beside = extra.length > 0 && extra.length <= roomAfter(items, cols, extra.length);
     const placed = open ? packTiles(beside ? [...items, ...extra.map((e) => ({ ...e, size: 's' as const }))] : items, cols) : [];
     const tileRows = placed.reduce((n, p) => Math.max(n, p.row + p.h), 0);
     if (!beside) placed.push(...packTiles(extra, cols).map((p) => ({ ...p, row: p.row + tileRows })));
     const rows = open ? Math.max(section && !own.length ? 1 : 0, placed.reduce((n, p) => Math.max(n, p.row + p.h), 0)) : 0;
     blocks.push({ section, tiles: own, placed, top: template.length + 1, rows });
-    for (let i = 0; i < rows; i += 1) template.push(section && !own.length ? '72px' : `${i >= tileRows ? OFFER_ROW_PX : ROW_PX}px`);
+    for (let i = 0; i < rows; i += 1) template.push(section && !own.length ? '72px' : `${i >= tileRows ? OFFER_ROW_PX : rowPx(cols)}px`);
   }
   return { blocks, template: template.join(' ') };
 };
@@ -206,6 +206,8 @@ export const BoardGrid: React.FC<BoardGridProps> = ({ board, cols, held, stretch
             <div
               key={p.id}
               data-flip={p.id}
+              data-tile-id={p.id}
+              data-lit={lit.has(p.id) || undefined}
               data-held={mine || undefined}
               className={cn('relative min-w-0', arrived.has(p.id) && 'ds-scale-in')}
               style={{ gridColumn: `${spot.col + 1} / span ${spot.w}`, gridRow: `${spot.top + spot.row} / span ${spot.h}`, ...(mine ? { zIndex: 2, touchAction: 'none' } : null) }}
