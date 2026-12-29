@@ -91,8 +91,9 @@ A bar with nothing left to chance means three things, each testable:
 - **Content:** lettering and comic art keep their own faces and colours. The reader uses the web reader's Night and Day
   rooms and its focus colours.
 - **Words:** the web's words wherever the web already has them (stage words, "Offline — showing what you had",
-  "While you were away: …", deletion copy, credit words). Short, calm, English, no exclamation marks except the young
-  voice's own phrases.
+  "While you were away: …", deletion copy, credit words). What is wrong with a field in Account is said in the app's own
+  voice ("Add your name."). The way to a setting is written as a path: "Account › Downloads". Short, calm, English, no
+  exclamation marks except the young voice's own phrases.
 
 ### 1.3 The screen standard
 
@@ -275,18 +276,24 @@ bar carries a bottom accessory (`tabViewBottomAccessory`), the way Music shows w
 
 Opened from the avatar, as a sheet (large detent on iPhone, form sheet on iPad). Grouped list, in this order:
 
-1. **Profile**: name, username, and the sign-in method in words ("Using Sign in with Apple"), as the HIG suggests.
+1. **Profile**: name, username, and the sign-in method in words ("Using Sign in with Apple"), as the HIG suggests. Going
+   back from a name typed and not saved asks "Discard changes?"; a swipe down, ⌘W and Escape leave it open.
 2. **Usage**: in the payer's words (§ 8.9). Buy on the web only where § 8.4 allows.
 3. **Reading**: Sync my reading progress (off by default, the web's consent words), Clear reading history, Reader
    settings (page turn style, Read to me speed, Skip sound effects).
 4. **Notifications** (§ 7.5) and **Live Activities** (§ 7.6).
-5. **Downloads**: comics kept offline with their sizes, Remove, Remove all, Download on Wi-Fi only (on by default).
+5. **Downloads**: comics kept offline with their covers and sizes, Remove, Remove all, then Download on Wi-Fi only (on by
+   default).
 6. **Blocked creators** (§ 4.4).
-7. **Help**: Contact us, Report a problem, the support page (published contact details, App Review 1.2).
+7. **Help**: Contact us and Report a problem (published contact details, App Review 1.2).
 8. **Terms**, **Privacy**, **Acknowledgements**.
 9. **Sign out** (confirmed, § 3.9), then **Delete my account** last, away from anything that spends, as on the web.
+10. Under everything, the app's version as one quiet line; a long press copies it.
 
-Signed out, the sheet holds only **Sign in** (the one filled control), Reading, Downloads (public comics only), Help,
+A row that opens something outside the sheet (the studio, a web page, a new email) ends in a small arrow; a page inside
+it has the system's chevron.
+
+Signed out, the sheet holds only **Sign in** (the one filled control) with one line that says what it is for, Reading, Downloads (public comics only), Help,
 Terms and Privacy. No Usage, Notifications, Blocked creators, Sign out or Delete.
 
 ### 2.7 Links into the app
@@ -458,8 +465,9 @@ The chooser, top to bottom:
 
 The email step: **Email** and **Password** with Password AutoFill (`.username`, `.password`); Return moves from email
 to password, then signs in. The verification area (§ 3.4) under the password, zero height unless the check needs the
-person. **Sign in** (ink, the step's one filled control). **Forgot password?** and **Create account** as text buttons
-with a second cue (§ 9.1). **Back** returns to the chooser with the email kept.
+person. An eye at the end of the password's box shows and hides what was typed. **Forgot password?** right under it, a
+text button with a second cue (§ 9.1). **Sign in** (ink, the step's one filled control), and under it **Create account**,
+as wide, in outline. **Back** returns to the chooser with the email kept.
 
 **One-tap for returning people**: when the sheet opens, the app runs `ASAuthorizationController` with the Apple ID
 provider and the password provider and `performRequests(options: .preferImmediatelyAvailableCredentials)`. A person
@@ -563,6 +571,8 @@ The code screen:
 
 - "Enter the 6-digit code from your authenticator app." The web's two-step uses an authenticator app (TOTP), so there
   is no code from Messages. The field keeps `.textContentType(.oneTimeCode)`, which offers a code saved in Passwords.
+- The sixth digit sends the code by itself. Digits the service refused are never sent a second time; a code that got no
+  answer goes again only from the button.
 - **Verify** (the one filled control).
 - **Lost your phone? Use a recovery code**, the web code sheet's own way out: it switches to a recovery-code field and
   uses the same account-service call as the web (single use; the web's limit of wrong tries applies; the person is
@@ -881,7 +891,7 @@ is the app starting again with this screen restored. "Signed out" says what a si
 | Sign-in sheet | n/a | Only the pressed button | § 3.3 table | All controls off: "You're offline. Connect to sign in." | Same sheet; Google's browser sheet stays open across the trip to another app; Apple's is the system's | Shown with "Sign-in was interrupted. Try again." only if a sign-in was under way when the process ended | It is the signed-out screen |
 | Verification area | Zero height | Invisible while it checks | `failed`: "Couldn't check. Try again." | Hidden (the sheet is off) | Page kept; an expired token reloads it | Reloaded for a new attempt | Signed-out screen |
 | Finish your signup | n/a (fields start filled where the provider gave them) | Only Finish | Inline under the field | "You're offline. Your details are kept; try again when you're back." | Values kept while the grant is valid | The grant is gone: the provider's sheet with "That took too long. Let's start again." | Signed-out screen |
-| Two-step code | n/a | Only Verify | "That code didn't work." | Off with the offline line | Field, digits and session kept (the person was in the authenticator app) | Reopened before any signed-in screen when the session still owes its code | Signed-out screen until verified |
+| Two-step code | n/a | Only Verify | "That code didn't work." under the emptied field | Off with the offline line | Field, digits and session kept (the person was in the authenticator app) | Reopened before any signed-in screen when the session still owes its code | Signed-out screen until verified |
 | Create account and Forgot password (Safari sheet) | n/a | Safari's own | The web's own words | Never opened offline: reachability is checked first and the sign-in sheet shows its offline line | The Safari sheet as it was | Not restored; the sign-in sheet with the email filled in if known | Signed-out screens |
 | Welcome-back gate | n/a | Buttons wait; nothing else shown until the read answers | Keep failed: "Your account is still set to be deleted. Try again." | "Connect to keep your account." | Shown again until answered | The owed read runs after the session is restored; the gate follows | n/a |
 | Before you create | n/a | Only Continue | "Couldn't save your answer. Try again." | "Connect to start creating." | Shown again until answered | Shown again until answered | n/a (signed in only) |
@@ -893,9 +903,9 @@ is the app starting again with this screen restored. "Signed out" says what a si
 | Usage page | n/a | The last value with "Updated …" | The last value kept with "Couldn't update. Updated …"; never 0% | The last value with "Updated …" | Same; the caps refresh in the later lane only | The last value | Not shown |
 | Reading page | n/a | n/a | "Couldn't save. Try again." for the sync switch | The sync switch says it needs a connection; Clear reading history works on this device | Same | Same | Shown; reading places on this device; turning on sync opens the sign-in sheet with its reason |
 | Notification settings | n/a | Last known settings | "Couldn't save. Try again." | Changes need a connection | Same | Same | Hidden |
-| Downloads | "No comics kept offline." | Sizes appear as measured | "Couldn't remove that comic." | Remove works offline | Same | Same | Public comics only |
+| Downloads | "No comics kept offline." and how to keep one | Sizes appear as measured | "Couldn't remove that comic." | Remove works offline | Same | Same | Public comics only |
 | Blocked creators | "You haven't blocked anyone." | Placeholder rows | "Couldn't load blocked creators." with Try again | The cached list; Unblock says it needs a connection | Same | Same | Hidden |
-| Help | n/a | n/a | Mail not set up: `openURL` for the `mailto:` link, and the address shown so it can be copied | The address and the support page link; Report a problem is queued | Same | Same | Shown |
+| Help | n/a | n/a | Mail not set up: `openURL` for the `mailto:` link, and the address shown so it can be copied | The address, and Report a problem as an email the mail app sends later | Same | Same | Shown |
 | Buy on the web row | Not shown when not eligible | Progress inside the button for up to 2.5 s | The plain buy page opens instead of a signed-in one | "Buying needs a connection." | § 8.4 | Not shown until the caps are read | Not rendered |
 | Delete my account sheet | n/a | Only the Delete button | Sheet stays open with the mapped reason | Delete off: "Deleting needs a connection." | Text field cleared (never keep the typed word) | Not restored | Not present |
 | Notification soft ask | n/a | n/a | n/a | Shown; the system prompt works offline | Not shown again in this session after Not now | Not restored | Never shown |
@@ -1086,11 +1096,11 @@ Tab moves between groups, the arrow keys move within one.
 | Line | Standard |
 | --- | --- |
 | HIG rule | Sign in with Apple (prominence, never smaller, no scrolling); Sheets; Managing accounts |
-| VoiceOver | Chooser: 1. The reason line (header). 2. **Continue with Apple** (the system button's own label for `.continue`). 3. **Continue with Google** · — · "Opens Google in a secure browser sheet." 4. **Continue with email** · — · "Shows email and password." 5. **Terms**, **Privacy** (links). 6. **Close**. Email step: 1. **Back**. 2. **Email** · the address. 3. **Password** · secure, **Show password** · off. 4. The verification area (§ 4.6.13) when it needs the person. 5. **Sign in**. 6. **Forgot password?** · — · "Opens a secure web page." 7. **Create account** · — · "Opens a secure web page." Errors are announced once and focus moves to the field that fixes them |
+| VoiceOver | Chooser: 1. The reason line (header). 2. **Continue with Apple** (the system button's own label for `.continue`). 3. **Continue with Google** · — · "Opens Google in a secure browser sheet." 4. **Continue with email** · — · "Shows email and password." 5. **Terms**, **Privacy** (links). 6. **Close**. Email step: 1. **Back**. 2. **Email** · the address. 3. **Password** · secure, **Show password** (then **Hide password**). 4. **Forgot password?** · — · "Opens a secure web page." 5. The verification area (§ 4.6.13) when it needs the person. 6. **Sign in**. 7. **Create account** · — · "Opens a secure web page." Errors are announced once and focus moves to the field that fixes them |
 | Rotors and actions | Headings; on Password: Show password |
 | AX5 | The reason line wraps first; Terms and Privacy go below the fold; the three rows stay above it, each growing to two lines |
 | Voice Control | "Apple", "Google", "Email", "Close", "Back", "Sign in", "Forgot password", "Create account", "Show password" |
-| Keyboard | Chooser: Apple → Google → Email → Terms → Privacy → Close. Email step: Email → Password (Return moves on, then signs in) → Sign in → Forgot password? → Create account → Back. Escape closes the sheet from the chooser, goes Back from the email step |
+| Keyboard | Chooser: Apple → Google → Email → Terms → Privacy → Close. Email step: Email → Password (Return moves on, then signs in) → Show password → Forgot password? → Sign in → Create account → Back. Escape closes the sheet from the chooser, goes Back from the email step |
 | Contrast | Our rows: label K1, edge K5; the provider buttons are the providers' |
 | Motion | Sheet detents; the email step pushes within the sheet; Reduce Motion cross-fade |
 | Haptic | `.success` when signed in; `.error` on a refused sign-in |
@@ -1131,11 +1141,11 @@ Tab moves between groups, the arrow keys move within one.
 | Line | Standard |
 | --- | --- |
 | HIG rule | Text fields (one-time code); Managing accounts |
-| VoiceOver | 1. **Enter your code** (header). 2. "Enter the 6-digit code from your authenticator app." 3. **Code** · the digits · "6 digits." 4. **Verify**. 5. **Lost your phone? Use a recovery code**. 6. **Use a different sign-in**. Recovery mode: **Recovery code** · the text, **Use recovery code** |
+| VoiceOver | 1. **Enter your code** (header). 2. "Enter the 6-digit code from your authenticator app." 3. **Code** · the digits · "6 digits. The last one sends the code." 4. **Verify**. 5. **Lost your phone? Use a recovery code**. 6. **Use a different sign-in**. Recovery mode: **Recovery code** · the text, **Use recovery code** |
 | Rotors and actions | None |
 | AX5 | Stacked; the field full width |
 | Voice Control | "Code", "Verify", "Recovery code", "Different sign-in" |
-| Keyboard | The field is focused on arrival; Return verifies; Escape is Use a different sign-in (it signs the half-finished session out) |
+| Keyboard | The field is focused on arrival; the sixth digit, or Return, verifies; Escape is Use a different sign-in (it signs the half-finished session out) |
 | Contrast | K1; the field edge K5 |
 | Motion | None |
 | Haptic | `.success` when verified; `.error` on a wrong code |
@@ -1251,7 +1261,7 @@ Tab moves between groups, the arrow keys move within one.
 | Line | Standard |
 | --- | --- |
 | HIG rule | Managing accounts; Lists and tables (grouped); Sheets |
-| VoiceOver | 1. **Account** (header). 2. **<First and last name>, @<username>** · "Using Sign in with Apple". 3. **Usage left** · "62%" (in the payer's words, § 8.9). 4. **Reading**. 5. **Notifications**. 6. **Downloads** · "3 comics, 120 MB". 7. **Blocked creators** · "2". 8. **Help**. 9. **Terms**, **Privacy**, **Acknowledgements**. 10. **Sign out**. 11. **Delete my account**. 12. **Done**. Signed out: **Sign in**, Reading, Downloads, Help, Terms, Privacy, Done |
+| VoiceOver | 1. **Account** (header). 2. **<First and last name>, @<username>** · "Using Sign in with Apple". 3. **Usage left** · "62%" (in the payer's words, § 8.9). 4. **Reading**. 5. **Notifications**. 6. **Downloads** · "3 comics, 120 MB". 7. **Blocked creators** · "2". 8. **Help**. 9. **Terms**, **Privacy**, **Acknowledgements**. 10. **Sign out**. 11. **Delete my account**. 12. The app's version. 13. **Done**. Signed out: **Sign in**, Reading, Downloads, Help, Terms, Privacy, the version, Done |
 | Rotors and actions | Headings (one per group) |
 | AX5 | Values move under their labels |
 | Voice Control | Each row by its title; "Done" |
@@ -1311,9 +1321,9 @@ Tab moves between groups, the arrow keys move within one.
 | Line | Standard |
 | --- | --- |
 | HIG rule | Lists and tables; Toggles |
-| VoiceOver | 1. **Download on Wi-Fi only** · on or off. 2. **Keep up to** · "1 GB". 3. Each comic: **Spice Market** · "42 MB" · "Opens the reader.", then **Remove**. 4. **Remove all** · — · "Asks first." |
+| VoiceOver | 1. Each comic: **Spice Market** · "42 MB" · "Opens the reader.", then **Remove**; its cover is passed over. 2. **Total** · "120 MB". 3. **Remove all** · — · "Asks first." 4. **Download on Wi-Fi only** · on or off. 5. **Keep up to** · "1 GB" |
 | Rotors and actions | On a row: Remove (also swipe to delete) |
-| AX5 | Sizes move under titles |
+| AX5 | The cover stands above the title, the size under it |
 | Voice Control | "Wi-Fi only", "Keep up to", "Remove", "Remove all" |
 | Keyboard | In order; Delete removes the selected row |
 | Contrast | K1, K4 |
@@ -1341,10 +1351,10 @@ Tab moves between groups, the arrow keys move within one.
 | Line | Standard |
 | --- | --- |
 | HIG rule | Lists and tables |
-| VoiceOver | 1. **Contact us** · — · "Writes an email." 2. **Report a problem**. 3. **Support page** (link). 4. "We answer within 24 hours." (static) |
+| VoiceOver | 1. **Contact us** · — · "Writes an email." 2. **Report a problem** · — · "Writes an email." |
 | Rotors and actions | None |
 | AX5 | Wraps |
-| Voice Control | "Contact", "Report a problem", "Support" |
+| Voice Control | "Contact", "Report a problem" |
 | Keyboard | In order |
 | Contrast | K1, K3 |
 | Motion | None |
