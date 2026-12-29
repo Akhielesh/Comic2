@@ -217,6 +217,12 @@ public struct SignedInAPI: Sendable {
         guard gone.contains(where: { $0.id.lowercased() == id.lowercased() }) else { throw ComicNotDeleted() }
     }
 
+    /// Whether `error` says for certain that nothing was deleted. An answer that was lost may have been a yes, and an empty
+    /// one can mean that the comic went from another device: then only the list can tell.
+    public static func isRefusedDeletion(_ error: any Error) -> Bool {
+        (error as? APIFailure).map { $0.status <= 500 } ?? false
+    }
+
     // MARK: Account
 
     /// The @name, which lives in the public profile.

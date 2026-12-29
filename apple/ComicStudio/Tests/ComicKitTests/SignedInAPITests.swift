@@ -131,20 +131,23 @@ final class SignedInAPITests: XCTestCase {
                 try await Fixture.api(transport, MemoryTokenStore(Fixture.tokens()))
                     .deleteComic(Fixture.comicID, of: Fixture.userID)
             }
-            XCTAssertNotNil(error, answer)
+            XCTAssertEqual(error.map(SignedInAPI.isRefusedDeletion), false, answer)
             XCTAssertEqual(transport.requests.count, 1, answer)
         }
     }
 
     func testADeletionIsSentOnce() async {
-        for step in [ScriptedTransport.Step.respond(500), .respond(503), .respond(403), .fail(.timedOut),
-                     .fail(.notConnectedToInternet)] {
+        let steps: [(ScriptedTransport.Step, isRefused: Bool)] = [
+            (.respond(500), true), (.respond(403), true), (.respond(503), false), (.fail(.timedOut), false),
+            (.fail(.notConnectedToInternet), false)
+        ]
+        for (step, isRefused) in steps {
             let transport = KeptRequestsTransport([deletion(step)])
             let error = await thrown {
                 try await Fixture.api(transport, MemoryTokenStore(Fixture.tokens()))
                     .deleteComic(Fixture.comicID, of: Fixture.userID)
             }
-            XCTAssertNotNil(error)
+            XCTAssertEqual(error.map(SignedInAPI.isRefusedDeletion), isRefused)
             XCTAssertEqual(transport.requests.count, 1, "An answer that was lost may have been a yes.")
         }
     }
