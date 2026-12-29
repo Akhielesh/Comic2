@@ -7237,13 +7237,16 @@ export function sanitizePatchOps(doc: ComicDoc, ops: unknown, sanitizeCtx?: Sani
       if (typeof v !== 'string' || !SAFE_ID.test(v)) throw badRequest(`Invalid ${what} id.`);
       return v;
     };
+    // Pages and panels as this batch has them by now: a split makes its new page first, then fills it. One the batch has
+    // already taken out is still known, so an op left over for it changes nothing instead of failing the save.
     const page = (pageId: unknown) => {
-      const p = findPage(doc, id(pageId, 'page'));
+      const p = findPage(working, id(pageId, 'page')) ?? findPage(doc, pageId as string);
       if (!p) throw badRequest('That page is no longer in the plan.');
       return p;
     };
     const panelOf = (p: Page, panelId: unknown) => {
-      const panel = p.panels.find((x) => x.id === id(panelId, 'panel'));
+      const wanted = id(panelId, 'panel');
+      const panel = p.panels.find((x) => x.id === wanted) ?? findPage(doc, p.id)?.panels.find((x) => x.id === wanted);
       if (!panel) throw badRequest('That panel is no longer on the page.');
       return panel;
     };
@@ -7467,7 +7470,8 @@ export function sanitizePatchOps(doc: ComicDoc, ops: unknown, sanitizeCtx?: Sani
         out.push(clean);
         // A line this batch creates (Undo of a delete) exists for the feature ops after it: its translations and
         // edition balloons come back in the same batch instead of failing it with "That line no longer exists."
-        if (!existing) working = applyOp(working, clean);
+        const stored = findPage(doc, p.id)?.panels.find((x) => x.id === panel.id)?.lines.some((l) => l.id === lineId);
+        if (!stored) working = applyOp(working, clean);
         break;
       }
       case 'line_move': {
@@ -7581,7 +7585,7 @@ export function sanitizePatchOps(doc: ComicDoc, ops: unknown, sanitizeCtx?: Sani
         else if (leadInBatch && (((clean.op === 'ref_add' || clean.op === 'ref_remove') && clean.owner.kind === 'style') || (clean.op === 'ref_transfer' && clean.to.kind === 'style'))) working = applyOp(working, clean);
         // Ship 2: later ops of the batch see the panels, overlays and scenes it has built (an undo re-adds a panel, then
         // its balloons, translations and clipped overlays; a scene is created, then a page's continuity names it).
-        else if (PRO_PAGE_PATCH_OP_SET.has(clean.op)) working = applyOp(working, clean);
+        else if (PRO_PAGE_PATCH_OP_SET.has(clean.op) || PAGE_SET_OPS.has(clean.op)) working = applyOp(working, clean);
       }
     }
   }
@@ -7592,6 +7596,8 @@ export function sanitizePatchOps(doc: ComicDoc, ops: unknown, sanitizeCtx?: Sani
 
 /** The Ship 2 client ops (pro plan §5.3): applied to the batch's working doc as they are sanitized. */
 const PRO_PAGE_PATCH_OP_SET: ReadonlySet<string> = new Set<string>(PRO_PAGE_PATCH_OPS);
+/** The ops that make, take out or bring back a page: later ops of the batch write on the pages it leaves. */
+const PAGE_SET_OPS: ReadonlySet<string> = new Set<string>(['page_insert', 'page_duplicate', 'page_delete', 'page_restore'] satisfies DocOp['op'][]);
 
 /** Patches validated without a request context (tools, tests): default caps, the doc's own rating. */
 const defaultSanitizeCtx = (doc: ComicDoc): SanitizeCtx => ({
