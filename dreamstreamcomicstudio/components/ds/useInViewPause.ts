@@ -1,6 +1,6 @@
 /**
  * useInViewPause — Atlas hooks/useInViewPause.ts: holds the CSS loops inside an element (styles/ds-motion.css
- * `.ds-live-dot`, `.ds-caret`, `.ds-marquee`, and the `.ds-skeleton` / `.ds-shimmer-text` loading loops) still
+ * `.ds-live-dot`, `.ds-caret`, and the `.ds-skeleton` / `.ds-shimmer-text` loading loops) still
  * while it is off screen or the tab is in the background, by marking it `data-inview="false"`. An infinite
  * animation keeps the browser producing a frame every 16 ms even where nobody can see it; this lets the page
  * go idle. ONE IntersectionObserver and one visibility listener serve every host on the page, and each

@@ -44,7 +44,6 @@ type ChipId = 'format' | 'length' | 'feel' | 'look';
 /** Where a chip's value came from: a pick, the words, what the person saved, or nowhere yet. */
 type ChipFrom = 'pick' | 'words' | 'usual' | 'open';
 const FROM_WORDS: Readonly<Record<ChipFrom, string>> = { pick: '', words: 'from your words', usual: 'your usual', open: '' };
-const FROM_NOTE: Readonly<Record<ChipFrom, string>> = { pick: '', words: 'your words', usual: 'your usual', open: '' };
 
 /**
  * The lines a start sends: the picks, and the person's usual kind and look where neither a pick nor the words chose. Their
@@ -98,12 +97,11 @@ const Chip: React.FC<ChipProps> = ({ id, title, value, from, art, picker, disabl
         <span aria-hidden className="grid h-9 w-9 shrink-0 place-items-center overflow-hidden rounded-[calc(var(--ds-radius-control)-4px)] bg-[var(--ds-well)] [@container(min-width:22rem)]:h-11 [@container(min-width:22rem)]:w-11">
           {art}
         </span>
-        <span className="flex min-w-0 flex-1 flex-col">
-          <span className={cn('truncate text-[12px] leading-4', MUTED)}>
-            {title}
-            {FROM_NOTE[from] && <span className="hidden [@container(min-width:28rem)]:inline"> · {FROM_NOTE[from]}</span>}
-          </span>
-          <span className={cn('line-clamp-2 text-[length:var(--ds-text-base)] leading-5 [overflow-wrap:anywhere]', from === 'open' ? MUTED : cn('font-medium', INK))}>{value}</span>
+        {/* Written in the order the name is spoken (title, value, where it came from); the last one is set beside the title. */}
+        <span className="grid min-w-0 flex-1 grid-cols-[auto_minmax(0,1fr)]">
+          <span className={cn('truncate text-[12px] leading-4', MUTED)}>{title}</span>{' '}
+          <span className={cn('col-span-2 row-start-2 line-clamp-2 text-[length:var(--ds-text-base)] leading-5 [overflow-wrap:anywhere]', from === 'open' ? MUTED : cn('font-medium', INK))}>{value}</span>
+          {FROM_WORDS[from] && <span className={cn('col-start-2 row-start-1 hidden min-w-0 truncate pl-1 text-[12px] leading-4 [@container(min-width:28rem)]:block', MUTED)}> · {FROM_WORDS[from]}</span>}
         </span>
         <ChevronDown aria-hidden className={cn('size-4 shrink-0', MUTED)} />
       </button>

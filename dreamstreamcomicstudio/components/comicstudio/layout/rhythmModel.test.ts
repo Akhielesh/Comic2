@@ -27,8 +27,10 @@ describe('the strip', () => {
     const doc = rhythmDemoDoc({ drawn: [1], chosen: [7] });
     const { tiles } = rhythmView(doc, { waiting: new Set(['pg_3']) });
     expect(tiles.map((t) => t.word).slice(0, 5)).toEqual(['Drawn', 'New place', 'Waiting', 'Build-up', 'Action']);
-    expect(tiles[0].spoken).toMatch(/^Page 1\. Opening\. Layout: .+\. Drawn, so its layout stays$/);
+    expect(tiles[0].spoken).toMatch(/^Page 1\. Drawn, so its layout stays\. Opening\. Layout: .+$/);
     expect(tiles[6].spoken).toContain('Your pick');
+    // What is said starts with what is seen on the tile: the number, then its word.
+    for (const t of tiles.filter((x) => x.word)) expect(t.spoken.replace(/[.,]/g, '')).toMatch(new RegExp(`^Page ${t.n} ${t.word}`));
     const kids = rhythmView(doc, { kids: true }).tiles;
     expect(kids[1].word).toBe('');
     expect(kids[0].word).toBe('Drawn');

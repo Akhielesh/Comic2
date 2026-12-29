@@ -105,7 +105,7 @@ describe('focus on settle (settle.md §5.8)', () => {
     const focus = vi.spyOn(HTMLElement.prototype, 'focus');
     rerender(<CardRenderer card={q} studio={studio} settle={PICKED} />);
     // The words that took the focus say what was chosen, and of what.
-    expect(document.activeElement?.textContent).toBe('You chose Noir inkWhich look?');
+    expect(document.activeElement?.textContent).toBe('You chose Noir ink Which look?');
     expect(focus).toHaveBeenCalledWith({ preventScroll: true });
     focus.mockRestore();
   });
@@ -169,7 +169,8 @@ describe('a question that is over (shared/comic/questions.ts)', () => {
     const asked = container.querySelector('[data-settled-question]')!;
     expect(asked.textContent).toBe('Who is the hero?');
     expect(asked.className).toContain('text-[var(--ds-muted)]');
-    expect(asked.className).toContain('truncate');
+    // A long question goes on to a second line on a phone: it is what the button is about, so it is not cut.
+    expect(asked.className).toContain('line-clamp-2');
     expect(container.textContent).not.toMatch(/woods|credits|Recommended/);
     expect(container.innerHTML).not.toMatch(/ds-hue|ds-accent|ds-spark|ds-success|ds-warning|ds-danger/);
     expect(container.querySelectorAll(FOCUSABLE)).toHaveLength(0);

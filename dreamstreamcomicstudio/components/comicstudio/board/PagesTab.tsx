@@ -693,7 +693,7 @@ export const CoverCard: React.FC<{
         <h4 className={compact ? cx('min-w-0 flex-1 truncate', OVERLINE) : 'min-w-0 truncate text-[13px] font-semibold text-[var(--ds-ink)]'}>Cover</h4>
         {status !== 'planned' && status !== 'ready' && !compact && <StatusChip status={status} className="shrink-0" />}
         <span className="ml-auto flex shrink-0 items-center gap-1">
-          <GhostButton size="xs" onClick={() => setDetails(!details)} aria-expanded={details} aria-label="Cover title and words" className={compact ? 'px-2' : undefined}>
+          <GhostButton size="xs" onClick={() => setDetails(!details)} aria-expanded={details} aria-label={compact ? 'Cover title and words' : 'Edit the title and words of the cover'} className={compact ? 'px-2' : undefined}>
             {compact ? 'Title' : 'Edit the title'}
           </GhostButton>
           {onMenu && (

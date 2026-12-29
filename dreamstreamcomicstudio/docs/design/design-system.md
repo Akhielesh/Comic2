@@ -627,13 +627,13 @@ for page and list entrances, `--ds-motion-enter-quick` for fades and pops, `--ds
 `--ds-ease-enter`; besides these classes, the cover and library image fades read `--ds-motion-enter` in script, the
 progress fill (`Progress`) glides on `--ds-motion-enter-slow`, as Atlas's own progress bar moves within that range, and
 the landing's stagger is a multiple of `--ds-motion-stagger`, so all of them change with the skin too; only the reader's
-page turns spell their own times): entrances `.ds-rise-in .ds-fade-in .ds-scale-in .ds-slide-in-right .ds-blur-in
+page turns spell their own times): entrances `.ds-rise-in .ds-fade-in .ds-scale-in .ds-blur-in
 .ds-pop .ds-draw .ds-flash` (backwards fill, landing on `transform: none`), `.ds-stagger` (children, or
 `--ds-i` to place one), `.ds-reveal` (on the scroll timeline only, so it is visible without JavaScript),
-`.ds-disclosure` (a `<details>` whose body glides), `.ds-lift` and `.ds-link`, the loading and live loops
-`.ds-skeleton .ds-shimmer-text .ds-progress-indeterminate .ds-live-dot .ds-caret .ds-marquee`, and
-`.ds-fade-edge-x/-y .ds-grid-backdrop .ds-overline .ds-overline-display .ds-display`. One reduced-motion block
-stops every entrance and loop, wraps the marquee and makes shimmer text plain (`tests/config/dsMotion.test.ts`).
+`.ds-disclosure` (a `<details>` whose body glides) and `.ds-link`, the loading and live loops
+`.ds-skeleton .ds-shimmer-text .ds-progress-indeterminate .ds-live-dot .ds-caret`, and
+`.ds-fade-edge-x .ds-grid-backdrop .ds-overline-display`. One reduced-motion block
+stops every entrance and loop and makes shimmer text plain (`tests/config/dsMotion.test.ts`).
 `.studio-stagger` runs on the same tokens.
 
 The hooks and primitives that go with them (Atlas `hooks/` and `components/effects`):
@@ -793,6 +793,13 @@ card's status callouts carry the rest. Kind `updates` (the main site's list card
 alone. The app
 shell has the `shell` scene (DS-2). A new primitive is not done until the gallery shows it
 (`components/ds/gallery.test.tsx` checks every primitive is there).
+
+Screens with a person's own work: `board-personal` (`&space=day|money|trip|kitchen|study|habits|inbox|investing`,
+`&rows=empty`), `style-page` (`&state=book|sample|colours|new`, a finished twelve-page book by default) and
+`reader-layouts` (`&page=N`, the same book in the reader) are scenes like any other, so the smoke measures them at every
+size. `tests/e2e/screens.responsive.spec.ts` (project `shared-responsive`, run on every pull request) uses them, the
+chat start scenes and the page editor at 390, 1440 and 2000 px: tiles filled and whole, pictures uncropped, an idea
+fills the box and sends nothing, the book reads from cover to last page, and each editor mode keeps the page in view.
 
 Clutter ratchet: `--project=declutter` (tests/e2e/declutter.spec.ts, baseline tests/e2e/baselines/declutter.json; 320,
 360 and 1280 px); the loop is docs/design/clean-and-smooth.md §4. The layout smoke's `one-spark` check fails a viewport

@@ -207,7 +207,7 @@ describe('a reply that ended without an answer is a notice with Retry, never a s
     const view = render(<ChatMessageView turn={last} isLast onRegenerate={() => {}} />);
     const turnView = within(view.container);
     expect(turnView.getByText('High tide is at 14:05.')).toBeTruthy();
-    expect(turnView.getByTitle('Regenerate answer')).toBeTruthy();
+    expect(turnView.getByTitle('Retry answer')).toBeTruthy();
     expect(turnView.getByRole('status').textContent).toContain('Your earlier answer is still here.');
     expect(turnView.getByRole('status').querySelector('button')).toBeNull();
     view.unmount();
@@ -245,7 +245,7 @@ describe('a reply that ended without an answer is a notice with Retry, never a s
     const note = within(view.container).getByRole('status');
     expect(note.textContent).toContain(INTERRUPTED_PARTIAL_COPY['connection-lost']);
     expect(note.textContent).not.toContain(INTERRUPTED_COPY['connection-lost']);
-    expect(within(view.container).getByTitle('Regenerate answer')).toBeTruthy();
+    expect(within(view.container).getByTitle('Retry answer')).toBeTruthy();
     view.unmount();
     expect(sendChatMessageStream).toHaveBeenCalledTimes(1);
     // An interruption (info), not a failure.

@@ -14,7 +14,7 @@ shared design-system view of the reader tokens is in `docs/design/design-system.
 Four styles, listed in this order everywhere (`PAGE_TURN_STYLES`, `shared/comic/doc.ts`):
 
 - **Flip** (the default): the new page swings in from the spine. It is the Classic reader's original Page Flip:
-  index.css's `pageFlipNext` / `pageFlipPrev` keyframes through `.animate-page-flip-next` / `-prev`
+  components/comicstudio/reader/pageFlip.css's `pageFlipNext` / `pageFlipPrev` keyframes through `.animate-page-flip-next` / `-prev`
   (perspective(1600px) rotateY(∓28deg) scale(0.96) at 0.35 opacity, flat after 0.45 s on cubic-bezier(0.22,1,0.36,1)).
   Transform and opacity only, no per-frame JS (`reader/pageFlip.ts` puts the class on and takes it off). Right-to-left
   books mirror it (the classes swap). A spread swings as a pair around its spine.

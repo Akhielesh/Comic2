@@ -1,0 +1,85 @@
+/* Loaded with the first map; index.css is what every page waits for. */
+/* ==========================================================================
+   Leaflet map — restyled to the calm studio language (the background comes from
+   services/basemap.ts). Popups, zoom controls and attribution all use the --ds-*
+   tokens so the map matches the surrounding widgets in both themes.
+   ========================================================================== */
+.ds-map { background: var(--ds-well); }
+/* The street map is drawn for daylight and is louder than the cards around it. Only the tile layer is filtered, so
+   pins and routes keep their colours. */
+.ds-map .leaflet-tile-pane { filter: saturate(0.55) contrast(0.96); }
+.ds-map .leaflet-tile-pane:has(.ds-map-dark) { filter: invert(1) hue-rotate(180deg) saturate(0.35) brightness(0.92) contrast(0.88); }
+.ds-map .leaflet-pane,
+.ds-map .leaflet-control { z-index: 1; }
+
+/* Popup — a small frosted card instead of Leaflet's default white balloon. */
+.ds-map .leaflet-popup-content-wrapper {
+  background: var(--ds-surface-strong);
+  color: var(--ds-ink);
+  border: 1px solid var(--ds-hairline);
+  border-radius: 0.75rem;
+  box-shadow: 0 1px 2px rgba(0,0,0,0.04), 0 8px 24px var(--ds-hairline);
+  backdrop-filter: blur(8px);
+}
+.ds-map .leaflet-popup-content { margin: 0.5rem 0.7rem; font-size: 12px; line-height: 1.35; }
+.ds-map .ds-map-pop b { display: block; color: var(--ds-ink); font-weight: 600; }
+.ds-map .ds-map-pop span { display: block; margin-top: 2px; color: var(--ds-muted); }
+.ds-map .leaflet-popup-tip { background: var(--ds-surface-strong); border: 1px solid var(--ds-hairline); }
+.ds-map .leaflet-popup-close-button { color: var(--ds-muted); }
+.ds-map .leaflet-popup-close-button:hover { color: var(--ds-ink); }
+
+/* Zoom control — calm rounded glass buttons. */
+.ds-map.leaflet-container .leaflet-control-zoom { border: none; box-shadow: 0 1px 3px rgba(0,0,0,0.12); border-radius: 0.6rem; overflow: hidden; }
+.ds-map .leaflet-control-zoom a {
+  background: var(--ds-surface-strong);
+  color: var(--ds-ink);
+  border-bottom: 1px solid var(--ds-hairline-soft);
+  width: 28px; height: 28px; line-height: 28px;
+  backdrop-filter: blur(8px);
+}
+@media (pointer: coarse) {
+  .ds-map.leaflet-container .leaflet-control-zoom a { width: 44px; height: 44px; line-height: 44px; }
+}
+.ds-map .leaflet-control-zoom a:hover { background: var(--ds-hover); color: var(--ds-ink); }
+.ds-map .leaflet-bar a:last-child { border-bottom: none; }
+
+/* Attribution: quiet, legible, in both themes (the map's authors must be named). Leaflet's own sheet loads later, so
+   this has to be the stronger rule. */
+.ds-map.leaflet-container .leaflet-control-attribution {
+  background: var(--ds-surface-soft);
+  color: var(--ds-muted);
+  border-top-left-radius: 0.4rem;
+  font-size: 10px;
+  backdrop-filter: blur(6px);
+}
+.ds-map.leaflet-container .leaflet-control-attribution a { color: var(--ds-muted); }
+.ds-map-pin { background: transparent; border: none; }
+
+/* Route summary chip (mode · ≈time · distance · tolls) — bottom-left glass pill. */
+.ds-map-route-chip {
+  display: flex; align-items: center; gap: 0.5rem;
+  background: var(--ds-surface-strong);
+  color: var(--ds-ink);
+  border: 1px solid var(--ds-hairline);
+  border-radius: 9999px;
+  padding: 0.3rem 0.7rem;
+  font-size: 11px; font-weight: 600;
+  box-shadow: 0 1px 3px rgba(0,0,0,0.12);
+  backdrop-filter: blur(8px);
+}
+/* Clear of the line that names the map's authors, which runs across a narrow map. */
+.ds-map.leaflet-container .ds-map-route-chip { margin-bottom: 24px; }
+.ds-map-route-chip i { width: 1px; height: 0.8em; background: var(--ds-hairline); }
+
+/* Zoomed-in pin labels — quiet glass tags that appear past street-level zoom. */
+.ds-map .ds-map-label {
+  background: var(--ds-surface-strong);
+  color: var(--ds-ink);
+  border: 1px solid var(--ds-hairline);
+  border-radius: 0.5rem;
+  padding: 1px 6px;
+  font-size: 10px; font-weight: 600;
+  box-shadow: 0 1px 2px rgba(0,0,0,0.08);
+  backdrop-filter: blur(6px);
+}
+.ds-map .ds-map-label::before { display: none; }

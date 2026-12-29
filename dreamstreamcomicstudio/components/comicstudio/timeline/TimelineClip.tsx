@@ -139,7 +139,7 @@ export const TimelineClip: React.FC<TimelineClipProps> = ({
     );
   } else {
     body = (
-      <span className="flex h-full w-full items-center justify-center px-1 text-center text-[9.5px] leading-tight text-[var(--ds-faint)]" aria-hidden>
+      <span className="flex h-full w-full items-center justify-center px-1 text-center text-[9.5px] leading-tight text-[var(--ds-muted)]" aria-hidden>
         {clip.kind === 'cover' ? 'No cover yet' : 'Empty'}
       </span>
     );

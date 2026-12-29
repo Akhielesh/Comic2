@@ -146,10 +146,10 @@ export const TurnActivity: React.FC<TurnActivityProps> = ({ turn, generating, on
 
   const words = stage ? (
     <>
-      <LiveDot className={cn('mx-0.5', INK)} />
+      <LiveDot className={cn('mx-0.5 shrink-0', INK)} />
       <span className={cn('flex min-w-0 items-baseline gap-2')}>
-        <span key={stage.key} className={cn(FADE_IN, stage.thought ? 'shrink-0' : CLIP_TEXT)}>{stage.text}</span>
-        {stage.thought ? <span className={cn('hidden opacity-80 sm:block', CLIP_TEXT)}>{stage.thought}</span> : null}
+        <span key={stage.key} className={cn(FADE_IN, stage.thought ? 'shrink-0' : WRAP_TEXT)}>{stage.text}</span>
+        {stage.thought ? <span className={cn('hidden sm:block', CLIP_TEXT)}>{stage.thought}</span> : null}
       </span>
       {stage.seconds !== null ? <span className="shrink-0 tabular-nums">{stage.seconds} s</span> : null}
     </>

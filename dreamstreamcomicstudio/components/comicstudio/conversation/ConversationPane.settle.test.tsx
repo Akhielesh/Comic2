@@ -63,7 +63,7 @@ describe('the options go once the conversation has moved on, and one quiet line 
     const doc = makeSampleDoc({ conversation: [...asked, progress] });
     for (const d of [doc, reload(doc)]) {
       const { container, unmount } = render(<ConversationPane studio={makeFakeStudio({ doc: d, caps: DEFAULT_CAPS })} />);
-      expect(slot(container, 'q_look')!.textContent).toBe('You moved onWhich look for the heist?');
+      expect(slot(container, 'q_look')!.textContent).toBe('You moved on Which look for the heist?');
       expect(slot(container, 'q_look')!.querySelectorAll('[data-option-text], input')).toHaveLength(0);
       // The reply's words stay; only the options went.
       expect(screen.getByText('Two looks came to mind.')).toBeInTheDocument();
@@ -74,7 +74,7 @@ describe('the options go once the conversation has moved on, and one quiet line 
   it('(b) a typed reply takes the question and the chips away at once, and they stay gone once it is committed', () => {
     const studio = makeFakeStudio({ doc: makeSampleDoc({ conversation: asked }), caps: DEFAULT_CAPS, pendingMessage: sending('Actually, a western') });
     const { container, rerender } = render(<ConversationPane studio={studio} />);
-    expect(slot(container, 'q_look')!.textContent).toBe('You moved onWhich look for the heist?');
+    expect(slot(container, 'q_look')!.textContent).toBe('You moved on Which look for the heist?');
     expect(slot(container, 'q_look')!.querySelectorAll(CONTROLS)).toHaveLength(0);
     expect(screen.queryByRole('group', { name: 'Next steps' })).toBeNull();
     const committed = makeSampleDoc({ conversation: [...asked, { id: 'u1', role: 'user', text: 'Actually, a western', at: 4 }] });
@@ -118,7 +118,7 @@ describe('the options go once the conversation has moved on, and one quiet line 
     for (const d of [answered, reload(answered)]) {
       const { container, unmount } = render(<ConversationPane studio={makeFakeStudio({ doc: d, caps: DEFAULT_CAPS })} />);
       const row = slot(container, 'q_look')!;
-      expect(row.textContent).toBe('You chose Noir inkWhich look for the heist?');
+      expect(row.textContent).toBe('You chose Noir ink Which look for the heist?');
       expect(row.querySelectorAll(CONTROLS)).toHaveLength(0);
       unmount();
     }
@@ -139,7 +139,7 @@ describe('the options go once the conversation has moved on, and one quiet line 
     const { container } = render(<ConversationPane studio={makeFakeStudio({ doc: makeSampleDoc({ conversation: wordless }), caps: DEFAULT_CAPS })} />);
     const rows = container.querySelectorAll('[data-role="assistant"]');
     expect(rows).toHaveLength(1);
-    expect(rows[0].querySelector('[data-settled]')!.textContent).toBe('You moved onWhich look for the heist?');
+    expect(rows[0].querySelector('[data-settled]')!.textContent).toBe('You moved on Which look for the heist?');
     expect(screen.queryByText(/the board shows the latest/)).toBeNull();
   });
 
@@ -181,7 +181,7 @@ describe('background work and the newest ask (Q-SETTLE)', () => {
     drawing.unmount();
     for (const d of [makeSampleDoc({ conversation: conv }), reload(makeSampleDoc({ conversation: conv }))]) {
       const { container, unmount } = render(<ConversationPane studio={makeFakeStudio({ doc: d, caps: DEFAULT_CAPS })} />);
-      expect(slot(container, 'q_look')!.textContent).toBe('The comic moved onWhich look for the heist?');
+      expect(slot(container, 'q_look')!.textContent).toBe('The comic moved on Which look for the heist?');
       expect(slot(container, 'q_look')!.querySelectorAll('[data-option-text], input')).toHaveLength(0);
       unmount();
     }

@@ -617,7 +617,7 @@ primitives) and DS-1b (the QA harness).
   `.studio-stagger` on the entrance and stagger tokens.
 
 **Deviations from Atlas.**
-- `.ds-lift` lifts only on a pointer that really hovers (`(hover: hover) and (pointer: fine)`); Atlas's
+- The `LIFT` recipe lifts only on a pointer that really hovers (`(hover: hover) and (pointer: fine)`); Atlas's
   `.atlas-lift:hover` also lifts after a tap on touch.
 - Atlas's own Settings › Reduced motion (`.atlas-reduced-motion`) has no counterpart: the OS setting is the
   one switch.

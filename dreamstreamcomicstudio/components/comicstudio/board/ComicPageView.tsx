@@ -50,6 +50,7 @@ import { SHOT_LABEL, isFreshRender } from './boardModel';
 import { panelBoxesFor } from './pageLayout';
 import { cx, useElementSize } from './ui';
 import { feel } from '../mobile/feedback';
+import '../reader/readerPaper.css';
 
 export interface ComicPageViewProps {
   doc: ComicDoc;

@@ -45,12 +45,14 @@ const comingPages = (doc: ComicDoc): number =>
 export const rhythmShown = (doc: ComicDoc, caps: Parameters<typeof composedLayoutsOn>[0]): boolean =>
   composedLayoutsOn(caps) && isComposed(doc) && doc.pages.length > 0 && doc.pages.length + comingPages(doc) > 1;
 
+const YOURS = 'Yours';
 const LOCK_WORDS: Readonly<Record<NonNullable<RhythmTile['lock']>, string>> = { drawn: 'Drawn', drawing: 'Drawing', frames: 'By hand', empty: 'Empty', waiting: 'Waiting' };
+/** Each starts with the word on the tile, so what is seen and what is said match. */
 const LOCK_SPOKEN: Readonly<Record<NonNullable<RhythmTile['lock']>, string>> = {
   drawn: 'Drawn, so its layout stays',
   drawing: 'Drawing now',
-  frames: 'Laid out by hand',
-  empty: 'No panels yet',
+  frames: 'By hand, as you laid it out',
+  empty: 'Empty, no panels yet',
   waiting: 'Waiting for your Approve'
 };
 
@@ -69,10 +71,10 @@ export function rhythmView(doc: ComicDoc, opts: { kids?: boolean; waiting?: Read
       pageId: page.id,
       n: page.n,
       thumb: page.panels.length ? thumbOfPage(doc, page) : { cells: [] },
-      word: lock ? LOCK_WORDS[lock] : moment || (mine ? 'Yours' : ''),
+      word: lock ? LOCK_WORDS[lock] : moment || (mine ? YOURS : ''),
       lock,
       repeats: repeats.has(page.id),
-      spoken: [`Page ${page.n}`, moment, name && `Layout: ${name}`, mine ? 'Your pick' : '', repeats.has(page.id) ? 'Same layout as the page before' : '', lock ? LOCK_SPOKEN[lock] : ''].filter(Boolean).join('. ')
+      spoken: [`Page ${page.n}`, lock ? LOCK_SPOKEN[lock] : mine && !moment ? YOURS : '', moment, name && `Layout: ${name}`, mine && moment ? 'Your pick' : '', repeats.has(page.id) ? 'Same layout as the page before' : ''].filter(Boolean).join('. ')
     };
   });
   const open = pages.some((p) => !opts.waiting?.has(p.id) && layoutLockOf(p) === null && p.composition?.by !== 'person' && !isHandLaidOut(p));

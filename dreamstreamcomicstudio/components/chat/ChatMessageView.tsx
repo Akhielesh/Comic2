@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   Copy, Check, GitBranch, AlertTriangle,
   Download, FileArchive, ChevronDown, ChevronUp, Cpu, Play,
@@ -19,12 +19,12 @@ import type { ChatTurn } from '../../services/chatStorage';
 import { extractCodeBlocks, codeBlockFilename, downloadTextFile, triggerDownload, buildPlaygroundFiles } from '../../services/chatUtils';
 import { FeedbackButtons } from '../feedback/FeedbackButtons';
 import {
-  HAIRLINE, INK, MENU, MUTED, TRANSITION, ACCENT_TEXT, WRAP_TEXT,
+  HAIRLINE, INK, MUTED, TRANSITION, ACCENT_TEXT, WRAP_TEXT,
   CONTROL_BTN, DENSITY, FIELD, FOCUS_RING, PRESS, PRIMARY_BTN, RADIUS_CONTROL, RADIUS_PANEL, STATUS_INK, TONE_SURFACE, TONE_TEXT
 } from './studioDesign';
 import { cn } from '../../lib/utils';
 import { CONNECTED_DATA_ACTIONS, type ConnectedDataAction, type ConnectedDataNoticeKind } from './connectorPrivacy';
-import { Button } from '../ds';
+import { Button, Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from '../ds';
 import { INTERRUPTED_COPY, INTERRUPTED_KEPT_COPY, INTERRUPTED_PARTIAL_COPY, legacyCutOf, legacyFailureOf } from '../../services/chatErrors';
 
 const NOTICE_TITLE: Record<ConnectedDataNoticeKind, string> = {
@@ -94,7 +94,6 @@ export const ConnectedDataNoticeCard: React.FC<{
 };
 
 /** One row of a reply's More menu: a 44 px target on touch. */
-const REPLY_MENU_ITEM = cn('flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs hover:bg-[var(--ds-hover)]', DENSITY.coarse, FOCUS_RING);
 
 export { InterruptedNoticeCard } from './TurnNotice';
 export { latestThought } from './turnStage';
@@ -142,7 +141,6 @@ export const ChatMessageView: React.FC<ChatMessageViewProps> = ({
   const [branchOpen, setBranchOpen] = useState(false);
   const [editing, setEditing] = useState(false);
   const [editDraft, setEditDraft] = useState(turn.content);
-  const branchRef = useRef<HTMLDivElement>(null);
   const openPanel = useChatPanel();
   const rootRef = useRef<HTMLDivElement>(null);
   const isUser = turn.role === 'user';
@@ -178,25 +176,6 @@ export const ChatMessageView: React.FC<ChatMessageViewProps> = ({
   // The model a Retry would use, named when it is not the one that failed.
   const failedModel = failure?.model;
   const nextModelName = failedModel && nextModel?.id && nextModel.id !== failedModel ? nextModel.name || nextModel.id : undefined;
-
-  useEffect(() => {
-    if (!branchOpen) return;
-    const onClick = (e: MouseEvent) => {
-      if (branchRef.current && !branchRef.current.contains(e.target as Node)) setBranchOpen(false);
-    };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return;
-      e.preventDefault();
-      setBranchOpen(false);
-      branchRef.current?.querySelector('button')?.focus();
-    };
-    document.addEventListener('mousedown', onClick);
-    document.addEventListener('keydown', onKey);
-    return () => {
-      document.removeEventListener('mousedown', onClick);
-      document.removeEventListener('keydown', onKey);
-    };
-  }, [branchOpen]);
 
   // Only the open menu and a finished answer need the code blocks: never parsed while the answer streams in.
   const codeBlocks = useMemo(() => (isUser || generating || !branchOpen ? [] : extractCodeBlocks(words)), [isUser, generating, branchOpen, words]);
@@ -428,74 +407,39 @@ export const ChatMessageView: React.FC<ChatMessageViewProps> = ({
               </button>
             )}
             {onRegenerate && !failure && (
-              <button onClick={onRegenerate} disabled={busy} className={`${REPLY_ACTION} disabled:opacity-40`} title="Regenerate answer" aria-label="Regenerate answer">
+              <button onClick={onRegenerate} disabled={busy} className={`${REPLY_ACTION} disabled:opacity-40`} title="Retry answer" aria-label="Retry answer">
                 <RefreshCw className="size-3.5" /> <ActionLabel>Retry</ActionLabel>
               </button>
             )}
             {hasWords && <ReadReplyAloud text={words} resetKey={activeVariant} autoPlay={autoSpeak} />}
-            <div ref={branchRef} className="relative">
-              <button
-                onClick={() => setBranchOpen((v) => !v)}
-                aria-haspopup="menu"
-                aria-expanded={branchOpen}
-                className={REPLY_ACTION}
-                title="More actions"
-                aria-label="More actions"
-              >
-                <MoreHorizontal className="size-3.5" /> <ActionLabel>More</ActionLabel>
-              </button>
-              {branchOpen && (
-                <div role="menu" className={`absolute left-0 bottom-full mb-1 z-20 w-52 ${MENU} py-1`}>
-                  <button
-                    role="menuitem"
-                    onClick={() => { setBranchOpen(false); downloadMarkdown(); }}
-                    className={REPLY_MENU_ITEM}
+            <Menu open={branchOpen} onOpenChange={setBranchOpen}>
+              <MenuTrigger asChild>
+                <button className={REPLY_ACTION} title="More actions" aria-label="More actions">
+                  <MoreHorizontal className="size-3.5" /> <ActionLabel>More</ActionLabel>
+                </button>
+              </MenuTrigger>
+              <MenuContent side="top" align="start">
+                <MenuItem onSelect={downloadMarkdown}><Download /> Download as Markdown</MenuItem>
+                {codeBlocks.length > 1 && <MenuItem onSelect={() => void downloadZip()}><FileArchive /> Download {codeBlocks.length} files (.zip)</MenuItem>}
+                {codeBlocks.length > 1 && openPanel && (
+                  <MenuItem
+                    onSelect={() => {
+                      const { files, template } = buildPlaygroundFiles(codeBlocks);
+                      openPanel({ type: 'playground', data: { files, template, title: 'Playground' } });
+                    }}
                   >
-                    <Download className="w-3.5 h-3.5" /> Download as Markdown
-                  </button>
-                  {codeBlocks.length > 1 && (
-                    <button
-                      role="menuitem"
-                      onClick={() => { setBranchOpen(false); void downloadZip(); }}
-                      className={REPLY_MENU_ITEM}
-                    >
-                      <FileArchive className="w-3.5 h-3.5" /> Download {codeBlocks.length} files (.zip)
-                    </button>
-                  )}
-                  {codeBlocks.length > 1 && openPanel && (
-                    <button
-                      role="menuitem"
-                      onClick={() => {
-                        setBranchOpen(false);
-                        const { files, template } = buildPlaygroundFiles(codeBlocks);
-                        openPanel({ type: 'playground', data: { files, template, title: 'Playground' } });
-                      }}
-                      className={REPLY_MENU_ITEM}
-                    >
-                      <Play className="w-3.5 h-3.5" /> Open in playground
-                    </button>
-                  )}
-                  {onBranch && (
-                    <>
-                      <button
-                        role="menuitem"
-                        onClick={() => { setBranchOpen(false); onBranch(false); }}
-                        className={cn(REPLY_MENU_ITEM, 'border-t border-[var(--ds-hairline-soft)]')}
-                      >
-                        <GitBranch className="w-3.5 h-3.5" /> Branch from here
-                      </button>
-                      <button
-                        role="menuitem"
-                        onClick={() => { setBranchOpen(false); onBranch(true); }}
-                        className={REPLY_MENU_ITEM}
-                      >
-                        <Cpu className="w-3.5 h-3.5" /> Branch with another model…
-                      </button>
-                    </>
-                  )}
-                </div>
-              )}
-            </div>
+                    <Play /> Open in playground
+                  </MenuItem>
+                )}
+                {onBranch && (
+                  <>
+                    <MenuSeparator />
+                    <MenuItem onSelect={() => onBranch(false)}><GitBranch /> Branch from here</MenuItem>
+                    <MenuItem onSelect={() => onBranch(true)}><Cpu /> Branch with another model…</MenuItem>
+                  </>
+                )}
+              </MenuContent>
+            </Menu>
             {!failure && !interrupted && !turn.stopped && (
               <FeedbackButtons
                 targetType="chat_response"

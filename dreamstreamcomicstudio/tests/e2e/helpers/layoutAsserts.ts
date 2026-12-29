@@ -640,7 +640,10 @@ function detect(args: DetectArgs) {
 
   // ── landmarks / layout class ───────────────────────────────────────────────
   if (on('landmarks')) {
-    const mains = Array.from(document.querySelectorAll('main, [role="main"]')).filter((m) => !m.closest('[inert],[aria-hidden="true"]') && cs(m).display !== 'none');
+    // A modal dialog rests the page behind it (inert, or hidden from assistive tech), so while a dialog is open that
+    // page's main still counts.
+    const modalOpen = Array.from(document.querySelectorAll('[role="dialog"], [role="alertdialog"]')).some((d) => visible(d) && !d.closest('[inert],[aria-hidden="true"]'));
+    const mains = Array.from(document.querySelectorAll('main, [role="main"]')).filter((m) => (modalOpen || !m.closest('[inert],[aria-hidden="true"]')) && cs(m).display !== 'none');
     if (mains.length !== 1) out.push({ check: 'landmarks', sig: 'main', label: `${mains.length} main landmarks`, ctx: '', detail: mains.map((m) => sig(m)).join(', ') });
     const navShown = Array.from(document.querySelectorAll('[data-tabbar], [data-rail]')).some((n) => visible(n));
     const navs = Array.from(document.querySelectorAll('nav, [role="navigation"]')).filter((n) => visible(n) && !dormant(n));

@@ -172,7 +172,7 @@ export const RhythmStrip: React.FC<RhythmStripProps> = ({ studio, doc, byok, pri
                 type="button"
                 data-tile={i}
                 tabIndex={i === tabStop ? 0 : -1}
-                aria-label={isNew ? `${t.spoken}. A new layout` : t.spoken}
+                aria-label={isNew ? t.spoken.replace(`Page ${t.n}`, `Page ${t.n}. ${copy.changed} layout`) : t.spoken}
                 aria-haspopup="dialog"
                 aria-expanded={openId === t.pageId}
                 aria-disabled={previewing || t.lock === 'waiting' || undefined}
@@ -196,7 +196,7 @@ export const RhythmStrip: React.FC<RhythmStripProps> = ({ studio, doc, byok, pri
                   )}
                 </span>
                 <span className="block text-[11px] leading-tight" aria-hidden>
-                  <span className="block font-medium tabular-nums text-[var(--ds-ink)]">{t.n}</span>
+                  <span className="block font-medium tabular-nums text-[var(--ds-ink)]">{t.n}</span>{' '}
                   <span className={cn('block', CLIP_TEXT, isNew ? 'font-medium text-[var(--ds-ink)]' : MUTED)}>{word || ' '}</span>
                 </span>
               </button>

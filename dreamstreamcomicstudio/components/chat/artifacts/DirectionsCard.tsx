@@ -202,7 +202,7 @@ const createDirectionsMap = (L: typeof Leaflet): React.FC<DirectionsMapProps> =>
 };
 
 const DirectionsMapLazy = lazy(async () => {
-  const [leafletModule] = await Promise.all([import('leaflet'), import('leaflet/dist/leaflet.css')]);
+  const [leafletModule] = await Promise.all([import('leaflet'), import('leaflet/dist/leaflet.css'), import('../map.css')]);
   const L = (leafletModule as { default?: typeof Leaflet }).default ?? leafletModule;
   return { default: createDirectionsMap(L) };
 });

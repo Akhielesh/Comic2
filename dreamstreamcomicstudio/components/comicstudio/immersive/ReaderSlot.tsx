@@ -21,6 +21,7 @@ import type { Palette } from './ambient';
 import { sanitizeImagePath } from '../../../shared/comic/imagePaths';
 import { StoryboardContext } from '../confidence/storyboardContext';
 import { PlateView } from '../timeline/PlateView';
+import '../reader/readerPaper.css';
 
 export const CURL_GRADIENT =
   'linear-gradient(to right, rgba(0,0,0,0.20) 0%, rgba(0,0,0,0.10) 3%, rgba(255,255,255,0.16) 7%, rgba(0,0,0,0.06) 14%, rgba(0,0,0,0) 32%)';

@@ -175,7 +175,7 @@ describe('a tap brings a closed question back', () => {
 
   it('shows the choices again, on this screen only, and focus follows; "Not now" folds it and focus comes back', () => {
     const { studio, container } = show();
-    expect(container.textContent).toBe('You moved onWhich look?');
+    expect(container.textContent).toBe('You moved on Which look?');
     fireEvent.click(line());
     expect(screen.getByRole('button', { name: /Noir ink/ })).toHaveFocus();
     // There is no open question for the Director to decide: they came back to choose.
@@ -189,7 +189,7 @@ describe('a tap brings a closed question back', () => {
   it('"Not now" on a live question folds it at once, and a tap that did not go through puts it back', async () => {
     const { studio, container } = show(q, { state: 'open' }, { conversation: [reply(q)] });
     fireEvent.click(screen.getByRole('button', { name: 'Not now' }));
-    expect(container.textContent).toBe('Not nowWhich look?');
+    expect(container.textContent).toBe('Not now Which look?');
     expect(line()).toHaveFocus();
     await act(async () => undefined);
     expect(studio.act).toHaveBeenCalledWith({ type: 'close_question', cardId: 'q' });

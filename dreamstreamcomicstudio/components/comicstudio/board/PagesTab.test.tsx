@@ -550,7 +550,7 @@ describe('PagesTab', () => {
   it('edits the cover text', () => {
     const studio = makeStudio();
     render(<PagesTab studio={studio} doc={studio.doc!} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Cover title and words' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Edit the title and words of the cover' }));
     const tagline = screen.getByLabelText('Tagline');
     fireEvent.focus(tagline);
     fireEvent.change(tagline, { target: { value: 'One tin. One chance.' } });
@@ -641,7 +641,7 @@ describe('PagesTab', () => {
     const studio = makeStudio(doc);
     render(<PagesTab studio={studio} doc={doc} />);
     // Right-click in the cover title keeps the browser's own text menu (copy / paste).
-    fireEvent.click(within(screen.getByTestId('cover-card')).getByRole('button', { name: 'Cover title and words' }));
+    fireEvent.click(within(screen.getByTestId('cover-card')).getByRole('button', { name: 'Edit the title and words of the cover' }));
     const title = within(screen.getByTestId('cover-card')).getByLabelText('Title on the cover');
     expect(fireEvent.contextMenu(title)).toBe(true);
     expect(screen.queryByRole('menu')).toBeNull();

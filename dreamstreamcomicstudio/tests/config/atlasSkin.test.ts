@@ -24,6 +24,8 @@ import { APP_ROOT, type Rule, contrastRatio, indexCss, over, parseRules, ratio, 
 const ROOT = APP_ROOT;
 const css = indexCss;
 const rules = parseRules(css);
+/** An answer's typography, in the file that loads with the first message. */
+const messageRules = parseRules(readFileSync(path.join(ROOT, 'components/messageBody.css'), 'utf8'));
 const { ROOT_TOKENS, DARK_TOKENS, ATLAS_LIGHT, ATLAS_DARK, ATLAS_LIGHT_MORE, ATLAS_DARK_MORE } = tokenBlocks(rules);
 const isReader = (name: string) => name.startsWith('--ds-reader-');
 /** The semantic tokens Phase D0 added (brief item 1); everything else in :root pre-dates the skin. */
@@ -241,7 +243,7 @@ describe('Atlas skin — (b) the defaults reproduce today’s look outside the s
     expect(assistant).not.toMatch(/\bborder-black\b/);
     expect(rules.filter((r) => /\.bg-white\.border-black\b/.test(r.selector))).toEqual([]);
     // Every colour token a .message-body rule reads is readable on that canvas in both Atlas themes.
-    const read = new Set(rules.filter((r) => r.parents.length === 0 && /^\.message-body\b/.test(r.selector))
+    const read = new Set(messageRules.filter((r) => r.parents.length === 0 && /^\.message-body\b/.test(r.selector))
       .flatMap((r) => [...r.body.matchAll(/var\((--ds-[\w-]+)\)/g)].map((m) => m[1])));
     expect([...read]).toEqual(expect.arrayContaining(['--ds-ink', '--ds-info-text', '--ds-well', '--ds-well-strong']));
     for (const theme of ['light', 'dark'] as const) {
@@ -617,12 +619,12 @@ describe('Atlas skin — wave 9 bridge tokens (blur split, charts, grid dot, spo
   });
 
   it('bridge D4: chat markdown and skeletons read theme tokens', () => {
-    const outside = rules.filter((r) => r.parents.length === 0 && /^(?:\.dark )?\.(?:message-body|studio-shimmer)\b/.test(r.selector));
+    const outside = [...rules, ...messageRules].filter((r) => r.parents.length === 0 && /^(?:\.dark )?\.(?:message-body|studio-shimmer)\b/.test(r.selector));
     expect(outside.map((r) => r.selector)).toEqual(expect.arrayContaining(['.message-body a', '.message-body pre', '.studio-shimmer']));
     for (const r of outside) expect(`${r.selector} { ${r.body} }`).not.toMatch(/#[0-9a-f]{3,8}\b|rgba?\(\s*\d/i);
-    expect(rules.some((r) => r.selector === '.dark .message-body a')).toBe(false);
-    expect(rules.find((r) => r.selector === '.message-body a')?.body).toContain('color: var(--ds-info-text)');
-    expect(rules.find((r) => r.selector === '.message-body pre')?.body).toContain('border: 1px solid var(--ds-hairline)');
+    expect([...rules, ...messageRules].some((r) => r.selector === '.dark .message-body a')).toBe(false);
+    expect(messageRules.find((r) => r.selector === '.message-body a')?.body).toContain('color: var(--ds-info-text)');
+    expect(messageRules.find((r) => r.selector === '.message-body pre')?.body).toContain('border: 1px solid var(--ds-hairline)');
   });
 });
 

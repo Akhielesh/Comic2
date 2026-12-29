@@ -817,8 +817,7 @@ const FAINT_READABLE_USES: Record<string, number> = {
   'components/chat/artifacts/PlacesResults.tsx': 2,
   'components/chat/artifacts/ResearchReport.tsx': 1,
   'components/chat/artifacts/games/BreakoutGame.tsx': 2,
-  'components/chat/artifacts/kit/game/GameShell.tsx': 1,
-  'components/comicstudio/timeline/TimelineClip.tsx': 1
+  'components/chat/artifacts/kit/game/GameShell.tsx': 1
 };
 
 describe('token contrast — --ds-faint only paints placeholders and glyphs hidden from assistive tech', () => {
@@ -1649,8 +1648,10 @@ describe('token contrast — the reader rooms (HUD ink, room-side focus; RD-A)',
   });
 
   it('the classic reader’s page flip animates only transform and opacity (RD-0 F7: no per-frame filter repaint)', () => {
+    // The flip's rules travel with the reader, not with the first screen's stylesheet.
+    const flip = parseRules(readFileSync(`${ROOT}components/comicstudio/reader/pageFlip.css`, 'utf8'));
     for (const name of ['pageFlipNext', 'pageFlipPrev']) {
-      const frames = rules.filter((r) => r.parents.includes(`@keyframes ${name}`));
+      const frames = flip.filter((r) => r.parents.includes(`@keyframes ${name}`));
       expect(frames.length, name).toBe(3);
       const props = new Set(frames.flatMap((r) => r.body.split(';').map((d) => d.split(':')[0].trim()).filter(Boolean)));
       expect([...props].sort(), name).toEqual(['opacity', 'transform']);

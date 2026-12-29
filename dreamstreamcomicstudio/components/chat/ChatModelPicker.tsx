@@ -99,7 +99,7 @@ const ModelRow: React.FC<RowProps> = ({ model, selected, blocked, needsKey, pric
           <span className={cn('text-[length:var(--ds-text-base)] font-medium leading-5', INK, CLIP_TEXT)}>{spokenModelName(model.name)}</span>
           <span className={cn('shrink-0 text-[length:var(--ds-text-sm)] tabular-nums leading-5', INK)}>{price}</span>
         </span>
-        <span className={cn('block text-[length:var(--ds-text-sm)] leading-5', MUTED, CLIP_TEXT)}>
+        <span className={cn('block text-[length:var(--ds-text-sm)] leading-5', MUTED, WRAP_TEXT, 'sm:truncate')}>
           {sourceShortLabel(providerOrigin(model))}{purpose ? `. ${purpose.charAt(0).toUpperCase()}${purpose.slice(1)}` : ''}
         </span>
         {statusText || facts ? (

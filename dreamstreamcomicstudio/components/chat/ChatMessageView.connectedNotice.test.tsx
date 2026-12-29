@@ -70,7 +70,7 @@ describe('ChatMessageView: the calm connected-data notice', () => {
     expect(container.querySelector('.lucide-triangle-alert, .lucide-alert-triangle')).toBeNull();
     // Not an answer and not an error: no retry, no regenerate, no copy/branch bar, no feedback.
     expect(screen.queryByRole('button', { name: /try again/i })).toBeNull();
-    expect(screen.queryByTitle('Regenerate answer')).toBeNull();
+    expect(screen.queryByTitle('Retry answer')).toBeNull();
     expect(screen.queryByTitle('Copy answer')).toBeNull();
     expect(screen.queryByText(/couldn.t complete/i)).toBeNull();
   });
