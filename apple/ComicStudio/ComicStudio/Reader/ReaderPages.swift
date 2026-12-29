@@ -48,6 +48,7 @@ struct ReaderPages: View {
     @State private var size = CGSize.zero
     @State private var controlsHeight: CGFloat = 0
     @State private var isZoomed = false
+    @State private var isReadingAloud = false
     @State private var movingForward = true
     @State private var paperCommits = 0
     @State private var isLowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
@@ -71,7 +72,13 @@ struct ReaderPages: View {
     }
 
     private var isTranscriptBeside: Bool { showsTranscript && transcriptPlace == .beside }
-    private var isTranscriptBelow: Bool { showsTranscript && transcriptPlace == .below }
+    private var isTranscriptBelow: Bool { showsTranscript && transcriptPlace == .below && !leavesOutTranscript }
+
+    /// At the accessibility sizes Read to Me's bar, the transcript under the page and the bottom bar would fill a phone
+    /// and leave the page none of it. The bar shows the line being read, so the transcript waits until it closes.
+    private var leavesOutTranscript: Bool {
+        isReadingAloud && transcriptPlace == .below && typeSize.isAccessibilitySize
+    }
 
     private var transcriptSheet: Binding<Bool> {
         Binding(get: { showsTranscript && transcriptPlace == .sheet }, set: { if !$0 { showsTranscript = false } })
@@ -96,7 +103,7 @@ struct ReaderPages: View {
                                        turn: { turn(forward: $0, by: .controls) },
                                        select: { select($0, by: .controls) },
                                        choosePage: choosePage,
-                                       showTranscript: { showsTranscript.toggle() })
+                                       showTranscript: leavesOutTranscript ? nil : { showsTranscript.toggle() })
                         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { controlsHeight = $0 }
                         .transition(.opacity)
                 }
@@ -126,7 +133,7 @@ struct ReaderPages: View {
                 .presentationBackgroundInteraction(.enabled(upThrough: .medium))
         }
         .dsHaptic(.paperTurnCommitted, trigger: paperCommits)
-        .readToMeLifecycle(readToMe)
+        .readToMeLifecycle(readToMe, isOn: $isReadingAloud)
         .onChange(of: preparation, initial: true) { _, wanted in prepare(wanted) }
         .onChange(of: placeBesideLastPage, initial: true) { _, place in
             if place != nil { sawLastPage() }
