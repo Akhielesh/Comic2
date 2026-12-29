@@ -1,7 +1,7 @@
 // The panel picked in the page editor is one panel, not a place on the page: every tool that reads it (Where, the marked
 // area, the Layout tools, the outline) follows it when panels move, and lets go of it when it is gone.
 import React, { useState } from 'react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { DEFAULT_CAPS } from '../../../shared/comic/capabilities';
 import type { ComicDoc } from '../../../shared/comic/doc';
@@ -39,6 +39,10 @@ const ids = (pageId: string) => doc.pages.find((p) => p.id === pageId)!.panels.m
 const where = () => screen.getByLabelText('Panel to change') as HTMLSelectElement;
 const type = (words: string) => fireEvent.change(screen.getByLabelText('What should change?'), { target: { value: words } });
 
+// The editor opens its Layout panel on demand: fetched first, so a busy machine is not a failure.
+beforeAll(async () => {
+  await import('../layout/LayoutPanel');
+}, 60_000);
 beforeEach(() => {
   spend.mockClear();
   vi.spyOn(Date, 'now').mockReturnValue(SAMPLE_NOW);
