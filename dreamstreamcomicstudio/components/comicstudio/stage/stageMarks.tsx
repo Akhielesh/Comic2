@@ -5,7 +5,7 @@
 
 import React from 'react';
 import { Check } from 'lucide-react';
-import type { StagePlace, StageStep } from '../../../shared/comic/stage';
+import { COMIC_STAGES, type StageFacts, type StagePlace, type StageStep } from '../../../shared/comic/stage';
 import { cn } from '../../../lib/utils';
 import { MUTED } from '../../chat/studioDesign';
 
@@ -21,6 +21,14 @@ export const PLACE_HINT: Readonly<Record<StagePlace, string>> = {
   share: 'Opens the Share sheet',
   bench: 'Opens the handmade book'
 };
+
+/** Drawn and published: the five stages have nothing left to say, so nothing on the screen ticks them off again. */
+export const bookFinished = (facts: Pick<StageFacts, 'done'>): boolean => facts.done.length === COMIC_STAGES.length;
+/**
+ * Finished, and nothing asks for the person: "Published" stands once, under the comic's name, and the strip and the side
+ * panel give their room back to the book.
+ */
+export const bookAtRest = (facts: Pick<StageFacts, 'done' | 'next'>): boolean => bookFinished(facts) && facts.next === 'read';
 
 /** One stage as a mark: a check when done, a filled dot when current, a ring otherwise. */
 export const StageMark = ({ done, current }: { done: boolean; current: boolean }) =>

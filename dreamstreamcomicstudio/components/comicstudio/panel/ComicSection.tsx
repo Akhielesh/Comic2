@@ -14,7 +14,7 @@ import type { StudioTab } from '../types';
 import { boardTabsFor } from '../board/boardNavigation';
 import { cn } from '../../../lib/utils';
 import { CLIP_TEXT, FOCUS_RING, MUTED, OVERLINE, TRANSITION, WRAP_TEXT } from '../../chat/studioDesign';
-import { PLACE_HINT, StageMarks } from '../stage/stageMarks';
+import { bookAtRest, bookFinished, PLACE_HINT, StageMarks } from '../stage/stageMarks';
 import { StageMap } from '../stage/StageMap';
 import { LivePartsTree, PageSearch, PAGE_SEARCH_MIN } from './PartsTree';
 import type { PartTarget } from './partsModel';
@@ -44,6 +44,9 @@ export function ComicSection({ doc, caps, tab, facts, compact = false, onSelect,
   const tabs = boardTabsFor(doc, caps, tab);
   const refs = useRef<Array<HTMLButtonElement | null>>([]);
   const view = useMemo(() => stageView(facts), [facts]);
+  // A finished book has no stages to tick off, and at rest no next step: "Published" is under its name in the header.
+  const finished = bookFinished(facts);
+  const atRest = bookAtRest(facts);
   const labelId = useId();
   const hintId = useId();
   const mapId = useId();
@@ -130,7 +133,7 @@ export function ComicSection({ doc, caps, tab, facts, compact = false, onSelect,
           This comic
         </p>
         {/* The five marks open the stage map: each stage, what is left in it, and a way there. */}
-        <button
+        {!finished && <button
           type="button"
           onClick={() => setMapOpen((open) => !open)}
           aria-expanded={mapOpen}
@@ -142,8 +145,9 @@ export function ComicSection({ doc, caps, tab, facts, compact = false, onSelect,
         >
           <StageMarks steps={view.steps} />
           <ChevronDown className={cn('h-3 w-3 shrink-0', MUTED, TRANSITION, mapOpen && 'rotate-180')} aria-hidden />
-        </button>
+        </button>}
       </div>
+      {!atRest && <>
       {/* Where it stands, then the next step, as one button: it only opens a place (a tab, the conversation, the
           composer or the Share sheet), never a paid step. Its two lines are its label, so they wrap rather than cut a
           word in the panel's 14rem ("Next: tell the Director your idea"). */}
@@ -173,7 +177,8 @@ export function ComicSection({ doc, caps, tab, facts, compact = false, onSelect,
       <span id={hintId} hidden>
         {PLACE_HINT[view.next.place]}
       </span>
-      {mapOpen && (
+      </>}
+      {mapOpen && !finished && (
         <div id={mapId} className="border-y border-[var(--ds-hairline)] px-3 py-2" data-panel-stage-map-open>
           <StageMap facts={facts} onGo={onGo} />
         </div>

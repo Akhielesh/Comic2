@@ -125,9 +125,24 @@ describe('StageStrip', () => {
     expect(next).toHaveAccessibleDescription('Opens the Share sheet');
     fireEvent.click(next);
     expect(onGo).toHaveBeenLastCalledWith('share');
+    // One line: the word and the step. No ticks, no map, and never "all pages drawn" beside "Published".
+    expect(strip()).toHaveTextContent(/^PublishedNext: publish your changes/);
+    expect(within(strip()).queryByRole('list')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Stage map' })).toBeNull();
     cleanup();
-    mount(doc, DESK, vi.fn(), false);
-    expect(screen.getByRole('button', { name: 'Next: read your comic' })).toBeTruthy();
+    mount(doc, PHONE, vi.fn(), true);
+    expect(within(strip()).getAllByRole('button').map((b) => b.getAttribute('aria-label'))).toEqual(['Published · Next: publish your changes']);
+  });
+
+  it.each([['a desktop', DESK], ['a phone', PHONE]])('a finished, published book has no strip at all on %s: its height goes to the pages', (_where, ff) => {
+    const doc = drawing(4, 4);
+    doc.publication = { visibility: 'unlisted', status: 'live', slug: 'night-ferry', publishedRev: 1, publishedAt: NOW + 1, languages: ['en'] };
+    const { container, rerenderWith } = mount(doc, ff, vi.fn(), false);
+    expect(container).toBeEmptyDOMElement();
+    // A page drawn again is news: one line with it, still without ticks.
+    rerenderWith({ ...doc, pages: doc.pages.map((p, i) => (i ? p : { ...p, render: render_('rendering', picture()) })) });
+    expect(strip()).toBeTruthy();
+    expect(within(strip()).queryByRole('list')).toBeNull();
   });
 
   it('counts pages the way the Board badge and the reader do: a withheld picture is never drawn, an out-of-date one is named', () => {
@@ -179,10 +194,10 @@ describe('StageStrip', () => {
     const doc = drawing(12);
     doc.publication = { visibility: 'unlisted', status: 'live', slug: 'night-ferry', publishedRev: 1, publishedAt: NOW + 1, languages: ['en'] };
     const ink = /hue|spark|accent|wash|--ds-art|studio-|success|warning|danger/;
-    mount(doc);
+    mount(doc, DESK, vi.fn(), true);
     expect(strip().outerHTML).not.toMatch(ink);
     cleanup();
-    mount(doc, PHONE);
+    mount(drawing(12), PHONE);
     fireEvent.click(screen.getByRole('button', { name: /^Stages:/ }));
     expect(strip().outerHTML).not.toMatch(ink);
     expect(screen.getByRole('list', { name: 'Stage map' }).outerHTML).not.toMatch(ink);

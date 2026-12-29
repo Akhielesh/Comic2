@@ -135,6 +135,7 @@ import { recentLabel } from './insights/copy';
 import { spendSummary } from './insights/insightsModel';
 import { SpendByKindList } from './insights/OverviewTab';
 import { StageStrip, stageStripOneRow } from './stage/StageStrip';
+import { bookAtRest } from './stage/stageMarks';
 import { RemovePhotos } from './handmade/RemovePhotos';
 import { stageFacts, stageView, type StagePlace } from '../../shared/comic/stage';
 import { summarizeComicWork } from '../../shared/comic/workspaceActivity';
@@ -319,7 +320,10 @@ export interface StudioHeaderProps {
   navigation?: { expanded: boolean; overlay: boolean; onToggle: () => void; buttonRef: React.RefObject<HTMLButtonElement | null> };
   /** The breadcrumb past the comic's name: the board's area and the part you are on (StudioBreadcrumb). */
   trail?: StudioTrailSource;
-  /** Phones: the comic's stage in a word ("Drawing"), under its name (the strip itself sits at the top of the board). */
+  /**
+   * The comic's stage in a word, under its name: on phones ("Drawing"; the strip itself sits at the top of the board), and
+   * at every width for a finished book ("Published"), which has no strip.
+   */
   stage?: string;
 }
 
@@ -537,7 +541,7 @@ export const StudioHeader: React.FC<StudioHeaderProps> = ({ studio, doc, ff, onB
         // A phone held upright has room for the name only; held sideways, the name and the trail.
         room={variant === 'regular' ? 'wide' : phone && ff.width < BREADCRUMB_TRAIL_MIN_WIDTH ? 'narrow' : 'medium'}
         trail={trail}
-        stage={phone ? stage : undefined}
+        stage={stage}
       />
     </>
   );
@@ -1657,7 +1661,7 @@ export const ComicStudioShell: React.FC<
         onPaneMode={setPaneMode}
         navigation={{ expanded: navigationOverlay ? navigationOpen : navigationExpanded, overlay: navigationOverlay, onToggle: toggleNavigation, buttonRef: navigationButton }}
         trail={trail}
-        stage={phone && facts ? stageView(facts).word : undefined}
+        stage={facts && (phone || bookAtRest(facts)) ? stageView(facts).word : undefined}
       />
       <HeaderBanners studio={studio} compact={headerVariantFor(ff) !== 'regular'} />
       {!phone && stageStrip}

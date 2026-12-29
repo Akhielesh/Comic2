@@ -67,6 +67,36 @@ beforeEach(() => {
 });
 afterEach(() => resetUsageStatus());
 
+describe('a finished, published book', () => {
+  const finished = (): ComicDoc => {
+    const doc = createEmptyDoc('c1', 'Night ferry', 1);
+    doc.brief.premise = 'A ferry after midnight.';
+    doc.style = { ...doc.style, status: 'drafted', spec: 'Ink' };
+    doc.pages = [1, 2].map((n) => ({ id: `pg_${n}`, n, summary: '', layout: '', panels: [], render: { status: 'ready', history: [], asset: { path: `u/p/${n}.webp`, source: 'generated', at: 1 } }, balloons: [] }));
+    doc.planStatus = 'approved';
+    doc.publication = { visibility: 'unlisted', status: 'live', slug: 'night-ferry', publishedRev: 1, publishedAt: 2, languages: ['en'] };
+    return doc;
+  };
+
+  it('says so once, under its name in the header: no strip, no ticks, no "all pages drawn"', () => {
+    writePanelOpen(null, true);
+    mountAt(formFactorFor({ w: 2000, h: 1100 }), makeFakeStudio({ doc: finished() }));
+    expect(screen.queryByRole('navigation', { name: 'Comic stages' })).toBeNull();
+    expect(document.getElementById('studio-main')?.previousElementSibling?.getAttribute('aria-label')).not.toBe('Comic stages');
+    expect(within(screen.getByRole('banner')).getByText('Published')).toBeInTheDocument();
+    expect(document.querySelectorAll('[data-stage-mark]')).toHaveLength(0);
+    expect(screen.queryByText(/all (?:\d+ )?pages drawn/i)).toBeNull();
+    expect(screen.queryByText(/Next: read your comic/)).toBeNull();
+  });
+
+  it('on a phone the board starts with the pages', () => {
+    mountAt(PHONE, makeFakeStudio({ doc: finished() }));
+    toBoard();
+    expect(screen.queryByRole('navigation', { name: 'Comic stages' })).toBeNull();
+    expect(within(screen.getByRole('banner')).getByText('Published')).toBeInTheDocument();
+  });
+});
+
 describe('the studio stage strip', () => {
   it('sits right under the header and its banners, outside the header, before the workspace', () => {
     mountAt(DESK, makeFakeStudio());

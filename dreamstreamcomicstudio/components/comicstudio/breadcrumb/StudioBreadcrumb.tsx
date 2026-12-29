@@ -44,7 +44,7 @@ export interface StudioBreadcrumbProps extends StudioTrail {
   onMyComics?: () => void;
   /** The header's room: every crumb ('wide'), no My comics ('medium'), or the name alone ('narrow'). */
   room?: CrumbRoom;
-  /** Phones: the comic's stage in a word, under its name. */
+  /** The comic's stage in a word, under its name (phones; a finished book at every width). */
   stage?: string;
 }
 
