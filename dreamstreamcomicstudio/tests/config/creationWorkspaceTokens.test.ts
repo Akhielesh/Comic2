@@ -182,6 +182,8 @@ describe('comicCreationWorkspace.css: the studio’s frame', () => {
     for (const sel of ['.comic-creation-workspace button:focus-visible', '.comic-workspace-drawer button:focus-visible']) {
       expect(baseDecls(sel).get('outline-offset'), sel).toBe('2px');
     }
+    // A comic card is ringed whole (COMIC_CARD_FOCUS): its title's button draws no second ring inside it.
+    expect(baseDecls('.comic-creation-workspace [data-card-primary]:focus-visible').get('outline')).toBe('none');
     // Under "increase contrast" the outline is 3 px, as FOCUS_RING's contrast-more step.
     const more = rules.filter((r) => r.parents.join(' ').includes('prefers-contrast: more') && /:focus-visible/.test(r.selector));
     expect(more.map((r) => declsOf(r).get('outline-width'))).toContain('3px');
@@ -237,8 +239,8 @@ describe('New comic and its frame: no cobalt on work surfaces', () => {
       expect(tag, String(pattern)).not.toBeNull();
       return tag![0];
     };
-    // The current place in Go to (its look; "Where you are" carries the screen readers' current-page mark).
-    const newComic = tagOf(/<button[^>]*data-panel-current="true"[^>]*>(?:(?!<\/button>).)*New comic<\/span><\/button>/);
+    // The current place carries the page's one current mark itself: the panel names each place once.
+    const newComic = tagOf(/<button[^>]*aria-current="page"[^>]*>(?:(?!<\/button>).)*New comic<\/span><\/button>/);
     expect(newComic).not.toContain('comics-primary-action');
     expect(newComic).not.toContain('data-panel-fill');
     expect(newComic).not.toContain('--ds-accent-fill');
