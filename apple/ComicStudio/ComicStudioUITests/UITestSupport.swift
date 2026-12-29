@@ -274,7 +274,8 @@ extension XCUIElement {
             let end = Date(timeIntervalSinceNow: 3)
             repeat {
                 RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.3))
-                if typedInto.exists && typedInto.frame.intersects(frame) { return }
+                // Two looks: on a busy Mac one answer can take half a minute, and by then the keyboard can be gone.
+                if (0..<2).allSatisfy({ _ in typedInto.exists && typedInto.frame.intersects(frame) }) { return }
             } while Date() < end
         }
     }

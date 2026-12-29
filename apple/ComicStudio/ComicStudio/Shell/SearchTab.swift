@@ -67,6 +67,9 @@ struct SearchTab: View {
         .background(DSColor.paper.ignoresSafeArea())
         .tint(DSColor.ink)
         .navigationTitle("Search")
+        // Under a field that always shows, iOS opens a large title collapsed and drops the whole screen by a line at the
+        // next change of layout. In the bar the title takes no line, and the covers start higher.
+        .navigationBarTitleDisplayMode(.inline)
         .searchable(text: $query, isPresented: $isSearching, placement: fieldPlacement, prompt: "Search comics")
         .autocorrectionDisabled()
         .onSubmit(of: .search) {
