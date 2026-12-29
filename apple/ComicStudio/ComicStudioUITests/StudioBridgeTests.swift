@@ -36,7 +36,7 @@ final class StudioBridgeTests: XCTestCase {
 
     @MainActor
     func testASwipeLetGoEarlyStaysAndALongOneLeaves() throws {
-        let app = try launchBridgePage()
+        let app = try launchStudioBridgePage()
         let close = app.buttons["workspace.close"]
         swipeSlowly(app, to: 0.25)
         app.webViews.buttons["Add a panel"].tap()
