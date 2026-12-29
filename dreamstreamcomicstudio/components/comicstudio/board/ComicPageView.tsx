@@ -46,7 +46,7 @@ import { BalloonLayer } from './BalloonLayer';
 import { ComposedArt } from './ComposedArt';
 import { fitPlate, PlateLayer, usePagePlate } from './PagePlate';
 import { pageAspectOf } from './balloonGeometry';
-import { SHOT_LABEL, isFreshRender } from './boardModel';
+import { SHOT_LABEL, isFreshRender, castName } from './boardModel';
 import { panelBoxesFor } from './pageLayout';
 import { cx, useElementSize } from './ui';
 import { feel } from '../mobile/feedback';
@@ -242,7 +242,8 @@ const sketchShape = (shape: CellShape | undefined): { d: string; left: number; r
 /** The planned page as a sketch: panel boxes with numbers and the first beat of each action. */
 export const PlanSketch: React.FC<{ doc: ComicDoc; page: Page; width: number }> = ({ doc, page, width }) => {
   const boxes = panelBoxesFor(doc, page);
-  const fontPx = Math.max(9, Math.min(15, width * 0.024));
+  // On a card in the grid the words are read, not only seen; smaller sketches keep the numbers.
+  const fontPx = Math.max(width > 260 ? 11 : 9, Math.min(15, width * 0.024));
   if (!page.panels.length) {
     return (
       <div className="absolute inset-0 grid place-items-center p-4 text-center text-[12px] text-[var(--ds-muted)]">
@@ -255,7 +256,8 @@ export const PlanSketch: React.FC<{ doc: ComicDoc; page: Page; width: number }> 
       {page.panels.map((panel, i) => {
         const box = boxes[i];
         if (!box) return null;
-        const lines = panel.lines.filter((l) => l.text.trim()).length;
+        const lines = panel.lines.filter((l) => l.text.trim());
+        const said = width > 260 ? lines[0] : undefined;
         const shape = sketchShape(page.composition?.shapes?.[panel.id]);
         return (
           <div
@@ -284,11 +286,17 @@ export const PlanSketch: React.FC<{ doc: ComicDoc; page: Page; width: number }> 
               {width > 160 && panel.action && (
                 <p className="line-clamp-4 leading-snug text-[var(--ds-ink)] opacity-80">{clip(panel.action, 140)}</p>
               )}
-              {width > 220 && lines > 0 && (
-                <p className="mt-auto text-[0.85em] text-[var(--ds-muted)]">
-                  {lines} {lines === 1 ? 'line' : 'lines'}
+              {said ? (
+                <p className="mt-auto line-clamp-2 leading-snug text-[var(--ds-muted)]" data-sketch-line="">
+                  {said.kind !== 'caption' && said.kind !== 'sfx' && said.speakerId ? <span className="font-medium">{castName(doc, said.speakerId)}: </span> : null}
+                  {said.kind === 'caption' || said.kind === 'sfx' ? clip(said.text, 90) : `“${clip(said.text, 90)}”`}
+                  {lines.length > 1 ? ` +${lines.length - 1}` : ''}
                 </p>
-              )}
+              ) : width > 220 && lines.length > 0 ? (
+                <p className="mt-auto text-[0.85em] text-[var(--ds-muted)]">
+                  {lines.length} {lines.length === 1 ? 'line' : 'lines'}
+                </p>
+              ) : null}
             </div>
           </div>
         );

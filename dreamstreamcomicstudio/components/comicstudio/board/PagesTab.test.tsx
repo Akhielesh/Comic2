@@ -107,13 +107,20 @@ describe('PagesTab', () => {
     expect(document.querySelector('[data-line="layout"]')).toBeNull();
   });
 
-  it('planned pages show their script — the plan comes before pixels', () => {
+  it('a planned page looks like the page it will be: its panels, what happens and who says what; the script is in its menu', () => {
     const studio = makeStudio();
     render(<PagesTab studio={studio} doc={studio.doc!} />);
     const planned = card(2);
+    const sketch = within(planned).getByRole('img', { name: 'Page 2 plan sketch' });
+    expect(sketch).toHaveTextContent('Maya slips a saffron tin into her satchel.');
+    expect(sketch.querySelectorAll('[data-sketch-line]').length).toBeGreaterThan(0);
+    // What the page is about, in words, under its number.
     expect(within(planned).getByText('The spice market at dawn, stalls opening under striped awnings.')).toBeInTheDocument();
+    fireEvent.click(menuRow(2, 'Show the script'));
     expect(within(planned).getByText('“You owe me an explanation, Maya.”')).toBeInTheDocument();
     expect(within(planned).getAllByText(/Arjun/).length).toBeGreaterThan(0);
+    fireEvent.click(menuRow(2, 'Show the page'));
+    expect(within(planned).getByRole('img', { name: 'Page 2 plan sketch' })).toBeInTheDocument();
   });
 
   it('drawn pages show the art with balloons, asking for the ≤ 480w variant', () => {

@@ -22,6 +22,7 @@ All notable user-facing changes. Format loosely follows
   - **The studio puts your pages first.** One status row, a book strip that starts closed, page cards that lead with the
     art, and a page editor with four modes (Layout, Pictures, Words, Effects). New comic is one screen. A finished book
     says Published once, under its name, and gives the rest of the space back to your pages.
+    Planned pages look like pages: each panel in its place, with what happens in it and who says what.
   - **Every layout, drawn with your page's own pictures.** Layout in the page editor shows them in groups, from the best
     for this page to one big moment. Pick a panel to make it bigger or smaller, move the camera, swap, join or split it.
     A page not drawn yet changes at once, free, with Undo. A drawn page shows before and after with the price, and waits

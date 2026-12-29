@@ -298,7 +298,10 @@ export const PageCard: React.FC<{
     studio.setSelection({ pageId: page.id, lineIds: [firstLine.id], surface: 'page_editor' });
     studio.openPage(page.id);
   };
-  const scriptView = !compact && (status === 'planned' || status === 'empty' || (drawn && showScript));
+  // A planned page looks like the page it will be: its panels, what happens in each and who says what. The whole script
+  // is in its menu, as on a drawn page.
+  const sketched = status === 'planned' && page.panels.length > 0;
+  const scriptView = !compact && ((sketched || drawn) ? showScript : status === 'planned' || status === 'empty');
   // "Change a panel" (VIS-1): a target over every panel of the art; one tap opens that panel's Panel sheet (camera, mood,
   // people and the quick fixes; any drawn, servable page card; on a phone's compact card it opens as a bottom sheet).
   const [picking, setPicking] = useState(false);
@@ -321,8 +324,8 @@ export const PageCard: React.FC<{
   const canLayout = !doc.handmade && composedOn && page.panels.length > 0 && (artModeOf(page) !== 'panels' || drawn) && !waiting && !busy && !blocked;
   // Drawn to the layout: the page's word after a drawing into cells (loose: a panel cropped tight; off: as drawn).
   const cellsNotice = !waiting && !blocked && !!cellsNoticeView(page, studio.caps);
-  // The page's layout and why, in words anyone can read (not only on hover): with the script it belongs to.
-  const layoutCaption = scriptView && isComposed(doc) ? layoutCaptionOf(doc, page, layoutAudienceOf(doc, studio.caps)) : null;
+  // The page's layout and why, in words anyone can read (not only on hover): with the script or the plan it belongs to.
+  const layoutCaption = !compact && (scriptView || sketched) && isComposed(doc) ? layoutCaptionOf(doc, page, layoutAudienceOf(doc, studio.caps)) : null;
   const mismatch = drawn && !blocked ? aspectMismatch(doc, asset) : null;
   const priceId = `price-${page.id}`;
 
@@ -345,7 +348,7 @@ export const PageCard: React.FC<{
       row('panels', MAKE_EDITABLE, <LayoutGrid className="h-4 w-4" />, () => fire('panels', () => studio.act({ type: 'panelize_page', pageId: page.id })), { meta: 'Free', disabled: editable.disabled, ...(why ? { reason: why } : {}) });
     }
     if (letteringEntry) row('lettering', 'Edit lettering', <PenLine className="h-4 w-4" />, openLettering, { meta: 'Free' });
-    if (drawn && !compact) row('script', showScript ? 'Show the art' : 'Show the script', showScript ? <ImageIcon className="h-4 w-4" /> : <ScrollText className="h-4 w-4" />, () => setShowScript((v) => !v));
+    if ((drawn || sketched) && !compact) row('script', showScript ? (drawn ? 'Show the art' : 'Show the page') : 'Show the script', showScript ? <ImageIcon className="h-4 w-4" /> : <ScrollText className="h-4 w-4" />, () => setShowScript((v) => !v));
     row('continuity', 'Check continuity', <ScanSearch className="h-4 w-4" />, () => setReviewContinuity(true));
     if (page.panels.length) row('select', selected ? 'Unselect this page' : 'Select this page', <CheckSquare className="h-4 w-4" />, onToggleSelect);
     return rows;
@@ -517,6 +520,12 @@ export const PageCard: React.FC<{
         </span>
       </header>
 
+      {sketched && !scriptView && !compact && (page.summary || layoutCaption) && (
+        <div className="mt-1 flex min-w-0 flex-col gap-0.5 px-0.5 text-[12.5px] leading-snug">
+          {page.summary && <p title={page.summary} className={cx('m-0 text-[var(--ds-ink)]', TWO_LINE_TEXT)}>{page.summary}</p>}
+          {layoutCaption && <p data-line="layout" title={layoutCaption} className={cx('m-0 text-[11.5px] text-[var(--ds-muted)]', TWO_LINE_TEXT)}>{layoutCaption}</p>}
+        </div>
+      )}
       {status === 'ready' && page.render.error && !compact && (
         <p className={cx('mt-1.5 px-0.5 text-[11px] [overflow-wrap:anywhere]', TONE_TEXT.warning)}>{page.render.error}</p>
       )}
