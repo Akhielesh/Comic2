@@ -157,7 +157,9 @@ public struct StudioContext: Sendable, Equatable {
         fields["canBuyLink"] = .bool(buyOnWeb)
         fields["textScale"] = .number(textScale)
         fields["embedded"] = .bool(true)
-        fields["dictation"] = .string("keyboard")
+        // Never the page's own engine: it downloads a large speech model, more than a phone's web view is sure to hold.
+        // Until the app offers `dictate`, the Studio points to the keyboard, which has a microphone of its own.
+        fields["dictation"] = .string("native")
         return fields
     }
 }
