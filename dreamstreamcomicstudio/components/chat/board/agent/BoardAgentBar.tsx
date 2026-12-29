@@ -5,6 +5,7 @@ import React, { useCallback, useDeferredValue, useEffect, useId, useMemo, useRef
 import { ArrowUp, Check, CircleAlert, CircleHelp, Loader2, Undo2, X } from 'lucide-react';
 import type { Board } from '../../../../shared/board/types';
 import { undoChange } from '../../../../services/board/commit';
+import { BOARD_OWNER_CHANGED } from '../../../../services/board/owner';
 import { runCommand, runOption, type CommandOption, type CommandResult } from '../../../../services/board/runCommand';
 import { voiceInputSupported } from '../../../../hooks/useDictation';
 import { cn } from '../../../../lib/utils';
@@ -31,8 +32,9 @@ type Panel =
   | Extract<CommandResult, { kind: 'answer' | 'clarify' }>
   | { kind: 'unavailable'; message: string; asked: string };
 
-/** The last few things typed here, for the up arrow. This tab only. */
+/** The last few things typed here, for the up arrow. This tab only, and only for the account that typed them. */
 const typed: string[] = [];
+if (typeof window !== 'undefined') window.addEventListener(BOARD_OWNER_CHANGED, () => typed.splice(0));
 
 const isEditable = (el: EventTarget | null) => el instanceof HTMLElement && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName));
 const tileElement = (id: string | undefined): HTMLElement | null => (id ? document.querySelector<HTMLElement>(`[data-tile-id="${CSS.escape(id)}"]`) : null);

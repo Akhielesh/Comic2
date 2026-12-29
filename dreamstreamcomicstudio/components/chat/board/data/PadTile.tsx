@@ -8,6 +8,7 @@ import type { CheckItem, Countdown, PadData } from '../../../../shared/board/dat
 import { clock, dayWords, findDate, relativeDay, without } from '../../../../shared/board/data/dates';
 import { countdownLeft, parseCountdown } from '../../../../shared/board/data/life';
 import { newRowId } from '../../../../services/board/datasets';
+import { boardOwner } from '../../../../services/board/owner';
 import type { PersonalTileProps } from '../slots';
 import { rememberNote, shownNote } from './shownNote';
 import { AddBar, EditableRow, Figure, HeadWithAdd, Quiet, ROWS, RowForm, Tick, TileCard, TileEmpty, TileFrameContext, TileHead, TileLoading, TileScroll, TileSmall, isTall, usePersonalData, type AddSpec, type PersonalData } from './parts';
@@ -66,7 +67,8 @@ const Note: React.FC<{ p: PersonalData<'pad'>; tileId: string }> = ({ p, tileId 
         {p.size !== 's' && note && <IconButton size="sm" label="Remove this note" onClick={drop}><Trash2 /></IconButton>}
         {p.size !== 's' && note?.text.trim() && <IconButton size="sm" label="New note" onClick={add}><Plus /></IconButton>}
       </TileHead>
-      <NoteEditor key={note?.id ?? draft.current} value={note?.text ?? ''} onSave={save} label={title ? `Note: ${title}` : 'Note'} />
+      {/* Another account starts on its own page: what was typed before goes to whoever typed it. */}
+      <NoteEditor key={`${boardOwner() ?? ''} ${note?.id ?? draft.current}`} value={note?.text ?? ''} onSave={save} label={title ? `Note: ${title}` : 'Note'} />
     </TileCard>
   );
 };

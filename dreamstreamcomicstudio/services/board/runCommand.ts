@@ -10,6 +10,7 @@ import { planDashboard, type DashboardPlanResponse, type LegacyDashboardPlan } f
 import { createDashboard, getDashboard, listDashboards, newBoardId, updateDashboard } from '../customDashboards';
 import { commitOps, undoChange } from './commit';
 import { isCreateSentence, isEditSentence, parseLocal, type Note } from './commandGrammar';
+import { BOARD_OWNER_CHANGED } from './owner';
 import { offlinePlan, type BoardPlan } from './templates';
 import { tileName } from './resolveTiles';
 
@@ -101,6 +102,7 @@ const create = (plan: BoardPlan | PlannedBoard, by: By, notes: readonly DroppedC
 
 /** The last few sentences per board, so "and the same for Porto" means something. In memory only. */
 const recentCommands = new Map<string, string[]>();
+if (typeof window !== 'undefined') window.addEventListener(BOARD_OWNER_CHANGED, () => recentCommands.clear());
 const remember = (boardId: string, text: string) => recentCommands.set(boardId, [...(recentCommands.get(boardId) ?? []), text.slice(0, 200)].slice(-3));
 
 /** What the planner may see. The person's own data goes as a kind and a label, never its contents. */

@@ -6,8 +6,8 @@ import { mergeDatasets, removedAfter, sameValue, stampRows, takeBack } from '../
 import { DATASET_KINDS, type Dataset, type DatasetKind, type DatasetOf, type DatasetShapes } from '../../shared/board/data/types';
 import { tripPhase } from '../../shared/board/data/trip';
 import { dayOf } from '../../shared/board/data/dates';
-import { getLocalOwner } from '../localOwner';
 import { idbStorage, memoryStorage, type DatasetStorage } from './datasetStorage';
+import { BOARD_OWNER_CHANGED, boardOwner } from './owner';
 import { registerSpaceStore, type SpaceDoc, type SpaceStore } from './spaceStore';
 
 export const DATASETS_CHANGED = 'dreamstream:datasets-changed';
@@ -40,6 +40,9 @@ const announce = (id: string) => {
   for (const fn of listeners) fn(id);
   if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent(DATASETS_CHANGED, { detail: { id } }));
 };
+
+// Another account's rows, or nobody's, from here on.
+if (typeof window !== 'undefined') window.addEventListener(BOARD_OWNER_CHANGED, () => announce(''));
 
 const readRecord = (raw: unknown): Kept | null => {
   const r = raw as Partial<Gone> | null;
@@ -120,7 +123,7 @@ export const datasetsUnsaved = (): boolean => unsaved;
 /** Money and holdings are never sent to the account: they stay on the device they were added on. */
 const STAYS_HERE: ReadonlySet<DatasetKind> = new Set<DatasetKind>(['ledger', 'holdings']);
 
-const mine = (r: Kept): boolean => (r.ownerUserId ?? null) === getLocalOwner();
+const mine = (r: Kept): boolean => (r.ownerUserId ?? null) === boardOwner();
 const alive = (): Dataset[] => [...records.values()].filter((r): r is Dataset => !isGone(r));
 
 export const getDataset = (id: string): Dataset | null => {
@@ -146,9 +149,9 @@ const isElsewhere = (kind: DatasetKind, id?: string, hasRows?: boolean): boolean
   loaded && STAYS_HERE.has(kind) && (!!hasRows || !!id) && ![...records.values()].some((r) => r.kind === kind && (mine(r) || !r.ownerUserId));
 
 /** Made on this device while signed out. Shown to nobody else and never uploaded until its maker brings it in. */
-export const signedOutDatasets = (kind?: DatasetKind): Dataset[] => (getLocalOwner() ? alive().filter((r) => !r.ownerUserId && (!kind || r.kind === kind)) : []);
+export const signedOutDatasets = (kind?: DatasetKind): Dataset[] => (boardOwner() ? alive().filter((r) => !r.ownerUserId && (!kind || r.kind === kind)) : []);
 export const claimDatasets = (ids: readonly string[]): void => {
-  const owner = getLocalOwner();
+  const owner = boardOwner();
   if (!owner) return;
   for (const id of ids) {
     const r = records.get(id);
@@ -174,9 +177,8 @@ const homeCurrency = (): string => {
 };
 
 export interface NewDataset<K extends DatasetKind> { title?: string; data?: DatasetShapes[K]; source?: Dataset['source'] }
-export const createDataset = <K extends DatasetKind>(kind: K, o: NewDataset<K> = {}): { dataset: DatasetOf<K>; entry: DatasetChange } => {
+const make = <K extends DatasetKind>(kind: K, owner: string | null, o: NewDataset<K> = {}): DatasetOf<K> => {
   const now = new Date().toISOString();
-  const owner = getLocalOwner();
   const blank = blankData(kind, homeCurrency());
   const dataset: DatasetOf<K> = {
     id: newRowId('ds'), kind, title: (o.title?.trim() || DATASET_TITLES[kind]).slice(0, 80),
@@ -186,13 +188,16 @@ export const createDataset = <K extends DatasetKind>(kind: K, o: NewDataset<K> =
   records.set(dataset.id, dataset);
   void save(dataset.id);
   announce(dataset.id);
+  return dataset;
+};
+export const createDataset = <K extends DatasetKind>(kind: K, o: NewDataset<K> = {}): { dataset: DatasetOf<K>; entry: DatasetChange } => {
+  const dataset = make(kind, boardOwner(), o);
   return { dataset, entry: remember({ datasetId: dataset.id, label: `Added ${dataset.title}`, before: null, after: null, whole: 'created' }) };
 };
 
-/** Change a dataset. Returns the undo entry, or null when nothing changed. */
-export const patchDataset = <K extends DatasetKind>(id: string, change: (data: DatasetShapes[K]) => DatasetShapes[K], label: string, extra: { title?: string; source?: Dataset['source'] } = {}): DatasetChange | null => {
-  const r = getDataset(id);
-  if (!r) return null;
+type Extra = { title?: string; source?: Dataset['source'] };
+const patch = <K extends DatasetKind>(r: Dataset, change: (data: DatasetShapes[K]) => DatasetShapes[K], label: string, extra: Extra): DatasetChange | null => {
+  const { id } = r;
   const before = r.data as DatasetShapes[K];
   const now = new Date().toISOString();
   const after = stampRows(before, change(before), now);
@@ -203,6 +208,11 @@ export const patchDataset = <K extends DatasetKind>(id: string, change: (data: D
   void save(id);
   announce(id);
   return remember({ datasetId: id, label, before, after });
+};
+/** Change a dataset. Returns the undo entry, or null when nothing changed. */
+export const patchDataset = <K extends DatasetKind>(id: string, change: (data: DatasetShapes[K]) => DatasetShapes[K], label: string, extra: Extra = {}): DatasetChange | null => {
+  const r = getDataset(id);
+  return r && patch<K>(r, change, label, extra);
 };
 
 export const removeDataset = (id: string): DatasetChange | null => {
@@ -245,7 +255,7 @@ const subscribe = (fn: () => void) => {
   void loadDatasets();
   return () => void listeners.delete(fn);
 };
-const snapshot = () => `${version}|${getLocalOwner() ?? ''}`;
+const snapshot = () => `${version}|${boardOwner() ?? ''}`;
 
 /** For whoever reads every dataset at once (the board's brief and its suggestions). Changes with the account too. */
 export const datasetReader = {
@@ -280,10 +290,13 @@ export const useDatasets = <K extends DatasetKind>(kind: K): DatasetOf<K>[] => {
 /** Change the dataset a tile shows, making it first when there is none yet. */
 export const useDatasetEdit = <K extends DatasetKind>(kind: K, dataset: DatasetOf<K> | null) => {
   const id = dataset?.id;
+  const owner = boardOwner();
   return useCallback((change: (data: DatasetShapes[K]) => DatasetShapes[K], label: string, title?: string): DatasetChange | null => {
-    const target = (id && getDataset(id) ? id : null) ?? createDataset(kind).dataset.id;
-    return patchDataset<K>(target, change, label, title ? { title } : {});
-  }, [kind, id]);
+    const shown = id ? records.get(id) : undefined;
+    // What was typed before the account changed is still saved for whoever typed it.
+    const own = shown && !isGone(shown) && (shown.ownerUserId ?? null) === owner ? shown : null;
+    return patch<K>(own ?? make(kind, owner), change, label, title ? { title } : {});
+  }, [kind, id, owner]);
 };
 
 // ----------------------------------------------------------------- sync ------

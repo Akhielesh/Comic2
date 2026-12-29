@@ -2,6 +2,7 @@
 import { applyOps, describeOps, invertOps } from '../../shared/board/ops';
 import type { BoardOp, By, RejectReason } from '../../shared/board/types';
 import { getDashboard, newBoardId, saveBoard } from '../customDashboards';
+import { canSee, ownerTag } from './owner';
 
 export interface HistoryEntry {
   id: string;
@@ -11,6 +12,8 @@ export interface HistoryEntry {
   by: By;
   at: string;
   inverse: BoardOp[];
+  /** Whose change it was. A board everybody here can see still keeps each account's changes to itself. */
+  owner?: string;
 }
 
 export interface CommitResult {
@@ -52,8 +55,8 @@ const writeHistory = (all: HistoryEntry[]) => {
   window.dispatchEvent(new CustomEvent(BOARD_HISTORY_CHANGED));
 };
 
-/** Newest first. */
-export const boardHistory = (boardId: string): HistoryEntry[] => readHistory().filter((e) => e.boardId === boardId).reverse();
+/** This account's changes, newest first. */
+export const boardHistory = (boardId: string): HistoryEntry[] => readHistory().filter((e) => e.boardId === boardId && canSee(e.owner)).reverse();
 
 export const commitOps = (boardId: string, ops: readonly BoardOp[], meta: { by: By; label?: string }): CommitResult => {
   const empty = { receipt: '', applied: [], rejected: [], changedTileIds: [], touchedTileIds: [] };
@@ -66,7 +69,7 @@ export const commitOps = (boardId: string, ops: readonly BoardOp[], meta: { by: 
   const inverse = invertOps(before, applied);
   if (inverse.length && !saveBoard(board)) return { ok: false, reason: 'storage', ...empty, rejected };
   if (!inverse.length) return { ok: true, receipt, applied, rejected, changedTileIds, touchedTileIds };
-  const entry: HistoryEntry = { id: newBoardId('change'), boardId, label: receipt, by: meta.by, at: now, inverse };
+  const entry: HistoryEntry = { id: newBoardId('change'), boardId, label: receipt, by: meta.by, at: now, inverse, owner: ownerTag() };
   const all = readHistory();
   const own = all.filter((e) => e.boardId === boardId);
   const drop = new Set(own.slice(0, Math.max(0, own.length - PER_BOARD + 1)).map((e) => e.id));
@@ -77,7 +80,7 @@ export const commitOps = (boardId: string, ops: readonly BoardOp[], meta: { by: 
 /** Undo one change (the latest by default). Later changes stay. Undoing leaves no entry of its own. */
 export const undoChange = (boardId: string, entryId?: string): CommitResult => {
   const empty = { receipt: '', applied: [], rejected: [], changedTileIds: [], touchedTileIds: [] };
-  const entry = entryId ? readHistory().find((e) => e.id === entryId && e.boardId === boardId) : boardHistory(boardId)[0];
+  const entry = entryId ? boardHistory(boardId).find((e) => e.id === entryId) : boardHistory(boardId)[0];
   const before = entry && getDashboard(boardId);
   if (!entry || !before) return { ok: false, reason: 'missing', ...empty };
   const { board, applied, rejected, changedTileIds, touchedTileIds } = applyOps(before, entry.inverse, { now: new Date().toISOString(), newId: newBoardId, restoring: true });

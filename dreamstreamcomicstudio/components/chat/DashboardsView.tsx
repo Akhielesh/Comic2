@@ -6,6 +6,7 @@ import React, { useEffect, useState } from 'react';
 import { OPEN_DASHBOARD_EVENT, consumePendingOpenDashboard, listDashboards } from '../../services/customDashboards';
 import { persistUiState, resolveInitialUiState } from '../../services/viewState';
 import { BoardView } from './board/BoardView';
+import { useBoardOwner } from './board/useBoardOwner';
 import { useBoards } from './board/useBoards';
 
 export { AI_CHAT_TILE, EMBED_TILE } from './widgetCatalog';
@@ -35,6 +36,7 @@ export interface DashboardsViewProps {
 
 export const DashboardsView: React.FC<DashboardsViewProps> = ({ sidebarControl, onAsk }) => {
   const boards = useBoards();
+  const owner = useBoardOwner();
   const [openId, setOpenId] = useState<string | null>(firstBoard);
   const board = boards.find((b) => b.id === openId) ?? boards[0] ?? null;
   const id = board?.id ?? null;
@@ -61,7 +63,8 @@ export const DashboardsView: React.FC<DashboardsViewProps> = ({ sidebarControl, 
     return () => window.removeEventListener(OPEN_DASHBOARD_EVENT, onOpen);
   }, []);
 
-  return <BoardView boards={boards} board={board} onSwitch={setOpenId} sidebarControl={sidebarControl} onAsk={onAsk} />;
+  // The next account gets a board view of its own: no half-typed command, open form or loaded inbox is carried over.
+  return <BoardView key={owner} boards={boards} board={board} onSwitch={setOpenId} sidebarControl={sidebarControl} onAsk={onAsk} />;
 };
 
 export default DashboardsView;

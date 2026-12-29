@@ -2,12 +2,13 @@
 import React, { Suspense, useMemo, useState } from 'react';
 import { BookOpen, ChefHat, ChevronLeft, ChevronRight, Minus, Plus, ShoppingBasket, Trash2 } from 'lucide-react';
 import { cn } from '../../../../lib/utils';
-import { Button, IconButton, toast } from '../../../ds';
+import { Button, IconButton } from '../../../ds';
 import { HEADING, INK, MUTED, WRAP_TEXT } from '../../studioDesign';
 import { MEALS, type KitchenData, type Meal, type Recipe, type ShoppingItem } from '../../../../shared/board/data/types';
 import { addDays, dayWords, findDate, relativeDay, shortDay, weekOf, weekdayName, without } from '../../../../shared/board/data/dates';
 import { byAisle, ingredientAmount, missingFor, parseIngredient, parseShopLine, shopKey, type ShopLine } from '../../../../shared/board/data/kitchen';
 import { newRowId } from '../../../../services/board/datasets';
+import { toast } from '../accountToast';
 import type { PersonalTileProps } from '../slots';
 import { AddBar, EditableRow, Figure, FormButton, HeadWithAdd, Quiet, RowForm, TickRow, TileCard, TileEmpty, TileHead, TileLoading, TileScroll, TileSmall, isTall, usePersonalData, type AddSpec, type PersonalData } from './parts';
 import { TimerStrip } from './CookMode';

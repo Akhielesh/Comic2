@@ -16,8 +16,9 @@ import { deriveSmartPicks, tileKey, type SmartPick } from '../../../services/sma
 import { getChatMemory, listChatSessions } from '../../../services/chatStorage';
 import { useAuth } from '../../../contexts/AuthContext';
 import { cn } from '../../../lib/utils';
-import { Button, IconButton, PRESENCE_EXIT_MS, announce, prefersReducedMotion, toast } from '../../ds';
+import { Button, IconButton, PRESENCE_EXIT_MS, announce, prefersReducedMotion } from '../../ds';
 import { CANVAS_BG, CLIP_TEXT, DENSITY, FOCUS_RING, HEADING, MUTED, RADIUS_PANEL, RADIUS_PILL, Z } from '../studioDesign';
+import { toast } from './accountToast';
 import { AddPanel, AddSheet } from './AddSheet';
 import { BOARD_BAR_ROOM, BoardAgentBar } from './agent/BoardAgentBar';
 import { BoardCanvas, type CanvasHandle } from './BoardCanvas';

@@ -4,7 +4,7 @@ import React, { useCallback, useContext, useEffect, useId, useMemo, useRef, useS
 import { createPortal } from 'react-dom';
 import { Check, CornerDownLeft, Plus, Upload, X } from 'lucide-react';
 import { cn } from '../../../../lib/utils';
-import { Button, IconButton, Input, Popover, PopoverContent, PopoverTrigger, Select, Skeleton, Textarea, announce, toast } from '../../../ds';
+import { Button, IconButton, Input, Popover, PopoverContent, PopoverTrigger, Select, Skeleton, Textarea, announce } from '../../../ds';
 import { CLIP_TEXT, DENSITY, FIELD_EMBEDDED, FIELD_GROUP, FOCUS_ITEM, FOCUS_RING, HEADING, INK, MUTED, RADIUS_CONTROL, SECTION_CARD, TONE_TEXT, TRANSITION, WRAP_TEXT } from '../../studioDesign';
 import type { TileSize } from '../../../../shared/board/types';
 import type { Dataset, DatasetKind, DatasetOf, DatasetShapes } from '../../../../shared/board/data/types';
@@ -12,6 +12,7 @@ import { dayOf } from '../../../../shared/board/data/dates';
 import { parseAmount } from '../../../../shared/board/data/money';
 import { blankData, isEmptyDataset } from '../../../../shared/board/data/shapes';
 import { claimDatasets, undoDatasetChange, useDataset, useDatasetEdit, type DatasetChange, type DatasetStatus } from '../../../../services/board/datasets';
+import { toast } from '../accountToast';
 import type { PersonalTileProps } from '../slots';
 
 // ------------------------------------------------------------------ time ------

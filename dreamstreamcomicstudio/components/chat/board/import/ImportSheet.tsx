@@ -3,7 +3,8 @@
 import React, { useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, ChevronDown, FileUp, Lock, Sparkles } from 'lucide-react';
 import { cn } from '../../../../lib/utils';
-import { Button, Checkbox, Dialog, DialogContent, DialogDescription, DialogTitle, Segmented, Select, Textarea, toast } from '../../../ds';
+import { Button, Checkbox, Dialog, DialogContent, DialogDescription, DialogTitle, Segmented, Select, Textarea } from '../../../ds';
+import { toast } from '../accountToast';
 import { HAIRLINE, HEADING, INK, MUTED, RADIUS_CONTROL, TONE_TEXT, TRANSITION, WRAP_TEXT } from '../../studioDesign';
 import type { Dataset, DatasetKind, DatasetShapes, TripData } from '../../../../shared/board/data/types';
 import { blankData } from '../../../../shared/board/data/shapes';
