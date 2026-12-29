@@ -257,11 +257,12 @@ public struct SignedInAPI: Sendable {
         return request
     }
 
-    func read<Answer: Decodable>(_ request: (AccountTokens) -> URLRequest) async throws -> Answer {
+    func read<Answer: Decodable>(_ request: (AccountTokens) throws -> URLRequest) async throws -> Answer {
         try JSONDecoder().decode(Answer.self, from: try await send(policy: .safe, request))
     }
 
-    func send(policy: RequestPolicy, _ request: (AccountTokens) -> URLRequest) async throws -> Data {
+    /// `request` may throw to send nothing: the session can be another one by the time it is asked.
+    func send(policy: RequestPolicy, _ request: (AccountTokens) throws -> URLRequest) async throws -> Data {
         try await QuietRetry.run(policy: policy, sleep: sleep) {
             let tokens = try await signedIn(keeper.current())
             let (data, response) = try await transport.send(request(tokens))

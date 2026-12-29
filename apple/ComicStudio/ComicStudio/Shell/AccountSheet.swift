@@ -158,7 +158,8 @@ struct AccountSheet: View {
         }
         if session.canDeleteAccount {
             Section {
-                studioRow("Delete my account", id: "account.delete")
+                row(DeletionWords.confirm, id: "account.delete") { presentations.present(DeleteAccountLayer()) }
+                    .accessibilityHint("Says what is removed, and asks first.")
             }
         }
     }

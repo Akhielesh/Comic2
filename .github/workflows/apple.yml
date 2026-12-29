@@ -15,10 +15,15 @@ on:
     paths:
       - 'apple/ComicStudio/**'
       - '.github/workflows/apple.yml'
+      # The Kit tests compare the app's words with these two.
+      - 'dreamstreamcomicstudio/shared/accountDeletion.ts'
+      - 'dreamstreamcomicstudio/components/account/DeleteAccount.tsx'
   pull_request:
     paths:
       - 'apple/ComicStudio/**'
       - '.github/workflows/apple.yml'
+      - 'dreamstreamcomicstudio/shared/accountDeletion.ts'
+      - 'dreamstreamcomicstudio/components/account/DeleteAccount.tsx'
 
 permissions:
   contents: read
