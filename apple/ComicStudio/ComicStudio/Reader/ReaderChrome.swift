@@ -358,7 +358,8 @@ struct ReaderPageChooser: View {
                     .font(.footnote.weight(isCurrent ? .bold : .regular).monospacedDigit())
                     .foregroundStyle(DSColor.ink)
             }
-            .contentShape(Rectangle())
+            .contentShape([.interaction, .hoverEffect], RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .hoverEffect(.highlight)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(page.readerLabel)
