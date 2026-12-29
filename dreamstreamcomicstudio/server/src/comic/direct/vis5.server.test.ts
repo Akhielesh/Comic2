@@ -89,9 +89,12 @@ afterEach(() => {
 });
 
 describe('when the direct group is offered', () => {
-  it('on a turn about a panel’s camera, light, pose or face, or redrawing what changed; never otherwise', async () => {
+  it('directing a panel is there whenever the book has panels; redrawing what changed only on a turn about it', async () => {
     const { ctx } = await setup();
-    const on = (userText: string, focus?: { pageId: string; panelN: number }) => directToolGroup.when!(ctx, createDirectorTurn({ userText, ...(focus ? { focus } : {}) }));
+    const names = (userText: string, focus?: { pageId: string; panelN: number }) => directToolGroup.tools(ctx, createDirectorTurn({ userText, ...(focus ? { focus } : {}) })).map((t) => t.spec.function.name);
+    const on = (userText: string, focus?: { pageId: string; panelN: number }) => names(userText, focus).includes('redraw_changes');
+    expect(directToolGroup.when!(ctx, createDirectorTurn({ userText: 'draw page 2' }))).toBe(true);
+    expect(names('draw page 2')).toEqual(['direct_panel']);
     for (const say of ['Make panel 2 a low-angle close-up at night', 'try a closer shot on page 1', 'have Maya smile in panel 1', 'make it moonlit', 'redraw everything I changed', 'zoom in on panel 3'])
       expect(on(say), say).toBe(true);
     for (const say of ['draw page 2', 'make it rain on page 1', 'add a page', 'publish it']) expect(on(say), say).toBe(false);
@@ -110,8 +113,8 @@ describe('when the direct group is offered', () => {
     expect(ctx.session.doc.gate).toBeNull();
   });
 
-  it('inactive: the toolset, rules and summary are byte for byte what they were without the group', async () => {
-    const { ctx } = await setup();
+  it('inactive (a book with no panels): the toolset, rules and summary are byte for byte what they were without the group', async () => {
+    const { ctx } = await setup({ ...bookDoc(), pages: [] });
     const turn = createDirectorTurn({ userText: 'draw page 2' });
     const withGroup = buildTurnToolset(ctx, turn, toolGroups());
     const without = buildTurnToolset(ctx, turn, toolGroups().filter((g) => g.id !== 'direct'));
@@ -119,7 +122,8 @@ describe('when the direct group is offered', () => {
     expect(withGroup.promptRules).toEqual(without.promptRules);
     expect(withGroup.summaryLines).toEqual(without.summaryLines);
     // Active: both tools and the one short rule.
-    const active = buildTurnToolset(ctx, createDirectorTurn({ userText: 'make panel 2 a close-up' }), toolGroups());
+    const { ctx: drawnCtx } = await setup();
+    const active = buildTurnToolset(drawnCtx, createDirectorTurn({ userText: 'make panel 2 a close-up' }), toolGroups());
     expect(active.tools.map((t) => t.spec.function.name)).toEqual(expect.arrayContaining(['direct_panel', 'redraw_changes']));
     expect(active.promptRules).toContain(DIRECT_RULE);
   });

@@ -55,7 +55,7 @@ describe('HomePage copy', () => {
     const { container: header } = render(
       <ChatModelChip modelId={session.modelId} modelName={session.modelName} source={session.source} autoMode={session.autoMode} onClick={vi.fn()} />
     );
-    expect(header.querySelector('.font-semibold')).toHaveTextContent(new RegExp(`^${NEW_CHAT_MODEL_NAME}$`));
+    expect(header.querySelector('.truncate.font-medium')).toHaveTextContent(new RegExp(`^${NEW_CHAT_MODEL_NAME}$`));
   });
 
   it('a #stay-updated or #home-faq link opens the page on that section', () => {

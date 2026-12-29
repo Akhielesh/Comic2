@@ -1,7 +1,11 @@
-import { describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it, vi } from 'vitest';
 import type React from 'react';
 import { GALLERY_DEMOS } from '../../components/chat/ComponentGallery';
 import { SUMMARIZED_TYPES, degrees, failedSummary, move, soundsOutdoors, summarizeTile } from './summarize';
+
+// Some gallery samples are dated from today, so today is this file's day while they are made.
+vi.hoisted(() => vi.useFakeTimers({ now: new Date('2026-06-10T12:00:00'), toFake: ['Date'] }));
+afterAll(() => void vi.useRealTimers());
 
 const NOW = new Date('2026-06-10T12:00:00');
 const demo = (type: string, title?: string) => {
@@ -64,11 +68,11 @@ describe('a tile in one line', () => {
     expect(e.headline).toBe('Oracle reports tomorrow');
     expect(e.dates![0]).toEqual({ at: '2026-06-11', label: 'Oracle reports earnings', kind: 'earnings', subject: 'ORCL' });
     expect(say('econ_calendar').headline).toBe('FOMC rate decision tomorrow');
-    expect(say('trip_countdown').headline).toBe('Kyoto in 30 days, 2 things left to do');
+    expect(say('trip_countdown').headline).toBe('Kyoto in 12 days, 2 things left to do');
     const trip = say('itinerary');
-    expect(trip.headline).toBe('3 days, 10 July to 12 July');
+    expect(trip.headline).toBe('3 days, 22 June to 24 June');
     expect(trip.subject).toBe('Tokyo');
-    expect(trip.dates!.filter((d) => d.kind === 'start' || d.kind === 'end').map((d) => d.at)).toEqual(['2026-07-10', '2026-07-12']);
+    expect(trip.dates!.filter((d) => d.kind === 'start' || d.kind === 'end').map((d) => d.at)).toEqual(['2026-06-22', '2026-06-24']);
     expect(trip.dates!.find((d) => d.label.startsWith('Sensō-ji'))).toMatchObject({ kind: 'stop', outdoors: true });
     expect(trip.dates!.find((d) => d.label.startsWith('Ichiran'))!.outdoors).toBeUndefined();
   });

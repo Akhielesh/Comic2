@@ -272,15 +272,11 @@ describe('ChatConversation title rename', () => {
 });
 
 describe('the empty chat', () => {
-  it('each suggestion sends only its own words: none points at a Web switch there is not', () => {
+  it('a way in on the start screen never sends by itself (what it fills: StartScreen.test.tsx)', () => {
     const onSend = vi.fn();
     render(view(createEmptySession({ id: 'E', title: 'New chat' }), noop, onSend));
-    const latest = screen.getByRole('button', { name: 'Summarize the latest on a topic' });
-    fireEvent.click(latest);
-    expect(onSend).toHaveBeenLastCalledWith('Summarize the latest on a topic', []);
-    for (const b of screen.getAllByRole('button').filter((el) => /^(Compare|Explain|Draft|Summarize)/.test(el.textContent ?? ''))) fireEvent.click(b);
-    expect(onSend).toHaveBeenCalledTimes(5);
-    for (const [text] of onSend.mock.calls) expect(text).not.toMatch(/turn on|\bWeb\b/i);
+    for (const name of ['Plan a trip', 'Look at my spending', 'Study something']) fireEvent.click(screen.getByRole('button', { name: new RegExp(`^${name}`) }));
+    expect(onSend).not.toHaveBeenCalled();
   });
 
   it('the welcome grows the column instead of spilling above it: centred on auto margins, never a fixed-height centred box', () => {
