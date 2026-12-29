@@ -173,6 +173,7 @@ final class AccountSession {
 
     private func adopt(_ tokens: AccountTokens) async {
         let isSomebodyElse = user?.id != tokens.user.id
+        if isSomebodyElse { OwnReaderMemory.shared.forget() }
         await keeper.adopt(tokens)
         isRead = true
         phase = Self.standing(of: tokens)
@@ -291,6 +292,7 @@ final class AccountSession {
         MyComicsStore.shared.forget()
         UsageStore.shared.forget()
         ReadingSyncStore.shared.forget()
+        OwnReaderMemory.shared.forget()
         LibraryFilterStore.shared.signedOut()
         NewComicDrafts.shared.forget()
         AvatarPhotos.shared.forget()

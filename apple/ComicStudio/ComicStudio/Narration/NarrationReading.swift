@@ -85,11 +85,13 @@ extension ReadToMeContext {
     var hasWords: Bool { pages.contains(where: \.hasWordsToRead) }
 
     var reading: NarrationReading {
-        NarrationReading(
+        // The lock screen is anybody's to see: of the person's own comic it says no more than that it is one.
+        let isOwn = book.own != nil
+        return NarrationReading(
             comic: keptComic,
-            title: book.title(in: language),
-            creator: creator ?? book.creator,
-            coverURL: pages.lazy.compactMap(\.picture).first?.url(of: .medium),
+            title: isOwn ? "Your comic" : book.title(in: language),
+            creator: isOwn ? nil : creator ?? book.creator,
+            coverURL: isOwn ? nil : pages.lazy.compactMap(\.picture).first?.url(of: .medium),
             script: NarrationScript(edition: language, pages: pages.map(\.narrationSource),
                                     skipsSoundEffects: ReadToMePreferences.skipsSoundEffects),
             page: index,

@@ -132,7 +132,7 @@ struct ReaderPageControls: View {
     // MARK: The page
 
     private var pageButton: some View {
-        let label = position.isAtEnd ? "The End" : pages[position.page].readerLabel
+        let label = position.isAtEnd ? book.endLabel : pages[position.page].readerLabel
         let count = PageCount.text(number: pages[position.page].number, lastNumber: pages.last?.number ?? 0,
                                    isAtEnd: position.isAtEnd)
         return Button {

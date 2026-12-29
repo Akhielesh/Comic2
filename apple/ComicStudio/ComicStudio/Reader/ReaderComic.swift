@@ -1,4 +1,4 @@
-import Foundation
+import SwiftUI
 
 /// What the reader has open.
 enum ReaderComic: Equatable {
@@ -38,4 +38,17 @@ struct OwnComic: Hashable, Sendable {
     /// Page 0 is the cover. Nil for where they last were, or the start.
     var page: Int?
     var language: String?
+}
+
+private struct ReadsOwnComicKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+extension EnvironmentValues {
+    /// The words on screen are the person's own comic's: they stay on this device when they are copied. It does not reach
+    /// the leaves, which the pager hosts.
+    var readsOwnComic: Bool {
+        get { self[ReadsOwnComicKey.self] }
+        set { self[ReadsOwnComicKey.self] = newValue }
+    }
 }

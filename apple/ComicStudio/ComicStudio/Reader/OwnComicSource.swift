@@ -1,0 +1,145 @@
+import Foundation
+import Observation
+
+/// One of the person's own comics while its reader is open: it asks the server for it, gives the reader its pictures and
+/// takes in a version that is newer. `OwnComicFiles` keeps the links and decides when the server is asked again. Nothing
+/// of it is written to this device, and nothing stays once it is closed.
+@MainActor
+@Observable
+final class OwnComicSource {
+    enum Ending { case signedOut, gone }
+
+    let comic: OwnComic
+    /// The newest version that can be read here, and what the server calls it.
+    private(set) var book: PublishedBook?
+    private(set) var version: String?
+    /// Why the comic cannot be read on, though it was open.
+    private(set) var ending: Ending?
+    private(set) var isClosed = false
+
+    /// What the reader reads it through.
+    @ObservationIgnored let content: PublicationContentSource
+    @ObservationIgnored private let api: SignedInAPI
+    @ObservationIgnored private let files: OwnComicFiles
+    @ObservationIgnored private let news: AsyncStream<OwnComicFiles.News>.Continuation
+
+    init(_ comic: OwnComic, api: SignedInAPI = AccountSession.shared.api,
+         transport: any HTTPTransport = AppTransport.shared) {
+        let (stream, news) = AsyncStream.makeStream(of: OwnComicFiles.News.self)
+        let permit = OwnReadingPermit()
+        let files = OwnComicFiles(transport: transport, permit: permit) {
+            try await api.ownComic(comic.id, of: comic.person, policy: .once)
+        } hear: { news.yield($0) }
+        self.comic = comic
+        self.api = api
+        self.files = files
+        self.news = news
+        content = PublicationContentSource(files: files, permit: permit)
+        Task { [weak self] in
+            // One after the other, so an older version never replaces a newer one.
+            for await item in stream { await self?.heard(item) }
+        }
+    }
+
+    deinit { news.finish() }
+
+    /// Reads the comic for the first time. The book is there when it can be shown.
+    func open(_ policy: RequestPolicy, sleep: QuietRetry.Sleep? = nil) async -> OwnComicOutcome {
+        var outcome = OwnComicOutcome.webOnly
+        do {
+            if let manifest = try await api.ownComic(comic.id, of: comic.person, policy: policy, sleep: sleep) {
+                let read = await Self.read(manifest, for: comic)
+                guard !isClosed else { return .failed }
+                outcome = read.outcome
+                if let book = read.book {
+                    await files.open(manifest)
+                    self.book = book
+                    version = manifest.version
+                    content.noticed(.asksForPage)
+                }
+            }
+        } catch {
+            guard !isClosed, !PageLoadProblem.isCancellation(error) else { return .failed }
+            outcome = OwnComicOutcome(error)
+        }
+        OwnReaderMemory.shared.note(outcome, of: comic.id)
+        if outcome == .signedOut { await AccountSession.shared.sessionMayHaveEnded() }
+        return outcome
+    }
+
+    /// The reader has closed, or the comic is somebody else's now.
+    func close() {
+        guard !isClosed else { return }
+        isClosed = true
+        book = nil
+        news.finish()
+        Task { [files] in await files.close() }
+    }
+
+    private func heard(_ item: OwnComicFiles.News) async {
+        switch item {
+        case .changed(let manifest):
+            let read = await Self.read(manifest, for: comic)
+            guard !isClosed else { return }
+            OwnReaderMemory.shared.note(read.outcome, of: comic.id)
+            // One that only the web can show now, or that cannot be read, leaves the book that is open.
+            guard let book = read.book else { return }
+            self.book = book
+            version = manifest.version
+        case .failed(let outcome):
+            guard !isClosed else { return }
+            switch outcome.step(at: .renewal) {
+            case .leave:
+                ending = .signedOut
+                await AccountSession.shared.sessionMayHaveEnded()
+            case .sayGone:
+                ending = .gone
+            default:
+                break
+            }
+        }
+    }
+
+    /// Looks through the whole comic, in every edition, so not on the main thread.
+    private nonisolated static func read(_ manifest: OwnComicManifest,
+                                         for comic: OwnComic) async -> (book: PublishedBook?, outcome: OwnComicOutcome) {
+        await Task.detached(priority: .userInitiated) {
+            if manifest.comic.webOnly { return (nil, .webOnly) }
+            guard let book = try? PublishedBook(own: manifest, page: comic.page, language: comic.language) else {
+                return (nil, .failed)
+            }
+            if book.needsWebReader { return (nil, .webOnly) }
+            return (book, book.pages(in: book.selectedLanguage).isEmpty ? .empty : .readable)
+        }.value
+    }
+}
+
+extension PublicationContentSource {
+    /// The person's own comic: its pictures come into memory only, and none is fetched further ahead than the pages the
+    /// reader keeps ready.
+    init(files: OwnComicFiles, permit: OwnReadingPermit) {
+        let picture: @Sendable (URL) async throws -> Data = { address in
+            guard let file = OwnComicFile(address: address) else { throw PublishedComicError.unavailable }
+            do {
+                return try await files.picture(file)
+            } catch let missing as OwnComicFiles.NoLink {
+                // Without a connection the page says that.
+                if await ReadingConnection.now == .offline { throw URLError(.notConnectedToInternet) }
+                throw missing
+            }
+        }
+        loadBook = { _ in throw PublishedComicError.unavailable }
+        loadArtwork = picture
+        artworkHere = { _ in nil }
+        loadGlimpse = picture
+        // The device's voice reads.
+        loadAudio = { _ in throw PublishedComicError.unavailable }
+        keepAhead = { _ in }
+        noticed = { notice in
+            switch notice {
+            case .asksForPage: permit.give()
+            case .shows(let pictures): permit.show(Set(pictures.compactMap(OwnComicFile.init(address:))))
+            }
+        }
+    }
+}

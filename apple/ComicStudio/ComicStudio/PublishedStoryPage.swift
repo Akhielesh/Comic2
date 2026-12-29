@@ -4,6 +4,8 @@ import SwiftUI
 /// usual artwork view so image loading, withholding and retry behavior are shared.
 struct PublishedStoryPage<Artwork: View>: View {
     let plate: PublishedStoryPlate
+    /// Whether the captions can be selected, and so copied to other devices.
+    var letsCopy = true
     @ViewBuilder let artwork: () -> Artwork
     @State private var width: CGFloat = 0
     @Environment(\.displayScale) private var displayScale
@@ -38,7 +40,7 @@ struct PublishedStoryPage<Artwork: View>: View {
                         Text(taggedText(caption))
                             .font(.body)
                             .fixedSize(horizontal: false, vertical: true)
-                            .textSelection(.enabled)
+                            .modifier(SelectableWords(isOn: letsCopy))
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
                 }
@@ -90,5 +92,13 @@ struct PublishedStoryPage<Artwork: View>: View {
     private func ink(_ rgb: Int) -> Color {
         Color(.sRGB, red: Double((rgb >> 16) & 255) / 255,
               green: Double((rgb >> 8) & 255) / 255, blue: Double(rgb & 255) / 255)
+    }
+}
+
+private struct SelectableWords: ViewModifier {
+    let isOn: Bool
+
+    func body(content: Content) -> some View {
+        if isOn { content.textSelection(.enabled) } else { content }
     }
 }

@@ -67,6 +67,13 @@ struct PublicationNetwork: Sendable {
     #endif
 }
 
+enum ReadingNotice: Sendable {
+    /// They turn a page, choose an edition or try a page again.
+    case asksForPage
+    /// The files of the pages on screen, in every size, before they are asked for.
+    case shows([URL])
+}
+
 /// What the reader and the Library read published comics through. Comics that are kept on this device come from there
 /// (`OfflineReading`); the rest comes from the network.
 struct PublicationContentSource: Sendable {
@@ -80,6 +87,8 @@ struct PublicationContentSource: Sendable {
     var loadAudio: @Sendable (URL) async throws -> Data
     /// Fetches pages of the comic being read before they are shown, so they are there without a connection.
     var keepAhead: @Sendable ([URL]) async -> Void
+    /// Told at once what the person does in the reader. The links to their own comic's files are renewed only then.
+    var noticed: @Sendable (ReadingNotice) -> Void
 
     static let live = Self(reading: OfflineReading(network: .live))
 
@@ -90,6 +99,7 @@ struct PublicationContentSource: Sendable {
         loadGlimpse = { try await reading.glimpse($0) }
         loadAudio = { try await reading.audio($0) }
         keepAhead = { await reading.keepAhead($0) }
+        noticed = { _ in }
     }
 
     #if DEBUG && targetEnvironment(simulator)

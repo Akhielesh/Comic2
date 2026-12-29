@@ -61,10 +61,11 @@ final class PresentationStack {
         layer(at: 0).flatMap { shownRoutes[$0.id] ?? $0.route }
     }
 
-    /// The comic being read in the topmost reader, wherever its link has moved to since; nil on its End card, and for a
-    /// comic that will not open.
+    /// The published comic being read in the topmost reader, wherever its link has moved to since; nil on its End card,
+    /// for a comic that will not open, and while the person reads one of their own over it.
     var openComic: URL? {
         for entry in layers.entries.reversed() {
+            if views[entry.id]?.screen == ObjectIdentifier(OwnReaderLayer.self) { return nil }
             if case .reader(let url)? = shownRoutes[entry.id] ?? views[entry.id]?.route {
                 return doneReaders.contains(entry.id) ? nil : url
             }
