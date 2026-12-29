@@ -38,7 +38,7 @@ const Undrawn: React.FC<{ name: string; kind: CastKind; note?: string }> = ({ na
       <span aria-hidden className="text-[34px] font-semibold leading-none tracking-tight text-[var(--ds-ink)] opacity-70 [&_svg]:h-9 [&_svg]:w-9">
         {kind === 'person' ? initials(name) : <Icon />}
       </span>
-      {note && <span className="max-w-[32ch] text-[12px] leading-snug text-[var(--ds-muted)]">{note}</span>}
+      {note && <span className="max-w-[32ch] text-[12px] leading-snug text-[var(--ds-ink)]">{note}</span>}
     </div>
   );
 };
