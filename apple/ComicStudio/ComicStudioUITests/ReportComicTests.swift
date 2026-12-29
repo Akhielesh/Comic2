@@ -34,7 +34,7 @@ final class ReportComicTests: XCTestCase {
         // A field of several lines is a text view on some systems and a text field on others.
         let note = app.descendants(matching: .any).matching(identifier: "report.note").first
         XCTAssertTrue(note.exists)
-        note.tap()
+        note.tapToType()
         note.typeText("The second panel")
         XCTAssertTrue(send.isEnabled)
         attachDesignScreenshot(app, named: "report-comic")

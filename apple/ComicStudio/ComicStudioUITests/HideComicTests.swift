@@ -26,7 +26,7 @@ final class HideComicTests: XCTestCase {
         app.tab("Search").tap()
         let field = app.searchFields.first
         XCTAssertTrue(field.waitToExist(timeout: 15))
-        field.tap()
+        field.tapToType()
         field.typeText("parrot")
         XCTAssertTrue(app.buttons["search.clear"].waitToExist(timeout: 15), "Search leaves it out too.")
         XCTAssertFalse(app.buttons.matching(identifier: parrot).first.exists)

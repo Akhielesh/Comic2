@@ -29,15 +29,15 @@ final class ProfileAndSecurityTests: XCTestCase {
         attachDesignScreenshot(app, named: "account-profile")
         try auditAccessibility(of: app) { $0.isListRowMovedOffScreen }
 
-        name.tap()
+        name.tapToType()
         name.typeText(" Jr")
-        username.tap()
+        username.tapToType()
         username.typeText("2\n")
         let problem = element("account.problem", in: app)
         XCTAssertTrue(problem.waitToExist(timeout: Self.wait), "A taken username says so.")
         XCTAssertEqual(problem.label, "That username is taken.")
         XCTAssertEqual(name.value as? String, "Mira Vale Jr", "What was typed stays.")
-        username.tap()
+        username.tapToType()
         username.typeText(XCUIKeyboardKey.delete.rawValue)
         waitForDismissal(of: problem) // Their own username is back, and that one is not taken.
         username.typeText("23\n")
@@ -69,17 +69,17 @@ final class ProfileAndSecurityTests: XCTestCase {
             issue.isListRowMovedOffScreen
                 || (issue.auditType == .textClipped && issue.element?.elementType == .textField)
         }
-        password.tap()
+        password.tapToType()
         password.typeText("harbour lights 7\n")
         let confirm = app.secureTextFields["security.confirm"]
-        confirm.tap()
+        confirm.tapToType()
         confirm.typeText("harbour lights 7\n")
         let problem = element("account.problem", in: app)
         XCTAssertTrue(problem.waitToExist(timeout: Self.wait), "A weak password says so.")
         XCTAssertEqual(problem.label, "That password is too easy to guess. Choose a longer or less common one.")
         // Both fields kept what was typed, so Return sends it again.
         answerSavePassword(in: app)
-        confirm.tap()
+        confirm.tapToType()
         confirm.typeText("\n")
         XCTAssertTrue(element("security.changed", in: app).waitToExist(timeout: Self.wait))
         XCTAssertFalse(problem.exists)

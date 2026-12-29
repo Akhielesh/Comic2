@@ -28,7 +28,7 @@ final class ReaderSmokeTests: XCTestCase {
         openShared.tap()
         let input = app.textFields["sharedLink.input"]
         XCTAssertTrue(input.waitToExist(timeout: 15))
-        input.tap()
+        input.tapToType()
         input.typeText("https://comics.dreamstreamstudio.ai/c/Ab3dEf6hIj9kLm2nP?p=2&lang=hi")
         app.buttons["sharedLink.preview"].tap()
 

@@ -51,7 +51,7 @@ final class ReaderEndCardTests: XCTestCase {
         search.tap()
         let field = app.searchFields.first
         XCTAssertTrue(field.waitToExist(timeout: Self.wait))
-        field.tap()
+        field.tapToType()
         field.typeText("parrot\n")
         let result = app.buttons.matching(identifier: "library.comic.DSOriginalBird001").first
         XCTAssertTrue(result.waitToExist(timeout: Self.wait))
@@ -73,6 +73,6 @@ final class ReaderEndCardTests: XCTestCase {
         let library = app.tab("Library")
         XCTAssertTrue(library.waitToExist(timeout: Self.wait))
         XCTAssertTrue(waitUntil(library, isHittable: true))
-        XCTAssertTrue(library.isSelected, "It goes to the Library, not back to Search.")
+        XCTAssertTrue(isShown(library), "It goes to the Library, not back to Search.")
     }
 }

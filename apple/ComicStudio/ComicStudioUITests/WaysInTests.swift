@@ -46,10 +46,10 @@ final class WaysInTests: XCTestCase {
         XCTAssertTrue(email.waitToExist(timeout: 30), "Making a comic needs an account.")
         XCTAssertEqual(app.staticTexts["signIn.reason"].label, "Sign in to make comics. Reading stays free.")
         XCTAssertFalse(app.buttons["workspace.close"].exists, "The Studio waits for the sign-in.")
-        email.tap()
+        email.tapToType()
         email.typeText("mira@example.com")
         let password = app.secureTextFields["signIn.password"]
-        password.tap()
+        password.tapToType()
         password.typeText("mira's password\n")
         XCTAssertTrue(app.buttons["workspace.close"].waitToExist(timeout: 30), "Signed in, the Studio opens.")
     }
