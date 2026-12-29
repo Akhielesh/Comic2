@@ -67,12 +67,23 @@ enum AccountScenario {
 
     /// Two comics: the older one waits for Mira, so it comes first.
     static var comics: [[String: Any]] {
-        let stage: [String: Any] = [
-            "v": 1, "stage": "draw", "done": ["story", "style", "plan"], "pages": 4, "planned": 4, "drawn": 2,
-            "current": 2, "outOfDate": 0, "drawing": 0, "withheld": 0, "failed": 0, "redrawing": 0, "redrawFailed": 0,
-            "looks": 0, "paused": false, "next": "review_estimate"
-        ]
-        return [
+        comics(market: ["v": 1, "attention": "approval", "working": false, "stage": stage(next: "review_estimate")])
+    }
+
+    /// Two comics: the last two pages of the older one are being drawn, and neither waits for Mira.
+    static var comicsBeingDrawn: [[String: Any]] {
+        comics(market: ["v": 1, "working": true, "stage": stage(drawing: 2, next: "watch_drawing")])
+    }
+
+    /// Two of four pages are drawn.
+    private static func stage(drawing: Int = 0, next: String) -> [String: Any] {
+        ["v": 1, "stage": "draw", "done": ["story", "style", "plan"], "pages": 4, "planned": 4, "drawn": 2,
+         "current": 2, "outOfDate": 0, "drawing": drawing, "withheld": 0, "failed": 0, "redrawing": 0,
+         "redrawFailed": 0, "looks": 0, "paused": false, "next": next]
+    }
+
+    private static func comics(market activity: [String: Any]) -> [[String: Any]] {
+        [
             table("projects", rows: [
                 ["id": lighthouseID, "name": "The Lighthouse Garden", "is_public": true, "slug": lighthouseSlug,
                  "updated_at": "2026-12-20T09:41:07.123456+00:00"],
@@ -80,8 +91,7 @@ enum AccountScenario {
                  "updated_at": "2026-12-19T09:41:07.123456+00:00", "pages": 4, "drawn": 2]
             ]),
             table("comic_docs", rows: [
-                ["project_id": marketID,
-                 "listing": ["activity": ["v": 1, "attention": "approval", "working": false, "stage": stage] as [String: Any]]]
+                ["project_id": marketID, "listing": ["activity": activity]]
             ]),
             table("profiles", rows: [["username": "mira_draws"]]),
             ["method": "GET", "host": api, "path": "/api/account/deletion",
@@ -96,13 +106,15 @@ enum AccountScenario {
     }
 
     static func table(_ name: String, rows: [[String: Any]]) -> [String: Any] {
-        ["method": "GET", "host": service, "path": "/rest/v1/\(name)",
-         "steps": [["status": 200, "body": rows] as [String: Any]]]
+        table(name, method: "GET", steps: [["status": 200, "body": rows]])
+    }
+
+    static func table(_ name: String, method: String, steps: [[String: Any]]) -> [String: Any] {
+        ["method": method, "host": service, "path": "/rest/v1/\(name)", "steps": steps]
     }
 
     static func table(_ name: String, status: Int) -> [String: Any] {
-        ["method": "GET", "host": service, "path": "/rest/v1/\(name)",
-         "steps": [["status": status, "body": [String: Any]()] as [String: Any]]]
+        table(name, method: "GET", steps: [["status": status, "body": [String: Any]()]])
     }
 }
 

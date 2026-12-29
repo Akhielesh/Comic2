@@ -23,10 +23,13 @@ enum UITestLaunch {
 
 extension XCUIApplication {
     /// The tab named `name`: a tab bar button on iPhone (iOS 17 to 26), or the sidebar's row when the tab bar shows as
-    /// a sidebar. Before the app has drawn either, the tab bar button, so `waitForExistence` waits for it.
+    /// a sidebar. Before the app has drawn either, the tab bar button, so `waitForExistence` waits for it. A number on
+    /// the tab is its value; should a system read it with the name ("My comics, 2 items"), it is still the same tab.
     @MainActor
     func tab(_ name: String) -> XCUIElement {
-        let inTabBar = tabBars.buttons[name]
+        let inTabBar = tabBars.buttons.matching(NSPredicate(
+            format: "identifier == %@ OR label == %@ OR label BEGINSWITH %@", name, name, name + ","
+        )).first
         if inTabBar.exists { return inTabBar }
         let inSidebar = collectionViews.descendants(matching: .any)
             .matching(NSPredicate(format: "label == %@", name)).first

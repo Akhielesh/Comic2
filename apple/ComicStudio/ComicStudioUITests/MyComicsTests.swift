@@ -1,7 +1,8 @@
 import XCTest
 
 /// My comics while signed in (EXPERIENCE § 2.2, § 4.6.19), with an invented person and a scripted list: what needs them
-/// comes first, a card opens the studio, Read opens what is there to read, and a list that cannot be read says so.
+/// comes first and is counted on the tab, a card opens the studio, Read opens what is there to read, a comic is deleted
+/// after a question, and a list that is slow or cannot be read says so.
 final class MyComicsTests: XCTestCase {
     @MainActor
     func testTheListShowsWhatNeedsThePersonFirst() throws {
@@ -99,6 +100,120 @@ final class MyComicsTests: XCTestCase {
         lighthouse.tap()
         assertReaderTitle("The Weaver and the Seventh Parrot", in: app, timeout: 30)
     }
+
+    @MainActor
+    func testTheTabCountsWhatWaitsAndASlowListSaysSo() throws {
+        continueAfterFailure = false
+        let rows: [[String: Any]] = [
+            ["id": AccountScenario.lighthouseID, "name": "The Lighthouse Garden", "is_public": true,
+             "updated_at": "2026-12-20T09:41:07+00:00"],
+            ["id": AccountScenario.marketID, "name": "Night Market", "updated_at": "2026-12-19T09:41:07+00:00"]
+        ]
+        let market = waiting(AccountScenario.marketID, for: "approval")
+        let app = launchSignedIn(try AccountScenario.json([
+            AccountScenario.table("projects", method: "GET", steps: [
+                ["status": 200, "body": rows], ["delayMs": 12_000, "status": 200, "body": rows]
+            ]),
+            AccountScenario.table("comic_docs", method: "GET", steps: [
+                ["status": 200, "body": [market, waiting(AccountScenario.lighthouseID, for: "render_failed")]],
+                ["status": 200, "body": [market]]
+            ])
+        ]))
+        let tab = app.tab("My comics")
+        XCTAssertTrue(app.myComic(AccountScenario.marketID).waitToExist(timeout: 15))
+        XCTAssertTrue(comesTrue(within: 15) { self.words(of: tab).contains("2") }, "Two comics wait: " + words(of: tab))
+        XCTAssertFalse(app.staticTexts["myComics.reconnecting"].exists)
+
+        // Back from the studio the list is read again, and this time the answer is slow.
+        app.myComic(AccountScenario.marketID).tap()
+        let close = app.buttons["workspace.close"]
+        XCTAssertTrue(close.waitToExist(timeout: 15))
+        close.tap()
+        let line = app.staticTexts["myComics.reconnecting"]
+        XCTAssertTrue(line.waitToExist(timeout: 20), "A read that takes a while says so.")
+        XCTAssertTrue(app.myComic(AccountScenario.lighthouseID).exists, "What was there stays.")
+        waitForDismissal(of: line, timeout: 30)
+        XCTAssertTrue(comesTrue(within: 15) { self.words(of: tab).contains("1") }, "One is seen to: " + words(of: tab))
+    }
+
+    @MainActor
+    func testAComicIsDeletedAfterAQuestion() throws {
+        continueAfterFailure = false
+        let harbourID = "cccccccc-dddd-4eee-8fff-aaaaaaaaaaaa"
+        let app = launchSignedIn(try AccountScenario.json([
+            AccountScenario.table("projects", rows: [
+                ["id": harbourID, "name": "Harbour Stories", "updated_at": "2026-12-20T09:41:07+00:00"],
+                ["id": AccountScenario.marketID, "name": "Night Market", "updated_at": "2026-12-19T09:41:07+00:00"]
+            ]),
+            AccountScenario.table("comic_docs", rows: [
+                ["project_id": harbourID,
+                 "listing": ["activity": ["v": 1, "set": ["kind": "series", "count": 3] as [String: Any]] as [String: Any]]]
+            ]),
+            AccountScenario.table("projects", method: "DELETE", steps: [
+                ["status": 500, "body": [String: Any]()],
+                ["status": 200, "body": [["id": AccountScenario.marketID]]]
+            ])
+        ]))
+        let delete = app.comicMenuItem("myComics.delete", named: "Delete…")
+        let harbour = app.myComic(harbourID)
+        XCTAssertTrue(waitUntil(harbour, isHittable: true))
+        harbour.press(forDuration: 1.2)
+        let open = app.buttons["Open"]
+        XCTAssertTrue(open.waitToExist(timeout: 15), "A long press opens the menu.")
+        XCTAssertFalse(delete.exists, "A series is deleted in the studio, which sees to its issues.")
+        tapBeside(app)
+        waitForDismissal(of: open)
+
+        let market = app.myComic(AccountScenario.marketID)
+        let yes = askToDelete(market, in: app)
+        XCTAssertTrue(app.staticTexts["Delete “Night Market”?"].exists)
+        XCTAssertTrue(app.staticTexts["This can’t be undone."].exists)
+        attachDesignScreenshot(app, named: "my-comics-delete")
+        // As a popover the question has no Cancel: a tap beside it says no.
+        let cancel = app.buttons["Cancel"]
+        if cancel.exists { cancel.tap() } else { tapBeside(app) }
+        waitForDismissal(of: yes)
+        XCTAssertTrue(waitUntil(market, isHittable: true), "Nothing has happened to it.")
+
+        askToDelete(market, in: app).tap()
+        let alert = app.alerts.first
+        XCTAssertTrue(alert.waitToExist(timeout: 15), "The server refused, and that is said.")
+        XCTAssertTrue(alert.staticTexts["Couldn’t delete that comic."].exists)
+        alert.buttons["OK"].tap()
+        waitForDismissal(of: alert)
+        XCTAssertTrue(waitUntil(market, isHittable: true), "The comic is still here.")
+
+        askToDelete(market, in: app).tap()
+        waitForDismissal(of: market)
+        XCTAssertTrue(harbour.exists, "Only the deleted comic is gone.")
+        XCTAssertFalse(alert.exists)
+    }
+
+    /// Opens the question from the comic's menu. The answer is its button that deletes.
+    @MainActor
+    private func askToDelete(_ comic: XCUIElement, in app: XCUIApplication) -> XCUIElement {
+        comic.press(forDuration: 1.2)
+        let delete = app.comicMenuItem("myComics.delete", named: "Delete…")
+        XCTAssertTrue(delete.waitToExist(timeout: 15), "The menu offers Delete.")
+        delete.tap()
+        let yes = app.buttons["Delete comic"]
+        XCTAssertTrue(yes.waitToExist(timeout: 15), "Delete asks first.")
+        return yes
+    }
+
+    /// The bar at the top, between its buttons: a tap there closes a menu or a popover and does nothing else.
+    @MainActor
+    private func tapBeside(_ app: XCUIApplication) {
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.08)).tap()
+    }
+
+    private func waiting(_ id: String, for attention: String) -> [String: Any] {
+        ["project_id": id, "listing": ["activity": ["v": 1, "attention": attention] as [String: Any]]]
+    }
+
+    /// A tab with a number says it as its value.
+    @MainActor
+    private func words(of tab: XCUIElement) -> String { tab.label + " " + (tab.value as? String ?? "") }
 
     @MainActor
     func testAListThatCannotBeReadSaysSo() throws {
