@@ -1,7 +1,8 @@
 // "variations" card: "show me three versions of page 1" (docs/features/comic-studio-v4.md § Change the structure). Each
 // version is the page laid out another way, as a drawing of its pictures; nothing was drawn to make them.
 //
-//   a page with no drawing   a tap lays it out, free, with Undo; tap another to compare.
+//   a page with no drawing   a tap lays it out, free, with Undo; tap another to compare. One Undo goes back to the page
+//                            before the first of them, unless the person laid it out another way since.
 //   a drawn page             its own pictures, cut to the new places. A tap only picks one; Approve · price lays it out
 //                            and draws it again.
 //
@@ -10,8 +11,6 @@
 import React, { useState } from 'react';
 import { Check, Undo2 } from 'lucide-react';
 import type { ComicDoc } from '../../../../../shared/comic/doc';
-import type { DocOp } from '../../../../../shared/comic/ops';
-import { inverseOps } from '../../../../../shared/comic/undo';
 import { aspectValue } from '../../../../../shared/comic/composition/family';
 import type { LayoutTake, VariationsCard as VariationsData } from '../../../../../shared/comic/structure/card';
 import { rowShape } from '../../../../../shared/comic/structure/layouts';
@@ -21,7 +20,7 @@ import { cn } from '../../../../../lib/utils';
 import { FOCUS_RING, MUTED, RADIUS_CONTROL, TRANSITION, WRAP_TEXT } from '../../../../chat/studioDesign';
 import type { CardProps } from '../../../extensions';
 import { CardShell, GhostButton, PrimaryButton } from '../../ui';
-import { changeThenDraw, drawAnswered, structureOptionsFor, useEdits } from './edits';
+import { changeThenDraw, drawAnswered, structureOptionsFor, UNDO_WORDS, useEdits, useMadeChange } from './edits';
 import { PageStage, STAGE_ART_WIDTH } from './PageStage';
 
 type Props = Pick<CardProps<VariationsData>, 'card' | 'studio'>;
@@ -30,7 +29,7 @@ const COUNT = ['', 'One', 'Two', 'Three', 'Four'];
 const Versions: React.FC<Props & { doc: ComicDoc }> = ({ card, studio, doc }) => {
   const page = doc.pages.find((p) => p.id === card.pageId);
   const [picked, setPicked] = useState<string | null>(null);
-  const [back, setBack] = useState<DocOp[] | null>(null);
+  const change = useMadeChange(studio, doc);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState('');
   const take = card.takes.find((t) => t.id === picked);
@@ -60,35 +59,24 @@ const Versions: React.FC<Props & { doc: ComicDoc }> = ({ card, studio, doc }) =>
     setNote('');
     setBusy(true);
     let saved = true;
-    // One step back is always the page before the first version was tried here.
-    const undo = back ?? inverseOps(doc, plan.ops);
     try {
       await studio.patch(plan.ops, { label: `Page ${page.n} layout`, onFailed: () => (saved = false) });
-      if (saved) setBack(undo);
+      if (saved) change.made({ before: doc, ops: plan.ops });
       else setNote('That didn’t save. Try again.');
     } finally {
       setBusy(false);
     }
   };
   const putBack = async () => {
-    if (!back) return;
-    const ops = back;
-    setBack(null);
     setNote('');
-    await studio.patch(ops, {
-      label: `Page ${page.n} layout`,
-      onFailed: () => {
-        setBack(ops);
-        setNote('That didn’t save. Try again.');
-      }
-    });
+    if (!(await change.undo(`Page ${page.n} layout`))) setNote('That didn’t save. Try again.');
   };
   const approve = async () => {
     if (!take || !now.plan || now.plan.ok === false) return;
     setBusy(true);
     setNote('');
     try {
-      const out = await changeThenDraw(studio, doc, now.plan.ops, now.plan.draw, now.usd, `Page ${page.n} layout`);
+      const out = await changeThenDraw(studio, doc, now.plan.ops, now.plan.draw, now.usd, `Page ${page.n} layout`, now.latest);
       setNote(out.words);
       if (drawAnswered(out.end)) setPicked(null);
     } catch {
@@ -137,7 +125,7 @@ const Versions: React.FC<Props & { doc: ComicDoc }> = ({ card, studio, doc }) =>
             Approve{now.price ? ` · ${now.price}` : ''}
           </PrimaryButton>
         )}
-        {!drawn && back && (
+        {!drawn && change.state === 'live' && (
           <GhostButton size="sm" onClick={() => void putBack()} data-testid="variation-undo">
             <Undo2 className="h-3.5 w-3.5" aria-hidden /> Undo
           </GhostButton>
@@ -152,9 +140,11 @@ const Versions: React.FC<Props & { doc: ComicDoc }> = ({ card, studio, doc }) =>
                   ? take
                     ? 'Draws the page again. The drawing you have stays in Versions.'
                     : 'This page is drawn. Pick one to see what it costs to draw again.'
-                  : back
+                  : change.state === 'live'
                     ? 'Laid out. Try another, or keep it.'
-                    : 'Free. Tap one to use it.')}
+                    : change.state
+                      ? UNDO_WORDS[change.state]
+                      : 'Free. Tap one to use it.')}
         </p>
       </div>
     </CardShell>

@@ -326,8 +326,11 @@ big picture", "add a splash after page 2".
   waits on the card: before, after, and Approve with today's price. Approve plans the edits again on the comic as it is,
   makes them, then draws; if the server says no to the drawing, the page is put back and the card says why. If no
   answer comes (the connection dropped), the change stays and the card says the drawing may still be running. Not now
-  costs nothing. A page drawing now
-  waits.
+  costs nothing. A page drawing now waits. The price is one quote for all the pages, the one the server gives
+  (`edits.ts useEdits`): a character sheet two of them need counts once.
+- **No Undo takes newer work with it.** The card, an idea and a version offer Undo only while it takes back their own
+  change and nothing else (`edits.ts useMadeChange`, the receipt's own proof), and say so when it no longer does. The
+  put-back after a refused drawing follows the same rule: pages the person changed meanwhile keep the change.
 - **The card** (`structure_change`): both sides as small pages whose pictures keep the number they had, and travel once
   from the old place to the new (still under reduced motion). A drawn page shows its own pictures. Ink only.
 - **The rest stays put.** After a panel is joined or removed, the page takes the layout where the pictures left move the

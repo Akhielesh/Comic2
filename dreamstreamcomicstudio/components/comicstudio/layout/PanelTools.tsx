@@ -77,7 +77,7 @@ const ChangeAsk: React.FC<ChangeAskProps> = ({ studio, edits, words, busy, onDon
     if (working) return;
     setWorking(true);
     try {
-      const out = await changeThenDraw(studio, doc, plan.ops, plan.draw, now.usd, words);
+      const out = await changeThenDraw(studio, doc, plan.ops, plan.draw, now.usd, words, now.latest);
       const said = out.words || 'Drawing the page again.';
       // With no answer the drawing may be running: the question closes, so nobody pays for it twice.
       if (drawAnswered(out.end)) onDone(said);

@@ -19,7 +19,7 @@ import { cn } from '../../../../../lib/utils';
 import { MUTED, WRAP_TEXT } from '../../../../chat/studioDesign';
 import type { CardProps } from '../../../extensions';
 import { CardShell, GhostButton, PrimaryButton } from '../../ui';
-import { changeThenDraw, drawAnswered, useEdits } from './edits';
+import { changeThenDraw, drawAnswered, UNDO_WORDS, useEdits } from './edits';
 import { PageStage, STAGE_ART_WIDTH, STAGE_PAGES } from './PageStage';
 
 const Notes: React.FC<{ notes?: readonly string[] }> = ({ notes }) =>
@@ -54,9 +54,9 @@ const Done: React.FC<Props> = ({ card, message, studio }) => {
     : state === 'undone'
       ? 'Back to how it was.'
       : state === 'changed'
-        ? 'You changed these pages since, so this can’t be undone on its own.'
+        ? UNDO_WORDS.changed
         : state === 'waiting'
-          ? 'One of these pages is drawing. You can undo this when it lands.'
+          ? UNDO_WORDS.waiting
           : state === 'fixed'
             ? 'This one has no Undo. Say what to put back and I’ll change it.'
             : '';
@@ -81,7 +81,7 @@ const Staged: React.FC<Props> = ({ card, studio }) => {
   const [note, setNote] = useState('');
   // Approved, and no answer came back: the pictures those pages had. The card keeps its words until a new one lands.
   const [waits, setWaits] = useState<Record<string, string | undefined> | null>(null);
-  const { plan, usd, price, spoken } = useEdits(studio, doc, stampsHold(doc, card.stamps) ? card.edits : undefined);
+  const { plan, usd, price, spoken, latest } = useEdits(studio, doc, stampsHold(doc, card.stamps) ? card.edits : undefined);
   const answer = async (how: 'approved' | 'not_now') => {
     await studio.act({ type: 'note_quiet', key: structureNoteKey(card.id), hash: how, how: 'snooze' });
   };
@@ -91,7 +91,7 @@ const Staged: React.FC<Props> = ({ card, studio }) => {
     setNote('');
     try {
       const had = Object.fromEntries(plan.draw.map((id) => [id, doc.pages.find((p) => p.id === id)?.render.asset?.path]));
-      const out = await changeThenDraw(studio, doc, plan.ops, plan.draw, usd, card.words);
+      const out = await changeThenDraw(studio, doc, plan.ops, plan.draw, usd, card.words, latest);
       setNote(out.words);
       if (out.end === 'unknown') setWaits(had);
       else if (drawAnswered(out.end)) await answer('approved');
