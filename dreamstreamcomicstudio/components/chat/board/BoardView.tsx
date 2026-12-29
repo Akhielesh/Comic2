@@ -7,7 +7,7 @@ import type { DatasetKind } from '../../../shared/board/data/types';
 import { commitOps, undoChange, type CommitResult, type HistoryEntry } from '../../../services/board/commit';
 import { BOARD_TILE_OPENED, tellTileOpened, type BoardTileOpened } from '../../../services/board/events';
 import type { CommandResult } from '../../../services/board/runCommand';
-import { datasetReader, defaultDataset, loadDatasets } from '../../../services/board/datasets';
+import { datasetReader, defaultDataset, loadDatasets, useStayingRows } from '../../../services/board/datasets';
 import { plantBoard } from '../../../services/board/seeds';
 import { recordFailure, recordOpen, recordRefresh } from '../../../services/board/signals';
 import { personalTile } from '../../../shared/board/tileKinds';
@@ -212,6 +212,7 @@ export const BoardView: React.FC<BoardViewProps> = ({ boards, board, onSwitch, s
     };
   }, []);
 
+  const stayingRows = useStayingRows();
   // "Add a note: buy milk" already said what the note says: it goes into the person's notes, not into a second question.
   useEffect(() => {
     if (!board?.tiles.length) return;
@@ -226,7 +227,7 @@ export const BoardView: React.FC<BoardViewProps> = ({ boards, board, onSwitch, s
     return () => {
       wanted = false;
     };
-  }, [board?.id, board?.tiles]);
+  }, [board?.id, board?.tiles, stayingRows]);
 
   // ---------------------------------------------------------------- what a tile can ask for ----------
 
@@ -473,6 +474,14 @@ export const BoardView: React.FC<BoardViewProps> = ({ boards, board, onSwitch, s
       }}
       onDragOver={(event) => {
         if (!board || ours.current || !carriesContent(event)) return;
+        // Something open over the board takes its own drops. Beside it nothing happens, instead of the browser opening the file.
+        if (panel) {
+          if (!event.defaultPrevented && !isTyping(event.target)) {
+            event.preventDefault();
+            event.dataTransfer.dropEffect = 'none';
+          }
+          return;
+        }
         event.preventDefault();
         setDropping(true);
       }}
@@ -481,7 +490,7 @@ export const BoardView: React.FC<BoardViewProps> = ({ boards, board, onSwitch, s
       }}
       onDrop={(event) => {
         setDropping(false);
-        if (!ours.current && takeIn(event.dataTransfer)) event.preventDefault();
+        if (!panel && !ours.current && takeIn(event.dataTransfer)) event.preventDefault();
       }}
     >
       <div className={cn('relative shrink-0 border-b border-[var(--ds-hairline-soft)]', Z.header, CANVAS_BG)}>

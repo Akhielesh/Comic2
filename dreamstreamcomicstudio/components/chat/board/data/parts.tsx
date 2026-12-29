@@ -57,6 +57,8 @@ export interface PersonalData<K extends DatasetKind> {
   unsaved: boolean;
   /** Made on this device while signed out: offered, never opened on its own. */
   waiting: Dataset[];
+  /** Its rows were added on another device and stay there. */
+  elsewhere: boolean;
   now: Date;
   today: string;
   /** Change the rows. `say` shows what happened with an Undo; leave it out for a tick. */
@@ -69,7 +71,7 @@ export const DatasetPreviewContext = React.createContext<DatasetPreview | null>(
 
 export const usePersonalData = <K extends DatasetKind>(kind: K, { tile, size, onImport }: PersonalTileProps): PersonalData<K> => {
   const preview = React.useContext(DatasetPreviewContext);
-  const saved = useDataset(kind, tile.datasetId);
+  const saved = useDataset(kind, tile.datasetId, tile.hasRows);
   const dataset = preview ? (preview.read(kind) as DatasetOf<K> | null) : saved.dataset;
   const status = preview ? 'ready' : saved.status;
   const unsaved = !preview && saved.unsaved;
@@ -88,7 +90,7 @@ export const usePersonalData = <K extends DatasetKind>(kind: K, { tile, size, on
     return entry;
   }, [patch, preview, kind]);
   const openImport = useCallback((text?: string) => onImport(kind, text), [kind, onImport]);
-  return { kind, size, status, dataset, data: dataset?.data ?? null, empty: isEmptyDataset(dataset), unsaved, waiting, now, today: dayOf(now), edit, openImport };
+  return { kind, size, status, dataset, data: dataset?.data ?? null, empty: isEmptyDataset(dataset), unsaved, waiting, elsewhere: !preview && saved.elsewhere, now, today: dayOf(now), edit, openImport };
 };
 export const isTall = (size: TileSize): boolean => size === 'l' || size === 'xl';
 
@@ -271,6 +273,9 @@ export const AddBar: React.FC<{ spec: AddSpec; onImport?: () => void; importLabe
 );
 
 // ------------------------------------------------------------------ empty ------
+
+/** For a tile of money or holdings on a device that does not have its rows. */
+export const ELSEWHERE_WORDS = { title: 'Not on this device', line: 'These rows stay on the device where you added them.' };
 
 export const TileEmpty: React.FC<{
   size: TileSize;

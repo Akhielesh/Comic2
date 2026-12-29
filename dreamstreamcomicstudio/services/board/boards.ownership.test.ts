@@ -45,9 +45,23 @@ describe('whose boards are shown', () => {
     window.removeEventListener(DASHBOARDS_CHANGED, heard);
   });
 
-  it('gives boards from before owners to the account recorded for untagged data', () => {
+  it('leaves boards from before owners nobody\'s when two accounts have used the browser', async () => {
     window.localStorage.setItem('ds.dashboards.v1', JSON.stringify([{ id: 'old', name: 'Old', tiles: [], createdAt: '2026-01-01' }]));
     window.localStorage.setItem(UNOWNED_DATA_OWNER_KEY, A);
+    window.localStorage.setItem(LOCAL_OWNER_KEY, B);
+    recordUntaggedOwner();
+    for (const account of [A, B]) {
+      setBoardSessionUser(account);
+      expect(unclaimedBoards().map((d) => d.name)).toEqual(['Old']);
+      expect(await boardSpaceStore.list(account)).toEqual([]);
+    }
+  });
+
+  it('gives them to the one account that ever used the browser', () => {
+    window.localStorage.setItem('ds.dashboards.v1', JSON.stringify([{ id: 'old', name: 'Old', tiles: [], createdAt: '2026-01-01' }]));
+    window.localStorage.setItem(UNOWNED_DATA_OWNER_KEY, A);
+    window.localStorage.setItem(LOCAL_OWNER_KEY, A);
+    recordUntaggedOwner();
     setBoardSessionUser(B);
     expect(names()).toEqual([]);
     setBoardSessionUser(A);
@@ -169,6 +183,10 @@ describe('boards as documents', () => {
     expect(board).toMatchObject({ name: 'Remote', rev: 6 });
     expect(board.tiles.map((t) => t.id)).toEqual(['t1', 't9']);
     expect(also).toBeUndefined();
+    // More tiles than a board takes today still all stay.
+    const many = (from: string) => Array.from({ length: 35 }, (_, i) => ({ id: `${from}${i}`, tool: 'get_stock', args: { symbol: `${from}${i}` }, density: 'compact', addedAt: '2026-12-01T10:00:00.000Z' }));
+    const both = boardSpaceStore.merge(doc({ board: { tiles: many('A') } }), doc({ board: { tiles: many('B') } }), { items: [] });
+    expect((both.keep.data as { board: { tiles: unknown[] } }).board.tiles).toHaveLength(70);
     // Nothing known about what they last agreed on: lose nothing.
     expect(((boardSpaceStore.merge(local, remote).keep.data as { board: { tiles: unknown[] } }).board.tiles)).toHaveLength(3);
   });

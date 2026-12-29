@@ -8,6 +8,8 @@ export interface ApplyOptions {
   now: string;
   newId: (prefix: string) => string;
   by?: By;
+  /** An undo: a tile that comes back is never refused for want of room. */
+  restoring?: boolean;
 }
 
 export interface ApplyResult {
@@ -62,14 +64,14 @@ interface Step {
 }
 
 /** One op against one board: the next board and the normalised op, or why it was refused. */
-const step = (board: Board, op: BoardOp, opts: ApplyOptions): Step | RejectReason => {
+const step = (board: Board, op: BoardOp, opts: ApplyOptions, room: number = BOARD_LIMITS.tiles): Step | RejectReason => {
   const sections = board.sections ?? [];
   const withTiles = (tiles: BoardTile[]): Board => ({ ...board, tiles });
   const withSections = (next: BoardSection[], tiles = board.tiles): Board => compact({ ...board, sections: next.length ? next : undefined, tiles });
 
   switch (op.op) {
     case 'add': {
-      if (board.tiles.length >= BOARD_LIMITS.tiles) return 'limit';
+      if (!opts.restoring && board.tiles.length >= room) return 'limit';
       const { id, ...given } = op.tile;
       const rest = settleView({ ...given, args: given.args ?? {} });
       if (id && tileOf(board, id)) return 'duplicate';
@@ -191,6 +193,8 @@ const step = (board: Board, op: BoardOp, opts: ApplyOptions): Step | RejectReaso
 
 export const applyOps = (board: Board, ops: readonly BoardOp[], opts: ApplyOptions): ApplyResult => {
   let current = board;
+  // Boards from before the limit can hold more. A change that makes one no bigger, like swapping a tile, still fits.
+  const room = Math.max(BOARD_LIMITS.tiles, board.tiles.length);
   const applied: BoardOp[] = [];
   const rejected: ApplyResult['rejected'] = [];
   const changed = new Set<string>();
@@ -199,7 +203,7 @@ export const applyOps = (board: Board, ops: readonly BoardOp[], opts: ApplyOptio
       rejected.push({ op, reason: 'locked' });
       continue;
     }
-    const out = step(current, op, opts);
+    const out = step(current, op, opts, room);
     if (typeof out === 'string') {
       rejected.push({ op, reason: out });
       continue;
@@ -215,7 +219,7 @@ export const applyOps = (board: Board, ops: readonly BoardOp[], opts: ApplyOptio
   return { board: current, applied, rejected, changedTileIds: here(changed), touchedTileIds: here(applied.flatMap(touchedBy)) };
 };
 
-const NOOP_OPTS: ApplyOptions = { now: '', newId: (p) => p };
+const NOOP_OPTS: ApplyOptions = { now: '', newId: (p) => p, restoring: true };
 
 /** The board before each applied op, so an inverse or a receipt can name what was there. */
 const replay = (before: Board, applied: readonly BoardOp[], visit: (at: Board, op: BoardOp) => void) => {

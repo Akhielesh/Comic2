@@ -125,4 +125,16 @@ describe('the parts of a board', () => {
     fireEvent.drop(board, { dataTransfer: { types: ['text/plain'], files: [], getData: () => table } });
     expect(slots.sheet).toMatchObject({ open: true, initialText: table });
   });
+
+  it('leaves a drop alone while something is open over the board', () => {
+    const board = screen.getByRole('article', { name: 'AAA' });
+    const first = 'Date,Amount\n2026-11-01,12.40\n2026-11-02,8.00';
+    const drop = (text: string) => ({ dataTransfer: { types: ['text/plain'], files: [], getData: () => text, dropEffect: 'copy' } });
+    fireEvent.drop(board, drop(first));
+    // The sheet is drawn inside the board, so a drop on it reaches the board's own handlers too.
+    fireEvent.dragOver(board, drop('a\nb'));
+    expect(screen.queryByText(/Drop/)).toBeNull();
+    fireEvent.drop(board, drop('a\nb'));
+    expect(slots.sheet).toMatchObject({ open: true, initialText: first });
+  });
 });

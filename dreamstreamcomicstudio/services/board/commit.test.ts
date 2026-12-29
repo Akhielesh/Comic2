@@ -42,6 +42,16 @@ describe('commitOps', () => {
     expect(boardHistory(b.id)).toHaveLength(20);
     expect(boardHistory(b.id)[0].label).toBe('Renamed the board to Name 24');
   });
+
+  it('brings a removed tile back when the board has filled up since', () => {
+    const tile = (symbol: string) => ({ tool: 'get_stock', args: { symbol }, density: 'compact' as const });
+    const b = createDashboard('Full', undefined, Array.from({ length: 40 }, (_, i) => tile(`S${i}`)));
+    commitOps(b.id, [{ op: 'remove', tileId: b.tiles[0].id }], { by: 'you' });
+    const removal = boardHistory(b.id)[0];
+    commitOps(b.id, [{ op: 'add', tile: tile('NEW') }], { by: 'you' });
+    expect(undoChange(b.id, removal.id).ok).toBe(true);
+    expect(getDashboard(b.id)?.tiles).toHaveLength(41);
+  });
 });
 
 describe('an AI re-pin', () => {

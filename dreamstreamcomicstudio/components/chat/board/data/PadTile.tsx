@@ -43,6 +43,8 @@ const NoteEditor: React.FC<{ value: string; onSave: (text: string) => void; labe
 const Note: React.FC<{ p: PersonalData<'pad'>; tileId: string }> = ({ p, tileId }) => {
   const notes = p.data?.notes ?? [];
   const [id, setId] = useState(() => shownNote(tileId));
+  // The first words get their note's id before it is saved, so saving does not replace the page under the cursor.
+  const draft = useRef(newRowId('n'));
   const found = notes.findIndex((n) => n.id === id);
   const at = found >= 0 ? found : notes.length - 1;
   const note = notes[at];
@@ -50,8 +52,8 @@ const Note: React.FC<{ p: PersonalData<'pad'>; tileId: string }> = ({ p, tileId 
   const save = (text: string) => {
     if (note) return void p.edit((d) => ({ ...d, notes: d.notes.map((n) => (n.id === note.id ? { ...n, text } : n)) }), 'Wrote a note');
     if (!text.trim()) return;
-    const made = newRowId('n');
-    p.edit((d) => ({ ...d, notes: [...d.notes, { id: made, text }] }), 'Wrote a note');
+    const made = draft.current;
+    if (p.edit((d) => ({ ...d, notes: [...d.notes, { id: made, text }] }), 'Wrote a note')) draft.current = newRowId('n');
     setId(made); rememberNote(tileId, made);
   };
   const add = () => { const made = newRowId('n'); p.edit((d) => ({ ...d, notes: [...d.notes, { id: made, text: '' }] }), 'Added a note'); setId(made); rememberNote(tileId, made); };
@@ -64,7 +66,7 @@ const Note: React.FC<{ p: PersonalData<'pad'>; tileId: string }> = ({ p, tileId 
         {p.size !== 's' && note && <IconButton size="sm" label="Remove this note" onClick={drop}><Trash2 /></IconButton>}
         {p.size !== 's' && note?.text.trim() && <IconButton size="sm" label="New note" onClick={add}><Plus /></IconButton>}
       </TileHead>
-      <NoteEditor key={note?.id ?? 'new'} value={note?.text ?? ''} onSave={save} label={title ? `Note: ${title}` : 'Note'} />
+      <NoteEditor key={note?.id ?? draft.current} value={note?.text ?? ''} onSave={save} label={title ? `Note: ${title}` : 'Note'} />
     </TileCard>
   );
 };

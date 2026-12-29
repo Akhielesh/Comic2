@@ -13,7 +13,7 @@ import { clock } from '../../../../shared/board/data/dates';
 import { newRowId } from '../../../../services/board/datasets';
 import type { PersonalTileProps } from '../slots';
 import { useTileSays } from './tileSays';
-import { AddBar, DatasetPreviewContext, EditableRow, Figure, HeadWithAdd, MONEY_MARKS, Quiet, RowForm, SplitBar, Swatch, TileCard, TileEmpty, TileLoading, TileScroll, TileSmall, hhmm, isTall, usePersonalData, type AddSpec, type PersonalData } from './parts';
+import { AddBar, DatasetPreviewContext, EditableRow, Figure, HeadWithAdd, MONEY_MARKS, Quiet, RowForm, SplitBar, Swatch, TileCard, TileEmpty, ELSEWHERE_WORDS, TileLoading, TileScroll, TileSmall, hhmm, isTall, usePersonalData, type AddSpec, type PersonalData } from './parts';
 
 type Holdings = PersonalData<'holdings'> & { data: HoldingsData };
 interface Prices { quotes: Record<string, Quote>; at: number; failed?: boolean }
@@ -134,6 +134,6 @@ const LotForm: React.FC<{ h: Holdings; symbol: string; close: () => void }> = ({
 export const HoldingsTile: React.FC<PersonalTileProps & { view: string }> = (props) => {
   const h = usePersonalData('holdings', props);
   if (h.status === 'loading') return <TileLoading size={h.size} label="Holdings" />;
-  if (h.empty || !h.data) return <TileEmpty size={h.size} label="Holdings" icon={<ChartPie />} waiting={h.waiting} unsaved={h.unsaved} title="What do you hold?" line="Type shares and a symbol, or add a file from your broker. It is a record only: nothing is bought or sold here." add={lotAdd(h)} onImport={() => h.openImport()} importLabel="Add a file from your broker" />;
+  if (h.empty || !h.data) return <TileEmpty size={h.size} label="Holdings" icon={<ChartPie />} waiting={h.waiting} unsaved={h.unsaved} title="What do you hold?" line="Type shares and a symbol, or add a file from your broker. It is a record only: nothing is bought or sold here." {...(h.elsewhere ? ELSEWHERE_WORDS : {})} add={lotAdd(h)} onImport={() => h.openImport()} importLabel="Add a file from your broker" />;
   return <View h={h as Holdings} tileId={props.tile.id} view={props.view} />;
 };

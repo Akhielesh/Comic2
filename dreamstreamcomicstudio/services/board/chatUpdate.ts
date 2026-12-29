@@ -4,6 +4,7 @@
 import type { Board, BoardOp, BoardTile } from '../../shared/board/types';
 import type { BoardChange, BoardUpdate, DroppedChange } from '../../shared/board/plan';
 import { applyOps } from '../../shared/board/ops';
+import type { ChatArtifactState } from '../chatStorage';
 import { getDashboard, listDashboards, newBoardId } from '../customDashboards';
 import { boardHistory, commitOps, undoChange } from './commit';
 import { plain, resolveTiles, tileName } from './resolveTiles';
@@ -42,6 +43,44 @@ const record = (id: string, state: ChatUpdateState): ChatUpdateState => {
 
 /** What became of an update on this device, or null when it has not run here. */
 export const chatUpdateState = (id: string): ChatUpdateState | null => readAll()[id] ?? null;
+
+type Kept = NonNullable<NonNullable<ChatArtifactState['result']>['board']>;
+
+/** What the chat keeps of an outcome. Null while there is none yet: a board still to be picked, a change to try again. */
+export const keptOf = (s: ChatUpdateState): Kept | null => {
+  if (s.status === 'which' || (s.status === 'none' && s.retry)) return null;
+  if (s.status === 'none') return { status: 'none', ...(s.boardId ? { boardId: s.boardId } : {}), message: s.message };
+  return { status: s.status, boardId: s.boardId, receipt: s.receipt, ...(s.skipped.length ? { skipped: s.skipped } : {}) };
+};
+
+/** The outcome a chat carries from the device where the change was made. */
+export const stateFromKept = (k: Kept | undefined): ChatUpdateState | null => {
+  if (!k) return null;
+  if (k.status === 'none') return { status: 'none', boardId: k.boardId, message: k.message ?? 'Nothing changed.' };
+  return { status: k.status, boardId: k.boardId ?? '', receipt: k.receipt ?? 'Changed the board', skipped: k.skipped ?? [] };
+};
+
+const wordsFor = (c: BoardChange): string => {
+  switch (c.do) {
+    case 'add':
+      return `Add ${tileName(c.tile)}`;
+    case 'remove':
+      return `Remove ${c.tile}`;
+    case 'change':
+      return `Change ${c.tile} to ${c.to}`;
+    case 'replace':
+      return `Replace ${c.tile} with ${tileName(c.with)}`;
+    case 'size':
+      return `Resize ${c.tile}`;
+    case 'move':
+      return `Move ${c.tile} to the ${c.at === 'first' ? 'top' : 'end'}`;
+    case 'board':
+      return [c.name && `Rename the board to ${c.name}`, c.about && `Make the board about ${c.about}`].filter(Boolean).join('. ') || 'Change the board\u2019s icon';
+  }
+};
+
+/** What was asked for, before any of it is done. */
+export const describeUpdate = (update: BoardUpdate): string => `${update.changes.map(wordsFor).join('. ')}.`;
 
 const boardFor = (name: string | undefined): Board | { which: string; boards: Board[] } => {
   const boards = listDashboards();

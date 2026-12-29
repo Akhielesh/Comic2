@@ -1,7 +1,7 @@
 // The person's own data on this device. Memory first, so an edit shows at once; saved right behind it; every
 // change can be taken back without losing later ones. One account never sees another's.
 import { useCallback, useMemo, useSyncExternalStore } from 'react';
-import { DATASET_TITLES, blankData, safeDataset } from '../../shared/board/data/shapes';
+import { DATASET_TITLES, blankData, isEmptyDataset, safeDataset } from '../../shared/board/data/shapes';
 import { mergeDatasets, removedAfter, sameValue, stampRows, takeBack } from '../../shared/board/data/rows';
 import { DATASET_KINDS, type Dataset, type DatasetKind, type DatasetOf, type DatasetShapes } from '../../shared/board/data/types';
 import { tripPhase } from '../../shared/board/data/trip';
@@ -117,6 +117,9 @@ export const settleDatasets = async (): Promise<void> => {
 /** The last write was refused: changes live only in this tab until storage frees up. */
 export const datasetsUnsaved = (): boolean => unsaved;
 
+/** Money and holdings are never sent to the account: they stay on the device they were added on. */
+const STAYS_HERE: ReadonlySet<DatasetKind> = new Set<DatasetKind>(['ledger', 'holdings']);
+
 const mine = (r: Kept): boolean => (r.ownerUserId ?? null) === getLocalOwner();
 const alive = (): Dataset[] => [...records.values()].filter((r): r is Dataset => !isGone(r));
 
@@ -135,6 +138,12 @@ export const defaultDataset = <K extends DatasetKind>(kind: K): DatasetOf<K> | n
   const rank = (d: DatasetOf<K>) => ({ during: 0, before: 1, unset: 2, after: 3 })[tripPhase(d.data as DatasetShapes['trip'], today)];
   return [...all].sort((a, b) => rank(a) - rank(b) || (rank(a) === 3 ? -1 : 1) * (a.data as DatasetShapes['trip']).start.localeCompare((b.data as DatasetShapes['trip']).start))[0];
 };
+
+/** This device has rows of a kind that stays on it, so its tiles can be marked for the person's other devices. */
+export const staysHereWithRows = (kind: DatasetKind): boolean => STAYS_HERE.has(kind) && listDatasets(kind).some((d) => !isEmptyDataset(d));
+/** The rows a tile showed are on another device: it had some, and this one never held any for this account or for nobody yet. */
+const isElsewhere = (kind: DatasetKind, id?: string, hasRows?: boolean): boolean =>
+  loaded && STAYS_HERE.has(kind) && (!!hasRows || !!id) && ![...records.values()].some((r) => r.kind === kind && (mine(r) || !r.ownerUserId));
 
 /** Made on this device while signed out. Shown to nobody else and never uploaded until its maker brings it in. */
 export const signedOutDatasets = (kind?: DatasetKind): Dataset[] => (getLocalOwner() ? alive().filter((r) => !r.ownerUserId && (!kind || r.kind === kind)) : []);
@@ -250,15 +259,18 @@ export const datasetReader = {
   version: snapshot
 };
 
-export const useDataset = <K extends DatasetKind>(kind: K, id?: string): { status: DatasetStatus; dataset: DatasetOf<K> | null; unsaved: boolean; waiting: Dataset[] } => {
+/** Which kinds that stay on this device have rows here. Changes only when that does. */
+export const useStayingRows = (): string => useSyncExternalStore(subscribe, () => [...STAYS_HERE].filter(staysHereWithRows).join(), () => '');
+
+export const useDataset = <K extends DatasetKind>(kind: K, id?: string, hasRows?: boolean): { status: DatasetStatus; dataset: DatasetOf<K> | null; unsaved: boolean; waiting: Dataset[]; elsewhere: boolean } => {
   const key = useSyncExternalStore(subscribe, snapshot, () => 'server');
   return useMemo(() => {
     const own = id ? getDataset(id) : null;
     const dataset = (own?.kind === kind ? (own as DatasetOf<K>) : null) ?? defaultDataset(kind);
-    return { status: loaded ? 'ready' : 'loading', dataset, unsaved, waiting: dataset ? [] : signedOutDatasets(kind) };
+    return { status: loaded ? 'ready' : 'loading', dataset, unsaved, waiting: dataset ? [] : signedOutDatasets(kind), elsewhere: !dataset && isElsewhere(kind, id, hasRows) };
     // The key stands for everything the store holds and whose it is.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key, id, kind]);
+  }, [key, id, kind, hasRows]);
 };
 export const useDatasets = <K extends DatasetKind>(kind: K): DatasetOf<K>[] => {
   const key = useSyncExternalStore(subscribe, snapshot, () => 'server');
@@ -288,10 +300,10 @@ const fromDoc = (doc: SpaceDoc, owner: string): Kept | null => {
 };
 
 export const datasetSpace: SpaceStore = {
-  owns: (kind) => DATASET_KINDS.includes(kind as DatasetKind),
+  owns: (kind) => DATASET_KINDS.includes(kind as DatasetKind) && !STAYS_HERE.has(kind as DatasetKind),
   list: async (owner) => {
     await loadDatasets();
-    return [...records.values()].filter((r) => r.ownerUserId === owner).map(toDoc);
+    return [...records.values()].filter((r) => r.ownerUserId === owner && !STAYS_HERE.has(r.kind)).map(toDoc);
   },
   apply: async (owner, doc) => {
     await loadDatasets();
@@ -313,7 +325,10 @@ export const datasetSpace: SpaceStore = {
     return { keep: { id: local.id, kind: local.kind, rev: Math.max(local.rev, remote.rev), updatedAt: data.updatedAt, data } };
   },
   subscribe: (onChange) => {
-    const fn = (id: string) => { if (id && records.get(id)?.ownerUserId) onChange(id); };
+    const fn = (id: string) => {
+      const r = id ? records.get(id) : undefined;
+      if (r?.ownerUserId && !STAYS_HERE.has(r.kind)) onChange(id);
+    };
     listeners.add(fn);
     return () => void listeners.delete(fn);
   }

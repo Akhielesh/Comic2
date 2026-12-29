@@ -4,7 +4,7 @@ import type { Board, BoardTile } from '../../shared/board/types';
 import type { DatasetKind, DatasetShapes } from '../../shared/board/data/types';
 import { PERSONAL_TILE_KINDS, viewOf } from '../../shared/board/tileKinds';
 import { isDay } from '../../shared/board/data/dates';
-import { createDataset, datasetReader, defaultDataset, listDatasets, newRowId, patchDataset } from './datasets';
+import { createDataset, datasetReader, defaultDataset, listDatasets, newRowId, patchDataset, staysHereWithRows } from './datasets';
 
 /** What changes on the tile once its words are in the data. `noteId` is the note it should open on. */
 export interface Planted { args: Record<string, unknown>; datasetId?: string; noteId?: string }
@@ -68,11 +68,18 @@ const plantTile = (tile: BoardTile, purpose?: Board['purpose']): Planted | null 
 /** Written in this visit, so bringing a removed tile back does not write its words twice. */
 const planted = new Set<string>();
 
-/** Writes down what the board's new tiles were asked with. Returns the board without those words, or null when there were none. */
+/**
+ * Writes down what the board's new tiles were asked with, and marks the ones whose rows stay on this device. Returns
+ * the board as it should be saved, or null when nothing on it changes.
+ */
 export const plantBoard = (board: Board): { board: Board; notes: Record<string, string> } | null => {
   const notes: Record<string, string> = {};
   let changed = false;
-  const tiles = board.tiles.map((tile) => {
+  const tiles = board.tiles.map((given) => {
+    const kind = PERSONAL_TILE_KINDS[given.tool]?.dataset;
+    const mark = !given.hasRows && !!kind && staysHereWithRows(kind);
+    const tile: BoardTile = mark ? { ...given, hasRows: true } : given;
+    changed ||= mark;
     if (planted.has(tile.id)) return tile;
     const done = plantTile(tile, board.purpose);
     if (!done) return tile;

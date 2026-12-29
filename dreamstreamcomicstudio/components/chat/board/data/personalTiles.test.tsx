@@ -1,7 +1,8 @@
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { createDataset, listDatasets, loadDatasets, resetDatasetsForTests } from '../../../../services/board/datasets';
+import { createDataset, listDatasets, loadDatasets, removeDataset, resetDatasetsForTests } from '../../../../services/board/datasets';
+import { clearLocalOwner, setLocalOwner } from '../../../../services/localOwner';
 import { blankData } from '../../../../shared/board/data/shapes';
 import { addDays, dayOf } from '../../../../shared/board/data/dates';
 import { newCard } from '../../../../shared/board/data/study';
@@ -29,7 +30,7 @@ const addText = async (label: string, text: string) => {
 };
 
 describe('tiles that hold the person\u2019s own data', () => {
-  beforeEach(async () => { localStorage.clear(); resetDatasetsForTests(); resetTimersForTests(); fetchConnections.mockReset(); await loadDatasets(); });
+  beforeEach(async () => { localStorage.clear(); clearLocalOwner(); resetDatasetsForTests(); resetTimersForTests(); fetchConnections.mockReset(); await loadDatasets(); });
   afterEach(() => { cleanup(); vi.useRealTimers(); });
 
   it('turns "12.50 coffee" into an amount and a category before it is added, and undoes it', async () => {
@@ -100,6 +101,39 @@ describe('tiles that hold the person\u2019s own data', () => {
     fireEvent.change(page, { target: { value: 'Ask Tom about the tiles' } });
     fireEvent.blur(page);
     await waitFor(() => expect(listDatasets('pad')[0]?.data.notes[0]?.text).toBe('Ask Tom about the tiles'));
+  });
+
+  it('keeps the page under the cursor when the first words of a note are saved', async () => {
+    show('my_pad', 'note', 'm');
+    const page = (await screen.findByLabelText('Note', { selector: 'textarea' }, { timeout: 8000 })) as HTMLTextAreaElement;
+    page.focus();
+    fireEvent.change(page, { target: { value: 'Buy' } });
+    await waitFor(() => expect(listDatasets('pad')[0]?.data.notes).toHaveLength(1), { timeout: 3000 });
+    expect(document.activeElement).toBe(page);
+    fireEvent.change(page, { target: { value: 'Buy milk' } });
+    fireEvent.blur(page);
+    expect(listDatasets('pad')[0].data.notes.map((n) => n.text)).toEqual(['Buy milk']);
+  });
+
+  it('says when a tile\u2019s money is kept on another device, and not once this one has had its own', async () => {
+    const tile = { id: 't1', tool: 'my_money', args: {}, view: 'month', density: 'compact' as const, hasRows: true as const };
+    const money = () => render(<PersonalTile tile={tile} size="l" density="compact" onImport={vi.fn()} />);
+    const first = money();
+    expect(await screen.findByText('These rows stay on the device where you added them.', {}, { timeout: 8000 })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Add a bank file' })).toBeTruthy();
+    first.unmount();
+    // Made here before signing in: it is on this device, and is offered.
+    const { id } = createDataset('ledger').dataset;
+    setLocalOwner('11111111-1111-4111-8111-111111111111');
+    const second = money();
+    expect(await screen.findByRole('button', { name: 'Use what you made before signing in' }, { timeout: 8000 })).toBeTruthy();
+    expect(screen.queryByText('Not on this device')).toBeNull();
+    second.unmount();
+    clearLocalOwner();
+    removeDataset(id);
+    money();
+    expect(await screen.findByText('See where your money goes', {}, { timeout: 8000 })).toBeTruthy();
+    expect(screen.queryByText('Not on this device')).toBeNull();
   });
 
   it('offers to connect when there is no inbox, and never invents mail', async () => {

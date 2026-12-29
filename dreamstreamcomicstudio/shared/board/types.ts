@@ -35,6 +35,8 @@ export interface BoardTile extends NewTile {
   sectionId?: string;
   by?: By;
   addedAt?: string;
+  /** One of the person's devices has rows for this tile. Money and holdings stay there, so the others say so. */
+  hasRows?: true;
   /** Older sizing, kept so saved boards still open; `size` wins when present. */
   colSpan?: 1 | 2 | 3;
   heightPx?: number;

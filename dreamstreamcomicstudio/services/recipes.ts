@@ -4,6 +4,7 @@
 
 import { get, post, del, postStream } from './apiClient';
 import { readSSEStream } from './sse';
+import { boardsArrived } from './board/arrived';
 import type { RecipeCardArtifact, ChatArtifact, ChatCitation, ChatToolEvent, ChatToolImage, CapabilityNotice, ChatRequestMessage } from '../apiTypes';
 
 /** A stored recipe as returned by the API (recipe fields + storage metadata). */
@@ -133,6 +134,7 @@ export const runRecipe = async (
       handlers.onTrace?.(parsed);
     } else if (event === 'final') {
       final = parsed as typeof final;
+      boardsArrived(final?.artifacts);
     } else if (event === 'error') {
       error = typeof parsed.message === 'string' ? parsed.message : 'The recipe failed.';
     }

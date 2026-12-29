@@ -149,6 +149,15 @@ export interface ChatArtifactState {
     removed?: number[];
     /** Clarify: how many questions were answered. */
     answered?: number;
+    /** A board change asked for in chat: what it did, so another device tells it instead of doing it again. */
+    board?: {
+      status: 'applied' | 'undone' | 'none';
+      boardId?: string;
+      receipt?: string;
+      /** Why nothing changed. */
+      message?: string;
+      skipped?: { label: string; reason: string }[];
+    };
   };
 }
 
