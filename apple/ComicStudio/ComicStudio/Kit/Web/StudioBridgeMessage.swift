@@ -74,6 +74,12 @@ public struct StudioMediaRequest: Sendable, Equatable {
         self.source = source
         self.max = max
     }
+
+    /// The page waits ten minutes for the person, then stops listening (docs/ios/README.md § 3.1). A book can take longer
+    /// to scan. A little less here, so an answer that is on its way as the time runs out counts as late too.
+    public static func isTooLate(after wait: Duration) -> Bool {
+        wait >= .seconds(10 * 60 - 5)
+    }
 }
 
 /// `share.open`: a DreamStream link with its title and, sometimes, a line of text.

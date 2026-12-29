@@ -298,6 +298,9 @@ final class StudioSession {
         }
         guard !showsSystemSheet else { return .cancelled }
         let account = account
+        // The clock the page's own timer runs on: it stands still while the device sleeps.
+        let clock = SuspendingClock()
+        let asked = clock.now
         systemSheet(isShown: true)
         defer {
             isAddingPhotos = false
@@ -320,6 +323,11 @@ final class StudioSession {
             let photo = await picked.photo(index)
             guard account == self.account else { return .cancelled }
             files.append(await media.deliver(photo, held: holds))
+        }
+        if holds, !files.isEmpty, StudioMediaRequest.isTooLate(after: asked.duration(to: clock.now)) {
+            // The page has stopped listening, and would neither show these nor ask again. A fresh start offers them.
+            web.startAgain()
+            return .cancelled
         }
         return StudioMediaFile.answer(files)
     }
