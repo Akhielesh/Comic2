@@ -116,6 +116,13 @@ describe('a Library book’s page lines', () => {
     expect(start('A cat.\n\nFormat: 1-page strip.', COMPOSED).doc.format).toMatchObject({ layoutFamily: 'strip' });
   });
 
+  it('page layouts the person chose before starting stay', () => {
+    const chose = (d: ComicDoc) => { d.format.layoutFamily = 'action'; d.format.layoutVariety = 'bold'; };
+    expect(start('A cat.\n\nFormat: 8-page manga.', COMPOSED, [], chose).doc.format).toMatchObject({ kind: 'manga', layoutFamily: 'action', layoutVariety: 'bold' });
+    // A young reader's books don't have those.
+    expect(['picturebook', 'quiet', 'classic']).toContain(start('A cat.\n\nFormat: 8-page manga.', { ...COMPOSED, youngCreator: true }, [], chose).doc.format.layoutFamily);
+  });
+
   it('a young creator’s book stays calm whatever the line says', () => {
     const { doc } = start('A cat.\n\nFormat: 8-page manga, portrait, right to left.\nLayout: action', { ...COMPOSED, youngCreator: true });
     expect(['picturebook', 'quiet', 'classic']).toContain(doc.format.layoutFamily);

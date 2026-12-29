@@ -11,7 +11,7 @@ import { familyAllowed } from '../../../shared/comic/composition/change.js';
 import { designPickOps } from '../../../shared/comic/composition/designPick.js';
 import { designable } from '../../../shared/comic/composition/designs.js';
 import { draftDesignOf, draftLayoutOf } from '../../../shared/comic/composition/draftLines.js';
-import { composedLayoutsOn, composedPagesOn, defaultLayoutFormat } from '../../../shared/comic/composition/family.js';
+import { composedLayoutsOn, composedPagesOn, defaultLayoutFormat, hasStartingFamily } from '../../../shared/comic/composition/family.js';
 import { ORIGINAL_DESIGNS, isLibraryDesign } from '../../../shared/comic/composition/originalDesigns.js';
 import type { ComicDoc, Format } from '../../../shared/comic/doc.js';
 import { applyOps, type DocOp } from '../../../shared/comic/ops.js';
@@ -64,8 +64,9 @@ export const startFormatOps = (doc: ComicDoc, read: StartRead, shape: BookShape 
       delete wanted.layoutFamily;
       delete wanted.layoutVariety;
     }
-    // Another kind (or a kids book) lays out like one: the family the comic was created with follows it.
-    if (!wanted.layoutFamily && fam.layoutFamily && (kind || shape)) Object.assign(wanted, defaultLayoutFormat(bookKind, kids));
+    // Another kind (or a kids book) lays out like one: the family the comic was created with follows it. One the person
+    // chose stays, unless this reader's books don't have it.
+    if (!wanted.layoutFamily && fam.layoutFamily && (kind || shape) && (hasStartingFamily(fam) || !familyAllowed(fam.layoutFamily, kids, bookKind))) Object.assign(wanted, defaultLayoutFormat(bookKind, kids));
   }
 
   const format = Object.fromEntries(Object.entries(wanted).filter(([k, v]) => v !== undefined && fam[k as keyof Format] !== v)) as Partial<Format>;
