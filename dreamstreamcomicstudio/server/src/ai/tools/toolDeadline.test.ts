@@ -15,6 +15,13 @@ describe('how long a tool may take', () => {
     expect(toolDeadlineMs('generate_image')).toBeUndefined();
   });
 
+  it('a lookup with a backup source has time to reach it; a script has time to start and fetch its packages', () => {
+    for (const name of ['find_places', 'web_search', 'get_stock', 'compare_stocks', 'get_directions', 'search_flights']) {
+      expect(toolDeadlineMs(name), name).toBe(20_000);
+    }
+    expect(toolDeadlineMs('run_python')).toBe(90_000);
+  });
+
   it('a tool that never answers is cut off and cancelled', async () => {
     let signal: AbortSignal | undefined;
     const stuck = tool((_args, s) => {

@@ -100,8 +100,11 @@ person's request with the same id stops nothing, and a run that ended is forgott
 - **After the first words**, a model that breaks off leaves its words on screen with `finishReason: 'cut'`.
 - **Tools that worked are kept.** When no model can write up what the tools found, the turn ends with the cards, an
   empty text and `partial: true`, and is billed for what it used. The lookups are not run again.
-- **Tools have a deadline** (`ai/tools/toolDeadline.ts`): 12 s for a lookup, 20 s for a build, 30 s for a tool on
-  someone's own server. The model is told there is no result. Tools that run models or render keep their own limits.
+- **Tools have a deadline** (`ai/tools/toolDeadline.ts`): 12 s for a lookup, 20 s for a build or a lookup with a backup
+  source, 30 s for a tool on someone's own server, 90 s for a Python script. The model is told there is no result. Tools
+  that run models or render keep their own limits.
+- **A script's 90 s has parts** (`services/pyodideRunner.ts`): up to 60 s in line, 45 s for its packages, and 15 s of its
+  own that start when the script does. One whose turn was stopped is skipped if it is still in line.
 
 ## Version 2 of the stream
 
@@ -150,11 +153,11 @@ most 800 ms (2.5 s when the message is about the person), and not at all for a g
 out. A refused key and a spending limit say nothing about a model and are not counted. Nor is a rate limit or a missing
 model on someone's own key, or a missing model on a message whose connected content limits where it may go.
 
+- When OpenRouter goes past a model of the list and another one answers, that model is remembered as not available. It is
+  not an attempt, so nothing about it is shown.
 - Auto leaves a model in trouble alone for eight minutes, then tries it again. When every candidate is in trouble the
   first is used anyway.
 - After a restart the memory is filled once, in the background, from the day's `chat_turn` and `chat_failed` telemetry.
-- When OpenRouter goes past a model of the list and another one answers, that model is remembered as not available. It is
-  not an attempt, so nothing about it is shown.
   That comes from browsers, so it is marked `seeded` and never keeps Auto away from a model.
 - `GET /api/chat/models/health` (signed in) returns it from memory. It holds nothing about any person.
 

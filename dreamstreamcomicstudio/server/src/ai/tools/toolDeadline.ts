@@ -7,20 +7,24 @@ import type { ChatTool, ToolExecResult } from './types.js';
 export const TOOL_DEADLINE_MS = 12_000;
 const BUILD_DEADLINE_MS = 20_000;
 const REMOTE_DEADLINE_MS = 30_000;
+/** A whole script job. The runner limits its wait, start, downloads and run one by one (pyodideRunner.ts). */
+const SCRIPT_DEADLINE_MS = 90_000;
 
 /**
  * Tools that set their own, longer limit: they run models or render, and cutting an agent run loses
  * the record of what it spent.
  */
 const OWN_LIMIT = new Set(['run_agent_swarm', 'delegate_tasks', 'deep_research', 'render_video', 'generate_image']);
-/** Built from several lookups or a code runtime. */
-const SEVERAL_LOOKUPS = /^(?:build_|create_|plan_|generate_)|^(?:read_url|run_python|analyze_data|convert_image|get_cot_positioning|connected_data_search|pin_live_board)$/;
+/** Built from several lookups, or with a backup source to ask when the first one hangs. */
+const SEVERAL_LOOKUPS =
+  /^(?:build_|create_|plan_|generate_)|^(?:read_url|analyze_data|convert_image|get_cot_positioning|connected_data_search|pin_live_board|find_places|web_search|get_stock|compare_stocks|get_directions|search_flights)$/;
 /** Someone else's server, reached through several calls. */
 const REMOTE = /^(?:mcp_|nango_)/;
 
 /** The deadline for a tool, or undefined when it keeps its own. */
 export const toolDeadlineMs = (name: string): number | undefined => {
   if (OWN_LIMIT.has(name)) return undefined;
+  if (name === 'run_python') return SCRIPT_DEADLINE_MS;
   if (REMOTE.test(name)) return REMOTE_DEADLINE_MS;
   return SEVERAL_LOOKUPS.test(name) ? BUILD_DEADLINE_MS : TOOL_DEADLINE_MS;
 };
