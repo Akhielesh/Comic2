@@ -262,6 +262,7 @@ final class StudioSession {
                                       signsIn: StudioAccountSeam.signIn != nil, opensAccount: openAccount != nil)
         let agreement = build.agree(with: hello)
         self.agreement = agreement
+        picker.follow(web.webView)
         let pending = agreement.version >= 2 ? await media.pageStarted() : 0
         if alertsMuted { Task { tell(StudioAppMessage.muteAlerts(true)) } }
         return agreement.answer(pendingMedia: pending)
@@ -297,26 +298,36 @@ final class StudioSession {
         }
         guard !showsSystemSheet else { return .cancelled }
         let account = account
+        // The clock the page's own timer runs on: it stands still while the device sleeps.
+        let clock = SuspendingClock()
+        let asked = clock.now
         systemSheet(isShown: true)
         defer {
             isAddingPhotos = false
             systemSheet(isShown: false)
         }
-        let photos: [StudioPickedPhoto]
+        let picked: StudioPickedPhotos
         if request.source == .camera, StudioMediaPicker.hasCamera {
-            switch await picker.takePhoto(over: web.webView, willPrepare: { isAddingPhotos = true }) {
-            case .photo(let photo): photos = [photo]
+            switch await picker.useCamera(room: request.max, over: web.webView, willPrepare: { isAddingPhotos = true }) {
+            case .photos(let photos): picked = photos
             case .cancelled: return .cancelled
             case .denied: return .denied
             }
         } else {
-            photos = await picker.choose(max: request.max, over: web.webView, willPrepare: { isAddingPhotos = true })
+            picked = StudioPickedPhotos(await picker.choose(max: request.max, over: web.webView,
+                                                            willPrepare: { isAddingPhotos = true }))
         }
         // Kept before they are handed over: when the page ended meanwhile, the next one is offered them.
         var files: [StudioMediaFile] = []
-        for photo in photos {
+        for index in 0..<picked.count {
+            let photo = await picked.photo(index)
             guard account == self.account else { return .cancelled }
             files.append(await media.deliver(photo, held: holds))
+        }
+        if holds, !files.isEmpty, StudioMediaRequest.isTooLate(after: asked.duration(to: clock.now)) {
+            // The page has stopped listening, and would neither show these nor ask again. A fresh start offers them.
+            web.startAgain()
+            return .cancelled
         }
         return StudioMediaFile.answer(files)
     }
