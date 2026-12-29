@@ -16,6 +16,9 @@ final class MyComicsStore {
     /// The last read got no list. What was there stays.
     private(set) var hasFailed = false
     private(set) var isReading = false
+    /// Goes up when the covers that could not load are worth another try: the server has answered, or the connection is
+    /// back.
+    private(set) var coverRound = 0
 
     @ObservationIgnored private var owner: String?
     @ObservationIgnored private var lastRead: Date?
@@ -70,6 +73,7 @@ final class MyComicsStore {
         guard let list else { return }
         lastRead = Date()
         comics = list
+        retryCovers()
         keep(list, for: person)
     }
 
@@ -92,6 +96,15 @@ final class MyComicsStore {
     }
 
     // MARK: Covers
+
+    func retryCovers() {
+        coverRound += 1
+    }
+
+    /// The cover when it is in memory, so it is there in the first frame.
+    func readyCover(of comic: MyComic) -> UIImage? {
+        comic.cover.flatMap { pictures.object(forKey: Self.fileName($0) as NSString) }
+    }
 
     /// A comic's cover: from memory, then this device, then the server. Nil shows the placeholder.
     func cover(of comic: MyComic) async -> UIImage? {

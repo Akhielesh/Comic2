@@ -23,10 +23,11 @@ struct WorkspaceLayer: Presentable {
     }
 }
 
-/// The workspace's native frame. A placeholder (the studio's name, "Opening…", and a progress indicator only after
-/// 2 s) sits under the web view, so it shows wherever the studio has not painted yet; VoiceOver hears "Opening the
-/// studio" once instead. Close floats at the top leading corner inside the safe area, in the system glass style, first
-/// in VoiceOver order; it steps aside only where the studio shows a header with its own way out.
+/// The workspace's native frame. A placeholder (the comic's cover and title, or the studio's name, "Opening…", and a
+/// progress indicator only after 2 s) sits under the web view, so it shows wherever the studio has not painted yet;
+/// VoiceOver hears "Opening" and the same name once instead. Close floats at the top leading corner inside the safe
+/// area, in the system glass style, first in VoiceOver order; it steps aside only where the studio shows a header with
+/// its own way out.
 struct WorkspaceCover: View {
     let origin: AppSection
     var destination: WebStudioDestination = .studio
@@ -36,8 +37,16 @@ struct WorkspaceCover: View {
     /// Where the studio is while the workspace is open: when the system ends the app, the next launch opens the
     /// workspace there again (R27). Holds a comic's id at most.
     @SceneStorage("workspace.path") private var savedPath = ""
+    @ObservedObject private var web = StudioSession.shared.web
     @State private var showsProgress = false
-    @State private var announced = false
+    /// The last place VoiceOver has been told of, or was already at.
+    @State private var announced: String?
+
+    /// A place on its way to the screen, or there.
+    private struct Opening: Equatable {
+        let place: StudioPath?
+        let isPainted: Bool
+    }
 
     var body: some View {
         ZStack {
@@ -45,7 +54,8 @@ struct WorkspaceCover: View {
             WebStudioView(destination: opening, onOpenPublication: openReader, onLeave: leave)
         }
         .overlay(alignment: .topLeading) {
-            if session.showsClose { closeButton }
+            // A page that is put aside takes its header, and the way out in it, along.
+            if session.showsClose || web.isPutAside { closeButton }
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("workspace")
@@ -55,17 +65,26 @@ struct WorkspaceCover: View {
         .onChange(of: session.place, initial: true) { old, new in
             if let saved = StudioRestore.saved(from: old, to: new) { savedPath = saved }
         }
-        .task {
-            if !announced, !session.web.painted {
-                announced = true
-                UIAccessibility.post(notification: .announcement, argument: "Opening the studio")
-            }
+        .task(id: Opening(place: session.place, isPainted: web.painted)) {
+            showsProgress = false
+            let words = comic.map { "Opening " + $0.title } ?? "Opening the studio"
+            let isNew = words != announced
+            announced = words
+            guard !web.painted else { return }
+            // A page that comes back by itself at the same place is not announced again.
+            if isNew { UIAccessibility.post(notification: .announcement, argument: words) }
             try? await Task.sleep(for: .seconds(2))
             if !Task.isCancelled { showsProgress = true }
         }
     }
 
     private var session: StudioSession { .shared }
+
+    /// The comic that is opening, when My comics has it.
+    private var comic: MyComic? {
+        guard let id = (session.place ?? opening.studioPath)?.comicID else { return nil }
+        return MyComicsStore.shared.comics?.first { $0.id == id }
+    }
 
     /// The place asked for, or the one the workspace was at when the system ended the app.
     private var opening: WebStudioDestination {
@@ -91,12 +110,19 @@ struct WorkspaceCover: View {
 
     private var placeholder: some View {
         VStack(spacing: 10) {
-            Image(systemName: "square.stack")
-                .font(.largeTitle)
-                .foregroundStyle(DSColor.muted)
-            Text("Studio")
+            if let comic {
+                MyComicCover(comic: comic, width: 112)
+                    .padding(.bottom, 6)
+            } else {
+                Image(systemName: "square.stack")
+                    .font(.largeTitle)
+                    .foregroundStyle(DSColor.muted)
+            }
+            Text(comic?.title ?? "Studio")
                 .font(.title2.weight(.semibold))
                 .foregroundStyle(DSColor.ink)
+                .lineLimit(3)
+                .minimumScaleFactor(0.6)
             Text("Opening…")
                 .font(.body)
                 .foregroundStyle(DSColor.muted)

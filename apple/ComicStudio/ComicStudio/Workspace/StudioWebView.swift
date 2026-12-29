@@ -104,6 +104,8 @@ final class StudioWebController: NSObject, ObservableObject {
     @Published private(set) var failure: StudioRecovery.Failure?
     /// Whether the page has loaded and drawn itself; until then the web view is see-through.
     @Published private(set) var painted = false
+    /// The page that was on screen is hidden while another place loads.
+    @Published private(set) var isPutAside = false
     @Published private(set) var webViewNumber = 0
     /// The page outside DreamStream shown in an in-app Safari sheet, if any.
     @Published var safariLink: SafariSheet.Link?
@@ -168,8 +170,10 @@ final class StudioWebController: NSObject, ObservableObject {
         open(url)
     }
 
-    /// Loads `url` as a page of its own.
+    /// Loads `url` as a page of its own. A page on screen is put aside first: until the new one has loaded, the last
+    /// comic would look like the one just opened, and would still take taps.
     func open(_ url: URL) {
+        if painted { putAside() }
         recovery.startOver()
         load(url)
     }
@@ -218,6 +222,7 @@ final class StudioWebController: NSObject, ObservableObject {
         place = StudioAddress(surface: surface)
         needsReload = false
         processIsGone = false
+        isPutAside = false
         recovery = StudioRecovery()
         webViewNumber += 1
         onPageChange?()
@@ -300,6 +305,7 @@ final class StudioWebController: NSObject, ObservableObject {
         // The delegate and `checkPageIsAlive` can both report the same end.
         guard !processIsGone else { return }
         processIsGone = true
+        isPutAside = false
         seeThrough(true)
         onPageChange?()
         take(recovery.processEnded(at: Date()))
@@ -332,6 +338,15 @@ final class StudioWebController: NSObject, ObservableObject {
         connection = nil
     }
 
+    /// Hides the page on screen, from VoiceOver and from touches too, so what is behind it says what is opening.
+    private func putAside() {
+        isPutAside = true
+        seeThrough(true)
+        made?.alpha = 0
+        made?.isUserInteractionEnabled = false
+        made?.accessibilityElementsHidden = true
+    }
+
     /// See-through over whatever is behind it, or opaque paper once a page has drawn itself.
     private func seeThrough(_ isSeeThrough: Bool) {
         painted = !isSeeThrough
@@ -339,6 +354,11 @@ final class StudioWebController: NSObject, ObservableObject {
         made.backgroundColor = isSeeThrough ? .clear : .dsPaper
         made.scrollView.backgroundColor = isSeeThrough ? .clear : .dsPaper
         made.isOpaque = !isSeeThrough
+        guard !isSeeThrough else { return }
+        isPutAside = false
+        made.alpha = 1
+        made.isUserInteractionEnabled = true
+        made.accessibilityElementsHidden = false
     }
 
     private func makeWebView() -> WKWebView {
@@ -501,6 +521,7 @@ extension StudioWebController: WKNavigationDelegate {
             // A load that was replaced or stopped on purpose: the page that was there is still there.
             loading = false
             place.settled()
+            if isPutAside { seeThrough(false) }
         }
     }
 

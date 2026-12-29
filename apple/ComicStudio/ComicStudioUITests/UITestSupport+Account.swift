@@ -64,7 +64,7 @@ enum AccountScenario {
         let stage: [String: Any] = [
             "v": 1, "stage": "draw", "done": ["story", "style", "plan"], "pages": 4, "planned": 4, "drawn": 2,
             "current": 2, "outOfDate": 0, "drawing": 0, "withheld": 0, "failed": 0, "redrawing": 0, "redrawFailed": 0,
-            "looks": 0, "paused": false, "next": "draw_pages"
+            "looks": 0, "paused": false, "next": "review_estimate"
         ]
         return [
             table("projects", rows: [
@@ -98,5 +98,10 @@ extension XCUIApplication {
     /// A card of My comics.
     func myComic(_ id: String) -> XCUIElement {
         buttons["myComics.comic.\(id)"]
+    }
+
+    /// The step a card of My comics offers.
+    func myComicNextStep(_ id: String) -> XCUIElement {
+        buttons["myComics.next.\(id)"]
     }
 }

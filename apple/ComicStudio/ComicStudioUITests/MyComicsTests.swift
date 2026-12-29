@@ -14,6 +14,10 @@ final class MyComicsTests: XCTestCase {
         XCTAssertEqual(market.label, "Night Market. Drawing, 2 of 4 pages drawn. Needs you.")
         XCTAssertEqual(lighthouse.label, "The Lighthouse Garden. Published.")
         XCTAssertLessThan(market.frame.minY, lighthouse.frame.minY, "What needs the person comes first.")
+        let next = app.myComicNextStep(AccountScenario.marketID)
+        XCTAssertEqual(next.label, "Next: review the estimate", "The card says what it needs.")
+        XCTAssertFalse(app.myComicNextStep(AccountScenario.lighthouseID).exists, "Nothing is known to come next.")
+        XCTAssertFalse(app.buttons["myComics.filter"].exists, "Two comics need no filter.")
         XCTAssertFalse(app.buttons["myComics.signIn"].exists)
         XCTAssertEqual(app.buttons.matching(identifier: "shell.account").first.value as? String, "Mira Vale")
         attachDesignScreenshot(app, named: "my-comics-signed-in")
@@ -24,6 +28,12 @@ final class MyComicsTests: XCTestCase {
         market.tap()
         let close = app.buttons["workspace.close"]
         XCTAssertTrue(close.waitForExistence(timeout: 15), "A card opens the studio.")
+        close.tap()
+        waitForDismissal(of: close)
+        XCTAssertTrue(waitUntil(next, isHittable: true))
+
+        next.tap()
+        XCTAssertTrue(close.waitForExistence(timeout: 15), "The next step opens the studio too.")
         close.tap()
         waitForDismissal(of: close)
         XCTAssertTrue(waitUntil(market, isHittable: true))
@@ -39,6 +49,9 @@ final class MyComicsTests: XCTestCase {
         XCTAssertGreaterThan(market.frame.height, 300, "The card's words grow, with the cover above them.")
         XCTAssertGreaterThanOrEqual(market.frame.minX, 0)
         XCTAssertLessThanOrEqual(market.frame.maxX, app.frame.maxX, "The card stays inside the screen at AX5.")
+        let next = app.myComicNextStep(AccountScenario.marketID)
+        XCTAssertGreaterThanOrEqual(next.frame.minY, market.frame.maxY - 1, "The next step stands under the card’s words.")
+        XCTAssertLessThanOrEqual(next.frame.maxX, app.frame.maxX, "The next step stays inside the screen at AX5.")
         attachDesignScreenshot(app, named: "my-comics-signed-in-ax5")
     }
 
