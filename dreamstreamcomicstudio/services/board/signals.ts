@@ -1,7 +1,8 @@
 // What happens on a board, kept on this device: when it was opened, which tiles are used, what a number was last time,
 // which suggestions were turned down. It feeds the brief and the suggestions and goes nowhere else. Only numbers are kept
-// from tiles, and none from mail or the calendar.
+// from tiles, and none from mail or the calendar. Each account has its own record, also of a board everybody here can see.
 import { tileIdentityOf } from '../../shared/board/ops';
+import { ownerTag } from './owner';
 import type { Board, BoardTile, TileSummaries, TileSummary } from '../../shared/board/types';
 
 export interface TileSignals {
@@ -74,13 +75,16 @@ const said = () => {
   if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent(SIGNALS_CHANGED));
 };
 
-export const signalsFor = (boardId: string): BoardSignals => ({ ...blank(), ...(readAll()[boardId] ?? {}) });
+const recordOf = (boardId: string): string => `${boardId}|${ownerTag()}`;
+
+export const signalsFor = (boardId: string): BoardSignals => ({ ...blank(), ...(readAll()[recordOf(boardId)] ?? {}) });
 
 const change = (boardId: string, edit: (s: BoardSignals) => boolean | void): BoardSignals => {
   const all = readAll();
-  const s: BoardSignals = { ...blank(), ...(all[boardId] ?? {}) };
+  const id = recordOf(boardId);
+  const s: BoardSignals = { ...blank(), ...(all[id] ?? {}) };
   if (edit(s) === false) return s;
-  all[boardId] = s;
+  all[id] = s;
   writeAll(all);
   return s;
 };
@@ -266,7 +270,8 @@ export const claimTidy = (boardId: string): boolean => {
 /** Stop remembering anything about a board. */
 export const forgetSignals = (boardId: string): void => {
   const all = readAll();
-  if (!(boardId in all)) return;
-  delete all[boardId];
+  const gone = Object.keys(all).filter((id) => id.startsWith(`${boardId}|`));
+  if (!gone.length) return;
+  for (const id of gone) delete all[id];
   writeAll(all);
 };

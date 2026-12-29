@@ -4,7 +4,7 @@ import React, { useCallback, useContext, useEffect, useId, useMemo, useRef, useS
 import { createPortal } from 'react-dom';
 import { Check, CornerDownLeft, Plus, Upload, X } from 'lucide-react';
 import { cn } from '../../../../lib/utils';
-import { Button, IconButton, Input, Popover, PopoverContent, PopoverTrigger, Select, Skeleton, Textarea, announce, toast } from '../../../ds';
+import { Button, IconButton, Input, Popover, PopoverContent, PopoverTrigger, Select, Skeleton, Textarea, announce } from '../../../ds';
 import { CLIP_TEXT, DENSITY, FIELD_EMBEDDED, FIELD_GROUP, FOCUS_ITEM, FOCUS_RING, HEADING, INK, MUTED, RADIUS_CONTROL, SECTION_CARD, TONE_TEXT, TRANSITION, WRAP_TEXT } from '../../studioDesign';
 import type { TileSize } from '../../../../shared/board/types';
 import type { Dataset, DatasetKind, DatasetOf, DatasetShapes } from '../../../../shared/board/data/types';
@@ -12,7 +12,9 @@ import { dayOf } from '../../../../shared/board/data/dates';
 import { parseAmount } from '../../../../shared/board/data/money';
 import { blankData, isEmptyDataset } from '../../../../shared/board/data/shapes';
 import { claimDatasets, undoDatasetChange, useDataset, useDatasetEdit, type DatasetChange, type DatasetStatus } from '../../../../services/board/datasets';
+import { toast } from '../accountToast';
 import type { PersonalTileProps } from '../slots';
+import { dropFieldWords, useFieldWords } from './fieldWords';
 
 // ------------------------------------------------------------------ time ------
 
@@ -202,16 +204,31 @@ export interface AddSpec {
   add: (text: string) => void;
   /** Said when Enter is pressed too early: "Start with an amount, like 12.50 coffee". */
   hint: string;
+  /** Why these words cannot be added as they are, in place of `hint`. */
+  refuse?: (text: string) => string | null;
   /** A paste of several lines goes to the import sheet. */
   onMany?: (text: string) => void;
 }
+/** Which tile this is, so its field can take the words the board bar kept for it. */
+export const TileIdContext = React.createContext<string | null>(null);
+
 export const QuickAdd: React.FC<{ spec: AddSpec; autoFocus?: boolean; onClose?: () => void; className?: string }> = ({ spec, autoFocus, onClose, className }) => {
   const [text, setText] = useState('');
   const [hint, setHint] = useState(false);
   const ref = useRef<HTMLInputElement>(null);
   const hintId = useId();
-  const ready = text.trim() ? spec.preview(text) : null;
+  const refused = text.trim() ? (spec.refuse?.(text) ?? null) : null;
+  const ready = text.trim() && !refused ? spec.preview(text) : null;
   useEffect(() => { if (autoFocus) ref.current?.focus({ preventScroll: true }); }, [autoFocus]);
+  const tileId = useContext(TileIdContext);
+  const kept = useFieldWords(tileId);
+  useEffect(() => {
+    if (kept === undefined || !tileId) return;
+    setText(kept);
+    setHint(true);
+    ref.current?.focus({ preventScroll: true });
+    dropFieldWords(tileId);
+  }, [kept, tileId]);
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!text.trim()) return;
@@ -225,7 +242,7 @@ export const QuickAdd: React.FC<{ spec: AddSpec; autoFocus?: boolean; onClose?: 
     <form onSubmit={submit} className={cn('min-w-0', className)}>
       <div className={cn(FIELD_GROUP, 'h-9 min-w-0 gap-1.5 pl-3 pr-1', DENSITY.coarse)}>
         <input
-          ref={ref} value={text} aria-label={spec.label} aria-describedby={hint ? hintId : undefined} placeholder={spec.placeholder} autoComplete="off" enterKeyHint="done"
+          ref={ref} value={text} aria-label={spec.label} aria-describedby={hint && !ready ? hintId : undefined} placeholder={spec.placeholder} autoComplete="off" enterKeyHint="done"
           onChange={(e) => { setText(e.target.value); setHint(false); }}
           onKeyDown={(e) => {
             if (e.key === 'Escape' && (onClose || text)) { e.stopPropagation(); setText(''); if (!text) onClose?.(); }
@@ -243,7 +260,7 @@ export const QuickAdd: React.FC<{ spec: AddSpec; autoFocus?: boolean; onClose?: 
         <IconButton type="submit" size="sm" label="Add" variant={ready ? 'secondary' : 'ghost'}>{ready ? <CornerDownLeft /> : <Plus />}</IconButton>
         {onClose && <IconButton size="sm" label="Close" onClick={onClose}><X /></IconButton>}
       </div>
-      {hint && <p id={hintId} role="alert" className={cn(MUTED, 'm-0 px-1 pt-1 text-[12px] leading-4')}>{spec.hint}</p>}
+      {hint && !ready && <p id={hintId} role="alert" className={cn(MUTED, 'm-0 px-1 pt-1 text-[12px] leading-4')}>{refused ?? spec.hint}</p>}
     </form>
   );
 };
@@ -252,6 +269,9 @@ export const QuickAdd: React.FC<{ spec: AddSpec; autoFocus?: boolean; onClose?: 
 export const HeadWithAdd: React.FC<HeadProps & { add?: AddSpec }> = ({ title, says, meta, add, children }) => {
   const [open, setOpen] = useState(false);
   const framed = useContext(TileFrameContext);
+  const kept = useFieldWords(useContext(TileIdContext));
+  const canAdd = !!add;
+  useEffect(() => { if (kept !== undefined && canAdd) setOpen(true); }, [kept, canAdd]);
   if (open && add) {
     const row = <QuickAdd spec={add} autoFocus onClose={() => setOpen(false)} />;
     // Over the frame's header, for the same reason: the rows under it stay where they are.
@@ -291,13 +311,17 @@ export const TileEmpty: React.FC<{
   unsaved?: boolean;
   children?: React.ReactNode;
 }> = ({ size, label, icon, title, line, add, onImport, importLabel = 'Paste or add a file', waiting = [], unsaved, children }) => {
+  const [open, setOpen] = useState(false);
+  const kept = useFieldWords(useContext(TileIdContext));
+  const opens = size === 's' && !!add && kept !== undefined;
+  useEffect(() => { if (opens) setOpen(true); }, [opens]);
   const claim = waiting.length > 0 && (
     <Button size="sm" variant="secondary" onClick={() => claimDatasets(waiting.map((d) => d.id))}>Use what you made before signing in</Button>
   );
   if (size === 's') {
     return (
       <TileCard label={label} unsaved={unsaved}>
-        <Popover>
+        <Popover open={open} onOpenChange={setOpen}>
           <PopoverTrigger asChild>
             <button type="button" className={cn('flex h-full w-full flex-col items-start justify-between gap-1 p-3.5 text-left hover:bg-[var(--ds-hover)]', TRANSITION, FOCUS_ITEM)}>
               <span className={cn(MUTED, '[&_svg]:size-5')} aria-hidden="true">{icon}</span>

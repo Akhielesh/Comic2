@@ -45,6 +45,10 @@ describe('what Enter will do', () => {
     ['make it all look a bit calmer', 'Work it out with the AI'],
     ['why is gold here', 'Answer from this board'],
     ['undo', 'Undo the last change'],
+    ['add 10 AAPL at 150 to my holdings', 'Add 10 AAPL at 150 to My holdings'],
+    ['add eggs and milk to my shopping list and remove gold', 'Remove Gold. Add Eggs and Milk to Shopping list'],
+    ['add NVDA to my holdings', 'Give the shares and the symbol, like 10 AAPL at 150'],
+    ['my rent is 1450 now so make room for that', 'Ask before it goes to the AI'],
     ['re', null],
     ['remove the', null]
   ])('%s', (draft, want) => expect(commandPreview(draft, desk, { summaries: {} })).toBe(want));

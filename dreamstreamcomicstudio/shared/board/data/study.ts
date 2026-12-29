@@ -6,6 +6,11 @@ export type Grade = 'again' | 'hard' | 'good' | 'easy';
 export const GRADES: readonly Grade[] = ['again', 'hard', 'good', 'easy'];
 const MIN_EASE = 1.3;
 
+/** "mitosis = cell division". */
+export const splitCard = (text: string): [string, string] | null => {
+  const m = /^(.+?)\s*(?:=|\t|::|\s-\s)\s*(.+)$/s.exec(text.trim());
+  return m ? [m[1].trim(), m[2].trim()] : null;
+};
 export const newCard = (id: string, front: string, back: string, today: string): StudyCard => ({ id, front, back, ease: 2.5, intervalDays: 0, due: today, reps: 0 });
 
 /** The card after one answer. "Again" keeps it in today's pile and starts its spacing over. */

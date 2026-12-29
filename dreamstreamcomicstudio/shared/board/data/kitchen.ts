@@ -1,5 +1,6 @@
 // Recipes that can be scaled, shopped for and timed. Reads what the text says and leaves the rest empty.
-import type { Ingredient, KitchenData, Recipe, ShoppingItem } from './types.js';
+import { findDate, without } from './dates.js';
+import type { Ingredient, KitchenData, Meal, PlannedMeal, Recipe, ShoppingItem } from './types.js';
 
 const FRACTIONS: Record<string, number> = { '\u00bd': 1 / 2, '\u2153': 1 / 3, '\u2154': 2 / 3, '\u00bc': 1 / 4, '\u00be': 3 / 4, '\u215b': 1 / 8, '\u215c': 3 / 8, '\u215d': 5 / 8, '\u215e': 7 / 8, '\u2155': 1 / 5 };
 const FRACTION_CHARS = Object.keys(FRACTIONS).join('');
@@ -162,7 +163,8 @@ export const parseShopLine = (text: string): ShopLine | null => {
   const raw = text.trim();
   if (!raw) return null;
   const i = parseIngredient(raw);
-  const item = i.item || raw;
+  // What stands in brackets is part of what to buy: "bread (gluten free)".
+  const item = `${i.item || raw}${i.note && /\(/.test(raw) ? ` (${i.note})` : ''}`;
   const qty = ingredientAmount(i);
   return { item: item[0].toUpperCase() + item.slice(1), ...(qty ? { qty } : {}), aisle: aisleOf(item) };
 };
@@ -172,3 +174,15 @@ export const byAisle = (items: readonly ShoppingItem[]): { aisle: string; items:
   for (const s of items) groups.set(s.aisle, [...(groups.get(s.aisle) ?? []), s]);
   return [...groups].map(([aisle, list]) => ({ aisle, items: list })).sort((a, b) => order(a.aisle) - order(b.aisle));
 };
+
+/** "Tacos friday", "Soup for lunch tomorrow". Dinner today unless it says otherwise. */
+export const parseMeal = (text: string, today: string): { date: string; meal: Meal; text: string } | null => {
+  const date = findDate(text, { today, lean: 'future' });
+  const kind = /\b(?:for\s+)?(breakfast|lunch|dinner|tonight)\b/i.exec(text);
+  const name = without(text, [date, kind && { start: kind.index, end: kind.index + kind[0].length }]);
+  return name ? { date: date?.day ?? today, meal: kind && /breakfast|lunch/i.test(kind[1]) ? (kind[1].toLowerCase() as Meal) : 'dinner', text: name[0].toUpperCase() + name.slice(1, 80) } : null;
+};
+/** The person's own recipe when the words name one. */
+export const recipeFor = (d: KitchenData | null | undefined, words: string): Recipe | undefined => (words.length > 2 ? d?.recipes.find((r) => r.title.toLowerCase().includes(words.toLowerCase())) : undefined);
+/** One plan for each meal of each day: the new one takes the place of what was there. */
+export const withMeal = (d: KitchenData, m: PlannedMeal): KitchenData => ({ ...d, plan: [...d.plan.filter((p) => !(p.date === m.date && p.meal === m.meal)), m] });

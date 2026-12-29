@@ -93,6 +93,73 @@ export const takeBack = <T>(before: T, after: T, current: T): T => {
   return walk(before, after, current) as T;
 };
 
+/** The parts of two versions that differ, small enough to keep beside an undo. Rows and fields that are the same are left out. */
+export const changedParts = <T>(before: T, after: T): { before: Partial<T>; after: Partial<T> } => {
+  const walk = (b: Json, a: Json): [Json, Json] => {
+    if (isRows(b) && isRows(a)) {
+      const was = new Map(b.map((r) => [r.id, r]));
+      const is = new Set(a.map((r) => r.id));
+      const out: [AnyRow[], AnyRow[]] = [b.filter((r) => !is.has(r.id)), []];
+      for (const row of a) {
+        const old = was.get(row.id);
+        if (old && sameRow(old, row)) continue;
+        const [x, y] = old ? walk(old, row) : [null, row];
+        if (x) out[0].push(x as AnyRow);
+        out[1].push(y as AnyRow);
+      }
+      return out;
+    }
+    if (isObj(b) && isObj(a)) {
+      const x: Obj = 'id' in b ? { id: b.id } : {};
+      const y: Obj = 'id' in a ? { id: a.id } : {};
+      for (const k of new Set([...Object.keys(b), ...Object.keys(a)])) if (k !== 'updatedAt' && !sameValue(b[k], a[k])) [x[k], y[k]] = walk(b[k], a[k]);
+      return [x, y];
+    }
+    return [b, a];
+  };
+  const [b, a] = walk(before, after);
+  return { before: b as Partial<T>, after: a as Partial<T> };
+};
+
+/** `takeBack` for a change made a while ago: what the person has changed since stays as it is, and `kept` says so. */
+export const takeBackUntouched = <T>(before: Partial<T>, after: Partial<T>, current: T): { data: T; kept: boolean } => {
+  let kept = false;
+  // The `before` that leaves alone whatever differs from `after` by now.
+  const spare = (b: Json, a: Json, c: Json): Json => {
+    if (isRows(b) && isRows(a) && isRows(c)) {
+      const was = new Map(b.map((r) => [r.id, r]));
+      const now = new Map(c.map((r) => [r.id, r]));
+      const extra: AnyRow[] = [];
+      const same = new Map<string, AnyRow>();
+      for (const mid of a) {
+        const cur = now.get(mid.id);
+        const old = was.get(mid.id);
+        if (!cur) continue;
+        if (old) same.set(mid.id, spare(old, mid, cur) as AnyRow);
+        else if (!sameRow(mid, cur)) {
+          kept = true;
+          // Rows inside it that the change added still go.
+          const bare = Object.fromEntries(Object.entries(mid).map(([k, v]) => [k, isRows(v) ? [] : v])) as AnyRow;
+          extra.push(spare(bare, mid, cur) as AnyRow);
+        }
+      }
+      const is = new Set(a.map((r) => r.id));
+      // What the change replaced does not come back beside a row that stays.
+      return [...b.filter((r) => !extra.length || is.has(r.id)).map((r) => same.get(r.id) ?? r), ...extra];
+    }
+    if (isObj(b) && isObj(a) && isObj(c)) {
+      const out: Obj = { ...b };
+      for (const k of Object.keys(a)) if (k !== 'updatedAt' && !sameValue(b[k], a[k])) out[k] = spare(b[k], a[k], c[k]);
+      return out;
+    }
+    if (sameValue(a, c)) return b;
+    kept = true;
+    return a;
+  };
+  const from = spare(before, after, current);
+  return { data: takeBack(from, after as Json, current as Json) as T, kept };
+};
+
 const KEEP_REMOVED = 1000;
 /** The record of removed rows after a change: newly gone rows in, rows that came back out. */
 export const removedAfter = (removed: Record<string, string> | undefined, before: Json, after: Json, now: string): Record<string, string> | undefined => {

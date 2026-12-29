@@ -1,6 +1,6 @@
 // Habits and measures, holdings, notes and countdowns.
 import { addDays, atNoon, daysBetween, findDate, findTime, weekOf, weekStart, without } from './dates.js';
-import type { Countdown, Habit, HabitsData, HoldingsData, MeasurePoint } from './types.js';
+import type { CheckItem, Countdown, Habit, HabitsData, HoldingsData, Measure, MeasurePoint } from './types.js';
 
 // --------------------------------------------------------------- habits ------
 
@@ -29,6 +29,28 @@ export const parseHabit = (text: string): { name: string; perWeek: number } | nu
   }
   return s ? { name: s[0].toUpperCase() + s.slice(1, 60), perWeek: Math.min(7, Math.max(1, perWeek)) } : null;
 };
+export interface QuickPoint { value: number; date: string; measure?: Measure; name?: string; unit: string }
+/** "7.5", "Sleep 7.5 h yesterday". Without a name it is about the measure on show. */
+export const parsePoint = (text: string, d: HabitsData, shown: Measure | undefined, today: string): QuickPoint | null => {
+  const date = findDate(text, { today, lean: 'past' });
+  const rest = without(text, [date]);
+  const m = /(-?\d+(?:[.,]\d+)?)\s*([a-z%]{1,8})?/i.exec(rest);
+  if (!m) return null;
+  const name = without(rest, [{ start: m.index, end: m.index + m[0].length }]);
+  const measure = name ? d.measures.find((x) => x.name.toLowerCase() === name.toLowerCase()) : shown;
+  if (!name && !shown) return null;
+  return { value: Number(m[1].replace(',', '.')), date: date && date.day <= today ? date.day : today, measure, name: name ? name[0].toUpperCase() + name.slice(1, 40) : undefined, unit: m[2] ?? '' };
+};
+const UNIT_NAMES: [string, RegExp][] = [['h', /^(?:h|hr|hrs|hours?)$/i], ['min', /^(?:m|mins?|minutes?)$/i], ['kg', /^(?:kg|kgs|kilos?)$/i], ['lb', /^(?:lbs?|pounds?)$/i], ['st', /^(?:st|stones?)$/i], ['km', /^(?:km|kms)$/i], ['mi', /^(?:mi|miles?)$/i]];
+const unitKey = (u: string) => UNIT_NAMES.find(([, re]) => re.test(u))?.[0] ?? u.toLowerCase();
+/** The unit a measure is kept in, when a number was given in another one: 180 lb is not 180 kg. */
+export const otherUnit = (p: QuickPoint): string | null => (p.measure?.unit && p.unit && unitKey(p.unit) !== unitKey(p.measure.unit) ? p.measure.unit : null);
+/** One number a day for each measure: a second one the same day takes the first one's place. */
+export const withPoint = (d: HabitsData, made: Measure, p: Omit<MeasurePoint, 'measureId'>): HabitsData => ({
+  ...d,
+  measures: d.measures.some((m) => m.id === made.id) ? d.measures : [...d.measures, made],
+  points: [...d.points.filter((q) => !(q.measureId === made.id && q.date === p.date)), { ...p, measureId: made.id }]
+});
 export const pointsOf = (d: HabitsData, measureId: string): MeasurePoint[] => d.points.filter((p) => p.measureId === measureId).sort((a, b) => a.date.localeCompare(b.date));
 
 // ------------------------------------------------------------- holdings ------
@@ -68,7 +90,7 @@ export const positions = (h: HoldingsData, quotes: Readonly<Record<string, Quote
 export const parseLot = (text: string): { symbol: string; shares: number; costPerShare?: number } | null => {
   const s = text.trim().replace(/shares?\s+(?:of\s+)?/i, ' ').replace(/,(?=\d{3}\b)/g, '');
   const sym = /(?:^|\s)([A-Za-z][A-Za-z0-9.^-]{0,9})(?=\s|$)/.exec(s.replace(/\s(?:at|@)\s?/gi, ' '));
-  const nums = [...s.matchAll(/(?:^|[\s@$])(\d+(?:\.\d+)?)(?=\s|$|@)/g)].map((m) => Number(m[1]));
+  const nums = [...s.matchAll(/(?:^|[\s@$\u20ac\u00a3\u00a5\u20b9\u20a9])(\d+(?:\.\d+)?)(?=\s|$|@)/g)].map((m) => Number(m[1]));
   if (!sym || !nums.length || !(nums[0] > 0)) return null;
   return { symbol: sym[1].toUpperCase(), shares: nums[0], ...(nums[1] ? { costPerShare: nums[1] } : {}) };
 };
@@ -91,11 +113,29 @@ export const countdownLeft = (c: Pick<Countdown, 'date' | 'time'>, now: Date, to
   const n = Math.abs(days);
   return { past: days < 0, big: String(n), unit: n === 1 ? 'day' : 'days', days };
 };
-/** "Mum's birthday 14 March 6pm". */
+/** "Call the plumber tomorrow". */
+export const parseItem = (text: string, today: string): Pick<CheckItem, 'text' | 'due'> | null => {
+  const date = findDate(text, { today, lean: 'future' });
+  const words = without(text, [date]) || text.trim();
+  return words ? { text: words[0].toUpperCase() + words.slice(1, 600), ...(date ? { due: date.day } : {}) } : null;
+};
+const FEASTS: [RegExp, string][] = [
+  [/\bchristmas\s+eve\b/i, '12-24'], [/\bchristmas\b/i, '12-25'], [/\bnew\s+year'?s'?\s+eve\b/i, '12-31'], [/\bnew\s+year(?:'?s)?(?:'?\s+day)?\b/i, '01-01'], [/\bvalentine'?s(?:'?\s+day)?\b/i, '02-14'], [/\bhalloween\b/i, '10-31']
+];
+/** The next time a day everybody knows by name comes round. It keeps its name in the title. */
+const feastDay = (text: string, today: string): string | null => {
+  const day = FEASTS.find(([re]) => re.test(text))?.[1];
+  const year = Number(today.slice(0, 4));
+  return day ? (`${year}-${day}` >= today ? `${year}-${day}` : `${year + 1}-${day}`) : null;
+};
+/** "Mum's birthday 14 March 6pm", "Christmas". */
 export const parseCountdown = (text: string, today: string): { title: string; date: string; time?: string } | null => {
   const date = findDate(text, { today, lean: 'future' });
-  if (!date) return null;
+  const day = date?.day ?? feastDay(text.replace(/\u2019/g, "'"), today);
+  if (!day) return null;
   const time = findTime(text);
-  const title = without(text, [date, time]);
-  return title ? { title: title[0].toUpperCase() + title.slice(1, 80), date: date.day, ...(time ? { time: time.time } : {}) } : null;
+  // Cut one at a time, so "on March 14 at 9am" leaves neither of its small words behind.
+  const rest = without(text, [time]);
+  const title = without(rest, [findDate(rest, { today, lean: 'future' })]);
+  return title ? { title: title[0].toUpperCase() + title.slice(1, 80), date: day, ...(time ? { time: time.time } : {}) } : null;
 };

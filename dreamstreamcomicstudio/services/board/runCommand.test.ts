@@ -8,8 +8,9 @@ const planDashboard = vi.fn();
 vi.mock('../chatApi', () => ({ planDashboard: (...a: unknown[]) => planDashboard(...a) }));
 
 import { ApiError } from '../apiClient';
-import { createDashboard, getDashboard, listDashboards, updateDashboard } from '../customDashboards';
+import { createDashboard, getDashboard, listDashboards, saveBoard, updateDashboard } from '../customDashboards';
 import { boardHistory } from './commit';
+import { listDatasets, loadDatasets, resetDatasetsForTests } from './datasets';
 import { runCommand, runOption, type CommandResult } from './runCommand';
 
 const t = (id: string, tool: string, args: Record<string, unknown>, label: string, more: Partial<BoardTile> = {}): BoardTile => ({ id, tool, args, label, density: 'compact', ...more });
@@ -26,10 +27,12 @@ const run = (text: string, board: Board | null, summaries: TileSummaries = {}) =
 const plan = (p: BoardPlanResult | Record<string, unknown>) => planDashboard.mockResolvedValueOnce({ plan: p });
 const down = () => planDashboard.mockRejectedValue(new ApiError('No model is set up.', 503));
 
-beforeEach(() => {
+beforeEach(async () => {
   localStorage.clear();
   sessionStorage.clear();
   planDashboard.mockReset();
+  resetDatasetsForTests();
+  await loadDatasets();
 });
 afterEach(() => vi.restoreAllMocks());
 
@@ -140,7 +143,7 @@ describe('new boards', () => {
 });
 
 describe('the planner', () => {
-  it('gets public tiles with their reading, and only the kind and label of private ones', async () => {
+  it('gets public tiles with their reading, and only the kind of private ones', async () => {
     const b = createDashboard('Mine', '⚡', [
       t('aapl', 'get_stock', { symbol: 'AAPL' }, 'Apple'),
       t('mail', 'email_inbox', { box: 'inbox', query: 'from:bank' }, 'Inbox'),
@@ -158,9 +161,86 @@ describe('the planner', () => {
     const sent = planDashboard.mock.calls[0][1];
     expect(sent.tiles[0]).toMatchObject({ ref: 't1', args: { symbol: 'AAPL' }, now: '$204.20, up 1.4%' });
     expect(sent.tiles[1]).toEqual({ ref: 't2', tool: 'email_inbox', args: {}, label: 'Inbox' });
-    expect(sent.tiles[2]).toEqual({ ref: 't3', tool: 'my_money', args: {}, label: 'This month', view: 'month' });
+    expect(sent.tiles[2]).toEqual({ ref: 't3', tool: 'my_money', args: {}, label: 'Spending this month', view: 'month' });
     const wire = JSON.stringify(sent);
     for (const secret of ['bank', 'Joint', '4,210', '48,900', '120', 'ds-1']) expect(wire).not.toContain(secret);
+  });
+
+  it('never gets what was written down in the bar, then or later', async () => {
+    const b = desk();
+    await run('add a note: my salary is 81000', b);
+    await run('add 10 AAPL at 150 to my holdings', b);
+    await run('add a countdown to the operation on 14 March', b);
+    await run('remove gold', b);
+    expect(planDashboard).not.toHaveBeenCalled();
+    // A board from before kept the words in the tile's name.
+    saveBoard({ ...now(b), tiles: [...now(b).tiles, t('old', 'my_pad', { text: 'the code is 4417' }, 'The code is 4417', { view: 'note' }), t('todo', 'email_compose', { to: 'ana@example.com' }, 'Email to Ana about rent')] });
+    plan({ kind: 'answer', text: 'ok', refs: [] });
+    await run('is anything interesting happening', b);
+    const wire = JSON.stringify(planDashboard.mock.calls[0]);
+    for (const own of ['81000', 'salary', '10 AAPL', '150', 'operation', '4417', 'rent', 'ana@']) expect(wire).not.toContain(own);
+    expect(planDashboard.mock.calls[0][2].recent).toEqual(['remove gold']);
+  });
+
+  it('does not ask twice about words that were already sent', async () => {
+    const b = desk();
+    updateDashboard(b.id, { locked: true });
+    for (let i = 0; i < 2; i++) plan({ kind: 'ops', ops: [{ op: 'remove', tileId: 't1' }], dropped: [] });
+    const asked = await run('my rent is 1450 now so make room for that', b);
+    if (asked.kind !== 'clarify') throw new Error(JSON.stringify(asked));
+    const locked = await runOption(asked.options[1], { board: now(b), summaries: {} });
+    if (locked.kind !== 'clarify') throw new Error(JSON.stringify(locked));
+    expect(locked.options[0].label).toBe('Unlock and do it');
+    expect(await runOption(locked.options[0], { board: now(b), summaries: {} })).toMatchObject({ kind: 'applied' });
+  });
+
+  it('writes the rest of a sentence down after a question about the first part', async () => {
+    const b = desk();
+    const ops = [{ op: 'remove' as const, tileId: b.tiles[0].id }];
+    const res = await runOption({ label: 'That one', ops, command: 'add 10 AAPL at 150 to my holdings' }, { board: b, summaries: {} });
+    expect(res).toMatchObject({ kind: 'applied', receipt: 'Added 10 AAPL at 150 to My holdings' });
+    expect(now(b).tiles.map((x) => x.tool)).toContain('my_holdings');
+    expect(planDashboard).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    'my rent is 1450 now so make room for that',
+    'I owe Ana 40 euros, can you keep that somewhere',
+    'change the dentist bill in my bills to 95',
+    'make my wifi password hunter2 show up big',
+    'sold 5 shares of AAPL at 190',
+    'show my 10 oz at 1900 on the gold tile',
+    'make a board about saving 20000 for a house',
+    'a board for my divorce, the lawyer wants 4500 euros from me and I paid 900'
+  ])('is asked for before it gets the person’s own numbers: %s', async (text) => {
+    const b = desk();
+    const res = await run(text, b);
+    expect(planDashboard).not.toHaveBeenCalled();
+    if (res.kind !== 'clarify') throw new Error(JSON.stringify(res));
+    expect(res.question).toBe('That has your own details in it, so it was not sent to the AI.');
+    const send = res.options.find((o) => o.label === 'Send it to the AI')!;
+    plan({ kind: 'answer', text: 'ok', refs: [] });
+    expect(await runOption(send, { board: now(b), summaries: {} })).toMatchObject({ kind: 'answer', text: 'ok' });
+    expect(planDashboard.mock.calls[0][0]).toBe(text);
+    // Sent once, for that one request: it does not go along with the next.
+    plan({ kind: 'ops', ops: [{ op: 'remove', tileId: 't1' }], dropped: [] });
+    await run('freshen this up', b);
+    expect(planDashboard.mock.calls[1][2].recent).toBeUndefined();
+  });
+
+  it('is not asked about when the number is in the news', async () => {
+    const b = desk();
+    expect(await run('add news about a 40 euro minimum wage', b)).toMatchObject({ kind: 'applied' });
+    expect(now(b).tiles.at(-1)?.tool).toBe('get_news');
+  });
+
+  it('or the words can be kept as a note', async () => {
+    const b = desk();
+    const res = await run('I owe Ana 40 euros, can you keep that somewhere', b);
+    if (res.kind !== 'clarify') throw new Error(res.kind);
+    expect(await runOption(res.options.find((o) => o.label === 'Keep it as a note')!, { board: now(b), summaries: {} })).toMatchObject({ kind: 'applied' });
+    expect(listDatasets('pad')[0].data.notes[0].text).toBe('I owe Ana 40 euros, can you keep that somewhere');
+    expect(planDashboard).not.toHaveBeenCalled();
   });
 
   it('applies its changes to the right tiles and reports only what took effect', async () => {

@@ -540,7 +540,7 @@ export const upsertLiveBoard = (input: LiveBoardInput): LiveBoardSave => {
   const full = leftOut.length ? { leftOut } : {};
   if (!applied.length) return { board: existing, created: false, ...full };
   const entryId = uuid('change');
-  rememberChange({ id: entryId, boardId: board.id, label: describeOps(existing, applied), by: 'ai', at: now, inverse: invertOps(existing, applied) });
+  rememberChange({ id: entryId, boardId: board.id, label: describeOps(existing, applied), by: 'ai', at: now, inverse: invertOps(existing, applied), owner: ownerTag() });
   return { board: getDashboard(board.id) ?? board, created: false, entryId, ...full };
 };
 

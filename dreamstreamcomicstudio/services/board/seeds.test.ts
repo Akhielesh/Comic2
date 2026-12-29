@@ -1,6 +1,8 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { renderHook, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { Board, BoardTile } from '../../shared/board/types';
-import { createDataset, listDatasets, loadDatasets, patchDataset, resetDatasetsForTests } from './datasets';
+import { clearLocalOwner, setLocalOwner } from '../localOwner';
+import { claimDatasets, createDataset, listDatasets, loadDatasets, patchDataset, removeDataset, resetDatasetsForTests, undoDatasetChange, useDataset } from './datasets';
 import { plantBoard } from './seeds';
 
 let n = 0;
@@ -52,5 +54,73 @@ describe('what a tile was asked with', () => {
 
   it('leaves a tile with nothing to write down alone', () => {
     expect(plantBoard(board([tile('get_weather', 'x', { text: 'no' }), tile('my_pad', 'countdown', { title: 'Someday' }), tile('my_money', 'month', {})]))).toBeNull();
+  });
+});
+
+describe('money that stays on one device', () => {
+  const row = { id: 'x', date: '2026-12-01', amount: -5, payee: 'Cafe', category: 'Eating out' };
+  const add = (id: string) => patchDataset<'ledger'>(id, (d) => ({ ...d, tx: [row] }), 'Added Cafe');
+  const clear = (id: string) => patchDataset<'ledger'>(id, (d) => ({ ...d, tx: [] }), 'Removed Cafe')!;
+  const planted = (b: Board) => plantBoard(b)?.board ?? b;
+  const marked = (b: Board) => b.tiles.map((t) => !!t.hasRows);
+  /** The same board, opened on a device that never held any money. */
+  const onPhone = async (b: Board) => {
+    resetDatasetsForTests();
+    await loadDatasets();
+    const { result } = renderHook(() => useDataset('ledger', b.tiles[0].datasetId, b.tiles[0].hasRows));
+    await waitFor(() => expect(result.current.status).toBe('ready'));
+    return result.current.elsewhere;
+  };
+
+  beforeEach(async () => {
+    localStorage.clear();
+    resetDatasetsForTests();
+    await loadDatasets();
+  });
+  afterEach(() => clearLocalOwner());
+
+  it('is said to be on another device only while it is there', async () => {
+    const { id } = createDataset('ledger').dataset;
+    add(id);
+    const filled = planted(board([{ ...tile('my_money', 'month', {}), datasetId: id }]));
+    expect(marked(filled)).toEqual([true]);
+    clear(id);
+    const emptied = planted(filled);
+    expect(marked(emptied)).toEqual([false]);
+    expect(plantBoard(emptied)).toBeNull();
+    expect(await onPhone(filled)).toBe(true);
+    expect(await onPhone(emptied)).toBe(false);
+  });
+
+  it('counts again when the last row comes back, and goes with the whole set of rows', () => {
+    const { id } = createDataset('ledger').dataset;
+    add(id);
+    let b = planted(board([tile('my_money', 'month', {})]));
+    const gone = clear(id);
+    b = planted(b);
+    undoDatasetChange(gone.id);
+    b = planted(b);
+    expect(marked(b)).toEqual([true]);
+    removeDataset(id);
+    expect(marked(planted(b))).toEqual([false]);
+  });
+
+  it('keeps the mark of a device that still has rows', () => {
+    const b = board([{ ...tile('my_money', 'month', {}), hasRows: true }]);
+    expect(plantBoard(b)).toBeNull();
+    createDataset('ledger');
+    expect(plantBoard(b)).toBeNull();
+  });
+
+  it('follows rows made before signing in once they are kept', () => {
+    const { id } = createDataset('ledger').dataset;
+    add(id);
+    let b = planted(board([tile('my_money', 'month', {})]));
+    setLocalOwner('11111111-1111-4111-8111-111111111111');
+    expect(plantBoard(b)).toBeNull();
+    claimDatasets([id]);
+    b = planted(b);
+    clear(id);
+    expect(marked(planted(b))).toEqual([false]);
   });
 });

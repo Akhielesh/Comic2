@@ -1,5 +1,7 @@
 // What was changed on each board while this tab is open, and how to take it back.
 import type { BoardOp, By } from '../../shared/board/types';
+import type { WrittenRows } from './datasets';
+import { canSee } from './owner';
 
 export interface HistoryEntry {
   id: string;
@@ -9,6 +11,10 @@ export interface HistoryEntry {
   by: By;
   at: string;
   inverse: BoardOp[];
+  /** Rows of the person's own data written with it, and the tile that shows them. */
+  rows?: (WrittenRows & { tileId?: string })[];
+  /** Whose change it was. A board everybody here can see still keeps each account's changes to itself. */
+  owner?: string;
 }
 
 const HISTORY = 'ds.board.history.v1';
@@ -35,8 +41,8 @@ const writeHistory = (all: HistoryEntry[]) => {
   window.dispatchEvent(new CustomEvent(BOARD_HISTORY_CHANGED));
 };
 
-/** Newest first. */
-export const boardHistory = (boardId: string): HistoryEntry[] => readHistory().filter((e) => e.boardId === boardId).reverse();
+/** This account's changes, newest first. */
+export const boardHistory = (boardId: string): HistoryEntry[] => readHistory().filter((e) => e.boardId === boardId && canSee(e.owner)).reverse();
 
 export const rememberChange = (entry: HistoryEntry): void => {
   const all = readHistory();

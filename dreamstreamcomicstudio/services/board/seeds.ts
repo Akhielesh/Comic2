@@ -4,7 +4,8 @@ import type { Board, BoardTile } from '../../shared/board/types';
 import type { DatasetKind, DatasetShapes } from '../../shared/board/data/types';
 import { PERSONAL_TILE_KINDS, viewOf } from '../../shared/board/tileKinds';
 import { isDay } from '../../shared/board/data/dates';
-import { createDataset, datasetReader, defaultDataset, listDatasets, newRowId, patchDataset, staysHereWithRows } from './datasets';
+import { createDataset, datasetReader, datasetsUnsaved, defaultDataset, listDatasets, newRowId, patchDataset, rowsStayHere, staysHereWithRows } from './datasets';
+import { ownerTag } from './owner';
 
 /** What changes on the tile once its words are in the data. `noteId` is the note it should open on. */
 export interface Planted { args: Record<string, unknown>; datasetId?: string; noteId?: string }
@@ -65,6 +66,55 @@ const plantTile = (tile: BoardTile, purpose?: Board['purpose']): Planted | null 
   return null;
 };
 
+/**
+ * The marked tiles this device has had rows for, by account. Only such a device may take a mark off again: on any other,
+ * no rows says nothing about whether there are some elsewhere.
+ */
+const HAD_ROWS_KEY = 'ds.board.hadRows.v1';
+const readHadRows = (): string[] => {
+  try {
+    const list: unknown = JSON.parse(window.localStorage.getItem(HAD_ROWS_KEY) ?? '[]');
+    return Array.isArray(list) ? list.filter((x): x is string => typeof x === 'string') : [];
+  } catch {
+    return [];
+  }
+};
+
+/** Marks the tiles whose rows are here, and takes the mark off once the last row is gone. Null when nothing changes. */
+export const markRows = (board: Board): Board | null => {
+  if (!datasetReader.ready()) return null;
+  const before = readHadRows();
+  const had = new Set(before);
+  let changed = false;
+  const tiles = board.tiles.map((tile) => {
+    const kind = PERSONAL_TILE_KINDS[tile.tool]?.dataset;
+    if (!kind || !rowsStayHere(kind)) return tile;
+    const key = `${ownerTag()} ${tile.id}`;
+    if (staysHereWithRows(kind)) {
+      had.add(key);
+      if (tile.hasRows) return tile;
+      changed = true;
+      return { ...tile, hasRows: true as const };
+    }
+    // Rows that could not be read are not gone.
+    if (!had.has(key) || datasetsUnsaved()) return tile;
+    had.delete(key);
+    if (!tile.hasRows) return tile;
+    changed = true;
+    const { hasRows: _was, ...rest } = tile;
+    return rest;
+  });
+  const now = [...had];
+  if (now.length !== before.length || now.some((k, i) => k !== before[i])) {
+    try {
+      window.localStorage.setItem(HAD_ROWS_KEY, JSON.stringify(now.slice(-400)));
+    } catch {
+      /* storage full: the mark stays until it can be noted */
+    }
+  }
+  return changed ? { ...board, tiles } : null;
+};
+
 /** Written in this visit, so bringing a removed tile back does not write its words twice. */
 const planted = new Set<string>();
 
@@ -74,12 +124,9 @@ const planted = new Set<string>();
  */
 export const plantBoard = (board: Board): { board: Board; notes: Record<string, string> } | null => {
   const notes: Record<string, string> = {};
-  let changed = false;
-  const tiles = board.tiles.map((given) => {
-    const kind = PERSONAL_TILE_KINDS[given.tool]?.dataset;
-    const mark = !given.hasRows && !!kind && staysHereWithRows(kind);
-    const tile: BoardTile = mark ? { ...given, hasRows: true } : given;
-    changed ||= mark;
+  const marked = markRows(board);
+  let changed = !!marked;
+  const tiles = (marked ?? board).tiles.map((tile) => {
     if (planted.has(tile.id)) return tile;
     const done = plantTile(tile, board.purpose);
     if (!done) return tile;

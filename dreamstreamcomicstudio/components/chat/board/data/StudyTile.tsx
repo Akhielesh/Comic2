@@ -7,7 +7,7 @@ import { CLIP_TEXT, HEADING, INK, MUTED, TRANSITION, WRAP_TEXT } from '../../stu
 import type { Deadline, Deck, StudyData } from '../../../../shared/board/data/types';
 import { clock, dayWords, daysBetween, inDays, relativeDay, weekdayName } from '../../../../shared/board/data/dates';
 import { parseAmount } from '../../../../shared/board/data/money';
-import { GRADES, courseName, dueCards, gradeCard, knownCount, minutesWords, newCard, nextInterval, nextUp, openDeadlines, parseQuickDeadline, parseSession, studyWeek, type Grade, type NextUp } from '../../../../shared/board/data/study';
+import { GRADES, courseName, dueCards, gradeCard, knownCount, minutesWords, newCard, nextInterval, nextUp, openDeadlines, parseQuickDeadline, parseSession, splitCard, studyWeek, type Grade, type NextUp } from '../../../../shared/board/data/study';
 import { newRowId } from '../../../../services/board/datasets';
 import type { PersonalTileProps } from '../slots';
 import { AddBar, EditableRow, Figure, FormButton, HeadWithAdd, Meter, Quiet, ROWS, RowForm, Tick, TileCard, TileEmpty, TileLoading, TileScroll, TileSmall, isTall, usePersonalData, type AddSpec, type PersonalData } from './parts';
@@ -25,10 +25,6 @@ const dueAdd = (s: PersonalData<'study'>): AddSpec => ({
     if (d) s.edit((x) => ({ ...x, deadlines: [...x.deadlines, { id: newRowId('d'), done: false, ...d }] }), `Added ${d.title}`, { say: `Added ${d.title}, due ${dayWords(d.due, s.today)}` });
   }
 });
-const splitCard = (text: string): [string, string] | null => {
-  const m = /^(.+?)\s*(?:=|\t|::|\s-\s)\s*(.+)$/s.exec(text.trim());
-  return m ? [m[1].trim(), m[2].trim()] : null;
-};
 const cardAdd = (s: PersonalData<'study'>, deckId?: string): AddSpec => ({
   label: 'Add a card', placeholder: 'mitosis = cell division', hint: 'Put = between the front and the back', onMany: s.openImport,
   preview: (text) => (splitCard(text) ? 'New card' : null),

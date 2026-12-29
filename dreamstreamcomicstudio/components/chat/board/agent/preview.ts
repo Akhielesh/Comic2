@@ -2,6 +2,7 @@
 import type { Board, TileSummaries } from '../../../../shared/board/types';
 import { applyOps, describeOps } from '../../../../shared/board/ops';
 import { isCreateSentence, parseLocal } from '../../../../services/board/commandGrammar';
+import { entriesIn, entriesLine, ownWords } from '../../../../services/board/entries';
 
 /** A receipt in the past tense as a plan: "Removed Gold" to "Remove Gold". */
 const INFINITIVE: Record<string, string> = {
@@ -9,10 +10,19 @@ const INFINITIVE: Record<string, string> = {
 };
 const toPlan = (receipt: string) => receipt.replace(/(^|\. )([A-Z]\w+)/g, (all, lead: string, verb: string) => (INFINITIVE[verb] ? `${lead}${INFINITIVE[verb]}` : all));
 
+/** It has the person's own details in it, so nothing leaves the device before they say so. */
+const ASK_FIRST = 'Ask before it goes to the AI';
+
 /** Null when there is nothing useful to say yet. */
 export const commandPreview = (draft: string, board: Board | null, ctx: { summaries: TileSummaries; lastTouchedTileId?: string }): string | null => {
   const text = draft.trim();
   if (text.length < 3) return null;
+  const written = entriesIn(text, board);
+  if (written) {
+    if (!board) return 'Start a board with it';
+    const rest = written.rest.length ? commandPreview(written.rest.join('; '), board, ctx) : null;
+    return toPlan([...(rest ? [rest] : []), entriesLine(written, board)].join('. '));
+  }
   const out = parseLocal(text, board, ctx);
   switch (out.kind) {
     case 'ops': {
@@ -25,6 +35,7 @@ export const commandPreview = (draft: string, board: Board | null, ctx: { summar
     case 'clarify':
       return 'Ask which one';
     case 'create':
+      if (!out.plan && ownWords(text)) return ASK_FIRST;
       return out.plan ? `Make a new board, ${out.plan.name}` : 'Make a new board';
     case 'undo':
       return 'Undo the last change';
@@ -33,6 +44,7 @@ export const commandPreview = (draft: string, board: Board | null, ctx: { summar
     case 'answer':
       return board ? 'Answer from this board' : null;
     case 'miss':
+      if (ownWords(text)) return ASK_FIRST;
       // Half a sentence is not a request yet.
       return text.includes(' ') && (isCreateSentence(text) || text.split(/\s+/).length > 3) ? 'Work it out with the AI' : null;
     default:

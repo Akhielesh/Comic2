@@ -110,6 +110,38 @@ export const parseAmount = (raw: string, decimalComma?: boolean): number | null 
 
 export const CURRENCY_SIGNS: Record<string, string> = { $: 'USD', '\u20ac': 'EUR', '\u00a3': 'GBP', '\u00a5': 'JPY', '\u20b9': 'INR', '\u20a9': 'KRW' };
 
+const CURRENCY_WORDS: [RegExp, string][] = [
+  [/^euros?$/i, '\u20ac'], [/^(?:dollars?|bucks)$/i, '$'], [/^(?:pounds?|quid)$/i, '\u00a3'], [/^yen$/i, '\u00a5'], [/^rupees?$/i, '\u20b9'], [/^won$/i, '\u20a9']
+];
+const signOf = (word: string): string => CURRENCY_WORDS.find(([re]) => re.test(word))![1];
+/** "42 euros" as "€42": the amount readers know signs and codes. A pound of apples is left alone. */
+export const signedAmounts = (text: string): string =>
+  text.replace(/(\d[\d.,]*(?:\s?k)?)\s*(euros?|dollars?|bucks|pounds?|quid|yen|rupees?|won)\b(?!\s+of\b)/gi, (_, n: string, word: string) => `${signOf(word)}${n}`);
+/** The currency an amount in the text was given in, or undefined when it does not say. A plain dollar is `$`: whose, only the person's own currency tells. */
+export const currencySaid = (text: string): string | undefined => {
+  const s = signedAmounts(text);
+  const code = /\b(eur|usd|gbp|cad|aud|nzd|sgd|hkd|inr|jpy|chf|sek|nok|dkk)\b\s?\d|\d\s?(eur|usd|gbp|cad|aud|nzd|sgd|hkd|inr|jpy|chf|sek|nok|dkk)\b/i.exec(s);
+  if (code) return (code[1] ?? code[2]).toUpperCase();
+  const abroad = /\b(US|CA|C|AU|A|NZ|SG|S|HK)\$\s?\d/i.exec(s);
+  if (abroad) return { US: 'USD', CA: 'CAD', C: 'CAD', AU: 'AUD', A: 'AUD', NZ: 'NZD', SG: 'SGD', S: 'SGD', HK: 'HKD' }[abroad[1].toUpperCase()];
+  const sign = /([$\u20ac\u00a3\u00a5\u20b9\u20a9])\s?\d|\d\s?([$\u20ac\u00a3\u00a5\u20b9\u20a9])/.exec(s);
+  const found = sign && (sign[1] ?? sign[2]);
+  return !found ? undefined : found === '$' ? '$' : CURRENCY_SIGNS[found];
+};
+
+/**
+ * What the currency of an amount means for a list of money. Every amount in one list is in one currency, so a list
+ * with nothing in it takes the first one it is given, and after that another one is not counted as if it were the same.
+ */
+export const currencyFor = (d: { currency: string } | null | undefined, empty: boolean, text: string): { currency?: string; clash?: string } => {
+  const said = currencySaid(text);
+  if (!said || said === d?.currency || (said === '$' && /^(?:USD|CAD|AUD|NZD|SGD|HKD|MXN)$/.test(d?.currency ?? ''))) return {};
+  const code = said === '$' ? 'USD' : said;
+  return empty ? { currency: code } : { clash: code };
+};
+export const clashWords = (currency: string, clash: string): string => `This list counts in ${currency}, not ${clash}. Give the amount in ${currency}`;
+export const noMoneyYet = (d: LedgerData | null | undefined): boolean => !d || (!d.tx.length && !d.bills.length && !d.budgets.length);
+
 /** An amount in the person's currency. Whole when it is large or asked for. */
 export const money = (n: number, currency: string, o: { whole?: boolean; sign?: boolean; locale?: string } = {}): string => {
   const whole = o.whole ?? Math.abs(n) >= 1000;
@@ -130,7 +162,7 @@ export interface QuickMoney { amount: number; payee: string; category: string; d
 
 /** "12.50 coffee", "rent 1450 on Dec 1", "+2000 salary": read before it is added, so the person sees what it became. */
 export const parseQuickMoney = (text: string, o: { today: string; rules?: readonly MoneyRule[] }): QuickMoney | null => {
-  const raw = text.trim();
+  const raw = signedAmounts(text.trim());
   if (!raw) return null;
   const date = findDate(raw, { today: o.today, lean: 'past' });
   const rest = date ? `${raw.slice(0, date.start)} ${raw.slice(date.end)}` : raw;
@@ -302,7 +334,7 @@ export const upcomingCharges = (d: LedgerData, today: string, days = 30): Recurr
 export const parseQuickBill = (text: string, today: string): { payee: string; amount: number; every: BillEvery; next: string } | null => {
   let s = text;
   let every: BillEvery = 'month';
-  const word = /\b(?:every\s+)?(week(?:ly)?|month(?:ly)?|year(?:ly)?|annual(?:ly)?)\b/i.exec(s);
+  const word = /\b(?:(?:every|each|per|an?)\s+)?(week(?:ly)?|month(?:ly)?|year(?:ly)?|annual(?:ly)?)\b/i.exec(s);
   if (word) {
     every = /^w/i.test(word[1]) ? 'week' : /^m/i.test(word[1]) ? 'month' : 'year';
     s = s.replace(word[0], ' ');
@@ -325,6 +357,11 @@ export const parseQuickBill = (text: string, today: string): { payee: string; am
   }
   return { payee: without(quick.payee, []).replace(/\s+(?:from|on|every)$/i, ''), amount: Math.abs(quick.amount), every, next };
 };
+
+/** A monthly limit for one category or for everything. Nothing or less takes it away. */
+export const setLimit = (d: LedgerData, category: string, limit: number): LedgerData => ({
+  ...d, budgets: limit > 0 ? [...d.budgets.filter((b) => b.category !== category), { id: category, category, limit }] : d.budgets.filter((b) => b.category !== category)
+});
 
 /** Budget lines at 80% or more of their limit, worst first. */
 export const nearLimit = (v: MonthView): CategorySpend[] => v.categories.filter((c) => c.limit && c.spent >= c.limit * 0.8).sort((a, b) => b.spent / (b.limit ?? 1) - a.spent / (a.limit ?? 1));

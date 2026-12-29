@@ -2,13 +2,14 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { BedDouble, Camera, Circle, Copy, Luggage, Plane, Settings2, TrainFront, Utensils } from 'lucide-react';
 import { cn } from '../../../../lib/utils';
-import { Button, toast } from '../../../ds';
+import { Button } from '../../../ds';
 import { CLIP_TEXT, HEADING, INK, MUTED, TRANSITION, WRAP_TEXT } from '../../studioDesign';
 import { STOP_KINDS, type PackItem, type StopKind, type TripData, type TripStop } from '../../../../shared/board/data/types';
 import { clock, dayWords, daysBetween, isDay, relativeDay, shortDay, weekdayName } from '../../../../shared/board/data/dates';
 import { money, parseAmount } from '../../../../shared/board/data/money';
 import { EXPENSE_KINDS, bySchedule, expenseKind, nextBooking, nextStop, packGroup, packingStarter, parseQuickExpense, parseQuickStop, parseQuickTrip, stayOn, stopsOn, tripDay, tripDays, tripGaps, tripLength, tripMoney, tripPhase } from '../../../../shared/board/data/trip';
 import { newRowId } from '../../../../services/board/datasets';
+import { toast } from '../accountToast';
 import type { PersonalTileProps } from '../slots';
 import { AddBar, EditableRow, Figure, FormButton, HeadWithAdd, MONEY_MARKS, Meter, Quiet, RowForm, Swatch, TickRow, TileCard, TileEmpty, TileHead, TileLoading, TileScroll, TileSmall, hhmm, isTall, markOf, usePersonalData, type AddSpec, type FormField, type FormValues, type PersonalData } from './parts';
 

@@ -4,9 +4,9 @@ import { Check, Repeat } from 'lucide-react';
 import { cn } from '../../../../lib/utils';
 import { Select } from '../../../ds';
 import { CLIP_TEXT, INK, MUTED, RADIUS_PILL, TRANSITION } from '../../studioDesign';
-import type { Habit, HabitsData, Measure } from '../../../../shared/board/data/types';
-import { relativeDay, shortDay, weekdayName, addDays, findDate, without } from '../../../../shared/board/data/dates';
-import { habitView, parseHabit, pointsOf, tickId, ticked, type HabitView } from '../../../../shared/board/data/life';
+import type { Habit, HabitsData } from '../../../../shared/board/data/types';
+import { relativeDay, shortDay, weekdayName, addDays } from '../../../../shared/board/data/dates';
+import { habitView, otherUnit, parseHabit, parsePoint, pointsOf, tickId, ticked, withPoint, type HabitView } from '../../../../shared/board/data/life';
 import { parseAmount } from '../../../../shared/board/data/money';
 import { newRowId } from '../../../../services/board/datasets';
 import type { PersonalTileProps } from '../slots';
@@ -89,17 +89,6 @@ const Streaks: React.FC<{ h: Habits; views: HabitView[] }> = ({ h, views }) => {
   );
 };
 
-/** "7.5" against the shown measure, or "Sleep 7.5 h yesterday" to say which. */
-const parsePoint = (text: string, d: HabitsData, shown: Measure | undefined, today: string) => {
-  const date = findDate(text, { today, lean: 'past' });
-  const rest = without(text, [date]);
-  const m = /(-?\d+(?:[.,]\d+)?)\s*([a-z%]{1,8})?/i.exec(rest);
-  if (!m) return null;
-  const name = without(rest, [{ start: m.index, end: m.index + m[0].length }]);
-  const measure = name ? d.measures.find((x) => x.name.toLowerCase() === name.toLowerCase()) : shown;
-  if (!name && !shown) return null;
-  return { value: Number(m[1].replace(',', '.')), date: date && date.day <= today ? date.day : today, measure, name: name ? name[0].toUpperCase() + name.slice(1, 40) : undefined, unit: m[2] ?? '' };
-};
 const Trend: React.FC<{ h: Habits }> = ({ h }) => {
   const { data: d, today } = h;
   const [id, setId] = useState<string | null>(null);
@@ -108,12 +97,13 @@ const Trend: React.FC<{ h: Habits }> = ({ h }) => {
   const last = points[points.length - 1];
   const add: AddSpec = {
     label: 'Add a number', placeholder: measure ? `7.5${measure.unit ? ` ${measure.unit}` : ''}` : 'Sleep 7.5 h', hint: 'Name what you measure and give a number, like Sleep 7.5 h',
+    refuse: (text) => { const p = parsePoint(text, d, measure, today); const kept = p && otherUnit(p); return kept ? `${p.measure!.name} is kept in ${kept} here. Give it in ${kept}` : null; },
     preview: (text) => { const p = parsePoint(text, d, measure, today); return p && `${p.measure?.name ?? p.name ?? 'New'}, ${relativeDay(p.date, today)}`; },
     add: (text) => {
       const p = parsePoint(text, d, measure, today);
       if (!p) return;
       const made = p.measure ?? { id: newRowId('m'), name: p.name ?? 'Measure', unit: p.unit };
-      h.edit((x) => ({ ...x, measures: x.measures.some((m) => m.id === made.id) ? x.measures : [...x.measures, made], points: [...x.points.filter((q) => !(q.measureId === made.id && q.date === p.date)), { id: newRowId('p'), measureId: made.id, date: p.date, value: p.value }] }), `Added ${p.value} to ${made.name}`);
+      h.edit((x) => withPoint(x, made, { id: newRowId('p'), date: p.date, value: p.value }), `Added ${p.value} to ${made.name}`);
       setId(made.id);
     }
   };
