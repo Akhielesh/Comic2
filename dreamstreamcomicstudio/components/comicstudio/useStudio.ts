@@ -186,6 +186,7 @@ import { unlockSpeech } from '../../services/speech';
 import { hideSignal, isQuiet, isWakeError, onPageHidden, onReturn, pageAway, quietRetry } from '../../services/resume';
 import { awayLine } from './live/awayLine';
 import { forgetStudio, persistStudio, recallStudio, rememberStudio } from './live/studioSnapshot';
+import { dropLoaded, forgetLinks, pictureLinksChanged, providePictureLinks, recallLinks, rememberLinks } from './live/pictureLinks';
 import { openTabSync, type TabSync } from './live/tabSync';
 // --- the iPhone app (bridge v2): its run accessory and its one notification ask ---
 import { useAppRuns } from './live/appRuns';
@@ -373,8 +374,14 @@ export const OFFLINE_GOES_FIRST_COPY = 'You’re offline — it goes first when 
 
 /** Don't auto-switch the board tab within this long of the user picking one. */
 export const MANUAL_TAB_HOLD_MS = 20_000;
-/** Debounce for signing paths the stream hasn't delivered URLs for yet. */
-const SIGN_DEBOUNCE_MS = 600;
+/** Paths asked for in one render are signed together, a moment later: a screen full of pictures is one request. */
+const SIGN_COALESCE_MS = 30;
+/** While a stream is open its own `urls` event follows a new picture: wait for it before asking for the same path. */
+const SIGN_STREAM_WAIT_MS = 600;
+/** The first quiet retry of a request for links that failed; the next waits four times as long. */
+const SIGN_RETRY_MS = 2_000;
+/** A file whose fresh link would not load either waits this long before the next try, then twice as long. */
+const LOAD_RETRY_MS = 1_000;
 /** Give up re-signing a path after this many failed attempts (until reload). */
 const MAX_SIGN_ATTEMPTS = 3;
 /** More than MAX_SIGN_ATTEMPTS image load failures of one path within this window = a broken file. */
@@ -434,7 +441,7 @@ export const OPEN_MODEL_PICKER_REQUEST = 'ds:open-model-picker';
 /** A suggestion from a chip, the outage card or the banner: a registry id only (a route id maps to its registry id). */
 const pickerSuggestion = (value: unknown): string | undefined => (typeof value === 'string' && value ? getImageModel(value.slice(0, 160))?.id : undefined);
 /** Every built-in board tab (an `open_tab` chip naming anything else — but History, below — is ignored). */
-const STUDIO_TABS: ReadonlySet<string> = new Set<BoardTab>(['story', 'cast', 'style', 'pages', 'media', 'languages', 'read']);
+const STUDIO_TABS: ReadonlySet<string> = new Set<BoardTab>(['story', 'cast', 'style', 'pages', 'cover', 'media', 'languages', 'read']);
 /**
  * Comic History's board tab (history/index.ts HISTORY_TAB_ID; a local literal so a module cycle can never see it
  * uninitialized). It is opened, kept and shown only while caps.history is on: with History off, setTab('history') and
@@ -805,7 +812,8 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
     // (the read always wins). Only for a signed-in account, and only this account's copy of this comic.
     const recalled = accountId ? recallStudio(accountId, projectId) : null;
     if (recalled) {
-      dispatch({ type: 'load_snapshot', doc: recalled.doc });
+      // With the links that still work, so its pictures show with it instead of after the read.
+      dispatch({ type: 'load_snapshot', doc: recalled.doc, urls: recallLinks(accountId, projectId) });
       if (recalled.tab) {
         setTabState(recalled.tab);
         // Counts as chosen (the first-doc tab pick keeps it), but long ago (the work may still move the board).
@@ -856,6 +864,7 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
           const gone = kind === 'not_found' || kind === 'forbidden' || kind === 'auth';
           if (!recalled || gone) {
             if (recalled && accountId) forgetStudio(accountId, projectId);
+            if (accountId) forgetLinks(accountId, projectId);
             d({ type: 'load_error', message });
             return;
           }
@@ -1817,6 +1826,11 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
     if (accountId && snapshotBase && snapshotBase.id === projectId) rememberStudio(accountId, projectId, snapshotBase, tabRef.current);
   }, [accountId, snapshotBase, projectId, shownTab]);
   useEffect(() => (accountId ? onPageHidden(persistStudio) : undefined), [accountId]);
+  // Its links too, in memory only (live/pictureLinks.ts).
+  const linksNow = state.urls;
+  useEffect(() => {
+    if (accountId && snapshotBase && snapshotBase.id === projectId) rememberLinks(accountId, projectId, linksNow);
+  }, [accountId, projectId, snapshotBase, linksNow]);
 
   // ── Signed URLs ────────────────────────────────────────────────────────────
 
@@ -1839,6 +1853,11 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
   const signTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   /** Bumped when the signer gives up on a path, so isUnsignable readers render again (no state of its own). */
   const [unsignableSeq, bumpUnsignable] = useReducer((n: number) => n + 1, 0);
+  /** Paths whose request for a link failed, waiting for their quiet retry (one timer for all of them). */
+  const retryRef = useRef<{ timer: ReturnType<typeof setTimeout> | null; paths: Set<string> }>({ timer: null, paths: new Set() });
+  const requestSignRef = useRef<(path: string) => void>(() => undefined);
+  /** Files that would not load twice: not asked for again before this moment, whatever renders meanwhile. */
+  const coolingRef = useRef(new Map<string, ReturnType<typeof setTimeout>>());
 
   const flushSigning = useCallback(async () => {
     signTimerRef.current = null;
@@ -1866,6 +1885,8 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
     });
     /** A path was given up on in this round (isUnsignable turns true for it). */
     let gaveUp = false;
+    // These paths are being asked for now: a retry still waiting for them has nothing left to do.
+    paths.forEach((p) => retryRef.current.paths.delete(p));
     try {
       const signed = await transportOf(depsRef.current).signStudioUrls(projectRef.current, paths);
       if (generation !== generationRef.current) return;
@@ -1880,10 +1901,31 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
       });
     } catch (err) {
       if (generation === generationRef.current && signingAccessDenied(err)) {
-        for (const path of paths) if (isProtectedStudioPath(path)) unsignableRef.current.add(path);
+        for (const path of paths) {
+          if (!isProtectedStudioPath(path)) continue;
+          unsignableRef.current.add(path);
+          dropLoaded(path);
+        }
+        if (accountId) forgetLinks(accountId, projectRef.current);
         gaveUp = true;
+      } else if (generation === generationRef.current) {
+        // Nothing else renders after a failed ask, so the pictures would wait for ever: ask again, quietly, while the
+        // tries last. An early renewal is left to usePrivateUrlRenewal (its link still works).
+        const again = paths.filter((p) => !early.has(p) && (signAttemptsRef.current.get(p) || 0) < MAX_SIGN_ATTEMPTS);
+        again.forEach((p) => retryRef.current.paths.add(p));
+        if (again.length) {
+          if (retryRef.current.timer) clearTimeout(retryRef.current.timer);
+          const tries = Math.max(1, ...again.map((p) => signAttemptsRef.current.get(p) || 1));
+          retryRef.current.timer = setTimeout(() => {
+            retryRef.current.timer = null;
+            const due = [...retryRef.current.paths];
+            retryRef.current.paths.clear();
+            // Hidden: the person's return looks at every link (usePrivateUrlRenewal) and the next render asks.
+            if (mountedRef.current && !pageAway()) due.forEach((p) => requestSignRef.current(p));
+            else due.forEach((p) => retryRef.current.paths.add(p));
+          }, SIGN_RETRY_MS * 4 ** (tries - 1));
+        }
       }
-      /* the placeholder stays; the next render or image error asks again (bounded) */
       // The last allowed try failed: that path is given up on now.
       gaveUp ||= generation === generationRef.current && paths.some((p) => (signAttemptsRef.current.get(p) || 0) >= MAX_SIGN_ATTEMPTS);
     } finally {
@@ -1891,21 +1933,74 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
     }
     // Renew isUnsignable's identity so the panes reading it render again: a failed try dispatches nothing else. After
     // the in-flight marks are gone, so that render reads true.
-    if (gaveUp && mountedRef.current) bumpUnsignable();
-  }, [guarded]);
+    if (gaveUp && mountedRef.current) {
+      bumpUnsignable();
+      pictureLinksChanged();
+    }
+  }, [guarded, accountId]);
 
   const requestSign = useCallback(
     (path: string) => {
-      if (unsignableRef.current.has(path) || signingRef.current.has(path) || (signAttemptsRef.current.get(path) || 0) >= MAX_SIGN_ATTEMPTS) return;
+      if (unsignableRef.current.has(path) || signingRef.current.has(path) || coolingRef.current.has(path) || (signAttemptsRef.current.get(path) || 0) >= MAX_SIGN_ATTEMPTS) return;
       wantedRef.current.add(path);
-      if (!signTimerRef.current) signTimerRef.current = setTimeout(() => void flushSigning(), SIGN_DEBOUNCE_MS);
+      const wait = Object.keys(stateRef.current.streams).length ? SIGN_STREAM_WAIT_MS : SIGN_COALESCE_MS;
+      if (!signTimerRef.current) signTimerRef.current = setTimeout(() => void flushSigning(), wait);
     },
     [flushSigning]
+  );
+  requestSignRef.current = requestSign;
+
+  /** Try again, asked for by the person: forget why these files were given up on and ask for them now. */
+  const retryPictures = useCallback(
+    (paths: string[]) => {
+      for (const path of paths) {
+        unsignableRef.current.delete(path);
+        signAttemptsRef.current.delete(path);
+        loadErrorsRef.current.delete(path);
+        clearTimeout(coolingRef.current.get(path));
+        coolingRef.current.delete(path);
+        requestSign(path);
+      }
+      bumpUnsignable();
+      pictureLinksChanged();
+    },
+    [requestSign]
+  );
+  // The frames on screen ask the studio about their file (live/pictureLinks.ts), so every picture has the same states.
+  useEffect(
+    () =>
+      providePictureLinks({
+        trouble: (path) =>
+          unsignableRef.current.has(path)
+            ? 'denied'
+            : !signingRef.current.has(path) && (signAttemptsRef.current.get(path) || 0) >= MAX_SIGN_ATTEMPTS
+              ? 'gave_up'
+              : undefined,
+        retry: retryPictures
+      }),
+    [retryPictures]
+  );
+  // Back at the tab, or back online: files given up on because nothing answered get their tries back.
+  useEffect(
+    () =>
+      onReturn(
+        () => {
+          const lost = [...retryRef.current.paths];
+          for (const [path, tries] of signAttemptsRef.current) if (tries >= MAX_SIGN_ATTEMPTS && !unsignableRef.current.has(path)) lost.push(path);
+          retryRef.current.paths.clear();
+          if (lost.length) retryPictures(lost);
+        },
+        { lane: 'soon' }
+      ),
+    [retryPictures]
   );
 
   useEffect(
     () => () => {
       if (signTimerRef.current) clearTimeout(signTimerRef.current);
+      if (retryRef.current.timer) clearTimeout(retryRef.current.timer);
+      coolingRef.current.forEach((t) => clearTimeout(t));
+      coolingRef.current.clear();
     },
     []
   );
@@ -1919,7 +2014,17 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
     loadErrorsRef.current.clear();
     viewedPrivate.current.clear();
     earlyRef.current.clear();
+    if (retryRef.current.timer) clearTimeout(retryRef.current.timer);
+    retryRef.current = { timer: null, paths: new Set() };
+    coolingRef.current.forEach((t) => clearTimeout(t));
+    coolingRef.current.clear();
+    pictureLinksChanged();
   }, [projectId, accountId]);
+  // A link that arrived any other way (a read of the comic, a stream) ends the count: its next renewal may ask again.
+  useEffect(() => {
+    const now = Date.now();
+    for (const path of [...signAttemptsRef.current.keys()]) if (!unsignableRef.current.has(path) && urlIsFresh(state.urls[path], now, path)) signAttemptsRef.current.delete(path);
+  }, [state.urls]);
 
   /** Path → AssetRef with variants, rebuilt lazily once per doc (for urlFor(pathString, {width})). */
   const variantIndexRef = useRef<{ doc: ComicDoc | null; map: Map<string, AssetRef> }>({ doc: null, map: new Map() });
@@ -2025,7 +2130,23 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
         const fresh = !unsignableRef.current.has(path);
         unsignableRef.current.add(path);
         signAttemptsRef.current.set(path, MAX_SIGN_ATTEMPTS);
-        if (fresh) bumpUnsignable();
+        if (fresh) {
+          dropLoaded(path);
+          bumpUnsignable();
+          pictureLinksChanged();
+        }
+        return;
+      }
+      if (rec.n > 1) {
+        // The fresh link failed too: a connection that dropped, or a file that is gone. Give it a moment between tries.
+        clearTimeout(coolingRef.current.get(path));
+        coolingRef.current.set(
+          path,
+          setTimeout(() => {
+            coolingRef.current.delete(path);
+            requestSign(path);
+          }, LOAD_RETRY_MS * (rec.n - 1))
+        );
         return;
       }
       requestSign(path);

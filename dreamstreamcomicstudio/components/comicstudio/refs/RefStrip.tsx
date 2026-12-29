@@ -15,6 +15,7 @@ import type { RefOwner } from '../../../shared/comic/doc';
 import { capFor, refOwnerKey, refsOf } from '../../../shared/comic/refs';
 import { effectiveRating } from '../../../shared/comic/safety';
 import { studioByok } from '../board/boardModel';
+import { Picture } from '../board/Picture';
 import { FOCUS_RING, TONE_TEXT } from '../../chat/studioDesign';
 import { cx } from '../conversation/ui';
 import { SafetyVeil } from '../safety/SafetyVeil';
@@ -97,11 +98,7 @@ export const RefStrip: React.FC<RefStripProps> = ({ studio, owner, max = 5, onOp
         {shown.map((r, i) => (
           <button key={r.path} type="button" className={TILE} onClick={openDrawer} aria-label={`Photo ${i + 1}${i === 0 ? ' (main)' : ''} — manage photos`}>
             <SafetyVeil asset={r} rating={rating}>
-              {studio.urlFor(r, { width: 120 }) ? (
-                <img src={studio.urlFor(r, { width: 120 })} alt="" loading="lazy" decoding="async" draggable={false} className="h-full w-full object-cover" />
-              ) : (
-                <span className="block h-full w-full" />
-              )}
+              <Picture asset={r} urlFor={studio.urlFor} alt="" fit="cover" canRetry={false} />
             </SafetyVeil>
             {i === 0 && refs.length > 1 && <span className="absolute left-0.5 top-0.5 rounded-full bg-black/55 px-1 text-[9px] font-semibold leading-4 text-white">★</span>}
           </button>

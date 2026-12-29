@@ -78,6 +78,25 @@ Everything exported from `components/chat/artifacts/kit/index.ts`:
 | `resolveTheme`, `withAlpha`, `PALETTES`, `BULL`, `BEAR`, `NEUTRAL` (+ `PaletteName`, `Palette`, `ThemeInput`, `ResolvedTheme` types) | Shared color system (see Theming below). |
 | `compactNumber`, `formatPrice`, `formatPriceCompact`, `formatPercent`, `formatSigned`, `relativeTime`, `shortDate` | Shared formatters so number/date rendering is consistent across cards (`kit/format.ts`). |
 
+## Comic Studio board pages: the shared layout pieces
+
+Story, Cast, a character's or place's page, Cover, Assets and Languages are laid out with the same few pieces
+(`components/comicstudio/board/boardLayout.tsx`), so they read as one place and use the width they are given. Sizes
+answer to the pane (container queries), never to the window: the board can be 700 px beside the chat and 1700 px alone.
+Demo: Gallery → Comic Studio → Board pages (`board/BoardPagesGallery.tsx`).
+
+| Piece | What it is |
+|---|---|
+| `BoardPage` | The page: its padding, and the container everything on it is sized against. |
+| `BoardHead` | What is on the page, a quiet note, and the one or two things to do there. |
+| `BoardSplit` | The subject large with everything about it beside it; one column in a narrow pane. `reading`: the subject is text, so it stops at 42rem and the pictures take the rest. `subjectWidth`: the widest the picture gets. `below`: what goes under the subject, read after the facts on a phone. |
+| `PictureWall` | As many equal columns as fit, from the narrowest a column may be. `balance`: large pictures, in the number of columns that leaves the fewest empty places in the last row (`wallColumns`). |
+| `PictureCard` | One picture that opens, its name, one or two quiet lines, and at most one action. |
+| `FactList`, `Fact` | Label and value on one line, edited in place. |
+| `PageThumb`, `PageThumbs` | Pages as small pictures at the book's own shape that open the page. |
+| `artTint` | One of the comic's own colours for a picture's box while it loads. |
+| `Picture` (`board/Picture.tsx`) | A stored picture at the size it is shown: loads a screen ahead, keeps what was seen on screen while its link is renewed, shows it once decoded, and says so once, with Try again, when the file cannot be shown. `usePictureSource` + `HeldImage` are the same thing for a caller with its own frame. |
+
 ## Dual density: two versions per widget
 
 Every artifact is wrapped by `components/chat/artifacts/WidgetFrame.tsx`. The frame never draws over

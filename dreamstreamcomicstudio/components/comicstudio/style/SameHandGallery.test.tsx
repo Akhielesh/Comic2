@@ -32,7 +32,9 @@ describe('SameHandGallery', () => {
     expect(within(missed).getByRole('button', { name: /^Redraw page 1 closer/ })).toBeInTheDocument();
     expect(within(demo(/^On a phone/)).getByRole('slider', { name: 'Compare your drawings and page 1' })).toHaveAttribute('aria-valuetext', '50% your drawings, 50% page 1');
     expect(demo(/^A page that reads as the same hand/).querySelector('[data-slot="page-style-word"]')).toHaveTextContent('Same hand');
-    expect(within(demo(/^Drifting in Exactly/)).getByRole('button', { name: /^Redraw closer to your drawings/ })).toBeInTheDocument();
+    const drifting = within(demo(/^Drifting in Exactly/));
+    fireEvent.click(drifting.getByRole('button', { name: 'What drifted' }));
+    expect(drifting.getByRole('button', { name: /^Redraw closer to your drawings/ })).toBeInTheDocument();
     expect(within(demo(/^Drifting in Inspired/)).queryByRole('button', { name: /Redraw closer/ })).toBeNull();
     expect(within(demo(/^Characters in your drawings/)).getByText('Pip · Drawn by you: used exactly as drawn')).toBeInTheDocument();
     expect(container.textContent).not.toMatch(/\$/);

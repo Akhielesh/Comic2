@@ -16,6 +16,7 @@ import type { RefAsset, RefLabel, RefOwner } from '../../../shared/comic/doc';
 import { REF_LIMITS, refOwnerKey } from '../../../shared/comic/refs';
 import { ACCENT_FILL, FOCUS_RING, ON_ACCENT_TEXT, TONE_TEXT } from '../../chat/studioDesign';
 import { cx } from '../conversation/ui';
+import { HeldImage, usePictureSource } from '../board/Picture';
 import { SafetyVeil } from '../safety/SafetyVeil';
 import { labelText, labelsFor, type RefUsage } from './refsModel';
 
@@ -62,6 +63,7 @@ export const RefTile: React.FC<RefTileProps> = ({ refAsset: ref, index, count, o
     .map(([k]) => QUALITY_COPY[k])
     .filter(Boolean);
   const unchecked = !ref.safety && ref.source === 'upload';
+  const picture = usePictureSource(ref.path, src);
   // The words printed on the tile, in DOM order. The accessible name STARTS with them (axe
   // label-content-name-mismatch / WCAG 2.5.3, P1-QA ref-tile-names), then says which photo it is.
   const kind = showKind ? refKindWord(ref) : undefined;
@@ -112,11 +114,7 @@ export const RefTile: React.FC<RefTileProps> = ({ refAsset: ref, index, count, o
       )}
     >
       <SafetyVeil asset={ref} rating={rating}>
-        {src ? (
-          <img src={src} alt="" draggable={false} loading="lazy" decoding="async" className="h-full w-full select-none object-cover" />
-        ) : (
-          <span className="studio-shimmer block h-full w-full" aria-hidden />
-        )}
+        <HeldImage source={picture} alt="" fit="cover" canRetry={false} />
       </SafetyVeil>
       {/* The main photo: a compact ★ (its meaning is in the name and the title) — a worded "Main" badge
           collided with the label chip on small grid tiles (P1-QA ref-tile-badges-overlap). */}

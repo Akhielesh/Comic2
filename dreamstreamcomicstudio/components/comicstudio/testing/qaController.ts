@@ -97,7 +97,7 @@ export interface QaParams {
   byok: boolean;
 }
 
-const TABS: readonly StudioTab[] = ['story', 'cast', 'style', 'pages', 'media', 'languages', 'read'];
+const TABS: readonly StudioTab[] = ['story', 'cast', 'style', 'pages', 'cover', 'media', 'languages', 'read'];
 const pick = <T extends string>(value: string | null, allowed: readonly T[], fallback: T): T => (value && (allowed as readonly string[]).includes(value) ? (value as T) : fallback);
 
 /** Parse `?surface=studio|board|editor|reader|public|kit&fixture=…&tab=pages&page=2&lang=en&kit=…&history=1` (mobile.md §10.2). */

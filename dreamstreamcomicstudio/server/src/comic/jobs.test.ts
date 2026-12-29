@@ -1116,7 +1116,7 @@ describe('message ordering (director.md §3.7)', () => {
     expect(conv.at(-1)!.nextSteps?.length).toBeGreaterThan(0);
   });
 
-  it('Q-SETTLE: a question the director asks while starting a render stays open when the render finishes', async () => {
+  it('Q-SETTLE: a question the director asks while starting a render is over once the render finishes under it', async () => {
     const doc = onePage(plannedDoc());
     readySheets(doc);
     doc.planStatus = 'approved';
@@ -1134,8 +1134,8 @@ describe('message ordering (director.md §3.7)', () => {
     expect(conv[2].runAt).toEqual(expect.any(Number));
     expect(conv[2].runAt!).toBeLessThanOrEqual(conv[1].at);
     expect(conv[2].nextSteps?.length).toBeGreaterThan(0);
-    expect(cardSettle(session.doc, 1, question)).toEqual({ state: 'open' });
-    expect(isOpenQuestion(session.doc)).toBe(true);
+    expect(cardSettle(session.doc, 1, question)).toMatchObject({ state: 'settled', closed: 'work' });
+    expect(isOpenQuestion(session.doc)).toBe(false);
   });
 
   it("Q-SETTLE: a render the creator starts after a question (a tap) still moves past it with its own progress", async () => {
@@ -1150,7 +1150,7 @@ describe('message ordering (director.md §3.7)', () => {
     await runAction(testContext(session), { type: 'render_pages' }, { confirmed: true });
     const conv = session.doc.conversation;
     expect(conv.length).toBeGreaterThan(2);
-    expect(cardSettle(session.doc, 1, question)).toEqual({ state: 'settled', outcome: 'skipped' });
+    expect(cardSettle(session.doc, 1, question)).toMatchObject({ state: 'settled', outcome: 'skipped' });
     expect(isOpenQuestion(session.doc)).toBe(false);
   });
 

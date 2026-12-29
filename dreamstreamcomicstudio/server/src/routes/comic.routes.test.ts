@@ -856,7 +856,7 @@ describe('POST /projects/:id/stream', () => {
     expect(store.docs.get('proj-1')!.doc.cover.render.status).toBe('ready');
   });
 
-  it('an older tab’s re-sent "wait and retry" (confirmedAgoMs) posts as confirmed when the person armed it: a question asked since stays open', async () => {
+  it('an older tab’s re-sent "wait and retry" (confirmedAgoMs) posts as confirmed when the person armed it', async () => {
     const doc = seed();
     doc.settings.confirm = 'always';
     // The person armed the retry 3 minutes ago; the Director asked something 2 minutes ago.
@@ -876,7 +876,8 @@ describe('POST /projects/:id/stream', () => {
       expect(m.runAt).toBeGreaterThanOrEqual(before - 180_000);
       expect(m.runAt).toBeLessThanOrEqual(after - 180_000);
     }
-    expect(needsYouOf(saved)).toEqual({ why: 'question', key: 'card:a1:c1' });
+    // The cover landed under the question, so it is over (questions.ts).
+    expect(needsYouOf(saved)?.why).not.toBe('question');
   });
 
   it('the same click sent at once is a fresh turn: it moves the chat past the question', async () => {

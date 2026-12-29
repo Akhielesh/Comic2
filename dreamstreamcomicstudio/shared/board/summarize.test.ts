@@ -6,6 +6,10 @@ vi.hoisted(() => vi.useFakeTimers({ now: new Date('2026-06-10T12:00:00'), toFake
 import { GALLERY_DEMOS } from '../../components/chat/ComponentGallery';
 import { SUMMARIZED_TYPES, degrees, failedSummary, move, soundsOutdoors, summarizeTile } from './summarize';
 
+// Some gallery samples are dated from today, so today is this file's day while they are made.
+vi.hoisted(() => vi.useFakeTimers({ now: new Date('2026-06-10T12:00:00'), toFake: ['Date'] }));
+afterAll(() => void vi.useRealTimers());
+
 const NOW = new Date('2026-06-10T12:00:00');
 afterAll(() => void vi.useRealTimers());
 const demo = (type: string, title?: string) => {

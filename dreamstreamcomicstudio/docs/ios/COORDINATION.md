@@ -44,6 +44,25 @@ Web asked for C1–C12 on Apple PR #337. The experience plan reached the product
 
 ## Log
 
+### 2026-12-29 · Web · Closed questions, new card types, and a chat picture list
+
+- **Nothing here needs an app change to keep working.** The published snapshot and `listing.activity` keep their names and
+  version 1 meaning. Everything below is an added field, an added card type, or a corrected value.
+- **`listing.activity.attention` turns null sooner.** A question closes when the person answers it, taps Not now or carries
+  on, and it is never `"question"` on a published or fully drawn comic. `stage.next` is then the comic's own step, such
+  as read. A comic nobody has opened since keeps its old saved value until it is opened or saved, so reading `"question"`
+  on a published comic as nothing waiting is right.
+- **A free action for Not now:** `{ "type": "close_question", "cardId": "..." }`. Messages may carry `closedAsks`, keyed by
+  card id, with `how` and `at`; a card reference may carry `reopened: true`.
+- **New comic card types:** `structure_change`, `variations`, `ideas` and `layout`. A plan message can carry two cards, the
+  breakdown and the gate. **Question for iOS:** please confirm the app ignores a card type it does not know.
+- **Page shapes.** Pages come from more layout families. `panels[].frame.box` stays the bounding box; slants, round panels
+  and insets sit in separate fields.
+- **Chat.** A picture answer can carry an `images` list of up to 12 and an `image_results` card. A `live_board` card can
+  arrive with no tiles and an `update`.
+- **Reading a shared address:** `GET /api/system/image-url` is unchanged. The web now signs many pictures at once with
+  `POST /api/system/image-urls`, which the app may use too.
+
 ### 2026-12-28 · web · Chat: a second version of the reply stream, only for clients that ask for it
 
 - **Nothing changes for the app.** `POST /api/chat/stream` without a new header sends the same events in the same

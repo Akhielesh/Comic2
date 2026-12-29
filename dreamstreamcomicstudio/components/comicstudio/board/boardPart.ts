@@ -7,6 +7,7 @@ import { useEffect, useState } from 'react';
 import { characterCardId } from './CharacterDetail';
 import { COVER_CARD_ID, pageCardId } from './cardIds';
 import { createBoardPartStore, type BoardPartStore } from './boardPartStore';
+import { closeSubject, openSubject } from './openSubject';
 import type { BoardPart } from '../panel/partsModel';
 
 /** The board's scrolling panel (BoardPane). */
@@ -90,6 +91,14 @@ export const revealPart = (part: BoardPart, { reducedMotion = false }: { reduced
   if (typeof document === 'undefined') return;
   let tries = 0;
   const attempt = () => {
+    // A character has a page of their own in the Cast tab: the panel and the breadcrumb open it (and it has rendered by
+    // the next frame, in place of the wall's card with the same id).
+    if (part.kind === 'character' && !tries) {
+      tries = 1;
+      openSubject({ kind: 'character', id: part.id });
+      later(attempt);
+      return;
+    }
     const el = document.getElementById(partElementId(part));
     if (!el) {
       tries += 1;
@@ -105,6 +114,7 @@ export const revealPart = (part: BoardPart, { reducedMotion = false }: { reduced
 /** Back to the top of the open board tab: the panel scrolls up and takes focus, so no card is the current part. */
 export const revealBoardTop = ({ reducedMotion = false }: { reducedMotion?: boolean } = {}): void => {
   if (typeof document === 'undefined') return;
+  closeSubject();
   later(() => {
     const panel = document.getElementById(BOARD_PANEL_ID);
     if (!panel) return;

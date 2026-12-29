@@ -62,6 +62,9 @@ describe('feature registration', () => {
   });
 });
 
+/** A language's line in the table. */
+const rowOf = (name: string) => within(screen.getByRole('table', { name: 'Translations' })).getByRole('row', { name: new RegExp(`^${name}`) });
+
 describe('LanguagesTab', () => {
   it('empty state → pick Telugu → live quote → "Translate · ≈ $0.05" runs the quoted spend', async () => {
     const studio = makeFakeStudio();
@@ -112,15 +115,20 @@ describe('LanguagesTab', () => {
     let doc = withTelugu();
     const studio = makeFakeStudio({ doc });
     const { unmount } = render(<LanguagesTab studio={studio} />);
-    expect(screen.getByText('Ready to publish')).toBeTruthy();
+    expect(rowOf('Telugu')).toHaveTextContent('Ready to publish');
     expect(quoteMock).not.toHaveBeenCalled(); // nothing to price → no request
     unmount();
     const first = allLines(doc)[0];
     doc = applyOps(doc, [{ op: 'translation', lang: 'te', lineId: first.id, patch: null }]);
     const studio2 = makeFakeStudio({ doc });
     render(<LanguagesTab studio={studio2} />);
+    expect(rowOf('Telugu')).toHaveTextContent('1 missing');
+    // Beside the table: what it is, and the very line that is missing.
     expect(screen.getByText('Draft')).toBeTruthy();
-    expect(screen.getByText('1 missing')).toBeTruthy();
+    const list = screen.getByRole('list', { name: 'Lines that need a look' });
+    expect(within(list).getAllByRole('button')).toHaveLength(1);
+    expect(list).toHaveTextContent(first.text);
+    expect(list).toHaveTextContent('Page 1 · Not translated');
     const btn = await screen.findByRole('button', { name: 'Translate missing · ≈ $0.05' });
     fireEvent.click(btn);
     expect(studio2.act).toHaveBeenCalledWith({ type: 'translate', languages: ['te'], quotedUsd: 0.05 });
@@ -189,7 +197,8 @@ describe('LanguagesTab', () => {
   it('change the comic language: relabel is free; making a complete translation the original runs the swap', () => {
     const studio = makeFakeStudio({ doc: withTelugu() });
     render(<LanguagesTab studio={studio} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Change…' }));
+    // The comic's own language leads the table; choosing it shows what can be done to it.
+    fireEvent.click(within(rowOf('English')).getByRole('button'));
     fireEvent.change(screen.getByRole('combobox', { name: 'New comic language' }), { target: { value: 'te' } });
     expect((screen.getByRole('button', { name: /just relabel/ }) as HTMLButtonElement).disabled).toBe(true);
     fireEvent.click(screen.getByRole('button', { name: /Make the Telugu translation the original/ }));
@@ -199,7 +208,6 @@ describe('LanguagesTab', () => {
   it('relabel is offered only when it is honest: same-script languages yes, English lines → Hindi no (translate instead)', () => {
     const studio = makeFakeStudio({ doc: makeSampleDoc() });
     render(<LanguagesTab studio={studio} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Change…' }));
     const select = screen.getByRole('combobox', { name: 'New comic language' });
     fireEvent.change(select, { target: { value: 'hi' } });
     expect((screen.getByRole('button', { name: /just relabel/ }) as HTMLButtonElement).disabled).toBe(true);
@@ -218,6 +226,23 @@ describe('LanguagesTab', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Remove' }));
     expect(studio.patch).toHaveBeenCalledWith([{ op: 'edition', lang: 'te', patch: null }], expect.anything());
   });
+
+  it('one table, a line per language: how much is translated, what needs a look, and Review for the translations', () => {
+    let doc = withTelugu();
+    doc = applyOps(doc, [{ op: 'edition', lang: 'hi', patch: {} }]);
+    render(<LanguagesTab studio={makeFakeStudio({ doc })} />);
+    const names = within(screen.getByRole('table', { name: 'Translations' })).getAllByRole('rowheader').map((h) => h.textContent);
+    expect(names[0]).toMatch(/^English/);
+    expect(names).toHaveLength(3);
+    expect(within(rowOf('Telugu')).getByRole('progressbar', { name: 'Telugu: 100% translated' })).toBeInTheDocument();
+    expect(within(rowOf('Hindi')).getByRole('progressbar', { name: 'Hindi: 0% translated' })).toBeInTheDocument();
+    expect(within(rowOf('English')).queryByRole('button', { name: /^Review/ })).toBeNull();
+    // The one that still needs something is the one shown beside the table; another is a click away.
+    expect(within(rowOf('Hindi')).getByRole('button', { pressed: true })).toBeInTheDocument();
+    fireEvent.click(within(rowOf('Telugu')).getByRole('button', { pressed: false }));
+    expect(screen.getByRole('button', { name: 'Remove the Telugu translation' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Remove the Hindi translation' })).toBeNull();
+  });
 });
 
 describe('TranslationReview', () => {
@@ -229,7 +254,7 @@ describe('TranslationReview', () => {
     const studio = makeFakeStudio({ doc });
     vi.mocked(post).mockResolvedValueOnce({ text: 'నమస్తే' });
     render(<LanguagesTab studio={studio} />);
-    fireEvent.click(screen.getByRole('button', { name: /^Review/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Review Telugu' }));
     const field = screen.getByRole('textbox', { name: `Telugu translation of: ${first.text} (page 1, panel 2)` });
     fireEvent.click(within(field.closest('li')!).getByRole('button', { name: 'Draft with Sarvam' }));
     await waitFor(() => expect(field).toHaveValue('నమస్తే'));
@@ -245,7 +270,7 @@ describe('TranslationReview', () => {
     const doc = withTelugu();
     const studio = makeFakeStudio({ doc });
     render(<LanguagesTab studio={studio} />);
-    fireEvent.click(screen.getByRole('button', { name: /^Review/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Review Telugu' }));
     const first = allLines(doc)[0];
     const field = screen.getByRole('textbox', { name: `Telugu translation of: ${first.text} (page 1, panel 2)` }) as HTMLTextAreaElement;
     expect(field.getAttribute('lang')).toBe('te');
@@ -276,7 +301,7 @@ describe('TranslationReview', () => {
     ]);
     const studio = makeFakeStudio({ doc });
     render(<LanguagesTab studio={studio} />);
-    fireEvent.click(screen.getByRole('button', { name: /^Review/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Review Telugu' }));
     // A row is busy (disabled) while its action is in flight; flush it before the next tap.
     const tap = async (el: HTMLElement) => {
       await act(async () => {
@@ -294,7 +319,7 @@ describe('TranslationReview', () => {
   it('"Needs a look" filters to missing / unreviewed / flagged lines', () => {
     const doc = withTelugu(makeSampleDoc(), 'machine');
     render(<LanguagesTab studio={makeFakeStudio({ doc })} />);
-    fireEvent.click(screen.getByRole('button', { name: /^Review/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Review Telugu' }));
     const total = allLines(doc).filter((l) => l.text.trim()).length;
     fireEvent.click(screen.getByRole('radio', { name: `Needs a look (${total})` }));
     expect(screen.getAllByText('Waiting for review').length).toBe(total);
@@ -310,8 +335,8 @@ describe('an edition whose only open work is lines the review flagged', () => {
     const studio = makeFakeStudio({ doc });
     render(<LanguagesTab studio={studio} />);
     expect(screen.getByText('Draft')).toBeTruthy();
-    expect(screen.getByText('1 flagged')).toBeTruthy();
-    expect(screen.queryByText('1 unreviewed')).toBeNull();
+    expect(rowOf('Telugu')).toHaveTextContent('1 flagged');
+    expect(rowOf('Telugu')).not.toHaveTextContent('unreviewed');
     expect(screen.getByText('1 line flagged by the review.')).toBeTruthy();
     // Without the fix: "Finish the review · free" is rendered, and tapping it runs a translate that says
     // "already up to date" — the row keeps offering it forever.
@@ -339,10 +364,10 @@ describe("the row's review button counts only what blocks publishing", () => {
     return { doc, third };
   }
 
-  it('a minor note is a chip, not a "Review N flagged" button that points away from the blocker', () => {
+  it('a minor note is counted in the table, not a "Review N flagged" button that points away from the blocker', () => {
     const { doc } = noted();
     render(<LanguagesTab studio={makeFakeStudio({ doc })} />);
-    expect(screen.getByText('1 flagged')).toBeTruthy(); // the chip row still shows every note
+    expect(rowOf('Telugu')).toHaveTextContent('1 flagged'); // the table still counts every note
     expect(screen.getByText('1 line changed since translating.')).toBeTruthy();
     expect(screen.getByRole('button', { name: /^Translate missing/ })).toBeTruthy();
     // Without the fix: "Review 1 flagged" is offered for a note that blocks nothing.
@@ -353,7 +378,7 @@ describe("the row's review button counts only what blocks publishing", () => {
     const { doc: noted1, third } = noted();
     const doc = applyOps(noted1, [{ op: 'translation', lang: 'te', lineId: third.id, patch: { status: 'machine', issue: { severity: 'major', note: 'Wrong meaning.' } } }]);
     render(<LanguagesTab studio={makeFakeStudio({ doc })} />);
-    expect(screen.getByText('2 flagged')).toBeTruthy();
+    expect(rowOf('Telugu')).toHaveTextContent('2 flagged');
     expect(screen.getByText(/1 line flagged by the review\./)).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Review 1 flagged' })).toBeTruthy();
   });
@@ -374,7 +399,7 @@ describe('a stale_edited line (the author edited it, then the original changed)'
     const { doc, first } = staleEdited();
     const studio = makeFakeStudio({ doc });
     render(<LanguagesTab studio={studio} />);
-    expect(screen.getByText('1 changed')).toBeTruthy();
+    expect(rowOf('Telugu')).toHaveTextContent('1 changed');
     expect(screen.getByText('1 line changed since translating.')).toBeTruthy();
     expect(screen.queryByRole('button', { name: /^(Translate missing|Finish the review)/ })).toBeNull();
     expect(quoteMock).not.toHaveBeenCalled(); // nothing for the translator or the reviewer → no price request

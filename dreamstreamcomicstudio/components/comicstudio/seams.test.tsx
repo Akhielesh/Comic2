@@ -46,7 +46,7 @@ describe('feature registries (real wave-1 modules)', () => {
     // change: the same module's chat Change card for a directed take (VIS-5). next_issue: the series card (PUB-2), after
     // page layouts. structure_change, variations, ideas: structure by conversation, after series.
     expect(registeredCardTypes()).toEqual(['breakdown', 'versions', 'finishing', 'refs', 'publish', 'share', 'release_look', 'translation', 'style_presets', 'credit', 'model_outage', 'handmade_plan', 'look', 'source_note', 'style_check', 'layout_change', 'change', 'next_issue', 'collection', 'structure_change', 'variations', 'ideas', 'history']);
-    expect(registeredTabs().map((t) => [t.id, t.order])).toEqual([['media', 500], ['history', 510], ['languages', 800]]);
+    expect(registeredTabs().map((t) => [t.id, t.order])).toEqual([['cover', 450], ['media', 500], ['history', 510], ['languages', 800]]);
     // share 10 → mode 60 → savings 210 → usage 220 (P1-LIMITS' meter, registered by P2-AMEND) → key-balance 221 (the
     // own OpenRouter key's balance, credit-safety.md) → history 240 (after the usage meter, before Read) → model-status
     // 1000 (M1-RELIABILITY's one-line banner sits after every header control). Handmade Books' "Handmade book" (260)

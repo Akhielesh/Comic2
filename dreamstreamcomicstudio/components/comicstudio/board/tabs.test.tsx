@@ -4,12 +4,14 @@
 
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { DEFAULT_CAPS } from '../../../shared/comic/capabilities';
 import { getStylePreset } from '../../../shared/comic/stylePresets';
 import { formatUsd } from '../../../shared/comic/models';
 import type { ReaderRequest } from '../types';
-import { CastTab, castDetailPatch } from './CastTab';
+import { CastTab } from './CastTab';
+import { castDetailPatch } from './SubjectPage';
+import { openSubject } from './openSubject';
 import { ReaderTab, liveShareUrl } from './ReaderTab';
 import { StoryTab, languageChipText } from './StoryTab';
 import { STYLE_DIRECTIONS, StyleTab } from './StyleTab';
@@ -141,7 +143,7 @@ describe('StoryTab', () => {
     const studio = makeStudio();
     render(<StoryTab studio={studio} doc={studio.doc!} />);
     const format = screen.getByRole('group', { name: 'Format summary' });
-    ['Comic', '6 pages', '2:3', 'Overlay lettering', 'Left to right', 'Standard quality', 'English'].forEach((t) => expect(format).toHaveTextContent(t));
+    ['Comic', '6 pages', '2:3', 'left to right', 'editable lettering', 'standard quality', 'English'].forEach((t) => expect(format).toHaveTextContent(t));
     const withEditions = makeSampleDoc((d) => {
       d.i18n = { editions: { te: edition('te'), hi: edition('hi') }, glossary: [] };
     });
@@ -164,30 +166,36 @@ describe('StoryTab', () => {
     expect(script).toHaveTextContent('LINE 30:');
   });
 
-  it('breaks spend down truthfully for an own-key user, labeling your-key spend', () => {
-    const studio = dollarStudio();
-    render(<StoryTab studio={studio} doc={studio.doc!} />);
-    const spend = screen.getByRole('region', { name: 'Spend' });
-    expect(spend).toHaveTextContent('$0.42');
-    expect(within(spend).getByLabelText('Spend by kind')).toHaveTextContent('Pages');
-    const recent = within(spend).getByLabelText('Recent spend');
-    expect(within(recent).getAllByText('your key')).toHaveLength(1);
-    expect(within(recent).getByText('est.')).toBeInTheDocument();
+  it('the pages sit beside the story under their acts, each with what happens on it, and open on a click', () => {
+    const doc = makeSampleDoc((d) => {
+      d.pages[0].summary = 'Maya finds the empty stall.';
+      d.pages[1].chapterTitle = 'The market turns';
+    });
+    const studio = makeStudio(doc);
+    render(<StoryTab studio={studio} doc={doc} />);
+    const outline = screen.getByRole('complementary', { name: 'Pages' });
+    expect(within(outline).getByRole('button', { name: 'Open page 1' })).toHaveTextContent('Maya finds the empty stall.');
+    const act2 = within(outline).getByRole('region', { name: 'The market turns' });
+    expect(within(act2).queryByRole('button', { name: 'Open page 1' })).toBeNull();
+    fireEvent.click(within(act2).getByRole('button', { name: 'Open page 2' }));
+    expect(studio.openPage).toHaveBeenCalledWith(doc.pages[1].id);
+    edit(within(act2).getByLabelText('Title of the act that starts on page 2'), 'The chase');
+    expect(studio.patch).toHaveBeenCalledWith([{ op: 'page', id: doc.pages[1].id, patch: { chapterTitle: 'The chase' } }]);
   });
 
-  it('governed users see their spend as usage, never dollars (own-key spend stays theirs, in dollars)', () => {
-    const doc = makeSampleDoc((d) => (d.spend.savedUsd = 0.05));
-    const studio = makeStudio(doc, { caps: { ...DEFAULT_CAPS, usage: { governed: true, pctLeft: 80, exhausted: false, pctPerStandardPage: 1 } } });
-    render(<StoryTab studio={studio} doc={doc} />);
-    const spend = screen.getByRole('region', { name: 'Spend' });
-    expect(spend).toHaveTextContent(/% of your usage/);
-    expect(within(spend).getByLabelText('Spend by kind')).not.toHaveTextContent('$');
-    // The one own-key entry ($0.0655) is the user's own money with the provider.
-    expect(spend).toHaveTextContent('on your own key');
-    expect(screen.getByTestId('saved-by-software')).toHaveTextContent(/Saved by software: .*% of your usage/);
-    expect(screen.getByTestId('saved-by-software')).not.toHaveTextContent('$');
+  it('what the comic cost is not here: the header has it', () => {
+    const studio = dollarStudio();
+    const { container } = render(<StoryTab studio={studio} doc={studio.doc!} />);
+    expect(screen.queryByRole('region', { name: 'Spend' })).toBeNull();
+    expect(container.textContent).not.toContain('$');
   });
 });
+
+/** Their own page, opened from the wall. */
+const openCharacter = (name: string): HTMLElement => {
+  fireEvent.click(screen.getByRole('button', { name: `Open ${name}` }));
+  return screen.getByTestId('character-page');
+};
 
 describe('CastTab', () => {
   it('renders a card per character, leads first, sheets from the ≤ 480w variant', () => {
@@ -198,7 +206,6 @@ describe('CastTab', () => {
     render(<CastTab studio={studio} doc={doc} />);
     expect(screen.getAllByTestId('character-card').map((c) => c.getAttribute('aria-label'))).toEqual(['Maya', 'Arjun', 'Vendor']);
     const img = within(screen.getByRole('article', { name: 'Maya' })).getByRole('img', { name: 'Maya model sheet' });
-    expect(img).toHaveAttribute('srcset', 'https://cdn.test/u/proj/sheets/maya-v2.480.webp 480w');
     expect(img).not.toHaveAttribute('data-heavy-img');
     expect(studio.urlFor).toHaveBeenCalledWith(expect.objectContaining({ path: 'u/proj/sheets/maya-v2.png' }), { width: expect.any(Number) });
   });
@@ -209,36 +216,57 @@ describe('CastTab', () => {
     expect(within(screen.getByRole('article', { name: 'Maya' })).getByRole('img', { name: 'Maya model sheet' })).toHaveAttribute('data-heavy-img', '');
   });
 
-  it('changes tier and look fields with character ops', () => {
+  it('a card is a picture, a name, who they are and their pages; the whole of it opens the character', () => {
     const studio = makeStudio();
     render(<CastTab studio={studio} doc={studio.doc!} />);
-    const arjun = screen.getByRole('article', { name: 'Arjun' });
+    const maya = screen.getByRole('article', { name: 'Maya' });
+    expect(maya).toHaveTextContent('Lead');
+    expect(maya).toHaveTextContent(/Pages? 1/);
+    // Nothing is edited on the wall: no fields, no tiers.
+    expect(within(maya).queryByRole('textbox')).toBeNull();
+    expect(within(maya).queryByRole('radio')).toBeNull();
+    fireEvent.click(within(maya).getByRole('button', { name: 'Open Maya' }));
+    expect(screen.queryAllByTestId('character-card')).toHaveLength(0);
+    const page = screen.getByTestId('character-page');
+    expect(page).toHaveAttribute('aria-label', 'Maya');
+    expect(within(page).getByRole('img', { name: 'Maya model sheet' })).toBeInTheDocument();
+    fireEvent.click(within(page).getByRole('button', { name: 'Next character' }));
+    expect(screen.getByTestId('character-page')).toHaveAttribute('aria-label', 'Arjun');
+    fireEvent.click(screen.getByRole('button', { name: 'Cast' }));
+    expect(screen.getAllByTestId('character-card')).toHaveLength(3);
+    // Back on the wall, on the card they left.
+    expect(within(screen.getByRole('article', { name: 'Arjun' })).getByRole('button', { name: 'Open Arjun' })).toHaveFocus();
+    expect(studio.patch).not.toHaveBeenCalled();
+    expect(studio.act).not.toHaveBeenCalled();
+  });
+
+  it('changes tier and look fields with character ops; an empty detail is added by name', () => {
+    const studio = makeStudio();
+    render(<CastTab studio={studio} doc={studio.doc!} />);
+    const arjun = openCharacter('Arjun');
     fireEvent.click(within(arjun).getByRole('radio', { name: 'Lead' }));
     expect(studio.patch).toHaveBeenCalledWith([{ op: 'character', id: 'ch_arjun', patch: { tier: 'lead' } }]);
-    fireEvent.click(within(arjun).getByRole('button', { name: /Look details/ }));
+    expect(within(arjun).queryByLabelText('Hair')).toBeNull();
+    fireEvent.click(within(within(arjun).getByRole('group', { name: 'Add a detail' })).getByRole('button', { name: 'Hair' }));
     edit(within(arjun).getByLabelText('Hair'), 'short, salt-and-pepper');
     expect(studio.patch).toHaveBeenCalledWith([{ op: 'character', id: 'ch_arjun', patch: { look: { hair: 'short, salt-and-pepper' } } }]);
   });
 
-  it('non-human cast: kind, Companion and ×count at a glance; species and markings in the details', () => {
+  it('non-human cast: what they are and how many on the card; species and markings on their page', () => {
     const doc = makeSampleDoc((d) => {
       d.cast.push({ id: 'ch_duck', name: 'Ducklings', tier: 'support', kind: 'animal', count: 3, look: { summary: 'Fluffy yellow ducklings', species: 'mallard duckling' }, refs: [], sheet: { status: 'none', history: [] } });
     });
     const studio = makeStudio(doc);
     render(<CastTab studio={studio} doc={doc} />);
-    const card = screen.getByRole('article', { name: 'Ducklings' });
-    const line = within(card).getByTestId('cast-kind');
-    expect(line).toHaveTextContent('Animal');
-    expect(line).toHaveTextContent('Companion');
-    expect(line).toHaveTextContent('×3');
-    expect(within(line).getByTitle('Drawn as a group: three Ducklings')).toBeInTheDocument();
-    fireEvent.click(within(card).getByRole('button', { name: /Look details/ }));
-    expect(within(card).getByLabelText('Species')).toHaveValue('mallard duckling');
-    expect(within(card).getByLabelText('Markings')).toBeInTheDocument();
-    // People keep the human fields only.
-    const arjun = screen.getByRole('article', { name: 'Arjun' });
-    fireEvent.click(within(arjun).getByRole('button', { name: /Look details/ }));
-    expect(within(arjun).queryByLabelText('Species')).toBeNull();
+    expect(within(screen.getByRole('article', { name: 'Ducklings' })).getByTestId('cast-kind')).toHaveTextContent('Animal companion · mallard duckling · group of 3');
+    // A person says nothing about being one.
+    expect(within(screen.getByRole('article', { name: 'Arjun' })).queryByTestId('cast-kind')).toBeNull();
+    const duck = openCharacter('Ducklings');
+    expect(within(duck).getByLabelText('Species')).toHaveValue('mallard duckling');
+    expect(within(duck).getByRole('button', { name: 'Markings' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Cast' }));
+    const arjun = openCharacter('Arjun');
+    expect(within(arjun).queryByRole('button', { name: 'Species' })).toBeNull();
   });
 
   it('cast details are editable: what they are, how many, and how pages use their photo (undoable ops)', () => {
@@ -248,19 +276,18 @@ describe('CastTab', () => {
     const studio = makeStudio(doc);
     render(<CastTab studio={studio} doc={doc} />);
 
-    // A person becomes an animal.
-    const arjun = screen.getByRole('article', { name: 'Arjun' });
-    fireEvent.click(within(arjun).getByRole('button', { name: /Look details/ }));
+    // A person becomes a robot.
+    const arjun = openCharacter('Arjun');
     const arjunKind = within(arjun).getByLabelText('What they are');
     expect(arjunKind).toHaveValue('person');
     fireEvent.change(arjunKind, { target: { value: 'robot' } });
     expect(studio.patch).toHaveBeenLastCalledWith([{ op: 'character', id: 'ch_arjun', patch: { kind: 'robot' } }]);
     // No photos yet: likeness has nothing to choose between.
     expect(within(arjun).queryByLabelText('Their photo on pages')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Cast' }));
 
     // A group of three ducklings: back to one clears the key (null), a new size is stored.
-    const duck = screen.getByRole('article', { name: 'Ducklings' });
-    fireEvent.click(within(duck).getByRole('button', { name: /Look details/ }));
+    const duck = openCharacter('Ducklings');
     const count = within(duck).getByLabelText('How many');
     expect(count).toHaveValue('3');
     expect(within(duck).getByText('Drawn as one group: three Ducklings.')).toBeInTheDocument();
@@ -270,10 +297,10 @@ describe('CastTab', () => {
     expect(studio.patch).toHaveBeenLastCalledWith([{ op: 'character', id: 'ch_duck', patch: { count: null } }]);
     fireEvent.change(within(duck).getByLabelText('What they are'), { target: { value: 'person' } });
     expect(studio.patch).toHaveBeenLastCalledWith([{ op: 'character', id: 'ch_duck', patch: { kind: null } }]);
+    fireEvent.click(screen.getByRole('button', { name: 'Cast' }));
 
     // Maya has a photo: likeness is offered; 'automatic' is the default and clears the key.
-    const maya = screen.getByRole('article', { name: 'Maya' });
-    fireEvent.click(within(maya).getByRole('button', { name: /Look details/ }));
+    const maya = openCharacter('Maya');
     const likeness = within(maya).getByLabelText('Their photo on pages');
     expect(likeness).toHaveValue('auto');
     fireEvent.change(likeness, { target: { value: 'sheet_only' } });
@@ -293,7 +320,7 @@ describe('CastTab', () => {
     expect(castDetailPatch({ ...c, likeness: undefined }, 'likeness', 'auto')).toBeNull();
   });
 
-  it('renders and re-rolls sheets (the price is printed for this user)', () => {
+  it('draws a missing sheet from the card and another from the page (the price is printed for this user)', () => {
     const studio = dollarStudio();
     const doc = studio.doc!;
     render(<CastTab studio={studio} doc={doc} />);
@@ -301,9 +328,11 @@ describe('CastTab', () => {
     const arjun = screen.getByRole('article', { name: 'Arjun' });
     expect(arjun).toHaveTextContent(`≈ ${formatUsd(sheetUsd)}`);
     // Each tap binds the price its button shows: a fresh price past it opens Approve instead of spending.
-    fireEvent.click(within(arjun).getByRole('button', { name: /Render sheet/ }));
+    fireEvent.click(within(arjun).getByRole('button', { name: 'Draw Arjun’s sheet' }));
     expect(studio.act).toHaveBeenCalledWith({ type: 'render_sheets', characterIds: ['ch_arjun'], force: true, quotedUsd: sheetUsd });
-    fireEvent.click(within(screen.getByRole('article', { name: 'Maya' })).getByRole('button', { name: /Re-roll sheet/ }));
+    // A drawn character's card has nothing to buy on it.
+    expect(within(screen.getByRole('article', { name: 'Maya' })).queryByRole('button', { name: /Draw/ })).toBeNull();
+    fireEvent.click(within(openCharacter('Maya')).getByRole('button', { name: 'Draw again' }));
     expect(studio.act).toHaveBeenCalledWith({ type: 'render_sheets', characterIds: ['ch_maya'], force: true, quotedUsd: sheetUsd });
   });
 
@@ -315,56 +344,62 @@ describe('CastTab', () => {
     expect(arjun).not.toHaveTextContent('$');
   });
 
-  it('renders all missing lead/support sheets at once', () => {
-    const studio = makeStudio();
-    render(<CastTab studio={studio} doc={studio.doc!} />);
-    fireEvent.click(screen.getByRole('button', { name: /Render 1 sheet/ }));
-    expect(studio.act).toHaveBeenCalledWith({ type: 'render_sheets', characterIds: ['ch_arjun'], quotedUsd: estimateOne(studio.doc!, 'sheet', byokFromDoc(studio.doc!), 1).usd });
+  it('draws all missing lead and support sheets at once', () => {
+    const doc = makeSampleDoc((d) => (d.cast[2].tier = 'support'));
+    const studio = makeStudio(doc);
+    render(<CastTab studio={studio} doc={doc} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Draw 2 sheets' }));
+    expect(studio.act).toHaveBeenCalledWith({ type: 'render_sheets', characterIds: ['ch_arjun', 'ch_vendor'], quotedUsd: estimateOne(doc, 'sheet', byokFromDoc(doc), 2).usd });
   });
 
   it('opens the sheet versions (v1 = oldest) in the shared version stack', () => {
     const studio = makeStudio();
     render(<CastTab studio={studio} doc={studio.doc!} />);
-    fireEvent.click(within(screen.getByRole('article', { name: 'Maya' })).getByRole('button', { name: /Maya sheet: 2 versions/ }));
+    fireEvent.click(within(openCharacter('Maya')).getByRole('button', { name: /Maya sheet: 2 versions/ }));
     const dialog = screen.getByRole('dialog', { name: 'Maya sheet · versions' });
     expect(within(dialog).getByRole('radio', { name: /^v2, current/ })).toBeInTheDocument();
     expect(within(dialog).getByRole('radio', { name: /^v1/ })).toBeInTheDocument();
   });
 
-  it('confirms before removing a character and names the photos that go with them', () => {
+  it('confirms before removing a character, names the photos that go with them, and goes back to the wall', () => {
     const studio = makeStudio();
     render(<CastTab studio={studio} doc={studio.doc!} />);
+    openCharacter('Maya');
     fireEvent.click(screen.getByRole('button', { name: 'Remove Maya' }));
     expect(screen.getByRole('alertdialog')).toHaveTextContent('their reference photo goes with them');
     fireEvent.click(screen.getByRole('button', { name: 'Keep' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Cast' }));
+    openCharacter('Vendor');
     fireEvent.click(screen.getByRole('button', { name: 'Remove Vendor' }));
     expect(studio.patch).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Remove' }));
     expect(studio.patch).toHaveBeenCalledWith([{ op: 'character_remove', id: 'ch_vendor' }], { label: 'Remove Vendor' });
+    expect(screen.queryByTestId('character-page')).toBeNull();
   });
 
   it('photos live in the shared strip: always an Add tile, the drawer on tap (no hover-only remove)', () => {
     const studio = makeStudio();
     render(<CastTab studio={studio} doc={studio.doc!} />);
-    const maya = screen.getByRole('article', { name: 'Maya' });
+    const maya = openCharacter('Maya');
     const strip = within(maya).getByRole('group', { name: 'MAYA reference photos' });
     expect(within(strip).getByRole('button', { name: /Photo 1 \(main\)/ })).toBeInTheDocument();
     expect(within(strip).getByRole('button', { name: /Add photos to/ })).toBeInTheDocument();
     expect(within(maya).queryByRole('button', { name: 'Remove reference' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Cast' }));
     // Arjun has no photos yet, but can add some right there.
-    expect(within(screen.getByRole('article', { name: 'Arjun' })).getByRole('button', { name: /Add photos to/ })).toBeInTheDocument();
+    expect(within(openCharacter('Arjun')).getByRole('button', { name: /Add photos to/ })).toBeInTheDocument();
   });
 
-  it('a sheet drawn from older photos says so softly, with a priced redraw', () => {
+  it('a sheet drawn from older photos says so softly, with a priced redraw on their page', () => {
     const doc = makeSampleDoc((d) => {
       d.cast[0].sheet.refPaths = ['u/proj/refs/old.jpg'];
     });
     const studio = dollarStudio(doc);
     render(<CastTab studio={studio} doc={doc} />);
-    const maya = screen.getByRole('article', { name: 'Maya' });
-    expect(within(maya).getByText('From older photos')).toBeInTheDocument();
-    const hint = within(maya).getByTestId('older-photos-hint');
-    fireEvent.click(within(hint).getByRole('button', { name: 'Redraw sheet' }));
+    expect(within(screen.getByRole('article', { name: 'Maya' })).getByText('From older photos')).toBeInTheDocument();
+    const maya = openCharacter('Maya');
+    expect(within(maya).getByTestId('older-photos-hint')).toBeInTheDocument();
+    fireEvent.click(within(maya).getByRole('button', { name: 'Draw again' }));
     expect(studio.act).toHaveBeenCalledWith({ type: 'render_sheets', characterIds: ['ch_maya'], force: true, quotedUsd: estimateOne(doc, 'sheet', byokFromDoc(doc)).usd });
   });
 
@@ -382,23 +417,38 @@ describe('CastTab', () => {
     expect(within(arjun).queryByRole('alert')).toBeNull();
   });
 
-  it('edits places and renders a location sheet', () => {
+  it('edits places and draws a location sheet', () => {
     const studio = makeStudio();
     render(<CastTab studio={studio} doc={studio.doc!} />);
-    const place = screen.getByRole('article', { name: 'Spice market' });
+    fireEvent.click(screen.getByRole('button', { name: 'Open Spice market' }));
+    const place = screen.getByTestId('place-page');
     edit(within(place).getByLabelText('Look'), 'Narrow lanes, hanging lamps');
     expect(studio.patch).toHaveBeenCalledWith([{ op: 'place', id: 'pl_market', patch: { look: 'Narrow lanes, hanging lamps' } }]);
-    fireEvent.click(within(place).getByRole('button', { name: /Render location sheet/ }));
+    fireEvent.click(within(place).getByRole('button', { name: 'Draw this place' }));
     expect(studio.act).toHaveBeenCalledWith({ type: 'render_sheets', characterIds: ['pl_market'], force: true, quotedUsd: estimateOne(studio.doc!, 'place', byokFromDoc(studio.doc!)).usd });
   });
 
-  it('adds a character', () => {
+  it('adds a character, and opens its page once it is in the comic', () => {
     const studio = makeStudio();
-    render(<CastTab studio={studio} doc={studio.doc!} />);
+    const { rerender } = render(<CastTab studio={studio} doc={studio.doc!} />);
     fireEvent.click(screen.getByRole('button', { name: 'Add a character' }));
     const op = (studio.patch as ReturnType<typeof vi.fn>).mock.calls[0][0][0];
     expect(op).toMatchObject({ op: 'character', patch: { name: 'New character 4', tier: 'support' } });
     expect(op.id).toMatch(/^ch_/);
+    const doc = makeSampleDoc((d) => d.cast.push({ id: op.id, name: 'New character 4', tier: 'support', look: { summary: '' }, refs: [], sheet: { status: 'none', history: [] } }));
+    rerender(<CastTab studio={makeStudio(doc)} doc={doc} />);
+    expect(screen.getByTestId('character-page')).toHaveAttribute('aria-label', 'New character 4');
+  });
+
+  it('a character opened from elsewhere (the side panel, the chat) shows their page; one who leaves the comic returns to the wall', () => {
+    const studio = makeStudio();
+    const { rerender } = render(<CastTab studio={studio} doc={studio.doc!} />);
+    act(() => openSubject({ kind: 'character', id: 'ch_arjun' }));
+    expect(screen.getByTestId('character-page')).toHaveAttribute('aria-label', 'Arjun');
+    const without = makeSampleDoc((d) => (d.cast = d.cast.filter((c) => c.id !== 'ch_arjun')));
+    rerender(<CastTab studio={makeStudio(without)} doc={without} />);
+    expect(screen.queryByTestId('character-page')).toBeNull();
+    expect(screen.getAllByTestId('character-card')).toHaveLength(2);
   });
 
   it('a blocked sheet is never an <img> and its URL is never requested', () => {

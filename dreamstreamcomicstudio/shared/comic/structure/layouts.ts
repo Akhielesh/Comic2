@@ -57,8 +57,8 @@ function* layoutsFor(doc: ComicDoc, page: Page, opts: StructureOptions & { beat?
 }
 
 const sentence = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
-/** The most pictures a named layout holds: a fuller page has other versions only with some of its pictures joined. */
-const MOST_PICTURES = Math.max(...COMPOSITIONS.map((c) => c.panels));
+/** The most pictures that still come in several layouts: a fuller page has other versions only with some of them joined. */
+const MOST_PICTURES = Math.max(...COMPOSITIONS.filter((c) => COMPOSITIONS.filter((o) => o.panels === c.panels).length > 2).map((c) => c.panels));
 
 /** Up to `n` free ways to lay this page out, each a different shape from the page now and from each other. */
 export function layoutTakes(doc: ComicDoc, page: Page, n: number, opts: StructureOptions): LayoutTake[] {

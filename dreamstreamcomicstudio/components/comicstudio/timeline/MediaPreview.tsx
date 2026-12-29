@@ -15,6 +15,7 @@ import { ChevronLeft, ChevronRight, Download, RotateCcw, SplitSquareHorizontal, 
 import { findPage, getRender, type ComicDoc, type RefOwner, type RenderTarget } from '../../../shared/comic/doc';
 import { capFor, refsOf } from '../../../shared/comic/refs';
 import { downloadBlob } from '../../../services/download';
+import { Picture } from '../board/Picture';
 import type { StudioController } from '../types';
 import {
   ORIGIN_LABEL,
@@ -140,7 +141,6 @@ export const MediaPreview: React.FC<MediaPreviewProps> = ({ studio, doc, items, 
   // Prices in the viewer's terms (governed users never see dollars).
   const cost = useCostFormat(studio);
   if (!item) return null;
-  const url = item.blocked ? undefined : studio.urlFor(item.asset, { width: 1080 });
   const ratio = assetRatio(doc, item.asset);
   const go = (d: number) => {
     setCompare(false);
@@ -244,7 +244,7 @@ export const MediaPreview: React.FC<MediaPreviewProps> = ({ studio, doc, items, 
         <CompareView studio={studio} doc={doc} a={thisV.n < currentV.n ? thisV : currentV} b={thisV.n < currentV.n ? currentV : thisV} ratio={ratio} />
       ) : (
         <div className="relative mx-auto w-full overflow-hidden rounded-xl border border-[var(--ds-hairline)] bg-[var(--ds-well)]" style={{ aspectRatio: String(ratio), maxWidth: `min(100%, ${Math.round(460 * Math.min(1.6, Math.max(0.6, ratio)))}px)` }}>
-          {item.blocked ? <BlockedTile /> : url ? <img src={url} alt={item.panelSource && item.versionLabel ? item.versionLabel : `${item.owner.label}${item.versionLabel ? `, ${item.versionLabel}` : ''}`} className="absolute inset-0 h-full w-full object-contain" draggable={false} /> : <span className="studio-shimmer absolute inset-0" aria-hidden />}
+          {item.blocked ? <BlockedTile /> : <Picture key={item.path} asset={item.asset} urlFor={studio.urlFor} alt={item.panelSource && item.versionLabel ? item.versionLabel : `${item.owner.label}${item.versionLabel ? `, ${item.versionLabel}` : ''}`} priority />}
           <button type="button" onClick={() => go(-1)} disabled={index <= 0} aria-label="Previous image" className={cx('absolute left-1.5 top-1/2 inline-flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full bg-black/45 text-white hover:bg-black/60 disabled:opacity-30', FOCUS_RING)}>
             <ChevronLeft className="h-5 w-5" aria-hidden />
           </button>
