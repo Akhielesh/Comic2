@@ -21,7 +21,7 @@ import type { ChatModelFeatures } from '../../services/chatFeatures';
 const U = '55555555-5555-4555-8555-555555555555';
 
 const net = vi.hoisted(() => ({
-  streams: [] as { body: { model?: string; source?: string }; resolve: (v: unknown) => void }[],
+  streams: [] as { body: { model?: string; source?: string; messages?: unknown[] }; resolve: (v: unknown) => void }[],
   catalog: [] as unknown[],
   /** Holds the chat list load (a slow IndexedDB on a cold open) until released. */
   gate: null as null | Promise<void>
@@ -222,8 +222,9 @@ describe('the Library hands a picture to Auto', () => {
     expect(text('vision')).toBe('sees pictures');
     fireEvent.click(screen.getByRole('button', { name: 'send picture' }));
     await waitFor(() => expect(net.streams).toHaveLength(1));
-    // The words say nothing about a picture; the picture alone sends the turn to the model that can see it.
-    expect(net.streams[0].body.model).toBe(SEES.id);
+    // Auto names no model: the server routes the turn, and a picture only to a model that sees (routes/chat.ts).
+    expect(net.streams[0].body.model).toBeUndefined();
+    expect(JSON.stringify(net.streams[0].body.messages)).toContain('image_url');
   });
 
   it('an Auto chat limited to a source with no model that sees hands the picture to Auto over every source', async () => {
@@ -239,7 +240,8 @@ describe('the Library hands a picture to Auto', () => {
     expect(text('attachment')).toBe('harbour.png');
     fireEvent.click(screen.getByRole('button', { name: 'send picture' }));
     await waitFor(() => expect(net.streams).toHaveLength(1));
-    expect(net.streams[0].body.model).toBe(SEES.id);
+    expect(net.streams[0].body.model).toBeUndefined();
+    expect(net.streams[0].body.source).not.toBe('nvidia');
   });
 
   it('a chat pinned to a model that cannot see pictures hands the picture to a new Auto chat', async () => {

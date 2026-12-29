@@ -21,7 +21,7 @@ export const defaultsWords = (items: readonly CreatorPrefItem[]): string =>
   items.map((i) => i.content.replace(/^Comic (look|format):\s*/i, '')).filter(Boolean).join(' · ');
 
 /** New comic's line: what the next comic starts with, when the person saved defaults. */
-export function SavedDefaultsLine({ accountId, young }: { accountId?: string; young: boolean }) {
+export function SavedDefaultsLine({ accountId, young, className = 'mx-auto my-0 w-full max-w-[1080px] px-4 pt-3 medium:px-8' }: { accountId?: string; young: boolean; /** Its place on the page. */ className?: string }) {
   const [items, setItems] = useState<CreatorPrefItem[]>([]);
   useEffect(() => {
     if (!accountId || young) return;
@@ -33,7 +33,7 @@ export function SavedDefaultsLine({ accountId, young }: { accountId?: string; yo
   }, [accountId, young]);
   if (young || !items.length) return null;
   return (
-    <p className={cn('mx-auto my-0 w-full max-w-[1080px] px-4 pt-3 text-[12.5px] medium:px-8', MUTED)} data-saved-defaults>
+    <p className={cn('text-[12.5px]', MUTED, className)} data-saved-defaults>
       Starts with your saved defaults: <span className="text-[var(--ds-ink)]">{defaultsWords(items)}</span>. Say otherwise and the Director follows you.
     </p>
   );

@@ -66,12 +66,26 @@ export const BUTTON_SIZE: Record<ButtonSize, string> = {
   icon: `size-9 p-0 ${DENSITY.coarseSquare}`
 };
 
+/** A price in a label: money, a share of the allowance ("≈3% of your usage"), "· Free". */
+const PRICE = /[$€£]\s?\d|\d\s?%\s+of\b|\bof your usage\b|·\s*Free\b/;
+/** Whether the words of a button name a price: what it costs is then never cut, however narrow the button. */
+export const namesPrice = (children: React.ReactNode): boolean =>
+  PRICE.test(
+    flattenFragments(children)
+      .filter((child) => typeof child === 'string' || typeof child === 'number')
+      .join('')
+  );
+/** A priced label takes a second line before it loses a word (the same height as ever while it fits on one). */
+const PRICED_LABEL = 'min-w-0 whitespace-normal text-balance leading-5';
+const PRICED_SIZE: Record<ButtonSize, string> = { sm: 'h-auto min-h-8 py-1', default: 'h-auto min-h-9 py-1.5', lg: 'h-auto min-h-10 py-2', icon: '' };
+
 /**
  * The button classes, for an element that is not a <button> but must look like one (a link to a page).
- * The focus outline is appended after the merge (components/ds/recipes.ts explains why).
+ * The focus outline is appended after the merge (components/ds/recipes.ts explains why). `priced` (namesPrice of its
+ * words) lets it grow a line instead of cutting the price.
  */
-export function buttonClasses({ variant = 'default', size = 'default', className }: { variant?: ButtonVariant; size?: ButtonSize; className?: string } = {}): string {
-  return `${cn(BUTTON_BASE, BUTTON_VARIANT[variant], BUTTON_SIZE[size], className)} ${FOCUS_RING}`;
+export function buttonClasses({ variant = 'default', size = 'default', priced = false, className }: { variant?: ButtonVariant; size?: ButtonSize; priced?: boolean; className?: string } = {}): string {
+  return `${cn(BUTTON_BASE, BUTTON_VARIANT[variant], BUTTON_SIZE[size], priced && PRICED_SIZE[size], className)} ${FOCUS_RING}`;
 }
 
 /**
@@ -81,11 +95,13 @@ export function buttonClasses({ variant = 'default', size = 'default', className
  * and `has-[>svg]` sizing still apply; an icon-only button gets no span. The accessible name is unchanged (the cut is
  * visual only). It is a safety net, not a licence: no ids, model names, slugs, URLs or file names in a label
  * (tests/config/overflowGuard.test.ts G6), and a row that can hold a long or translated label is `flex-wrap`.
+ * A label that names a price is the exception: it wraps, so what a press costs is always read whole (namesPrice).
  * Every `buttonClasses()` element uses it too (AlertDialog's action and cancel, ComicCard's link action).
  */
 export function labelChildren(children: React.ReactNode): React.ReactNode {
+  const label = namesPrice(children) ? PRICED_LABEL : CLIP_TEXT;
   return wrapTextRuns(children, (text, key) => (
-    <span key={key} data-slot="button-label" className={CLIP_TEXT}>
+    <span key={key} data-slot="button-label" className={label}>
       {text}
     </span>
   ));
@@ -161,7 +177,7 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(function 
       aria-disabled={loading ? true : rest['aria-disabled']}
       aria-busy={loading ? true : rest['aria-busy']}
       onClick={loading ? (e) => e.preventDefault() : onClick}
-      className={buttonClasses({ variant, size, className })}
+      className={buttonClasses({ variant, size, priced: namesPrice(children), className })}
     >
       {loading ? <Loader2 aria-hidden="true" data-slot="button-spinner" className="animate-spin motion-reduce:animate-none" /> : null}
       {loading && size === 'icon' ? null : labelChildren(children)}

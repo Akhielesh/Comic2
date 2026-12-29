@@ -306,9 +306,11 @@ describe('index.css device tokens and utilities (contract §13.5)', () => {
   });
 
   it('defines every utility class, with a reduced-motion variant for .press', () => {
-    for (const c of ['.tap-target', '.tap-min', '.press', '.no-callout', '.cv-auto', '.gesture-root', '.ds-reader-paper', '.comicstudio-md a']) {
+    for (const c of ['.tap-target', '.tap-min', '.press', '.no-callout', '.cv-auto', '.gesture-root', '.comicstudio-md a']) {
       expect(css.includes(`${c} {`) || css.includes(`${c}::after {`), c).toBe(true);
     }
+    // The paper grain loads with the reader, not with every page.
+    expect(read('components/comicstudio/reader/readerPaper.css')).toContain('.ds-reader-paper {');
     expect(css).toMatch(/\.tap-target::after\s*\{[^}]*var\(--tap-min/);
     const reduced = css.split('@media (prefers-reduced-motion: reduce)').slice(1).map((s) => s.slice(0, 200));
     expect(reduced.some((s) => s.includes('.press:active { transform: none; }'))).toBe(true);

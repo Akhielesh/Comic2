@@ -1,13 +1,10 @@
-// DashboardCard — the customizable glass widget board ("build me a dashboard for X").
+// DashboardCard: the customizable widget board ("build me a dashboard for X").
 //
-// macOS-glass treatment: frosted translucent cards (backdrop-blur + hairline borders +
-// soft inner highlight) floating over a slow aurora gradient. Widgets are LIVE (clock,
-// countdown), draggable (HTML5 DnD — drop a card on another to swap; order persists per
-// dashboard in localStorage), and dependency-free: charts ride the artifact kit, the
-// globe is an inline-SVG orthographic projection with great-circle-ish arcs.
+// Plain surfaces from the design tokens, so it reads the same in light and dark. Widgets are live (clock, countdown)
+// and can be dragged: drop a card on another to swap them. The order is kept per dashboard on this device.
 
 import React, { useEffect, useMemo, useState } from 'react';
-import { GripVertical, Clock, Hourglass, ListChecks, Globe2, StickyNote, Link2, RotateCcw } from 'lucide-react';
+import { Check, GripVertical, Clock, Hourglass, ListChecks, Globe2, StickyNote, Link2, RotateCcw } from 'lucide-react';
 import type { DashboardArtifact, DashboardWidget, DashboardGlobePoint } from '../../../apiTypes';
 import { Chart, Sparkline, TrendPill, RadialGauge, safeHref } from './kit';
 
@@ -104,14 +101,21 @@ const ListWidget: React.FC<{ w: DashboardWidget }> = ({ w }) => {
   return (
     <ul className="space-y-1.5">
       {(w.items ?? []).slice(0, 10).map((it, i) => (
-        <li key={i} className="flex items-start gap-2 text-[13px] leading-snug">
+        <li key={i}>
+          {/* The whole row is the target: a finger cannot hit the ring alone. */}
           <button
+            type="button"
+            role="checkbox"
+            aria-checked={done.has(i)}
             onClick={() => toggle(i)}
-            aria-label={done.has(i) ? 'Mark not done' : 'Mark done'}
-            className={`mt-0.5 h-3.5 w-3.5 shrink-0 rounded-full border transition-colors ${done.has(i) ? 'bg-emerald-500 border-emerald-500' : 'border-[var(--ds-faint)] hover:border-emerald-500'}`}
-          />
-          <span className={done.has(i) ? 'line-through text-[var(--ds-muted)]' : ''}>{it.text}</span>
-          {it.meta && <span className="ml-auto text-[11px] text-[var(--ds-muted)] shrink-0 tabular-nums">{it.meta}</span>}
+            className="group flex w-full items-start gap-2 rounded-md py-0.5 text-left text-[13px] leading-snug [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:items-center"
+          >
+            <span aria-hidden="true" className={`mt-0.5 grid size-3.5 shrink-0 place-items-center rounded-full border ${done.has(i) ? 'border-[var(--ds-ink)] bg-[var(--ds-ink)] text-[var(--ds-canvas)]' : 'border-[var(--ds-faint)] group-hover:border-[var(--ds-ink)]'}`}>
+              {done.has(i) && <Check className="size-2.5" strokeWidth={3} />}
+            </span>
+            <span className={done.has(i) ? 'line-through text-[var(--ds-muted)]' : ''}>{it.text}</span>
+            {it.meta && <span className="ml-auto text-[11px] text-[var(--ds-muted)] shrink-0 tabular-nums">{it.meta}</span>}
+          </button>
         </li>
       ))}
     </ul>
@@ -194,7 +198,7 @@ const LinksWidget: React.FC<{ w: DashboardWidget }> = ({ w }) => (
   <ul className="space-y-1.5">
     {(w.links ?? []).slice(0, 8).map((l, i) => (
       <li key={i}>
-        <a href={safeHref(l.url) ?? '#'} target="_blank" rel="noopener noreferrer" className="text-[13px] text-blue-700 hover:underline inline-flex items-center gap-1.5">
+        <a href={safeHref(l.url) ?? '#'} target="_blank" rel="noopener noreferrer" className="text-[13px] text-[var(--ds-ink)] underline-offset-2 hover:underline inline-flex items-center gap-1.5">
           <Link2 className="w-3 h-3 shrink-0" />{l.label}
         </a>
       </li>
@@ -229,7 +233,8 @@ const WidgetBody: React.FC<{ w: DashboardWidget }> = ({ w }) => {
     case 'chart': {
       const pts = (w.points ?? []).filter((p) => Number.isFinite(p.y));
       if (pts.length < 2) return <div className="text-sm text-[var(--ds-muted)]">Not enough data to chart.</div>;
-      return <Chart points={pts.map((p) => ({ label: String(p.x), value: p.y }))} variant={w.chartVariant === 'line' ? 'line' : 'area'} color="#3B82F6" height={120} />;
+      // A box of its own height: the chart fills its parent, and the card is taller than the room under its name.
+      return <div className="h-36"><Chart points={pts.map((p) => ({ label: String(p.x), value: p.y }))} variant={w.chartVariant === 'line' ? 'line' : 'area'} color="#3B82F6" height={144} /></div>;
     }
     case 'list': return <ListWidget w={w} />;
     case 'globe': return <GlobeWidget w={w} />;
@@ -273,12 +278,7 @@ export const DashboardCard: React.FC<{ data: DashboardArtifact }> = ({ data }) =
   if (!widgets.length) return null;
 
   return (
-    <div className="my-2 animate-fade-in relative overflow-hidden rounded-2xl border border-[var(--ds-hairline)] shadow-[0_1px_2px_rgba(0,0,0,0.04),0_8px_24px_var(--ds-hairline)]">
-      {/* aurora backdrop — slow, GPU-cheap, behind everything */}
-      <div className="absolute inset-0 bg-gradient-to-br from-sky-100 via-indigo-50 to-rose-100" aria-hidden />
-      <div className="absolute -top-20 -left-16 h-64 w-64 rounded-full bg-sky-300/40 blur-3xl" aria-hidden />
-      <div className="absolute -bottom-24 -right-10 h-72 w-72 rounded-full bg-fuchsia-300/30 blur-3xl" aria-hidden />
-
+    <div className="relative my-2 animate-fade-in overflow-hidden rounded-2xl border border-[var(--ds-hairline)] bg-[var(--ds-well)]">
       <div className="relative p-4">
         <div className="flex items-start justify-between gap-3 mb-3">
           <div className="min-w-0">
@@ -308,7 +308,7 @@ export const DashboardCard: React.FC<{ data: DashboardArtifact }> = ({ data }) =
                 onDragLeave={() => setOverId((o) => (o === w.id ? null : o))}
                 onDrop={(e) => { e.preventDefault(); if (dragId) swap(dragId, w.id); setDragId(null); setOverId(null); }}
                 onDragEnd={() => { setDragId(null); setOverId(null); }}
-                className={`group rounded-xl border border-white/70 bg-white/55 backdrop-blur-md shadow-[inset_0_1px_0_rgba(255,255,255,0.8),0_4px_16px_rgba(15,23,42,0.08)] p-3 transition-all duration-200 ${spanClass(w)} ${dragId === w.id ? 'opacity-50 scale-[0.98]' : ''} ${overId === w.id && dragId && dragId !== w.id ? 'ring-2 ring-blue-400 ring-offset-1' : ''}`}
+                className={`group rounded-xl border border-[var(--ds-hairline)] bg-[var(--ds-surface)] p-3 text-[var(--ds-ink)] transition-all duration-200 ${spanClass(w)} ${dragId === w.id ? 'opacity-50 scale-[0.98]' : ''} ${overId === w.id && dragId && dragId !== w.id ? 'ring-2 ring-[color:var(--ds-ring)]' : ''}`}
               >
                 <header className="flex items-center gap-1.5 mb-2 text-[var(--ds-muted)]">
                   {Icon && <Icon className="w-3.5 h-3.5" />}
@@ -320,7 +320,7 @@ export const DashboardCard: React.FC<{ data: DashboardArtifact }> = ({ data }) =
             );
           })}
         </div>
-        <p className="mt-2 text-[10px] text-[var(--ds-muted)]">Drag any card to rearrange — your layout is remembered on this device.</p>
+        <p className="mt-2 text-[10px] text-[var(--ds-muted)]">Drag a card to move it. The layout is kept on this device.</p>
       </div>
     </div>
   );

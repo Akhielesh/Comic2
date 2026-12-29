@@ -3,6 +3,7 @@ import { Check, AlertTriangle, Circle, ChevronDown, ChevronUp, ArrowRight, X, Ro
 import { useAuth } from '../contexts/AuthContext';
 import { ALL_PROVIDERS, getActiveKey, isOverLimit, PROVIDER_META } from '../services/apiKeys';
 import { getModelSelection } from '../services/modelSelection';
+import { getLastAllowanceStatus, refreshAllowanceStatus, subscribeAllowanceStatus, type AllowanceStatus } from '../services/usageAllowance';
 import { Badge, Button, IconButton } from './ds';
 import { DENSITY, FOCUS_RING, RADIUS_CONTROL, SECTION_CARD, STATUS_INK, TRANSITION, WRAP_TEXT } from './chat/studioDesign';
 import { cn } from '../lib/utils';
@@ -28,7 +29,10 @@ const STATUS_ICON: Record<Status, React.ReactNode> = {
   warn: <AlertTriangle className={cn('w-4 h-4', STATUS_INK.attention)} aria-hidden />
 };
 
-const buildItems = (hasUser: boolean): CheckItem[] => {
+/** DreamStream's own usage can draw for this account: it needs no key and no model of its own. */
+const drawsOnUsage = (usage: AllowanceStatus): boolean => usage.enabled && usage.usePlatformAllowance && !(usage.governed && usage.exhausted);
+
+const buildItems = (hasUser: boolean, usage: AllowanceStatus | null): CheckItem[] => {
   const items: CheckItem[] = [];
 
   items.push(
@@ -37,10 +41,13 @@ const buildItems = (hasUser: boolean): CheckItem[] => {
       : { id: 'account', label: 'Sign in to create & save', status: 'todo', help: 'Reading comics is free, but creating and saving needs an account.', action: { label: 'Sign in', view: 'auth' } }
   );
 
+  // Not known (signed out, still asking, offline): never ask for a key that may not be needed.
+  if (!usage || drawsOnUsage(usage)) return items;
+
   const activeKey = ALL_PROVIDERS.map((p) => getActiveKey(p)).find(Boolean) || null;
   const openRouterKey = getActiveKey('openrouter');
   if (!activeKey) {
-    items.push({ id: 'key', label: 'Add an API key', status: 'todo', help: 'The studio generates with your own key (BYOK). Add an OpenRouter key (recommended) or Gemini / Pixazo.', action: { label: 'Add key', view: 'settings' } });
+    items.push({ id: 'key', label: 'Add an API key', status: 'todo', help: usage.exhausted ? 'Your DreamStream usage is used up. Add your own key to keep drawing: OpenRouter, Gemini or Pixazo.' : 'Drawing uses your own key: OpenRouter, Gemini or Pixazo.', action: { label: 'Add key', view: 'settings' } });
   } else if (isOverLimit(activeKey)) {
     items.push({ id: 'key', label: `${PROVIDER_META[activeKey.provider].label} key over its limit`, status: 'warn', help: `"${activeKey.label}" reached its monthly limit. Switch to another key or raise the limit.`, action: { label: 'Manage keys', view: 'settings' } });
   } else {
@@ -59,8 +66,8 @@ const buildItems = (hasUser: boolean): CheckItem[] => {
 };
 
 /**
- * Onboarding/readiness checklist. Surfaces concrete blockers (no account, no API
- * key, no model) with a one-click fix for each, so setup gaps are visible instead
+ * Onboarding/readiness checklist. Surfaces concrete blockers (no account; no DreamStream
+ * usage left and no API key or model of their own) with a one-click fix for each, so setup gaps are visible instead
  * of failing mid-flow. Hides itself once everything is ready.
  */
 export const ReadinessChecklist: React.FC<ReadinessChecklistProps> = ({ onNavigate }) => {
@@ -68,6 +75,17 @@ export const ReadinessChecklist: React.FC<ReadinessChecklistProps> = ({ onNaviga
   const [open, setOpen] = useState(true);
   const [dismissed, setDismissed] = useState(false);
   const [, setTick] = useState(0);
+  const [usage, setUsage] = useState<AllowanceStatus | null>(() => (user ? getLastAllowanceStatus() : null));
+  useEffect(() => {
+    if (!user?.id) {
+      setUsage(null);
+      return undefined;
+    }
+    let current = true;
+    void refreshAllowanceStatus().then((status) => { if (current) setUsage(status); });
+    const stop = subscribeAllowanceStatus(setUsage);
+    return () => { current = false; stop(); };
+  }, [user?.id]);
 
   // Re-evaluate when the window regains focus (e.g. after setting a key in Settings).
   useEffect(() => {
@@ -76,7 +94,7 @@ export const ReadinessChecklist: React.FC<ReadinessChecklistProps> = ({ onNaviga
     return () => window.removeEventListener('focus', onFocus);
   }, []);
 
-  const items = buildItems(!!user);
+  const items = buildItems(!!user, usage);
   const remaining = items.filter((i) => i.status !== 'done').length;
 
   // Nothing to nudge about, or the user dismissed it → stay out of the way.

@@ -55,10 +55,10 @@ import { isImageModelAllowedForPlan } from '../services/imageModels';
 import { TEXT_MODEL } from '../services/modelPolicy';
 import type { BillingSummaryResponse } from '../shared/types/billing';
 import { getBillingSummary } from '../services/billing';
+import { lazyImportWithRetry } from '../services/lazyImportWithRetry';
 import { useAdminAccess } from './account/useAdminAccess';
 import { buildModelEntitlements } from '../services/modelEntitlements';
 import { isFreeOnly, setFreeOnly, onFreeOnlyChanged } from '../services/freeOnlyMode';
-import { AdminConsole } from './admin/AdminConsole';
 import { isSettingsTab, type SettingsTab } from './settingsTabs';
 import { InviteFriends } from './InviteFriends';
 import { RedeemInvite } from './RedeemInvite';
@@ -79,6 +79,9 @@ import { AlertSettingsCard } from './alerts/AlertSettingsCard';
 import { DeleteAccountRow } from './account/DeleteAccount';
 import { APP_ACCOUNT_TABS } from './account/accountNav';
 import { openAppAccount, useAppOwnsAccount } from '../services/appBridge';
+
+// Admins only, and it brings the studio's admin sections with it: fetched when that tab opens.
+const AdminConsole = lazyImportWithRetry(() => import('./admin/AdminConsole').then((module) => ({ default: module.AdminConsole })));
 
 // The photo button fills a round overflow-hidden frame, so the shared ring (drawn 2 px outside the element) would be
 // clipped away entirely. This one is drawn 4 px inside the button, where the frame cannot clip it.
@@ -1065,6 +1068,11 @@ export const AccountSettings: React.FC<AccountSettingsProps> = ({
     };
 
     const renderAdmin = () => {
+        const checkingAccess = (
+            <div role="status" className={cn('flex items-center justify-center gap-2 py-16 text-[length:var(--ds-text-base)] font-medium', MUTED)}>
+                <Loader2 size={16} className="animate-spin motion-reduce:animate-none" aria-hidden="true" /> Checking access…
+            </div>
+        );
         // Gate hard: the console (and its admin API polling) must never mount for users
         // without access — a deep-linked ?tab=admin or stale session memory used to give
         // any signed-in user the console shell with a perpetual 403 error banner.
@@ -1075,19 +1083,17 @@ export const AccountSettings: React.FC<AccountSettingsProps> = ({
                     <p className="mt-3 text-[length:var(--ds-text-lg)] font-semibold text-[var(--ds-ink)]">No admin access</p>
                     <p className={cn('mt-1 text-[length:var(--ds-text-base)]', MUTED)}>This area is for platform admins and moderators.</p>
                 </div>
-            ) : (
-                <div className={cn('flex items-center justify-center gap-2 py-16 text-[length:var(--ds-text-base)] font-medium', MUTED)}>
-                    <Loader2 size={16} className="animate-spin motion-reduce:animate-none" aria-hidden="true" /> Checking access…
-                </div>
-            );
+            ) : checkingAccess;
         }
         return (
-            <AdminConsole
-                isAdmin={isAdmin}
-                isModerator={isModerator}
-                adminAccess={adminAccess}
-                onNavigate={onNavigate}
-            />
+            <React.Suspense fallback={checkingAccess}>
+                <AdminConsole
+                    isAdmin={isAdmin}
+                    isModerator={isModerator}
+                    adminAccess={adminAccess}
+                    onNavigate={onNavigate}
+                />
+            </React.Suspense>
         );
     };
 

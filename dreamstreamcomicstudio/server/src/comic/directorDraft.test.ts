@@ -133,7 +133,12 @@ describe('the explicitly requested director draft', () => {
     doc.settings.confirm = 'never';
     const session = newSession(doc);
     await runDirectorDraft(testContext(session, { caps: { ...DEFAULT_CAPS, admin: true, composedPages: true } }), lines);
-    expect(vi.mocked(writePagePlan).mock.calls[1][0].doc.format).toMatchObject({ layoutFamily: 'quiet', pageAspect: '4:5' });
+    expect(vi.mocked(writePagePlan).mock.calls[1][0].doc.format).toMatchObject({ layoutFamily: 'quiet', layoutVariety: 'varied', pageAspect: '4:5' });
+    // The free layouts are enough: the family and the page shape come, and no page design with them.
+    const free = newSession(structuredClone(doc));
+    await runDirectorDraft(testContext(free, { caps: { ...DEFAULT_CAPS, composedLayouts: true } }), `${lines}\nDesign: harbor`);
+    expect(vi.mocked(writePagePlan).mock.calls[2][0].doc.format).toMatchObject({ layoutFamily: 'quiet', layoutVariety: 'varied', pageAspect: '4:5' });
+    expect(free.doc.pageDesign ?? null).toBeNull();
   });
 
   describe('"Use this page design" (LAY-5): the Design line', () => {
@@ -269,19 +274,36 @@ describe('the explicitly requested director draft', () => {
     expect(ctx.callsFake.rows).toHaveLength(0);
   });
 
-  it('keeps an independently edited plan and saves no late draft or quote after takeover', async () => {
-    for (const takeOver of [false, true]) {
-      const { ctx, session } = setup();
-      vi.mocked(writePagePlan).mockImplementationOnce(async () => {
-        if (takeOver) session.abort.abort();
-        else session.commit([{ op: 'pages', pages: [{ ...plannedDoc().pages[0], id: 'handmade' }] }]);
-        return plan();
-      });
-      await expect(runDirectorDraft(ctx, idea)).rejects.toMatchObject({ code: takeOver ? 'CANCELLED' : 'CONFLICT' });
-      expect(session.doc.pages.map(page => page.id)).toEqual(takeOver ? [] : ['handmade']);
-      expect(session.doc.gate?.status).not.toBe('open');
-      expect(ctx.callsFake.rows).toHaveLength(0);
-    }
+  it('saves no late draft or quote after a takeover', async () => {
+    const { ctx, session } = setup();
+    vi.mocked(writePagePlan).mockImplementationOnce(async () => {
+      session.abort.abort();
+      return plan();
+    });
+    await expect(runDirectorDraft(ctx, idea)).rejects.toMatchObject({ code: 'CANCELLED' });
+    expect(session.doc.pages).toEqual([]);
+    expect(session.doc.gate?.status).not.toBe('open');
+    expect(ctx.callsFake.rows).toHaveLength(0);
+  });
+
+  it('what the person edits while it plans is kept, and the draft finishes and is quoted', async () => {
+    const { ctx, session } = setup();
+    vi.mocked(writePagePlan).mockImplementationOnce(async () => {
+      session.commit([
+        { op: 'pages', pages: [{ ...plannedDoc().pages[0], id: 'pg_mine' }] },
+        { op: 'brief', patch: { title: 'My own title', premise: 'The fox refuses to deliver it.' } },
+        { op: 'style', patch: { status: 'locked', name: 'My ink', spec: 'my ink' } }
+      ]);
+      return plan();
+    });
+    await runDirectorDraft(ctx, idea);
+    expect(session.doc.brief).toMatchObject({ title: 'My own title', premise: 'The fox refuses to deliver it.' });
+    expect(session.doc.style.name).toBe('My ink');
+    expect(session.doc.pages).toHaveLength(plannedDoc().pages.length + 1);
+    expect(session.doc.pages.at(-1)!.id).toBe('pg_mine');
+    expect(session.doc.gate).toMatchObject({ status: 'open', action: { type: 'render_pages', pageIds: session.doc.pages.map(p => p.id) } });
+    expect(session.doc.conversation.some(m => m.text.includes('You changed the premise while I was writing'))).toBe(true);
+    expect(ctx.callsFake.rows).toHaveLength(0);
   });
 });
 

@@ -97,6 +97,9 @@ const pageNode = (doc: ComicDoc, page: Page, n: number): PartNode => {
 
 const drawnOf = (nodes: PartNode[]): number => nodes.filter((n) => n.standing === 'current').length;
 
+/** "2/3" while pages are still to draw; once they all are, only how many there are. */
+const drawnCount = (drawn: number, total: number): string => (drawn === total ? String(total) : `${drawn}/${total}`);
+
 const groupNode = (kind: 'chapter' | 'block', label: string, pages: PartNode[], firstId: string): PartNode => {
   const drawn = drawnOf(pages);
   return {
@@ -104,7 +107,7 @@ const groupNode = (kind: 'chapter' | 'block', label: string, pages: PartNode[], 
     kind: 'group',
     label,
     name: `${label}, ${drawn} of ${pages.length} drawn`,
-    count: `${drawn}/${pages.length}`,
+    count: drawnCount(drawn, pages.length),
     hint: label,
     children: pages
   };
@@ -161,6 +164,8 @@ export const lookPartOf = (doc: ComicDoc, samplesOn: boolean | undefined): PartN
 export function partsTree({ doc, tabs, samplesOn }: PartsInput): PartNode[] {
   const out: PartNode[] = [];
   for (const tab of tabs) {
+    // The Cover has its own row after Pages, with its picture's state.
+    if (tab.id === 'cover') continue;
     const area: PartNode = { key: `tab:${tab.id}`, kind: 'area', label: tab.label, name: tab.label, target: { kind: 'area', tab: tab.id }, tab: tab.id, hint: tab.label };
     if (tab.id === 'cast') {
       const cast = castInOrder(list(doc?.cast).filter((c): c is Character => !!c && typeof c.id === 'string'));
@@ -180,7 +185,7 @@ export function partsTree({ doc, tabs, samplesOn }: PartsInput): PartNode[] {
       const flat = groups.flatMap(function leaves(n: PartNode): PartNode[] {
         return n.children ? n.children.flatMap(leaves) : [n];
       });
-      out.push({ ...area, count: pages ? `${drawnOf(flat)}/${pages}` : undefined, children: groups.length ? groups : undefined });
+      out.push({ ...area, count: pages ? drawnCount(drawnOf(flat), pages) : undefined, children: groups.length ? groups : undefined });
       if (!pages) continue;
       const standing = pictureStanding(doc?.cover?.render);
       const word = standing === 'empty' || standing === 'planned' ? 'Not drawn' : STANDING_WORD[standing];
@@ -221,8 +226,11 @@ export interface CurrentInput {
   part?: BoardPart | null;
 }
 
-/** The tab a board part lives in. */
-export const partTab = (part: BoardPart): StudioTab => (part.kind === 'character' ? 'cast' : 'pages');
+/** The tab a board part is opened in. */
+export const partTab = (part: BoardPart): StudioTab => (part.kind === 'character' ? 'cast' : part.kind === 'cover' ? 'cover' : 'pages');
+
+/** Whether a part is a card in this tab: the pages keep a small card of the cover, and the Cover tab IS the cover. */
+export const partInTab = (part: BoardPart, tab: StudioTab): boolean => (part.kind === 'cover' ? tab === 'pages' : partTab(part) === tab);
 
 /**
  * The part the person is on: the page in the editor; else the card they are on in the open tab; else the open tab.
@@ -230,7 +238,8 @@ export const partTab = (part: BoardPart): StudioTab => (part.kind === 'character
  */
 export const currentPartKey = (index: Map<string, unknown>, { tab, focusedPageId, part }: CurrentInput): string | null => {
   if (focusedPageId && index.has(`page:${focusedPageId}`)) return `page:${focusedPageId}`;
-  if (part && partTab(part) === tab && index.has(partKey(part))) return partKey(part);
+  if (part && partInTab(part, tab) && index.has(partKey(part))) return partKey(part);
+  if (tab === 'cover' && index.has('cover')) return 'cover';
   return index.has(`tab:${tab}`) ? `tab:${tab}` : null;
 };
 

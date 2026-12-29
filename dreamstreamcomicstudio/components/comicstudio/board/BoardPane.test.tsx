@@ -64,9 +64,9 @@ describe('BoardPane', () => {
   });
 
   it.each<[BoardTab, RegExp | string]>([
-    ['story', 'Notes the comic follows'],
-    ['cast', /Cast · 3/],
-    ['pages', 'Plan draft — review the scripts, then render'],
+    ['story', 'Rules it follows'],
+    ['cast', 'Maya'],
+    ['pages', 'Approve and draw all'],
     // The Read tab's own toolbar (the inline reader's counter text belongs to ComicReaderView).
     ['read', 'Read full screen']
   ])('renders the %s tab', (tab, marker) => {
@@ -78,10 +78,10 @@ describe('BoardPane', () => {
   it('renders the style tab with current style and look selection', () => {
     render(<BoardPane studio={makeStudio(makeSampleDoc(), { tab: 'style' })} />);
     const workspace = screen.getByRole('tabpanel', { name: /^Style/ });
-    expect(within(workspace).getByRole('heading', { name: /^Your style$/ })).toBeInTheDocument();
-    expect(within(workspace).getByRole('tab', { name: 'Current style' })).toHaveAttribute('aria-selected', 'true');
+    expect(within(workspace).getByRole('heading', { name: 'Your look' })).toBeInTheDocument();
+    expect(within(workspace).getByRole('tab', { name: 'Your look' })).toHaveAttribute('aria-selected', 'true');
     fireEvent.click(within(workspace).getByRole('tab', { name: 'Choose a look' }));
-    expect(within(workspace).getByRole('heading', { name: 'Quick presets' })).toBeInTheDocument();
+    expect(within(workspace).getByRole('heading', { name: /The same page, drawn in each look/ })).toBeInTheDocument();
   });
 
   it('answers an open spend gate right on the board', () => {
@@ -385,5 +385,35 @@ describe('BoardPane feature tabs and dock (wave 2)', () => {
       if (toggle) expect(toggle.className).toContain('focus-visible:outline-[color:var(--ds-focus)]');
       unmount();
     }
+  });
+
+  it('with every page drawn the pages start at the top: the card size stands in the Book bar, and no tile says Drawn', () => {
+    const doc = makeSampleDoc((d) => {
+      d.planStatus = 'approved';
+      const art = d.pages[0].render;
+      d.pages = d.pages.map((p) => ({ ...p, render: { ...art, status: 'ready', asset: { ...art.asset!, path: `u/proj/pages/${p.id}.png` } } }));
+      d.cover = { ...d.cover, render: { ...art, status: 'ready' } };
+    });
+    render(
+      <FormFactorProvider value={formFactorFor({ w: 1440, h: 900 })}>
+        <BoardPane studio={makeStudio(doc, { tab: 'pages' })} navigation="external" />
+      </FormFactorProvider>
+    );
+    const bar = document.querySelector<HTMLElement>('[data-book-tools]')!;
+    expect(within(bar).getByRole('radio', { name: 'Compact' })).toBeInTheDocument();
+    expect(document.querySelector('[data-pages-header="inline"]')).toBeEmptyDOMElement();
+    for (const el of screen.getAllByText('Drawn')) expect(el.className).toContain('sr-only');
+  });
+
+  it('while there are pages to draw the row above them keeps its tools, the card size with them', () => {
+    render(
+      <FormFactorProvider value={formFactorFor({ w: 1440, h: 900 })}>
+        <BoardPane studio={makeStudio(makeSampleDoc((d) => (d.planStatus = 'approved')), { tab: 'pages' })} navigation="external" />
+      </FormFactorProvider>
+    );
+    const row = document.querySelector<HTMLElement>('[data-pages-header="inline"]')!;
+    expect(within(row).getByRole('radio', { name: 'Compact' })).toBeInTheDocument();
+    expect(within(row).getByRole('button', { name: /^Draw 3 more/ })).toBeInTheDocument();
+    expect(document.querySelector('[data-book-tools]')).toBeEmptyDOMElement();
   });
 });

@@ -18,6 +18,8 @@ import { BookHeart, BookOpen, ChevronDown, GalleryHorizontal, Info, Minus, Plus,
 import { isPageStale, type AspectRatio, type ComicDoc, type ComicKind, type Format, type LetteringMode, type Page } from '../../../../shared/comic/doc';
 import type { DocOp } from '../../../../shared/comic/ops';
 import { nearestAspect, resolveImageJob, type ImageModelSpec } from '../../../../shared/comic/models';
+import { layoutForKind } from '../../../../shared/comic/composition/audience';
+import { drawnPageAspect } from '../../../../shared/comic/pageShape';
 import { estimateDocJobs, quoteLockOf, unitPrice } from '../../../../shared/comic/plan';
 import { PANEL_LIMITS, panelCountNote, panelCountRule } from '../../../../shared/comic/panelRules';
 import type { StudioCaps } from '../../../../shared/comic/capabilities';
@@ -310,7 +312,9 @@ export const FormatPanel: React.FC<FormatPanelProps> = ({ doc, patch, byok = fal
   const [undoStale, setUndoStale] = React.useState<Partial<Pick<Format, StalingKey>> | null>(null);
   const drawn = drawnCurrentPages(doc);
   const staleNow = doc.pages.filter((p) => isPageStale(doc, p)).length;
-  const set = (p: Partial<Format>) => {
+  const set = (picked: Partial<Format>) => {
+    // Another kind brings its own page layouts, unless the person chose the ones the comic has.
+    const p = picked.kind ? { ...picked, ...layoutForKind(doc, picked.kind, caps) } : picked;
     if (isStalingChange(format, p) && drawn.length) {
       const before: Partial<Pick<Format, StalingKey>> = {};
       for (const k of STALING_FORMAT_KEYS) if (p[k] !== undefined && p[k] !== format[k]) (before as Record<string, unknown>)[k] = format[k];
@@ -327,7 +331,7 @@ export const FormatPanel: React.FC<FormatPanelProps> = ({ doc, patch, byok = fal
   const pageModel = resolveImageJob('page', doc.settings.quality, doc.settings.imageModelOverride, quoteLockOf(doc)).spec;
   const canUseStartingFormat = doc.planStatus === 'none' && doc.pages.length === 0 && !doc.trash?.length
     && !doc.cover.render.asset && doc.cover.render.status !== 'queued' && doc.cover.render.status !== 'rendering';
-  const drawnAspect = nearestAspect(pageModel, format.pageAspect);
+  const drawnAspect = drawnPageAspect(doc, pageModel);
   const perPage = unitPrice(doc, 'page', { byok, ...(prices ? { prices } : {}) }).usd;
   // Young and simple voices (KID-3): the panel opens as Shape tiles, and More options opens everything below in place.
   const { voice } = useVoice({ caps, doc });
@@ -441,7 +445,9 @@ export const FormatPanel: React.FC<FormatPanelProps> = ({ doc, patch, byok = fal
         </div>
         {drawnAspect !== format.pageAspect && (
           <p className="mt-2 text-[11px] text-[var(--ds-muted)]">
-            {pageModel.nickname} draws {format.pageAspect} pages at the closest shape it supports ({drawnAspect}).
+            {pageModel.aspects.includes(format.pageAspect)
+              ? `New pages are drawn at ${drawnAspect}, the shape of the pages this comic already has.`
+              : `${pageModel.nickname} draws ${format.pageAspect} pages at the closest shape it supports (${drawnAspect}).`}
           </p>
         )}
       </div>

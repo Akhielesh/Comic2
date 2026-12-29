@@ -43,8 +43,10 @@ module.exports = {
     "./components/**/*.{ts,tsx}",
     "./hooks/**/*.{ts,tsx}",
     "./services/**/*.{ts,tsx}",
-    "./qa/**/*.{ts,tsx,html}",
-    "./public/**/*.html"
+    "./public/**/*.html",
+    // Classes that only a test or a QA page spells out are not shipped: every page waits for this one stylesheet.
+    ...(process.env.QA_BUILD === "1" ? ["./qa/**/*.{ts,tsx,html}"] : []),
+    "!./{components,hooks,services}/**/*.test.{ts,tsx}"
   ],
   theme: {
     // Ordered screens (Comic Studio v5, contract §13.5). Tailwind v3 emits min-width

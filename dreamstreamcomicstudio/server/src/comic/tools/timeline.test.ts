@@ -46,7 +46,8 @@ const drawnDoc = (): ComicDoc => {
 const setup = (doc: ComicDoc = drawnDoc(), caps?: StudioCaps) => {
   const session = newSession(doc);
   const ctx = testContext(session, caps ? { caps } : {});
-  const turn = createDirectorTurn();
+  // The whole group, as more_tools loads it; tools.hints.test.ts covers which part joins on which words.
+  const turn = { ...createDirectorTurn(), loadedGroups: ['timeline'] };
   const tools = () => Object.fromEntries(timelineToolGroup.tools(ctx, turn).map((t) => [t.spec.function.name, t]));
   return { session, ctx, turn, tools };
 };

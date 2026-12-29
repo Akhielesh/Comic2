@@ -95,11 +95,17 @@ describe('Your comics: opening, clearing', () => {
     render(mount('owner'));
     expect(await link('Night ferry · Drawing · 6 of 12 pages drawn')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Old comic · Last reported in progress' })).toBeInTheDocument();
-    // The five stage marks are drawn for the comic whose stage reads, in ink, and hidden from screen readers.
-    const marks = screen.getByRole('link', { name: /^Night ferry/ }).querySelector('[data-stage-marks]')!;
-    expect(marks.getAttribute('aria-hidden')).toBe('true');
-    expect(Array.from(marks.querySelectorAll('[data-stage-mark]')).map((m) => m.getAttribute('data-stage-mark'))).toEqual(['done', 'done', 'done', 'current', 'upcoming']);
-    expect(screen.getByRole('link', { name: /^Old comic/ }).querySelector('[data-stage-marks]')).toBeNull();
+    // The row says it in the words its width holds, whole; the name (and so a screen reader) has the full line.
+    expect(screen.getByRole('link', { name: /^Night ferry/ })).toHaveTextContent('Night ferry Drawing · 6 of 12');
+  });
+
+  it('a finished, published comic says Published and nothing more: no ticks, no count of its pages', async () => {
+    const stage: StageFacts = { v: 1, stage: 'publish', done: ['story', 'style', 'plan', 'draw', 'publish'], pages: 10, planned: 10, drawn: 10, current: 10, outOfDate: 0, drawing: 0, withheld: 0, failed: 0, looks: 0, paused: false, next: 'read' };
+    load.mockResolvedValue(result([row('c1', 'Night ferry', { stage, updatedAt: Date.now() })]));
+    render(mount('owner'));
+    const comic = await link('Night ferry · Published');
+    expect(comic.querySelector('[data-stage-mark]')).toBeNull();
+    expect(comic).not.toHaveTextContent(/pages drawn/);
   });
 });
 
@@ -207,10 +213,29 @@ describe('Your comics: loading', () => {
     }
   });
 
+  it('every row reads from the start edge, a classic comic’s button as much as a studio comic’s link', async () => {
+    load.mockResolvedValue(result([row('c2', 'Salt Road')]));
+    const classic = { id: 'k1', name: 'Glass Harbour', createdAt: recently(), updatedAt: recently(), state: {} } as unknown as Project;
+    render(<PanelComics accountId="owner" projects={[classic]} onOpenStudio={vi.fn()} onOpenProject={vi.fn()} onAllComics={vi.fn()} />);
+    expect(await link(/^Salt Road/)).toHaveClass('text-start');
+    expect(screen.getByRole('button', { name: /^Glass Harbour · / })).toHaveClass('text-start');
+  });
+
   it('without an account it lists the project list alone, and says so when there is nothing yet', () => {
     render(<PanelComics projects={[]} onOpenStudio={vi.fn()} onOpenProject={vi.fn()} />);
     expect(screen.getByText('Your comics will appear here.')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Refresh your comics' })).toBeNull();
     expect(load).not.toHaveBeenCalled();
+  });
+
+  it('never says there are no comics while the list is still on its way, or when it could not be read', () => {
+    const props = { projects: [], onOpenStudio: vi.fn(), onOpenProject: vi.fn() };
+    const { container, rerender } = render(<PanelComics {...props} projectsLoaded={false} />);
+    expect(screen.queryByText('Your comics will appear here.')).toBeNull();
+    expect(container.querySelector('[data-panel-loading]')).not.toBeNull();
+    rerender(<PanelComics {...props} projectsLoaded projectsFailed />);
+    expect(screen.getByText('Your comics could not be loaded.')).toBeInTheDocument();
+    rerender(<PanelComics {...props} projectsLoaded />);
+    expect(screen.getByText('Your comics will appear here.')).toBeInTheDocument();
   });
 });

@@ -5,6 +5,7 @@ import type { ImageModelSpec, Quality4 } from './comic/models.js';
 import type { QualityEntry } from './comic/modelCatalog.js';
 
 export const MODEL_SHOWCASE_IDS = [
+  'nano-banana-3',
   'nano-banana-2.1',
   'nano-banana-pro',
   'gpt-image-2.6-sunburst',

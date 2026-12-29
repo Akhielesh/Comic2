@@ -24,7 +24,8 @@ import { ProviderBudgetError, assertProviderBudget, noteProviderCall, releasePro
 
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36';
 const PER_PROVIDER_TIMEOUT_MS = 7_000;
-const GLOBAL_BUDGET_MS = 20_000;
+/** A little under the turn's own limit for a search (toolDeadline.ts), so it ends by itself. */
+const GLOBAL_BUDGET_MS = 19_000;
 
 const decodeEntities = (text: string): string =>
   text
@@ -187,6 +188,7 @@ export const parseSearxngJson = (data: { results?: SearxResult[] }, limit: numbe
 
 const searxngSearch = async (query: string, signal: AbortSignal, limit: number): Promise<WebResult[]> => {
   const bases = [process.env.SEARXNG_URL, ...PUBLIC_SEARXNG].filter(Boolean) as string[];
+  let answered = false;
   for (const base of bases.slice(0, 5)) {
     const t = timeoutSignal(signal, 3500); // bound each instance so one slow host can't eat the budget
     try {
@@ -194,12 +196,15 @@ const searxngSearch = async (query: string, signal: AbortSignal, limit: number):
       const data = await fetchJson<{ results?: SearxResult[] }>(url, { Accept: 'application/json' }, t.signal);
       const out = parseSearxngJson(data, limit);
       if (out.length) return out;
+      answered = true;
     } catch {
       /* try the next instance */
     } finally {
       t.done();
     }
   }
+  // No instance answered: that is a failed search, never "nothing found".
+  if (!answered) throw new Error('No SearXNG instance answered');
   return [];
 };
 

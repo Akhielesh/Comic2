@@ -5,8 +5,16 @@
 import { getRender, renderTargetKey, type ComicDoc } from '../../../shared/comic/doc.js';
 import type { StudioEvent } from '../../../shared/comic/events.js';
 import { buildReceipt, type Receipt, type ReceiptCommit, type ReceiptDrawInput, type ReceiptStep } from '../../../shared/comic/receipt.js';
+import { STRUCTURE_ITEM } from '../../../shared/comic/structure/card.js';
 import type { Voice } from '../../../shared/comic/voice.js';
 import { logger } from '../lib/logger.js';
+
+/** The label of a commit that takes the Director's own work back (tools/history.ts). It is on no receipt: "undo" said
+ *  twice goes one step further back, never forward again. */
+export const UNDO_COMMIT_LABEL = 'Undid';
+/** The label of a commit that changed how the pages are built (tools/structure.ts): one receipt row in its own words,
+ *  with one Undo. */
+export const STRUCTURE_COMMIT_LABEL = 'Pages';
 
 interface WatchedSession {
   readonly doc: ComicDoc;
@@ -55,7 +63,10 @@ export function watchTurnCommits(session: WatchedSession): TurnCommitWatch {
         const prev = getRender(last, op.target)?.asset?.path;
         draws.push({ target: op.target, ...(prev ? { prev } : {}) });
       }
-      if (e.origin === 'director') commits.push({ before: last, ops: e.ops, ...(exact ? {} : { exact: false }) });
+      if (e.origin === 'director' && !e.label?.startsWith(`${UNDO_COMMIT_LABEL}: `)) {
+        const built = e.label?.startsWith(`${STRUCTURE_COMMIT_LABEL}: `) ? e.label.slice(STRUCTURE_COMMIT_LABEL.length + 2) : '';
+        commits.push({ before: last, ops: e.ops, ...(exact ? {} : { exact: false }), ...(built ? { structure: built } : {}) });
+      }
     }
     last = now;
   };
@@ -107,6 +118,9 @@ export function turnReceipt(
     return undefined;
   }
 }
+
+/** Whether the row a structure change gets on the reply's receipt will carry its Undo, for the sentence that says so. */
+export const structureHasUndo = (commit: ReceiptCommit, doc: ComicDoc): boolean => !!buildReceipt({ commits: [commit], doc })?.items.some((i) => i.id === STRUCTURE_ITEM && i.undoable);
 
 /** The arguments that say which thing a tool call works on (a page, a panel, a line, a cast member, a language), not
  *  what it writes there. */

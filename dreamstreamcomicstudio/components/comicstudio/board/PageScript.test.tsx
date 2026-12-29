@@ -32,13 +32,25 @@ describe('PageScript: words / fits about N per panel', () => {
     const fits = panelWordFits(doc, page);
     render(<PageScript doc={doc} page={page} />);
     const six = screen.getByText(fits[5]!.text, { exact: false });
-    expect(six).toHaveTextContent(`${fits[5]!.text} — too full`);
+    expect(six).toHaveTextContent(`${fits[5]!.text}, too full`);
     expect(six).toHaveAttribute('data-fit', 'overfull');
     expect(six.className).toMatch(/text-\[var\(--ds-danger-text\)\]/);
     const one = screen.getByText(fits[0]!.text);
     expect(one).toHaveAttribute('data-fit', fits[0]!.state);
     expect(one.className).not.toMatch(/danger/);
     expect(screen.queryAllByText(/fits about/)).toHaveLength(fits.filter(Boolean).length);
+  });
+
+  it('on a card: no word count where the words fit, and a wide panel shot wide says "Wide" once', () => {
+    const { doc, page } = p2ShapedDoc();
+    const wide = { ...page, panels: page.panels.map((p, i) => (i === 0 ? { ...p, size: 'wide' as const, shot: 'wide' as const } : p)) };
+    const fits = panelWordFits(doc, wide);
+    const { container } = render(<PageScript doc={doc} page={wide} dense />);
+    const told = fits.filter((f) => f && (f.state === 'tight' || f.state === 'overfull'));
+    expect(told.length).toBeGreaterThan(0);
+    expect(told.length).toBeLessThan(fits.filter(Boolean).length);
+    expect(container.querySelectorAll('[data-fit]')).toHaveLength(told.length);
+    expect(container.textContent).not.toContain('Wide · Wide');
   });
 
   it('an out-of-date page is measured on the layout it will be drawn on: the same numbers as the breakdown and the gate', () => {

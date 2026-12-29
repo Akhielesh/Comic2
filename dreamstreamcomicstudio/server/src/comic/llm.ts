@@ -15,6 +15,7 @@
 // is released immediately and the late result is discarded (and never streamed).
 
 import { getProvider as gatewayGetProvider } from '../ai/gateway.js';
+import { coerceJsonOrNull } from '../ai/jsonCoerce.js';
 import { reasoningBudget } from '../ai/providers/openrouter.js';
 import type { AIProvider, ChatMessage, GenerateTextRequest, GenerateTextResult, JsonSchemaSpec } from '../ai/providers/types.js';
 import { logger } from '../lib/logger.js';
@@ -304,20 +305,33 @@ export function createLlmClient(keys: StudioKeys, deps: LlmClientDeps = {}): Llm
     // Stream narration only for plain-text/tool turns: structured JSON needs the
     // provider's parse + repair path, which only the non-streaming call has.
     const canStream = Boolean(req.onDelta && !wantsJson && provider.generateTextStream);
+    // The page plan's previews read a JSON reply as it arrives. Only the first try streams; its text is a preview, so
+    // unlike narration a failed try may be asked again (without streaming, with the provider's parse + repair).
+    let streamJson = Boolean(req.onJsonText && wantsJson && provider.generateTextStream);
     let streamedAny = false;
     const onDelta = (delta: { content?: string }) => {
       if (!delta.content || req.signal?.aborted) return;
-      streamedAny = true;
+      if (!streamJson) streamedAny = true;
       try {
-        req.onDelta!(delta.content);
+        (streamJson ? req.onJsonText : req.onDelta)!(delta.content);
       } catch (err) {
         logger.warn('comic_llm_ondelta_failed', { message: (err as Error)?.message });
       }
     };
 
     const attempt = async (): Promise<GenerateTextResult> => {
-      const work = canStream ? provider.generateTextStream!(genReq, ctx, onDelta) : provider.generateText(genReq, ctx);
-      const result = await raceAbort(work, req.signal);
+      const streaming = streamJson;
+      const work = canStream || streaming ? provider.generateTextStream!(genReq, ctx, onDelta) : provider.generateText(genReq, ctx);
+      const result = await raceAbort(work, req.signal).finally(() => {
+        streamJson = false;
+      });
+      if (streaming) {
+        result.json = coerceJsonOrNull(result.text || '') ?? undefined;
+        // A cut or unreadable stream: one ordinary call with more room, exactly like a truncated reply.
+        if (result.json === undefined && (result.text || '').trim()) {
+          throw Object.assign(new Error('The streamed reply was not complete JSON.'), { publicCode: 'TRUNCATED' });
+        }
+      }
       if (!hasPayload(result, wantsJson)) {
         throw new StudioError(
           'PROVIDER_ERROR',
@@ -336,8 +350,10 @@ export function createLlmClient(keys: StudioKeys, deps: LlmClientDeps = {}): Llm
       } catch (first) {
         const error = toLlmStudioError(first, errCtx);
         const truncated = isTruncated(first);
+        // A route that will not stream a schema reply says 400: the ordinary call is the one it does take.
+        const wontStream = Boolean(req.onJsonText && wantsJson) && statusOf(first as TaggedProviderError, String((first as Error)?.message || '')) === 400;
         // Never retry once text has streamed to the user (it would duplicate), or after cancel.
-        if ((!isTransient(error) && !truncated) || streamedAny || req.signal?.aborted) throw error;
+        if ((!isTransient(error) && !truncated && !wontStream) || streamedAny || req.signal?.aborted) throw error;
         logger.warn('comic_llm_retry', {
           role: req.role,
           route: route.route,
@@ -348,7 +364,7 @@ export function createLlmClient(keys: StudioKeys, deps: LlmClientDeps = {}): Llm
           // Reasoning consumed the budget — give the visible reply more room rather than
           // sleeping (it is not a transient blip) and rather than a JSON repair (it won't help).
           genReq.maxTokens = (genReq.maxTokens ?? defaults.maxTokens) * 2;
-        } else {
+        } else if (!wontStream) {
           await sleep(error.code === 'RATE_LIMIT' ? RATE_LIMIT_RETRY_DELAY_MS : RETRY_DELAY_MS);
         }
         if (req.signal?.aborted) throw cancelledError();

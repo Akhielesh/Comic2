@@ -174,7 +174,10 @@ routes (image APIs, third-party MCPs, web search) are listed under "Known gaps".
 - If no endpoint that meets the policy can serve the model, the user is told so plainly
   (`CONNECTED_DATA_NO_PRIVATE_ENDPOINT`), never retried on a free model. A capacity failure of the
   shared key (spend cap, out of credits) says so without the generic "switch to a free model"
-  advice, which such a conversation cannot follow.
+  advice, which such a conversation cannot follow. Both sentences say that nothing was sent (nothing
+  more, when an earlier step of the answer had reached a model: `ai/chatTurnReport.ts`) and carry
+  `CONNECTED_CONTENT` (`shared/chatStream.ts`), so every kind of answer shows them whole on the card,
+  with only the steps that can help (`services/chatErrors.ts` `failureCopy`).
 
 **Free models never receive connector content:**
 - A free turn (Free only, a pinned free model, or the free chain used while the shared key is
@@ -348,8 +351,9 @@ user's own key (BYOK, header or account key) is their own account and is not gat
   content into them: `generate_image` calls the Gemini, Ideogram, Pixazo (Flux), OpenAI and xAI
   image APIs directly (Ideogram and Pixazo terms are not verified); the always-on reference MCPs
   (Context7, DeepWiki; off when external MCP is disabled); web search and the other keyless tools.
-  None of them is routed by this policy. The OpenRouter image path's deny
-  (`ai/providers/openrouter.ts` `generateImage`) is not reached by any chat path today.
+  None of them is routed by this policy. With a person's own OpenRouter key `generate_image` draws Nano
+  Banana through `ai/providers/openrouter.ts` `generateImage`, which carries the turn's deny; GPT Image
+  needs OpenRouter's Images API, so it is refused on a flagged turn.
 - User-configured MCP servers are the user's own services, not connectors this app holds OAuth
   grants for; their tools are not treated as connector content. The operator's Nango MCP is.
 - `OPENROUTER_FREE_TEXT_MODEL` (config, a `:free` endpoint by default) is not read by any server

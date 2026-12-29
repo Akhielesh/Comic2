@@ -22,6 +22,7 @@ import { opSanitizerFor } from './index.js';
 import { CONSISTENCY_SANITIZERS } from './consistency.js';
 import { PANELS_SANITIZERS, __resetStampedCutsForTests } from './panels.js';
 import { COMPOSITIONS, drawableFor } from '../../../../shared/comic/composition/catalog.js';
+import { cellsMode, cellsPlanned } from '../../../../shared/comic/composition/cells.js';
 import { OUTSIDE_IMAGE_MESSAGE, UNPUBLISHABLE_IMAGE_MESSAGE } from './timeline.js';
 
 const NOW = 1_800_000_000_000;
@@ -583,6 +584,22 @@ describe('page_composition (LAY-2: who may pick, cells, Undo frames)', () => {
     expect(() => sanitize(doc, [opFor(doc, rowSafeTwo.id)], sctx({ caps: ON }))).not.toThrow();
   });
 
+  it('page layouts for everyone: a row layout may be picked and is marked to draw from its rows; a cells layout may not', () => {
+    const doc = twoPanels();
+    const FREE = { ...DEFAULT_CAPS, composedLayouts: true };
+    const [op] = sanitize(doc, [opFor(doc, rowSafeTwo.id)], sctx({ caps: FREE })) as Extract<DocOp, { op: 'page_composition' }>[];
+    expect(op.composition).toMatchObject({ id: rowSafeTwo.id, plain: true });
+    // The page sends no layout guide and the quote counts none, whoever draws it.
+    const after = applyOps(doc, [op]);
+    expect(cellsPlanned(after, after.pages[0])).toBe(false);
+    expect(cellsMode(after, after.pages[0], ON)).toBe(false);
+    rejects(() => sanitize(doc, [opFor(doc, 'round-window')], sctx({ caps: FREE })), 400);
+    // The marker follows who is picking, not what was sent.
+    const sent = { ...opFor(doc, rowSafeTwo.id), composition: { id: rowSafeTwo.id, v: 1, by: 'person', plain: true } };
+    const [mine] = sanitize(doc, [sent], sctx({ caps: ON })) as Extract<DocOp, { op: 'page_composition' }>[];
+    expect(mine.composition).not.toHaveProperty('plain');
+  });
+
   it('a layout drawn into cells needs a book that takes the guide: lettering over the art', () => {
     const doc = twoPanels();
     expect(() => sanitize(doc, [opFor(doc, 'round-window')], sctx({ caps: ON }))).not.toThrow();
@@ -676,6 +693,26 @@ describe('page_composition (LAY-3: a page laid out by hand)', () => {
     expect(rejects(() => sanitize(doc, [keepOp(doc, custom)]), 403, 'FORBIDDEN').message).toBe('Page layouts are not on for this account yet.');
     expect(rejects(() => sanitize(doc, [keepOp(doc, { ...custom, by: 'director' })], sctx({ caps: ON })), 400).message).toBe('Invalid layout.');
     expect(rejects(() => sanitize(doc, [keepOp(doc, null)], sctx({ caps: ON })), 400).message).toBe('Nothing to change in the layout.');
+  });
+
+  it('picking a layout for a page laid out by hand and undoing it sends back each panel’s crop, border and lock', () => {
+    const doc = twoPanels();
+    const [first, second] = doc.pages[0].panels;
+    doc.pages[0] = {
+      ...doc.pages[0],
+      composition: { id: 'custom', v: 1, by: 'person' },
+      panels: [
+        { ...first, frame: { box: { x: 0.02, y: 0.02, w: 0.96, h: 0.47 }, fit: { s: 1.4, x: 0.1, y: 0 }, border: { w: 0.006, color: '#111111' } } },
+        { ...second, frame: { box: { x: 0.02, y: 0.51, w: 0.96, h: 0.47 }, locked: true } }
+      ]
+    };
+    const row = COMPOSITIONS.find((e) => drawableFor(e) && e.panels === 2 && e.kinds.includes('comic'))!;
+    const pick = sanitize(doc, [{ op: 'page_composition', pageId: doc.pages[0].id, composition: { id: row.id, v: 1, by: 'person' } }], sctx({ caps: ON })) as DocOp[];
+    const after = applyOps(doc, pick, 2);
+    expect(after.pages[0].panels.some((p) => p.frame)).toBe(false);
+    // The Undo is let through whatever the switch says now, as the wire carries it.
+    const back = applyOps(after, sanitize(after, JSON.parse(JSON.stringify(inverseOps(doc, pick)))) as DocOp[], 3);
+    expect(back.pages[0].panels.map((p) => p.frame)).toEqual(doc.pages[0].panels.map((p) => p.frame));
   });
 
   it('a hand edit keeps the page’s own layout: a keep carrying any other catalog id is no pick (409), whatever it is', () => {

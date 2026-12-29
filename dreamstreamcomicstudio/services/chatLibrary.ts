@@ -36,7 +36,7 @@ const GENERATED_SOURCES = new Set([
 
 // A model-CREATED image embeds its result as a data URL (or carries a known generator
 // in `source`); a SEARCHED/sourced image is a remote http(s) pointer with no generator.
-const isGeneratedImage = (img: ChatToolImage): boolean => {
+export const isGeneratedImage = (img: ChatToolImage): boolean => {
   if (img.url.startsWith('data:')) return true;
   const s = (img.source || '').toLowerCase().trim();
   return s ? GENERATED_SOURCES.has(s) : false;
@@ -96,11 +96,13 @@ export const collectLibraryItems = (sessions: ChatSession[]): LibraryItem[] => {
       // 1) Files the user attached (images + documents).
       if (turn.attachments) {
         for (const att of turn.attachments) {
+          const isFile = att.kind === 'document' || att.kind === 'text';
           push({
             id: `att:${att.id}`,
-            kind: att.kind === 'document' ? 'file' : 'image',
+            // A long paste travels as a text file ('text'): a file too, never a picture that cannot load.
+            kind: isFile ? 'file' : 'image',
             origin: 'upload',
-            name: att.name || (att.kind === 'document' ? 'Document' : 'Image'),
+            name: att.kind === 'text' ? 'Pasted text' : att.name || (isFile ? 'Document' : 'Image'),
             url: att.dataUrl,
             mimeType: att.mimeType,
             bytes: dataUrlBytes(att.dataUrl),

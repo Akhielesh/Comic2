@@ -1,4 +1,4 @@
-# Comic Studio layout smoke (P1-QA; visualqa.md §7) — READ-ONLY per-PR check, about 35 minutes.
+# Comic Studio layout smoke (P1-QA; visualqa.md §7) — READ-ONLY per-PR check, three machines, 25 to 35 minutes.
 #
 # Builds the QA entry (qa/comic-qa.html, QA_BUILD=1 → dist-qa/, never part of the production build)
 # and runs the Playwright layout harness (dreamstreamcomicstudio/tests/e2e) at 360×740, 768×1024,
@@ -55,13 +55,18 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  smoke:
+  part:
+    name: smoke ${{ matrix.part }}/3
     runs-on: ubuntu-latest
-    # The suite has grown to about 420 browser tests and takes about 36 minutes on a hosted runner (build included);
-    # at 35 the job was cut off at test 410 of 422. Hosted runners also vary: on 2026-12-10 the same 422 tests ran
-    # about 1.5 times slower across every project (untouched ones included) and finished 40 s past a 50-minute limit,
-    # all green. 75 leaves room for that variance and for the scenes still to come.
-    timeout-minutes: 75
+    strategy:
+      # A failure in one part never hides what the other two would have found.
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3]
+    # The suite has grown to about 440 browser tests: about 135 minutes of browser time in December 2026, so 50 minutes
+    # on one machine with three workers, and hosted runners vary by 1.3 to 1.5 times. On 2026-12-29 one machine did not
+    # finish in 75. Playwright splits the same tests over three machines (--shard); every test still runs on every PR.
+    timeout-minutes: 50
     defaults:
       run:
         working-directory: dreamstreamcomicstudio
@@ -97,12 +102,12 @@ jobs:
         if: steps.pw-cache.outputs.cache-hit == 'true'
         run: npx playwright install-deps chromium
       - name: Layout smoke (build + viewports + harness self-tests + the overflow probe)
-        run: node scripts/layout-smoke.mjs
+        run: node scripts/layout-smoke.mjs -- --shard=${{ matrix.part }}/3
       - name: Upload report and findings
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: layout-smoke-report
+          name: layout-smoke-report-${{ matrix.part }}
           path: |
             dreamstreamcomicstudio/qa-artifacts/report
             dreamstreamcomicstudio/qa-artifacts/test-results
@@ -110,3 +115,17 @@ jobs:
             dreamstreamcomicstudio/qa-artifacts/summary.md
           if-no-files-found: ignore
           retention-days: 14
+
+  # One result under the name the check has always had: green only when all three parts are.
+  smoke:
+    needs: part
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: All three parts passed
+        env:
+          RESULT: ${{ needs.part.result }}
+        run: |
+          echo "The three parts: $RESULT"
+          test "$RESULT" = success

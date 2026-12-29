@@ -7,9 +7,10 @@
 // Order of checks:
 //  1. approval: an open spend gate (doc.gate.status === 'open'), or a plan of work waiting for its one Approve;
 //  2. question: in any assistant message since the person's last message, newest first, while the card is still live
-//     by the settle rule (a later agent turn settles it; a message from work already running does not), an open options card with
-//     choices, an unresolved conflict card, an unanswered draft offer (while no draft is under way, and for a handmade book
-//     while its storyboard can be made), a pending publish confirm, or a live model-outage choice; in the same place,
+//     by the settle rule: the one open question (questions.ts: anything the person does, or work that finishes under it,
+//     closes it), never on a finished or published comic, whose next step is reading and sharing it; an unanswered draft
+//     offer (while no draft is under way, and for a handmade book while its storyboard can be made), a pending publish
+//     confirm, or a live model-outage choice; in the same place,
 //     credit: a live `credit` card (a run that stopped on an empty key, a step that did not fit), which waits on a
 //     top-up or a key switch, not on an answer;
 //  3. plan: the page plan waits for its OK (planStatus 'draft', at least one page, a live plan card, a handmade book's
@@ -20,6 +21,7 @@
 
 import type { Card, ComicDoc, Msg, RenderState } from './doc.js';
 import { buildSettleIndex, settleKey, type SettleIndex } from './settle.js';
+import { comicFinished, comicPublished } from './questions.js';
 import { storyboardBlock } from './handmade/planBlock.js';
 
 export type NeedsWhy = 'approval' | 'question' | 'credit' | 'plan' | 'style';
@@ -85,9 +87,9 @@ const isQuestion = (doc: ComicDoc, index: SettleIndex, m: Msg, c: Card & { id: s
   const state = stateOf(index, m, c);
   switch (c.type) {
     case 'options':
-      return state === 'open' && Array.isArray(c.choices) && c.choices.length > 0;
+      return state === 'open' && Array.isArray(c.choices) && c.choices.length > 0 && !comicFinished(doc);
     case 'conflict':
-      return state === 'open';
+      return state === 'open' && !comicFinished(doc);
     case 'draft_offer':
       // The chat's "Draft the whole comic for you?" waits on Draft or Not now (an answered offer is settled), and only
       // while no draft is under way. A handmade book's offer (its storyboard) asks nothing while the storyboard can't be
@@ -95,7 +97,8 @@ const isQuestion = (doc: ComicDoc, index: SettleIndex, m: Msg, c: Card & { id: s
       // bench's own step leads (stage.ts benchNext).
       return state === 'open' && !draftUnderway(doc) && !(doc.handmade && storyboardBlock(doc.handmade));
     case 'publish':
-      return c.status === 'pending' && state === 'live';
+      // Published since it was asked (from Share, or on another device): nothing is left to confirm.
+      return c.status === 'pending' && state === 'live' && !(comicPublished(doc) && (doc.publication?.publishedAt ?? 0) > m.at);
     case 'model_outage':
       // The person chose to wait (or the wait already started it): the card waits on the model, not on them, even while it
       // stays live with "Don't retry" (dr-resume). A wait that did not start, ran out or was stopped asks again.

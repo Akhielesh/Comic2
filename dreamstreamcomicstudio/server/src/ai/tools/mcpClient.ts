@@ -29,6 +29,16 @@ const PROTOCOL_VERSION = '2025-06-18';
 
 const toolsCache = new Map<string, { at: number; tools: McpTool[] }>();
 
+/** The longest a chat turn waits for a server to list its tools; the listing itself goes on. */
+export const MCP_LIST_BUDGET_MS = 800;
+const FAILURE_WAIT_MS = 60_000;
+const FAILURE_WAIT_MAX_MS = 10 * 60_000;
+const MAX_FAILURES = 500;
+/** Servers that failed to list their tools: not contacted again before `until`, twice as long each time. */
+const listFailures = new Map<string, { until: number; waitMs: number }>();
+/** Listings under way, so turns that arrive together share one. */
+const listing = new Map<string, Promise<McpTool[]>>();
+
 interface McpTool {
   name: string;
   description?: string;
@@ -253,7 +263,10 @@ export const listMcpTools = async (
   const key = cacheKey(server);
   const cached = toolsCache.get(key);
   if (cached && Date.now() - cached.at < TOOLS_CACHE_TTL_MS) return cached.tools;
+  return fetchMcpTools(server, signal, allowInternal);
+};
 
+const fetchMcpTools = async (server: McpServerConfig, signal: AbortSignal | undefined, allowInternal: boolean): Promise<McpTool[]> => {
   await assertResolvedHostSafe(server.url, allowInternal);
 
   const session = await handshake(server, signal, allowInternal);
@@ -263,8 +276,61 @@ export const listMcpTools = async (
         .filter((t: any) => t && typeof t.name === 'string')
         .map((t: any) => ({ name: t.name, description: t.description, inputSchema: t.inputSchema }))
     : [];
-  toolsCache.set(key, { at: Date.now(), tools });
+  toolsCache.set(cacheKey(server), { at: Date.now(), tools });
   return tools;
+};
+
+/**
+ * A server's tools for a chat turn, without letting the server hold the turn up: a known list is used
+ * at once (an old one is renewed in the background), an unknown one is waited for up to `budgetMs`, and
+ * a server that failed is left alone for a while. Null: no list in time.
+ */
+export const listMcpToolsFast = async (
+  server: McpServerConfig,
+  opts: { budgetMs?: number; allowInternal?: boolean } = {}
+): Promise<McpTool[] | null> => {
+  const allowInternal = opts.allowInternal === true;
+  // Before the cache, as in listMcpTools.
+  const safe = isSafeMcpUrl(server.url, { allowInternal });
+  if (!safe.ok) throw new Error(`MCP server URL rejected: ${safe.reason}`);
+  const key = cacheKey(server);
+  const cached = toolsCache.get(key);
+  if (cached && Date.now() - cached.at < TOOLS_CACHE_TTL_MS) return cached.tools;
+
+  const failure = listFailures.get(key);
+  if (failure && Date.now() < failure.until) return cached?.tools ?? null;
+
+  const run = `${allowInternal}:${key}`;
+  let fetching = listing.get(run);
+  if (!fetching) {
+    fetching = fetchMcpTools(server, undefined, allowInternal)
+      .then((tools) => {
+        listFailures.delete(key);
+        return tools;
+      })
+      .catch((err) => {
+        const waitMs = Math.min(FAILURE_WAIT_MAX_MS, (listFailures.get(key)?.waitMs ?? FAILURE_WAIT_MS / 2) * 2);
+        listFailures.delete(key);
+        listFailures.set(key, { until: Date.now() + waitMs, waitMs });
+        if (listFailures.size > MAX_FAILURES) listFailures.delete(listFailures.keys().next().value as string);
+        throw err;
+      })
+      .finally(() => listing.delete(run));
+    // The turn may have gone on without it.
+    fetching.catch(() => undefined);
+    listing.set(run, fetching);
+  }
+  if (cached) return cached.tools;
+
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const outOfTime = new Promise<null>((resolve) => {
+    timer = setTimeout(() => resolve(null), opts.budgetMs ?? MCP_LIST_BUDGET_MS);
+  });
+  try {
+    return await Promise.race([fetching.catch(() => null), outOfTime]);
+  } finally {
+    clearTimeout(timer);
+  }
 };
 
 const callMcpTool = async (
@@ -365,7 +431,13 @@ const MAX_TOOLS_PER_SERVER = 40;
 
 export const buildMcpTools = async (
   servers: (McpServerConfig & { trusted?: boolean })[],
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  opts: {
+    /** Wait no longer than this for a server that has no known tool list (listMcpToolsFast). */
+    budgetMs?: number;
+    /** A server left out because it did not list its tools. */
+    onSkipped?: (server: McpServerConfig) => void;
+  } = {}
 ): Promise<ChatTool[]> => {
   const wrap = (server: McpServerConfig & { trusted?: boolean }, tool: McpTool, allowInternal: boolean): ChatTool => ({
     name: mcpToolName(server.id, tool.name),
@@ -396,7 +468,11 @@ export const buildMcpTools = async (
       // body attached to a copy of that URL (e.g. a connector-scoping header of the caller's choosing).
       const server = allowInternal ? withOperatorConfig(requested, operatorServers) : requested;
       if (!isSafeMcpUrl(server.url, { allowInternal }).ok) return [];
-      const tools = await listMcpTools(server, signal, allowInternal);
+      const tools = opts.budgetMs ? await listMcpToolsFast(server, { budgetMs: opts.budgetMs, allowInternal }) : await listMcpTools(server, signal, allowInternal);
+      if (!tools) {
+        opts.onSkipped?.(requested);
+        return [];
+      }
       return tools.slice(0, MAX_TOOLS_PER_SERVER).map((tool) => wrap(server, tool, allowInternal));
     })
   );

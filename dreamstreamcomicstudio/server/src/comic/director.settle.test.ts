@@ -6,7 +6,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { Card, ComicDoc, Gate, Msg } from '../../../shared/comic/doc.js';
 import { DEFAULT_CAPS } from '../../../shared/comic/capabilities.js';
-import { settledCardsOn } from '../../../shared/comic/settle.js';
+import { reopenedReply, settledCardsOn } from '../../../shared/comic/settle.js';
 import { conversationForDirector, recordOptionAnswer, runDirectorTurn } from './director.js';
 import { newSession, plannedDoc, scriptedLlm, testContext } from './orchestrator.fakes.js';
 
@@ -54,6 +54,28 @@ describe('recordOptionAnswer with SETTLED_CARDS (SETTLE-CORE #2 (b)-(d))', () =>
     const session = newSession(doc);
     expect(recordOptionAnswer(session, 'Noir ink', { id: 'q', choiceIds: ['c1'] }, { settled: true })).toBe(true);
     expect((session.doc.conversation[1].cards![0] as Extract<Card, { type: 'options' }>).answered).toEqual(['c1']);
+  });
+});
+
+describe('a question they reopened', () => {
+  const custom = () => {
+    const doc: ComicDoc = { ...plannedDoc(), conversation: [msg('a1', 'assistant', 'Pick one.', [{ ...optionsCard(), allowCustom: true } as Card]), msg('u1', 'user', 'other'), msg('a2', 'assistant', 'Sure.')] };
+    return newSession(doc);
+  };
+  it('takes its answer though the chat moved past it: a tap, and typed words that carry the question', () => {
+    const tapped = custom();
+    expect(recordOptionAnswer(tapped, reopenedReply(qOf(tapped.doc).question, 'Noir ink'), { id: 'q', choiceIds: ['c1'], reopened: true }, { settled: true })).toBe(true);
+    expect(qOf(tapped.doc).answered).toEqual(['c1']);
+    const typed = custom();
+    expect(recordOptionAnswer(typed, reopenedReply(qOf(typed.doc).question, 'Pencil only'), { id: 'q', custom: 'Pencil only', reopened: true }, { settled: true })).toBe(true);
+    expect(qOf(typed.doc).answered).toEqual(['Pencil only']);
+  });
+  it('never records an answer the message does not say, or changes one already given', () => {
+    const other = custom();
+    expect(recordOptionAnswer(other, 'Draw page 2', { id: 'q', custom: 'Pencil only', reopened: true }, { settled: true })).toBe(false);
+    recordOptionAnswer(other, 'Noir ink', { id: 'q', choiceIds: ['c1'], reopened: true }, { settled: true });
+    expect(recordOptionAnswer(other, 'Bright ink', { id: 'q', choiceIds: ['c2'], reopened: true }, { settled: true })).toBe(false);
+    expect(qOf(other.doc).answered).toEqual(['c1']);
   });
 });
 

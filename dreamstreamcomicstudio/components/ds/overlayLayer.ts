@@ -26,6 +26,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { useSheetBehaviour } from '../comicstudio/conversation/PopSheet';
 import { trackDismissable } from './dismissStack';
+import { useViewActive } from './viewActive';
 
 interface Layer {
   escape(event: KeyboardEvent): void;
@@ -101,12 +102,14 @@ export function useOverlayLayer(open: boolean, close: () => void, { onEscapeKeyD
 
 /**
  * An overlay root's open state, controlled (`open` + `onOpenChange`) or its own (`defaultOpen`). The setter tells
- * `onOpenChange` only when the value changes, however many paths ask for the same change in one event.
+ * `onOpenChange` only when the value changes, however many paths ask for the same change in one event. In a screen that
+ * is kept while another one is shown (viewActive.tsx) an overlay is closed, and told so.
  */
 export function useOpenState(open: boolean | undefined, defaultOpen: boolean | undefined, onOpenChange?: (open: boolean) => void): [boolean, (open: boolean) => void] {
   const [own, setOwn] = useState(defaultOpen ?? false);
   const controlled = open !== undefined;
-  const value = controlled ? open : own;
+  const active = useViewActive();
+  const value = (controlled ? open : own) && active;
   const current = useRef(value);
   current.current = value;
   const onChange = useRef(onOpenChange);
@@ -120,6 +123,12 @@ export function useOpenState(open: boolean | undefined, defaultOpen: boolean | u
     },
     [controlled]
   );
+  const left = !active && (controlled ? open : own);
+  useEffect(() => {
+    if (!left) return;
+    if (!controlled) setOwn(false);
+    onChange.current?.(false);
+  }, [left, controlled]);
   return [value, setOpen];
 }
 

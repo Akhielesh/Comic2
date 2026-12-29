@@ -1,5 +1,5 @@
 import { ImageProviderId } from "../types";
-import { DEFAULT_IMAGE_PROVIDER, IMAGE_MODELS, IMAGE_PROVIDER_LOCK } from "./imageModels";
+import { DEFAULT_IMAGE_PROVIDER, IMAGE_PROVIDER_LOCK, getImageModelById } from "./imageModels";
 import { IMAGE_MODEL, TEXT_MODEL, TEXT_MODELS } from "./modelPolicy";
 
 const IMAGE_PROVIDER_KEY = "dreamstream_image_provider";
@@ -253,12 +253,16 @@ export const getDefaultImageModel = (): string => {
   const settings = getSettingsState();
   const configured = settings.defaultImageModel?.trim();
   if (configured) {
-    const isSupported = IMAGE_MODELS.some((model) => model.id === configured);
-    if (isSupported) return configured;
+    // A setting saved before its model was shut down means the replacement (imageService says so once).
+    const supported = getImageModelById(configured);
+    if (supported) return supported.id;
     if (configured.toLowerCase().includes("gemini")) return IMAGE_MODEL;
   }
   return "pixazo/flux-1-schnell";
 };
+
+/** The saved image model exactly as it was saved, for saying that it moved. */
+export const getSavedImageModel = (): string | undefined => getSettingsState().defaultImageModel?.trim() || undefined;
 
 export const getDefaultTextModel = (): string => {
   const settings = getSettingsState();

@@ -1,5 +1,5 @@
 {
- "note": "The renderers before PE-COMPOSE (756b5a70): hashString of ComicPageView innerHTML (board props; reader props: paper, letteringAriaHidden, eager, develop off; useId tokens renumbered by first appearance), of JSON.stringify of every canvas call renderPageToBlob makes (JPEG, estimateMeasure, fakeCanvas), per page, and of buildPrintHtml per book. Every QA fixture and its rtl edition, and the sample doc. Re-recorded at the S2b integration on the merged tree just before PE-COMPOSE (22084f2c: dev 99b870c4 + PE-MOTION-ENGINE, PE-SERVER, PE-FX, PE-LETTER): its legacy DOM equals dev 99b870c4's page for page, and dev's S2a changes moved the board and reader DOM hashes of 152 pages from 756b5a70 (the raster and print hashes did not move); the chat-14 fixture (S2a) is new. Print hashes re-recorded at the S2b integration (M9, the merged tree just before PE-FONTS) with each @font-face URL's node_modules prefix made canonical (the test's stableFontUrls): the URL depended on where node_modules lives, not on the renderers. With it canonical, PE-FONTS leaves every print document byte-identical. Print hashes re-recorded at the Atlas conversion integration: the print document's screen-only bar button moved from the terracotta fill to the ink (export/printView.ts); every page, raster and printed sheet is unchanged. Print hashes re-recorded at LANG-1 (owner decision 24): the print document is an English page (html lang=\"en\", the bar's title marked with its own language) and every plate text says its language; every page, raster and printed picture is unchanged.",
+ "note": "The renderers before PE-COMPOSE (756b5a70): hashString of ComicPageView innerHTML (board props; reader props: paper, letteringAriaHidden, eager, develop off; useId tokens renumbered by first appearance), of JSON.stringify of every canvas call renderPageToBlob makes (JPEG, estimateMeasure, fakeCanvas), per page, and of buildPrintHtml per book. Every QA fixture and its rtl edition, and the sample doc.",
  "pages": {
   "lake-1p|pg_1": {
    "board": "2e0168f7",
@@ -21,16 +21,16 @@
    "raster": "6449445c"
   },
   "heist-12p|pg_3": {
-   "board": "906da444",
-   "reader": "415eaf79"
+   "board": "c90406dd",
+   "reader": "1cc873fe"
   },
   "heist-12p|pg_4": {
-   "board": "4754e5de",
-   "reader": "c6e46c19"
+   "board": "9e330f50",
+   "reader": "43da2c31"
   },
   "heist-12p|pg_5": {
-   "board": "88de2382",
-   "reader": "0bd7d6cf"
+   "board": "c9d2f410",
+   "reader": "9f1bb273"
   },
   "heist-12p|pg_6": {
    "board": "4806c033",
@@ -38,8 +38,8 @@
    "raster": "a0ad664c"
   },
   "heist-12p|pg_7": {
-   "board": "18cb02fc",
-   "reader": "c426c487"
+   "board": "a947384a",
+   "reader": "f9b21711"
   },
   "heist-12p|pg_8": {
    "board": "0fb1186d",
@@ -62,8 +62,8 @@
    "raster": "d8d5853a"
   },
   "heist-12p|pg_12": {
-   "board": "681b4f48",
-   "reader": "9247dffd"
+   "board": "5030973f",
+   "reader": "ed7235c4"
   },
   "heist-12p|rtl|pg_1": {
    "board": "5bed4339",
@@ -74,20 +74,20 @@
    "raster": "6449445c"
   },
   "heist-12p|rtl|pg_3": {
-   "board": "510154e8"
+   "board": "50b032a3"
   },
   "heist-12p|rtl|pg_4": {
-   "board": "ff83ef6c"
+   "board": "23dfdbce"
   },
   "heist-12p|rtl|pg_5": {
-   "board": "0873d4e4"
+   "board": "fcae3d6e"
   },
   "heist-12p|rtl|pg_6": {
    "board": "b7dc5a03",
    "raster": "278ae7c2"
   },
   "heist-12p|rtl|pg_7": {
-   "board": "c559130a"
+   "board": "fb937ca6"
   },
   "heist-12p|rtl|pg_8": {
    "board": "0fb1186d",
@@ -106,7 +106,7 @@
    "raster": "d8d5853a"
   },
   "heist-12p|rtl|pg_12": {
-   "board": "bdbc32b6"
+   "board": "916e5135"
   },
   "deep-40p|pg_1": {
    "board": "ba68828c",
@@ -654,16 +654,16 @@
    "raster": "1459e00f"
   },
   "stress|pg_2": {
-   "board": "64310295",
-   "reader": "50b6e324"
+   "board": "13d2681f",
+   "reader": "1bae2cd4"
   },
   "stress|pg_3": {
-   "board": "004da14b",
-   "reader": "e1a68530"
+   "board": "e4151824",
+   "reader": "529f114f"
   },
   "stress|pg_4": {
-   "board": "032f8db0",
-   "reader": "7c484949"
+   "board": "ade59f18",
+   "reader": "e4ea96bb"
   },
   "stress|pg_5": {
    "board": "6a13796e",
@@ -671,8 +671,8 @@
    "raster": "d1ece384"
   },
   "stress|pg_6": {
-   "board": "08e69cae",
-   "reader": "f225e747"
+   "board": "b4fdc0fe",
+   "reader": "50b0bb35"
   },
   "stress|pg_7": {
    "board": "32fc9b73",
@@ -680,16 +680,16 @@
    "raster": "974664de"
   },
   "stress|pg_8": {
-   "board": "ad6dfdfe",
-   "reader": "43db7b5b"
+   "board": "bb7002b4",
+   "reader": "00a764c1"
   },
   "stress|pg_9": {
-   "board": "36043516",
-   "reader": "7df08ce3"
+   "board": "21fe56f3",
+   "reader": "184c96ae"
   },
   "stress|pg_10": {
-   "board": "5d34da4f",
-   "reader": "05194df8"
+   "board": "4586b56f",
+   "reader": "a855d924"
   },
   "stress|pg_11": {
    "board": "38878f3a",
@@ -697,8 +697,8 @@
    "raster": "3b08e1b4"
   },
   "stress|pg_12": {
-   "board": "73456e16",
-   "reader": "1b777787"
+   "board": "f0fb287e",
+   "reader": "b80a9671"
   },
   "stress|pg_13": {
    "board": "ce88db94",
@@ -706,16 +706,16 @@
    "raster": "4272a740"
   },
   "stress|pg_14": {
-   "board": "edba1feb",
-   "reader": "16581b26"
+   "board": "8f71d10d",
+   "reader": "ba038cc6"
   },
   "stress|pg_15": {
-   "board": "13d4a87f",
-   "reader": "60761750"
+   "board": "6cd22e68",
+   "reader": "0bda4c6f"
   },
   "stress|pg_16": {
-   "board": "13b72b0a",
-   "reader": "03a9d13f"
+   "board": "c7d90946",
+   "reader": "c53f2d85"
   },
   "stress|pg_17": {
    "board": "24cffca3",
@@ -723,8 +723,8 @@
    "raster": "4fa54a59"
   },
   "stress|pg_18": {
-   "board": "1ec0de4c",
-   "reader": "80ff6479"
+   "board": "80e90eb8",
+   "reader": "3c577c9b"
   },
   "stress|pg_19": {
    "board": "6517ebcd",
@@ -732,75 +732,75 @@
    "raster": "7c21c917"
   },
   "stress|pg_20": {
-   "board": "7b7d8cbe",
-   "reader": "9c970e65"
+   "board": "3c2d6474",
+   "reader": "db0b979b"
   },
   "stress|rtl|pg_1": {
    "board": "1a6d4871",
    "raster": "0cace3b5"
   },
   "stress|rtl|pg_2": {
-   "board": "39d3612b"
+   "board": "9e46b571"
   },
   "stress|rtl|pg_3": {
-   "board": "99efa153"
+   "board": "2db0fd14"
   },
   "stress|rtl|pg_4": {
-   "board": "452f7876"
+   "board": "0dc71ff0"
   },
   "stress|rtl|pg_5": {
    "board": "bad8e2fa",
    "raster": "a80fceb8"
   },
   "stress|rtl|pg_6": {
-   "board": "6a52ab96"
+   "board": "bf62a89c"
   },
   "stress|rtl|pg_7": {
    "board": "fbbf6bb4",
    "raster": "6d701cf0"
   },
   "stress|rtl|pg_8": {
-   "board": "8a0edc4a"
+   "board": "a5ff5d1c"
   },
   "stress|rtl|pg_9": {
-   "board": "fd1cc306"
+   "board": "eb776a63"
   },
   "stress|rtl|pg_10": {
-   "board": "8ecda257"
+   "board": "21eaf20d"
   },
   "stress|rtl|pg_11": {
    "board": "70d75bec",
    "raster": "197e1d55"
   },
   "stress|rtl|pg_12": {
-   "board": "39bb106a"
+   "board": "42cd4a80"
   },
   "stress|rtl|pg_13": {
    "board": "8b9edbcd",
    "raster": "658f4687"
   },
   "stress|rtl|pg_14": {
-   "board": "36f86211"
+   "board": "f2b7add7"
   },
   "stress|rtl|pg_15": {
-   "board": "b06b6d27"
+   "board": "040e9e78"
   },
   "stress|rtl|pg_16": {
-   "board": "87fcdeb8"
+   "board": "b9dc88ee"
   },
   "stress|rtl|pg_17": {
    "board": "7e40d751",
    "raster": "bf331b25"
   },
   "stress|rtl|pg_18": {
-   "board": "742a9de4"
+   "board": "ef294406"
   },
   "stress|rtl|pg_19": {
    "board": "083969a3",
    "raster": "12e536cd"
   },
   "stress|rtl|pg_20": {
-   "board": "655e1e0a"
+   "board": "9e4facdc"
   },
   "chat-14|pg_1": {
    "board": "74585e3f",
@@ -889,16 +889,16 @@
    "raster": "e06ef3eb"
   },
   "sample|pg_2": {
-   "board": "6e494c7b",
-   "reader": "2e337024"
+   "board": "667b10a8",
+   "reader": "83e65195"
   },
   "sample|pg_3": {
-   "board": "d2b94221",
-   "reader": "d4c94e18"
+   "board": "e83c7cca",
+   "reader": "d7f79811"
   },
   "sample|pg_4": {
-   "board": "52b9224f",
-   "reader": "17a816e8"
+   "board": "af3e8b64",
+   "reader": "a05fc9c1"
   },
   "sample|pg_5": {
    "board": "c383eb18",
@@ -906,8 +906,8 @@
    "raster": "a9c18960"
   },
   "sample|pg_6": {
-   "board": "9604f94b",
-   "reader": "13a0c10c"
+   "board": "cfb57718",
+   "reader": "62e3f88d"
   }
  },
  "print": {

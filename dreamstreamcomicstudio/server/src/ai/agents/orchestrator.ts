@@ -184,7 +184,7 @@ const hasUsage = (u: MeteredUsage): boolean =>
 // the signed-in user. Nothing is read from the object's own properties; off: no change.
 const toolCtxFrom = (ctx?: ChatClientContext): ToolContext | undefined =>
   ctx
-    ? { timezone: ctx.timezone, locale: ctx.locale, units: ctx.units, location: ctx.location, ...platformToolContext(ctx) }
+    ? { timezone: ctx.timezone, locale: ctx.locale, units: ctx.units, location: ctx.location, savesBoards: ctx.savesBoards, ...platformToolContext(ctx) }
     : undefined;
 
 // Resilience (Phase 9): a single agent hiccup (a transient provider/network blip)
@@ -340,8 +340,9 @@ const runSwarmWith = async (params: RunSwarmParams, usageParts: ApiUsage[]): Pro
         if (r.images) images.push(...r.images);
         agents[i] = {
           ...agents[i],
-          status: 'done',
-          summary: (r.text || '').slice(0, 400),
+          // Its tools worked but no model wrote them up: the cards are kept, the finding is missing.
+          status: r.partial ? 'error' : 'done',
+          summary: r.partial ? 'Found the data, but could not write it up' : (r.text || '').slice(0, 400),
           toolEvents: r.toolEvents
         };
         emit();
@@ -351,7 +352,7 @@ const runSwarmWith = async (params: RunSwarmParams, usageParts: ApiUsage[]): Pro
           task: p.task,
           text: r.text || '',
           citations: r.citations || [],
-          status: 'done' as const,
+          status: r.partial ? ('error' as const) : ('done' as const),
           toolEvents: r.toolEvents
         };
       } catch (err) {

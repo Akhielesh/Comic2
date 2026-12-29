@@ -1,7 +1,7 @@
 /**
  * InViewPause — Atlas components/public/InViewPause.tsx: a plain element that holds the CSS loops inside it
- * (live dot, caret, marquee, loading shimmers) still while it is off screen (useInViewPause). Wrap a group of
- * loops with it when the loops themselves are not components (a `.ds-marquee` row, a hero's caret).
+ * (live dot, caret, loading shimmers) still while it is off screen (useInViewPause). Wrap a group of
+ * loops with it when the loops themselves are not components (a hero's caret).
  */
 import React, { useRef } from 'react';
 import { useInViewPause } from './useInViewPause';

@@ -159,8 +159,8 @@ Bubble) and member comics have no look actions. Where composed pages are on for 
 (LAY-5) is the row's third button.
 
 - **Start a comic like this** opens New comic with the book's brief, and the new comic starts led by the look (its crops
-  in Style, Inspired), free, while the idea still holds the look's Art direction line, from the Full form or Make my
-  comic alike (not with drawings of their own in Make my comic, and never for a handmade book). The brief also
+  in Style, Inspired), free, while the idea still holds the look's Art direction line (not
+  with drawings of their own, and never for a handmade book). New comic shows the book's picture and name on its Look chip. The brief also
   carries the book's page layouts (LAY-1): a `Layout: <family>` line and a `Page shape: <aspect>` line, measured from
   the Original's own pages (`components/comicstudio/library/originalLooks.ts`; Glass Hills is `Layout: cinematic` and
   `Page shape: 3:2`). The draft reads both (`shared/comic/composition/draftLines.ts`), so the new comic starts in the

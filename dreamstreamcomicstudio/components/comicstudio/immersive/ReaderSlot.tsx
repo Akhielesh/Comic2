@@ -21,6 +21,7 @@ import type { Palette } from './ambient';
 import { sanitizeImagePath } from '../../../shared/comic/imagePaths';
 import { StoryboardContext } from '../confidence/storyboardContext';
 import { PlateView } from '../timeline/PlateView';
+import '../reader/readerPaper.css';
 
 export const CURL_GRADIENT =
   'linear-gradient(to right, rgba(0,0,0,0.20) 0%, rgba(0,0,0,0.10) 3%, rgba(255,255,255,0.16) 7%, rgba(0,0,0,0.06) 14%, rgba(0,0,0,0) 32%)';
@@ -187,8 +188,8 @@ export interface SlotContentProps {
   /** The language the dedication is written in (the comic's own words, never translated: its source language). */
   dedicationLang?: string;
   endCard?: React.ReactNode;
-  /** Reduced motion: the stand-in → page swap is instant. */
-  reduced?: boolean;
+  /** Reduced motion: the stand-in → page swap is instant. Required: a host that leaves it out would play the fade. */
+  reduced: boolean;
   /** The stand-in → page cross-fade (ms; the reader's --ds-reader-standin-swap). */
   swapMs?: number;
   /**
@@ -209,7 +210,7 @@ const PageContent: React.FC<SlotContentProps & { item: ReaderItem }> = ({ doc, i
     if (image.expired) onExpired?.();
   }, [image.expired, onExpired]);
   // Stand-in → page: the stand-in lies under the page while the real image fades in over it.
-  const previousStandIn = useStandInSwap(image.src, image.standIn, !!reduced, swapMs);
+  const previousStandIn = useStandInSwap(image.src, image.standIn, reduced, swapMs);
   // A cross-fade may be in progress when the owner removes or relocates this page's artwork.
   const frameUrl = useReaderFrameUrl(img.urlFor);
   const protectedPage = !!item.asset && isProtectedStudioPath(item.asset.path);

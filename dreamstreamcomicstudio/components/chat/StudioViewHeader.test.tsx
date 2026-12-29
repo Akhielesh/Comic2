@@ -65,4 +65,9 @@ describe('StudioViewHeader', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Show sidebar' }));
     expect(onToggle).toHaveBeenCalledTimes(1);
   });
+
+  it('beside an open sidebar, which folds itself, there is no second button for it', () => {
+    render(<StudioViewHeader title="Home" sidebarOpen sidebarFoldsItself onToggleSidebar={() => {}} compactMeter={false} />);
+    expect(screen.queryByRole('button', { name: /sidebar/i })).toBeNull();
+  });
 });

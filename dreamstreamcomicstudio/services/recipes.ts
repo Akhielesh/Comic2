@@ -4,7 +4,8 @@
 
 import { get, post, del, postStream } from './apiClient';
 import { readSSEStream } from './sse';
-import type { RecipeCardArtifact, ChatArtifact, ChatCitation, ChatToolEvent, ChatToolImage, CapabilityNotice, ChatRequestMessage } from '../apiTypes';
+import { boardsArrived } from './board/arrived';
+import type { RecipeCardArtifact, ChatArtifact, ChatClientContext, ChatCitation, ChatToolEvent, ChatToolImage, CapabilityNotice, ChatRequestMessage } from '../apiTypes';
 
 /** A stored recipe as returned by the API (recipe fields + storage metadata). */
 export interface StoredRecipe extends RecipeCardArtifact {
@@ -50,6 +51,7 @@ export interface RunRecipeRequest {
   systemPrompt?: string;
   /** The memory in `systemPrompt` was distilled from connected-account content (ChatRequest.memoryConnected). */
   memoryConnected?: boolean;
+  clientContext?: ChatClientContext;
 }
 
 /**
@@ -59,6 +61,8 @@ export interface RunRecipeRequest {
 export const runRecipeStream = (req: RunRecipeRequest, signal?: AbortSignal): Promise<Response> => {
   const body: RunRecipeRequest = {
     ...req,
+    // A run's cards are drawn like a chat's, and a board card saves itself (components/chat/artifacts/LiveBoardCard).
+    clientContext: { ...req.clientContext, savesBoards: true },
     messages: req.messages && req.messages.length ? req.messages : [{ role: 'user', content: `Run recipe ${req.recipeId || req.recipe?.title || ''}`.trim() }]
   };
   return postStream<RunRecipeRequest>('/api/recipes/run', body, { signal });
@@ -133,6 +137,7 @@ export const runRecipe = async (
       handlers.onTrace?.(parsed);
     } else if (event === 'final') {
       final = parsed as typeof final;
+      boardsArrived(final?.artifacts);
     } else if (event === 'error') {
       error = typeof parsed.message === 'string' ? parsed.message : 'The recipe failed.';
     }

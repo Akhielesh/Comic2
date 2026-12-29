@@ -179,6 +179,12 @@ export const touchedKeys = (op: DocOp, doc?: ComicDoc): string[] => {
         return [K.page(op.id), K.art(op.id), K.trash(op.id), K.meta, ...archiveTail(doc)];
       case 'page_restore':
         return [K.page(op.id), K.art(op.id), K.trash(op.id), K.meta];
+      case 'pages_flow': {
+        // Every page it regroups, makes or takes away; a panel takes its translations to its new page.
+        const ids = [...(op.pages || []).filter((p) => p && Object.keys(p).length > 1).map((p) => p.id), ...(op.gone || [])];
+        const langs = Object.keys(doc?.i18n?.editions || {});
+        return [K.meta, ...ids.flatMap((id) => [K.page(id), K.art(id), ...langs.map((l) => K.editionPage(l, id))])];
+      }
       case 'version_star': {
         if (!doc) return [];
         const hit = (a?: AssetRef) => a?.path === op.path;

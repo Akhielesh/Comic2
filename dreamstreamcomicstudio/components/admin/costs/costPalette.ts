@@ -1,4 +1,5 @@
 import type { CostCategoryId } from '../../../shared/types/costCentre';
+import './costPalette.css';
 
 // Cost-category colors. Validated with the dataviz skill's validate_palette.js against this
 // app's real surfaces (light ≈ #fdfcfa, dark ≈ #2e2e2c): the four categorical slots pass every
@@ -9,12 +10,10 @@ import type { CostCategoryId } from '../../../shared/types/costCentre';
 // Color follows the ENTITY (never rank), and the stack order (bottom → top) keeps every
 // touching pair a validated neighbour: fixed · ai · containers · connectors · email.
 //
-// Values are CSS custom properties set on the cost-centre root, so the dark steps swap in
+// Values are CSS custom properties set on the cost-centre root (costPalette.css), so the dark steps swap in
 // with the app's `.dark` class (services/theme.ts) — a selected dark palette, not a flip.
 
-export const COST_PALETTE_CLASS =
-  '[--cc-fixed:#898781] [--cc-ai:#2a78d6] [--cc-containers:#eb6834] [--cc-connectors:#1baf7a] [--cc-email:#eda100] ' +
-  'dark:[--cc-ai:#3987e5] dark:[--cc-containers:#d95926] dark:[--cc-connectors:#199e70] dark:[--cc-email:#c98500]';
+export const COST_PALETTE_CLASS = 'cost-palette';
 
 export const CATEGORY_COLOR: Record<CostCategoryId, string> = {
   fixed: 'var(--cc-fixed)',

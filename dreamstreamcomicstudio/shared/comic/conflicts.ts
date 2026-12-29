@@ -82,6 +82,7 @@ const letterKeys = (patch: unknown, out: EntityKey[]): void => {
  * - `letter_style`: the lettering scopes it touches (see the header for the reset wildcards).
  * - `motion`: that clip of that page (an upsert or a delete); `page_motion`: that page's camera moves and hold.
  * - `page_composition`, and `page` with a layout: that page's layout (`layout:<pageId>`).
+ * - `pages_flow`: the layout of every page it changes, and every panel it places.
  */
 export function entityKeys(op: DocOp): EntityKey[] {
   const out: EntityKey[] = [];
@@ -148,6 +149,16 @@ export function entityKeys(op: DocOp): EntityKey[] {
       break;
     case 'page':
       if (str(o.id) && isObj(o.patch) && (o.patch.layout !== undefined || o.patch.composition !== undefined)) out.push(`layout:${o.id}`);
+      break;
+    case 'pages_flow':
+      for (const page of Array.isArray(o.pages) ? o.pages : []) {
+        if (!isObj(page) || !str(page.id) || Object.keys(page).length < 2) continue;
+        out.push(`layout:${page.id}`);
+        for (const panel of Array.isArray(page.panels) ? page.panels : []) {
+          const id = isObj(panel) ? panel.id : panel;
+          if (str(id)) out.push(`panel:${id}`);
+        }
+      }
       break;
     default:
       break;

@@ -6,6 +6,8 @@ interface ImportMetaEnv {
   readonly VITE_SUPABASE_ANON_KEY?: string;
   readonly VITE_AUTH_REDIRECT_URL?: string;
   readonly VITE_PLATFORM_DOCS?: string;
+  readonly VITE_MAP_TILES_URL?: string;
+  readonly VITE_MAP_TILES_ATTRIBUTION?: string;
 }
 
 interface ImportMeta {

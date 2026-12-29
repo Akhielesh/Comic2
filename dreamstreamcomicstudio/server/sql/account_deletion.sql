@@ -247,7 +247,9 @@ begin
       (22, 'character_library', 'user_id'),
       (23, 'usage_limits', 'user_id'),
       (24, 'profile_private', 'id'),
-      (25, 'profiles', 'id')
+      (25, 'profiles', 'id'),
+      -- Boards and saved data sets kept with the account (user_space_docs.sql); its own cascade would take them too.
+      (26, 'user_space_docs', 'user_id')
     ) as t(ord, tbl, col) order by ord
   loop
     if to_regclass(format('public.%I', v_target.tbl)) is not null and exists (

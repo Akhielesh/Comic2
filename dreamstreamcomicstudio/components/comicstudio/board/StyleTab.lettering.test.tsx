@@ -5,7 +5,7 @@
 
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { IN_ART_LETTERING_NOTE } from '../../../shared/comic/pro/types';
 import { presetOps } from '../lettering/styleOps';
 import { LETTERING_STYLE_UNDO } from '../lettering/PresetGallery';
@@ -42,6 +42,30 @@ describe('StyleTab › Lettering', () => {
     expect(within(section).queryByText(/How balloons, captions and sound effects look/)).toBeNull();
     // The only visible words are the title and the style names.
     expect(section.querySelectorAll('p')).toHaveLength(0);
+  });
+
+  it('letters the comic’s own drawn page in every style, and tries one on the large page while the pointer rests on it', () => {
+    vi.useFakeTimers();
+    try {
+      const { studio, section } = openLettering();
+      const big = () => within(section).getByRole('img', { name: /^Page 1 lettered in/ });
+      expect(big()).toHaveAccessibleName('Page 1 lettered in Classic comic');
+      expect([...section.querySelectorAll('[data-sample-style]')].length).toBeGreaterThan(8);
+      const manga = within(section).getByRole('radio', { name: /Manga/ });
+      fireEvent.pointerOver(manga, { pointerType: 'mouse' });
+      act(() => void vi.advanceTimersByTime(400));
+      expect(big()).toHaveAccessibleName('Page 1 lettered in Manga');
+      expect(studio.patch).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('with nothing drawn the styles show their own small sample', () => {
+    const { section } = openLettering(makeSampleDoc((d) => d.pages.forEach((p) => (p.render = { status: 'none', history: [] }))));
+    expect(within(section).queryByRole('img', { name: /lettered in/ })).toBeNull();
+    expect(section.querySelector('[data-sample-style]')).toBeNull();
+    expect(within(section).getAllByRole('radio')).toHaveLength(8);
   });
 
   it('a comic lettered into the art says so and offers no styles', () => {

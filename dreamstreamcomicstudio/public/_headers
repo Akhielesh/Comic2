@@ -1,4 +1,4 @@
-# Baseline security headers for STATIC files (ADR 0006 WS-1): /assets/*, /live-sw.js,
+# Baseline security headers for STATIC files (ADR 0006 WS-1): /live-sw.js,
 # /models/*, manifests, icons. Cloudflare doesn't promise to apply this file to a Pages
 # Function's response, and every page load (/, /live, the Stream Studio host) runs through
 # functions/_middleware.ts — so the pages' CSP, Permissions-Policy, COOP and framing rules
@@ -45,6 +45,10 @@
 # is harmless: it only reads the saved theme, and an unknown value leaves the page light.
 /theme-boot.js
   Cache-Control: public, max-age=3600, stale-while-revalidate=86400
+
+# NO RULE FOR /assets HERE, on purpose: the asset server answers a file that is gone with index.html and a 200, and a
+# cache rule would keep that page under the file's name for a year. functions/_middleware.ts (serveBuildFile) sets the
+# year on files that exist and answers 404 for the rest.
 
 # NO RULE FOR /ort HERE, on purpose. The private voice model's engine (the ONNX runtime,
 # services/dictation/ortRuntime.ts) is built into /ort/<onnxruntime-web version>/ by vite.config.ts and

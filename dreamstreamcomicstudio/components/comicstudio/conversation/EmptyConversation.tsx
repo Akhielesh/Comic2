@@ -59,7 +59,7 @@ export const EmptyConversation: React.FC<{ onSend: (text: string) => void; disab
       <p className="mt-2 max-w-md text-[14px] leading-relaxed text-[var(--ds-muted)]">Tap a picture to start a story, or tell me your own idea.</p>
     ) : (
       <p className="mt-2 max-w-md text-[14px] leading-relaxed text-[var(--ds-muted)]">
-        Tell me the idea in your own words — or paste a script. I'll capture the story, cast and style, show you a page plan, and only draw once
+        Tell me the idea in your own words, or paste a script. I’ll work out the story, cast and style, show you a page plan, and draw only when
         you say go.
       </p>
     )}

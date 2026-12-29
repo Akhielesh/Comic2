@@ -897,9 +897,12 @@ function DrawingsLook({ studio, variant = 'card', kids: forced, edit: shared, cl
       )}
       {view.canRead && !studying && !gate && (
         <div className="flex min-w-0 flex-col items-stretch gap-1.5 sm:flex-row sm:items-center sm:gap-3">
-          <Button className={cn(kids && 'min-h-14 px-5 text-[16px]')} loading={sending} onClick={() => void read()}>
+          {/* The label ends in what it costs, so on a phone it wraps rather than being cut. */}
+          <Button className={cn('h-auto min-h-9 py-1.5 coarse:min-h-11', kids && 'min-h-14 px-5 text-[16px]')} loading={sending} onClick={() => void read()}>
             <BookOpenText aria-hidden />
-            {readLabel}
+            <span data-slot="button-label" className={cn(WRAP_TEXT, 'whitespace-normal text-left leading-5')}>
+              {readLabel}
+            </span>
           </Button>
           <p className={cn('m-0 min-w-0 text-[12px] leading-4', MUTED)}>{kids ? LOOK_COPY.kidsReadNote : LOOK_COPY.readNote}</p>
         </div>

@@ -90,6 +90,12 @@ it('shows the actual drawing check, inspects original art and undoes a change to
   expect(studio.act).not.toHaveBeenCalled();
 });
 
+/** Continuity is a row of the page card's menu. */
+const openContinuity = (n: number) => {
+  fireEvent.click(screen.getByRole('button', {name:`Page ${n} actions`}));
+  fireEvent.click(screen.getByRole('menuitem', {name:'Check continuity'}));
+};
+
 it('opens from a normal page card, saves once, shows where the artist will use the correction, and supports removal', async () => {
   const doc = makeSampleDoc();
   doc.pages = Array.from({length: 14}, (_, i) => pageOf(i + 1, [{cast:['c_maya']}]));
@@ -97,7 +103,7 @@ it('opens from a normal page card, saves once, shows where the artist will use t
   const control = { onToggleSelect:vi.fn(), selected:false, byok:true, studio };
   const card = (value: typeof doc, n: number) => <PageCard {...control} doc={value} page={value.pages[n-1]} />;
   const {rerender} = render(card(doc, 11));
-  fireEvent.click(screen.getByRole('button', {name:'Review continuity on page 11'}));
+  openContinuity(11);
   const dialog = within(screen.getByRole('dialog', {name:'Continuity · Page 11'}));
   fireEvent.change(dialog.getByLabelText('Correct detail'), {target:{value:'Teal jacket with one brass button'}});
   fireEvent.click(dialog.getByRole('button', {name:'Save correction'}));
@@ -109,12 +115,12 @@ it('opens from a normal page card, saves once, shows where the artist will use t
   expect(dialog.getByRole('button',{name:'Save correction'})).toBeDisabled();
   fireEvent.click(dialog.getByRole('button',{name:'Close'}));
   rerender(card(saved,12));
-  fireEvent.click(screen.getByRole('button', {name:'Review continuity on page 12'}));
+  openContinuity(12);
   expect(screen.getByLabelText('Correct detail')).toHaveValue('Teal jacket with one brass button');
   expect(screen.queryByRole('button',{name:'Remove page correction'})).toBeNull();
   fireEvent.click(screen.getByRole('button',{name:'Close'}));
   rerender(card(saved,11));
-  fireEvent.click(screen.getByRole('button',{name:'Review continuity on page 11'}));
+  openContinuity(11);
   fireEvent.click(screen.getByRole('button',{name:'Remove page correction'}));
   await screen.findByText('Page correction removed.');
   expect(studio.patch).toHaveBeenCalledTimes(2);

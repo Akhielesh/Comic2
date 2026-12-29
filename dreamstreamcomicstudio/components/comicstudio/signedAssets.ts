@@ -4,6 +4,8 @@ export interface UrlEntry {
   url: string;
   /** Epoch ms after which the URL stops working (Infinity for data:/blob: URLs). */
   expiresAt: number;
+  /** When a link set aside after its picture failed to load really runs out: the signer may hand the same one back. */
+  until?: number;
   /** Previously signed physical storage locations for this same immutable project key. */
   retiredLocations?: readonly string[];
 }
@@ -143,7 +145,7 @@ export const mergeUrls = (
     const expiresAt = signedUrlExpiry(url, now, path);
     next[path] = {
       url,
-      expiresAt: isProtectedStudioPath(path) && previous?.url === url ? Math.min(previous.expiresAt, expiresAt) : expiresAt,
+      expiresAt: isProtectedStudioPath(path) && previous?.url === url ? Math.min(previous.until ?? previous.expiresAt, expiresAt) : expiresAt,
       ...(retiredLocations ? { retiredLocations } : {})
     };
   }

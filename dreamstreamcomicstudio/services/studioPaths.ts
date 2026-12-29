@@ -18,7 +18,7 @@
 // a sign-out after that holds nothing (and clears this tab's hold), so the next account on the tab never gets it.
 // Dependency-free and small: App reads it on first load.
 
-/** Story starters New comic shows (the Full form's three and Simple start's three picture seeds). */
+/** Story starters a path may name (their words: components/comicstudio/start/StorySeeds.tsx STARTER_WORDS). */
 export const STUDIO_PATH_STARTERS: readonly string[] = ['last-tram', 'hello-europa', 'a-small-giant', 'smallest-rescuer', 'paper-boat', 'robot-friend'];
 /** Steps a comic's path can open on (workspaceTaskTarget's destinations and the premiere). */
 export const STUDIO_PATH_TASKS: readonly string[] = ['conversation', 'share', 'bench', 'story', 'pages', 'cast', 'style', 'languages', 'read', 'premiere'];

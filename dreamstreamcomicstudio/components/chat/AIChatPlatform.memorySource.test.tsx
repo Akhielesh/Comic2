@@ -14,7 +14,6 @@ const U = '55555555-5555-4555-8555-555555555555';
 
 vi.mock('../../contexts/AuthContext', () => ({ useAuth: () => ({ user: { id: U, email: 'tester@example.com' } }) }));
 vi.mock('../usage/useUsageAllowance', () => ({ useUsageAllowance: () => null }));
-vi.mock('./ChatModelSuggester', () => ({ ChatModelSuggester: () => null }));
 vi.mock('./FollowUpChips', () => ({ FollowUpChips: () => null, buildMessages: () => [] }));
 vi.mock('./DictationButton', () => ({ DictationButton: () => null }));
 vi.mock('../../services/billing', () => ({ getAdminAccess: async () => ({ isAdmin: false }) }));
@@ -79,7 +78,7 @@ const anthropicModel = {
 const sendOnce = async (session: ChatSession) => {
   store.sessions = [session];
   render(<AIChatPlatform onBack={() => undefined} projects={[]} />);
-  const box = (await screen.findByPlaceholderText(/Message the model/)) as HTMLTextAreaElement;
+  const box = (await screen.findByRole('textbox', { name: 'Message the model' })) as HTMLTextAreaElement;
   await act(async () => {
     fireEvent.change(box, { target: { value: 'Remember that I live in Lisbon' } });
   });

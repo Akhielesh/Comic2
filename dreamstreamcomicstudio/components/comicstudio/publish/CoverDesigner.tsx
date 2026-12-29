@@ -73,9 +73,13 @@ export interface CoverDesignerProps {
   disabled?: boolean;
   /** A count raised by the readiness line's "Pick a picture": each raise opens the picture picker. */
   pick?: number;
+  /** An open approval already draws the cover: its price is there, so none is shown here. */
+  waiting?: boolean;
+  /** Title looks in a row (4): a wide, low place asks for all of them in one. */
+  columns?: number;
 }
 
-export const CoverDesigner: React.FC<CoverDesignerProps> = ({ studio, doc, disabled, pick = 0 }) => {
+export const CoverDesigner: React.FC<CoverDesignerProps> = ({ studio, doc, disabled, pick = 0, waiting = false, columns = 4 }) => {
   const cost = useCostFormat(studio.caps);
   const prices = useStudioPrices(studio);
   const byok = studioByok(studio, doc);
@@ -138,10 +142,11 @@ export const CoverDesigner: React.FC<CoverDesignerProps> = ({ studio, doc, disab
             From a picture in the book · Free
           </Button>
           {/* A direct tap: it starts at once and says what it costs (no colour beside the price). */}
-          <Button variant="outline" size="sm" disabled={disabled || !!busy || drawing} onClick={() => act('draw', () => studio.act({ type: 'render_cover', quotedUsd: coverUsd }))}>
+          {!waiting && <Button variant="outline" size="sm" disabled={disabled || !!busy || drawing} onClick={() => act('draw', () => studio.act({ type: 'render_cover', quotedUsd: coverUsd }))}>
             {asset ? 'Paint another cover' : 'Draw a cover'} · {cost.quote(coverUsd)}
-          </Button>
+          </Button>}
         </div>
+        {waiting && <p className="m-0 text-[12px] text-[var(--ds-muted)]">Drawing the cover is waiting for your OK above.</p>}
         {drawing && <p className="m-0 text-[12px] text-[var(--ds-muted)]">The cover is being drawn. The choices come back when it’s done.</p>}
         {picking && (
           <div className="min-w-0 space-y-2">
@@ -173,7 +178,8 @@ export const CoverDesigner: React.FC<CoverDesignerProps> = ({ studio, doc, disab
         <>
           <PresetGrid
             label="Title look"
-            columns={4}
+            columns={columns}
+            wrapLabels
             aspect={String(aspect)}
             value={preset}
             onChange={(id) => patch(presetOps(doc, id), 'Change the title look')}
@@ -185,7 +191,7 @@ export const CoverDesigner: React.FC<CoverDesignerProps> = ({ studio, doc, disab
             }))}
           />
           <div className="flex min-w-0 flex-wrap items-center gap-3">
-            <Segmented label="Title place" size="sm" value={thirdNow(doc)} onChange={(t) => patch(thirdOps(doc, t), 'Move the title')} options={THIRDS} disabled={disabled} />
+            <Segmented label="Title place" size="sm" className="w-56" value={thirdNow(doc)} onChange={(t) => patch(thirdOps(doc, t), 'Move the title')} options={THIRDS} disabled={disabled} />
             <div role="radiogroup" aria-label="Title colour" className="flex flex-wrap gap-1.5">
               {titleColours(doc).map((hex) => (
                 <button
@@ -209,9 +215,9 @@ export const CoverDesigner: React.FC<CoverDesignerProps> = ({ studio, doc, disab
         asset && (
           <div className="min-w-0 space-y-2">
             <p className="m-0 text-[13px] text-[var(--ds-muted)]">The title is painted into this cover. The line above it and the badge sit on top.</p>
-            <Button variant="outline" size="sm" disabled={disabled || !!busy || drawing} onClick={() => act('textless', () => studio.act({ type: 'render_cover', textless: true, quotedUsd: coverUsd }))}>
+            {!waiting && <Button variant="outline" size="sm" disabled={disabled || !!busy || drawing} onClick={() => act('textless', () => studio.act({ type: 'render_cover', textless: true, quotedUsd: coverUsd }))}>
               Make the title editable · {cost.quote(coverUsd)}
-            </Button>
+            </Button>}
           </div>
         )
       )}

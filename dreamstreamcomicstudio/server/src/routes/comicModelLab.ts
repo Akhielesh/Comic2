@@ -8,6 +8,7 @@
 //
 //   GET  /api/comic/models/lab                        overview: every check with its quote, today's spend, results,
 //                                                     blind pairs (names hidden until voted), the P1 section (proPages)
+//   GET  /api/comic/models/lab/watch                  image models that are new to us or retiring (models/watch.ts)
 //   POST /api/comic/models/lab/runs                   { itemId, idempotencyKey, ack: true, quotedUsd } → one call
 //   POST /api/comic/models/lab/runs/:id/watermark     { visible: true | false | null } | { guideLines: true | false | null }
 //                                                     (D3/D4 watermark box; P1 copied-guide-lines mark after the vote)
@@ -20,7 +21,9 @@ import { Router, type NextFunction, type Request, type RequestHandler, type Resp
 import { logger } from '../lib/logger.js';
 import { requireAdmin as requireAdminMiddleware } from '../middleware/requireAdmin.js';
 import { createDefaultLabDeps, createModelLab, isLabError, type ModelLab } from '../comic/models/lab.js';
+import { modelCatalog } from '../comic/models/index.js';
 import { StudioError } from '../comic/types.js';
+import type { ModelWatch } from '../../../shared/comic/modelCatalog.js';
 
 export const MODEL_LAB_BASE = '/models/lab';
 
@@ -29,6 +32,8 @@ export interface ComicModelLabRouterDeps {
   lab?: ModelLab | (() => ModelLab);
   /** Admin guard override for tests (default: middleware/requireAdmin). */
   requireAdmin?: RequestHandler;
+  /** New and retiring models (default: the process catalog). */
+  watch?: () => Promise<ModelWatch>;
 }
 
 /** An unexpected failure. A paid result whose record could not be written stays 'running' (then 'interrupted'), never
@@ -85,6 +90,13 @@ export function createComicModelLabRouter(deps: ComicModelLabRouterDeps = {}): R
     MODEL_LAB_BASE,
     handle(async (req, res) => {
       res.json(await lab().overview(req.user!.id));
+    })
+  );
+
+  router.get(
+    `${MODEL_LAB_BASE}/watch`,
+    handle(async (_req, res) => {
+      res.json(await (deps.watch ?? (() => modelCatalog().watch()))());
     })
   );
 

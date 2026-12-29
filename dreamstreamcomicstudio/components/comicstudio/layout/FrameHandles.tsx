@@ -14,7 +14,7 @@
 // Handles keep their screen size under a pinch: each one is scaled by 1 / the stage's zoom (useZoom, as BalloonLayer
 // does), so a 44 px pill (56 px for kids) stays 44 px on screen and its hit area with it.
 
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { cn } from '../../../lib/utils';
 import type { Box, ComicDoc, Page } from '../../../shared/comic/doc';
 import { EDITOR_LIMITS } from '../../../shared/comic/limits';
@@ -26,7 +26,7 @@ import { snapBox, snapTargets, snapThreshold } from '../../../shared/comic/edito
 import type { Handle } from '../../../shared/comic/editor/transform';
 import { FOCUS_RING } from '../../chat/studioDesign';
 import { useZoom } from '../mobile/touch/TouchCanvas';
-import { arrowDelta, gutterKeyDelta, handlePx, handleWord, keyStep, nextFrameHandle } from './layoutModeModel';
+import { arrowDelta, gutterKeyDelta, handlePx, handleWord, keyStep, nextFrameHandle, pillSpots } from './layoutModeModel';
 
 export interface FrameHandlesProps {
   doc: ComicDoc;
@@ -49,6 +49,8 @@ export interface FrameHandlesProps {
   onLeave(): void;
   /** The page is drawing: the handles show but wait. */
   waiting?: string;
+  /** The page under this already numbers its panels (the plan's sketch): the panel buttons keep their place, unseen. */
+  numbered?: boolean;
 }
 
 const pct = (v: number) => `${(v * 100).toFixed(3)}%`;
@@ -77,9 +79,11 @@ export const FrameHandles: React.FC<FrameHandlesProps> = ({
   onCommit,
   onPreview,
   onLeave,
-  waiting
+  waiting,
+  numbered
 }) => {
   const layerRef = useRef<HTMLDivElement>(null);
+  const buttons = useRef<Record<string, HTMLButtonElement | null>>({});
   const drag = useRef<Drag | null>(null);
   const [dragging, setDragging] = useState<string | null>(null);
   const [drawBox, setDrawBox] = useState<Box | null>(null);
@@ -94,6 +98,36 @@ export const FrameHandles: React.FC<FrameHandlesProps> = ({
   // A panel's button sits just inside its top-left corner, clear of the corner handles (they reach `half` px past a
   // corner on screen) and of the line pills on its top and left edges, so a tap on the button never grabs a corner.
   const frameInset = (half + 2) / zs;
+  // In a panel too small for that (a phone's), the button sits in its middle, as far from every line as it can be.
+  const place = (b: Box) =>
+    ({
+      '--x': `calc(${pct(b.x)} + ${frameInset}px)`,
+      '--y': `calc(${pct(b.y)} + ${frameInset}px)`,
+      '--mid-x': `calc(${pct(b.x + b.w / 2)} - ${half / zs}px)`,
+      '--mid-y': `calc(${pct(b.y + b.h / 2)} - ${half / zs}px)`
+    }) as React.CSSProperties;
+  // The page's own size (a pinch scales it without changing it), for keeping the lines' pills apart on a small one.
+  const [paper, setPaper] = useState({ width: 0, height: 0 });
+  useEffect(() => {
+    const el = layerRef.current;
+    if (!el) return;
+    const measure = () => setPaper((was) => (was.width === el.clientWidth && was.height === el.clientHeight ? was : { width: el.clientWidth, height: el.clientHeight }));
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const watch = new ResizeObserver(measure);
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, []);
+  // Settled between gestures: while a line is dragged no pill moves along its line under the finger.
+  const settled = useRef<Record<string, number>>({});
+  const spots = useMemo(() => {
+    if (dragging) return settled.current;
+    const at = pillSpots(gutters, { width: paper.width * zs, height: paper.height * zs }, size);
+    return Object.fromEntries(gutters.map((g, i) => [gutterKey(g), at[i]]));
+  }, [gutters, paper, zs, size, dragging]);
+  useEffect(() => {
+    settled.current = spots;
+  }, [spots]);
   const opts = { compose };
   const ids = page.panels.map((p) => p.id);
   const selIndex = selectedId ? ids.indexOf(selectedId) : -1;
@@ -295,6 +329,8 @@ export const FrameHandles: React.FC<FrameHandlesProps> = ({
             onSelect(ids[i]);
             if (ids[i] !== selectedId) onHandle(undefined);
           }}
+          // The arrow keys then move the panel just picked.
+          onClick={() => buttons.current[ids[i]]?.focus({ preventScroll: true })}
         />
       ))}
 
@@ -336,9 +372,9 @@ export const FrameHandles: React.FC<FrameHandlesProps> = ({
       {/* The lines' grab pills: sliders, first in the tab order. */}
       {gutters.map((g) => {
         const key = gutterKey(g);
-        const m = (g.from + g.to) / 2;
-        const cx = g.axis === 'x' ? lineAt(g, m) : m;
-        const cy = g.axis === 'x' ? m : lineAt(g, m);
+        const s = spots[key] ?? (g.from + g.to) / 2;
+        const cx = g.axis === 'x' ? lineAt(g, s) : s;
+        const cy = g.axis === 'x' ? s : lineAt(g, s);
         const speech = gutterSpeech(page, g, { rtl, kids });
         const tilting = tiltKey === key;
         return (
@@ -403,7 +439,8 @@ export const FrameHandles: React.FC<FrameHandlesProps> = ({
           );
         })}
 
-      {/* One named button per panel (after the lines in the tab order). */}
+      {/* One named button per panel (after the lines in the tab order), for the keyboard and screen readers. A tap goes
+          through it to the panel or the line below, so in a small panel it never covers a line's pill. */}
       {boxes.map((b, i) => {
         const id = ids[i];
         const speech = frameSpeech(doc, page, id, b, { kids });
@@ -411,6 +448,9 @@ export const FrameHandles: React.FC<FrameHandlesProps> = ({
         return (
           <button
             key={`frame-${id}`}
+            ref={(el) => {
+              buttons.current[id] = el;
+            }}
             type="button"
             aria-label={sel && handle ? `${speech}. ${handleWord(handle)}` : speech}
             aria-pressed={sel}
@@ -418,12 +458,12 @@ export const FrameHandles: React.FC<FrameHandlesProps> = ({
             title={waiting}
             data-testid="layout-frame-button"
             data-panel={id}
+            data-hit-exempt="the panel under it takes the tap, all of it"
             className={cn(
-              'absolute flex items-center justify-center rounded-full border text-[12px] font-semibold tabular-nums',
-              sel ? 'border-[var(--ds-accent)] bg-[var(--ds-raised)] text-[var(--ds-ink)]' : 'border-[var(--ds-hairline)] bg-[var(--ds-raised)] text-[var(--ds-ink)]',
+              'absolute left-[min(var(--x),var(--mid-x))] top-[min(var(--y),var(--mid-y))] pointer-events-none flex items-center justify-center rounded-full',
               FOCUS_RING
             )}
-            style={{ left: `calc(${pct(b.x)} + ${frameInset}px)`, top: `calc(${pct(b.y)} + ${frameInset}px)`, width: size, height: size, ...(unzoom ? { ...unzoom, transformOrigin: 'top left' } : {}) }}
+            style={{ ...place(b), width: size, height: size, ...(unzoom ? { ...unzoom, transformOrigin: 'top left' } : {}) }}
             onPointerDown={(e) => e.stopPropagation()}
             onClick={() => {
               onSelect(id);
@@ -437,7 +477,18 @@ export const FrameHandles: React.FC<FrameHandlesProps> = ({
             }}
             onKeyDown={frameKeys(id, b)}
           >
-            {page.panels[i]?.n}
+            {/* The target keeps its size; what shows is small, so it doesn't sit on the picture or its words. */}
+            {!numbered && (
+              <span
+                className={cn(
+                  'flex items-center justify-center rounded-full border bg-[var(--ds-raised)] font-semibold tabular-nums text-[var(--ds-ink)]',
+                  kids ? 'h-9 w-9 text-[15px]' : 'h-6 w-6 text-[12px]',
+                  sel ? 'border-[var(--ds-accent)]' : 'border-[var(--ds-hairline)]'
+                )}
+              >
+                {page.panels[i]?.n}
+              </span>
+            )}
           </button>
         );
       })}

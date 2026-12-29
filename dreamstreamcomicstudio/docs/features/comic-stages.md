@@ -1,7 +1,7 @@
 # Comic stages (Comic Studio)
 
-**Status:** shipped. The studio shows it as a stage strip, as a stage map (from the strip and the side panel, SH-C2) and
-in the side panel's own section; the side panel's Your comics (`comic-navigation.md`) and My comics' cards and Continue
+**Status:** shipped. The studio shows it as a stage strip, as a stage map (from the strip, SH-C2);
+the side panel's comics (`comic-navigation.md`) and My comics' cards and Continue
 card (`my-comics.md`) read it from the saved summary.
 
 **What it is for.** Every comic says where it stands, in one of five stages, how far along that stage is, and the one
@@ -90,6 +90,8 @@ work" right after an open estimate. Between "Answer the Director" and the page p
   Resume and End plan). It is not Needs you in lists (`attention.ts`: the person paused it, or a restart did, and
   nothing is asked of them), but the studio's step goes to its card, never to a tab whose Draw would spend outside it.
 
+While a plan of work runs with its pages still to come, the Draw step is "Watch the pages draw": the run starts them.
+
 A redraw running or failed leads in Draw and in Publish too (after the waits): "Watch the pages draw" while any page
 draws or redraws, then withheld pages, then "Review N failed pages" / "Review N failed redraws". A book never reads
 "Next: read and publish" while its pages are being drawn again.
@@ -167,6 +169,15 @@ the same summary from `comic_docs.listing` instead, a small copy a trigger keeps
   under the header and its banners, before the workspace. **On a phone** it is the first thing in the board's scrolling
   panel (`BoardPane` `lead`; not in Read, where the reader owns the scroll), so it adds no fixed chrome: the
   conversation keeps its room (its activity line already reports drawing), and the row scrolls away with the work.
+- It is the studio's one status row. Where it is one row (from 768 px, not on a dual-screen fold) an open approval stands
+  in it, in place of the status and the next step (the board's own `GateBanner`, so its price, its budget warning and its
+  double-approve guards are the same), and from 1280 px the Pages tab puts its tools there too. The first page then starts
+  at most 112 px from the top at 1440 x 900 (`tests/e2e/studio.layout.spec.ts`).
+- One next step in that row. The Pages tab's draw-all stands for a step that is worked on that tab, and "Next: …" steps
+  aside for it. A step worked anywhere else (a plan of work, a question, a top-up) always shows, with the draw-all quiet
+  beside it; while an approval or a plan of work is open, or the Director is planning, there is no draw-all or "Approve
+  plan only" in the row at all. Without the row (a phone, a tablet) the Pages tab says "The plan of work draws these
+  pages" in place of its draw-all.
 - A `nav` named "Comic stages" with an ordered list of five buttons. Ink only: the current stage is the heavier ink
   (`aria-current="step"`), a done stage gets a check (its name ends ", done"), the rest are muted. No hue, spark, wash
   or price.
@@ -192,10 +203,8 @@ the same summary from `comic_docs.listing` instead, a small copy a trigger keeps
     its dot in forced colours (Windows high contrast).
   - Coarse pointers get 44 px targets. It hides while the on-screen keyboard is up (`html.kb-open`), like the tab bar.
     On phones the board's tabs live in a drawer, so the strip is also a quick way between Story, Style, Pages and Read.
-- The side panel's own section for the comic (`panel/ComicSection.tsx`, SH-C1; `comic-navigation.md`) says the same
-  words as one button ("Drawing · 6 of 12 pages drawn" / "Next: draw the rest", the five marks beside "This comic",
-  which open the stage map), and its board is labelled "Board" (it was "Project stages"): the board's tabs, grown into
-  the comic's parts tree (SH-C2), not the comic's stages.
+- The side panel does not say the stage again: beside the strip its section for the comic (`panel/ComicSection.tsx`,
+  `comic-navigation.md`) is Ask the Director and the comic's parts tree.
 - The stage map (§5a) is one control away in both layouts: a **Stage map** button ends the one-row strip (44 px on
   touch); in the compact row the marks open it.
 
@@ -217,8 +226,6 @@ The five stages on one small map, from the same facts as the strip, so it never 
   next step: the current stage's, or on a published comic (every row done) Publish's "Read your comic" / "Publish your
   changes", never Story's "Open Story". A target closes the map and goes there; Escape or a click outside closes it and
   returns focus to the button.
-- **From the side panel**: the five marks beside "This comic" are a disclosure ("Stage map", `aria-expanded`) that shows
-  the map in place under the next step; in the phone drawer a target closes the drawer first.
 - **Keyboard and screen readers**: an ordered list labelled "Stage map"; the current stage's row is `aria-current="step"`.
   The targets are native buttons in reading order; Arrow Up and Down (or Left and Right), Home and End move between
   them; Enter opens one. Each target is described by its row and its place ("Draw, now. 6 pages to draw. Opens the
@@ -248,8 +255,7 @@ The five stages on one small map, from the same facts as the strip, so it never 
   `stage/stageMapModel.ts` (+ test: a new comic, drawing with every kind of page, a comic planned before its look,
   partial and full plans, an open approval, ready and paused, published with and without changes, live with a new page,
   the strip's own next step), `stage/StageMap.tsx` (+ test: states and descriptions, keyboard, ink only, the popover's
-  focus and Escape, a published comic opening on its next step, a target closes it, the phone sheet from the marks, the
-  panel's disclosure), `components/comicstudio/ComicStudio.stage.test.tsx` (the strip in the shell: the phone
+  focus and Escape, a published comic opening on its next step, a target closes it, the phone sheet from the marks), `components/comicstudio/ComicStudio.stage.test.tsx` (the strip in the shell: the phone
   board placement, the approval and the draft focused on a desktop split, the Share sheet for a paused publication),
   `ComicStudio.share.test.tsx` (the real `useStudio`, header Share slot and Read tab: My comics' share target, the strip's
   and the Director's `open_share` open exactly one Share sheet, on desktop and phone).
@@ -258,5 +264,5 @@ The five stages on one small map, from the same facts as the strip, so it never 
 
 - Counting a cast as a story (the Director's suggestions treat a cast as an idea): the brief defines Story by the story
   or premise, so a cast alone keeps Story current, with the words "No story yet".
-- The stage map is not in the slim rail (open the panel), and it has no actions of its own: it shows the way, the
+- The stage map is not in the side panel, and it has no actions of its own: it shows the way, the
   places themselves do the work.

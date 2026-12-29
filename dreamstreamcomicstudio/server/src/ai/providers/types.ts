@@ -92,6 +92,17 @@ export type GenerateTextRequest = {
    * (cancelling it would save nothing at the vendor and lose its usage).
    */
   signal?: AbortSignal;
+  /**
+   * Streaming only: the longest wait for the first token (text, thinking or a tool call) before the
+   * request is cancelled with MODEL_TIMEOUT. Set by the chat chain (ai/chatChain.ts) when another
+   * model can still answer; unset, only the idle limit (`timeoutMs`) applies.
+   */
+  firstTokenMs?: number;
+  /**
+   * The caller tries the next model itself and wants the failure: the provider does not retry on
+   * `fallbackModel`. (A connected-account request still uses it to replace a free primary.)
+   */
+  callerSwitches?: boolean;
 };
 
 export type ProviderUsage = {
@@ -114,6 +125,11 @@ export type GenerateTextResult = {
   citations?: { url: string; title?: string }[];
   /** Tool calls the model requested this turn (drives the agentic loop). */
   toolCalls?: ToolCall[];
+  /**
+   * How the text ended: 'stop' (the model finished), 'length' (it hit the output limit), 'cut' (the
+   * connection dropped or went silent part-way). Absent when the provider does not say.
+   */
+  finishReason?: 'stop' | 'length' | 'cut';
   raw?: unknown;
 };
 
@@ -121,6 +137,11 @@ export type GenerateImageRequest = {
   /** Provider-supported, validated native output settings for a standalone image. */
   aspectRatio?: string;
   imageSize?: string;
+  /** OpenAI-style image size ("1024x1536") and quality level, for a direct GPT Image call. */
+  size?: string;
+  quality?: string;
+  /** How long the model thinks before it draws, when it takes a level (shared/comic/models.ts ImageThinking). */
+  thinkingLevel?: string;
   model: string;
   prompt: string;
   /** Reference/input images as data URLs or public URLs (drives character consistency). */

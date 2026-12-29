@@ -6,6 +6,7 @@
 // the live price no longer rides on unofficial Yahoo endpoints. IEX covers US
 // stocks/ETFs only — indices, futures, FX and non-US listings stay on the old chain.
 
+import { candleSetsOf, roundCandle, thinRange } from '../../../../shared/priceHistory.js';
 import type { StockQuoteArtifact, StockPoint, StockCandle, StockRange } from '../../../../apiTypes.js';
 import { assertProviderBudget, noteProviderCall } from '../../lib/providerUsage.js';
 
@@ -104,12 +105,13 @@ export const getAlpacaQuote = async (rawSymbol: string, signal?: AbortSignal): P
   const changePercent = prevClose ? (change / prevClose) * 100 : 0;
 
   const ranges: Partial<Record<StockRange, StockPoint[]>> = {};
-  if (intra.points.length > 1) ranges['1D'] = intra.points;
+  const thin = (pts: StockPoint[]) => thinRange(pts, 160);
+  if (intra.points.length > 1) ranges['1D'] = thin(intra.points);
   if (daily.points.length > 1) {
-    ranges['5D'] = sliceTail(daily.points, 5);
-    ranges['1M'] = sliceTail(daily.points, 22);
-    ranges['6M'] = sliceTail(daily.points, 126);
-    ranges['1Y'] = daily.points;
+    ranges['5D'] = thin(sliceTail(daily.points, 5));
+    ranges['1M'] = thin(sliceTail(daily.points, 22));
+    ranges['6M'] = thin(sliceTail(daily.points, 126));
+    ranges['1Y'] = thin(daily.points);
   }
 
   const closes = daily.points.map((p) => p.close);
@@ -131,7 +133,8 @@ export const getAlpacaQuote = async (rawSymbol: string, signal?: AbortSignal): P
     exchange: 'IEX (Alpaca)',
     series: sliceTail(daily.points, 30),
     ranges: Object.keys(ranges).length ? ranges : undefined,
-    candles: daily.candles.length > 1 ? daily.candles.slice(-60) : undefined,
+    candles: daily.candles.length > 1 ? daily.candles.slice(-60).map(roundCandle) : undefined,
+    candleSets: candleSetsOf(daily.candles),
     stats
   };
 };

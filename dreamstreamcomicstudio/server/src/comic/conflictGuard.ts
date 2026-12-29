@@ -151,6 +151,7 @@ const groupOf = (op: DocOp): string => {
     case 'balloons':
       return `page:${op.pageId}`;
     case 'pages':
+    case 'pages_flow':
       return 'plan';
     default:
       return `op:${op.op}`;

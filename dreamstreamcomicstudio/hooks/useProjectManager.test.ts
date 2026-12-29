@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppStep, ComicState } from '../types';
 import { fakeSupabase } from '../services/projectRows.testkit';
 
-vi.mock('../services/supabase', async () => ({ supabase: (await import('../services/projectRows.testkit')).fakeSupabase.client }));
+vi.mock('../services/supabase', async () => ({ supabase: (await import('../services/projectRows.testkit')).fakeSupabase.client, getAuthPersistMode: () => 'session' }));
 vi.mock('../services/db', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../services/db')>()),
   getImageUrl: vi.fn(async (id: string, options?: { transform?: unknown }) => `https://signed.test/${id}${options?.transform ? '?thumb' : ''}`),
@@ -413,5 +413,23 @@ describe('useProjectManager with library cards', () => {
     const [project] = vi.mocked(generation.startBackgroundGeneration).mock.calls[0];
     expect((project.state as unknown as Record<string, unknown>).versions).toEqual(VERSIONS);
     expect(project.state.script).toBe('The whole script');
+  });
+
+  it('Stop while the comic is still loading means nothing is drawn', async () => {
+    const hook = await mount();
+    await act(async () => {
+      const starting = hook.result.current.startGeneration('classic-1');
+      hook.result.current.stopGeneration('classic-1');
+      await starting;
+    });
+    expect(generation.startBackgroundGeneration).not.toHaveBeenCalled();
+  });
+
+  it('two presses of Start draw once', async () => {
+    const hook = await mount();
+    await act(async () => {
+      await Promise.all([hook.result.current.startGeneration('classic-1'), hook.result.current.startGeneration('classic-1')]);
+    });
+    expect(generation.startBackgroundGeneration).toHaveBeenCalledTimes(1);
   });
 });

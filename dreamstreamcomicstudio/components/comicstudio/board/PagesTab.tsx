@@ -5,6 +5,7 @@
 // redraws a chosen few; the cover leads the grid.
 //
 // Wave 2 (P2-BOARD):
+//   • every card shows its art, its number, how it stands and the one thing it needs; the rest is in its menu;
 //   • every card has the timeline's clip menu (⋯, long-press on touch, right-click, Shift+F10):
 //     versions, compare, redraw, Fit (Free), duplicate, insert, move, delete — free edits with undo;
 //   • "Include the cover" on the draw-all button, quoted exactly like the server's gate;
@@ -18,9 +19,10 @@
 
 import React, { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { trayMayShow } from '../../../shared/comic/direct/trayGate';
-import { BookImage, BookOpen, ChevronDown, ChevronUp, CircleAlert, CircleCheck, Crop, Image as ImageIcon, LayoutGrid, LayoutTemplate, MoreHorizontal, PenLine, RotateCcw, ScrollText, Sparkles } from 'lucide-react';
-import { artModeOf, bookOf, newId, totalPanels, type BookSettings, type ComicDoc, type Page, type RenderTarget } from '../../../shared/comic/doc';
-import { composedPagesOn, isComposed } from '../../../shared/comic/composition/family';
+import { createPortal } from 'react-dom';
+import { BookOpen, CheckSquare, ChevronDown, CircleAlert, CircleCheck, Crop, Image as ImageIcon, LayoutGrid, LayoutTemplate, MoreHorizontal, PenLine, RotateCcw, ScanSearch, ScrollText, SquareMousePointer } from 'lucide-react';
+import { artModeOf, bookOf, newId, type BookSettings, type ComicDoc, type Page, type RenderTarget, type WorkPlanStatus } from '../../../shared/comic/doc';
+import { composedLayoutsOn, isComposed } from '../../../shared/comic/composition/family';
 import { cellsNoticeView, MAKE_EDITABLE, makeEditableView } from './cellsModel';
 import { CellsSweep } from './CellsSweep';
 import { layoutAudienceOf } from '../../../shared/comic/composition/audience';
@@ -29,10 +31,13 @@ import { aspectMismatch } from '../../../shared/comic/book';
 import { planUsd } from '../../../shared/comic/priceBook';
 import { DOC_LIMITS } from '../../../shared/comic/limits';
 import { coverNeedsDraw, quoteRenderPages } from '../../../shared/comic/plan';
+import { comicStage } from '../../../shared/comic/stage';
+import { isPlanLive, remainingSteps } from '../../../shared/comic/workPlan';
 import { canServeToOwner, effectiveRating, type ContentRating } from '../../../shared/comic/safety';
 import type { StudioController } from '../types';
 import { openHandmadeBench } from '../handmade/openBench';
 import { useLongPress, type LongPressHandlers } from '../mobile/touch/useLongPress';
+import { saveDataOn } from '../mobile/feedback';
 import { useFormFactor } from '../mobile/useFormFactor';
 import { SafetyVeil } from '../safety/SafetyVeil';
 import { ClipMenu, clipMenuItems, type ClipAction, type ClipMenuItem } from '../timeline/ClipMenu';
@@ -45,7 +50,7 @@ import { TimelineDialog } from '../timeline/ui';
 import { bookClips, canAddPage, deleteOps, duplicateOps, insertOps, moveOps, redrawPrice, sortedPages, type ClipVM } from '../timeline/bookModel';
 import { ComicPageView } from './ComicPageView';
 import { CoverTitleLayer } from '../lettering/CoverTitleLayer';
-import { EmptyIllustration, FrameBadge, ImageFrame, THUMB_MAX_W, VersionsButton, frameSources, variantCssWidth } from './ImageFrame';
+import { EmptyIllustration, FrameBadge, ImageFrame, THUMB_MAX_W, VIEW_MAX_W, frameSources, variantCssWidth } from './ImageFrame';
 import { PageScript } from './PageScript';
 import { ContinuityReview } from '../consistency/ContinuityReview';
 import { aspectNumber, pageAspectOf } from './balloonGeometry';
@@ -61,8 +66,9 @@ import { proEditorV2On, styleSamplesOn } from '../../../shared/comic/capabilitie
 import { COVER_CARD_ID, pageCardId } from './cardIds';
 import { DRAWINGS_COPY, pageDrawingsCount } from '../style/drawingsModel';
 import { SAME_HAND_COPY, tileStyleView, type TileStyleView } from '../style/sameHandModel';
-import { BookLayoutRow } from './BookLayoutRow';
+import { BookLayoutRow, BookRhythm } from './BookLayoutRow';
 import { PageDesignRow } from './PageDesignEntry';
+import { PlanProgress } from './PlanProgress';
 import { EmptyHint, GhostButton, IconButton, InlineField, PrimaryButton, RenderOverlay, Segmented, SectionTitle, StatusChip, Surface, SwitchRow, cx, drawButtonFor, useClickGuard } from './ui';
 
 // ── Density ──────────────────────────────────────────────────────────────────
@@ -81,10 +87,15 @@ export type PagesDensity = '1' | '2';
 export const DENSITY_KEY = 'cs.pages.cols';
 
 const GRID: Record<PagesDensity, string> = {
-  '1': 'grid items-start gap-4 [grid-template-columns:repeat(auto-fill,minmax(min(100%,250px),1fr))]',
+  // Big enough to read the art: two across beside the conversation on a laptop, three on a wide screen.
+  '1': 'grid items-start gap-4 [grid-template-columns:repeat(auto-fill,minmax(min(100%,320px),1fr))]',
   // 2 × 128 + gap fits a 320 px phone's content width (288 px); 360 px phones get two roomy columns.
   '2': 'grid items-start gap-2.5 [grid-template-columns:repeat(auto-fill,minmax(min(100%,128px),1fr))]'
 };
+
+/** A large card on a high-density desktop screen: the 480 px picture would be drawn soft. Phones and Save-Data keep it. */
+const sharpDesktop = (): boolean =>
+  typeof window !== 'undefined' && window.devicePixelRatio > 1 && window.innerWidth >= 1024 && !saveDataOn();
 
 export const readDensity = (fallback: PagesDensity): PagesDensity => {
   try {
@@ -150,9 +161,15 @@ const PriceNote: React.FC<{ id: string; children: React.ReactNode; className?: s
 
 /** In place of a draw button and its price while the approval above holds that spend (muted, no price, no colour). */
 const WAITING_FOR_OK = 'Waiting for your OK above';
-const WaitingNote: React.FC<{ header?: boolean }> = ({ header }) => (
-  <span className={cx('min-w-0 leading-snug text-[var(--ds-muted)] [overflow-wrap:anywhere]', header ? 'text-[12px]' : 'text-[11px]')}>{WAITING_FOR_OK}</span>
+const WaitingNote: React.FC<{ header?: boolean; children?: string }> = ({ header, children = WAITING_FOR_OK }) => (
+  <span className={cx('min-w-0 leading-snug text-[var(--ds-muted)] [overflow-wrap:anywhere]', header ? 'text-[12px]' : 'text-[11px]')}>{children}</span>
 );
+/** In place of the draw-all while a plan of work draws the pages: its card is in the chat. */
+const PLAN_DRAWS: Partial<Record<WorkPlanStatus, string>> = {
+  proposed: 'The plan of work draws these pages. Approve it in the chat.',
+  running: 'The plan of work draws these pages.',
+  paused: 'The plan of work draws these pages. Resume or end it in the chat.'
+};
 
 /**
  * What an open page-render approval would draw: the pages and the cover its own run picks (the quote's targets, the
@@ -211,6 +228,17 @@ const StyleWord: React.FC<{ view: TileStyleView; compact: boolean }> = ({ view, 
 };
 
 // ── Page card ────────────────────────────────────────────────────────────────
+//
+// Art first: the picture (or the script, or the layout being drawn), then one line with the page's number, how it
+// stands and Open, and under it the one thing the page needs, with its price beside it. Everything else a page can do
+// is in its menu (⋯, long-press, right-click, Shift+F10): the timeline's own rows and the card's (`CardMenuItem`).
+
+/** A menu row that acts on this card: a target over its panels, its script, its layout. All free. */
+export type CardMenuItem = ClipMenuItem & { run: () => void };
+
+/** The card's checkbox: over the art's corner, shown on hover, on focus and while any page is selected. */
+const CARD_SELECT =
+  'absolute right-1.5 top-1.5 grid h-7 w-7 cursor-pointer place-items-center rounded-lg border border-[var(--ds-hairline)] bg-[var(--ds-surface)]';
 
 export const PageCard: React.FC<{
   studio: StudioController;
@@ -218,15 +246,17 @@ export const PageCard: React.FC<{
   page: Page;
   selected: boolean;
   onToggleSelect: () => void;
+  /** Some page is selected: every card shows its checkbox. */
+  selecting?: boolean;
   byok: boolean;
   cost?: CostFormat;
   compact?: boolean;
   rating?: ContentRating;
-  /** Open the clip menu anchored at this card. */
-  onMenu?: (anchor: Element | null) => void;
+  /** Open the clip menu anchored at this card, with the card's own rows. */
+  onMenu?: (anchor: Element | null, extra: CardMenuItem[]) => void;
   /** This page is in the open page-render approval (default: worked out from `doc.gate`). */
   waiting?: boolean;
-}> = ({ studio, doc, page, selected, onToggleSelect, byok, cost: costProp, compact = false, rating: ratingProp, onMenu, waiting: waitingProp }) => {
+}> = ({ studio, doc, page, selected, onToggleSelect, selecting = selected, byok, cost: costProp, compact = false, rating: ratingProp, onMenu, waiting: waitingProp }) => {
   const waiting = waitingProp ?? !!pageGateTargets(doc)?.pageIds.has(page.id);
   const DrawButton = drawButtonFor(doc);
   const fallbackCost = useCostFormat(studio.caps);
@@ -235,13 +265,19 @@ export const PageCard: React.FC<{
   const prices = useStudioPrices(studio);
   const rating = ratingProp ?? effectiveRating(doc, studio.caps?.ratingCeiling).rating;
   const status = pageVisualStatus(doc, page);
-  const [showScript, setShowScript] = useState(false);
+  // The script is asked for over the picture the card shows then (none yet: the plan). A new picture shows itself.
+  const picture = page.render.asset?.path ?? '';
+  const [scriptOver, setScriptOver] = useState<string | null>(null);
+  const showScript = scriptOver === picture;
+  // Asked for once: an earlier take put back later shows its picture too.
+  useEffect(() => setScriptOver(null), [picture]);
   const [reviewContinuity, setReviewContinuity] = useState(false);
   const { busyKey, fire } = useClickGuard();
   const asset = page.render.asset;
   const blocked = !!asset && !canServeToOwner(asset);
-  // Grids use the ≤ 480w variant (contract §13.4); a blocked image is never even signed.
-  const thumbW = variantCssWidth(THUMB_MAX_W);
+  // Grids use the ≤ 480w variant (contract §13.4); a large card on a sharp desktop screen is drawn wider than that, so
+  // it takes the next one up. A blocked image is never even signed.
+  const thumbW = variantCssWidth(!compact && sharpDesktop() ? VIEW_MAX_W : THUMB_MAX_W);
   const imageUrl = blocked ? undefined : studio.urlFor(asset, { width: thumbW });
   const drawn = hasImage(page.render);
   const busy = isBusy(page.render);
@@ -250,7 +286,7 @@ export const PageCard: React.FC<{
   // Same hand (§ Same hand): the check's word for a drawn page, its drift note, and in Exactly an ink "Redraw closer"
   // (the page drawn again with what drifted named; never automatic). Inspired keeps the words only.
   const styleView = tileStyleView(doc, page, styleSamplesOn(studio.caps), { byok, ...(prices ? { prices } : {}) });
-  // Compact cards: the drift note and Redraw closer open from a "What drifted" disclosure (never hidden for good).
+  // The drift note and Redraw closer open from a "What drifted" disclosure (never hidden for good).
   const [driftOpen, setDriftOpen] = useState(false);
   // The page's own id (one card per page): no generated id, so a board without the check renders exactly as before.
   const driftId = `style-drift-${page.id}`;
@@ -268,55 +304,81 @@ export const PageCard: React.FC<{
   // Pro editor flag on (PE-SHELL; master plan §2.2 Entry): "Edit lettering" opens the same editor on the lettering, with
   // the first balloon in reading order selected so its lettering panel is open (Select tool). Overlay lettering only.
   const firstLine = page.panels.flatMap((p) => p.lines).find((l) => l.text.trim());
-  const letteringEntry = proEditorV2On(studio.caps) && !compact && drawn && !blocked && doc.format.lettering === 'overlay' && !!firstLine;
+  const letteringEntry = proEditorV2On(studio.caps) && drawn && !blocked && doc.format.lettering === 'overlay' && !!firstLine;
   const openLettering = () => {
     if (!firstLine) return;
     // The editor opens on the Select tool (its default) with this balloon selected ("Show me" path).
     studio.setSelection({ pageId: page.id, lineIds: [firstLine.id], surface: 'page_editor' });
     studio.openPage(page.id);
   };
-  const scriptView = !compact && (status === 'planned' || status === 'empty' || (drawn && showScript));
+  // A planned page looks like the page it will be: its panels, what happens in each and who says what. The whole script
+  // is in its menu, as on a drawn page.
+  const sketched = status === 'planned' && page.panels.length > 0;
+  const scriptView = !compact && ((sketched || drawn) ? showScript : status === 'planned' || status === 'empty');
   // "Change a panel" (VIS-1): a target over every panel of the art; one tap opens that panel's Panel sheet (camera, mood,
   // people and the quick fixes; any drawn, servable page card; on a phone's compact card it opens as a bottom sheet).
   const [picking, setPicking] = useState(false);
-  const canPick = drawn && !blocked && !waiting && !scriptView && page.panels.length > 0;
+  const canPick = drawn && !blocked && !waiting && page.panels.length > 0;
   // Open pick mode stays through a fix's drawing (its sheet says "Fixing panel 2"); it never starts on a busy page.
-  const pickOn = picking && canPick;
+  const pickOn = picking && canPick && !scriptView;
   // Its own prefix: an id that starts with the card's would read as another page card (`[id^="board-page-card-"]`).
-  const pickToggleId = `change-a-panel-${page.id}`;
-  // Escape on a target: focus goes back to the toggle (still there: open pick mode keeps it) before the layer unmounts.
+  const menuButtonId = `page-actions-${page.id}`;
+  // Leaving pick mode puts focus back on the menu it was chosen from, before the layer unmounts.
   const closePick = () => {
-    document.getElementById(pickToggleId)?.focus({ preventScroll: true });
+    document.getElementById(menuButtonId)?.focus({ preventScroll: true });
     setPicking(false);
   };
-  // "Layout" (composed books, where composed pages are on): the Layout sheet for this page. A drawn page previews and
+  // "Layout" (any page with panels, handmade books aside): the Layout sheet for this page. A drawn page previews and
   // redraws to a new layout; a drawn page made editable re-crops into another layout with its panel count, free (LAY-2);
   // a page whose frames were placed by hand on no drawing keeps them (no button).
   const [layoutOpen, setLayoutOpen] = useState(false);
   const layoutAnchor = useRef<HTMLSpanElement>(null);
-  const composedOn = composedPagesOn(studio.caps);
-  const canLayout = isComposed(doc) && composedOn && page.panels.length > 0 && (artModeOf(page) !== 'panels' || drawn) && !waiting && !busy && !blocked;
-  // "Make panels editable" (free, everyone): a drawn page shown as one picture becomes its panels, looking the same.
-  const editable = !waiting && !blocked ? makeEditableView(doc, page) : null;
+  const composedOn = composedLayoutsOn(studio.caps);
+  const canLayout = !doc.handmade && composedOn && page.panels.length > 0 && (artModeOf(page) !== 'panels' || drawn) && !waiting && !busy && !blocked;
   // Drawn to the layout: the page's word after a drawing into cells (loose: a panel cropped tight; off: as drawn).
   const cellsNotice = !waiting && !blocked && !!cellsNoticeView(page, studio.caps);
-  // The page's layout and why, in words anyone can read (not only on hover), before it is drawn and after.
-  const layoutCaption = !compact && isComposed(doc) ? layoutCaptionOf(doc, page, layoutAudienceOf(doc, studio.caps)) : null;
+  // The page's layout and why, in words anyone can read (not only on hover): with the script or the plan it belongs to.
+  const layoutCaption = !compact && (scriptView || sketched) && isComposed(doc) ? layoutCaptionOf(doc, page, layoutAudienceOf(doc, studio.caps)) : null;
   const mismatch = drawn && !blocked ? aspectMismatch(doc, asset) : null;
   const priceId = `price-${page.id}`;
-  const press = cardPress(useLongPress({ onLongPress: (info) => onMenu?.(cardOf(info.target)), disabled: !onMenu }));
+
+  // Free: the server cuts the drawn page into its frames and says how it went in the chat.
+  const editable = drawn && !blocked && !waiting ? makeEditableView(doc, page) : null;
+
+  const menuRows = (): CardMenuItem[] => {
+    const rows: CardMenuItem[] = [];
+    const row = (id: string, label: string, icon: React.ReactNode, run: () => void, more: Partial<ClipMenuItem> = {}) =>
+      rows.push({ action: `card:${id}`, label, icon, run, ...more });
+    if (canPick && !busy) {
+      row('pick', 'Change a panel', <SquareMousePointer className="h-4 w-4" />, () => {
+        setScriptOver(null);
+        setPicking(true);
+      });
+    }
+    if (canLayout) row('layout', 'Change the layout', <LayoutTemplate className="h-4 w-4" />, () => setLayoutOpen(true));
+    if (editable) {
+      const why = editable.disabled ? editable.reason : undefined;
+      row('panels', MAKE_EDITABLE, <LayoutGrid className="h-4 w-4" />, () => fire('panels', () => studio.act({ type: 'panelize_page', pageId: page.id })), { meta: 'Free', disabled: editable.disabled, ...(why ? { reason: why } : {}) });
+    }
+    if (letteringEntry) row('lettering', 'Edit lettering', <PenLine className="h-4 w-4" />, openLettering, { meta: 'Free' });
+    if ((drawn || sketched) && !compact) row('script', showScript ? (drawn ? 'Show the art' : 'Show the page') : 'Show the script', showScript ? <ImageIcon className="h-4 w-4" /> : <ScrollText className="h-4 w-4" />, () => setScriptOver(showScript ? null : picture));
+    row('continuity', 'Check continuity', <ScanSearch className="h-4 w-4" />, () => setReviewContinuity(true));
+    if (page.panels.length) row('select', selected ? 'Unselect this page' : 'Select this page', <CheckSquare className="h-4 w-4" />, onToggleSelect);
+    return rows;
+  };
+  // Off the Pages tab nothing hosts the menu, so the card opens its own rows itself.
+  const [ownMenu, setOwnMenu] = useState<{ rect: DOMRect | null; items: CardMenuItem[] } | null>(null);
+  const openCardMenu = (from: Element | null) => {
+    const anchor = cardOf(from);
+    if (onMenu) onMenu(anchor, menuRows());
+    else setOwnMenu({ rect: anchor?.getBoundingClientRect() ?? null, items: menuRows() });
+  };
+  const press = cardPress(useLongPress({ onLongPress: (info) => openCardMenu(info.target as Element | null) }));
   const chapterTitle = page.chapterTitle ? `Page ${page.n} · ${page.chapterTitle}` : undefined;
-  // Large cards: a 44 px tap zone around a small visual box in the header (mobile.md §3.1). Compact cards (two
-  // columns on a 320 px phone): the box sits over the art's top corner, so the title is not squeezed to "Pa…";
-  // its 44 px touch zone is an ::after that reaches past the art's edge, not a box over a third of the page.
   const select = (
     <label
-      className={
-        compact
-          ? cx('absolute left-1 top-1 grid h-7 w-7 shrink-0 cursor-pointer place-items-center rounded-lg border border-[var(--ds-hairline)] bg-[var(--ds-surface)]', SWITCH_HIT_AREA)
-          : '-ml-1 grid h-8 w-8 shrink-0 cursor-pointer place-items-center rounded-lg hover:bg-[var(--ds-hover)] coarse:h-11 coarse:w-11'
-      }
-      data-testid={compact ? 'page-select' : undefined}
+      className={cx(CARD_SELECT, SWITCH_HIT_AREA, 'transition-opacity motion-reduce:transition-none', !selecting && !selected && 'opacity-0 focus-within:opacity-100 group-hover/card:opacity-100 coarse:pointer-events-none')}
+      data-testid="page-select"
     >
       <input
         type="checkbox"
@@ -328,15 +390,6 @@ export const PageCard: React.FC<{
       />
     </label>
   );
-  const withCompactSelect = (artBox: React.ReactElement) =>
-    compact ? (
-      <div className="relative">
-        {artBox}
-        {select}
-      </div>
-    ) : (
-      artBox
-    );
 
   const art = (
     <ComicPageView
@@ -357,7 +410,8 @@ export const PageCard: React.FC<{
           typicalSec={spec.latencySec}
           error={page.render.error}
           overImage={drawn && !!imageUrl}
-          staleLabel="Out of date — re-render"
+          sketched={busy && page.panels.length > 0}
+          staleLabel="Out of date"
           compact
         />
       }
@@ -371,6 +425,12 @@ export const PageCard: React.FC<{
     </ComicPageView>
   );
 
+  // The one thing this page needs, with its price: nothing while it draws, waits for an OK, or is done.
+  const needsDraw = !waiting && !blocked && (status === 'failed' || status === 'stale' || (status === 'planned' && page.panels.length > 0));
+  // A planned page is one of many waiting: the draw-all leads, and this one is quiet beside it.
+  const CardDraw = status === 'planned' ? GhostButton : DrawButton;
+  const drawWords = status === 'planned' ? 'Draw' : status === 'failed' ? 'Try again' : 'Draw again';
+
   return (
     <Surface
       as="article"
@@ -380,54 +440,30 @@ export const PageCard: React.FC<{
       data-status={status}
       data-density={compact ? 'compact' : 'large'}
       {...press}
-      className={cx('no-callout flex min-w-0 flex-col', compact ? 'p-1.5' : 'p-2.5', selected && 'ring-2 ring-[var(--ds-accent)] ring-offset-1 ring-offset-[var(--ds-canvas)]')}
+      className={cx('group/card no-callout flex min-w-0 flex-col', compact ? 'p-1.5' : 'p-2', selected && 'ring-2 ring-[var(--ds-accent)] ring-offset-1 ring-offset-[var(--ds-canvas)]')}
     >
-      <header className={cx('mb-1.5 flex min-w-0 items-center gap-1 px-0.5', compact && '[container-type:inline-size]')}>
-        {!compact && select}
-        {compact ? (
-          // "PAGE 12" as an overline where the card has room, "P12" where it has not; read as "Page 12" either way.
-          <h4 className={cx('min-w-0 flex-1 truncate', OVERLINE)} title={chapterTitle ?? `Page ${page.n}`}>
-            <span aria-hidden="true" className="[@container(min-width:6.5rem)]:hidden" data-testid="page-short-title">P{page.n}</span>
-            <span className="sr-only [@container(min-width:6.5rem)]:not-sr-only">Page {page.n}</span>
-          </h4>
+      {/* The checkbox follows the art as a sibling, so its taps never open the editor; `isolate` keeps the art's own
+          layers under it. */}
+      <div className="relative">
+        {scriptView ? (
+          // Same footprint as the drawn page (rows stay aligned); long scripts scroll under a fade.
+          <div
+            className="overflow-y-auto overscroll-contain rounded-xl border border-dashed border-[var(--ds-hairline)] bg-[var(--ds-well)] p-4 pb-7 [mask-image:linear-gradient(to_bottom,black_calc(100%-28px),transparent)]"
+            style={{ aspectRatio: String(pageAspectOf(doc, page)) }}
+            tabIndex={0}
+            aria-label={`Page ${page.n} script`}
+          >
+            <PageScript doc={doc} page={page} dense />
+            {layoutCaption && (
+              <p data-line="layout" title={layoutCaption} className={cx('mt-2 text-[11.5px] leading-snug text-[var(--ds-muted)]', TWO_LINE_TEXT)}>
+                {layoutCaption}
+              </p>
+            )}
+          </div>
         ) : (
-          <h4 className="min-w-0 truncate text-[13px] font-semibold text-[var(--ds-ink)]" title={chapterTitle}>
-            Page {page.n}
-          </h4>
-        )}
-        {!compact && <StatusChip status={status} label={status === 'stale' ? 'Out of date' : undefined} className="shrink-0" />}
-        {styleView && <StyleWord view={styleView} compact={compact} />}
-        <span className="ml-auto flex shrink-0 items-center">
-          {drawn && !compact && (
-            <IconButton size="sm" label={showScript ? 'Show the art' : 'Show the script'} onClick={() => setShowScript((v) => !v)}>
-              {showScript ? <ImageIcon className="h-3.5 w-3.5" /> : <ScrollText className="h-3.5 w-3.5" />}
-            </IconButton>
-          )}
-          {onMenu && (
-            // Compact: the ⋯ is the header's only button, so it keeps its small box and a 44 px ::after takes taps.
-            <IconButton size="sm" hit={compact ? 'overlay' : 'box'} label={`Page ${page.n} actions`} aria-haspopup="menu" onClick={(e) => onMenu(cardOf(e.currentTarget))}>
-              <MoreHorizontal className="h-3.5 w-3.5" />
-            </IconButton>
-          )}
-        </span>
-      </header>
-
-      {scriptView ? (
-        // Same footprint as the drawn page (rows stay aligned); long scripts scroll under a fade.
-        <div
-          className="max-h-[480px] overflow-y-auto overscroll-contain rounded-xl border border-dashed border-[var(--ds-hairline)] bg-[var(--ds-well)] p-3 pb-7 [mask-image:linear-gradient(to_bottom,black_calc(100%-28px),transparent)]"
-          style={{ aspectRatio: String(pageAspectOf(doc, page)) }}
-          tabIndex={0}
-          aria-label={`Page ${page.n} script`}
-        >
-          <PageScript doc={doc} page={page} dense />
-        </div>
-      ) : (
-        // A pointer shortcut into the editor; keyboard and screen-reader users have the Edit button
-        // below (no nested interactive content, no name that hides the page's own text). Compact: the select box
-        // follows the art (a sibling, so its taps never open the editor); `isolate` keeps the art's own layers under it.
-        withCompactSelect(
-          <div onClick={open} className={cx('relative block w-full cursor-pointer overflow-hidden rounded-xl border border-[var(--ds-hairline)]', compact && 'isolate')} data-testid="page-art">
+          // A pointer shortcut into the editor; keyboard and screen-reader users have the Open button below (no nested
+          // interactive content, no name that hides the page's own text). No frame of its own: the card is the frame.
+          <div onClick={open} className="relative isolate block w-full cursor-pointer overflow-hidden rounded-xl" data-testid="page-art">
             {blocked ? (
               <div className="relative w-full" style={{ aspectRatio: String(pageAspectOf(doc, page)) }}>
                 <div className="absolute inset-0">
@@ -455,17 +491,55 @@ export const PageCard: React.FC<{
               </SafetyVeil>
             )}
             {mismatch && (
-              // Compact: the top-left corner holds the select box, so the shape note takes the other corner.
-              <span className={cx('pointer-events-none absolute', compact ? 'right-1.5' : 'left-1.5', 'top-1.5 z-[4]', compact ? 'max-w-[calc(100%-2.75rem)]' : 'max-w-[calc(100%-0.75rem)]')}>
+              <span className="pointer-events-none absolute left-1.5 top-1.5 z-[4] max-w-[calc(100%-2.75rem)]">
                 <FrameBadge tone="warn" title={`This art came back ${mismatch.got}; the book's pages are ${mismatch.want}.`}>
                   {mismatch.got} · book is {mismatch.want}
                 </FrameBadge>
               </span>
             )}
           </div>
-        )
-      )}
+        )}
+        {select}
+      </div>
 
+      <header className={cx('mt-1.5 flex min-w-0 items-center gap-1.5 px-0.5', compact && '[container-type:inline-size]')}>
+        {compact ? (
+          // "PAGE 12" as an overline where the card has room, "P12" where it has not; read as "Page 12" either way.
+          <h4 className={cx('min-w-0 flex-1 truncate', OVERLINE)} title={chapterTitle ?? `Page ${page.n}`}>
+            <span aria-hidden="true" className="[@container(min-width:9rem)]:hidden" data-testid="page-short-title">P{page.n}</span>
+            <span className="sr-only [@container(min-width:9rem)]:not-sr-only">Page {page.n}</span>
+          </h4>
+        ) : (
+          <h4 className="min-w-0 truncate text-[13px] font-semibold text-[var(--ds-ink)]" title={chapterTitle}>
+            Page {page.n}
+          </h4>
+        )}
+        {/* The picture says it is drawn; only a page that is not there yet, or not right, gets a word. */}
+        {status === 'ready' ? <span className="sr-only">Drawn</span> : !compact && <StatusChip status={status} label={status === 'stale' ? 'Out of date' : undefined} className="shrink-0" />}
+        {styleView && <StyleWord view={styleView} compact={compact} />}
+        <span ref={layoutAnchor} className="ml-auto flex shrink-0 items-center gap-1">
+          {pickOn ? (
+            <GhostButton size="xs" onClick={closePick} data-testid="change-a-panel" aria-label={`Done changing panels on page ${page.n}`}>
+              Done
+            </GhostButton>
+          ) : (
+            <GhostButton size="xs" onClick={open} aria-label={`Open page ${page.n}`} className={compact ? 'px-2' : undefined}>
+              Open
+            </GhostButton>
+          )}
+          <IconButton id={menuButtonId} size="sm" label={`Page ${page.n} actions`} aria-haspopup="menu" onClick={(e) => openCardMenu(e.currentTarget)}>
+            <MoreHorizontal className="h-3.5 w-3.5" />
+          </IconButton>
+        </span>
+      </header>
+
+      {/* What the page is about: small sketches look alike, so compact cards say it too. */}
+      {sketched && !scriptView && (page.summary || layoutCaption) && (
+        <div className={cx('mt-1 flex min-w-0 flex-col gap-0.5 px-0.5 leading-snug', compact ? 'text-[12px]' : 'text-[12.5px]')}>
+          {page.summary && <p title={page.summary} className={cx('m-0 text-[var(--ds-ink)]', TWO_LINE_TEXT)}>{page.summary}</p>}
+          {layoutCaption && <p data-line="layout" title={layoutCaption} className={cx('m-0 text-[11.5px] text-[var(--ds-muted)]', TWO_LINE_TEXT)}>{layoutCaption}</p>}
+        </div>
+      )}
       {status === 'ready' && page.render.error && !compact && (
         <p className={cx('mt-1.5 px-0.5 text-[11px] [overflow-wrap:anywhere]', TONE_TEXT.warning)}>{page.render.error}</p>
       )}
@@ -475,27 +549,32 @@ export const PageCard: React.FC<{
         </Suspense>
       )}
 
-      <footer className="mt-2 flex min-w-0 flex-wrap items-center gap-1.5 px-0.5">
-        {!scriptView && !compact && page.summary && <p className="mb-1 line-clamp-2 w-full text-[12px] leading-snug text-[var(--ds-muted)]">{page.summary}</p>}
-        {layoutCaption && (
-          <p data-line="layout" title={layoutCaption} className={cx('mb-1 w-full text-[11.5px] leading-snug text-[var(--ds-muted)]', TWO_LINE_TEXT)}>
-            {layoutCaption}
-          </p>
+      <footer className="flex min-w-0 flex-wrap items-center gap-1.5 px-0.5 [&:not(:empty)]:mt-1.5">
+        {/* The approval above draws this page and prices it once, there. */}
+        {waiting && <WaitingNote />}
+        {needsDraw && (
+          <>
+            <CardDraw size="xs" busy={busyKey === 'render'} onClick={() => render()} aria-describedby={priceId} aria-label={`${drawWords} page ${page.n}`}>
+              {status !== 'planned' && <RotateCcw className="h-3 w-3" aria-hidden />} {drawWords}
+            </CardDraw>
+            <PriceNote id={priceId}>{cost.quote(price)}</PriceNote>
+          </>
         )}
-        {!compact && fromDrawings > 0 && (
-          <p data-line="drawings" className="mb-1 flex w-full items-center gap-1 text-[11.5px] leading-snug text-[var(--ds-muted)]">
+        {mismatch && <FitButton studio={studio} target={target} want={mismatch.want} disabled={busy} short={compact} />}
+        {scriptView && drawn && fromDrawings > 0 && (
+          <p data-line="drawings" className="flex w-full items-center gap-1 text-[11.5px] leading-snug text-[var(--ds-muted)]">
             <PenLine className="h-3 w-3 shrink-0" aria-hidden />
             {DRAWINGS_COPY.pagesLine(fromDrawings)}
           </p>
         )}
-        {compact && styleView?.note && (
+        {styleView?.note && (
           <GhostButton size="xs" aria-expanded={driftOpen} aria-controls={driftId} onClick={() => setDriftOpen((v) => !v)} data-testid="what-drifted">
             {SAME_HAND_COPY.whatDrifted}
             <ChevronDown className={cx('h-3 w-3 shrink-0', driftOpen && 'rotate-180')} aria-hidden />
           </GhostButton>
         )}
-        {styleView?.note && (!compact || driftOpen) && (
-          <div id={driftId} data-line="style" className="mb-1 flex w-full min-w-0 flex-col items-start gap-1">
+        {styleView?.note && driftOpen && (
+          <div id={driftId} data-line="style" className="flex w-full min-w-0 flex-col items-start gap-1">
             <p className="m-0 text-[11.5px] leading-snug text-[var(--ds-muted)] [overflow-wrap:anywhere]">{styleView.note}</p>
             {styleView.redraw && !waiting && (
               <GhostButton
@@ -512,64 +591,17 @@ export const PageCard: React.FC<{
             )}
           </div>
         )}
-        {waiting ? (
-          // The approval above draws this page and prices it once, there.
-          <WaitingNote />
-        ) : status === 'failed' ? (
-          <DrawButton size="xs" busy={busyKey === 'render'} onClick={() => render()} aria-describedby={priceId}>
-            <RotateCcw className="h-3 w-3" aria-hidden /> Retry
-          </DrawButton>
-        ) : status === 'stale' ? (
-          <DrawButton size="xs" busy={busyKey === 'render'} onClick={() => render()} aria-describedby={priceId}>
-            Re-render
-          </DrawButton>
-        ) : status === 'planned' ? (
-          <GhostButton size="xs" busy={busyKey === 'render'} onClick={() => render()} aria-describedby={priceId}>
-            Render
-          </GhostButton>
-        ) : status === 'ready' && !compact ? (
-          <GhostButton size="xs" busy={busyKey === 'render'} onClick={() => render()} aria-describedby={priceId} title="Draw this page again from its script">
-            Re-render
-          </GhostButton>
-        ) : null}
-        {!waiting && (status === 'failed' || status === 'stale' || status === 'planned' || (status === 'ready' && !compact)) && <PriceNote id={priceId}>{cost.quote(price)}</PriceNote>}
-        {mismatch && <FitButton studio={studio} target={target} want={mismatch.want} disabled={busy} short={compact} />}
-        {!compact && <VersionsButton studio={studio} target={target} label={`Page ${page.n}`} />}
-        {canPick && (pickOn || !busy) && (
-          <GhostButton id={pickToggleId} size="xs" aria-pressed={pickOn} onClick={() => setPicking((v) => !v)} data-testid="change-a-panel" aria-label={pickOn ? `Done changing panels on page ${page.n}` : `Change a panel on page ${page.n}`}>
-            {pickOn ? 'Done' : 'Change a panel'}
-          </GhostButton>
-        )}
-        {editable && !compact && !scriptView && (
-          <GhostButton
-            size="xs"
-            busy={busyKey === 'panels'}
-            disabled={editable.disabled}
-            title={editable.reason ?? editable.hint}
-            aria-label={`${MAKE_EDITABLE} on page ${page.n}, free`}
-            onClick={() => fire('panels', () => studio.act({ type: 'panelize_page', pageId: page.id }))}
-            data-testid="make-editable"
-          >
-            <LayoutGrid className="h-3 w-3" aria-hidden /> {MAKE_EDITABLE}
-          </GhostButton>
-        )}
-        {canLayout && (
-          <span ref={layoutAnchor} className="inline-flex">
-            <GhostButton size="xs" aria-haspopup="dialog" aria-expanded={layoutOpen} aria-label={`Layout for page ${page.n}`} onClick={() => setLayoutOpen(true)} data-testid="page-layout">
-              Layout
-            </GhostButton>
-          </span>
-        )}
-        <GhostButton size="xs" aria-haspopup="dialog" aria-label={`Review continuity on page ${page.n}`} onClick={() => setReviewContinuity(true)}>Continuity</GhostButton>
-        {letteringEntry && (
-          <GhostButton size="xs" onClick={openLettering} aria-label={`Edit lettering on page ${page.n}`} className="ml-auto" data-testid="edit-lettering">
-            Edit lettering
-          </GhostButton>
-        )}
-        <GhostButton size="xs" onClick={open} aria-label={`${drawn ? 'Edit' : 'Open'} page ${page.n}`} className={compact || letteringEntry ? '' : 'ml-auto'}>
-          {drawn ? 'Edit' : 'Open'}
-        </GhostButton>
       </footer>
+      {ownMenu && (
+        <ClipMenu
+          open
+          onClose={() => setOwnMenu(null)}
+          clip={bookClips(doc).find((c) => c.page?.id === page.id) ?? null}
+          anchor={ownMenu.rect}
+          items={ownMenu.items}
+          onAction={(a) => ownMenu.items.find((it) => it.action === a)?.run()}
+        />
+      )}
       {reviewContinuity && <ContinuityReview key={`${doc.id}/${page.id}`} studio={studio} doc={doc} page={page} onClose={() => setReviewContinuity(false)} />}
       {layoutOpen && canLayout && (
         <Suspense fallback={null}>
@@ -608,7 +640,7 @@ export const CoverCard: React.FC<{
   const details = textOpen ?? ownDetails;
   const setDetails = (v: boolean) => (onTextOpenChange ? onTextOpenChange(v) : setOwnDetails(v));
   const a = render.asset;
-  const src = frameSources(studio.urlFor, a, { sizes: '(max-width: 640px) 50vw, 260px' });
+  const src = frameSources(studio.urlFor, a, { sizes: '(max-width: 640px) 50vw, 320px', ...(!compact && sharpDesktop() ? { maxW: VIEW_MAX_W } : {}) });
   const aspect = a?.w && a?.h ? a.w / a.h : aspectNumber(doc.format.pageAspect);
   const price = estimateOne(doc, 'cover', byok, 1, prices).usd;
   const spec = jobModel(doc, 'cover');
@@ -628,18 +660,8 @@ export const CoverCard: React.FC<{
       data-testid="cover-card"
       data-status={status}
       {...press}
-      className={cx('no-callout flex min-w-0 flex-col', compact ? 'p-1.5' : 'p-2.5')}
+      className={cx('no-callout flex min-w-0 flex-col', compact ? 'p-1.5' : 'p-2')}
     >
-      <header className="mb-1.5 flex min-w-0 items-center gap-2 px-0.5">
-        <BookImage className="h-3.5 w-3.5 shrink-0 text-[var(--ds-muted)]" aria-hidden />
-        <h4 className="min-w-0 truncate text-[13px] font-semibold text-[var(--ds-ink)]">Cover</h4>
-        {status !== 'planned' && !compact && <StatusChip status={status} className="shrink-0" />}
-        {onMenu && (
-          <IconButton size="sm" className="ml-auto" label="Cover actions" aria-haspopup="menu" onClick={(e) => onMenu(cardOf(e.currentTarget))}>
-            <MoreHorizontal className="h-3.5 w-3.5" />
-          </IconButton>
-        )}
-      </header>
       <ImageFrame
         url={src.url}
         srcSet={src.srcSet}
@@ -649,6 +671,7 @@ export const CoverCard: React.FC<{
         alt={`Cover of ${title}`}
         render={render}
         tone="paper"
+        className="border-0"
         onArt={<CoverTitleLayer doc={doc} aspect={aspect} />}
         safety={{
           rating,
@@ -690,25 +713,33 @@ export const CoverCard: React.FC<{
           />
         }
       />
-      <footer className="mt-2 flex min-w-0 flex-wrap items-center gap-1.5 px-0.5">
-        {waiting ? (
-          // The approval above draws the cover too and prices it once, there.
-          <WaitingNote />
-        ) : (
+      <header className="mt-1.5 flex min-w-0 items-center gap-1.5 px-0.5">
+        <h4 className={compact ? cx('min-w-0 flex-1 truncate', OVERLINE) : 'min-w-0 truncate text-[13px] font-semibold text-[var(--ds-ink)]'}>Cover</h4>
+        {status !== 'planned' && status !== 'ready' && !compact && <StatusChip status={status} className="shrink-0" />}
+        <span className="ml-auto flex shrink-0 items-center gap-1">
+          <GhostButton size="xs" onClick={() => setDetails(!details)} aria-expanded={details} aria-label={compact ? 'Cover title and words' : 'Edit the title and words of the cover'} className={compact ? 'px-2' : undefined}>
+            {compact ? 'Title' : 'Edit the title'}
+          </GhostButton>
+          {onMenu && (
+            <IconButton size="sm" label="Cover actions" aria-haspopup="menu" onClick={(e) => onMenu(cardOf(e.currentTarget))}>
+              <MoreHorizontal className="h-3.5 w-3.5" />
+            </IconButton>
+          )}
+        </span>
+      </header>
+      <footer className="flex min-w-0 flex-wrap items-center gap-1.5 px-0.5 [&:not(:empty)]:mt-1.5">
+        {/* The approval above draws the cover too and prices it once, there. */}
+        {waiting && <WaitingNote />}
+        {/* A drawn cover is drawn again from its menu, which names the price. */}
+        {!waiting && !drawn && !isBusy(render) && (
           <>
-            <GhostButton size="xs" busy={busyKey === 'cover'} disabled={isBusy(render)} onClick={() => design()} aria-describedby={priceId}>
-              <Sparkles className={cx('h-3 w-3', !drawn && 'text-[var(--ds-accent)]')} aria-hidden /> {drawn ? 'Redesign' : 'Design cover'}
+            <GhostButton size="xs" busy={busyKey === 'cover'} onClick={() => design()} aria-describedby={priceId}>
+              Design cover
             </GhostButton>
             <PriceNote id={priceId}>{cost.quote(price)}</PriceNote>
           </>
         )}
         {mismatch && <FitButton studio={studio} target={{ kind: 'cover' }} want={mismatch.want} disabled={isBusy(render)} short={compact} />}
-        {!compact && <VersionsButton studio={studio} target={{ kind: 'cover' }} label="Cover" />}
-        {!compact && (
-          <GhostButton size="xs" onClick={() => setDetails(!details)} aria-expanded={details}>
-            Cover text {details ? <ChevronUp className="h-3 w-3" aria-hidden /> : <ChevronDown className="h-3 w-3" aria-hidden />}
-          </GhostButton>
-        )}
       </footer>
       {details && (
         <div className="mt-2 space-y-1 rounded-xl bg-[var(--ds-well)] p-2">
@@ -759,7 +790,11 @@ const PlanHeader: React.FC<{
   clearSelection: () => void;
   density: PagesDensity;
   onDensity: (d: PagesDensity) => void;
-}> = ({ studio, doc, byok, cost, selected, clearSelection, density, onDensity }) => {
+  /** The studio's status strip: the tools stand in its row. Without it, in one row above the pages. */
+  toolsHost?: HTMLElement | null;
+  /** The Book bar under the pages: the card size waits there when no row above the pages has another tool to hold. */
+  dockHost?: HTMLElement | null;
+}> = ({ studio, doc, byok, cost, selected, clearSelection, density, onDensity, toolsHost, dockHost }) => {
   const { busyKey, fire } = useClickGuard(3000);
   const [includeCover, setIncludeCover] = useState(false);
   // Quoted exactly as the server's gate quotes this "Render all": the same targets (overfull pages held back, as its
@@ -767,141 +802,169 @@ const PlanHeader: React.FC<{
   const prices = useStudioPrices(studio);
   const quote = quoteRenderPages(doc, { includeCover, byok, tier: doc.settings.quality, modelOverride: doc.settings.imageModelOverride, holdBack: {}, ...(prices ? { prices } : {}) });
   const chosen = estimateDraw(doc, pagesForIds(doc, selected), byok, prices);
-  const drawing = doc.pages.filter((p) => isBusy(p.render)).length;
-  const drawn = doc.pages.filter((p) => pageVisualStatus(doc, p) === 'ready').length;
-  const panels = totalPanels(doc);
   const draft = doc.planStatus !== 'approved';
+  const inStrip = !!toolsHost;
   // While an approval is open its Approve is the screen's one primary action, so drawing everything (or a selection)
-  // steps back.
-  const DrawButton = drawButtonFor(doc);
+  // steps back; in the strip it also does beside a next step that is somewhere else (a question, a top-up).
+  const nextIsHere = useMemo(() => !inStrip || comicStage(doc).next.place === 'pages', [inStrip, doc]);
+  const DrawButton = nextIsHere ? drawButtonFor(doc) : GhostButton;
   // A page-render approval open in the banner above IS this spend: its price is shown once, there. The draw-all, its
   // price and its cover option wait (one muted line instead), and so does Render selected with its price; all of them
   // come back as soon as the approval closes.
   const waitingForOk = !!pageGateTargets(doc);
+  // A plan of work that draws the pages is that spend too, on its own card: these come back once it is done or ended.
+  const plan = isPlanLive(doc.workPlan) ? doc.workPlan : undefined;
   const coverOffer = coverNeedsDraw(doc) && !isBusy(doc.cover.render);
   const toDraw = quote.pageIds.length;
+  const planDraws = !waitingForOk && toDraw > 0 && !!plan && remainingSteps(plan).some((s) => s.kind === 'pages') ? plan : undefined;
   const what = [plural(toDraw, 'page'), quote.sheetIds.length ? plural(quote.sheetIds.length, 'character sheet') : '', quote.cover ? 'the cover' : ''].filter(Boolean).join(' + ');
   // Pages the plan check leaves out of this Render all: said in words beside the price (which leaves them out too),
   // and the label counts what it draws instead of "all" / "remaining".
   const held = heldBackPages(doc, quote.heldBackIds);
   const drawLabel = held.pages.length
-    ? `${draft ? 'Approve & render' : 'Render'} ${plural(toDraw, 'page')}`
+    ? `${draft ? 'Approve and draw' : 'Draw'} ${plural(toDraw, 'page')}`
     : draft
-      ? 'Approve & render all'
-      : `Render ${toDraw === doc.pages.length ? 'all' : `remaining ${toDraw}`}`;
+      ? 'Approve and draw all'
+      : toDraw === doc.pages.length
+        ? 'Draw all pages'
+        : `Draw ${toDraw} more`;
+
+  const sizes = (
+    <Segmented<PagesDensity>
+      label="Card size"
+      size="xs"
+      value={density}
+      onChange={onDensity}
+      options={[
+        { value: '1', label: 'Large', title: 'Large pages' },
+        { value: '2', label: 'Compact', title: 'Small cards, to see more pages at once' }
+      ]}
+    />
+  );
+  // Said beside the draw-all: its price, then whatever it draws beyond the pages its own name counts.
+  const extras = [quote.sheetIds.length ? plural(quote.sheetIds.length, 'character sheet') : '', quote.cover ? 'the cover' : ''].filter(Boolean).join(' + ');
+  // In the strip an approval, a plan of work or the Director planning is the one next step: nothing else to draw or
+  // approve is offered beside it.
+  const stripTaken = inStrip && (doc.gate?.status === 'open' || !!plan || doc.directorDraft?.status === 'planning');
+  const offersDraw = !waitingForOk && !planDraws && toDraw > 0 && !stripTaken;
+  const drawAll = offersDraw && (
+    <>
+      <DrawButton
+        size={inStrip ? 'xs' : 'sm'}
+        busy={busyKey === 'all'}
+        onClick={() => fire('all', () => studio.act({ type: 'render_pages', ...(quote.cover ? { includeCover: true } : {}), quotedUsd: quote.usd }))}
+        title={`${what} on ${quote.model}${byok ? ', on your key' : ''}${draft ? '. Nothing is drawn until you approve.' : ''}`}
+        aria-describedby="pages-draw-all-price"
+        data-draws-next=""
+      >
+        {drawLabel}
+      </DrawButton>
+      <PriceNote id="pages-draw-all-price" className={inStrip ? 'shrink-0' : undefined}>
+        {cost.quote(quote.usd)}
+        {extras ? ` · with ${extras}` : ''}
+        {!inStrip && held.sentence ? ` · ${held.sentence.charAt(0).toLowerCase()}${held.sentence.slice(1)}` : ''}
+      </PriceNote>
+    </>
+  );
+  const withCover = offersDraw && coverOffer && (
+    <label
+      className={cx(
+        'w-fit max-w-full cursor-pointer items-center gap-1.5 rounded-lg px-1 text-[12px] text-[var(--ds-ink)] hover:bg-[var(--ds-hover)]',
+        inStrip ? 'hidden h-7 coarse:h-11 [@media(min-width:1440px)]:flex' : 'flex min-h-[32px] coarse:min-h-[44px]'
+      )}
+    >
+      <input type="checkbox" checked={includeCover} onChange={(e) => setIncludeCover(e.target.checked)} className="h-3.5 w-3.5 shrink-0 accent-[var(--ds-accent)] coarse:h-5 coarse:w-5" />
+      <span className="min-w-0">
+        Include the cover <span className="text-[var(--ds-muted)]">({cost.quote(estimateOne(doc, 'cover', byok, 1, prices).usd)})</span>
+      </span>
+    </label>
+  );
+  const planActions = (
+    <>
+      {draft && !stripTaken && (
+        <GhostButton size={inStrip ? 'xs' : 'sm'} busy={busyKey === 'approve'} onClick={() => fire('approve', () => studio.act({ type: 'approve_plan' }))}>
+          Approve plan only
+        </GhostButton>
+      )}
+      {storyboardOffered(doc) && (
+        // dr-storyboard: every planned page in the real reader before it is drawn (free).
+        <GhostButton
+          size={inStrip ? 'xs' : 'sm'}
+          title="Read every planned page in the reader before it is drawn. Free."
+          data-action="read-plan"
+          onClick={() => studio.runClientAction({ type: 'open_reader', storyboard: true })}
+        >
+          <LayoutTemplate className="h-3.5 w-3.5" aria-hidden /> Read the plan
+        </GhostButton>
+      )}
+    </>
+  );
+  // Nothing left to draw or approve: a row of its own for the card size alone would push the pages down.
+  const sizesInDock = !inStrip && !!dockHost && !waitingForOk && !planDraws && !offersDraw && !draft && !storyboardOffered(doc);
+  const heldNote = held.pages.length > 0 && !waitingForOk && (inStrip || !offersDraw) && (
+    <HeldBackNote
+      doc={doc}
+      ids={quote.heldBackIds}
+      onOpenPage={(id) => studio.openPage(id)}
+      onFix={(ops, label) => fire('fit', () => studio.patch(ops, { label }))}
+    />
+  );
 
   return (
-    <div className="space-y-2" data-pages-header>
-      <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2">
-        <div className="min-w-0">
-          <h3 className="text-[15px] font-semibold tracking-tight text-[var(--ds-ink)]">
-            {draft ? 'Plan draft — review the scripts, then render' : `${drawn} of ${plural(doc.pages.length, 'page')} drawn`}
-          </h3>
-          <p className="mt-0.5 text-[12px] text-[var(--ds-muted)] [overflow-wrap:anywhere]">
-            {plural(doc.pages.length, 'page')} · {plural(panels, 'panel')}
-            {draft ? ' · nothing is drawn until you approve' : ''}
-            {drawing ? ` · drawing ${drawing} now` : ''}
-            {` · ${quote.model}${byok ? ' · your key' : ''}`}
-          </p>
-        </div>
-        <Segmented<PagesDensity>
-          label="Card size"
-          size="xs"
-          value={density}
-          onChange={onDensity}
-          options={[
-            { value: '1', label: 'Large', title: 'Large cards with scripts and versions' },
-            { value: '2', label: 'Compact', title: 'Small cards — see more pages at once' }
-          ]}
-        />
-      </div>
-      <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
-        {waitingForOk ? (
-          <WaitingNote header />
-        ) : toDraw > 0 ? (
-          <>
-            <DrawButton
-              size="sm"
-              busy={busyKey === 'all'}
-              onClick={() => fire('all', () => studio.act({ type: 'render_pages', ...(quote.cover ? { includeCover: true } : {}), quotedUsd: quote.usd }))}
-              title={what}
-              aria-describedby="pages-draw-all-price"
-            >
-              {drawLabel}
-            </DrawButton>
-            <PriceNote id="pages-draw-all-price">
-              {cost.quote(quote.usd)} · {what}
-              {held.sentence ? ` · ${held.sentence.charAt(0).toLowerCase()}${held.sentence.slice(1)}` : ''}
-            </PriceNote>
-          </>
-        ) : held.pages.length ? (
-          <HeldBackNote
-            doc={doc}
-            ids={quote.heldBackIds}
-            onOpenPage={(id) => studio.openPage(id)}
-            onFix={(ops, label) => fire('fit', () => studio.patch(ops, { label }))}
-          />
-        ) : null}
-        {draft && (
-          <GhostButton size="sm" busy={busyKey === 'approve'} onClick={() => fire('approve', () => studio.act({ type: 'approve_plan' }))}>
-            Approve plan only
-          </GhostButton>
+    <>
+      <h3 className="sr-only">Pages</h3>
+      {toolsHost &&
+        createPortal(
+          <div className="flex items-center gap-2" role="group" aria-label="Pages" data-pages-header="strip">
+            {planActions}
+            {withCover}
+            {drawAll}
+            {sizes}
+          </div>,
+          toolsHost
         )}
-        {storyboardOffered(doc) && (
-          // dr-storyboard: every planned page in the real reader before it is drawn (free).
-          <GhostButton
-            size="sm"
-            title="Read every planned page in the reader before it is drawn. Free."
-            data-action="read-plan"
-            onClick={() => studio.runClientAction({ type: 'open_reader', storyboard: true })}
-          >
-            <LayoutTemplate className="h-3.5 w-3.5" aria-hidden /> Read the plan
-          </GhostButton>
+      {sizesInDock && createPortal(sizes, dockHost!)}
+      <div className="space-y-2 empty:hidden" data-pages-header={inStrip ? undefined : 'inline'}>
+        {!inStrip && !sizesInDock && (
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
+            {waitingForOk ? <WaitingNote header /> : planDraws ? <WaitingNote header>{PLAN_DRAWS[planDraws.status]}</WaitingNote> : drawAll}
+            {planActions}
+            {withCover}
+            <span className="ml-auto">{sizes}</span>
+          </div>
         )}
-        {drawn > 0 && drawn === doc.pages.length && (
-          <GhostButton size="sm" onClick={() => studio.setTab('read')}>
-            <BookOpen className="h-3.5 w-3.5" aria-hidden /> Read the comic
-          </GhostButton>
+        {heldNote}
+        {selected.size > 0 && (
+          <div className="flex flex-wrap items-center gap-2 rounded-xl bg-[var(--ds-well)] px-3 py-2" role="region" aria-label="Selected pages">
+            <span className="text-[12px] font-medium text-[var(--ds-ink)]">{plural(selected.size, 'page')} selected</span>
+            {waitingForOk ? (
+              // A second page render (and its price) waits while the approval above is open; Clear still works.
+              <WaitingNote header />
+            ) : (
+              <>
+                <DrawButton
+                  size="xs"
+                  busy={busyKey === 'selected'}
+                  disabled={!chosen.pages.length}
+                  aria-describedby="pages-selected-price"
+                  onClick={() => {
+                    const ids = chosen.pages.map((p) => p.id);
+                    fire('selected', () => studio.act({ type: 'render_pages', pageIds: ids, force: true, quotedUsd: chosen.estimate.usd }));
+                    clearSelection();
+                  }}
+                >
+                  Draw selected
+                </DrawButton>
+                <PriceNote id="pages-selected-price">{cost.quote(chosen.estimate.usd)}</PriceNote>
+              </>
+            )}
+            <GhostButton size="xs" onClick={clearSelection}>
+              Clear
+            </GhostButton>
+          </div>
         )}
       </div>
-      {!waitingForOk && toDraw > 0 && coverOffer && (
-        <label className="flex min-h-[36px] w-fit max-w-full cursor-pointer items-center gap-2 rounded-xl px-1 text-[12.5px] text-[var(--ds-ink)] hover:bg-[var(--ds-hover)] coarse:min-h-[44px]">
-          <input type="checkbox" checked={includeCover} onChange={(e) => setIncludeCover(e.target.checked)} className="h-3.5 w-3.5 shrink-0 accent-[var(--ds-accent)] coarse:h-5 coarse:w-5" />
-          <span className="min-w-0">
-            Include the cover <span className="text-[var(--ds-muted)]">({cost.quote(estimateOne(doc, 'cover', byok, 1, prices).usd)})</span>
-          </span>
-        </label>
-      )}
-      {selected.size > 0 && (
-        <div className="flex flex-wrap items-center gap-2 rounded-xl bg-[var(--ds-well)] px-3 py-2" role="region" aria-label="Selected pages">
-          <span className="text-[12px] font-medium text-[var(--ds-ink)]">{plural(selected.size, 'page')} selected</span>
-          {waitingForOk ? (
-            // A second page render (and its price) waits while the approval above is open; Clear still works.
-            <WaitingNote header />
-          ) : (
-            <>
-              <DrawButton
-                size="xs"
-                busy={busyKey === 'selected'}
-                disabled={!chosen.pages.length}
-                aria-describedby="pages-selected-price"
-                onClick={() => {
-                  const ids = chosen.pages.map((p) => p.id);
-                  fire('selected', () => studio.act({ type: 'render_pages', pageIds: ids, force: true, quotedUsd: chosen.estimate.usd }));
-                  clearSelection();
-                }}
-              >
-                Render selected
-              </DrawButton>
-              <PriceNote id="pages-selected-price">{cost.quote(chosen.estimate.usd)}</PriceNote>
-            </>
-          )}
-          <GhostButton size="xs" onClick={clearSelection}>
-            Clear
-          </GhostButton>
-        </div>
-      )}
-    </div>
+    </>
   );
 };
 
@@ -1007,7 +1070,7 @@ export const BookSection: React.FC<{ studio: StudioController; doc: ComicDoc; ed
 
 type VersionsDialog = { target: RenderTarget; title: string; compare: boolean };
 
-export const PagesTab: React.FC<{ studio: StudioController; doc: ComicDoc }> = ({ studio, doc }) => {
+export const PagesTab: React.FC<{ studio: StudioController; doc: ComicDoc; /** See PlanHeader. */ toolsHost?: HTMLElement | null; dockHost?: HTMLElement | null }> = ({ studio, doc, toolsHost = null, dockHost = null }) => {
   // The server's answer to who pays (caps.byok), never a guess from an older spend: every button binds its price.
   const byok = studioByok(studio, doc);
   const cost = useCostFormat(studio.caps);
@@ -1022,7 +1085,7 @@ export const PagesTab: React.FC<{ studio: StudioController; doc: ComicDoc }> = (
   const trayWork = useMemo(() => doc.pages.some((p) => trayMayShow(doc, p, takeLanded)), [doc, takeLanded]);
   const [selected, setSelected] = useState<Set<string>>(() => new Set());
   const [density, setDensityState] = useState<PagesDensity>(() => readDensity(ff.widthClass === 'compact' ? '2' : '1'));
-  const [menu, setMenu] = useState<{ key: string; rect: DOMRect | null } | null>(null);
+  const [menu, setMenu] = useState<{ key: string; rect: DOMRect | null; extra: CardMenuItem[] } | null>(null);
   const [versions, setVersions] = useState<VersionsDialog | null>(null);
   const [coverText, setCoverText] = useState(false);
   const [notice, setNotice] = useState('');
@@ -1062,7 +1125,7 @@ export const PagesTab: React.FC<{ studio: StudioController; doc: ComicDoc }> = (
   const clips = useMemo(() => bookClips(doc), [doc]);
   const menuClip = menu ? clips.find((c) => c.key === menu.key) ?? null : null;
   const maxPages = Math.min(DOC_LIMITS.pages, studio.caps?.maxPages ?? DOC_LIMITS.pages);
-  const openMenu = (key: string, anchor: Element | null) => setMenu({ key, rect: anchor ? anchor.getBoundingClientRect() : null });
+  const openMenu = (key: string, anchor: Element | null, extra: CardMenuItem[] = []) => setMenu({ key, rect: anchor ? anchor.getBoundingClientRect() : null, extra });
   const pageIndex = (key: string) => pages.findIndex((p) => p.id === key);
   const menuItems = (clip: ClipVM | null): ClipMenuItem[] => {
     if (!clip) return [];
@@ -1072,8 +1135,7 @@ export const PagesTab: React.FC<{ studio: StudioController; doc: ComicDoc }> = (
     const coverUsd = redrawPrice(doc, 'cover', byok, prices);
     const writeUsd = planUsd(1, byok, prices);
     // The person's prices (their PriceBook), printed for THIS user (governed users never see dollars).
-    const editable = clip.page ? makeEditableView(doc, clip.page) : null;
-    return clipMenuItems(clip, { redrawUsd, coverUsd, canMoveLeft: idx > 0, canMoveRight: idx >= 0 && idx < pages.length - 1, canAddPage: canAddPage(doc, maxPages), pageCount: pages.length, editable }).map(
+    const rows = clipMenuItems(clip, { redrawUsd, coverUsd, canMoveLeft: idx > 0, canMoveRight: idx >= 0 && idx < pages.length - 1, canAddPage: canAddPage(doc, maxPages), pageCount: pages.length }).map(
       (it) =>
         it.action === 'redraw'
           ? { ...it, meta: cost.quote(redrawUsd) }
@@ -1083,6 +1145,10 @@ export const PagesTab: React.FC<{ studio: StudioController; doc: ComicDoc }> = (
               ? { ...it, meta: cost.quote(writeUsd) }
               : it
     );
+    // The card's own rows come after what opens the page and its versions, before the rows that change the book.
+    const extra = menu?.extra ?? [];
+    const at = rows.findIndex((it) => it.action === 'duplicate');
+    return at < 0 ? [...rows, ...extra] : [...rows.slice(0, at), ...extra, ...rows.slice(at)];
   };
   const runAction = (clip: ClipVM, action: ClipAction) => {
     const page = clip.page;
@@ -1102,10 +1168,6 @@ export const PagesTab: React.FC<{ studio: StudioController; doc: ComicDoc }> = (
       case 'fit':
         if (!clip.target) return;
         return void studio.act({ type: 'fit_render', target: clip.target, mode: 'auto' });
-      case 'panels':
-        // Free: the server says how it went in the chat (and refuses while the page draws).
-        if (!page) return;
-        return void studio.act({ type: 'panelize_page', pageId: page.id });
       case 'duplicate': {
         if (!page) return;
         if (clip.busy) return setNotice(`Page ${page.n} is still drawing — duplicate it when it's done.`);
@@ -1162,6 +1224,11 @@ export const PagesTab: React.FC<{ studio: StudioController; doc: ComicDoc }> = (
     );
   }
 
+  // Watch the plan: the pages as the Director writes them (previews from the stream, never the comic's pages).
+  if (!pages.length && studio.planPreview) {
+    return <PlanProgress preview={studio.planPreview} aspect={doc.format.pageAspect} className="p-4 sm:p-5" />;
+  }
+
   if (!pages.length) {
     return (
       <div className="p-4 sm:p-5">
@@ -1183,7 +1250,8 @@ export const PagesTab: React.FC<{ studio: StudioController; doc: ComicDoc }> = (
   }
 
   return (
-    <div className="space-y-4 p-4 sm:p-5">
+    <div className="space-y-3 px-4 pb-4 pt-2.5 sm:px-5 sm:pb-5">
+      {studio.planPreview && <PlanProgress preview={studio.planPreview} aspect={doc.format.pageAspect} replacing={pages.length} />}
       <PlanHeader
         studio={studio}
         doc={doc}
@@ -1193,9 +1261,9 @@ export const PagesTab: React.FC<{ studio: StudioController; doc: ComicDoc }> = (
         clearSelection={() => setSelected(new Set())}
         density={density}
         onDensity={setDensity}
+        toolsHost={toolsHost}
+        dockHost={dockHost}
       />
-      <BookLayoutRow studio={studio} doc={doc} />
-      <PageDesignRow studio={studio} doc={doc} />
       {trayWork && (
         <React.Suspense fallback={null}>
           <RedrawTray studio={studio} doc={doc} byok={byok} {...(prices ? { prices } : {})} />
@@ -1231,11 +1299,16 @@ export const PagesTab: React.FC<{ studio: StudioController; doc: ComicDoc }> = (
             compact={compact}
             selected={selected.has(page.id)}
             onToggleSelect={() => toggle(page.id)}
-            onMenu={(anchor) => openMenu(page.id, anchor)}
+            selecting={selected.size > 0}
+            onMenu={(anchor, extra) => openMenu(page.id, anchor, extra)}
             waiting={!!gateTargets?.pageIds.has(page.id)}
           />
         ))}
       </div>
+      {/* How the whole book is laid out and dressed: under the pages, with the rest of the book's settings. */}
+      <BookLayoutRow studio={studio} doc={doc} />
+      <BookRhythm studio={studio} doc={doc} byok={byok} prices={prices} waiting={gateTargets?.pageIds} />
+      <PageDesignRow studio={studio} doc={doc} />
       <BookSection studio={studio} doc={doc} edit={edit} />
       <ClipMenu
         open={!!menuClip}
@@ -1243,7 +1316,11 @@ export const PagesTab: React.FC<{ studio: StudioController; doc: ComicDoc }> = (
         clip={menuClip}
         anchor={menu?.rect ?? null}
         items={menuItems(menuClip)}
-        onAction={(a) => menuClip && runAction(menuClip, a)}
+        onAction={(a) => {
+          const own = menu?.extra.find((it) => it.action === a);
+          if (own) own.run();
+          else if (menuClip) runAction(menuClip, a);
+        }}
       />
       <TimelineDialog open={!!versions} onClose={() => setVersions(null)} title={versions?.title ?? ''} wide>
         {versions && <VersionStack studio={studio} target={versions.target} initialCompare={versions.compare} />}

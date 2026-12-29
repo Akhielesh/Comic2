@@ -7,6 +7,7 @@ import { clearUserScopedSettings, setSettingsChangeListener } from '../services/
 import { clearAllKeys, setKeysChangeListener } from '../services/apiKeys';
 import { setChatDataChangeListener, setChatSessionUser } from '../services/chatStorage';
 import { appStatus } from '../services/appStatus';
+import { setBoardSessionUser } from '../services/board/owner';
 import { clearModelSelection, MODEL_SELECTION_CHANGED } from '../services/modelSelection';
 import { SOURCE_GOVERNANCE_CHANGED, clearGovernanceMap } from '../services/sourceGovernance';
 import { COMIC_VOICE_PREFS_CHANGED } from '../services/comicVoicePrefs';
@@ -17,6 +18,7 @@ import { clearLocalOwner, getLocalOwner, setLocalOwner } from '../services/local
 import { clearSignupReferral, getSignupReferralCode } from '../services/memberReferrals';
 import { clearPendingInviteCode } from '../services/invites';
 import { EMAIL_SERVICE_DOWN, requestAuthEmail } from '../services/authEmail';
+import { clearLibraryCache } from '../services/libraryCache';
 import { clearSignInIntents } from '../services/pendingSignIn';
 
 type AuthContextType = {
@@ -117,6 +119,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
         // Chat rows are tagged by THIS tab's account (not the device-wide owner marker, which
         // another tab can move to a different account while this one keeps running).
         setChatSessionUser(nextSession?.user?.id ?? null);
+        setBoardSessionUser(nextSession?.user?.id ?? null);
         setSession((prev) => (isSameSession(prev, nextSession) ? prev : nextSession));
         setUser((prev) => {
             const nextUser = nextSession?.user ?? null;
@@ -202,6 +205,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
             userIdRef.current = userId;
             void registerDevice(userId);
             if (syncedUserRef.current !== userId) runLoginSync(userId, true);
+            void import('../services/board/sync').then((m) => m.startBoardSync(userId)).catch(() => undefined);
         };
 
         // Sessions idle for 30+ days sign out on this visit (the only automatic sign-out — reloads
@@ -334,6 +338,8 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
         // that other account's cloud snapshot.
         clearUserScopedSettings();
         clearModelSelection();
+        // The list of comics kept for a quick return visit.
+        void clearLibraryCache();
         // The provider on/off choices are synced with the account like the rest.
         clearGovernanceMap();
         // Retired Code Studio's model pin (ADR 0005); still cleared so no old copy lingers.

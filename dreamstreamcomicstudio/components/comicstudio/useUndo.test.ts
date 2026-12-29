@@ -79,6 +79,12 @@ describe('makeUndoEntry round trip (inverseOps)', () => {
     expect(restored.conversation).toHaveLength(before.conversation.length + 1);
   });
 
+  it('written pages landing are never half undone: no entry for the count and status that came with them', () => {
+    const before = sample();
+    const batch: DocOp[] = [{ op: 'pages', pages: before.pages.slice(0, 1) }, { op: 'plan_status', status: 'draft' }, { op: 'format', patch: { pageCount: 1 } }];
+    expect(makeUndoEntry(before, batch, { origin: 'director', label: 'Add pages', at: 1 })).toBeNull();
+  });
+
   it('returns null when nothing undoable changed', () => {
     const doc = sample();
     expect(makeUndoEntry(doc, [{ op: 'message', msg: { id: 'm', role: 'assistant', text: 'hi', at: 1 } }], { origin: 'director', at: 1 })).toBeNull();

@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 
 
-import type { Msg } from '../../../shared/comic/doc';
+import { createEmptyDoc, type Msg } from '../../../shared/comic/doc';
 import { ConversationPane } from './ConversationPane';
 import { STARTERS } from './EmptyConversation';
 import { makeFakeStudio, makeSampleDoc, resetUsageStatus, showDollarPrices } from './testing/fixtures';
@@ -14,9 +14,12 @@ afterEach(resetUsageStatus);
 
 const msg = (id: string, role: Msg['role'], text: string, extra: Partial<Msg> = {}): Msg => ({ id, role, text, at: 1, ...extra });
 
+/** A comic nobody has said anything about yet: no story, no pages, no messages. */
+const newComic = () => makeFakeStudio({ doc: createEmptyDoc('proj_new', 'Untitled', 1) });
+
 describe('ConversationPane — empty state', () => {
   it('invites the first message with starters and the two other ways in', () => {
-    const studio = makeFakeStudio();
+    const studio = newComic();
     render(<ConversationPane studio={studio} />);
     expect(screen.getByRole('heading', { name: "What's your comic about?" })).toBeInTheDocument();
     for (const s of STARTERS) expect(screen.getByRole('button', { name: s.label })).toBeInTheDocument();
@@ -27,7 +30,7 @@ describe('ConversationPane — empty state', () => {
   });
 
   it('a prefill starter fills the composer instead of sending', async () => {
-    const studio = makeFakeStudio();
+    const studio = newComic();
     render(<ConversationPane studio={studio} />);
     fireEvent.click(screen.getByRole('button', { name: 'Turn my script into a 6-page comic' }));
     expect(studio.send).not.toHaveBeenCalled();
@@ -37,9 +40,23 @@ describe('ConversationPane — empty state', () => {
   });
 
   it('"Paste a script" focuses the composer with a hint', () => {
-    render(<ConversationPane studio={makeFakeStudio()} />);
+    render(<ConversationPane studio={newComic()} />);
     fireEvent.click(screen.getByRole('button', { name: /Paste a script/ }));
     expect((screen.getByLabelText('Message the Comic Director') as HTMLTextAreaElement).placeholder).toMatch(/Paste your script or story/);
+  });
+});
+
+describe('ConversationPane — a comic under way with no messages', () => {
+  it('never asks what the comic is about again: it names the comic, and a tap only fills the box', () => {
+    const studio = makeFakeStudio({ doc: makeSampleDoc({ conversation: [] }) });
+    render(<ConversationPane studio={studio} />);
+    expect(screen.queryByText("What's your comic about?")).toBeNull();
+    expect(screen.queryByRole('button', { name: STARTERS[0].label })).toBeNull();
+    const asks = within(screen.getByRole('group', { name: 'Things to ask for' })).getAllByRole('button');
+    expect(asks).toHaveLength(3);
+    fireEvent.click(asks[0]);
+    expect(studio.send).not.toHaveBeenCalled();
+    expect((screen.getByLabelText('Message the Comic Director') as HTMLTextAreaElement).value).toBe(asks[0].textContent);
   });
 });
 
@@ -219,7 +236,7 @@ describe('ConversationPane — status', () => {
 
 describe('ConversationPane — layout (visualqa P2-1; mobile.md §3.9)', () => {
   it('an empty conversation starts at the top (the heading is never scrolled away on short phones)', () => {
-    render(<ConversationPane studio={makeFakeStudio()} />);
+    render(<ConversationPane studio={newComic()} />);
     const log = screen.getByRole('log', { name: 'Messages' });
     expect((log.parentElement as HTMLElement).scrollTop).toBe(0);
     expect(screen.getByRole('heading', { name: "What's your comic about?" })).toBeInTheDocument();
@@ -241,7 +258,7 @@ describe('ConversationPane — layout (visualqa P2-1; mobile.md §3.9)', () => {
         Object.defineProperty(scroller, 'scrollHeight', { configurable: true, value: 1400 });
         act(() => observers.forEach((fire) => fire()));
       };
-      const { unmount } = render(<ConversationPane studio={makeFakeStudio()} />);
+      const { unmount } = render(<ConversationPane studio={newComic()} />);
       const empty = screen.getByRole('log', { name: 'Messages' }).parentElement as HTMLElement;
       grow(empty);
       expect(empty.scrollTop).toBe(0);

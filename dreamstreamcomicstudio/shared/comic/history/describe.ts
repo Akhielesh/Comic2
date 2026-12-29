@@ -175,6 +175,9 @@ export const panelMomentsOfOps = (
           add('as_drawn', op.pageId);
         else add(op.artMode === 'panels' && by === 'editor' ? 'editable' : 'layout', op.pageId);
         break;
+      case 'pages_flow':
+        for (const page of op.pages || []) if (page && Object.keys(page).length > 1) add('layout', page.id);
+        break;
       case 'panels_order':
       case 'panel_add':
       case 'panel_remove':

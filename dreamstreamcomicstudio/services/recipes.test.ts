@@ -44,4 +44,9 @@ describe('recipes client API paths', () => {
     const body = calls[0].body as { messages: { role: string; content: string }[] };
     expect(body.messages).toEqual([{ role: 'user', content: 'Run recipe goal-coach' }]);
   });
+
+  it('says a run’s page saves the boards it is given', async () => {
+    await runRecipeStream({ recipeId: 'trip-planner', clientContext: { timezone: 'Europe/Lisbon' } });
+    expect(calls[0].body).toMatchObject({ clientContext: { timezone: 'Europe/Lisbon', savesBoards: true } });
+  });
 });

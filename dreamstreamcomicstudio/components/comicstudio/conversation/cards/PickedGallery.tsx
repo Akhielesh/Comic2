@@ -1,16 +1,19 @@
 // Gallery demos (Settings → Gallery → Comic Studio) for ask_user v2 and Picked for you (docs/features/live-agent.md
 // § Asking, § Picked for you): a Picked card on a phone at 320 and on a desktop (a tap applies at once, free, with
 // Undo in the app's toast), a question whose options say what they mean (one Recommended, a paid one's price in its
-// words, "You decide"), a must-ask with no "You decide", the drawings card ("Draw like this", "Just the hero",
-// "Just the look"), and the settled v2 row. Synthetic only: invented cards, an invented drawing drawn here as an inline picture;
+// words, "You decide", "Not now"), the same on a phone, short choices, several at once, a must-ask with no "You decide", a
+// conflict, the drawings card ("Draw like this", "Just the hero", "Just the look"), and the one line each question leaves
+// when it is over (a tap brings an unanswered one back). Synthetic only: invented cards, an invented drawing drawn here as an inline picture;
 // a tap reaches no server and spends nothing.
 
 import React from 'react';
 import { createEmptyDoc, type Card, type Msg } from '../../../../shared/comic/doc';
+import type { CardSettle } from '../../../../shared/comic/settle';
 import { FormFactorProvider, formFactorFor } from '../../mobile/useFormFactor';
 import type { ComicStudioController } from '../../useStudio';
+import { CardRenderer } from './CardRenderer';
+import { ConflictCard } from './ConflictCard';
 import { OptionsCard } from './OptionsCard';
-import { SettledCard } from './SettledCard';
 
 type OptionsCardData = Extract<Card, { type: 'options' }>;
 
@@ -87,14 +90,56 @@ const MUST_ASK: OptionsCardData = {
   ]
 };
 
-const SETTLED: OptionsCardData = { ...QUESTION, id: 'gl_q_settled', answered: ['gl_q_fox'] };
+const YES_NO: OptionsCardData = {
+  type: 'options',
+  id: 'gl_q_rain',
+  question: 'Keep the rain in the last scene?',
+  choices: [
+    { id: 'gl_q_yes', label: 'Keep it' },
+    { id: 'gl_q_no', label: 'Clear skies' }
+  ]
+};
+
+const SEVERAL: OptionsCardData = {
+  type: 'options',
+  id: 'gl_q_splash',
+  question: 'Which pages get one big picture?',
+  multi: true,
+  choices: [2, 5, 9, 12].map((n) => ({ id: `gl_q_sp${n}`, label: `Page ${n}` }))
+};
+
+const CONFLICT: Extract<Card, { type: 'conflict' }> = {
+  type: 'conflict',
+  id: 'gl_q_conflict',
+  items: [
+    {
+      id: 'gl_cf_1',
+      where: { pageId: 'gl_page', label: 'page 2 · panel 1 · line 2' },
+      mine: 'We leave the harbour at dawn.',
+      theirs: 'We leave the harbour at midnight, and nobody knows.',
+      proposed: []
+    }
+  ]
+};
+
+const ANSWERED: OptionsCardData = { ...QUESTION, id: 'gl_q_settled', answered: ['gl_q_fox'] };
+/** The line each question leaves, by how it ended. */
+const OVER: ReadonlyArray<{ card: OptionsCardData; settle: CardSettle }> = [
+  { card: ANSWERED, settle: { state: 'settled', outcome: 'picked', picked: ['gl_q_fox'] } },
+  { card: { ...QUESTION, id: 'gl_q_later' }, settle: { state: 'settled', outcome: 'skipped', closed: 'not_now' } },
+  { card: { ...YES_NO, id: 'gl_q_passed' }, settle: { state: 'settled', outcome: 'skipped', closed: 'sent' } },
+  { card: { ...SEVERAL, id: 'gl_q_done' }, settle: { state: 'settled', outcome: 'skipped', closed: 'finished' } }
+];
 
 const messageWith = (card: Card): Msg => ({ id: `${card.id}_msg`, role: 'assistant', text: '', at: 1, cards: [card] });
 
 const studioFor = (): ComicStudioController =>
   ({
-    // An empty invented comic (no cast: the hero tile shows its kind icon).
-    doc: createEmptyDoc('gl_picked', 'Gallery comic', 0),
+    // An empty invented comic (no cast: the hero tile shows its kind icon) that holds the questions that are over.
+    doc: { ...createEmptyDoc('gl_picked', 'Gallery comic', 0), conversation: OVER.map((o) => messageWith(o.card)) },
+    caps: { liveAgent: { queue: false, steer: false, conflicts: true } },
+    openPage: () => undefined,
+    setSelection: () => undefined,
     act: async () => ({ ok: true, gated: false, aborted: false, retryable: false }),
     send: async () => undefined,
     urlFor: (asset: unknown) => (asset === DRAWING_PATH ? DRAWING_SRC : undefined),
@@ -111,7 +156,7 @@ const Caption: React.FC<{ children: React.ReactNode }> = ({ children }) => (
 
 export function PickedGallery() {
   // One fake studio per demo, so a tap in one never moves another.
-  const studios = React.useMemo(() => ({ phone: studioFor(), desktop: studioFor(), drawing: studioFor(), question: studioFor(), mustAsk: studioFor() }), []);
+  const studios = React.useMemo(() => ({ phone: studioFor(), desktop: studioFor(), drawing: studioFor(), question: studioFor(), phoneQuestion: studioFor(), short: studioFor(), several: studioFor(), mustAsk: studioFor(), conflict: studioFor(), over: studioFor() }), []);
   return (
     <div className="grid gap-4 sm:grid-cols-2" data-slot="picked-gallery">
       <figure className="m-0 space-y-1.5">
@@ -134,10 +179,27 @@ export function PickedGallery() {
           <OptionsCard card={PICKED_DRAWING} studio={studios.drawing} message={messageWith(PICKED_DRAWING)} />
         </FormFactorProvider>
       </figure>
-      <figure className="m-0 space-y-1.5">
-        <Caption>One clear question · what each choice means, one Recommended, “You decide”</Caption>
+      <figure className="m-0 space-y-1.5 sm:col-span-2">
+        <Caption>One clear question · what each choice means, one Recommended, “You decide”, “Not now”</Caption>
         <FormFactorProvider value={DESKTOP}>
           <OptionsCard card={QUESTION} studio={studios.question} message={messageWith(QUESTION)} />
+        </FormFactorProvider>
+      </figure>
+      <figure className="m-0 space-y-1.5">
+        <Caption>The same question on a phone at 320</Caption>
+        <div className="max-w-[320px]">
+          <FormFactorProvider value={PHONE_320}>
+            <OptionsCard card={{ ...QUESTION, id: 'gl_q_hero_phone' }} studio={studios.phoneQuestion} message={messageWith(QUESTION)} />
+          </FormFactorProvider>
+        </div>
+      </figure>
+      <figure className="m-0 space-y-1.5">
+        <Caption>Short choices sit side by side · several at once ends with Done</Caption>
+        <FormFactorProvider value={DESKTOP}>
+          <div className="space-y-3">
+            <OptionsCard card={YES_NO} studio={studios.short} message={messageWith(YES_NO)} />
+            <OptionsCard card={SEVERAL} studio={studios.several} message={messageWith(SEVERAL)} />
+          </div>
         </FormFactorProvider>
       </figure>
       <figure className="m-0 space-y-1.5">
@@ -147,8 +209,18 @@ export function PickedGallery() {
         </FormFactorProvider>
       </figure>
       <figure className="m-0 space-y-1.5">
-        <Caption>Settled · the question, what it meant and Recommended, in words</Caption>
-        <SettledCard card={SETTLED} summary={{ text: 'You picked The fox', tone: 'done' }} settle={{ state: 'settled', outcome: 'picked', picked: ['gl_q_fox'] }} />
+        <Caption>You both changed the same line · your edit stays until you say otherwise</Caption>
+        <ConflictCard card={CONFLICT} studio={studios.conflict} />
+      </figure>
+      <figure className="m-0 space-y-1.5 sm:col-span-2">
+        <Caption>Over · one quiet line each; tap one you did not answer to bring it back</Caption>
+        <FormFactorProvider value={DESKTOP}>
+          <div className="space-y-1">
+            {OVER.map((o) => (
+              <CardRenderer key={o.card.id} card={o.card} studio={studios.over} message={messageWith(o.card)} settle={o.settle} />
+            ))}
+          </div>
+        </FormFactorProvider>
       </figure>
     </div>
   );

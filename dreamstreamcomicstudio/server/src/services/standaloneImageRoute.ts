@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { IMAGE_MODELS } from '../../../shared/comic/models.js';
-import { NATIVE_REFERENCE_MODEL, STANDALONE_MODEL } from '../../../shared/standaloneImage.js';
+import { standaloneSpec } from '../../../shared/standaloneImage.js';
 import { routeState } from '../comic/models/health.js';
 import type { StudioKeys, ResolvedKey } from '../comic/types.js';
 import { TtlCache } from '../lib/cache.js';
@@ -81,8 +81,7 @@ const unavailable = (status: number, publicCode: string, message: string) =>
 export async function selectStandaloneRoute(owner: string, keys: StudioKeys, model: string, freeOnly: boolean, deps = {
   readiness: credentialReadiness, circuit: routeState
 }): Promise<WorkspaceImageRoute> {
-  if (![STANDALONE_MODEL, NATIVE_REFERENCE_MODEL].includes(model)) throw unavailable(400, 'BAD_REQUEST', 'Choose a supported image model.');
-  const spec = IMAGE_MODELS.find(row => row.routes.gemini === model);
+  const spec = standaloneSpec(model);
   if (!spec) throw unavailable(400, 'BAD_REQUEST', 'Choose a supported image model.');
   const candidates: { provider: Provider; credential: ResolvedKey; model: string }[] = [];
   for (const provider of ['gemini', 'openrouter'] as const) {
@@ -92,7 +91,9 @@ export async function selectStandaloneRoute(owner: string, keys: StudioKeys, mod
   }
   const personal = candidates.some(x => x.credential.byok);
   const eligible = candidates.filter(x => x.credential.byok === personal);
-  if (!eligible.length) throw unavailable(422, 'IMAGE_KEY_MISSING', 'No enabled Gemini or OpenRouter key is available for this model.');
+  if (!eligible.length) throw unavailable(422, 'IMAGE_KEY_MISSING', spec.routes.gemini
+    ? 'No enabled Gemini or OpenRouter key is available for this model.'
+    : `${spec.nickname} runs through OpenRouter. Add an OpenRouter key in Settings, or choose another image model.`);
   const statuses = await Promise.all(eligible.map(async candidate => {
     const id = refusalId(owner, {provider:candidate.provider, model:candidate.model, payer:personal ? 'personal' : 'platform'}, candidate.credential.key);
     const rejection = refused.get(id);
@@ -111,6 +112,9 @@ export async function selectStandaloneRoute(owner: string, keys: StudioKeys, mod
   if (!chosen) {
     const waiting = statuses.includes('unavailable');
     const retryNote = waiting ? ' Another provider is temporarily unavailable.' : '';
+    // Every route that could draw it refused this exact model: the caller may offer the everyday model before it.
+    const denied = `${spec.nickname} isn't available with this key yet. Check the key's model access in Settings, or choose another image model.`;
+    if (!personal && statuses.every(status => status === 'model_denied')) throw unavailable(422, 'IMAGE_MODEL_ACCESS_DENIED', `${spec.nickname} isn't available right now. Choose another image model.`);
     if (!personal) throw unavailable(503, 'IMAGE_ROUTE_UNAVAILABLE', 'The account-funded image provider is temporarily unavailable. Check again in a moment.');
     if (statuses.includes('exhausted')) {
       const providers = eligible.filter((_, index) => statuses[index] === 'exhausted').map(c => c.provider === 'gemini' ? 'Gemini' : 'OpenRouter').join(' and ');
@@ -125,7 +129,7 @@ export async function selectStandaloneRoute(owner: string, keys: StudioKeys, mod
       throw unavailable(422, 'IMAGE_KEY_INVALID', `${rejected} rejected the configured credential. Validate or replace the key in Settings.` + retryNote);
     }
     if (statuses.includes('model_denied')) {
-      throw unavailable(422, 'IMAGE_MODEL_ACCESS_DENIED', 'Your Gemini key does not have access to the selected image model. Check its model access in Settings or choose another rendering option.' + retryNote);
+      throw unavailable(422, 'IMAGE_MODEL_ACCESS_DENIED', denied + retryNote);
     }
     throw unavailable(503, 'IMAGE_ROUTE_UNAVAILABLE', 'The image provider could not be reached or is temporarily unavailable. Check again in a moment.');
   }

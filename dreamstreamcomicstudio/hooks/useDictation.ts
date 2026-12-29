@@ -7,6 +7,7 @@ import {
   type WhisperModelSize,
   type WhisperLoadProgress
 } from '../services/dictation/whisperEngine';
+import { DICTATION_SETTINGS_KEY } from '../services/dictation/choice';
 import { dictationError, fromMediaError, fromSpeechError, type DictationErrorInfo } from '../services/dictation/errors';
 import { inAppWebView, loadAppBridge } from '../services/appHost';
 import { dictationBridge, dictationWayNow, loadDictationBridge } from './appDictation';
@@ -67,7 +68,6 @@ export interface DictationSettings {
   model: WhisperModelSize;
 }
 
-const SETTINGS_KEY = 'ds.dictation.v1';
 const PARTIAL_INTERVAL_MS = 4000;
 const CLOCK_MS = 250;
 /** After our own stop, how long the browser gets to end its dictation before we end it. */
@@ -98,7 +98,7 @@ const quietContext = (): AudioContext | null => {
 
 export const loadDictationSettings = (): DictationSettings => {
   try {
-    const raw = JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? '{}') as Partial<DictationSettings>;
+    const raw = JSON.parse(localStorage.getItem(DICTATION_SETTINGS_KEY) ?? '{}') as Partial<DictationSettings>;
     return {
       engine: raw.engine === 'webspeech' && webSpeechSupported() ? 'webspeech' : 'whisper',
       model: raw.model === 'tiny' || raw.model === 'small' ? raw.model : 'base'
@@ -164,9 +164,11 @@ export const useDictation = ({ onPartial, onFinal }: UseDictationOptions) => {
   const isLive = (take: number) => mountedRef.current && take === takeRef.current;
 
   const setSettings = useCallback((next: DictationSettings) => {
+    // At once, not on the next render: a take started in the same tap that chose the engine must run on it.
+    settingsRef.current = next;
     setSettingsState(next);
     try {
-      localStorage.setItem(SETTINGS_KEY, JSON.stringify(next));
+      localStorage.setItem(DICTATION_SETTINGS_KEY, JSON.stringify(next));
     } catch {
       /* preference just won't persist */
     }

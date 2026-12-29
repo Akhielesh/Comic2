@@ -58,7 +58,12 @@ beforeEach(async () => {
   signedPaths.length = 0;
   sb.selects.length = 0;
   sb.missing = [];
-  vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+  vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+    if (init?.method === 'POST') {
+      const items = JSON.parse(String(init.body)).items as { path: string }[];
+      signedPaths.push(...items.map((item) => item.path));
+      return Response.json({ results: items.map(({ path }) => ({ path, url: `signed:${path}` })) });
+    }
     const path = new URL(url, 'http://local').searchParams.get('path') || '';
     signedPaths.push(path);
     return new Response(JSON.stringify({ url: `signed:${path}` }), { status: 200, headers: { 'content-type': 'application/json' } });

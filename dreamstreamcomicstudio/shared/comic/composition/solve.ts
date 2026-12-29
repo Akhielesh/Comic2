@@ -170,7 +170,7 @@ const mirrorShape = (s: CellShape | undefined): CellShape | undefined =>
 /** LAY-2: a cells entry's frames with their shapes and edges, in reading order (mirrored as compositionBoxes is). */
 export function compositionCells(entry: CompositionEntry, ctx: SolveContext = {}): { boxes: Box[]; shapes: (CellShape | undefined)[]; edges: (CellEdge | undefined)[] } {
   const boxes = compositionBoxes(entry, ctx);
-  const flip = !entry.rowSafe && ctx.rtl !== !!ctx.params?.mirror;
+  const flip = !entry.rowSafe && !!ctx.rtl !== !!ctx.params?.mirror;
   const shapes = boxes.map((_, i) => (flip ? mirrorShape(entry.shapes?.[i]) : entry.shapes?.[i] ? { ...entry.shapes[i]! } as CellShape : undefined));
   const edges = boxes.map((_, i) => entry.edges?.[i]);
   return { boxes, shapes, edges };
@@ -192,7 +192,7 @@ export function compositionBoxes(entry: CompositionEntry, ctx: SolveContext = {}
   }
   if (!entry.boxes) return [];
   const boxes = entry.boxes(ctx.aspect ?? 2 / 3, ctx.params ?? {});
-  return ctx.rtl !== !!ctx.params?.mirror ? boxes.map(mirrorBox) : boxes.map((b) => ({ ...b }));
+  return !!ctx.rtl !== !!ctx.params?.mirror ? boxes.map(mirrorBox) : boxes.map((b) => ({ ...b }));
 }
 
 const area = (b: Box | undefined) => (b ? b.w * b.h : 0);

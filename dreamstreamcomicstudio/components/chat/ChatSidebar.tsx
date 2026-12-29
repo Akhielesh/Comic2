@@ -373,7 +373,9 @@ const FooterAccount: React.FC<{
 // Sidebar
 // ---------------------------------------------------------------------------
 
-export const ChatSidebar: React.FC<ChatSidebarProps> = ({
+// Memoized: an answer streaming in changes the open chat many times a second, and none of it shows here.
+// AIChatPlatform passes the same list until something this list shows has changed.
+const ChatSidebarView: React.FC<ChatSidebarProps> = ({
   sessions, projects, activeId, generatingIds, unseenIds, hasMemory, isAdmin = false, view = 'chat',
   userName, userEmail, planLabel,
   onSelect, onNew, onDelete, onRename, onMoveToProject,
@@ -517,11 +519,9 @@ export const ChatSidebar: React.FC<ChatSidebarProps> = ({
         <button onClick={onOpenDashboards} className={view === 'dashboards' ? SIDE_ROW_ACTIVE : SIDE_ROW}>
           <LayoutDashboard className={`w-4 h-4 shrink-0 ${view === 'dashboards' ? ACCENT_TEXT : MUTED}`} /> Dashboards
         </button>
-        {isAdmin && (
-          <button onClick={onOpenGallery} className={view === 'gallery' ? SIDE_ROW_ACTIVE : SIDE_ROW}>
-            <LayoutGrid className={`w-4 h-4 shrink-0 ${view === 'gallery' ? ACCENT_TEXT : MUTED}`} /> Gallery
-          </button>
-        )}
+        <button onClick={onOpenGallery} className={view === 'gallery' ? SIDE_ROW_ACTIVE : SIDE_ROW}>
+          <LayoutGrid className={`w-4 h-4 shrink-0 ${view === 'gallery' ? ACCENT_TEXT : MUTED}`} /> Gallery
+        </button>
         <button onClick={() => setMoreOpen((v) => !v)} className={SIDE_ROW} aria-expanded={moreOpen}>
           <ChevronDown className={`w-4 h-4 shrink-0 ${MUTED} ${TRANSITION} ${moreOpen ? '' : '-rotate-90'}`} /> More
         </button>
@@ -603,3 +603,6 @@ export const ChatSidebar: React.FC<ChatSidebarProps> = ({
     </div>
   );
 };
+
+export const ChatSidebar = React.memo(ChatSidebarView);
+ChatSidebar.displayName = 'ChatSidebar';

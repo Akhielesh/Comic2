@@ -39,7 +39,10 @@ describe('Page layouts gallery demo', () => {
     const fetchSpy = vi.spyOn(globalThis, 'fetch');
     render(<LayoutGallery />);
     const root = screen.getByTestId('layout-gallery');
-    expect(within(root).getAllByTestId('layout-picker')).toHaveLength(4);
+    expect(within(root).getAllByTestId('layout-picker')).toHaveLength(6);
+    // The last two are the page editor's Layout panel, with panel 2's own tools above the layouts.
+    expect(within(root).getAllByTestId('layout-panel')).toHaveLength(2);
+    expect(within(root).getAllByTestId('panel-tools').every((t) => within(t).getByRole('radio', { name: 'Panel 2' }).getAttribute('aria-checked') === 'true')).toBe(true);
     expect(within(root).getByRole('radiogroup', { name: 'Page family' })).toBeTruthy();
     // The layout card twice: a family change (LAY-1) and the Director's set_page_design (LAY-5, a page design row).
     const [familyCard, designCard] = within(root).getAllByTestId('layout-change-card');

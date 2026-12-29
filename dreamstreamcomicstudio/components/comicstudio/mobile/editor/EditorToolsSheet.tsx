@@ -50,7 +50,7 @@ export interface EditorToolsSheetProps {
   children: React.ReactNode;
 }
 
-const DETENT_LABEL: Record<ToolsDetent, string> = { peek: 'Edit with AI', half: 'Actions and versions', full: 'Everything, with the script' };
+const DETENT_LABEL: Record<ToolsDetent, string> = { peek: 'a strip', half: 'half the page', full: 'the whole page' };
 const DRAG_SLOP = 6;
 
 // Hidden (collapsed under the tablet handle) it is also `inert`: none of its fields or buttons can take focus, so the

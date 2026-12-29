@@ -10,6 +10,7 @@ import {
   SceneContinuityBinding
 } from './types.js';
 import type { ProviderId } from './shared/providers.js';
+import type { BoardUpdate } from './shared/board/plan.js';
 import type {
   BillingSummaryResponse,
   LimitExceededDetails,
@@ -284,6 +285,8 @@ export type ImageGenerateResponse = {
   billing?: ApiBillingInfo;
   /** Present when the server overrode the requested model (e.g. it lacked image output). */
   modelDowngrade?: { from: string; to: string; reason?: string };
+  /** One plain sentence when the model asked for was shut down and its replacement drew instead. */
+  modelNote?: string;
 };
 
 export type FluxGenerateRequest = {
@@ -542,6 +545,8 @@ export type ChatClientContext = {
     /** Always true today — coordinates are coarse, never exact street level. */
     approximate?: boolean;
   };
+  /** This page saves a `live_board` card to the person's Dashboards when it arrives. Without it, no board is made. */
+  savesBoards?: boolean;
 };
 
 /** A user-defined specialized agent the swarm can deploy (stored client-side). */
@@ -603,10 +608,21 @@ export type ChatRequest = {
    * starts this one (routes/chat.ts stopOnClose), so the two never run, and bill, side by side.
    */
   turnId?: string;
+  /** With a pinned `model`: that model or an honest failure, never another model in its place. */
+  onlyThisModel?: boolean;
 };
 
 export type ChatToolEvent = { tool: string; query?: string; ok: boolean; summary?: string };
-export type ChatToolImage = { url: string; title?: string; thumbnail?: string; source?: string };
+export type ChatToolImage = {
+  url: string;
+  title?: string;
+  thumbnail?: string;
+  source?: string;
+  /** The page a found picture is on. (Older turns carry it in `source`.) */
+  pageUrl?: string;
+  width?: number;
+  height?: number;
+};
 
 /**
  * A capability gap surfaced to the user/dashboard: something the AI tried to do but
@@ -1677,6 +1693,27 @@ export interface VideoResultsArtifact {
   results: VideoResult[];
 }
 
+/** Pictures found on the web, or made for the person (`generated`), shown as one grid with a viewer. */
+export interface ImageResultsArtifact {
+  title?: string;
+  query?: string;
+  /** Made by a picture model for the person: shown whole, never cropped, with no web source. */
+  generated?: boolean;
+  images: {
+    url: string;
+    thumbnail?: string;
+    title?: string;
+    /** Who it is from, in words: a site's host ("nasa.gov") or a service's name. */
+    source?: string;
+    /** The page the picture is on. */
+    pageUrl?: string;
+    /** The full picture's own size in px, so its space is kept before it loads. */
+    width?: number;
+    height?: number;
+  }[];
+  density?: 'compact' | 'detailed';
+}
+
 export interface NewsItem {
   title: string;
   url: string;
@@ -1957,6 +1994,10 @@ export interface CalendarAgendaArtifact {
   query?: string;
   window?: { timeMin: string; timeMax: string };
   events: CalendarEventView[];
+  /** Open slots to highlight (calendar_find_free_time); tapping one opens a pre-filled new event. */
+  freeSlots?: { start: string; end: string }[];
+  /** The view to open on (free time opens on the week). */
+  view?: 'agenda' | 'week' | 'month';
   density?: 'compact' | 'detailed';
 }
 /** A draft event/action the user reviews and confirms — emitted by the write tools. */
@@ -2134,8 +2175,10 @@ export interface StockQuoteArtifact {
   series?: StockPoint[];
   /** Pre-bucketed history per range. When present the timeline switches between them; otherwise sub-ranges are derived from `series`. */
   ranges?: Partial<Record<StockRange, StockPoint[]>>;
-  /** OHLC sessions enabling the candlestick chart variant. */
+  /** OHLC sessions enabling the candlestick chart variant (daily, the most recent ones). */
   candles?: StockCandle[];
+  /** The same as weeks and months, so candles work past the last few weeks. Absent on cards saved before they existed. */
+  candleSets?: { week?: StockCandle[]; month?: StockCandle[] };
   /** Fundamentals for the expanded view. */
   stats?: StockStats;
   /** A few recent headlines about this ticker for the expanded view. */
@@ -2208,6 +2251,8 @@ export interface ChartArtifact {
   yLabel?: string;
   /** Unit suffix appended to values in tooltips/axis (e.g. "%", "ms", "$"). */
   unit?: string;
+  /** Start the value axis at zero. Bars always do; a line does only when this says so. */
+  yFromZero?: boolean;
   /** A named kit palette ("brand" | "ocean" | "sunset" | "violet" | "bull" | "bear" | "mono"). */
   palette?: string;
 }
@@ -2222,6 +2267,8 @@ export interface MetricTile {
   delta?: number;
   /** Percent change for the trend pill. */
   deltaPercent?: number;
+  /** Which way is good news for this number. Without it the change is shown in plain ink: a rise in errors is not a win. */
+  goodWhen?: 'up' | 'down' | 'neutral';
   /** Inline sparkline values. */
   spark?: number[];
   /** Progress ring as value/max. */
@@ -2292,6 +2339,31 @@ export interface DashboardArtifact {
   title: string;
   subtitle?: string;
   widgets: DashboardWidget[];
+}
+
+// --- Live board (an auto-saved, self-refreshing dashboard) ---
+// Emitted by `pin_live_board` (and by `plan_trip` for a trip). Unlike `dashboard` (a static board
+// whose data the model typed), every tile here is ONE live call — a REFRESHABLE_TOOLS member or a
+// self-fetching client tile (the user's calendar/inbox) — so the board keeps itself current. The
+// client saves it to Dashboards on arrival, keyed by `key` (re-pinning updates, never duplicates).
+export interface LiveBoardTile {
+  tool: string;
+  args: Record<string, unknown>;
+  label?: string;
+  density: 'compact' | 'detailed';
+}
+export interface LiveBoardArtifact {
+  /** Stable identity: the same key updates the same saved board. */
+  key: string;
+  name: string;
+  icon?: string;
+  /** One line on what the board is for. */
+  reason?: string;
+  tiles: LiveBoardTile[];
+  /** Labels of tiles the server left out because they returned no data. */
+  dropped?: string[];
+  /** Set when chat changes a board the person already has: `tiles` is empty and the app applies these. */
+  update?: BoardUpdate;
 }
 
 // --- Generic data table ---

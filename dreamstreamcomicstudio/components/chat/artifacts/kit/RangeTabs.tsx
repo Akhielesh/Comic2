@@ -1,35 +1,35 @@
 import React from 'react';
+import { cn } from '../../../../lib/utils';
+import { Segmented } from '../../../ds/Segmented';
 
-// A macOS-style segmented control — the timeline selector for finance/data ranges.
-// Renders only the options it's given, so callers hide ranges that have no data.
-// The active segment is a raised white pill on a recessed track, like AppKit.
+// The timeline selector for finance and data ranges: the ds segmented control (the gliding pill, arrow keys, 44 px
+// under a finger). Renders only the options it's given, so callers hide ranges that have no data.
 
 interface RangeTabsProps<T extends string> {
   options: readonly T[];
   value: T;
+  /** Kept for callers that still pass one. The chosen range is marked by the pill, not by a colour. */
   accent?: string;
   onChange: (value: T) => void;
+  /** The group's name for assistive tech. */
+  label?: string;
+  /** Share the container's width between the options (phones). */
+  fullWidth?: boolean;
+  className?: string;
 }
 
-export function RangeTabs<T extends string>({ options, value, accent = 'var(--ds-ink)', onChange }: RangeTabsProps<T>) {
+export function RangeTabs<T extends string>({ options, value, onChange, label = 'Range', fullWidth, className }: RangeTabsProps<T>) {
   return (
-    <div className="inline-flex rounded-lg border border-[var(--ds-hairline)] bg-[var(--ds-well-strong)] p-0.5 text-[11px] font-semibold">
-      {options.map((opt) => {
-        const active = opt === value;
-        return (
-          <button
-            key={opt}
-            onClick={() => onChange(opt)}
-            aria-pressed={active}
-            className={`rounded-md px-2 py-0.5 transition-all duration-[var(--ds-motion-medium)] ${
-              active ? 'bg-[var(--ds-raised)] shadow-[0_1px_2px_rgba(0,0,0,0.12)]' : 'text-[var(--ds-muted)] hover:text-[var(--ds-ink)]'
-            }`}
-            style={active ? { color: accent } : undefined}
-          >
-            {opt}
-          </button>
-        );
-      })}
-    </div>
+    <Segmented<T>
+      size="sm"
+      label={label}
+      value={value}
+      onChange={onChange}
+      options={options.map((o) => ({ value: o, label: <span className="text-[11px] font-semibold">{o === 'MAX' ? 'Max' : o}</span> }))}
+      fullWidth={fullWidth}
+      // Sharing a width already spaces them out, and their own padding would cut the longest name off on a phone. With a
+      // width of their own, each takes what its name needs.
+      className={cn(fullWidth ? '[&>button]:px-1' : '[&>button]:flex-auto', className)}
+    />
   );
 }

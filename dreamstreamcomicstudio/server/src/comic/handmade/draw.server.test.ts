@@ -173,7 +173,8 @@ describe('drawing the book', () => {
     expect(all.sheetIds).toEqual([NELL]);
     const plain = estimateSpendAction({ ...doc, handmade: undefined }, { type: 'render_pages', pageIds: ['pg1'], includeCover: false }, false);
     const handmade = estimateSpendAction(doc, { type: 'render_pages', pageIds: ['pg1'], includeCover: false }, false);
-    expect(handmade.usd - plain.usd).toBeCloseTo(HANDMADE_QC_EXTRA_USD * 1.3, 4);
+    // Both quotes are rounded to a hundredth of a cent, so their difference can be one step off.
+    expect(Math.abs(handmade.usd - plain.usd - HANDMADE_QC_EXTRA_USD * 1.3)).toBeLessThan(0.0001);
     expect(QC_USD_PER_PAGE).toBeGreaterThan(HANDMADE_QC_EXTRA_USD);
   });
 

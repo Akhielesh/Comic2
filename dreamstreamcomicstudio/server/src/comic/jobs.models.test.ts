@@ -5,9 +5,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { emptyRender, getRender, type Card, type ComicDoc, type ImageModelLock, type Msg } from '../../../shared/comic/doc.js';
 import { DEFAULT_CAPS, type StudioCaps } from '../../../shared/comic/capabilities.js';
 import type { DocOp } from '../../../shared/comic/ops.js';
+import { inverseOps } from '../../../shared/comic/undo.js';
 import { logger } from '../lib/logger.js';
 import { castOpsForUncast, findUncastBeings } from './castScan.js';
-import { JOB_TIMINGS, MODEL_LOCKED, estimateSpendAction, lockOf, nextStepsFor, runAction, sanitizePatchOps, startAction, type RunActionOptions } from './jobs.js';
+import { JOB_TIMINGS, MODEL_LOCKED, estimateSpendAction, lockOf, nextStepsFor, runAction, sanitizePatchOps, startAction, steppedBackText, swatchSteppedBackText, type RunActionOptions } from './jobs.js';
 import { createImageGenerator, __resetImageClientForTests, type GeminiModelsLike } from './imageClient.js';
 import { priceBookFromSources } from './models/pricing.js';
 import { fakeImageCalls, fakeImages, newSession, plannedDoc, testContext, type TestContext } from './orchestrator.fakes.js';
@@ -95,7 +96,7 @@ describe('model lock (models.md §3.4)', () => {
     expect(batches).toHaveLength(1);
     // Same batch = same rev bump as the sheet's image.
     expect(batches[0].some((o) => o.op === 'render' && o.target.kind === 'sheet' && o.target.id === 'c_maya' && !!o.patch.asset)).toBe(true);
-    expect(session.doc.imageModel).toMatchObject({ modelId: 'nano-banana-2.1', providerModel: 'google/gemini-nano-banana-2.1', origin: 'first_render' });
+    expect(session.doc.imageModel).toMatchObject({ modelId: 'nano-banana-3', providerModel: 'google/gemini-nano-banana-3', origin: 'first_render' });
 
     // Later images never re-lock.
     await runAction(ctx, { type: 'render_sheets', characterIds: ['c_arjun'] }, UI);
@@ -105,7 +106,7 @@ describe('model lock (models.md §3.4)', () => {
   it('every job resolves through the lock — swatches, sheets, pages and the cover all draw on the locked model; the tier picks only the resolution', async () => {
     const doc = drawnDoc('nano-banana-pro');
     doc.cast[0].sheet = emptyRender();
-    doc.settings.quality = 'standard'; // the standard preset's model is Nano Banana 2.1: the lock must win
+    doc.settings.quality = 'standard'; // the standard preset's model is Nano Banana 3: the lock must win
     const { ctx } = setup(doc);
     await runAction(ctx, { type: 'render_style_options', directions: [{ name: 'Ink', spec: 'Bold ink lines.' }] }, UI);
     await runAction(ctx, { type: 'render_pages', pageIds: ['pg_1'], includeCover: true }, UI);
@@ -231,7 +232,8 @@ describe('per-attempt recording (models.md §3.4 item 9)', () => {
       route: 'openrouter',
       outcome: 'ok',
       usd: Math.round(0.0386 * 1.3 * 10000) / 10000,
-      listUsd: Math.round(0.0504 * 1.3 * 10000) / 10000, // the list price, in the same (charged) unit as usd
+      // The list price with the references it sent, in the same (charged) unit as usd.
+      listUsd: Math.round((0.0504 + 0.0017 * ctx.imagesFake.calls[0].references.length) * 1.3 * 10000) / 10000,
       target: 'page:pg_1',
       estimated: false
     });
@@ -315,10 +317,10 @@ describe('per-attempt recording (models.md §3.4 item 9)', () => {
 // ── §2.3 real prices ─────────────────────────────────────────────────────────
 
 describe('quotes through the PriceBook (models.md §2.3)', () => {
-  const observedBook = () =>
+  const observedBook = (medianUsd = 0.07) =>
     priceBookFromSources({
       rows: [],
-      observed: [{ modelId: 'nano-banana-2.1', kind: 'page', res: '2K', n: 4, medianUsd: 0.07, minUsd: 0.06, maxUsd: 0.08, scope: 'you' }]
+      observed: [{ modelId: 'nano-banana-2.1', kind: 'page', res: '2K', n: 4, medianUsd, minUsd: 0.06, maxUsd: 0.1, scope: 'you' }]
     });
 
   it('a gate is quoted at the real price (observed median above the list) and says its basis, with no dollar figure in the phrase', async () => {
@@ -336,10 +338,10 @@ describe('quotes through the PriceBook (models.md §2.3)', () => {
 
   it('a list-price quote the real price outgrew by more than 15% + $0.01 is re-gated at the real price (never runs under-quoted)', async () => {
     const doc = drawnDoc('nano-banana-2.1');
-    const { session, ctx } = setup(doc, { prices: observedBook() });
+    const { session, ctx } = setup(doc, { prices: observedBook(0.09) });
     const action = { type: 'render_pages' as const, pageIds: ['pg_1'] };
     const quotedUsd = estimateSpendAction(session.doc, action, false).usd;
-    const real = estimateSpendAction(session.doc, action, false, observedBook()).usd;
+    const real = estimateSpendAction(session.doc, action, false, observedBook(0.09)).usd;
     expect(real).toBeGreaterThan(quotedUsd * 1.15 + 0.01);
     const started = await startAction(ctx, { ...action, quotedUsd }, UI);
     expect(started.outcome.status).toBe('gated');
@@ -552,6 +554,127 @@ describe('locked model edge cases (models.md §3.9)', () => {
       imageFailure: { route: 'openrouter', status: 404 },
       modelUnavailable: reason
     });
+
+  it('a new comic whose newest model is refused for this key is drawn with the everyday model before it, at no higher price, and says so once', async () => {
+    const images = fakeImages((req) => (req.spec.id === 'nano-banana-3' ? gone() : undefined));
+    const { session, ctx } = setup(plannedDoc(), { images });
+    await runAction(ctx, { type: 'render_sheets' }, UI);
+    const sheets = session.doc.cast.map((c) => c.sheet);
+    expect(sheets.every((r) => r.status === 'ready' && r.model === 'nano-banana-2.1')).toBe(true);
+    // The comic keeps that model, so its pages match and its next quotes are its real ones.
+    expect(session.doc.settings.imageModelOverride).toBe('nano-banana-2.1');
+    expect(session.doc.imageModel).toMatchObject({ modelId: 'nano-banana-2.1', origin: 'first_render' });
+    const said = cardsOf(session.doc).filter((c) => c.type === 'notice' && c.text === steppedBackText('Nano Banana 3', 'Nano Banana 2.1'));
+    expect(said).toHaveLength(1);
+    // Nothing was paid for the refused calls.
+    expect(session.doc.spend.entries.some((e) => e.model === 'nano-banana-3' && e.usd > 0)).toBe(false);
+    images.calls.length = 0;
+    await runAction(ctx, { type: 'render_pages', pageIds: ['pg_1'] }, UI);
+    expect(new Set(images.calls.map((c) => c.spec.id))).toEqual(new Set(['nano-banana-2.1']));
+  });
+
+  it('a refused style test in a comic whose pages use another model steps back for the tests only: Pro quality and a picked Pro keep their model', async () => {
+    const setups: Array<[string, (doc: ComicDoc) => void]> = [
+      ['Pro quality', (doc) => { doc.settings.quality = 'pro'; }],
+      ['a picked Nano Banana Pro', (doc) => { doc.settings.imageModelOverride = 'nano-banana-pro'; }]
+    ];
+    for (const [label, choose] of setups) {
+      const doc = plannedDoc();
+      choose(doc);
+      const before = { ...doc.settings };
+      const images = fakeImages((req) => (req.spec.id === 'nano-banana-3' ? gone() : undefined));
+      const { session, ctx } = setup(doc, { images });
+      await runAction(ctx, { type: 'render_style_options', directions: [{ name: 'Ink', spec: 'Bold ink.' }, { name: 'Wash', spec: 'Soft wash.' }] }, UI);
+      expect(session.doc.style.options.map((o) => [o.render.status, o.render.model]), label).toEqual([['ready', 'nano-banana-2.1'], ['ready', 'nano-banana-2.1']]);
+      // The book was never moved: no override written, no lock, and the notice says which part changed.
+      expect(session.doc.settings, label).toEqual(before);
+      expect(session.doc.imageModel, label).toBeUndefined();
+      const said = cardsOf(session.doc).filter((c) => c.type === 'notice' && c.text === swatchSteppedBackText('Nano Banana 3', 'Nano Banana 2.1'));
+      expect(said, label).toHaveLength(1);
+      expect(cardsOf(session.doc).some((c) => c.type === 'notice' && c.text === steppedBackText('Nano Banana 3', 'Nano Banana 2.1')), label).toBe(false);
+      images.calls.length = 0;
+      await runAction(ctx, { type: 'render_sheets', characterIds: ['c_maya'] }, UI);
+      expect(images.calls.map((c) => c.spec.id), label).toEqual(['nano-banana-pro']);
+      expect(session.doc.imageModel, label).toMatchObject({ modelId: 'nano-banana-pro', origin: 'first_render' });
+    }
+  });
+
+  it('a refused style test in a comic on the everyday default still moves the whole comic, so its pages match', async () => {
+    const images = fakeImages((req) => (req.spec.id === 'nano-banana-3' ? gone() : undefined));
+    const { session, ctx } = setup(plannedDoc(), { images });
+    await runAction(ctx, { type: 'render_style_options', directions: [{ name: 'Ink', spec: 'Bold ink.' }] }, UI);
+    expect(session.doc.settings.imageModelOverride).toBe('nano-banana-2.1');
+    images.calls.length = 0;
+    await runAction(ctx, { type: 'render_sheets', characterIds: ['c_maya'] }, UI);
+    expect(images.calls.map((c) => c.spec.id)).toEqual(['nano-banana-2.1']);
+  });
+
+  describe('the quality the person chooses after the studio stepped back', () => {
+    const quality = (session: ReturnType<typeof setup>['session'], tier: string) => session.commit(sanitizePatchOps(session.doc, [{ op: 'settings', patch: { quality: tier } }]), { origin: 'client' } as never);
+    const steppedBack = async () => {
+      const images = fakeImages((req) => (req.spec.id === 'nano-banana-3' ? gone() : undefined));
+      const at = setup(plannedDoc(), { images });
+      await runAction(at.ctx, { type: 'render_style_options', directions: [{ name: 'Ink', spec: 'Bold ink.' }] }, UI);
+      expect(at.session.doc.settings).toMatchObject({ imageModelOverride: 'nano-banana-2.1', imageModelStepBack: { model: 'nano-banana-2.1', tiers: ['draft', 'standard'] } });
+      images.calls.length = 0;
+      return { ...at, images, drew: () => [...new Set(images.calls.map((c) => c.spec.id))] };
+    };
+
+    it('Pro draws on the model Pro names, and the comic keeps that one', async () => {
+      const { session, ctx, drew } = await steppedBack();
+      quality(session, 'pro');
+      await runAction(ctx, { type: 'render_pages', pageIds: ['pg_1'] }, UI);
+      expect(drew()).toEqual(['nano-banana-pro']);
+      expect(session.doc.imageModel).toMatchObject({ modelId: 'nano-banana-pro', origin: 'first_render' });
+    });
+
+    it('Draft, and Standard again after a look at Pro, draw on the model it stepped back to without asking for the refused one again', async () => {
+      for (const way of [['draft'], ['pro', 'standard']]) {
+        const { session, ctx, drew } = await steppedBack();
+        way.forEach((tier) => quality(session, tier));
+        await runAction(ctx, { type: 'render_sheets', characterIds: ['c_maya'] }, UI);
+        expect(drew(), way.join()).toEqual(['nano-banana-2.1']);
+        // Locked now: a quality is a size, never another model.
+        quality(session, 'pro');
+        await runAction(ctx, { type: 'render_pages', pageIds: ['pg_1'] }, UI);
+        expect(drew(), way.join()).toEqual(['nano-banana-2.1']);
+      }
+    });
+
+    it('a model they pick instead stays at every quality, and Undo of the pick saves', async () => {
+      const { session } = await steppedBack();
+      const before = session.doc;
+      const pick: DocOp = { op: 'settings', patch: { imageModelOverride: 'nano-banana-pro' } };
+      session.commit(sanitizePatchOps(session.doc, [pick]), { origin: 'client' } as never);
+      quality(session, 'draft');
+      expect(session.doc.settings.imageModelOverride).toBe('nano-banana-pro');
+      quality(session, 'standard');
+      session.commit(sanitizePatchOps(session.doc, JSON.parse(JSON.stringify(inverseOps(before, [pick])))), { origin: 'client' } as never);
+      expect(session.doc.settings).toEqual(before.settings);
+      quality(session, 'pro');
+      expect(session.doc.settings.imageModelOverride).toBeUndefined();
+    });
+
+    it('a locked comic takes no step back from a client, and one never arrives without its model', () => {
+      const back = { model: 'nano-banana-2.1', tiers: ['draft', 'standard'] };
+      expect(() => sanitizePatchOps(drawnDoc('nano-banana-pro'), [{ op: 'settings', patch: { imageModelOverride: null, imageModelStepBack: back } }])).toThrow(/locked to Nano Banana Pro/);
+      expect(sanitizePatchOps(plannedDoc(), [{ op: 'settings', patch: { quality: 'draft', imageModelStepBack: back } }])).toEqual([{ op: 'settings', patch: { quality: 'draft' } }]);
+      expect(() => sanitizePatchOps(plannedDoc(), [{ op: 'settings', patch: { imageModelOverride: 'nano-banana-pro', imageModelStepBack: { model: 'nano-banana-pro', tiers: ['pro'] } } }])).toThrow(/imageModelStepBack/);
+    });
+  });
+
+  it("the person's own pick is never swapped for another model, and a dearer one is never drawn with instead", async () => {
+    for (const picked of ['nano-banana-3', 'nano-banana-2.1', 'nano-banana-pro']) {
+      const doc = plannedDoc();
+      doc.settings.imageModelOverride = picked;
+      const images = fakeImages(() => gone());
+      const { session, ctx } = setup(doc, { images });
+      await runAction(ctx, { type: 'render_sheets', characterIds: ['c_maya'] }, UI);
+      expect(new Set(images.calls.map((c) => c.spec.id)), picked).toEqual(new Set([picked]));
+      expect(session.doc.settings.imageModelOverride, picked).toBe(picked);
+      expect(session.doc.imageModel, picked).toBeUndefined();
+    }
+  });
 
   it('the provider no longer serving the locked model ends with H — no other model is tried, no raw error line beside it', async () => {
     const images = fakeImages(() => gone());

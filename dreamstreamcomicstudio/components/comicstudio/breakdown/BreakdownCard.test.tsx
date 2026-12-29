@@ -10,7 +10,7 @@ import { CardRenderer } from '../conversation/cards/CardRenderer';
 import { COMPOSE_EVENT } from '../conversation/composerBus';
 import { makeFakeStudio, makeSampleDoc, resetUsageStatus, showDollarPrices, showUsagePrices } from '../conversation/testing/fixtures';
 import { registeredCard } from '../features';
-import { BREAKDOWN_VIEW_KEY, BreakdownCard, fitWords, layoutFitFix, paidAmount, type BreakdownCardProps } from './BreakdownCard';
+import { BREAKDOWN_VIEW_KEY, BreakdownCard, SHOT_WORDS, fitWords, layoutFitFix, paidAmount, type BreakdownCardProps } from './BreakdownCard';
 import { FIT_DOT_COLOR, PageWireframe } from './PageWireframe';
 import { feature } from './index';
 import { checkPagePlan } from '../../../shared/comic/pagePlanCheck';
@@ -130,18 +130,24 @@ describe('page tiles draw the frames a page is shown in (PE-COMPOSE wave note 4)
 });
 
 describe('filmstrip', () => {
-  it('cover first, then every page; each name starts with the visible words, then cost, status and panels', () => {
+  it('cover first, then every page; each name starts with the visible words, then status and panels; prices wait for the Cost view', () => {
     const studio = makeFakeStudio();
     const doc = studio.doc!;
     renderCard(bd(), studio);
     const list = screen.getByRole('list', { name: /Pages in this book/ });
     const tiles = within(list).getAllByRole('button');
     expect(tiles).toHaveLength(4);
+    expect(tiles[0]).toHaveAccessibleName('Cover, not drawn');
+    expect(tiles[1]).toHaveAccessibleName('Page 1, drawn, 2 panels');
+    expect(tiles[2]).toHaveAccessibleName('Page 2, not drawn, 2 panels');
+    expect(tiles[3]).toHaveAccessibleName('Page 3, failed, 2 panels');
+    // No price under any page here: the total is in the header line and on the button that spends it.
+    expect(list.textContent).not.toContain('$');
+    fireEvent.click(screen.getByRole('button', { name: /Show the cost breakdown/ }));
     const per = formatUsd(unitPrice(doc, 'page', { byok: false }).usd);
     expect(tiles[0]).toHaveAccessibleName(`Cover, about ${formatUsd(unitPrice(doc, 'cover', { byok: false }).usd)} to draw, not drawn`);
-    expect(tiles[1]).toHaveAccessibleName('Page 1, drawn, 2 panels');
     expect(tiles[2]).toHaveAccessibleName(`Page 2, about ${per} to draw, not drawn, 2 panels`);
-    expect(tiles[3]).toHaveAccessibleName(`Page 3, about ${per} to draw, failed, 2 panels`);
+    fireEvent.click(screen.getByRole('button', { name: 'Hide costs' }));
     // P1-QA breakdown-tile-names: no aria-label that could drift from the visible text.
     for (const t of tiles) expect(t).not.toHaveAttribute('aria-label');
     // page 1 is selected by default (roving tabindex)
@@ -195,7 +201,7 @@ describe('filmstrip', () => {
     expect(list.className).toMatch(/\boverflow-x-auto\b/);
     expect(list.className).toMatch(/\bmin-w-0\b/);
     expect(list.parentElement!.className).toMatch(/\bmin-w-0\b/);
-    for (const li of within(list).getAllByRole('listitem')) expect(li.style.width).toBe('132px');
+    for (const li of within(list).getAllByRole('listitem')) expect(li.style.width).toBe('108px');
     // every flex row that holds text can shrink
     for (const row of container.querySelectorAll('.flex-wrap')) expect(row.className).not.toMatch(/\bw-\[/);
   });
@@ -235,9 +241,9 @@ describe('filmstrip', () => {
     r = renderCard(bd(), makeFakeStudio(), true);
     check('compact');
     r.unmount();
-    // Pro status view with drawn art (thumbnails are <img>, the names carry "drawn"); then the cost view.
+    // Pro with drawn art (pages are <img>, the names carry "drawn"); then the cost view.
     r = renderCard(bd({ view: 'status' }), makeFakeStudio({ doc: drawnDoc(), mode: 'pro' }));
-    check('pro status');
+    check('pro pages');
     fireEvent.click(within(screen.getByRole('radiogroup', { name: 'Breakdown view' })).getByRole('radio', { name: /Cost/ }));
     check('pro cost');
     r.unmount();
@@ -247,9 +253,9 @@ describe('filmstrip', () => {
     check('governed');
   });
 
-  it('compact tiles are 96 px', () => {
+  it('compact tiles are 84 px', () => {
     renderCard(bd(), makeFakeStudio(), true);
-    for (const li of within(screen.getByRole('list', { name: /Pages in this book/ })).getAllByRole('listitem')) expect(li.style.width).toBe('96px');
+    for (const li of within(screen.getByRole('list', { name: /Pages in this book/ })).getAllByRole('listitem')) expect(li.style.width).toBe('84px');
   });
 
   it('a subset shows only those pages and no cover; vanished pages fall back to the whole book', () => {
@@ -302,7 +308,7 @@ describe('actions and money', () => {
     const doc = studio.doc!;
     renderCard(bd(), studio);
     fireEvent.click(screen.getByRole('button', { name: /^Page 2,/ }));
-    fireEvent.click(screen.getByRole('button', { name: 'Panels & actions' }));
+    fireEvent.click(screen.getByRole('button', { name: 'More for this page' }));
     const q = quoteRenderPages(doc, { pageIds: ['pg_2'], byok: false, tier: doc.settings.quality });
     expect(screen.getByText(/Includes 1 character sheet \(Arjun\)/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: `Draw this page · ≈${formatUsd(q.usd)}` }));
@@ -324,7 +330,7 @@ describe('actions and money', () => {
     const studio = makeFakeStudio();
     const doc = studio.doc!;
     renderCard(bd(), studio);
-    fireEvent.click(screen.getByRole('button', { name: 'Panels & actions' })); // page 1 (drawn)
+    fireEvent.click(screen.getByRole('button', { name: 'More for this page' })); // page 1 (drawn)
     expect(screen.queryByRole('button', { name: /Draw this page/ })).toBeNull();
     // The server's forced render_pages also draws ARJUN's missing sheet: the button must say so.
     const redo = quoteRenderPages(doc, { pageIds: ['pg_1'], force: true, byok: false, tier: doc.settings.quality });
@@ -339,7 +345,7 @@ describe('actions and money', () => {
     const doc = drawnDoc();
     const studio = makeFakeStudio({ doc });
     renderCard(bd(), studio);
-    fireEvent.click(screen.getByRole('button', { name: 'Panels & actions' }));
+    fireEvent.click(screen.getByRole('button', { name: 'More for this page' }));
     expect(screen.getByRole('button', { name: `New take · ≈${formatUsd(unitPrice(doc, 'page', { byok: false }).usd)}` })).toBeInTheDocument();
     expect(screen.queryByText(/Includes \d+ character sheet/)).toBeNull();
   });
@@ -373,7 +379,7 @@ describe('actions and money', () => {
     doc.pages.push({ ...doc.pages[0], id: 'pg_4', n: 4, panels: [], render: { status: 'none', history: [] } });
     renderCard(bd(), makeFakeStudio({ doc }));
     expect(screen.queryByRole('button', { name: /Approve|Draw|Read it/ })).toBeNull();
-    expect(screen.getByText('Page 4 has no panels yet — add panels (free) before it can be drawn.')).toBeInTheDocument();
+    expect(screen.getByText('Page 4 has no panels yet. Add panels (free) before it can be drawn.')).toBeInTheDocument();
   });
 
   it('all pages drawn: Make the cover, then Read it', async () => {
@@ -404,11 +410,11 @@ describe('actions and money', () => {
 });
 
 describe('views', () => {
-  it('Pro: Plan / Status / Cost switcher, persisted per card; expanded details with words', () => {
+  it('Pro: Pages / Cost switcher, persisted per card; expanded details with words', () => {
     const studio = makeFakeStudio({ mode: 'pro' });
     renderCard(bd(), studio);
     const group = screen.getByRole('radiogroup', { name: 'Breakdown view' });
-    expect(within(group).getAllByRole('radio').map((r) => r.textContent?.trim())).toEqual(['Plan', 'Status', 'Cost']);
+    expect(within(group).getAllByRole('radio').map((r) => r.textContent?.trim())).toEqual(['Pages', 'Cost']);
     expect(screen.getByRole('list', { name: 'Panels on page 1' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Approve only/ })).toBeInTheDocument();
     fireEvent.click(within(group).getByRole('radio', { name: /Cost/ }));
@@ -447,13 +453,32 @@ describe('views', () => {
     expect(screen.getByRole('button', { name: /^Page 1, \$0\.30 spent, drawn, 2 panels/ })).toBeInTheDocument();
   });
 
-  it('Easy: the art/layout toggle swaps thumbnails for wireframes; the cost link opens costs', () => {
+  it('a drawn page and a drawn cover are pictures in every view, stored and posted ones included; the plan stands in only for an undrawn page', () => {
+    const doc = makeSampleDoc();
+    doc.cover = { ...doc.cover, render: { status: 'ready', history: [], asset: { path: 'u/x/cover.webp', source: 'generated', at: 1, w: 800, h: 1200 } } };
+    for (const view of ['plan', 'status', undefined] as const) {
+      const { unmount } = renderCard(bd({ ...(view ? { view } : {}) }), makeFakeStudio({ doc }));
+      const tiles = within(screen.getByRole('list', { name: /Pages in this book/ })).getAllByRole('button');
+      expect(tiles[0].querySelector('img')).not.toBeNull(); // the cover
+      expect(tiles[1].querySelector('img')).not.toBeNull(); // page 1 is drawn
+      expect(tiles[1].querySelector('svg')).toBeNull();
+      expect(tiles[2].querySelector('img')).toBeNull(); // page 2 is not
+      expect(tiles[2].querySelector('svg')).not.toBeNull();
+      // and the chosen page is shown large as its picture too
+      expect(screen.getByRole('region', { name: 'Page 1 details' }).querySelector('img')).not.toBeNull();
+      unmount();
+    }
+    // A drawn page whose file is still being signed keeps its space in the book's colours: never the plan's boxes.
+    const waiting = makeFakeStudio({ doc: { ...doc, style: { ...doc.style, palette: ['#c8553d'] } } });
+    waiting.urlFor = () => undefined;
+    renderCard(bd(), waiting);
+    const cover = within(screen.getByRole('list', { name: /Pages in this book/ })).getAllByRole('button')[0];
+    expect(cover.querySelector('img, svg')).toBeNull();
+    expect(cover.querySelector<HTMLElement>('[style*="aspect-ratio"]')!.style.getPropertyValue('--ds-art')).toContain('#c8553d');
+  });
+
+  it('the cost link opens costs and puts them away again', () => {
     renderCard(bd());
-    const tile = screen.getByRole('button', { name: /^Page 1,/ });
-    expect(tile.querySelector('img')).not.toBeNull(); // drawn ⇒ art by default
-    fireEvent.click(screen.getByRole('button', { name: 'Show layouts' }));
-    expect(tile.querySelector('img')).toBeNull();
-    expect(tile.querySelector('svg')).not.toBeNull();
     fireEvent.click(screen.getByRole('button', { name: /Show the cost breakdown/ }));
     expect(screen.getByRole('region', { name: 'Cost breakdown' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Hide costs' }));
@@ -469,25 +494,27 @@ describe('views', () => {
     expect(tile).toHaveTextContent('Held for review');
   });
 
-  it('a cast avatar whose sheet is held by the safety check shows initials, never the image', () => {
+  it('the chosen page stands beside its panels in words: what happens, how close, who and how much is said', () => {
     const doc = makeSampleDoc();
-    const maya = doc.cast.find((c) => c.id === 'c_maya')!;
-    maya.sheet = { ...maya.sheet, asset: { ...maya.sheet.asset!, safety: { assessed: 'X', at: 1 } } };
-    renderCard(bd(), makeFakeStudio({ doc, mode: 'pro' }));
-    const panels = screen.getByRole('list', { name: 'Panels on page 1' });
-    expect(panels.querySelector('img')).toBeNull();
-    expect(within(panels).getAllByTitle('Maya')[0]).toHaveTextContent('MA');
-    // and a clean sheet does render as an avatar image
-    const ok = makeSampleDoc();
-    const { unmount } = render(<BreakdownCard card={bd({ id: 'card_ok' })} message={msg} studio={makeFakeStudio({ doc: ok, mode: 'pro' })} />);
-    expect(screen.getAllByRole('list', { name: 'Panels on page 1' })[1].querySelector('img')).not.toBeNull();
-    unmount();
+    const studio = makeFakeStudio({ doc });
+    renderCard(bd(), studio);
+    const rows = within(screen.getByRole('list', { name: 'Panels on page 1' })).getAllByRole('listitem');
+    const page = doc.pages[0];
+    expect(rows).toHaveLength(page.panels.length);
+    page.panels.forEach((p, i) => {
+      expect(rows[i]).toHaveTextContent(p.action);
+      expect(rows[i]).toHaveTextContent(SHOT_WORDS[p.shot]);
+      for (const id of p.castIds) expect(rows[i]).toHaveTextContent(doc.cast.find((c) => c.id === id)!.name);
+    });
+    // the picture opens the page
+    fireEvent.click(screen.getByRole('button', { name: 'Open page 1' }));
+    expect(studio.openPage).toHaveBeenCalledWith('pg_1');
   });
 
   it('flags missing references in the detail row with a free shortcut to add one', () => {
     renderCard(bd());
     const details = screen.getByRole('region', { name: 'Page 1 details' });
-    expect(details).toHaveTextContent('ARJUN has no reference — may vary between pages');
+    expect(details).toHaveTextContent('ARJUN has no reference picture and may vary between pages');
     let composed: unknown = null;
     const onCompose = (e: Event) => (composed = (e as CustomEvent).detail);
     window.addEventListener(COMPOSE_EVENT, onCompose);
@@ -516,7 +543,7 @@ describe('governed users never see dollars (P1-LIMITS rule)', () => {
     const { container } = renderCard(bd(), studio);
     expect(screen.getByRole('button', { name: /^Approve & render all · (≈[\d.]+%|<0\.1%) of your usage$/ })).toBeInTheDocument();
     expect(container.textContent).not.toMatch(NO_DOLLARS);
-    for (const view of ['Status', 'Cost']) {
+    for (const view of ['Pages', 'Cost']) {
       fireEvent.click(within(screen.getByRole('radiogroup', { name: 'Breakdown view' })).getByRole('radio', { name: new RegExp(view) }));
       expect(container.textContent).not.toMatch(NO_DOLLARS);
     }
@@ -537,8 +564,10 @@ describe('governed users never see dollars (P1-LIMITS rule)', () => {
     // Inside sentences the unknown share reads as words, not a broken verb phrase.
     expect(container.textContent).toMatch(/a little of your usage to draw/);
     expect(container.textContent).not.toMatch(/uses a little of your usage (to draw|spent)/);
+    fireEvent.click(screen.getByRole('radio', { name: /Cost/ }));
     const tiles = within(screen.getByRole('list', { name: /Pages in this book/ })).getAllByRole('button');
     expect(tiles.some((t) => /, a little of your usage to draw,/.test(t.textContent || ''))).toBe(true);
+    expect(container.textContent).not.toMatch(NO_DOLLARS);
   });
 
   it('admins (caps.admin) and own-key comics keep dollars', () => {
@@ -605,55 +634,61 @@ const flush = () => new Promise((r) => setTimeout(r, 0));
 const tileOf = (name: RegExp) => within(screen.getByRole('list', { name: /Pages in this book/ })).getByRole('button', { name });
 const fixesOf = () => within(screen.getByRole('group', { name: /^Page 2 is held back$/ })).getByRole('group', { name: 'Fixes' });
 
-describe('plan fit: dots on the wireframes', () => {
-  it('every wireframe panel carries a fit dot in three states — green fits, amber tight, red too full — with different shapes', () => {
+describe('plan fit: marks on the planned pages', () => {
+  it('a planned page marks only the panels in trouble: an amber ring for tight, a red diamond and outline for too full', () => {
     const doc = withPage2(threeStates());
     renderCard(bd({ view: 'plan' }), makeFakeStudio({ doc }));
-    const dots = [...tileOf(/^Page 2,/).querySelectorAll('[data-fit-dot]')];
-    expect(dots.map((d) => d.getAttribute('data-fit-dot'))).toEqual(['fits', 'tight', 'overfull']);
-    expect(dots.map((d) => d.firstElementChild!.tagName.toLowerCase())).toEqual(['circle', 'circle', 'rect']);
+    const tile = tileOf(/^Page 2,/);
+    const dots = [...tile.querySelectorAll('[data-fit-dot]')];
+    expect(dots.map((d) => [d.getAttribute('data-panel'), d.getAttribute('data-fit-dot')])).toEqual([
+      ['2', 'tight'],
+      ['3', 'overfull']
+    ]);
+    expect(dots.map((d) => d.firstElementChild!.tagName.toLowerCase())).toEqual(['circle', 'rect']);
     // the overfull panel is outlined in the danger tone too (hue never alone: shape + words)
     const outline = (dot: Element) => (dot.parentElement!.querySelector(':scope > rect') as SVGElement).style.stroke;
-    expect(dots.map(outline)).toEqual(['var(--ds-hairline)', 'var(--ds-hairline)', 'var(--ds-danger-text)']);
-    // every wireframe panel of every page tile has its dot (pages 1 and 3 have 2 panels each)
-    expect(tileOf(/^Page 1,/).querySelectorAll('[data-fit-dot]')).toHaveLength(2);
-    expect(tileOf(/^Page 3,/).querySelectorAll('[data-fit-dot]')).toHaveLength(2);
+    expect(dots.map(outline)).toEqual(['var(--ds-hairline)', 'var(--ds-danger-text)']);
+    // a planned page whose words all fit carries no mark, and no wireframe carries letters: panel numbers only
+    expect(tileOf(/^Page 3,/).querySelectorAll('[data-fit-dot]')).toHaveLength(0);
+    for (const t of screen.getByRole('list', { name: /Pages in this book/ }).querySelectorAll('svg text')) expect(t.textContent).toMatch(/^\d+$/);
   });
 
-  it('the wireframe maps roomy/fits → green, tight → amber, overfull → red through the readable Atlas tone tokens', () => {
+  it('the wireframe maps tight → amber and overfull → red through the readable Atlas tone tokens, and stays quiet for the rest', () => {
     const box = { x: 0, y: 0, w: 0.5, h: 0.5 };
-    const panel = (n: number, fitState?: 'roomy' | 'fits' | 'tight' | 'overfull') => ({ n, box: { ...box, x: (n - 1) * 0.25 }, shot: 'medium' as const, speech: 1, captions: 0, sfx: 0, ...(fitState ? { fitState } : {}) });
+    const panel = (n: number, fitState?: 'roomy' | 'fits' | 'tight' | 'overfull') => ({ n, box: { ...box, x: (n - 1) * 0.25 }, ...(fitState ? { fitState } : {}) });
     const { container } = render(<PageWireframe panels={[panel(1, 'roomy'), panel(2, 'fits'), panel(3, 'tight'), panel(4, 'overfull'), panel(5)]} aspect="2:3" />);
     const marks = [...container.querySelectorAll('[data-fit-dot]')];
     expect(marks.map((m) => [m.getAttribute('data-panel'), m.getAttribute('data-fit-dot')])).toEqual([
-      ['1', 'fits'],
-      ['2', 'fits'],
       ['3', 'tight'],
       ['4', 'overfull']
     ]);
     const paint = (m: Element) => (m.firstElementChild as SVGElement).style;
-    expect(paint(marks[0]).fill).toBe('var(--ds-success-text)');
-    expect(paint(marks[2]).stroke).toBe('var(--ds-warning-text)');
-    expect(paint(marks[3]).fill).toBe('var(--ds-danger-text)');
-    // fit={false} turns them off (e.g. a future editor overlay); a panel without a fit state never gets one
+    expect(paint(marks[0]).stroke).toBe('var(--ds-warning-text)');
+    expect(paint(marks[1]).fill).toBe('var(--ds-danger-text)');
+    // fit={false} turns them off (e.g. a future editor overlay)
     const off = render(<PageWireframe panels={[panel(1, 'overfull')]} aspect="2:3" fit={false} />);
     expect(off.container.querySelector('[data-fit-dot]')).toBeNull();
   });
 
-  it('each panel row says its fit in words beside the dot (plan §6 copy)', () => {
+  it('a panel row says tight and too full in words; the ones that fit are said to a professional on a planned page (plan §6 copy)', () => {
     const doc = withPage2(threeStates());
-    renderCard(bd({ view: 'plan' }), makeFakeStudio({ doc }));
+    const { unmount } = renderCard(bd({ view: 'plan' }), makeFakeStudio({ doc }));
     fireEvent.click(tileOf(/^Page 2,/));
-    fireEvent.click(screen.getByRole('button', { name: 'Panels & actions' }));
-    const rows = within(screen.getByRole('list', { name: 'Panels on page 2' })).getAllByRole('listitem');
-    expect(rows.map((r) => r.getAttribute('data-fit'))).toEqual(['fits', 'tight', 'overfull']);
+    const rowsNow = () => within(screen.getByRole('list', { name: 'Panels on page 2' })).getAllByRole('listitem');
     const s = summarizeBook(doc, { byok: false }).pages.find((p) => p.id === 'pg_2')!;
+    expect(rowsNow().map((r) => r.getAttribute('data-fit'))).toEqual(['fits', 'tight', 'overfull']);
+    expect(rowsNow()[0]).not.toHaveTextContent('Fits (');
+    expect(rowsNow()[1]).toHaveTextContent('Tight');
+    unmount();
+    renderCard(bd({ view: 'plan' }), makeFakeStudio({ doc, mode: 'pro' }));
+    fireEvent.click(tileOf(/^Page 2,/));
+    const rows = rowsNow();
     expect(rows[0]).toHaveTextContent(`Fits (5 of ${s.panels[0].budget} words)`);
-    expect(rows[1]).toHaveTextContent(`Tight — 36 of ${s.panels[1].budget} words`);
-    expect(rows[2]).toHaveTextContent(`Too full — 60 words, fits about ${s.panels[2].budget}`);
+    expect(rows[1]).toHaveTextContent(`Tight (36 of ${s.panels[1].budget} words)`);
+    expect(rows[2]).toHaveTextContent(`Too full (60 words, fits about ${s.panels[2].budget})`);
     expect(fitWords('fits', 18, 32, { noun: 'word' })).toBe('Fits (18 of 32 words)');
-    expect(fitWords('tight', 30, 32, { noun: 'word' })).toBe('Tight — 30 of 32 words');
-    expect(fitWords('overfull', 29, 11, { noun: 'word' })).toBe('Too full — 29 words, fits about 11');
+    expect(fitWords('tight', 30, 32, { noun: 'word' })).toBe('Tight (30 of 32 words)');
+    expect(fitWords('overfull', 29, 11, { noun: 'word' })).toBe('Too full (29 words, fits about 11)');
   });
 });
 
@@ -741,7 +776,7 @@ describe('plan fit: the dots are visible and spoken', () => {
     const t = summarizeBook(tightOnly, { byok: false }).pages.find((p) => p.id === 'pg_2')!;
     expect(t.panels.map((p) => p.fitState)).toEqual([expect.stringMatching(/^(roomy|fits)$/), 'tight', expect.stringMatching(/^(roomy|fits)$/)]);
     renderCard(bd({ view: 'plan' }), makeFakeStudio({ doc: tightOnly }));
-    expect(tileOf(/^Page 2,/)).toHaveAccessibleName(`Page 2, about ${formatUsd(unitPrice(tightOnly, 'page', { byok: false }).usd)} to draw, not drawn, 3 panels, panel 2 tight`);
+    expect(tileOf(/^Page 2,/)).toHaveAccessibleName('Page 2, not drawn, 3 panels, panel 2 tight');
   });
 });
 
@@ -762,16 +797,16 @@ describe('plan fit: held-back pages (PD-1)', () => {
     expect(held.heldBackIds).toEqual(['pg_2']);
     expect(held.usd).toBeLessThan(all.usd);
     const approve = screen.getByRole('button', { name: `Approve & render all · ≈${formatUsd(held.usd)}` });
-    expect(screen.getByText(/Page 2 is held back — a panel has more words than it can hold, so it isn’t in this price\./)).toBeInTheDocument();
+    expect(screen.getByText(/Page 2 is held back: a panel has more words than it can hold, so it isn’t in this price\./)).toBeInTheDocument();
     // the held-back page is the one shown, with the plan §6 sentence and the worst panel in words
     const group = screen.getByRole('group', { name: 'Page 2 is held back' });
     expect(group).toHaveTextContent('Page 2 isn’t drawn yet: panels 5 and 6 have more words than they can hold. Fix it free, or draw it anyway.');
-    expect(group).toHaveTextContent('Panel 6: Too full — 29 words, fits about 9');
+    expect(group).toHaveTextContent('Panel 6: Too full (29 words, fits about 9)');
     // free fixes first, then Draw anyway
     const names = within(fixesOf()).getAllByRole('button').map((b) => b.textContent);
     expect(names).toEqual(['Use the layout that fitsFree', 'Move or cut a lineFree', 'Split the page…', 'Shorten it…', expect.stringMatching(/^Draw anywayadds ≈\$/)]);
     // no single-page "Draw this page" for a held-back page: the fixes come first
-    fireEvent.click(screen.getByRole('button', { name: 'Panels & actions' }));
+    fireEvent.click(screen.getByRole('button', { name: 'More for this page' }));
     expect(screen.queryByRole('button', { name: /Draw this page|New take/ })).toBeNull();
     // Render all without drawOverfull: the server holds page 2 back the same way
     fireEvent.click(approve);
@@ -793,7 +828,7 @@ describe('plan fit: held-back pages (PD-1)', () => {
     expect(screen.queryByTestId('breakdown-held-back')).toBeNull();
     expect(screen.queryByRole('group', { name: 'Page 2 is held back' })).toBeNull();
     expect(screen.getByRole('group', { name: 'Page 2 is drawn as is' })).toHaveTextContent('Page 2 will be drawn as is, although panels 5 and 6 are too full.');
-    expect(tileOf(/^Page 2,/)).toHaveAccessibleName(`Page 2, about ${formatUsd(unitPrice(doc, 'page', { byok: false }).usd)} to draw, not drawn, 6 panels, panels 5 and 6 too full`);
+    expect(tileOf(/^Page 2,/)).toHaveAccessibleName('Page 2, not drawn, 6 panels, panels 5 and 6 too full');
     fireEvent.click(screen.getByRole('button', { name: `Approve & render all · ≈${formatUsd(after.usd)}` }));
     await flush();
     expect(studio.act).toHaveBeenNthCalledWith(1, { type: 'approve_plan' });
@@ -1044,7 +1079,7 @@ describe('plan fit: the cost view and the work per render', () => {
     // the card never calls the book drawn while page 2 is not: it names the held-back page and the free fix
     expect(screen.getByTestId('breakdown-held-back')).toHaveTextContent('1 page held back');
     expect(screen.queryByText(/all drawn/)).toBeNull();
-    expect(screen.getByText(/Page 2 is held back — a panel has more words than it can hold, so it isn’t in this price\. Fix it free, or draw it anyway\./)).toBeInTheDocument();
+    expect(screen.getByText(/Page 2 is held back: a panel has more words than it can hold, so it isn’t in this price\. Fix it free, or draw it anyway\./)).toBeInTheDocument();
     expect(screen.queryByText(/^Every page is drawn/)).toBeNull();
     // the cost view's "To draw now" row (insights owner, wave note): not "drawn and up to date"
     const row = screen.getByText('To draw now').parentElement!.parentElement!;
@@ -1069,8 +1104,8 @@ describe('plan fit: the cost view and the work per render', () => {
     check.mockClear();
     quotes.mockClear();
     rerender(<BreakdownCard card={bd()} message={msg} studio={{ ...studio }} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Panels & actions' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Fewer details' }));
+    fireEvent.click(screen.getByRole('button', { name: 'More for this page' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Less' }));
     expect(check).not.toHaveBeenCalled();
     expect(quotes.mock.calls.filter((c) => c[1].holdBack)).toHaveLength(0);
     expect(within(fixesOf()).getByRole('button', { name: /^Use the layout that fits/ })).toBeInTheDocument();

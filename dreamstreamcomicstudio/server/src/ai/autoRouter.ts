@@ -12,33 +12,24 @@
 import { getCatalog } from '../services/modelCatalog.js';
 import { loadScoreMap } from '../services/modelStats.js';
 import { getModelLatency } from '../services/telemetryAnalytics.js';
+import { isInTrouble } from './textModelHealth.js';
 import type { AnnotatedModel } from './catalogAnnotations.js';
+import { BUILT_IN_DEFAULT_IMAGE_MODEL, getImageModel } from '../../../shared/comic/models.js';
 
 // Last-resort fallbacks if the live catalog can't be reached. Kept to current,
 // widely-available, low-cost models (not the retired Gemini free experiment).
 // NOTE: these are PAID — never used under 'free-only' mode.
 export const TEXT_FALLBACK = 'openai/gpt-4o-mini';
-export const IMAGE_FALLBACK = 'google/gemini-2.5-flash-image';
+// The everyday image model, the comic studio's own default (shared/comic/models.ts).
+export const IMAGE_FALLBACK = getImageModel(BUILT_IN_DEFAULT_IMAGE_MODEL)!.routes.openrouter!;
 
-// --- Adaptive model health: skip recently-failed (404/429) models ----------------
-// Free models are frequently rate-limited; leading the fallback chain with one that's
-// down makes OpenRouter burn ~15-20s waiting before it routes to a working model. We
-// learn from that: when a chain falls OVER (the served model isn't the free one we led
-// with), mark that model "down" for a short window so the next requests skip it and stay
-// fast — then retry it once the window passes. Process-local, best-effort, self-healing.
-const MODEL_DOWN_TTL_MS = 8 * 60_000;
-const downUntil = new Map<string, number>();
-export const markModelDown = (id: string, ttlMs = MODEL_DOWN_TTL_MS): void => {
-  if (id) downUntil.set(id, Date.now() + ttlMs);
-};
-export const isModelDown = (id: string): boolean => {
-  const until = downUntil.get(id);
-  if (!until) return false;
-  if (Date.now() > until) {
-    downUntil.delete(id);
-    return false;
-  }
-  return true;
+// --- Models in trouble --------------------------------------------------------------
+// Auto does not lead with a model whose recent turns failed (ai/textModelHealth.ts): a free model
+// that is rate-limited makes the person wait out its timeout before another one answers. When every
+// candidate is in trouble the list is used as it is: trying one beats refusing to answer.
+const withoutTrouble = (models: AnnotatedModel[]): AnnotatedModel[] => {
+  const fine = models.filter((m) => !isInTrouble(m.id));
+  return fine.length ? fine : models;
 };
 
 // Preference order among FREE text models (capable, generally reliable families), refreshed
@@ -193,10 +184,10 @@ export const pickTextModel = async (opts?: PickOpts): Promise<string> => {
     }
     const allFree = models.filter(isTextModel).filter(gate).filter(isFreeVerified);
     if (allFree.length === 0) throw new NoFreeModelAvailableError('text', opts?.stageHint);
-    // Skip recently-failed and huge (200B+) frees that queue past the timeout; if that
+    // Skip frees in trouble and huge (200B+) ones that queue past the timeout; if that
     // empties the pool, fall back to the full free set rather than blocking.
-    const healthy = allFree.filter((m) => !isModelDown(m.id) && !isTimeoutProneFree(m));
-    const text = healthy.length ? healthy : allFree;
+    const quick = allFree.filter((m) => !isTimeoutProneFree(m));
+    const text = withoutTrouble(quick.length ? quick : allFree);
     const ranked = opts?.prefer ? [...text.filter(opts.prefer), ...text.filter((m) => !opts.prefer!(m))] : text;
     for (const needle of (opts?.rankOrder ?? FREE_TEXT_PRIORITY)) {
       const hit = ranked.find((m) => m.id.toLowerCase().includes(needle));
@@ -213,12 +204,13 @@ export const pickTextModel = async (opts?: PickOpts): Promise<string> => {
       if (preferred.length) text = preferred;
     }
     if (costPref === 'quality') {
-      // Apply the same health hygiene the free path uses: skip recently-failed models and the
+      // Apply the same health hygiene the free path uses: skip models in trouble and the
       // huge (200B+) free reasoners that queue past the timeout. This path previously skipped it
       // and fell through to "largest context wins", which on a free/unfunded key selected exactly
       // those 30-320s :free models (the production "Auto is slow" root cause).
-      const healthy = text.filter((m) => !isModelDown(m.id) && !isTimeoutProneFree(m));
-      const pool = healthy.length ? healthy : text;
+      const interactive = text.filter((m) => !NON_INTERACTIVE_RE.test(m.id));
+      const quick = interactive.filter((m) => !isTimeoutProneFree(m));
+      const pool = withoutTrouble(quick.length ? quick : interactive);
       // Honor an explicit strength ranking first (the studio passes STRONG_CODING_PRIORITY / chat
       // passes STRONG_CHAT_PRIORITY so a frontier model wins when the key can call it), then rank
       // the remainder by MEASURED speed + bench quality instead of raw context size.
@@ -229,10 +221,10 @@ export const pickTextModel = async (opts?: PickOpts): Promise<string> => {
       return (await rankBySpeedThenQuality(pool)) || TEXT_FALLBACK;
     }
     if (costPref === 'free') {
-      // Same hygiene as pickTextModelChain: skip recently-failed models and the huge
+      // Same hygiene as pickTextModelChain: skip models in trouble and the huge
       // (200B+) free models that routinely queue past the request timeout — picking one
       // here was how single-model routes (analyze-script, story-tool) hit bare 504s.
-      const free = text.filter(isFreeVerified).filter((m) => !isModelDown(m.id) && !isTimeoutProneFree(m));
+      const free = withoutTrouble(text.filter(isFreeVerified).filter((m) => !isTimeoutProneFree(m)));
       if (free.length) {
         for (const needle of (opts?.rankOrder ?? FREE_TEXT_PRIORITY)) {
           const hit = free.find((m) => m.id.toLowerCase().includes(needle));
@@ -272,15 +264,17 @@ export const pickTextModelChain = async (
     const preferred = text.filter(opts.prefer);
     if (preferred.length) text = preferred;
   }
-  // Skip models we recently saw fail (404/429) so we don't lead the chain with a known-bad
-  // free model and pay OpenRouter's ~15-20s wait before it routes onward.
-  const free = text.filter(isFreeVerified).filter((m) => !isModelDown(m.id) && !isTimeoutProneFree(m));
+  // Models in trouble neither lead the chain nor take a slot from one that is answering.
+  const allFree = text.filter(isFreeVerified).filter((m) => !isTimeoutProneFree(m));
+  const free = withoutTrouble(allFree);
   const ranked: string[] = [];
   const push = (id: string) => { if (id && !ranked.includes(id)) ranked.push(id); };
   for (const needle of (opts?.rankOrder ?? FREE_TEXT_PRIORITY)) {
     for (const m of free) if (m.id.toLowerCase().includes(needle)) push(m.id);
   }
   for (const m of free) push(m.id);
+  // With no paid net behind them, the ones in trouble are still a better last resort than nothing.
+  if (opts?.freeOnly) for (const m of allFree) push(m.id);
   // Reserve the last slot for the paid safety net unless we're strictly free-only.
   const freeSlots = opts?.freeOnly ? max : Math.max(1, max - 1);
   const chain = ranked.slice(0, freeSlots);
@@ -318,12 +312,19 @@ export const STRONG_CODING_PRIORITY = [
 // fast default that produced shallow "couldn't pull it" answers on specific topics. Kept
 // distinct from STRONG_CODING_PRIORITY so a history/finance/research question isn't pulled
 // toward a code-specialist model. Needles match catalog ids (substring, case-insensitive).
+// Newest Sonnet first (2026-12: Sonnet 5.5 → 5 → 4.6 …): the old list led with 'claude-sonnet-4',
+// which pinned Auto to an older, pricier Sonnet once newer generations shipped, and put Opus (slow,
+// several times the price) ahead of any newer Sonnet. Opus now sits behind the fast frontier picks.
 export const STRONG_CHAT_PRIORITY = [
-  'claude-sonnet-4', 'claude-opus-4', 'claude-3.7', 'claude-sonnet', 'claude',
-  'gpt-5', 'gpt-4.1', 'gpt-4o', 'o4-mini', 'o3',
-  'gemini-2.5-pro', 'grok-4', 'grok', 'deepseek-chat', 'v3.2', 'v3.1',
+  'claude-sonnet-5.6', 'claude-sonnet-5.5', 'claude-sonnet-5', 'claude-sonnet-4.6', 'claude-sonnet-4.5', 'claude-sonnet-4', 'claude-sonnet',
+  'gpt-5', 'gemini-3-pro', 'gemini-2.5-pro', 'claude-opus', 'claude-3.7', 'claude',
+  'gpt-4.1', 'gpt-4o', 'o4-mini', 'o3',
+  'grok-4', 'grok', 'deepseek-chat', 'v3.2', 'v3.1',
   'qwen3', 'glm-4.6', 'kimi-k2', 'llama-3.3-70b'
 ];
+
+/** Variants that never suit an interactive chat (batch endpoints answer hours later). */
+const NON_INTERACTIVE_RE = /(?:[:(_-]|\b)batch\b/i;
 
 /**
  * Best available STRONG, tool-capable chat model from the LIVE catalog. Catalog-aware, so
@@ -332,10 +333,11 @@ export const STRONG_CHAT_PRIORITY = [
  * catalog is unavailable. Callers keep the fast model + cheap net as fallbacks, so a
  * down/rate-limited pick never yields "no response".
  */
-export const pickSmartChatModel = (): Promise<string> =>
+export const pickSmartChatModel = (opts?: Pick<PickOpts, 'filter'>): Promise<string> =>
   pickTextModel({
     costPref: 'quality',
     rankOrder: STRONG_CHAT_PRIORITY,
+    ...(opts?.filter ? { filter: opts.filter } : {}),
     prefer: (m) => (m.supportedParameters || []).includes('tools')
   });
 

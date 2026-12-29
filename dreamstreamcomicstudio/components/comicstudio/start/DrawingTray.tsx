@@ -1,12 +1,11 @@
 // Add my drawings (KID-4, docs/features/simple-creation.md § Make my comic): the one tray New comic holds a creator's
-// drawings in before the comic exists, from the photo picker, the camera (a phone), a drop or a paste. Up to six on the
-// Simple start; up to eight on the Full New comic form (STY-2, docs/features/style-from-drawings.md § New comic), where
-// the drawings lead the look and are studied first: the same tray with `max: 8`, never a second one. Each drawing is made ready on this device (prepareImageFile: turned upright, shrunk to at most 2048 px, hashed)
+// drawings in before the comic exists, from the photo picker, the camera (a phone), a drop or a paste. Up to six. Each
+// drawing is made ready on this device (prepareImageFile: turned upright, shrunk to at most 2048 px, hashed)
 // one at a time (phone memory), and shows as a 64 px tile with its state in words: "Getting ready…", "Ready", or
 // "Couldn't add this one" (and, under the tiles, why: "Drawing 2: That file is empty.") with Try again when trying again
 // can help. Nothing is uploaded here and nothing is spent: Make my comic uploads the ready ones to the new comic's inbox
 // (start/uploadDrawings.ts) and its first message carries them, so the Director takes them as the book's look and its
-// hero (KID-2's drawings picked). The Full form uploads them to the new comic's Style instead.
+// hero (KID-2's drawings picked).
 //
 // No price here: studying the drawings is a row of the plan's one Approve (or the Look card's direct ask), priced there.
 
@@ -20,10 +19,8 @@ import { PREPARE_COPY, PrepareError, RASTER_ACCEPT_ATTR, prepareImageFile, quick
 import { ackAppMedia, bridgeOffers, carryAppDelivery, pendingMediaPlace, pickImagesFromApp, pickRefusedLine } from '../../../services/appBridge';
 import { PendingMediaRow } from '../media/PendingMediaRow';
 
-/** At most this many drawings come along with the Simple start's first message (the tray's default). */
+/** At most this many drawings come along with the first message. */
 export const MAX_DRAWINGS = 6;
-/** At most this many on the Full New comic form (the read takes up to eight). */
-export const MAX_FULL_DRAWINGS = 8;
 
 export type DrawingState = 'preparing' | 'ready' | 'failed';
 
@@ -49,7 +46,7 @@ export interface DrawingTrayDeps {
   revokeUrl?: (url: string) => void;
   /** QA scenes and tests only: drawings the tray starts with, added once when it mounts. */
   initial?: readonly DrawingFile[];
-  /** How many drawings the tray holds (default MAX_DRAWINGS: the Simple start's six). */
+  /** How many drawings the tray holds (default MAX_DRAWINGS). */
   max?: number;
 }
 
@@ -243,9 +240,13 @@ export interface DrawingTrayProps {
   tray: DrawingTrayApi;
   disabled?: boolean;
   className?: string;
+  /** Beside other tools on a phone: the camera is its icon, and how many fit is said, not shown. */
+  compact?: boolean;
+  /** Another tool at the end of the buttons' row (New comic's mic). */
+  trailing?: React.ReactNode;
 }
 
-export const DrawingTray: React.FC<DrawingTrayProps> = ({ tray, disabled, className }) => {
+export const DrawingTray: React.FC<DrawingTrayProps> = ({ tray, disabled, className, compact, trailing }) => {
   const ff = useFormFactor();
   const id = useId();
   const pick = useRef<HTMLInputElement>(null);
@@ -329,14 +330,22 @@ export const DrawingTray: React.FC<DrawingTrayProps> = ({ tray, disabled, classN
           Add my drawings
         </Button>
         {canCapture && (
-          <Button type="button" variant="ghost" disabled={disabled || tray.full} onClick={() => choose('camera')}>
+          <Button
+            type="button"
+            variant="ghost"
+            size={compact ? 'icon' : 'default'}
+            aria-label={compact ? 'Take a photo' : undefined}
+            disabled={disabled || tray.full}
+            onClick={() => choose('camera')}
+          >
             <Camera aria-hidden />
-            Take a photo
+            {!compact && 'Take a photo'}
           </Button>
         )}
-        <span id={`${id}-what`} className={cn('text-[length:var(--ds-text-sm)]', MUTED)}>
+        <span id={`${id}-what`} className={compact && !tray.full ? 'sr-only' : cn('text-[length:var(--ds-text-sm)]', MUTED)}>
           {tray.full ? `${tray.max} is the most` : canCapture ? `Up to ${tray.max}` : `Up to ${tray.max}, or drop them here`}
         </span>
+        {trailing && <span className="ms-auto">{trailing}</span>}
       </div>
       <input
         ref={pick}

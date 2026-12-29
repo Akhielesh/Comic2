@@ -36,7 +36,6 @@ export { LibraryImage } from './LibraryImage';
 export type { LibraryImageProps } from './LibraryImage';
 export { useComicLibrary, loadComicLibrary, libraryApi, sanitizeIndex } from './useComicLibrary';
 export type { ComicLibrary } from './useComicLibrary';
-export { PresetThumb } from './procedural/PresetThumb';
 export { LayoutGlyph } from './procedural/LayoutGlyph';
 export { BubblePreview } from './procedural/BubblePreview';
 export { EmptyArt } from './procedural/EmptyArt';

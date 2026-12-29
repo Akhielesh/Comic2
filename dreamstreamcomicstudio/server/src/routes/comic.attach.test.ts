@@ -11,6 +11,7 @@ import type { StudioEvent } from '../../../shared/comic/events.js';
 import { __resetAccessCacheForTests } from '../comic/access.js';
 import { __resetSessionsForTests, peekStudioSession } from '../comic/session.js';
 import { streamLiveWork } from '../comic/liveAttach.js';
+import { planReporter } from '../comic/planProgress.js';
 import type { ScreenResult } from '../comic/safety/index.js';
 import {
   KEYS,
@@ -393,6 +394,26 @@ describe('POST /projects/:id/stream {kind:"attach"}', () => {
     expect(events.map((e) => e.type)).toEqual(['hello', 'done']);
     expect(events[1]).toMatchObject({ type: 'done', live: { turn: false, jobs: 1 } });
     expect(session.subscriberCount).toBe(0);
+    release();
+  });
+
+  it('a tab that joins while a page plan is being written gets every page written so far, right after hello', async () => {
+    const doc = seed();
+    await getProject(doc.id);
+    const session = peekStudioSession(doc.id)!;
+    const release = session.retain();
+    const report = planReporter(session, 3, { outlined: false });
+    report.onPages([{ ...plannedDoc().pages[0], n: 1 }], 1, 3);
+    const written: string[] = [];
+    const fakeRes = Object.assign(new EventEmitter(), {
+      writableEnded: false, destroyed: false, writeHead: () => undefined, write: (chunk: string) => void written.push(chunk),
+      end() { this.writableEnded = true; }
+    });
+    await streamLiveWork(session, fakeRes as unknown as express.Response, { heartbeatMs: 1_000, maxMs: 20 });
+    const events = written.filter((c) => c.startsWith('event:')).map((c) => JSON.parse(c.split('\n')[1].slice(6)) as StudioEvent);
+    expect(events[0].type).toBe('hello');
+    expect(events[1]).toMatchObject({ type: 'plan_progress', phase: 'pages', done: 1, total: 3, pages: [{ n: 1 }] });
+    report.end(false);
     release();
   });
 

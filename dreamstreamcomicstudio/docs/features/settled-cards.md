@@ -19,8 +19,9 @@ Before this, every card in every old Director message stayed live: option chips,
 ## 1. The rule (lead decision D3, CHANGED)
 
 - **A settled card has NO controls and NO "Show details".** It collapses to one line of words:
-  - "You picked Noir ink";
-  - a question nobody answered shows nothing at all (Q-SETTLE, §9);
+  - "You chose Noir ink", then the question, muted;
+  - a question nobody answered says how it closed ("You moved on", "Not now") and what it asked; one tap brings it back
+    (§12);
   - "Approved · ≈2% of your usage · 6 images";
   - "Closed — a newer plan replaced it", and so on (§3).
 - **A settled renders or media card** shows that line plus one plain link to where the pictures live: the board, a
@@ -42,7 +43,7 @@ Before this, every card in every old Director message stayed live: option chips,
   - or text that `matchChoices` finds on the most recent unanswered, not-passed options card.
   This mirrors what the server records.
 - **A committed message never picks by text.** Only the server's `answered` does. Production's 10 unanswered cards
-  stay unanswered (and, since Q-SETTLE, show nothing), even where the next message happened to equal a choice.
+  stay unanswered (one quiet line each, §12), even where the next message happened to equal a choice.
 - **Live views settle on "newer" too.** No later card may have the same kind key (`kindKeyOf`):
   - `plan` and a `breakdown` without `gateId` share `book`;
   - `style_choice`, `cast`, `recap`, `style_presets`, `share` and `renders` key by type;
@@ -63,7 +64,7 @@ Before this, every card in every old Director message stayed live: option chips,
 
 | Card | Settles when | Outcome |
 |---|---|---|
-| `options` | answered, or passed | `picked` · `answered` (typed) · `skipped` |
+| `options` | answered, or over (§12) | `picked` · `answered` (typed) · `skipped` (`closed` says why) |
 | `conflict` (A3) | every item resolved, or passed | `resolved` · `left` (the creator's edit stands) |
 | `gate` | its gate closes or is replaced | `closed` (the line reads the stamp, §4) |
 | `breakdown` with `gateId` | its gate closes | `folded`: nothing renders, the gate's line covers it |
@@ -96,7 +97,7 @@ Before this, every card in every old Director message stayed live: option chips,
 | none, and not the current gate (legacy) | "An earlier approval" |
 
 - **Other lines:**
-  - **options:** "You picked Noir ink and Crayon"; a typed answer reads "You answered “…”", clipped to 60
+  - **options:** "You chose Noir ink and Crayon"; a typed answer reads "You answered “…”", clipped to 60
     characters at a word.
   - **Picked for you** (`blocking: false`; KID-2): "Picked for you: 6 pages", or "You picked 8 pages" after a tap.
     It stays live, with every tile one free tap away, until the chat moves on or a newer card with the same `about`
@@ -264,7 +265,7 @@ applied it after B-TOOL merged (`server/src/comic/director.settle.test.ts`). It 
   - an error notice keeps `role="alert"` only while unsettled: a settled notice is its row, so a reload never
     re-announces an old error;
   - **focus on settle:** when focus was inside the live card as it settled (the creator just tapped an option, its
-    button is gone), the summary takes focus (`tabIndex=-1`, `preventScroll`), so a screen reader hears "You picked
+    button is gone), the summary takes focus (`tabIndex=-1`, `preventScroll`), so a screen reader hears "You chose
     Noir ink" instead of losing focus to the page. It shows `FOCUS_RING` (`:focus-visible` only): a keyboard user who
     picked with Enter sees where focus went and Tabs on from there (WCAG 2.4.7); a tap never rings it. A card that
     mounts already settled, or settles while focus is elsewhere, never takes it;
@@ -289,8 +290,8 @@ applied it after B-TOOL merged (`server/src/comic/director.settle.test.ts`). It 
   and whether the director is working (a waiting "Wait and retry" is on its card in the doc). Each reply gets the index;
   each card its settle.
 - **Picked at once:** tapping an option sends the answer with the card's ref; the pending message is "sending", so the
-  card reads "You picked Noir ink" in the same tick, before the server has the message, and its chips are gone. Any
-  other message the creator sends passes the card, and with nothing chosen it disappears (Q-SETTLE).
+  card reads "You chose Noir ink" in the same tick, before the server has the message, and its choices are gone. Any
+  other message the creator sends closes the question: one quiet line (§12).
 - **Compact log:** consecutive settled rows in one reply stack 4 px apart (`data-settled-slot`), not the reply's
   12 px; live cards keep 12 px.
 - **Assign:** the user bubble's "Unassigned · Assign" and the per-photo assign button show on the latest committed
@@ -333,9 +334,8 @@ The live `GateCard` (settled cards off, or a gate card rendered alone) reads a c
 ### 8.6 A1's queue
 
 `messageQueue.openQuestion(doc, pending?)` is `settle.isOpenQuestion`, and `holdReason` takes an optional `pending`.
-A question the creator moved past (their message committed after it, or this tab's message sending) no longer holds
-Up next. Before, a director turn that ended without a reply left the old question holding every note behind "Answer
-the question above first". On a reply nobody answered or passed it is exactly A1's rule.
+A question that is over (§12) no longer holds Up next. Before, a director turn that ended without a reply left the old
+question holding every note behind "Answer the question above first".
 
 ### 8.7 QA scene
 
@@ -372,8 +372,8 @@ the question above first". On a reply nobody answered or passed it is exactly A1
 - `conversation/cards/SettledCard.test.tsx`: the marks and inks, no control and one link, no animation, the 28 px row
   and its 44 px coarse target (row and link), only a notice clamped, and the focus hand-off (to the summary,
   `preventScroll`, with a focus-visible ring; never stolen).
-- `conversation/cards/OptionsCard.settle.test.tsx`: a tap reads "You picked …" before the server answers; multi-select
-  and typed answers; any other message takes the question away (Q-SETTLE); with the flag off, today's locked chips.
+- `conversation/cards/OptionsCard.settle.test.tsx`: a tap reads "You chose …" before the server answers; multi-select
+  and typed answers; any other message closes the question; with the flag off, today's locked chips.
 - `conversation/cards/GateCard.stamp.test.tsx`: the stamp's past tense; a studio close never says "Not now".
 - `conversation/MessageItem.entrance.test.tsx`: 20 stored messages give 0 animated nodes and a new one gives 1; a
   fresh row keeps its class when it re-renders mid-animation; the server clock decides; no replay on remount; the
@@ -409,14 +409,16 @@ The full inventory of cards and chip rows, with where each settled before and af
   assistant message that offers next steps or carries a card other than an info-only notice, passes every card before
   it. An info-only notice (a history budget notice, an archive eviction) is not an ask and passes nothing, so it never
   closes a question the creator is about to answer; the queue still holds on that question (`isOpenQuestion`).
-- **Background work moves nothing past what was asked while it ran.** A message that background work posts on its own
+- **Questions have their own rule since §12.** The bullets below still say when every other card settles; an options card
+  the Director waits on and a conflict follow `shared/comic/questions.ts`.
+- **Background work moves no other card past what was asked while it ran.** A message that background work posts on its own
   carries `runAt`, when that work started (`Msg.runAt`): every message of a render run (`jobs.ts` `RenderRun.message`:
   its progress, its late progress message, its outcome), a translation run's start and result (`i18n/index.ts`), a
   publish result (`actions/publish.ts`) and the request's closing allowance notice (`routes/comic.ts`). Such a message
   passes a card only when the work started at or after the card's message, or when it asks something itself (a question
   with choices, a conflict, an approval, suggested looks; `carriesAsk`). So a render the director started in the same
-  turn, or one already running, never closes the question the director asked meanwhile, nor its suggested looks, a
-  conflict, a pending publish or an outage card; the progress and the result of a tap made after the card still do.
+  turn, or one already running, never settles the suggested looks, a pending publish or an outage card (a question or a
+  conflict closes once that work reports its result, §12); the progress and the result of a tap made after the card still do.
   Messages without `runAt` (older docs, a tap's direct answer) move on as before.
 - **Work the person confirmed earlier carries the confirm time** (`RunActionOptions.runAt`). Two runs start later than
   the moment they were confirmed, and used to post as if they were new: the redraw a model switch chains after its
@@ -427,18 +429,17 @@ The full inventory of cards and chip rows, with where each settled before and af
   server starts it itself, from the card's `wait.runAt`, on the next request for the comic: reliability.md §6; the
   stream request still accepts `confirmedAgoMs`, a duration a client may send for an action confirmed earlier, kept up
   to 24 hours and stamped as `runAt = arrival − ago` through `deliver`, `commitWithMessage` and `RenderRun.message`). So
-  a question the Director asked while the sheets drew, or while the wait waited, stays open after the redraw lands. A
+  a card the Director posted while the sheets drew, or while the wait waited, stays live after the redraw lands. A
   tap made now ("Try again now") is still a fresh turn. Tests: `actions/models.test.ts` (a question asked while the
   sheets draw stays open; the chain's notice carries the switch time), `routes/comic.routes.test.ts` (`confirmedAgoMs`
   parsing), `outageWait.test.ts` (the wait's messages carry its `runAt`).
 - **The server's answer rule is unchanged** (`isPassed`, user messages only): a typed answer that matches a choice of
   the newest unanswered question since the creator's last message still records on it, and the card then reads
-  "You picked …". The director's history reads outcomes by that same rule (`cardSettle(..., { passedBy: 'user' })`):
+  "You chose …". The director's history reads outcomes by that same rule (`cardSettle(..., { passedBy: 'user' })`):
   "no option picked" only once a user message followed the question, so a question the chat already hides is still
   shown to the model as asked while the creator's next words may answer it.
-- **Nothing chosen, nothing left** (`isHiddenSettle`): a question the chat moved past with nothing chosen, and suggested
-  looks nobody picked, render nothing at all (no "Not answered" line). A reply that was only that question, with no
-  words of its own, leaves no row. A choice keeps its line ("You picked Noir ink").
+- **Looks nobody picked leave nothing** (`isHiddenSettle`): a reply that was only those, with no words of its own, leaves
+  no row. A choice keeps its line ("You chose Noir ink"), and since §12 so does a question nobody answered.
 - **Next-step chips** (`ConversationPane`, `NextStepChips`):
   - they show under the newest reply only while nothing has been sent: the live queue no longer keeps them while the
     director works on the creator's message (they went to Up next before);
@@ -471,20 +472,19 @@ The full inventory of cards and chip rows, with where each settled before and af
   it); `conversation/settleRules.guard.test.ts` fails when a feature registers a card type without a rule.
 - **QA scene:** `?surface=app&scene=chat-moved-on`.
 
-## 10. Picked and v2 questions (kids-talk KID-2)
+## 10. Picked cards (kids-talk KID-2)
 
-- **What it covers:** a settled options card that is a Picked card, or a question whose options carry a consequence or
-  the word "Recommended" (`settledV2DetailOf` in `SettledCard.tsx`).
+- **What it covers:** a settled options card that is a Picked card (`settledV2DetailOf` in `SettledCard.tsx`). A question
+  carries itself on its own line instead (§12).
 - **What the row shows:**
-  - The title: the question, in muted ink above the line.
+  - The title, in muted ink above the line.
   - The line itself.
   - The picked option's consequence and "Recommended", in muted ink after the line ("· Page 1 opens in the woods ·
     Recommended").
 - **Its ✓ is ink, not the success colour.** A paid option's consequence carries its price, and nothing coloured sits
   beside a price.
-- **A v1 question keeps its row as it was.**
 - **Still no control:** no button, no toggle, no "Show details".
-- **Tests:** `SettledCard.test.tsx` ("ask_user v2 rows").
+- **Tests:** `SettledCard.test.tsx` ("a settled Picked card").
 
 ## 11. While it draws (fn-premiere)
 
@@ -540,3 +540,44 @@ premiere) is in `docs/features/comic-reader.md` § The finish line.
 
 No new chat card: the Redraw tray and its Change card live on the board and in the page editor
 (docs/features/direct.md § 10). The Change card in the chat is VIS-5's.
+
+## 12. When a question is over (`shared/comic/questions.ts`)
+
+The owner opened a published comic that had even been translated since, and the studio still said "Next: answer the
+Director" over an old question with all its choices. One pure rule now says whether a question is still open, and every
+surface reads it: the card, the strip, the side panel, My comics, notifications and Up next.
+
+- **A question is open only while it is the last thing between the person and the Director.** It covers an options card the
+  Director waits on and a conflict, never a Picked card. It closes (`QuestionClose`) when:
+  - they answer it: a tap, typed words, a voice message, or the thing it asks about;
+  - they tap **Not now** (`not_now`), which every live question shows;
+  - they send anything else (`sent`);
+  - they do anything else on the comic (`acted`): draw, translate, publish, an edit, a look, an added picture. Looking at
+    something, or stopping work, is not doing something. Something that was refused is not either;
+  - work finishes under it (`work`), also work that was already running when it was asked. "Drawing 8 pages" is not a
+    result, so the Director can still ask while it draws;
+  - a newer question takes its place (`newer`), so there is one at most;
+  - what it asks about is gone (`gone`), such as a page that was removed;
+  - the comic was published after it was asked, or the person comes back to a published comic in a later visit
+    (`finished`; `components/comicstudio/questionVisit.ts`: a page load, or half an hour away).
+- **What is stored.** Everything is read from the conversation, except what leaves no message: "Not now" and a tap or an
+  edit. For those the server stamps the question's own message, `Msg.closedAsks[cardId] = { how, at }`
+  (`server/src/comic/actions/questions.ts`; the free action `close_question`, and the stream and upload routes). Older
+  docs need nothing.
+- **Never "Next", never "Needs you" on a finished comic** (`attention.ts`, `stage.ts`): with every page drawn, or the
+  comic published, the next step is its own (Read, Share, the next issue). Approvals, plans and failures keep their own
+  rules. The saved summary a list reads is put right when the comic is opened (`store.ts` `listingToFill`: same revision,
+  same place in the list, one write), and `services/comicWorkspaceActivity.ts` reads an old question on a published comic
+  as none.
+- **On screen:** one line, what became of it first and then the question, muted: "You chose Plan the new layout",
+  "Not now", "You moved on", "The comic moved on", "Replaced by a newer question", "No longer needed", "Closed when the
+  comic was published". One that was never answered is a single tap target that brings the question back, on that screen
+  only (`CardRenderer`, `canReopen`); "Not now", an answer or any new message folds it again. Its answer names the
+  question ("About “Which look”: Crayon"), because other talk came between, and the server records it on that card
+  (`reopened`). A conflict comes back until the person's next message, as the server takes its answers.
+- **The Director does not ask again** (`server/src/comic/asked.ts`): it reads what was asked and what became of it in one
+  line (ASKED BEFORE), a repeat of a question in other words is refused unless the person brought it up, it asks one
+  thing at a time, and it does what is free and can be undone instead of asking.
+- **Tests:** `shared/comic/questions.test.ts` (one per way a question closes), `server/src/comic/asked.test.ts`,
+  `server/src/routes/comic.questions.test.ts`, `components/comicstudio/questionVisit.test.ts`,
+  `conversation/cards/CardRenderer.settle.test.tsx` (coming back).

@@ -13,12 +13,13 @@
 // committed user message comes after its message, this tab's message is sending, or a later assistant message starts a
 // new turn (an action's result, a job's outcome, the progress message a tap posts; movesOn). A message background work
 // posted (Msg.runAt) for work that was already running when the card was asked passes it only if it asks something
-// itself: a render finishing never closes the question the director asked while it drew. Options are live only while
-// they are the newest ask and unanswered. An info-only notice message (a history budget notice, an archive eviction)
-// is not an ask and moves nothing on. Exceptions: an open gate, a running render (on the latest renders card that
+// itself: a render finishing never folds the view the director showed while it drew. A question (options, conflict) has
+// its own, stricter rule (questions.ts): it also closes on "Not now", on anything else the person does, and when newer
+// work finishes under it; a closed one is one quiet line. An info-only notice message (a history budget notice, an
+// archive eviction) is not an ask and moves nothing on. Exceptions: an open gate, a running render (on the latest renders card that
 // includes it), a running publish and a waiting "wait and retry" stay live however old they are. Live views (plan,
-// cast, renders, …) also settle when a newer card of the same kind arrives (kindKeyOf). A question nobody answered
-// (and suggested looks nobody picked) settles to nothing at all: it disappears (isHiddenSettle). CARD_SETTLE_RULES
+// cast, renders, …) also settle when a newer card of the same kind arrives (kindKeyOf). Suggested looks nobody picked
+// settle to nothing at all: they disappear (isHiddenSettle). CARD_SETTLE_RULES
 // names the rule of every card type; settle.turns.test.ts fails when a card type has none.
 //
 // Two facts the live doc forgets are stamped on the card by the server with `message_patch` (≤ about 120 bytes each):
@@ -32,6 +33,8 @@ import type { Card, ClientAction, ComicDoc, ConflictCard, Gate, Msg, RenderTarge
 import { getRender, PAGE_DESIGN_IDS } from './doc.js';
 import { designEntry } from './composition/designs.js';
 import type { DocOp } from './ops.js';
+import { stampsHold } from './structure/stamp.js';
+import { structureNoteKey } from './structure/card.js';
 import { editionProgress } from './i18n.js';
 import { languageSpec } from './languages.js';
 import { languageName } from '../appLanguage.js';
@@ -43,6 +46,9 @@ import { hasRead, lookName } from './style/traits.js';
 import { sourceWords } from './style/sourceWords.js';
 import { styleCheckPlanEnded, styleRestWaits } from './style/check.js';
 import { nextIssueCardLabel } from './release/set.js';
+import { isAnsweredQuestion, isAskingOptions, isNewTurn, isPickedCard, isQuestionCard, openQuestionOf, questionRule, QUESTION_CLOSED_WORDS, type QuestionClose, type QuestionRule } from './questions.js';
+
+export { isPickedCard, isQuestionCard } from './questions.js';
 
 // ── Flags ────────────────────────────────────────────────────────────────────
 
@@ -83,7 +89,7 @@ const str = (v: unknown): string => (typeof v === 'string' ? v : '');
 export interface SettlePending {
   text: string;
   status: 'sending' | 'failed';
-  card?: { id: string; choiceIds?: string[]; custom?: string };
+  card?: { id: string; choiceIds?: string[]; custom?: string; reopened?: boolean };
 }
 
 export interface SettleOptions {
@@ -96,6 +102,8 @@ export interface SettleOptions {
    * picked" there while the server still takes the next message as its answer. Default: any message that movesOn.
    */
   passedBy?: 'user';
+  /** The newest message when this visit began: a published comic's questions up to then are over (questions.ts). */
+  visitFrom?: number;
 }
 
 export type SettleState = 'open' | 'live' | 'settled';
@@ -117,6 +125,8 @@ export interface CardSettle {
   pending?: true;
   /** options: the picked choice ids, or the typed answer ('answered'). */
   picked?: string[];
+  /** A question that closed without an answer: why (questions.ts). */
+  closed?: QuestionClose;
 }
 
 const OPEN: CardSettle = Object.freeze({ state: 'open' }) as CardSettle;
@@ -147,19 +157,13 @@ const passedCommitted = (conv: readonly Msg[], msgIndex: number): boolean => msg
 export const isPassed = (doc: ComicDoc | null | undefined, msgIndex: number, opts: SettleOptions = {}): boolean =>
   passedCommitted(conversationOf(doc), msgIndex) || !!sending(opts);
 
-const hasFixes = (c: Card): boolean => c.type === 'notice' && Array.isArray(c.fixes) && c.fixes.length > 0;
-
-/** The message is a new turn by itself (the rule before background work is weighed; movesOn). */
-const isNewTurn = (m: Msg | null | undefined): m is Msg => {
-  if (!isObject(m)) return false;
-  if (m.role === 'user') return true;
-  if (m.role !== 'assistant') return false;
-  if (Array.isArray(m.nextSteps) && m.nextSteps.length > 0) return true;
-  if (Array.isArray(m.suggestions) && m.suggestions.length > 0) return true;
-  const cards = cardsOf(m).filter(isCard);
-  if (!cards.length) return !!str(m.text).trim();
-  return cards.some((c) => c.type !== 'notice' || hasFixes(c));
-};
+/**
+ * A tap on a closed question's line may bring it back: it was never answered and what it asks about still stands. A
+ * conflict only until the person's next message, as the server takes its answers (isPassed); an options card any time,
+ * since its answer goes as a message that names the question.
+ */
+export const canReopen = (doc: ComicDoc | null | undefined, msgIndex: number, card: Card, settle: CardSettle | null | undefined): boolean =>
+  settle?.state === 'settled' && !!settle.closed && settle.closed !== 'gone' && !settle.pending && (card.type === 'options' ? card.choices?.length > 0 : card.type === 'conflict' && msgIndex >= 0 && !isPassed(doc, msgIndex));
 
 /** When the background work that posted this assistant message started (Msg.runAt), or null for any other message. */
 export const runStartOf = (m: Msg | null | undefined): number | null =>
@@ -174,12 +178,6 @@ export const carriesAsk = (m: Msg | null | undefined): boolean =>
     (c) => isCard(c) && ((isAskingOptions(c)) || c.type === 'conflict' || c.type === 'gate' || c.type === 'style_presets' || c.type === 'draft_offer' || c.type === 'work_plan')
   );
 
-/** A Picked-for-you card (blocking: false): it reports a choice already made and never holds the chat. */
-export const isPickedCard = (card: unknown): card is OptionsCard & { blocking: false } => isCard(card) && card.type === 'options' && (card as OptionsCard).blocking === false;
-
-/** An options card that asks: it has choices and is not a Picked-for-you card. */
-const isAskingOptions = (card: unknown): card is OptionsCard => isCard(card) && card.type === 'options' && Array.isArray(card.choices) && card.choices.length > 0 && !isPickedCard(card);
-
 /**
  * Whether a message moves the conversation on past the cards before it (Q-SETTLE): any user message, and any assistant
  * message that is a new turn — it offers next steps, or carries a card other than an info-only notice, or says
@@ -189,8 +187,9 @@ const isAskingOptions = (card: unknown): card is OptionsCard => isCard(card) && 
  *
  * With `past` (the message whose cards are judged): a message background work posted (Msg.runAt) for work that started
  * before `past` was posted does not move past it unless it asks something itself (carriesAsk). A render finishing, a
- * late progress message or a translation's result never closes a question the director asked while that work ran; the
- * progress and result of something the creator started after the card (a tap) still do.
+ * late progress message or a translation's result never folds a view the director showed while that work ran; the
+ * progress and result of something the creator started after the card (a tap) still do. This is the views' rule: a
+ * question is over by its own rule (questions.ts), where finished work does close it.
  */
 export const movesOn = (m: Msg | null | undefined, past?: Pick<Msg, 'at'> | null): boolean => {
   if (!isNewTurn(m)) return false;
@@ -262,6 +261,10 @@ export const kindKeyOf = (card: Card | null | undefined): string | null => {
       return `versions:${targetKey(card.target)}`;
     case 'translation':
       return `translation:${(Array.isArray(card.languages) ? card.languages.filter((l) => typeof l === 'string') : []).slice().sort().join(',')}`;
+    case 'structure_change':
+      return card.state === 'staged' ? 'structure_change' : null;
+    case 'variations':
+      return `variations:${str(card.pageId)}`;
     case 'history':
       return `history:${str((card as { view?: unknown }).view)}`;
     case 'options':
@@ -290,8 +293,8 @@ export interface CardSettleRule {
  * exactly the types that declare `staysLive` stay live under their condition.
  */
 export const CARD_SETTLE_RULES: Readonly<Record<Card['type'], CardSettleRule>> = {
-  options: { kind: 'question', settles: 'answered (a tap or a matching typed answer), or moved past; nothing chosen hides it' },
-  conflict: { kind: 'question', settles: 'every item resolved, or moved past (the creator’s version stands)' },
+  options: { kind: 'question', settles: 'answered (a tap or a matching typed answer), “Not now”, or over (questions.ts); one quiet line that a tap reopens' },
+  conflict: { kind: 'question', settles: 'every item resolved, “Not now”, or over (questions.ts): the creator’s version stands' },
   style_presets: { kind: 'question', settles: 'a look picked (stamped), a newer suggestion, or moved past; nothing picked hides it' },
   draft_offer: { kind: 'question', settles: 'Draft or Not now chosen (stamped), or moved past; nothing chosen hides it' },
   gate: {
@@ -324,6 +327,9 @@ export const CARD_SETTLE_RULES: Readonly<Record<Card['type'], CardSettleRule>> =
   finishing: { kind: 'view', settles: 'Skip (stamped), a newer “While it draws” card, the premiere, or moved past; its line says what the book has' },
   look: { kind: 'view', settles: 'a newer Look card, or moved past (the Style panel keeps the live one; its line names the look)' },
   source_note: { kind: 'status', settles: 'moved past (a closest look tapped applies at once; its line keeps the reason)' },
+  structure_change: { kind: 'status', settles: 'moved past (its Undo stays on the card and on the receipt)', staysLive: 'while it is the newest proposal and its pages are as it shows them' },
+  variations: { kind: 'view', settles: 'a newer card for the same page, or moved past' },
+  ideas: { kind: 'status', settles: 'moved past (Not now keeps an idea away until its pages change)' },
   layout_change: { kind: 'status', settles: 'moved past (its Undo stays on the card while the pages are as it left them; its line names the pages)' },
   release_look: { kind: 'status', settles: 'moved past (its Undo stays while the comic still has the look it made; its line names the look)' },
   next_issue: { kind: 'status', settles: 'moved past (its one free tap starts the next issue or makes the series; its line says which)' },
@@ -353,6 +359,9 @@ const exactChoices = (card: OptionsCard, want: string): string[] => {
   const byText = (s: string) => choices.find((c) => c.reply === s || c.label === s);
   const one = byText(want);
   if (one) return [one.id];
+  // "2" is the second choice, as the card numbers them. Never where a choice has a number of its own ("8 pages").
+  const nth = /^#?([1-9])[.)]?$/.exec(want);
+  if (nth && Number(nth[1]) <= choices.length && !choices.some((c) => /\d/.test(c.label))) return [choices[Number(nth[1]) - 1].id];
   if (!card.multi) return [];
   // A multi-select card sends its picks as "A, B and C" (OptionsCard.joinChoices).
   const parts = want.split(/\s*,\s*|\s+and\s+/).filter(Boolean);
@@ -403,7 +412,22 @@ interface SettleContext {
    */
   lastRender: Map<string, [number, number]>;
   working: boolean;
+  /** Why an unanswered question is over (questions.ts), or null while it is open. */
+  over: QuestionRule;
 }
+
+/** What a reopened question's answer says in the chat: the question first, since other talk has come between. */
+export const reopenedReply = (question: string, reply: string): string => {
+  const about = clip(question.replace(/[\s?!.…]+$/u, ''), 90);
+  return about ? `About “${about}”: ${reply.trim()}` : reply.trim();
+};
+
+/** A typed answer is the message itself; a reopened question's may carry the question before it (reopenedReply). */
+export const answerIsMessage = (text: string, custom: string, question: string, reopened?: boolean): boolean => {
+  const said = normalizeAnswer(text);
+  const want = normalizeAnswer(custom);
+  return !!want && (said === want || (reopened === true && said === normalizeAnswer(reopenedReply(question, custom))));
+};
 
 /**
  * The card a sending message answers, the way the server records it (director.ts recordOptionAnswer): the card the
@@ -422,15 +446,16 @@ const pendingAnswerOf = (conv: Msg[], lastUser: number, pending: SettlePending |
       // A Picked card is answered by pick_option, never by a message.
       if (isPickedCard(card)) return null;
       // A passed or answered card is kept as it is (answerByRef 'kept'): nothing is recorded, no other card is guessed.
-      if (i <= lastUser || answeredOf(card).length) return null;
+      // A question the person reopened takes its answer however far back it is.
+      if ((i <= lastUser && ref.reopened !== true) || answeredOf(card).length) return null;
       const ids = [...new Set(Array.isArray(ref.choiceIds) ? ref.choiceIds.filter((id): id is string => typeof id === 'string') : [])];
       if (ids.length) {
         const known = ids.every((id) => (card.choices || []).some((c) => isObject(c) && c.id === id));
         return known && (card.multi || ids.length === 1) ? { msgIndex: i, cardId: card.id, ids, custom: false } : null;
       }
-      const custom = normalizeAnswer(str(ref.custom));
-      if (!card.allowCustom || !custom || custom !== normalizeAnswer(pending.text)) return null;
-      return { msgIndex: i, cardId: card.id, ids: [pending.text.replace(/\s+/g, ' ').trim()], custom: true };
+      const custom = str(ref.custom).replace(/\s+/g, ' ').trim();
+      if (!card.allowCustom || !answerIsMessage(pending.text, custom, str(card.question), ref.reopened)) return null;
+      return { msgIndex: i, cardId: card.id, ids: [custom], custom: true };
     }
     // The named card is gone: the server matches the text alone (below).
   }
@@ -452,6 +477,7 @@ const contextOf = (doc: ComicDoc, opts: SettleOptions = {}): SettleContext => {
   const pending = sending(opts);
   const last = new Map<string, [number, number]>();
   const lastRender = new Map<string, [number, number]>();
+  const over = questionRule(doc, { sending: !!pending, ...(opts.passedBy ? { passedBy: opts.passedBy } : {}), ...(opts.visitFrom !== undefined ? { visitFrom: opts.visitFrom } : {}) });
   conv.forEach((m, i) => cardsOf(m).forEach((c, j) => {
     const key = kindKeyOf(c);
     if (key) last.set(key, [i, j]);
@@ -459,7 +485,7 @@ const contextOf = (doc: ComicDoc, opts: SettleOptions = {}): SettleContext => {
       for (const t of c.targets) if (isObject(t)) lastRender.set(targetKey(t), [i, j]);
     }
   }));
-  return { doc, conv, lastUser, movedOn: movedOnList(conv, opts.passedBy), pending, answer: pendingAnswerOf(conv, lastUser, pending), last, lastRender, working: opts.working === true };
+  return { doc, conv, lastUser, movedOn: movedOnList(conv, opts.passedBy), pending, answer: pendingAnswerOf(conv, lastUser, pending), last, lastRender, working: opts.working === true, over };
 };
 
 const isBusy = (doc: ComicDoc, target: RenderTarget): boolean => {
@@ -494,6 +520,13 @@ function settleWith(ctx: SettleContext, msgIndex: number, cardIndex: number, car
   const at = key ? ctx.last.get(key) : undefined;
   const latest = !at || (at[0] === msgIndex && at[1] === cardIndex);
   const view = (): CardSettle => (!latest ? settled('newer') : passed ? settled('passed') : LIVE);
+  // An unanswered question: open, or over and why (questions.ts). `pending`: only this tab's sending message closed it.
+  const questionState = (outcome: 'skipped' | 'left'): CardSettle => {
+    if (!isQuestionCard(card)) return OPEN;
+    const closed = ctx.over(msgIndex, cardIndex, card);
+    if (!closed) return OPEN;
+    return settled(outcome, { closed, ...(closed === 'sent' && !(msgIndex < ctx.lastUser) ? { pending: true as const } : {}) });
+  };
   switch (card.type) {
     case 'options': {
       if (isPickedCard(card)) {
@@ -511,15 +544,12 @@ function settleWith(ctx: SettleContext, msgIndex: number, cardIndex: number, car
       // later assistant turn had already moved past the question.
       const a = ctx.pending ? ctx.answer : null;
       if (a && a.msgIndex === msgIndex && a.cardId === card.id) return settled(a.custom ? 'answered' : 'picked', { pending: true, picked: a.ids });
-      if (movedOn) return settled('skipped');
-      if (ctx.pending) return settled('skipped', { pending: true });
-      return OPEN;
+      // A card with nothing to choose never asked anything: gone once passed, as before.
+      if (!isAskingOptions(card)) return movedOn ? settled('skipped') : ctx.pending ? settled('skipped', { pending: true }) : OPEN;
+      return questionState('skipped');
     }
-    case 'conflict': {
-      const items = Array.isArray((card as ConflictCard).items) ? (card as ConflictCard).items.filter(isObject) : [];
-      if (items.every((item) => item.resolved === 'mine' || item.resolved === 'theirs')) return settled('resolved');
-      return passed ? settled('left', movedOn ? {} : { pending: true }) : OPEN;
-    }
+    case 'conflict':
+      return isAnsweredQuestion(card) ? settled('resolved') : questionState('left');
     case 'draft_offer':
       // Answered (stamped by the server): "You asked for a full draft" / "Not now". Passed unanswered: it disappears.
       if (card.answer === 'draft' || card.answer === 'not_now') return settled('picked', { picked: [card.answer] });
@@ -601,6 +631,14 @@ function settleWith(ctx: SettleContext, msgIndex: number, cardIndex: number, car
       if (mine && pilot.verdict === 'miss' && latest) return OPEN;
       return view();
     }
+    case 'structure_change':
+      // A proposal waits for its answer while the pages are still the ones it shows.
+      if (card.state === 'staged' && doc.settings?.notes?.snoozed?.[structureNoteKey(card.id)]) return settled('passed');
+      if (card.state === 'staged' && latest && stampsHold(doc, card.stamps)) return LIVE;
+      return passed ? settled('passed') : LIVE;
+    case 'variations':
+      return view();
+    case 'ideas':
     case 'notice':
     case 'research':
     case 'credit':
@@ -658,24 +696,13 @@ export function buildSettleIndex(doc: ComicDoc, opts: SettleOptions = {}): Settl
 /** The settle state of a card in an index (undefined when the card is not in the doc the index was built from). */
 export const settleOf = (index: SettleIndex, msg: Pick<Msg, 'id'>, card: Pick<Card, 'id'>): CardSettle | undefined => index.get(settleKey(msg.id, card.id));
 
-/** A question a reply asks: an options card with choices, or a conflict card. */
-const isQuestionCard = (card: unknown): card is Card => isCard(card) && (isAskingOptions(card) || card.type === 'conflict');
-
 /**
- * The newest ask is a question the creator has not answered and has not moved past: an open options card (with
- * choices) or a conflict card with an item not yet resolved. A1's queue holds on it (messageQueue.ts openQuestion);
- * a card the conversation moved past — their message committed, this tab's message sending, or a later assistant turn —
- * is not open. The question is the one on the newest reply that asks one since the creator's last message: an info-only
- * notice after it, or the outcome of work that was already running when it was asked, is not a newer ask (movesOn).
+ * A question of the Director's is open now (questions.ts openQuestionOf): the message queue holds on it (messageQueue.ts).
+ * This tab's message on its way closes it: it is an answer, or the person moving on. `visitFrom`: when this visit began.
  */
-export function isOpenQuestion(doc: ComicDoc | null | undefined, pending?: SettlePending | null): boolean {
-  if (!doc) return false;
-  const conv = conversationOf(doc);
-  let i = conv.length - 1;
-  while (i >= 0 && conv[i]?.role === 'assistant' && !cardsOf(conv[i]).some(isQuestionCard)) i -= 1;
-  if (i < 0 || conv[i]?.role !== 'assistant') return false;
-  const ctx = contextOf(doc, { pending });
-  return cardsOf(conv[i]).some((card, j) => isQuestionCard(card) && settleWith(ctx, i, j, card).state === 'open');
+export function isOpenQuestion(doc: ComicDoc | null | undefined, pending?: SettlePending | null, visitFrom?: number): boolean {
+  if (sending({ pending })) return false;
+  return !!openQuestionOf(doc, visitFrom !== undefined ? { visitFrom } : {});
 }
 
 // ── Server stamps (the two facts the live doc forgets) ───────────────────────────────────────
@@ -735,6 +762,9 @@ export const planCountsOf = (card: Card | null | undefined): PlanCounts | undefi
   const counts = isCard(card) && (card.type === 'plan' || card.type === 'breakdown') ? (card as BookCardCounted).counts : undefined;
   return isPlanCounts(counts) ? counts : undefined;
 };
+
+/** Every page of the book has a picture. */
+const bookIsDrawn = (doc: ComicDoc): boolean => Array.isArray(doc.pages) && doc.pages.length > 0 && doc.pages.every((p) => !!p?.render?.asset?.path);
 
 /** The stamp for a gate closing now. */
 export function gateClosedFor(gate: Pick<Gate, 'estimateUsd' | 'imageCount' | 'model'>, status: GateClosedStatus, by: 'user' | 'system', at: number): GateClosed {
@@ -812,21 +842,24 @@ export interface SettledSummary {
   link?: SettledLink;
   /** A gate's own breakdown: folded into the gate's line, nothing renders. */
   folded?: true;
+  /** A question that is over: the question itself, after what became of it. */
+  about?: string;
 }
 
-/** A settled card that shows nothing: a gate's own breakdown, a question nobody answered, looks nobody picked. */
+/** A settled card that shows nothing: a gate's own breakdown, an offer nobody answered, looks nobody picked. */
 const HIDDEN: SettledSummary = Object.freeze({ text: '', tone: 'quiet', folded: true }) as SettledSummary;
 
 /**
- * Whether a settled card renders nothing at all (Q-SETTLE): a gate's own breakdown (folded into the gate's line), a
- * question the conversation moved past with nothing chosen, and suggested looks nobody picked. Everything else that
- * settles keeps its one line. MessageItem skips the card's slot entirely.
+ * Whether a settled card renders nothing at all (Q-SETTLE): a gate's own breakdown (folded into the gate's line), an
+ * offer to draft the comic the conversation moved past, and suggested looks nobody picked. Everything else that settles
+ * keeps its one line, a question that closed without an answer included (`closed` says why). MessageItem skips the
+ * card's slot entirely.
  */
 export const isHiddenSettle = (card: Card | null | undefined, settle: CardSettle | null | undefined): boolean => {
   if (!settle || settle.state !== 'settled') return false;
   if (settle.outcome === 'folded') return true;
   if (!isCard(card)) return false;
-  if (card.type === 'options' || card.type === 'draft_offer') return settle.outcome === 'skipped';
+  if (card.type === 'options' || card.type === 'draft_offer') return settle.outcome === 'skipped' && !settle.closed;
   if (card.type === 'style_presets') return settle.outcome !== 'picked';
   return false;
 };
@@ -1048,6 +1081,12 @@ const workPlanSummary = (card: WorkPlanCard, doc: ComicDoc): SettledSummary => {
   }
 };
 
+/** "You moved on · Shall we plan the 16-page layout now?": a question that closed without an answer. */
+const closedQuestion = (why: QuestionClose, question: unknown): SettledSummary => {
+  const about = clip(str(question), 120);
+  return { text: QUESTION_CLOSED_WORDS[why], tone: 'quiet', ...(about ? { about } : {}) };
+};
+
 /**
  * The settled card's one line (§5.2, D3): words only, prices through the viewer's `cost` (none without it), and for
  * renders and media cards one plain link to where the pictures live. null while the card is open or live.
@@ -1057,16 +1096,17 @@ export function summaryOf(card: Card, doc: ComicDoc, settle: CardSettle, cost?: 
   if (!isCard(card) || !doc) return { text: 'Earlier card', tone: 'quiet' };
   switch (card.type) {
     case 'options': {
-      // Nothing was chosen: the question disappears entirely (Q-SETTLE), no line at all.
-      if (settle.outcome === 'skipped') return HIDDEN;
+      // Nothing was chosen: why it closed and what it asked, one quiet line.
+      if (settle.outcome === 'skipped') return settle.closed ? closedQuestion(settle.closed, card.question) : HIDDEN;
       if (isPickedCard(card)) {
         const id = (settle.picked ?? [])[0] ?? card.picked ?? '';
         const label = choiceLabel(card, id);
         return { text: answeredOf(card).includes(id) ? `You picked ${label}` : `Picked for you: ${label}`, tone: 'done' };
       }
       const picked = settle.picked ?? answeredOf(card);
-      if (settle.outcome === 'answered') return { text: `You answered “${clip(picked.join(' '), 60)}”`, tone: 'done' };
-      return { text: `You picked ${listWords(picked.map((id) => choiceLabel(card, id)))}`, tone: 'done' };
+      const asked = clip(str(card.question), 120);
+      const line = settle.outcome === 'answered' ? `You answered “${clip(picked.join(' '), 60)}”` : `You chose ${listWords(picked.map((id) => choiceLabel(card, id)))}`;
+      return { text: line, tone: 'done', ...(asked ? { about: asked } : {}) };
     }
     case 'draft_offer':
       if (settle.outcome === 'skipped') return HIDDEN;
@@ -1076,7 +1116,10 @@ export function summaryOf(card: Card, doc: ComicDoc, settle: CardSettle, cost?: 
       const mine = items.filter((i) => i.resolved === 'mine').length;
       const theirs = items.filter((i) => i.resolved === 'theirs').length;
       const left = items.length - mine - theirs;
-      if (!mine && !theirs) return { text: 'Left as yours', tone: 'quiet' };
+      if (!mine && !theirs) {
+        const about = listWords([...new Set(items.map((i) => str(isObject(i.where) ? i.where.label : '')).filter(Boolean))].slice(0, 2));
+        return { text: 'Left as yours', tone: 'quiet', ...(about ? { about } : {}) };
+      }
       const parts = [mine ? `kept yours (${mine})` : '', theirs ? `used the director’s (${theirs})` : '', left ? `left as yours (${left})` : ''].filter(Boolean);
       const text = parts.join(' · ');
       return { text: text.charAt(0).toUpperCase() + text.slice(1), tone: 'done' };
@@ -1091,6 +1134,9 @@ export function summaryOf(card: Card, doc: ComicDoc, settle: CardSettle, cost?: 
     case 'plan': {
       if (settle.outcome === 'newer') return { text: 'Closed — a newer plan replaced it', tone: 'quiet' };
       const counts = planCountsOf(card);
+      // A look at the pages as they were drawn, or an old card about a book that is drawn now, is not a plan.
+      if ((card.type === 'breakdown' && card.view === 'status') || (!counts && bookIsDrawn(doc)))
+        return { text: `An earlier view of the book${counts ? ` · ${plural(counts.pages, 'page')}` : ''}`, tone: 'plain' };
       return counts
         ? { text: `Page plan · ${plural(counts.pages, 'page')} · ${plural(counts.panels, 'panel')}`, tone: 'plain' }
         : { text: 'An earlier page plan', tone: 'plain' };
@@ -1246,6 +1292,17 @@ export function summaryOf(card: Card, doc: ComicDoc, settle: CardSettle, cost?: 
       const words = releaseLookWords(normalizeReleaseLook(card.after));
       return { text: words ? `New release look · ${clip(words, 160)}` : 'Release look', tone: 'plain' };
     }
+    case 'structure_change': {
+      const link = BOARD_LINK;
+      if (card.state === 'done') return { text: clip(str(card.words), 200) || 'Pages changed', tone: 'plain', link };
+      const answer = doc.settings?.notes?.snoozed?.[structureNoteKey(card.id)];
+      const words = clip(str(card.words), 180) || 'a change to the pages';
+      return { text: `${answer === 'approved' ? 'Approved' : answer === 'not_now' ? 'Not now' : 'Proposed'} · ${words}`, tone: answer === 'approved' ? 'plain' : 'quiet', link };
+    }
+    case 'variations':
+      return { text: `${plural(card.takes.length, 'version')} of page ${card.n}`, tone: 'plain', link: BOARD_LINK };
+    case 'ideas':
+      return { text: card.ideas.length === 1 ? `Idea · ${clip(str(card.ideas[0]?.title), 180)}` : `${card.ideas.length} ideas for the pages`, tone: 'quiet' };
     case 'layout_change': {
       // The pages it laid out (numbers only; the layouts are on the board), or the book's family when it changed.
       const ns = (Array.isArray(card.changes) ? card.changes : []).map((c) => c?.n).filter((n): n is number => typeof n === 'number');
@@ -1287,10 +1344,13 @@ export function outcomeForModel(card: Card, doc: ComicDoc, settle: CardSettle): 
         const id = (settle.picked ?? [])[0] ?? card.picked ?? '';
         return id ? `${answeredOf(card).includes(id) ? 'the creator picked' : 'picked for the creator'}: ${choiceLabel(card, id)}` : '';
       }
-      if (settle.outcome === 'skipped') return 'no option picked';
+      if (settle.outcome === 'skipped') {
+        if (settle.closed === 'not_now') return 'the creator said not now';
+        return settle.closed === 'acted' ? 'the creator moved on without answering' : 'no option picked';
+      }
       return `answered: ${(settle.picked ?? []).map((id) => (settle.outcome === 'answered' ? clip(id, 80) : choiceLabel(card, id))).join(', ')}`;
     case 'conflict':
-      return settle.outcome === 'resolved' ? 'resolved' : 'left as the creator’s';
+      return settle.outcome === 'resolved' ? 'resolved' : settle.closed === 'not_now' ? 'the creator said not now: their version stands' : 'left as the creator’s';
     case 'style_check':
       // The Director never asks again about a page 1 the creator kept, nor redraws it on its own.
       return settle.outcome === 'picked'

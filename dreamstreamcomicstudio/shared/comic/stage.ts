@@ -12,7 +12,8 @@
 //
 // What waits on the person (attention.ts needsYouOf: an approval, a question from the Director, the page plan's OK, a
 // look to pick) is the next step whatever the stage, so the strip, the stage map, My comics' card and the side panel's
-// "Needs you" row all name the one step the Director is waiting on.
+// "Needs you" row all name the one step the Director is waiting on. A finished or published comic is never asked to
+// answer an old question: its next step is its own (questions.ts).
 //
 // A handmade book (docs/features/handmade-books.md) is made on the Book bench, not by telling the Director an idea or
 // planning on the Pages tab: until its pages are all drawn, its own next step is the bench's step (Photos, Read, Check,
@@ -281,8 +282,8 @@ export function stageFacts(doc: ComicDoc, options: StageOptions = {}): StageFact
   const complete = done.length === COMIC_STAGES.length;
 
   const next = ((): StageNextKey => {
-    // Waits come first, whatever the stage: an open approval, and the Director planning a draft (picking a look or
-    // editing the brief then would void the plan it is writing, directorDraft.ts assertPlanUnchanged).
+    // Waits come first, whatever the stage: an open approval, and the Director planning a draft (changes made meanwhile
+    // are kept, but the plan about to land is the next thing to look at).
     if (doc?.gate?.status === 'open') return 'review_estimate';
     // A plan of work waiting for its one Approve: its card in the conversation is the approval (never the Pages tab,
     // whose buttons would spend outside the plan).
@@ -320,6 +321,8 @@ export function stageFacts(doc: ComicDoc, options: StageOptions = {}): StageFact
         if (!pages.length) return 'plan_pages';
         return planned < pages.length ? 'plan_rest' : 'review_plan';
       case 'draw':
+        // A running plan of work draws the pages still to come: there is nothing to start.
+        if (doc?.workPlan?.status === 'running' && list(doc.workPlan.steps).some((s) => s?.kind === 'pages' && s.status !== 'done')) return 'watch_drawing';
         return drawn ? 'draw_rest' : 'draw_pages';
       default:
         // A paused publication cannot be shared again until it is reviewed: the step says why, it never offers to publish.
@@ -349,6 +352,15 @@ export function stageFacts(doc: ComicDoc, options: StageOptions = {}): StageFact
     ...(payer ? { payer } : {}),
     ...(young ? { young: true as const } : {})
   };
+}
+
+/**
+ * A stored summary of a published comic that still leads with the Director's question (saved before questions closed by
+ * themselves, questions.ts): the finished comic's own step instead. Anything else is returned as it is.
+ */
+export function withoutOldQuestion(facts: StageFacts): StageFacts {
+  if (facts.next !== 'answer_director' || facts.done.length !== COMIC_STAGES.length) return facts;
+  return { ...facts, next: (facts.redrawing ?? 0) > 0 ? 'watch_drawing' : (facts.redrawFailed ?? 0) > 0 ? 'review_failed' : 'read' };
 }
 
 /** Who pays on the live credit card needsYouOf names (`card:<message id>:<card id>`), when it says. */

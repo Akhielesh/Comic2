@@ -9,9 +9,10 @@
  *  - `stylePreviewId(` (the library id of a look's preview) is spelled only in LookArt, lookSources, the admin
  *    console and the library's own code, so no style surface goes back to the index for a look's picture;
  *  - LookArt and lookSources never import the index or LibraryImage (which reads it);
- *  - every file that paints a look through LookArt (the Style tab, "Styles that fit", the composer Style panel, a
- *    question's options, the admin console, and any later one) imports neither LibraryImage, the index hook nor the
- *    library barrel (which re-exports both), so a style surface cannot go back to the index beside LookArt;
+ *  - every file that paints a look through LookArt, or through the tile and gallery built on it (the Style tab, "Styles
+ *    that fit", the composer Style panel, a question's options, the admin console, and any later one) imports neither
+ *    LibraryImage, the index hook nor the library barrel (which re-exports both), so a style surface cannot go back to
+ *    the index beside LookArt;
  *  - no client file outside the list above builds a look's library id another way (a `style.${…}` template or a
  *    'style.' + … concatenation), so the stylePreviewId( rule cannot be stepped around.
  */
@@ -38,13 +39,16 @@ const PREVIEW_ID_ALLOWED = [
   `${LIB}/useComicLibrary.ts`
 ];
 
-/** The style surfaces SC-1 moved onto LookArt: each must still import it (the rule below never goes vacuous). */
+const STYLE = 'components/comicstudio/style';
+/** The style surfaces SC-1 moved onto LookArt: each must still paint through it (the rule below never goes vacuous). */
 const STYLE_SURFACES = [
   'components/comicstudio/board/StyleTab.tsx',
   `${LIB}/StylePresetsCard.tsx`,
   'components/comicstudio/conversation/panels/StylePanel.tsx',
   'components/comicstudio/conversation/cards/OptionsCard.tsx',
-  `${LIB}/admin/LibraryConsole.tsx`
+  `${LIB}/admin/LibraryConsole.tsx`,
+  `${STYLE}/LookTile.tsx`,
+  `${STYLE}/LookView.tsx`
 ];
 
 /** What a file imports (static and dynamic), relative specifiers resolved against the file: "components/…/LookArt". */
@@ -53,6 +57,8 @@ const importsOf = (rel: string, text: string): string[] =>
     m[1].startsWith('.') ? path.posix.normalize(path.posix.join(path.posix.dirname(rel), m[1])).replace(/\.(?:tsx?|jsx?)$/, '').replace(/\/$/, '') : m[1]
   );
 const isLookArt = (target: string) => target === `${LIB}/LookArt`;
+/** LookArt, or the tile and the gallery that paint looks through it. */
+const paintsLooks = (target: string) => isLookArt(target) || [`${STYLE}/LookTile`, `${STYLE}/LookGallery`].includes(target);
 /** The library index hook, the image that reads it, or the library folder's barrel (which re-exports both). */
 const isIndexReader = (target: string) => [`${LIB}/useComicLibrary`, `${LIB}/LibraryImage`, LIB, `${LIB}/index`].includes(target);
 /** A look's library id spelled without stylePreviewId: `style.${…}` or 'style.' + … */
@@ -98,7 +104,7 @@ describe('style art guard', () => {
     'every file that paints looks through LookArt imports neither LibraryImage, the index hook nor the library barrel',
     () => {
       const files = listScannedFiles({ roots: CLIENT_ROOTS });
-      const painters = files.filter((rel) => importsOf(rel, read(rel)).some(isLookArt));
+      const painters = files.filter((rel) => importsOf(rel, read(rel)).some(paintsLooks));
       expect(painters).toEqual(expect.arrayContaining(STYLE_SURFACES));
       const offenders = painters.filter((rel) => importsOf(rel, read(rel)).some(isIndexReader));
       expect(offenders).toEqual([]);
@@ -123,11 +129,11 @@ describe('style art guard', () => {
       "import { useComicLibrary } from '../library/useComicLibrary';",
       "import { LibraryImage as L } from '../library';",
       "const Lazy = React.lazy(() => import('../library/index'));",
-      "import { PresetThumb } from '../library/procedural/PresetThumb';",
       "// import { LibraryImage } from '../library/LibraryImage';"
     ].join('\n');
     const targets = importsOf('components/comicstudio/board/StyleTab.tsx', board);
     expect(targets.filter(isLookArt)).toEqual([`${LIB}/LookArt`]);
+    expect(importsOf('components/comicstudio/board/StyleTab.tsx', "import { LookGallery } from '../style/LookGallery';").some(paintsLooks)).toBe(true);
     expect(targets.filter(isIndexReader)).toEqual([`${LIB}/LibraryImage`, `${LIB}/useComicLibrary`, LIB, `${LIB}/index`]);
     // Inside the library folder, the barrel is './index' or './'.
     expect(importsOf(`${LIB}/StylePresetsCard.tsx`, "import { LibraryImage } from './';\nimport x from './index';").filter(isIndexReader)).toEqual([LIB, `${LIB}/index`]);

@@ -17,8 +17,10 @@
 // when another tab switches the device to account B, a tab still running as A keeps tagging
 // what A writes as A's — never as B's, whose next sync would upload it.
 
-import type { ChatReasoningLevel, ChatToolEvent, ChatToolImage, ChatArtifact, CapabilityNotice } from '../apiTypes';
+import type { AgentActivityStep, ChatReasoningLevel, ChatToolEvent, ChatToolImage, ChatArtifact, CapabilityNotice } from '../apiTypes';
 import type { ModelSourceId } from './modelSelection';
+import type { ChatAttempt } from '../shared/chatStream';
+import type { ChatTurnFailure } from './chatErrors';
 import { pullBodies, pullManifest, pushSession, pushProject, readSyncBase, removeRemote, syncDecision, writeSyncBase } from './chatSync';
 import { getLocalOwner, getUnownedDataOwner } from './localOwner';
 
@@ -85,6 +87,12 @@ export interface ChatTurnVariant {
    * (components/chat/followUps.ts). Never fetched again: not on open, switch or reload.
    */
   followUps?: string[];
+  /** Every model asked for this answer, in order (more than one when it was switched). */
+  attempts?: ChatAttempt[];
+  /** The answer ended before it was finished: its length limit, or the model stopped part-way. */
+  finishReason?: 'length' | 'cut';
+  /** The cards are real, but the model could not write them up. */
+  partial?: boolean;
 }
 
 /**
@@ -111,6 +119,8 @@ export interface ChatTurnInterruption {
   kind: 'connection-lost' | 'no-answer';
   /** 'no-answer' on a medium/high-thinking turn: Retry runs once with light thinking. */
   lightRetry?: boolean;
+  /** Some of this answer had arrived: its words stay, and the note says the rest did not come. */
+  partial?: boolean;
 }
 
 /**
@@ -127,6 +137,11 @@ export interface ChatArtifactState {
   status: 'pending' | 'done' | 'sent';
   /** When the status was recorded (ms epoch). */
   at: number;
+  /**
+   * What the card would do, the same wherever it stands (components/chat/artifacts/cardOutcomes.ts cardIdentity).
+   * Older records have none and are read by their place.
+   */
+  of?: string;
   result?: {
     /** The written event's page (calendar create/update). */
     htmlLink?: string;
@@ -137,8 +152,19 @@ export interface ChatArtifactState {
     rows?: Array<'idle' | 'pending' | 'done' | 'error'>;
     /** Batch create: rows the user removed before adding (indexes in the original list). */
     removed?: number[];
+    /** Batch create: what identifies each listed event, so another card that proposes it knows it was added. */
+    events?: string[];
     /** Clarify: how many questions were answered. */
     answered?: number;
+    /** A board change asked for in chat: what it did, so another device tells it instead of doing it again. */
+    board?: {
+      status: 'applied' | 'undone' | 'none';
+      boardId?: string;
+      receipt?: string;
+      /** Why nothing changed. */
+      message?: string;
+      skipped?: { label: string; reason: string }[];
+    };
   };
 }
 
@@ -192,11 +218,32 @@ export interface ChatTurn {
   notice?: ChatTurnNotice;
   /** The reply ended without a new answer (ChatTurnInterruption). */
   interrupted?: ChatTurnInterruption;
+  /** The person stopped this answer; what had arrived stays. */
+  stopped?: true;
+  /**
+   * Why this answer failed (services/chatErrors.ts classifyChatFailure). With no words the turn is also `error: true`,
+   * which keeps it out of the history and lets older app versions show it as failed; with some words it stays an
+   * answer and this says why it stopped.
+   */
+  failure?: ChatTurnFailure;
+  /**
+   * The tool steps of the answer being written. A finished answer keeps `toolEvents` instead; a stopped one keeps these,
+   * without what a connected account was asked or said (AIChatPlatform toStoppedTurn).
+   */
+  activity?: AgentActivityStep[];
+  /** Every model asked for the shown answer (ChatTurnVariant.attempts). */
+  attempts?: ChatAttempt[];
+  /** ChatTurnVariant.finishReason of the shown answer. */
+  finishReason?: 'length' | 'cut';
+  /** ChatTurnVariant.partial of the shown answer. */
+  partial?: boolean;
   /** The shown answer version's follow-up chips (ChatTurnVariant.followUps); older turns have none. */
   followUps?: string[];
   /**
-   * Outcomes of this turn's acting artifacts, keyed by `artifactStateKey(version, index)`, so a
-   * regenerated answer's cards start fresh while flipping back shows the old version's outcome.
+   * Outcomes of this turn's acting artifacts. Each names what its card would do (`of`), which is how it is found: a
+   * card that moves, or an event that a later answer proposes again, keeps its outcome. The key is the place it was
+   * settled at (`artifactStateKey(version, index)`, all that older versions of the app read), or that identity while
+   * the answer was still arriving.
    */
   artifactState?: Record<string, ChatArtifactState>;
 }

@@ -178,6 +178,13 @@ describe('viewUrl: the address App keeps for a view', () => {
     expect(addressOf(viewUrl(`${ORIGIN}/?view=auth&mode=signup`, { view: 'auth' }))).toBe('/?view=auth');
     expect(addressOf(viewUrl(`${ORIGIN}/?view=auth&mode=signup`, { view: 'dashboard', signup: true }))).toBe('/?view=dashboard');
   });
+
+  it('so does the password reset (?mode=reset), and a mode that is not the sign-in page’s is left alone', () => {
+    expect(addressOf(viewUrl(`${ORIGIN}/`, { view: 'auth', reset: true }))).toBe('/?view=auth&mode=reset');
+    expect(addressOf(viewUrl(`${ORIGIN}/?view=auth&mode=reset`, { view: 'auth' }))).toBe('/?view=auth');
+    expect(addressOf(viewUrl(`${ORIGIN}/?view=auth&mode=reset`, { view: 'home', reset: true }))).toBe('/');
+    expect(addressOf(viewUrl(`${ORIGIN}/?mode=night`, { view: 'home' }))).toBe('/?mode=night');
+  });
 });
 
 describe('nav state', () => {

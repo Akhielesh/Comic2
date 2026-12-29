@@ -238,6 +238,11 @@ describe('TouchCanvas', () => {
     );
   };
 
+  it('every zoom button is a full-size target on touch, the short word "Fit" too', () => {
+    render(<TouchCanvas controls actualScale={2}>art</TouchCanvas>);
+    expect(screen.getByRole('button', { name: 'Fit the page' }).className).toContain('coarse:min-w-11');
+  });
+
   it('owns the page gestures (touch-action none on the stage only) and exposes zoom', () => {
     render(
       <TouchCanvas controls>

@@ -6,8 +6,9 @@ import type {
   PricingCatalogResponse
 } from '../../../shared/types/billing.js';
 import { getSupabaseAdmin } from './supabase.js';
+import { TtlCache } from '../lib/cache.js';
 import { getPlanPricingCatalog } from './stripePriceConfig.js';
-import { IMAGE_MODELS } from '../../../shared/comic/models.js';
+import { IMAGE_MODELS, thinkingUsd } from '../../../shared/comic/models.js';
 
 export const CT_USD = 0.0001;
 export const DEFAULT_MARKUP = Number(process.env.BILLING_PLATFORM_MARKUP || '1.30');
@@ -140,8 +141,10 @@ const HAND_PRICED_IMAGE_MODELS = new Set(['gemini:gemini-2.5-flash-image', 'open
 function comicImageModelPricing(): ModelPricing[] {
   const rows: ModelPricing[] = [];
   for (const spec of IMAGE_MODELS) {
-    const price = registryImagePriceUsd(spec.priceUsd);
-    if (!price) continue;
+    const listed = registryImagePriceUsd(spec.priceUsd);
+    if (!listed) continue;
+    // Nano Banana's thinking is billed on top of the picture (shared/comic/models.ts ImageThinking).
+    const price = Number((listed + thinkingUsd(spec)).toFixed(6));
     for (const [route, modelId] of Object.entries(spec.routes)) {
       if (!modelId) continue;
       const provider = route === 'gemini' ? 'gemini' : 'openrouter';
@@ -224,17 +227,6 @@ export const FALLBACK_MODEL_PRICING: ModelPricing[] = [
     inputPer1kUsd: 0.001,
     outputPer1kUsd: 0.006,
     imagePerOutputUsd: 0,
-    source: 'fallback/default',
-    confidence: 0.5,
-    status: 'ACTIVE',
-    effectiveFrom: '2026-02-13T00:00:00.000Z'
-  },
-  {
-    provider: 'gemini',
-    model: 'gemini-3-pro-image-preview',
-    inputPer1kUsd: 0,
-    outputPer1kUsd: 0,
-    imagePerOutputUsd: 0.134,
     source: 'fallback/default',
     confidence: 0.5,
     status: 'ACTIVE',
@@ -469,7 +461,28 @@ export const selectEffectiveModelPricing = (rows: Record<string, unknown>[]) => 
   return Array.from(merged.values());
 };
 
-export const getActiveModelPricingCatalog = async (): Promise<{ models: ModelPricing[]; lastSyncedAt?: string }> => {
+type PricingCatalog = { models: ModelPricing[]; lastSyncedAt?: string };
+
+// The whole table was read two or three times per paid call. It changes when the daily price sync
+// writes it, which clears this copy. A fallback answer (no rows, or the read failed) is kept only
+// long enough for one turn, so real prices return as soon as the table does.
+const PRICING_CACHE_MS = 5 * 60_000;
+const PRICING_FALLBACK_CACHE_MS = 15_000;
+const pricingCache = new TtlCache<PricingCatalog>(PRICING_CACHE_MS, 1);
+const PRICING_KEY = 'active';
+
+/** Call after writing model_pricing_snapshots. */
+export const clearModelPricingCache = (): void => pricingCache.delete(PRICING_KEY);
+
+export const getActiveModelPricingCatalog = async (): Promise<PricingCatalog> => {
+  const known = pricingCache.get(PRICING_KEY);
+  if (known) return known;
+  const catalog = await pricingCache.getOrSet(PRICING_KEY, readActiveModelPricing);
+  if (catalog.models === FALLBACK_MODEL_PRICING) pricingCache.set(PRICING_KEY, catalog, PRICING_FALLBACK_CACHE_MS);
+  return catalog;
+};
+
+const readActiveModelPricing = async (): Promise<PricingCatalog> => {
   try {
     const admin = getSupabaseAdmin();
     const { data, error } = await admin

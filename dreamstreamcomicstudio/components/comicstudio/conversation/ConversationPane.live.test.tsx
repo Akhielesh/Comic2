@@ -122,10 +122,12 @@ describe('a waiting "wait and retry"', () => {
     expect(within(slot).getByRole('button', { name: /Don.t retry/ })).toBeEnabled();
   });
 
-  it('a non-admin sees the heist question nobody answered disappear (R00 SF-1; Q-SETTLE: nothing chosen, nothing left)', async () => {
+  it('a non-admin sees the heist question nobody answered fold to one quiet line (R00 SF-1; questions.ts)', async () => {
     const { container } = render(<ConversationPane studio={makeFakeStudio({ doc: makeQaDoc('heist-12p'), caps: DEFAULT_CAPS })} />);
     await flush();
-    expect(container.querySelector('[data-card-slot="o1"]')).toBeNull();
+    const slot = container.querySelector<HTMLElement>('[data-card-slot="o1"]')!;
+    expect(slot.querySelectorAll('[data-settled]')).toHaveLength(1);
+    expect(slot.querySelector('[data-option-text],[data-option-tile],input')).toBeNull();
   });
 });
 
@@ -151,7 +153,8 @@ describe('a translation the director is still writing', () => {
     await flush();
     const slot = slotOf(container, 't_es');
     expect(slot.querySelector('[data-settled]')).toBeNull();
-    expect(within(slot).getByRole('progressbar', { name: /Spanish/ })).toBeInTheDocument();
+    expect(within(slot).getByRole('region', { name: 'Translating into Spanish' })).toBeInTheDocument();
+    expect(within(slot).getByRole('listitem')).toHaveTextContent(new RegExp(`Spanish.*${p.done ? `${p.done} of ${p.total} lines` : 'Waiting'}$`));
     rerender(<ConversationPane studio={{ ...studio, busy: false }} />);
     await flush();
     expect(slotOf(container, 't_es').querySelector('[data-settled]')).not.toBeNull();

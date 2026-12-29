@@ -163,7 +163,7 @@ describe('CostCentre', () => {
     expect(within(ai).getByText('$0')).toBeInTheDocument();
     expect(within(ai).getByText('No AI spend recorded in this period.')).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: 'AI' }));
+    fireEvent.click(screen.getByRole('radio', { name: 'AI' }));
     const table = screen.getByRole('table', { name: 'AI usage by model' });
     expect(within(table).getByText('No AI spend recorded in this period.')).toBeInTheDocument();
   });
@@ -192,7 +192,7 @@ describe('CostCentre', () => {
     render(<CostCentre />);
     await screen.findByTestId('kpi-total');
 
-    fireEvent.click(screen.getByRole('button', { name: '90d' }));
+    fireEvent.click(screen.getByRole('radio', { name: '90d' }));
     expect(getCostCentre).toHaveBeenLastCalledWith(90, expect.objectContaining({ fresh: false }));
     expect(window.localStorage.getItem('ds.admin.costs.days')).toBe('90');
   });

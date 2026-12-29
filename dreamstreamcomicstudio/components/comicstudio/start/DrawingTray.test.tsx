@@ -1,11 +1,11 @@
-// KID-4 (docs/features/simple-creation.md § Make my comic): the drawings tray New comic's Simple start holds drawings in
+// KID-4 (docs/features/simple-creation.md § Make my comic): the drawings tray New comic holds drawings in
 // before the comic exists. Up to six, made ready on this device one at a time, each with its state in words; nothing is
 // uploaded here. Synthetic files only; the preparation is faked (no canvas in jsdom).
 import React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { PrepareError, type PreparedImage } from '../refs/downscale';
-import { DUPLICATE_COPY, DrawingTray, FULL_COPY, fullCopy, MAX_DRAWINGS, MAX_FULL_DRAWINGS, NOT_A_PICTURE_COPY, useDrawingTray, type DrawingTrayDeps } from './DrawingTray';
+import { DUPLICATE_COPY, DrawingTray, FULL_COPY, fullCopy, MAX_DRAWINGS, NOT_A_PICTURE_COPY, useDrawingTray, type DrawingTrayDeps } from './DrawingTray';
 
 afterEach(cleanup);
 
@@ -110,10 +110,9 @@ describe('DrawingTray', () => {
     expect(screen.getByRole('button', { name: 'Add my drawings' })).toBeDisabled();
   });
 
-  it('the Full New comic form\'s tray holds eight (the same tray, its max given); the Simple start keeps six', async () => {
-    expect(MAX_FULL_DRAWINGS).toBe(8);
+  it('holds as many as it is given room for', async () => {
     expect(fullCopy(8)).toBe('Up to 8 drawings. Remove one to add another.');
-    render(<Harness d={deps({ max: MAX_FULL_DRAWINGS })} />);
+    render(<Harness d={deps({ max: 8 })} />);
     expect(screen.getByRole('button', { name: 'Add my drawings' })).toHaveAccessibleDescription('Up to 8, or drop them here');
     pick(Array.from({ length: 10 }, (_, i) => file(`f${i}.png`)));
     await waitFor(() => expect(screen.getAllByText('Ready')).toHaveLength(8));

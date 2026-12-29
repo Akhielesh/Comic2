@@ -17,6 +17,7 @@ export type LineKey =
   | 'gate_ready'
   | 'plan_ready'
   | 'plan_next'
+  | 'plan_next_price'
   | 'plan_next_draft'
   | 'plan_next_step'
   | 'style_locked'

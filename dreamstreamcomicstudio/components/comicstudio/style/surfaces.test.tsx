@@ -66,8 +66,10 @@ describe('a drawn page says how many of your drawings it carried', () => {
   const page = doc.pages.find((p) => p.render.status === 'ready')!;
   const card = (caps = ON) => render(<PageCard studio={makeStudio(doc, { caps })} doc={doc} page={page} selected={false} onToggleSelect={vi.fn()} byok={false} />);
 
-  it('flag on: "Drawn from 3 of your drawings" (photos are not counted)', () => {
+  it('flag on: "Drawn from 3 of your drawings" (photos are not counted), with the script', () => {
     card();
+    fireEvent.click(screen.getByRole('button', { name: `Page ${page.n} actions` }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Show the script' }));
     expect(screen.getByText('Drawn from 3 of your drawings')).toBeInTheDocument();
   });
 

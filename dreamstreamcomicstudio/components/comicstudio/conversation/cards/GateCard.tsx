@@ -31,6 +31,7 @@ import { costFormat, useCostFormat, usageSafeSpendText, type CostFormat } from '
 import { MessageIdScope } from '../messageIdScope';
 import { FOCUS_RING, TONE_CHIP, TONE_TEXT } from '../../../chat/studioDesign';
 import { CardShell, GhostButton, PrimaryButton, plural } from '../ui';
+import { PlanApprovalCard, isPlanApproval } from './PlanApprovalCard';
 import { useAction } from './useAction';
 
 type GateCardData = Extract<Card, { type: 'gate' }>;
@@ -230,6 +231,8 @@ export const GateCard: React.FC<{ card: GateCardData; studio: ComicStudioControl
   const deciding = isPending('approve') || isPending('decline') || isPending('alternative');
   const overBudget = gate.reason === 'budget';
   const modelName = gateModelName(gate.model);
+  // A plan nothing has been drawn from yet: the plan, its price and Approve in one card (§ One approval).
+  if (!host && isPlanApproval(doc, gate.id)) return <PlanApprovalCard card={card} studio={studio} price={<GatePrice usd={gate.estimateUsd} cost={cost} />} modelName={modelName} />;
   // Embed the breakdown only when the message doesn't already carry it (older conversations had
   // the gate alone; v5 servers emit a sibling breakdown card above the gate — never show it twice).
   const breakdown = open && !messageHasGateBreakdown(message, gate.id) ? gateBreakdownCard(gate, card.id) : null;
@@ -259,7 +262,7 @@ export const GateCard: React.FC<{ card: GateCardData; studio: ComicStudioControl
       {/* Wraps: the price block drops under the summary when space is short, never squeezing it. */}
       <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-2">
         <p className="min-w-0 flex-1 basis-[14rem] text-[13px] leading-snug text-[var(--ds-ink)] [overflow-wrap:anywhere]">{usageSafeSpendText(gate.summary, cost)}</p>
-        <div className="min-w-0 max-w-full shrink-0 text-right">
+        <div className="ml-auto min-w-0 max-w-full shrink-0 text-right">
           <GatePrice usd={gate.estimateUsd} cost={cost} />
           <div className="mt-1 max-w-[16rem] truncate text-[11px] text-[var(--ds-muted)]" title={gate.model || undefined} data-testid="gate-model">
             {[gate.imageCount > 0 ? plural(gate.imageCount, 'image') : '', modelName].filter(Boolean).join(' · ')}

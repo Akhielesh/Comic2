@@ -1,41 +1,31 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
-  Copy, Check, GitBranch, AlertTriangle, Sparkles, User, Globe, Brain,
-  Download, FileArchive, ChevronDown, ChevronUp, ExternalLink, Search, Cpu, Play,
-  RefreshCw, Pencil, ChevronLeft, ChevronRight, X, Info, Clock, KeyRound, MessageSquarePlus,
-  WifiOff, MessageSquareDashed,
+  Copy, Check, GitBranch, AlertTriangle,
+  Download, FileArchive, ChevronDown, ChevronUp, Cpu, Play,
+  RefreshCw, Pencil, ChevronLeft, ChevronRight, Info, KeyRound, MessageSquarePlus,
+  MoreHorizontal,
   type LucideIcon
 } from 'lucide-react';
 import JSZip from 'jszip';
 import { FileText } from 'lucide-react';
 import { REPLY_ACTION, ReadReplyAloud } from './ReadReplyAloud';
 import { ChatMarkdown } from './ChatMarkdown';
-import { MessageBody } from '../MessageBody';
 import { ChatArtifacts } from './artifacts/ChatArtifacts';
-import { SourceCard } from './SourceCard';
+import { TurnImages } from './artifacts/TurnImages';
+import { TurnActivity } from './TurnActivity';
+import { FailureNotice, InterruptedNoticeCard, RetryButton, TurnNote, type TurnFailureAction } from './TurnNotice';
 import { useChatPanel } from './panelContext';
-import { CHAT_COLUMN_REPLY } from './chatColumn';
 import type { ChatTurn } from '../../services/chatStorage';
-import { prettyModelLabel } from '../../services/modelCatalog';
 import { extractCodeBlocks, codeBlockFilename, downloadTextFile, triggerDownload, buildPlaygroundFiles } from '../../services/chatUtils';
 import { FeedbackButtons } from '../feedback/FeedbackButtons';
 import {
-  GLASS, HAIRLINE, MENU, MUTED, TRANSITION, PILL,
-  ACCENT_BG, ACCENT_BG_HOVER, ACCENT_TEXT,
-  CONTROL_BTN, FOCUS_RING, OVERLINE, PRESS, PRIMARY_BTN, RADIUS_CONTROL, RADIUS_PANEL, STATUS_DOT, STATUS_INK, STATUS_SURFACE, TONE_SURFACE, TONE_TEXT
+  HAIRLINE, INK, MUTED, TRANSITION, ACCENT_TEXT, WRAP_TEXT,
+  CONTROL_BTN, DENSITY, FIELD, FOCUS_RING, PRESS, PRIMARY_BTN, RADIUS_CONTROL, RADIUS_PANEL, STATUS_INK, TONE_SURFACE, TONE_TEXT
 } from './studioDesign';
 import { cn } from '../../lib/utils';
 import { CONNECTED_DATA_ACTIONS, type ConnectedDataAction, type ConnectedDataNoticeKind } from './connectorPrivacy';
-import { Button } from '../ds';
-import { INTERRUPTED_KEPT_COPY, type ChatInterruption } from '../../services/chatErrors';
-
-/** Format an elapsed duration compactly: "0.8s", "12.3s", "1m 04s". */
-const formatDuration = (ms: number): string => {
-  if (!Number.isFinite(ms) || ms < 0) return '';
-  if (ms < 60_000) return `${(ms / 1000).toFixed(1)}s`;
-  const totalSeconds = Math.round(ms / 1000);
-  return `${Math.floor(totalSeconds / 60)}m ${String(totalSeconds % 60).padStart(2, '0')}s`;
-};
+import { Button, Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from '../ds';
+import { INTERRUPTED_COPY, INTERRUPTED_KEPT_COPY, INTERRUPTED_PARTIAL_COPY, legacyCutOf, legacyFailureOf } from '../../services/chatErrors';
 
 const NOTICE_TITLE: Record<ConnectedDataNoticeKind, string> = {
   'standard-model': 'Not sent: this chat needs a standard model',
@@ -103,68 +93,10 @@ export const ConnectedDataNoticeCard: React.FC<{
   );
 };
 
-const INTERRUPTED_TITLE: Record<ChatInterruption, string> = {
-  'connection-lost': 'Connection lost',
-  'no-answer': 'No answer came back'
-};
+/** One row of a reply's More menu: a 44 px target on touch. */
 
-const INTERRUPTED_ICON: Record<ChatInterruption, LucideIcon> = {
-  'connection-lost': WifiOff,
-  'no-answer': MessageSquareDashed
-};
-
-/**
- * The calm notice of a reply that ended without an answer after the server took it
- * (code-chat-silent-rerun; chatStorage.ts ChatTurnInterruption): the connection dropped, or the model
- * wrote nothing. Nothing was re-run behind the person's back; Retry is theirs to press. Ink on paper —
- * Retry runs the turn again (it spends), so no colour sits on or beside it. 44 px under a coarse
- * pointer (the ds Button). Under a regenerate's restored answer it is a note with no button of its
- * own: the answer's Retry is right below it.
- */
-export const InterruptedNoticeCard: React.FC<{
-  kind: ChatInterruption;
-  message: string;
-  /** Retry runs once with light thinking (a medium/high-thinking turn that wrote nothing). */
-  lightRetry?: boolean;
-  /** A generation is running: Retry waits for it. */
-  busy?: boolean;
-  onRetry?: () => void;
-}> = ({ kind, message, lightRetry, busy, onRetry }) => {
-  const Icon = INTERRUPTED_ICON[kind];
-  return (
-    <div role="status" className={cn('w-full px-4 py-3', HAIRLINE, RADIUS_PANEL, 'bg-[var(--ds-surface-soft)]')}>
-      <div className="flex items-start gap-2.5">
-        <Icon aria-hidden className={cn('mt-0.5 h-4 w-4 shrink-0', MUTED)} />
-        <div className="min-w-0 flex-1">
-          <p className="text-sm font-semibold text-[var(--ds-ink)]">{INTERRUPTED_TITLE[kind]}</p>
-          <p className="mt-1 text-sm leading-6 text-[var(--ds-ink)] [overflow-wrap:anywhere]">
-            {message}
-            {lightRetry ? ' Retry runs it once with light thinking.' : ''}
-          </p>
-        </div>
-      </div>
-      {onRetry && (
-        <div className="mt-3 flex flex-wrap gap-2 sm:pl-[26px]">
-          <Button type="button" variant="outline" size="sm" onClick={onRetry} disabled={busy}>
-            <RefreshCw aria-hidden />
-            Retry
-          </Button>
-        </div>
-      )}
-    </div>
-  );
-};
-
-/** A live, ticking elapsed-time counter shown while the model is generating. */
-const LiveDuration: React.FC<{ startedAt?: number }> = ({ startedAt }) => {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const id = window.setInterval(() => setNow(Date.now()), 100);
-    return () => window.clearInterval(id);
-  }, []);
-  if (!startedAt) return null;
-  return <span className="tabular-nums">{formatDuration(now - startedAt)}</span>;
-};
+export { InterruptedNoticeCard } from './TurnNotice';
+export { latestThought } from './turnStage';
 
 interface ChatMessageViewProps {
   turn: ChatTurn;
@@ -186,30 +118,49 @@ interface ChatMessageViewProps {
   onSelectVariant?: (index: number) => void;
   /** An action on this turn's calm connected-data notice (only for notice turns). */
   onNoticeAction?: (action: ConnectedDataAction) => void;
+  /** A way forward from this turn's failure other than a plain Retry (TurnNotice.tsx). */
+  onFailureAction?: (action: TurnFailureAction) => void;
+  /** Ask for the rest of an answer that ran out of length or stopped part-way. */
+  onContinue?: () => void;
+  /** Auto is another choice for this chat; `nextModel` is the model a Retry would use. */
+  canUseAuto?: boolean;
+  nextModel?: { id?: string | null; name?: string } | null;
   /** Read this answer aloud as soon as it shows (a spoken-replies chat's answer that just finished). */
   autoSpeak?: boolean;
 }
 
-export const ChatMessageView: React.FC<ChatMessageViewProps> = ({ turn, sessionId, busy, isLast, generating = false, onBranch, onRegenerate, onEdit, onSelectVariant, onNoticeAction, autoSpeak = false }) => {
+/** A reply action: an icon with its word beside it, the icon alone on a phone. */
+const ActionLabel: React.FC<{ children: string }> = ({ children }) => <span className="hidden sm:inline">{children}</span>;
+
+export const ChatMessageView: React.FC<ChatMessageViewProps> = ({
+  turn, sessionId, busy, isLast, generating = false, onBranch, onRegenerate, onEdit, onSelectVariant, onNoticeAction,
+  onFailureAction, onContinue, canUseAuto = false, nextModel, autoSpeak = false
+}) => {
   const [copied, setCopied] = useState(false);
-  const [showDetails, setShowDetails] = useState(false);
   const [noticesOpen, setNoticesOpen] = useState(false);
   const [branchOpen, setBranchOpen] = useState(false);
   const [editing, setEditing] = useState(false);
   const [editDraft, setEditDraft] = useState(turn.content);
-  const branchRef = useRef<HTMLDivElement>(null);
   const openPanel = useChatPanel();
   const rootRef = useRef<HTMLDivElement>(null);
   const isUser = turn.role === 'user';
   // A calm notice in place of an answer (never an error): no answer chrome, no retry, no feedback.
   const notice = !isUser ? turn.notice : undefined;
   const isAnswer = !isUser && !turn.error && !notice;
-  // A reply that ended without a new answer (chatStorage.ts ChatTurnInterruption). With no answer it
-  // is the calm card in place of one (stored `error: true` for older app versions, but never shown as
-  // a failure); on a regenerate's restored answer it is a note under that answer.
+
+  // An older saved answer that was cut carries the reason inside its words: show the two apart.
+  const legacyCut = useMemo(() => (isAnswer && !turn.failure ? legacyCutOf(turn.content) : null), [isAnswer, turn.failure, turn.content]);
+  const words = legacyCut ? legacyCut.content : turn.content;
+  const hasWords = Boolean(words.trim());
+  const hasCards = Boolean(turn.images?.length || turn.artifacts?.some((a) => a.type !== 'agent_activity' && a.type !== 'swarm_trace'));
+
+  // A reply that ended without a new answer (chatStorage.ts ChatTurnInterruption): the card stands in for the answer
+  // when there is none (saved `error: true` for older app versions), and is a note under one that is still there.
   const interrupted = !isUser ? turn.interrupted : undefined;
   const interruptedCard = Boolean(interrupted && turn.error);
-  const failed = !isUser && Boolean(turn.error) && !interruptedCard;
+  const failure = isUser || interruptedCard ? undefined : turn.failure ?? (turn.error ? legacyFailureOf(turn.content) : undefined);
+  // Nothing at all arrived and nothing says why (a page closed on it, long ago): never an empty bubble.
+  const unfinished = isAnswer && !generating && !busy && !hasWords && !turn.artifacts?.length && !hasCards && !interrupted && !failure && !turn.stopped && !turn.notices?.length;
   // The card's Retry unmounts it (the turn starts over): focus moves to this turn first, so a
   // keyboard or screen-reader user stays where the new reply arrives instead of on the page body.
   const retryHere = onRegenerate
@@ -222,34 +173,16 @@ export const ChatMessageView: React.FC<ChatMessageViewProps> = ({ turn, sessionI
   // Version navigation (regenerate history) for assistant turns.
   const variantCount = turn.variants?.length || 0;
   const activeVariant = typeof turn.activeVariant === 'number' ? turn.activeVariant : variantCount - 1;
-  // The answer is finished (Listen only then) unless it is the one being written now. Every other answer keeps Listen,
-  // and a reading of it, while another streams, whether or not it has a response time (a stopped answer, a notice or
-  // an older saved one has none).
-  const answerDone = !generating;
-  // Live reasoning: show the model's thinking as it streams — and KEEP it visible
-  // after the answer text starts (it used to vanish the moment the first content
-  // token arrived, so you could never actually watch the agent think).
-  const liveReasoning = !isUser && busy && isLast && Boolean(turn.reasoning);
+  // The model a Retry would use, named when it is not the one that failed.
+  const failedModel = failure?.model;
+  const nextModelName = failedModel && nextModel?.id && nextModel.id !== failedModel ? nextModel.name || nextModel.id : undefined;
 
-  useEffect(() => {
-    if (!branchOpen) return;
-    const onClick = (e: MouseEvent) => {
-      if (branchRef.current && !branchRef.current.contains(e.target as Node)) setBranchOpen(false);
-    };
-    document.addEventListener('mousedown', onClick);
-    return () => document.removeEventListener('mousedown', onClick);
-  }, [branchOpen]);
-
-  const codeBlocks = useMemo(() => (isUser ? [] : extractCodeBlocks(turn.content)), [isUser, turn.content]);
-  const hasDetails = Boolean(
-    turn.reasoning ||
-    (turn.citations && turn.citations.length) ||
-    (turn.toolEvents && turn.toolEvents.length)
-  );
+  // Only the open menu and a finished answer need the code blocks: never parsed while the answer streams in.
+  const codeBlocks = useMemo(() => (isUser || generating || !branchOpen ? [] : extractCodeBlocks(words)), [isUser, generating, branchOpen, words]);
 
   const handleCopy = async () => {
     try {
-      await navigator.clipboard.writeText(turn.content);
+      await navigator.clipboard.writeText(words);
       setCopied(true);
       window.setTimeout(() => setCopied(false), 1500);
     } catch {
@@ -265,7 +198,7 @@ export const ChatMessageView: React.FC<ChatMessageViewProps> = ({ turn, sessionI
     if (next && next !== turn.content) onEdit?.(next);
   };
 
-  const downloadMarkdown = () => downloadTextFile('dreamstream-answer.md', turn.content, 'text/markdown');
+  const downloadMarkdown = () => downloadTextFile('dreamstream-answer.md', words, 'text/markdown');
 
   const downloadZip = async () => {
     const zip = new JSZip();
@@ -274,33 +207,22 @@ export const ChatMessageView: React.FC<ChatMessageViewProps> = ({ turn, sessionI
     triggerDownload('dreamstream-files.zip', blob);
   };
 
+  // Copy, Retry and the rest belong to an answer that is there, never to an empty or still-arriving one.
+  const showRow = isAnswer && !generating && (hasWords || hasCards || variantCount > 1);
+  const continueButton = onContinue ? (
+    <Button type="button" variant="outline" size="sm" onClick={onContinue} disabled={busy}>Continue</Button>
+  ) : null;
+
   return (
     <div
       ref={rootRef}
       tabIndex={isUser ? undefined : -1}
-      className={cn('group flex gap-2 sm:gap-3', isUser ? 'flex-row-reverse' : 'flex-row', !isUser && cn('rounded-2xl', FOCUS_RING))}
+      className={cn('group flex', isUser ? 'flex-row-reverse' : 'flex-row', !isUser && cn(RADIUS_PANEL, FOCUS_RING))}
     >
-      <div
-        className={`shrink-0 w-8 h-8 sm:w-9 sm:h-9 rounded-full flex items-center justify-center ${
-          isUser ? `${ACCENT_BG} text-white` : failed ? `border ${STATUS_SURFACE.error}` : `${GLASS} ${HAIRLINE}`
-        }`}
-      >
-        {isUser ? <User className="w-4 h-4" /> : failed ? <AlertTriangle className={`w-4 h-4 ${STATUS_INK.error}`} /> : <Sparkles className={`w-4 h-4 ${ACCENT_TEXT}`} />}
-      </div>
-
-      {/* On phones the bubble takes nearly the full width (assistant turns especially,
-          so artifacts/tables/code get room); the 80% cap only applies from sm up, and from 1440 px a reply
-          fills the shared reading column (CHAT_COLUMN_REPLY). */}
-      <div className={`min-w-0 ${isUser ? 'max-w-[88%]' : `max-w-[92%] ${CHAT_COLUMN_REPLY}`} sm:max-w-[80%] flex flex-col ${isUser ? 'items-end' : 'items-start'}`}>
-        <div
-          className={`w-full ${
-            isUser
-              ? 'bg-[var(--ds-well-strong)] rounded-2xl px-4 py-2.5'
-              : failed
-                ? `border ${STATUS_SURFACE.error} rounded-2xl px-4 py-2.5`
-                : 'px-0.5 py-1'
-          }`}
-        >
+      {/* Who is speaking is said by the side and the shade, so neither side needs a picture column: a reply has the
+          whole reading column (CHAT_COLUMN) for its words, tables and cards. */}
+      <div className={`relative min-w-0 ${isUser ? 'max-w-[88%] sm:max-w-[80%]' : 'w-full'} flex flex-col ${isUser ? 'items-end' : 'items-start'}`}>
+        <div className={cn('w-full', isUser ? cn('bg-[var(--ds-well-strong)] px-4 py-2.5', RADIUS_PANEL) : 'px-0.5')}>
           {turn.attachments && turn.attachments.length > 0 && (
             <div className="flex flex-wrap gap-2 mb-2">
               {turn.attachments.map((att) =>
@@ -312,7 +234,7 @@ export const ChatMessageView: React.FC<ChatMessageViewProps> = ({ turn, sessionI
                     title="Open document"
                   >
                     <FileText className={`w-6 h-6 ${ACCENT_TEXT}`} />
-                    <span className={`text-[9px] font-medium ${MUTED} truncate w-full text-center mt-1`}>{att.name}</span>
+                    <span className={`text-[length:var(--ds-text-xs)] font-medium ${MUTED} truncate w-full text-center mt-1`}>{att.name}</span>
                   </button>
                 ) : (
                   <button
@@ -327,10 +249,17 @@ export const ChatMessageView: React.FC<ChatMessageViewProps> = ({ turn, sessionI
               )}
             </div>
           )}
+
+          {/* One line for the whole turn: what is happening now, then what happened. It keeps its place above the answer. */}
+          {!isUser && !notice && (generating || isAnswer) && (
+            <TurnActivity turn={turn} generating={generating} onFaster={generating && onFailureAction ? () => onFailureAction('faster') : undefined} />
+          )}
+
           {isUser && editing ? (
             <div className="w-full">
               <textarea
                 autoFocus
+                aria-label="Edit your message"
                 value={editDraft}
                 onChange={(e) => setEditDraft(e.target.value)}
                 onKeyDown={(e) => {
@@ -338,102 +267,70 @@ export const ChatMessageView: React.FC<ChatMessageViewProps> = ({ turn, sessionI
                   if (e.key === 'Escape') cancelEdit();
                 }}
                 rows={Math.min(10, Math.max(2, editDraft.split('\n').length))}
-                className={`w-full text-base sm:text-sm ${HAIRLINE} rounded-xl bg-[var(--ds-surface-soft)] p-2 outline-none focus:ring-2 focus:ring-[var(--ds-focus)] resize-y`}
+                className={cn(FIELD, 'w-full resize-y p-2 text-base sm:text-[length:var(--ds-text-md)]')}
               />
-              <div className="flex items-center justify-end gap-2 mt-1.5">
-                <button onClick={cancelEdit} className={`flex items-center gap-1 text-[11px] font-semibold ${MUTED} hover:text-[var(--ds-ink)]`}><X className="w-3.5 h-3.5" /> Cancel</button>
-                <button onClick={commitEdit} className={`flex items-center gap-1 text-[11px] font-semibold rounded-full px-2.5 py-0.5 ${ACCENT_BG} ${ACCENT_BG_HOVER} text-white ${TRANSITION}`}><Check className="w-3.5 h-3.5" /> Save & send</button>
+              <div className="mt-1.5 flex items-center justify-end gap-2">
+                <Button type="button" variant="ghost" size="sm" onClick={cancelEdit}>Cancel</Button>
+                {/* Sends again, which spends: the plain ink primary, no colour. */}
+                <Button type="button" size="sm" onClick={commitEdit}>Send</Button>
               </div>
             </div>
           ) : isUser ? (
-            <p className="whitespace-pre-wrap break-words text-sm">{turn.content}</p>
+            <p className="whitespace-pre-wrap break-words text-[length:var(--ds-text-md)] leading-6">{turn.content}</p>
           ) : interrupted && interruptedCard ? (
-            <InterruptedNoticeCard kind={interrupted.kind} message={turn.content} lightRetry={interrupted.lightRetry} busy={busy} onRetry={retryHere} />
+            <InterruptedNoticeCard kind={interrupted.kind} message={turn.content || INTERRUPTED_COPY[interrupted.kind]} lightRetry={interrupted.lightRetry} busy={busy} onRetry={retryHere} />
           ) : notice ? (
             <ConnectedDataNoticeCard kind={notice.kind as ConnectedDataNoticeKind} message={turn.content} busy={busy} onAction={onNoticeAction} />
-          ) : turn.error ? (
-            <MessageBody text={turn.content || '…'} className="text-sm" />
-          ) : turn.content ? (
-            <ChatMarkdown text={turn.content} className="text-sm" />
-          ) : (
-            <span className="flex items-center gap-1.5 py-1">
-              <span className="w-2 h-2 rounded-full bg-[var(--ds-muted)] animate-bounce" style={{ animationDelay: '0ms' }} />
-              <span className="w-2 h-2 rounded-full bg-[var(--ds-muted)] animate-bounce" style={{ animationDelay: '150ms' }} />
-              <span className="w-2 h-2 rounded-full bg-[var(--ds-muted)] animate-bounce" style={{ animationDelay: '300ms' }} />
-            </span>
-          )}
+          ) : turn.error && failure ? (
+            <FailureNotice failure={failure} busy={busy} onRetry={retryHere} onAction={onFailureAction} canUseAuto={canUseAuto} nextModelName={nextModelName} />
+          ) : unfinished ? (
+            <InterruptedNoticeCard kind="connection-lost" message={INTERRUPTED_COPY['connection-lost']} busy={busy} onRetry={retryHere} />
+          ) : hasWords ? (
+            <ChatMarkdown text={words} streaming={generating} className="text-[length:var(--ds-text-md)]" />
+          ) : null}
 
           {!isUser && <ChatArtifacts artifacts={turn.artifacts} />}
 
-          {!isUser && turn.images && turn.images.length > 0 && (
-            <div className="mt-2 grid grid-cols-3 gap-2">
-              {turn.images.map((img, i) => (
-                <button
-                  key={`${img.url}-${i}`}
-                  onClick={() => openPanel?.({ type: 'media', data: { kind: 'image', url: img.url, title: img.title } })}
-                  title={img.title || 'Open image'}
-                  className="block"
-                >
-                  <img
-                    src={img.thumbnail || img.url}
-                    alt={img.title || 'image result'}
-                    loading="lazy"
-                    className={`w-full h-24 object-cover rounded-xl ${HAIRLINE} hover:opacity-90 ${TRANSITION}`}
-                  />
-                </button>
-              ))}
-            </div>
-          )}
-
-          {/* Live "thinking" trace — rendered AFTER the answer so it reads in the same
-              place as the finished "How it answered" disclosure (both are the reasoning,
-              so showing them in one spot — the end — is the logical order). */}
-          {liveReasoning && (
-            <details open className="mt-2">
-              <summary className={`flex items-center gap-1.5 text-[11px] font-bold cursor-pointer select-none ${MUTED}`}>
-                <Brain className="w-3.5 h-3.5 animate-pulse" /> Thinking…
-              </summary>
-              <pre className="mt-1 text-[11px] whitespace-pre-wrap break-words text-[var(--ds-muted)] max-h-40 overflow-y-auto font-sans border-l-2 border-[var(--ds-hairline)] pl-2">{turn.reasoning}</pre>
-            </details>
-          )}
+          {!isUser && <TurnImages images={turn.images} artifacts={turn.artifacts} />}
         </div>
 
-        {/* Live response timer — counts up while the model is generating this turn. */}
-        {!isUser && busy && isLast && !turn.error && !notice && (
-          <div className="mt-1 px-1 text-[11px] text-[var(--ds-muted)] flex items-center gap-1" title="Time elapsed generating this answer">
-            <Clock className="w-3 h-3 animate-pulse" />
-            <LiveDuration startedAt={turn.startedAt} />
-          </div>
-        )}
-
-        {/* User message actions: copy + edit & resend. */}
+        {/* Copy, and edit and send again: beside the bubble for a mouse (they show on hover, so they take no room of
+            their own), under it for a finger. */}
         {isUser && !editing && (
-          <div className="flex items-center gap-3 sm:gap-2 mt-1 px-1 text-[11px] text-[var(--ds-muted)] hover-reveal">
-            <button onClick={handleCopy} className={REPLY_ACTION} title="Copy message">
-              {copied ? <Check className={`w-3 h-3 ${STATUS_INK.healthy}`} /> : <Copy className="w-3 h-3" />}
-              {copied ? 'Copied' : 'Copy'}
+          <div className="absolute right-full top-2 mr-1 flex items-center gap-1 text-[length:var(--ds-text-xs)] text-[var(--ds-muted)] hover-reveal coarse:static coarse:-mb-4 coarse:mr-0">
+            <button onClick={handleCopy} className={REPLY_ACTION} title="Copy message" aria-label="Copy message">
+              {copied ? <Check className={`size-3.5 ${STATUS_INK.healthy}`} /> : <Copy className="size-3.5" />}
+              <ActionLabel>{copied ? 'Copied' : 'Copy'}</ActionLabel>
             </button>
             {onEdit && (
-              <button onClick={startEdit} disabled={busy} className={`${REPLY_ACTION} disabled:opacity-40`} title="Edit & resend">
-                <Pencil className="w-3 h-3" /> Edit
+              <button onClick={startEdit} disabled={busy} className={`${REPLY_ACTION} disabled:opacity-40`} title="Edit & resend" aria-label="Edit and send again">
+                <Pencil className="size-3.5" /> <ActionLabel>Edit</ActionLabel>
               </button>
             )}
           </div>
         )}
 
-        {/* A regenerate that was cut: the earlier answer above is shown again; its Retry is below. */}
-        {isAnswer && interrupted && (
-          <div className="mt-2 w-full">
-            <InterruptedNoticeCard kind={interrupted.kind} message={INTERRUPTED_KEPT_COPY[interrupted.kind]} lightRetry={interrupted.lightRetry} />
+        {/* Why an answer that is still here is not the whole of it, or not the new one. */}
+        {isAnswer && !generating && interrupted && (
+          <div className="mt-2 w-full px-0.5">
+            <InterruptedNoticeCard
+              kind={interrupted.kind}
+              message={(interrupted.partial ? INTERRUPTED_PARTIAL_COPY : INTERRUPTED_KEPT_COPY)[interrupted.kind]}
+              lightRetry={interrupted.lightRetry}
+            />
           </div>
         )}
-
-        {/* Retry for a failed assistant turn. */}
-        {failed && onRegenerate && (
-          <div className="flex items-center gap-2 mt-1 px-1">
-            <button onClick={onRegenerate} disabled={busy} className={`${REPLY_ACTION} text-[11px] disabled:opacity-40 ${TONE_TEXT.danger}`} title="Try again">
-              <RefreshCw className="w-3 h-3" /> Try again
-            </button>
+        {isAnswer && !generating && failure && (
+          <div className="mt-2 w-full px-0.5">
+            <FailureNotice failure={failure} busy={busy} onRetry={retryHere} onAction={onFailureAction} canUseAuto={canUseAuto} nextModelName={nextModelName} kept={variantCount > 0 && typeof turn.durationMs === 'number'} />
+          </div>
+        )}
+        {isAnswer && !generating && (legacyCut || turn.stopped || turn.finishReason || turn.partial) && (
+          <div className={cn('w-full px-0.5', (hasWords || hasCards) && 'mt-2')}>
+            {legacyCut ? <TurnNote>This answer was cut off. {legacyCut.note}</TurnNote>
+              : turn.stopped ? <TurnNote actions={!showRow && retryHere ? <RetryButton onClick={retryHere} disabled={busy} /> : undefined}>You stopped this answer.</TurnNote>
+              : turn.partial ? <TurnNote>The model could not write this up. What it found is above.</TurnNote>
+              : <TurnNote actions={continueButton}>{turn.finishReason === 'length' ? 'This answer reached its length limit.' : 'The model stopped part-way.'}</TurnNote>}
           </div>
         )}
 
@@ -449,123 +346,42 @@ export const ChatMessageView: React.FC<ChatMessageViewProps> = ({ turn, sessionI
             else grouped.set(key, { n, count: 1 });
           }
           const entries = [...grouped.values()];
-          const hasError = entries.some((e) => e.n.level === 'error');
-          const Banner: React.FC<{ n: (typeof turn.notices)[number]; count: number }> = ({ n, count }) => (
-            <div
-              className={`flex items-start gap-1.5 text-[11px] rounded px-2 py-1 border ${
-                n.level === 'error' ? `${STATUS_SURFACE.error} ${STATUS_INK.error}` : `${STATUS_SURFACE.attention} ${STATUS_INK.attention}`
-              }`}
-            >
-              {n.level === 'error' ? <AlertTriangle className="w-3 h-3 shrink-0 mt-0.5" /> : <Info className="w-3 h-3 shrink-0 mt-0.5" />}
-              <span>
+          const Line: React.FC<{ n: (typeof turn.notices)[number]; count: number }> = ({ n, count }) => (
+            <li className={cn('flex items-start gap-2 text-[length:var(--ds-text-sm)] leading-5', MUTED)}>
+              {n.level === 'error' ? <AlertTriangle aria-hidden className={cn('mt-0.5 size-4 shrink-0', STATUS_INK.error)} /> : <Info aria-hidden className="mt-0.5 size-4 shrink-0" />}
+              <span className={cn('min-w-0', WRAP_TEXT)}>
                 {n.message}
-                {n.fix ? <span className="font-bold"> ({n.fix})</span> : ''}
-                {count > 1 && <span className="ml-1 opacity-70">×{count}</span>}
+                {n.fix ? <span className={INK}> {n.fix}</span> : null}
+                {count > 1 ? <span className="ml-1 tabular-nums">×{count}</span> : null}
               </span>
-            </div>
+            </li>
           );
-          // A couple of distinct notices read fine inline; many (e.g. a basket of
-          // failed tickers) collapse behind one summary so they aren't a scroll wall.
-          if (entries.length <= 2) {
-            return (
-              <div className="w-full mt-1 space-y-1">
-                {entries.map((e, i) => <Banner key={i} n={e.n} count={e.count} />)}
-              </div>
-            );
-          }
+          const list = <ul className="m-0 w-full list-none space-y-1 p-0">{entries.map((e, i) => <Line key={i} n={e.n} count={e.count} />)}</ul>;
+          // One or two read fine under the answer; many (say, a basket of failed tickers) wait behind one line.
           return (
-            <div className="w-full mt-1">
-              <button
-                onClick={() => setNoticesOpen((v) => !v)}
-                className={`flex w-full items-center gap-1.5 rounded border px-2 py-1 text-[11px] font-semibold transition-colors ${
-                  hasError ? `${STATUS_SURFACE.error} ${STATUS_INK.error}` : `${STATUS_SURFACE.attention} ${STATUS_INK.attention}`
-                }`}
-              >
-                {hasError ? <AlertTriangle className="w-3 h-3 shrink-0" /> : <Info className="w-3 h-3 shrink-0" />}
-                <span>{entries.length} notices</span>
-                {noticesOpen ? <ChevronUp className="ml-auto w-3 h-3" /> : <ChevronDown className="ml-auto w-3 h-3" />}
-              </button>
-              {noticesOpen && (
-                <div className="mt-1 space-y-1">
-                  {entries.map((e, i) => <Banner key={i} n={e.n} count={e.count} />)}
-                </div>
+            <div className="mt-2 w-full px-0.5">
+              {entries.length <= 2 ? list : (
+                <>
+                  <button
+                    onClick={() => setNoticesOpen((v) => !v)}
+                    aria-expanded={noticesOpen}
+                    className={cn('inline-flex min-h-7 items-center gap-2 text-[length:var(--ds-text-sm)] hover:text-[var(--ds-ink)]', MUTED, RADIUS_CONTROL, DENSITY.coarse, FOCUS_RING)}
+                  >
+                    <Info aria-hidden className="size-4 shrink-0" />
+                    <span>{entries.length} notices</span>
+                    {noticesOpen ? <ChevronUp aria-hidden className="size-4" /> : <ChevronDown aria-hidden className="size-4" />}
+                  </button>
+                  {noticesOpen ? <div className="mt-1">{list}</div> : null}
+                </>
               )}
             </div>
           );
         })()}
 
-        {/* Model-switch transparency: shown when the answer came from a different model. This is
-            ROUTINE resilience (an automatic reroute that still produced a good answer), not a
-            failure — so it reads as a calm, muted note, never an alarming red/amber warning. */}
-        {isAnswer && turn.requestedModel && turn.model && turn.requestedModel !== turn.model && (
-          <div className="mt-1 flex items-start gap-1.5 text-[10px] text-[var(--ds-muted)] bg-[var(--ds-surface-soft)] border border-[var(--ds-hairline)] rounded px-2 py-1 max-w-full">
-            <RefreshCw className="w-3 h-3 shrink-0 mt-0.5" />
-            <span>
-              Answered by <span className="font-semibold text-[var(--ds-ink)]">{prettyModelLabel(turn.model)}</span>
-              {' — '}your pick <span className="font-semibold text-[var(--ds-ink)]">{prettyModelLabel(turn.requestedModel)}</span> was busy, so it auto-rerouted to keep things fast.
-            </span>
-          </div>
-        )}
-
-        {/* Structured "thinking & sources" dropdown */}
-        {isAnswer && hasDetails && (
-          <div className="w-full mt-1">
-            <button
-              onClick={() => setShowDetails((v) => !v)}
-              className={`tap-target flex items-center gap-1 text-[11px] font-semibold ${MUTED} hover:text-[var(--ds-ink)] ${PILL} px-2.5 py-1 sm:py-0.5 hover:bg-[var(--ds-raised)]`}
-            >
-              {showDetails ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
-              How it answered
-              {turn.toolEvents && turn.toolEvents.length > 0 && <Search className="w-3 h-3" />}
-              {turn.reasoning && <Brain className="w-3 h-3" />}
-              {turn.citations && turn.citations.length > 0 && <Globe className="w-3 h-3" />}
-            </button>
-            {showDetails && (
-              <div className={`mt-1.5 ${GLASS} ${HAIRLINE} rounded-2xl p-3 space-y-3`}>
-                {turn.toolEvents && turn.toolEvents.length > 0 && (
-                  <div>
-                    <div className={`${OVERLINE} flex items-center gap-1 mb-1`}><Search className="w-3.5 h-3.5" /> Tools used</div>
-                    <ul className="space-y-1">
-                      {turn.toolEvents.map((ev, i) => (
-                        <li key={i} className="text-[11px] flex items-start gap-1.5">
-                          <span className={`mt-0.5 w-1.5 h-1.5 rounded-full shrink-0 ${ev.ok ? STATUS_DOT.healthy : STATUS_DOT.error}`} />
-                          <span><span className="font-bold">{ev.tool}</span>{ev.query ? `: “${ev.query}”` : ''}{!ev.ok && ev.summary ? ` — ${ev.summary}` : ''}</span>
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                )}
-                {turn.reasoning && (
-                  <div>
-                    <div className={`${OVERLINE} flex items-center gap-1 mb-1`}><Brain className="w-3.5 h-3.5" /> Reasoning</div>
-                    <pre className="text-[11px] whitespace-pre-wrap break-words bg-[var(--ds-well)] border border-[var(--ds-hairline)] rounded p-2 max-h-60 overflow-y-auto font-sans">{turn.reasoning}</pre>
-                  </div>
-                )}
-                {turn.citations && turn.citations.length > 0 && (
-                  <div>
-                    <div className={`${OVERLINE} flex items-center gap-1 mb-1.5`}><Globe className="w-3.5 h-3.5" /> Web sources ({turn.citations.length})</div>
-                    <div className="grid gap-1.5 sm:grid-cols-2">
-                      {turn.citations.map((c, i) => (
-                        <SourceCard key={`${c.url}-${i}`} index={i + 1} url={c.url} title={c.title} />
-                      ))}
-                    </div>
-                  </div>
-                )}
-              </div>
-            )}
-          </div>
-        )}
-
-        {isAnswer && (
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 sm:gap-2 mt-1 px-1 text-[11px] text-[var(--ds-muted)]">
-            {turn.model && <span className="font-bold truncate max-w-[160px]">{turn.model}</span>}
-            {typeof turn.durationMs === 'number' && turn.durationMs >= 0 && (
-              <span className="flex items-center gap-0.5" title="Response time"><Clock className="w-3 h-3" /> {formatDuration(turn.durationMs)}</span>
-            )}
-            {turn.reasoningLevel && turn.reasoningLevel !== 'none' && (
-              <span className="flex items-center gap-0.5"><Brain className="w-3 h-3" /> {turn.reasoningLevel}</span>
-            )}
-            {turn.webSearch && <span className="flex items-center gap-0.5"><Globe className="w-3 h-3" /> web</span>}
+        {showRow && (
+          // One quiet row of the actions people actually use; everything else lives in "More". On desktop it fades in
+          // on hover, in the space between two turns, except under the newest answer where it stays put.
+          <div data-turn-actions="" className={cn('flex flex-wrap items-center gap-x-1 gap-y-1 text-[length:var(--ds-text-xs)] text-[var(--ds-muted)] sm:gap-x-2 coarse:-mb-3', isLast ? 'mt-1' : 'hover-reveal absolute left-0 top-full coarse:static coarse:mt-1')}>
             {/* Version navigation across regenerated answers. */}
             {variantCount > 1 && (
               <span className="flex items-center gap-0.5 font-bold">
@@ -584,74 +400,58 @@ export const ChatMessageView: React.FC<ChatMessageViewProps> = ({ turn, sessionI
                 ><ChevronRight className="w-3.5 h-3.5" /></button>
               </span>
             )}
-            {onRegenerate && (
-              <button onClick={onRegenerate} disabled={busy} className={`${REPLY_ACTION} disabled:opacity-40`} title="Regenerate answer">
-                <RefreshCw className="w-3 h-3" /> Retry
+            {hasWords && (
+              <button onClick={handleCopy} className={REPLY_ACTION} title="Copy answer" aria-label="Copy answer">
+                {copied ? <Check className={`size-3.5 ${STATUS_INK.healthy}`} /> : <Copy className="size-3.5" />}
+                <ActionLabel>{copied ? 'Copied' : 'Copy'}</ActionLabel>
               </button>
             )}
-            <button onClick={handleCopy} className={REPLY_ACTION} title="Copy answer">
-              {copied ? <Check className={`w-3 h-3 ${STATUS_INK.healthy}`} /> : <Copy className="w-3 h-3" />}
-              {copied ? 'Copied' : 'Copy'}
-            </button>
-            {turn.content && answerDone && <ReadReplyAloud text={turn.content} resetKey={activeVariant} autoPlay={autoSpeak} />}
-            <button onClick={downloadMarkdown} className={REPLY_ACTION} title="Download answer as Markdown">
-              <Download className="w-3 h-3" /> .md
-            </button>
-            {codeBlocks.length > 1 && (
-              <button onClick={downloadZip} className={REPLY_ACTION} title={`Download ${codeBlocks.length} files as a .zip`}>
-                <FileArchive className="w-3 h-3" /> .zip ({codeBlocks.length})
+            {onRegenerate && !failure && (
+              <button onClick={onRegenerate} disabled={busy} className={`${REPLY_ACTION} disabled:opacity-40`} title="Retry answer" aria-label="Retry answer">
+                <RefreshCw className="size-3.5" /> <ActionLabel>Retry</ActionLabel>
               </button>
             )}
-            {codeBlocks.length > 1 && openPanel && (
-              <button
-                onClick={() => {
-                  const { files, template } = buildPlaygroundFiles(codeBlocks);
-                  openPanel({ type: 'playground', data: { files, template, title: 'Playground' } });
-                }}
-                className={REPLY_ACTION}
-                title="Open all files in a runnable playground"
-              >
-                <Play className="w-3 h-3" /> Playground
-              </button>
-            )}
-            {onBranch && (
-              <div ref={branchRef} className="relative">
-                <button onClick={() => setBranchOpen((v) => !v)} className={REPLY_ACTION} title="Branch a new chat from here">
-                  <GitBranch className="w-3 h-3" /> Branch
+            {hasWords && <ReadReplyAloud text={words} resetKey={activeVariant} autoPlay={autoSpeak} />}
+            <Menu open={branchOpen} onOpenChange={setBranchOpen}>
+              <MenuTrigger asChild>
+                <button className={REPLY_ACTION} title="More actions" aria-label="More actions">
+                  <MoreHorizontal className="size-3.5" /> <ActionLabel>More</ActionLabel>
                 </button>
-                {branchOpen && (
-                  <div className={`absolute left-0 bottom-full mb-1 z-20 w-44 ${MENU} py-1`}>
-                    <button
-                      onClick={() => { setBranchOpen(false); onBranch(false); }}
-                      className="w-full flex items-center gap-2 px-3 py-1.5 text-[11px] hover:bg-[var(--ds-hover)] text-left"
-                    >
-                      <GitBranch className="w-3.5 h-3.5" /> Same model
-                    </button>
-                    <button
-                      onClick={() => { setBranchOpen(false); onBranch(true); }}
-                      className="w-full flex items-center gap-2 px-3 py-1.5 text-[11px] hover:bg-[var(--ds-hover)] text-left"
-                    >
-                      <Cpu className="w-3.5 h-3.5" /> Pick a new model…
-                    </button>
-                  </div>
+              </MenuTrigger>
+              <MenuContent side="top" align="start">
+                <MenuItem onSelect={downloadMarkdown}><Download /> Download as Markdown</MenuItem>
+                {codeBlocks.length > 1 && <MenuItem onSelect={() => void downloadZip()}><FileArchive /> Download {codeBlocks.length} files (.zip)</MenuItem>}
+                {codeBlocks.length > 1 && openPanel && (
+                  <MenuItem
+                    onSelect={() => {
+                      const { files, template } = buildPlaygroundFiles(codeBlocks);
+                      openPanel({ type: 'playground', data: { files, template, title: 'Playground' } });
+                    }}
+                  >
+                    <Play /> Open in playground
+                  </MenuItem>
                 )}
-              </div>
+                {onBranch && (
+                  <>
+                    <MenuSeparator />
+                    <MenuItem onSelect={() => onBranch(false)}><GitBranch /> Branch from here</MenuItem>
+                    <MenuItem onSelect={() => onBranch(true)}><Cpu /> Branch with another model…</MenuItem>
+                  </>
+                )}
+              </MenuContent>
+            </Menu>
+            {!failure && !interrupted && !turn.stopped && (
+              <FeedbackButtons
+                targetType="chat_response"
+                targetId={turn.id}
+                sessionId={sessionId}
+                source="ai_chat"
+                compact
+                className="sm:ml-1"
+                metadata={{ model: turn.model, hadError: Boolean(turn.error) }}
+              />
             )}
           </div>
-        )}
-
-        {/* Per-response feedback. Shown on every finished assistant turn — including
-            failed ones — so a like/dislike signal is captured no matter the outcome. */}
-        {!isUser && !notice && !(busy && isLast) && (turn.content || turn.error) && (
-          <FeedbackButtons
-            targetType="chat_response"
-            targetId={turn.id}
-            sessionId={sessionId}
-            source="ai_chat"
-            compact
-            className="mt-1 px-1"
-            metadata={{ model: turn.model, hadError: Boolean(turn.error) }}
-          />
         )}
       </div>
     </div>

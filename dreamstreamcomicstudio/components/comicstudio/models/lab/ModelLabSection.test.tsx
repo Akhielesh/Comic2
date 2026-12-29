@@ -10,8 +10,10 @@ const fetchOverview = vi.fn<() => Promise<LabOverview>>();
 const runCheck = vi.fn<(input: { itemId: string; idempotencyKey: string; quotedUsd: number }) => Promise<LabRunAnswer>>();
 const vote = vi.fn<(pairId: string, pick: string, seen?: string) => Promise<BlindPair>>();
 const watermark = vi.fn<(runId: string, visible: boolean | null) => Promise<LabRun>>();
+const noWatch = { models: [], alsoListed: [], read: true, stale: false, datesCheckedOn: '2026-12-28' };
 vi.mock('./labApi', async (orig) => ({
   ...(await orig<typeof import('./labApi')>()),
+  fetchModelWatch: async () => noWatch,
   fetchLabOverview: () => fetchOverview(),
   runLabCheck: (input: { itemId: string; idempotencyKey: string; quotedUsd: number }) => runCheck(input),
   voteBlindPair: (pairId: string, pick: string, seen?: string) => vote(pairId, pick, seen),

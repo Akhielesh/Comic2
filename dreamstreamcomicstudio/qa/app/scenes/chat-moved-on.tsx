@@ -5,8 +5,8 @@
 //
 // The director asked "Which look for the rooftop chase?" and offered next steps; the creator tapped "Check page 2"
 // instead of picking a look, and the page check came back (a later assistant turn, no message from the creator) with
-// three fixes, the free caption fix already applied. What it shows: the question the turn moved past is gone (its words
-// stay), and the notice offers only what is still open — the caption fix reads Done, its paid alternatives for page 2
+// three fixes, the free caption fix already applied. What it shows: the question the turn moved past is one quiet line
+// (a tap brings it back), and the notice offers only what is still open — the caption fix reads Done, its paid alternatives for page 2
 // are not offered — under the newest reply's chips.
 
 import React, { useState } from 'react';

@@ -19,7 +19,7 @@ Module name in code: `handmade` (never "originals", which is DreamStream Origina
 
 | Where | What it does |
 |---|---|
-| New comic (`ComicIdeaForm`) | A third start, **From a handmade book: Photograph the cover and pages**. Ink, no price. Under the heading on a phone, beside Story starters from 741 px. Creates the comic with `start: 'handmade'` and the studio opens on its empty book. |
+| New comic (`start/StartComic.tsx`) | **Other ways → From my drawings**: photos of a book made by hand. No price. Creates the comic with `start: 'handmade'` and the studio opens on its empty book. |
 | Empty conversation | A quiet starter, **Bring a handmade book**, that opens the Book bench. Nothing is written until the first photo arrives. |
 | Composer | When 3 or more photos in a comic with no pages look like paper (the free upload check described them as a drawing, handwriting or paper, or this device's paper detector reads them as a sheet), a quiet line offers **Use these photos**. It runs `handmade_take_inbox`: the photos move from the composer into the book without being sent again. A refusal (the comic has pages now) comes back as an error in words, and the composer keeps its photos. |
 | Studio header | **Handmade book** reopens the bench once the comic is one. Compact headers narrower than `HANDMADE_HEADER_ICON_MIN_WIDTH` (History's measured 480 px plus one more 44 px control: 524 px) show no icon; there **Handmade book** is a row in the ⋯ menu. |

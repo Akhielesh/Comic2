@@ -7,6 +7,7 @@ import type { ComicDoc } from '../../../shared/comic/doc';
 import type { StudioController } from '../types';
 import { ORIGIN_LABEL, versionCostLabel, type VersionItem } from './bookModel';
 import { Badge, BlockedTile, cx, shortDate } from './ui';
+import { Picture } from '../board/Picture';
 import { useCostFormat } from '../conversation/cost';
 
 import { FOCUS_RING } from '../../chat/studioDesign';
@@ -37,29 +38,26 @@ export const compareRows = (a: VersionItem, b: VersionItem, money?: (usd: number
   return rows.map(([label, f]) => ({ label, a: f(a), b: f(b), differs: f(a) !== f(b) }));
 };
 
-const Pane: React.FC<{ studio: StudioController; v: VersionItem; ratio: number }> = ({ studio, v, ratio }) => {
-  const url = v.blocked ? undefined : studio.urlFor(v.asset, { width: 720 });
-  return (
-    <figure className="min-w-0">
-      <div className="relative w-full overflow-hidden rounded-xl border border-[var(--ds-hairline)] bg-[var(--ds-well)]" style={{ aspectRatio: String(ratio) }}>
-        {v.blocked ? <BlockedTile /> : url ? <img src={url} alt={`Version ${v.n}`} className="absolute inset-0 h-full w-full object-contain" draggable={false} /> : <span className="studio-shimmer absolute inset-0" aria-hidden />}
-      </div>
-      <figcaption className="mt-1.5 flex flex-wrap items-center gap-1 text-[12px] font-semibold text-[var(--ds-ink)]">
-        v{v.n}
-        {v.current && <Badge tone="accent">Current</Badge>}
-        {v.stale && <Badge tone="warn">Out of date</Badge>}
-        {v.mismatch && <Badge tone="warn">{v.shape}</Badge>}
-        {v.archived && <Badge>Archived</Badge>}
-      </figcaption>
-    </figure>
-  );
-};
+const VersionPicture: React.FC<{ studio: StudioController; v: VersionItem }> = ({ studio, v }) => (v.blocked ? <BlockedTile /> : <Picture asset={v.asset} urlFor={studio.urlFor} alt={`Version ${v.n}`} />);
+
+const Pane: React.FC<{ studio: StudioController; v: VersionItem; ratio: number }> = ({ studio, v, ratio }) => (
+  <figure className="min-w-0">
+    <div className="relative w-full overflow-hidden rounded-xl border border-[var(--ds-hairline)] bg-[var(--ds-well)]" style={{ aspectRatio: String(ratio) }}>
+      <VersionPicture studio={studio} v={v} />
+    </div>
+    <figcaption className="mt-1.5 flex flex-wrap items-center gap-1 text-[12px] font-semibold text-[var(--ds-ink)]">
+      v{v.n}
+      {v.current && <Badge tone="accent">Current</Badge>}
+      {v.stale && <Badge tone="warn">Out of date</Badge>}
+      {v.mismatch && <Badge tone="warn">{v.shape}</Badge>}
+      {v.archived && <Badge>Archived</Badge>}
+    </figcaption>
+  </figure>
+);
 
 export const CompareView: React.FC<CompareViewProps> = ({ studio, doc, a, b, ratio, onUse, useDisabled }) => {
   const [pos, setPos] = useState(50);
   const sliderId = useId();
-  const urlA = a.blocked ? undefined : studio.urlFor(a.asset, { width: 720 });
-  const urlB = b.blocked ? undefined : studio.urlFor(b.asset, { width: 720 });
   const cost = useCostFormat(studio);
   const rows = compareRows(a, b, cost.exact);
   return (
@@ -72,10 +70,10 @@ export const CompareView: React.FC<CompareViewProps> = ({ studio, doc, a, b, rat
       {/* Phones: one frame, drag the slider to reveal the other version. */}
       <div className="md:hidden">
         <div className="relative w-full overflow-hidden rounded-xl border border-[var(--ds-hairline)] bg-[var(--ds-well)]" style={{ aspectRatio: String(ratio) }}>
-          {b.blocked ? <BlockedTile /> : urlB && <img src={urlB} alt={`Version ${b.n}`} className="absolute inset-0 h-full w-full object-contain" draggable={false} />}
+          <VersionPicture studio={studio} v={b} />
           <div className="absolute inset-0" style={{ clipPath: `inset(0 ${100 - pos}% 0 0)` }}>
             <div className="absolute inset-0 bg-[var(--ds-well)]" />
-            {a.blocked ? <BlockedTile /> : urlA && <img src={urlA} alt={`Version ${a.n}`} className="absolute inset-0 h-full w-full object-contain" draggable={false} />}
+            <VersionPicture studio={studio} v={a} />
           </div>
           <div className="pointer-events-none absolute inset-y-0 w-0.5 bg-[var(--ds-accent)]" style={{ left: `${pos}%` }} aria-hidden />
           <span className="absolute left-1.5 top-1.5 rounded bg-black/55 px-1.5 text-[10.5px] font-semibold text-white">v{a.n}</span>

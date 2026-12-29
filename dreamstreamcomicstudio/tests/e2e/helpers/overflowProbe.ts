@@ -267,8 +267,21 @@ function popoverBoxes(args: { mark: boolean; controls: string | null }): Array<{
     const s = getComputedStyle(el);
     if (rect.width < 2 || rect.height < 2 || s.visibility === 'hidden' || s.display === 'none') continue;
     const fresh = !el.hasAttribute('data-ovp-seen');
+    // A list that is the body of something that scrolls (a long menu in its sheet, the book strip) is as big as the part
+    // its scroller shows: the rest is a swipe away. One that floats over a scrolling page is measured whole.
+    let { left, top, right, bottom } = rect;
+    for (let a: Element | null = el; a && !/^(fixed|absolute)$/.test(getComputedStyle(a).position) && a.parentElement; ) {
+      a = a.parentElement;
+      const o = getComputedStyle(a);
+      if (!/auto|scroll/.test(`${o.overflowX} ${o.overflowY}`)) continue;
+      const box = a.getBoundingClientRect();
+      left = Math.max(left, box.left);
+      top = Math.max(top, box.top);
+      right = Math.min(right, box.right);
+      bottom = Math.min(bottom, box.bottom);
+    }
     if (args.mark) el.setAttribute('data-ovp-seen', '');
-    out.push({ sig: `${el.tagName.toLowerCase()}${el.getAttribute('role') ? `[role=${el.getAttribute('role')}]` : ''}${el.getAttribute('data-slot') ? `[${el.getAttribute('data-slot')}]` : ''}`, l: rect.left, t: rect.top, r: rect.right, b: rect.bottom, fresh });
+    out.push({ sig: `${el.tagName.toLowerCase()}${el.getAttribute('role') ? `[role=${el.getAttribute('role')}]` : ''}${el.getAttribute('data-slot') ? `[${el.getAttribute('data-slot')}]` : ''}`, l: left, t: top, r: right, b: bottom, fresh });
   }
   return out;
 }

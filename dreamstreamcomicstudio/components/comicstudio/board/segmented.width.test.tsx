@@ -7,7 +7,7 @@
 // (scrollWidth <= clientWidth for every radio label at 1280 and 390) is in tests/e2e/studio.layout.spec.ts.
 import React from 'react';
 import { describe, expect, it, vi } from 'vitest';
-import { render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { BoardPane } from './BoardPane';
 import { Segmented } from './ui';
 import { Segmented as ConversationSegmented } from '../conversation/ui';
@@ -38,10 +38,11 @@ describe('Segmented: a segment is as wide as its label (FX-15)', () => {
     expectWholeWordSegments(screen.getByRole('radiogroup', { name: 'Card size' }));
   });
 
-  it('the cast tier (Lead · Support · Extra) on every cast card', () => {
+  it('the cast tier (Lead · Support · Extra) on a character’s page', () => {
     render(<BoardPane studio={makeStudio(makeSampleDoc(), { tab: 'cast' })} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Open Maya' }));
     const tiers = screen.getAllByRole('radiogroup', { name: / tier$/ });
-    expect(tiers.length).toBeGreaterThan(0);
+    expect(tiers).toHaveLength(1);
     for (const g of tiers) expectWholeWordSegments(g);
     expect(within(tiers[0]).getAllByRole('radio').map((r) => r.textContent)).toEqual(['Lead', 'Support', 'Extra']);
   });

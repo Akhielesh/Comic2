@@ -19,6 +19,7 @@ import {
   TRUST_PROXY,
   validateRuntimeConfig
 } from './config.js';
+import { applyDefaultImageModel } from './comic/defaultModel.js';
 import { attachKeys } from './middleware/keys.js';
 import { attachAccountKeys } from './middleware/accountKeys.js';
 import { attachFreeOnly } from './middleware/freeOnly.js';
@@ -30,6 +31,7 @@ import { attachRequestContext, requestLogger } from './middleware/requestContext
 import { applySecurityHeaders } from './middleware/security.js';
 import { assistantRouter } from './routes/assistant.js';
 import { chatPublicRouter, chatRouter } from './routes/chat.js';
+import { boardExtractRouter } from './routes/boardExtract.js';
 import { textRouter } from './routes/text.js';
 import bytes from 'bytes';
 import { imageBodyBudget } from './middleware/imageBodyBudget.js';
@@ -73,6 +75,7 @@ import { memberReferralsRouter } from './routes/memberReferrals.js';
 import { invitesRouter } from './routes/invites.js';
 import { accountRouter } from './routes/account.js';
 import { accountDeletionRouter } from './routes/accountDeletion.js';
+import { spaceDocsRouter } from './routes/spaceDocs.js';
 import { accountStudiosRouter } from './routes/accountStudios.js';
 import { contactRouter } from './routes/contact.js';
 import { learnRouter } from './routes/learn.js';
@@ -93,6 +96,8 @@ import { installProcessGuards, runtimeVersionsLine } from './lib/processGuards.j
 installProcessGuards();
 
 validateRuntimeConfig();
+// Which everyday image model new comics and new images start on (env COMIC_DEFAULT_IMAGE_MODEL).
+applyDefaultImageModel();
 
 const app = express();
 
@@ -338,6 +343,7 @@ app.use('/api/admin/costs', requireAdmin, adminCostsRouter);
 app.use('/api/admin/model-bench', adminRateLimit, requireResearcher, modelBenchRouter);
 app.use('/api/moderation', moderationRateLimit, moderationRouter);
 app.use('/api/text', textRateLimit, textRouter);
+app.use('/api/chat/board-extract', textRateLimit, requireStudioProduct('chat_studio', 'Chat Studio', 'Chat Studio'), boardExtractRouter);
 app.use('/api/chat', textRateLimit, requireStudioProduct('chat_studio', 'Chat Studio', 'Chat Studio'), chatRouter);
 app.use('/api/image', imageRateLimit, imageRouter);
 app.use('/api/vision', visionRateLimit, visionRouter);
@@ -359,6 +365,8 @@ app.use('/api/account/studios', systemRateLimit, accountStudiosRouter);
 app.use('/api/auth/handoff', authHandoffRouter);
 // Delete my account: status, request, Keep my account (routes/accountDeletion.ts; its own per-account limiter too).
 app.use('/api/account/deletion', systemRateLimit, accountDeletionRouter);
+// Your boards and saved data sets, encrypted per document, so they follow you between devices (routes/spaceDocs.ts).
+app.use('/api/account/space', systemRateLimit, spaceDocsRouter);
 app.use('/api/account', systemRateLimit, accountRouter);
 app.use('/api/contact', systemRateLimit, contactRouter); // Settings › Contact (signed in; 5/hour, 20/day per user in the router)
 // Account connectors (authenticated): catalog, connect, sync, disconnect, query, dashboard.

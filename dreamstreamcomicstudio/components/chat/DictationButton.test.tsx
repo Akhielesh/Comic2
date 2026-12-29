@@ -9,7 +9,7 @@
 // keeping the words.
 import React from 'react';
 import { describe, expect, it, vi, beforeEach } from 'vitest';
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { dictationError } from '../../services/dictation/errors';
 
 const state = vi.hoisted(() => ({
@@ -162,6 +162,64 @@ describe('DictationButton target sizes', () => {
       expect(b.className).toContain('coarse:h-11');
       expect(b.className).toContain('coarse:w-11');
     }
+  });
+});
+
+describe('DictationButton: one round mic (Comic Studio’s composer)', () => {
+  const FIRST_USE = { name: 'How should it listen?' };
+  beforeEach(() => window.localStorage.clear());
+
+  it('is one round button with no caret, the size of the buttons beside it', () => {
+    const { unmount } = render(<DictationButton shape="round" onFinal={() => undefined} />);
+    expect(screen.getAllByRole('button')).toHaveLength(1);
+    const mic = screen.getByRole('button', { name: /^Start voice/ });
+    expect([px(mic.className, 'h'), px(mic.className, 'w'), px(mic.className, 'coarse:h')]).toEqual([36, 36, 44]);
+    unmount();
+    render(<DictationButton shape="round" size="large" onFinal={() => undefined} />);
+    const large = screen.getByRole('button', { name: /^Start voice/ });
+    expect([px(large.className, 'h'), px(large.className, 'w')]).toEqual([44, 44]);
+  });
+
+  it('the first tap asks one short question in plain words; the answer is kept and starts listening', () => {
+    const onEngineChange = vi.fn();
+    render(<DictationButton shape="round" onFinal={() => undefined} onEngineChange={onEngineChange} />);
+    fireEvent.click(screen.getByRole('button', { name: /^Start voice/ }));
+    expect(state.start).not.toHaveBeenCalled();
+    const ask = screen.getByRole('group', FIRST_USE);
+    const choices = within(ask).getAllByRole('button');
+    expect(choices.map((b) => b.querySelector('span')!.textContent)).toEqual(['With your browser', 'On this device']);
+    // No table of model sizes here: that is the settings' job.
+    expect(ask).not.toHaveTextContent(/tiny|base|small|model size/i);
+    fireEvent.click(choices[0]);
+    expect(state.setSettings).toHaveBeenCalledWith(expect.objectContaining({ engine: 'webspeech' }));
+    expect(onEngineChange).toHaveBeenCalledWith('webspeech');
+    expect(state.start).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('group', FIRST_USE)).toBeNull();
+  });
+
+  it('once chosen, a tap just listens; Esc on the question gives the focus back to the mic', () => {
+    const { unmount } = render(<DictationButton shape="round" onFinal={() => undefined} />);
+    const mic = screen.getByRole('button', { name: /^Start voice/ });
+    fireEvent.click(mic);
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
+    expect(screen.queryByRole('group', FIRST_USE)).toBeNull();
+    expect(document.activeElement).toBe(mic);
+    unmount();
+    window.localStorage.setItem('ds.dictation.v1', JSON.stringify({ engine: 'whisper', model: 'base' }));
+    render(<DictationButton shape="round" onFinal={() => undefined} />);
+    fireEvent.click(screen.getByRole('button', { name: /^Start voice/ }));
+    expect(state.start).toHaveBeenCalledTimes(1);
+  });
+
+  it('the settings open from the caller’s own menu, and Chat’s split mic never asks first', () => {
+    const control: { current: DictationControl | null } = { current: null };
+    const { unmount } = render(<DictationButton shape="round" onFinal={() => undefined} controlRef={control} />);
+    act(() => control.current!.openSettings());
+    expect(screen.getByRole('group', { name: 'Dictation settings' })).toBeInTheDocument();
+    unmount();
+    render(<DictationButton onFinal={() => undefined} />);
+    fireEvent.click(screen.getByRole('button', { name: /^Start voice/ }));
+    expect(state.start).toHaveBeenCalledTimes(1);
   });
 });
 

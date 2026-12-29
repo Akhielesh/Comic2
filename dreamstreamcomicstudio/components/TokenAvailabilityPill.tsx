@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useSyncExternalStore } from 'react';
 import { Zap, KeyRound } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { getActiveKey, usageFraction, PROVIDER_META, ALL_PROVIDERS, type ApiKeyProvider } from '../services/apiKeys';
@@ -14,6 +14,7 @@ import {
 import { prettyModelLabel, sourceLabel } from '../services/modelCatalog';
 import { isProviderEnabled, SOURCE_GOVERNANCE_CHANGED } from '../services/sourceGovernance';
 import { getActiveModelInfo, onActiveModelChanged } from '../services/activeModelBeacon';
+import { getLastAllowanceStatus, showsUsageMeter, subscribeAllowanceStatus, type AllowanceStatus } from '../services/usageAllowance';
 
 interface TokenAvailabilityPillProps {
   className?: string;
@@ -31,6 +32,13 @@ const usageInk = (frac: number): string => {
 };
 
 /**
+ * A missing key only matters once nothing else pays: the person's usage has run out, or they turned it off. While the
+ * included usage covers drawing (or we don't know yet) there is nothing to say.
+ */
+export const missingKeyMatters = (status: AllowanceStatus | null): boolean =>
+  showsUsageMeter(status) && !status.byokAvailable && (status.exhausted || !status.usePlatformAllowance);
+
+/**
  * Header pill showing the ACTIVE API key's usage instead of the legacy CT credits.
  * Hover reveals provider, key, spend vs. limit (%), and the models in use.
  * (Per ADR 0003 the CT credit system is hidden from the UI.)
@@ -43,6 +51,7 @@ const usageInk = (frac: number): string => {
  */
 export const TokenAvailabilityPill: React.FC<TokenAvailabilityPillProps> = ({ className = '' }) => {
   const { user } = useAuth();
+  const allowance = useSyncExternalStore(subscribeAllowanceStatus, getLastAllowanceStatus, getLastAllowanceStatus);
   // Re-read the local key store periodically so usage stays fresh after generations.
   const [, setTick] = useState(0);
   useEffect(() => {
@@ -88,6 +97,7 @@ export const TokenAvailabilityPill: React.FC<TokenAvailabilityPillProps> = ({ cl
   );
 
   if (!active) {
+    if (enabledProviders.length > 0 && !missingKeyMatters(allowance)) return null;
     return (
       <div
         className={cn(pillShell, 'text-[var(--ds-muted)]', className)}

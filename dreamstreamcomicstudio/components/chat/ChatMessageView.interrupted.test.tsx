@@ -72,7 +72,7 @@ describe('ChatMessageView: a reply that ended without an answer', () => {
     const note = screen.getByRole('status');
     expect(note.textContent).toContain(INTERRUPTED_KEPT_COPY['connection-lost']);
     expect(within(note).queryByRole('button')).toBeNull();
-    expect(screen.getByTitle('Regenerate answer')).toBeTruthy();
+    expect(screen.getByTitle('Retry answer')).toBeTruthy();
     expect(screen.getByTitle('Copy answer')).toBeTruthy();
   });
 

@@ -43,13 +43,15 @@ export interface ToolContext {
    * person, so comic_status may read their own comics. Absent: it reads nothing.
    */
   dreamstream?: boolean;
+  /** The page that asked saves a live board it is given (ChatClientContext.savesBoards). Absent: no tool makes one. */
+  savesBoards?: boolean;
 }
 
 export interface ToolExecResult {
   /** Text fed back to the model as the tool result. */
   content: string;
   /** Images to surface in the UI (image search, recipe photos, QR codes, etc.). */
-  images?: { url: string; title?: string; thumbnail?: string; source?: string }[];
+  images?: { url: string; title?: string; thumbnail?: string; source?: string; pageUrl?: string; width?: number; height?: number }[];
   /** Web citations to surface in the "sources" panel. */
   citations?: { url: string; title?: string }[];
   /** Typed rich-output artifacts (weather, etc.) rendered as components. */

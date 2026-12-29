@@ -88,6 +88,34 @@ describe('a studio comic with a saved stage', () => {
     expect(model.pending).toBe(false);
   });
 
+  it('a card says the time in short, in the page’s language, and never as a bare "-2 h"', () => {
+    const row = saved(drawing(12, 6));
+    const p = { ...studio('s'), updatedAt: NOW - 2 * 3_600_000 };
+    expect(myComicCard(p, row, 'settled', NOW, 'en').brief).toBe('6 of 12 pages drawn · 2h ago');
+    expect(myComicCard(p, row, 'settled', NOW, 'fr').brief).toBe('6 of 12 pages drawn · il y a 2\u00a0h');
+    // The Continue card has the room for the whole phrase.
+    expect(myComicCard(p, row, 'settled', NOW, 'en').status).toBe('6 of 12 pages drawn · edited 2 hours ago');
+  });
+
+  it('a published comic whose saved summary still holds an old question: Read is next, and it is not under Needs you', () => {
+    const asked = (doc: ComicDoc) => {
+      doc.conversation = [
+        { id: 'u1', role: 'user', text: 'Make it longer', at: AT },
+        { id: 'a1', role: 'assistant', text: 'One question.', at: AT + 1, cards: [{ type: 'options', id: 'q', question: 'Plan more pages now?', choices: [{ id: 'y', label: 'Yes' }, { id: 'n', label: 'No' }] }] }
+      ];
+    };
+    // Still being drawn: the question is what it waits on.
+    expect(card(studio('s'), saved(drawing(12, 6, asked)))).toMatchObject({ needsYou: true, next: { label: 'Next: answer the Director', destination: 'conversation' } });
+    // Published: the new summary, and an old one read by a list or by an older build of it.
+    const now = saved(drawing(12, 12, (doc) => { asked(doc); live(doc); }));
+    for (const row of [now, { ...now, attention: 'question' as const }]) {
+      const model = card(studio('s'), row);
+      expect(model.needsYou).toBe(false);
+      expect(model.next?.label ?? '').not.toMatch(/answer/i);
+      expect(model.canRead).toBe(true);
+    }
+  });
+
   it('a new comic: Story, and the next step opens the conversation; nothing to read yet', () => {
     const model = card(studio('s', { studioPages: 0, studioRendered: 0 }), saved(comic()));
     expect(model.stageWord).toBe('Story');

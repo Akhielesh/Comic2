@@ -5,6 +5,7 @@
 
 import { describe, expect, it } from 'vitest';
 import { createEmptyDoc, DEFAULT_BOOK, DEFAULT_READER, type Card, type ComicDoc, type Msg } from './doc';
+import { pageStamp } from './structure/stamp';
 import { makeSampleDoc } from '../../components/comicstudio/conversation/testing/fixtures';
 import { costFormat } from '../../components/comicstudio/conversation/cost';
 import {
@@ -61,6 +62,11 @@ const workSteps = [{ id: 'pages', kind: 'pages' as const, label: 'Draw 2 pages',
 const workPlanCard: Card = { type: 'work_plan', id: 'k_wp', planId: 'wp1', kind: 'run', steps: workSteps };
 const workPlan = (status: 'proposed' | 'running' | 'paused' | 'done' | 'declined') => ({ id: 'wp1', kind: 'run' as const, status, steps: workSteps, createdAt: 1 });
 const openGate = { id: 'g1', action: { type: 'render_pages' as const }, title: 'Draw 2 pages', summary: '2 pages', estimateUsd: 0.12, imageCount: 2, model: 'Nano Banana', createdAt: 1, status: 'open' as const, reason: 'first_render' as const };
+
+const pageView = { id: p1.id, n: 1, pictures: [{ id: 'pn_view', tag: '1', box: [0, 0, 1, 1] as [number, number, number, number] }] };
+
+/** A change to a drawn page, waiting for Approve. */
+const proposal: Card = { type: 'structure_change', id: 'k_prop', state: 'staged', words: 'Swap panels 1 and 2 on page 1', before: [pageView], after: [pageView], stamps: { [p1.id]: pageStamp(p1) }, edits: [{ do: 'swap_panels', pageId: p1.id, a: 'a', b: 'b' }] };
 
 interface KindCase {
   type: Card['type'];
@@ -162,6 +168,25 @@ const KINDS: KindCase[] = [
     fresh: 'live',
     tap: { after: [laterTurn()], expect: { state: 'settled', outcome: 'passed' } }
   },
+  // Structure by conversation: a change that is made settles with the next turn (a proposal: STAYS_LIVE below).
+  {
+    type: 'structure_change',
+    card: { type: 'structure_change', id: 'k_str', state: 'done', words: 'Swapped panels 1 and 2 on page 1.', before: [pageView], after: [pageView], stamps: {} },
+    fresh: 'live',
+    tap: { after: [laterTurn()], expect: { state: 'settled', outcome: 'passed' } }
+  },
+  {
+    type: 'variations',
+    card: { type: 'variations', id: 'k_var', pageId: p1.id, n: 1, before: pageView, takes: [{ id: 't1', name: 'Big reveal', why: 'one big picture', view: pageView, edits: [{ do: 'set_layout', pageId: p1.id, layout: 'classic-trio' }] }] },
+    fresh: 'live',
+    tap: { after: [laterTurn()], expect: { state: 'settled', outcome: 'passed' } }
+  },
+  {
+    type: 'ideas',
+    card: { type: 'ideas', id: 'k_idea', ideas: [{ id: `open_ending:${p1.id}`, title: 'Give the story one last beat', why: 'It stops mid-scene.', stamps: { [p1.id]: pageStamp(p1) }, say: 'Give the story a last beat.' }] },
+    fresh: 'live',
+    tap: { after: [laterTurn()], expect: { state: 'settled', outcome: 'passed' } }
+  },
   // A release look (PUB-1): a status line with the look before and after and Undo; the next turn settles it.
   {
     type: 'release_look',
@@ -247,6 +272,20 @@ describe('every card kind, from stored message sequences (Q-SETTLE)', () => {
 });
 
 describe('what stays live on purpose', () => {
+  it('a change to a drawn page waits for its answer after a later turn; Not now, or a newer proposal, settles it', () => {
+    const later = [user('u1', 'make it rain'), laterTurn()];
+    const doc = { ...base, conversation: [reply('a1', [proposal]), ...later] };
+    expect(settleIn(doc, 'k_prop').state).toBe('live');
+    const answered = { ...doc, settings: { ...base.settings, notes: { snoozed: { 'structure:k_prop': 'not_now' } } } };
+    expect(settleIn(answered, 'k_prop')).toMatchObject({ state: 'settled', outcome: 'passed' });
+    expect(summaryOf(proposal, answered, settleIn(answered, 'k_prop'), DOLLARS)).toMatchObject({ text: 'Not now · Swap panels 1 and 2 on page 1' });
+    const newer = { ...doc, conversation: [...doc.conversation, reply('a9', [{ ...proposal, id: 'k_prop2' } as Card], 99)] };
+    expect(settleIn(newer, 'k_prop').state).toBe('settled');
+    // The page changed since: the proposal is about pages that are no longer there.
+    const moved = { ...doc, pages: doc.pages.map((p) => (p.id === p1.id ? { ...p, panels: p.panels.slice(1) } : p)) };
+    expect(settleIn(moved, 'k_prop').state).toBe('settled');
+  });
+
   it('an open gate stays the one live approval after a typed reply or a later turn; it settles once it closes', () => {
     const card: Card = { type: 'gate', id: 'k_gate', gateId: 'g1' };
     const open = { ...base, gate: openGate };
@@ -270,21 +309,21 @@ describe('options the turn moved past', () => {
   it('a question an action answered past settles, and a later typed answer that matches still picks it', () => {
     const conv = [user('u0', 'Start'), reply('a1', [look]), laterTurn()];
     const doc = { ...base, conversation: conv };
-    expect(settleIn(doc, 'k_q')).toEqual({ state: 'settled', outcome: 'skipped' });
+    expect(settleIn(doc, 'k_q')).toEqual({ state: 'settled', outcome: 'skipped', closed: 'work' });
     // The person types the answer anyway: it is the most recent unanswered question since their last message.
     const a = buildSettleIndex(doc, { pending: { text: 'Noir ink', status: 'sending' } }).get(settleKey('a1', 'k_q'));
     expect(a).toEqual({ state: 'settled', outcome: 'picked', pending: true, picked: ['c1'] });
   });
 
-  it('nothing chosen: the question disappears entirely (no line); a choice keeps its one line', () => {
+  it('nothing chosen: one quiet line says so and names the question; a choice keeps its one line', () => {
     const skipped = { ...base, conversation: [reply('a1', [look]), user('u1', 'never mind')] };
     const s = settleIn(skipped, 'k_q');
-    expect(isHiddenSettle(look, s)).toBe(true);
-    expect(summaryOf(look, skipped, s, DOLLARS)).toMatchObject({ text: '', folded: true });
+    expect(isHiddenSettle(look, s)).toBe(false);
+    expect(summaryOf(look, skipped, s, DOLLARS)).toEqual({ text: 'You moved on', tone: 'quiet', about: look.question });
     const picked = { ...base, conversation: [reply('a1', [{ ...look, answered: ['c2'] }]), user('u1', 'Crayon')] };
     const ps = settleIn(picked, 'k_q');
     expect(isHiddenSettle(cardIn(picked, 'k_q'), ps)).toBe(false);
-    expect(summaryOf(cardIn(picked, 'k_q'), picked, ps, DOLLARS)).toEqual({ text: 'You picked Crayon', tone: 'done' });
+    expect(summaryOf(cardIn(picked, 'k_q'), picked, ps, DOLLARS)).toEqual({ text: 'You chose Crayon', tone: 'done', about: look.question });
   });
 
   it('suggested looks nobody picked disappear too; a picked look keeps its line', () => {
@@ -327,27 +366,30 @@ const progressMsg = (id: string, at: number, extra: Partial<Msg> = {}): Msg => (
   ...extra
 });
 
-describe('background work never moves the chat past a question asked while it ran (Q-SETTLE)', () => {
-  it('a render started before the question finishes after it: the question stays open, the queue holds, a reload agrees', () => {
+describe('background work and a question asked while it ran (Q-SETTLE)', () => {
+  it('a render started before the question finishes after it: the question is over, the queue goes on, a reload agrees', () => {
     // A UI run started at 1; the creator wrote at 2; the director asked at 3; the run's outcome lands at 4.
     const conv = [progressMsg('a_p', 1), user('u1', 'make the hero taller', 2), reply('a_q', [look], 3), jobMsg('a_done', 1, 4)];
     const doc = { ...base, conversation: conv };
-    expect(settleIn(doc, 'k_q')).toEqual({ state: 'open' });
-    expect(isHiddenSettle(look, settleIn(doc, 'k_q'))).toBe(false);
-    expect(isOpenQuestion(doc)).toBe(true);
-    expect(settleIn(reload(doc), 'k_q')).toEqual({ state: 'open' });
-    expect(buildSettleIndex(reload(doc)).get(settleKey('a_q', 'k_q'))).toEqual({ state: 'open' });
+    const over = { state: 'settled', outcome: 'skipped', closed: 'work' };
+    expect(settleIn(doc, 'k_q')).toEqual(over);
+    expect(isOpenQuestion(doc)).toBe(false);
+    expect(settleIn(reload(doc), 'k_q')).toEqual(over);
+    expect(buildSettleIndex(reload(doc)).get(settleKey('a_q', 'k_q'))).toEqual(over);
   });
 
-  it("the director's own run (hosted in the reply that asks): its outcome leaves the question open", () => {
+  it("the director's own run (hosted in the reply that asks): the question is open while it draws and over once it is drawn", () => {
     // The run starts during the turn (2), the reply is committed when the turn ends (3), the outcome after it (4).
     const r: Card = { type: 'renders', id: 'k_r', targets: [{ kind: 'page', id: p1.id }], label: 'Drawing page 1' };
-    const doc = { ...base, conversation: [user('u0', 'draw page 1', 1), reply('a_q', [r, look], 3), jobMsg('a_done', 2, 4)] };
-    expect(settleIn(doc, 'k_q')).toEqual({ state: 'open' });
-    expect(isOpenQuestion(doc)).toBe(true);
+    const drawing = { ...base, conversation: [user('u0', 'draw page 1', 1), reply('a_q', [r, look], 3)] };
+    expect(settleIn(drawing, 'k_q')).toEqual({ state: 'open' });
+    expect(isOpenQuestion(drawing)).toBe(true);
+    const doc = { ...drawing, conversation: [...drawing.conversation, jobMsg('a_done', 2, 4)] };
+    expect(settleIn(doc, 'k_q')).toEqual({ state: 'settled', outcome: 'skipped', closed: 'work' });
+    expect(isOpenQuestion(doc)).toBe(false);
   });
 
-  it('suggested looks, a conflict, a pending publish and an outage card stay as they were under such an outcome', () => {
+  it('suggested looks, a conflict, a pending publish and an outage card stay as they were while such work is under way', () => {
     const sp: Card = { type: 'style_presets', id: 'k_sp', presetIds: ['noir-ink', 'watercolor'] };
     const conflict: Card = { type: 'conflict', id: 'k_conf', items: [{ id: 'i1', where: { pageId: p1.id, label: 'page 1 · panel 1' }, mine: 'A', theirs: 'B', proposed: [] }] };
     const pub: Card = { type: 'publish', id: 'k_pub', mode: 'publish', status: 'pending' };
@@ -364,24 +406,24 @@ describe('background work never moves the chat past a question asked while it ra
   it("the creator's own tap after the question still moves past it: its progress, and its result rewritten in place", () => {
     const asked = [user('u0', 'Start', 1), reply('a_q', [look], 3)];
     const progress = { ...base, conversation: [...asked, progressMsg('a_p', 5)] };
-    expect(settleIn(progress, 'k_q')).toEqual({ state: 'settled', outcome: 'skipped' });
+    expect(settleIn(progress, 'k_q')).toEqual({ state: 'settled', outcome: 'skipped', closed: 'acted' });
     expect(isOpenQuestion(progress)).toBe(false);
     const result = { ...base, conversation: [...asked, jobMsg('a_p', 5, 5)] };
-    expect(settleIn(result, 'k_q')).toEqual({ state: 'settled', outcome: 'skipped' });
+    expect(settleIn(result, 'k_q')).toEqual({ state: 'settled', outcome: 'skipped', closed: 'work' });
     expect(settleIn(reload(result), 'k_q')).toEqual(settleIn(result, 'k_q'));
   });
 
   it('background work that asks something new moves the chat on like any turn', () => {
     const ask: Card = { type: 'options', id: 'k_q2', question: 'Redraw page 3?', choices: [{ id: 'y', label: 'Yes' }] };
     const doc = { ...base, conversation: [user('u0', 'go', 1), reply('a_q', [look], 3), jobMsg('a_done', 2, 4, { cards: [ask] })] };
-    expect(settleIn(doc, 'k_q')).toEqual({ state: 'settled', outcome: 'skipped' });
+    expect(settleIn(doc, 'k_q')).toEqual({ state: 'settled', outcome: 'skipped', closed: 'newer' });
     expect(settleIn(doc, 'k_q2')).toEqual({ state: 'open' });
     expect(isOpenQuestion(doc)).toBe(true);
   });
 
   it('a later user message still settles the question, outcome or not', () => {
     const doc = { ...base, conversation: [user('u0', 'go', 1), reply('a_q', [look], 3), jobMsg('a_done', 2, 4), user('u1', 'never mind', 5)] };
-    expect(settleIn(doc, 'k_q')).toEqual({ state: 'settled', outcome: 'skipped' });
+    expect(settleIn(doc, 'k_q')).toMatchObject({ state: 'settled', outcome: 'skipped' });
   });
 
   it('movesOn weighs a background message against the card it would pass', () => {
@@ -401,10 +443,10 @@ describe("the server's answer rule (passedBy 'user': the director's history)", (
   it('a question only assistant turns followed is still open there; a user message passes it', () => {
     const conv = [user('u0', 'Start', 1), reply('a_q', [look], 3), laterTurn()];
     const doc = { ...base, conversation: conv };
-    expect(cardSettle(doc, 1, look)).toEqual({ state: 'settled', outcome: 'skipped' });
+    expect(cardSettle(doc, 1, look)).toEqual({ state: 'settled', outcome: 'skipped', closed: 'work' });
     expect(cardSettle(doc, 1, look, { passedBy: 'user' })).toEqual({ state: 'open' });
     const typed = { ...base, conversation: [...conv, user('u1', 'never mind', 40)] };
-    expect(cardSettle(typed, 1, look, { passedBy: 'user' })).toEqual({ state: 'settled', outcome: 'skipped' });
+    expect(cardSettle(typed, 1, look, { passedBy: 'user' })).toEqual({ state: 'settled', outcome: 'skipped', closed: 'sent' });
   });
 });
 
@@ -447,6 +489,7 @@ describe('guard: every card type has a settle rule', () => {
       plain: { type: 'model_outage', id: 'k_out', modelId: 'nano-banana', options: [{ kind: 'wait_and_retry' }] as never, blockedAction: { type: 'render_cover' }, wait: { state: 'started', runAt: 5, at: 9 } }
     },
     work_plan: { card: workPlanCard, doc: { workPlan: workPlan('running') } },
+    structure_change: { card: proposal, plain: { ...proposal, state: 'done' } as Card },
     style_check: { card: { type: 'style_check', id: 'k_sc3', pageId: p1.id }, doc: { style: { ...base.style, pilot: { pageId: p1.id, verdict: 'miss', at: 5 } } } }
   };
 

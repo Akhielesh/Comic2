@@ -3,6 +3,10 @@
 // data (scenes, a ledger, directions, consistency settings, stamped parts). plan.golden.json was written from plan.ts
 // as it was before B4 changed it (see the commit that adds it); a deliberate change to an existing quote needs a new
 // golden and a reason.
+// 2026-12-28: a new golden, prices and the default model's name only. New comics start on Nano Banana 3, and every
+// Nano Banana 3 and 2.1 quote now counts the thinking Google bills on top of the picture ($0.0075 an image).
+// 2026-12-29: a new golden, prices only and every one of them higher (by 1.6% to 21%): a quote now counts the reference
+// pictures a drawing of its kind usually sends (models.ts expectedRefs), which every maker bills as input.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';

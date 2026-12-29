@@ -47,6 +47,7 @@ import {
   onFullscreenChange,
   shouldShowIosFullscreenNote
 } from '../services/fullscreen';
+import './comicReveal.css';
 
 // Phones read in a "phone reading mode": no site header or footer inside the reader, Close and Full screen pinned
 // as 44 px controls, everything else in one "⋯" menu, chrome that gets out of the way. Coarse pointer covers
@@ -329,7 +330,7 @@ const ClassicComicReader: React.FC<ComicReaderProps> = ({
   };
 
   const [pageIndex, setPageIndex] = useState(0);
-  // Page Flip: the new page swings in from the spine (index.css's page-flip classes, through PaperTurnSurface). A Classic
+  // Page Flip: the new page swings in from the spine (pageFlip.css's classes, through PaperTurnSurface). A Classic
   // comic has no creator's style, so it flips unless the reader picked another style in the reader settings; their
   // Reduce motion (and the OS setting) changes the page at once.
   const [readerPrefs] = useState(readPrefs);

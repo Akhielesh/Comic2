@@ -1,10 +1,11 @@
 // @vitest-environment node
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { getImageModel, type ImageModelSpec } from '../../../shared/comic/models.js';
+import { THINKING_LEVELS, expectedRefs, getImageModel, imageJobUsd, type ImageModelSpec } from '../../../shared/comic/models.js';
 import { __resetSharedKeyCircuit, isSharedKeyCapped } from '../ai/providerCircuit.js';
 import {
   __resetImageClientForTests,
   classifyImageError,
+  geminiCallUsd,
   planImagesApi,
   createImageGenerator,
   imageFailureDetail,
@@ -150,6 +151,42 @@ describe('prepareImageRequest / stripUnsupported', () => {
   });
 });
 
+describe('a quote covers what a call can bill', () => {
+  // The shape of a Google answer to a comic page: the references it was sent at 1,120 input tokens each beside the
+  // prompt, some thinking, a line of text and one 1K or 2K picture (tokens per Google's price table).
+  const answer = (o: { refs: number; image: number; thoughts: number; text?: number }) => ({
+    promptTokenCount: o.refs * 1120 + 1_500,
+    promptTokensDetails: [{ modality: 'TEXT', tokenCount: 1_500 }, { modality: 'IMAGE', tokenCount: o.refs * 1120 }],
+    candidatesTokenCount: o.image + (o.text ?? 20),
+    candidatesTokensDetails: [{ modality: 'IMAGE', tokenCount: o.image }],
+    thoughtsTokenCount: o.thoughts,
+    totalTokenCount: 0
+  });
+
+  it('for a page with its references, for both everyday models, with the thinking we allow for', () => {
+    for (const id of ['nano-banana-3', 'nano-banana-2.1']) {
+      const spec = getImageModel(id)!;
+      const refs = expectedRefs(spec, 'page');
+      expect(refs).toBeGreaterThan(0);
+      for (const [size, image] of [['1K', 1120], ['2K', 1680]] as const) {
+        const billed = geminiCallUsd(spec, answer({ refs, image, thoughts: 600 }))!;
+        const quoted = imageJobUsd(spec, size, 'page');
+        expect(quoted, `${id} ${size}`).toBeGreaterThanOrEqual(billed);
+        // The picture's own price would not have covered it: the thinking and the references are what is added.
+        expect(spec.priceUsd[size]!, `${id} ${size}`).toBeLessThan(billed);
+        expect(quoted, `${id} ${size}`).toBeLessThan(billed * 1.25);
+      }
+    }
+  });
+
+  it('and a call that thinks longer than we allow is charged what it used, not what was quoted', () => {
+    const spec = getImageModel('nano-banana-3')!;
+    const long = geminiCallUsd(spec, answer({ refs: 5, image: 1120, thoughts: 4_000 }))!;
+    expect(long).toBeGreaterThan(imageJobUsd(spec, '1K', 'page'));
+    expect(long).toBeCloseTo((7_100 * 1.5 + 4_020 * 7.5 + 1120 * 30) / 1_000_000, 6);
+  });
+});
+
 describe('createImageGenerator — OpenRouter', () => {
   it('calls the Unified Image API with ordered references and attribution headers', async () => {
     const { generate, fetchMock, bodyOf, urlOf } = setup(OR, [imagesOk()]);
@@ -204,6 +241,18 @@ describe('createImageGenerator — OpenRouter', () => {
     // Second call goes straight to chat.
     await generate(baseReq());
     expect(urlOf(2)).toMatch(/\/chat\/completions$/);
+  });
+
+  it('sends a thinking level OpenRouter lists for the newest model, on the one path that takes it, and none for 2.1', async () => {
+    const NB3 = getImageModel('nano-banana-3')!;
+    const { generate, bodyOf } = setup(OR, [json({ error: { message: 'Not Found' } }, 404), chatOk(), json({ error: { message: 'Not Found' } }, 404), chatOk()]);
+    await generate(baseReq({ spec: NB3 }));
+    expect(bodyOf(0)).not.toHaveProperty('reasoning'); // /images has no such field
+    expect(bodyOf(1).reasoning).toEqual({ effort: 'minimal' });
+    expect(THINKING_LEVELS.openrouter.levels).toContain(bodyOf(1).reasoning.effort);
+    await generate(baseReq());
+    expect(bodyOf(3).model).toBe('google/gemini-nano-banana-2.1');
+    expect(bodyOf(3)).not.toHaveProperty('reasoning');
   });
 
   it('downloads hosted image URLs into data URLs', async () => {
@@ -378,6 +427,17 @@ describe('createImageGenerator — Gemini direct', () => {
       text: 'Page done.'
     });
     expect(result.costUsd).toBeUndefined();
+  });
+
+  it('sends a thinking level Google lists for the newest model, and none for 2.1', async () => {
+    const generateContent = vi.fn(async (_params: Record<string, unknown>) => geminiImage());
+    const { generate } = setup(GEM, [], { generateContent });
+    await generate(baseReq({ spec: getImageModel('nano-banana-3')! }));
+    const sent = (generateContent.mock.calls[0][0] as any).config.thinkingConfig;
+    expect(sent).toEqual({ thinkingLevel: 'MEDIUM' });
+    expect(THINKING_LEVELS.gemini.levels).toContain(sent.thinkingLevel.toLowerCase());
+    await generate(baseReq());
+    expect((generateContent.mock.calls[1][0] as any).config).not.toHaveProperty('thinkingConfig');
   });
 
   it('omits imageSize for models without a resolution parameter', async () => {
@@ -723,7 +783,7 @@ describe('Images-API transport (api.openrouter === images)', () => {
         prompt: 'Add a small compass to the marked area. Keep the rest of the page the same.',
         references: [ref('CURRENT PAGE'), ref('MARKED REGION', annotated)]
       }),
-      maxUsd: 0.0527
+      maxUsd: 0.0533
     });
     expect(fetchMock).toHaveBeenCalledOnce();
     expect(String((fetchMock.mock.calls[0] as unknown as [string])[0])).toMatch(/\/images$/);
@@ -746,7 +806,7 @@ describe('Images-API transport (api.openrouter === images)', () => {
     missingInput.pricing = missingInput.pricing!.filter((line) => line.billable !== 'input_text');
     for (const endpoints of [null, [missingInput], [tokenEndpoint(0.00004)], [tokenEndpoint(0.00003, 0.000009)]]) {
       const { generate, fetchMock } = imagesSetup(endpoints, []);
-      const error = await generate({ ...baseReq({ spec, resolution: '1K' }), maxUsd: 0.0527 }).catch((err) => err);
+      const error = await generate({ ...baseReq({ spec, resolution: '1K' }), maxUsd: 0.0533 }).catch((err) => err);
       expect(fetchMock).not.toHaveBeenCalled();
       expect(error).toMatchObject({ code: 'PROVIDER_ERROR', retryable: false, spentUsd: 0 });
     }

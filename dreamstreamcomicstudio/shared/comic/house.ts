@@ -270,7 +270,7 @@ const dayOrNullCheck: Check = (v, field, errors) => (v === null || isHouseDay(v)
 export type HouseImageFamily = 'gemini' | 'openai';
 export type HouseTier = 'standard' | 'pro';
 export const HOUSE_FAMILY_MODELS: Readonly<Record<HouseImageFamily, Readonly<Record<HouseTier, readonly string[]>>>> = freezeDeep({
-  gemini: { standard: ['nano-banana-2.1'], pro: ['nano-banana-pro'] },
+  gemini: { standard: ['nano-banana-3', 'nano-banana-2.1'], pro: ['nano-banana-pro'] },
   openai: { standard: ['gpt-image-2.6-sunburst', 'gpt-image-2.6-flare'], pro: ['gpt-image-2.5', 'gpt-image-2.5-flare'] }
 });
 const HOUSE_MODEL_IDS: ReadonlySet<string> = new Set(
@@ -1203,7 +1203,7 @@ export const HOUSE_CALIBRATION_STORIES: Readonly<
 
 /**
  * The fixed day-0 set: each sample remade on each image family, silent, 2 pages, English. The Last Tram on Nano Banana
- * Pro (5:4) and on GPT Image 2.5 once pickable, else 2.6 Sunburst (4:3); The Paper Boat on Nano Banana 2.1 and GPT
+ * Pro (5:4) and on GPT Image 2.5 once pickable, else 2.6 Sunburst (5:4); The Paper Boat on Nano Banana 3 and GPT
  * Image 2.6 Flare (2:3). A hidden or paused model is swapped within its family like any slate.
  */
 export function calibrationSlates(input: { day: string; registry?: readonly ImageModelSpec[]; byokVendors?: readonly HouseByokVendor[]; health?: PlanDailySlateInput['health'] }): HouseSlate[] {
@@ -1214,7 +1214,7 @@ export function calibrationSlates(input: { day: string; registry?: readonly Imag
   const plan: { story: HouseCalibrationStory; family: HouseImageFamily; tier: HouseTier; model: string; aspect: AspectRatio }[] = [
     { story: 'last-tram', family: 'gemini', tier: 'pro', model: 'nano-banana-pro', aspect: '5:4' },
     { story: 'last-tram', family: 'openai', tier: gpt25 ? 'pro' : 'standard', model: gpt25 ? 'gpt-image-2.5' : 'gpt-image-2.6-sunburst', aspect: '5:4' },
-    { story: 'paper-boat', family: 'gemini', tier: 'standard', model: 'nano-banana-2.1', aspect: '2:3' },
+    { story: 'paper-boat', family: 'gemini', tier: 'standard', model: 'nano-banana-3', aspect: '2:3' },
     { story: 'paper-boat', family: 'openai', tier: 'standard', model: 'gpt-image-2.6-flare', aspect: '2:3' }
   ];
   const shape = shapeOf('short');

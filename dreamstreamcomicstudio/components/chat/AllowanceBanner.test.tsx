@@ -1,8 +1,8 @@
-// Chat "usage left" banner (P1-LIMITS): percent only, and at 100% the honest hard stop is
-// readable in full on a phone (no truncation) with its "API keys" path visible at every width.
+// Chat's usage alert: one indicator (the header chip shows the number), so the strip appears only under 15 % left and
+// when the usage is used up, readable in full on a phone with its "API keys" path visible at every width.
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 
 const api = vi.hoisted(() => ({ get: vi.fn(), patch: vi.fn(), put: vi.fn() }));
 vi.mock('../../services/apiClient', () => api);
@@ -47,20 +47,45 @@ beforeEach(() => {
 afterEach(() => __resetAllowanceStore());
 
 describe('AllowanceBanner', () => {
-  it('shows usage left in percent and friendly units, never dollars', async () => {
-    const { container } = await show({});
+  it('leaves the number to the header chip: no strip while there is plenty left', async () => {
+    const plenty = await show({});
+    expect(plenty.container.textContent).toBe('');
+    plenty.unmount();
+    __resetAllowanceStore();
+    // 85 % used is still not "nearly used up"; under 15 % left is.
+    const edge = await show({ pctUsed: 85, pctLeft: 15 });
+    expect(edge.container.textContent).toBe('');
+  });
+
+  it('under 15 % left it says what happens next, without repeating the number and never in dollars', async () => {
+    const { container } = await show({ pctUsed: 88, pctLeft: 12, resetsAt: '2027-02-01T12:00:00Z' });
     const bar = screen.getByRole('status');
-    expect(bar.textContent).toContain('28% of your DreamStream usage left');
-    expect(bar.textContent).toContain('about 40 standard comic pages left');
+    expect(bar.textContent).toContain('Your DreamStream usage is nearly used up.');
+    expect(bar.textContent).toContain('It comes back Feb 1.');
+    expect(bar.textContent).not.toMatch(/12\s?%/);
     expect(container.textContent).not.toMatch(MONEY);
   });
 
-  it('the 100% hard stop wraps (readable at 320 px) and keeps the API keys path visible on phones', async () => {
+  it('a dismissed "nearly used up" stays away for the period, and the used-up stop still shows', async () => {
+    const low = await show({ pctUsed: 88, pctLeft: 12 });
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss usage alert' }));
+    expect(low.container.textContent).toBe('');
+    low.unmount();
+    __resetAllowanceStore();
+    const lower = await show({ pctUsed: 95, pctLeft: 5, crossed: [30, 70, 90] });
+    expect(lower.container.textContent).toBe('');
+    lower.unmount();
+    __resetAllowanceStore();
+    await show({ pctUsed: 100, pctLeft: 0, exhausted: true, crossed: [30, 70, 90, 100] });
+    expect(screen.getByRole('status').textContent).toContain("You've used all of your DreamStream usage.");
+  });
+
+  it('used up: wraps (readable at 320 px) and keeps the API keys path at every width', async () => {
     const { container } = await show({ pctUsed: 100, pctLeft: 0, exhausted: true, crossed: [30, 70, 90, 100] });
     const bar = screen.getByRole('status');
     expect(bar.textContent).toContain("You've used all of your DreamStream usage.");
     expect(bar.textContent).toContain('ask us for a top-up, or add your own key');
-    const copy = bar.querySelector('span.flex-1') as HTMLElement;
+    const copy = bar.querySelector('p') as HTMLElement;
     expect(copy.className).not.toContain('truncate');
     // At 320 px the actions drop to a second line instead of squeezing the sentence to a sliver.
     expect(bar.className).toMatch(/(^|\s)flex-wrap(\s|$)/);
@@ -68,6 +93,14 @@ describe('AllowanceBanner', () => {
     const keys = screen.getByRole('button', { name: 'API keys' });
     expect(keys.className).not.toMatch(/(^|\s)hidden(\s|$)/);
     expect(container.textContent).not.toMatch(MONEY);
+  });
+
+  it('used up with a key on file: asks before using it', async () => {
+    await show({ pctUsed: 100, pctLeft: 0, exhausted: true, crossed: [30, 70, 90, 100], byokAvailable: true });
+    expect(screen.getByRole('status').textContent).toContain('Continue with your own key?');
+    const calls = api.patch.mock.calls.length + api.put.mock.calls.length;
+    expect(calls).toBe(0); // nothing changes until the person says so
+    expect(screen.getByRole('button', { name: 'Continue with my key' })).toBeTruthy();
   });
 
   it('stays hidden for admins / exempt accounts and while the meter is unavailable', async () => {

@@ -2,7 +2,9 @@ import { API_KEYS_CHANGED } from '../../services/apiKeys';
 import type { ApiError } from '../../services/apiClient';
 import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from '../ds/Dialog';
 import { isFreeOnly } from '../../services/freeOnlyMode';
-import { NATIVE_REFERENCE_MODEL, STANDALONE_MODEL, WORKSPACE_QUALITIES, type WorkspaceQuality } from '../../shared/standaloneImage';
+import { DEFAULT_WORKSPACE_SIZE, WORKSPACE_SIZES, standaloneModelId, workspaceModels, workspaceSizes, type WorkspaceSize } from '../../shared/standaloneImage';
+import { defaultImageModelId, getImageModel, isNewImageModel, previousEverydayModel, type ImageModelSpec } from '../../shared/comic/models';
+import { usePriceBook } from '../../services/priceSheet';
 import { openApiKeysLink } from '../account/accountNav';
 import { readAttachmentBatch } from '../../services/attachmentBatch';
 import { MAX_INLINE_ATTACHMENT_CHARS } from '../../shared/attachmentLimits';
@@ -13,6 +15,7 @@ import { Button } from '../ds/Button';
 import { Field } from '../ds/Field';
 import { Textarea } from '../ds/Input';
 import { Select } from '../ds/Select';
+import { useViewActive } from '../ds/viewActive';
 import { IMAGE_PROMPT_LIMIT, IMAGE_RATIOS, MAX_IMAGE_REFS, REF_MIME_TYPES, type SavedStandaloneImage, type StandaloneRoute, type ImageFormatChoice, suggestedImageRatio } from '../../shared/standaloneImage';
 import { downloadStandalone, loadImageHistory, loadStandaloneRoute, loadReference, reopenStandalone, renderStandalone, reuseStandalone } from '../../services/standaloneImages';
 import { API_KEYS_HREF } from '../usage/links';
@@ -36,16 +39,23 @@ const ratios = [{ value: 'auto', label: 'Automatic' }, ...IMAGE_RATIOS.map((valu
 const paperBoatArt = '/assets/comic-sample/indie-risograph-thumb.webp';
 const paperBoatPrompt = 'Draw the canal from the paper boat’s point of view as it passes beneath the stone bridge. Keep the coral and teal risograph inks and the texture of the paper.';
 
-function readDraft(key: string): { prompt: string; ratio: ImageFormatChoice } {
+/** `model` is a registry id the person chose; without it the workspace follows the everyday model. */
+interface ImageDraft { prompt: string; ratio: ImageFormatChoice; model?: string; size: WorkspaceSize }
+
+function readDraft(key: string): ImageDraft {
   try {
     const draft = JSON.parse(sessionStorage.getItem(key) || '{}');
     return { prompt: typeof draft.prompt === 'string' ? draft.prompt.slice(0, IMAGE_PROMPT_LIMIT) : '',
-      ratio: IMAGE_RATIOS.includes(draft.ratio) ? draft.ratio : 'auto' };
-  } catch { return { prompt: '', ratio: 'auto' }; }
+      ratio: IMAGE_RATIOS.includes(draft.ratio) ? draft.ratio : 'auto',
+      // A model that is no longer offered is dropped here, so an old draft follows the everyday one.
+      ...(workspaceModels().some((spec) => spec.id === draft.model) ? { model: draft.model as string } : {}),
+      size: WORKSPACE_SIZES.includes(draft.size) ? draft.size : DEFAULT_WORKSPACE_SIZE };
+  } catch { return { prompt: '', ratio: 'auto', size: DEFAULT_WORKSPACE_SIZE }; }
 }
+const sizeLabels: Record<WorkspaceSize, string> = { '1K': '1K · for screens', '2K': '2K · sharper', '4K': '4K · for print' };
 
 /** The frame is loaded only on the comics host (components/comicstudio/ComicCreationWorkspace.tsx). */
-const ComicWorkspaceFrame = lazyImportWithRetry(() => import('../comicstudio/ComicCreationWorkspace').then((module) => ({ default: module.ComicWorkspaceFrame })));
+const ComicWorkspaceFrame = lazyImportWithRetry(() => import('../comicstudio/ComicWorkspaceFrame').then((module) => ({ default: module.ComicWorkspaceFrame })));
 
 /** Remount on an account switch so the previous account’s files, signed links and pending results never appear. */
 export const ImageWorkspace = (props: ImageWorkspaceProps) => {
@@ -65,9 +75,19 @@ function Workspace({ userId, onBack, framed }: Omit<ImageWorkspaceProps, 'panel'
   const draftKey = 'dreamstream.image-draft.' + userId;
   const [draft, setDraft] = useState(() => readDraft(draftKey));
   const [refs, setRefs] = useState<Reference[]>([]);
-  const [quality, setQuality] = useState<WorkspaceQuality>(() => {
-    try { const q = JSON.parse(sessionStorage.getItem(draftKey) || '{}').quality; return WORKSPACE_QUALITIES.includes(q) ? q : 'native'; } catch { return 'native'; }
-  });
+  // The everyday model comes with the price sheet, so the owner's switch reaches a page that is already open.
+  usePriceBook(userId);
+  const everyday = getImageModel(defaultImageModelId())!;
+  // The everyday model this key was refused; until the keys change, the one before it draws instead.
+  const [refusedModel, setRefusedModel] = useState('');
+  const chosen = draft.model ? getImageModel(draft.model) : undefined;
+  const spec: ImageModelSpec = chosen ?? (refusedModel === everyday.id ? previousEverydayModel(everyday.id) : undefined) ?? everyday;
+  const model = standaloneModelId(spec);
+  const sizes = workspaceSizes(spec);
+  const size = sizes.includes(draft.size) ? draft.size : sizes[0];
+  /** The model to step back to when the everyday one is refused for this key, never in place of a choice the person made. */
+  const stepBackFor = (issue: ApiError): ImageModelSpec | undefined =>
+    issue?.code === 'IMAGE_MODEL_ACCESS_DENIED' && !chosen && spec.id === everyday.id ? previousEverydayModel(spec.id) : undefined;
   const [elapsed, setElapsed] = useState(0);
   const [routeVersion, setRouteVersion] = useState(0);
   const [route, setRoute] = useState<StandaloneRoute | null>(null);
@@ -81,7 +101,7 @@ function Workspace({ userId, onBack, framed }: Omit<ImageWorkspaceProps, 'panel'
   const routeLabel = route ? `${route.provider === 'openrouter' ? 'OpenRouter' : 'Gemini'} · ${route.payer === 'personal' ? 'your key' : 'account allowance'}` : '';
   function showRouteIssue(issue: ApiError) {
     const code = issue?.code;
-    if (!code || !['IMAGE_KEY_MISSING', 'IMAGE_KEY_INVALID', 'IMAGE_KEY_EXHAUSTED', 'IMAGE_MODEL_ACCESS_DENIED', 'IMAGE_ROUTE_UNAVAILABLE', 'IMAGE_ROUTE_CHANGED', 'NO_FREE_MODEL_AVAILABLE'].includes(code)) return false;
+    if (!code || !['IMAGE_KEY_MISSING', 'IMAGE_KEY_INVALID', 'IMAGE_KEY_EXHAUSTED', 'IMAGE_MODEL_ACCESS_DENIED', 'MODEL_NOT_ALLOWED_FOR_PLAN', 'IMAGE_ROUTE_UNAVAILABLE', 'IMAGE_ROUTE_CHANGED', 'NO_FREE_MODEL_AVAILABLE'].includes(code)) return false;
     setRoute(null);
     setRouteError('');
     setSetupHint('');
@@ -96,7 +116,8 @@ function Workspace({ userId, onBack, framed }: Omit<ImageWorkspaceProps, 'panel'
     } else {
       const fallback = code === 'IMAGE_KEY_EXHAUSTED' ? 'Review your OpenRouter spending limit and available credits in Settings.'
         : code === 'IMAGE_KEY_INVALID' ? 'Validate or replace the rejected image key in Settings.'
-        : code === 'IMAGE_MODEL_ACCESS_DENIED' ? 'Check the model permissions for your image key in Settings.'
+        : code === 'IMAGE_MODEL_ACCESS_DENIED' ? 'Check the model permissions for your image key in Settings, or choose another image model.'
+        : code === 'MODEL_NOT_ALLOWED_FOR_PLAN' ? 'This image model is not part of your included usage. Choose another one, or add your own key in Settings.'
         : 'Connect a Gemini or OpenRouter key in Settings. Your prompt and references stay here.';
       setSetupHint(code === 'IMAGE_KEY_MISSING' ? fallback : userFacingErrorMessage(issue, fallback));
     }
@@ -104,20 +125,32 @@ function Workspace({ userId, onBack, framed }: Omit<ImageWorkspaceProps, 'panel'
   }
   // The route is asked again when something it depends on changed (keys, settings, free-only), never merely because the
   // window took focus: a refocus re-asked the server and blanked the line under Generate each time.
+  // Kept behind Settings, the page asks once when it is back, however many keys changed meanwhile.
+  const active = useViewActive();
+  const routeStale = useRef(false);
   useEffect(() => {
-    const refresh = () => setRouteVersion(v => v + 1);
+    if (active && routeStale.current) {
+      routeStale.current = false;
+      setRouteVersion(v => v + 1);
+    }
+    const refresh = () => {
+      // Another key may have the newest model: ask for it again.
+      setRefusedModel('');
+      if (active) setRouteVersion(v => v + 1);
+      else routeStale.current = true;
+    };
     const events = [API_KEYS_CHANGED, 'dreamstream:settings-changed', 'dreamstream:freeOnly:changed'];
     for (const event of events) window.addEventListener(event, refresh);
     return () => { for (const event of events) window.removeEventListener(event, refresh); };
-  }, []);
+  }, [active]);
   const routeAsked = useRef('');
   useEffect(() => {
     if (pending.current) return;
     const controller = new AbortController();
     preflight.current = controller;
     // Asking the same question again (a refresh) keeps the route and hint shown until the new answer replaces them;
-    // another account or quality is another question, so the old answer goes at once.
-    const asked = userId + '\n' + quality;
+    // another account or model is another question, so the old answer goes at once.
+    const asked = userId + '\n' + model;
     if (routeAsked.current !== asked) {
       routeAsked.current = asked;
       setRoute(null);
@@ -125,7 +158,7 @@ function Workspace({ userId, onBack, framed }: Omit<ImageWorkspaceProps, 'panel'
       setSetupHint('');
       setPaidRequired(false);
     }
-    void loadStandaloneRoute(userId, quality, controller.signal).then(value => {
+    void loadStandaloneRoute(userId, model, controller.signal).then(value => {
       if (controller.signal.aborted) return;
       setRoute(value);
       setRouteError('');
@@ -133,6 +166,7 @@ function Workspace({ userId, onBack, framed }: Omit<ImageWorkspaceProps, 'panel'
       setPaidRequired(false);
     }).catch((error: ApiError) => {
       if (controller.signal.aborted) return;
+      if (stepBackFor(error)) return setRefusedModel(spec.id);
       if (showRouteIssue(error)) return;
       setRoute(null);
       setSetupHint('');
@@ -140,7 +174,7 @@ function Workspace({ userId, onBack, framed }: Omit<ImageWorkspaceProps, 'panel'
       setRouteError(userFacingErrorMessage(error, 'The provider will be checked again when you generate.'));
     });
     return () => controller.abort();
-  }, [userId, quality, routeVersion]);
+  }, [userId, model, routeVersion]);
   useEffect(() => () => pending.current?.abort(), []);
   const [naturalSize, setNaturalSize] = useState<{ url: string; width: number; height: number } | null>(null);
   const [actualPixels, setActualPixels] = useState(false);
@@ -157,13 +191,17 @@ function Workspace({ userId, onBack, framed }: Omit<ImageWorkspaceProps, 'panel'
   const [hasMore, setHasMore] = useState(false);
   const [page, setPage] = useState({ offset: 0, version: 0 });
   // What one image costs, said under Generate (and read with it) only once there is a price to say.
-  const price = useImagePrice({ userId, route, quality, refs: refs.length });
+  const price = useImagePrice({ userId, route, size, refs: refs.length });
+  const workingSince = useRef(0);
   useEffect(() => {
-    if (!working) return;
-    const start = Date.now();
-    const timer = window.setInterval(() => setElapsed(Math.floor((Date.now() - start) / 1000)), 1000);
+    if (!working) workingSince.current = 0;
+    if (!working || !active) return;
+    workingSince.current ||= Date.now();
+    const tick = () => setElapsed(Math.floor((Date.now() - workingSince.current) / 1000));
+    tick();
+    const timer = window.setInterval(tick, 1000);
     return () => window.clearInterval(timer);
-  }, [working]);
+  }, [working, active]);
   const fileInput = useRef<HTMLInputElement>(null);
   const promptInput = useRef<HTMLTextAreaElement>(null);
   const submitLock = useRef(false);
@@ -171,8 +209,8 @@ function Workspace({ userId, onBack, framed }: Omit<ImageWorkspaceProps, 'panel'
   const mounted = useRef(true);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   useEffect(() => {
-    try { sessionStorage.setItem(draftKey, JSON.stringify({ ...draft, quality })); } catch { /* storage disabled */ }
-  }, [draft, draftKey, quality]);
+    try { sessionStorage.setItem(draftKey, JSON.stringify(draft)); } catch { /* storage disabled */ }
+  }, [draft, draftKey]);
 
   useEffect(() => {
     let active = true;
@@ -242,22 +280,29 @@ function Workspace({ userId, onBack, framed }: Omit<ImageWorkspaceProps, 'panel'
     const controller = new AbortController();
     pending.current = controller;
     const timeout = window.setTimeout(() => controller.abort('timeout'), 220_000);
+    let steppedBack = false;
     setRetrying(false); setCheckHistory(false);
     setElapsed(0); setWorking(true); setError(''); setSetupHint('');
     try {
       retryId.current ??= crypto.randomUUID?.() ?? Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-');
       const initialPin = allowPaidImage && route?.provider === 'openrouter' ? route : undefined;
-      const run = (expectedRoute?: StandaloneRoute) => renderStandalone(userId, draft.prompt, draft.ratio, refs.map(ref => ref.data), retryId.current!, quality, {
+      const run = (expectedRoute?: StandaloneRoute, drawWith = model) => renderStandalone(userId, draft.prompt, draft.ratio, refs.map(ref => ref.data), retryId.current!, { model: drawWith, size }, {
         signal: controller.signal, allowPaidImage, ...(expectedRoute ? {expectedRoute} : {})
       });
       let image: SavedStandaloneImage;
       try { image = await run(initialPin); }
       catch (failure) {
         const refusal = failure as ApiError;
-        if (refusal.status === 409 && refusal.code === 'IMAGE_ROUTE_RESELECT') {
+        const before = stepBackFor(refusal);
+        if (before) {
+          // Refused before anything was drawn or paid. The model before it costs no more, so it draws; the page says so.
+          setRefusedModel(spec.id);
+          steppedBack = true;
+          retryId.current = crypto.randomUUID?.() ?? Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-');
+          image = await run(undefined, standaloneModelId(before));
+        } else if (refusal.status === 409 && refusal.code === 'IMAGE_ROUTE_RESELECT') {
           const alternate = refusal.details as Partial<StandaloneRoute> | undefined;
-          const model = quality === 'native' ? STANDALONE_MODEL : NATIVE_REFERENCE_MODEL;
-          if (alternate?.provider !== 'openrouter' || alternate.model !== 'google/' + model ||
+          if (alternate?.provider !== 'openrouter' || !alternate.model || alternate.model !== spec.routes.openrouter ||
               (alternate.payer !== 'personal' && alternate.payer !== 'platform') ||
               (route && route.payer !== alternate.payer) || initialPin) throw failure;
           const nextRoute: StandaloneRoute = { provider:'openrouter', model:alternate.model, payer:alternate.payer };
@@ -300,7 +345,7 @@ function Workspace({ userId, onBack, framed }: Omit<ImageWorkspaceProps, 'panel'
         } else setError(message);
       }
     }
-    finally { window.clearTimeout(timeout); pending.current = undefined; submitLock.current = false; if (mounted.current) { setWorking(false); setRetrying(false); } }
+    finally { window.clearTimeout(timeout); pending.current = undefined; submitLock.current = false; if (mounted.current) { setWorking(false); setRetrying(false); if (steppedBack) setRouteVersion(v => v + 1); } }
   };
 
   const reuseImage = async () => {
@@ -378,7 +423,6 @@ function Workspace({ userId, onBack, framed }: Omit<ImageWorkspaceProps, 'panel'
             <input ref={fileInput} type="file" multiple hidden aria-label="Reference image files" accept={REF_MIME_TYPES.join(',')}
               onChange={e => { const files = Array.from(e.target.files || []); e.target.value = ''; void attach(files); }} />
             <small>Up to {MAX_IMAGE_REFS} images · JPG, PNG or WebP · 2 MB each, 6 MB total</small>
-            {quality === 'native' && refs.length > 3 && <small>Flash receives numbered reference sheets. Choose individual references in Image format to send every photo at its own resolution.</small>}
             {refs.length > 0 && <ul className="image-reference-list">{refs.map((ref, i) => <li key={i}>
               <img alt="" src={ref.data} /><span>{ref.name}</span>
               <Button type="button" variant="ghost" size="icon" disabled={working} aria-label={'Remove ' + ref.name}
@@ -386,22 +430,25 @@ function Workspace({ userId, onBack, framed }: Omit<ImageWorkspaceProps, 'panel'
             </li>)}</ul>}
           </div>
           <details className="image-format-options">
-            <summary>Image format <span>{formatSummary}</span></summary>
-            <Field label="Aspect ratio" description="Automatic follows the brief. Choose a fixed format if you have a canvas size in mind.">
-              <Select options={ratios} value={draft.ratio} disabled={working}
-                onChange={e => { setDraft({ ...draft, ratio: e.target.value as ImageFormatChoice }); retryId.current = undefined; }} />
+            <summary>Model and format <span>{spec.nickname} · {size} · {formatSummary}</span></summary>
+            <Field label="Image model" description={spec.blurb}>
+              <Select value={spec.id} disabled={working}
+                options={workspaceModels().map(item => ({ value: item.id, label: isNewImageModel(item) ? `${item.nickname} (new)` : item.nickname }))}
+                onChange={e => { setDraft({ ...draft, model: e.target.value }); retryId.current = undefined; }} />
             </Field>
-            <Field label="Rendering" description={quality === 'native' ? 'Flash uses its native output size.' : 'Nano Banana 2.1 accepts each photo individually. Larger outputs use more provider credit and can take longer.'}>
-              <Select value={quality} disabled={working} options={[
-                { value: 'native', label: 'Flash · native size' },
-                { value: '1K', label: 'Individual references · 1K' },
-                { value: '2K', label: 'Individual references · 2K' },
-                { value: '4K', label: 'Individual references · 4K' }
-              ]} onChange={e => { setQuality(e.target.value as WorkspaceQuality); retryId.current = undefined; }} />
-            </Field>
+            <div className="image-format-pair">
+              <Field label="Aspect ratio" description={spec.routes.gemini ? 'Automatic follows the brief. Choose a fixed format if you have a canvas size in mind.' : 'Automatic follows a format named in the brief, else a square.'}>
+                <Select options={ratios} value={draft.ratio} disabled={working}
+                  onChange={e => { setDraft({ ...draft, ratio: e.target.value as ImageFormatChoice }); retryId.current = undefined; }} />
+              </Field>
+              {sizes.length > 1 && <Field label="Size" description="Larger pictures cost more and take longer.">
+                <Select value={size} disabled={working} options={sizes.map(value => ({ value, label: sizeLabels[value] }))}
+                  onChange={e => { setDraft({ ...draft, size: e.target.value as WorkspaceSize }); retryId.current = undefined; }} />
+              </Field>}
+            </div>
           </details>
-          <p className="image-usage">{quality === 'native' ? 'Gemini 2.5 Flash Image' : `Nano Banana 2.1 · ${quality}`} · Uses your image allowance or active Gemini or OpenRouter key.</p>
-          {routeLabel && <p className="image-usage">Selected route · {routeLabel}</p>}
+          {refusedModel === everyday.id && !chosen && <p className="image-usage" role="status">{everyday.nickname} isn’t available with this key yet, so {spec.nickname} draws your images. It costs no more.</p>}
+          <p className="image-usage">{routeLabel ? `Selected route · ${routeLabel}` : `Uses your image allowance or your ${spec.routes.gemini ? 'Gemini or OpenRouter' : 'OpenRouter'} key.`}</p>
           {routeError && !setupHint && <div><p className="image-usage" role="status">{routeError}</p>
             <Button type="button" size="sm" variant="ghost" disabled={working} onClick={() => setRouteVersion(v => v + 1)}>Check provider again</Button></div>}
           {paidRequired && <p className="image-usage">Your free-only setting blocks this OpenRouter image model. “Generate this paid image” permits this one render{route?.payer === 'personal' ? ' on your OpenRouter key' : ''}. Your free-only setting stays on.</p>}

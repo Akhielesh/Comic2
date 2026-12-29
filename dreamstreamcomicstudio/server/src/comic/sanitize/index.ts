@@ -31,7 +31,9 @@ import { MOTION_SANITIZERS, motionPatchScreen } from './motion.js';
 /** Ops whose client patches jobs.ts sanitizes itself (P1-JOBS extends their new fields there). */
 export const CORE_PATCH_OPS: ReadonlySet<string> = new Set([
   'brief', 'note_add', 'format', 'settings', 'source', 'style', 'character', 'character_remove', 'place',
-  'place_remove', 'page', 'panel', 'line', 'line_move', 'balloons', 'balloon', 'cover', 'plan_status'
+  'place_remove', 'page', 'panel', 'line', 'line_move', 'balloons', 'balloon', 'cover', 'plan_status',
+  // Reshape the book: checked through the smaller ops it stands for (sanitize/flow.ts).
+  'pages_flow'
 ]);
 
 const registry = createKeyedRegistry<OpSanitizer>({

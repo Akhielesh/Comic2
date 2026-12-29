@@ -7,7 +7,7 @@
 // (": keep-alive") every 15s keep proxies from dropping it.
 
 import type { DocOp, StudioAction } from './ops.js';
-import type { CastKind, RefOwner } from './doc.js';
+import type { Box, CastKind, RefOwner, ShotType } from './doc.js';
 import { isVoiceChoice, type Surface, type VoiceChoice } from './voice.js';
 // --- history (versions plan §3.3; H0) ---
 import type { VersionRow } from './history/types.js';
@@ -158,7 +158,107 @@ export type StudioEvent =
       refused?: { message: string; code?: string };
     }
   // --- history: a moment was saved, so an open History panel updates live (the client also resyncs) ---
-  | { type: 'history'; version: VersionRow };
+  | { type: 'history'; version: VersionRow }
+  // --- the page plan as it is written (additive: a client that does not know it ignores it) ---
+  | ({ type: 'plan_progress' } & PlanProgress);
+
+// --- the page plan as it is written (docs/features/comic-studio-v4.md § Watch the plan) ---
+
+/** One panel of a page still being planned: where it sits, its shot, and how much is said in it. */
+export interface PlanPreviewPanel {
+  n: number;
+  box: Box;
+  shot: ShotType;
+  speech: number;
+  captions: number;
+  sfx: number;
+}
+
+/**
+ * A page as the writer has just finished it. A preview only: it is never committed, has no id, and cannot be edited or
+ * drawn. The plan itself lands whole, in one `ops` event.
+ */
+export interface PlanPreviewPage {
+  n: number;
+  summary: string;
+  panels: PlanPreviewPanel[];
+}
+
+export type PlanProgressPhase = 'outline' | 'pages' | 'checking' | 'done' | 'failed';
+export const PLAN_PROGRESS_PHASES: readonly PlanProgressPhase[] = ['outline', 'pages', 'checking', 'done', 'failed'];
+
+/** How far a page plan has got. `pages` holds the pages finished since the last event (all of them on an attach). */
+export interface PlanProgress {
+  /** One plan, one id. */
+  id: string;
+  phase: PlanProgressPhase;
+  /** Pages the plan will have, and pages written so far. */
+  total: number;
+  done: number;
+  /** One sentence per page, once the story is paced (long books write this first). */
+  outline?: { n: number; summary: string }[];
+  pages?: PlanPreviewPage[];
+}
+
+/** What a plan_progress event may carry (a longer book is cut, never refused). */
+export const PLAN_PROGRESS_LIMITS = { pages: 40, panels: 12, summaryChars: 400 } as const;
+
+/** "Writing page 4 of 12": the one line the status, the board and the Director's dock say while a plan is written. */
+export const planProgressLabel = (p: Pick<PlanProgress, 'phase' | 'done' | 'total'>): string => {
+  if (p.phase === 'outline') return `Pacing the story over ${p.total} pages`;
+  if (p.phase === 'checking' || p.done >= p.total) return 'Checking that every page fits its words';
+  return p.total === 1 ? 'Writing the page' : `Writing page ${p.done + 1} of ${p.total}`;
+};
+
+const previewText = (v: unknown): string => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, PLAN_PROGRESS_LIMITS.summaryChars) : '');
+const wholeIn = (v: unknown, min: number, max: number): number | undefined =>
+  typeof v === 'number' && Number.isInteger(v) && v >= min && v <= max ? v : undefined;
+const PREVIEW_SHOTS: ReadonlySet<string> = new Set<ShotType>(['establishing', 'wide', 'full', 'medium', 'close_up', 'extreme_close_up', 'over_shoulder', 'insert', 'pov']);
+
+const previewPanelOf = (raw: unknown): PlanPreviewPanel | undefined => {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const v = raw as Record<string, unknown>;
+  const n = wholeIn(v.n, 1, 99);
+  const b = v.box && typeof v.box === 'object' ? (v.box as Record<string, unknown>) : undefined;
+  const at = (k: 'x' | 'y' | 'w' | 'h') => (typeof b?.[k] === 'number' && Number.isFinite(b[k]) ? Math.min(1, Math.max(0, b[k] as number)) : undefined);
+  const [x, y, w, h] = [at('x'), at('y'), at('w'), at('h')];
+  if (!n || x === undefined || y === undefined || !w || !h) return undefined;
+  return {
+    n,
+    box: { x, y, w, h },
+    shot: typeof v.shot === 'string' && PREVIEW_SHOTS.has(v.shot) ? (v.shot as ShotType) : 'medium',
+    speech: wholeIn(v.speech, 0, 99) ?? 0,
+    captions: wholeIn(v.captions, 0, 99) ?? 0,
+    sfx: wholeIn(v.sfx, 0, 99) ?? 0
+  };
+};
+
+/** A well-formed plan_progress payload, else undefined. Pages and rows that do not read are dropped on their own. */
+export const planProgressOf = (raw: unknown): PlanProgress | undefined => {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const v = raw as Record<string, unknown>;
+  const total = wholeIn(v.total, 1, 200);
+  const phase = (PLAN_PROGRESS_PHASES as readonly unknown[]).includes(v.phase) ? (v.phase as PlanProgressPhase) : undefined;
+  if (typeof v.id !== 'string' || !v.id || !phase || !total) return undefined;
+  const rows = (list: unknown) => (Array.isArray(list) ? list : []).filter((r): r is Record<string, unknown> => !!r && typeof r === 'object').slice(0, PLAN_PROGRESS_LIMITS.pages);
+  const outline = rows(v.outline).flatMap((r) => {
+    const n = wholeIn(r.n, 1, total);
+    return n ? [{ n, summary: previewText(r.summary) }] : [];
+  });
+  const pages = rows(v.pages).flatMap((r) => {
+    const n = wholeIn(r.n, 1, total);
+    const panels = (Array.isArray(r.panels) ? r.panels : []).slice(0, PLAN_PROGRESS_LIMITS.panels).flatMap((p) => previewPanelOf(p) ?? []);
+    return n && panels.length ? [{ n, summary: previewText(r.summary), panels }] : [];
+  });
+  return {
+    id: v.id,
+    phase,
+    total,
+    done: Math.min(total, wholeIn(v.done, 0, 200) ?? 0),
+    ...(outline.length ? { outline } : {}),
+    ...(pages.length ? { pages } : {})
+  };
+};
 
 export type StreamRequest =
   | {
@@ -284,7 +384,9 @@ export const STREAM_EVENT_NAMES: ReadonlyArray<StudioEvent['type']> = [
   'error',
   'done',
   // --- history ---
-  'history'
+  'history',
+  // --- the page plan as it is written ---
+  'plan_progress'
 ];
 
 // --- history: the request time zone ---

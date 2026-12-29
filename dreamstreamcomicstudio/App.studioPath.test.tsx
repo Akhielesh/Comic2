@@ -5,7 +5,7 @@
 // real App on the main host with the real New comic form; auth is a stand-in the test switches. Synthetic data only.
 import React from 'react';
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ComicState, Project } from './types';
 
 const ALICE = { id: 'acct-path-alice', email: 'alice@example.invalid', user_metadata: { display_name: 'Alice Example' }, updated_at: 'x' };
@@ -94,6 +94,11 @@ import { resetBackStack } from './components/comicstudio/mobile/backStack';
 import { STUDIO_PATH_KEY, holdStudioPath } from './services/studioPaths';
 
 const SLOW = { timeout: 15_000 };
+// My comics and its start forms are lazy: their code first, so no test waits for it on its own clock.
+beforeAll(async () => {
+  await import('./components/ProjectDashboard');
+  await (await import('./components/comicstudio/start/startForms')).startForms.fetch();
+}, 120_000);
 const LIBRARY_PICK_KEY = 'comicstudio.library-look.v1';
 const NOW = Date.UTC(2026, 11, 1, 12);
 const project = (id: string, name: string): Project => ({ id, name, createdAt: NOW - 86_400_000, updatedAt: NOW, state: state() });
@@ -102,10 +107,11 @@ const settle = async () => {
     await new Promise((r) => setTimeout(r, 50));
   });
 };
-/** New comic's idea box once it holds `words` (a Library look opens it at once; the path's words follow a moment later). */
+/** New comic's story box once it holds `words` (a Library look opens it at once; the path's words follow a moment later). */
 const ideaHolding = async (words: string) => {
-  await waitFor(() => expect((screen.getByLabelText('Your comic idea or script') as HTMLTextAreaElement).value).toContain(words), SLOW);
-  return screen.getByLabelText('Your comic idea or script') as HTMLTextAreaElement;
+  const box = () => screen.getByRole('textbox', { name: 'Your story' }) as HTMLTextAreaElement;
+  await waitFor(() => expect(box().value).toContain(words), SLOW);
+  return box();
 };
 
 beforeEach(() => {
@@ -145,8 +151,10 @@ describe('App: Studio paths across sign-in and sign-out', { timeout: 60_000 }, (
     auth.user = ALICE;
     const view = render(<App />);
     const box = await ideaHolding('A private letter');
-    // The look's lines came with it, once.
-    expect(box.value.match(/^Format:/gm)).toHaveLength(1);
+    // The look came with it, as New comic's Look chip; its art direction is not in the box. Nothing was made or sent.
+    expect(box.value).toBe('A private letter');
+    expect(screen.getByRole('button', { name: /^Look: Like / })).toBeTruthy();
+    expect(screen.queryByTestId('studio')).toBeNull();
     // Alice signs out from the menu: no reload.
     auth.user = null;
     view.rerender(<App />);

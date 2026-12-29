@@ -35,6 +35,15 @@ describe('owner task listing', () => {
     expect('stage' in comicActivityRow({ project_id: 'p', activity: { ...activity, stage: 'Drawing' } as never })).toBe(false);
     expect(comicActivityRow({ project_id: 'p', gate: 'open' }).stage).toBeUndefined();
   });
+  it('a published comic never waits on an old question; approvals, plans and failures read as they were saved', () => {
+    const published = { v: 1, stage: 'publish', done: ['story', 'style', 'plan', 'draw', 'publish'], pages: 12, planned: 12, drawn: 12, current: 12, outOfDate: 0, drawing: 0, withheld: 0, failed: 0, looks: 0, paused: false, next: 'answer_director', redrawing: 0, redrawFailed: 0 };
+    const row = (attention: string | null, stage: object) => comicActivityRow({ project_id: 'p', activity: { v: 1, attention, working: false, finished: [], stage } as never });
+    expect(row('question', published)).toMatchObject({ attention: null, stage: { next: 'read', stage: 'publish' } });
+    for (const attention of ['approval', 'plan', 'failed', 'interrupted']) expect(row(attention, { ...published, next: 'read' }).attention).toBe(attention);
+    // One still being made keeps its question: only its own doc can say that it is over.
+    const drawing = { ...published, stage: 'draw', done: ['story', 'style', 'plan'], drawn: 6, current: 6 };
+    expect(row('question', drawing)).toMatchObject({ attention: 'question', stage: { next: 'answer_director' } });
+  });
   it('My comics reads every card’s stage in one paged list read of the listing column (never the doc), the owner’s rows, until they run out', async () => {
     const stage = { v: 1, stage: 'draw', done: ['story', 'style', 'plan'], pages: 12, planned: 12, drawn: 6, current: 6, outOfDate: 0, drawing: 0, withheld: 0, failed: 0, looks: 0, paused: false, next: 'draw_rest' };
     // A summary written before the redraw counts reads them as none.

@@ -54,17 +54,17 @@ describe('createPriceBook (shared PriceBook contract, models.md §2.3)', () => {
     const { createQualitySource } = await import('./quality.js');
     const { FAKE_BASE, FIXTURE_NOW, callRow, fakeOpenRouterFetch, memoryImageCalls } = await import('./__fixtures__/catalogFakes.js');
     const rows = [
-      ...[0.0428, 0.0465, 0.0474, 0.0538].map((c, i) => callRow({ at: FIXTURE_NOW - (i + 1) * 60_000, providerCostUsd: c })),
+      ...[0.0508, 0.0545, 0.0554, 0.0618].map((c, i) => callRow({ at: FIXTURE_NOW - (i + 1) * 60_000, providerCostUsd: c })),
       ...Array.from({ length: 7 }, (_, i) => callRow({ at: FIXTURE_NOW - (i + 1) * 60_000, modelId: 'gemini-3.8-flash', kind: 'qc', res: null, providerCostUsd: 0.0049 }))
     ];
     const catalog = createModelCatalog({ fetch: fakeOpenRouterFetch(), baseUrl: FAKE_BASE, now: () => FIXTURE_NOW, calls: memoryImageCalls(rows), quality: createQualitySource({ fetch: null }) });
     const book = await createPriceBook({ userId: 'user-a', catalog });
-    expect(book.unit('nano-banana-2.1', '1K', 'page')).toEqual({ usd: 0.047, basis: 'your last 4 pages: $0.0428–$0.0538; list $0.0336' });
-    expect(book.unit('nano-banana-2.1', '2K', 'page').usd).toBe(0.0504);
+    expect(book.unit('nano-banana-2.1', '1K', 'page')).toEqual({ usd: 0.055, basis: 'your last 4 pages: $0.0508–$0.0618; list $0.0496' });
+    expect(book.unit('nano-banana-2.1', '2K', 'page').usd).toBe(0.0664); // 0.0504 + 0.0075 for thinking + 5 references × 0.0017
     expect(book.qcUsd).toBe(0.0049);
     // Another user sees only the list price (their own calls only; the platform needs ≥ 5 users).
     const other = await createPriceBook({ userId: 'user-b', catalog });
-    expect(other.unit('nano-banana-2.1', '1K', 'page').usd).toBe(0.0336);
+    expect(other.unit('nano-banana-2.1', '1K', 'page').usd).toBe(0.0496);
   });
 
   it('works with the shared redrawQuote and never throws: a failing catalog falls back to the dated registry list', async () => {
@@ -75,11 +75,11 @@ describe('createPriceBook (shared PriceBook contract, models.md §2.3)', () => {
     const warn = vi.spyOn(logger, 'warn').mockImplementation(() => undefined);
     const broken = { priceSources: async () => Promise.reject(new Error('boom')) } as unknown as import('./catalog.js').ModelCatalog;
     const book = await createPriceBook({ userId: 'u', catalog: broken });
-    expect(book.unit('nano-banana-pro', '1K', 'page')).toEqual({ usd: 0.1344, basis: 'price list from 2026-10-22' });
+    expect(book.unit('nano-banana-pro', '1K', 'page')).toEqual({ usd: 0.1399, basis: 'price list from 2026-10-22 + about $0.0055 for 5 references' });
     expect(warn).toHaveBeenCalledWith('comic_price_book_fallback', expect.anything());
     const q = redrawQuote(makeLakeComic(), 'nano-banana-pro', 'pages_cover', book, true);
     expect(q.usd).toEqual(redrawQuote(makeLakeComic(), 'nano-banana-pro', 'pages_cover', registryPriceBook(), true).usd);
-    expect((await createPriceBook({ sources: { rows: [] } })).unit('nano-banana-2.1', '1K', 'page').basis).toBe('price list from 2026-10-22');
+    expect((await createPriceBook({ sources: { rows: [] } })).unit('nano-banana-2.1', '1K', 'page').basis).toBe('price list from 2026-12-28 + about $0.0075 for thinking + about $0.0085 for 5 references');
     warn.mockRestore();
   });
 });

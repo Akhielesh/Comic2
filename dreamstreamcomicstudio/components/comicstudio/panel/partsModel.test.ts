@@ -176,6 +176,9 @@ describe('the current part', () => {
 
   it('is the page in the editor, else the card you are on in the open tab, else the open tab', () => {
     expect(currentPartKey(index, { tab: 'pages', focusedPageId: 'pg_2', part: { kind: 'cover' } })).toBe('page:pg_2');
+    // The pages keep a small card of the cover; its own tab has no other part.
+    expect(currentPartKey(index, { tab: 'cover' })).toBe('cover');
+    expect(currentPartKey(index, { tab: 'cover', part: { kind: 'cover' } })).toBe('cover');
     expect(currentPartKey(index, { tab: 'pages', part: { kind: 'cover' } })).toBe('cover');
     expect(currentPartKey(index, { tab: 'cast', part: { kind: 'character', id: 'c_maya' } })).toBe('character:c_maya');
     // A card in another tab, or one no longer in the comic, leaves the tab current.

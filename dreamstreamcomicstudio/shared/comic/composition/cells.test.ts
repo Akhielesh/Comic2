@@ -260,6 +260,27 @@ describe('the quote', () => {
   });
 });
 
+describe('page layouts for everyone (no drawing into cells)', () => {
+  it('a book laid out by the free chooser is quoted exactly like plain rows, for whoever draws it, and sends no guide', () => {
+    const doc = docWith();
+    const choices = chooseCompositions(doc, { cells: false });
+    expect(choices.length).toBeGreaterThan(0);
+    const laid: ComicDoc = { ...doc, pages: withChoices(doc.pages, choices) };
+    expect(laid.pages.every((p) => p.composition?.plain === true)).toBe(true);
+    const rows: ComicDoc = { ...laid, pages: laid.pages.map(({ composition: _c, ...p }) => p as Page) };
+    for (const byok of [false, true]) {
+      const free = quoteRenderPages(laid, { byok, tier: 'standard' });
+      expect(free.cells).toBeUndefined();
+      expect(free.usd).toBe(quoteRenderPages(rows, { byok, tier: 'standard' }).usd);
+    }
+    for (const page of laid.pages) expect(cellsMode(laid, page, { composedPages: true })).toBe(false);
+    // The marker round-trips, and laying the book out again with cells on drops it.
+    expect(normalizePageComposition(laid.pages[0].composition, laid.pages[0].panels.length)).toEqual(laid.pages[0].composition);
+    const again = withChoices(laid.pages, chooseCompositions(laid, { cells: true }));
+    expect(again.some((p) => p.composition?.plain)).toBe(false);
+  });
+});
+
 describe('the faces check on shaped cells', () => {
   it('says a round window cuts across a face it frames', () => {
     const doc = pick(docWith(), 'round-window');

@@ -650,6 +650,50 @@ describe('writePagePlan — long plans', () => {
     expect(out.costUsd).toBeCloseTo(0.04);
   });
 
+  it('watched, says the outline once and every finished part, and the pages shown add up to the plan', async () => {
+    const respond = (req: LlmRequest, user: string) => {
+      if (req.jsonSchema?.name === 'comic_page_outline') return { pages: Array.from({ length: 12 }, (_, i) => ({ n: i + 1, summary: `Beat ${i + 1}`, turnHook: '', characters: ['Maya Rao'], place: '' })), newCast: [] };
+      const m = /write pages (\d+)–(\d+)/.exec(user)!;
+      const from = Number(m[1]);
+      return { pages: Array.from({ length: Number(m[2]) - from + 1 }, (_, i) => rawPage(from + i, [rawPanel(), rawPanel({ n: 2 })])), newCast: [] };
+    };
+    const said: unknown[] = [];
+    const watch = {
+      onOutline: (o: { pages: unknown[] }) => said.push(['outline', o.pages.length]),
+      onPages: (pages: Page[], done: number, total: number) => said.push([pages.map((p) => p.n), done, total])
+    };
+    const doc = baseDoc((d) => (d.format.pageCount = 12));
+    const out = await writePagePlan({ doc, llm: scriptedLlm(respond).llm, watch });
+    expect(said[0]).toEqual(['outline', 12]);
+    const parts = said.slice(1) as [number[], number, number][];
+    expect(parts.map((p) => p[1])).toEqual([5, 10, 12]);
+    expect(parts.flatMap((p) => p[0]).sort((a, b) => a - b)).toEqual(out.pages.map((p) => p.n));
+    // Watching asks the writer for nothing: the same calls, the same words.
+    const watched = scriptedLlm(respond);
+    const plain = scriptedLlm(respond);
+    await writePagePlan({ doc, llm: watched.llm, watch });
+    await writePagePlan({ doc, llm: plain.llm });
+    expect(watched.calls).toEqual(plain.calls);
+  });
+
+  it('streamed, a page is shown the moment it is written; the plan itself still comes from the whole reply', async () => {
+    const reply = plan([1, 2, 3].map((n) => rawPage(n, [rawPanel(), rawPanel({ n: 2 })])));
+    const done: number[] = [];
+    let before = -1;
+    const llm: LlmClient = {
+      complete: async (req) => {
+        const text = JSON.stringify(reply);
+        for (let i = 0; i < text.length; i += 40) req.onJsonText?.(text.slice(i, i + 40));
+        before = done.length;
+        return { json: reply, text, model: 'anthropic/claude-sonnet-5.5', byok: false, provider: 'openrouter' };
+      }
+    };
+    const out = await writePagePlan({ doc: baseDoc((d) => (d.format.pageCount = 3)), llm, streamPages: true, watch: { onPages: (_p, n) => done.push(n) } });
+    expect(before).toBe(3);
+    expect(done.slice(0, 3)).toEqual([1, 2, 3]);
+    expect(out.pages).toHaveLength(3);
+  });
+
   it('carries a quoted wardrobe and prop change through a 20-page book, including resets, without another model call', async () => {
     const doc = baseDoc(d => { d.format.pageCount = 20; });
     const beats = Array.from({ length: 20 }, (_, i) => {

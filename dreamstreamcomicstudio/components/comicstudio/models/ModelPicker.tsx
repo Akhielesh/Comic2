@@ -3,10 +3,10 @@
 // suggested model). It never changes anything itself: picking a row opens the confirm (ModelChangeConfirm — C
 // after the lock, D before it), which is never skippable.
 //
-//   Easy: the 3 best-fitting models the user may pick + "Compare all models" (the full table, in place).
+//   Easy: the 3 newest models that fit and the user may pick + "Compare all models" (the full table, in place).
 //   Pro:  the full table — every model with prices per resolution, characters, providers and uptime, leaderboard
-//         ranks, the user's real cost (n), our 24 h reliability and every fit reason; sortable by fit, price,
-//         quality or reliability.
+//         ranks, the user's real cost (n), our 24 h reliability and every fit reason; newest first, sortable by
+//         fit, price, quality or reliability.
 // Rows that cannot be picked stay listed with their reasons (plan, page shape, availability). Live data comes
 // from GET /api/comic/models/catalog when the picker opens (never on a timer); without it the registry's dated
 // facts are shown and labelled as such (§4.6). Health dots read the reliability status once (no polling here).
@@ -87,11 +87,11 @@ export const ModelPickerPanel: React.FC<ModelPickerPanelProps> = ({ doc, caps, b
   const prices = useMemo(() => clientPriceBook(rows, { now: minute * 60_000 }), [rows, minute]);
   // Retired, legacy and removed models are not listed (they will never be offered); the comic's own model, the
   // suggested one and the one just switched away from always are.
-  const all = useMemo(() => listedPickerRows(buildPickerRows({ doc, caps, rows, prices, byok, suggest }), doc), [doc, caps, rows, prices, byok, suggest]);
+  const all = useMemo(() => listedPickerRows(buildPickerRows({ doc, caps, rows, prices, byok, suggest, now: minute * 60_000 }), doc), [doc, caps, rows, prices, byok, suggest, minute]);
   const [showAll, setShowAll] = useState(mode === 'pro' || initialView === 'all');
-  const [sort, setSort] = useState<PickerSort>('fit');
+  const [sort, setSort] = useState<PickerSort>('newest');
   const [detail, setDetail] = useState<string | null>(initialDetail ?? null);
-  const sorted = useMemo(() => sortPickerRows(all, showAll ? sort : 'fit'), [all, showAll, sort]);
+  const sorted = useMemo(() => sortPickerRows(all, showAll ? sort : 'newest'), [all, showAll, sort]);
   const shown = showAll ? sorted : easyPickerRows(sorted);
   const statusIds = shown.filter((r) => r.pickable || r.current).map((r) => r.id);
   const status = useModelStatus(statusIds, { poll: false });

@@ -90,6 +90,8 @@ export interface PanelComic {
   group: PanelGroup;
   /** The line under the title; null while the activity is still loading (never a guess). */
   status: string | null;
+  /** The same in the few words a panel row holds ("Drawing · 4 of 10"); the row's name keeps the full line. */
+  short: string | null;
   /** Where the comic stands, when its saved (or, for the open comic, live) stage reads. */
   stage: StageView | null;
   /** Where opening it from this row goes (the old feed's task target); none for a plain Recent row. */
@@ -129,6 +131,8 @@ export interface PanelComicsInput {
    * names, and an activity row whose comic is not in it (deleted, or another account's cache) is left out.
    */
   projectsLoaded?: boolean;
+  /** App's project list could not be read (offline, a failed request). */
+  projectsFailed?: boolean;
   /** The loaded activity rows; null until the first page has loaded. */
   rows: readonly ComicActivityRow[] | null;
   /**
@@ -152,6 +156,8 @@ export interface PanelComics {
   hiddenRecent: number;
   /** No comic at all. */
   empty: boolean;
+  /** 'loading': nothing to list yet, and App has not finished asking; 'failed': it asked and got no answer. */
+  status: 'loading' | 'failed' | 'empty' | 'ready';
 }
 
 /** Fresh: a real finish time (never the fallback's 0), from the last FINISHED_FRESH_MS, not cleared. */
@@ -164,6 +170,9 @@ const titleOf = (row: ComicActivityRow | undefined, project: Project | undefined
   if (fromProject && fromProject !== UNTITLED) return fromProject;
   return row?.title?.trim() || fromProject || UNTITLED;
 };
+
+/** Where a comic stands, short enough to be read whole in the panel's width: the count only while its pages are drawn. */
+const shortStage = (facts: StageFacts, stage: StageView): string => (facts.stage === 'draw' && facts.pages > 0 ? `${stage.word} · ${facts.current} of ${facts.pages}` : stage.word);
 
 /** What a comic without stages opens in. */
 const unstagedLabel = (project: Project | undefined) => (resolveProjectView(project) === 'pagestudio' ? PAGE_STUDIO_LABEL : CLASSIC_LABEL);
@@ -192,7 +201,7 @@ function nestIssues(list: PanelComic[], issueOf: ReadonlyMap<string, { setId: st
 }
 
 /** Every comic once, in the group that needs the person most, each group in its own order. */
-export function panelComics({ projects, projectsLoaded = false, rows, stageRows, now, isCleared, current, recentLimit = RECENT_LIMIT }: PanelComicsInput): PanelComics {
+export function panelComics({ projects, projectsLoaded, projectsFailed = false, rows, stageRows, now, isCleared, current, recentLimit = RECENT_LIMIT }: PanelComicsInput): PanelComics {
   const rowById = new Map<string, ComicActivityRow>();
   for (const row of rows ?? []) if (row?.id && !rowById.has(row.id)) rowById.set(row.id, row);
   const projectById = new Map<string, Project>();
@@ -228,6 +237,7 @@ export function panelComics({ projects, projectsLoaded = false, rows, stageRows,
     const fresh = live
       ? []
       : (row?.finished ?? []).filter((work) => !NOT_NEWS.has(work.kind) && isFreshWork(id, work, now, isCleared)).sort((a, b) => b.at - a.at);
+    const saying = (status: string | null) => ({ status, short: facts && stage && status === stage.summary ? shortStage(facts, stage) : status });
     const base = { id, title, stage, studio, fresh };
     // PUB-2: a series has no stages of its own; its row says what it holds.
     const setFacts = row?.set ?? listed?.set ?? live?.summary?.set;
@@ -236,19 +246,19 @@ export function panelComics({ projects, projectsLoaded = false, rows, stageRows,
     if (news?.attention) {
       // The credit step by who pays (and, for the open comic, who reads: its live facts), as the strip names it.
       const status = news.attention === 'credit' ? creditStepLabel(facts?.payer, facts?.young === true) : ATTENTION_LABEL[news.attention];
-      return { ...base, group: 'needs', status: status ?? STAGE_UNKNOWN, task: taskDestination(news.attention), at: updatedAt };
+      return { ...base, group: 'needs', ...saying(status ?? STAGE_UNKNOWN), task: taskDestination(news.attention), at: updatedAt };
     }
     if (news?.working) {
       // Silence means stalled only for a saved row; the open comic's doc is live.
       const stalled = !live && !!row?.updatedAt && now - row.updatedAt > STALLED_MS;
-      return { ...base, group: 'working', status: stalled ? STALLED_LABEL : stage?.summary ?? IN_PROGRESS_UNKNOWN, task: 'conversation', at: updatedAt };
+      return { ...base, group: 'working', ...saying(stalled ? STALLED_LABEL : stage?.summary ?? IN_PROGRESS_UNKNOWN), task: 'conversation', at: updatedAt };
     }
     if (fresh.length) {
       const latest = fresh[0];
-      return { ...base, group: 'finished', status: finishedLabel(latest), task: taskDestination(latest.kind), at: latest.at };
+      return { ...base, group: 'finished', ...saying(finishedLabel(latest)), task: taskDestination(latest.kind), at: latest.at };
     }
-    const status = setFacts ? `Series · ${issuesWord(setFacts.count)}` : stage ? stage.summary : !studio ? unstagedLabel(project) : loaded || live ? STAGE_UNKNOWN : null;
-    return { ...base, group: 'recent', status, at: updatedAt };
+    const status = setFacts ? `Series · ${issuesWord(setFacts.count)}` : stage ? stageWords(stage) : !studio ? unstagedLabel(project) : loaded || live ? STAGE_UNKNOWN : null;
+    return { ...base, group: 'recent', ...saying(status), at: updatedAt };
   });
 
   const groups: PanelComicsGroup[] = [];
@@ -264,9 +274,14 @@ export function panelComics({ projects, projectsLoaded = false, rows, stageRows,
     }
     if (list.length) groups.push({ group, label: PANEL_GROUP_LABEL[group], comics: nestIssues(list, issueOf) });
   }
-  return { groups, hiddenRecent, empty: comics.length === 0 };
+  const empty = comics.length === 0;
+  const status = !empty ? 'ready' : projectsFailed ? 'failed' : projectsLoaded === false ? 'loading' : 'empty';
+  return { groups, hiddenRecent, empty, status };
 }
+
+/** A finished comic is "Published"; the pages it has drawn are no longer news. */
+const stageWords = (stage: StageView): string => (stage.complete ? stage.word : stage.summary);
 
 /** A row's accessible name: the title, its status, and its stage when the status is not already the stage. */
 export const comicRowName = (comic: Pick<PanelComic, 'title' | 'status' | 'stage'>): string =>
-  [comic.title, comic.status, comic.stage && comic.status !== comic.stage.summary ? comic.stage.summary : null].filter(Boolean).join(' · ');
+  [comic.title, comic.status, comic.stage && comic.status !== stageWords(comic.stage) ? stageWords(comic.stage) : null].filter(Boolean).join(' · ');

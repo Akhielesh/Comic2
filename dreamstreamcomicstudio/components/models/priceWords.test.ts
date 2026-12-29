@@ -6,7 +6,7 @@ import { costLabel, type CatalogModel } from '../../services/modelCatalog';
 import type { ModelShowcaseRow } from '../../shared/modelShowcase';
 import { DOLLAR_CONTEXT, costContextFromAllowance, type CostDisplayContext } from '../../services/costDisplay';
 import type { AllowanceStatus } from '../../services/usageAllowance';
-import { IMAGE_PRICE_ANCHOR_ID, chatModelPriceText, imagePriceAnchor, imagePriceText, observedCostText, relativePrice, textPriceAnchor, tokenPriceText } from './priceWords';
+import { imagePriceAnchorId, chatModelPriceText, imagePriceAnchor, imagePriceText, observedCostText, relativePrice, textPriceAnchor, tokenPriceText } from './priceWords';
 import { modelPrice } from './workspaceData';
 
 const governedStatus = (pctPerStandardPage: number | null): AllowanceStatus => ({
@@ -34,10 +34,10 @@ const textModel = (id: string, name: string, input: number, output: number, patc
 
 describe('relativePrice', () => {
   it('words a multiple of a named model, with no currency', () => {
-    expect(relativePrice(0.08, 0.02, 'Nano Banana 2.1')).toBe('about 4× Nano Banana 2.1');
-    expect(relativePrice(0.03, 0.02, 'Nano Banana 2.1')).toBe('about 1.5× Nano Banana 2.1');
-    expect(relativePrice(0.01, 0.02, 'Nano Banana 2.1')).toBe('about 0.5× Nano Banana 2.1');
-    expect(relativePrice(0.0201, 0.02, 'Nano Banana 2.1')).toBe('about the same as Nano Banana 2.1');
+    expect(relativePrice(0.08, 0.02, 'Nano Banana 3')).toBe('about 4× Nano Banana 3');
+    expect(relativePrice(0.03, 0.02, 'Nano Banana 3')).toBe('about 1.5× Nano Banana 3');
+    expect(relativePrice(0.01, 0.02, 'Nano Banana 3')).toBe('about 0.5× Nano Banana 3');
+    expect(relativePrice(0.0201, 0.02, 'Nano Banana 3')).toBe('about the same as Nano Banana 3');
     expect(relativePrice(2.4, 0.02, 'X')).toBe('about 120× X');
     expect(relativePrice(0.001, 0.02, 'X')).toBe('under 0.1× X');
     expect(relativePrice(0.08, 0.02)).toBe('about 4×');
@@ -48,10 +48,10 @@ describe('relativePrice', () => {
 });
 
 describe('image prices', () => {
-  const rows = [row('flux-3', 'FLUX.3', [['1K', 0.04]]), row(IMAGE_PRICE_ANCHOR_ID, 'Nano Banana 2.1', [['1K', 0.02], ['2K', 0.05]]), row('pro', 'Nano Banana Pro', [['1K', 0.08]])];
+  const rows = [row('flux-3', 'FLUX.3', [['1K', 0.04]]), row(imagePriceAnchorId(), 'Nano Banana 3', [['1K', 0.02], ['2K', 0.05]]), row('pro', 'Nano Banana Pro', [['1K', 0.08]])];
 
   it('compares with the Standard model when it is priced at the resolution, else the first priced row', () => {
-    expect(imagePriceAnchor(rows, '1K')).toEqual({ id: IMAGE_PRICE_ANCHOR_ID, name: 'Nano Banana 2.1', usd: 0.02 });
+    expect(imagePriceAnchor(rows, '1K')).toEqual({ id: imagePriceAnchorId(), name: 'Nano Banana 3', usd: 0.02 });
     expect(imagePriceAnchor([rows[0], rows[2]], '1K')).toEqual({ id: 'flux-3', name: 'FLUX.3', usd: 0.04 });
     expect(imagePriceAnchor(rows, '4K')).toBeNull();
   });
@@ -67,7 +67,7 @@ describe('image prices', () => {
   it('a governed person reads relative words and their share; the baseline says so; nothing has a $', () => {
     const anchor = imagePriceAnchor(rows, '1K');
     const pro = imagePriceText(rows[2], '1K', anchor, SHARE_KNOWN);
-    expect(pro.text).toBe('about 4× Nano Banana 2.1');
+    expect(pro.text).toBe('about 4× Nano Banana 3');
     expect(pro.share).toMatch(/^(?:≈[\d.]+%|<0\.1%) of your usage$/);
     expect(imagePriceText(rows[1], '1K', anchor, SHARE_KNOWN).text).toBe('Baseline for comparison');
     expect(imagePriceText(rows[0], '2K', anchor, SHARE_KNOWN)).toEqual({ text: 'Not reported' });
@@ -78,7 +78,7 @@ describe('image prices', () => {
 
   it('with the share unknown (a guest, a status not loaded) only the relative words show', () => {
     const anchor = imagePriceAnchor(rows, '1K');
-    expect(imagePriceText(rows[2], '1K', anchor, SHARE_UNKNOWN)).toEqual({ text: 'about 4× Nano Banana 2.1' });
+    expect(imagePriceText(rows[2], '1K', anchor, SHARE_UNKNOWN)).toEqual({ text: 'about 4× Nano Banana 3' });
     expect(imagePriceText(row('free', 'Free model', [['1K', 0]]), '1K', anchor, SHARE_UNKNOWN)).toEqual({ text: 'Free' });
   });
 });

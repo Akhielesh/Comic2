@@ -11,6 +11,7 @@ import { cx } from '../../conversation/ui';
 import { ModelHealthDot } from '../../reliability/ModelHealthDot';
 import { BlindPairCard } from './BlindPairCard';
 import { LabResultCard } from './LabResultCard';
+import { ModelWatchPanel } from './ModelWatchPanel';
 import { ProPagesSection } from './ProPagesSection';
 import { RunConfirmDialog } from './RunConfirmDialog';
 import { fetchLabOverview, formatLabUsd, type LabCheck, type LabItem, type LabOverview, type LabRun } from './labApi';
@@ -119,6 +120,7 @@ export const ModelLabSection: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [confirming, setConfirming] = useState<LabItem | null>(null);
+  const [asked, setAsked] = useState(0);
   const abortRef = useRef<AbortController | null>(null);
 
   const load = useCallback(() => {
@@ -155,7 +157,7 @@ export const ModelLabSection: React.FC = () => {
         <h2 id="model-lab-title" className="flex items-center gap-2 text-[16px] font-semibold tracking-tight text-[var(--ds-ink)]">
           <FlaskConical className="h-4 w-4 text-[var(--ds-accent)]" aria-hidden /> Model Lab
         </h2>
-        <button type="button" onClick={load} disabled={loading} className={cx(LAB_SECONDARY_BTN, 'ml-auto')}>
+        <button type="button" onClick={() => { load(); setAsked((n) => n + 1); }} disabled={loading} className={cx(LAB_SECONDARY_BTN, 'ml-auto')}>
           <RefreshCw className={cx('h-3.5 w-3.5', loading && 'motion-safe:animate-spin')} aria-hidden /> Refresh
         </button>
         <p className={cx('w-full text-[12.5px] text-[var(--ds-muted)]', WRAP)}>
@@ -166,6 +168,8 @@ export const ModelLabSection: React.FC = () => {
       <div role="status" aria-live="polite" className={cx('text-[12.5px] text-[var(--ds-muted)]', WRAP)}>
         {error ? `Couldn't open the Model Lab: ${error}` : !overview && loading ? 'Reading the checks and today’s budget…' : ''}
       </div>
+
+      <ModelWatchPanel version={asked} />
 
       {overview && (
         <>

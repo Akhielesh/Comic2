@@ -4,8 +4,8 @@
 // buildReceipt groups the ops a Director turn committed into one item per thing it changed (the story, a cast member,
 // a page, the plan…), words each item from the doc before and after it, and gives each its own Undo: the inverse of its
 // ops alone (shared undo.ts), plus a `check` that proves the change is still what the Director left. An item whose
-// change cannot be undone exactly (a server-only op such as a written plan, an added page, too big to carry) keeps its
-// words and has no Undo. The drawings the turn started become drawing items: never a money undo; a redraw of something
+// change cannot be undone exactly (a server-only op such as a written plan, too big to carry) keeps its words and has no
+// Undo. The drawings the turn started become drawing items: never a money undo; a redraw of something
 // that had a picture offers its previous version back (a free restore_render).
 //
 // receiptItemState reads an item against the live doc, so every device agrees without a stored "undone" flag:
@@ -28,7 +28,8 @@ import { compactOps, inverseOps, isNoopOn, isUndoable, sameWire, sendableOps, wa
 import { i18nOf } from './i18n.js';
 import { languageName } from '../appLanguage.js';
 import { plainCopy, type Voice } from './voice.js';
-import { failedSteps, receiptCount, RECEIPT_LIMITS, type Receipt, type ReceiptItem, type ReceiptKind, type ReceiptStep } from './receiptDoc.js';
+import { STRUCTURE_ITEM } from './structure/card.js';
+import { failedSteps, itemCaps, receiptCount, RECEIPT_LIMITS, type Receipt, type ReceiptItem, type ReceiptKind, type ReceiptStep } from './receiptDoc.js';
 
 export { failedSteps, normalizeReceipt, receiptCount, receiptShows, RECEIPT_LIMITS } from './receiptDoc.js';
 export type { Receipt, ReceiptDraw, ReceiptItem, ReceiptKind, ReceiptStep } from './receiptDoc.js';
@@ -42,6 +43,9 @@ export interface ReceiptCommit {
   ops: DocOp[];
   /** False when another commit landed between `before` and this one: the item keeps its words but not its Undo. */
   exact?: boolean;
+  /** The commit changed how pages are built (structure/edit.ts), in its own words ("Swapped panels 1 and 2 on page 3."):
+   *  one row with one Undo, because half of a move between pages can't be undone. */
+  structure?: string;
 }
 
 export interface ReceiptDrawInput {
@@ -54,6 +58,8 @@ export interface BuildReceiptInput {
   commits: readonly ReceiptCommit[];
   /** The doc when the reply is committed. An item a later change of the same turn already overwrote keeps no Undo. */
   doc: ComicDoc;
+  /** Kept on screen and never saved (a card's own Undo), so a change to the pages keeps its Undo however long it is. */
+  unsaved?: boolean;
   /** What the turn queued for drawing, in order. */
   draws?: readonly ReceiptDrawInput[];
   /** The turn's tool steps, already named ("Updating the cast"). */
@@ -71,6 +77,7 @@ interface Entry {
   before: ComicDoc;
   after: ComicDoc;
   exact: boolean;
+  label?: string;
 }
 
 interface Group {
@@ -167,6 +174,9 @@ export const receiptKeyOf = (op: DocOp): [string, ReceiptKind] | null => {
       return [`page:${op.newId}`, 'page'];
     case 'pages_reorder':
       return ['pages', 'pages'];
+    // The format and the pages changed together (reshape.ts): one row, one Undo, as any change to how pages are built.
+    case 'pages_flow':
+      return [STRUCTURE_ITEM, 'pages'];
     case 'ref_add':
     case 'ref_patch':
     case 'ref_move':
@@ -200,9 +210,11 @@ const groupCommits = (commits: readonly ReceiptCommit[]): Group[] => {
   for (const commit of commits) {
     if (!commit?.before || !Array.isArray(commit.ops)) continue;
     let cur = commit.before;
+    const whole = !!commit.structure;
     for (const op of commit.ops) {
       const next = applyOp(cur, op);
-      const key = receiptKeyOf(op);
+      const own = receiptKeyOf(op);
+      const key: [string, ReceiptKind] | null = own && whole ? [STRUCTURE_ITEM, 'pages'] : own;
       // An op that changed nothing is not a change.
       if (key && next !== cur) {
         let group = byKey.get(key[0]);
@@ -211,7 +223,7 @@ const groupCommits = (commits: readonly ReceiptCommit[]): Group[] => {
           byKey.set(key[0], group);
           groups.push(group);
         }
-        group.entries.push({ op, before: cur, after: next, exact: commit.exact !== false });
+        group.entries.push({ op, before: cur, after: next, exact: commit.exact !== false, ...(commit.structure ? { label: commit.structure } : {}) });
       }
       cur = next;
     }
@@ -533,6 +545,8 @@ const labelFor = (group: Group, before: ComicDoc, after: ComicDoc): string => {
       return pageLabel(id, group.entries, before, after);
     case 'plan':
       return planLabel(group.entries, before, after);
+    case STRUCTURE_ITEM:
+      return [...new Set(group.entries.flatMap((e) => e.label ?? []))].map((l) => l.replace(/\.$/, '')).join('. ') || 'Changed the panels';
     case 'cover':
       return coverLabel(before, after);
     case 'lang':
@@ -581,8 +595,17 @@ const applyAll = (doc: ComicDoc, ops: readonly DocOp[]): ComicDoc => ops.reduce(
  */
 const roundTrips = (doc: ComicDoc, there: readonly DocOp[], back: readonly DocOp[]): boolean => {
   const out = applyAll(applyAll(doc, there), back);
-  return out === doc || sameWire({ ...out, updatedAt: 0 }, { ...doc, updatedAt: 0 });
+  return out === doc || sameWire(timeless(out), timeless(doc));
 };
+/** The doc without its clock. A page in Trash carries the time of its latest delete, which the server stamps, so a Redo
+ *  that puts one back there writes a new time (and its place in the list, newest first) and nothing else. */
+const timeless = (doc: ComicDoc): ComicDoc => ({
+  ...doc,
+  updatedAt: 0,
+  ...(doc.trash?.length ? { trash: doc.trash.map((t) => ({ ...t, deletedAt: 0 })).sort((a, b) => (a.page.id < b.page.id ? -1 : 1)) } : {})
+});
+/** An undo that takes a page the change added away again: for good, not to Trash (undo.ts page_insert). */
+const removesAddedPage = (undo: readonly DocOp[]): boolean => undo.some((op) => op.op === 'page_delete' && !!op.purge);
 
 /** An undo that ends by removing a cast member or place the turn added needs no patches of them before that. */
 const withoutWorkOnRemoved = (undo: DocOp[]): DocOp[] =>
@@ -593,7 +616,7 @@ const withoutWorkOnRemoved = (undo: DocOp[]): DocOp[] =>
   });
 
 /** The item's own undo and check, or null when it cannot be undone exactly on its own. */
-const undoFor = (group: Group, doc: ComicDoc): { undo: DocOp[]; check: DocOp[] } | null => {
+const undoFor = (group: Group, doc: ComicDoc, unsaved?: boolean): { undo: DocOp[]; check: DocOp[] } | null => {
   const inverses: DocOp[][] = [];
   for (const e of group.entries) {
     // A server-only op (a written plan, a style option), a guessed `before`, or an op with no exact inverse.
@@ -601,14 +624,19 @@ const undoFor = (group: Group, doc: ComicDoc): { undo: DocOp[]; check: DocOp[] }
     inverses.push(inverseOps(e.before, [e.op]));
   }
   const undo = withoutWorkOnRemoved(compactOps(sendableOps(inverses.reverse().flat())));
+  const caps = unsaved ? { ops: Infinity, bytes: Infinity } : itemCaps(group.key, undo);
   const itemAfter = group.entries[group.entries.length - 1].after;
-  if (!undo.length || undo.length > RECEIPT_LIMITS.opsPerItem || isNoopOn(itemAfter, undo) || !isUndoable(itemAfter, undo)) return null;
-  const check = compactOps(sendableOps(inverseOps(itemAfter, undo)));
-  if (!check.length || check.length > RECEIPT_LIMITS.opsPerItem) return null;
+  if (!undo.length || undo.length > caps.ops || isNoopOn(itemAfter, undo)) return null;
+  // A page removed for good has no inverse of its own, so the way forward again is the change itself. The round trip
+  // below proves it as it proves the rest, and a page drawn or written on since fails it: that page is never removed.
+  const added = removesAddedPage(undo);
+  if (!added && !isUndoable(itemAfter, undo)) return null;
+  const check = compactOps(sendableOps(added ? group.entries.map((e) => e.op) : inverseOps(itemAfter, undo)));
+  if (!check.length || check.length > caps.ops) return null;
   // A later change of the same turn (the creator's, or another step's) already overwrote it, or builds on it (a panel
   // the added character now stands in): no Undo that would undo both.
   if (!isNoopOn(doc, check) || !roundTrips(doc, undo, check)) return null;
-  if (bytesOf(undo) + bytesOf(check) > RECEIPT_LIMITS.itemBytes) return null;
+  if (bytesOf(undo) + bytesOf(check) > caps.bytes) return null;
   return { undo, check };
 };
 
@@ -733,7 +761,7 @@ export function buildReceipt(input: BuildReceiptInput): Receipt | undefined {
     if (changedNothing(group)) continue;
     const before = group.entries[0].before;
     const after = group.entries[group.entries.length - 1].after;
-    const undo = undoFor(group, input.doc);
+    const undo = undoFor(group, input.doc, input.unsaved);
     items.push({
       id: group.key.slice(0, RECEIPT_LIMITS.id),
       kind: group.kind,
@@ -749,7 +777,7 @@ export function buildReceipt(input: BuildReceiptInput): Receipt | undefined {
   // The receipt-wide cap: past it, the last items keep their words and lose their Undo.
   let bytes = 0;
   for (const item of shown) {
-    if (!item.undoable) continue;
+    if (!item.undoable || item.id === STRUCTURE_ITEM) continue;
     bytes += bytesOf(item.undo!) + bytesOf(item.check!);
     if (bytes > RECEIPT_LIMITS.receiptBytes) {
       item.undoable = false;

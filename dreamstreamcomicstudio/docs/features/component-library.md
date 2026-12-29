@@ -78,37 +78,68 @@ Everything exported from `components/chat/artifacts/kit/index.ts`:
 | `resolveTheme`, `withAlpha`, `PALETTES`, `BULL`, `BEAR`, `NEUTRAL` (+ `PaletteName`, `Palette`, `ThemeInput`, `ResolvedTheme` types) | Shared color system (see Theming below). |
 | `compactNumber`, `formatPrice`, `formatPriceCompact`, `formatPercent`, `formatSigned`, `relativeTime`, `shortDate` | Shared formatters so number/date rendering is consistent across cards (`kit/format.ts`). |
 
+## Comic Studio board pages: the shared layout pieces
+
+Story, Cast, a character's or place's page, Cover, Assets and Languages are laid out with the same few pieces
+(`components/comicstudio/board/boardLayout.tsx`), so they read as one place and use the width they are given. Sizes
+answer to the pane (container queries), never to the window: the board can be 700 px beside the chat and 1700 px alone.
+Demo: Gallery → Comic Studio → Board pages (`board/BoardPagesGallery.tsx`).
+
+| Piece | What it is |
+|---|---|
+| `BoardPage` | The page: its padding, and the container everything on it is sized against. |
+| `BoardHead` | What is on the page, a quiet note, and the one or two things to do there. |
+| `BoardSplit` | The subject large with everything about it beside it; one column in a narrow pane. `reading`: the subject is text, so it stops at 42rem and the pictures take the rest. `subjectWidth`: the widest the picture gets. `below`: what goes under the subject, read after the facts on a phone. |
+| `PictureWall` | As many equal columns as fit, from the narrowest a column may be. `balance`: large pictures, in the number of columns that leaves the fewest empty places in the last row (`wallColumns`). |
+| `PictureCard` | One picture that opens, its name, one or two quiet lines, and at most one action. |
+| `FactList`, `Fact` | Label and value on one line, edited in place. |
+| `PageThumb`, `PageThumbs` | Pages as small pictures at the book's own shape that open the page. |
+| `artTint` | One of the comic's own colours for a picture's box while it loads. |
+| `Picture` (`board/Picture.tsx`) | A stored picture at the size it is shown: loads a screen ahead, keeps what was seen on screen while its link is renewed, shows it once decoded, and says so once, with Try again, when the file cannot be shown. `usePictureSource` + `HeldImage` are the same thing for a caller with its own frame. |
+
 ## Dual density: two versions per widget
 
-Every artifact is wrapped by `components/chat/artifacts/WidgetFrame.tsx`, which owns a
-`compact` ⇄ `detailed` toggle (floating pill, top-right, `WidgetFrame.tsx:150-157`):
+Every artifact is wrapped by `components/chat/artifacts/WidgetFrame.tsx`. The frame never draws over
+the card. With a mouse, a small bar sits on the card's top edge (Expand, Add to dashboard, Refresh,
+`compact` ⇄ `detailed`); with a finger there is one 44 px More button in a row under the card. That row also
+says how fresh the numbers are, or that a refresh failed, with "Try again".
 
 - **Density-aware cards** implement a real glance layout by branching on
   `useCompact()` / `useDensity()`. They are listed in `DENSITY_AWARE_TYPES`
   (`ChatArtifacts.tsx:77-95`).
 - **Everything else** still gets a working compact mode: the frame clamps the card to
-  `CLAMP_HEIGHT = 210px` with a fade + "Show more" scrim (`WidgetFrame.tsx:57`,
-  `130-178`). So every widget has two sizes even before a bespoke compact design.
+  `CLAMP_HEIGHT = 210px` with a fade + "Show more" scrim. So every widget has two sizes even before a bespoke compact design.
 - **AI hint:** the model can pre-pick a mode by emitting `density: 'compact' |
   'detailed'` inside the artifact `data`. `LiveArtifact` reads it
-  (`ChatArtifacts.tsx:132`) and passes it as `densityHint`; the user's saved choice
-  per type wins over the hint (`WidgetFrame.tsx:62-66`).
-- **Persistence:** the chosen density is saved per artifact *type* in localStorage key
-  `ds.widget.density.v1` (`WidgetFrame.tsx:22`).
+  and passes it as `densityHint`; the person's saved choice for that card wins over the hint.
+- **Persistence:** size and density are saved per *card* (its type and what it is about, so two stock cards
+  keep their own) in localStorage key `ds.widget.prefs.v2` (`kit/widgetPrefs.ts`). The old per-type keys are
+  still read as a starting point.
 - The gallery's global compact/detailed switch uses the `forcedDensity` prop, which
-  hides the per-card toggle (`WidgetFrame.tsx:52`, `150`).
+  hides the per-card controls.
 
 ## Resize behavior
 
-Detailed mode only (compact is fixed-small by design, `WidgetFrame.tsx:182`):
+Detailed mode only (compact is fixed-small by design):
 
-- Bottom drag handle adjusts widget **height** (width is owned by the grid). Clamped
-  to 140–1400 px (`WidgetFrame.tsx:58-59`).
-- Double-click the handle resets to natural/auto height (`WidgetFrame.tsx:112-115`).
-- `Escape` cancels an in-flight drag, macOS-style (`WidgetFrame.tsx:118-128`).
-- Heights persist per artifact type in localStorage key `ds.widget.height.v1`
-  (`WidgetFrame.tsx:23`); toggling density resets any manual height so the new layout
-  sizes naturally (`WidgetFrame.tsx:78-85`).
+- The handle under the card adjusts its **height** (width is owned by the grid), clamped to 140–1400 px. Arrow
+  keys move it too.
+- Double-click the handle (or Home) goes back to the automatic height; `Escape` cancels a drag.
+- Toggling density drops a manual height, so the new layout sizes naturally.
+
+## Charts
+
+One core draws every chart in `components/chat/artifacts/kit/`, so they are all read the same way:
+
+- `useScrub` reads a chart with a mouse, a finger (sideways is the chart's, up and down is the page's), two
+  fingers or a pressed drag to measure between two points, and the arrow keys.
+- `useChartMorph` moves the drawing from the shape on screen to the new one, values and scale together, straight
+  onto the paths with no React render per frame.
+- `scale.ts` picks the range: a line fits its own values, bars always stand on zero, `yFromZero` on a chart
+  artifact asks a line to include it. `shared/downsample.ts` (LTTB) thins long lines to what the width can show.
+- `Chart` (one line or candles), `MultiLineChart`, `BarPlot`, `ScatterPlot`, `PiePlot`, `Sparkline` and
+  `treemap.ts` are built on it. Use these for a new chart; do not hand-roll an SVG with its own hover code.
+- `MetricTile.goodWhen` (`up`, `down`, `neutral`) says which way is good news. Without it a change takes no colour.
 
 ## Theming / AI customization
 
@@ -140,6 +171,7 @@ From `ARTIFACT_RENDERERS` (`ChatArtifacts.tsx:42-69`). Density-aware =
 | Type | Component (components/chat/artifacts/) | What it renders | Density-aware | Full-width |
 |---|---|---|---|---|
 | `weather` | `WeatherStation.tsx` | Flagship weather station: animated sky, gauge grid, hourly chart, 7-day, AQ/pollen, sun arc, map. | yes | yes |
+| `image_results` | `ImageResults.tsx` | Pictures found or made: rows that fill the width with each picture's space reserved, the source under each, a full-window viewer (swipe, pinch, wheel, keys). Older turns' `images` become this card through `TurnImages.tsx`. | yes | yes |
 | `video_results` | `VideoResults.tsx` | Video grid; YouTube/Vimeo play inline in the side panel. | yes | yes |
 | `map` | `MapArtifactCard.tsx` | Interactive inline map with markers (expandable to side panel). | yes | yes |
 | `news_results` | `NewsDigest.tsx` | News digest: lead story + divided rows, sentiment, live topic chips. | yes | no |
@@ -161,7 +193,7 @@ From `ARTIFACT_RENDERERS` (`ChatArtifacts.tsx:42-69`). Density-aware =
 | `resource_bundle` | `ResourceBundle.tsx` | Multi-file kit with per-file and .zip download. | no | yes |
 | `code_exercise` | `CodePlayground.tsx` | JS/Python playground in a sandboxed Web Worker (Python via Pyodide, served from our own origin and pinned by hash — see "Python runtime" below). Run, Copy and Reset are 44 px on touch, the ⌘/Ctrl + Enter hint hides there, and Reset offers Undo, in its toast and in the button itself (it turns into Undo reset, so keyboard focus stays on it), until the next edit (`chat-composer.md`). | no | yes |
 | `generative_ui` | `GenerativeUICard.tsx` | Agent-composed layout from a whitelisted block tree of kit elements. | no | yes |
-| `dashboard` | `DashboardCard.tsx` | Customizable glass widget board with live widgets over an aurora gradient. | no | yes |
+| `dashboard` | `DashboardCard.tsx` | Customizable widget board on plain surfaces, light and dark, with live widgets you can drag. | no | yes |
 | `learning_path` | `LearningPathCard.tsx` | Progress-tracked guided course (see `guided-learning.md`). | yes | yes |
 | `itinerary` | `ItineraryCard.tsx` | Day-tabbed trip plan with map + budget (see `travel-planner.md`). | yes | yes |
 | `ticker_tape` | `TickerTape.tsx` | Live scrolling market strip (marquee + readable rows); pauses on hover, static under reduced motion. | yes | yes |
@@ -227,6 +259,13 @@ action twice.
 - `calendar_event_draft` and `clarify` record their outcome on `ChatTurn.artifactState` through
   `ArtifactTurnsContext` (`components/chat/artifacts/ChatArtifacts.tsx`). `artifactState` is an additive persisted
   field and rides `chat_sync`.
+- An outcome belongs to what the card would do, not to where it stands (`components/chat/artifacts/cardOutcomes.ts`):
+  an event by its calendar, name and start, an edit, a delete or an RSVP by its event, questions by their words, a
+  board change by its id. So a card that moves while the answer is arriving, a Retry, another answer version and a list
+  that repeats an added event all show it as added. Outcomes saved before this name only their place and are read
+  through the card that stands there. A new card that acts gets its identity in `cardIdentity`.
+- Add all holds every event of its run from the first write to that event's own (`beginArtifactWrite`), so another card
+  of the answer never offers one that is still waiting its turn.
 - Calendar writes `pending` before each write and the outcome after it, so an N-row batch makes N+1 saves.
 - Inside a chat, a batch card reads its rows from the turn whenever it is not adding rows itself. A card remounted
   while an earlier view's Add all still runs shows "Adding n/N…" and never offers a row that view added, may have
@@ -257,8 +296,12 @@ action twice.
    compact layout, add the type to `DENSITY_AWARE_TYPES` (`:77`); if it's large or
    interactive, add it to `FULL_WIDTH` (`:161`).
 4. **Add a gallery demo** to `GALLERY_DEMOS` in
-   `components/chat/ComponentGallery.tsx:576` with the `type` field and realistic
-   sample data. This is mandatory.
+   `components/chat/ComponentGallery.tsx` with the `type` field and realistic
+   sample data. This is mandatory. Dates come from `components/chat/gallery/demoDates.ts`
+   (days from today), so a sample never reads as overdue or finished. People see it as a
+   tile on the widget wall, so give the type a plain name, one line and what it helps with
+   in `gallery/widgetCopy.ts`, and an example in `EXAMPLE_PROMPT` (`widgetStudioMeta.ts`).
+   A settled or error state gets `state: true`, which keeps it in the Developer view.
 5. **Coverage test:** `components/chat/gallery.coverage.test.ts:9-18` fails CI if any
    `ARTIFACT_TYPES` entry lacks a matching `GALLERY_DEMO_TYPES` entry (or vice versa).
    Run `npx vitest run components/chat/gallery.coverage.test.ts`.

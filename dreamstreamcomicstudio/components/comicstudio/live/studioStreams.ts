@@ -44,7 +44,7 @@ import type { ComicDoc } from '../../../shared/comic/doc';
 import type { StudioEvent } from '../../../shared/comic/events';
 import type { QueuedNote } from '../messageQueue';
 import { WORK_CHANGED_EVENT } from '../home/workspaceTaskTarget';
-import type { ActivityItem } from '../types';
+import type { ActivityItem, PlanPreview } from '../types';
 import { requeue } from '../messageQueue';
 import {
   initialStudioState,
@@ -145,6 +145,8 @@ export interface StreamsAdoptSnapshot {
   drafts: Record<string, string>;
   activity: ActivityItem[];
   presence: PresenceEntry[];
+  /** The page plan being written, as far as it got (null when none is). */
+  planPreview: PlanPreview | null;
   /** The doc as the streams committed it (newer than a GET that raced the stream, or older: the reducer takes the newer). */
   doc: ComicDoc | null;
   urls: Record<string, UrlEntry>;
@@ -587,6 +589,7 @@ export const subscribe = (key: string, sink: StudioSink): StreamsAdoptSnapshot |
     drafts: mirror ? { ...mirror.drafts } : {},
     activity: mirror ? mirror.activity.slice() : [],
     presence: (mirror?.presence ?? []).filter((p) => p.streamIds.some((id) => ids.has(id))),
+    planPreview: mirror?.planPreview?.streamIds.some((id) => ids.has(id)) ? mirror.planPreview : null,
     doc: mirror?.base ?? null,
     urls: mirror?.urls ?? {},
     pendingMessage: ownPending ?? leftover?.pendingMessage ?? null,

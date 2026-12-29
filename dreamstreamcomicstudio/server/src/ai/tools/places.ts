@@ -23,6 +23,11 @@ const DEFAULT_RADIUS_M = 2500;
 const NAME_RADIUS_M = 12_000;
 const MAX_RESULTS = 12;
 const PHOTO_ENRICH_COUNT = 5;
+/** The whole search, a little under the turn's own limit for it (toolDeadline.ts). */
+export const PLACES_BUDGET_MS = 19_000;
+const GEOCODE_MS = 10_000;
+const MAP_SERVER_MS = 12_000;
+const PHOTOS_MS = 3_000;
 
 export interface Anchor { lat: number; lng: number; label: string }
 
@@ -136,11 +141,11 @@ const fetchWithTimeout = async (
   }
 };
 
-export const geocodeAnchor = async (place: string, signal?: AbortSignal): Promise<Anchor | null> => {
+export const geocodeAnchor = async (place: string, signal?: AbortSignal, ms = GEOCODE_MS): Promise<Anchor | null> => {
   const res = await fetchWithTimeout(
     `${NOMINATIM}?q=${encodeURIComponent(place)}&format=json&limit=1`,
     { headers: { 'User-Agent': UA, Accept: 'application/json' } },
-    10_000,
+    ms,
     signal
   );
   if (!res.ok) return null;
@@ -223,19 +228,26 @@ export const parseOverpass = (json: any, anchor: Anchor, limit = MAX_RESULTS): P
 };
 
 // Best-effort: pull an OpenGraph image from the top results' websites so the card
-// can show real photos even without a paid places provider.
-const enrichPhotos = async (places: PlaceResult[]): Promise<void> => {
+// can show real photos even without a paid places provider. A photo that takes longer than `ms`
+// is left out: the list never waits for it.
+const enrichPhotos = async (places: PlaceResult[], ms: number): Promise<void> => {
   const targets = places.filter((p) => p.website).slice(0, PHOTO_ENRICH_COUNT);
-  await Promise.all(
+  if (!targets.length || ms <= 0) return;
+  let late = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const photos = Promise.all(
     targets.map(async (p) => {
       try {
         const meta = await unfurlUrl(p.website!);
-        if (meta.image) p.image = meta.image;
+        if (meta.image && !late) p.image = meta.image;
       } catch {
         /* photo is optional */
       }
     })
   );
+  await Promise.race([photos, new Promise((resolve) => { timer = setTimeout(resolve, ms); })]);
+  clearTimeout(timer);
+  late = true;
 };
 
 export interface FindPlacesArgs {
@@ -248,11 +260,16 @@ export interface FindPlacesArgs {
 
 export const findPlaces = async (
   args: FindPlacesArgs,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  /** Less when another source was asked first. */
+  budgetMs = PLACES_BUDGET_MS
 ): Promise<PlacesResultsArtifact> => {
+  const until = Date.now() + budgetMs;
+  /** An equal share of the time left for this step and the ones still to come, so none of them is starved. */
+  const share = (steps: number, most: number): number => Math.max(1_000, Math.min(most, (until - Date.now()) / steps));
   let anchor: Anchor | null = null;
   if (args.near && args.near.trim()) {
-    anchor = await geocodeAnchor(args.near.trim(), signal);
+    anchor = await geocodeAnchor(args.near.trim(), signal, share(1 + OVERPASS_MIRRORS.length, GEOCODE_MS));
   }
   if (!anchor && args.userLocation) {
     anchor = { lat: args.userLocation.lat, lng: args.userLocation.lng, label: 'your location' };
@@ -269,7 +286,7 @@ export const findPlaces = async (
   const runOverpass = async (queryStr: string): Promise<PlaceResult[]> => {
     const body = `data=${encodeURIComponent(queryStr)}`;
     let lastErr: Error | null = null;
-    for (const endpoint of OVERPASS_MIRRORS) {
+    for (const [i, endpoint] of OVERPASS_MIRRORS.entries()) {
       try {
         const res = await fetchWithTimeout(
           endpoint,
@@ -278,7 +295,7 @@ export const findPlaces = async (
             headers: { 'User-Agent': UA, 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' },
             body
           },
-          12_000, // keep headroom for the mirror within the tool's overall budget
+          share(OVERPASS_MIRRORS.length - i, MAP_SERVER_MS),
           signal
         );
         if (!res.ok) {
@@ -317,7 +334,7 @@ export const findPlaces = async (
     }
   }
   results = results.slice(0, MAX_RESULTS);
-  await enrichPhotos(results);
+  await enrichPhotos(results, Math.min(PHOTOS_MS, until - Date.now()));
 
   return {
     query: usedLabel,

@@ -13,6 +13,8 @@
 //    here and then to IndexedDB, outside any React updater;
 //  - which artifact writes (a calendar Confirm) are in flight, so a remounted card shows "Adding…"
 //    instead of offering the write again;
+//  - what each running answer is doing (its model, stage, attempts): heard only by the line that shows it, so a new
+//    stage never re-renders the chat list or the platform;
 //  - which chats got an answer the person has not seen yet (notify NF-3: Chat's list shows an ink dot until the
 //    chat is opened). Page scope only: a reload forgets them, like the rest of this module.
 // Hot copies are kept only while they can matter: while a chat view is mounted (up to
@@ -23,6 +25,7 @@
 // or a timer.
 
 import type { ChatSession } from './chatStorage';
+import type { ChatAttempt, ChatFailureCode, ChatPhase } from '../shared/chatStream';
 
 type Listener = () => void;
 
@@ -231,6 +234,65 @@ export const markAnswerSeen = (sessionId: string): void => {
 /** The chats with an unseen answer. The same Set until something changes (snapshot-safe). */
 export const unseenAnswerIds = (): ReadonlySet<string> => unseenSnapshot;
 
+// --- What a running answer is doing ----------------------------------------------------------------
+
+/** The live facts of one running answer (components/chat/turnStage.ts turns them into words). Never saved. */
+export interface TurnLive {
+  phase: ChatPhase;
+  /** When this run was asked for, and when its current stage began. */
+  startedAt: number;
+  phaseAt: number;
+  /** The server took the turn (`meta`). */
+  accepted?: boolean;
+  model?: string;
+  modelName?: string;
+  /** Usual time to the first words. Absent when not known. */
+  expectedMs?: number;
+  coldStart?: boolean;
+  /** The model that was given up on, and why (kept until words arrive). */
+  fromName?: string;
+  reason?: ChatFailureCode;
+  tools?: string[];
+  attempts?: ChatAttempt[];
+  /** Every word is on screen; the server is only settling the turn. */
+  answerDone?: boolean;
+}
+
+const turnLive = new Map<string, TurnLive>();
+const turnLiveListeners = new Set<Listener>();
+const emitTurnLive = () => {
+  for (const fn of Array.from(turnLiveListeners)) {
+    try {
+      fn();
+    } catch {
+      /* a listener never breaks a stream */
+    }
+  }
+};
+
+/** Change a running answer's live facts. Entering another stage stamps when it began. */
+export const setTurnLive = (turnId: string, patch: Partial<TurnLive>): void => {
+  const now = Date.now();
+  const prev = turnLive.get(turnId);
+  const next: TurnLive = { phase: 'preparing', startedAt: now, phaseAt: now, ...prev, ...patch };
+  if (prev && patch.phase && patch.phase !== prev.phase && patch.phaseAt === undefined) next.phaseAt = now;
+  turnLive.set(turnId, next);
+  emitTurnLive();
+};
+
+export const getTurnLive = (turnId: string): TurnLive | undefined => turnLive.get(turnId);
+
+export const clearTurnLive = (turnId: string): void => {
+  if (turnLive.delete(turnId)) emitTurnLive();
+};
+
+export const subscribeTurnLive = (fn: Listener): (() => void) => {
+  turnLiveListeners.add(fn);
+  return () => {
+    turnLiveListeners.delete(fn);
+  };
+};
+
 /** Test-only: forget everything (module state outlives a test file's renders). */
 export const __resetChatStreamsForTests = (): void => {
   controllers.clear();
@@ -239,6 +301,8 @@ export const __resetChatStreamsForTests = (): void => {
   unseen.clear();
   unseenSnapshot = new Set();
   listeners.clear();
+  turnLive.clear();
+  turnLiveListeners.clear();
   views = 0;
   holds.clear();
   refreshStreaming();

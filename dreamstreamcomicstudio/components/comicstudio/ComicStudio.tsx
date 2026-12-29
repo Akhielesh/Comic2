@@ -68,7 +68,7 @@ import { COMIC_STUDIO_SKIN, isComicsHost } from '../../services/productHost';
 import { useComicThemeScope } from './useComicTheme';
 import { AppearanceSegmented } from '../account/AppearanceControl';
 import { headerShowsQualityChip } from './qualityHome';
-import { BoardPane } from './board/BoardPane';
+import { BoardPane, GateBanner } from './board/BoardPane';
 import { registerStudioRefresh } from './board/ui';
 import { hasReadablePage } from './reader/readerModel';
 import { SPEND_KIND_LABEL, pageProgress } from './board/boardModel';
@@ -113,7 +113,7 @@ import { useVoice } from './voice/useVoice';
 import { ComicSection } from './panel/ComicSection';
 import { studioPanelDocksOpen, usePanelOpen } from './panel/panelPreference';
 import { revealBoardTop, revealPart, useBoardPartTracker } from './board/boardPart';
-import { partLabelOf, partTab, type BoardPart } from './panel/partsModel';
+import { partInTab, partLabelOf, partTab, type BoardPart } from './panel/partsModel';
 import { boardTabsFor } from './board/boardNavigation';
 import { LiveStudioBreadcrumb, type StudioTrail, type StudioTrailSource } from './breadcrumb/StudioBreadcrumb';
 import { BREADCRUMB_TRAIL_MIN_WIDTH } from './breadcrumb/breadcrumbModel';
@@ -134,7 +134,8 @@ import { INSIGHTS_KIND_ORDER } from '../../shared/comic/modelInsights';
 import { recentLabel } from './insights/copy';
 import { spendSummary } from './insights/insightsModel';
 import { SpendByKindList } from './insights/OverviewTab';
-import { StageStrip } from './stage/StageStrip';
+import { StageStrip, stageStripOneRow } from './stage/StageStrip';
+import { bookAtRest } from './stage/stageMarks';
 import { RemovePhotos } from './handmade/RemovePhotos';
 import { stageFacts, stageView, type StagePlace } from '../../shared/comic/stage';
 import { summarizeComicWork } from '../../shared/comic/workspaceActivity';
@@ -319,7 +320,10 @@ export interface StudioHeaderProps {
   navigation?: { expanded: boolean; overlay: boolean; onToggle: () => void; buttonRef: React.RefObject<HTMLButtonElement | null> };
   /** The breadcrumb past the comic's name: the board's area and the part you are on (StudioBreadcrumb). */
   trail?: StudioTrailSource;
-  /** Phones: the comic's stage in a word ("Drawing"), under its name (the strip itself sits at the top of the board). */
+  /**
+   * The comic's stage in a word, under its name: on phones ("Drawing"; the strip itself sits at the top of the board), and
+   * at every width for a finished book ("Published"), which has no strip.
+   */
   stage?: string;
 }
 
@@ -537,7 +541,7 @@ export const StudioHeader: React.FC<StudioHeaderProps> = ({ studio, doc, ff, onB
         // A phone held upright has room for the name only; held sideways, the name and the trail.
         room={variant === 'regular' ? 'wide' : phone && ff.width < BREADCRUMB_TRAIL_MIN_WIDTH ? 'narrow' : 'medium'}
         trail={trail}
-        stage={phone ? stage : undefined}
+        stage={stage}
       />
     </>
   );
@@ -1072,6 +1076,15 @@ interface LookRequest {
   onInitialLookConsumed?: () => void;
 }
 
+/** A comic that knows nothing yet: no story, no cast, no look, no pages, and no book being brought in. */
+const nothingYet = (doc: ComicDoc): boolean =>
+  !doc.brief.logline?.trim() && !doc.brief.premise?.trim() && !doc.cast.length && !doc.pages.length && doc.style.status !== 'locked' && !doc.style.options?.length && !doc.handmade;
+
+/** Inside a comic the side panel starts as its icons below this width, so the pages get the room; a choice is kept. */
+const PANEL_OPEN_FROM = 1680;
+/** From this width the Pages tab's tools fit in the stage strip's row. */
+const STRIP_TOOLS_MIN = 1280;
+
 export const ComicStudioShell: React.FC<
   WorkspaceProps & {
     studio: ComicStudioController;
@@ -1091,9 +1104,10 @@ export const ComicStudioShell: React.FC<
   const navigationOverlay = !railDocked || !studioPanelDocksOpen(ff);
   // Docked open: open by default on a wide desktop, the viewer's choice remembered. Where it cannot dock, that choice is
   // neither restored nor written (an iPad keeps the rail however the same account left a desktop).
-  const [panelChoice, setNavigationExpanded] = usePanelOpen(user?.id, ff.width);
+  const [panelChoice, setNavigationExpanded] = usePanelOpen(user?.id, ff.width, PANEL_OPEN_FROM);
   const navigationExpanded = !navigationOverlay && panelChoice;
   const [navigationOpen, setNavigationOpen] = useState(false);
+  const [stageTools, setStageTools] = useState<HTMLElement | null>(null);
   const navigationButton = useRef<HTMLButtonElement | null>(null);
   const toggleNavigation = () => {
     if (navigationOverlay) setNavigationOpen((open) => !open);
@@ -1138,7 +1152,18 @@ export const ComicStudioShell: React.FC<
 
   // The pane switcher remembers its choice per window class (an iPad portrait and landscape can differ).
   useEffect(() => setPaneModeState(readPaneMode(ff.widthClass)), [ff.widthClass]);
-  const paneMode: PaneMode = showsPaneSwitcher(ff) ? paneModeState : 'both';
+  // Nothing to show yet: the conversation asks for the idea on its own, in one column, and the board comes in beside it
+  // with the first thing the comic knows (or as soon as the person asks for it).
+  const [boardWanted, setBoardWanted] = useState(false);
+  const ideaFirst = ff.layout === 'split' && !!doc && nothingYet(doc) && !boardWanted;
+  // A comic that began on the conversation keeps it when the board comes in: "Board only", kept from another comic, would
+  // hide the answer being written and the message box. It counts again once they use the switcher here.
+  const [beganOnChat, setBeganOnChat] = useState(false);
+  useEffect(() => {
+    if (ideaFirst) setBeganOnChat(true);
+  }, [ideaFirst]);
+  const chosenMode: PaneMode = beganOnChat && paneModeState === 'board' ? 'both' : paneModeState;
+  const paneMode: PaneMode = !showsPaneSwitcher(ff) ? 'both' : ideaFirst ? 'chat' : chosenMode;
 
   // The per-message hint (simple-creation.md § The hint): what is on screen when a message or an action goes, read at
   // that moment from the latest layout (no re-render, nothing sent on its own).
@@ -1172,6 +1197,8 @@ export const ComicStudioShell: React.FC<
   }, [hintSource, partStore]);
   const setPaneMode = useCallback(
     (mode: PaneMode) => {
+      if (mode !== 'chat') setBoardWanted(true);
+      setBeganOnChat(false);
       setPaneModeState(mode);
       writePaneMode(ff.widthClass, mode);
     },
@@ -1204,7 +1231,10 @@ export const ComicStudioShell: React.FC<
   const { setTab, openPage, runClientAction } = studio;
   const showBoard = useCallback(() => {
     if (phone) setView('board');
-    else if (paneMode === 'chat') setPaneModeState('both');
+    else if (paneMode === 'chat') {
+      setBoardWanted(true);
+      setPaneModeState('both');
+    }
   }, [phone, paneMode]);
   const showChat = useCallback(() => {
     if (phone) setView('chat');
@@ -1401,7 +1431,19 @@ export const ComicStudioShell: React.FC<
   };
   // From 768 px a row under the header; on a phone, the top of the board's panel (it scrolls away with the work and
   // adds no fixed chrome: the conversation keeps its room, and its activity line already reports drawing).
-  const stageStrip = <StageStrip doc={doc} behind={behind} young={youngReader} onGo={goToStage} />;
+  // The strip is the studio's one status row where it is one row: the open approval stands in it, and the Pages tab's
+  // tools do on a desktop, so the pages start right under it.
+  const gateInStrip = !phone && stageStripOneRow(ff) && doc.gate?.status === 'open';
+  const stageStrip = (
+    <StageStrip
+      doc={doc}
+      behind={behind}
+      young={youngReader}
+      onGo={goToStage}
+      gate={gateInStrip ? <GateBanner studio={studio} strip /> : undefined}
+      toolsRef={setStageTools}
+    />
+  );
 
   // A part of the comic (the parts tree, the breadcrumb): a page opens in the page editor; a character's card or the
   // cover's comes into view in its tab, with focus on it. Only navigates.
@@ -1447,8 +1489,8 @@ export const ComicStudioShell: React.FC<
         // The Studio guide opens inside the comic (fn-coach), never leaving it for the landing page's tour.
         onGuide={closing(() => setGuideOpen(true))}
         compact={compact}
-        // The header's breadcrumb is the document's one current page.
-        hereInBreadcrumb
+        // Docked open or as a rail on a wide screen, the header's breadcrumb is the one way back to My comics.
+        backInHeader={!drawer && headerVariantFor(ff) === 'regular'}
         links={links}
         onMyComics={closing(onBack)}
         comic={{ id: doc.id, title: doc.brief.title || '', facts, summary }}
@@ -1458,11 +1500,9 @@ export const ComicStudioShell: React.FC<
               doc={doc}
               caps={studio.caps}
               tab={studio.tab}
-              facts={facts}
               compact={compact}
               onSelect={closing(openArea)}
               onConversation={closing(skipToComposer)}
-              onGo={closing(goToStage)}
               focusedPageId={studio.focusedPageId}
               partStore={partStore}
               onOpenPart={closing(openPart)}
@@ -1475,6 +1515,7 @@ export const ComicStudioShell: React.FC<
 
   const pagesRendering = renderingPageCount(doc);
   const progress = pageProgress(doc);
+  const pagesLeft = progress.ready < progress.total;
   const gateOpen = doc.gate?.status === 'open';
   const tabBar = ff.layout === 'single';
   const boardHiddenFromChat = phone ? view !== 'board' : paneMode === 'chat';
@@ -1484,7 +1525,7 @@ export const ComicStudioShell: React.FC<
   const areaLabel = boardHiddenFromChat ? undefined : boardTabsFor(doc, studio.caps, studio.tab).find((t) => t.id === studio.tab)?.label;
   const editorPage = studio.focusedPageId && studio.tab === 'pages' ? studio.focusedPageId : null;
   const buildTrail = (boardPart: BoardPart | null): StudioTrail => {
-    const crumbPart: BoardPart | null = editorPage ? { kind: 'page', id: editorPage } : boardPart && partTab(boardPart) === studio.tab ? boardPart : null;
+    const crumbPart: BoardPart | null = editorPage ? { kind: 'page', id: editorPage } : boardPart && partInTab(boardPart, studio.tab) ? boardPart : null;
     const crumbLabel = crumbPart ? partLabelOf(doc, crumbPart) : null;
     return {
       area: areaLabel
@@ -1516,6 +1557,8 @@ export const ComicStudioShell: React.FC<
   };
   const trail: StudioTrailSource = { partStore, build: buildTrail };
 
+  // A book with every page drawn has nothing to count, and on the board itself its own strip says it.
+  const boardCount = pagesLeft && (view !== 'board' || readerOpen);
   const navItems: StudioNavItem[] = [
     {
       id: 'chat',
@@ -1531,14 +1574,14 @@ export const ComicStudioShell: React.FC<
       label: 'Board',
       icon: <LayoutGrid className="h-5 w-5" aria-hidden />,
       // Shown as words ("6 of 12"), so the spoken name starts with exactly what the tab shows.
-      badge: progress.total ? `${progress.ready} of ${progress.total}` : undefined,
+      badge: boardCount ? `${progress.ready} of ${progress.total}` : undefined,
       // The count rises as pages land (fn-feel: CountUp from the number shown; plain under Save-Data).
-      badgeNode: progress.total ? (
+      badgeNode: boardCount ? (
         <>
           {saveDataOn() ? progress.ready : <DsCountUp value={progress.ready} mode="change" />} of {progress.total}
         </>
       ) : undefined,
-      badgeLabel: progress.total ? `${progress.ready} of ${plural(progress.total, 'page')} ready` : undefined,
+      badgeLabel: boardCount ? `${progress.ready} of ${plural(progress.total, 'page')} ready` : undefined,
       dot: pagesRendering > 0 ? 'pulse' : undefined,
       current: view === 'board' && !readerOpen,
       onSelect: () => setView('board')
@@ -1583,7 +1626,13 @@ export const ComicStudioShell: React.FC<
       style={phone && !tabBar ? { paddingBottom: 'var(--sa-bottom-eff, 0px)' } : undefined}
     >
       <div className="min-h-0 min-w-0 flex-1 overflow-hidden">
-        <BoardPane studio={studio} navigation="external" lead={phone ? stageStrip : undefined} />
+        <BoardPane
+          studio={studio}
+          navigation="external"
+          lead={phone ? stageStrip : undefined}
+          gateAbove={gateInStrip}
+          toolsHost={!phone && !boardHiddenFromChat && ff.width >= STRIP_TOOLS_MIN ? stageTools : null}
+        />
       </div>
     </section>
   );
@@ -1621,7 +1670,7 @@ export const ComicStudioShell: React.FC<
         onPaneMode={setPaneMode}
         navigation={{ expanded: navigationOverlay ? navigationOpen : navigationExpanded, overlay: navigationOverlay, onToggle: toggleNavigation, buttonRef: navigationButton }}
         trail={trail}
-        stage={phone && facts ? stageView(facts).word : undefined}
+        stage={facts && (phone || bookAtRest(facts)) ? stageView(facts).word : undefined}
       />
       <HeaderBanners studio={studio} compact={headerVariantFor(ff) !== 'regular'} />
       {!phone && stageStrip}

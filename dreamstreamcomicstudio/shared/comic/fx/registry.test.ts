@@ -229,9 +229,9 @@ describe('fx registry: generator code never follows into the shared barrel', () 
     const inFx = (files: Set<string>) => [...files].filter((f) => f.startsWith(here + sep)).map((f) => relative(here, f)).sort();
     expect(inFx(reachable(join(library, 'textures.ts')))).toEqual(['seed.ts']);
     expect(importsOf(join(here, 'seed.ts'))).toEqual([]);
-    // PresetThumb (StyleTab, StylePanel, OptionsCard, LibraryImage) also reaches the schemas through stylePresets, never a drawing.
-    const thumb = reachable(join(library, 'PresetThumb.tsx'));
-    expect(thumb.has(normalize(join(library, 'textures.ts')))).toBe(true);
-    expect([...thumb].filter((f) => PRO_MODULES.includes(f)).map((f) => relative(here, f))).toEqual([]);
+    // A look's picture (StyleTab, StylePanel, OptionsCard) reaches the schemas through stylePresets, never a drawing.
+    const look = reachable(join(library, '..', 'LookArt.tsx'));
+    expect(look.has(normalize(join(here, '..', 'stylePresets.ts')))).toBe(true);
+    expect([...look].filter((f) => PRO_MODULES.includes(f)).map((f) => relative(here, f))).toEqual([]);
   });
 });

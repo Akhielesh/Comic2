@@ -36,6 +36,7 @@ export { ErrorState, type ErrorStateProps } from './ErrorState';
 export { MessageText, LINE_CLAMP, MESSAGE_TEXT, MESSAGE_TOGGLE, type MessageTextLines, type MessageTextProps } from './MessageText';
 export { StateIconTile, STATE_DESCRIPTION, STATE_TITLE, type StateAction, type StateHeading, type StateVariant } from './stateParts';
 export { Skeleton, SKELETON_SHAPE, type SkeletonProps, type SkeletonShape } from './Skeleton';
+export { KeptView, useViewActive } from './viewActive';
 export { ErrorBoundary, type ErrorBoundaryFallbackProps, type ErrorBoundaryProps } from './ErrorBoundary';
 
 // Shell (DS-2; redesign plan §11.3 M1c)
@@ -71,7 +72,7 @@ export { Shelf, useFinePointer, type ShelfProps } from './Shelf';
 export { SearchField, SEARCH_MAX_LENGTH, type SearchFieldProps } from './SearchField';
 export { FilterChips, FILTER_CHIP, FILTER_CHIP_ON, type FilterChipOption, type FilterChipsProps } from './FilterChips';
 export { SelectionBar, selectionText, type SelectionBarProps } from './SelectionBar';
-export { Lightbox, SWIPE_MIN_PX, type LightboxItem, type LightboxProps } from './Lightbox';
+export { Lightbox, LightboxDialog, SWIPE_MIN_PX, type LightboxDialogProps, type LightboxItem, type LightboxProps } from './Lightbox';
 export { InlineMeta, INLINE_META, type InlineMetaProps } from './InlineMeta';
 export { Row, ROW_PRIMARY, type RowProps } from './Row';
 export { NavTrack, NAV_TRACK_ITEM, navTrackItemName, type NavTrackDot, type NavTrackItem, type NavTrackProps } from './NavTrack';

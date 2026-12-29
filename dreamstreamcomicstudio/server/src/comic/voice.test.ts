@@ -79,7 +79,7 @@ describe('VOICE block', () => {
     // Rules 2, 3 and 8 defer to it.
     expect(DIRECTOR_SYSTEM_PROMPT).toMatch(/2\. Understand out loud as VOICE says/);
     expect(DIRECTOR_SYSTEM_PROMPT).toMatch(/3\. Questions as VOICE says/);
-    expect(DIRECTOR_SYSTEM_PROMPT).toMatch(/8\. Length: follow VOICE/);
+    expect(DIRECTOR_SYSTEM_PROMPT).toMatch(/8\. [^\n]*Length: follow VOICE/);
   });
 
   it('carries the first comic’s three lines inside VOICE only for a first comic (first-comic-coach.md)', () => {

@@ -2,8 +2,8 @@ import { describe, it, expect } from 'vitest';
 import { verifyToolOutput } from './verifyToolOutput.js';
 import type { ToolExecResult } from './types.js';
 
-// Build a render_chart result the way registry.ts does: non-finite y → 0, empty-x points
-// dropped, empty series dropped. We pass RAW args + the RENDERED artifact so the verifier
+// Build a render_chart result the way registry.ts does: points with a non-numeric y or
+// an empty x are left out, empty series dropped. We pass RAW args + the RENDERED artifact so the verifier
 // can diff them.
 const chartResult = (renderedSeries: unknown[]): ToolExecResult => ({
   content: 'Rendered a bar chart.',
@@ -29,26 +29,28 @@ describe('verifyToolOutput — render_chart', () => {
     expect(verifyToolOutput('render_chart', args, out)).toBeNull();
   });
 
-  it('fires when a non-numeric y was coerced to 0', () => {
+  it('fires when a point was left out because its y was not a number', () => {
     const args = { series: [{ points: [{ x: 'Q1', y: 'N/A' }, { x: 'Q2', y: 20 }] }] };
-    const out = chartResult([{ points: [{ x: 'Q1', y: 0 }, { x: 'Q2', y: 20 }] }]);
+    const out = chartResult([{ points: [{ x: 'Q2', y: 20 }] }]);
     const v = verifyToolOutput('render_chart', args, out);
     expect(v?.level).toBe('warn');
-    expect(v?.message).toMatch(/coerced 1 non-numeric/);
+    expect(v?.message).toMatch(/left out 1 point whose y was not a number/);
   });
 
-  it('counts multiple coerced y-values', () => {
-    const args = { series: [{ points: [{ x: 'a', y: null }, { x: 'b', y: 'x' }, { x: 'c', y: NaN }] }] };
-    const out = chartResult([{ points: [{ x: 'a', y: 0 }, { x: 'b', y: 0 }, { x: 'c', y: 0 }] }]);
-    // null is "missing" (not counted); 'x' and NaN are present-non-finite → 2.
-    expect(verifyToolOutput('render_chart', args, out)?.message).toMatch(/coerced 2 non-numeric/);
+  it('counts every one of them, and not a gap the model meant', () => {
+    const args = { series: [{ points: [{ x: 'a', y: null }, { x: 'b', y: 'x' }, { x: 'c', y: NaN }, { x: 'd', y: 4 }] }] };
+    const out = chartResult([{ points: [{ x: 'd', y: 4 }] }]);
+    // null is a gap (not counted, and not blamed on its label); 'x' and NaN are not numbers.
+    const message = verifyToolOutput('render_chart', args, out)?.message;
+    expect(message).toMatch(/left out 2 points whose y was not a number/);
+    expect(message).not.toMatch(/x-label/);
   });
 
   it('fires when points were dropped for an empty x-label', () => {
     const args = { series: [{ points: [{ x: 'Q1', y: 1 }, { x: '', y: 2 }, { x: 'Q3', y: 3 }] }] };
     const out = chartResult([{ points: [{ x: 'Q1', y: 1 }, { x: 'Q3', y: 3 }] }]);
     const v = verifyToolOutput('render_chart', args, out);
-    expect(v?.message).toMatch(/dropped 1 point/);
+    expect(v?.message).toMatch(/left out 1 point with an empty x-label/);
   });
 
   it('does not fire when there is no artifact (tool returned "no usable data")', () => {

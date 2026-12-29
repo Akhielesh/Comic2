@@ -31,12 +31,13 @@ export const BTN_LINK = `${RADIUS_CONTROL} ${FOCUS} ${TRANSITION} inline-flex mi
 /** A square icon button (row details, back). */
 export const BTN_ICON = `${RADIUS_CONTROL} ${FOCUS} ${TRANSITION} grid min-h-11 min-w-11 shrink-0 place-items-center text-[var(--ds-muted)] hover:bg-[var(--ds-hover)] hover:text-[var(--ds-ink)]`;
 
-export type BadgeTone = 'current' | 'default' | 'experimental' | 'suggested';
+export type BadgeTone = 'current' | 'default' | 'experimental' | 'new' | 'suggested';
 
 const BADGE_TONE: Record<BadgeTone, string> = {
   current: `border ${TONE_CHIP.info}`,
   default: `${HAIRLINE} text-[var(--ds-muted)]`,
   experimental: `border ${TONE_CHIP.warning}`,
+  new: `${HAIRLINE} ${ACCENT_SOFT_BG} text-[var(--ds-ink)]`,
   suggested: `${HAIRLINE} ${ACCENT_SOFT_BG} text-[var(--ds-ink)]`
 };
 

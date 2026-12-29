@@ -61,10 +61,12 @@ vi.mock('./account/StudiosAccess', () => ({ StudiosAccess: () => null }));
 vi.mock('./RedeemInvite', () => ({ RedeemInvite: () => null }));
 
 const { AccountSettings } = await import('./AccountSettings');
+const { forgetAdminAccess } = await import('../services/adminAccess');
 
 const INVITE_URL = 'https://dreamstream.test/join/r-abc';
 
 beforeEach(() => {
+  forgetAdminAccess();
   h.user = { id: '11111111-2222-3333-4444-555555555555', email: 'reader.one@dreamstream.test' };
   h.getReferral.mockReset();
   h.avatarUrl = '';

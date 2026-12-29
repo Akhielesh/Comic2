@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
+import './widgetGallery.css';
 
 // Horizontal "scrolling gallery" for an assistant turn that produced MORE THAN ONE
 // rich card. Instead of a tall vertical stack (a "scroll wall"), the cards live on a
@@ -12,7 +13,7 @@ import { ChevronLeft, ChevronRight } from 'lucide-react';
 
 export interface GalleryItem {
   /** Stable React key for the card. */
-  key: number;
+  key: string | number;
   /** The fully-wrapped card node (WidgetFrame + boundary already applied upstream). */
   node: React.ReactNode;
   /** Wide/interactive cards (maps, itineraries, code) get a roomier column. */

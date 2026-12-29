@@ -113,18 +113,27 @@ describe('recipes (runRecipe → toolCtxFrom)', () => {
     expect(ctx?.platformDocs).toBeUndefined();
     expect(ctx?.userId).toBeUndefined();
   });
+
+  it('a page that saves its boards may be given one; any other page is not', async () => {
+    const watch = { ...recipe, tools: ['pin_live_board', 'plan_trip'] };
+    for (const savesBoards of [true, undefined]) {
+      engines.runChat.mockClear();
+      await runRecipe({ provider: 'openrouter', apiKey: 'k', model: 'vendor/vetted', recipe: watch, clientContext: { timezone: 'Europe/London', savesBoards } });
+      expect(toolNamesOf(engines.runChat.mock.calls[0])).toEqual(savesBoards ? ['pin_live_board', 'plan_trip'] : ['plan_trip']);
+    }
+  });
 });
 
 describe('the swarm orchestrator (runSwarm → agent tools)', () => {
   const writer = { id: 'writer', name: 'Writer', description: 'Drafts emails and decks.', systemPrompt: 'You draft.', toolNames: ['email_draft', 'deck_create'] };
-  const swarm = (clientContext: ChatClientContext) =>
+  const swarm = (clientContext: ChatClientContext, agent = writer) =>
     runSwarm({
       provider: 'openrouter',
       apiKey: 'k',
       model: 'user/model',
       messages: [{ role: 'user', content: 'Draft the launch email for dana@northwind.example and a deck.' }],
       clientContext,
-      extraAgents: [writer]
+      extraAgents: [agent]
     });
 
   beforeEach(() => {
@@ -151,6 +160,18 @@ describe('the swarm orchestrator (runSwarm → agent tools)', () => {
         .mockResolvedValue({ text: 'done', model: 'free/worker', usage: {} });
       await swarm(cc);
       for (const call of engines.runChat.mock.calls) expect(toolNamesOf(call)).toEqual([]);
+    }
+  });
+
+  it('an agent may give a board only to a page that saves its boards', async () => {
+    for (const savesBoards of [true, undefined]) {
+      engines.runChat
+        .mockReset()
+        .mockResolvedValueOnce({ text: '[{"agent":"writer","task":"watch the weather"}]', model: 'free/worker', usage: {} })
+        .mockResolvedValue({ text: 'done', model: 'free/worker', usage: {} });
+      await swarm({ timezone: 'Europe/London', savesBoards }, { ...writer, toolNames: ['get_weather', 'pin_live_board'] });
+      const agentCall = engines.runChat.mock.calls.find((c) => toolNamesOf(c).length > 0);
+      expect(agentCall && toolNamesOf(agentCall)).toEqual(savesBoards ? ['get_weather', 'pin_live_board'] : ['get_weather']);
     }
   });
 });
