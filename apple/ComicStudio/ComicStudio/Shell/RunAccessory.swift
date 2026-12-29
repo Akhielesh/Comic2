@@ -63,7 +63,8 @@ extension View {
     func runAccessoryBar(isReading: Bool) -> some View { modifier(RunAccessoryBar(isReading: isReading)) }
 }
 
-/// Also what happens to the line once for the whole window: how long an end stays, and that VoiceOver hears of it.
+/// Also what happens to the line once for the whole window: how long an end stays, and that VoiceOver hears of it; and
+/// the number on My comics' tab, which comes from the same list.
 private struct RunAccessoryHost: ViewModifier {
     let isReading: Bool
     @State private var follower = StudioRunFollower.shared
@@ -72,6 +73,7 @@ private struct RunAccessoryHost: ViewModifier {
     @Environment(\.openStudioPath) private var openStudioPath
     @Environment(\.scenePhase) private var scenePhase
     @Environment(PresentationStack.self) private var presentations
+    @Environment(TabBadges.self) private var badges
 
     private struct Sight: Equatable {
         let line: RunLine?
@@ -89,6 +91,11 @@ private struct RunAccessoryHost: ViewModifier {
             .onChange(of: line) { _, new in if let new { last = new } }
             .onChange(of: NetworkStatus.shared.isOffline) { _, _ in follower.connectionChanged() }
             .onChange(of: MyComicsStore.shared.comics) { _, _ in follower.comicsChanged() }
+            // The list as it was kept: nothing is read from the server for the number.
+            .onChange(of: person, initial: true) { _, person in if let person { MyComicsStore.shared.open(for: person) } }
+            .onChange(of: needsYou, initial: true) { _, count in
+                if badges.myComicsNeedsYou != count { badges.myComicsNeedsYou = count }
+            }
             // The ten seconds run while the person can see the line, not under the reader or in another app.
             .task(id: Sight(line: line?.standing == .working ? nil : line, isInFront: isInFront)) {
                 guard isInFront, let line, line.standing != .working else { return }
@@ -99,6 +106,9 @@ private struct RunAccessoryHost: ViewModifier {
     }
 
     private var isInFront: Bool { scenePhase == .active && !presentations.showsLayers && !isReading }
+
+    private var person: AccountUser? { AccountSession.shared.phase == .signedIn ? AccountSession.shared.user : nil }
+    private var needsYou: Int { person == nil ? 0 : MyComicsStore.shared.needsYou }
 
     private func open(_ line: RunLine) {
         openStudioPath?(follower.path(for: line))

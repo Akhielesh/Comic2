@@ -20,6 +20,8 @@ struct MyComicsView: View {
     /// The comic opened last from here, which keeps its place until the person leaves the list or changes it.
     @State private var held: HeldComic?
     @State private var showsBarTitle = false
+    /// Reads asked for here that have gone on for longer than a moment.
+    @State private var slowReads = 0
     @AccessibilityFocusState private var isOnAwayLine: Bool
     /// When the edit times were last worked out: with the list, not on a clock of its own.
     @State private var now = Date()
@@ -153,8 +155,17 @@ struct MyComicsView: View {
 
     private func refresh(asked: Bool) async {
         guard isSignedIn, !network.isOffline else { return }
+        let lastRead = store.lastRead
+        let slow = Task {
+            try await Task.sleep(for: .seconds(QuietRetry.progressGrace))
+            slowReads += 1
+        }
         await store.refresh(asked: asked, isInFront: !presentations.showsLayers)
+        slow.cancel()
+        if case .success = await slow.result { slowReads -= 1 }
         now = Date()
+        // Only a list that came just now can tell of a comic that is being drawn.
+        if store.lastRead != lastRead, let comics = store.comics { StudioRunFollower.shared.listWasRead(comics) }
     }
 
     /// The Library's masthead, at the top of the page. Like the system's own large titles it stops growing before the
@@ -187,6 +198,9 @@ struct MyComicsView: View {
                               : "Offline — showing what you had")
             } else if store.hasFailed {
                 failure
+            } else if slowReads > 0, store.comics != nil {
+                quietLine("Reconnecting…", id: "myComics.reconnecting")
+                    .transition(.opacity)
             }
             if let comics = store.comics {
                 let shown = shown
@@ -202,6 +216,7 @@ struct MyComicsView: View {
             }
         }
         .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: store.awayLine)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: slowReads > 0)
     }
 
     /// EXPERIENCE § 7.1: what happened meanwhile, for ten seconds. It does not go while VoiceOver reads it, nor while the
@@ -322,12 +337,12 @@ struct MyComicsView: View {
     private static let sample = MyComic(id: "sample", name: "The title of a comic", updatedAt: Date(),
                                         pages: 4, drawn: 2, attention: .plan)
 
-    private func quietLine(_ text: String) -> some View {
+    private func quietLine(_ text: String, id: String = "myComics.offline") -> some View {
         Text(text)
             .font(.subheadline)
             .foregroundStyle(DSColor.muted)
             .fixedSize(horizontal: false, vertical: true)
-            .accessibilityIdentifier("myComics.offline")
+            .accessibilityIdentifier(id)
     }
 
     private func open(_ comic: MyComic, on task: StudioPath.Task?) {

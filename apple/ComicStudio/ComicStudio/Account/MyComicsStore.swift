@@ -26,9 +26,10 @@ final class MyComicsStore {
     private(set) var awayLine: String?
 
     @ObservationIgnored private var owner: String?
-    @ObservationIgnored private var lastRead: Date?
+    /// When the server's list last came.
+    @ObservationIgnored private(set) var lastRead: Date?
     @ObservationIgnored private var reading: Task<Void, Never>?
-    @ObservationIgnored private let pictures = NSCache<NSString, UIImage>()
+    @ObservationIgnored private let pictures = NSCache<NSString, Cover>()
     @ObservationIgnored private var absence = MyComicsAbsence()
     /// When the line has been there long enough; nil until somebody sees it.
     @ObservationIgnored private var awayLineEnd: Date?
@@ -36,6 +37,7 @@ final class MyComicsStore {
     @ObservationIgnored private var studioWasOpen = false
 
     private init() {
+        pictures.totalCostLimit = 24 * 1_024 * 1_024
         follow(UIApplication.didEnterBackgroundNotification) { store in
             store.awayLine = nil
             store.absence.leave(at: Date())
@@ -60,7 +62,21 @@ final class MyComicsStore {
         let comics: [MyComic]
     }
 
+    /// A cover as it was decoded, for at most so many pixels on the longer side.
+    private final class Cover {
+        let image: UIImage
+        let pixels: Int
+
+        init(_ image: UIImage, pixels: Int) {
+            self.image = image
+            self.pixels = pixels
+        }
+    }
+
     // MARK: The list
+
+    /// How many comics wait for the person, for the tab's badge. Before the first read it is the kept copy's number.
+    var needsYou: Int { MyComic.needingYou(comics ?? []) }
 
     /// Shows the copy kept for this person; somebody else's is never shown.
     func open(for person: AccountUser) {
@@ -186,24 +202,34 @@ final class MyComicsStore {
 
     /// The cover when it is in memory, so it is there in the first frame.
     func readyCover(of comic: MyComic) -> UIImage? {
-        comic.cover.flatMap { pictures.object(forKey: Self.fileName($0) as NSString) }
+        comic.cover.flatMap { pictures.object(forKey: Self.fileName($0) as NSString)?.image }
     }
 
-    /// A comic's cover: from memory, then this device, then the server. Nil shows the placeholder.
-    func cover(of comic: MyComic) async -> UIImage? {
+    /// A comic's cover: from memory, then this device, then the server. It is decoded away from the main thread for a
+    /// place of `longEdge` pixels. Nil shows the placeholder.
+    func cover(of comic: MyComic, longEdge: CGFloat) async -> UIImage? {
         guard let path = comic.cover, let owner else { return nil }
         let name = Self.fileName(path)
-        if let picture = pictures.object(forKey: name as NSString) { return picture }
+        let pixels = min(Self.mostPixels, CoverCacheLedger.pixels(for: Double(longEdge)))
+        if let ready = pictures.object(forKey: name as NSString), ready.pixels >= pixels { return ready.image }
         let file = Self.coversFolder(owner)?.appendingPathComponent(name)
         var data = await Self.read(file)
         let isKept = data != nil
         if data == nil { data = try? await AccountSession.shared.api.cover(path) }
-        guard let data, let picture = await UIImage(data: data)?.byPreparingForDisplay(), self.owner == owner else {
-            return nil
-        }
-        pictures.setObject(picture, forKey: name as NSString)
+        guard let data, let picture = await Self.decode(data, pixels: pixels), self.owner == owner else { return nil }
         if !isKept, let file { Self.write(data, to: file) }
+        // A larger place may have been quicker.
+        if let ready = pictures.object(forKey: name as NSString), ready.pixels >= pixels { return ready.image }
+        let count = picture.size.width * picture.scale * picture.size.height * picture.scale
+        pictures.setObject(Cover(picture, pixels: pixels), forKey: name as NSString, cost: Int(count) * 4)
         return picture
+    }
+
+    /// The largest place a cover has: the studio's wait shows it at 160 points.
+    private static let mostPixels = 720
+
+    nonisolated private static func decode(_ data: Data, pixels: Int) async -> UIImage? {
+        await Task.detached(priority: .userInitiated) { CoverImageLoader.decode(data, pixels: pixels) }.value
     }
 
     /// The cover as it is kept on this device, for what the system shows of the comic. It never asks the server.
