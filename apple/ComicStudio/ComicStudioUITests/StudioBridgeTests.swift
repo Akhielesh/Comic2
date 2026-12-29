@@ -27,7 +27,7 @@ final class StudioBridgeTests: XCTestCase {
         swipeBack(app)
         XCTAssertTrue(waitUntilGone(close), "Back at the Studio's start closes the workspace.")
 
-        app.openStudioWorkspace()
+        app.reopenStudioWorkspace()
         XCTAssertTrue(app.webViews.staticTexts["Panels: 1"].waitToExist(timeout: Self.pageWait),
                       "Opening the workspace again shows the page as it was.")
         attachDesignScreenshot(app, named: "studio-bridge")
@@ -56,6 +56,7 @@ final class StudioBridgeTests: XCTestCase {
         let app = XCUIApplication()
         app.launchEnvironment["COMIC_UI_TEST_SCENARIO"] = UITestLaunch.offlineScenario
         app.launchEnvironment["COMIC_UI_TEST_STOREFRONT"] = "USA"
+        app.launchEnvironment[AccountScenario.accountKey] = "signedIn"
         app.launchEnvironment["COMIC_UI_TEST_STUDIO_PAGE"] = try String(contentsOf: fixture, encoding: .utf8)
         startApp(app)
         app.openStudioWorkspace()

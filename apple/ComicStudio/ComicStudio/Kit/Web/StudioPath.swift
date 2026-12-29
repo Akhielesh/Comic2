@@ -20,10 +20,15 @@ public struct StudioPath: Sendable, Hashable {
         StudioPath(checked: "/?view=studio&id=" + id.uuidString.lowercased() + (task.map { "&task=" + $0.rawValue } ?? ""))
     }
 
-    /// New comic, started from a Studio Original's look or page design, a style preset, a story starter or an idea.
+    /// The person's comics on the web: their list, or New comic for somebody with none yet. No address opens New comic
+    /// for everybody without something to start it with.
+    public static let comics = StudioPath(checked: "/?view=dashboard")
+
+    /// New comic, started from a Studio Original's look or page design, a style preset, a story starter or an idea. With
+    /// none of them it is only `comics`.
     public static func newComic(look: String? = nil, design: String? = nil, preset: String? = nil,
                                 starter: String? = nil, idea: String? = nil) -> StudioPath {
-        var string = "/?view=dashboard"
+        var string = comics.string
         for (name, value) in [("look", look), ("design", design), ("preset", preset)] {
             // A Studio Original's look and page design go by its slug, which has capitals; no preset does.
             if let value, value.isWhole("[a-z0-9][a-z0-9-]{0,79}")
@@ -31,8 +36,9 @@ public struct StudioPath: Sendable, Hashable {
                 string += "&" + name + "=" + value
             }
         }
-        if let starter, starters.contains(starter) { string += "&starter=" + starter }
-        if let idea = idea?.trimmingCharacters(in: .whitespacesAndNewlines), !idea.isEmpty, idea.count <= longestIdea,
+        if let starter, StoryStarter.all.contains(where: { $0.id == starter }) { string += "&starter=" + starter }
+        if let idea = idea?.trimmingCharacters(in: .whitespacesAndNewlines), !idea.isEmpty,
+           idea.utf16.count <= NewComicDraft.longestIdea,
            let encoded = idea.addingPercentEncoding(withAllowedCharacters: unreserved) {
             // Only in the fragment, so it never reaches a server.
             string += "#idea=" + encoded
@@ -42,7 +48,8 @@ public struct StudioPath: Sendable, Hashable {
 
     /// Reads a path such as `/?view=studio&id=<uuid>&task=pages`; nil when it names no place of the Studio's.
     public init?(_ raw: String) {
-        guard raw.count <= 16_384, raw.hasPrefix("/"), !raw.hasPrefix("//"), let parts = URLComponents(string: raw),
+        // The longest idea in a script outside Latin takes nine characters for each letter.
+        guard raw.utf8.count <= 40_000, raw.hasPrefix("/"), !raw.hasPrefix("//"), let parts = URLComponents(string: raw),
               parts.scheme == nil, parts.host == nil, parts.percentEncodedPath == "/" else { return nil }
         var values: [String: String] = [:]
         for item in parts.queryItems ?? [] {
@@ -68,6 +75,17 @@ public struct StudioPath: Sendable, Hashable {
         default:
             return nil
         }
+    }
+
+    /// The place the app asked a page for at `url`, with what it starts with.
+    public init?(asked url: URL) {
+        guard WebLink.isComicsSite(url), var parts = URLComponents(url: url, resolvingAgainstBaseURL: false) else {
+            return nil
+        }
+        parts.scheme = nil
+        parts.host = nil
+        parts.port = nil
+        self.init(parts.string ?? "")
     }
 
     /// Where to come back to after the page or the app ended at `url`: the same view and comic, without the parts that
@@ -110,6 +128,9 @@ public struct StudioPath: Sendable, Hashable {
         return (parts.queryItems ?? []).contains { $0.name != "view" && $0.name != "id" }
     }
 
+    /// Whether it opens New comic with something in it: a look, a page design, a preset, a starter or an idea.
+    public var startsComic: Bool { string.hasPrefix(Self.comics.string) && string != Self.comics.string }
+
     /// Whether a page at `url` already shows this place.
     public func isShown(at url: URL?) -> Bool {
         guard !actsOnce, let url else { return false }
@@ -120,10 +141,6 @@ public struct StudioPath: Sendable, Hashable {
         self.string = string
     }
 
-    private static let starters: Set<String> = [
-        "last-tram", "hello-europa", "a-small-giant", "smallest-rescuer", "paper-boat", "robot-friend"
-    ]
-    private static let longestIdea = 4_000
     private static let unreserved = CharacterSet(
         charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~"
     )

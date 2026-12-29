@@ -11,6 +11,7 @@ struct LibraryComicPage: View {
     @Environment(PresentationStack.self) private var presentations
     @Environment(OfflineAsk.self) private var offlineAsk: OfflineAsk?
     @Environment(\.openLibraryComic) private var open
+    @Environment(\.startComicLike) private var startComicLike
     @OpenComicWindow private var openInNewWindow
     @State private var problem: PublishedComicError?
     @State private var attempt = 0
@@ -101,11 +102,12 @@ struct LibraryComicPage: View {
     private func more(_ comic: LibraryComic) -> some View {
         let actions = LibraryComicActions(comic: comic, place: place, screen: screen, open: open,
                                           presentations: presentations, offlineAsk: offlineAsk,
-                                          openWindow: openInNewWindow)
+                                          openWindow: openInNewWindow, startLike: startComicLike)
         return Menu {
             if !isGone {
                 actions.windowItem
                 Button { screen.copyLink(to: comic) } label: { Label("Copy link", systemImage: "link") }
+                actions.startLikeThisItem
                 Divider()
             }
             ComicSafetyItems(safety: actions.safety)

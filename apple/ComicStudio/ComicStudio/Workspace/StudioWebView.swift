@@ -92,7 +92,8 @@ final class StudioWebContainer: UIView {
 ///   redirect never takes the page off the site), with no alert or "Open …?" confirmation;
 /// - the page's `alert`, `confirm` and `prompt` are native alerts from the topmost presented controller (`WebUIPanels`);
 /// - no back-forward swipe and no link previews; the view is see-through until its page has loaded, so whatever is
-///   behind it (paper, the workspace's placeholder) shows instead of a white flash, and paper under the page;
+///   behind it (paper, the workspace's placeholder) shows instead of a white flash, and paper under the page. The
+///   Studio's page stays hidden a little longer, until its own header is there (`StudioReveal`), and then fades in;
 /// - a page that does not load, or whose process the system ended, comes back quietly at the same place when it can
 ///   (`StudioRecovery`); only a true failure shows a calm line and Try again;
 /// - camera and microphone only for the Studio's own main frame, after the system permission (no WebKit prompt);
@@ -102,8 +103,11 @@ final class StudioWebController: NSObject, ObservableObject {
     let destination: WebStudioDestination
     @Published private(set) var loading = true
     @Published private(set) var failure: StudioRecovery.Failure?
-    /// Whether the page has loaded and drawn itself; until then the web view is see-through.
+    /// Whether the page is there to use; until then the web view is see-through.
     @Published private(set) var painted = false
+    /// The Studio's place asked for last, with the words it starts with: a page's own address loses those as soon as the
+    /// Studio has read them. Holds a person's own words: never log it.
+    @Published private(set) var opening: StudioPath?
     /// The page that was on screen is hidden while another place loads.
     @Published private(set) var isPutAside = false {
         didSet { if isPutAside != oldValue { onPutAside?(isPutAside) } }
@@ -138,6 +142,8 @@ final class StudioWebController: NSObject, ObservableObject {
     private var needsReload = false
     private var processIsGone = false
     private var retryTask: Task<Void, Never>?
+    private lazy var reveal = StudioReveal(waitsForHeader: surface == .studio)
+    private var revealTask: Task<Void, Never>?
     private var connection: NWPathMonitor?
     private var connectionWasDown = false
 
@@ -164,6 +170,7 @@ final class StudioWebController: NSObject, ObservableObject {
 
     deinit {
         retryTask?.cancel()
+        revealTask?.cancel()
         connection?.cancel()
     }
 
@@ -184,6 +191,13 @@ final class StudioWebController: NSObject, ObservableObject {
         if painted { putAside() }
         recovery.startOver()
         load(url)
+    }
+
+    /// The Studio's own header is on the page: it is there to use, whatever pictures are still on their way.
+    func studioHeaderAppeared() {
+        guard !painted, reveal.onHeader == .show else { return }
+        loading = false
+        showPage()
     }
 
     /// Try again, and the quiet try when the person or the connection comes back.
@@ -219,6 +233,7 @@ final class StudioWebController: NSObject, ObservableObject {
     func discard() {
         retryTask?.cancel()
         retryTask = nil
+        revealTask?.cancel()
         stopWatchingConnection()
         address = nil
         if let made {
@@ -230,6 +245,7 @@ final class StudioWebController: NSObject, ObservableObject {
         made = nil
         started = false
         painted = false
+        opening = nil
         loading = true
         failure = nil
         safariLink = nil
@@ -249,9 +265,13 @@ final class StudioWebController: NSObject, ObservableObject {
         needsReload = false
         retryTask?.cancel()
         retryTask = nil
+        revealTask?.cancel()
+        reveal.pageAsked()
         stopWatchingConnection()
         let isAlive = !processIsGone
         processIsGone = false
+        // Another try may come back without the words: a page that took over and then failed is the last to have had them.
+        opening = StudioPath(asked: url)
         place.asked(for: url)
         tellPlace()
         let webView = webView
@@ -330,7 +350,8 @@ final class StudioWebController: NSObject, ObservableObject {
         guard !processIsGone else { return }
         processIsGone = true
         isPutAside = false
-        seeThrough(true)
+        hidePage()
+        opening = StudioPath(asked: resumeAddress)
         onPageChange?()
         take(recovery.processEnded(at: Date()))
     }
@@ -362,27 +383,63 @@ final class StudioWebController: NSObject, ObservableObject {
         connection = nil
     }
 
-    /// Hides the page on screen, from VoiceOver and from touches too, so what is behind it says what is opening.
+    /// Hides the page on screen, so what is behind it says what is opening.
     private func putAside() {
         isPutAside = true
-        seeThrough(true)
-        made?.alpha = 0
-        made?.isUserInteractionEnabled = false
-        made?.accessibilityElementsHidden = true
+        hidePage()
     }
 
-    /// See-through over whatever is behind it, or opaque paper once a page has drawn itself.
-    private func seeThrough(_ isSeeThrough: Bool) {
-        painted = !isSeeThrough
+    /// See-through over whatever is behind it. The Studio's page is hidden with it, from VoiceOver and from touches too:
+    /// what it draws before it is ready is not for anybody yet.
+    private func hidePage() {
+        painted = false
+        revealTask?.cancel()
         guard let made else { return }
-        made.backgroundColor = isSeeThrough ? .clear : .dsPaper
-        made.scrollView.backgroundColor = isSeeThrough ? .clear : .dsPaper
-        made.isOpaque = !isSeeThrough
-        guard !isSeeThrough else { return }
+        made.isOpaque = false
+        made.backgroundColor = .clear
+        made.scrollView.backgroundColor = .clear
+        if surface == .studio { setShown(false, in: made) }
+    }
+
+    /// The page takes the place of what is behind it, on opaque paper. The Studio's fades in over the words that said it
+    /// was opening.
+    private func showPage() {
+        revealTask?.cancel()
+        painted = true
         isPutAside = false
-        made.alpha = 1
-        made.isUserInteractionEnabled = true
-        made.accessibilityElementsHidden = false
+        guard let made else { return }
+        made.isOpaque = true
+        made.backgroundColor = .dsPaper
+        made.scrollView.backgroundColor = .dsPaper
+        if made.alpha == 1 || made.window == nil || UIAccessibility.isReduceMotionEnabled {
+            setShown(true, in: made)
+        } else {
+            UIView.animate(withDuration: 0.25, delay: 0, options: [.curveEaseOut, .allowUserInteraction]) {
+                self.setShown(true, in: made)
+            }
+        }
+    }
+
+    private func setShown(_ isShown: Bool, in webView: WKWebView) {
+        webView.alpha = isShown ? 1 : 0
+        webView.isUserInteractionEnabled = isShown
+        webView.accessibilityElementsHidden = !isShown
+    }
+
+    private func pageLoaded() {
+        guard !painted else { return }
+        switch reveal.onLoaded {
+        case .stay:
+            break
+        case .show:
+            showPage()
+        case .showAfter(let wait):
+            revealTask?.cancel()
+            revealTask = Task { [weak self] in
+                try? await Task.sleep(for: .seconds(wait))
+                if !Task.isCancelled { self?.showPage() }
+            }
+        }
     }
 
     private func makeWebView() -> WKWebView {
@@ -400,6 +457,7 @@ final class StudioWebController: NSObject, ObservableObject {
         view.backgroundColor = .clear
         view.scrollView.backgroundColor = .clear
         view.underPageBackgroundColor = .dsPaper
+        if surface == .studio { setShown(false, in: view) }
         address = view.observe(\.url) { [weak self] _, _ in
             MainActor.assumeIsolated {
                 guard let self else { return }
@@ -520,6 +578,9 @@ extension StudioWebController: WKNavigationDelegate {
 
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
         place.settled()
+        // Signing in goes through more than one page: the wait is over with the last of them.
+        if !painted { revealTask?.cancel() }
+        reveal.pageTookOver()
         tellPlace()
         onPageChange?()
     }
@@ -527,7 +588,7 @@ extension StudioWebController: WKNavigationDelegate {
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         loading = false
         recovery.pageLoaded()
-        if !painted { seeThrough(false) }
+        pageLoaded()
     }
 
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
@@ -547,7 +608,12 @@ extension StudioWebController: WKNavigationDelegate {
             loading = false
             place.settled()
             tellPlace()
-            if isPutAside { seeThrough(false) }
+            if isPutAside {
+                opening = nil
+                showPage()
+            } else if !painted, reveal.onStopped == .show {
+                showPage()
+            }
         }
     }
 

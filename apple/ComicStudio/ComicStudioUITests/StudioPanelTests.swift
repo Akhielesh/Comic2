@@ -120,6 +120,7 @@ final class StudioPanelTests: XCTestCase {
         // The workspace opens from the Library, which would otherwise ask production for its comics.
         app.launchEnvironment["COMIC_UI_TEST_SCENARIO"] = UITestLaunch.offlineScenario
         app.launchEnvironment["COMIC_UI_TEST_STUDIO_PAGE"] = try String(contentsOf: fixture, encoding: .utf8)
+        app.launchEnvironment[AccountScenario.accountKey] = "signedIn"
         if inSheet {
             app.launchEnvironment["COMIC_UI_TEST_STUDIO_SHEET"] = "1"
         }

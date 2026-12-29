@@ -258,6 +258,7 @@ final class AccountSession {
         MyComicsStore.shared.forget()
         UsageStore.shared.forget()
         LibraryFilterStore.shared.signedOut()
+        NewComicDrafts.shared.forget()
     }
 
     /// Best effort: the session is already gone from this device.

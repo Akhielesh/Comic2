@@ -39,8 +39,7 @@ final class FirstRunCardTests: XCTestCase {
         let app = launchApp(environment: [
             Self.key: "fresh",
             "COMIC_UI_TEST_SCENARIO": try AccountScenario.json([token] + AccountScenario.comics),
-            AccountScenario.personCheckKey: "passes",
-            "COMIC_UI_TEST_STUDIO_PAGE": "<!doctype html><title>Studio</title><h1>Studio</h1>"
+            AccountScenario.personCheckKey: "passes"
         ])
         let start = app.buttons["library.firstRun.start"]
         XCTAssertTrue(start.waitToExist(timeout: 30))
@@ -53,7 +52,7 @@ final class FirstRunCardTests: XCTestCase {
         let password = app.secureTextFields["signIn.password"]
         password.tapToType()
         password.typeText("mira's password\n")
-        XCTAssertTrue(app.buttons["workspace.close"].waitToExist(timeout: 30), "Signed in, the Studio opens.")
+        XCTAssertTrue(app.buttons["newComic.continue"].waitToExist(timeout: 30), "Signed in, New comic opens.")
     }
 
     @MainActor

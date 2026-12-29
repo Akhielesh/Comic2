@@ -27,9 +27,10 @@ enum WebStudioDestination {
         }
     }
 
+    /// As it goes in a sentence: "Loading the studio".
     var title: String {
         switch self {
-        case .studio, .path: return "Studio"
+        case .studio, .path: return "the studio"
         case .myComics: return "My comics"
         case .publication: return "Comic reader"
         }
@@ -186,7 +187,9 @@ struct WebStudioView: View {
     private func failureTitle(_ failure: StudioRecovery.Failure) -> String {
         switch failure {
         case .offline: return "You’re offline"
-        case .unavailable: return isStudio ? "Couldn’t open the Studio just now" : "Couldn’t open this comic just now"
+        case .unavailable:
+            guard isStudio else { return "Couldn’t open this comic just now" }
+            return "Couldn’t open \(comicTitle ?? "the studio") just now"
         }
     }
 
@@ -196,8 +199,13 @@ struct WebStudioView: View {
             return failure == .offline ? "It opens again once you’re back online." : "Give it another try in a moment."
         }
         switch failure {
-        case .offline: return "The Studio opens again once you’re back online. Your comics are safe."
-        case .unavailable: return "Your comics are safe. Give it another try in a moment."
+        case .offline: return "The studio opens again once you’re back online. Your comics are safe."
+        case .unavailable:
+            return (comicTitle == nil ? "Your comics are safe." : "It’s as you left it.")
+                + " Give it another try in a moment."
         }
     }
+
+    /// The comic the studio was asked for, when My comics has it.
+    private var comicTitle: String? { session.place?.myComic?.title }
 }

@@ -168,6 +168,8 @@ struct LibraryComicActions {
     let offlineAsk: OfflineAsk?
     /// Opens the comic in a window of its own; nil where there is only one.
     let openWindow: (@MainActor (LibraryComic) -> Void)?
+    /// Starts a comic with an Original's look (`\.startComicLike`).
+    let startLike: ((String) -> Void)?
 
     private var savedPage: Int? { LibraryStore.shared.reading.unfinishedPage(of: comic) }
 
@@ -215,6 +217,37 @@ struct LibraryComicActions {
         }
     }
 
+    static let startLikeThisTitle = "Start a comic like this"
+
+    /// Only a Studio Original lends its look.
+    private var startLikeThis: (() -> Void)? {
+        guard comic.isOriginal, let startLike else { return nil }
+        return { startLike(comic.id) }
+    }
+
+    @ViewBuilder var startLikeThisItem: some View {
+        if let startLikeThis {
+            Button(action: startLikeThis) { Label(Self.startLikeThisTitle, systemImage: "paintbrush") }
+                .accessibilityHint("Opens the studio with this art style.")
+                .accessibilityIdentifier("comic.startLikeThis")
+        }
+    }
+
+    /// Share, and what an Original offers besides, among VoiceOver's actions.
+    @ViewBuilder var otherWaysToUse: some View {
+        Button("Share") { share() }
+        if let startLikeThis { Button(Self.startLikeThisTitle, action: startLikeThis) }
+    }
+
+    /// The system's share button only answers a tap, so VoiceOver's action opens the sheet itself.
+    private func share() {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        let window = scenes.first { $0.activationState == .foregroundActive }?.keyWindow
+        guard let view = window?.rootViewController?.view else { return }
+        let request = StudioShareRequest(title: comic.title, url: comic.link, text: nil)
+        Task { _ = await StudioShareSheet().open(request, over: view) }
+    }
+
     @ViewBuilder var menu: some View {
         Button { read() } label: { Label(readTitle, systemImage: "book") }
         if canReadToMe {
@@ -229,6 +262,7 @@ struct LibraryComicActions {
         KeepOfflineMenuItem(slug: comic.id, ask: offlineAsk)
         LibraryShareLink(comic: comic)
         Button { screen.copyLink(to: comic) } label: { Label("Copy link", systemImage: "link") }
+        startLikeThisItem
         Divider()
         ComicSafetyItems(safety: safety)
     }
@@ -246,6 +280,7 @@ struct LibraryComicLink<Content: View>: View {
     @Environment(PresentationStack.self) private var presentations
     @Environment(OfflineAsk.self) private var offlineAsk: OfflineAsk?
     @Environment(\.openLibraryComic) private var open
+    @Environment(\.startComicLike) private var startComicLike
     @OpenComicWindow private var openInNewWindow
 
     var body: some View {
@@ -259,6 +294,7 @@ struct LibraryComicLink<Content: View>: View {
             .accessibilityActions { actions.otherWaysToRead }
             .accessibilityAction(named: actions.keepOffline.title) { actions.keepOffline.run() }
             .accessibilityAction(named: "Copy link") { screen.copyLink(to: comic) }
+            .accessibilityActions { actions.otherWaysToUse }
             .accessibilityAction(named: ComicSafetyItems.reportTitle) { actions.safety.report() }
             .accessibilityAction(named: ComicSafetyItems.hideTitle) { actions.safety.hide() }
             .contextMenu {
@@ -280,7 +316,7 @@ struct LibraryComicLink<Content: View>: View {
 
     private var actions: LibraryComicActions {
         LibraryComicActions(comic: comic, place: place, screen: screen, open: open, presentations: presentations,
-                            offlineAsk: offlineAsk, openWindow: openInNewWindow)
+                            offlineAsk: offlineAsk, openWindow: openInNewWindow, startLike: startComicLike)
     }
 }
 
