@@ -344,10 +344,13 @@ struct ReaderScreen: View {
     /// screen stays.
     private func show(_ book: PublishedBook, link: PublishedComicLink) {
         let places = ReadingPlaceStore()
-        if book.isUnlisted { places.forget(link.slug) }
+        if book.isUnlisted {
+            places.forget(link.slug)
+            ReadingSyncStore.shared.forget(link.slug)
+        }
         let isOpening = language.isEmpty
         let record = keepsPlace(book, link: link) ? places.record(for: link.slug) : nil
-        var isFinished = false
+        var opened: ReadingStart?
         if isOpening {
             let account = keepsPlace(book, link: link) ? ReadingSyncStore.shared.place(in: link.slug) : nil
             let linkEdition = link.language == nil ? nil : book.selectedLanguage
@@ -356,7 +359,7 @@ struct ReaderScreen: View {
                                      account: account, editions: book.languages, defaultEdition: book.selectedLanguage)
             language = start.edition
             pageNumber = start.page
-            isFinished = start.isFinished
+            opened = start
             if link.language == nil, !link.isEmbed, !isGlancing {
                 let hasPlace = record != nil || places.earlierPage(for: link.slug) != nil
                 editionOffer = EditionOffer(preferred: DeviceLanguages.preferred, editions: book.languages,
@@ -373,7 +376,11 @@ struct ReaderScreen: View {
         let page = pages.indices.contains(index) ? pages[index] : nil
         pageNumber = page?.number
         // Opening a finished comic to look at its cover does not start it again; turning a page does.
-        if isOpening, !isFinished { keepPlace(in: book, link: link) }
+        if let opened, !opened.isFinished, let page, keepsPlace(book, link: link), !isGlancing {
+            places.open(opened, at: page.number, for: link.slug)
+            // Opening is no turn of a page, but a link to one is.
+            if link.page != nil, let readAt = opened.readAt { reached(page.number, in: book, link: link, at: readAt) }
+        }
         phase = .ready(book)
         guard !hasChosenInitialLayout else { return }
         hasChosenInitialLayout = true
@@ -552,7 +559,7 @@ struct ReaderScreen: View {
             sawLastPage: {
                 guard keepsPlace(book, link: link), !isGlancing, let last = pages.last?.number,
                       let readAt = ReadingPlaceStore().sawLastPage(last, of: link.slug) else { return }
-                ReadingSyncStore.shared.turned(to: last, of: last, in: link.slug, at: readAt)
+                reached(last, in: book, link: link, at: readAt)
             },
             transcriptClosed: {
                 let next = afterTranscript
@@ -649,7 +656,7 @@ struct ReaderScreen: View {
         if target.isAtEnd {
             if keepsPlace(book, link: link), let last = pages.last?.number,
                let readAt = ReadingPlaceStore().finish(link.slug) {
-                ReadingSyncStore.shared.turned(to: last, of: last, in: link.slug, at: readAt)
+                reached(last, in: book, link: link, at: readAt)
             }
         } else {
             keepPlace(in: book, link: link)
@@ -683,10 +690,15 @@ struct ReaderScreen: View {
     }
 
     private func keepPlace(in book: PublishedBook, link: PublishedComicLink) {
-        guard keepsPlace(book, link: link), !isGlancing, let pageNumber else { return }
-        let readAt = ReadingPlaceStore().save(page: pageNumber, edition: language, for: link.slug)
+        guard keepsPlace(book, link: link), !isGlancing, let pageNumber,
+              let readAt = ReadingPlaceStore().save(page: pageNumber, edition: language, for: link.slug) else { return }
+        reached(pageNumber, in: book, link: link, at: readAt)
+    }
+
+    /// A place the person has just come to goes along to their other devices, if they sync them.
+    private func reached(_ page: Int, in book: PublishedBook, link: PublishedComicLink, at readAt: Date) {
         let last = editions.pages(of: book, in: language).last?.number ?? 0
-        ReadingSyncStore.shared.turned(to: pageNumber, of: last, in: link.slug, at: readAt)
+        ReadingSyncStore.shared.turned(to: page, of: last, in: link.slug, at: readAt)
     }
 
     // MARK: The next story

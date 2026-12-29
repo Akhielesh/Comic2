@@ -44,6 +44,7 @@ final class LibraryStore {
         readingLog = files.read(.reading, as: ReadingLog.self) ?? ReadingLog()
         recent = files.read(.searches, as: RecentSearches.self) ?? RecentSearches()
         daily = files.read(.daily, as: DailyOriginal.self) ?? DailyOriginal(today: Self.firstDay)
+        ReadingPlaceStore().takeTimes(from: readingLog)
         noteReading()
         chooseFeatured()
     }
@@ -327,12 +328,13 @@ final class LibraryStore {
         let asked = everyPlace.unconfirmed(in: whole, now: Date())
         guard !asked.isEmpty,
               let listed = try? await PublicCatalog.members(slugs: asked, transport: AppTransport.shared) else { return }
+        // A comic may be open in another window meanwhile.
+        noteReading()
         var next = readingLog
-        for slug in next.confirm(asked, listed: listed) {
-            ReadingPlaceStore().forget(slug)
-            ReadingSyncStore.shared.forget(slug)
-        }
+        let gone = next.confirm(asked, listed: listed)
+        for slug in gone { ReadingPlaceStore().forget(slug) }
         keep(next)
+        for slug in gone { ReadingSyncStore.shared.forget(slug) }
     }
 
     private func keep(_ next: ReadingLog) {

@@ -158,15 +158,77 @@ final class SyncedReadingTests: XCTestCase {
 
     // MARK: When this device's own place was reached
 
-    func testOpeningAComicWhereItWasLeftIsNoNewerPlace() {
+    /// Opens the comic as the reader does. Returns the page it opens at.
+    @discardableResult
+    private func open(_ number: Int, _ account: SyncedPlace? = nil, linkPage: Int? = nil, linkEdition: String? = nil,
+                      at date: Date) -> Int {
+        let slug = LibrarySamples.slug(number)
+        let start = ReadingStart(linkPage: linkPage, linkEdition: linkEdition, record: store.record(for: slug),
+                                 earlierPage: store.earlierPage(for: slug), account: account, editions: ["en", "hi"],
+                                 defaultEdition: "en", now: date)
+        let page = start.page ?? 0
+        if !start.isFinished { store.open(start, at: page, for: slug) }
+        return page
+    }
+
+    func testOnlyAPageThePersonComesToIsANewerPlace() {
         let slug = LibrarySamples.slug(1)
         XCTAssertEqual(store.save(page: 4, edition: "en", for: slug, now: now), now)
-        XCTAssertEqual(store.save(page: 4, edition: "en", for: slug, now: minutes(5)), now)
-        XCTAssertEqual(store.save(page: 4, edition: "hi", for: slug, now: minutes(6)), now, "another edition of the page")
+        XCTAssertNil(store.save(page: 4, edition: "en", for: slug, now: minutes(5)))
+        XCTAssertNil(store.save(page: 4, edition: "hi", for: slug, now: minutes(6)), "another edition of the page")
+        XCTAssertEqual(store.record(for: slug)?.readAt, now)
+        XCTAssertEqual(store.record(for: slug)?.edition, "hi")
         XCTAssertEqual(store.save(page: 5, edition: "hi", for: slug, now: minutes(7)), minutes(7))
         XCTAssertEqual(store.finish(slug, now: minutes(8)), minutes(8))
-        XCTAssertEqual(store.finish(slug, now: minutes(9)), minutes(8))
+        XCTAssertNil(store.finish(slug, now: minutes(9)))
+        XCTAssertEqual(store.record(for: slug)?.readAt, minutes(8))
         XCTAssertEqual(store.save(page: 5, edition: "hi", for: slug, now: minutes(10)), minutes(10), "read again")
+    }
+
+    func testOpeningAComicWhereItWasLeftIsNoNewerPlace() {
+        let slug = LibrarySamples.slug(1)
+        store.save(page: 7, edition: "hi", for: slug, now: now)
+        XCTAssertEqual(open(1, at: minutes(60)), 7)
+        XCTAssertEqual(store.record(for: slug)?.readAt, now)
+        XCTAssertEqual(store.record(for: slug)?.edition, "hi")
+        XCTAssertEqual(open(1, linkEdition: "en", at: minutes(61)), 7)
+        XCTAssertEqual(store.record(for: slug)?.readAt, now, "nor is another edition of it")
+    }
+
+    func testAComicOnlyOpenedAtItsCoverHasNoPlaceYet() {
+        let slug = LibrarySamples.slug(1)
+        XCTAssertEqual(open(1, at: minutes(20)), 0)
+        XCTAssertNil(store.record(for: slug)?.readAt)
+        // Read on another device before that, and only now known here.
+        let elsewhere = place(1, page: 9, at: minutes(10))
+        XCTAssertTrue(elsewhere.isNewer(than: store.record(for: slug)))
+        XCTAssertNil(store.save(page: 0, edition: "hi", for: slug, now: minutes(21)), "another edition of the cover")
+        XCTAssertEqual(open(1, elsewhere, at: minutes(22)), 9)
+        store.forget(slug)
+        open(1, at: minutes(23))
+        XCTAssertEqual(store.save(page: 1, edition: "en", for: slug, now: minutes(24)), minutes(24))
+        XCTAssertEqual(open(1, elsewhere, at: minutes(25)), 1, "a page was turned here since")
+    }
+
+    func testAComicOpenedAtTheAccountsPlaceIsNoNewerThanThatPlace() {
+        let slug = LibrarySamples.slug(1)
+        store.save(page: 4, edition: "en", for: slug, now: now)
+        XCTAssertEqual(open(1, place(1, page: 9, at: minutes(5), revision: 2), at: minutes(20)), 9)
+        XCTAssertEqual(store.record(for: slug)?.readAt, minutes(5))
+        XCTAssertEqual(defaults.integer(forKey: ReadingPlaceStore.pageKey(slug)), 9)
+        XCTAssertEqual(open(1, place(1, page: 12, at: minutes(10), revision: 3), at: minutes(21)), 0,
+                       "finished on another device in between, and not started again by looking")
+    }
+
+    func testALinkToAPageIsWhereThePersonIsNow() {
+        let slug = LibrarySamples.slug(1)
+        open(1, at: now)
+        let elsewhere = place(1, page: 9, at: minutes(5))
+        XCTAssertEqual(open(1, elsewhere, linkPage: 0, at: minutes(6)), 0, "Start over")
+        XCTAssertEqual(store.record(for: slug)?.readAt, minutes(6))
+        XCTAssertEqual(open(1, elsewhere, at: minutes(7)), 0, "it holds when the comic was closed on its cover")
+        XCTAssertEqual(open(1, elsewhere, linkPage: 0, at: minutes(8)), 0)
+        XCTAssertEqual(store.record(for: slug)?.readAt, minutes(8), "also when it was there already")
     }
 
     func testTheLastPageBesideTheKeptOneIsANewPlace() {
@@ -174,8 +236,23 @@ final class SyncedReadingTests: XCTestCase {
         XCTAssertNil(store.sawLastPage(12, of: slug, now: now))
         store.save(page: 11, edition: "en", for: slug, now: now)
         XCTAssertEqual(store.sawLastPage(12, of: slug, now: minutes(1)), minutes(1))
-        XCTAssertEqual(store.sawLastPage(12, of: slug, now: minutes(2)), minutes(1), "drawn again")
+        XCTAssertNil(store.sawLastPage(12, of: slug, now: minutes(2)), "drawn again")
         XCTAssertEqual(store.record(for: slug)?.page(in: "en"), 11)
+    }
+
+    func testOpeningTheLastSpreadAgainIsNoNewPlace() {
+        let slug = LibrarySamples.slug(1)
+        store.save(page: 11, edition: "en", for: slug, now: now)
+        store.sawLastPage(12, of: slug, now: minutes(1))
+        XCTAssertEqual(open(1, at: minutes(5)), 11)
+        XCTAssertEqual(defaults.integer(forKey: ReadingPlaceStore.pageKey(slug)), 12, "it stays read to its end")
+        XCTAssertNil(store.sawLastPage(12, of: slug, now: minutes(5)))
+        XCTAssertNil(store.save(page: 11, edition: "hi", for: slug, now: minutes(6)))
+        XCTAssertNil(store.sawLastPage(12, of: slug, now: minutes(6)), "in another edition")
+        XCTAssertEqual(store.record(for: slug)?.readAt, minutes(1))
+        // Started again on another device, as far as the page before the last.
+        XCTAssertEqual(open(1, place(1, page: 11, at: minutes(7)), at: minutes(8)), 11)
+        XCTAssertEqual(store.sawLastPage(12, of: slug, now: minutes(8)), minutes(8))
     }
 
     func testAPlaceKeptByAnEarlierVersionIsStillRead() throws {
@@ -186,7 +263,37 @@ final class SyncedReadingTests: XCTestCase {
         XCTAssertNil(record.readAt)
         XCTAssertEqual(start(record, nil).page, 6)
         XCTAssertEqual(start(record, place(1, page: 9)).page, 9)
-        XCTAssertEqual(store.save(page: 6, edition: "hi", for: slug, now: now), now, "it has a time from now on")
+        XCTAssertEqual(open(1, at: now), 6)
+        XCTAssertNil(store.record(for: slug)?.readAt, "opening it does not say when it was read")
+        XCTAssertEqual(store.save(page: 7, edition: "hi", for: slug, now: now), now, "it has a time from now on")
+    }
+
+    func testAPlaceKeptByAnEarlierVersionTakesItsTimeFromTheLibrarysLogOnce() {
+        func keep(_ page: Int, in number: Int) {
+            let slug = LibrarySamples.slug(number)
+            defaults.set(Data(#"{"edition":"en","pages":{"en":\#(page)},"isFinished":false}"#.utf8),
+                         forKey: ReadingPlaceStore.recordKey(slug))
+            defaults.set(page, forKey: ReadingPlaceStore.pageKey(slug))
+        }
+        func log(_ number: Int, _ page: Int) -> ReadingLog.Place {
+            .init(comic: LibrarySamples.slug(number), page: page, readAt: minutes(-60))
+        }
+        func time(_ number: Int) -> Date? { store.record(for: LibrarySamples.slug(number))?.readAt }
+        keep(20, in: 1)
+        keep(6, in: 2)
+        store.save(page: 5, edition: "en", for: LibrarySamples.slug(3), now: now)
+        store.takeTimes(from: ReadingLog(places: [log(1, 20), log(2, 5), log(3, 5), log(4, 3)]))
+        XCTAssertEqual(time(1), minutes(-60))
+        XCTAssertEqual(open(1, place(1, page: 3, of: 24, at: minutes(-600)), at: now), 20, "an older one from the web")
+        XCTAssertEqual(open(1, place(1, page: 22, of: 24, at: minutes(-6)), at: now), 22)
+        XCTAssertNil(time(2), "turned since the log was written")
+        XCTAssertEqual(time(3), now, "its own")
+        XCTAssertNil(store.record(for: LibrarySamples.slug(4)))
+
+        // A comic only opened since then has no time either, and never gets one from the log.
+        open(5, at: now)
+        store.takeTimes(from: ReadingLog(places: [log(5, 0)]))
+        XCTAssertNil(time(5))
     }
 
     // MARK: Continue reading
