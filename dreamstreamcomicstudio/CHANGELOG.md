@@ -30,6 +30,11 @@ All notable user-facing changes. Format loosely follows
   - **Story, Cast, Cover, Assets and Languages, redesigned.** Cast is a wall of large pictures with a page for each character
     and place, Story reads like a page with its acts beside it, the cover has its own tab, Assets holds only this comic's
     pictures, and Languages is one compact table.
+  - **The newest image models.** New comics and new images start on Nano Banana 3, Google's newest, and GPT Image 2.6 from
+    OpenAI can be picked in comics, in Images and in chat. A comic already drawn keeps its model until you change it. The
+    picker shows the newest first with one line on what each is good at. Estimates now count the model's thinking and the
+    reference pictures a drawing sends, so they read one or two cents a page higher and closer to what is charged. Models
+    being shut down show their last day; ones already gone are no longer offered.
   - **Questions know when they are over.** A question from the Director closes when you answer it, tap Not now, or carry on
     with something else. A finished or published comic no longer asks you to answer an old question, and the Director
     avoids asking the same thing twice.
