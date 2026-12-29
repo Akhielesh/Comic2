@@ -73,6 +73,12 @@ the reader's gestures, each shown once. **Found by the phone**: the Studio Origi
 the person's own comics come up in Spotlight, and Siri and Shortcuts open a comic or read it aloud by its name. **iPad**:
 a comic opens in a window of its own, the sidebar lists the Library's shelves, and every page fits in-between window
 sizes and answers the pointer. A long comic keeps far less in memory. No SQL and no change to the web app or the server.
+**Talking to the Studio**: every studio mic opens a small panel over the page that shows the words as they come. The
+voice is recognised on the device and never sent anywhere; Done puts the words in the page and never sends them; Read to
+me pauses for it and goes on afterwards. Where the device cannot do it, the page says so once and the keyboard is there.
+**Scanning a handmade book**: where the Studio has room for more than one picture, its camera offers Take a photo or
+Scan pages. The system's document camera finds each page's edges, and the pages go in in order; when they do not all
+fit, the app says which ones stayed out.
 
 ## Shipped in #365 (the native iPhone and iPad app, wave 4)
 
@@ -124,8 +130,8 @@ given step, and can never send, spend or share. No SQL.
 ## Building now
 
 - **The native iPhone and iPad app, the rest of M1** (simulator only in CI until the Apple developer account is set
-  up): dictation on the device in the Studio, and scanning the pages of a handmade book with the camera; Block a creator;
-  notifications; links that open the app; and the features that need a signed build (Google and Apple sign-in).
+  up): Block a creator; notifications; links that open the app; and the features that need a signed build (Google and
+  Apple sign-in).
 
 Next for the iPhone app's web side, from `docs/ios/EXPERIENCE.md` § 11: My comics cards and the owner's reading list
 (IOS-3), Report and Block (IOS-4), App Store readiness (IOS-6) and a grown-up's permission for young creators (IOS-12),
