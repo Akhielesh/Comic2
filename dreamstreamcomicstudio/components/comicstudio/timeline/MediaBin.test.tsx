@@ -174,7 +174,7 @@ describe('MediaBin', () => {
   });
 
   it('only one undo toast shows across timeline surfaces (the newest edit wins)', () => {
-    window.localStorage.setItem('comicstudio.timeline.dock', '1');
+    window.localStorage.setItem('comicstudio.book.open', '1');
     const studio = makeFakeStudio({ doc: richDoc(), tab: 'media' });
     render(
       <>

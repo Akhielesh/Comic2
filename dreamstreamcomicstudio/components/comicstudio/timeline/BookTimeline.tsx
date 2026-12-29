@@ -3,16 +3,17 @@
 // (long-press on touch so scrolling never turns into a move), open with a tap, and edit through a
 // clip menu or the keyboard. Every edit here is FREE and optimistic, answered by an undo toast.
 //
-// Dock: a 32 px summary bar ("Book · Cover ✓ · 7 versions · $0.55 spent") that expands to the strip;
-// closed until the person opens it, at every width (the pages above are the work), remembered per device; hidden
-// in the Read tab. `compact` is the 64 px strip for the page editor.
+// Dock: a 32 px bar ("Book") that opens to the strip; closed until the person opens it, at every width (the pages above
+// are the work). It stays open on the Pages tab, per device; on another tab it opens for as long as that tab shows, so
+// it never takes the room of a page that has nothing to do with it. Hidden in the Read tab. `compact` is the 64 px
+// strip for the page editor.
 //
-// Declutter (DC-1, F7/F9/F11): the summary leaves the page count to the Pages tab badge; its Assets and
-// History links show only where this board offers no such tab (one home per action, C2); the add tiles,
-// the software pages, their undo toast and their editor's title carry no "free" (nothing beside them costs).
+// The strip shows the book and nothing else: no price and no version count (Cost and each page say those), and one Add
+// menu for a blank page and the pages the studio makes by itself, not a row of empty boxes. Its Assets and History
+// links show only where this board offers no such tab (one home per action, C2).
 
 import React, { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { ChevronLeft, ChevronRight, ChevronUp, GripHorizontal, Images } from 'lucide-react';
+import { ChevronLeft, ChevronRight, ChevronUp, GripHorizontal, Images, Plus } from 'lucide-react';
 import { newId, renderTargetKey, type ComicDoc, type RenderTarget } from '../../../shared/comic/doc';
 import { planUsd } from '../../../shared/comic/priceBook';
 import { useCostFormat } from '../conversation/cost';
@@ -20,7 +21,7 @@ import { useStudioPrices } from '../usage/useStudioPrices';
 import { keepRefusedInComposer } from '../conversation/composerBus';
 import { isPhoneLayout } from '../mobile/formFactor';
 import { DOC_LIMITS } from '../../../shared/comic/limits';
-import type { StudioController } from '../types';
+import type { StudioController, StudioTab } from '../types';
 import { useFormFactor } from '../mobile/useFormFactor';
 import { feel } from '../mobile/feedback';
 import { pageDrawUsd, studioByok } from '../board/boardModel';
@@ -37,10 +38,9 @@ import {
   plateOffPatch,
   redrawPrice,
   sortedPages,
-  type ClipVM,
-  type GhostPlate
+  type ClipVM
 } from './bookModel';
-import { ClipMenu, clipMenuItems, type ClipAction } from './ClipMenu';
+import { addMenuItems, ClipMenu, clipMenuItems, type ClipAction } from './ClipMenu';
 import { makeEditableView } from '../board/cellsModel';
 import { PlateEditor } from './PlateView';
 import { PLATE_LABEL, type PlateKind } from './plates';
@@ -72,15 +72,18 @@ export interface BookTimelineProps {
   reorderActivation?: 'longpress' | 'immediate';
 }
 
-/** localStorage: is the dock expanded on this device ('1' / '0'). */
-export const DOCK_OPEN_KEY = 'comicstudio.timeline.dock';
+/**
+ * localStorage: is the dock expanded on this device ('1' / '0'). A new name on purpose: the strip used to open by itself,
+ * and what that left behind is not a choice anyone made.
+ */
+export const DOCK_OPEN_KEY = 'comicstudio.book.open';
 export const LONG_PRESS_MS = 350;
 const CLIP_GAP = 4;
+const ADD_MENU = { label: 'Add to the book' } as const;
 
 type Item =
   | { kind: 'clip'; key: string; clip: ClipVM }
-  | { kind: 'add'; key: 'add' }
-  | { kind: 'ghost'; key: string; ghost: GhostPlate };
+  | { kind: 'add'; key: 'add' };
 
 type Dialog = { kind: 'versions'; target: RenderTarget; title: string; compare?: boolean } | { kind: 'plate'; plate: PlateKind };
 
@@ -130,18 +133,6 @@ export const stripScrollDelta = (view: { left: number; right: number }, clip: { 
   return 0;
 };
 
-/**
- * The dock's summary line: dockSummary without its "Book" lead (the toggle beside it says Book) and without the
- * page count (declutter F7: the Pages tab badge and the Pages heading already say "6/12"; one count, one place).
- * "Cover ✓ · 7 versions · $0.55 spent". An empty book keeps "no pages yet" (no badge shows a count then).
- * `money` prints for the viewer (governed users never see dollars).
- */
-export const timelineSummary = (doc: ComicDoc, money?: (usd: number) => string): string =>
-  dockSummary(doc, money, { pages: false })
-    .split(' · ')
-    .slice(1)
-    .join(' · ');
-
 /** The summary row's destinations, by their board tab id. */
 type DockLink = 'media' | 'history';
 
@@ -182,7 +173,11 @@ export const BookTimeline: React.FC<BookTimelineProps> = ({ studio, compact = fa
   const ff = useFormFactor();
   const reduceMotion = useReducedMotion() || ff.reducedMotion;
   const activation = reorderActivation ?? (ff.coarse ? 'longpress' : 'immediate');
-  const [open, setOpen] = useStoredFlag(DOCK_OPEN_KEY, false);
+  const [openOnPages, setOpenOnPages] = useStoredFlag(DOCK_OPEN_KEY, false);
+  const [openHere, setOpenHere] = useState<StudioTab | null>(null);
+  const open = studio.tab === 'pages' ? openOnPages : openHere === studio.tab;
+  const setOpen = (next: boolean) => (studio.tab === 'pages' ? setOpenOnPages(next) : setOpenHere(next ? studio.tab : null));
+  useEffect(() => setOpenHere((at) => (at && at !== studio.tab ? null : at)), [studio.tab]);
   const doc = studio.doc;
   const edit = useTimelineEdit(studio);
   // Prices in the viewer's terms: governed users read a share of their usage, never dollars. The figures are the
@@ -192,6 +187,7 @@ export const BookTimeline: React.FC<BookTimelineProps> = ({ studio, compact = fa
   const phoneLayout = isPhoneLayout(ff.layout);
   const [focusKey, setFocusKey] = useState<string | null>(null);
   const [menu, setMenu] = useState<{ key: string; rect: DOMRect | null } | null>(null);
+  const [addAt, setAddAt] = useState<DOMRect | null>(null);
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const [notice, setNotice] = useState('');
   const [drag, setDrag] = useState<DragView | null>(null);
@@ -218,10 +214,10 @@ export const BookTimeline: React.FC<BookTimelineProps> = ({ studio, compact = fa
     });
     clips.forEach((c, i) => {
       out.push({ kind: 'clip', key: c.key, clip: c });
-      if (i === lastPage) out.push({ kind: 'add', key: 'add' });
+      // The book strip's Add menu stands in its bar; the page editor's strip has no bar, so it keeps one tile.
+      if (compact && i === lastPage) out.push({ kind: 'add', key: 'add' });
     });
-    if (lastPage < 0) out.push({ kind: 'add', key: 'add' });
-    if (!compact) for (const g of ghostPlates(doc)) out.push({ kind: 'ghost', key: `ghost:${g.kind}`, ghost: g });
+    if (compact && lastPage < 0) out.push({ kind: 'add', key: 'add' });
     return out;
   }, [clips, doc, compact]);
 
@@ -427,11 +423,18 @@ export const BookTimeline: React.FC<BookTimelineProps> = ({ studio, compact = fa
   };
   const activateItem = (item: Item) => {
     if (item.kind === 'clip') return openClip(item.clip);
-    if (item.kind === 'add') return insertAfter(pages.length);
+    return insertAfter(pages.length);
+  };
+  const ghosts = compact ? [] : ghostPlates(doc);
+  const addFull = canAddPage(doc, maxPages) ? undefined : `This comic is at its ${maxPages}-page limit.`;
+  const add = (action: ClipAction) => {
+    if (action === 'add:page') return insertAfter(pages.length);
+    const ghost = ghosts.find((g) => action === `add:${g.kind}`);
+    if (!ghost) return;
     // A page that needs words first (an issue's Previously… with no recap yet) opens its editor; saving switches it on.
-    if (item.ghost.write) return setDialog({ kind: 'plate', plate: item.ghost.kind });
-    edit.commit([{ op: 'book', patch: item.ghost.patch }], `${item.ghost.label} added — made by software`, { label: 'Change book pages' });
-    focusItem(item.ghost.kind);
+    if (ghost.write) return setDialog({ kind: 'plate', plate: ghost.kind });
+    edit.commit([{ op: 'book', patch: ghost.patch }], `${ghost.label} added`, { label: 'Change book pages' });
+    focusItem(ghost.kind);
   };
   /** `at`: the clip the key was pressed on, which settles as the edit comes back (fn-feel's undo moment). */
   const undo = (at?: Element | null) => {
@@ -610,7 +613,7 @@ export const BookTimeline: React.FC<BookTimelineProps> = ({ studio, compact = fa
 
   // ── Render ────────────────────────────────────────────────────────────────
 
-  const summary = timelineSummary(doc, cost.exact);
+  const summary = dockSummary(doc);
   const menuClip = menu ? clips.find((c) => c.key === menu.key) ?? null : null;
   const pageIdx = menuClip ? pageIndex(menuClip.key) : -1;
   const menuItems = menuClip
@@ -642,32 +645,12 @@ export const BookTimeline: React.FC<BookTimelineProps> = ({ studio, compact = fa
             else itemEls.current.delete(item.key);
           };
           if (item.kind === 'add') {
-            const full = !canAddPage(doc, maxPages);
             return (
               <AddClip
                 key={item.key}
                 label="Add page"
-                hint={full ? `this comic is at its ${maxPages}-page limit` : 'a blank page'}
-                disabled={full}
-                compact={compact}
-                thumbHeight={compact ? undefined : panelSize.height}
-                tabIndex={tabIndex}
-                itemRef={ref}
-                onActivate={() => activateItem(item)}
-                onKeyDown={(e) => onItemKey(e, item, index)}
-                onFocus={() => setFocusKey(item.key)}
-              />
-            );
-          }
-          if (item.kind === 'ghost') {
-            return (
-              <AddClip
-                key={item.key}
-                ghost
-                label={item.ghost.label}
-                hint={item.ghost.write ? 'write a recap' : 'made by software'}
-                compact={compact}
-                thumbHeight={compact ? undefined : panelSize.height}
+                hint={addFull ?? 'a blank page at the end'}
+                disabled={!!addFull}
                 tabIndex={tabIndex}
                 itemRef={ref}
                 onActivate={() => activateItem(item)}
@@ -690,8 +673,6 @@ export const BookTimeline: React.FC<BookTimelineProps> = ({ studio, compact = fa
               thumbHeight={compact ? undefined : panelSize.height}
               selected={studio.focusedPageId === clip.key}
               tabIndex={tabIndex}
-              nextPrice={clip.kind === 'page' && clip.page?.panels.length ? `${clip.drawn ? 'Redraw' : 'Draw'} ${cost.approx(drawUsd(clip.key))}` : undefined}
-              cost={cost}
               shift={shift}
               lifted={lifted}
               animate={!reduceMotion}
@@ -750,6 +731,20 @@ export const BookTimeline: React.FC<BookTimelineProps> = ({ studio, compact = fa
           </p>
           {open && (
             <>
+              <button
+                type="button"
+                aria-haspopup={ghosts.length ? 'menu' : undefined}
+                aria-expanded={ghosts.length ? !!addAt : undefined}
+                aria-label={ghosts.length ? 'Add to the book' : 'Add a page'}
+                title={ghosts.length ? undefined : addFull}
+                disabled={!ghosts.length && !!addFull}
+                onClick={(e) => (ghosts.length ? setAddAt(e.currentTarget.getBoundingClientRect()) : insertAfter(pages.length))}
+                className={cx(SUMMARY_ACTION, 'disabled:cursor-default disabled:opacity-35')}
+                data-book-add=""
+              >
+                <Plus className="h-3.5 w-3.5" aria-hidden />
+                {ghosts.length ? 'Add' : 'Add page'}
+              </button>
               <div
                 role="separator"
                 aria-label="Resize book panel"
@@ -810,6 +805,7 @@ export const BookTimeline: React.FC<BookTimelineProps> = ({ studio, compact = fa
         items={menuItems}
         onAction={(a) => menuClip && runAction(menuClip, a)}
       />
+      <ClipMenu open={!!addAt} onClose={() => setAddAt(null)} clip={ADD_MENU} name="Add to the book" anchor={addAt} items={addMenuItems(ghosts, addFull)} onAction={add} />
       <TimelineDialog
         open={dialog?.kind === 'versions'}
         onClose={() => setDialog(null)}

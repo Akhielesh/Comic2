@@ -4,8 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { emptyRender, type ComicDoc } from '../../../shared/comic/doc';
 import { makeFakeStudio, makeSampleDoc, resetUsageStatus, showDollarPrices, showUsagePrices } from '../conversation/testing/fixtures';
-import { BookTimeline, DOCK_OPEN_KEY, LONG_PRESS_MS, dragShift, dropIndex, stripScrollDelta, timelineSummary } from './BookTimeline';
-import { dockSummary } from './bookModel';
+import { BookTimeline, DOCK_OPEN_KEY, LONG_PRESS_MS, dragShift, dropIndex, stripScrollDelta } from './BookTimeline';
 import { BoardPane } from '../board/BoardPane';
 import { makeStudio } from '../board/__fixtures__/sampleDoc';
 import { computeAccessibleName } from 'dom-accessibility-api';
@@ -15,6 +14,7 @@ import { DEFAULT_CAPS } from '../../../shared/comic/capabilities';
 import { formatUsd } from '../../../shared/comic/models';
 import { quoteRenderPages } from '../../../shared/comic/plan';
 import { OPEN_HISTORY_EVENT, type OpenHistoryRequest } from '../history/openHistory';
+import type { StudioTab } from '../types';
 import { BOOK_SIZE_KEY, bookThumbMax } from './useBookPanelSize';
 import { LIFTED, REFUSE, SETTLE, TONE_CHIP_ON_ART } from '../../chat/studioDesign';
 import { __resetFeel, TICK_MS } from '../mobile/feedback';
@@ -148,7 +148,7 @@ describe('BookTimeline', () => {
     expect(rail.scrollTo).toHaveBeenCalledWith({ left: 240, behavior: 'auto' });
   });
 
-  it('shows the book in order: cover, pages, add-page, then the free software-page chips', () => {
+  it('shows the book in order: the cover, then every page, and nothing that is not in it', () => {
     setup();
     const listbox = screen.getByRole('listbox', { name: 'Book timeline' });
     expect(listbox.getAttribute('aria-orientation')).toBe('horizontal');
@@ -159,23 +159,55 @@ describe('BookTimeline', () => {
     expect(labels[1]).toMatch(/^Page 1, ready/);
     expect(labels[2]).toMatch(/^Page 2, planned/);
     expect(labels[3]).toMatch(/^Page 3, failed/);
-    expect(labels[4]).toMatch(/^Add page — a blank page$/);
-    expect(labels.slice(5)).toEqual(['Title page — made by software', '“The End” — made by software', 'Back cover — made by software']);
+    expect(labels).toHaveLength(4);
     // Roving focus: exactly one tab stop.
     expect(options().filter((o) => o.tabIndex === 0)).toHaveLength(1);
   });
 
-  it('plates appear as clips when switched on; a ghost chip switches one on (free book op)', () => {
+  it('one Add menu holds a blank page and the pages the studio makes by itself; the ones in the book leave it', () => {
     const doc = makeSampleDoc({ book: { titlePage: true, endPage: false, backCover: 'none', firstPageRight: true, uniformTrim: true } });
     const { studio } = setup(doc);
     expect(nameOf(options()[1])).toBe('Title page, made by software');
-    // A ghost chip's label may wrap to the caption's two lines rather than lose its words ("Meet the cast").
-    const ghostLabel = optionNamed(/^“The End” — /).querySelector('p')!;
-    expect(ghostLabel.textContent).toBe('“The End”');
-    expect(ghostLabel.className).toContain('line-clamp-2');
-    expect(ghostLabel.className).not.toContain('truncate');
-    fireEvent.click(optionNamed(/^“The End” — /));
+    const openAdd = () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Add to the book' }));
+      return screen.getByRole('menu', { name: 'Add to the book' });
+    };
+    expect(within(openAdd()).getAllByRole('menuitem').map((i) => i.textContent)).toEqual(['Blank page at the end', '“The End”', 'Back cover']);
+    fireEvent.click(screen.getByRole('menuitem', { name: '“The End”' }));
     expect(lastPatch(studio)[0]).toEqual([{ op: 'book', patch: { endPage: true } }]);
+    expect(screen.queryByRole('menu')).toBeNull();
+    fireEvent.click(within(openAdd()).getByRole('menuitem', { name: 'Blank page at the end' }));
+    expect(lastPatch(studio)[0]).toEqual([expect.objectContaining({ op: 'page_insert', after: 3 })]);
+  });
+
+  it('no price, no spend and no version count anywhere on the strip', () => {
+    const doc = makeSampleDoc();
+    doc.spend = { ...doc.spend, totalUsd: 2.84, entries: [{ id: 'e1', at: 1, kind: 'page', target: 'page:pg_1', usd: 0.17 } as never] };
+    const { container } = setup(doc);
+    expect(container.textContent).not.toMatch(/\$|usage|version|\bv\d/);
+    for (const o of options()) expect(o.title).not.toMatch(/\$|usage|v\d|Redraw|Draw /);
+  });
+
+  it('what an older strip left behind never opens this one, and opening it on another tab lasts only there', () => {
+    window.localStorage.clear();
+    window.localStorage.setItem('comicstudio.timeline.dock', '1');
+    const studio = makeFakeStudio({ doc: makeSampleDoc(), tab: 'pages' });
+    const { rerender } = render(<BookTimeline studio={studio} />);
+    expect(screen.queryByRole('listbox')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Book' }));
+    expect(screen.getByRole('listbox')).toBeInTheDocument();
+    // Another tab has its whole height: open on Pages says nothing about it.
+    const at = (tab: StudioTab) => rerender(<BookTimeline studio={{ ...studio, tab } as typeof studio} />);
+    at('style');
+    expect(screen.queryByRole('listbox')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Book' }));
+    expect(screen.getByRole('listbox')).toBeInTheDocument();
+    at('cast');
+    expect(screen.queryByRole('listbox')).toBeNull();
+    at('style');
+    expect(screen.queryByRole('listbox')).toBeNull();
+    at('pages');
+    expect(screen.getByRole('listbox')).toBeInTheDocument();
   });
 
   it('Alt+→ moves a page (pages_reorder) with an undo toast; Undo sends the inverse without a new undo entry', () => {
@@ -335,9 +367,8 @@ describe('BookTimeline', () => {
     const toggle = screen.getByRole('button', { name: 'Book' });
     expect(toggle.getAttribute('aria-expanded')).toBe('false');
     expect(screen.queryByRole('listbox')).toBeNull();
-    // The summary keeps the cover and versions; the page count is the Pages badge's (declutter F7).
-    expect(screen.getByText(/Cover|No cover yet/).textContent).toMatch(/version/);
-    expect(screen.getByText(/Cover|No cover yet/).textContent).not.toMatch(/pages? drawn/);
+    // Closed it says only what the book lacks.
+    expect(screen.getByText('No cover yet')).toBeInTheDocument();
     fireEvent.click(toggle);
     expect(screen.getByRole('listbox')).toBeInTheDocument();
     expect(window.localStorage.getItem(DOCK_OPEN_KEY)).toBe('1');
@@ -716,24 +747,7 @@ describe('declutter: one home per action, one count, no "Free" on the add tiles'
   const ON = { ...DEFAULT_CAPS, history: true };
   const DESK = formFactorFor({ w: 1280, h: 800 });
 
-  it('the summary leaves the page count to the Pages badge (one count, one place)', () => {
-    const doc = makeSampleDoc();
-    expect(dockSummary(doc)).toMatch(/\d+\/\d+ pages drawn/);
-    const line = timelineSummary(doc, (usd) => `$${usd.toFixed(2)}`);
-    expect(line).not.toMatch(/pages? drawn/);
-    expect(line).not.toMatch(/^Book/);
-    expect(line).toMatch(/^(Cover ✓|No cover yet)( · |$)/);
-    // An empty book has no badge count: "no pages yet" stays.
-    const fresh = makeSampleDoc();
-    fresh.pages = [];
-    expect(timelineSummary(fresh)).toMatch(/no pages yet/);
-    // Without the viewer's formatter (governed, or not loaded yet): never dollars.
-    const spent = makeSampleDoc();
-    spent.spend = { ...spent.spend, totalUsd: 0.42 };
-    expect(timelineSummary(spent)).not.toMatch(/\$/);
-  });
-
-  it('the add tiles and software pages carry no "Free" (nothing beside them costs)', () => {
+  it('the Add menu and the software pages carry no "Free" (nothing beside them costs)', () => {
     setup(makeSampleDoc({ book: { titlePage: true, endPage: false, backCover: 'none', firstPageRight: true, uniformTrim: true } }));
     const strip = screen.getByRole('listbox', { name: 'Book timeline' });
     // Leaf by leaf: textContent runs the captions together ("Add pageFree"), so one regex over it would miss a word.
@@ -744,17 +758,17 @@ describe('declutter: one home per action, one count, no "Free" on the add tiles'
       expect(nameOf(o)).not.toMatch(/\bfree\b/i);
       expect(o.getAttribute('title') || '').not.toMatch(/\bfree\b/i);
     }
-    // The tiles are still there and still say what they do.
-    expect(optionNamed(/^Add page — a blank page$/)).toBeTruthy();
-    expect(optionNamed(/^“The End” — made by software$/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Add to the book' }));
+    expect(screen.getByRole('menu', { name: 'Add to the book' }).textContent).not.toMatch(/\bfree\b/i);
   });
 
   it('adding a software page and opening its editor say no price word either (undo toast, dialog title)', () => {
     const { studio } = setup(makeSampleDoc());
-    fireEvent.click(optionNamed(/^Title page — /));
+    fireEvent.click(screen.getByRole('button', { name: 'Add to the book' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Title page' }));
     expect(lastPatch(studio)[0]).toEqual([{ op: 'book', patch: { titlePage: true } }]);
     const toast = screen.getByText(/^Title page added/);
-    expect(toast.textContent).toBe('Title page added — made by software');
+    expect(toast.textContent).toBe('Title page added');
     cleanup();
     setup(makeSampleDoc({ book: { titlePage: true, endPage: false, backCover: 'none', firstPageRight: true, uniformTrim: true } }));
     fireEvent.click(optionNamed(/^Title page, /));
