@@ -124,6 +124,20 @@ describe('CellsNotice', () => {
     expect(screen.getByTestId('cells-notice').textContent).toContain('Waiting for your Approve in the chat.');
   });
 
+  it('a redraw with no answer says it may still be drawing; one the server turned down says why', async () => {
+    const says = async (out: Record<string, unknown>) => {
+      const { unmount } = render(<CellsNotice studio={studioFor(bookWith('off'), ON, vi.fn(async () => ({ ok: false, gated: false, ...out }) as never))} pageId="pg_2" byok />);
+      await act(async () => {
+        fireEvent.click(screen.getByTestId('cells-redraw'));
+      });
+      const text = screen.getByTestId('cells-notice').textContent;
+      unmount();
+      return text;
+    };
+    expect(await says({ lost: true, retryable: true })).toContain('The connection dropped. Page 2 may still be drawing. It shows here when it lands.');
+    expect(await says({ refused: true, code: 'PROVIDER_ERROR', error: 'The model is down right now. Nothing was charged.' })).toContain("The model is down right now. Nothing was charged. Page 2 wasn't redrawn.");
+  });
+
   it('a phone gets a full-width card with 44 px buttons; nothing shows without the flag or on an ok page', () => {
     const { unmount } = render(<CellsNotice studio={studioFor(bookWith('off'))} pageId="pg_2" byok compact />);
     const notice = screen.getByTestId('cells-notice');

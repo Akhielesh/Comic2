@@ -11,10 +11,11 @@
 
 import React, { useId, useState } from 'react';
 import { Crop, RotateCcw } from 'lucide-react';
+import { youngCreatorOf } from '../../../shared/comic/capabilities';
 import type { PriceBook } from '../../../shared/comic/modelLock';
 import { cn } from '../../../lib/utils';
 import { MUTED, RADIUS_CONTROL } from '../../chat/studioDesign';
-import { actOutcomeOf } from '../actOutcome';
+import { actOutcomeOf, mayBeDrawing, unsureWhy, whyNotDrawn } from '../actOutcome';
 import { pageDrawUsd } from '../board/boardModel';
 import { useCostFormat } from '../board/costFormat';
 import { GhostButton, useClickGuard } from '../board/ui';
@@ -79,7 +80,8 @@ export const CellsNotice: React.FC<CellsNoticeProps> = ({ studio, pageId, byok, 
     fire('redraw', async () => {
       const out = actOutcomeOf(await studio.act({ type: 'render_pages', pageIds: [page.id], force: true, quotedUsd: usd }));
       if (out?.gated) setNote('Waiting for your Approve in the chat.');
-      else if (out && !out.ok) setNote(`Page ${page.n} wasn't redrawn.`);
+      else if (mayBeDrawing(out)) setNote(`${unsureWhy(out)} Page ${page.n} may still be drawing. It shows here when it lands.`);
+      else if (out && !out.ok) setNote([whyNotDrawn(out, youngCreatorOf(studio.caps)), `Page ${page.n} wasn't redrawn.`].filter(Boolean).join(' '));
     });
   return (
     <div role="status" aria-live="polite" className={box} data-testid="cells-notice" data-kind="off">

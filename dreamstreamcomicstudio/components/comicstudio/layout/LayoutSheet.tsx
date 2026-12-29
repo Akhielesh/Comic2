@@ -20,6 +20,7 @@ import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { FlipHorizontal2, RotateCcw, Shuffle } from 'lucide-react';
 import type { CompositionParams } from '../../../shared/comic/doc';
 import type { PriceBook } from '../../../shared/comic/modelLock';
+import { youngCreatorOf } from '../../../shared/comic/capabilities';
 import { layoutAudienceOf } from '../../../shared/comic/composition/audience';
 import { cellsOn } from '../../../shared/comic/composition/cells';
 import { layoutLockWords, pickComposition, rechoosePages } from '../../../shared/comic/composition/change';
@@ -30,7 +31,7 @@ import { inverseOps } from '../../../shared/comic/undo';
 import { cn } from '../../../lib/utils';
 import { FOCUS_RING, MUTED, OVERLINE, RADIUS_CONTROL, TRANSITION } from '../../chat/studioDesign';
 import { Segmented } from '../../ds/Segmented';
-import { actOutcomeOf } from '../actOutcome';
+import { actOutcomeOf, mayBeDrawing, unsureWhy, whyNotDrawn } from '../actOutcome';
 import { pageDrawUsd } from '../board/boardModel';
 import { useCostFormat } from '../board/costFormat';
 import { GhostButton, useClickGuard } from '../board/ui';
@@ -52,7 +53,7 @@ export const layoutCopy = (kids: boolean, n: number) => ({
     : `Page ${n} is drawn and its panels are editable. A layout re-crops the drawing, free; Undo puts it back.`,
   recropped: (name: string) => `Page ${n} is re-cropped as ${name}.`,
   redrawFit: `Redraw page ${n} to fit this layout`,
-  redrawFitFailed: `Page ${n} wasn't redrawn.`,
+  redrawFitFailed: (why: string) => `${why ? `${why} ` : ''}Page ${n} wasn't redrawn.`,
   shuffle: kids ? 'Try another' : 'Shuffle',
   mirror: 'Mirror',
   star: 'Star picture',
@@ -61,7 +62,9 @@ export const layoutCopy = (kids: boolean, n: number) => ({
   done: (name: string) => `Page ${n} is now ${name}.`,
   gated: (name: string) => `Waiting for your Approve in the chat. Page ${n} shows ${name} until it is redrawn; Undo puts its old layout back.`,
   redrawing: (name: string) => `Redrawing page ${n} as ${name}.`,
-  refused: `Page ${n} wasn't redrawn, so its layout is back as it was.`,
+  refused: (why: string) => `${why ? `${why} ` : ''}Page ${n} wasn't redrawn, so its layout is back as it was.`,
+  refusedKept: (why: string) => `${why ? `${why} ` : ''}Page ${n} wasn't redrawn. It kept the new layout; Undo puts the old one back.`,
+  unknown: (why: string) => `${why} Page ${n} may still be drawing. It shows here when it lands.`,
   failed: "That layout didn't save. Try again.",
   redrawFailed: `That layout didn't save, so page ${n} wasn't redrawn. Try again.`,
   nothing: kids ? 'No other look fits this page.' : 'No other layout fits this page.'
@@ -191,6 +194,19 @@ export const LayoutPicker: React.FC<LayoutPickerProps> = ({ studio, pageId, byok
 
   const usd = drawn || recrop ? pageDrawUsd(doc, page.id, byok, prices) : 0;
   /**
+   * The note after a layout was saved and its redraw was asked for. The old layout goes back only when the server said
+   * no: with no answer the page may be drawing, and its picture belongs to the new layout.
+   */
+  const redrawEnded = async (out: ReturnType<typeof actOutcomeOf>, name: string, back: DocOp[]) => {
+    if (out?.gated) return setNote(copy.gated(name));
+    if (!out || out.ok) return setNote(copy.redrawing(name));
+    if (mayBeDrawing(out)) return setNote(copy.unknown(unsureWhy(out)));
+    let putBack = true;
+    if (back.length) await studio.patch(back, { undo: false, onFailed: () => (putBack = false) });
+    const why = whyNotDrawn(out, youngCreatorOf(studio.caps));
+    setNote(putBack ? copy.refused(why) : copy.refusedKept(why));
+  };
+  /**
    * A re-crop that needs a redraw to fit: the page drawn again to the layout it now has. Where cells pages are on, the
    * drawing follows the page's cells (its frames). Elsewhere it follows the page's sentence, which a re-crop leaves as it
    * was, so the page first leaves its frames and takes the layout's sentence (one Undo puts both back; a refused redraw
@@ -206,17 +222,13 @@ export const LayoutPicker: React.FC<LayoutPickerProps> = ({ studio, pageId, byok
         let saved = true;
         await studio.patch(ops, { label: `Undo layout on page ${n}`, onFailed: () => (saved = false) });
         if (!saved) return setNote(copy.redrawFailed);
-        const out = actOutcomeOf(await studio.act({ type: 'render_pages', pageIds: [page.id], force: true, quotedUsd: usd }));
-        if (out?.gated) setNote(copy.gated(chosen.name));
-        else if (out && !out.ok) {
-          if (back.length) await studio.patch(back, { undo: false });
-          setNote(copy.refused);
-        } else setNote(copy.redrawing(chosen.name));
+        await redrawEnded(actOutcomeOf(await studio.act({ type: 'render_pages', pageIds: [page.id], force: true, quotedUsd: usd })), chosen.name, back);
         return;
       }
       const out = actOutcomeOf(await studio.act({ type: 'render_pages', pageIds: [page.id], force: true, quotedUsd: usd }));
       if (out?.gated) setNote(copy.gated(chosen?.name ?? ''));
-      else if (out && !out.ok) setNote(copy.redrawFitFailed);
+      else if (mayBeDrawing(out)) setNote(copy.unknown(unsureWhy(out)));
+      else if (out && !out.ok) setNote(copy.redrawFitFailed(whyNotDrawn(out, youngCreatorOf(studio.caps))));
       else if (chosen) setNote(copy.redrawing(chosen.name));
     });
   const redraw = (o: LayoutOption) =>
@@ -228,12 +240,7 @@ export const LayoutPicker: React.FC<LayoutPickerProps> = ({ studio, pageId, byok
       let saved = true;
       await studio.patch([op], { label: `Undo layout on page ${n}`, onFailed: () => (saved = false) });
       if (!saved) return setNote(copy.redrawFailed);
-      const out = actOutcomeOf(await studio.act({ type: 'render_pages', pageIds: [page.id], force: true, quotedUsd: usd }));
-      if (out?.gated) setNote(copy.gated(o.name));
-      else if (out && !out.ok) {
-        if (back.length) await studio.patch(back, { undo: false });
-        setNote(copy.refused);
-      } else setNote(copy.redrawing(o.name));
+      await redrawEnded(actOutcomeOf(await studio.act({ type: 'render_pages', pageIds: [page.id], force: true, quotedUsd: usd })), o.name, back);
     });
 
   const aspect = aspectValue(doc.format.pageAspect);

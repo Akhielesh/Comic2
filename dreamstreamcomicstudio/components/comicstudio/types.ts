@@ -35,6 +35,8 @@ export interface StreamOutcome {
    * studio's catch-up read shows what became of it. `ok` is false, so a card's sequence stops here.
    */
   lost?: boolean;
+  /** No answer came back at all (the network, a gateway): whether the server took the request is not known. */
+  unanswered?: boolean;
 }
 
 /**

@@ -1049,6 +1049,7 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
       let refused = false;
       let aborted = false;
       let lost = false;
+      let unanswered = false;
       /** It dropped without being anyone's failure (RES-1): no error line, the catch-up reads what became of it. */
       let quietLost = false;
       const sent = request.kind === 'attach' ? request : withTimeZone(withActionHint(request, depsRef.current), capsRef.current);
@@ -1091,6 +1092,7 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
           code = e.code;
           retryable = e.retryable;
           lost = e.kind === 'connection_lost';
+          unanswered = e.kind === 'network' || e.kind === 'server';
           // A dropped connection is normal, never an error to the person (owner decision 25): the server took the
           // request and carries on (a Stop is the only thing that stops a turn), and the catch-up reattaches. A message
           // whose request failed while the browser was waking up waits for that read too ("sending" until it says).
@@ -1114,7 +1116,8 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
         ...(finalCode ? { code: finalCode } : {}),
         aborted,
         retryable: aborted || (error ? retryable : reported ? !reportedCode || RETRYABLE_CODES.has(reportedCode) : false),
-        ...(refused && !error ? { refused: true } : {})
+        ...(refused && !error ? { refused: true } : {}),
+        ...(unanswered ? { unanswered: true } : {})
       };
     },
     [guarded]
