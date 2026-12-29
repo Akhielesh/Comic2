@@ -152,6 +152,18 @@ final class SignedInAPITests: XCTestCase {
         XCTAssertNil(comics.first?.progress)
     }
 
+    func testAReadOutlastsABusyRenewal() async throws {
+        // Hours later the session has run out, and the account service is busy as the app opens.
+        let transport = KeptRequestsTransport([
+            refresh(.respond(503), .fail(.networkConnectionLost), .respond(200, json: Fixture.sessionJSON())),
+            .init(host: Fixture.service, path: "/rest/v1/profiles",
+                  steps: [.respond(200, json: #"[{"username":"mira_draws"}]"#)])
+        ])
+        let name = try await Fixture.api(transport, MemoryTokenStore(Fixture.tokens(endsIn: -5))).username()
+        XCTAssertEqual(name, "mira_draws")
+        XCTAssertEqual(transport.requests.count, 4)
+    }
+
     func testARefusedReadIsAskedAgainWithARenewedSession() async throws {
         let transport = KeptRequestsTransport([
             .init(host: Fixture.service, path: "/rest/v1/profiles",

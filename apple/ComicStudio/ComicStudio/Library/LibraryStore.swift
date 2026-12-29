@@ -1,20 +1,5 @@
 import SwiftUI
 
-/// Why a read of the public catalog has nothing new to show.
-enum LibraryTrouble: Error, Sendable {
-    /// This device has no connection.
-    case offline
-    /// The catalog did not answer.
-    case unavailable
-
-    init(_ error: Error) {
-        switch (error as? URLError)?.code {
-        case .notConnectedToInternet?, .dataNotAllowed?, .internationalRoamingOff?: self = .offline
-        default: self = .unavailable
-        }
-    }
-}
-
 /// The Library's comics, shared by the Library, a comic's page and Search in every window. It starts from the copy kept
 /// on the device (or, the first time, from the Studio Originals the app brings along), so there is something to show
 /// before the network answers. A failed read never takes a comic off a shelf.
@@ -88,10 +73,11 @@ final class LibraryStore {
         !whole.isEmpty && (originalsTrouble == .offline || membersTrouble == .offline)
     }
 
-    /// On appearing and on coming back to the app: once after launch, then only when the catalog is ten minutes old.
+    /// On appearing and on coming back to the app: once after launch, then only when the catalog is ten minutes old, or to
+    /// make good a read that failed meanwhile.
     func refreshIfNeeded() {
-        guard refreshing == nil, !hasAnswered || whole.isStale(now: Date()) else { return }
-        Task { await refresh(keepingLaterPages: hasAnswered) }
+        guard refreshing == nil else { return }
+        if hasAnswered { catchUp() } else { Task { await refresh() } }
     }
 
     /// The connection is back: what failed without it is read once more, and the covers on screen that are missing try
@@ -100,6 +86,10 @@ final class LibraryStore {
         // Nothing has been asked for yet; the first screen that shows comics asks.
         guard hasAnswered else { return }
         coverRound += 1
+        catchUp()
+    }
+
+    private func catchUp() {
         let hasTrouble = originalsTrouble != nil || membersTrouble != nil
         switch whole.catchUp(hasTrouble: hasTrouble, hasLaterPageTrouble: laterPageTrouble != nil, now: Date()) {
         case .nothing: break
@@ -118,39 +108,54 @@ final class LibraryStore {
     }
 
     private func load(keepingLaterPages: Bool) async {
-        async let originals = Self.answer { try await PublicCatalog.originals(transport: AppTransport.shared) }
-        async let members = Self.answer { try await PublicCatalog.members(offset: 0, transport: AppTransport.shared) }
-        async let series = Self.answer { try await PublicCatalog.series(transport: AppTransport.shared) }
-
-        var isWhole = true
-        switch await originals {
-        case .success(let comics):
-            whole.originals = comics
-            originalsTrouble = nil
-        case .failure(let trouble):
-            originalsTrouble = trouble
-        }
-        switch await members {
-        case .success(let first):
-            if let page = keepingLaterPages ? await withLaterPages(first) : first {
-                whole.replaceMembers(page.books, nextOffset: page.nextOffset)
-            } else {
-                whole.replaceFirstPage(first.books, nextOffset: first.nextOffset)
-                isWhole = false
-            }
-            membersTrouble = nil
-            laterPageTrouble = nil
-        case .failure(let trouble):
-            membersTrouble = trouble
-        }
-        // Without the series, their comics still show on the other shelves, so there is nothing to say.
-        if case .success(let sets) = await series { whole.series = sets }
+        // Each answer shows as it arrives: one that is slow, or asked for again, holds none of the others back.
+        async let originals: Void = loadOriginals()
+        async let members = loadMembers(keepingLaterPages: keepingLaterPages)
+        async let series: Void = loadSeries()
+        let isWhole = await members
+        _ = await (originals, series)
 
         hasAnswered = true
         if originalsTrouble == nil || membersTrouble == nil { coverRound += 1 }
         if originalsTrouble == nil && membersTrouble == nil && isWhole { whole.refreshedAt = Date() }
         if let copy = whole.keptCopy() { files.write(data: copy, as: .catalog) }
         if membersTrouble == nil { await confirmReading() }
+    }
+
+    private func loadOriginals() async {
+        switch await Self.answer({ try await PublicCatalog.originals(transport: AppTransport.shared) }) {
+        case .success(let comics):
+            whole.originals = comics
+            originalsTrouble = nil
+        case .failure(let trouble):
+            originalsTrouble = trouble
+        }
+    }
+
+    /// False when the members' comics are not all read again: a later page, or none of them, answered.
+    private func loadMembers(keepingLaterPages: Bool) async -> Bool {
+        switch await Self.answer({ try await PublicCatalog.members(offset: 0, transport: AppTransport.shared) }) {
+        case .success(let first):
+            let page = keepingLaterPages ? await withLaterPages(first) : first
+            if let page {
+                whole.replaceMembers(page.books, nextOffset: page.nextOffset)
+            } else {
+                whole.replaceFirstPage(first.books, nextOffset: first.nextOffset)
+            }
+            membersTrouble = nil
+            laterPageTrouble = nil
+            return page != nil
+        case .failure(let trouble):
+            membersTrouble = trouble
+            return false
+        }
+    }
+
+    /// Without the series, their comics still show on the other shelves, so there is nothing to say.
+    private func loadSeries() async {
+        if case .success(let sets) = await Self.answer({ try await PublicCatalog.series(transport: AppTransport.shared) }) {
+            whole.series = sets
+        }
     }
 
     /// `first` and the pages after it that were loaded before, read again. Nil when one of them does not answer.
@@ -183,22 +188,25 @@ final class LibraryStore {
         }
     }
 
-    /// A read, tried once more after a moment when the connection dropped.
+    /// A read, asked again quietly while the server wakes or the connection comes and goes (R18). Only a device known to
+    /// have no connection is not waited for: its return asks again (`connectionReturned`). The first moment after the app
+    /// comes back can look the same, so the error alone is not believed.
     nonisolated private static func answer<Value: Sendable>(
         _ read: @Sendable () async throws -> Value
     ) async -> Result<Value, LibraryTrouble> {
         do {
-            return .success(try await read())
+            return .success(try await QuietRetry.run(policy: .safe) {
+                do {
+                    return try await read()
+                } catch {
+                    if LibraryTrouble(error) == .offline, await NetworkStatus.shared.isOffline {
+                        throw LibraryTrouble.offline
+                    }
+                    throw error
+                }
+            })
         } catch {
-            guard case .transient = RequestOutcome.classify(error), LibraryTrouble(error) != .offline,
-                  (try? await QuietRetry.taskSleep(QuietRetry.delays[0])) != nil else {
-                return .failure(LibraryTrouble(error))
-            }
-            do {
-                return .success(try await read())
-            } catch {
-                return .failure(LibraryTrouble(error))
-            }
+            return .failure(LibraryTrouble(error))
         }
     }
 
@@ -222,12 +230,11 @@ final class LibraryStore {
     }
 
     /// Asks whether the comics that Continue reading shows from their kept cards alone are still listed. A comic that
-    /// is not leaves nothing behind, as in the reader.
+    /// is not leaves nothing behind, as in the reader. Asked once: nobody waits for it, and the next refresh asks again.
     private func confirmReading() async {
         let asked = readingLog.unconfirmed(in: whole, now: Date())
-        guard !asked.isEmpty, case .success(let listed) = await Self.answer({
-            try await PublicCatalog.members(slugs: asked, transport: AppTransport.shared)
-        }) else { return }
+        guard !asked.isEmpty,
+              let listed = try? await PublicCatalog.members(slugs: asked, transport: AppTransport.shared) else { return }
         var next = readingLog
         for slug in next.confirm(asked, listed: listed) { ReadingPlaceStore().forget(slug) }
         keep(next)

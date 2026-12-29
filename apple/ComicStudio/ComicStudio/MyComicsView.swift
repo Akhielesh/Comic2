@@ -101,8 +101,10 @@ struct MyComicsView: View {
         store.open(for: person)
         now = Date()
         Task {
-            await session.answerOwedDeletion()
+            // Two servers: the one that knows of a deletion may still be waking, and the list does not wait for it.
+            async let owed: Void = session.answerOwedDeletion()
             await refresh(asked: false)
+            await owed
         }
     }
 

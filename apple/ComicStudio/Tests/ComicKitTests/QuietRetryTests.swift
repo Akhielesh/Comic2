@@ -33,7 +33,7 @@ final class QuietRetryTests: XCTestCase {
         URLError(.timedOut), URLError(.networkConnectionLost), URLError(.notConnectedToInternet),
         URLError(.cannotConnectToHost), URLError(.cannotFindHost), URLError(.dnsLookupFailed),
         APIFailure(status: 408), APIFailure(status: 429, retryAfter: 3), APIFailure(status: 502),
-        APIFailure(status: 503, retryAfter: 5), APIFailure(status: 504)
+        APIFailure(status: 503, retryAfter: 5), APIFailure(status: 504), AccountServiceFailure(status: 503, code: nil)
     ]
 
     func testTheScheduleIsOneTwoFourEightFifteenSecondsThenGivesUp() async {
@@ -125,21 +125,44 @@ final class QuietRetryTests: XCTestCase {
     }
 
     func testACancelEndsQuietlyWithCancellationError() async {
-        for failure in [URLError(.cancelled), CancellationError()] as [Error] {
-            for policy in [RequestPolicy.safe, .idempotent, .once] {
-                var attempts = 0
-                do {
-                    _ = try await QuietRetry.run(policy: policy, sleep: SleepLog().sleep) { () -> Int in
-                        attempts += 1
-                        throw failure
-                    }
-                    XCTFail("A cancel must end the run.")
-                } catch {
-                    XCTAssertTrue(error is CancellationError, "\(failure) under \(policy) gave \(error)")
+        let cancels: [(Error, RequestPolicy)] = [(CancellationError(), .safe), (CancellationError(), .idempotent),
+                                                 (CancellationError(), .once), (URLError(.cancelled), .once)]
+        for (failure, policy) in cancels {
+            var attempts = 0
+            do {
+                _ = try await QuietRetry.run(policy: policy, sleep: SleepLog().sleep) { () -> Int in
+                    attempts += 1
+                    throw failure
                 }
-                XCTAssertEqual(attempts, 1)
+                XCTFail("A cancel must end the run.")
+            } catch {
+                XCTAssertTrue(error is CancellationError, "\(failure) under \(policy) gave \(error)")
+            }
+            XCTAssertEqual(attempts, 1)
+        }
+    }
+
+    func testARequestTheSystemCancelledIsAskedAgain() async throws {
+        let log = SleepLog()
+        var attempts = 0
+        let value = try await QuietRetry.run(policy: .safe, sleep: log.sleep) { () -> String in
+            attempts += 1
+            if attempts < 3 { throw URLError(.cancelled) }
+            return "done"
+        }
+        XCTAssertEqual(value, "done")
+        XCTAssertEqual(log.waits, [1, 2], "Nobody here cancelled it.")
+
+        let given = Task { () -> Int in
+            try await QuietRetry.run(policy: .safe, sleep: log.sleep) { () -> Int in
+                // As a request reports it when its own task is cancelled.
+                withUnsafeCurrentTask { $0?.cancel() }
+                throw URLError(.cancelled)
             }
         }
+        let error = await thrown { try await given.value }
+        XCTAssertTrue(error is CancellationError)
+        XCTAssertEqual(log.waits, [1, 2], "One that was given up is not.")
     }
 
     func testCancellingDuringAWaitStopsWithoutAnotherAttempt() async {
@@ -220,5 +243,7 @@ final class QuietRetryTests: XCTestCase {
         for status in [400, 401, 403, 404, 409, 410, 422, 500, 501] {
             XCTAssertEqual(RequestOutcome.classify(APIFailure(status: status, code: "X")), .definite(status: status, code: "X"))
         }
+        XCTAssertEqual(RequestOutcome.classify(AccountServiceFailure(status: 400, code: "invalid_credentials")),
+                       .definite(status: 400, code: "invalid_credentials"))
     }
 }
