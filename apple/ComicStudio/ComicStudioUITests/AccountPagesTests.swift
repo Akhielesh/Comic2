@@ -34,7 +34,7 @@ final class AccountPagesTests: XCTestCase {
         XCTAssertTrue(clear.waitForExistence(timeout: Self.wait))
         XCTAssertTrue(clear.isEnabled, "The comic just read left a place to forget.")
         attachDesignScreenshot(app, named: "account-reading")
-        try auditAccessibility(of: app)
+        try auditAccessibility(of: app) { $0.isListRowMovedOffScreen }
         clear.tap()
         let confirm = app.buttons.matching(NSPredicate(
             format: "label == %@ AND identifier != %@", "Clear reading history", "account.reading.clear"
@@ -45,6 +45,7 @@ final class AccountPagesTests: XCTestCase {
             .matching(NSPredicate(format: "label == %@", "Your reading history is clear.")).first
         XCTAssertTrue(cleared.waitForExistence(timeout: Self.wait))
         XCTAssertFalse(clear.isEnabled, "Nothing is left to clear.")
+        waitForDismissal(of: confirm)
 
         app.buttons["account.reading.settings"].tap()
         XCTAssertTrue(app.switches["reader.settings.keepScreenOn"].waitForExistence(timeout: Self.wait),
@@ -61,6 +62,6 @@ final class AccountPagesTests: XCTestCase {
         XCTAssertTrue(app.buttons["account.help.contact"].waitForExistence(timeout: Self.wait))
         XCTAssertTrue(app.buttons["account.help.problem"].exists)
         attachDesignScreenshot(app, named: "account-help")
-        try auditAccessibility(of: app)
+        try auditAccessibility(of: app) { $0.isListRowMovedOffScreen }
     }
 }

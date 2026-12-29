@@ -13,7 +13,7 @@ final class DeleteAccountTests: XCTestCase {
             AccountScenario.accountKey: "signedIn"
         ])
         let avatar = app.buttons.matching(identifier: "shell.account").first
-        XCTAssertTrue(avatar.waitForExistence(timeout: Self.wait))
+        XCTAssertTrue(waitUntil(avatar, isHittable: true))
         avatar.tap()
         // At the end of a list whose rows exist only once they are near the screen.
         let row = app.buttons["account.delete"]
@@ -76,7 +76,7 @@ final class DeleteAccountTests: XCTestCase {
 
     @MainActor
     private func scroll(_ app: XCUIApplication, to element: XCUIElement) {
-        for _ in 0..<6 where !element.exists || !element.isHittable {
+        for _ in 0..<6 where !waitUntil(element, isHittable: true, timeout: 3) {
             app.swipeUp(velocity: .slow)
         }
         XCTAssertTrue(element.waitForExistence(timeout: Self.wait))

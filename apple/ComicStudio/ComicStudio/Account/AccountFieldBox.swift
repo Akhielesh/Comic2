@@ -36,12 +36,11 @@ struct AccountFieldBox<Field: Hashable, Content: View>: View {
             if let problem {
                 AccountProblemLine(text: problem)
             } else if let note {
-                // VoiceOver hears it as the field's hint.
+                // Also the field's hint, but hints can be turned off, so the words can be found where they stand.
                 Text(note)
                     .font(.footnote)
                     .foregroundStyle(DSColor.muted)
                     .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityHidden(true)
             }
         }
         .padding(.vertical, 4)
