@@ -113,10 +113,11 @@ final class ReaderPageImages {
         }
     }
 
-    /// Memory is short: keep only the pages on screen. The others are decoded again when they come near.
+    /// Memory is short: keep only the pages on screen, and the small copies used last, which the page chooser may be
+    /// showing. The others are decoded again when they come near.
     func trim() {
         for (url, page) in pages where !visible.contains(url) { page.picture = nil }
-        letGoOfStandIns(downTo: 0)
+        letGoOfStandIns(downTo: RecentPages<URL>.limit / 2)
     }
 
     private func keepStandIn(_ small: UIImage, for url: URL) {
