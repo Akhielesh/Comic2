@@ -191,6 +191,13 @@ out. It opens the Account sheet (§ 2.6).
 | B. A create button on the Library too | One tap from anywhere | Two primaries compete on the Library (B4); a signed-out reader meets a sign-in sheet from a reading screen; pulls creation into the place for reading | A toolbar item and its card |
 | C. Only the End card and the quick action | The Library stays purely for reading | People who came to make a comic have to find it | Less work, a worse first five minutes |
 
+**New comic is a native sheet**, wherever it is asked for: "What's your story?" with a field (the keyboard's own mic
+dictates), six stories to start from, and **Continue in the studio**, which opens the studio with those words filled in.
+Under it: "Nothing is drawn until you say so." The quiet line "Have drawings or a script? Open the studio" goes there with
+nothing filled in. Signed out, the sign-in sheet comes first, and closing it leaves the person where they were. What was
+typed stays until the studio has opened with it, for that account and until the app ends. An Original's look ("Start a
+comic like this") goes to the studio directly.
+
 Tab rules:
 
 - The tab bar is visible everywhere except under the reader and the studio, which are modal.
@@ -211,7 +218,7 @@ Tab rules:
 | Report and Block sheets | Native | § 4.4 |
 | Sign-in sheet, Finish your signup, two-step code, welcome-back deletion gate | Native (Apple's sheet and Google's browser sheet are system) | § 3 |
 | My comics list, and its detail column on wide screens | Native | § 4.2 |
-| New comic | The studio's own start in the workspace (M1); a native capture step for handmade books (M2) | § 4.1, § 6.5 |
+| New comic | A native sheet for the idea, then the studio's own form in the workspace (M1); a native capture step for handmade books (M2) | § 2.2, § 4.1, § 6.5 |
 | Studio workspace (conversation, board, Approve, Table read sheet, publish, share settings) | Web inside the app | § 6 |
 | Run accessory under the tab bar | Native | § 2.5 |
 | Account sheet, Usage, Buy on the web, Reading, Notifications, Downloads, Blocked creators, Help, Delete my account | Native | § 2.6, § 3.10, § 8 |
@@ -225,9 +232,11 @@ Tab rules:
 
 ### 2.4 The Studio workspace
 
-**Opens** from a My comics card's next step, **+**, a notification, a deep link, Handoff, or the End card's "Start a comic
-like this". It is presented full screen (`fullScreenCover`). A native placeholder shows the comic's cover, its title and
-"Opening…" until the web paints; the web then paints its own "comic as you left it" at once.
+**Opens** from a My comics card's next step, the New comic sheet, a notification, a deep link, Handoff, or "Start a comic
+like this". It is presented full screen (`fullScreenCover`). A native placeholder shows the comic's cover, its title, how
+far it is and "Opening…" (a page with empty panels when there is no comic yet) until the studio's own header is there, or
+1.5 s after the page has loaded where it has none; then the studio fades in. After 8 s the line is "Still opening. Your
+comic is as you left it."
 
 **Closes** three ways:
 
@@ -723,7 +732,7 @@ Target timeline on a recent iPhone:
 | 1:35 | The sign-in sheet appears with its reason |
 | 1:45 | Signed in with Apple (a returning account; a new account adds about 40 seconds for Finish your signup) |
 | 1:50 | Before you create: one sheet about sending words and pictures to AI services (§ 10.5), **Continue** |
-| 2:30 | The workspace opens on New comic with the look already chosen. The person says or types an idea |
+| 2:30 | The workspace opens on the studio's form with the look already chosen. The person says or types an idea |
 | 3:30 | The Director's reply, with the Book card or plan card, its total and **Make it!** or **Approve** |
 | 3:45 | Approves. Drawing starts. The studio asks once whether to send a notification when it is ready |
 | 4:00 | Locks the phone. Minutes later: "Pages are ready · <title>", which opens the premiere |
@@ -737,7 +746,7 @@ Target timeline on a recent iPhone:
 | 5 | Finish your signup (new only) | **Finish** | Native | Values survive backgrounding; 410 keeps them |
 | 6 | Deletion check | none (usually shows nothing) | Native | |
 | 7 | Before you create (first time only) | **Continue** | Native | Recorded on the account, so the web never asks again. An under-13 account waits for a grown-up's yes (§ 10.5, O18) |
-| 8 | New comic | **Make my comic** (Simple) or the full start, as the caps decide | Web in the workspace | The handoff signs the studio in with no visible step. If the web process ends, it reloads to the same path and the web's composer draft keeps the unsent idea (W4) |
+| 8 | New comic, with the look filled in | **Make my comic** (Simple) or the full start, as the caps decide | Web in the workspace (without a look, the native sheet of § 2.2 comes first) | The handoff signs the studio in with no visible step. If the web process ends, it reloads to the same path and the web's composer draft keeps the unsent idea (W4) |
 | 9 | The Director's card | **Make it!** or **Approve** | Web | Nothing spends before this tap. Closed here, My comics later says "Needs you" and the card is still there |
 | 10 | Notification soft ask | **Notify me** | Native, asked by the studio (`notify.ask`) | Shown only after the first approved run; never if the system already has an answer |
 | 11 | Drawing | none needed | Web, or the run accessory | Leaving cancels the stream quietly; the server keeps drawing |
@@ -834,7 +843,8 @@ or guesses one.
 | 10 | A shared `/c/<slug>?p=4&lang=hi` link | | Native | Opens page 4 in Hindi; without the app, the web reader |
 
 **Long press on a cover** (context menu with a cover and logline preview): Read, Read to me, Keep offline, Share, Like
-(signed in), Report, Block this creator, Start a comic like this (signed in; an Original or an allowed look).
+(signed in), Report, Block this creator, Start a comic like this (an Original or an allowed look; signed out, the sign-in
+sheet comes first).
 
 **Block** (App Review 1.2 requires it; IOS-4):
 
@@ -887,7 +897,7 @@ is the app starting again with this screen restored. "Signed out" says what a si
 | Before you create | n/a | Only Continue | "Couldn't save your answer. Try again." | "Connect to start creating." | Shown again until answered | Shown again until answered | n/a (signed in only) |
 | My comics | "No comics yet.", one sentence, **New comic**; the one warm empty-state wash the design allows | Placeholder rows of the same height for up to 1.2 s so a comic that needs the person is first from the start | "Couldn't load your comics. They're safe." with Try again; cached cards stay | Cached cards with the offline line; Read works for kept comics; Next step says it needs a connection | Last cards at once; one read if older than 30 s; pull to refresh reads once | Last cards at once; one read when the tab is shown (the backend's first wake) | One sentence ("Make comics, and keep them on every device."), **Sign in**, and a Studio Original to peek at |
 | My comics detail column | "Choose a comic" with nothing selected | The cover at once from the card | Per action, as the card | Next step says it needs a connection | Same selection | Same selection | Not shown |
-| Workspace (native frame and placeholder) | The web's empty conversation | Native placeholder (cover, title, "Opening…"), then the web's snapshot; a native progress capsule only after 2 s | After quiet retries (1, 2, 4, 8, 15 s): "Couldn't open the studio just now. Your comic is as you left it." with Try again; never a raw status code | The web's own offline line; native adds nothing on top | The web's seamless return; the app never reloads the page on return | The placeholder, then the web's "comic as you left it" | A studio deep link: the sign-in sheet first, then the workspace at that step |
+| Workspace (native frame and placeholder) | The web's empty conversation | Native placeholder (cover, title, how far it is, "Opening…"), then the studio; a sign of progress only after 2 s, "Still opening." after 8 s | After quiet retries (1, 2, 4, 8, 15 s): "Couldn't open Spice Market just now" ("the studio" for no comic), "It's as you left it. Give it another try in a moment." with Try again; never a raw status code | The web's own offline line; native adds nothing on top | The web's seamless return; the app never reloads the page on return | The placeholder, then the web's "comic as you left it" | A studio deep link: the sign-in sheet first, then the workspace at that step |
 | Run accessory | Not shown | "Drawing…" until the first event | Removed quietly if the attach fails twice; My comics carries the state | Not shown | Re-attaches only if the return read says work is live | Not shown until My comics' read says work is live; never a read of its own at launch | Never shown; ended at sign-out |
 | Account sheet | n/a | Usage shows its last value with "Updated 2 minutes ago" while it reads | Per row; the sheet never blocks | Everything from cache; Buy, Delete and Blocked creators say they need a connection | Same section | Same section | Sign in, Reading, Downloads (public comics only), Help, Terms, Privacy. No Usage, Notifications, Blocked creators, Sign out or Delete |
 | Usage page | n/a | The last value with "Updated …" | The last value kept with "Couldn't update. Updated …"; never 0% | The last value with "Updated …" | Same; the caps refresh in the later lane only | The last value | Not shown |
@@ -951,7 +961,7 @@ Tab moves between groups, the arrow keys move within one.
 | Line | Standard |
 | --- | --- |
 | HIG rule | Context menus; Previews |
-| VoiceOver | The same choices are custom actions on the cover, in this order: **Read**, **Read to me**, **Keep offline** (or **Remove download**), **Share**, **Like** (or **Unlike**), **Report**, **Block this creator**, **Start a comic like this** (signed in, where the look may be borrowed). The system menu reads them in the same order |
+| VoiceOver | The same choices are custom actions on the cover, in this order: **Read**, **Read to me**, **Keep offline** (or **Remove download**), **Share**, **Like** (or **Unlike**), **Report**, **Block this creator**, **Start a comic like this** (where the look may be borrowed). The system menu reads them in the same order |
 | Rotors and actions | The Actions rotor lists them |
 | AX5 | The system menu wraps; the preview shrinks to the cover alone |
 | Voice Control | "Show menu" (the system's); each item by its title |
@@ -1221,13 +1231,13 @@ Tab moves between groups, the arrow keys move within one.
 | Line | Standard |
 | --- | --- |
 | HIG rule | Modality (full-screen task); Web views; Launching (placeholders) |
-| VoiceOver | Placeholder: "Opening Spice Market" announced once. Before bridge v2: **Close Studio** first in order, · — · "Back to My comics." Error state: the calm line, **Try again**, **Close Studio**. After the web paints, the web's own order; the native frame adds nothing else |
+| VoiceOver | Placeholder: "Opening Spice Market" announced once, and "Still opening." once after 8 s, politely. Before bridge v2: **Close Studio** first in order, · — · "Back to My comics." Error state: the calm line, **Try again**, **Close Studio**. After the web paints, the web's own order; the native frame adds nothing else |
 | Rotors and actions | The web's own |
-| AX5 | The placeholder's text wraps; the studio gets `textScale` (§ 6.4) |
+| AX5 | The placeholder's text wraps and its picture gives way; the studio gets `textScale` (§ 6.4) |
 | Voice Control | "Close Studio", "Close", "Try again" |
 | Keyboard | ⌘W and Escape reach the web first (§ 2.4); Tab enters the web content |
 | Contrast | Placeholder K1 and K3 on paper; the floating Close is a system glass button |
-| Motion | Zoom from the card; Reduce Motion cross-fade |
+| Motion | The system's full-screen cover; the studio fades in over the placeholder in 0.25 s, at once with Reduce Motion |
 | Haptic | None of ours (the web's map through `haptics.play`) |
 | Primary | None; in the error state, **Try again** |
 
@@ -2284,7 +2294,8 @@ labels are voluntary today; no date for them becoming required was found on Appl
 
 | Moment | Motion | Reduce Motion |
 | --- | --- | --- |
-| Cover to reader, card to workspace | Zoom from the tapped cover | Cross-fade |
+| Cover to reader | Zoom from the tapped cover | Cross-fade |
+| Placeholder to studio | Fade, 0.25 s | None |
 | Page turn | The comic's style (§ 5.3) | Instant |
 | Sheets | System detents and springs | System |
 | Like | `symbolEffect(.bounce)` on the heart | None |
