@@ -182,7 +182,8 @@ extension PersonCheck: WKNavigationDelegate {
 struct PersonCheckArea: View {
     let check: PersonCheck
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @ScaledMetric(relativeTo: .body) private var pageHeight: CGFloat = 200
+    /// Room for the check's tall form too, which it takes on a narrow phone.
+    @ScaledMetric(relativeTo: .body) private var pageHeight: CGFloat = 300
     @AccessibilityFocusState private var isFocused: Bool
 
     static let failedLine = "Couldn’t check that you’re a person."
@@ -194,8 +195,8 @@ struct PersonCheckArea: View {
             if let page = check.page {
                 PersonCheckPage(webView: page)
                     // The page keeps its size out of sight, so it runs the same whether or not it is shown.
-                    .frame(height: min(pageHeight, 360))
-                    .frame(height: isRevealed ? min(pageHeight, 360) : 0, alignment: .top)
+                    .frame(height: min(pageHeight, 420))
+                    .frame(height: isRevealed ? min(pageHeight, 420) : 0, alignment: .top)
                     .clipped()
                     .accessibilityElement(children: .contain)
                     .accessibilityLabel("Verification")
