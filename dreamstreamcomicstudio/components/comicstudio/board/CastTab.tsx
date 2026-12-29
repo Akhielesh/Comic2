@@ -185,7 +185,7 @@ export const PlaceCard: React.FC<CardProps & { place: Place }> = ({ studio, doc,
             safety={{ rating, onCheckAgain: () => void studio.act({ type: 'safety_recheck', target: { kind: 'place', id: p.id } }), onChangeRating: () => studio.setTab('story') }}
             placeholder={
               <div className={cx('grid h-full place-items-center p-4 text-center', ART_PLACEHOLDER)}>
-                <p className="line-clamp-4 max-w-[36ch] text-[12.5px] leading-relaxed text-[var(--ds-muted)]" data-user-content={p.look ? true : undefined}>
+                <p className="line-clamp-4 max-w-[36ch] text-[12.5px] leading-relaxed text-[var(--ds-ink)]" data-user-content={p.look ? true : undefined}>
                   {p.look || 'Not drawn. Pages set here follow its words.'}
                 </p>
               </div>

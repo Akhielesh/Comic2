@@ -17,6 +17,7 @@ import { ModelChangeConfirm } from '../components/comicstudio/models/ModelChange
 import { ModelPickerHost } from '../components/comicstudio/models/ModelPickerHost';
 import { ModelPickerPanel } from '../components/comicstudio/models/ModelPicker';
 import { requestOpenModelPicker } from '../components/comicstudio/models/openPicker';
+import { registryCatalogRows } from '../components/comicstudio/models/modelsApi';
 import { seedModelCatalog } from '../components/comicstudio/models/useModelCatalog';
 import { NOW, catalogRows, freshDoc, lakeDoc } from '../components/comicstudio/models/testing/fixtures';
 import { recordQaOp, useQaController, type QaParams } from '../components/comicstudio/testing/qaController';
@@ -39,13 +40,19 @@ const Sheet: React.FC<{ children: React.ReactNode }> = ({ children }) => (
 
 const OPEN_BTN = 'm-0 min-h-11 rounded-[var(--ds-radius-control)] border border-[var(--ds-hairline)] bg-[var(--ds-surface-soft)] px-4 text-[13px] font-medium text-[var(--ds-ink)]';
 
-const liveCatalog = (rows = catalogRows()) => ({ rows, loading: false, error: null, refresh: () => recordQaOp('client', { type: 'catalog_refresh' }) });
+/** The rows with live figures, then every newer model as our price list has it: the picker as a person sees it now. */
+const sceneRows = (opts?: Parameters<typeof catalogRows>[0]) => {
+  const live = catalogRows(opts);
+  return [...live, ...registryCatalogRows().filter((row) => !live.some((l) => l.id === row.id))];
+};
+
+const liveCatalog = (rows = sceneRows()) => ({ rows, loading: false, error: null, refresh: () => recordQaOp('client', { type: 'catalog_refresh' }) });
 
 export const ModelPickerScene: React.FC<{ params: QaParams }> = ({ params }) => {
   const lake = React.useMemo(() => lakeDoc(), []);
   const crowded = React.useMemo(() => lakeDoc({ page3Cast: 5 }), []);
   // The sheet's catalog, offline: seeded as just fetched, so opening it makes no request.
-  React.useEffect(() => seedModelCatalog(lake.id, catalogRows()), [lake.id]);
+  React.useEffect(() => seedModelCatalog(lake.id, sceneRows()), [lake.id]);
   const studio = useQaController({ doc: lake, mode: params.mode === 'pro' ? 'pro' : 'easy', img: params.img, caps: ADMIN });
   const noop = (id: string) => recordQaOp('client', { type: 'pick_model', id });
   return (
@@ -57,7 +64,7 @@ export const ModelPickerScene: React.FC<{ params: QaParams }> = ({ params }) => 
       </Frame>
       <Frame title="Pro — the full table, sortable (5 characters on page 3)" testid="kit-model-pro" width={600}>
         <Sheet>
-          <ModelPickerPanel doc={crowded} caps={ADMIN} byok={false} mode="pro" catalog={liveCatalog(catalogRows({ observed: { n: 4, median: 0.0434, min: 0.043, max: 0.054 } }))} onPick={noop} now={NOW} />
+          <ModelPickerPanel doc={crowded} caps={ADMIN} byok={false} mode="pro" catalog={liveCatalog(sceneRows({ observed: { n: 4, median: 0.0434, min: 0.043, max: 0.054 } }))} onPick={noop} now={NOW} />
         </Sheet>
       </Frame>
       <Frame title="Free plan, usage wording — Nano Banana Pro listed with its reason" testid="kit-model-free">

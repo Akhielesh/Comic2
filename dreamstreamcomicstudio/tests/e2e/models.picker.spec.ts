@@ -11,6 +11,7 @@
 import type { Page } from '@playwright/test';
 import { test, expect } from './helpers/harness';
 import type { QaQuery } from './helpers/harness';
+import { pickableImageModels } from '../../shared/comic/models';
 
 const KIT = { hinge: null };
 const KIT_AXE = { hinge: null, axe: true };
@@ -44,11 +45,14 @@ for (const theme of ['light', 'dark'] as const) {
       const easyRows = await page.locator('[data-testid="kit-model-easy"] li[data-model]').count();
       expect(easyRows, 'Easy shows at most 3 models').toBeLessThanOrEqual(3);
       await expect(page.locator('[data-testid="kit-model-easy"]').getByRole('button', { name: 'Compare all models' })).toBeVisible();
-      await expect(page.locator('[data-testid="kit-model-pro"] li[data-model]')).toHaveCount(4);
+      // The full table: every model a person may pick, and Seedream, which is on its way ("Not available … yet").
+      const pickable = pickableImageModels();
+      for (const id of [...pickable.map((m) => m.id), 'seedream-5-pro']) await expect(page.locator(`[data-testid="kit-model-pro"] li[data-model="${id}"]`), id).toHaveCount(1);
+      await expect(page.locator('[data-testid="kit-model-pro"] li[data-model]')).toHaveCount(pickable.length + 1);
       await expect(page.locator('[data-testid="kit-model-free"] li[data-model="nano-banana-pro"]')).toContainText('Needs a paid plan or your own key');
       // A governed user never sees dollars.
       expect(await page.locator('[data-testid="kit-model-free"]').innerText()).not.toMatch(/\$/);
-      await expect(page.locator('[data-testid="kit-model-offline"]')).toContainText('from our price list, 2026-10-22');
+      await expect(page.locator('[data-testid="kit-model-offline"]')).toContainText(`from our price list, ${pickable.map((m) => m.factsAsOf).sort().at(-1)}`);
       await expect(page.locator('[data-testid="kit-model-quality"]')).toContainText('Drawn with Nano Banana 2.1 · locked for this comic');
       const m = await measure(page, '#qa-main');
       expect(m.overflow, 'no sideways scroll').toBeLessThanOrEqual(1);
