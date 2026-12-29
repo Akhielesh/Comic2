@@ -15,7 +15,8 @@ COMIC_STUDIO_PROTOTYPE[config=Debug] = COMIC_STUDIO_PROTOTYPE
 // no entitlements and no COMIC_STUDIO_SIGNED, so signing-only features stay hidden. With it, the build is signed with
 // ComicStudio.entitlements and Kit/Core/AppCapabilities reports it. Only the signing file sets COMIC_STUDIO_SIGNED,
 // DEVELOPMENT_TEAM and CODE_SIGN_ENTITLEMENTS (unset, they are empty), so the order of the include cannot undo it.
-SWIFT_ACTIVE_COMPILATION_CONDITIONS = $(inherited) $(COMIC_STUDIO_DUO_FEATURE) $(COMIC_STUDIO_PROTOTYPE) $(COMIC_STUDIO_SIGNED)
+// Install-on-iPhone.command sets COMIC_STUDIO_PERSONAL on its command line, for a copy that never goes to the App Store.
+SWIFT_ACTIVE_COMPILATION_CONDITIONS = $(inherited) $(COMIC_STUDIO_DUO_FEATURE) $(COMIC_STUDIO_PROTOTYPE) $(COMIC_STUDIO_SIGNED) $(COMIC_STUDIO_PERSONAL)
 
 // The app icon set is named here so a new icon only touches the asset catalog and this file.
 ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon

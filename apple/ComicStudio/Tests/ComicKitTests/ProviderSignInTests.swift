@@ -33,6 +33,28 @@ final class ProviderSignInTests: XCTestCase {
         XCTAssertFalse(silent.hasProvider)
     }
 
+    func testAPersonalCopyOffersGoogleWithoutApple() async {
+        let personal = AppCapabilities(isSigned: false, hasPrototype: false, isPersonal: true)
+        let yes = #"{"enabled":true,"native":true}"#
+        let transport = KeptRequestsTransport([
+            route("/api/auth/google/status", .respond(200, json: yes), method: "GET")
+        ])
+        let options = await ProviderSignInAPI(transport: transport).options(capabilities: personal)
+        XCTAssertTrue(options.google)
+        XCTAssertFalse(options.apple, "a free Apple Account cannot sign it for that")
+        XCTAssertEqual(transport.requests.count, 1, "Apple is not asked about")
+
+        let off = KeptRequestsTransport([
+            route("/api/auth/google/status", .respond(200, json: #"{"enabled":false,"native":false}"#), method: "GET")
+        ])
+        let none = await ProviderSignInAPI(transport: off).options(capabilities: personal)
+        XCTAssertFalse(none.hasProvider)
+
+        XCTAssertTrue(SignInOptions.mayHaveProvider(personal))
+        XCTAssertTrue(SignInOptions.mayHaveProvider(signed))
+        XCTAssertFalse(SignInOptions.mayHaveProvider(AppCapabilities(isSigned: false, hasPrototype: true)))
+    }
+
     func testAWakingServerIsAskedAgainQuietly() async {
         let yes = #"{"enabled":true,"native":true}"#
         let waking = KeptRequestsTransport([
@@ -169,6 +191,12 @@ final class PersonCheckRulesTests: XCTestCase {
         XCTAssertNil(read(["token": "t"], origin: .init(scheme: "https", host: "example.com", port: 0)))
         XCTAssertNil(read(["token": "t"], origin: .init(scheme: "http", host: DreamStreamHosts.comicsHost, port: 0)))
         XCTAssertNil(PersonCheckRules.message("token", isMainFrame: true, origin: site))
+    }
+
+    func testAPageThatDidNotLoadGetsThreeQuietTries() {
+        XCTAssertEqual((0..<5).map(PersonCheckRules.wait(afterMiss:)), [1, 2, 4, nil, nil])
+        XCTAssertGreaterThan(PersonCheckRules.longestWait, 7, "The tries fit in the longest wait.")
+        XCTAssertLessThan(PersonCheckRules.tokenLasts, 300, "A token is let go before the check would refuse it.")
     }
 
     func testWhereThePageMayGo() throws {

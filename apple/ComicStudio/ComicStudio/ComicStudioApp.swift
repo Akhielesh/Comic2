@@ -2,6 +2,8 @@ import SwiftUI
 
 @main
 struct ComicStudioApp: App {
+    /// Takes the Home Screen's quick actions, which UIKit gives only to delegates.
+    @UIApplicationDelegateAdaptor private var appDelegate: ComicStudioAppDelegate
     @StateObject private var localComics = ComicStore()
     @State private var badges = TabBadges()
 
@@ -15,13 +17,22 @@ struct ComicStudioApp: App {
         // it its own presentation stack and saved state (R24, R27); the comics on this device and the badges are
         // the app's.
         WindowGroup {
-            AppShell()
-                .environmentObject(localComics)
-                .environment(badges)
+            window(startsOn: nil)
         }
         .commands {
             AppCommands()
         }
+        // The windows of Open in New Window. Links, Handoff and quick actions that need a new window go to the first
+        // kind, as it is declared first.
+        WindowGroup(for: ComicWindow.self) { comic in
+            window(startsOn: comic.wrappedValue)
+        }
+    }
+
+    private func window(startsOn comic: ComicWindow?) -> some View {
+        AppShell(startsOn: comic)
+            .environmentObject(localComics)
+            .environment(badges)
     }
 }
 

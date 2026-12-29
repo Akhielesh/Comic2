@@ -1,0 +1,194 @@
+import XCTest
+
+/// Account's Profile and Security pages, with the account's answers scripted: a taken @name says so, a saved one shows in
+/// the Account sheet at once, a weak password says so and a good one is taken, and the other devices are signed out
+/// after a question. Account's pages are also opened at the largest text size.
+final class ProfileAndSecurityTests: XCTestCase {
+    private static let wait: TimeInterval = 15
+
+    @MainActor
+    func testANewNameShowsInTheAccountSheetAtOnce() throws {
+        continueAfterFailure = false
+        let app = try openAccount()
+        let row = app.buttons["account.profile"]
+        XCTAssertTrue(row.waitToExist(timeout: Self.wait))
+        XCTAssertTrue(row.label.contains("Mira Vale"))
+        row.tap()
+
+        let name = app.textFields["profile.name"]
+        XCTAssertTrue(name.waitToExist(timeout: Self.wait))
+        let username = app.textFields["profile.username"]
+        XCTAssertEqual(name.label, "Name", "VoiceOver says which field it is.")
+        XCTAssertEqual(username.label, "Username")
+        XCTAssertEqual(name.value as? String, "Mira Vale")
+        XCTAssertEqual(username.value as? String, "mira_draws")
+        XCTAssertTrue(app.staticTexts["Shown in every studio. In Stream Studio, family and nursery members see it too."].exists)
+        XCTAssertTrue(words(of: element("profile.email", in: app)).contains("mira@example.com"))
+        XCTAssertTrue(words(of: element("profile.method", in: app)).contains("Using email"))
+        XCTAssertFalse(app.buttons["profile.save"].isEnabled, "Nothing has changed yet.")
+        attachDesignScreenshot(app, named: "account-profile")
+        try auditAccessibility(of: app) { $0.isListRowMovedOffScreen }
+
+        name.tapToType()
+        name.typeText(" Jr")
+        username.tapToType()
+        username.typeText("2\n")
+        let problem = element("account.problem", in: app)
+        XCTAssertTrue(problem.waitToExist(timeout: Self.wait), "A taken username says so.")
+        XCTAssertEqual(problem.label, "That username is taken.")
+        XCTAssertEqual(name.value as? String, "Mira Vale Jr", "What was typed stays.")
+        username.tapToType()
+        username.typeText(XCUIKeyboardKey.delete.rawValue)
+        waitForDismissal(of: problem) // Their own username is back, and that one is not taken.
+        username.typeText("23\n")
+        XCTAssertTrue(element("profile.saved", in: app).waitToExist(timeout: Self.wait))
+        XCTAssertFalse(problem.exists)
+
+        app.navigationBars["Profile"].buttons.first.tap()
+        XCTAssertTrue(waitUntil(row, isHittable: true))
+        XCTAssertTrue(row.label.contains("Mira Vale Jr"), row.label)
+        XCTAssertTrue(row.label.contains("@mira_draws23"), row.label)
+    }
+
+    @MainActor
+    func testAPasswordChangesAndOtherDevicesAreSignedOut() throws {
+        continueAfterFailure = false
+        let app = try openAccount()
+        let row = app.buttons["account.security"]
+        XCTAssertTrue(row.waitToExist(timeout: Self.wait))
+        row.tap()
+
+        let password = app.secureTextFields["security.password"]
+        XCTAssertTrue(password.waitToExist(timeout: Self.wait))
+        XCTAssertTrue(app.staticTexts["At least 8 characters, with letters and numbers."].exists)
+        XCTAssertTrue(words(of: element("security.twoStep", in: app)).contains("Off"))
+        attachDesignScreenshot(app, named: "account-security")
+        // The one text field on this page is there for the system only, clear and one line long. The address people see
+        // over it wraps.
+        try auditAccessibility(of: app) { issue in
+            issue.isListRowMovedOffScreen
+                || (issue.auditType == .textClipped && issue.element?.elementType == .textField)
+        }
+        password.tapToType()
+        password.typeText("harbour lights 7\n")
+        let confirm = app.secureTextFields["security.confirm"]
+        confirm.tapToType()
+        confirm.typeText("harbour lights 7\n")
+        let problem = element("account.problem", in: app)
+        XCTAssertTrue(problem.waitToExist(timeout: Self.wait), "A weak password says so.")
+        XCTAssertEqual(problem.label, "That password is too easy to guess. Choose a longer or less common one.")
+        // Both fields kept what was typed, so Return sends it again.
+        answerSavePassword(in: app)
+        confirm.tapToType()
+        confirm.typeText("\n")
+        XCTAssertTrue(element("security.changed", in: app).waitToExist(timeout: Self.wait))
+        XCTAssertFalse(problem.exists)
+
+        answerSavePassword(in: app)
+        let others = app.buttons["security.signOutOthers"]
+        reveal(others, in: app)
+        others.tap()
+        let sure = app.buttons.matching(NSPredicate(
+            format: "label == %@ AND identifier != %@", "Sign out other devices", "security.signOutOthers"
+        )).first
+        XCTAssertTrue(sure.waitToExist(timeout: Self.wait), "Signing the others out asks first.")
+        sure.tap()
+        let done = app.staticTexts.matching(identifier: "security.others.note")
+            .matching(NSPredicate(format: "label == %@", "All other devices have been signed out.")).first
+        XCTAssertTrue(done.waitToExist(timeout: Self.wait))
+
+        let device = element("security.device", in: app)
+        reveal(device, in: app)
+        XCTAssertTrue(device.label.contains("Mac, Chrome"), "The device seen last comes first: \(device.label)")
+        XCTAssertTrue(device.label.contains("Last seen"), device.label)
+        XCTAssertTrue(element("security.thisDevice", in: app).exists)
+    }
+
+    /// The audits leave out list rows from their Dynamic Type check: here each grows and stays inside the screen.
+    @MainActor
+    func testAccountsPagesAtTheLargestTextSize() throws {
+        continueAfterFailure = false
+        let app = try openAccount(arguments: UITestLaunch.largestTextArguments)
+        open("account.profile", titled: "Profile", in: app)
+        assertGrown(app.textFields["profile.name"], over: 50, in: app)
+        assertGrown(app.buttons["profile.save"], over: 65, in: app)
+        assertGrown(element("profile.email", in: app), over: 100, in: app)
+        goBack(from: "Profile", in: app)
+
+        open("account.security", titled: "Security", in: app)
+        assertGrown(app.secureTextFields["security.password"], over: 50, in: app)
+        assertGrown(app.buttons["security.update"], over: 65, in: app)
+        assertGrown(element("security.thisDevice", in: app), over: 100, in: app)
+        goBack(from: "Security", in: app)
+
+        open("account.reading", titled: "Reading", in: app)
+        assertGrown(app.buttons["account.reading.clear"], over: 100, in: app)
+        assertGrown(app.buttons["account.reading.settings"], over: 100, in: app)
+        goBack(from: "Reading", in: app)
+
+        open("account.help", titled: "Help", in: app)
+        assertGrown(app.buttons["account.help.contact"], over: 100, in: app)
+        assertGrown(app.buttons["account.help.problem"], over: 100, in: app)
+    }
+
+    @MainActor
+    private func openAccount(arguments: [String] = []) throws -> XCUIApplication {
+        let app = launchApp(environment: [
+            "COMIC_UI_TEST_SCENARIO": try AccountScenario.json(SecurityScenario.routes + AccountScenario.comics),
+            AccountScenario.accountKey: "signedIn"
+        ], arguments: arguments)
+        let avatar = app.buttons.matching(identifier: "shell.account").first
+        XCTAssertTrue(waitUntil(avatar, isHittable: true))
+        avatar.tap()
+        XCTAssertTrue(app.buttons["account.done"].waitToExist(timeout: Self.wait))
+        return app
+    }
+
+    @MainActor
+    private func element(_ identifier: String, in app: XCUIApplication) -> XCUIElement {
+        app.descendants(matching: .any).matching(identifier: identifier).first
+    }
+
+    /// The system may put a row's fact in its label or in its value.
+    @MainActor
+    private func words(of element: XCUIElement) -> String {
+        element.label + " " + (element.value as? String ?? "")
+    }
+
+    @MainActor
+    private func open(_ page: String, titled title: String, in app: XCUIApplication) {
+        let row = app.buttons[page]
+        reveal(row, in: app)
+        row.tap()
+        XCTAssertTrue(app.navigationBars[title].waitToExist(timeout: Self.wait))
+    }
+
+    /// Done is there only on the Account sheet itself.
+    @MainActor
+    private func goBack(from page: String, in app: XCUIApplication) {
+        app.navigationBars[page].buttons.first.tap()
+        XCTAssertTrue(waitUntil(app.buttons["account.done"], isHittable: true))
+    }
+
+    /// `height` is more than the element has at the standard text size, where a row with one line is up to 74 points high.
+    @MainActor
+    private func assertGrown(_ element: XCUIElement, over height: CGFloat, in app: XCUIApplication,
+                             line: UInt = #line) {
+        for _ in 0..<6 where !element.waitToExist(timeout: 3) {
+            app.swipeUp(velocity: .slow)
+        }
+        XCTAssertTrue(element.exists, line: line)
+        XCTAssertGreaterThan(element.frame.height, height, "It grows with the text size.", line: line)
+        XCTAssertGreaterThanOrEqual(element.frame.minX, 0, line: line)
+        XCTAssertLessThanOrEqual(element.frame.maxX, app.frame.maxX, "It stays inside the screen.", line: line)
+    }
+
+    /// Rows further down a list exist only once they are near the screen.
+    @MainActor
+    private func reveal(_ element: XCUIElement, in app: XCUIApplication) {
+        for _ in 0..<5 where !waitUntil(element, isHittable: true, timeout: 3) {
+            app.swipeUp(velocity: .slow)
+        }
+        XCTAssertTrue(waitUntil(element, isHittable: true))
+    }
+}

@@ -22,8 +22,8 @@ struct AppCommands: Commands {
                 .keyboardShortcut("o", modifiers: [.command, .shift])
                 .disabled(shell?.openSharedLink == nil)
             Divider()
-            // The topmost thing shown: a sheet, then the reader. The workspace keeps ⌘W and Escape for the studio
-            // until bridge v2 says the studio is at its root (R75), and a gate never closes this way.
+            // The topmost thing shown: a sheet, then the reader. The workspace closes this way only while the Studio is
+            // at its start or still opening (R75), and a gate never does.
             Button("Close") { shell?.close?() }
                 .keyboardShortcut("w", modifiers: .command)
                 .disabled(shell?.close == nil)

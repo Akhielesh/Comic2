@@ -261,6 +261,11 @@ def bundle_id(team):
     return "ai.dreamstreamstudio.comicstudio.mac." + team.lower()
 
 
+LOCKED = "Unlock your iPhone, keep it unlocked and run this again."
+GETTING_READY = ("Your iPhone is still getting ready to work with Xcode. Keep it connected and unlocked, wait a few "
+                 "minutes, then run this again.")
+
+
 def explain(log, phone, sdk):
     """The likely reason a build failed, in plain words, or None."""
     rules = (
@@ -275,7 +280,7 @@ def explain(log, phone, sdk):
          "A free Apple Account can have 3 apps of its own on an iPhone. Delete one of them, then run this again."),
         (r"Developer Mode disabled", "Turn on Developer Mode on your iPhone (Settings, Privacy & Security), then run "
                                      "this again."),
-        (r"device is locked|needs to be unlocked|could not be, unlocked", "Unlock your iPhone, keep it unlocked and run this again."),
+        (r"device is locked|needs to be unlocked|could not be, unlocked", LOCKED),
     )
     for pattern, reason in rules:
         if re.search(pattern, log, re.IGNORECASE):
@@ -283,6 +288,9 @@ def explain(log, phone, sdk):
     if major(phone["system"]) > major(sdk) > 0:
         return ("Your iPhone runs iOS %s, and this Xcode is made for iOS %s. Update Xcode in the App Store, then run "
                 "this again." % (phone["system"], sdk))
+    # Last: Xcode says that it timed out whatever it waited for, and names the reason after it.
+    if re.search(r"Timed out waiting for all destinations|\bis busy\b", log, re.IGNORECASE):
+        return GETTING_READY
     return None
 
 
@@ -291,45 +299,78 @@ def major(version):
     return int(found.group()) if found else 0
 
 
+PROFILES = ("Library/Developer/Xcode/UserData/Provisioning Profiles", "Library/MobileDevice/Provisioning Profiles")
+
+
+def read_profile(path):
+    decoded = subprocess.run(["security", "cms", "-D", "-i", str(path)], stdin=subprocess.DEVNULL, capture_output=True)
+    try:
+        return plistlib.loads(decoded.stdout)
+    except (plistlib.InvalidFileException, ValueError):
+        return {}
+
+
+def is_for_this_copy(profile, team):
+    entitlements = profile.get("Entitlements") or {}
+    return entitlements.get("application-identifier") == team + "." + bundle_id(team)
+
+
+def forget_old_permission(home, team, read=read_profile):
+    """Xcode signs with the 7-day permission it already has until that ends, so a copy renewed on day 5 would still stop
+    on day 7. Without the old one it asks Apple for a new one. Only this copy's own are removed."""
+    for folder in PROFILES:
+        for path in sorted((Path(home) / folder).glob("*.mobileprovision")):
+            if is_for_this_copy(read(path), team):
+                path.unlink(missing_ok=True)
+
+
 def build(project, team, phone):
     sdk = run(["xcrun", "--sdk", "iphoneos", "--show-sdk-version"], capture_output=True).stdout.strip()
     derived, log = CACHE / "DerivedData", CACHE / "build.log"
+    forget_old_permission(Path.home(), team)
     command = [
         str(Path(os.environ["DEVELOPER_DIR"]) / "usr/bin/xcodebuild"), "-quiet",
         "-project", str(project / "ComicStudio.xcodeproj"), "-scheme", "ComicStudio", "-configuration", "Release",
-        "-destination", "platform=iOS,id=" + phone["udid"], "-destination-timeout", "60",
+        "-destination", "platform=iOS,id=" + phone["udid"],
         "-derivedDataPath", str(derived), "-allowProvisioningUpdates", "-allowProvisioningDeviceRegistration",
         "DEVELOPMENT_TEAM=" + team, "CODE_SIGN_STYLE=Automatic", "PRODUCT_BUNDLE_IDENTIFIER=" + bundle_id(team),
+        # Google sign-in, which a store build shows only beside Sign in with Apple. A free account cannot have that one.
+        "COMIC_STUDIO_PERSONAL=COMIC_STUDIO_PERSONAL",
         "build"]
     say("Building DreamStream for %s. The first time takes several minutes." % phone["name"])
+    say("Keep it connected and unlocked until this finishes.")
     say("If your Mac asks for its password so codesign can use a key, type it and choose Always Allow.")
-    for attempt in (1, 2):
+    patience, downloaded = "60", False
+    while True:
         with log.open("w") as output:
-            result = run(command, stdout=output, stderr=subprocess.STDOUT)
+            result = run([*command, "-destination-timeout", patience], stdout=output, stderr=subprocess.STDOUT)
         text = log.read_text(errors="replace")
         if result.returncode == 0:
             app = derived / "Build/Products/Release-iphoneos/ComicStudio.app"
             if app.is_dir():
                 return app
         # Xcode ships without the iOS platform until it is first needed.
-        if attempt == 1 and re.search(r"iOS [\d.]+ is not installed", text):
+        if not downloaded and re.search(r"iOS [\d.]+ is not installed", text):
+            downloaded = True
             say("Xcode needs its iOS files. Downloading them; this is large…")
             run([command[0], "-downloadPlatform", "iOS"])
             continue
+        reason = explain(text, phone, sdk) or "The build did not finish."
+        if patience == "60" and reason in (LOCKED, GETTING_READY):
+            say("Xcode is waiting for your iPhone. Unlock it and keep it unlocked. With a new iPhone, Xcode first copies "
+                "what it needs from it, which can take ten minutes.")
+            patience = "600"
+            continue
         break
     errors = [line.strip() for line in text.splitlines() if "error:" in line]
-    reason = explain(text, phone, sdk) or "The build did not finish."
     raise Stop("\n".join([reason, *errors[:6], "The full log is at " + str(log)]))
 
 
 def works_until(app):
-    profile = subprocess.run(["security", "cms", "-D", "-i", str(app / "embedded.mobileprovision")],
-                             stdin=subprocess.DEVNULL, capture_output=True)
-    try:
-        expires = plistlib.loads(profile.stdout)["ExpirationDate"]
-        return expires.replace(tzinfo=datetime.timezone.utc).astimezone().strftime("%A, %B %-d")
-    except (plistlib.InvalidFileException, KeyError, ValueError):
+    expires = read_profile(app / "embedded.mobileprovision").get("ExpirationDate")
+    if not isinstance(expires, datetime.datetime):
         return None
+    return expires.replace(tzinfo=datetime.timezone.utc).astimezone().strftime("%A, %B %-d")
 
 
 def install(app, team, phone):
@@ -424,6 +465,23 @@ def self_test():
     check("too many apps", "3 apps" in explain("This device has reached the maximum number of installed apps using a "
                                                "free developer profile", phone, ""))
     check("nothing known", explain("error: something else", {"system": "26.5"}, "26.5") is None)
+    waited = ("xcodebuild: error: Timed out waiting for all destinations matching the provided destination specifier to "
+              "become available")
+    check("a phone still being prepared", explain(waited, {"system": "26.5"}, "26.5") == GETTING_READY)
+    check("a busy phone", explain("error:Device is busy (Preparing the watch)", {"system": "26.5"}, "26.5")
+          == GETTING_READY)
+    check("a locked phone", explain(waited + "\n{ error:iPhone needs to be unlocked }", {"system": "26.5"}, "26.5")
+          == LOCKED)
+    check("waited, but Xcode is too old", "Update Xcode" in explain(waited, phone, "26.5"))
+    with tempfile.TemporaryDirectory() as home:
+        folder = Path(home) / PROFILES[0]
+        folder.mkdir(parents=True)
+        for name, app in (("this", bundle_id("ABCDE12345")), ("other", "com.example.other")):
+            (folder / (name + ".mobileprovision")).write_text("ABCDE12345." + app)
+        (folder / "broken.mobileprovision").write_text("")
+        forget_old_permission(home, "ABCDE12345", read=lambda path: {
+            "Entitlements": {"application-identifier": path.read_text()}} if path.read_text() else {})
+        check("only its own old permission goes", sorted(path.stem for path in folder.iterdir()) == ["broken", "other"])
     check("its own identifier", bundle_id("ABCDE12345") == "ai.dreamstreamstudio.comicstudio.mac.abcde12345")
     if sys.platform == "darwin":
         check("this Xcode lists devices", isinstance(connected_phones(), list))

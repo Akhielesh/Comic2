@@ -9,8 +9,8 @@
 #   duo             build and launch on iPhone Duo (Xcode and SDK 27.1 or later)
 #   ipad            build and launch on iPad, then the *iPadTests classes if any
 #   catalyst        compile for Mac Catalyst
-#   release         an unsigned Release build for devices, with its settings, Info.plist, privacy manifest, signing
-#                   switch and binary checked
+#   release         an unsigned Release build for devices, with its settings, Info.plist, privacy manifest, App
+#                   Shortcuts, signing switch and binary checked
 #   nightly         the *LiveTests classes, which use the network, on the newest iPhone runtime
 #   all             package, iphone, duo, ipad, catalyst and release
 # scripts/ui_plan.py picks the UI test classes and the number of tests that must pass.
@@ -229,10 +229,11 @@ shutdown_simulator() {
   fi
 }
 
-# Builds and opens the app as a person would, and makes sure that it stays open.
+# Builds and opens the app as a person would, and makes sure that it stays open. "build-for-testing" builds the UI tests
+# with it.
 launch_app() {
-  local app bundle opened
-  "${build[@]}" -destination "platform=iOS Simulator,id=$device" build
+  local action="${1:-build}" app bundle opened
+  "${build[@]}" -destination "platform=iOS Simulator,id=$device" "$action"
   app="$work/Build/Products/Debug-iphonesimulator/ComicStudio.app"
   bundle=$(/usr/libexec/PlistBuddy -c "Print CFBundleIdentifier" "$app/Info.plist")
   xcrun simctl install "$device" "$app"
@@ -248,12 +249,13 @@ launch_app() {
   fi
 }
 
-# iPhone UI tests: family iphone, an optional iOS version (any 17.x for "17"), the ui_plan selection and shard. On an
-# older system the app must first open: tests of one that does not take an hour to say so.
+# iPhone UI tests: family iphone, an optional iOS version (any 17.x for "17"), the ui_plan selection and shard. The app
+# must first open: tests of one that does not take an hour to say so. That also has everything built, and the app opened
+# once, before the first test: right after a build of some minutes a first launch can take longer than XCTest waits.
 check_iphone() {
   local os="$1" selection="$2" shard="${3:-}"
   boot_simulator iphone "$os"
-  if [[ "$selection" == smoke ]]; then launch_app; fi
+  launch_app build-for-testing
   run_ui "platform=iOS Simulator,id=$device" "$selection" "$shard"
   shutdown_simulator
 }
@@ -277,8 +279,8 @@ check_duo() {
 
 # Release: the reattached project configuration, the Home Screen name, the launch colour, the export flag, the purpose
 # strings, no DEBUG and no prototype (R1) in the settings or the binary, the signing switch (D4), the icon set name, the
-# privacy manifest (R6), no UI test seams in the binary (D6), and no third-party packages (R8). Debug keeps DEBUG and
-# the prototype.
+# privacy manifest (R6), the App Shortcuts (EXPERIENCE 2.9), no UI test seams in the binary (D6), and no third-party
+# packages (R8). Debug keeps DEBUG and the prototype.
 check_release() {
   local app="$work/Build/Products/Release-iphoneos/ComicStudio.app" signing=unsigned check target configuration
   if grep -q XCRemoteSwiftPackageReference ComicStudio.xcodeproj/project.pbxproj || grep -q '\.package(' Package.swift; then
@@ -315,6 +317,9 @@ if target == "ComicStudio":
     for flag in ("DEBUG", "COMIC_STUDIO_PROTOTYPE"):
         if (flag in conditions) != (flag in present):
             problems.append("SWIFT_ACTIVE_COMPILATION_CONDITIONS %s %s" % ("lacks" if flag in present else "includes", flag))
+    # Only Install-on-iPhone.command sets it, for a copy that never goes to the App Store.
+    if "COMIC_STUDIO_PERSONAL" in conditions:
+        problems.append("COMIC_STUDIO_PERSONAL is set outside the installer")
     entitlements = settings.get("CODE_SIGN_ENTITLEMENTS", "")
     if signing == "signed":
         if "COMIC_STUDIO_SIGNED" not in conditions:
@@ -378,31 +383,29 @@ for marker in ("localEditor.", "localReader.edit", "myComics.newDraft",
     if marker.encode() in binary:
         problems.append("the Release binary still holds the on-device prototype (%s, R1)" % marker)
 
-# R6: the manifest declares no tracking, the M1 collected types and exactly the two required-reason APIs the app
-# uses. Each collected type is for app functionality only, never tracking, and linked to the account as the privacy
-# label says (R108): every type is linked except the verification check's diagnostics.
+# R6: the manifest declares no tracking, the collected types and exactly the two required-reason APIs the app uses.
+# Each collected type is for app functionality only, never tracking, and linked to the account, as the privacy label
+# says (R108; dreamstreamcomicstudio/docs/ios/APP_STORE.md, part 3).
 with open(app / "PrivacyInfo.xcprivacy", "rb") as handle:
     manifest = plistlib.load(handle)
 if manifest.get("NSPrivacyTracking") is not False:
     problems.append("NSPrivacyTracking must be false")
 if manifest.get("NSPrivacyTrackingDomains") != []:
     problems.append("NSPrivacyTrackingDomains must be empty")
-collected = {"Name": True, "EmailAddress": True, "UserID": True, "PhotosorVideos": True, "OtherUserContent": True,
-             "CustomerSupport": True, "OtherDataTypes": True, "ProductInteraction": True,
-             "OtherDiagnosticData": False}
+collected = {"Name", "EmailAddress", "PhoneNumber", "UserID", "DeviceID", "PhotosorVideos", "OtherUserContent",
+             "CustomerSupport", "OtherDataTypes", "ProductInteraction", "CrashData", "PerformanceData",
+             "OtherDiagnosticData"}
 declared = {}
 for entry in manifest.get("NSPrivacyCollectedDataTypes", []):
     kind = str(entry.get("NSPrivacyCollectedDataType", "")).replace("NSPrivacyCollectedDataType", "", 1)
     declared[kind] = entry
-    linked = collected.get(kind)
-    if linked is None:
+    if kind not in collected:
         continue
-    if (entry.get("NSPrivacyCollectedDataTypeLinked") is not linked
+    if (entry.get("NSPrivacyCollectedDataTypeLinked") is not True
             or entry.get("NSPrivacyCollectedDataTypeTracking") is not False
             or entry.get("NSPrivacyCollectedDataTypePurposes") != ["NSPrivacyCollectedDataTypePurposeAppFunctionality"]):
-        problems.append("collected type %s must be %s, not tracking, for app functionality only"
-                        % (kind, "linked" if linked else "not linked"))
-if set(declared) != set(collected):
+        problems.append("collected type %s must be linked, not tracking, for app functionality only" % kind)
+if set(declared) != collected:
     problems.append("collected types are %s, expected %s" % (sorted(declared), sorted(collected)))
 reasons = {str(entry.get("NSPrivacyAccessedAPIType", "")): entry.get("NSPrivacyAccessedAPITypeReasons")
            for entry in manifest.get("NSPrivacyAccessedAPITypes", [])}
@@ -410,6 +413,13 @@ expected_reasons = {"NSPrivacyAccessedAPICategoryUserDefaults": ["CA92.1"],
                     "NSPrivacyAccessedAPICategorySystemBootTime": ["35F9.1"]}
 if reasons != expected_reasons:
     problems.append("required-reason APIs are %r, expected %r" % (reasons, expected_reasons))
+
+# EXPERIENCE 2.9: Siri, Spotlight and the Shortcuts app find the App Shortcuts through the metadata Xcode writes into the
+# app. A build that skips it only warns, and the shortcuts are then missing without a word.
+metadata = b"".join(path.read_bytes() for path in (app / "Metadata.appintents").rglob("*") if path.is_file())
+for intent in ("ContinueReadingIntent", "OpenLibraryIntent", "ReadToMeIntent"):
+    if intent.encode() not in metadata:
+        problems.append("the App Shortcut %s is missing from Metadata.appintents" % intent)
 
 # D4: the entitlements a signed build uses.
 with open(entitlements_path, "rb") as handle:
@@ -426,8 +436,8 @@ if entitlements.get("com.apple.security.application-groups") != ["group.ai.dream
     problems.append("ComicStudio.entitlements has the wrong App Group")
 if problems:
     sys.exit("Release app: " + "; ".join(problems) + ".")
-print("Release app: name, launch screen, export flag, purpose strings, privacy manifest, entitlements, test seams and "
-      "the on-device prototype checked.")
+print("Release app: name, launch screen, export flag, purpose strings, privacy manifest, App Shortcuts, entitlements, "
+      "test seams and the on-device prototype checked.")
 PYTHON
 }
 

@@ -12,7 +12,8 @@
 #   - No print, debugPrint, dump or NSLog in Kit/, Account/ or Workspace/ (logging goes through Platform/Log.swift).
 #   - Haptics only through Design/HapticVocabulary.swift.
 #   - No calls of WebKit's Swift library: with them the app does not start in the iOS 18.4 and 18.5 simulators.
-#   - UI tests look things up with `first`, not XCTest's slow `firstMatch`.
+#   - UI tests look things up with `first`, not XCTest's slow `firstMatch`, and open and close the app with startApp
+#     and quitApp.
 #   - Every colour token in Design/DesignTokens.swift has its colour set.
 #   - No third-party packages (R8).
 # Usage: scripts/lint-swift.sh [--self-test]. Standard library Python 3 only; runs on Linux and macOS.
@@ -70,6 +71,9 @@ WEBKIT_LIBRARY = (r"\b(?:callAsyncJavaScript|evaluateJavaScript|createPDF|create
                   "WebKit's Swift library keeps the app from starting in the iOS 18.5 simulator: "
                   "use runScript (Workspace/PageScript.swift)")
 SLOW_LOOKUP = (r"\bfirstMatch\b", "use first (UITestSupport.swift): firstMatch takes about 30 s a question on a busy CI Mac")
+APP_LIFE = (r"\.(?:launch|terminate)\s*\(\s*\)",
+            "use startApp and quitApp (UITestSupport.swift): XCTest can miss that the app has closed")
+APP_LIFE_FILE = "UITestSupport.swift"
 IMPORT = re.compile(r"^[ \t]*(?:@\w+(?:\([^)\n]*\))?[ \t]+)*import[ \t]+"
                     r"(?:(?:typealias|struct|class|enum|protocol|let|var|func)[ \t]+)?([A-Za-z_]\w*)", re.M)
 
@@ -195,6 +199,8 @@ def lint(root):
         text = strip_code(path.read_text(encoding="utf-8"))
         for match in re.finditer(SLOW_LOOKUP[0], text):
             report(path, line_of(text, match.start()), SLOW_LOOKUP[1])
+        for match in re.finditer(APP_LIFE[0], text) if path.name != APP_LIFE_FILE else []:
+            report(path, line_of(text, match.start()), APP_LIFE[1])
 
     # R100: every token names a colour set that exists.
     tokens = app / "Design" / "DesignTokens.swift"
@@ -273,6 +279,8 @@ BROKEN = [
     ({"ComicStudio/Workspace/Page.swift": "let v = try await web.callAsyncJavaScript(\"x\", contentWorld: .page)\n"},
      "Page.swift:1: WebKit's Swift library"),
     ({"ComicStudioUITests/SlowTests.swift": "let b = app.buttons.firstMatch\n"}, "SlowTests.swift:1: use first"),
+    ({"ComicStudioUITests/OpenTests.swift": "app.launch()\n"}, "OpenTests.swift:1: use startApp"),
+    ({"ComicStudioUITests/OpenTests.swift": "\napp.terminate()\n"}, "OpenTests.swift:2: use startApp"),
     ({"ComicStudio/Design/DesignTokens.swift": "let c = Color(\"Missing\")\n"}, "no colour set named Missing"),
     ({"ComicStudio.xcodeproj/project.pbxproj": "/* XCRemoteSwiftPackageReference */\n"}, "takes no Swift packages"),
     ({"Package.swift": "let package = Package(name: \"P\", dependencies: [.package(url: \"u\", exact: \"1.0.0\")])\n"},

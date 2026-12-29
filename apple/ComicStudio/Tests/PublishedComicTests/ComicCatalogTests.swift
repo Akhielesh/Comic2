@@ -164,6 +164,12 @@ final class ComicCatalogTests: XCTestCase {
         XCTAssertEqual(books.first?.style, "Western travel poster")
         XCTAssertEqual(books.first?.isLandscape, true)
         XCTAssertEqual(books.first?.isOriginal, true)
+
+        let fox = changing(changing(original, "slug", "DSOriginalFox0001"), "pageCount", 15)
+        let bird = changing(original, "slug", "DSOriginalBird001")
+        let listed = try PublicCatalog.decodeOriginals(JSONSerialization.data(withJSONObject: [fox, original, bird]))
+        XCTAssertEqual(listed.map(\.id), ["DSOriginalWest001", "DSOriginalBird001", "DSOriginalFox0001"],
+                       "They come in the app's order, whatever the server's is.")
     }
 
     #if DEBUG
@@ -193,7 +199,7 @@ final class ComicCatalogTests: XCTestCase {
         let transport = try ScriptedTransport(routes: [
             .init(method: "POST", host: host, path: "/rest/v1/rpc/comic_originals_catalog",
                   steps: [.respond(200, json: "[]", headers: ["Content-Type": "text/html"])]),
-            .init(method: "GET", host: host, path: "/rest/v1/projects", steps: [.respond(503, json: "{}")])
+            .init(method: "GET", host: host, path: "/rest/v1/projects", steps: [.respond(503, json: "{}", headers: ["Retry-After": "2"])])
         ])
         do {
             _ = try await PublicCatalog.originals(transport: transport)
@@ -205,7 +211,7 @@ final class ComicCatalogTests: XCTestCase {
             _ = try await PublicCatalog.members(offset: 0, transport: transport)
             XCTFail("A 503 must not read as an empty catalog.")
         } catch {
-            XCTAssertEqual((error as? URLError)?.code, .badServerResponse)
+            XCTAssertEqual(RequestOutcome.classify(error), .transient(retryAfter: 2), "It is asked again.")
         }
     }
     #endif

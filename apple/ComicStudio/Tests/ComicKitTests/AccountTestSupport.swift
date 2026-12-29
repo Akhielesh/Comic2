@@ -72,6 +72,32 @@ final class MemoryTokenStore: AccountTokenStore, @unchecked Sendable {
     }
 }
 
+/// What a device that has not been unlocked since it started holds.
+final class LockedTokenStore: AccountTokenStore, @unchecked Sendable {
+    let inside: MemoryTokenStore
+    private let lock = NSLock()
+    private var isLocked = true
+
+    init(_ tokens: AccountTokens) {
+        inside = MemoryTokenStore(tokens)
+    }
+
+    func unlock() {
+        lock.lock(); defer { lock.unlock() }
+        isLocked = false
+    }
+
+    func load() throws -> AccountTokens? {
+        lock.lock(); defer { lock.unlock() }
+        if isLocked { throw AccountStoreLocked() }
+        return inside.load()
+    }
+
+    func save(_ tokens: AccountTokens?) {
+        inside.save(tokens)
+    }
+}
+
 /// Invented people and sessions.
 enum AccountFixture {
     static let now = Date(timeIntervalSince1970: 1_800_000_000)
@@ -108,7 +134,7 @@ enum AccountFixture {
         AccountServiceClient(transport: transport, now: { now })
     }
 
-    static func keeper(_ transport: any HTTPTransport, _ store: MemoryTokenStore) -> AccountKeeper {
+    static func keeper(_ transport: any HTTPTransport, _ store: any AccountTokenStore) -> AccountKeeper {
         AccountKeeper(client: client(transport), store: store, now: { now })
     }
 

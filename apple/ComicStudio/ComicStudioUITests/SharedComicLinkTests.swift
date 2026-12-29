@@ -24,7 +24,7 @@ final class SharedComicLinkTests: XCTestCase {
         XCTAssertTrue(preview.exists)
         XCTAssertFalse(preview.isEnabled)
 
-        field.tap()
+        field.tapToType()
         field.typeText("not-a-comic")
         let validation = app.staticTexts["sharedLink.validation"]
         XCTAssertTrue(validation.waitToExist(timeout: 15))
@@ -44,7 +44,7 @@ final class SharedComicLinkTests: XCTestCase {
 
         let myComicsTab = app.tab("My comics")
         myComicsTab.tap()
-        XCTAssertTrue(myComicsTab.isSelected)
+        XCTAssertTrue(isShown(myComicsTab))
         let searchTab = app.tab("Search")
         searchTab.tap()
         XCTAssertTrue(app.searchFields.first.waitToExist(timeout: 15), "The Search tab shows its field.")

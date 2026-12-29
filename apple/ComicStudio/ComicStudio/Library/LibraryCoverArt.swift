@@ -81,29 +81,3 @@ struct LibraryCoverArt: View {
             .overlay { edge }
     }
 }
-
-/// How large the Library draws things in the width it has. Nothing is a fixed width: covers grow with the window and
-/// with the text.
-struct LibraryMetrics: Equatable {
-    let width: CGFloat
-    /// The side margin; shelves scroll under it to the window's edge.
-    let margin: CGFloat
-
-    init(width: CGFloat) {
-        self.width = width
-        let edge: CGFloat = width >= 650 ? 32 : 18
-        margin = max(edge, (width - 1_240) / 2)
-    }
-
-    var contentWidth: CGFloat { max(0, width - 2 * margin) }
-    var isWide: Bool { contentWidth >= 600 }
-
-    /// The height of the covers on a shelf at the default text size.
-    var coverHeight: CGFloat { isWide ? 252 : 204 }
-
-    /// Even columns of covers, so nothing sits across the fold on iPhone Duo's inner display.
-    var gridColumns: Int {
-        let count = Int((contentWidth + 16) / ((contentWidth < 500 ? 130 : 165) + 16))
-        return max(2, count > 2 && !count.isMultiple(of: 2) ? count - 1 : count)
-    }
-}

@@ -72,13 +72,37 @@ public struct AccountDeletion: Sendable, Equatable, Decodable {
             : base
     }
 
+    private var dateWords: String { purgeAfter.map { Self.day($0) } ?? "a day soon" }
+
     /// The day in UTC, the day the server counts by: "January 9, 2027".
-    private var dateWords: String {
-        guard let purgeAfter else { return "a day soon" }
+    public static func day(_ date: Date) -> String {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US")
         formatter.timeZone = TimeZone(identifier: "UTC")
         formatter.dateFormat = "MMMM d, yyyy"
-        return formatter.string(from: purgeAfter)
+        return formatter.string(from: date)
+    }
+
+    // MARK: Right after asking
+
+    /// Days between asking and the permanent deletion.
+    public static let graceDays = 30
+
+    /// When an account asked for now would be deleted for good. The server's answer has the real time.
+    static func due(askedAt date: Date) -> Date {
+        date.addingTimeInterval(TimeInterval(graceDays) * 86_400)
+    }
+
+    public static func day(askedAt date: Date) -> String { day(due(askedAt: date)) }
+
+    /// For the signed-out screens: asking ends every session of the account.
+    public var signedOutNotice: String {
+        state == .purging ? title + "."
+            : "Your account is set to be deleted. Sign back in before \(dateWords) to keep it."
+    }
+
+    /// The same when the answer was lost and the session is over, as it is after a deletion. Only signing in tells.
+    public static func uncertainNotice(day: String) -> String {
+        "Your account may be set to be deleted. Sign back in before \(day) to find out, and to keep it."
     }
 }

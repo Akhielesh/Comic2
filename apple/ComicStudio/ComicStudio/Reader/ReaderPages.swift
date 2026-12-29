@@ -8,7 +8,7 @@ import UIKit
 /// The page never moves when the bars come and go: it is laid out in the window's own safe area. When they never go
 /// (VoiceOver, Switch Control) it is laid out between them, so nothing on it stays covered.
 ///
-/// Read to Me gets one `ReadToMeContext` (the book, the pages, the current page, the edition and a way to turn the
+/// Read to me gets one `ReadToMeContext` (the book, the pages, the current page, the edition and a way to turn the
 /// page); its player, control and lifetime are in `ReadToMeBar`.
 @MainActor
 struct ReaderPages: View {
@@ -41,7 +41,8 @@ struct ReaderPages: View {
     let openOriginal: (PublishedBookPage) -> Void
     let openWeb: (PublishedBookPage) -> Void
     let openNext: (LibraryComic) -> Void
-    let close: () -> Void
+    let goToLibrary: () -> Void
+    let startLikeThis: (() -> Void)?
 
     @State private var usesSpreads = false
     @State private var insets = EdgeInsets()
@@ -51,6 +52,7 @@ struct ReaderPages: View {
     @State private var isReadingAloud = false
     @State private var movingForward = true
     @State private var paperCommits = 0
+    @State private var tips = ReaderTips()
     @State private var isLowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
     @AppStorage(ReaderPreferenceKey.pageTurn) private var pageTurn = ""
     @Environment(\.publicationContent) private var content
@@ -74,7 +76,7 @@ struct ReaderPages: View {
     private var isTranscriptBeside: Bool { showsTranscript && transcriptPlace == .beside }
     private var isTranscriptBelow: Bool { showsTranscript && transcriptPlace == .below && !leavesOutTranscript }
 
-    /// At the accessibility sizes Read to Me's bar, the transcript under the page and the bottom bar would fill a phone
+    /// At the accessibility sizes Read to me's bar, the transcript under the page and the bottom bar would fill a phone
     /// and leave the page none of it. The bar shows the line being read, so the transcript waits until it closes.
     private var leavesOutTranscript: Bool {
         isReadingAloud && transcriptPlace == .below && typeSize.isAccessibilitySize
@@ -85,7 +87,7 @@ struct ReaderPages: View {
     }
 
     var body: some View {
-        // Read to Me turns pages through the reader's own page selection, as the Next button does.
+        // Read to me turns pages through the reader's own page selection, as the Next button does.
         let readToMe = ReadToMeContext(book: book, pages: pages, index: position.page, language: language,
                                        isReading: isReading && !position.isAtEnd,
                                        turn: { page in turn(to: page, by: .narration) },
@@ -98,14 +100,18 @@ struct ReaderPages: View {
                 GeometryReader { geometry in surface(geometry) }
                     .ignoresSafeArea()
                 if showsChrome {
-                    ReaderPageControls(book: book, pages: pages, position: position, leaves: leaves, images: images,
-                                       palette: palette, readToMe: readToMe,
-                                       turn: { turn(forward: $0, by: .controls) },
-                                       select: { select($0, by: .controls) },
-                                       choosePage: choosePage,
-                                       showTranscript: leavesOutTranscript ? nil : { showsTranscript.toggle() })
-                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { controlsHeight = $0 }
-                        .transition(.opacity)
+                    VStack(spacing: 0) {
+                        ReaderTipPlace(tips: tips, palette: palette)
+                        ReaderPageControls(book: book, pages: pages, position: position, leaves: leaves, images: images,
+                                           palette: palette, readToMe: readToMe,
+                                           turn: { turn(forward: $0, by: .controls) },
+                                           select: { select($0, by: .controls) },
+                                           choosePage: choosePage,
+                                           showTranscript: leavesOutTranscript ? nil : { showsTranscript.toggle() })
+                            // Without the tip, which comes and goes: the page never moves for it.
+                            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { controlsHeight = $0 }
+                    }
+                    .transition(.opacity)
                 }
             }
             if isTranscriptBeside {
@@ -133,8 +139,19 @@ struct ReaderPages: View {
                 .presentationBackgroundInteraction(.enabled(upThrough: .medium))
         }
         .dsHaptic(.paperTurnCommitted, trigger: paperCommits)
-        .readToMeLifecycle(readToMe, isOn: $isReadingAloud)
+        .readToMeLifecycle(readToMe, palette: palette, isOn: $isReadingAloud)
         .onChange(of: preparation, initial: true) { _, wanted in prepare(wanted) }
+        .task(id: ahead) {
+            // Pages turned quickly go first: only the place where the reader stays is prepared further.
+            guard !ahead.isEmpty, (try? await Task.sleep(for: .seconds(2))) != nil else { return }
+            await content.keepAhead(ahead)
+        }
+        .task(id: letsTipShow ? position : nil) {
+            guard letsTipShow else { return tips.putAway() }
+            // The comic first: a tip comes only once the reader has stayed on a page for a while.
+            guard tips.isDue, (try? await Task.sleep(for: .seconds(1.5))) != nil else { return }
+            tips.offer()
+        }
         .onChange(of: placeBesideLastPage, initial: true) { _, place in
             if place != nil { sawLastPage() }
         }
@@ -187,8 +204,12 @@ struct ReaderPages: View {
             onTurn: { leaf, source in
                 if let target = leaves.position(at: leaf, from: position) { go(to: target, by: source) }
             },
-            onMiddleTap: toggleChrome,
-            onZoomChange: { isZoomed = $0 },
+            onMiddleTap: { tappedMiddle() },
+            onZoomChange: { zoomed in
+                isZoomed = zoomed
+                // While it is read aloud, the reading may have done the zooming.
+                if zoomed && !isReadingAloud { tips.learned(.doubleTap) }
+            },
             onPaperCommit: { paperCommits += 1 }
         )
         // By the page, not the leaf: opening the fold makes leaves of two pages, which gives the same page another leaf.
@@ -206,7 +227,7 @@ struct ReaderPages: View {
         let trailing = isTranscriptBeside ? 0 : insets.trailing
         // The navigation bar and the bottom bar take their room from the page only when they never hide.
         let top = barsStay ? max(insets.top, geometry.safeAreaInsets.top) : insets.top
-        // Read to Me's bar takes its room from the page, so it never covers the art.
+        // Read to me's bar takes its room from the page, so it never covers the art.
         let bottom = (isTranscriptBelow ? 0 : max(insets.bottom, geometry.safeAreaInsets.bottom))
             + (barsStay ? controlsHeight : 0)
         let area = CGRect(x: insets.leading, y: top,
@@ -218,8 +239,12 @@ struct ReaderPages: View {
             minimumPageWidth: Double(minimumWidth))
         let regions = ComicReadingArea(size: area.size, division: fold, minimumPageWidth: minimumWidth,
                                        allowsSpreads: fits && !typeSize.isAccessibilitySize)
+        // Bars that stay have their room from the area already. The others count also while they are hidden, so the
+        // panel Read to me has brought closer stays clear of them, and still, when they come back.
+        let covered = EdgeInsets(top: area.minY + (barsStay ? 0 : 52), leading: 0,
+                                 bottom: size.height - area.maxY + (barsStay ? 0 : controlsHeight), trailing: 0)
         return ReaderLeafLayout(surface: size, area: area, regions: regions, roomAbove: barsStay ? 0 : 52,
-                                roomBelow: barsStay ? 12 : max(116, controlsHeight + 12))
+                                roomBelow: barsStay ? 12 : max(116, controlsHeight + 12), covered: covered)
     }
 
     private func leaf(at index: Int, in leaves: ReaderLeaves, layout: ReaderLeafLayout,
@@ -228,7 +253,8 @@ struct ReaderPages: View {
         guard !visible.isEmpty else {
             return AnyView(ReaderEndCard(title: book.title(in: language), creator: facts.creator, shareURL: shareURL,
                                          next: nextStory, layout: layout, palette: palette, openNext: openNext,
-                                         readAgain: { select(0, by: .controls) }, close: close)
+                                         readAgain: { select(0, by: .controls) }, goToLibrary: goToLibrary,
+                                         startLikeThis: startLikeThis)
                 // The outer quarters turn here too, so a tap goes back to the last page.
                 .contentShape(Rectangle())
                 .onTapGesture { point in
@@ -284,10 +310,27 @@ struct ReaderPages: View {
     private func tapped(_ zone: ReaderTapZone) {
         // A zoomed page is being looked at, so no tap on it turns.
         switch isZoomed ? .middle : zone {
-        case .middle: toggleChrome()
+        case .middle: tappedMiddle()
         case .next: turn(forward: true, by: .edgeTap)
         case .previous: turn(forward: false, by: .edgeTap)
         }
+    }
+
+    private func tappedMiddle() {
+        tips.learned(.middleTap)
+        toggleChrome()
+    }
+
+    private var letsTipShow: Bool {
+        guard tips.isDue || tips.shown != nil else { return false }
+        let showsArt = !visible.isEmpty && visible.allSatisfy { position in
+            let page = pages[position]
+            guard !page.isWithheld, !page.needsWebRenderer, let url = page.imageURL else { return false }
+            return images.page(url).picture != nil
+        }
+        return ReaderHints.Moment(showsControls: showsChrome, controlsStay: barsStay,
+                                  isCovered: !isReading || showsTranscript, isReadingAloud: isReadingAloud,
+                                  showsArt: showsArt).isCalm
     }
 
     // MARK: Keeping pages ready
@@ -308,6 +351,13 @@ struct ReaderPages: View {
         return Preparation(decoded: urls(window.decoded), visible: Set(urls(visible)),
                            mayFetch: Set(urls(window.mayFetch)),
                            longestSide: max(size.width, size.height) * displayScale)
+    }
+
+    /// The next pages' files, which are kept on this device without being decoded, so reading goes on when the connection
+    /// goes away. Only where that costs nothing.
+    private var ahead: [URL] {
+        guard connection == .unmetered, !isLowPower, !visible.isEmpty else { return [] }
+        return pages[visible.upperBound...].prefix(4).compactMap { $0.isWithheld ? nil : $0.imageURL }
     }
 
     private func prepare(_ wanted: Preparation) {

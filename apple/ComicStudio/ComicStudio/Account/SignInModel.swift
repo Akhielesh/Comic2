@@ -25,7 +25,7 @@ enum SignInReason {
 @Observable
 final class SignInModel {
     enum Step: Equatable {
-        /// Apple, Google or email. Only a build that can offer Apple starts here.
+        /// Apple, Google or email. Only a build that can offer one of the first two starts here.
         case choose
         case email, code, profile
     }
@@ -41,6 +41,8 @@ final class SignInModel {
 
     private(set) var step: Step
     private(set) var options = SignInOptions.emailOnly
+    /// The server has not said yet whether Google or Apple is ready. It may have to wake up first.
+    private(set) var isAskingForWays = SignInOptions.mayHaveProvider(.current)
     private(set) var work: Work?
     /// What went wrong, said once beside what it is about.
     private(set) var problem: String?
@@ -65,31 +67,54 @@ final class SignInModel {
     @ObservationIgnored private let session = AccountSession.shared
     @ObservationIgnored private var task: Task<Void, Never>?
     @ObservationIgnored private var isOpen = false
+    /// The app was in the background during this attempt.
+    @ObservationIgnored private var leftDuringWork = false
     @ObservationIgnored private var appleNonce: Redacted<String>?
 
     init() {
         if AccountSession.shared.phase == .owesCode {
             step = .code
         } else {
-            step = AppCapabilities.current.isAvailable(.signInWithApple, serverReady: true) ? .choose : .email
+            step = SignInOptions.mayHaveProvider(.current) ? .choose : .email
         }
     }
 
-    var canGoBack: Bool { step == .email && options.hasProvider }
+    var canGoBack: Bool { step == .email && mayChoose }
+    /// There is, or may still be, more than email to choose from.
+    private var mayChoose: Bool { options.hasProvider || isAskingForWays }
 
     // MARK: Steps
 
     func opened() async {
         if step == .email { check.prepare() }
-        guard step == .choose else { return }
-        options = await session.providers.options(capabilities: .current)
+        await askForWays()
+    }
+
+    /// The connection is back: a server that could not be asked before is asked again.
+    func connectionReturned() async {
+        if check.state == .failed { check.renew() }
+        guard !mayChoose, SignInOptions.mayHaveProvider(.current) else { return }
+        isAskingForWays = true
+        await askForWays()
+    }
+
+    /// Asked on every step: the code step can lead back to the ways in.
+    private func askForWays() async {
+        guard isAskingForWays else { return }
+        let options = await session.providers.options(capabilities: .current)
+        guard !Task.isCancelled else { return }
+        self.options = options
+        isAskingForWays = false
         // With email as the only way in there is nothing to choose.
         if !options.hasProvider && step == .choose { chooseEmail() }
     }
 
+    /// Google, if it was still connecting, does not come up over the form any more.
     func chooseEmail() {
+        cancelWork()
         clearProblem()
         step = .email
+        check.stop()
         check.prepare()
     }
 
@@ -105,6 +130,15 @@ final class SignInModel {
         guard !isOpen else { return }
         isOpen = true
         session.signInSheetOpened()
+    }
+
+    func wentAway() {
+        check.wentAway()
+        if work != nil { leftDuringWork = true }
+    }
+
+    func cameBack() {
+        check.cameBack()
     }
 
     /// The sheet left the screen: nothing more is sent, and whoever asked for the sign-in hears how it ended.
@@ -130,7 +164,7 @@ final class SignInModel {
         usesRecoveryCode = false
         password = ""
         newPerson = nil
-        step = options.hasProvider ? .choose : .email
+        step = mayChoose ? .choose : .email
         if step == .email { check.renew() }
         Task { await session.abandonHalfSignIn() }
     }
@@ -193,7 +227,8 @@ final class SignInModel {
     /// `open` shows Google's page in the system's browser sheet and answers with the address it came back to.
     func continueWithGoogle(open: @escaping @MainActor (URL) async throws -> URL) {
         run(.google) { [self] in
-            defer { check.stop() }
+            // Given up for email, the check belongs to the form by now.
+            defer { if !Task.isCancelled { check.stop() } }
             let secret = try Self.secret()
             let token = try await check.takeToken()
             let start = try await session.providers.startGoogle(
@@ -266,7 +301,7 @@ final class SignInModel {
                 show(refusal.message, fix: refusal.isUsername ? .username : nil)
             } catch SignInProblem.tookTooLong {
                 newPerson = nil
-                step = options.hasProvider ? .choose : .email
+                step = mayChoose ? .choose : .email
                 throw SignInProblem.tookTooLong
             }
         }
@@ -293,6 +328,7 @@ final class SignInModel {
         clearProblem()
         note = nil
         self.work = work
+        leftDuringWork = false
         task = Task { [weak self] in
             var failure: Error?
             do {
@@ -314,6 +350,10 @@ final class SignInModel {
 
     private func report(_ error: Error) {
         if (error as? ASWebAuthenticationSessionError)?.code == .canceledLogin { return }
+        if step == .email && leftDuringWork && SignInProblem.isInterruption(error) {
+            note = SignInProblem.interrupted
+            return
+        }
         guard let problem = SignInProblem.from(error) else { return }
         switch problem {
         case .checkFailed where check.state == .failed:

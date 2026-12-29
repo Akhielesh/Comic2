@@ -18,7 +18,7 @@ final class ReaderSmokeTests: XCTestCase {
             draw.fill(CGRect(x: 0, y: 0, width: 96, height: 32))
         }
         app.launchEnvironment["COMIC_UI_TEST_ARTWORK"] = artwork.base64EncodedString()
-        app.launch()
+        startApp(app)
 
         let library = app.tabBars.buttons["Library"]
         XCTAssertTrue(library.waitToExist(timeout: 15))
@@ -28,7 +28,7 @@ final class ReaderSmokeTests: XCTestCase {
         openShared.tap()
         let input = app.textFields["sharedLink.input"]
         XCTAssertTrue(input.waitToExist(timeout: 15))
-        input.tap()
+        input.tapToType()
         input.typeText("https://comics.dreamstreamstudio.ai/c/Ab3dEf6hIj9kLm2nP?p=2&lang=hi")
         app.buttons["sharedLink.preview"].tap()
 

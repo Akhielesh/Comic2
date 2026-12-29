@@ -48,6 +48,18 @@ public enum SignInProblem: Error, Sendable, Equatable {
         }
     }
 
+    /// Said calmly when the app was in the background and an attempt was cut short there.
+    public static let interrupted = "Sign-in was interrupted. Try again."
+
+    /// Whether `error` is how a request ends when the system stops it in the background: nothing the person did, and
+    /// nothing the server answered.
+    public static func isInterruption(_ error: Error) -> Bool {
+        switch from(error) {
+        case nil, .dropped?, .offline?: return true
+        default: return false
+        }
+    }
+
     /// Any error of a sign-in request as a problem. A cancel is `nil`: nothing is said about it.
     public static func from(_ error: Error) -> SignInProblem? {
         if let problem = error as? SignInProblem { return problem }

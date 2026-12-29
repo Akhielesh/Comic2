@@ -1,6 +1,7 @@
 import XCTest
 
-/// After the last page of a Studio Original: the End card with the next story from a scripted catalog, and Read again.
+/// After the last page of a Studio Original: the End card with the next story from a scripted catalog, Read again, and
+/// the way to the Library.
 final class ReaderEndCardTests: XCTestCase {
     private static let wait: TimeInterval = 15
 
@@ -31,5 +32,47 @@ final class ReaderEndCardTests: XCTestCase {
         XCTAssertTrue(again.waitToExist(timeout: Self.wait))
         again.tap()
         XCTAssertTrue(app.buttons["Page 2"].waitToExist(timeout: Self.wait), "The fixture's first page is page 2.")
+    }
+
+    /// Opened from Search, the comic is not over the Library, and that is where the button says it goes.
+    @MainActor
+    func testMoreFromTheLibraryGoesToTheLibrary() throws {
+        continueAfterFailure = false
+        let bundle = Bundle(for: ReaderEndCardTests.self)
+        let metadata = try XCTUnwrap(bundle.url(forResource: "OriginalParrotPage", withExtension: "json"))
+        let image = try XCTUnwrap(bundle.url(forResource: "OriginalParrotPage", withExtension: "webp"))
+        let app = launchApp(environment: [
+            "COMIC_UI_TEST_SCENARIO": try libraryScenario(),
+            "COMIC_UI_TEST_PUBLICATION": try String(contentsOf: metadata, encoding: .utf8),
+            "COMIC_UI_TEST_ARTWORK": try Data(contentsOf: image).base64EncodedString()
+        ])
+        let search = app.tab("Search")
+        XCTAssertTrue(search.waitToExist(timeout: Self.wait))
+        search.tap()
+        let field = app.searchFields.first
+        XCTAssertTrue(field.waitToExist(timeout: Self.wait))
+        field.tapToType()
+        field.typeText("parrot\n")
+        let result = app.buttons.matching(identifier: "library.comic.DSOriginalBird001").first
+        XCTAssertTrue(result.waitToExist(timeout: Self.wait))
+        XCTAssertTrue(waitUntil(result, isHittable: true))
+        result.tap()
+        let read = app.buttons["comic.read"]
+        XCTAssertTrue(read.waitToExist(timeout: Self.wait))
+        XCTAssertTrue(waitUntil(read, isHittable: true))
+        read.tap()
+
+        let next = app.buttons["reader.nextPage"]
+        XCTAssertTrue(next.waitToExist(timeout: Self.wait))
+        next.tap()
+        let more = app.buttons["reader.end.library"]
+        XCTAssertTrue(more.waitToExist(timeout: Self.wait))
+        if !more.isHittable { app.swipeUp(velocity: .slow) }
+        more.tap()
+        waitForDismissal(of: next)
+        let library = app.tab("Library")
+        XCTAssertTrue(library.waitToExist(timeout: Self.wait))
+        XCTAssertTrue(waitUntil(library, isHittable: true))
+        XCTAssertTrue(isShown(library), "It goes to the Library, not back to Search.")
     }
 }

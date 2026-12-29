@@ -3,9 +3,10 @@ import SwiftUI
 // The reader's bars (§ 5.1): the bottom bar over the page, the More menu in the navigation bar and the page chooser.
 // Close and the edition menu sit beside More in ReaderScreen's navigation bar.
 
-/// The bottom bar: the scrubber, then Previous, the page button that opens the page chooser, Read to Me, the transcript
-/// and Next, in the book's reading direction. At accessibility text sizes the reading tools move to a row of their own,
-/// except on a phone on its side, where a second row would leave the page almost no height.
+/// The bottom bar: the scrubber, then Previous, the page button that opens the page chooser, Read to me, the transcript
+/// and Next, in the book's reading direction. While Read to me is on, its own bar takes the scrubber's place. At
+/// accessibility text sizes the reading tools move to a row of their own, except on a phone on its side, where a second
+/// row would leave the page almost no height.
 @MainActor
 struct ReaderPageControls: View {
     let book: PublishedBook
@@ -23,10 +24,11 @@ struct ReaderPageControls: View {
 
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.verticalSizeClass) private var heightClass
+    @Environment(\.isReadingAloud) private var isReadingAloud
 
     var body: some View {
         VStack(spacing: 0) {
-            if pages.count > 1 {
+            if pages.count > 1 && !isReadingAloud {
                 ReaderScrubber(pages: pages, position: position, rightToLeft: book.isRightToLeft, images: images,
                                palette: palette, select: select, turn: turn)
             }
@@ -86,11 +88,18 @@ struct ReaderPageControls: View {
         let place = position.spoken(in: pages)
         return Button(action: choosePage) {
             HStack(spacing: 4) {
-                Text(label).lineLimit(1).minimumScaleFactor(0.5)
+                ViewThatFits(in: .horizontal) {
+                    if place != label { Text("Page \(place)").lineLimit(1) }
+                    // At its full width, so Read to me's words give way before the page's number. At the accessibility
+                    // sizes it can be too wide for the row by itself, and shrinks.
+                    Text(label).lineLimit(1).minimumScaleFactor(0.5)
+                        .fixedSize(horizontal: !typeSize.isAccessibilitySize, vertical: false)
+                }
                 Image(systemName: "chevron.up").imageScale(.small).accessibilityHidden(true)
             }
             .font(.subheadline.weight(.semibold).monospacedDigit())
-            .frame(minWidth: 44, minHeight: 44)
+            // No minimum width: the row would take it as leave to press the number that small.
+            .frame(minHeight: 44)
             .contentShape(Rectangle())
         }
         .accessibilityLabel(label)
@@ -102,6 +111,8 @@ struct ReaderPageControls: View {
     private var readingTools: some View {
         if !position.isAtEnd {
             ReadToMeBar(context: readToMe, accent: palette.accent)
+                // Its words matter more than how long the book is, where the row has no room for both.
+                .layoutPriority(1)
             if let showTranscript, !pages[position.page].isWithheld, !pages[position.page].transcriptRuns.isEmpty {
                 Button(action: showTranscript) {
                     Image(systemName: "text.alignleft")
@@ -261,18 +272,27 @@ struct ReaderThumbnail: View {
 /// The navigation bar's More menu.
 struct ReaderMoreMenu: View {
     let pageURL: URL
+    /// The comic's, when it can be kept offline.
+    let offlineSlug: String?
+    let safety: ComicSafety
     let openSettings: () -> Void
     let openWeb: () -> Void
+    /// Runs what it is given once the transcript's sheet has closed: Keep offline asks its question over the pages.
+    let overPages: (@escaping () -> Void) -> Void
+    @Environment(OfflineAsk.self) private var offlineAsk: OfflineAsk?
 
     var body: some View {
         Menu {
             ShareLink(item: pageURL) { Label("Share this page", systemImage: "square.and.arrow.up") }
+            if let offlineSlug { KeepOfflineMenuItem(slug: offlineSlug, ask: offlineAsk, clearing: overPages) }
             Button("Reader settings", systemImage: "textformat.size", action: openSettings)
             Button("Open in browser", systemImage: "safari", action: openWeb)
+            Divider()
+            ComicSafetyItems(safety: safety)
         } label: {
             Label("More", systemImage: "ellipsis.circle")
         }
-        .accessibilityHint("Share, settings and more.")
+        .accessibilityHint("Share, keep offline, settings and more.")
         .accessibilityInputLabels(["More", "Reader options"])
         .accessibilityIdentifier("reader.more")
     }

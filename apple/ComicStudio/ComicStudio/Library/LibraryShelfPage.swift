@@ -10,7 +10,7 @@ struct LibraryShelfPage: View {
     var body: some View {
         let shelf = LibraryShelves.shelf(kind, in: store.catalog, reading: store.reading, filter: filter, now: Date())
         GeometryReader { geometry in
-            let metrics = LibraryMetrics(width: geometry.size.width)
+            let metrics = LibraryMetrics(width: geometry.size.width, isUnderTitle: true)
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
                     if let shelf {

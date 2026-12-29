@@ -10,7 +10,7 @@ struct AccountAvatarButton: View {
 
     var body: some View {
         Button {
-            presentations.present(AccountStubLayer())
+            presentations.present(AccountLayer())
         } label: {
             Group {
                 if let initials = person?.initials {
@@ -23,6 +23,7 @@ struct AccountAvatarButton: View {
             }
             .frame(minWidth: 44, minHeight: 44)
             .contentShape(Rectangle())
+            .hoverEffect(.highlight)
         }
         .buttonStyle(.plain)
         .foregroundStyle(DSColor.ink)

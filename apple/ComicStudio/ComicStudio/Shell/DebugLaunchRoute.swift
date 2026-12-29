@@ -5,6 +5,10 @@ import SwiftUI
 /// `COMIC_UI_TEST_` key is left in the Release binary.
 /// - `COMIC_UI_TEST_OPEN_URL`: a link opened at launch as if it had arrived from outside (a universal link), so reader
 ///   tests open their comic without going through the Library.
+/// - `COMIC_UI_TEST_WAY_IN`: a quick action or an App Shortcut chosen at launch (a `WayIn`: `continueReading`,
+///   `newComic`, `search`, `library` or `readToMe`), once the Library has its comics.
+/// - `COMIC_UI_TEST_FOUND_COMIC`: a comic the system found, chosen at launch by the id Spotlight and Shortcuts know it by
+///   (`published.<slug>` or `own.<uuid>`), once the Library and the signed-in person's list have been read.
 /// - `COMIC_UI_TEST_PRESENTATION_DEMO`: the presentation demo. The value is the root layer's kind (`workspace`,
 ///   `reader`, `account`, `signIn`, `sheet` or `gate`); each demo layer can present every kind over itself, in that
 ///   kind's real style and link rule, so each pairing the app needs is tested without the network.
@@ -19,6 +23,14 @@ enum DebugLaunchRoute {
 
     static var openURL: URL? {
         environment["COMIC_UI_TEST_OPEN_URL"].flatMap { URL(string: $0) }
+    }
+
+    static var wayIn: WayIn? {
+        environment["COMIC_UI_TEST_WAY_IN"].flatMap(WayIn.init(rawValue:))
+    }
+
+    static var foundComic: FoundComic? {
+        environment["COMIC_UI_TEST_FOUND_COMIC"].flatMap(FoundComic.init(id:))
     }
 
     static var presentationDemo: PresentationDemoKind? {

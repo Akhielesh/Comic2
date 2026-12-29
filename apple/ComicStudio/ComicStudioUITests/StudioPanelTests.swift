@@ -40,7 +40,7 @@ final class StudioPanelTests: XCTestCase {
                       "prompt() must show a native alert with a field.")
         let field = prompt.textFields.first
         XCTAssertEqual(field.value as? String, "Harbor", "The field starts with the page's default text.")
-        field.tap()
+        field.tapToType()
         field.typeText(" Lantern")
         prompt.buttons["OK"].tap()
         XCTAssertTrue(app.webViews.staticTexts["prompt: Harbor Lantern"].waitToExist(timeout: Self.pageWait))
@@ -123,7 +123,7 @@ final class StudioPanelTests: XCTestCase {
         if inSheet {
             app.launchEnvironment["COMIC_UI_TEST_STUDIO_SHEET"] = "1"
         }
-        app.launch()
+        startApp(app)
         app.openStudioWorkspace()
         // The page reads Ready once its script has given every button its answer; a tap before that does nothing,
         // which a slow simulator showed as an alert that never came.

@@ -15,6 +15,17 @@ final class StudioSessionRulesTests: XCTestCase {
         }
     }
 
+    func testAComicStartsFromAStudioOriginal() {
+        let path = StudioPath.newComic(look: "DSOriginalWest001")
+        XCTAssertEqual(path.string, "/?view=dashboard&look=DSOriginalWest001")
+        XCTAssertEqual(StudioPath(path.string), path)
+        XCTAssertTrue(path.actsOnce, "a Studio that is already open goes there too")
+        XCTAssertEqual(StudioPath.newComic(design: "DSOriginalWest001").string,
+                       "/?view=dashboard&design=DSOriginalWest001")
+        XCTAssertEqual(StudioPath.newComic(look: "DSOriginalNobody1").string, "/?view=dashboard")
+        XCTAssertEqual(StudioPath.newComic(preset: "DSOriginalWest001").string, "/?view=dashboard")
+    }
+
     func testPartsNobodyKnowsAreLeftOut() {
         XCTAssertEqual(StudioPath("/?view=dashboard&starter=unknown&buy=1")?.string, "/?view=dashboard")
         XCTAssertEqual(StudioPath("/?view=dashboard&look=../x")?.string, "/?view=dashboard")
@@ -28,6 +39,14 @@ final class StudioSessionRulesTests: XCTestCase {
                      "/?view=studio&view=dashboard&id=" + comic] {
             XCTAssertNil(StudioPath(path), path)
         }
+    }
+
+    func testAPlaceKnowsItsComic() throws {
+        let id = try XCTUnwrap(UUID(uuidString: comic))
+        XCTAssertEqual(StudioPath.comic(id, task: .pages).comicID, comic)
+        XCTAssertEqual(StudioPath("/?view=studio&id=" + comic.uppercased())?.comicID, comic)
+        XCTAssertNil(StudioPath.home.comicID)
+        XCTAssertNil(StudioPath.newComic(preset: "noir", idea: "a fox").comicID)
     }
 
     func testAnIdeaTravelsInTheFragment() {
@@ -109,6 +128,31 @@ final class StudioSessionRulesTests: XCTestCase {
         XCTAssertEqual(reader.resume, try address("/c/harbor-lantern"))
     }
 
+    func testThePlaceAskedForStaysBetweenTwoTries() throws {
+        let other = "7c9e6679-7425-40de-944b-e07fc1f90ae7"
+        let first = StudioPath.comic(try XCTUnwrap(UUID(uuidString: comic)))
+        let second = StudioPath.comic(try XCTUnwrap(UUID(uuidString: other)))
+        var place = StudioAddress(surface: .studio)
+        place.isAt(first.url)
+        XCTAssertTrue(place.isShowing(first, at: first.url))
+        XCTAssertFalse(place.isShowing(second, at: first.url))
+
+        place.asked(for: try address(second.string + "&task=pages"))
+        place.isAt(second.url)
+        XCTAssertTrue(place.isShowing(second, at: second.url), "It is on its way, so it is not asked for twice.")
+
+        place.isAt(first.url)
+        XCTAssertEqual(place.resume, try address(second.string + "&task=pages"),
+                       "After a load that failed WebKit names the last page again. The comic asked for still comes.")
+        XCTAssertFalse(place.isShowing(first, at: first.url), "The last page is hidden, and the next try replaces it.")
+        XCTAssertFalse(place.isShowing(second, at: first.url), "Asked for again, it is tried at once.")
+
+        place.settled()
+        XCTAssertEqual(place.resume, first.url, "A load stopped on purpose leaves the last page.")
+        XCTAssertTrue(place.isShowing(first, at: first.url))
+        XCTAssertFalse(place.isShowing(first, at: nil))
+    }
+
     func testOnlyARestoredWorkspaceUsesTheKeptPlace() {
         let kept = "/?view=studio&id=" + comic
         XCTAssertEqual(StudioRestore.path(saved: kept, isRestored: true, remembersPlace: false)?.string, kept)
@@ -135,6 +179,15 @@ final class StudioSessionRulesTests: XCTestCase {
         XCTAssertTrue(StudioBack.closesWorkspace(after: ["status": "root"]))
         for reply in [["status": "consumed"], ["status": "busy"], ["status": 1], "root", nil] as [Any?] {
             XCTAssertFalse(StudioBack.closesWorkspace(after: reply))
+        }
+    }
+
+    func testBackLeavesWhileAnotherPlaceOpens() {
+        for state in [nil, StudioNavState(canGoBack: true, modalOpen: false),
+                      StudioNavState(canGoBack: false, modalOpen: true),
+                      StudioNavState(canGoBack: false, modalOpen: false)] {
+            XCTAssertEqual(StudioBack.step(state, isOpening: true), .closeWorkspace,
+                           "What the hidden page would do nobody would see.")
         }
     }
 

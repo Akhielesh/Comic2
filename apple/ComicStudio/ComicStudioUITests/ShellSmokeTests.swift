@@ -12,13 +12,13 @@ final class ShellSmokeTests: XCTestCase {
         let library = app.tab("Library")
         XCTAssertTrue(library.waitToExist(timeout: 15), "The tab bar never appeared.")
         library.tap()
-        XCTAssertTrue(library.isSelected)
+        XCTAssertTrue(isShown(library))
         XCTAssertTrue(app.buttons["library.toolbar.openShared"].waitToExist(timeout: 15))
         XCTAssertTrue(app.buttons["shell.account"].exists, "The Library's top bar carries the account avatar.")
 
         let myComics = app.tab("My comics")
         myComics.tap()
-        XCTAssertTrue(myComics.isSelected)
+        XCTAssertTrue(isShown(myComics))
         XCTAssertTrue(app.buttons["myComics.signIn"].waitToExist(timeout: 15))
         XCTAssertTrue(app.buttons["shell.account"].exists, "My comics' top bar carries the account avatar.")
 
@@ -84,6 +84,6 @@ final class ShellSmokeTests: XCTestCase {
 
         myComics.tap()
         XCTAssertTrue(waitUntil(signIn, isHittable: true), "Tapping the shown tab pops its stack to the root.")
-        XCTAssertTrue(myComics.isSelected)
+        XCTAssertTrue(isShown(myComics))
     }
 }

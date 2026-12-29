@@ -1,21 +1,32 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <!--
-  The app's privacy manifest (R6), declared once for everything M1 collects, so later packages need not edit it.
-  It matches the App Store privacy label (R108, EXPERIENCE.md 10.3). No collected type is used for tracking, each is
-  used only for app functionality, and each is linked to the account except Other Diagnostic Data.
+  The app's privacy manifest (R6): what the app collects, and what DreamStream's own web pages inside it collect.
+  It matches the App Store privacy label (R108), whose answers and sources are in
+  dreamstreamcomicstudio/docs/ios/APP_STORE.md, part 3. A change here belongs there and in scripts/check-apple.sh too.
+  Every type is linked to the account, used only for app functionality, and never for tracking.
 
-  Collected type          Linked  Where it comes from (package)
-  Name                    yes     sign-up and the profile step: first and last name (P6, P13)
-  Email Address           yes     email sign-in and Sign in with Apple (P6, P8, P13)
-  User ID                 yes     the DreamStream account identifier with every signed-in request (P6)
-  Photos or Videos        yes     pictures the person adds to a comic in the Studio (P9 media.pick)
-  Other User Content      yes     comics, captions and reports the person writes (P9, P19)
-  Customer Support        yes     Report a problem and Help (P12)
-  Other Data Types        yes     date of birth in the profile step (P13)
-  Product Interaction     yes     likes and reading position (P12, P19)
-  Other Diagnostic Data   no      the verification check's device signals at sign-in and Report (P6, P8, P19); the
-                                  owner confirms "not linked" against the verification provider's terms before 1.0
+  Collected type          Where it comes from
+  Name                    sign-up, the profile step and Profile in Account
+  Email Address           sign-up, email sign-in and Sign in with Apple
+  Phone Number            an optional box on the web sign-up page that Create account opens
+  User ID                 the DreamStream account, sent with every signed-in request, and the username
+  Device ID               the Studio's list of signed-in devices: a random number, the kind of device, when last used
+  Photos or Videos        pictures the person adds to a comic in the Studio
+  Other User Content      comics, scripts, captions and messages to the Comic Director
+  Customer Support        Report this comic, feedback from the Studio and emails to support
+  Other Data Types        date of birth, and a person's own AI provider key when they save one in the Studio
+  Product Interaction     in the Studio: likes, reading places once syncing is on, and which notices were opened
+  Crash Data              crashes of the Studio's page; the app itself uploads none
+  Performance Data        how long a Motion comic took to make in the Studio
+  Other Diagnostic Data   other errors in the Studio, and the device signals of the check that a person is signing in
+                          or sending a report
+
+  EXPERIENCE.md 10.3 differs: it leaves out Phone Number and Device ID, expects Crash Data and Performance Data only
+  from the app itself, and calls the diagnostics not linked. The web pages inside the app send all of these with the
+  account, so this file follows the code.
+  Audio Data is left out because DreamStream gets words, not sound. The Studio's online browser dictation, which 10.3
+  says is hidden in the app, is not; with it on, the browser's own speech service hears the voice.
 
   Required-reason APIs   Reason
   UserDefaults           CA92.1: reading places and settings, read and written only by this app
@@ -58,7 +69,31 @@
         </dict>
         <dict>
             <key>NSPrivacyCollectedDataType</key>
+            <string>NSPrivacyCollectedDataTypePhoneNumber</string>
+            <key>NSPrivacyCollectedDataTypeLinked</key>
+            <true/>
+            <key>NSPrivacyCollectedDataTypeTracking</key>
+            <false/>
+            <key>NSPrivacyCollectedDataTypePurposes</key>
+            <array>
+                <string>NSPrivacyCollectedDataTypePurposeAppFunctionality</string>
+            </array>
+        </dict>
+        <dict>
+            <key>NSPrivacyCollectedDataType</key>
             <string>NSPrivacyCollectedDataTypeUserID</string>
+            <key>NSPrivacyCollectedDataTypeLinked</key>
+            <true/>
+            <key>NSPrivacyCollectedDataTypeTracking</key>
+            <false/>
+            <key>NSPrivacyCollectedDataTypePurposes</key>
+            <array>
+                <string>NSPrivacyCollectedDataTypePurposeAppFunctionality</string>
+            </array>
+        </dict>
+        <dict>
+            <key>NSPrivacyCollectedDataType</key>
+            <string>NSPrivacyCollectedDataTypeDeviceID</string>
             <key>NSPrivacyCollectedDataTypeLinked</key>
             <true/>
             <key>NSPrivacyCollectedDataTypeTracking</key>
@@ -130,9 +165,33 @@
         </dict>
         <dict>
             <key>NSPrivacyCollectedDataType</key>
+            <string>NSPrivacyCollectedDataTypeCrashData</string>
+            <key>NSPrivacyCollectedDataTypeLinked</key>
+            <true/>
+            <key>NSPrivacyCollectedDataTypeTracking</key>
+            <false/>
+            <key>NSPrivacyCollectedDataTypePurposes</key>
+            <array>
+                <string>NSPrivacyCollectedDataTypePurposeAppFunctionality</string>
+            </array>
+        </dict>
+        <dict>
+            <key>NSPrivacyCollectedDataType</key>
+            <string>NSPrivacyCollectedDataTypePerformanceData</string>
+            <key>NSPrivacyCollectedDataTypeLinked</key>
+            <true/>
+            <key>NSPrivacyCollectedDataTypeTracking</key>
+            <false/>
+            <key>NSPrivacyCollectedDataTypePurposes</key>
+            <array>
+                <string>NSPrivacyCollectedDataTypePurposeAppFunctionality</string>
+            </array>
+        </dict>
+        <dict>
+            <key>NSPrivacyCollectedDataType</key>
             <string>NSPrivacyCollectedDataTypeOtherDiagnosticData</string>
             <key>NSPrivacyCollectedDataTypeLinked</key>
-            <false/>
+            <true/>
             <key>NSPrivacyCollectedDataTypeTracking</key>
             <false/>
             <key>NSPrivacyCollectedDataTypePurposes</key>

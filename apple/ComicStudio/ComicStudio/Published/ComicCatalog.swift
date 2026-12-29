@@ -63,9 +63,9 @@ enum PublicCatalog {
             request.httpBody = Data("{}".utf8)
         }
         let (data, http) = try await transport.send(request)
-        guard http.url == url,
-              http.statusCode == 200 || http.statusCode == 206,
-              http.mimeType == "application/json" else { throw URLError(.badServerResponse) }
+        // The status is told: a server that is waking or busy is asked again, and a refusal is not.
+        guard http.statusCode == 200 || http.statusCode == 206 else { throw APIFailure(response: http, body: Data()) }
+        guard http.url == url, http.mimeType == "application/json" else { throw URLError(.badServerResponse) }
         return data
     }
 
@@ -84,7 +84,7 @@ enum PublicCatalog {
     static func decodeOriginals(_ data: Data) throws -> [LibraryComic] {
         let rows = try JSONDecoder().decode([Candidate].self, from: data)
         var seen = Set<String>()
-        return rows.compactMap { candidate in
+        return StudioOriginals.inOrder(rows.compactMap { candidate in
             guard let row = candidate.row, let slug = row.slug, let edition = StudioOriginals.edition(slug),
                   row.pageCount == edition.pages, row.creator == StudioOriginals.creator,
                   let published = row.publishedAt, published > 0, let updated = row.updatedAt, updated >= published,
@@ -97,7 +97,7 @@ enum PublicCatalog {
                                 creator: StudioOriginals.creator, rating: rating, style: edition.style,
                                 pages: edition.pages, cover: cover, isLandscape: edition.isLandscape,
                                 readsRightToLeft: edition.readsRightToLeft, isOriginal: true)
-        }
+        })
     }
 
     private static func tidy(_ text: String?) -> String? {

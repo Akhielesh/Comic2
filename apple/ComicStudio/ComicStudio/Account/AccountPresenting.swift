@@ -27,7 +27,10 @@ private struct AccountWindow: ViewModifier {
 
     func body(content: Content) -> some View {
         content.onChange(of: scenePhase, initial: true) { _, phase in
-            if phase == .active { AccountSession.shared.windowIsActive(presentations) }
+            guard phase == .active else { return }
+            AccountSession.shared.windowIsActive(presentations)
+            // Already started, unless the session could not be read at launch.
+            OfflineLibrary.shared.start()
         }
     }
 }

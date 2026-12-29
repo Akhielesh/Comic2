@@ -37,6 +37,12 @@ public struct StudioAddress: Sendable, Equatable {
     /// Where to load again; nil when no page has been anywhere yet.
     public var resume: URL? { wanted ?? last }
 
+    /// Whether the page at `url`, the web view's own address, is `path` or on its way there. After a load that failed,
+    /// that address is the last page's again, though the next try goes to the place asked for.
+    public func isShowing(_ path: StudioPath, at url: URL?) -> Bool {
+        path.isShown(at: url) && (wanted == nil || path.isShown(at: wanted))
+    }
+
     private func place(_ url: URL?) -> URL? {
         guard surface == .studio else { return url }
         return url.flatMap { StudioPath(resuming: $0) }?.url

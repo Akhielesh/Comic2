@@ -22,7 +22,7 @@ final class OnDeviceTests: XCTestCase {
                    savedPage: 2, savedAt: 200),
             record(id: kept, title: "Kept Draft", captions: ["Still here."], savedAt: 100)
         ])
-        app.launch()
+        startApp(app)
 
         // The draft opens at its saved place: the third of three pages.
         let draftCover = app.onDeviceItem(draft)
@@ -35,9 +35,9 @@ final class OnDeviceTests: XCTestCase {
         try app.auditOnDeviceScreen()
 
         // Remove from this iPhone asks first, then deletes the draft and nothing else.
-        app.terminate()
+        quitApp(app)
         app.launchEnvironment["COMIC_UI_TEST_ON_DEVICE"] = "keep"
-        app.launch()
+        startApp(app)
         app.openOnDeviceShelf(showing: draftCover)
         let confirm = app.buttons["Remove"]
         askToRemove(draftCover, in: app)
@@ -51,8 +51,7 @@ final class OnDeviceTests: XCTestCase {
         XCTAssertTrue(app.onDeviceItem(kept).exists, "Only the removed draft leaves the shelf.")
 
         // It stays removed after a relaunch.
-        app.terminate()
-        app.launch()
+        startApp(app)
         let keptCover = app.onDeviceItem(kept)
         app.openOnDeviceShelf(showing: keptCover)
         XCTAssertFalse(app.onDeviceItem(draft).exists, "A removed draft must not come back.")
@@ -78,7 +77,7 @@ final class OnDeviceTests: XCTestCase {
             record(id: first, title: "High Tide", captions: ["The sea comes in."], savedAt: 200),
             record(id: second, title: "Low Tide", captions: ["The sea goes out."], savedAt: 100)
         ])
-        app.launch()
+        startApp(app)
 
         let cover = app.onDeviceItem(first)
         app.openOnDeviceShelf(showing: cover)

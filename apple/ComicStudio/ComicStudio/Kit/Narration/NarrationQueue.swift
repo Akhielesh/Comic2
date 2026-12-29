@@ -6,7 +6,7 @@ import Foundation
 /// changes nothing.
 ///
 /// - After the last line of a page comes a short breath, then the page turns and the next line starts. A page with no
-///   words rests a moment and turns too. After the last page the reading is over.
+///   words rests a moment and turns too. After the last page, with the same breath, the reading is over.
 /// - A page the person turns to takes over: the reading goes on from its first line.
 /// - Changing the edition pauses on the same line in the new edition.
 /// - Several things can hold the voice at once (the person, a phone call, a sheet over the pages). The call and the
@@ -100,6 +100,18 @@ public struct NarrationQueue: Equatable, Sendable {
         case .line(let index): return (index + 1, script.lines.count)
         case .page: return ((script.line(before: stop) ?? -1) + 1, script.lines.count)
         }
+    }
+
+    /// What the view follows on this page: the panel being read, else the whole page. In the breath before a turn that is
+    /// the whole page already, and so it is in a pause that waits for Play. A call or a sheet over the pages ends by
+    /// itself, so the panel stays.
+    public func following(page id: String) -> PanelFollowing.Wish {
+        let page = script.page(of: stop)
+        guard isActive, script.pages.indices.contains(page), script.pages[page].id == id else { return .nothing }
+        guard phase != .breathing, holds.isSubset(of: [.interruption, .covered]), let place = line?.place else {
+            return .wholePage
+        }
+        return .panel(place)
     }
 
     // From the page shown: a reading that waits at the end of a page is already on the next page's first line.
@@ -278,14 +290,17 @@ public struct NarrationQueue: Equatable, Sendable {
 
     /// The current line or restful page is over: the sleep timer, the next line, the breath before a turn, or the end.
     private mutating func pass(now: Date) -> [Command] {
-        guard let next = script.stop(after: stop) else { return end(.finish) }
+        guard let next = script.stop(after: stop) else { return phase == .speaking ? breathe() : end(.finish) }
         let endsPage = script.page(of: next) != script.page(of: stop)
         if sleep.isDue(now: now, endsPage: endsPage) {
             sleep = .off
             holds.insert(.sleepTimer)
             return [.silence] + rest(on: next, turns: false)
         }
-        guard endsPage, phase == .speaking else { return begin(next) }
+        return endsPage && phase == .speaking ? breathe() : begin(next)
+    }
+
+    private mutating func breathe() -> [Command] {
         phase = .breathing
         token += 1
         return [.wait(seconds: Self.breath, token: token)]

@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Studio camera test page</title>
+<style>
+  body { font: 17px -apple-system, system-ui, sans-serif; margin: 24px; padding-top: calc(env(safe-area-inset-top) + 56px); }
+  button { display: block; box-sizing: border-box; width: 100%; min-height: 44px; margin: 12px 0; font: inherit; }
+</style>
+</head>
+<body>
+<h1>Studio camera test page</h1>
+<p id="hello">Loading</p>
+<button id="one" type="button">Ask for one picture</button>
+<button id="three" type="button">Ask for three pictures</button>
+<button id="again" type="button">Start again</button>
+<button id="stored" type="button">Store the pictures</button>
+<p id="answer">Nothing asked</p>
+<div id="files"></div>
+<script>
+  const say = (id, text) => { document.getElementById(id).textContent = text; };
+  let next = 0;
+  const ask = (type, fields = {}) =>
+    window.webkit.messageHandlers.dsBridge.postMessage({ ...fields, v: 1, id: 'r' + (next += 1), type });
+  let held = [];
+  // What a picture is, by its pixels: the colour of its upper half and its size.
+  const describe = async (file) => {
+    const image = new Image();
+    image.src = 'data:' + file.type + ';base64,' + file.data;
+    await image.decode();
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 4;
+    const context = canvas.getContext('2d');
+    context.drawImage(image, 0, 0, 4, 4);
+    const pixel = [...context.getImageData(1, 0, 1, 1).data].slice(0, 3);
+    const colour = ['red', 'green', 'blue'][pixel.indexOf(Math.max(...pixel))];
+    return file.name + ' ' + colour + ' ' + image.naturalWidth + ' by ' + image.naturalHeight;
+  };
+  const hello = async () => {
+    const actions = ['bridge.hello', 'nav.state', 'media.pick', 'media.ack'];
+    const answer = await ask('bridge.hello', { version: 2, actions });
+    say('hello', 'Bridge ' + answer.version + ', waiting: ' + (answer.pendingMedia || 0));
+    return answer.pendingMedia || 0;
+  };
+  const store = async (ids) => { for (const mediaId of ids) await ask('media.ack', { mediaId }); };
+  const accept = ['image/jpeg', 'image/png', 'image/webp'];
+  const pick = async (max) => {
+    say('answer', 'Asking');
+    const list = document.getElementById('files');
+    list.replaceChildren();
+    const answer = await ask('media.pick', { source: 'camera', max, accept });
+    const files = answer.files || [];
+    held = files.map((file) => file.id);
+    for (const file of files) {
+      const line = document.createElement('p');
+      line.textContent = await describe(file);
+      list.append(line);
+    }
+    say('answer', 'Answer: ' + answer.status + ', pictures: ' + files.length);
+  };
+  const on = (id, action) => document.getElementById(id).addEventListener('click', () => {
+    action().catch(() => say('answer', 'Something failed'));
+  });
+  on('one', () => pick(1));
+  on('three', () => pick(3));
+  on('again', hello);
+  on('stored', async () => {
+    await store(held);
+    say('answer', 'Stored');
+  });
+  // The app holds on to what an earlier run left behind; this page starts with nothing waiting.
+  (async () => {
+    if (await hello() === 0) return;
+    const left = await ask('media.pick', { source: 'pending', max: 20, accept });
+    await store((left.files || []).map((file) => file.id));
+    await hello();
+  })().catch(() => say('hello', 'No bridge'));
+</script>
+</body>
+</html>

@@ -24,7 +24,10 @@ public enum StudioBack {
         case ignore
     }
 
-    public static func step(_ state: StudioNavState?) -> Step {
+    /// `isOpening`: another place is on its way, and the page that sent `state` is hidden. Nobody would see what it does,
+    /// so Back leaves the workspace.
+    public static func step(_ state: StudioNavState?, isOpening: Bool = false) -> Step {
+        if isOpening { return .closeWorkspace }
         guard let state else { return .ignore }
         return state.isAtRoot ? .closeWorkspace : .askStudio
     }

@@ -7,6 +7,8 @@ sides disagree, write both positions under "Open questions" in [COORDINATION.md]
 The experience plan, [EXPERIENCE.md](EXPERIENCE.md), sets the bar every screen meets and the order of work; this file
 stays the wire contract (routes, bridge messages, rules).
 
+What to type into TestFlight and App Store Connect, field by field, is in [APP_STORE.md](APP_STORE.md).
+
 ## 1. Rules the iOS app keeps, exactly as the web app does
 
 These are product rules, not web details. An iOS build that breaks one does not ship.
