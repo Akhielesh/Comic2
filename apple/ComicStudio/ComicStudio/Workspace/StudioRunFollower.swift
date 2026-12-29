@@ -114,13 +114,15 @@ final class StudioRunFollower {
 
     /// The person came to My comics, and its list is as new as it gets: read for them just now, or a moment ago for
     /// another screen. After a launch, and for a run begun on another device, it is the first to know of a comic being
-    /// drawn: the first in the list is followed, when nothing else is. The reads this follower asks for itself do not come
-    /// here, or one end could lead to the next beginning.
+    /// drawn: the first in the list is followed, when nothing else is. Found while the studio is open, it waits for the
+    /// studio to close. The reads this follower asks for itself do not come here, or one end could lead to the next
+    /// beginning.
     func look(through comics: [MyComic], readAt moment: Date?) {
-        guard line == nil, following == nil, !isInBackground, moment != lookedThrough else { return }
+        guard isStudioOpen || line == nil, following == nil, !isInBackground, moment != lookedThrough else { return }
         lookedThrough = moment
-        let found = comics.lazy.filter { $0 != self.quiet && !self.wasJustSeen($0) }.compactMap(RunWatch.init(foundIn:)).first
-        guard let found else { return }
+        let drawings = comics.filter { $0 != quiet && !wasJustSeen($0) }.compactMap(RunWatch.init(foundIn:))
+        guard !isStudioOpen else { return visit.find(drawings) }
+        guard let found = drawings.first else { return }
         hasGivenUp = false
         listen(orTo: found)
     }
@@ -164,7 +166,11 @@ final class StudioRunFollower {
         let hasTold = place.flatMap(UUID.init(uuidString:)).map(visit.hasTold) ?? false
         justLeft = hasTold ? place.map { ($0, .now) } : nil
         // What My comics had found goes on, unless the studio has told more of it, or of other work.
-        if line == nil, StudioSession.shared.runs.live == nil { watch = visit.goesOn }
+        if line == nil, StudioSession.shared.runs.live == nil {
+            watch = visit.goesOn
+            // Found in a list from a while ago, its count is no longer known.
+            if MyComicsRefresh.isDue(lastRead: lookedThrough, now: Date()) { watch?.stopListening() }
+        }
         visit = StudioVisit()
         listen(newsFrom: place)
     }

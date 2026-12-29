@@ -280,6 +280,48 @@ final class RunWatchTests: XCTestCase {
         XCTAssertNil(StudioVisit().goesOn)
     }
 
+    func testADrawingFoundDuringAVisitGoesOnAfterIt() throws {
+        func drawing(_ id: UUID, drawn: Int) throws -> RunWatch {
+            let stage = try comic(pages: 8, drawn: drawn, waiting: 8 - drawn, isWorking: true).stage
+            return try XCTUnwrap(RunWatch(foundIn: MyComic(id: id.uuidString.lowercased(), name: "Night Market",
+                                                           updatedAt: Date(), stage: stage, isWorking: true)))
+        }
+        func told(_ id: UUID) -> StudioRun {
+            StudioRun(comicID: id, runID: "card-9", kind: .pages, phase: .settled, done: 8, total: 8, needsYou: false)
+        }
+        let (first, second, before) = (UUID(), UUID(), UUID())
+        var visit = StudioVisit()
+        visit.find([try drawing(first, drawn: 2), try drawing(second, drawn: 1)])
+        XCTAssertEqual(visit.goesOn, try drawing(first, drawn: 2))
+        var saw = visit
+        saw.hear(told(first))
+        XCTAssertEqual(saw.goesOn, try drawing(second, drawn: 1), "The first one ended in front of the person.")
+        var deleted = visit
+        deleted.forget(first)
+        XCTAssertEqual(deleted.goesOn, try drawing(second, drawn: 1))
+        visit.find([try drawing(first, drawn: 5)])
+        XCTAssertEqual(visit.goesOn, try drawing(first, drawn: 5), "The newest list counts.")
+        visit.find([])
+        XCTAssertNil(visit.goesOn, "Nothing is being drawn any more.")
+
+        var followed = StudioVisit(after: try drawing(before, drawn: 3))
+        followed.find([try drawing(first, drawn: 2)])
+        XCTAssertEqual(followed.goesOn, try drawing(before, drawn: 3), "Its end is still to be told.")
+        followed.hear(told(before))
+        XCTAssertEqual(followed.goesOn, try drawing(first, drawn: 2))
+    }
+
+    func testADrawingFoundAWhileAgoHasNoCount() throws {
+        var found = try XCTUnwrap(RunWatch(foundIn: comic(pages: 8, drawn: 2, waiting: 6, isWorking: true)))
+        XCTAssertEqual(words(found), "Drawing page 3 of 8")
+        found.stopListening()
+        XCTAssertEqual(words(found), "Drawing…")
+        found.hear(.joined(revision: 4))
+        XCTAssertTrue(found.hasLostCount, "My comics is asked again.")
+        found.read(try comic(pages: 8, drawn: 6, waiting: 2, isWorking: true))
+        XCTAssertEqual(words(found), "Drawing page 7 of 8")
+    }
+
     func testThePartOfTheWorkThatIsDone() throws {
         func part(_ watch: RunWatch) -> Double? { RunLine.working(watch, title: nil).part }
         XCTAssertEqual(part(RunWatch(run(done: 2, of: 8))), 0.25)
