@@ -5,7 +5,7 @@
     <key>ITSAppUsesNonExemptEncryption</key>
     <false/>
     <key>NSCameraUsageDescription</key>
-    <string>Use the camera to add a photo of a drawing or a reference to your comic.</string>
+    <string>Use the camera to add a photo of a drawing or a reference to your comic, or to scan the pages of a book you made by hand.</string>
     <key>NSMicrophoneUsageDescription</key>
     <string>Use the microphone to dictate text into your comic in Studio.</string>
     <key>NSPhotoLibraryAddUsageDescription</key>

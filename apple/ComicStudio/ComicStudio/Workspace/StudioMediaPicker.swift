@@ -8,15 +8,48 @@ enum StudioPickedPhoto: Sendable {
     case jpeg(Data, name: String)
     /// It could not be opened; the Studio says so in its own words.
     case unreadable(name: String)
+
+    /// The camera's `image` as the Studio's JPEG, made off the main thread. The image is asked for there too, and goes as
+    /// soon as it has been read.
+    static func fromCamera(named name: String,
+                           _ image: @escaping @Sendable () -> UIImage) async -> StudioPickedPhoto {
+        // The camera's picture carries its orientation as a tag; the transcoder turns it upright.
+        let original = await Task.detached(priority: .userInitiated) {
+            autoreleasepool { image().jpegData(compressionQuality: 0.95) }
+        }.value
+        guard let original,
+              let jpeg = try? await PhotoTranscoder.jpeg(from: original, longEdge: PhotoTranscoder.studioLongEdge,
+                                                         quality: PhotoTranscoder.studioQuality) else {
+            return .unreadable(name: name)
+        }
+        return .jpeg(jpeg, name: name)
+    }
 }
 
-/// The system photo picker and the camera for the Studio's `media.pick` (EXPERIENCE.md § 6.2). The picker runs outside the
-/// app and needs no permission; the camera asks once. Photos are turned into JPEGs one after another off the main thread,
-/// so twenty large ones never sit in memory together.
+/// What the person picked, in order. Scanned pages are opened one at a time, each only when the one before it is kept.
+@MainActor
+struct StudioPickedPhotos {
+    let count: Int
+    let photo: @MainActor (Int) async -> StudioPickedPhoto
+
+    init(_ photos: [StudioPickedPhoto]) {
+        count = photos.count
+        photo = { photos[$0] }
+    }
+
+    init(_ pages: StudioScannedPages, count: Int) {
+        self.count = count
+        photo = { await pages.photo(at: $0) }
+    }
+}
+
+/// The system photo picker, the camera and the document camera for the Studio's `media.pick` (EXPERIENCE.md § 6.2, 6.5).
+/// The picker runs outside the app and needs no permission; the camera asks once. Photos are turned into JPEGs one after
+/// another off the main thread, so twenty large ones never sit in memory together.
 @MainActor
 final class StudioMediaPicker: NSObject {
     enum CameraAnswer {
-        case photo(StudioPickedPhoto)
+        case photos(StudioPickedPhotos)
         case cancelled
         /// The person has said no to the camera; they were told where to change it.
         case denied
@@ -25,8 +58,20 @@ final class StudioMediaPicker: NSObject {
     private var library: CheckedContinuation<[PHPickerResult], Never>?
     private var camera: CheckedContinuation<UIImage?, Never>?
     private weak var shown: UIViewController?
+    private let scanner = StudioPageScanner()
+    private let lastTouch = StudioLastTouch()
 
-    static var hasCamera: Bool { UIImagePickerController.isSourceTypeAvailable(.camera) }
+    static var hasCamera: Bool {
+        #if DEBUG && targetEnvironment(simulator)
+        if StudioCameraStandIn.isOn { return true }
+        #endif
+        return UIImagePickerController.isSourceTypeAvailable(.camera)
+    }
+
+    /// The Studio's page is in `view` now: the camera's menu opens from where the person touched it.
+    func follow(_ view: UIView) {
+        lastTouch.follow(view)
+    }
 
     /// Up to `max` photos from the library, in the order they were chosen; empty when the person chose none.
     func choose(max: Int, over view: UIView, willPrepare: () -> Void) async -> [StudioPickedPhoto] {
@@ -41,32 +86,92 @@ final class StudioMediaPicker: NSObject {
         return photos
     }
 
-    /// One new photo from the camera.
-    func takePhoto(over view: UIView, willPrepare: () -> Void) async -> CameraAnswer {
-        if AVCaptureDevice.authorizationStatus(for: .video) == .notDetermined {
-            _ = await AVCaptureDevice.requestAccess(for: .video)
-        }
-        guard AVCaptureDevice.authorizationStatus(for: .video) == .authorized else {
-            explainCameraSetting(over: view)
+    /// New pictures from the camera: one photo or, when there is `room` for more and the device can, the scanned pages of
+    /// a book, as the person chooses.
+    func useCamera(room: Int, over view: UIView, willPrepare: () -> Void) async -> CameraAnswer {
+        let modes = StudioCameraMode.offered(room: room, scansPages: StudioPageScanner.isSupported)
+        // Somebody who has turned the camera off is not asked first how they want to use it.
+        guard cameraStatus != .denied, cameraStatus != .restricted else {
+            explainCameraSetting(for: modes, over: view)
             return .denied
         }
+        guard let mode = modes.count > 1 ? await choose(from: modes, over: view) : modes.first else { return .cancelled }
+        if cameraStatus == .notDetermined {
+            _ = await AVCaptureDevice.requestAccess(for: .video)
+        }
+        guard cameraStatus == .authorized else {
+            explainCameraSetting(for: modes, over: view)
+            return .denied
+        }
+        switch mode {
+        case .photo: return await takePhoto(over: view, willPrepare: willPrepare)
+        case .pages: return await scanPages(room: room, over: view, willPrepare: willPrepare)
+        }
+    }
+
+    private var cameraStatus: AVAuthorizationStatus {
+        #if DEBUG && targetEnvironment(simulator)
+        if StudioCameraStandIn.isOn { return .authorized }
+        #endif
+        return AVCaptureDevice.authorizationStatus(for: .video)
+    }
+
+    /// Nil when the person closed the menu.
+    private func choose(from modes: [StudioCameraMode], over view: UIView) async -> StudioCameraMode? {
+        guard let presenter = WebUIPanels.topmostController(over: view) else { return nil }
+        return await withCheckedContinuation { continuation in
+            let reply = WebPanelReply<StudioCameraMode?>(fallback: nil) { continuation.resume(returning: $0) }
+            let menu = UIAlertController(title: nil, message: nil, preferredStyle: .actionSheet)
+            for mode in modes {
+                menu.addAction(UIAlertAction(title: mode.title, style: .default) { _ in reply.send(mode) })
+            }
+            // The system leaves this out where a tap beside the menu does the same.
+            menu.addAction(UIAlertAction(title: "Cancel", style: .cancel) { _ in reply.send(nil) })
+            if let popover = menu.popoverPresentationController { lastTouch.anchor(popover, in: view) }
+            shown = menu
+            presenter.present(menu, animated: true)
+        }
+    }
+
+    private func takePhoto(over view: UIView, willPrepare: () -> Void) async -> CameraAnswer {
         guard let image = await showCamera(over: view) else { return .cancelled }
         willPrepare()
         let name = StudioMediaFile.name(from: nil, index: 0)
-        // The camera's picture carries its orientation as a tag; the transcoder turns it upright.
-        let original = await Task.detached(priority: .userInitiated) { image.jpegData(compressionQuality: 0.95) }.value
-        guard let original,
-              let jpeg = try? await PhotoTranscoder.jpeg(from: original, longEdge: PhotoTranscoder.studioLongEdge,
-                                                         quality: PhotoTranscoder.studioQuality) else {
-            return .photo(.unreadable(name: name))
+        return .photos(StudioPickedPhotos([await StudioPickedPhoto.fromCamera(named: name) { image }]))
+    }
+
+    private func scanPages(room: Int, over view: UIView, willPrepare: () -> Void) async -> CameraAnswer {
+        switch await scanner.scan(over: view) {
+        case .pages(let pages):
+            let scan = StudioPageScan(scanned: pages.count, room: room)
+            if let notice = scan.leftOut { await say(notice, over: view) }
+            willPrepare()
+            return .photos(StudioPickedPhotos(pages, count: scan.kept))
+        case .cancelled:
+            return .cancelled
+        case .failed:
+            await say(.scanFailed, over: view)
+            return .cancelled
         }
-        return .photo(.jpeg(jpeg, name: name))
+    }
+
+    /// Shows `notice` until the person has closed it.
+    private func say(_ notice: StudioCameraNotice, over view: UIView) async {
+        guard let presenter = WebUIPanels.topmostController(over: view) else { return }
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            let reply = WebPanelReply<Void>(fallback: ()) { _ in continuation.resume() }
+            let alert = UIAlertController(title: notice.title, message: notice.message, preferredStyle: .alert)
+            alert.addAction(UIAlertAction(title: "OK", style: .default) { _ in reply.send(()) })
+            shown = alert
+            presenter.present(alert, animated: true)
+        }
     }
 
     /// The workspace is gone: whatever is still up closes, and its request ends as if the person had cancelled.
     func cancel() {
         shown?.presentingViewController?.dismiss(animated: false)
         shown = nil
+        scanner.cancel()
         finishLibrary([])
         finishCamera(nil)
     }
@@ -90,6 +195,9 @@ final class StudioMediaPicker: NSObject {
     }
 
     private func showCamera(over view: UIView) async -> UIImage? {
+        #if DEBUG && targetEnvironment(simulator)
+        if StudioCameraStandIn.isOn { return StudioCameraStandIn.drawing(0) }
+        #endif
         guard library == nil, camera == nil, let presenter = WebUIPanels.topmostController(over: view) else { return nil }
         let picker = UIImagePickerController()
         picker.sourceType = .camera
@@ -117,11 +225,10 @@ final class StudioMediaPicker: NSObject {
         waiting?.resume(returning: image)
     }
 
-    private func explainCameraSetting(over view: UIView) {
+    private func explainCameraSetting(for modes: [StudioCameraMode], over view: UIView) {
         guard let presenter = WebUIPanels.topmostController(over: view) else { return }
-        let alert = UIAlertController(title: "The camera is off for DreamStream",
-                                      message: "To take a photo, turn on the camera in Settings.",
-                                      preferredStyle: .alert)
+        let notice = StudioCameraMode.cameraIsOff(for: modes)
+        let alert = UIAlertController(title: notice.title, message: notice.message, preferredStyle: .alert)
         alert.addAction(UIAlertAction(title: "Not now", style: .cancel))
         alert.addAction(UIAlertAction(title: "Open Settings", style: .default) { _ in
             if let settings = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(settings) }
@@ -166,5 +273,40 @@ extension StudioMediaPicker: UIImagePickerControllerDelegate, UINavigationContro
     func imagePickerControllerDidCancel(_ picker: UIImagePickerController) {
         picker.dismiss(animated: true)
         finishCamera(nil)
+    }
+}
+
+/// Where the person last touched the page. The button they used is the page's own and out of the app's sight, and the
+/// camera's menu should open from it, as the menus WebKit opens for a page do.
+@MainActor
+private final class StudioLastTouch: NSObject, UIGestureRecognizerDelegate {
+    private weak var view: UIView?
+    private var touch: (point: CGPoint, date: Date)?
+
+    func follow(_ view: UIView) {
+        guard self.view !== view else { return }
+        self.view = view
+        touch = nil
+        // It only hears of each touch and takes none.
+        let listener = UITapGestureRecognizer()
+        listener.cancelsTouchesInView = false
+        listener.delegate = self
+        view.addGestureRecognizer(listener)
+    }
+
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+        self.touch = (touch.location(in: view), Date())
+        return false
+    }
+
+    /// Points `popover` at the touch that asked for it, or puts it in the middle when a key or VoiceOver did.
+    func anchor(_ popover: UIPopoverPresentationController, in view: UIView) {
+        popover.sourceView = view
+        if let touch, view === self.view, view.bounds.contains(touch.point), -touch.date.timeIntervalSinceNow < 3 {
+            popover.sourceRect = CGRect(x: touch.point.x - 22, y: touch.point.y - 22, width: 44, height: 44)
+        } else {
+            popover.sourceRect = CGRect(x: view.bounds.midX, y: view.bounds.midY, width: 0, height: 0)
+            popover.permittedArrowDirections = []
+        }
     }
 }
