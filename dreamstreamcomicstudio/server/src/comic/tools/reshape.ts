@@ -66,7 +66,7 @@ function reshapeBookTool(ctx: StudioContext, turn: DirectorTurn): DirectorTool {
 
       const said: string[] = [];
       if (Object.keys(to).length) {
-        const reply = reformat(ctx, doc, to, args.confirm === true);
+        const reply = reformat(ctx, doc, to, args.confirm === true, wantsLength);
         if (reply.waiting) return reply.text;
         said.push(reply.text);
       }
@@ -78,7 +78,7 @@ function reshapeBookTool(ctx: StudioContext, turn: DirectorTurn): DirectorTool {
   );
 }
 
-function reformat(ctx: StudioContext, doc: ComicDoc, to: ReshapeTo, confirmed: boolean): { text: string; waiting?: true } {
+function reformat(ctx: StudioContext, doc: ComicDoc, to: ReshapeTo, confirmed: boolean, lengthNext: boolean): { text: string; waiting?: true } {
   const most = Math.max(doc.pages.length, Math.min(MAX_PAGES, ctx.caps?.maxPages ?? MAX_PAGES));
   const flow = reflowBook(doc, { ...to, caps: ctx.caps }, () => newId('pg'), most);
   if (!flow) return { text: `Already ${KIND_WORDS[doc.format.kind]} at ${doc.format.pageAspect}, read ${doc.format.readingDirection === 'rtl' ? 'right to left' : 'left to right'}: nothing to change.` };
@@ -99,7 +99,8 @@ function reformat(ctx: StudioContext, doc: ComicDoc, to: ReshapeTo, confirmed: b
   const now = ctx.session.doc;
   if (now.format.kind === doc.format.kind && now.format.pageAspect === doc.format.pageAspect && now.format.readingDirection === doc.format.readingDirection)
     return { text: 'Nothing was changed: the pages of this comic could not be regrouped safely.' };
-  const undo = structureHasUndo({ before: doc, ops: forward, structure: label }, now) ? 'with Undo' : 'it has no Undo: they can ask for the old format again';
+  // A new length in the same request writes or takes out pages after this, and then the old pages can't come back alone.
+  const undo = structureHasUndo({ before: doc, ops: forward, structure: label }, now) ? (lengthNext ? 'with Undo until the length changes' : 'with Undo') : 'it has no Undo: they can ask for the old format again';
   const parts = [`Done: ${KIND_WORDS[now.format.kind]} at ${now.format.pageAspect}, read ${now.format.readingDirection === 'rtl' ? 'right to left' : 'left to right'} ($0, ${undo}).`];
   const { from, to: became } = flow.regrouped;
   if (from) parts.push(`${from === became ? `The panels of ${pagesText(from)} were regrouped` : `The panels of ${pagesText(from)} are ${pagesText(became)} now`}${now.format.kind === 'webtoon' ? ', stacked for scrolling' : ''}; every panel kept its words and its place in the story.`);

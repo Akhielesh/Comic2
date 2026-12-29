@@ -46,6 +46,13 @@ describe('make it a webtoon', () => {
     expect(t.session.doc.gate).toBeFalsy();
   });
 
+  it('with a new length too, it promises an Undo only until that length is there', async () => {
+    const t = scene(book(4), 'make it a webtoon and longer', [written([5, 6])]);
+    const reply = await t.tool()!.execute({ kind: 'webtoon', length: 'longer' });
+    expect(t.session.doc.pages.length).toBeGreaterThan(4);
+    expect(reply).toContain('with Undo until the length changes');
+  });
+
   it('asks first when drawn pages would no longer match, and never touches their pictures', async () => {
     const t = scene(book(5, 2), 'turn this into a webtoon');
     const before = bytes(t.session.doc.pages, ['pg_1', 'pg_2']);
