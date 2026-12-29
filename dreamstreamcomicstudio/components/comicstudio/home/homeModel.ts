@@ -37,15 +37,17 @@ const rankOf = (meta: ContinueMeta | undefined, id: string): number => {
 /**
  * The studio comic to continue, or null. Classic comics are never offered. With status rows (`meta`), a comic waiting
  * on the member beats one with a problem, which beats one still drawing, whenever it was last edited; otherwise (and
- * without meta) the most recently edited studio comic within 14 days.
+ * without meta) the most recently edited studio comic within 14 days. A comic with nothing left to do (`finished`) is
+ * offered only when nothing is unfinished: there is no work in it to go on with.
  */
-export function pickContinue<T extends Project>(projects: readonly T[], now: number, meta?: ContinueMeta): T | null {
+export function pickContinue<T extends Project>(projects: readonly T[], now: number, meta?: ContinueMeta, finished?: (project: T) => boolean): T | null {
   let best: T | null = null;
-  let bestRank = -1;
+  let bestRank = -2;
   for (const project of projects) {
     if (!isStudioV4Project(project)) continue;
-    const rank = rankOf(meta, project.id);
-    if (rank === 0 && now - project.updatedAt > CONTINUE_WINDOW_MS) continue;
+    const asked = rankOf(meta, project.id);
+    const rank = asked === 0 && finished?.(project) ? -1 : asked;
+    if (rank <= 0 && now - project.updatedAt > CONTINUE_WINDOW_MS) continue;
     if (rank > bestRank || (rank === bestRank && best && project.updatedAt > best.updatedAt)) {
       best = project;
       bestRank = rank;
@@ -128,6 +130,13 @@ export function continueLine(project: Project, now: number, locale?: string, fac
   return statusLine(studioWords(project, facts), editedOf(project.updatedAt, now, locale));
 }
 const studioWords = (project: Project, facts?: StageFacts | null) => (facts ? stageView(facts).progress : rowWords(project));
+
+/** Every page drawn and the comic published: by its saved stage when known, else by its listing row. */
+export const finishedComic = (project: Project, facts?: StageFacts | null): boolean => {
+  if (facts) return stageView(facts).complete;
+  const drawn = studioPageProgress(project);
+  return !!project.isPublic && !!drawn?.pages && drawn.rendered >= drawn.pages;
+};
 
 /** True when at least one page is drawn, so the comic can be read: the saved stage when known, else the row's count. */
 export const hasDrawnPage = (project: Project, facts?: StageFacts | null): boolean =>

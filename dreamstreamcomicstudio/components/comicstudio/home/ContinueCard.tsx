@@ -69,8 +69,15 @@ export function ContinueCard({ project, onOpen, onRead, stageRow, stageStatus = 
   };
   // The next step when it names a place in the studio; otherwise the comic opens as it was left.
   const next = model.next?.destination ? model.next : null;
+  // Finished and published: nothing to continue, so reading comes first and the studio is a plain Open.
+  const finished = !model.next && model.canRead;
+  const read = (
+    <Button variant={finished ? 'outline' : 'ghost'} aria-label={`Read ${title}`} onClick={only(() => onRead(project.id))}>
+      <BookOpen aria-hidden /> Read
+    </Button>
+  );
   return (
-    <section aria-labelledby={`${id}-label ${id}-title`} className={cn('mb-5 min-w-0', lone && 'max-w-4xl')}>
+    <section data-comic={project.id} aria-labelledby={`${id}-label ${id}-title`} className={cn('mb-5 min-w-0', lone && 'max-w-4xl')}>
       {/* The whole card is the pointer target; keyboard and screen readers use the buttons inside it. */}
       <div
         data-testid="continue-card"
@@ -98,7 +105,7 @@ export function ContinueCard({ project, onOpen, onRead, stageRow, stageStatus = 
           )}
         </div>
         <div className={cn('flex min-w-0 flex-col gap-0.5', lone && 'sm:gap-1.5 sm:self-end')}>
-          <p id={`${id}-label`} className={cn('m-0', OVERLINE)}>Continue</p>
+          <p id={`${id}-label`} className={cn('m-0', OVERLINE)}>{finished ? 'Latest' : 'Continue'}</p>
           <h2 ref={titleRef} tabIndex={-1} id={`${id}-title`} className={cn('m-0 outline-none', lone ? 'text-[length:var(--ds-text-xl)] leading-7 sm:text-[length:var(--ds-text-3xl)] sm:leading-9' : 'text-[length:var(--ds-text-xl)] leading-7', HEADING, CLIP_TEXT)} title={title}>
             {card && renaming ? (
               <span onClick={(event) => event.stopPropagation()}><TitleRenameInput initial={project.name} onDone={(value, byKey) => { focusTitle.current = byKey; card.actions.finishRename(project.id, value); }} /></span>
@@ -110,18 +117,15 @@ export function ContinueCard({ project, onOpen, onRead, stageRow, stageStatus = 
         {/* Its own controls: a tap on one never also opens the card behind it. Under the cover and the words on a phone, so
             the next step keeps its words on one line; at the end of the row from 640 px. */}
         <div data-slot="continue-actions" className={cn('col-span-2 flex min-w-0 flex-wrap items-center gap-2 sm:col-span-1', lone ? 'sm:col-start-2 sm:self-start' : 'sm:flex-nowrap')} onClick={(event) => event.stopPropagation()}>
+          {finished && read}
           {next ? (
             <NextStep id={project.id} title={title} next={next} kind={model.kind} onOpen={(comic, destination) => onOpen(comic, destination)} size="default" className="max-w-full" />
           ) : (
-            <Button variant="outline" onClick={only(open)}>
-              Continue <ArrowRight aria-hidden />
+            <Button variant={finished ? 'ghost' : 'outline'} onClick={only(open)}>
+              {finished ? 'Open' : 'Continue'} <ArrowRight aria-hidden />
             </Button>
           )}
-          {model.canRead && (
-            <Button variant="ghost" aria-label={`Read ${title}`} onClick={only(() => onRead(project.id))}>
-              <BookOpen aria-hidden /> Read
-            </Button>
-          )}
+          {model.canRead && !finished && read}
           {card && <span className="ms-auto shrink-0 sm:ms-0"><CardMenu id={project.id} model={card.model} actions={card.actions} /></span>}
         </div>
       </div>

@@ -6,6 +6,7 @@ import { HomePage } from './components/HomePage';
 import { lazyImportWithRetry } from './services/lazyImportWithRetry';
 import { prefetchIdle, registerView } from './services/viewPrefetch';
 import { forgetPlaces } from './services/scrollMemory';
+import { focusShownView } from './services/viewFocus';
 import { useAppNavigation } from './services/useAppNavigation';
 import { forgetAdminAccess } from './services/adminAccess';
 import { PendingViewContext, TopProgress } from './components/app/PendingView';
@@ -334,6 +335,8 @@ const ViewTitle: React.FC<{ view: string; ctx: ViewTitleContext; tabKey: string 
   const latest = useRef({ view, ctx });
   latest.current = { view, ctx };
   useEffect(() => nameTab(latest.current.view, latest.current.ctx), [tabKey]);
+  // After the view's own effects, which may have put the focus somewhere (a card, a message box).
+  useEffect(() => focusShownView(latest.current.view), [view]);
   return null;
 };
 
@@ -1777,7 +1780,9 @@ const App: React.FC = () => {
           {effectiveView === 'chat' && (
             // Keyed by account: a session for another account (another tab, a confirmed link)
             // remounts the chat with THAT account's rows and memory — never A's chats under B.
-            <AIChatPlatform key={user?.id ?? 'signed-out'} projects={projects} onBack={() => setCurrentView(user ? 'dashboard' : 'home')} />
+            <main>
+              <AIChatPlatform key={user?.id ?? 'signed-out'} projects={projects} onBack={() => setCurrentView(user ? 'dashboard' : 'home')} />
+            </main>
           )}
 
           {effectiveView === 'ventures' && (
@@ -1891,6 +1896,7 @@ const App: React.FC = () => {
           )}
 
           {effectiveView === 'settings' && (
+            <main>
             <AccountSettings
               // Keyed by account: settings held from mount are never saved into another account.
               key={user?.id ?? 'signed-out'}
@@ -1916,6 +1922,7 @@ const App: React.FC = () => {
               onPasswordResetHandled={handlePasswordResetHandled}
               onNavigate={handleNavigate}
             />
+            </main>
           )}
 
           {effectiveView === 'publiccomic' && publicComicRoute && (

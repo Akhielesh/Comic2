@@ -391,7 +391,8 @@ describe('ProjectDashboard — Comic Studio v4 cards', () => {
       const clock = vi.spyOn(Date, 'now').mockReturnValue(NOW + 2 * 3_600_000);
       try {
         renderDashboard([studioProject()]);
-        expect(statusOf(cardFor('Spice Market'))).toBe('2 of 6 pages drawn · il y a 2\u00a0h');
+        // Which space stands before the unit is the browser's own language data.
+        expect(statusOf(cardFor('Spice Market'))?.replace(/\s/g, ' ')).toBe('2 of 6 pages drawn · il y a 2 h');
       } finally {
         clock.mockRestore();
       }

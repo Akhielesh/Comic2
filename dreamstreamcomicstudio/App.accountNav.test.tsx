@@ -210,6 +210,20 @@ describe('App: the account menu opens the DreamStream settings in the app, and B
     expect(retry.slice(0, 5)).toEqual(first.slice(0, 5));
   });
 
+  it('the page that opens takes the focus the pressed link left behind, and so does the page Back returns to', async () => {
+    projectsState.list = [project('p1', 'Salt Road', NOW)];
+    goTo('?view=dashboard');
+    render(<App />);
+    await findTrigger();
+    const link = screen.getAllByRole('button', { name: 'Images' })[0];
+    link.focus();
+    fireEvent.click(link);
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('heading', { level: 1, name: 'Create an image' })), SLOW);
+    act(() => window.history.back());
+    await waitFor(() => expect(document.activeElement).toHaveTextContent('My comics'), SLOW);
+    expect(document.activeElement?.closest('main')).not.toBeNull();
+  });
+
   it('My comics → Preferences → Back → My comics', async () => {
     projectsState.list = [project('p1', 'Salt Road', NOW)];
     goTo('?view=dashboard');

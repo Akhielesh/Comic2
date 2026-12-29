@@ -39,6 +39,7 @@ import { MyComicsEmpty } from './comicstudio/home/MyComicsEmpty';
 import { useComicStages } from './comicstudio/home/useComicStages';
 import { requestTaskTarget, type TaskDestination } from './comicstudio/home/workspaceTaskTarget';
 import {
+  finishedComic,
   matchesStageFilter,
   myComicCard,
   orderMyComics,
@@ -91,7 +92,7 @@ const MY_COMICS_GRID = 'm-0 mb-8 grid list-none grid-cols-1 gap-2.5 p-0 sm:grid-
  * The row above the comics: how many there are and what is waiting (or the search and the filters of a long list), then
  * the sort and what can be added. One row where it fits; it wraps by its own width, not the window's.
  */
-const TOOLBAR = 'mb-4 flex min-w-0 flex-wrap items-center gap-2';
+const TOOLBAR = 'flex min-w-0 flex-wrap items-center gap-2';
 const TOOLBAR_SEARCH = 'min-w-0 grow basis-52 medium:max-w-md';
 /** The page's gutters inside the safe areas (a phone held sideways puts the notch beside the content). */
 const SAFE_AREA =
@@ -203,6 +204,8 @@ interface ListView {
   hasCommentsFilter: boolean;
   stepFilter: StepFilter;
   visibleCount: number;
+  /** The comic that was opened from the list, so the way back lands on its card. */
+  opened?: string;
 }
 
 /** From this many comics the page has the full search and filter bar; below it, one search icon and a sort menu. */
@@ -292,6 +295,10 @@ export const ProjectDashboard: React.FC<ProjectDashboardProps> = ({
     initialEntryChosen.current = true;
     setIsCreating(projects.length === 0);
   };
+  // Every card's stage and "Needs you" come from ONE read of the saved summaries (never a full comic, never a request
+  // per card), made when the view opens and again when the list reloads; nothing refreshes on a timer.
+  const stages = useComicStages(accountId, projectsLoaded);
+  const isFinished = (project: Project) => finishedComic(project, stages.rows.get(project.id)?.stage);
   // The Continue comic is chosen once per list load, not on every change to `projects`: updateProject stamps updatedAt
   // on any change (a rename, the Featured star), so ranking live would move an old comic into the card on that click.
   // The card shows the chosen comic's live row (a rename shows); a new choice is made when a load finishes or when the
@@ -300,7 +307,7 @@ export const ProjectDashboard: React.FC<ProjectDashboardProps> = ({
   if (comicWorkspace) {
     const choiceGone = !!continueChoice?.id && !projects.some((p) => p.id === continueChoice.id);
     if (projectsLoaded && (!continueChoice || !continueChoice.loaded || choiceGone)) {
-      setContinueChoice({ id: pickContinue(projects, Date.now())?.id ?? null, loaded: true });
+      setContinueChoice({ id: pickContinue(projects, Date.now(), undefined, isFinished)?.id ?? null, loaded: true });
     } else if (!projectsLoaded && continueChoice?.loaded) {
       setContinueChoice({ id: continueChoice.id, loaded: false });
     }
@@ -326,9 +333,6 @@ export const ProjectDashboard: React.FC<ProjectDashboardProps> = ({
   const [hasCommentsFilter, setHasCommentsFilter] = useState(kept?.view.hasCommentsFilter ?? false);
   const [stepFilter, setStepFilter] = useState<StepFilter>(kept?.view.stepFilter ?? 'all');
 
-  // Every card's stage and "Needs you" come from ONE read of the saved summaries (never a full comic, never a request
-  // per card), made when the view opens and again when the list reloads; nothing refreshes on a timer.
-  const stages = useComicStages(accountId, projectsLoaded);
   const hasStudioComics = useMemo(() => projects.some((p) => isStudioV4Project(p)), [projects]);
   const [stageWaitOver, setStageWaitOver] = useState(false);
   const waitingForStages = stages.status === 'loading' && !stages.known;
@@ -485,15 +489,25 @@ export const ProjectDashboard: React.FC<ProjectDashboardProps> = ({
   // Leaving keeps the place; coming back returns to it before the page paints, once its cards are there.
   const pageRef = useRef<HTMLDivElement>(null);
   const listView = useRef<ListView | null>(null);
+  const opened = useRef<string | undefined>(undefined);
   listView.current = { searchTerm, sortOption, filterFeatured, filterRecent, dateRange, advancedOpen, statusFilter, hasCoverFilter, hasCommentsFilter, stepFilter, visibleCount };
   useLayoutEffect(() => () => {
-    if (pageRef.current && listView.current) keepPlace<ListView>(placeKey, { top: scrollRootOf(pageRef.current).scrollTop, view: listView.current });
+    if (pageRef.current && listView.current) keepPlace<ListView>(placeKey, { top: scrollRootOf(pageRef.current).scrollTop, view: { ...listView.current, opened: opened.current } });
   }, [placeKey]);
   const topToRestore = useRef(kept?.top ?? 0);
+  const cardToRestore = useRef(kept?.view.opened);
   useLayoutEffect(() => {
-    if (!topToRestore.current || !pageRef.current || holdGrid || !listedProjects.length) return;
-    scrollRootOf(pageRef.current).scrollTop = topToRestore.current;
-    topToRestore.current = 0;
+    if (!pageRef.current || holdGrid || !listedProjects.length) return;
+    if (topToRestore.current) {
+      scrollRootOf(pageRef.current).scrollTop = topToRestore.current;
+      topToRestore.current = 0;
+    }
+    const id = cardToRestore.current;
+    cardToRestore.current = undefined;
+    // Back from a comic: its card is where the keyboard and a screen reader go on from.
+    if (!id || (document.activeElement && document.activeElement !== document.body)) return;
+    const card = Array.from(pageRef.current.querySelectorAll<HTMLElement>('[data-comic]')).find((el) => el.dataset.comic === id);
+    card?.querySelector<HTMLElement>('[data-card-primary], h2')?.focus({ preventScroll: true });
   }, [holdGrid, listedProjects.length]);
 
   const displayedProjects = listedProjects.slice(0, visibleCount);
@@ -541,6 +555,7 @@ export const ProjectDashboard: React.FC<ProjectDashboardProps> = ({
     open: (id: string, destination: TaskDestination | null) => {
       const { accountId: owner, onOpenProject: openProject } = latest.current;
       if (destination && owner) requestTaskTarget(owner, id, destination);
+      opened.current = id;
       openProject(id);
     },
     read: (id: string) => latest.current.onReadProject(id),
@@ -559,9 +574,9 @@ export const ProjectDashboard: React.FC<ProjectDashboardProps> = ({
   }), []);
   const openContinue = (id: string, destination?: TaskDestination | null) => cardActions.open(id, destination ?? null);
 
-  // On a phone the comics come first: the collection menu sits under them there.
+  // On a phone the comics come first: the collection menu sits under them there. One comic is nothing to collect yet.
   const phone = ff.width < PHONE_BELOW;
-  const collectionMenu = <NewCollectionMenu kids={kidsWords} onCreated={(setId) => (onOpenStudioWork ?? onOpenProject)(setId)} />;
+  const collectionMenu = projects.length > 1 && <NewCollectionMenu kids={kidsWords} onCreated={(setId) => (onOpenStudioWork ?? onOpenProject)(setId)} />;
   const continueModel = continueProject ? cardModels.get(continueProject.id) : undefined;
 
   const waiting = useMemo(() => projects.filter((p) => models.get(p.id)?.needsYou).length, [projects, models]);
@@ -608,10 +623,11 @@ export const ProjectDashboard: React.FC<ProjectDashboardProps> = ({
   );
   /* One New comic per screen: the open form owns Create; in the comics workspace the frame's sidebar owns it, and only
      where that sidebar folds into a drawer does the page keep a quiet outline one. */
+  const drawerNav = ff.width < WORKSPACE_NAV_DRAWER_BELOW;
   const adding = !isCreating && (
     <>
       {comicWorkspace && !phone && collectionMenu}
-      {(!comicWorkspace || ff.width < WORKSPACE_NAV_DRAWER_BELOW) && (
+      {(!comicWorkspace || drawerNav) && (
         <>
           {comicWorkspace && onNavigate && <Button variant="outline" className="hidden medium:inline-flex" onClick={() => onNavigate('images')}>Create an image</Button>}
           <Button variant={comicWorkspace ? 'outline' : 'default'} onPointerEnter={startForms.fetch} onFocus={startForms.fetch} onClick={beginNewComic}><Plus aria-hidden /> New comic</Button>
@@ -619,8 +635,9 @@ export const ProjectDashboard: React.FC<ProjectDashboardProps> = ({
       )}
     </>
   );
-  const toolbar = !fullToolbar ? (
-    <div data-comics-toolbar="compact" className={TOOLBAR}>
+  // One comic beside the docked side panel (which has New comic) leaves this row nothing to say.
+  const toolbar = comicWorkspace && projects.length === 1 && !drawerNav ? null : !fullToolbar ? (
+    <div data-comics-toolbar="compact" className={cn(TOOLBAR, 'mb-4')}>
       {count}
       {projects.length > 1 && (
         <>
@@ -640,9 +657,9 @@ export const ProjectDashboard: React.FC<ProjectDashboardProps> = ({
       {adding}
     </div>
   ) : (
-    <div data-comics-toolbar="" className={cn(TOOLBAR, 'flex-col items-stretch')}>
+    <div data-comics-toolbar="" className="mb-4 flex min-w-0 flex-col gap-2">
       {phone && <div className="flex items-center gap-2">{count}{adding}</div>}
-      <div className={cn(TOOLBAR, 'mb-0')}>
+      <div className={TOOLBAR}>
         {searchField({ className: TOOLBAR_SEARCH })}
         {!phone && <div data-comics-filters="" className="flex min-w-0 flex-wrap items-center gap-2">{quickFilters}</div>}
         {phone ? (
@@ -783,7 +800,7 @@ export const ProjectDashboard: React.FC<ProjectDashboardProps> = ({
                 const model = cardModels.get(project.id);
                 if (!model) return null;
                 return (
-                  <li key={project.id} {...prefetchProps('comicstudio')} aria-busy={openingId === project.id || undefined} className={cn('min-w-0', TRANSITION, openingId === project.id && 'pointer-events-none opacity-60')}>
+                  <li key={project.id} data-comic={project.id} {...prefetchProps('comicstudio')} aria-busy={openingId === project.id || undefined} className={cn('min-w-0', TRANSITION, openingId === project.id && 'pointer-events-none opacity-60')}>
                     <MyComicCard project={project} model={model} renaming={renamingId === project.id} priority={index < PRIORITY_COVERS} actions={cardActions} />
                   </li>
                 );
@@ -803,7 +820,7 @@ export const ProjectDashboard: React.FC<ProjectDashboardProps> = ({
               </Button>
             </div>
           )}
-          {!isCreating && comicWorkspace && phone && <div className="mb-6 flex justify-center">{collectionMenu}</div>}
+          {!isCreating && comicWorkspace && phone && collectionMenu && <div className="mb-6 flex justify-center">{collectionMenu}</div>}
         </>
       )}
       {deleteTarget && (

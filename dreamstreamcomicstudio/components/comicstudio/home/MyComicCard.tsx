@@ -58,10 +58,11 @@ export const studioHref = (id: string, destination: TaskDestination | null): str
 export const MY_COMIC_CARD = 'grid grid-cols-[5rem_minmax(0,1fr)] grid-rows-[1fr_auto] gap-x-3 gap-y-2 overflow-hidden p-3 sm:grid-cols-1 sm:grid-rows-[auto_1fr_auto] sm:gap-0 sm:p-0';
 /** The cover box: a page's own 3:4, on a phone beside the words, from 640 px across the top. Its size is set before it loads. */
 export const MY_COMIC_COVER =
-  'relative row-span-2 block aspect-[3/4] w-full self-start overflow-hidden rounded-[var(--ds-radius-sm)] bg-[var(--ds-well)] sm:row-span-1 sm:rounded-none sm:border-b sm:border-[var(--ds-hairline)]';
+  'relative row-span-2 block aspect-[3/4] w-full self-start overflow-hidden rounded-[var(--ds-radius-sm)] bg-[var(--ds-well)] sm:col-start-1 sm:row-span-1 sm:row-start-1 sm:rounded-none sm:border-b sm:border-[var(--ds-hairline)]';
 /**
  * The buttons: a row beside the cover on a phone. From 640 px the row steps aside (`contents`) and each button takes its
- * own place in the card's grid: Read on the cover's corner, the next step under the words.
+ * own place in the card's grid: Read on the cover's corner, the next step under the words. Every part names its row, or
+ * the browser would fill the rows around the two that do.
  */
 const CARD_ACTIONS = 'col-start-2 flex min-w-0 items-center gap-2 sm:contents';
 const CARD_ACTION_UNDER = 'min-w-0 flex-1 justify-between sm:col-start-1 sm:row-start-3 sm:mx-3 sm:mb-3 sm:mt-2.5';
@@ -120,7 +121,7 @@ export function CardStatus({ text, className }: { text: string; className?: stri
 }
 
 /** A next step's own height: it grows to a second line rather than cut its words (they say what happens next). */
-const NEXT_GROWS: Record<'sm' | 'default', string> = { sm: 'h-auto min-h-8 py-1.5', default: 'h-auto min-h-9 py-1.5' };
+const NEXT_GROWS: Record<'sm' | 'default', string> = { sm: 'h-auto min-h-8 py-1', default: 'h-auto min-h-9 py-1.5' };
 
 /**
  * The next step: a link to the studio place (so a new tab opens it there) that, on a plain click, opens the comic in this
@@ -346,7 +347,7 @@ function MyComicCardImpl({ project, model, renaming, priority = false, actions }
       className={cn(COMIC_CARD, LIFT, COMIC_CARD_FOCUS, 'h-full cursor-pointer', MY_COMIC_CARD, model.series && COMIC_CARD_STACK)}
     >
       <CardCover project={project} title={title} priority={priority} needsYou={model.needsYou} />
-      <div className="flex min-w-0 flex-col gap-0.5 sm:px-3 sm:pt-2.5">
+      <div data-slot="card-words" className="flex min-w-0 flex-col gap-0.5 sm:col-start-1 sm:row-start-2 sm:px-3 sm:pt-2.5">
         <div className="flex min-w-0 items-start gap-1">
           <h3 id={titleId} className="m-0 min-w-0 flex-1 text-[length:var(--ds-text-base)] font-semibold leading-5 text-[var(--ds-ink)]">
             {renaming ? (

@@ -247,6 +247,34 @@ describe('My comics on the way back to it', () => {
   });
 });
 
+describe('Coming back from a comic', () => {
+  const shelf = Array.from({ length: 4 }, (_, i) => studioProject(`p${i}`, `Harbour ${i + 1}`, Date.now() - (i + 1) * HOUR));
+
+  it.each([
+    ['a card in the list', 'Harbour 3', (name: string) => within(screen.getByRole('heading', { level: 3, name }).closest('article')!).getAllByRole('button')[0]],
+    ['the Continue card', 'Harbour 1', () => screen.getByTestId('continue-card')]
+  ])('puts the focus on %s it was opened from', async (_what, name, card) => {
+    const first = renderDashboard(shelf, { comicWorkspace: true });
+    await screen.findByRole('heading', { level: 3, name: 'Harbour 3' });
+    fireEvent.click(card(name));
+    first.unmount();
+    (document.activeElement as HTMLElement | null)?.blur();
+    render(<ProjectDashboard {...first.props} comingBack={() => true} />);
+    await vi.waitFor(() => expect(document.activeElement).toHaveTextContent(name));
+    expect(document.activeElement?.closest('[data-comic]')).toHaveAttribute('data-comic', shelf.find((p) => p.name === name)!.id);
+  });
+});
+
+it('one comic has nothing to find, sort or collect: no tools row beside the docked side panel; two have one', async () => {
+  const one = renderDashboard([studioProject('a', 'Harbour Lights')], { comicWorkspace: true });
+  expect(await screen.findByRole('region', { name: 'Continue Harbour Lights' })).toBeInTheDocument();
+  expect(document.querySelector('[data-comics-toolbar]')).toBeNull();
+  one.unmount();
+  renderDashboard([studioProject('a', 'Harbour Lights'), studioProject('b', 'Salt Road')], { comicWorkspace: true });
+  expect(document.querySelector('[data-comics-toolbar]')).not.toBeNull();
+  expect(screen.getByRole('button', { name: 'New collection' })).toBeInTheDocument();
+});
+
 describe('ProjectDashboard in Comic Studio: Continue, and no setup box', () => {
   it('does not mount the setup checklist in Comic Studio, and still does on the main dashboard', () => {
     const studio = renderDashboard([studioProject('a', 'Harbour Lights')], { comicWorkspace: true });

@@ -378,6 +378,9 @@ describe('MyComicCard on a phone (360 px, 16 px gutters)', () => {
     expect(tokens(buttons)).toEqual(expect.arrayContaining(['col-start-2', 'flex', 'sm:contents']));
     expect(tokens(within(card).getByRole('link', { name: /^Next:/ }))).toContain('sm:row-start-3');
     expect(tokens(within(card).getByRole('button', { name: 'Read Spice Market' }))).toEqual(expect.arrayContaining(['sm:row-start-1', 'sm:self-end', 'sm:justify-self-end']));
+    // Every part names its row from 640 px: one left to the browser would be pushed under the buttons.
+    expect(tokens(card.querySelector('[data-slot="my-comic-cover"]')!)).toEqual(expect.arrayContaining(['sm:col-start-1', 'sm:row-start-1']));
+    expect(tokens(card.querySelector('[data-slot="card-words"]')!)).toEqual(expect.arrayContaining(['sm:col-start-1', 'sm:row-start-2']));
     // At 360 px the card is 328 px (16 px gutters): 12 px padding, an 80 px cover, a 12 px gap, 210 px of words.
     const inner = 360 - 2 * 16 - 2 - 2 * 12;
     expect(inner - 80 - 12).toBeGreaterThanOrEqual(200);

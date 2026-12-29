@@ -111,11 +111,15 @@ Each card has the cover, the title, the stage, one status line, the next step, R
   so they share a line while they fit and otherwise a part moves down whole. No tooltip stands in for it (touch has none);
   the Continue card uses the same line. Every control is a 44 px target on a coarse pointer. Nothing is hover-only.
 - **One tools row above the comics.** How many there are and how many wait ("6 comics · 2 need you"), a search icon that
-  opens in place, the sort menu, New collection, and New comic where the side panel is a drawer. From nine comics the search
+  opens in place, the sort menu, New collection, and New comic where the side panel is a drawer. With one comic there is
+  nothing to find or collect: the row is gone beside the docked side panel. From nine comics the search
   field is open and the filters sit beside it; on a phone they fold behind one Filters button. A closed filter button says
   how many are on ("More filters, 1 on"), so a short list never looks like a full one.
 - **Continue** comes under it: one low strip from 640 px (cover, words, the next step and Read at the end of the row), a
-  large card when it is the only comic, and gone while the person is searching or filtering.
+  large card when it is the only comic, and gone while the person is searching or filtering. A finished, published comic is
+  chosen only when nothing is unfinished (`finishedComic`), and then the card reads "Latest" with Read first and Open.
+- **Coming back** (`services/scrollMemory.ts`, `services/viewFocus.ts`): the list has the search, filters and scroll it
+  was left with, and the keyboard is on the card that was opened.
 - **Safe areas** (a phone held sideways): in the comics workspace the frame keeps them (`comicCreationWorkspace.css`: the
   header's and the content's left and right padding, the content's bottom padding, the docked column or rail beside the
   notch, the drawer's rows past it); the main dashboard pads its own gutters by `--sa-left`, `--sa-right` and
@@ -135,8 +139,8 @@ Each card has the cover, the title, the stage, one status line, the next step, R
 
 ## 5. Continue and the empty page
 
-- **Continue** (`ContinueCard.tsx`, comics host only): the most recently edited studio comic within 14 days (the pick is
-  unchanged, made once per list load). It shows the same stage row and status as the comic's card, and its next step (a
+- **Continue** (`ContinueCard.tsx`, comics host only): the most recently edited studio comic within 14 days with
+  something left to do, else the most recent finished one (picked once per list load). It shows the same stage row and status as the comic's card, and its next step (a
   deep link) or Continue when the stage is unknown, plus Read. No fill. On a phone its buttons run under the cover and the
   words, so the next step keeps its words on one line; from 640 px they sit under the words, beside the cover.
 - **No comics yet** (`MyComicsEmpty.tsx`, the main dashboard; the comics host shows the idea form instead): the page's one
