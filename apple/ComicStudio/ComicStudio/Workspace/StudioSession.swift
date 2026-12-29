@@ -215,6 +215,7 @@ final class StudioSession {
 
     func studioHeader(isShown: Bool) {
         showsStudioHeader = isShown
+        if isShown { web.studioHeaderAppeared() }
     }
 
     func answer(_ message: StudioBridgeMessage) async -> StudioBridgeAnswer {
