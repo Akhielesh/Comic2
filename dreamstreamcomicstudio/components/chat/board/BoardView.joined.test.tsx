@@ -116,6 +116,13 @@ describe('a living board', { timeout: 20_000 }, () => {
     expect(brief.textContent).toMatch(/Lab report|exam|insurance|Rent|spent/i);
   });
 
+  it('lets the page scroll on when the pointer is over a tile with a list in it', async () => {
+    createDataset('ledger', { data: data.ledger });
+    await show([personalTile('my_money', 'upcoming'), stock('AAA')]);
+    await within(screen.getByRole('article', { name: 'Upcoming bills' })).findByText('Rent', {}, wait);
+    for (const tile of tiles()) expect(slot(tile.id).querySelector('[class*="overscroll-contain"]')).toBeNull();
+  });
+
   it('talks about mail that needs an answer while the mail tile is on the board, and keeps none of it', async () => {
     const sample = sampleMails(new Date());
     mail.fetchConnections.mockResolvedValue([{ id: 'g1', connectorId: 'gmail', status: 'connected', accountIdentifier: sample.me[0] }]);

@@ -34,7 +34,7 @@ export const AiChatTile: React.FC = () => {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-2">
-      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain" aria-live="polite">
+      <div className="min-h-0 flex-1 overflow-y-auto" aria-live="polite">
         {exchange ? (
           <>
             <p className={cn('m-0 text-xs font-medium leading-4', MUTED, WRAP_TEXT)}>{exchange.q}</p>
