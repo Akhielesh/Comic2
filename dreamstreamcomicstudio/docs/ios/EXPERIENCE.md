@@ -336,7 +336,7 @@ Only one link is held at a time: a newer one replaces it. A held link is in memo
 | Library and My comics scroll position and filter | `SceneStorage` | Same shelf and offset |
 | Open reader: comic, page, edition, transcript open | `SceneStorage`, plus the per-comic place on this device | Same page and edition |
 | Open workspace: comic id and studio task | `SceneStorage` (the id only); the web keeps its own snapshot | The placeholder, then the web's "comic as you left it" |
-| Read to me position | `SceneStorage` | Paused on the same line; never plays by itself after a cold launch |
+| Read to me position | On this device while the reading lasts, for a day; nothing for an unlisted or embedded comic | Its bar, paused on the same line; never plays by itself after a cold launch |
 | A half-filled sign-in form | Nothing | Empty form; a password is never kept |
 | A sign-in under way with Apple or Google | `SceneStorage`: only the way in and the step that asked; never a nonce, `appSecret`, grant or token | If the process ended meanwhile, a cold launch shows the sign-in sheet with "Sign-in was interrupted. Try again." |
 | Finish your signup | Memory, while the grant is valid | The same values; after expiry, the provider sheet with one line saying why |
@@ -996,11 +996,11 @@ Tab moves between groups, the arrow keys move within one.
 | Line | Standard |
 | --- | --- |
 | HIG rule | Sheets (medium and large detents) on iPhone; an inspector on iPad and the Duo's inner display |
-| VoiceOver | 1. **Page 5** (header). 2. Each run in reading order, "Maya: Look out!", spoken in its own language. 3. **Done** · — · "Closes the transcript." |
-| Rotors and actions | Headings (one per page); on a line: Read this line aloud, Copy |
+| VoiceOver | 1. **Page 5** (header). 2. **Pause** or **Play**, when the sheet lies over the Read to me bar. 3. **Done** · — · "Closes the transcript." 4. Each line in reading order, panel by panel, "Maya whispers: Look out!", spoken in its own language |
+| Rotors and actions | Headings (one per page); on a line: Read from here, Copy |
 | AX5 | Full height; at accessibility sizes it opens under the page by default (§ 5.6) |
 | Voice Control | "Done", "Transcript" |
-| Keyboard | ⌘T toggles; ↑ ↓ scroll; text is selectable; Escape closes |
+| Keyboard | ⌘T toggles; ↑ ↓ scroll; the text can be selected with a pointer on a Mac; Escape closes |
 | Contrast | K1 on paper |
 | Motion | Sheet detents; a page change cross-fades the text; Reduce Motion instant |
 | Haptic | None |
@@ -1042,7 +1042,7 @@ Tab moves between groups, the arrow keys move within one.
 | --- | --- |
 | HIG rule | Playing audio; Toolbars |
 | VoiceOver | 1. **Previous line**. 2. **Play** or **Pause** · "Line 3 of 40" · —. 3. **Next line**. 4. **Speed** · "1×" (adjustable). 5. **Stop reading**. 6. **AirPlay** (the system's). 7. **More** · — · "Stop after this page." Read to me pauses while VoiceOver speaks (one voice at a time) |
-| Rotors and actions | On Play: Next line, Previous line, Stop |
+| Rotors and actions | On Play: Next line, Previous line, Stop reading. Two fingers tapped twice play and pause |
 | AX5 | Two rows: Play centred above, the rest below; speed moves into More |
 | Voice Control | "Play", "Pause", "Next line", "Previous line", "Speed", "Stop" |
 | Keyboard | Space plays and pauses while it plays; ← → by line; ⌘R starts or stops; Tab through the bar |
@@ -1510,10 +1510,15 @@ The bar asks for the small things too. Each is an option; the column says what i
   `.navigationTransition(.zoom)`); Reduce Motion cross-fades.
 - **Immersive**: a tap in the middle hides and shows the chrome; hidden chrome also hides the status bar and the home
   indicator. Chrome returns on any VoiceOver focus or keyboard use.
-- Top bar: Close (leading), title, Edition menu ("Edition: Hindi"), ⋯ (Share this page, Keep offline, Reader settings,
+- Top bar: Close (an ✕, leading), title, Edition menu ("Edition: Hindi"), ⋯ (Share this page, Keep offline, Reader settings,
   Report, Block this creator, Open in browser; in the owner's reader, Report this picture). The chrome buttons use the
   system glass button style over the page.
-- Bottom bar: Previous, the page scrubber ("Page 4 of 12"), Read to me, Next, laid out in the book's reading direction.
+- Bottom bar: one row of 44 pt with Previous, the page control ("Page 4 of 12" over a thin track), Read to me, the
+  transcript and Next, laid out in the book's reading direction. A tap on the page control shows every page; a finger
+  that drags along it scrubs, with the track as wide as the row and the page under the finger above it. A row of 700 pt
+  or more keeps that track open. At the ends of the book Previous or Next stays, faint.
+- While Read to me is on, the row lies on its bar as one panel, with only the page control and the transcript in it. The
+  bars hide when the reading starts and are back when it ends; with VoiceOver or Switch Control they stay.
 - Night and Day rooms follow the system appearance by default; Reader settings can fix one.
 
 ### 5.2 Turning pages
@@ -1565,9 +1570,10 @@ a low-power device. No haptic on a normal turn.
 
 - The Edition menu lists editions by English names ("Hindi", "Telugu"). Choosing one changes only the lettering, keeps
   the page, plays `.selection`. Every control stays English.
-- **Transcript**: a sheet on iPhone, a side panel on iPad and the Duo's inner display; the page's words in reading
-  order, each run marked with its language, selectable, Dynamic Type. At accessibility text sizes the transcript opens
-  under the page by default, since lettering inside art cannot grow.
+- **Transcript**: a sheet on iPhone, a side panel on iPad and the Duo's inner display; the page's words as a script,
+  panel by panel in reading order, each line under the name of whoever says it and marked with its language, Dynamic
+  Type. The line being read is marked, and any line offers Copy and Read from here. At accessibility text sizes the
+  transcript opens under the page by default, since lettering inside art cannot grow.
 
 ### 5.7 The End card
 
@@ -1601,9 +1607,10 @@ VoiceOver still reads the transcript.
 - Changing the edition pauses on the current line; Play continues in the new edition.
 - While reading at the whole-page fit, the spoken balloon gets an ink ring (no colour) and the view eases to its panel;
   with Reduce Motion the view never moves, only the ring marks the line.
-- The bar replaces the scrubber: Previous line, Play and Pause (56 pt), Next line, speed (0.75×, 1×, 1.25×), Stop,
-  AirPlay route picker. With a keyboard, while it plays, Space pauses and resumes and ← → move by line; when it stops,
-  the keys turn pages again. A "Stop after this page" choice in the bar's menu for bedtime.
+- The bar: a thin line for how much of the book is read, the line under way with its speaker's name, Previous line, Play
+  and Pause (56 pt), Next line, speed (0.75×, 1×, 1.25×), Stop, AirPlay route picker. With a keyboard, while it plays,
+  Space pauses and resumes and ← → move by line; when it stops, the keys turn pages again. A "Stop after this page"
+  choice in the bar's menu for bedtime.
 
 **One audio pipeline** (Recommended): synthesize device speech to audio buffers with
 `AVSpeechSynthesizer.write(_:toBufferCallback:)` and play them, and the cast's clips, through one `AVAudioEngine` player.
@@ -1668,8 +1675,8 @@ VoiceOver still reads the transcript.
 | Line | Standard |
 | --- | --- |
 | HIG rule | Full-screen immersive content; gestures with button equivalents; toolbars; Playing audio; iPhone Duo reserved regions |
-| VoiceOver | 1. **Close** · — · "Back to the Library." 2. The title (header). 3. **Edition** · "Hindi" (§ 4.6.5). 4. **More** · — · "Share, keep offline, settings, report." 5. The page, one element: **Page 5 of 12** · the page's words in reading order, each run in its own language · "Swipe up or down to turn." 6. **Previous page**. 7. **Page** (the scrubber) · "5 of 12" (adjustable). 8. **Read to me** · — · "Reads this comic aloud." 9. **Next page**. Bottom-bar order follows the book's reading direction. Page changes are announced politely; chrome returns on any VoiceOver focus |
-| Rotors and actions | A **Pages** rotor; Headings; on the page: Next page, Previous page, Read to me, Show transcript, Zoom to panel |
+| VoiceOver | 1. **Close** · — · "Back to the Library." 2. The title (header). 3. **Edition** · "Hindi" (§ 4.6.5). 4. **More** · — · "Share, keep offline, settings, report." 5. The page, one element: **Page 5 of 12** · the page's words in reading order, each run in its own language · "Swipe up or down to turn." 6. **Previous page**. 7. **Page 5** (the page control) · "of 12" · "Shows every page." (adjustable). 8. **Read to me** · — · "Reads this comic aloud." 9. **Next page**. Bottom-bar order follows the book's reading direction. Page changes are announced politely; chrome returns on any VoiceOver focus |
+| Rotors and actions | A **Pages** rotor; Headings; on the page: Next page, Previous page, Read to me or Stop reading, Show transcript, Zoom to panel (each panel in turn). Two fingers tapped twice play and pause Read to me while it is on; a two-finger scrub closes the comic |
 | AX5 | Chrome to AX5 with titles over two lines; the transcript opens under the page by default; Read to me controls 44 pt (Play 56 pt) |
 | Voice Control | Close: "Close", "Done". ⋯: "More". Edition: "Edition", "Language". Read to me: "Read to me", "Play". Previous and Next: "Previous", "Next", "Back", "Forward" |
 | Keyboard | Close → Edition → More → page → bottom bar. ← → Space ⇧Space Page Up/Down Home End turn (by line while Read to me plays); ⌘E, ⌘T, ⌘R; Escape and ⌘W close |

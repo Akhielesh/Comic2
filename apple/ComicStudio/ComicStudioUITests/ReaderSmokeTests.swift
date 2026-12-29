@@ -40,8 +40,8 @@ final class ReaderSmokeTests: XCTestCase {
         XCTAssertFalse(words.exists, "The transcript starts hidden.")
         transcript.tap()
         XCTAssertTrue(words.waitToExist(timeout: 15), "Tapping Transcript must show the page's words.")
-        let passage = words.label + " " + (words.value as? String ?? "")
-        XCTAssertTrue(passage.contains("कहानी पूरी हुई।"), "The transcript must hold page 2's Hindi caption.")
+        XCTAssertTrue(transcriptLine("कहानी पूरी हुई।", in: app).waitToExist(timeout: 15),
+                      "The transcript must hold page 2's Hindi caption.")
     }
 
     /// The fixture the package tests read, with the story-under page design PublishedReaderTests gives it.

@@ -1,7 +1,7 @@
 import XCTest
 
-/// Read to me on a shared link: it starts on the page shown, pauses in its bar, goes along when the person turns the
-/// page (even to one with nothing to read) and ends with Close. The link opens through the Debug launch route.
+/// Read to me on a shared link: it starts on the page shown and leaves the screen to the page and its own bar, pauses,
+/// goes along when the person turns the page (even to one with nothing to read) and ends with Stop reading. The link opens through the Debug launch route.
 final class ReadToMeTests: XCTestCase {
     /// How long each step may take to show: while the line plays, a busy CI simulator has taken over 30 seconds over
     /// one look at the screen, although the recording shows the button change at once. A wait ends as soon as it shows.
@@ -19,17 +19,23 @@ final class ReadToMeTests: XCTestCase {
         readToMe.tap()
         // Paused first: this is the last page, and the reading ends by itself if the simulator is slow to look.
         pauseReading(in: app, timeout: Self.wait)
-        let playing = app.buttons.matching(identifier: "reader.readToMe")
-            .matching(NSPredicate(format: "label == %@", "Stop reading")).first
+        waitForDismissal(of: app.buttons["Page 2"])
 
-        // Page 1 is withheld from the narrator: the reading rests there rather than ending.
-        app.buttons["reader.previousPage"].tap()
-        XCTAssertTrue(app.buttons["Page 1"].waitToExist(timeout: Self.wait))
-        XCTAssertTrue(playing.waitToExist(timeout: Self.wait))
+        // Page 1 is withheld from the narrator: the reading rests there rather than ending. The book reads right to
+        // left, so its right edge goes back.
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.4)).tap()
+        let withheld = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label CONTAINS %@", "This page is not shown")).first
+        XCTAssertTrue(withheld.waitToExist(timeout: Self.wait))
+        showReaderBars(on: "Page 1", in: app)
+        let stop = app.buttons["readToMe.close"]
+        XCTAssertTrue(stop.exists)
+        XCTAssertEqual(stop.label, "Stop reading")
+        XCTAssertFalse(app.buttons["reader.nextPage"].exists, "While it is read, the player has the buttons.")
 
-        app.buttons["reader.nextPage"].tap()
+        app.buttons["readToMe.nextPage"].tap()
         XCTAssertTrue(app.buttons["Page 2"].waitToExist(timeout: Self.wait))
-        app.buttons["readToMe.close"].tap()
+        stop.tap()
         let offered = app.buttons.matching(identifier: "reader.readToMe")
             .matching(NSPredicate(format: "label == %@", "Read to me")).first
         XCTAssertTrue(offered.waitToExist(timeout: Self.wait))

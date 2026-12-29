@@ -47,8 +47,7 @@ final class ReaderEditionTests: XCTestCase {
         let text = app.descendants(matching: .any).matching(identifier: "reader.transcriptText").first
         transcript.tap()
         XCTAssertTrue(text.waitToExist(timeout: 15))
-        let passage = text.label + " " + (text.value as? String ?? "")
-        XCTAssertTrue(passage.contains(caption), "Missing published caption: " + caption)
+        XCTAssertTrue(transcriptLine(caption, in: app).waitToExist(timeout: 15), "Missing published caption: " + caption)
         app.buttons["reader.transcript.done"].tap()
         waitForDismissal(of: text)
         XCTAssertTrue(waitUntil(transcript, isHittable: true))
