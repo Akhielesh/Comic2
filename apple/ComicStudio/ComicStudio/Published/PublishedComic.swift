@@ -63,6 +63,17 @@ struct PublishedComicLink: Equatable, Sendable {
     }
 }
 
+extension PublishedComicLink {
+    /// What pasted text puts in the link's field: the first comic link among its words, as a message or a note may have
+    /// one, else the text itself, for the form to say what is wrong with it.
+    static func field(pasting text: String) -> String {
+        let words = text.prefix(4000).split(whereSeparator: \.isWhitespace)
+        let around = CharacterSet(charactersIn: "<>()[]{}\"'“”‘’«».,;:!?")
+        let link = words.lazy.map { $0.trimmingCharacters(in: around) }.first { PublishedComicLink($0) != nil }
+        return link ?? String(words.joined(separator: " ").prefix(600))
+    }
+}
+
 struct PublishedComicPreview: Equatable, Sendable {
     let title: String
     let synopsis: String
