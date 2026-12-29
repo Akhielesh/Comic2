@@ -96,7 +96,7 @@ struct ReaderScreen: View {
         .persistentSystemOverlays(showsChrome ? .automatic : .hidden)
         .sheet(item: browserPage(.original)) { page in originalLayout(page) }
         .safariSheet(item: browserPage(.browser), url: \.url)
-        .keepsOffline()
+        .keepsOffline(showsModal: showsModal || showsTranscriptSheet)
         .onAppear { images.resume() }
         .onDisappear { images.pause() }
         .task { connection.start() }
@@ -236,9 +236,11 @@ struct ReaderScreen: View {
                         isAccessibilitySize: typeSize.isAccessibilitySize)
     }
 
+    private var showsTranscriptSheet: Bool { showsTranscript && transcriptPlace == .sheet }
+
     /// Shows something over the pages. One sheet shows at a time, so the transcript's goes first.
     private func overPages(_ show: @escaping () -> Void) {
-        guard showsTranscript, transcriptPlace == .sheet else {
+        guard showsTranscriptSheet else {
             show()
             return
         }
@@ -492,7 +494,8 @@ struct ReaderScreen: View {
             ReaderMoreMenu(pageURL: pageURL, offlineSlug: offlineSlug(of: book, link: link),
                            safety: safety(for: book, link: link),
                            openSettings: { overPages { showsSettings = true } },
-                           openWeb: { openBrowser(pageURL) })
+                           openWeb: { openBrowser(pageURL) },
+                           overPages: overPages)
         }
     }
 
@@ -525,9 +528,11 @@ struct ReaderScreen: View {
     /// Nothing covers the pages: Read to me stops, and the keys and the fold rest, under a sheet, whether it is the
     /// reader's own or a layer over it, such as a report.
     private var isReading: Bool {
-        browser == nil && !choosingPage && !choosingEdition && !showsSettings
-            && presentations.layers.entries.last?.style.isFullScreen != false
+        !showsModal && presentations.layers.entries.last?.style.isFullScreen != false
     }
+
+    /// Something of the reader's own covers the pages. The transcript does not: it goes along with them.
+    private var showsModal: Bool { browser != nil || choosingPage || choosingEdition || showsSettings }
 
     private func move(to target: ReaderPosition, by source: ReaderTurnSource, in book: PublishedBook,
                       link: PublishedComicLink) {

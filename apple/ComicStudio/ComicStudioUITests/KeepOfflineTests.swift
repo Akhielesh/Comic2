@@ -2,7 +2,7 @@ import XCTest
 
 /// Keep offline from a comic's page to the Downloads page in the Account sheet, with no network: the size comes first,
 /// nothing downloads before the person's yes, and Remove all asks before it removes. The catalog is
-/// LibraryOriginalsScenario.json and the comic the Seventh Parrot fixture.
+/// LibraryOriginalsScenario.json and the comic the Seventh Parrot fixture. Then the same question in the reader.
 final class KeepOfflineTests: XCTestCase {
     private let slug = "DSOriginalBird001"
 
@@ -56,6 +56,42 @@ final class KeepOfflineTests: XCTestCase {
         XCTAssertTrue(yes.waitForExistence(timeout: 15), "Remove all asks first.")
         yes.tap()
         XCTAssertTrue(element("downloads.empty", in: app).waitForExistence(timeout: 15))
+    }
+
+    /// On iPhone the transcript is a sheet with the reader's bars in reach behind it, and an alert asked for under a
+    /// sheet never shows: Keep offline closes the transcript first.
+    @MainActor
+    func testTheReaderAsksWithItsTranscriptOpen() throws {
+        continueAfterFailure = false
+        let file = try XCTUnwrap(Bundle(for: KeepOfflineTests.self).url(forResource: "OriginalParrotPage",
+                                                                        withExtension: "json"))
+        var book = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any])
+        var document = try XCTUnwrap(book["doc"] as? [String: Any])
+        var urls = try XCTUnwrap(book["urls"] as? [String: String])
+        // Reading keeps the page by itself but no recording, so there is something left to ask about.
+        let path = "pub/K1234567890abcdefghijk/audio-0123456789ab.wav"
+        document["castAudio"] = ["editions": ["en": ["page-2-line-1": ["path": path, "ms": 8000]]]]
+        urls[path] = "https://bdjfmxfmhqhzvgrhbbzm.supabase.co/storage/v1/object/public/comic-assets/" + path
+        book["doc"] = document
+        book["urls"] = urls
+        let app = launchReader(link: "https://comics.dreamstreamstudio.ai/c/\(slug)?p=2&lang=en",
+                               publication: String(decoding: try JSONSerialization.data(withJSONObject: book),
+                                                   as: UTF8.self))
+        let transcript = app.buttons["Transcript"]
+        XCTAssertTrue(transcript.waitForExistence(timeout: 30))
+        transcript.tap()
+        XCTAssertTrue(app.buttons["reader.transcript.done"].waitForExistence(timeout: 15))
+        let more = app.buttons["reader.more"]
+        XCTAssertTrue(waitUntil(more, isHittable: true), "The bars stay in reach at half height.")
+        more.tap()
+        let keep = app.comicMenuItem("comic.offline", named: "Keep offline")
+        XCTAssertTrue(keep.waitForExistence(timeout: 15))
+        keep.tap()
+        let question = app.alerts.first
+        XCTAssertTrue(question.waitForExistence(timeout: 15), "The question has to show, not only be asked for.")
+        question.buttons["Cancel"].tap()
+        waitForDismissal(of: question)
+        XCTAssertTrue(waitUntil(more, isHittable: true), "The reader is still there.")
     }
 
     @MainActor

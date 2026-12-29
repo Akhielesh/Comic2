@@ -90,12 +90,16 @@ struct ReaderPageControls: View {
             HStack(spacing: 4) {
                 ViewThatFits(in: .horizontal) {
                     if place != label { Text("Page \(place)").lineLimit(1) }
+                    // At its full width, so Read to me's words give way before the page's number. At the accessibility
+                    // sizes it can be too wide for the row by itself, and shrinks.
                     Text(label).lineLimit(1).minimumScaleFactor(0.5)
+                        .fixedSize(horizontal: !typeSize.isAccessibilitySize, vertical: false)
                 }
                 Image(systemName: "chevron.up").imageScale(.small).accessibilityHidden(true)
             }
             .font(.subheadline.weight(.semibold).monospacedDigit())
-            .frame(minWidth: 44, minHeight: 44)
+            // No minimum width: the row would take it as leave to press the number that small.
+            .frame(minHeight: 44)
             .contentShape(Rectangle())
         }
         .accessibilityLabel(label)
@@ -107,7 +111,7 @@ struct ReaderPageControls: View {
     private var readingTools: some View {
         if !position.isAtEnd {
             ReadToMeBar(context: readToMe, accent: palette.accent)
-                // Its name goes before how long the book is, where the row has no room for both.
+                // Its words matter more than how long the book is, where the row has no room for both.
                 .layoutPriority(1)
             if let showTranscript, !pages[position.page].isWithheld, !pages[position.page].transcriptRuns.isEmpty {
                 Button(action: showTranscript) {
@@ -273,12 +277,14 @@ struct ReaderMoreMenu: View {
     let safety: ComicSafety
     let openSettings: () -> Void
     let openWeb: () -> Void
+    /// Runs what it is given once the transcript's sheet has closed: Keep offline asks its question over the pages.
+    let overPages: (@escaping () -> Void) -> Void
     @Environment(OfflineAsk.self) private var offlineAsk: OfflineAsk?
 
     var body: some View {
         Menu {
             ShareLink(item: pageURL) { Label("Share this page", systemImage: "square.and.arrow.up") }
-            if let offlineSlug { KeepOfflineMenuItem(slug: offlineSlug, ask: offlineAsk) }
+            if let offlineSlug { KeepOfflineMenuItem(slug: offlineSlug, ask: offlineAsk, clearing: overPages) }
             Button("Reader settings", systemImage: "textformat.size", action: openSettings)
             Button("Open in browser", systemImage: "safari", action: openWeb)
             Divider()

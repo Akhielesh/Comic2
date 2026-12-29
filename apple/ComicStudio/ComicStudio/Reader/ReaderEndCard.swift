@@ -45,6 +45,7 @@ struct ReaderEndCard: View {
                 if let startLikeThis {
                     Button(action: startLikeThis) { label("Start a comic like this", symbol: "paintbrush") }
                         .accessibilityHint("Opens the Studio with this art style.")
+                        .accessibilityInputLabels(["Start a comic", "Start a comic like this"])
                         .accessibilityIdentifier("reader.end.startLikeThis")
                 }
                 if let safety {
