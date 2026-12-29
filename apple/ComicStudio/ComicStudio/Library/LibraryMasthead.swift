@@ -24,7 +24,7 @@ struct LibraryMasthead: View {
                     openSharedButton
                     AccountAvatarButton()
                 }
-                .dsClearOfWindowControls(isInCorner, sizeToFit: true)
+                .dsClearOfWindowControls(isInCorner ? .leading : [], sizeToFit: true)
                 brandName
             } else {
                 HStack(spacing: 8) {
@@ -34,7 +34,7 @@ struct LibraryMasthead: View {
                     openSharedButton
                     AccountAvatarButton()
                 }
-                .dsClearOfWindowControls(isInCorner, sizeToFit: true)
+                .dsClearOfWindowControls(isInCorner ? .leading : [], sizeToFit: true)
             }
             ViewThatFits(in: .horizontal) {
                 // One line on every iPhone from 390 points up; the title's size is chosen for that. A little smaller, it

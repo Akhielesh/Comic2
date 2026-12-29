@@ -51,7 +51,9 @@ struct WorkspaceCover: View {
     var body: some View {
         ZStack {
             placeholder
+            // The Studio's own header has its way out in the corner where a window's controls are.
             WebStudioView(destination: opening, onOpenPublication: openReader, onLeave: leave)
+                .dsClearOfWindowControls(.top, sizeToFit: true)
         }
         .overlay(alignment: .topLeading) {
             // A page that is put aside takes its header, and the way out in it, along.

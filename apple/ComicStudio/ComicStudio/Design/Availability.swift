@@ -73,19 +73,19 @@ extension View {
 
     #if compiler(>=6.2)
     /// Moves what a screen without a navigation bar has at its top leading corner clear of the window's own controls,
-    /// which iPadOS 26 draws over that corner (`containerCornerOffset`, iOS 26). `sizeToFit` also narrows it by as much.
-    /// Nothing changes on iPhone, and before iPadOS 26.
+    /// which iPadOS 26 draws over that corner (`containerCornerOffset`, iOS 26): past them, or below them with `.top`.
+    /// `sizeToFit` also makes it smaller by as much. Nothing changes on iPhone, and before iPadOS 26.
     @ViewBuilder
-    func dsClearOfWindowControls(_ isInCorner: Bool = true, sizeToFit: Bool = false) -> some View {
+    func dsClearOfWindowControls(_ edge: Edge.Set = .leading, sizeToFit: Bool = false) -> some View {
         if #available(iOS 26.0, macCatalyst 26.0, *), UIDevice.current.userInterfaceIdiom == .pad {
-            containerCornerOffset(isInCorner ? .leading : [], sizeToFit: sizeToFit)
+            containerCornerOffset(edge, sizeToFit: sizeToFit)
         } else {
             self
         }
     }
     #else
     /// Window controls over an iPad app's own screen came with iPadOS 26.
-    func dsClearOfWindowControls(_ isInCorner: Bool = true, sizeToFit: Bool = false) -> some View {
+    func dsClearOfWindowControls(_ edge: Edge.Set = .leading, sizeToFit: Bool = false) -> some View {
         self
     }
     #endif
