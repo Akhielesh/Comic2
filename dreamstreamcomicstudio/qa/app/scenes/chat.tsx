@@ -170,8 +170,6 @@ function ChatScene() {
           mcpServers={MCP}
           onToggleMcpServer={noop}
           onRenameTitle={noop}
-          suggestModels={[]}
-          onStartWithModel={noop}
         />
       </div>
       {/* Phones: the drawer's panel as the open drawer shows it (the app floats it over the chat). */}

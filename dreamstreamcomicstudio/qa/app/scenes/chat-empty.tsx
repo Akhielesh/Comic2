@@ -3,8 +3,8 @@
 //
 //   ?surface=app&scene=chat-empty
 //
-// The welcome (the sparkle tile, "Chat Studio", the four suggestions and "Not sure which model?") over an empty
-// composer with every toggle it can show: Reasoning, DreamStream and one MCP server. On a short screen (a 320×568
+// The start screen (the greeting, the six starters and what the person was in the middle of) over an empty composer
+// with every toggle it can show: Reasoning, DreamStream and one MCP server. On a short screen (a 320×568
 // phone, a phone on its side at 852×393) the welcome is taller than the thread: it must start at the top of the thread
 // and scroll, never centre itself so far that its top sits above the scroller where nothing can reach it. The layout
 // smoke measures it at every app-scene size, and tests/e2e/chat.responsive.spec.ts checks that its top is in reach.
@@ -67,8 +67,6 @@ function ChatEmptyScene() {
           mcpServers={MCP}
           onToggleMcpServer={noop}
           onRenameTitle={noop}
-          suggestModels={[]}
-          onStartWithModel={noop}
         />
       </div>
     </main>

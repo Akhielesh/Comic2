@@ -79,8 +79,6 @@ function ChatVoiceScene() {
           mcpServers={[]}
           onToggleMcpServer={noop}
           onRenameTitle={noop}
-          suggestModels={[]}
-          onStartWithModel={noop}
           voiceEntry={voiceEntry}
           onVoiceEntryDone={() => setVoiceEntry(false)}
           onSpokenRepliesChange={(on) => setSession((s) => ({ ...s, spokenReplies: on }))}
