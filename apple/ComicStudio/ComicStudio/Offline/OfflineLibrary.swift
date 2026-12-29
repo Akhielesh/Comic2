@@ -235,9 +235,10 @@ final class OfflineLibrary {
             if isRenewed { renewal = Change(slug: slug) }
             return false
         case .unlisted:
-            // It still opens from its link, but the Library does not have it any more, and it leaves no place.
+            // It still opens from its link, but the Library does not have it any more.
             await removeCopy(of: slug, access)
-            LibraryStore.shared.forgetPlace(in: slug)
+            // As in the reader, which does keep the place in a public comic from before there were ratings.
+            if case .success(let book) = answer.book, book.isUnlisted { LibraryStore.shared.forgetPlace(in: slug) }
             return false
         case .gone:
             LibraryStore.shared.forgetPlace(in: slug)
