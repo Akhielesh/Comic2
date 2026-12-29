@@ -23,6 +23,8 @@ final class ComicFinder {
     /// Whose comics the last whole round was for; the outer nil before the first.
     private var personServed: String??
     private var namesGiven: [FindableComic]?
+    /// The moment the system gives the app after it was left.
+    private var timeToFinish = UIBackgroundTaskIdentifier.invalid
 
     private init() {}
 
@@ -38,6 +40,10 @@ final class ComicFinder {
             try? await Task.sleep(for: .seconds(Self.settling))
             openIndex()
             somethingChanged()
+            _ = NotificationCenter.default.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil,
+                                                       queue: .main) { _ in
+                MainActor.assumeIsolated { ComicFinder.shared.left() }
+            }
         }
     }
 
@@ -78,6 +84,22 @@ final class ComicFinder {
         bring(after: isSomebodyElse ? 0 : Self.pause, isUrgent: isSomebodyElse)
     }
 
+    /// Covers reach this device after their comics did. Nobody looks into Spotlight before the app is left, so that is
+    /// when the late ones follow.
+    private func left() {
+        guard keeper != nil else { return }
+        if timeToFinish == .invalid {
+            timeToFinish = UIApplication.shared.beginBackgroundTask(withName: "Spotlight") { ComicFinder.shared.finish() }
+        }
+        bring(after: 0, isUrgent: true)
+    }
+
+    private func finish() {
+        guard timeToFinish != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(timeToFinish)
+        timeToFinish = .invalid
+    }
+
     /// Starts a round, in place of the one under way: the newest state is the one that counts.
     private func bring(after pause: TimeInterval, isUrgent: Bool) {
         let before = round
@@ -86,7 +108,11 @@ final class ComicFinder {
             await before?.value
             for wait in [pause] + Self.retries {
                 guard (try? await Task.sleep(for: .seconds(wait))) != nil else { return }
-                if await isDone() { return }
+                let isDone = await isDone()
+                // Then a newer round goes on in the same moment.
+                guard !Task.isCancelled else { return }
+                finish()
+                if isDone { return }
             }
         }
     }
