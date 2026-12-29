@@ -53,6 +53,34 @@ final class OfflineShelfTests: XCTestCase {
         XCTAssertEqual(shelf[slug]?.bytes, 100)
     }
 
+    func testACopyWithoutACatalogCardStillHasOne() throws {
+        var shelf = OfflineShelf()
+        _ = shelf.take(OfflineFixture.snapshot(pages: 12, recordings: 1, hasCover: true), now: start)
+        let card = try XCTUnwrap(shelf[OfflineFixture.slugs[0]]?.card)
+        XCTAssertEqual(card, LibraryComic(id: OfflineFixture.slugs[0],
+                                          link: URL(string: "https://comics.dreamstreamstudio.ai/c/AAAAAAAAAAAAAAAA1")!,
+                                          title: "Paper Moon 0", rating: "PG", pages: 12,
+                                          cover: OfflineFixture.url("cover-0.webp")))
+        XCTAssertTrue(card.isListable)
+        XCTAssertNotNil(card.cover.flatMap(CoverCacheLedger.fileName), "It is a cover the Library can draw.")
+
+        _ = shelf.take(OfflineFixture.snapshot(1, pages: 2), now: start)
+        XCTAssertEqual(shelf[OfflineFixture.slugs[1]]?.card?.facts, "2 pages · Rated PG")
+        XCTAssertNil(shelf[OfflineFixture.slugs[1]]?.card?.cover, "Without a cover the title stands in its place.")
+    }
+
+    /// A Studio Original's cover is in the app, and wide where the comic is.
+    func testAKeptOriginalIsStillOne() throws {
+        let wide = try XCTUnwrap(StudioOriginals.editions.first { $0.isLandscape })
+        var shelf = OfflineShelf()
+        _ = shelf.take(try XCTUnwrap(OfflineSnapshot(slug: wide.slug, title: wide.title, rating: "PG", data: Data([1]),
+                                                     pictures: [OfflineFixture.url("page-0.webp")], recordings: [])),
+                       now: start)
+        let card = try XCTUnwrap(shelf[wide.slug]?.card)
+        XCTAssertTrue(card.isOriginal && card.isLandscape)
+        XCTAssertEqual(card.coverShape, wide.coverShape)
+    }
+
     func testARenewedComicLosesThePagesItNoLongerShows() {
         var shelf = OfflineShelf()
         let slug = OfflineFixture.slugs[0]

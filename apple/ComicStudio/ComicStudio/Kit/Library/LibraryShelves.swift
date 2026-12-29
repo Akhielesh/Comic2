@@ -3,16 +3,22 @@ import Foundation
 /// One row of covers on the Library.
 public struct LibraryShelf: Equatable, Identifiable, Sendable {
     public enum Kind: Codable, Hashable, Sendable {
+        /// What is kept on this device, while there is no connection.
+        case offline
         case continueReading, originals, new, kidsFriendly, community
         /// A series or a collection, by its slug.
         case series(String)
         /// Comics in one art style.
         case style(String)
+
+        /// A cover here opens the reader, not the comic's page: the person has already chosen to read it, or it is one
+        /// of the few they can read now.
+        public var opensReader: Bool { self == .continueReading || self == .offline }
     }
 
     public struct Item: Equatable, Identifiable, Sendable {
         public let comic: LibraryComic
-        /// "Page 4 of 12" on Continue reading, "Issue 2" on a series.
+        /// "Page 4 of 12" on Continue reading, "Issue 2" on a series, "6 of 12 pages here" offline.
         public let caption: String?
         /// How far the person has read, from 0 to 1.
         public let progress: Double?
@@ -49,10 +55,12 @@ public struct LibraryShelf: Equatable, Identifiable, Sendable {
     }
 }
 
-/// Which shelves the Library shows, in order: Continue reading, Studio Originals, New comics, Kids-friendly, each
-/// series, each art style with enough comics, then every other community comic. A shelf that would be empty, or would
-/// only repeat the one above it, is not made.
+/// Which shelves the Library shows, in order: Kept offline without a connection, Continue reading, Studio Originals,
+/// New comics, Kids-friendly, each series, each art style with enough comics, then every other community comic. A
+/// shelf that would be empty, or would only repeat the one above it, is not made.
 public enum LibraryShelves {
+    /// Also for its page while the copies are still to be read.
+    public static let offlineTitle = "Kept offline"
     static let newCount = 10
     static let kidsMinimum = 4
     static let styleMinimum = 3
@@ -61,14 +69,15 @@ public enum LibraryShelves {
     static let seriesLimit = 6
     static let relatedLimit = 10
 
-    /// The comic the Library opens with: another Studio Original each `day`, never one that Continue reading shows above
-    /// it, and one the person has finished only when they have finished them all. Nil while they are reading every one.
+    /// The comic the Library opens with: another Studio Original each `day`, never one the person is in the middle of,
+    /// whether Continue reading shows it or they took it off, and one they have finished only when they have finished
+    /// them all. Nil while they are reading every one.
     /// `current` stays when it still may, so that starting another comic does not change it. Without an Original it is
     /// the newest comic that has a cover.
     public static func featured(in catalog: LibraryCatalog, reading: ReadingLog, finished: Set<String>,
                                 filter: LibraryFilter, day: Int, keeping current: String? = nil,
                                 now: Date) -> LibraryComic? {
-        let started = Set(reading.unfinished(in: catalog, now: now).map(\.comic.id))
+        let started = Set(reading.started(in: catalog, now: now).map(\.comic.id))
         let originals = catalog.originals.filter(filter.includes)
         guard !originals.isEmpty else {
             return catalog.members.first { filter.includes($0) && $0.cover != nil && !started.contains($0.id) }
@@ -82,14 +91,16 @@ public enum LibraryShelves {
         return choice[(day % choice.count + choice.count) % choice.count]
     }
 
-    /// `featured` is the comic above the shelves, which is not on them again.
+    /// `featured` is the comic above the shelves, which is not on them again. `offline` are the copies to begin with
+    /// while there is no connection (`OfflineShelf.readable`).
     public static func home(_ catalog: LibraryCatalog, reading: ReadingLog, featured: String?, filter: LibraryFilter,
-                            now: Date) -> [LibraryShelf] {
+                            offline: [OfflineCopy] = [], now: Date) -> [LibraryShelf] {
         var shelves: [LibraryShelf] = []
         func add(_ shelf: LibraryShelf?, atLeast minimum: Int = 1) {
             if let shelf, shelf.items.count >= minimum { shelves.append(shelf) }
         }
 
+        add(shelf(.offline, in: catalog, reading: reading, filter: filter, offline: offline, now: now))
         add(shelf(.continueReading, in: catalog, reading: reading, filter: filter, now: now))
         if let originals = shelf(.originals, in: catalog, reading: reading, filter: filter, now: now) {
             add(LibraryShelf(kind: .originals, title: originals.title,
@@ -117,7 +128,7 @@ public enum LibraryShelves {
     }
 
     /// The shelves a wide window's sidebar lists under the tabs: the Library's own, in its order. New and Community
-    /// comics are left out, as they have no page of their own.
+    /// comics are left out, as they have no page of their own, and so is what is only there without a connection.
     public static func sidebar(_ catalog: LibraryCatalog, reading: ReadingLog, featured: String?, filter: LibraryFilter,
                                now: Date) -> [LibraryShelf] {
         home(catalog, reading: reading, featured: featured, filter: filter, now: now)
@@ -126,10 +137,16 @@ public enum LibraryShelves {
 
     /// Everything on one shelf, for See all. Nil when the catalog no longer has it.
     public static func shelf(_ kind: LibraryShelf.Kind, in catalog: LibraryCatalog, reading: ReadingLog,
-                             filter: LibraryFilter, now: Date) -> LibraryShelf? {
+                             filter: LibraryFilter, offline: [OfflineCopy] = [], now: Date) -> LibraryShelf? {
         let title: String
         let items: [LibraryShelf.Item]
         switch kind {
+        case .offline:
+            title = offlineTitle
+            items = offline.compactMap { copy in
+                let known = catalog.comic(copy.slug) ?? reading.cards.first { $0.id == copy.slug }
+                return (known ?? copy.card).map { .init(comic: $0, caption: OfflineWords.pagesHere(copy)) }
+            }
         case .continueReading:
             title = "Continue reading"
             items = reading.unfinished(in: catalog, now: now).map {

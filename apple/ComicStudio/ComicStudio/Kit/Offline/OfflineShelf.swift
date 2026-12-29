@@ -64,6 +64,17 @@ public struct OfflineCopy: Codable, Equatable, Identifiable, Sendable {
     public var keptPageCount: Int { pages.filter { files[$0] != nil }.count }
     private var pages: [String] { wanted.filter { !OfflineFile.isRecording($0) && !OfflineFile.isCover($0) } }
 
+    /// The comic as this copy knows it, for one the catalog here does not have. Its cover is found by the public
+    /// address, as every cover is, so the kept file shows without a connection.
+    public var card: LibraryComic? {
+        guard let link = DreamStreamHosts.publicComicLink(slug) else { return nil }
+        let original = StudioOriginals.edition(slug)
+        return LibraryComic(id: slug, link: link, title: title, rating: rating, pages: pageCount > 0 ? pageCount : nil,
+                            cover: wanted.first(where: OfflineFile.isCover).flatMap(OfflineFile.url(of:)),
+                            isLandscape: original?.isLandscape == true,
+                            readsRightToLeft: original?.readsRightToLeft == true, isOriginal: original != nil)
+    }
+
     /// A copy read back from the device is used only when everything in it could have been written by the app.
     var isSound: Bool {
         LibraryComic.isSlug(slug) && LibraryComic.ratings.contains(rating) && snapshotBytes > 0
@@ -97,6 +108,13 @@ public struct OfflineShelf: Codable, Equatable, Sendable {
     /// The comics the person asked for, then the ones that keep themselves; the latest first in both.
     public var asked: [OfflineCopy] { sorted { $0.isAsked } }
     public var automatic: [OfflineCopy] { sorted { !$0.isAsked } }
+
+    /// What can be read without a connection, in that order: every comic with a page here that the person has not
+    /// hidden.
+    public func readable(without hidden: Set<String> = []) -> [OfflineCopy] {
+        (asked + automatic).filter { $0.keptPageCount > 0 && !hidden.contains($0.slug) }
+    }
+
     public var bytes: Int { copies.values.reduce(0) { $0 + $1.bytes } }
     public var automaticBytes: Int { copies.values.reduce(0) { $0 + ($1.isAsked ? 0 : $1.bytes) } }
 
