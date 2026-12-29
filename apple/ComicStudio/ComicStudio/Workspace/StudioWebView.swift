@@ -187,8 +187,7 @@ final class StudioWebController: NSObject, ObservableObject {
         guard started, !processIsGone, failure == nil, let made else { return }
         Task { [weak self] in
             do {
-                _ = try await made.callAsyncJavaScript("return true", arguments: [:], in: nil,
-                                                       contentWorld: .defaultClient)
+                _ = try await made.runScript("return true", in: .defaultClient)
             } catch let error as WKError where error.code == .webContentProcessTerminated {
                 guard let self, self.made === made else { return }
                 self.processEnded()
@@ -250,9 +249,9 @@ final class StudioWebController: NSObject, ObservableObject {
         // Only the words after the # differ from the page on screen, which WebKit takes as a jump inside that page; the
         // Studio reads them once, as a page starts.
         Task {
-            let restarted = try? await webView.callAsyncJavaScript(
+            let restarted = try? await webView.runScript(
                 "history.replaceState(null, '', address); setTimeout(() => location.reload(), 0); return true",
-                arguments: ["address": url.absoluteString], in: nil, contentWorld: .defaultClient
+                arguments: ["address": url.absoluteString], in: .defaultClient
             )
             if restarted == nil { webView.load(URLRequest(url: url)) }
         }
