@@ -7,7 +7,7 @@ Everything App Store Connect asks for, ready to copy. App Store Connect is Apple
 
 | What | What it waits for |
 | --- | --- |
-| The app on your team’s own phones (TestFlight, internal testers) | Only your membership of the Apple Developer Program and the short set-up in [part 7](#7-the-checklist). Apple does not review this. |
+| The app on your team’s own phones (TestFlight, internal testers) | Your membership of the Apple Developer Program, the pull request that brings the TestFlight workflow to the production branch, and the short set-up in [part 7](#7-the-checklist). Apple does not review this. |
 | TestFlight for people outside the team | Apple’s Beta App Review, against the same guidelines as the App Store. Clear the list in [part 7](#what-still-blocks-approval-today) first. |
 | The App Store | The same list, then Apple’s App Review. Joining the program is **not** the only wait: some of the list still has to be built. |
 
@@ -63,6 +63,7 @@ DreamStream Comic Studio is a place to read comics and to make them.
 READ
 • Open the Library and start reading. You don’t need an account.
 • Find DreamStream’s own Studio Originals beside comics published by the people who made them.
+• Search the Library by title, creator or style.
 • Turn pages in four ways, zoom into the art, and see two pages side by side when there is room.
 • Comics that read right to left open that way.
 • When a comic comes in more than one language, change its lettering while you read. The app itself is in English.
@@ -80,7 +81,12 @@ MAKE
 • Sign in to open the Comic Studio. Describe a scene or paste a script, and work through the story with the Comic Director, an AI assistant.
 • Choose the look, the cast and the pace. You approve the plan before pages are drawn.
 • Fix the words, translate your comic, then share a link or publish it to the Library.
-• My comics shows every comic you are making and what it needs from you next.
+• My comics shows where each of your comics stands. When there is a next step, one press opens it in the Studio.
+• Search your own comics by title. Once you have more than five, you can also show only the ones that need you.
+
+ACCOUNT
+• Change your name, your username and your password, and sign out your other devices.
+• See how much of your usage allowance is left.
 
 GOOD TO KNOW
 • Making comics uses AI services. What you write and the pictures you add are sent to them so they can write and draw your comic.
@@ -92,7 +98,7 @@ Terms: https://dreamstreamstudio.ai/?view=terms
 Privacy: https://dreamstreamstudio.ai/?view=privacy
 ```
 
-**1,863 characters** of 4,000.
+**2,202 characters** of 4,000.
 
 Where each part comes from, so you can check it on your own phone:
 
@@ -103,13 +109,18 @@ Where each part comes from, so you can check it on your own phone:
 | Languages and the transcript | `Reader/EditionMenu.swift`, `Reader/TranscriptPanel.swift` |
 | Read to me, speed, sleep timer, lock screen | `Narration`, `Kit/Narration/NarrationOptions.swift` |
 | Keep offline, and its limit | `Offline`, `Kit/Offline/OfflineWords.swift` |
+| Search, in the Library and among your own comics | `Shell/SearchTab.swift`, `Kit/Library/LibrarySearch.swift`, `Shell/MyComicsSearch.swift` |
 | Making a comic | The web Comic Studio inside the app, `Workspace` |
+| Where a comic stands, its next step, and the filter | `Account/MyComicCard.swift`, `Kit/Account/ComicNextStep.swift`, `Kit/Account/MyComicsFilter.swift` (the filter shows from the sixth comic on) |
+| Name, username, password, other devices, usage left | `Account/AccountProfilePage.swift`, `Account/AccountSecurityPage.swift`, `Account/AccountUsagePage.swift` |
 | Checked and rated G, PG or PG-13 | [public-library.md](../features/public-library.md), “The rule” |
 | Report and hide | `Safety` |
 
 Left out on purpose, because the build does not do it yet: notifications, Sign in with Apple, Google sign-in, links that
-open the app, blocking a creator, widgets. The words “for kids” and “for children” stay out too: Apple keeps them for
-the Kids category (EXPERIENCE 10.6). Apple also wants no amounts of money in these fields.
+open the app, blocking a creator, widgets. Two-step sign-in is left out because the app shows whether it is on but cannot
+turn it on or off, and Delete my account because it waits for row 5 of the [blocking
+list](#what-still-blocks-approval-today). The words “for kids” and “for children” stay out too: Apple keeps them for the
+Kids category (EXPERIENCE 10.6). Apple also wants no amounts of money in these fields.
 
 ### Keywords (limit 100, commas and no spaces)
 
@@ -178,7 +189,7 @@ Leave out the © sign: Apple adds it.
 
 TestFlight is Apple’s app for trying builds before they are in the store. **Internal** testers are up to 100 people in
 your App Store Connect team: no review. **External** testers are up to 10,000 people you invite: Apple reviews the first
-build of each version.
+build of each version. Every build stops working for testers 90 days after it was uploaded.
 
 Fill these in once, under **TestFlight → Test Information**. The workflow that uploads the builds does not do it for you
 (`apple/ComicStudio/scripts/testflight.py` makes the internal group and invites the account holder, nothing more).
@@ -188,12 +199,12 @@ Fill these in once, under **TestFlight → Test Information**. The workflow that
 ```text
 DreamStream Comic Studio lets you read comics and make your own.
 
-Reading needs no account. Making a comic needs a DreamStream account. The Library, the reader, My comics, sign-in and Account are made for iPhone and iPad. The Comic Studio, where comics are made, is our website shown inside the app.
+Reading needs no account. Making a comic needs a DreamStream account. The Library, Search, the reader, My comics, sign-in and Account are made for iPhone and iPad. The Comic Studio, where comics are made, is our website shown inside the app.
 
 This is a test version. Things can still change or break. Comics you make are saved to your account, not only to this app.
 ```
 
-**423 characters**.
+**431 characters**.
 
 ### Feedback Email
 
@@ -210,22 +221,24 @@ The same two as in [Web addresses](#web-addresses).
 ### What to Test (asked for each build)
 
 ```text
-Thank you for trying DreamStream. About ten minutes is enough.
+Thank you for trying DreamStream. About fifteen minutes is enough.
 
 1. Open the Library and read a Studio Original. Turn some pages, turn the phone on its side, and zoom in.
 2. Open the reader’s settings and try another page turn.
 3. Start Read to me, lock the screen, and check that it keeps going.
 4. Keep a comic offline, switch on Airplane Mode, and open it again.
 5. Close the app in the middle of a comic, then come back. You should be on the same page.
-6. Sign in with your email, open My comics, and open one in the Studio.
-7. Open the ⋯ menu on a comic and look at Report and Hide.
+6. Sign in with your email and open My comics. If a comic shows “Next: …”, press it. The Studio should open at that step.
+7. In Search, choose My comics and look for one of yours by its title.
+8. In Account, open Profile, Security and Usage. Do they show what you expect?
+9. Open the ⋯ menu while you read a comic and look at Report and Hide.
 
 Tell us: what was slow, what you could not find, and any words that made no sense.
 
 Not in this version: notifications, Sign in with Apple, Google sign-in, and comic links that open the app.
 ```
 
-**778 characters**.
+**994 characters**.
 
 ### Beta App Review: contact and sign-in (external testing only)
 
@@ -248,8 +261,10 @@ Under **App Privacy → Get Started**. These become the privacy label on the app
 your own website inside the app send off the device and keep. The Comic Studio is your website inside the app, and
 Create account opens your website’s sign-up page, so what they collect counts too.
 
-`PrivacyInfo.xcprivacy` is a list of the same facts inside the build. EXPERIENCE 10.3 names a file `PRIVACY.md` as the
-source of truth. That file does not exist, so this part was traced to the code itself.
+`PrivacyInfo.xcprivacy` is a list of the same facts inside the build. It names the same types as the table below, each
+linked to the person and none used for tracking. `apple/ComicStudio/scripts/check-apple.sh release` fails a build whose
+list says anything else. EXPERIENCE 10.3 names a file `PRIVACY.md` as the source of truth. That file does not exist, so
+both were traced to the code itself.
 
 ### First question
 
@@ -267,8 +282,8 @@ analytics kit and shares nothing with data brokers.
 | --- | --- | --- | --- | --- |
 | **Contact info** | | | | |
 | Name | Yes | App functionality | Yes | Sign-up, and Account → Profile |
-| Email address | Yes | App functionality. Also Developer’s advertising or marketing, see [U1](#not-settled-by-the-code) | Yes | Sign-up and sign-in |
-| Phone number | **Yes** | App functionality | Yes | An optional box on the web sign-up page that Create account opens (`components/AuthPage.tsx`). [U1](#not-settled-by-the-code) |
+| Email address | Yes | App functionality. Developer’s advertising or marketing: [U1](#not-settled-by-the-code) | Yes | Sign-up and sign-in |
+| Phone number | **Yes** | App functionality | Yes | An optional box on the web sign-up page that Create account opens (`components/AuthPage.tsx`). It counts even if most people leave it empty. [U1](#not-settled-by-the-code) |
 | Physical address | No | | | Never asked |
 | Other user contact info | No | | | Never asked |
 | **Health and fitness** (both) | No | | | Never asked |
@@ -287,16 +302,16 @@ analytics kit and shares nothing with data brokers.
 | **Search history** | No, see [U3](#not-settled-by-the-code) | | | Search words go to the catalog to find titles. The app keeps no list on any server |
 | **Identifiers** | | | | |
 | User ID | Yes | App functionality | Yes | The DreamStream account and the username |
-| Device ID | **Yes** | App functionality | Yes | When the Studio signs in, it stores a random number for this device, its kind and when it was last used, for the list of signed-in devices (`services/deviceSessions.ts`). Not the advertising number. [U4](#not-settled-by-the-code) |
+| Device ID | **Yes** | App functionality | Yes | When the Studio signs in, it stores a random number for this device, its kind and when it was last used, for the list of signed-in devices (`services/deviceSessions.ts`). Not the advertising number |
 | **Purchases** | No | | | Nothing is sold. Change this before anything is |
 | **Usage data** | | | | |
-| Product interaction | Yes | App functionality. Analytics: [U5](#not-settled-by-the-code) | Yes | In the Studio: likes, reading places when a person turns syncing on, which notices were opened. Reading places in the app’s own reader stay on the device |
+| Product interaction | Yes | App functionality. Analytics: [U4](#not-settled-by-the-code) | Yes | In the Studio: likes, reading places when a person turns syncing on, which notices were opened. Reading places in the app’s own reader stay on the device |
 | Advertising data | No | | | No ads |
 | Other usage data | No | | | |
 | **Diagnostics** | | | | |
-| Crash data | No | | | The app uploads no crash reports. Apple’s own do not count. The Studio’s error reports are the line below |
-| Performance data | No | | | Nothing is measured and sent |
-| Other diagnostic data | Yes | App functionality | **Yes** | Errors in the Studio are sent with the account when somebody is signed in (`services/telemetry.ts`), and the hidden “are you a person” check looks at the device. [U6](#not-settled-by-the-code) |
+| Crash data | **Yes** | App functionality | Yes | When the Studio’s page crashes, it sends the error and where in the code it happened (`components/common/ErrorBoundary.tsx`). The app itself uploads no crash reports, and Apple’s own do not count |
+| Performance data | **Yes** | App functionality | Yes | How long a Motion comic took to make in the Studio, and whether it worked (`components/comicstudio/export/motionComic.ts`) |
+| Other diagnostic data | Yes | App functionality | **Yes** | Other errors in the Studio, sent with the account when somebody is signed in (`services/telemetry.ts`), and the hidden “are you a person” check, which looks at the device. Whether the company behind that check links it to anybody is not in the repository; “linked” covers both |
 | **Surroundings**, **Body** | No | | | Nothing of the kind |
 | **Other data** | Yes | App functionality | Yes | Date of birth, for the young-creator protections, and a person’s own AI provider key when they save one |
 
@@ -304,28 +319,32 @@ analytics kit and shares nothing with data brokers.
 
 | # | What | What to do |
 | --- | --- | --- |
-| U1 | The web sign-up page has an optional phone number and an optional box for marketing emails. The build’s own list has neither. | Answer Yes to phone number. Tick “Developer’s advertising or marketing” for the email address if you send such emails to people who ticked the box. **You decide**: taking the phone box off that page makes the label shorter. |
+| U1 | The web sign-up page has an optional phone number and an optional box for marketing emails. The code cannot say whether you send such emails. | Tick “Developer’s advertising or marketing” for the email address if you do. **You decide**: taking the phone box off that page would make the label shorter. |
 | U2 | EXPERIENCE 10.3 says the choice “Browser dictation, online” is hidden inside the app. The code does not hide it. With it on, the browser’s speech service (on an iPhone, Apple’s) may hear the voice. DreamStream receives only the words. | “No” fits what DreamStream collects. Hide that choice inside the app, or confirm you are happy with it. |
 | U3 | Whether the catalog’s provider keeps the search words in its own records. This is question W8 in EXPERIENCE 12.3, still open. | Ask whoever runs the backend. If they are kept, answer Yes to search history. |
-| U4 | Device ID is collected by the Studio, but the build’s list leaves it out. | Answer Yes. The build’s list needs the same line. |
-| U5 | Whether anybody studies which notices people open to improve the product. | If yes, also tick “Analytics” for product interaction. |
-| U6 | The build’s list says diagnostics are **not** linked to the person. The Studio’s error reports carry the account, so that is not true of them. Whether the company behind the person check links its signals to anybody is not in the repository. | Answer linked: Yes, which covers both. The build’s list needs the same change. |
-| U7 | How long the AI services keep what they are sent. It is not in the repository. | Read each service’s terms. It changes your privacy policy, not these answers. |
+| U4 | Whether anybody studies which notices people open to improve the product. | If yes, also tick “Analytics” for product interaction. |
+| U5 | How long the AI services keep what they are sent. It is not in the repository. | Read each service’s terms. It changes your privacy policy, not these answers. |
 
-So three lines of `PrivacyInfo.xcprivacy` do not match these answers: phone number and Device ID are missing, and
-diagnostics should be linked. Fix them in a build before the store review.
+If you tick a second use under U1 or U4, or take the phone box away, the build’s list has to change too. Ask whoever
+works on the app to change `PrivacyInfo.xcprivacy` and the list in `check-apple.sh` that it is held against, and upload a
+new build.
+
+**Where this differs from the design.** EXPERIENCE 10.3 does not name the phone number or the device ID. It expects crash
+and performance data only from the app itself, never from the Studio’s page. It calls the diagnostics not linked. In the
+code, the web pages inside the app send all of these with the account, so the table and the build’s list follow the code.
 
 ### The privacy policy itself
 
 Before review the [policy](https://dreamstreamstudio.ai/?view=privacy) (`components/PrivacyPolicy.tsx`) needs you, or
 whoever advises you on law, to look at three things:
 
-- It never mentions the iPhone and iPad app, the date of birth, the optional phone number, the person check, or comics
-  kept offline by the app.
+- It never mentions the iPhone and iPad app, the date of birth, the optional phone number, the list of signed-in devices,
+  the person check, or comics kept offline by the app.
 - It says the service is not intended for children under the applicable legal age. The sign-up page accepts people from
   the age of 8, and the Studio has protections for young creators. The two must agree.
-- It names the AI services. Keep that list complete: Apple’s guideline 5.1.2(i) asks you to say clearly where personal
-  data goes, AI included.
+- Its list of AI services is not complete. It says OpenRouter gets picture requests only, but the words of a story and
+  messages to the Comic Director go through it too, and the companies it passes them to are not all named. Name every
+  one: Apple’s guideline 5.1.2(i) asks you to say clearly where personal data goes, AI included.
 
 ---
 
@@ -358,8 +377,8 @@ so every “how often” is yours to confirm.
 | Dating and relationships | No | |
 | **Medical or wellness** (both) | No | |
 | **Sexuality or nudity** | | |
-| Mature or suggestive themes | None | Romance stops at a kiss at every rating |
-| Sexual content or nudity | None | Always refused |
+| Mature or suggestive themes | Infrequent. **You decide** | Romance stops at a kiss at every rating, but Apple also counts crime, trauma, hard moral choices and war here, and a PG-13 story can hold them. “Frequent” would mean 16+ |
+| Sexual content or nudity | None. **You decide** | Always refused. But Apple counts “mild romantic intimacy” here, and a kiss is allowed. If you think a kiss is that, answer Infrequent: still 13+ |
 | Graphic sexual content and nudity | None | Always refused |
 | **Violence** | | |
 | Cartoon or fantasy violence | Frequent. **You decide** | Action and fantasy battles are allowed at PG and PG-13, and are common in comics. Still 13+ |
@@ -409,13 +428,14 @@ Every line is true of the app today.
 
 ```text
 WHAT THE APP IS
-DreamStream Comic Studio is for reading comics and making them. The Library, the reader, Read to me, My comics, sign-in and Account are native. The Comic Studio, where comics are made, is our own website shown inside the app, with native photo picking, camera, microphone, haptics and share sheet.
+DreamStream Comic Studio is for reading comics and making them. The Library, Search, the reader, Read to me, My comics, sign-in and Account are native. The Comic Studio, where comics are made, is our own website shown inside the app, with native photo picking, camera, microphone, haptics and share sheet.
 
 HOW TO TRY IT
 1. Library: tap a cover and read. No account is needed.
 2. In the reader, start Read to me. It keeps playing with the screen locked, which is why the app declares background audio.
 3. Account (the person button at the top) > Sign in, with the review account above.
-4. My comics: open a comic in the Studio. The Comic Director is an AI assistant. It shows a plan, and pages are drawn only after you approve it. A page can take a few minutes.
+4. My comics: each comic shows where it stands. Press one, or its “Next” button, to open it in the Studio. The Comic Director is an AI assistant. It shows a plan, and pages are drawn only after you approve it. A page can take a few minutes.
+5. Account also holds Profile, Security (password and signed-in devices), Usage, Downloads, Hidden comics and Help.
 
 MONEY
 This version sells nothing. Usage is an included allowance. People who use their own AI provider key pay that provider directly. In the United States the Studio may show them a link to that provider’s website, which opens in Safari.
@@ -424,13 +444,13 @@ CONTENT AND SAFETY
 Comics are rated G, PG or PG-13; nothing above PG-13 is allowed. Words and pictures are checked automatically, and a comic is checked again before it can be published. Any published comic can be reported from its menu, with or without an account. A person can also hide a comic on their device. Reports go to our team. Support: support@dreamstreamstudio.ai, also in Account > Help.
 
 AI SERVICES
-What a person writes and the pictures they add are sent to AI services to write and draw their comic. Our privacy policy names them.
+What a person writes and the pictures they add are sent to AI services to write and draw their comic.
 
 PERMISSIONS
 Camera and microphone are asked for only when a person uses them in the Studio.
 ```
 
-**1,650 characters**, 1,652 bytes of 4,000.
+**1,808 characters**, 1,814 bytes of 4,000.
 
 ### Add these lines only once they are true
 
@@ -443,6 +463,7 @@ there.
 | A creator can be blocked | `BLOCKING: a comic’s menu > Block this creator. Account > Blocked creators undoes it.` |
 | An AI picture can be reported | `AI PICTURES: every generated page and cover has “Report this picture” in its menu.` |
 | The app asks before sending to AI services | `AI PERMISSION: asked the first time a person opens the Studio, before anything is sent.` |
+| The privacy policy names every AI service | `Our privacy policy names every AI service that receives them.` (at the end of AI SERVICES) |
 | A grown-up can say yes for somebody under 13 | `UNDER 13: [how the grown-up gives permission, in one line].` |
 | Your support page says how fast you answer | `We look at reports within [THE TIME YOUR SUPPORT PAGE PROMISES].` |
 | Sign in with Apple is on | `SIGN IN WITH APPLE: offered beside the other ways in. Hide My Email works. Apple’s authorization is revoked when the account is deleted for good.` |
@@ -458,12 +479,12 @@ Apple takes 1 to 10 for each size. Six are enough. The first ones matter most, b
 | 1 | The Library, with a Studio Original on top | Open a comic, start reading | UI test, `design-public-library.png` |
 | 2 | A page of The Weaver and the Seventh Parrot in the reader | Pages that turn like paper | UI test, `design-published-reader.png` |
 | 3 | The Comic Studio with a plan waiting for a yes | You approve before it’s drawn | By hand, signed in with the review account |
-| 4 | My comics | Pick up where you left off | UI test, `design-my-comics-signed-in.png` |
+| 4 | My comics | Pick up where you left off | By hand, signed in with the review account. The test’s `design-my-comics-signed-in.png` shows the right screen, but its two invented comics have no covers |
 | 5 | Read to me, on a Studio Original | Listen while you look | By hand. The test’s `design-read-to-me-bar.png` shows the right screen with a test comic, not an Original |
 | 6 | A comic’s own page | See what a comic is about | UI test, `design-comic-page.png` |
 
-- Show only Studio Originals and comics you own. My comics in the test shows invented comics and an invented person, so
-  no real person appears.
+- Show only Studio Originals and comics you own, and no real person’s name. In the review account, use a name that is
+  not somebody’s.
 - Never use `design-workspace`, `design-studio-bridge`, `design-local-reader` or `design-local-editor`. The first two
   show test pages, and the last two show tools the store version does not have.
 - Every picture must show the app itself. Put the caption above or below the screen, never over the art.
@@ -489,13 +510,15 @@ JPG or PNG, with no transparency. If App Store Connect refuses a PNG for that, o
 The iPhone UI tests photograph the app on every change to it (`attachDesignScreenshot` in
 `apple/ComicStudio/ComicStudioUITests`):
 
-1. On GitHub open **Actions**, then the newest green run of the Apple app’s checks (`.github/workflows/apple.yml`).
+1. On GitHub open **Actions** and choose **Comic Studio Apple app** on the left. Open the newest green run that does not
+   say “Scheduled”; the nightly runs do not have these pictures. If there is none, press **Run workflow**, leave the
+   nightly box empty, and wait for it to turn green.
 2. At the bottom, under **Artifacts**, download `ComicStudio-iPhone-Screens-1` and `ComicStudio-iPhone-Screens-2`. The
    nightly run’s `ComicStudio-Nightly-Screens` has the Library as it really is that day.
 3. Check the size: in Finder, select a picture and press ⌘I. The tests use whichever iPhone the build machine has, so
    the size may not be one Apple takes.
 
-If it is not, or for iPad and for the two by hand: on a Mac, open the project as the [app’s
+If it is not, or for iPad and for the three by hand: on a Mac, open the project as the [app’s
 README](../../../apple/ComicStudio/README.md#run-on-a-mac) says, choose the largest iPhone or the 13-inch iPad in the
 simulator, open the screen, and save a screenshot (⌘S in Simulator). The tests save no iPad or iPhone Duo pictures.
 
@@ -510,41 +533,51 @@ simulator, open the screen, and save a screenshot (⌘S in Simulator). The tests
 - [ ] 1. Join the Apple Developer Program at <https://developer.apple.com/programs/enroll/>. Choose with care between
       joining as yourself and as a company: the store shows that name as the seller.
 - [ ] 2. Sign in to App Store Connect and accept any agreement it shows (also under **Business**).
-- [ ] 3. Under **Users and Access → Integrations**, make a **Team key** with the **Admin** role. Download its `.p8`
-      file. Apple offers it once, so keep it somewhere safe, and never in the repository.
-- [ ] 4. On GitHub, under **Settings → Secrets and variables → Actions**, add the three secrets `ASC_KEY_ID`,
-      `ASC_ISSUER_ID` and `ASC_KEY_P8`.
-- [ ] 5. **Actions → TestFlight → Run workflow**. It registers the app’s identifier, then stops and asks for the app’s
-      record.
-- [ ] 6. In App Store Connect, **Apps → + → New App**: iOS, the name from part 1, English (U.S.), bundle ID
+- [ ] 3. Under **Users and Access → Integrations**, press **Request Access** the first time, tick the box and press
+      **Submit**. Only the Account Holder can do this, and Apple may take some time to approve it. Then open **Team
+      Keys**, press **Generate API Key**, give it any name and the **Admin** role, and press **Generate**. Download its
+      `.p8` file. Apple offers it once, so keep it somewhere safe, and never in the repository.
+- [ ] 4. On GitHub, under **Settings → Secrets and variables → Actions**, press **New repository secret** three times:
+      - `ASC_KEY_ID` is the key’s ID, shown beside the key.
+      - `ASC_ISSUER_ID` is the Issuer ID, shown above the list of keys.
+      - `ASC_KEY_P8` is the whole text of the `.p8` file. Open it in TextEdit and copy everything, the first and last
+        lines too.
+- [ ] 5. Check that **TestFlight** is in the list on the left under **Actions**. If it is not, the pull request with the
+      iPhone app has not been merged into `Dreamstrream-v1` yet. Merge it first.
+- [ ] 6. **Actions → TestFlight → Run workflow**. If the run waits for your approval, press **Review deployments** and
+      approve it. It registers the app’s identifier, then stops and asks for the app’s record.
+- [ ] 7. In App Store Connect, **Apps → + → New App**: iOS, the name from part 1, English (U.S.), bundle ID
       `ai.dreamstreamstudio.comicstudio`, SKU `dreamstream-ios`, Full Access.
-- [ ] 7. Run the workflow again. When Apple has processed the build, the invitation arrives by email. Install
+- [ ] 8. Run the workflow again. When Apple has processed the build, the invitation arrives by email. Install
       **TestFlight** from the App Store on your iPhone and accept it.
-- [ ] 8. Add your team as internal testers, and fill in part 2.
+- [ ] 9. Add your team. First, under **Users and Access → People**, press **+** and invite each person with the Developer
+      or Marketing role; they must accept the email. Then open the app, **TestFlight**, the group **DreamStream team**,
+      press **+** beside Testers, tick them and press **Add**. Then fill in part 2.
 
 **To get ready for the App Store, while people test**
 
-- [ ] 9. Fill in the listing, the privacy answers and the age rating (parts 1, 3 and 4).
-- [ ] 10. Make the review account (part 5).
-- [ ] 11. Make the screenshots (part 6).
-- [ ] 12. Clear the blocking list below.
-- [ ] 13. Pick a build of version 1.0, press **Add for Review**, then submit it.
-- [ ] 14. When Apple approves it, press **Release this version**. Use phased release for later updates.
+- [ ] 10. Fill in the listing, the privacy answers and the age rating (parts 1, 3 and 4).
+- [ ] 11. Make the review account (part 5).
+- [ ] 12. Make the screenshots (part 6).
+- [ ] 13. Clear the blocking list below.
+- [ ] 14. Pick a build of version 1.0, press **Add for Review**, then submit it.
+- [ ] 15. When Apple approves it, press **Release this version**. Use phased release for later updates.
 
 The first steps are described in more detail in the [app’s README,
-TestFlight](../../../apple/ComicStudio/README.md#testflight). Until you join, the app can already go onto your own
-iPhone from a Mac, for 7 days at a time: [Put it on your
+TestFlight](../../../apple/ComicStudio/README.md#testflight). Until you join, and once that pull request is merged, the
+app can go onto your own iPhone from a Mac, for 7 days at a time: [Put it on your
 iPhone](../../../apple/ComicStudio/README.md#put-it-on-your-iphone-from-a-mac-free).
 
 ### What the build already does
 
-- Builds, signs, numbers and uploads itself, makes the internal group “DreamStream team” and invites the account holder
-  (`.github/workflows/testflight.yml`).
+- Once steps 1 to 8 are done: builds, signs, numbers and uploads itself, makes the internal group “DreamStream team” and
+  invites the account holder (`.github/workflows/testflight.yml`).
 - Answers the encryption question, declares background audio, and gives a reason for the camera, the microphone, saving
   to Photos and speech.
-- Carries a privacy list (`PrivacyInfo.xcprivacy`), an icon at the store’s size and a launch screen.
+- Carries a privacy list (`PrivacyInfo.xcprivacy`) with the same types as [part 3](#3-privacy-answers), an icon at the
+  store’s size and a launch screen.
 - Leaves the test-only editor and PDF tools out of the store build, and checks that they are out.
-- Has a native Library, reader, My comics, sign-in and Account, so it is not only a website (guideline 4.2).
+- Has a native Library, search, reader, My comics, sign-in and Account, so it is not only a website (guideline 4.2).
 - Lets anybody report a published comic, and hide one on their device.
 - Has the whole of Delete my account, waiting for one step on the server (row 5 below).
 - Hides Apple and Google sign-in, links into the app, password AutoFill and notifications, because the TestFlight build
@@ -565,11 +598,10 @@ row 6.
 | 5 | **Delete my account** in the app | 5.1.1(v) | Built. It shows only once `server/sql/account_deletion.sql` has been applied. The repository cannot say whether it has: sign in to the app and look at the bottom of Account | You |
 | 6 | The **age rating** and the **privacy answers** | 2.3.6, 5.1.1 | Ready above, not sent | You |
 | 7 | **How fast you answer reports**, on a support page | 1.2 | Not published. The plan recommends within 24 hours (O14) | You, then the website |
-| 8 | A **privacy policy** that covers the app | 5.1.1(i) | It does not mention the app ([part 3](#the-privacy-policy-itself)) | You, with legal advice |
-| 9 | A **privacy list in the build** that matches the label | 5.1.1 | Three lines differ ([part 3](#not-settled-by-the-code)) | App |
-| 10 | **Version 1.0** | | The project says 0.1.0. That is fine for TestFlight. The store version must match the build’s | App |
-| 11 | **State age laws** | Texas and others | Not built | You with legal advice, then app and server |
-| 12 | A **review account** | 2.1 | Not made | You |
+| 8 | A **privacy policy** that covers the app | 5.1.1(i) | It does not mention the app, and its list of AI services is not complete ([part 3](#the-privacy-policy-itself)) | You, with legal advice |
+| 9 | **Version 1.0** | | The project says 0.1.0. That is fine for TestFlight. The store version must match the build’s | App |
+| 10 | **State age laws** | Texas and others | Not built | You with legal advice, then app and server |
+| 11 | A **review account** | 2.1 | Not made | You |
 
 ### Apple and Google sign-in: a choice
 
@@ -593,9 +625,13 @@ Read on 2026-12-29.
   information](https://developer.apple.com/help/app-store-connect/reference/app-information/platform-version-information)
 - [Screenshot
   specifications](https://developer.apple.com/help/app-store-connect/reference/app-information/screenshot-specifications)
-- [App privacy details](https://developer.apple.com/app-store/app-privacy-details/)
+- [App privacy details](https://developer.apple.com/app-store/app-privacy-details/) and the [names the build’s list
+  uses](https://developer.apple.com/documentation/bundleresources/app-privacy-configuration/nsprivacycollecteddatatypes/nsprivacycollecteddatatype)
 - [Age rating values and
   definitions](https://developer.apple.com/help/app-store-connect/reference/app-information/age-ratings-values-and-definitions/)
 - [Provide test
   information](https://developer.apple.com/help/app-store-connect/test-a-beta-version/provide-test-information)
+- [Get access to the App Store Connect
+  API](https://developer.apple.com/help/app-store-connect/get-started/app-store-connect-api/) and [add internal
+  testers](https://developer.apple.com/help/app-store-connect/test-a-beta-version/add-internal-testers/)
 - [App Review Guidelines](https://developer.apple.com/app-store/review/guidelines/): 1.2, 2.3, 4.8 and 5.1
