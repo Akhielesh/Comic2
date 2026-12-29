@@ -40,6 +40,9 @@ private struct ProfileForm: View {
             wasAway = false
             Task { await model.refresh() }
         }
+        .onChange(of: network.isOffline) { _, offline in
+            if !offline { Task { await model.refresh() } }
+        }
         .dsHaptic(.failureShown, trigger: model.problems)
         .onChange(of: model.problems) { _, _ in
             guard let problem = model.problem else { return }

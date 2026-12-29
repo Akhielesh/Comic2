@@ -14,7 +14,7 @@ final class SecurityModel {
     private(set) var isChanging = false
     private(set) var problem: String?
     /// The field that fixes it.
-    private(set) var fieldToFix: PasswordRules.Field?
+    private var fieldToFix: PasswordRules.Field?
     private(set) var hasChanged = false
 
     private(set) var isSigningOut = false
@@ -29,10 +29,12 @@ final class SecurityModel {
 
     /// What there is to tell the person now. The counters make the same words twice worth telling twice.
     private(set) var news = ""
+    /// The field the latest problem sends the person to: none when it is about the other devices.
+    private(set) var fieldToOpen: PasswordRules.Field?
     private(set) var problems = 0
     private(set) var successes = 0
 
-    /// The last answer about these very words never came.
+    /// An answer about these very words never came, and none since has settled it.
     @ObservationIgnored private var mayHaveChanged = false
     @ObservationIgnored private var reading: Task<Void, Never>?
     @ObservationIgnored private let session = AccountSession.shared
@@ -53,7 +55,7 @@ final class SecurityModel {
     }
 
     func changePassword() {
-        guard !isChanging, !NetworkStatus.shared.isOffline else { return }
+        guard !isChanging, !NetworkStatus.shared.isOffline, let person = session.user?.id else { return }
         problem = nil
         fieldToFix = nil
         hasChanged = false
@@ -62,13 +64,12 @@ final class SecurityModel {
         }
         let secret = Redacted(password)
         let isAgain = mayHaveChanged
-        let person = session.user?.id
         isChanging = true
         // Its own task: closing the page does not cut a change off halfway.
         Task {
             var refusal: PasswordProblem?
             do {
-                try await session.api.changePassword(secret)
+                try await session.api.changePassword(secret, for: person)
             } catch is AccountKeeper.Ending {
                 isChanging = false
                 return await session.sessionMayHaveEnded()
@@ -82,19 +83,20 @@ final class SecurityModel {
                 hasChanged = true
                 return succeeded(Self.changedWords)
             }
-            mayHaveChanged = refusal == .unsure
-            show(refusal.message, fix: refusal.isAboutTheWords ? .password : nil)
+            mayHaveChanged = refusal.leavesDoubt(afterUnsure: isAgain)
+            show(refusal.said(afterUnsure: isAgain).message, fix: refusal.isAboutTheWords ? .password : nil)
         }
     }
 
     private func show(_ text: String, fix field: PasswordRules.Field?) {
         problem = text
         fieldToFix = field
-        failed(text)
+        failed(text, open: field)
     }
 
-    private func failed(_ words: String) {
+    private func failed(_ words: String, open field: PasswordRules.Field?) {
         news = words
+        fieldToOpen = field
         problems += 1
     }
 
@@ -106,15 +108,14 @@ final class SecurityModel {
     // MARK: Other devices
 
     func signOutOthers() {
-        guard !isSigningOut else { return }
+        guard !isSigningOut, let person = session.user?.id else { return }
         signOutProblem = nil
         hasSignedOutOthers = false
-        let person = session.user?.id
         isSigningOut = true
         Task {
             var failure: Error?
             do {
-                try await session.api.signOutOthers()
+                try await session.api.signOutOthers(for: person)
             } catch is AccountKeeper.Ending {
                 isSigningOut = false
                 return await session.sessionMayHaveEnded()
@@ -128,7 +129,7 @@ final class SecurityModel {
                     ? "You’re offline. Your other devices are still signed in."
                     : "Couldn’t sign out your other devices. Try again in a moment."
                 signOutProblem = words
-                return failed(words)
+                return failed(words, open: nil)
             }
             hasSignedOutOthers = true
             succeeded(Self.othersWords)

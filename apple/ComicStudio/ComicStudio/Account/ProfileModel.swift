@@ -13,6 +13,8 @@ final class ProfileModel {
     private(set) var problems = 0
     private(set) var saves = 0
 
+    /// What the problem is about.
+    private var refused: ProfileFields?
     /// What the account has, as far as the app knows.
     private var saved: ProfileFields
     private var hasSaved = false
@@ -34,8 +36,10 @@ final class ProfileModel {
     /// Until something is typed again.
     var showsSaved: Bool { hasSaved && !hasChanges }
 
+    /// Only while the field still holds what was refused: under anything else the words would be wrong.
     func problem(on field: ProfileFields.Field) -> String? {
-        problem?.field == field ? problem?.message : nil
+        guard let problem, problem.field == field, let refused, fields.holds(field, asIn: refused) else { return nil }
+        return problem.message
     }
 
     // MARK: Reading
@@ -54,7 +58,8 @@ final class ProfileModel {
         let before = attempts
         // An answer from before a save would bring the old name back.
         guard let person = await session.readPerson(), before == attempts else { return }
-        let fresh = ProfileFields(person, username: session.username)
+        // The session learns the new @name only below.
+        let fresh = ProfileFields(person, username: person.username ?? session.username)
         if fields.name == saved.name { fields.name = fresh.name }
         if fields.username == saved.username { fields.username = fresh.username }
         saved = fresh
@@ -67,8 +72,8 @@ final class ProfileModel {
         guard !isSaving, hasChanges, !NetworkStatus.shared.isOffline else { return }
         problem = nil
         hasSaved = false
-        if let wrong = fields.problem(over: saved) { return show(wrong) }
         let sent = fields
+        if let wrong = sent.problem(over: saved) { return show(wrong, about: sent) }
         isSaving = true
         attempts += 1
         // Its own task: closing the page does not cut a save off between its two halves.
@@ -77,7 +82,7 @@ final class ProfileModel {
             isSaving = false
             guard let save else { return }
             saved = save.fields
-            if let problem = save.problem { return show(problem) }
+            if let problem = save.problem { return show(problem, about: sent) }
             // What was typed meanwhile stays.
             if fields == sent { fields = saved }
             hasSaved = true
@@ -85,8 +90,9 @@ final class ProfileModel {
         }
     }
 
-    private func show(_ problem: ProfileProblem) {
+    private func show(_ problem: ProfileProblem, about refused: ProfileFields) {
         self.problem = problem
+        self.refused = refused
         problems += 1
     }
 }

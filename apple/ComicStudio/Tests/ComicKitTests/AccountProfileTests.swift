@@ -6,6 +6,13 @@ import FoundationNetworking
 import XCTest
 @testable import ComicKit
 
+private extension SignedInAPI {
+    /// As Mira, who is signed in.
+    func saveProfile(_ fields: ProfileFields, over saved: ProfileFields) async throws -> ProfileSave {
+        try await saveProfile(fields, over: saved, for: AccountFixture.userID)
+    }
+}
+
 final class AccountProfileTests: XCTestCase {
     private typealias Fixture = AccountFixture
 
@@ -81,6 +88,14 @@ final class AccountProfileTests: XCTestCase {
                        ProfileFields(name: "mira", username: "mira"), "the @name stands in, the address never does")
         XCTAssertEqual(ProfileFields(AccountUser(id: "a", email: "mira@example.com"), username: nil),
                        ProfileFields(name: "", username: ""))
+    }
+
+    func testAProblemIsAboutTheTextThatWasRefused() {
+        let refused = ProfileFields(name: "Mira V", username: "taken")
+        XCTAssertTrue(ProfileFields(name: "Mira", username: "taken").holds(.username, asIn: refused))
+        XCTAssertFalse(saved.holds(.username, asIn: refused), "their own username is not the taken one")
+        XCTAssertTrue(ProfileFields(name: "Mira V", username: "mira").holds(.name, asIn: refused))
+        XCTAssertFalse(saved.holds(.name, asIn: refused))
     }
 
     func testARenamedPersonKeepsEverythingElse() {
@@ -184,6 +199,29 @@ final class AccountProfileTests: XCTestCase {
                        ["/api/account/name", Fixture.refreshRoute, "/api/account/name"])
     }
 
+    /// Saves as Mira; somebody else signs in before a try is repeated.
+    private func savedAsSomebodyElseSignsIn(_ fields: ProfileFields,
+                                            _ transport: KeptRequestsTransport) async -> Error? {
+        let keeper = Fixture.keeper(transport, MemoryTokenStore(Fixture.tokens()))
+        let api = SignedInAPI(keeper: keeper, transport: transport, service: Fixture.client(transport),
+                              sleep: { _ in await keeper.adopt(Fixture.somebodyElse) })
+        return await thrown { try await api.saveProfile(fields, over: self.saved) }
+    }
+
+    func testANameIsNeverSavedForThePersonWhoSignsInNext() async {
+        let ok = ScriptedTransport.Step.respond(200, json: renamed)
+        let name = transport(name: .fail(.networkConnectionLost), ok)
+        let first = await savedAsSomebodyElseSignsIn(ProfileFields(name: "Mira V", username: "mira_draws"), name)
+        XCTAssertEqual(first as? AccountKeeper.Ending, .signedOut)
+        XCTAssertEqual(name.requests.map { $0.value(forHTTPHeaderField: "Authorization") },
+                       ["Bearer " + Fixture.accessToken()], "only as the one who pressed Save")
+
+        let username = transport(username: .respond(503), .respond(200, json: #"[{"username":"mira_v"}]"#), name: ok)
+        let second = await savedAsSomebodyElseSignsIn(ProfileFields(name: "Mira V", username: "mira_v"), username)
+        XCTAssertEqual(second as? AccountKeeper.Ending, .signedOut)
+        XCTAssertEqual(username.requests.map { $0.queryValue("id") }, ["eq." + Fixture.userID])
+    }
+
     func testAnEndedSessionIsNotAProblemOfTheField() async {
         let error = await thrown {
             try await Fixture.api(self.transport(), MemoryTokenStore())
@@ -220,6 +258,16 @@ final class AccountProfileTests: XCTestCase {
         let person = try await api(reading(account: #"{"name":"mira_draws","username":"mira_draws"}"#, metadata: "{}")).person()
         XCTAssertNil(person.displayName)
         XCTAssertEqual(person.username, "mira_draws")
+    }
+
+    func testAUsernameTheServerCouldNotReadStaysTheKeptOne() async throws {
+        let api = api(reading(account: #"{"name":"Mira Vale","username":null}"#))
+        let early = try await api.person()
+        XCTAssertEqual(early.username, "old", "the one from the sign-up, while no other is known")
+        await api.keeper.take(Fixture.tokens().user.with(username: "mira_draws"))
+        let person = try await api.person()
+        XCTAssertEqual(person.username, "mira_draws")
+        XCTAssertEqual(person.displayName, "Mira Vale")
     }
 
     func testAnAccountMadeWithGoogleOrAppleSaysSo() async throws {
@@ -260,6 +308,17 @@ final class AccountProfileTests: XCTestCase {
         let keeper = Fixture.keeper(transport(), store)
         await keeper.take(AccountUser(id: Fixture.userID, factors: [.init(id: "f1")]))
         XCTAssertEqual(store.load(), Fixture.tokens(), "reading a page never signs anyone out")
+    }
+
+    func testANewUsernameOutlivesTheNextRenewal() async throws {
+        let store = MemoryTokenStore(Fixture.tokens(endsIn: 10))
+        let keeper = Fixture.keeper(transport(), store)
+        await keeper.take(Fixture.tokens().user.with(username: "mira_v"))
+        let renewed = try await keeper.current()
+        XCTAssertEqual(renewed.refresh.value, "refresh-two")
+        XCTAssertEqual(renewed.user.username, "mira_v", "the service still answers with the one from the sign-up")
+        XCTAssertEqual(renewed.user.firstName, "Mira", "everything else is the service's")
+        XCTAssertEqual(store.load(), renewed)
     }
 
     func testARenewalUnderWayGoesOnAfterANewName() async throws {

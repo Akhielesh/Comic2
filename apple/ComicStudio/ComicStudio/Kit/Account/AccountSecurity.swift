@@ -95,6 +95,26 @@ public enum PasswordProblem: Error, Sendable, Equatable {
     public func isDone(afterUnsure: Bool) -> Bool {
         afterUnsure && self == .sameAsNow
     }
+
+    /// Whether the password may have changed all the same. A doubt from the try before ends only with an answer about
+    /// the words: any other refusal says nothing about what happened then.
+    public func leavesDoubt(afterUnsure: Bool) -> Bool {
+        self == .unsure || (afterUnsure && !isAboutTheWords)
+    }
+
+    /// What to say for it. While there is a doubt nothing may say that the password did not change.
+    public func said(afterUnsure: Bool) -> PasswordProblem {
+        afterUnsure && (self == .offline || self == .unavailable) ? .unsure : self
+    }
+}
+
+extension AccountTokens {
+    /// This session, if it is the one of `person`, who asked. By the time something is sent somebody else may have signed
+    /// in, and what the first person typed must never reach the other one's account.
+    func of(_ person: String) throws -> AccountTokens {
+        guard user.id == person else { throw AccountKeeper.Ending.signedOut }
+        return self
+    }
 }
 
 extension AccountServiceFailure {
@@ -125,25 +145,30 @@ extension AccountServiceClient {
 
 extension SignedInAPI {
     /// Asks the account service as the signed-in person. `send` renews on every 401 and does not keep the service's
-    /// reasons; a password must not travel twice for nothing, and the reasons are what the person is told.
+    /// reasons; a password must not travel twice for nothing, and the reasons are what the person is told. With `person`
+    /// it is asked only in their session.
     func asked<Answer: Sendable>(
+        by person: String? = nil,
         _ ask: @Sendable (Redacted<String>) async throws -> Answer
     ) async throws -> Answer {
-        let tokens = try await keeper.current()
-        guard !tokens.owesCode else { throw AccountKeeper.Ending.signedOut }
+        func checked(_ tokens: AccountTokens) throws -> AccountTokens {
+            guard !tokens.owesCode else { throw AccountKeeper.Ending.signedOut }
+            guard let person else { return tokens }
+            return try tokens.of(person)
+        }
+        let tokens = try checked(await keeper.current())
         do {
             return try await ask(tokens.access)
         } catch let failure as AccountServiceFailure where failure.isAboutTheToken {
-            let renewed = try await keeper.renew(after: tokens.access)
-            guard !renewed.owesCode else { throw AccountKeeper.Ending.signedOut }
-            return try await ask(renewed.access)
+            return try await ask(checked(await keeper.renew(after: tokens.access)).access)
         }
     }
 
-    /// Sent once. Throws `PasswordProblem`, `AccountKeeper.Ending` when the session is over, or a cancel.
-    public func changePassword(_ password: Redacted<String>) async throws {
+    /// Sent once, and only in the session of `person`, who typed it. Throws `PasswordProblem`, `AccountKeeper.Ending`
+    /// when that session is over, or a cancel.
+    public func changePassword(_ password: Redacted<String>, for person: String) async throws {
         do {
-            try await asked { try await service.changePassword(password, access: $0) }
+            try await asked(by: person) { try await service.changePassword(password, access: $0) }
         } catch let ending as AccountKeeper.Ending {
             throw ending
         } catch {
@@ -151,8 +176,8 @@ extension SignedInAPI {
         }
     }
 
-    public func signOutOthers() async throws {
-        try await asked { try await service.signOutOthers(access: $0) }
+    public func signOutOthers(for person: String) async throws {
+        try await asked(by: person) { try await service.signOutOthers(access: $0) }
     }
 
     /// The browsers and devices the web's Settings lists, by its rules.

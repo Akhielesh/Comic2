@@ -35,7 +35,9 @@ final class ProfileAndSecurityTests: XCTestCase {
         XCTAssertEqual(problem.label, "That username is taken.")
         XCTAssertEqual(name.value as? String, "Mira Vale Jr", "What was typed stays.")
         username.tap()
-        username.typeText("3\n")
+        username.typeText(XCUIKeyboardKey.delete.rawValue)
+        waitForDismissal(of: problem) // Their own username is back, and that one is not taken.
+        username.typeText("23\n")
         XCTAssertTrue(element("profile.saved", in: app).waitForExistence(timeout: Self.wait))
         XCTAssertFalse(problem.exists)
 

@@ -51,13 +51,16 @@ private struct SecurityForm: View {
             wasAway = false
             Task { await model.refresh() }
         }
+        .onChange(of: network.isOffline) { _, offline in
+            if !offline { Task { await model.refresh() } }
+        }
         .onDisappear { model.clearPassword() }
         .holdsLinks(while: asksToSignOut, key: "account.security")
         .dsHaptic(.failureShown, trigger: model.problems)
         .onChange(of: model.problems) { _, _ in
             tell()
             // A line that no field fixes would be under the keyboard.
-            focus = model.fieldToFix
+            focus = model.fieldToOpen
         }
         .onChange(of: model.successes) { _, _ in
             tell()
@@ -105,18 +108,24 @@ private struct SecurityForm: View {
         }
     }
 
-    /// The system keeps a new password under the account it finds beside it, so the address is a field too. Nobody can
-    /// type in it, and VoiceOver reads it as a fact.
+    /// The system keeps a new password under the account it finds in a field beside it, but a field cuts a long address
+    /// off. So the words that are seen and read out wrap, and the field behind them is clear and only for the system.
     private func account(_ email: String) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text("Account")
                 .font(.subheadline.weight(.medium))
                 .foregroundStyle(DSColor.ink)
-            TextField("Account", text: .constant(email))
-                .textContentType(.username)
+            Text(verbatim: email)
                 .font(.body)
                 .foregroundStyle(DSColor.muted)
-                .allowsHitTesting(false)
+                .fixedSize(horizontal: false, vertical: true)
+                .background(alignment: .topLeading) {
+                    TextField("Account", text: .constant(email))
+                        .textContentType(.username)
+                        .foregroundStyle(Color.clear)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Account")

@@ -37,6 +37,14 @@ public struct ProfileFields: Sendable, Equatable {
         cleaned != saved.cleaned
     }
 
+    /// Whether `field` still holds what it held in `other`.
+    public func holds(_ field: Field, asIn other: ProfileFields) -> Bool {
+        switch field {
+        case .name: return name == other.name
+        case .username: return username == other.username
+        }
+    }
+
     /// What has to be put right before these can be saved over `saved`. An @name from before today's rule is not asked
     /// about until it is changed.
     public func problem(over saved: ProfileFields) -> ProfileProblem? {
@@ -155,19 +163,24 @@ extension SignedInAPI {
         let answer: Answer = try await read { Self.apiRequest("account/studios", access: $0.access) }
         let username = AccountUser.filled(answer.account.username)
         let name = AccountUser.filled(answer.account.name)
+        let user = try await person
+        // The answer has no @name when the server could not read it. The kept one is newer than the sign-up's.
+        let kept = await keeper.kept?.user
+        let known = kept?.id == user.id ? kept?.username : nil
         // Without a name the answer repeats the @name, which is not one the person gave.
-        return try await person.with(name: name == username ? nil : name, username: username)
+        return user.with(name: name == username ? nil : name, username: username ?? known)
     }
 
     /// Saves what differs from `saved`, in the web's order: the @name, then the name. Nothing else of the profile is
     /// sent, so the phone number, the date of birth and the photo stay as they are. What was saved before a failure
-    /// stays saved, and the answer says so.
-    public func saveProfile(_ fields: ProfileFields, over saved: ProfileFields) async throws -> ProfileSave {
+    /// stays saved, and the answer says so. Every try is made in the session of `person`, who pressed Save.
+    public func saveProfile(_ fields: ProfileFields, over saved: ProfileFields,
+                            for person: String) async throws -> ProfileSave {
         let wanted = fields.cleaned
         var kept = saved
         if wanted.username != saved.cleaned.username {
             do {
-                try await saveUsername(wanted.username)
+                try await saveUsername(wanted.username, for: person)
                 kept.username = wanted.username
             } catch {
                 return ProfileSave(fields: kept, problem: try .username(error))
@@ -175,7 +188,7 @@ extension SignedInAPI {
         }
         if wanted.name != saved.cleaned.name {
             do {
-                kept.name = try await saveName(wanted.name)
+                kept.name = try await saveName(wanted.name, for: person)
             } catch {
                 let problem = try ProfileProblem.name(error)
                 guard kept.username != saved.username else { return ProfileSave(fields: kept, problem: problem) }
@@ -189,16 +202,16 @@ extension SignedInAPI {
 
     /// Row-level security lets a person change their own row only. The answer holds the changed row: none means that
     /// nothing was saved.
-    private func saveUsername(_ username: String) async throws {
+    private func saveUsername(_ username: String, for person: String) async throws {
         struct Body: Encodable { let username: String }
         struct Row: Decodable { let username: String? }
         let body = try JSONEncoder().encode(Body(username: username))
         // Setting the same name twice changes nothing more, so a dropped connection may ask again.
         let data = try await send(policy: .idempotent) { tokens in
             var request = service.restRequest("profiles", query: [
-                URLQueryItem(name: "id", value: "eq.\(tokens.user.id)"),
+                URLQueryItem(name: "id", value: "eq.\(person)"),
                 URLQueryItem(name: "select", value: "username")
-            ], access: tokens.access)
+            ], access: try tokens.of(person).access)
             request.httpMethod = "PATCH"
             request.httpBody = body
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -209,7 +222,7 @@ extension SignedInAPI {
     }
 
     /// Answers with the name as the server keeps it. It writes the name everywhere it is shown.
-    private func saveName(_ name: String) async throws -> String {
+    private func saveName(_ name: String, for person: String) async throws -> String {
         struct Body: Encodable { let name: String }
         struct Answer: Decodable {
             let ok: Bool
@@ -217,7 +230,7 @@ extension SignedInAPI {
         }
         let body = try JSONEncoder().encode(Body(name: name))
         let data = try await send(policy: .idempotent) { tokens in
-            var request = Self.apiRequest("account/name", access: tokens.access)
+            var request = Self.apiRequest("account/name", access: try tokens.of(person).access)
             request.httpMethod = "PATCH"
             request.httpBody = body
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")

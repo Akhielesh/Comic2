@@ -21,7 +21,7 @@ extension AccountSession {
     func saveProfile(_ fields: ProfileFields, over saved: ProfileFields) async -> ProfileSave? {
         guard phase == .signedIn, let id = user?.id else { return nil }
         do {
-            let save = try await api.saveProfile(fields, over: saved)
+            let save = try await api.saveProfile(fields, over: saved, for: id)
             guard let person = user, person.id == id else { return nil }
             let now = save.fields
             await take(person.with(name: now.name == saved.name ? nil : now.name,

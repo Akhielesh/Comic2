@@ -6,6 +6,14 @@ import FoundationNetworking
 import XCTest
 @testable import ComicKit
 
+extension AccountFixture {
+    /// The session of another person, who signs in on the same device.
+    static let somebodyElse = AccountTokens(
+        access: Redacted("access-else"), refresh: Redacted("refresh-else"), expiresAt: now.addingTimeInterval(3600),
+        user: AccountUser(id: "99999999-2222-4333-8444-555555555555", email: "else@example.com")
+    )
+}
+
 final class AccountSecurityTests: XCTestCase {
     private typealias Fixture = AccountFixture
 
@@ -31,7 +39,7 @@ final class AccountSecurityTests: XCTestCase {
     /// What a new password that got `steps` for an answer comes to, and how often it was sent.
     private func change(_ steps: ScriptedTransport.Step...) async -> (problem: PasswordProblem?, sent: Int) {
         let transport = transport("PUT", "/auth/v1/user", steps)
-        let error = await thrown { try await self.api(transport).changePassword(self.password) }
+        let error = await thrown { try await self.api(transport).changePassword(self.password, for: Fixture.userID) }
         return (error as? PasswordProblem, transport.requests.filter { $0.httpMethod == "PUT" }.count)
     }
 
@@ -58,7 +66,7 @@ final class AccountSecurityTests: XCTestCase {
 
     func testANewPasswordIsSentOnce() async throws {
         let transport = transport("PUT", "/auth/v1/user", [.respond(200, json: #"{"id":"\#(Fixture.userID)"}"#)])
-        try await api(transport).changePassword(password)
+        try await api(transport).changePassword(password, for: Fixture.userID)
         XCTAssertEqual(transport.requests.count, 1)
         let request = try XCTUnwrap(transport.requests.first)
         XCTAssertEqual(request.url?.absoluteString, "https://\(Fixture.service)/auth/v1/user")
@@ -109,13 +117,65 @@ final class AccountSecurityTests: XCTestCase {
         let transport = transport("PUT", "/auth/v1/user", [refusal(403, "session_not_found")],
                                   renewal: refusal(400, "refresh_token_not_found"))
         let store = MemoryTokenStore(Fixture.tokens())
-        let error = await thrown { try await Fixture.api(transport, store).changePassword(self.password) }
+        let error = await thrown { try await Fixture.api(transport, store).changePassword(self.password, for: Fixture.userID) }
         XCTAssertEqual(error as? AccountKeeper.Ending, .signedOut)
         XCTAssertNil(store.load())
         let owing = MemoryTokenStore(Fixture.tokens(factors: [.init(id: "f1")]))
-        let early = await thrown { try await Fixture.api(transport, owing).changePassword(self.password) }
+        let early = await thrown { try await Fixture.api(transport, owing).changePassword(self.password, for: Fixture.userID) }
         XCTAssertEqual(early as? AccountKeeper.Ending, .signedOut, "nothing is sent before the code is given")
         XCTAssertEqual(transport.requests.filter { $0.httpMethod == "PUT" }.count, 1)
+    }
+
+    /// Runs `ask` as Mira, whose session ends in `seconds`, and lets somebody else sign in once the first request has left.
+    private func asSomebodyElseSignsIn(_ transport: KeptRequestsTransport, endsIn seconds: TimeInterval = 3600,
+                                       _ ask: @escaping @Sendable (SignedInAPI) async throws -> Void) async -> Error? {
+        let api = Fixture.api(transport, MemoryTokenStore(Fixture.tokens(endsIn: seconds)))
+        let asking = Task { try await ask(api) }
+        while transport.requests.isEmpty { await Task.yield() }
+        await api.keeper.adopt(Fixture.somebodyElse)
+        return await thrown { try await asking.value }
+    }
+
+    func testAPasswordIsNeverSentForThePersonWhoSignsInNext() async {
+        let secret = password
+        let jwt = #"{"code":403,"error_code":"bad_jwt","msg":"token is expired"}"#
+        let refused = transport("PUT", "/auth/v1/user", [.respond(403, json: jwt, delayMs: 100), .respond(200, json: "{}")])
+        let afterRefusal = await asSomebodyElseSignsIn(refused) { try await $0.changePassword(secret, for: Fixture.userID) }
+        XCTAssertEqual(afterRefusal as? AccountKeeper.Ending, .signedOut)
+        XCTAssertEqual(refused.requests.map { $0.value(forHTTPHeaderField: "Authorization") },
+                       ["Bearer " + Fixture.accessToken()])
+
+        let renewing = transport("PUT", "/auth/v1/user", [.respond(200, json: "{}")],
+                                 renewal: .respond(200, json: Fixture.sessionJSON(), delayMs: 100))
+        let duringRenewal = await asSomebodyElseSignsIn(renewing, endsIn: 10) {
+            try await $0.changePassword(secret, for: Fixture.userID)
+        }
+        XCTAssertEqual(duringRenewal as? AccountKeeper.Ending, .signedOut)
+        XCTAssertEqual(renewing.requests.map { $0.url?.path }, [Fixture.refreshRoute])
+    }
+
+    func testNobodyElsesDevicesAreSignedOut() async {
+        let jwt = #"{"code":403,"error_code":"bad_jwt","msg":"token is expired"}"#
+        let refused = transport("POST", "/auth/v1/logout", [.respond(403, json: jwt, delayMs: 100), .respond(204)])
+        let error = await asSomebodyElseSignsIn(refused) { try await $0.signOutOthers(for: Fixture.userID) }
+        XCTAssertEqual(error as? AccountKeeper.Ending, .signedOut)
+        XCTAssertEqual(refused.requests.count, 1)
+    }
+
+    func testADoubtStaysUntilAnAnswerSettlesIt() {
+        XCTAssertTrue(PasswordProblem.unsure.leavesDoubt(afterUnsure: false))
+        for problem in [PasswordProblem.offline, .unavailable, .tooManyTries, .needsFreshSignIn, .needsCode, .unsure] {
+            XCTAssertTrue(problem.leavesDoubt(afterUnsure: true), "it says nothing about the try before")
+        }
+        for problem in [PasswordProblem.tooWeak, .notAllowed, .sameAsNow] {
+            XCTAssertFalse(problem.leavesDoubt(afterUnsure: true))
+        }
+        XCTAssertFalse(PasswordProblem.offline.leavesDoubt(afterUnsure: false))
+
+        XCTAssertEqual(PasswordProblem.offline.said(afterUnsure: true), .unsure, "never that it did not change")
+        XCTAssertEqual(PasswordProblem.unavailable.said(afterUnsure: true), .unsure)
+        XCTAssertEqual(PasswordProblem.tooManyTries.said(afterUnsure: true), .tooManyTries)
+        XCTAssertEqual(PasswordProblem.offline.said(afterUnsure: false), .offline)
     }
 
     func testTheSamePasswordAfterAnAnswerThatNeverCameMeansItChanged() {
@@ -137,14 +197,14 @@ final class AccountSecurityTests: XCTestCase {
     func testSigningOutTheOthersKeepsThisSession() async throws {
         let transport = transport("POST", "/auth/v1/logout", [.respond(204)])
         let store = MemoryTokenStore(Fixture.tokens())
-        try await Fixture.api(transport, store).signOutOthers()
+        try await Fixture.api(transport, store).signOutOthers(for: Fixture.userID)
         XCTAssertEqual(transport.requests.count, 1)
         XCTAssertEqual(transport.requests.first?.url?.absoluteString,
                        "https://\(Fixture.service)/auth/v1/logout?scope=others")
         XCTAssertNil(transport.requests.first?.httpBody)
         XCTAssertEqual(store.load(), Fixture.tokens())
         let failing = api(self.transport("POST", "/auth/v1/logout", [.respond(500)]))
-        let refused = await thrown { try await failing.signOutOthers() }
+        let refused = await thrown { try await failing.signOutOthers(for: Fixture.userID) }
         XCTAssertEqual((refused as? AccountServiceFailure)?.status, 500, "a refusal is never called done")
     }
 
