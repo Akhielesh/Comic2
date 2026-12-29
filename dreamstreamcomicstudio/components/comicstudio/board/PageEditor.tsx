@@ -2863,7 +2863,7 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
             className="min-w-0"
             data-testid="editor-make-editable"
           >
-            <LayoutGrid className="h-3.5 w-3.5 shrink-0" aria-hidden /> <span className="truncate">{MAKE_EDITABLE}</span>
+            <LayoutGrid className="h-3.5 w-3.5 shrink-0" aria-hidden /> <span className="truncate">{MAKE_EDITABLE}</span>{' '}
             <span className="shrink-0 text-[var(--ds-muted)]">Free</span>
           </GhostButton>
         )}

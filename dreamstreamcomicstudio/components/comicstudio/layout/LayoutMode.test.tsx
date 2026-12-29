@@ -7,7 +7,7 @@
 // patch are fakes.
 
 import React, { useMemo, useState } from 'react';
-import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { DEFAULT_CAPS, type StudioCaps } from '../../../shared/comic/capabilities';
 import { CUSTOM_COMPOSITION, type Box, type ComicDoc, type Page } from '../../../shared/comic/doc';
@@ -518,6 +518,10 @@ describe('in the page editor', () => {
     );
     return studio;
   };
+  // The editor opens its panel on demand: fetched first, so a busy machine is not a failure.
+  beforeAll(async () => {
+    await import('./LayoutPanel');
+  });
   beforeEach(() => {
     vi.spyOn(Date, 'now').mockReturnValue(SAMPLE_NOW);
   });
