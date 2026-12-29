@@ -9,7 +9,7 @@ import { addMonths, dayWords, daysInMonth, monthName, monthOf, monthYear, relati
 import { CADENCE_WORDS, CATEGORIES, money, monthView, parseAmount, parseQuickBill, parseQuickMoney, payeeKey, recurringCharges, upcomingCharges, type MonthView, type Recurring } from '../../../../shared/board/data/money';
 import { newRowId } from '../../../../services/board/datasets';
 import type { PersonalTileProps } from '../slots';
-import { AddBar, DayColumns, EditableRow, Figure, FormButton, HeadWithAdd, Meter, MoreRows, Quiet, ROWS, RowForm, SplitBar, Swatch, TileCard, TileEmpty, TileHead, TileLoading, TileScroll, TileSmall, isTall, markOf, usePaged, usePersonalData, type AddSpec, type FormValues, type PersonalData } from './parts';
+import { AddBar, DayColumns, EditableRow, Figure, FormButton, HeadWithAdd, Meter, MoreRows, Quiet, ROWS, RowForm, SplitBar, Swatch, TileCard, TileEmpty, ELSEWHERE_WORDS, TileHead, TileLoading, TileScroll, TileSmall, isTall, markOf, usePaged, usePersonalData, type AddSpec, type FormValues, type PersonalData } from './parts';
 
 export type MoneyView = 'month' | 'categories' | 'recurring' | 'upcoming' | 'activity';
 type Money = PersonalData<'ledger'> & { data: LedgerData };
@@ -360,6 +360,7 @@ export const MoneyTile: React.FC<PersonalTileProps & { view: string }> = (props)
         size={m.size} label="Money" icon={<Wallet />} waiting={m.waiting} unsaved={m.unsaved}
         title={bills ? 'See every bill before it lands' : 'See where your money goes'}
         line={bills ? 'Type a bill, or add a bank file and the ones that repeat are found for you.' : 'Type what you spend, or add a file from your bank. The file is read on this device.'}
+        {...(m.elsewhere ? ELSEWHERE_WORDS : {})}
         add={bills ? billAdd(m) : spendAdd(m)} onImport={() => m.openImport()} importLabel="Add a bank file"
       />
     );

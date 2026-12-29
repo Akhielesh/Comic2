@@ -43,6 +43,21 @@ describe('datasets', () => {
     expect(JSON.stringify(await datasetSpace.list(ANA))).not.toContain(ANA);
   });
 
+  it('keeps money and holdings on this device, and hands everything else to the account', async () => {
+    setLocalOwner(ANA);
+    const told: string[] = [];
+    const stop = datasetSpace.subscribe((id) => told.push(id));
+    const money = createDataset('ledger').dataset;
+    add(money.id, tx('t1'));
+    removeDataset(createDataset('holdings').dataset.id);
+    const notes = createDataset('pad').dataset;
+    stop();
+    expect((await datasetSpace.list(ANA)).map((d) => d.id)).toEqual([notes.id]);
+    expect(new Set(told)).toEqual(new Set([notes.id]));
+    expect((['ledger', 'holdings', 'pad', 'trip'] as const).map((k) => datasetSpace.owns(k))).toEqual([false, false, true, true]);
+    expect(ledger(money.id).tx).toHaveLength(1);
+  });
+
   it('takes one change back and keeps what came after', () => {
     const { id } = createDataset('ledger').dataset;
     const first = add(id, tx('t1'));

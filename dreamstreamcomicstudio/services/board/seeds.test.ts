@@ -23,6 +23,17 @@ describe('what a tile was asked with', () => {
     expect(listDatasets('study')[0].data.courses[0].name).toBe('Biology');
   });
 
+  it('marks a money tile once this device has rows for it, and leaves the rest of the board alone', () => {
+    const b = board([tile('my_money', 'month', {}), tile('my_holdings', 'summary', {}), tile('my_kitchen', 'week', {})]);
+    expect(plantBoard(b)).toBeNull();
+    const { dataset } = createDataset('ledger');
+    expect(plantBoard(b)).toBeNull();
+    patchDataset<'ledger'>(dataset.id, (d) => ({ ...d, tx: [{ id: 't', date: '2026-12-01', amount: -5, payee: 'Cafe', category: 'Eating out' }] }), 'x');
+    const made = plantBoard(b)!.board;
+    expect(made.tiles).toEqual([{ ...b.tiles[0], hasRows: true }, b.tiles[1], b.tiles[2]]);
+    expect(plantBoard(made)).toBeNull();
+  });
+
   it('is written once, even when the tile comes back with Undo', () => {
     const b = board([tile('my_pad', 'note', { text: 'buy milk' })]);
     expect(plantBoard(b)?.notes[b.tiles[0].id]).toBeTruthy();
