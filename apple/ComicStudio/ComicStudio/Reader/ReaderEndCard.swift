@@ -193,7 +193,7 @@ struct ReaderEndCard: View {
                 ComicShareLink(published: shareURL, title: title) {
                     label("Share", symbol: "square.and.arrow.up", fillsHeight: isBeside)
                 }
-                    .accessibilityHint("Shares a link to \(title).")
+                .accessibilityHint("Shares a link to \(title).")
             }
             .fixedSize(horizontal: false, vertical: true)
             Button(action: goToLibrary) {

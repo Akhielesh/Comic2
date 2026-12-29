@@ -126,7 +126,7 @@ struct ReaderErrorState: View {
                     .buttonStyle(.plain)
                     .keyboardShortcut(.defaultAction)
                 if !waitsForConnection, let link {
-                    Button { openWeb(link.url) } label: { Text("Open in browser").frame(maxWidth: .infinity) }
+                    Button { openWeb(link.url) } label: { Text("Open in browser") }
                 }
                 anotherLink
             }
@@ -138,7 +138,7 @@ struct ReaderErrorState: View {
     @ViewBuilder
     private var anotherLink: some View {
         if let enterAnotherLink {
-            Button(action: enterAnotherLink) { Text("Enter another link").frame(maxWidth: .infinity) }
+            Button(action: enterAnotherLink) { Text("Enter another link") }
         }
     }
 }
@@ -184,8 +184,7 @@ private struct ReaderMessage<Actions: View>: View {
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
                     VStack(spacing: 10) { actions() }
-                        .buttonStyle(.bordered)
-                        .controlSize(.large)
+                        .buttonStyle(OutlineButtonStyle(fillsWidth: true))
                 }
                 .frame(maxWidth: 360)
                 .padding(24)

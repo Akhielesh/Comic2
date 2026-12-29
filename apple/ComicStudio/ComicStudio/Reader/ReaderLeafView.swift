@@ -167,8 +167,7 @@ private struct ReaderPageView: View {
                     Button("Read original layout", systemImage: "book") { actions.openOriginal(page) }
                 }
             }
-            .buttonStyle(.bordered)
-            .controlSize(.large)
+            .buttonStyle(OutlineButtonStyle())
             Text(isOffline ? "This page’s lettering needs a connection. Its words are in the transcript."
                  : "This page’s lettering shows in its original layout.")
                 .font(.subheadline)
@@ -372,8 +371,7 @@ private struct ReaderPageNote<Actions: View>: View {
             .fixedSize(horizontal: false, vertical: true)
             .accessibilityElement(children: .combine)
             VStack(spacing: 10) { actions() }
-                .buttonStyle(.bordered)
-                .controlSize(.large)
+                .buttonStyle(OutlineButtonStyle())
         }
         .padding(24)
         .frame(maxWidth: 420)

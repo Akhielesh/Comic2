@@ -292,7 +292,7 @@ struct ReaderView: View {
 
     private var noPagesDescription: String {
         #if COMIC_STUDIO_PROTOTYPE
-        return "Open the Studio editor to add the first page."
+        return "Open the studio editor to add the first page."
         #else
         return "This draft has no pages to read."
         #endif

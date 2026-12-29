@@ -174,9 +174,7 @@ struct WebStudioView: View {
         } actions: {
             if destination.url != nil {
                 Button("Try again") { web.retry() }
-                    .buttonStyle(.bordered)
-                    .controlSize(.large)
-                    .tint(DSColor.ink)
+                    .buttonStyle(OutlineButtonStyle())
                     .accessibilityIdentifier("web.tryAgain")
             }
         }
