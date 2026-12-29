@@ -260,7 +260,7 @@ export const FOCUS_ITEM =
  * of the focus colour set 2 px off the field — so a field set borderless inside a group that shows
  * focus itself can drop it with FIELD_EMBEDDED.
  */
-export const FIELD = `${RADIUS_CONTROL} border border-[var(--ds-control-border)] bg-[var(--ds-canvas)] text-[var(--ds-ink)] placeholder:text-[var(--ds-muted)] hover:border-[var(--ds-control-border-hover)] focus-visible:border-[var(--ds-focus)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ds-focus)] focus-visible:ring-offset-2 focus-visible:ring-offset-[color:var(--ds-canvas)] transition-[border-color,box-shadow,background-color] duration-[var(--ds-motion-medium)] ease-[var(--ds-ease)] disabled:cursor-not-allowed disabled:opacity-50`;
+export const FIELD = `${RADIUS_CONTROL} border border-[var(--ds-control-border)] bg-[var(--ds-canvas)] text-[var(--ds-ink)] placeholder:text-[var(--ds-muted)] hover:border-[var(--ds-control-border-hover)] focus-visible:border-[var(--ds-focus)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ds-focus)] focus-visible:ring-offset-2 focus-visible:ring-offset-[color:var(--ds-canvas)] transition-[border-color,box-shadow,background-color] duration-[var(--ds-motion-medium)] ease-[var(--ds-ease)] motion-reduce:transition-none disabled:cursor-not-allowed disabled:opacity-50`;
 /**
  * A borderless field inside FIELD_GROUP. Drops the ring AND its offset: ring-0 on its own leaves the
  * page-coloured offset painted over a 0 px ring, so the field would show no focus at all. Only ever
@@ -275,7 +275,7 @@ export const FIELD_EMBEDDED = 'min-w-0 flex-1 border-0 bg-transparent focus-visi
  * focus as ink at 70 % and a 20 % ring; on a 3:1 resting edge, and under "increase contrast", that
  * was no visible change, tokenContrast.test.ts.)
  */
-export const FIELD_GROUP = `flex items-center gap-2 ${RADIUS_CONTROL} border border-[var(--ds-hairline)] bg-[var(--ds-canvas)] hover:border-[color:color-mix(in_srgb,var(--ds-ink)_25%,transparent)] focus-within:border-[var(--ds-focus)] focus-within:ring-2 focus-within:ring-[var(--ds-focus)] focus-within:ring-offset-2 focus-within:ring-offset-[color:var(--ds-canvas)] transition-[border-color,box-shadow] duration-[var(--ds-motion-medium)] ease-[var(--ds-ease)]`;
+export const FIELD_GROUP = `flex items-center gap-2 ${RADIUS_CONTROL} border border-[var(--ds-hairline)] bg-[var(--ds-canvas)] hover:border-[color:color-mix(in_srgb,var(--ds-ink)_25%,transparent)] focus-within:border-[var(--ds-focus)] focus-within:ring-2 focus-within:ring-[var(--ds-focus)] focus-within:ring-offset-2 focus-within:ring-offset-[color:var(--ds-canvas)] transition-[border-color,box-shadow] duration-[var(--ds-motion-medium)] ease-[var(--ds-ease)] motion-reduce:transition-none`;
 
 /**
  * Menus, popovers, dialogs and sheets (Atlas overlays): a step above the cards they cover (#1a1a1a

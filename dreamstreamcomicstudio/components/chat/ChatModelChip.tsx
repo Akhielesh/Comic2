@@ -79,7 +79,7 @@ export const ChatModelChip: React.FC<ChatModelChipProps> = ({ modelId, modelName
       type="button" onClick={onClick} title={title}
       className={cn('flex h-9 min-w-0 max-w-full items-center gap-1.5 rounded-full px-2 sm:px-2.5 text-[length:var(--ds-text-sm)] hover:bg-[var(--ds-hover)]', TRANSITION, FOCUS_RING, DENSITY.coarse)}
     >
-      {/* On a phone the model's name needs this room more than its mark does. */}
+      {/* On a phone the model's name needs this room more than its mark (or, beside a lock, the arrow) does. */}
       {locked ? <Lock aria-hidden className={cn('size-4 shrink-0', MUTED)} />
         : service && hasProviderLogo(service)
         ? <ProviderLogo provider={service} className={cn('hidden size-4 shrink-0 sm:block', MUTED)} />
@@ -95,7 +95,7 @@ export const ChatModelChip: React.FC<ChatModelChipProps> = ({ modelId, modelName
           <span className={cn('hidden min-w-0 truncate sm:inline', MUTED)}>{note}</span>
         ) : null}
       </span>
-      <ChevronDown aria-hidden className={cn('size-4 shrink-0', MUTED)} />
+      <ChevronDown aria-hidden className={cn('size-4 shrink-0', locked && 'hidden sm:block', MUTED)} />
     </button>
   );
 };

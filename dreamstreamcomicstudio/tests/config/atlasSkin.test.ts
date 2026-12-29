@@ -882,6 +882,8 @@ describe('Atlas skin — wave 5 recipes in studioDesign (focus, fields, overlays
       'border-[var(--ds-hairline)]', 'hover:border-[color:color-mix(in_srgb,var(--ds-ink)_25%,transparent)]', 'focus-within:border-[var(--ds-focus)]',
       'focus-within:ring-2', 'focus-within:ring-[var(--ds-focus)]', 'focus-within:ring-offset-2', 'focus-within:ring-offset-[color:var(--ds-canvas)]'
     ]) expect(classes(design.FIELD_GROUP), c).toContain(c);
+    // A search box takes the focus as its panel opens, so with less motion asked for neither glides.
+    for (const recipe of [design.FIELD, design.FIELD_GROUP]) expect(classes(recipe)).toContain('motion-reduce:transition-none');
   });
 
   it('overlays and scrims read the overlay tokens; the scrim has no blur', () => {
