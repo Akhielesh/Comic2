@@ -476,7 +476,7 @@ export const Lightbox = /* @__PURE__ */ React.forwardRef<HTMLDivElement, Lightbo
   };
   const zoomText = `${Math.round(scale * 10) / 10}x`;
   const counter = (
-    <span role="status" aria-live="polite" aria-atomic="true" data-slot="lightbox-counter" className="whitespace-nowrap text-[13px] tabular-nums text-[var(--ds-muted)]">
+    <span role="status" aria-live="polite" aria-atomic="true" data-slot="lightbox-counter" className="min-w-0 truncate text-[13px] tabular-nums text-[var(--ds-muted)]">
       {`${at + 1} of ${count}`}
     </span>
   );
