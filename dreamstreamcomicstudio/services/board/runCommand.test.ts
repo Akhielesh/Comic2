@@ -210,6 +210,9 @@ describe('the planner', () => {
     'make my wifi password hunter2 show up big',
     'sold 5 shares of AAPL at 190',
     'show my 10 oz at 1900 on the gold tile',
+    'log 2000 calories',
+    'I pay 2000 a month for the flat',
+    'my flight cost me 1999',
     'make a board about saving 20000 for a house',
     'a board for my divorce, the lawyer wants 4500 euros from me and I paid 900'
   ])('is asked for before it gets the person’s own numbers: %s', async (text) => {
@@ -226,6 +229,11 @@ describe('the planner', () => {
     plan({ kind: 'ops', ops: [{ op: 'remove', tileId: 't1' }], dropped: [] });
     await run('freshen this up', b);
     expect(planDashboard.mock.calls[1][2].recent).toBeUndefined();
+  });
+
+  it.each(['how did my portfolio do in 2024', 'what were my best days in 2025', 'my trip to Japan in 2027, what is on'])('is not asked about a year: %s', async (text) => {
+    plan({ kind: 'answer', text: 'ok', refs: [] });
+    expect(await run(text, desk())).toMatchObject({ kind: 'answer', text: 'ok' });
   });
 
   it('is not asked about when the number is in the news', async () => {
