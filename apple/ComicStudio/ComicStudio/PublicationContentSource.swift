@@ -72,6 +72,11 @@ enum ReadingNotice: Sendable {
     case asksForPage
     /// The files of the pages on screen, in every size, before they are asked for.
     case shows([URL])
+    /// A reading aloud has come to a line: the recordings still to be heard in this edition, that line's first.
+    case hears(edition: String, recordings: [URL], isMetered: Bool)
+    case stopsListening
+    /// The system wants memory back.
+    case isShortOfMemory
 }
 
 /// What the reader and the Library read published comics through. Comics that are kept on this device come from there

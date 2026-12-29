@@ -1762,6 +1762,9 @@ VoiceOver still reads the transcript.
   far, their words, and Read to me. The app asks the server for the comic once (`GET /api/comic/projects/:id/reading`,
   README § 2.1), and again only when the person does something that needs a new link: each lasts a few minutes. A changed
   comic keeps the page and the edition. What only the web can draw opens in the studio at its Read tab.
+- Read to me there plays the recordings that are current, through § 5.9's pipeline, and the device's voice reads every
+  other line. Without a metered connection the whole edition is fetched once it starts, otherwise twenty lines ahead, in
+  memory only, so it goes on with the screen locked. The lock screen says "Your comic", and "Table read" under it.
 - Nothing of it is written to this device: no offline copy, no Handoff, no reading place on other devices, and the
   reader does not come back with it after a relaunch. It has no web page, so there is no Share and no Open in browser;
   its place is **Open in the studio**. Words copied from it stay on this device.

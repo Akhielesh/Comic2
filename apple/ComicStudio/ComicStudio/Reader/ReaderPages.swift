@@ -227,6 +227,7 @@ struct ReaderPages: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)) { _ in
             images.trim()
+            content.noticed(.isShortOfMemory)
         }
     }
 

@@ -104,7 +104,8 @@ final class PublishedNarrator: NSObject, ObservableObject, AVAudioPlayerDelegate
         Self.current = self
         var cover: (@Sendable () async throws -> Data)?
         if let url = reading.coverURL, let source { cover = { try await source.loadGlimpse(url) } }
-        nowPlaying.begin(title: reading.title, creator: reading.creator, controls: controls, cover: cover)
+        nowPlaying.begin(title: reading.title, creator: reading.creator, album: reading.album, controls: controls,
+                         cover: cover)
     }
 
     private static var bringsReadingsBack: Bool {
@@ -129,7 +130,7 @@ final class PublishedNarrator: NSObject, ObservableObject, AVAudioPlayerDelegate
                 ? NarrationTimeline(reading.script, keeping: timeline) : NarrationTimeline(reading.script)
         }
         self.reading = reading
-        nowPlaying.retitle(reading.title)
+        nowPlaying.retitle(reading.title, album: reading.album)
         send { queue in queue.replace(reading.script) + queue.pageShown(reading.page) }
     }
 
@@ -199,6 +200,12 @@ final class PublishedNarrator: NSObject, ObservableObject, AVAudioPlayerDelegate
             // Over the voice, VoiceOver's "Page 2" would be a second one; while the reading waits, it is the only answer.
             reading?.turn(page, !queue.isPlaying)
         case .prepare(let indices):
+            // Before the lines are asked for.
+            if queue.script.hasRecordings, let first = indices.first {
+                source?.noticed(.hears(edition: queue.script.edition,
+                                       recordings: queue.script.lines[first...].compactMap(\.clip),
+                                       isMetered: ReadingConnection.now != .unmetered))
+            }
             sounds.prepare(indices.map { queue.script.lines[$0] })
         case .speak(let index, let token):
             speak(index, token: token)
@@ -401,6 +408,7 @@ final class PublishedNarrator: NSObject, ObservableObject, AVAudioPlayerDelegate
             Self.current = nil
         }
         session?.deactivate()
+        source?.noticed(.stopsListening)
         reading = nil
         source = nil
         keptLine = nil

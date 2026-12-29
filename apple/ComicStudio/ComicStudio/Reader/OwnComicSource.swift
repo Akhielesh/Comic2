@@ -28,7 +28,7 @@ final class OwnComicSource {
         let (stream, news) = AsyncStream.makeStream(of: OwnComicFiles.News.self)
         let permit = OwnReadingPermit()
         let files = OwnComicFiles(transport: transport, permit: permit) {
-            try await api.ownComic(comic.id, of: comic.person, policy: .once)
+            try await api.ownComic(comic.id, of: comic.person, audio: $0, policy: .once)
         } hear: { news.yield($0) }
         self.comic = comic
         self.api = api
@@ -115,7 +115,7 @@ final class OwnComicSource {
 }
 
 extension PublicationContentSource {
-    /// The person's own comic: its pictures come into memory only, and none is fetched further ahead than the pages the
+    /// The person's own comic: its files come into memory only, and no picture is fetched further ahead than the pages the
     /// reader keeps ready.
     init(files: OwnComicFiles, permit: OwnReadingPermit) {
         let picture: @Sendable (URL) async throws -> Data = { address in
@@ -132,13 +132,23 @@ extension PublicationContentSource {
         loadArtwork = picture
         artworkHere = { _ in nil }
         loadGlimpse = picture
-        // The device's voice reads.
-        loadAudio = { _ in throw PublishedComicError.unavailable }
+        loadAudio = { address in
+            guard let file = OwnComicFile(address: address) else { throw PublishedComicError.unavailable }
+            return try await files.recording(file)
+        }
         keepAhead = { _ in }
         noticed = { notice in
             switch notice {
             case .asksForPage: permit.give()
             case .shows(let pictures): permit.show(Set(pictures.compactMap(OwnComicFile.init(address:))))
+            case .hears(let edition, let recordings, let isMetered):
+                permit.listen(to: OwnListening(edition: edition, files: recordings.compactMap(OwnComicFile.init(address:)),
+                                               isMetered: isMetered))
+                Task { await files.fetchAhead() }
+            case .stopsListening:
+                permit.listen(to: nil)
+            case .isShortOfMemory:
+                Task { await files.letGoOfRecordings() }
             }
         }
     }

@@ -106,11 +106,14 @@ public struct OwnComicManifest: Sendable {
 public struct OwnComicLinks: Sendable {
     public static let life = Duration.seconds(120)
 
+    /// The edition whose recordings were asked for.
+    public let audio: String?
     private let urls: [String: Redacted<URL>]
     private let since: ContinuousClock.Instant
     private var refused: Set<String> = []
 
-    public init(_ manifest: OwnComicManifest, since: ContinuousClock.Instant) {
+    public init(_ manifest: OwnComicManifest, audio: String? = nil, since: ContinuousClock.Instant) {
+        self.audio = audio
         urls = manifest.urls
         self.since = since
     }
@@ -127,11 +130,13 @@ public struct OwnComicLinks: Sendable {
     public static func isRefusal(_ status: Int) -> Bool { [400, 401, 403, 404].contains(status) }
 
     public mutating func refuse(_ file: OwnComicFile) { refused.insert(file.name) }
+    public func hasRefused(_ file: OwnComicFile) -> Bool { refused.contains(file.name) }
 }
 
 /// Leave to ask the server for new links once. The reader asks again for a picture by itself, after a moment and when a
 /// connection is back, and none of that may wake the server: only what the person does gives a permit, such as turning a
-/// page or tapping Try again. It counts for the pages on screen, not for those that are only made ready.
+/// page or tapping Try again. It counts for the pages on screen, not for those that are only made ready. A reading aloud
+/// that they started is leave of its own, for as long as it lasts.
 public final class OwnReadingPermit: @unchecked Sendable {
     public static let life = Duration.seconds(30)
 
@@ -139,6 +144,7 @@ public final class OwnReadingPermit: @unchecked Sendable {
     private let now: @Sendable () -> ContinuousClock.Instant
     private var given: ContinuousClock.Instant?
     private var onScreen: Set<OwnComicFile> = []
+    private var heard: OwnListening?
 
     public init(now: @escaping @Sendable () -> ContinuousClock.Instant = { ContinuousClock.now }) {
         self.now = now
@@ -151,6 +157,12 @@ public final class OwnReadingPermit: @unchecked Sendable {
     /// The files of the pages on screen, before they are asked for.
     public func show(_ files: Set<OwnComicFile>) {
         lock.withLock { onScreen = files }
+    }
+
+    /// The reading aloud that is on; nil once it is over.
+    public var listening: OwnListening? { lock.withLock { heard } }
+    public func listen(to listening: OwnListening?) {
+        lock.withLock { heard = listening }
     }
 
     /// Spends the permit, if there is one for this file.

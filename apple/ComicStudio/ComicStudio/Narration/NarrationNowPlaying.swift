@@ -21,13 +21,13 @@ final class NarrationNowPlaying {
     private var targets: [(command: MPRemoteCommand, target: Any)] = []
     private var coverTask: Task<Void, Never>?
 
-    func begin(title: String, creator: String?, controls: Controls,
+    func begin(title: String, creator: String?, album: String, controls: Controls,
                cover: (@Sendable () async throws -> Data)?) {
         end()
         info = [
             MPMediaItemPropertyTitle: title,
             MPMediaItemPropertyArtist: creator ?? "DreamStream",
-            MPMediaItemPropertyAlbumTitle: "Read to me",
+            MPMediaItemPropertyAlbumTitle: album,
             MPNowPlayingInfoPropertyMediaType: MPNowPlayingInfoMediaType.audio.rawValue
         ]
         let center = MPRemoteCommandCenter.shared()
@@ -52,8 +52,10 @@ final class NarrationNowPlaying {
     }
 
     /// Another edition has its own title. The next `update` shows it.
-    func retitle(_ title: String) {
-        if !info.isEmpty { info[MPMediaItemPropertyTitle] = title }
+    func retitle(_ title: String, album: String) {
+        guard !info.isEmpty else { return }
+        info[MPMediaItemPropertyTitle] = title
+        info[MPMediaItemPropertyAlbumTitle] = album
     }
 
     /// Seconds are at normal speed; the system moves the position on by itself at `speed` while `isPlaying`.

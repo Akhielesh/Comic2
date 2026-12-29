@@ -21,7 +21,7 @@ final class OwnComicFilesTests: XCTestCase {
             let clock = clock
             permit = OwnReadingPermit(now: { clock.now })
             files = OwnComicFiles(transport: storage, permit: permit, now: { clock.now },
-                                  ask: { try await server.ask() }, hear: { server.hear($0) })
+                                  ask: { try await server.ask($0) }, hear: { server.hear($0) })
         }
 
         /// The person turns to a page, or taps Try again on it.

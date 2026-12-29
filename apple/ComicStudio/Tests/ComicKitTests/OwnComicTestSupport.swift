@@ -93,22 +93,24 @@ final class RenewalStub: @unchecked Sendable {
     typealias Reply = @Sendable (_ round: Int) async throws -> OwnComicManifest?
 
     private let lock = NSLock()
-    private var asked = 0
+    private var asked: [String?] = []
     private var reply: Reply
     private var heard: [OwnComicFiles.News] = []
 
     init(_ reply: @escaping Reply = { try OwnComicFixture.manifest(round: $0) }) { self.reply = reply }
 
-    var count: Int { lock.withLock { asked } }
+    var count: Int { lock.withLock { asked.count } }
+    /// The edition each request asked the recordings of.
+    var editions: [String?] { lock.withLock { asked } }
     var news: [OwnComicFiles.News] { lock.withLock { heard } }
 
     func answers(_ reply: @escaping Reply) { lock.withLock { self.reply = reply } }
     func hear(_ news: OwnComicFiles.News) { lock.withLock { heard.append(news) } }
 
-    func ask() async throws -> OwnComicManifest? {
+    func ask(_ audio: String? = nil) async throws -> OwnComicManifest? {
         let (reply, round) = lock.withLock { () -> (Reply, Int) in
-            asked += 1
-            return (self.reply, asked + 1)
+            asked.append(audio)
+            return (self.reply, asked.count + 1)
         }
         // Long enough for everybody else to come and wait as well.
         try await Task.sleep(nanoseconds: 20_000_000)
