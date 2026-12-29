@@ -53,7 +53,7 @@ const stillHere = (doc: ComicDoc, v: FlowPage['continuity']): FlowPage['continui
     ...rest,
     ...(sceneId !== undefined && doc.scenes?.some((s) => s.id === sceneId) ? { sceneId } : {}),
     ...(isObject(cast) ? { cast: Object.fromEntries(Object.entries(cast).filter(([id]) => doc.cast.some((c) => c.id === id))) } : cast === undefined ? {} : { cast })
-  };
+  } as FlowPage['continuity'];
 };
 
 const PAGE_WORDS = ['summary', 'layout', 'turnHook', 'chapterTitle', 'readerNote'] as const;
