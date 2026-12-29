@@ -110,7 +110,7 @@ struct LibraryComicPage: View {
             }
             ComicSafetyItems(safety: actions.safety)
         } label: {
-            Label("More", systemImage: "ellipsis.circle")
+            Label("More", systemImage: DSSymbol.more)
         }
         .accessibilityHint(isGone ? "Report or hide this comic."
                             : openInNewWindow == nil ? "Copy the link, report or hide this comic."
@@ -140,7 +140,7 @@ struct LibraryComicPage: View {
             VStack(alignment: .leading, spacing: 20) {
                 heading(comic)
                 if isGone {
-                    Text("This comic is no longer available.")
+                    Text("This comic isn’t available any more.")
                         .font(.headline)
                         .foregroundStyle(DSColor.ink)
                         .fixedSize(horizontal: false, vertical: true)
@@ -291,7 +291,7 @@ struct LibraryComicPage: View {
 
     private func unavailable(_ problem: PublishedComicError) -> some View {
         ContentUnavailableView {
-            Label(problem == .inactive ? "This comic is no longer available." : "This comic couldn’t load.",
+            Label(problem == .inactive ? "This comic isn’t available any more." : "This comic couldn’t load.",
                   systemImage: "book.closed")
         } actions: {
             if problem != .inactive {

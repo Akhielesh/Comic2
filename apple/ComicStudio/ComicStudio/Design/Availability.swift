@@ -108,6 +108,18 @@ extension View {
     #endif
 }
 
+/// Symbols that change with the system.
+enum DSSymbol {
+    /// The More button in a navigation bar. iOS 26 puts a bar's buttons in glass circles of its own, where a second
+    /// circle around the dots would be one too many.
+    static var more: String {
+        #if compiler(>=6.2)
+        if #available(iOS 26.0, macCatalyst 26.0, *) { return "ellipsis" }
+        #endif
+        return "ellipsis.circle"
+    }
+}
+
 /// Reads Reduce Motion and hands it to `ZoomDestinationBody`, which keeps the first value it is given. The structure
 /// here never changes, so the presented screen keeps its identity.
 private struct ZoomDestination<SourceID: Hashable>: ViewModifier {

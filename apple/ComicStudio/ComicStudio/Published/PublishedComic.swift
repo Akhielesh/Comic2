@@ -132,11 +132,11 @@ enum PublishedComicError: LocalizedError, Equatable {
 
     var errorDescription: String? {
         switch self {
-        case .inactive: return "This comic is no longer available."
-        case .denied: return "The studio couldn’t open this comic. You can check access in the web reader."
-        case .rateLimited: return "The studio is receiving a lot of requests. Try again in a minute."
-        case .temporarilyUnavailable: return "The studio is taking a moment. Try again shortly."
-        case .unavailable: return "This comic couldn’t be read here. You can still try the web reader."
+        case .inactive: return "This comic isn’t available any more."
+        case .denied: return "The app can’t open this comic for you. Try it in your browser."
+        case .rateLimited: return "DreamStream is busy right now. Try again in a minute."
+        case .temporarilyUnavailable: return "This is taking longer than usual. Try again in a moment."
+        case .unavailable: return "The app can’t show this comic. Try it in your browser."
         }
     }
 }

@@ -96,7 +96,7 @@ final class PublishedCopyTests: XCTestCase {
         let gone = try read(404, refusal, link: link())
         XCTAssertEqual(gone.verdict, .gone)
         XCTAssertEqual(problem(gone), .inactive)
-        XCTAssertEqual(PublishedComicError.inactive.errorDescription, "This comic is no longer available.")
+        XCTAssertEqual(PublishedComicError.inactive.errorDescription, "This comic isn’t available any more.")
 
         // The reader still says what it always said, but the copy stays.
         let page = try read(404, Data("<html>".utf8), type: "text/html", link: link())

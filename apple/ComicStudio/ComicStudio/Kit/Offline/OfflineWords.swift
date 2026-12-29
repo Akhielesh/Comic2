@@ -39,7 +39,7 @@ public enum OfflineWords {
             switch self {
             case .needsConnection: return "You’re offline"
             case .needsWiFi: return "Connect to Wi-Fi"
-            case .gone: return "This comic is no longer available."
+            case .gone: return "This comic isn’t available any more."
             case .notInLibrary: return "This comic can’t be kept offline"
             case .noAnswer: return "The comic couldn’t be reached"
             case .noRoom: return "There isn’t enough room"
