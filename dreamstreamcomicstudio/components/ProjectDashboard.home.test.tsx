@@ -260,8 +260,9 @@ describe('Coming back from a comic', () => {
     first.unmount();
     (document.activeElement as HTMLElement | null)?.blur();
     render(<ProjectDashboard {...first.props} comingBack={() => true} />);
-    await vi.waitFor(() => expect(document.activeElement).toHaveTextContent(name));
-    expect(document.activeElement?.closest('[data-comic]')).toHaveAttribute('data-comic', shelf.find((p) => p.name === name)!.id);
+    const id = shelf.find((p) => p.name === name)!.id;
+    await vi.waitFor(() => expect(document.activeElement?.closest<HTMLElement>('[data-comic]')?.dataset.comic).toBe(id));
+    expect(document.activeElement).toHaveTextContent(name);
   });
 });
 

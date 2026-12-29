@@ -140,6 +140,11 @@ response for a previous account is dropped. Without an account (previews, QA sce
 - `tsconfig.json` leaves out `dist-qa/` (the QA harness build, gitignored): with `allowJs`, a QA build in the checkout
   made the client typecheck run out of memory.
 
+- **The keyboard's place** (`services/viewFocus.ts`, called beside the tab's title in `App.tsx`): the pressed link leaves
+  with its page, so the new page's heading takes the focus it left behind (its main region when it has no heading), without
+  scrolling and with no ring. Never on a page load, never over a dialog, never when the page put the focus somewhere
+  itself: back from a comic, My comics puts it on the card that was opened.
+
 ## 6. Inside a comic: its parts and the breadcrumb (SH-C2)
 
 ### 6a. The parts tree (`panel/PartsTree.tsx`, model `panel/partsModel.ts`)
