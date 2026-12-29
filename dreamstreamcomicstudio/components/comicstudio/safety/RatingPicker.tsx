@@ -32,6 +32,8 @@ export interface RatingPickerProps {
   onChange(rating: ContentRating): void;
   disabled?: boolean;
   compact?: boolean;
+  /** The row it sits in already prints "Rating": the name stays for a screen reader. */
+  hideLabel?: boolean;
 }
 
 /** Derive the picker's props from the doc and the user's caps (pure; also used by tests). */
@@ -49,7 +51,7 @@ export const ratingPickerState = (doc: Pick<ComicDoc, 'brief' | 'format' | 'sett
   return { value, ceiling, ceilingReason, ...(chosen && chosen !== value ? { chosen } : {}) };
 };
 
-export const RatingPicker: React.FC<RatingPickerProps> = ({ value, ceiling, ceilingReason, chosen, onChange, disabled, compact }) => {
+export const RatingPicker: React.FC<RatingPickerProps> = ({ value, ceiling, ceilingReason, chosen, onChange, disabled, compact, hideLabel }) => {
   const groupId = useId();
   const hintId = useId();
   const buttons = useRef<(HTMLButtonElement | null)[]>([]);
@@ -70,7 +72,7 @@ export const RatingPicker: React.FC<RatingPickerProps> = ({ value, ceiling, ceil
   };
   return (
     <div className="min-w-0">
-      <div id={groupId} className="mb-1.5 text-[12px] font-medium text-[var(--ds-muted)]">
+      <div id={groupId} className={hideLabel ? 'sr-only' : 'mb-1.5 text-[12px] font-medium text-[var(--ds-muted)]'}>
         Content rating
       </div>
       <div
@@ -128,13 +130,14 @@ export const RatingPicker: React.FC<RatingPickerProps> = ({ value, ceiling, ceil
 };
 
 /** The picker wired to a studio: reads the doc + caps, writes `settings.rating` (undoable). */
-export const StudioRatingPicker: React.FC<{ studio: StudioController; compact?: boolean }> = ({ studio, compact }) => {
+export const StudioRatingPicker: React.FC<{ studio: StudioController; compact?: boolean; hideLabel?: boolean }> = ({ studio, compact, hideLabel }) => {
   if (!studio.doc) return null;
   const state = ratingPickerState(studio.doc, studio.caps);
   return (
     <RatingPicker
       {...state}
       compact={compact}
+      hideLabel={hideLabel}
       onChange={(rating) => {
         void studio.patch([{ op: 'settings', patch: { rating } }], { label: `Rating ${rating}` });
       }}

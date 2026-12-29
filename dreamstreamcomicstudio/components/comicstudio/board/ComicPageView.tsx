@@ -30,6 +30,7 @@
 // its guides) and `plain` hosts draw the page as drawn; a comic without a design renders exactly as before.
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useHeldUrl } from './Picture';
 import { EyeOff } from 'lucide-react';
 import { mapAssetRefs, type AssetRef, type Balloon, type ComicDoc, type LineKind, type Page } from '../../../shared/comic/doc';
 import type { DocOp } from '../../../shared/comic/ops';
@@ -394,7 +395,10 @@ export const ComicPageView: React.FC<ComicPageViewProps> = ({
   // A variant that fails to load falls back to the original image (never to the sketch while the
   // original is fine).
   const pickedUrl = srcWidth && artBoxWidth > 0 ? srcWidth(framed ? Math.round(artBoxWidth * zoom) : artBoxWidth) : undefined;
-  const src = pickedUrl && variantFailed !== pickedUrl ? pickedUrl : imageUrl;
+  // A picture already on screen keeps its own link while a newer one for the same file is on its way.
+  const held = useHeldUrl(assetPath, pickedUrl && variantFailed !== pickedUrl ? pickedUrl : imageUrl);
+  const [, redraw] = useState(0);
+  const src = held.src;
   // Frames that show only other pictures need no drawing.
   const needsDrawing = !framed || composition!.pieces.some((p) => p.raster && !p.empty);
   const showImage = needsDrawing ? !!src && failed !== src : true;
@@ -428,6 +432,10 @@ export const ComicPageView: React.FC<ComicPageViewProps> = ({
   const description = page.readerAlt || page.summary;
   const pageLabel = alt || `Page ${page.n}${description ? ` — ${description}` : ''}`;
   const onDrawingError = () => {
+    if (held.failed()) {
+      redraw((n) => n + 1);
+      return;
+    }
     if (pickedUrl && src === pickedUrl && pickedUrl !== imageUrl) {
       setVariantFailed(pickedUrl);
       return;
@@ -449,6 +457,7 @@ export const ComicPageView: React.FC<ComicPageViewProps> = ({
       className="absolute inset-0 h-full w-full select-none object-contain"
       onLoad={(e) => {
         const el = e.currentTarget;
+        held.loaded(el);
         if (assetPath && el.naturalWidth > 0 && el.naturalHeight > 0) {
           setNatural({ path: assetPath, w: el.naturalWidth, h: el.naturalHeight });
           onAspectChange?.(el.naturalWidth / el.naturalHeight);
@@ -620,7 +629,9 @@ export const ComicCoverView: React.FC<ComicCoverViewProps> = ({ doc, imageUrl, s
   const known = render.asset?.w && render.asset?.h ? render.asset.w / render.asset.h : 0;
   const aspect = (natural && natural.path === assetPath ? natural.aspect : 0) || known || pageAspectOf(doc, { render });
   const pickedUrl = srcWidth && size.width > 0 ? srcWidth(size.width) : undefined;
-  const src = pickedUrl && variantFailed !== pickedUrl ? pickedUrl : imageUrl;
+  const held = useHeldUrl(assetPath, pickedUrl && variantFailed !== pickedUrl ? pickedUrl : imageUrl);
+  const [, redraw] = useState(0);
+  const src = held.src;
   const showImage = !!src && failed !== src;
   const withheld = !!render.withheld;
   const blocked = !withheld && !safety && !!render.asset && !canServeToOwner(render.asset);
@@ -638,9 +649,14 @@ export const ComicCoverView: React.FC<ComicCoverViewProps> = ({ doc, imageUrl, s
           className="absolute inset-0 h-full w-full select-none object-contain"
           onLoad={(e) => {
             const el = e.currentTarget;
+            held.loaded(el);
             if (assetPath && el.naturalWidth > 0 && el.naturalHeight > 0) setNatural({ path: assetPath, aspect: el.naturalWidth / el.naturalHeight });
           }}
           onError={() => {
+            if (held.failed()) {
+              redraw((n) => n + 1);
+              return;
+            }
             if (pickedUrl && src === pickedUrl && pickedUrl !== imageUrl) {
               setVariantFailed(pickedUrl);
               return;

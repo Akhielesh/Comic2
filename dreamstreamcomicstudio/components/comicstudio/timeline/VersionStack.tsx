@@ -10,6 +10,7 @@ import { ChevronLeft, ChevronRight, SplitSquareHorizontal, Star } from 'lucide-r
 import { getRender, targetLabel, type RenderTarget } from '../../../shared/comic/doc';
 import type { StudioController } from '../types';
 import { byokFromDoc } from '../board/boardModel';
+import { Picture } from '../board/Picture';
 import {
   ORIGIN_LABEL,
   assetRatio,
@@ -36,13 +37,15 @@ export interface VersionStackProps {
   studio: StudioController;
   target: RenderTarget;
   compact?: boolean;
+  /** Compact, with the versions as pictures large enough to choose by (the Cover tab, which shows the current one itself). */
+  wall?: boolean;
   /** Open in compare mode (ClipMenu "Compare…"). */
   initialCompare?: boolean;
 }
 
 const pagesPhrase = (ns: number[]) => (ns.length === 1 ? `page ${ns[0]}` : `pages ${ns.slice(0, -1).join(', ')} and ${ns[ns.length - 1]}`);
 
-export const VersionStack: React.FC<VersionStackProps> = ({ studio, target, compact = false, initialCompare = false }) => {
+export const VersionStack: React.FC<VersionStackProps> = ({ studio, target, compact = false, wall = false, initialCompare = false }) => {
   const doc = studio.doc;
   const list = useMemo(() => (doc ? versionList(doc, target) : []), [doc, target]);
   const current = list.find((v) => v.current);
@@ -96,17 +99,16 @@ export const VersionStack: React.FC<VersionStackProps> = ({ studio, target, comp
     if (v.current) return;
     void studio.patch([{ op: 'version_star', path: v.path, starred: !v.starred }], { label: v.starred ? 'Unstar a version' : 'Star a version' });
   };
-  const url = selected.blocked ? undefined : studio.urlFor(selected.asset, { width: compact ? 360 : 960 });
   const staleKind = target.kind === 'page' || target.kind === 'cover' ? target.kind : undefined;
   // A textless cover's typed title, as readers see it: on the current version only. An older version may be
   // a painted cover (from before the textless redraw), and its art would then carry the title twice.
-  const titleOn = target.kind === 'cover' && selected.current && !selected.blocked && !!url;
+  const titleOn = target.kind === 'cover' && selected.current && !selected.blocked;
 
   const thumbs = (
     <div
       role="radiogroup"
       aria-label={`${label} versions`}
-      className="flex min-w-0 gap-1.5 overflow-x-auto overscroll-x-contain py-2 [scrollbar-width:thin]"
+      className={cx('flex min-w-0', wall ? 'flex-wrap gap-2.5' : 'gap-1.5 overflow-x-auto overscroll-x-contain py-2 [scrollbar-width:thin]')}
       onKeyDown={(e) => {
         if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
           e.preventDefault();
@@ -120,7 +122,6 @@ export const VersionStack: React.FC<VersionStackProps> = ({ studio, target, comp
     >
       {list.map((v) => {
         const on = v.path === selected.path;
-        const thumb = v.blocked ? undefined : studio.urlFor(v.asset, { width: 160 });
         return (
           <button
             key={v.path}
@@ -136,10 +137,10 @@ export const VersionStack: React.FC<VersionStackProps> = ({ studio, target, comp
               FOCUS_RING,
               on ? 'border-[var(--ds-accent)] ring-1 ring-[var(--ds-accent)]' : 'border-[var(--ds-hairline)] hover:border-ds-accent/50'
             )}
-            style={{ width: compact ? 44 : 52, aspectRatio: String(assetRatio(doc, v.asset)), maxHeight: compact ? 66 : 80 }}
+            style={{ width: wall ? 132 : compact ? 44 : 52, aspectRatio: String(assetRatio(doc, v.asset)), ...(wall ? {} : { maxHeight: compact ? 66 : 80 }) }}
           >
-            {v.blocked ? <BlockedTile compact /> : thumb ? <img src={thumb} alt="" loading="lazy" className="absolute inset-0 h-full w-full object-contain" draggable={false} /> : <span className="studio-shimmer absolute inset-0" aria-hidden />}
-            <span className={cx('absolute inset-x-0 bottom-0 py-px text-center text-[9px] font-semibold text-white', v.current ? 'bg-[var(--ds-accent)]' : 'bg-black/55')}>
+            {v.blocked ? <BlockedTile compact /> : <Picture asset={v.asset} urlFor={studio.urlFor} alt="" canRetry={false} />}
+            <span className={cx('absolute inset-x-0 bottom-0', wall ? 'py-0.5 text-center text-[11px]' : 'py-px text-center text-[9px]', 'font-semibold text-white', v.current ? 'bg-[var(--ds-accent)]' : 'bg-black/55')}>
               v{v.n}
               {v.starred ? ' ★' : ''}
             </span>
@@ -204,17 +205,32 @@ export const VersionStack: React.FC<VersionStackProps> = ({ studio, target, comp
 
   if (compact) {
     const meta = [selected.modelLabel, versionCostLabel(selected, cost.exact), typeof selected.qcScore === 'number' ? `QC ${selected.qcScore.toFixed(2)}` : ''].filter(Boolean).join(' · ');
+    if (wall) {
+      return (
+        <div className="min-w-0 space-y-3">
+          {thumbs}
+          <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">
+            {badges}
+            <p className="min-w-0 truncate text-[12px] text-[var(--ds-muted)]">{meta}</p>
+            {!selected.current && useButton}
+          </div>
+          {confirmBox}
+          {toast}
+        </div>
+      );
+    }
     return (
       <div className="min-w-0 space-y-2">
         <div className="flex min-w-0 items-start gap-3">
           <div className="relative w-24 shrink-0 overflow-hidden rounded-lg border border-[var(--ds-hairline)] bg-[var(--ds-well)]" style={{ aspectRatio: String(ratio), maxHeight: 150 }}>
-            {selected.blocked ? <BlockedTile compact /> : url ? <img src={url} alt={`${label}, version ${selected.n}`} className="absolute inset-0 h-full w-full object-contain" draggable={false} /> : <span className="studio-shimmer absolute inset-0" aria-hidden />}
+            {selected.blocked ? <BlockedTile compact /> : <Picture asset={selected.asset} urlFor={studio.urlFor} alt={`${label}, version ${selected.n}`} priority />}
             {titleOn && <CoverTitleLayer doc={doc} aspect={ratio} />}
           </div>
           <div className="min-w-0 flex-1 space-y-1.5">
             {badges}
             <p className="truncate text-[11.5px] text-[var(--ds-muted)]">{meta}</p>
-            {useButton}
+            {/* The badge above already says it is the current one. */}
+            {!selected.current && useButton}
           </div>
         </div>
         {thumbs}
@@ -248,7 +264,7 @@ export const VersionStack: React.FC<VersionStackProps> = ({ studio, target, comp
             }
           }}
         >
-          {selected.blocked ? <BlockedTile /> : url ? <img src={url} alt={`${label}, version ${selected.n}`} className="absolute inset-0 h-full w-full object-contain" draggable={false} /> : <span className="studio-shimmer absolute inset-0" aria-hidden />}
+          {selected.blocked ? <BlockedTile /> : <Picture asset={selected.asset} urlFor={studio.urlFor} alt={`${label}, version ${selected.n}`} priority />}
           {titleOn && <CoverTitleLayer doc={doc} aspect={ratio} />}
           <button
             type="button"

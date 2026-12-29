@@ -4,6 +4,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { castSwipeStep, CharacterDetail } from './CharacterDetail';
 import { __resetFeel } from '../mobile/feedback';
 import { CastTab } from './CastTab';
+import { closeSubject } from './openSubject';
 import { asset, makeSampleDoc, makeStudio } from './__fixtures__/sampleDoc';
 
 afterEach(() => {
@@ -12,11 +13,24 @@ afterEach(() => {
   __resetFeel();
 });
 
+/** A card in the chat opens it (conversation/cards/CastCard.tsx): one button standing for that card. */
+const FromAButton: React.FC<{ studio: ReturnType<typeof makeStudio> }> = ({ studio }) => {
+  const [open, setOpen] = React.useState(false);
+  return (
+    <>
+      <button type="button" onClick={() => setOpen(true)}>
+        View Maya
+      </button>
+      {open && <CharacterDetail studio={studio} characterId="ch_maya" onClose={() => setOpen(false)} />}
+    </>
+  );
+};
+
 describe('Character inspection', () => {
-  it('opens the full sheet from the cast, switches references without editing, and restores opener focus', async () => {
+  it('opens the full sheet, switches references without editing, and restores opener focus', async () => {
     const studio = makeStudio();
-    render(<CastTab studio={studio} doc={studio.doc!} />);
-    const opener = screen.getByRole('button', { name: 'Open Maya portrait and details' });
+    render(<FromAButton studio={studio} />);
+    const opener = screen.getByRole('button', { name: 'View Maya' });
     opener.focus();
     fireEvent.click(opener);
     const dialog = screen.getByRole('dialog', { name: 'Maya' });
@@ -33,8 +47,8 @@ describe('Character inspection', () => {
 
   it('browses the whole cast with buttons and the strip, keeps each character’s portrait choice, and restores the opener', async () => {
     const studio = makeStudio();
-    render(<CastTab studio={studio} doc={studio.doc!} />);
-    const opener = screen.getByRole('button', { name: 'Open Maya portrait and details' });
+    render(<FromAButton studio={studio} />);
+    const opener = screen.getByRole('button', { name: 'View Maya' });
     opener.focus();
     fireEvent.click(opener);
     fireEvent.click(screen.getByRole('button', { name: 'Reference photo 1' }));
@@ -158,16 +172,16 @@ describe('Character inspection', () => {
     expect(screen.queryByRole('button', { name: 'Next character' })).toBeNull();
   });
 
-  it('inspects a character without art and returns to the existing name editor', async () => {
+  it('a character without art says so, and Edit character opens their own page in the Cast tab', () => {
     const studio = makeStudio();
-    render(<CastTab studio={studio} doc={studio.doc!} />);
-    const card = screen.getByRole('article', { name: 'Arjun' });
-    fireEvent.click(within(card).getByRole('button', { name: 'View character' }));
+    render(<CharacterDetail studio={studio} characterId="ch_arjun" onClose={() => {}} />);
     expect(screen.getByRole('dialog', { name: 'Arjun' })).toHaveTextContent('No portrait yet');
     fireEvent.click(screen.getByRole('button', { name: 'Edit character' }));
     expect(studio.setTab).toHaveBeenCalledWith('cast');
-    await waitFor(() => expect(within(card).getByLabelText('Name')).toHaveFocus());
+    const tab = render(<CastTab studio={studio} doc={studio.doc!} />);
+    expect(within(tab.container).getByTestId('character-page')).toHaveAttribute('aria-label', 'Arjun');
     expect(studio.patch).not.toHaveBeenCalled();
+    closeSubject();
   });
 
   it('selects a saved sheet through the existing free restore and Undo pipeline', () => {

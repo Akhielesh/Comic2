@@ -15,6 +15,7 @@ import { castRoleLabel, KIND_NAME, kindOf } from '../conversation/cards/castVisu
 import { VersionStack } from '../timeline/VersionStack';
 import { TimelineDialog } from '../timeline/ui';
 import { ImageFrame, frameSources, VIEW_MAX_W } from './ImageFrame';
+import { openSubject } from './openSubject';
 import { GhostButton } from './ui';
 
 const LOOK_LABELS: Partial<Record<keyof CharacterLook, string>> = {
@@ -122,10 +123,9 @@ export function CharacterDetail({ studio, characterId, onClose }: { studio: Stud
   const versions = doc && character ? versionList(doc, { kind: 'sheet', id: character.id }).length : 0;
   const rating = doc ? effectiveRating(doc, studio.caps?.ratingCeiling).rating : 'PG';
   const edit = () => {
-    const id = shownId;
     onClose();
+    openSubject({ kind: 'character', id: shownId });
     studio.setTab('cast');
-    requestAnimationFrame(() => document.getElementById(characterCardId(id))?.querySelector<HTMLInputElement | HTMLTextAreaElement>('input, textarea')?.focus());
   };
   const browsing = cast.length > 1;
   return (

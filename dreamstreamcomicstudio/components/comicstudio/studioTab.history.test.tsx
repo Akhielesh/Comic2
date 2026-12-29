@@ -17,7 +17,7 @@ import { HISTORY_TAB_ID, HISTORY_TAB_ORDER } from './history/index';
 import { parseQaParams } from './testing/qaController';
 import { HISTORY_ON } from './history/history.testkit';
 
-const OLD_TABS: readonly StudioTab[] = ['story', 'cast', 'style', 'pages', 'media', 'languages', 'read'];
+const OLD_TABS: readonly StudioTab[] = ['story', 'cast', 'style', 'pages', 'cover', 'media', 'languages', 'read'];
 
 const tabNames = () =>
   within(screen.getByRole('tablist', { name: 'Board' }))

@@ -140,7 +140,7 @@ the count landing, and Preferences › Touch; the layout smoke records it with m
 
 ## Browse the cast in the character inspector (fn-feel)
 
-The character inspector (`board/CharacterDetail.tsx`, opened from a cast card's portrait or "View character") pages through
+The character inspector (`board/CharacterDetail.tsx`, opened from a character shown in the chat) pages through
 the whole cast without closing (codex-asks-17; the hand port of #295): Previous and Next (ds IconButtons; the one that reaches an end of the cast hands its focus to the
 other) with "2 / 5" and a polite "Arjun, character 2 of 5" for screen readers, a strip of the cast's names (the CHIP recipe; the current one on the
 accent-soft tint with the accent edge, as the portrait-source chips; arrow keys, Home and End move along it with focus), and

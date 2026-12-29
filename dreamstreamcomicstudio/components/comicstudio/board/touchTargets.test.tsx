@@ -58,15 +58,15 @@ describe('StyleTab palette and "Never" chips', () => {
   });
 });
 
-describe('CastTab card', () => {
-  it('the "Look details" disclosure is 44 px tall on touch', () => {
+describe('CastTab', () => {
+  it('on a character’s page the details still to add are 44 px tall on touch', () => {
     const doc = makeSampleDoc();
     render(
       <FormFactorProvider value={touch}>
         <CastTab studio={makeStudio(doc)} doc={doc} />
       </FormFactorProvider>
     );
-    const b = screen.getAllByRole('button', { name: /Look details/ })[0];
-    expect(b.className).toContain('coarse:min-h-[44px]');
+    fireEvent.click(screen.getByRole('button', { name: 'Open Maya' }));
+    for (const b of within(screen.getByRole('group', { name: 'Add a detail' })).getAllByRole('button')) expect(b.className).toContain('coarse:h-11');
   });
 });

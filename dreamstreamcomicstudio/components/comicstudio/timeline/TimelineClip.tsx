@@ -8,12 +8,13 @@
 // Declutter (DC-1, F9; rubric C5): "Free" appears only beside something that costs. Add tiles and software
 // pages are free to add and edit, and nothing beside them costs, so they carry no price word at all.
 
-import React from 'react';
+import React, { useState } from 'react';
 import { AlertTriangle, Info, LoaderCircle, MoreHorizontal, Plus } from 'lucide-react';
 import type { ComicDoc } from '../../../shared/comic/doc';
 import type { CostFormat } from '../conversation/cost';
 import { LayoutGlyph } from '../library/procedural/LayoutGlyph';
 import type { StudioController } from '../types';
+import { useHeldUrl } from '../board/Picture';
 import { STATUS_TEXT, plural, type ClipVM } from './bookModel';
 import { amountInSentence } from '../../../services/costDisplay';
 import { PlateView } from './PlateView';
@@ -118,6 +119,9 @@ export const TimelineClip: React.FC<TimelineClipProps> = ({
   const h = thumbHeight ?? (compact ? CLIP_THUMB_H.compact : CLIP_THUMB_H.full);
   const w = clipThumbWidth(clip.ratio, compact, h);
   const url = clip.asset && !clip.blocked ? urlFor(clip.asset, { width: w > 240 ? 1080 : w > 120 ? 480 : 240 }) : undefined;
+  // Its link runs out every few minutes: the picture already on the clip stays, and is not fetched again for a new one.
+  const held = useHeldUrl(clip.blocked ? undefined : clip.asset?.path, url);
+  const [, drawAgain] = useState(0);
   const busy = clip.status === 'queued' || clip.status === 'rendering';
   const short = clip.kind === 'page' ? `P${clip.page?.n ?? ''}` : clip.kind === 'cover' ? 'Cover' : clip.label;
   const money = cost?.exact;
@@ -132,8 +136,19 @@ export const TimelineClip: React.FC<TimelineClipProps> = ({
     body = <PlateView doc={doc} kind={clip.kind as PlateKind} part={clip.part} urlFor={(p) => urlFor(p, { width: 240 })} decorative className="h-full w-full" />;
   } else if (clip.blocked) {
     body = <BlockedTile compact />;
-  } else if (url) {
-    body = <img src={url} alt="" draggable={false} loading="lazy" decoding="async" className="h-full w-full select-none object-contain" />;
+  } else if (held.src) {
+    body = (
+      <img
+        src={held.src}
+        alt=""
+        draggable={false}
+        loading="lazy"
+        decoding="async"
+        onLoad={(e) => held.loaded(e.currentTarget)}
+        onError={() => held.failed() && drawAgain((n) => n + 1)}
+        className="h-full w-full select-none object-contain"
+      />
+    );
   } else if (clip.asset) {
     body = <span className="studio-shimmer block h-full w-full" aria-hidden />;
   } else if (clip.kind === 'page' && clip.page?.panels.length) {

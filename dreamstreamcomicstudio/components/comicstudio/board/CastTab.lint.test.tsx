@@ -2,7 +2,7 @@
 // as a warning note, for the viewers CARD_LINT_STAGE admits (admins first). It never changes, blocks or spends anything.
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { DEFAULT_CAPS } from '../../../shared/comic/capabilities';
 import { cardLintOn } from '../../../shared/comic/world/lookLint';
 import { CastTab } from './CastTab';
@@ -32,26 +32,29 @@ const doc = () => {
 };
 
 describe('CastTab card check', () => {
-  it('an admin sees the contradiction and the mood on the card that has them, and nothing on a clean card', () => {
+  it('an admin sees the contradiction and the mood on the page of the character that has them, and nothing on a clean one', () => {
     const d = doc();
     const studio = makeStudio(d, { caps: { ...DEFAULT_CAPS, admin: true } });
     render(<CastTab studio={studio} doc={d} />);
-    const arjun = screen.getByRole('article', { name: 'Arjun' });
+    fireEvent.click(screen.getByRole('button', { name: 'Open Arjun' }));
+    const arjun = screen.getByTestId('character-page');
     const note = within(arjun).getByRole('note', { name: 'Card check for Arjun' });
     expect(note).toHaveTextContent('Summary says green, skin says warm brown: pick one, so every page draws the same Arjun.');
     expect(note).toHaveTextContent('Face holds a mood ("stern", "scowl")');
     expect(within(note).getAllByRole('listitem').map((li) => li.getAttribute('data-rule'))).toEqual(['contradiction', 'mood']);
-    expect(within(screen.getByRole('article', { name: 'Vendor' })).queryByRole('note')).toBeNull();
     // A warning only: no button, nothing spent, no price.
     expect(within(note).queryByRole('button')).toBeNull();
     expect(note.textContent).not.toMatch(/[$¢]/);
     expect(studio.patch).not.toHaveBeenCalled();
     expect(studio.act).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Next character' }));
+    expect(within(screen.getByTestId('character-page')).queryByRole('note')).toBeNull();
   });
 
   it('a non-admin sees no card check while the stage is admins', () => {
     const d = doc();
     render(<CastTab studio={makeStudio(d, { caps: { ...DEFAULT_CAPS, admin: false } })} doc={d} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Open Arjun' }));
     expect(screen.queryByTestId('card-check')).toBeNull();
   });
 
