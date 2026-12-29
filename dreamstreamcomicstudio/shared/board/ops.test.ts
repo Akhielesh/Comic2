@@ -40,7 +40,7 @@ describe('board ops', () => {
       const done = applyOps(before, ops, opts());
       expect(done.rejected).toEqual([]);
       expect(done.board).not.toEqual(before);
-      const undone = applyOps(done.board, invertOps(before, done.applied), opts());
+      const undone = applyOps(done.board, invertOps(before, done.applied), { ...opts(), by: undefined, restoring: true });
       const { tidy, ...rest } = strip(undone.board);
       expect([undefined, 'suggest']).toContain(tidy);
       expect(rest).toEqual(strip(before));
@@ -51,8 +51,34 @@ describe('board ops', () => {
     const before = board();
     const removed = applyOps(before, [{ op: 'remove', tileId: 'b' }], opts());
     const later = applyOps(removed.board, [{ op: 'update', tileId: 'a', args: { symbol: 'NVDA' }, label: 'NVIDIA' }], opts());
-    const undone = applyOps(later.board, invertOps(before, removed.applied), opts());
+    const undone = applyOps(later.board, invertOps(before, removed.applied), { ...opts(), by: undefined, restoring: true });
     expect(undone.board.tiles.map((t) => t.label)).toEqual(['NVIDIA', 'Weather', 'News']);
+  });
+
+  it('marks who added a tile, whether or not it came with an id, and says nothing new about one that comes back', () => {
+    const tile = { id: 'n', tool: 'get_stock', args: { symbol: 'AMD' }, density: 'compact' as const };
+    const by = (o: object) => applyOps(board(), [{ op: 'add', tile }], { ...opts(), ...o }).board.tiles.at(-1)!;
+    expect(by({ by: 'ai' })).toMatchObject({ id: 'n', by: 'ai', addedAt: '2026-02-02T00:00:00Z' });
+    expect(by({ by: undefined, restoring: true })).toEqual(tile);
+  });
+
+  it('makes a tile the person\'s once they point it at something else, and gives it back with Undo', () => {
+    const before = board({ tiles: board().tiles.map((t) => ({ ...t, by: 'ai' as const })) });
+    const whose = (b: Board) => b.tiles.map((t) => t.by);
+    const named = applyOps(before, [{ op: 'update', tileId: 'a', label: 'AAPL' }], opts());
+    expect(whose(named.board)).toEqual(['ai', 'ai', 'ai']);
+    const turned = applyOps(before, [{ op: 'update', tileId: 'a', args: { symbol: 'NVDA' } }], opts());
+    expect(whose(turned.board)).toEqual(['you', 'ai', 'ai']);
+    expect(strip(applyOps(turned.board, invertOps(before, turned.applied), { ...opts(), by: undefined, restoring: true }).board)).toEqual(before);
+    expect(whose(applyOps(before, [{ op: 'update', tileId: 'a', args: { symbol: 'NVDA' } }], { ...opts(), by: 'ai' }).board)).toEqual(['ai', 'ai', 'ai']);
+    expect(applyOps(before, [{ op: 'update', tileId: 'a', args: { symbol: 'AAPL' }, by: 'you' }], opts()).rejected[0].reason).toBe('no_change');
+  });
+
+  it('leaves the time of the last edit alone when nobody asked for the change', () => {
+    const before = board({ rev: 3, editedAt: '2026-01-05T00:00:00Z' });
+    const op: BoardOp = { op: 'move', tileId: 'c', toIndex: 0 };
+    expect(applyOps(before, [op], { ...opts(), auto: true }).board).toMatchObject({ rev: 4, editedAt: '2026-01-05T00:00:00Z' });
+    expect(applyOps(before, [op], opts()).board).toMatchObject({ rev: 4, editedAt: '2026-02-02T00:00:00Z' });
   });
 
   it('refuses edits to a locked board but still refreshes it', () => {

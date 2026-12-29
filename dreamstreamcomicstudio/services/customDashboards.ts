@@ -13,6 +13,7 @@ import {
   isBy,
   isTileSize,
   type Board,
+  type BoardOp,
   type BoardPurpose,
   type BoardSection,
   type BoardTile
@@ -152,12 +153,26 @@ const read = (): CustomDashboard[] => readAll().filter((d) => canSee(d.ownerUser
 /** False when the browser refused the save (storage full or blocked), so the caller can say so. */
 const store = (list: CustomDashboard[]): boolean => {
   if (typeof window === 'undefined') return false;
-  try {
-    window.localStorage.setItem(STORAGE, JSON.stringify(list));
-  } catch {
-    return false;
-  }
-  return true;
+  const put = (key: string, text: string): boolean => {
+    try {
+      window.localStorage.setItem(key, text);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  const taken = boardsIn(parsed(BEFORE)).map((d) => d.id);
+  const text = JSON.stringify({ boards: list, taken } satisfies Saved);
+  if (put(STORAGE, text)) return true;
+  // No room for both copies. The earlier one has nothing that is not in this list, so it makes way, but only when this
+  // browser still takes it: then it can always be put back.
+  if (!taken.length) return false;
+  const before = window.localStorage.getItem(BEFORE)!;
+  if (!put(BEFORE, before)) return false;
+  window.localStorage.removeItem(BEFORE);
+  if (put(STORAGE, text)) return true;
+  put(BEFORE, before);
+  return false;
 };
 
 const announceChange = (ids: string[]) => {
@@ -166,6 +181,10 @@ const announceChange = (ids: string[]) => {
 if (typeof window !== 'undefined') window.addEventListener(BOARD_OWNER_CHANGED, () => announceChange([]));
 
 const content = (d: CustomDashboard): string => JSON.stringify({ ...d, rev: 0, editedAt: '' });
+
+/** Boards a person changed since this page opened. */
+const touchedHere = new Set<string>();
+export const changedHere = (id: string): boolean => touchedHere.has(id);
 
 /**
  * Save this account's boards. A board that changed counts one revision (unless the change already counted itself), a new one
@@ -190,8 +209,9 @@ const write = (list: CustomDashboard[]): boolean => {
     remember(gone.map((d) => ({ id: d.id, owner: rowOwner(d.ownerUserId) ?? '', rev: (d.rev ?? 0) + 1, at: now })));
     for (const d of gone) forgetSignals(d.id);
   }
-  const back = mine.filter((d) => changed.includes(d.id)).map((d) => d.id);
-  if (back.length) forget(back);
+  if (changed.length) forget(changed);
+  // An automatic change leaves the time of the last edit as it was.
+  for (const d of mine) if (changed.includes(d.id) && d.editedAt !== known.get(d.id)?.editedAt) touchedHere.add(d.id);
   announceChange([...changed, ...gone.map((d) => d.id)]);
   return true;
 };
@@ -247,10 +267,16 @@ export const listDashboards = (): CustomDashboard[] => read();
 
 export const getDashboard = (id: string): CustomDashboard | undefined => read().find((d) => d.id === id);
 
-/** Replace one saved board whole. Only services/board/commit.ts and sync should call this. */
-export const saveBoard = (board: CustomDashboard): boolean => {
+/**
+ * Replace one saved board whole. Changes go through services/board/commit.ts, which calls this. `auto`: nobody asked for
+ * this change just now, so the time of the last edit stays and an edit made on another device still counts as newer.
+ */
+export const saveBoard = (board: CustomDashboard, opts: { auto?: boolean } = {}): boolean => {
   const list = read();
-  return write(list.some((d) => d.id === board.id) ? list.map((d) => (d.id === board.id ? board : d)) : [...list, board]);
+  const was = list.find((d) => d.id === board.id);
+  if (!was) return write([...list, board]);
+  const next = opts.auto ? { ...board, rev: (was.rev ?? 0) + 1, editedAt: was.editedAt } : board;
+  return write(list.map((d) => (d.id === board.id ? next : d)));
 };
 
 export const createDashboard = (
@@ -288,6 +314,15 @@ export const updateDashboard = (id: string, patch: { name?: string; icon?: strin
 };
 
 export const removeDashboard = (id: string) => write(read().filter((d) => d.id !== id));
+
+/** True while a board is exactly as it was when it was made. From the first change on it is somebody's work. */
+export const isAsMade = (made: CustomDashboard): boolean => {
+  const now = getDashboard(made.id);
+  return !!now && content(now) === content(made);
+};
+
+/** Undo for a board that was just made. Leaves it alone, and says so with false, once anything on it has changed. */
+export const takeBackBoard = (made: CustomDashboard): boolean => isAsMade(made) && removeDashboard(made.id);
 
 // ------------------------------------------------------------------ tiles -----
 
@@ -362,7 +397,7 @@ export const moveTile = (dashId: string, tileId: string, dir: -1 | 1) => {
 // ------------------------------------------------------- AI live boards ------
 // A chat turn (pin_live_board, plan_trip) can hand the app a LIVE board: tiles that are each one
 // refreshable call. The board is saved on arrival, keyed so the same board is updated, never
-// duplicated — and the AI never re-creates a board the user deleted on this device.
+// duplicated. A change to a board that is here goes into its history, so it can be taken back.
 
 export interface LiveBoardInput {
   key: string;
@@ -424,57 +459,89 @@ export const findDashboardByKey = (key: string): CustomDashboard | undefined => 
 
 const tileIdentity = (t: { tool: string; args: Record<string, unknown> }) => tileIdentityOf(t);
 
+/** The server makes a board's key from its name this way (server/src/ai/tools/liveBoard.ts). */
+const keyFor = (name: string): string => name.toLowerCase().normalize('NFKD').replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-+|-+$/g, '').slice(0, 60);
+
 /**
- * Save (or update) an AI live board. An existing board with the same key keeps its id, lock and the
- * user's per-tile sizing for tiles that are still there; its tiles become the new set.
+ * What turns the board that is here into the one the AI wants. Only the AI's own tiles come and go; everything a person
+ * added, moved, sized, sorted or renamed stays where and as it is.
  */
-export const upsertLiveBoard = (input: LiveBoardInput): { board: CustomDashboard; created: boolean } => {
+const repinOps = (board: CustomDashboard, input: LiveBoardInput): BoardOp[] => {
+  const wanted = new Set(input.tiles.map(tileIdentity));
+  const here = new Map(board.tiles.map((t) => [tileIdentity(t), t.id]));
+  const spare = board.tiles.filter((t) => t.by === 'ai' && !wanted.has(tileIdentity(t)));
+  // The same kind of tile about something else (the map, with a new stop) keeps its place, size and section.
+  const turned = new Map<LiveBoardInput['tiles'][number], string>();
+  for (const t of input.tiles) {
+    const i = here.has(tileIdentity(t)) ? -1 : spare.findIndex((s) => s.tool === t.tool);
+    if (i >= 0) turned.set(t, spare.splice(i, 1)[0].id);
+  }
+  const ops: BoardOp[] = [
+    ...spare.map((t): BoardOp => ({ op: 'remove', tileId: t.id })),
+    ...[...turned].map(([t, tileId]): BoardOp => ({ op: 'update', tileId, args: { ...t.args }, label: t.label ?? null }))
+  ];
+  const order = board.tiles.filter((t) => !spare.includes(t)).map((t) => t.id);
+  let at = 0;
+  for (const t of input.tiles) {
+    const id = here.get(tileIdentity(t)) ?? turned.get(t) ?? uuid('tile');
+    if (!order.includes(id)) {
+      ops.push({ op: 'add', tile: { ...t, id, by: 'ai' }, index: at });
+      order.splice(at, 0, id);
+    }
+    at = order.indexOf(id) + 1;
+  }
+  const name = input.name.trim();
+  // A board whose name no longer makes its key was renamed by the person.
+  const about = {
+    ...(name && keyFor(board.name) === board.key ? { name } : {}),
+    ...(input.icon && !board.icon ? { icon: input.icon } : {}),
+    ...(input.reason ? { reason: input.reason } : {})
+  };
+  return Object.keys(about).length ? [...ops, { op: 'board', ...about }] : ops;
+};
+
+export interface LiveBoardSave {
+  /** The board as it stands now. When a new one could not be saved, the board it would have been. */
+  board: CustomDashboard;
+  created: boolean;
+  /** The change to a board that was already here, for undoChange (services/board/commit.ts). */
+  entryId?: string;
+  /** Why nothing was saved. */
+  reason?: 'locked' | 'storage';
+  /** Tiles a full board had no room for. */
+  leftOut?: string[];
+}
+
+/** Save an AI live board, or bring the board with the same key up to date. */
+export const upsertLiveBoard = (input: LiveBoardInput): LiveBoardSave => {
   const list = read();
   const existing = list.find((d) => d.key === input.key);
   const now = new Date().toISOString();
-  const previous = new Map((existing?.tiles ?? []).map((t) => [tileIdentity(t), t]));
-  const tiles: DashboardTile[] = input.tiles.map((t) => {
-    const prior = previous.get(tileIdentity(t));
-    return {
-      id: prior?.id || uuid('tile'),
-      tool: t.tool,
-      args: { ...t.args },
-      ...(t.label ? { label: t.label } : {}),
-      density: isDensity(t.density) ? t.density : 'detailed',
-      ...(t.why ? { why: t.why } : {}),
-      ...(prior?.size || t.size ? { size: prior?.size ?? t.size } : {}),
-      ...(prior?.sectionId ? { sectionId: prior.sectionId } : {}),
-      ...(prior?.heightPx ? { heightPx: prior.heightPx } : {}),
-      ...(prior?.colSpan ? { colSpan: prior.colSpan } : {}),
-      by: prior?.by ?? 'ai',
-      addedAt: prior?.addedAt ?? now
+  if (!existing) {
+    const board: CustomDashboard = {
+      id: uuid('dash'),
+      name: input.name.trim() || 'Live board',
+      ...(input.icon ? { icon: input.icon } : {}),
+      ...(input.reason ? { reason: input.reason } : {}),
+      tiles: input.tiles.map((t) => newTile({ ...t, by: 'ai', addedAt: now })).filter((t): t is DashboardTile => t !== null),
+      createdAt: now,
+      updatedAt: now,
+      key: input.key
     };
-  });
-  // What the person added themselves stays, after the AI's new set.
-  const kept = new Set(tiles.map((t) => t.id));
-  tiles.push(...(existing?.tiles ?? []).filter((t) => t.by === 'you' && !kept.has(t.id)));
-  const board: CustomDashboard = existing
-    ? {
-        ...existing,
-        name: input.name.trim() || existing.name,
-        ...(input.icon ? { icon: input.icon } : {}),
-        ...(input.reason ? { reason: input.reason } : {}),
-        tiles,
-        updatedAt: now
-      }
-    : {
-        id: uuid('dash'),
-        name: input.name.trim() || 'Live board',
-        ...(input.icon ? { icon: input.icon } : {}),
-        ...(input.reason ? { reason: input.reason } : {}),
-        tiles,
-        createdAt: now,
-        updatedAt: now,
-        key: input.key
-      };
-  write(existing ? list.map((d) => (d.id === existing.id ? board : d)) : [...list, board]);
+    if (!write([...list, board])) return { board, created: false, reason: 'storage' };
+    markAutoSaved(input.key, liveBoardSignature(input));
+    return { board: getDashboard(board.id) ?? board, created: true };
+  }
+  if (existing.locked) return { board: existing, created: false, reason: 'locked' };
+  const { board, applied, rejected } = applyOps(existing, repinOps(existing, input), { now, newId: uuid, by: 'ai' });
+  if (applied.length && !saveBoard(board)) return { board: existing, created: false, reason: 'storage' };
   markAutoSaved(input.key, liveBoardSignature(input));
-  return { board, created: !existing };
+  const leftOut = rejected.flatMap(({ op, reason }) => (reason === 'limit' && op.op === 'add' ? [op.tile.label || op.tile.tool] : []));
+  const full = leftOut.length ? { leftOut } : {};
+  if (!applied.length) return { board: existing, created: false, ...full };
+  const entryId = uuid('change');
+  rememberChange({ id: entryId, boardId: board.id, label: describeOps(existing, applied), by: 'ai', at: now, inverse: invertOps(existing, applied) });
+  return { board: getDashboard(board.id) ?? board, created: false, entryId, ...full };
 };
 
 /**
@@ -484,8 +551,8 @@ export const upsertLiveBoard = (input: LiveBoardInput): { board: CustomDashboard
  */
 export const autoSaveLiveBoard = (input: LiveBoardInput): CustomDashboard | null => {
   const seen = readAutoSaved()[input.key] ?? [];
-  if (seen.includes(liveBoardSignature(input))) return findDashboardByKey(input.key) ?? null;
-  return upsertLiveBoard(input).board;
+  if (!seen.includes(liveBoardSignature(input))) upsertLiveBoard(input);
+  return findDashboardByKey(input.key) ?? null;
 };
 
 // ---------------------------------------------------------- open a board ------
@@ -634,13 +701,18 @@ export const boardSpaceStore: SpaceStore = {
   },
 
   items: (doc) => boardIn(doc)?.tiles.map((t) => t.id) ?? [],
+  edited: (doc) => {
+    const board = boardIn(doc);
+    return board ? changedAt(board) : undefined;
+  },
 
   // The later edit decides the layout. Tiles added on either device since the two last agreed are kept; a tile that was
   // there then and is missing on one side now was taken off on purpose, and stays off.
   merge: (local, remote, base) => {
     const [mine, theirs] = [boardIn(local), boardIn(remote)];
     if (!mine || !theirs) return { keep: mine ? local : remote };
-    const localWins = changedAt(mine) >= changedAt(theirs);
+    // If no person changed the other copy since then, this one leads whatever the two clocks say.
+    const localWins = changedAt(theirs) === base?.edited || changedAt(mine) >= changedAt(theirs);
     const [first, second] = localWins ? [mine, theirs] : [theirs, mine];
     const shared = new Set(base?.items ?? []);
     const theirsNow = new Set(second.tiles.map((t) => t.id));
