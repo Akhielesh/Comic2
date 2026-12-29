@@ -36,7 +36,8 @@ final class ProfileAndSecurityTests: XCTestCase {
         try auditAccessibility(of: app) { $0.isListRowMovedOffScreen }
 
         name.tapToType()
-        name.typeText(" Jr")
+        // Return goes on to Username, which brings it out from under the keyboard.
+        name.typeText(" Jr\n")
         username.tapToType()
         username.typeText("2\n")
         let problem = element("account.problem", in: app)
