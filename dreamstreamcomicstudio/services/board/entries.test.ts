@@ -126,6 +126,37 @@ describe('a row said to the board bar', () => {
     expect(mine(b)).toHaveLength(1);
   });
 
+  it.each([
+    ['add note buy milk', 'buy milk'],
+    ['add a note my doctor said to rest', 'my doctor said to rest'],
+    ['leave me a sticky note milk', 'milk']
+  ])('a note needs no colon: %s', async (text, words) => {
+    const b = desk();
+    expect(receipt(await run(text, b))).toBe(`Added \u201c${words}\u201d to Note`);
+    expect(data('pad')!.notes.map((n) => n.text)).toEqual([words]);
+    expect(planDashboard).not.toHaveBeenCalled();
+  });
+  it.each(['add a note here', 'add a note tile', 'add a note below gold', 'add a note pad'])('an empty note is still an empty note: %s', async (text) => {
+    expect(receipt(await run(text, desk()))).toBe('Added Note');
+    expect(data('pad')).toBeUndefined();
+  });
+
+  it.each([
+    ['bought 3 books for 45', { amount: -45, payee: '3 books' }, 'Added 3 books, $45.00 to Spending this month'],
+    ['bought 2 coffees for 8 dollars', { amount: -8, payee: '2 coffees' }, 'Added 2 coffees, $8.00 to Spending this month'],
+    ['dinner was 42.50', { amount: -42.5, payee: 'Dinner' }, 'Added Dinner, $42.50 to Spending this month'],
+    ['spent 1200.50 on rent', { amount: -1200.5, payee: 'Rent' }, 'Added Rent, $1,200.50 to Spending this month']
+  ])('the amount saved and said is the price: %s', async (text, want, said) => {
+    expect(receipt(await run(text, desk()))).toBe(said);
+    expect(data('ledger')!.tx).toMatchObject([want]);
+  });
+
+  it.each(['I earn 2500 a month', 'we save 500 euros a month', 'my savings are 5000 euros', 'my salary is $81000'])('what somebody has or earns is not spending or a bill: %s', async (text) => {
+    expect(await run(text, desk())).toMatchObject({ kind: 'clarify' });
+    expect(listDatasets()).toEqual([]);
+    expect(planDashboard).not.toHaveBeenCalled();
+  });
+
   it('says so when it is there already', async () => {
     const b = desk();
     await run('add eggs to my shopping list', b);

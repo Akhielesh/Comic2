@@ -84,6 +84,9 @@ const each = <T>(words: string, read: (part: string) => T | null, commas = false
 };
 const on = (day: string, today: string) => (day === today ? '' : `, ${dayWords(day, today)}`);
 
+/** What was saved, to the cent: a receipt does not round 1,200.50 to 1,201. */
+const exact = (n: number, currency: string, o: { sign?: boolean } = {}): string => money(n, currency, { ...o, ...(Number.isInteger(n) ? {} : { whole: false }) });
+
 const readLot = (part: string, today: string): { symbol: string; shares: number; costPerShare?: number; date?: string } | null => {
   let s = signedAmounts(part);
   const date = findDate(s, { today, lean: 'past' });
@@ -150,7 +153,7 @@ const FIELDS: Record<FieldKey, Field<DatasetKind>> = {
       const spent = each(e.words, (p) => readSpend(p, e.income, d, today));
       if (!spent) return { hint: 'Give the amount too, like 12.50 coffee' };
       const rows = spent.map((t) => ({ id: newRowId('t'), ...t }));
-      return { change: (x) => ({ ...x, ...cur, tx: [...rows, ...x.tx] }), said: spent.map((t) => `${t.payee}, ${money(Math.abs(t.amount), cur.currency ?? d.currency, { sign: t.amount > 0 })}${on(t.date, today)}`), there: [] };
+      return { change: (x) => ({ ...x, ...cur, tx: [...rows, ...x.tx] }), said: spent.map((t) => `${t.payee}, ${exact(Math.abs(t.amount), cur.currency ?? d.currency, { sign: t.amount > 0 })}${on(t.date, today)}`), there: [] };
     }
   }),
   bill: field<'ledger'>({
@@ -166,7 +169,7 @@ const FIELDS: Record<FieldKey, Field<DatasetKind>> = {
       const rows = bills.filter((b) => !known(b)).map((b) => ({ id: newRowId('b'), ...b }));
       return {
         change: (x) => ({ ...x, ...cur, bills: [...x.bills, ...rows] }),
-        said: rows.map((b) => `${b.payee}, ${money(b.amount, cur.currency ?? d.currency)} ${CADENCE_WORDS[b.every]}, next ${dayWords(b.next, today)}`),
+        said: rows.map((b) => `${b.payee}, ${exact(b.amount, cur.currency ?? d.currency)} ${CADENCE_WORDS[b.every]}, next ${dayWords(b.next, today)}`),
         there: bills.filter(known).map((b) => b.payee)
       };
     }
@@ -179,7 +182,7 @@ const FIELDS: Record<FieldKey, Field<DatasetKind>> = {
       const category = limitCategory(e.words);
       const amount = Math.abs(parseQuickMoney(e.words, { today })?.amount ?? 0);
       if (!amount) return { hint: 'Give the amount for the month, like 2000' };
-      const words = money(amount, cur.currency ?? d.currency);
+      const words = exact(amount, cur.currency ?? d.currency);
       if (d.budgets.some((b) => b.category === category && b.limit === amount)) return { change: (x) => x, said: [], there: [category === TOTAL_BUDGET ? `A monthly limit of ${words}` : `${words} a month for ${category}`] };
       return { change: (x) => ({ ...setLimit(x, category, amount), ...cur }), said: [words], there: [], line: (tile) => (category === TOTAL_BUDGET ? `Set the monthly limit to ${words} on ${tile}` : `Set the monthly limit for ${category} to ${words} on ${tile}`) };
     }
@@ -324,7 +327,7 @@ const FIELDS: Record<FieldKey, Field<DatasetKind>> = {
       const x = parseQuickExpense(signedAmounts(e.words), today);
       if (!x) return { hint: 'Give the amount too, like 18.50 dinner' };
       const row = { ...x, label: upper(x.label.replace(PAYEE_LEAD, '') || 'Spending') };
-      return { change: (y) => ({ ...y, expenses: [...y.expenses, { id: newRowId('e'), ...row }] }), said: [`${row.label}, ${money(row.amount, d.homeCurrency)}${on(row.date, today)}`], there: [] };
+      return { change: (y) => ({ ...y, expenses: [...y.expenses, { id: newRowId('e'), ...row }] }), said: [`${row.label}, ${exact(row.amount, d.homeCurrency)}${on(row.date, today)}`], there: [] };
     }
   }),
   fund: field<'trip'>({
@@ -334,7 +337,7 @@ const FIELDS: Record<FieldKey, Field<DatasetKind>> = {
       if ('hint' in cur) return cur;
       const amount = Math.abs(parseQuickMoney(e.words, { today })?.amount ?? 0);
       if (!amount) return { hint: 'Give the amount for the trip, like 2000' };
-      const words = money(amount, cur.currency ?? d.homeCurrency);
+      const words = exact(amount, cur.currency ?? d.homeCurrency);
       if (d.budget === amount) return { change: (x) => x, said: [], there: [`A trip budget of ${words}`] };
       return { change: (x) => ({ ...x, budget: amount, ...(cur.currency ? { homeCurrency: cur.currency } : {}) }), said: [words], there: [], line: (tile) => `Set the trip budget to ${words} on ${tile}` };
     }
@@ -408,6 +411,8 @@ export const entriesLine = (plan: EntryPlan, board: Board): string =>
 const NOTE_WORD = '(?:(?:a|an|another|one|the|my|this|new|quick|short|little|sticky)\\s+)*(?:sticky\\s+)?notes?';
 const NOTE = new RegExp(`^(?:(?:add|make|write|leave|take|create|start|put|save|keep|pin)\\s+(?:me\\s+|down\\s+)?)?${NOTE_WORD}(?:\\s+(?:to\\s+self|for\\s+myself))?(?:\\s*[:\\u2013\\u2014]\\s*|\\s+-\\s*|\\s*,\\s+|\\s+(?:that\\s+(?:says|reads)|which\\s+says|saying|reading|called|named|titled|that|with|about|for|on|of|to)\\s+(?:(?:the\\s+)?(?:words|text)\\s*:?\\s+)?)(\\S[\\s\\S]*)$`, 'i');
 const NOTE_VERB = /^(?:(?:make|have|let)\s+(?:the|my)\s+note\s+(?:say|read)\s+|(?:write|jot|note|get)\s+(?:this\s+|that\s+|it\s+)?down(?:\s+that)?\s*[:,-]?\s+|(?:make|take)\s+(?:a\s+)?note\s+(?:of|that)\s+|note\s+(?:that\s+|(?=(?:my|our|the|i|we)\b))|remember\s+(?:that\s+|this\s*:?\s+|(?=(?:my|our)\b)))(\S[\s\S]*)$/i;
+/** "add a note buy milk": the words follow at once. "Add a note here" and "add a note tile" ask for an empty one. */
+const NOTE_PLAIN = /^(?:add|make|write|leave|take|create|save|jot)\s+(?:me\s+|down\s+)?(?:(?:a|an|another|one|new|quick|short|little|sticky)\s+)*note\s+(?!(?:here|there|too|also|again|please|now|and|or|then|as|by|from|in|inside|at|into|under|below|above|beside|next|near|after|before|tiles?|widgets?|cards?|box|blocks?|pads?|boards?|app|section|taking|taker|list)\b)(\S[\s\S]*)$/i;
 /** "a note to the top", "a note on this board": where the tile goes, not what the note says. */
 const PLACE = /^(?:(?:the\s+)?(?:very\s+)?(?:top|bottom|start|end|left|right|side|front|back|beginning)|(?:this|the|my)\s+(?:board|dashboard|page))\s*(?:$|of\s+(?:the|this|my)\b)/i;
 /** "write call Bob on my note": the words come first. */
@@ -422,7 +427,7 @@ const noteIn = (raw: string, board: Board | null): Entry | null => {
   // The same length, so where the note starts is where it starts in what was typed.
   const p = plainQuotes(s);
   if (/^(?:add|make|create|start)?\s*(?:a\s+)?notes?\s+(?:board|dashboard|tile|widget)\b/i.test(p)) return null;
-  const first = NOTE.exec(p) ?? NOTE_VERB.exec(p);
+  const first = NOTE.exec(p) ?? NOTE_VERB.exec(p) ?? NOTE_PLAIN.exec(p);
   const last = first ? null : ON_NOTE.exec(p);
   // "add gold and add call Bob to my notes" is two things.
   if (!first && (!last || new RegExp(`(?:\\band|,|;)\\s+(?:${CLAUSE})\\b`, 'i').test(last[1]))) return null;
@@ -502,7 +507,7 @@ const HAS_AMOUNT = new RegExp(AMOUNT, 'i');
 /** "100 euros in dollars" asks for a rate. */
 const MONEY_NAME = '(?:us\\s+|canadian\\s+|australian\\s+)?(?:eur|usd|gbp|cad|aud|nzd|inr|jpy|chf|sek|nok|dkk|sgd|hkd|cny|mxn|brl|zar|krw|euros?|dollars?|pounds?|sterling|yen|rupees?|francs?|won|yuan|pesos?|bitcoins?|btc)';
 /** "gym 29.99 a month": something that is paid again and again. */
-const REPEATS = /^(?!.*\b(?:times|hours?|minutes?|mins?|pages?|km|miles|steps)\b)([a-z][a-z' &-]{1,40}?)\s+((?:[$\u20ac\u00a3]\s?)?\d[\d.,]*)(?:\s?(?:[$\u20ac\u00a3]|euros?|dollars?|pounds?|eur|usd|gbp|bucks|quid))?\s+(?:(?:a|per|every|each)\s+(?:week|month|year)|weekly|monthly|yearly|annually)(?:\s+on\s.+)?$/i;
+const REPEATS = /^(?!.*\b(?:times|hours?|minutes?|mins?|pages?|km|miles|steps)\b)(?!(?:earn|make|get|receive|save|invest|pay|put|owe|need|want|have)\s+[$\u20ac\u00a3]?\s?\d)([a-z][a-z' &-]{1,40}?)\s+((?:[$\u20ac\u00a3]\s?)?\d[\d.,]*)(?:\s?(?:[$\u20ac\u00a3]|euros?|dollars?|pounds?|eur|usd|gbp|bucks|quid))?\s+(?:(?:a|per|every|each)\s+(?:week|month|year)|weekly|monthly|yearly|annually)(?:\s+on\s.+)?$/i;
 const MARKET = /\b(?:billion|million|trillion|market\s+cap|stocks?|shares?|compan(?:y|ies)|crypto|or\s+(?:more|less|under|over)|under|over|above|below|between|near|cheaper|less\s+than|more\s+than|up\s+to|exchange\s+rate|convert)\b/i;
 const BILL_NAMES = /\bbills?\s*(?:gates|clinton|nye|maher|murray|ackman)\b/i;
 
@@ -566,8 +571,10 @@ const byVerb = (s: string, today: string): Entry | null => {
   m = /^(?:(bought|own|hold|got)\s+|(?:add|log|track|record)\s+)?(\d.*)$/i.exec(t);
   if (m && (m[1] || /\bshares?\b|(?:\bat|@)\s*[$\u20ac\u00a3]?\s?\d/i.test(m[2])) && each(m[2], (p) => readLot(p, today))) return { field: 'lot', words: m[2] };
   m = /^bought\s+(.+)$/i.exec(t);
+  // "3 books for 45": the price is the last number, so it goes first, where the money field looks for it.
+  const priced = m && new RegExp(`^(.+?)\\s+for\\s+(${AMOUNT}|\\d[\\d.,]*)$`, 'i').exec(m[1]);
+  if (priced) return { field: 'spend', words: `${priced[2]} ${priced[1]}` };
   if (m && HAS_AMOUNT.test(m[1])) return { field: 'spend', words: m[1] };
-  if (m && /\bfor\s+\d+$/i.test(m[1])) return { field: 'spend', words: m[1].replace(/\s+for\s+(\d+)$/i, ' $1') };
   m = /^(?:studied|revised)\s+(.+)$/i.exec(t);
   if (m && /\d/.test(m[1])) return { field: 'time', words: m[1].replace(/\bfor\s+(?=\d)/i, '') };
   const p = t.replace(/^(?:add|log|record|track|note|enter|save)\s+/i, '').replace(/^(?:my|today'?s|the)\s+/i, '');
@@ -580,6 +587,10 @@ const byVerb = (s: string, today: string): Entry | null => {
   m = REPEATS.exec(what);
   if (m && (HAS_AMOUNT.test(what) || /\d{3}/.test(m[2])) && !resolveKnownSymbol(m[1])) return { field: 'bill', words: what };
   if (!HAS_AMOUNT.test(what)) return null;
+  // "My savings are 5000 euros" says what there is, not what was spent. "Dinner was 42.50" is spending.
+  if (/\b(?:is|are)\s+\S+(?:\s+\S+)?$/i.test(what) || /\b(?:savings?|balance|debts?|loan|worth)\b/i.test(what)) return null;
+  const was = new RegExp(`^(.+?)\\s+(?:was|were|costs?|came\\s+to)\\s+(?:(?:me|us)\\s+)?(${AMOUNT})(.*)$`, 'i').exec(what);
+  if (was) return { field: 'spend', words: `${was[1].replace(/^(?:my|our|the)\s+/i, '')} ${was[2]}${was[3]}` };
   // "42 euros at the clinic", "lunch 12.50": the amount is at one end, and it is not a change of currency.
   if (new RegExp(`^${AMOUNT}\\s+(?!(?:(?:to|in|into|as|=)\\s+)?${MONEY_NAME}\\b)(?=.*[a-z])`, 'i').test(what)) return { field: 'spend', words: what };
   return new RegExp(`^[a-z][a-z' &-]{1,40}?\\s+${AMOUNT}(?:\\s+(?:today|yesterday|on\\s.+|last\\s.+))?$`, 'i').test(what) && !resolveKnownSymbol(what.replace(/\s+[^a-z].*$/i, '')) && !/\b(?:to|at|than|hits?|reach(?:es)?)\s+\S+$/i.test(what) ? { field: 'spend', words: what } : null;
@@ -656,12 +667,17 @@ export const entriesIn = (raw: string, board: Board | null): EntryPlan | null =>
 // ------------------------------------------------------------------ the person's own words ----
 
 const NOT_MONEY = /^(?:days?|weeks?|months?|years?|hours?|hrs?|minutes?|mins?|am|pm|tiles?|people|persons?|adults?|kids|nights?|st|nd|rd|th|stocks?|news|stories|things?|places?|top|best|x|jan\w*|feb\w*|mar(?:ch)?|apr\w*|may|jun\w*|jul\w*|aug\w*|sep\w*|oct\w*|nov\w*|dec\w*)$/i;
+/** "log 2000 calories", "cost me 1999", "2000 a month": an amount, although it could be a year. */
+const AMOUNT_NEXT = /\b(?:are|was|were|pay(?:s|ing)?|paid|costs?|me|us|log(?:ged)?|ate|owe[sd]?|sav(?:e[ds]?|ing)|earn(?:s|ed)?|spen[dt]|budget|borrowed|lent|invest(?:ed)?|bought|sold)\s*$/i;
+const EACH_TIME = /^\s*(?:calories|kcal|steps|(?:a|per|each|every)\s+(?:day|week|month|year)\b)/i;
 /** The numbers in a sentence that could be somebody's own: not years, days, times or how many tiles. */
 export const ownNumbers = (text: string): string[] => {
   const out: string[] = [];
   for (const m of text.matchAll(/(?:^|[^\w.,:/-])([$\u20ac\u00a3\u00a5\u20b9\u20a9]?)\s?(\d[\d.,]*\d|\d)(k\b)?(?![\d:/])\s?([a-z%\u20ac$\u00a3]*)/gi)) {
     // "in 2027" is a year; "my rent is 1950" is not.
-    const said = PRIVATE.test(text) && /(?:\b(?:to|of|is|at)|[:=])\s*$/i.test(text.slice(0, m.index! + 1));
+    const before = text.slice(0, m.index! + 1);
+    const after = text.slice(m.index! + m[0].length - m[4].length);
+    const said = (PRIVATE.test(text) && /(?:\b(?:to|of|is|at)|[:=])\s*$/i.test(before)) || ((PRIVATE.test(text) || DID.test(text) || MINE.test(text)) && (AMOUNT_NEXT.test(before) || EACH_TIME.test(after)));
     if (!m[1] && ((/^(?:19|20)\d\d$/.test(m[2]) && !said) || NOT_MONEY.test(m[4]))) continue;
     if (!m[1] && /\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s*$/i.test(text.slice(0, m.index! + 1))) continue;
     out.push(m[2]);
@@ -670,7 +686,7 @@ export const ownNumbers = (text: string): string[] => {
 };
 const MINE = /\b(?:my|our|i|we|i'm|mine|ours)\b/i;
 const DID = /\b(?:saving|afford|down\s+payment|spent|paid|bought|sold|earned|owe[sd]?|borrowed|lent|invested|saved)\b/i;
-const PRIVATE = /\b(?:salary|wages?|income|rent|mortgage|loan|savings|pension|weigh(?:t|s|ed)?|slept|calories|blood\s+pressure|cholesterol|dose|medication|bills?|subscriptions?|holdings?|shares\s+of|expenses?|spending|budget|net\s+worth|bank\s+account)\b/i;
+const PRIVATE = /\b(?:salary|wages?|income|rent|mortgage|loan|savings|pension|weigh(?:t|s|ed)?|slept|calories|blood\s+pressure|cholesterol|dose|medication|bills?|subscriptions?|holdings?|shares\s+of|expenses?|spending|budget|net\s+worth|bank\s+(?:account|balance)|balance\s+(?:is|of|was)|debts?)\b/i;
 const SECRET = /\b(?:pass(?:word|code|phrase)s?|pin(?:\s+(?:code|number))?|iban|account\s+number|sort\s+code|card\s+number|security\s+number|ssn|cvv|licen[cs]e\s+key)\b/i;
 const NOTE_SAYS = /\bnotes?\b[^.]{0,40}\b(?:say|says|saying|read|reads|reading|with|that)\s+\S|\b(?:write|jot)\b.{0,20}\bdown\b/i;
 
