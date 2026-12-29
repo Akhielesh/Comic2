@@ -209,6 +209,21 @@ describe('an answer another model had to give', () => {
     expect(within(view.container).getByRole('status').textContent).toContain('Fixture Large did not answer');
     const failed = vi.mocked(captureError).mock.calls.map(([, o]) => o as { eventType?: string; metadata?: Record<string, unknown> }).find((o) => o?.eventType === 'chat_failed');
     expect(failed?.metadata).toMatchObject({ code: 'MODEL_DOWN', failedModel: 'fixture/large', missed: [{ model: 'fixture/other', code: 'MODEL_TIMEOUT' }] });
+    expect(failed?.metadata).not.toHaveProperty('aboutModel');
+  });
+
+  it('a model only one message could not go to is not named as unavailable, here or in the record', async () => {
+    await mount();
+    await send();
+    const missed = { ...MISSED, code: 'MODEL_UNAVAILABLE', private: true };
+    await act(async () => {
+      net.streams[0].opts.onAttempt?.(missed);
+      net.streams[0].reject(new ChatFailureError({ code: 'MODEL_UNAVAILABLE', message: 'x', retryable: false, action: 'switch_model', model: 'fixture/large', attempts: [missed] as never }));
+    });
+    await flush();
+    expect(knownModelTrouble('fixture/large')).toBeNull();
+    const failed = vi.mocked(captureError).mock.calls.map(([, o]) => o as { eventType?: string; metadata?: Record<string, unknown> }).find((o) => o?.eventType === 'chat_failed');
+    expect(failed?.metadata).toMatchObject({ code: 'MODEL_UNAVAILABLE', aboutModel: false });
   });
 });
 

@@ -51,8 +51,10 @@ export const MISSED_WORDS: Record<ChatFailureCode, string> = {
 export const troubleWords = (code?: ChatFailureCode): 'not available' | 'too busy' | 'not answering' =>
   code === 'MODEL_UNAVAILABLE' ? 'not available' : code === 'RATE_LIMITED' || code === 'MODEL_OVERLOADED' ? 'too busy' : 'not answering';
 
-export const countsForHealth = (outcome: { ok: boolean; code?: ChatFailureCode; byok?: boolean }): boolean => {
+export const countsForHealth = (outcome: { ok: boolean; code?: ChatFailureCode; byok?: boolean; private?: boolean }): boolean => {
   if (outcome.ok) return true;
+  // Not available to a message with connected content: any other message may still be answered.
+  if (outcome.private && outcome.code === 'MODEL_UNAVAILABLE') return false;
   // On someone's own key, a rate limit is that key's limit, and a model it cannot reach may only be shut out
   // by that account's own settings.
   if (outcome.byok && (outcome.code === 'RATE_LIMITED' || outcome.code === 'MODEL_UNAVAILABLE')) return false;

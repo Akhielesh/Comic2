@@ -11,6 +11,7 @@ import {
   type ChatFinalReceipt,
   type ChatStatusEvent
 } from '../../../shared/chatStream.js';
+import { connectedDataCapacityError, isCapacityFailure } from './privacy/openrouterPolicy.js';
 import { classifyChatError } from './providers/errors.js';
 import { expectedFirstTokenMs } from './textModelHealth.js';
 
@@ -32,7 +33,7 @@ export interface TurnReport {
   words(): void;
   answerDone(result: { model: string; finishReason: ChatFinalReceipt['finishReason'] }): void;
   receipt(result: Pick<ChatFinalReceipt, 'finishReason' | 'partial' | 'artifactKeys'>): ChatFinalReceipt;
-  failure(error: unknown, turn: { model: string; provider: string; byok: boolean; pinned: boolean }): ChatFailure;
+  failure(error: unknown, turn: { model: string; provider: string; byok: boolean; pinned: boolean; connected?: boolean }): ChatFailure;
 }
 
 export const createTurnReport = (
@@ -96,7 +97,8 @@ export const createTurnReport = (
       const model = last && !last.ok ? last.model : turn.model;
       const modelName = nameOf(model);
       return {
-        ...classifyChatError(error, {
+        // A provider asked directly knows nothing of the turn's content; its limit is told like OpenRouter's.
+        ...classifyChatError(turn.connected && isCapacityFailure(error) ? connectedDataCapacityError(error) : error, {
           model,
           ...(modelName ? { modelName } : {}),
           provider: last?.provider ?? turn.provider,
