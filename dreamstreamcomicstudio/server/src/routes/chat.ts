@@ -3006,7 +3006,8 @@ const streamChatTurn = async (
         model: p.model,
         provider: p.resolved.provider,
         byok: hasByokForProvider(req, p.resolved.provider),
-        pinned: Boolean(p.requestedModel)
+        pinned: Boolean(p.requestedModel),
+        connected: connectorTurn(p)
       }));
     } else send('error', { message: safeClientMessage(error, 'The request failed. Please try again.') });
   } finally {

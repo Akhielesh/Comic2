@@ -67,6 +67,13 @@ export interface ChatAttempt {
 
 export type ChatFailureAction = 'retry' | 'switch_model' | 'open_keys' | 'open_usage' | 'wait';
 
+/**
+ * In every sentence about a turn that could not go on because of the connected-account content it holds. Such a sentence
+ * says what was not sent and why, so it is shown whole; a swarm, a recipe and version 1 send words alone, so the words
+ * are how the page knows it (services/chatErrors.ts).
+ */
+export const CONNECTED_CONTENT = 'content from your connected accounts';
+
 /** SSE `error` in version 2 (version 1 sends only `message`). */
 export interface ChatFailure {
   code: ChatFailureCode;

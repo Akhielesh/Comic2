@@ -3,7 +3,7 @@ import {
   Ban, CloudOff, Gauge, Hourglass, KeyRound, LogIn, MessageSquareDashed, RefreshCw, ServerCrash, TimerOff, Unplug, WifiOff,
   type LucideIcon
 } from 'lucide-react';
-import { failureCopy, type ChatFailureKind, type ChatInterruption, type ChatTurnFailure, type FailureActionId } from '../../services/chatErrors';
+import { failureCopy, saysNothingWasSent, type ChatFailureKind, type ChatInterruption, type ChatTurnFailure, type FailureActionId } from '../../services/chatErrors';
 import { useOnline } from '../ds/useOnline';
 import { Button } from '../ds/Button';
 import { Popover, PopoverContent, PopoverTrigger } from '../ds/Popover';
@@ -165,7 +165,7 @@ export const FailureNotice: React.FC<FailureNoticeProps> = ({ failure, busy, onR
   }).filter(Boolean);
   return (
     <TurnNotice Icon={FAILURE_ICON[failure.kind] ?? ServerCrash} title={offline && online ? 'You were offline' : title} actions={buttons.length ? buttons : undefined}>
-      {kept ? 'Your earlier answer is still here.' : offline && online ? 'You are back online. Your message is saved here.' : body}
+      {kept ? `${saysNothingWasSent(failure) ? `${body} ` : ''}Your earlier answer is still here.` : offline && online ? 'You are back online. Your message is saved here.' : body}
     </TurnNotice>
   );
 };
