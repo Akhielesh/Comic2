@@ -15,8 +15,18 @@ final class InstalledVoices {
     private(set) var changes = 0
 
     @ObservationIgnored private var observer: (any NSObjectProtocol)?
-    @ObservationIgnored private var waiting: Task<Void, Never>?
-    @ObservationIgnored private var lookedAt = Date.distantPast
+
+    private static let looks = VoiceLooks {
+        let before = shared.changes
+        await shared.look()
+        return shared.changes != before
+    }
+
+    /// The first look, taken before a page that lists the voices can be opened, so its row does not come in late, under a
+    /// finger on its way to another.
+    func lookAhead() async {
+        if casting == nil { await look() }
+    }
 
     @discardableResult
     func look() async -> NarrationCasting {
@@ -25,7 +35,6 @@ final class InstalledVoices {
             NarrationCasting(voices: Self.installed(),
                              preferredLanguages: [AVSpeechSynthesisVoice.currentLanguageCode()] + Locale.preferredLanguages)
         }.value
-        lookedAt = Date()
         if found != casting {
             if casting != nil { changes += 1 }
             casting = found
@@ -38,17 +47,7 @@ final class InstalledVoices {
         observer = NotificationCenter.default.addObserver(
             forName: AVSpeechSynthesizer.availableVoicesDidChangeNotification, object: nil, queue: .main
         ) { _ in
-            Task { @MainActor in InstalledVoices.shared.lookSoon() }
-        }
-    }
-
-    /// The system can say so several times in a row. Word that comes on the heels of a look is about what it has seen.
-    private func lookSoon() {
-        guard waiting == nil, Date().timeIntervalSince(lookedAt) > 1 else { return }
-        waiting = Task {
-            try? await Task.sleep(for: .seconds(1))
-            await look()
-            waiting = nil
+            Task { @MainActor in Self.looks.word() }
         }
     }
 

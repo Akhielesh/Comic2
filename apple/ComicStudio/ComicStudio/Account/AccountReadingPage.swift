@@ -70,6 +70,8 @@ struct AccountReadingPage: View {
             hasLooked = true
             sync.refresh(.readingPage)
         }
+        // Reader settings, one tap away, lists the voices.
+        .task { await InstalledVoices.shared.lookAhead() }
         .onChange(of: isOffline) { _, isOffline in
             if !isOffline { sync.refresh(.readingPage) }
         }

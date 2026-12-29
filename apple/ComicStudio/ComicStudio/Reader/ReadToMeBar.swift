@@ -153,6 +153,8 @@ private struct ReadToMeLifecycle: ViewModifier {
             .onChange(of: skipsSoundEffects) { follow() }
             .onChange(of: voices) { narrator.voicesChanged() }
             .onChange(of: InstalledVoices.shared.changes) { narrator.voicesChanged() }
+            // Reader settings lists the voices, so they are looked up before it can be opened.
+            .task { await InstalledVoices.shared.lookAhead() }
             .onChange(of: context.isReading) { narrator.cover(!context.isReading) }
             .readToMeOnRequest(context, narrator: narrator)
             .onDisappear { narrator.stop() }
