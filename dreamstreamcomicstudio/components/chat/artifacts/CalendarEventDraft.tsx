@@ -6,6 +6,7 @@ import { mutateEvent, type CalendarAction } from '../../../services/calendarApi'
 import { beginArtifactWrite, endArtifactWrite, isArtifactWriteInFlight } from '../../../services/chatStreams';
 import type { ChatArtifactState } from '../../../services/chatStorage';
 import type { ArtifactTurn } from './ChatArtifacts';
+import { batchEvents, isBatch } from './cardOutcomes';
 import { DANGER_FILL, DANGER_FILL_HOVER, FOCUS_RING, TONE_TEXT } from '../studioDesign';
 
 // The confirmation card a calendar WRITE tool emits. The model prepared an action;
@@ -16,8 +17,10 @@ import { DANGER_FILL, DANGER_FILL_HOVER, FOCUS_RING, TONE_TEXT } from '../studio
 // ChatTurn.artifactState), not in component state: before the write a `pending` mark, after it the
 // outcome. So a reload, a remounted chat or another device shows the outcome instead of Confirm /
 // Add all again. A write whose answer never came back (the page went away mid-request) is shown as
-// "may already be in your calendar", never offered again. Once the conversation moves on, an
-// untouched card settles too (lead decision D3): one line, no controls.
+// "may already be in your calendar", never offered again. The record belongs to the event, not to the
+// card's place (cardOutcomes.ts): a card that moved, or another answer that proposes the same event,
+// shows it too. Once the conversation moves on, an untouched card settles as well (lead decision D3):
+// one line, no controls.
 
 const ACTION_META: Record<CalendarAction, { label: string; verb: string; Icon: React.FC<{ className?: string }>; danger?: boolean }> = {
   create: { label: 'Create event', verb: 'Create', Icon: CalendarPlus },
@@ -112,11 +115,6 @@ export const SettledArtifactLine: React.FC<{
     </div>
   );
 };
-
-const isBatch = (data: CalendarEventDraftArtifact): boolean =>
-  data.action === 'create' && Array.isArray(data.events) && data.events.length > 1;
-
-const batchEvents = (data: CalendarEventDraftArtifact) => (data.events || []).filter((e) => e && e.title);
 
 /** Each listed row's recorded outcome (`busy` never survives: an unanswered write reads `pending`). */
 const storedRows = (data: CalendarEventDraftArtifact, state?: ChatArtifactState): RowStatus[] =>

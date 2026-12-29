@@ -79,8 +79,9 @@ import { ComicStatusCard } from './ComicStatusCard';
 import type { ComicIdeaArtifact, ComicStatusArtifact } from '../../../apiTypes';
 import type { ClarifyArtifact, GameArtifact, EmailInboxArtifact, EmailComposeArtifact, AgentActivityArtifact, CalendarAgendaArtifact, CalendarEventDraftArtifact, FlightResultsArtifact } from '../../../apiTypes';
 import type { EmailDraftArtifact, DeckDraftArtifact } from '../../../apiTypes';
-import { artifactStateKey, type ChatArtifactState } from '../../../services/chatStorage';
+import type { ChatArtifactState } from '../../../services/chatStorage';
 import { artifactWriteKey, isArtifactWriteInFlight, subscribeChatStreams } from '../../../services/chatStreams';
+import { cardIdentity, outcomeOfCard, type OutcomeSource } from './cardOutcomes';
 
 // --- The turn an artifact sits on (CHAT-0, settle §6) ----------------------------------------------
 //
@@ -107,14 +108,11 @@ export interface ArtifactTurn {
 }
 
 /** One assistant turn, as AIChatPlatform describes it to its artifacts. */
-export interface ArtifactTurnRef {
+export interface ArtifactTurnRef extends OutcomeSource {
   sessionId: string;
   turnId: string;
   passed: boolean;
   busy: boolean;
-  /** The answer version shown (artifactState is kept per version). */
-  variant: number;
-  artifactState?: Record<string, ChatArtifactState>;
   settle: (key: string, state: ChatArtifactState | null) => void;
 }
 
@@ -141,19 +139,24 @@ export const ACTING_ARTIFACT_TYPES: readonly string[] = Object.freeze(Object.key
 /** These act on arrival and wait on nobody, but keep their outcome on the turn too. */
 const TOLD_TYPES = new Set(['live_board']);
 
-/** The ArtifactTurn of artifact `index` of a turn (for the cards that act). */
-export const artifactTurnOf = (ref: ArtifactTurnRef, index: number, writing?: boolean): ArtifactTurn => {
-  const key = artifactStateKey(ref.variant, index);
-  const writeKey = artifactWriteKey(ref.sessionId, ref.turnId, key);
+/** The ArtifactTurn of artifact `index` of a turn's cards (for the cards that act). */
+export const artifactTurnOf = (ref: ArtifactTurnRef, artifacts: readonly ChatArtifact[], index: number, writing?: boolean): ArtifactTurn => {
+  const { key, state, of, events } = outcomeOfCard(ref, artifacts, index, ref.busy);
+  // By what the card does, so a write that is still running is known wherever the card has moved to.
+  const writeKey = artifactWriteKey(ref.sessionId, ref.turnId, of ?? key);
   return {
     passed: ref.passed,
     busy: ref.busy,
-    state: ref.artifactState?.[key],
+    state,
     writing: writing ?? isArtifactWriteInFlight(writeKey),
-    settle: (state) => ref.settle(key, state),
+    settle: (next) => ref.settle(key, next && of ? { ...next, of, ...(events ? { result: { ...next.result, events } } : {}) } : next),
     writeKey
   };
 };
+
+/** An answer's cards without those the person already settled while it was still arriving (the alert asks for nothing twice). */
+export const withoutSettledCards = (ref: ArtifactTurnRef, artifacts: ChatArtifact[]): ChatArtifact[] =>
+  artifacts.filter((a, i) => !ACTING_TYPES[a.type]?.(a.data, artifactTurnOf(ref, artifacts, i)));
 
 // Renderer registry for typed rich-output artifacts. Adding a new rich component is
 // a single entry here — the chat loop and storage never change.
@@ -444,10 +447,20 @@ const LiveArtifact: React.FC<{ artifact: ChatArtifact; turn?: ArtifactTurn }> = 
 /**
  * A card's place in its answer: the type and the index. Keyed by both, so a running step card that is replaced by the
  * finished card (another type at the same index) starts fresh, and the same type keeps its place and follows its data.
+ * A card that acts is keyed by what it does instead: one that moves down keeps the answers being typed into it.
  */
-const artifactKey = (artifact: ChatArtifact, index: number): string => `${artifact.type}:${index}`;
+const artifactKeys = (artifacts: readonly ChatArtifact[]): string[] => {
+  const seen = new Map<string, number>();
+  return artifacts.map((artifact, index) => {
+    const of = cardIdentity(artifact);
+    if (!of) return `${artifact.type}:${index}`;
+    const again = seen.get(of) ?? 0;
+    seen.set(of, again + 1);
+    return again ? `${of}:${again}` : of;
+  });
+};
 
-const renderArtifact = (artifact: ChatArtifact, index: number, turn?: ArtifactTurn): React.ReactNode => {
+const renderArtifact = (artifact: ChatArtifact, index: number, key: string, turn?: ArtifactTurn): React.ReactNode => {
   if (!ARTIFACT_RENDERERS[artifact.type]) return null;
   // A settled acting card is one quiet line with no controls (D3): no widget chrome either (no
   // density toggle, no resize handle, no refresh).
@@ -455,7 +468,7 @@ const renderArtifact = (artifact: ChatArtifact, index: number, turn?: ArtifactTu
   // Every artifact is wrapped so a malformed `data` payload (artifact.data is `unknown`)
   // can't blank the whole message — it degrades to a small inline notice instead.
   return (
-    <ArtifactBoundary key={artifactKey(artifact, index)} label={artifact.type} of={artifact}>
+    <ArtifactBoundary key={key} label={artifact.type} of={artifact}>
       {settled ? ARTIFACT_RENDERERS[artifact.type](artifact.data, index, turn) : <LiveArtifact artifact={artifact} turn={turn} />}
     </ArtifactBoundary>
   );
@@ -476,7 +489,7 @@ export const ChatArtifacts: React.FC<{ artifacts?: ChatArtifact[] }> = ({ artifa
   const ref = artifacts && artifacts.length ? turns?.turnFor(artifacts) ?? null : null;
   // Re-render when a write of one of THIS turn's acting artifacts starts or ends (a calendar Confirm
   // started by a view that has since unmounted), and only then.
-  const writeKeys = ref && artifacts ? artifacts.map((a, i) => (ACTING_TYPES[a.type] ? artifactTurnOf(ref, i, false).writeKey : '')).filter(Boolean) : [];
+  const writeKeys = ref && artifacts ? artifacts.map((a, i) => (ACTING_TYPES[a.type] ? artifactTurnOf(ref, artifacts, i, false).writeKey : '')).filter(Boolean) : [];
   const writing = useSyncExternalStore(
     subscribeChatStreams,
     () => writeKeys.filter(isArtifactWriteInFlight).join('|'),
@@ -486,15 +499,16 @@ export const ChatArtifacts: React.FC<{ artifacts?: ChatArtifact[] }> = ({ artifa
   const inFlight = new Set(writing ? writing.split('|') : []);
   const turnOf = (i: number): ArtifactTurn | undefined => {
     if (!ref || !(ACTING_TYPES[artifacts[i].type] || TOLD_TYPES.has(artifacts[i].type))) return undefined;
-    const t = artifactTurnOf(ref, i, false);
+    const t = artifactTurnOf(ref, artifacts, i, false);
     return { ...t, writing: inFlight.has(t.writeKey) };
   };
-  if (artifacts.length === 1) return <>{renderArtifact(artifacts[0], 0, turnOf(0))}</>;
+  const keys = artifactKeys(artifacts);
+  if (artifacts.length === 1) return <>{renderArtifact(artifacts[0], 0, keys[0], turnOf(0))}</>;
   // Keys and turn state follow each artifact's index in the TURN (not in the filtered list).
   const items = artifacts
     .map((a, i) => ({ a, i }))
     .filter(({ a }) => ARTIFACT_RENDERERS[a.type])
-    .map(({ a, i }) => ({ key: artifactKey(a, i), node: renderArtifact(a, i, turnOf(i)), wide: WIDE_IN_GALLERY.has(a.type) }));
+    .map(({ a, i }) => ({ key: keys[i], node: renderArtifact(a, i, keys[i], turnOf(i)), wide: WIDE_IN_GALLERY.has(a.type) }));
   if (items.length === 0) return null;
   if (items.length === 1) return <>{items[0].node}</>;
   return <WidgetGallery items={items} />;
