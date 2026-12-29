@@ -527,14 +527,6 @@
       ]
     },
     {
-      "id": "pages-grid-variants",
-      "test": "perf\\.spec\\.ts › .*Pages grid uses variants",
-      "owner": "P2-BOARD",
-      "reason": "PagesTab thumbnails load the 1536 px originals instead of the 480w variants (urlFor(asset, {width}) / srcSet not wired; P2-BOARD 'PagesTab … 480w').",
-      "mode": "fail",
-      "removeBy": "wave3"
-    },
-    {
       "id": "editor-drop-long-task",
       "test": "perf\\.spec\\.ts › .*dropping a dragged balloon commits",
       "owner": "P2-EDITOR",
