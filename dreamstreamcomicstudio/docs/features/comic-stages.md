@@ -90,6 +90,8 @@ work" right after an open estimate. Between "Answer the Director" and the page p
   Resume and End plan). It is not Needs you in lists (`attention.ts`: the person paused it, or a restart did, and
   nothing is asked of them), but the studio's step goes to its card, never to a tab whose Draw would spend outside it.
 
+While a plan of work runs with its pages still to come, the Draw step is "Watch the pages draw": the run starts them.
+
 A redraw running or failed leads in Draw and in Publish too (after the waits): "Watch the pages draw" while any page
 draws or redraws, then withheld pages, then "Review N failed pages" / "Review N failed redraws". A book never reads
 "Next: read and publish" while its pages are being drawn again.
@@ -171,6 +173,11 @@ the same summary from `comic_docs.listing` instead, a small copy a trigger keeps
   in it, in place of the status and the next step (the board's own `GateBanner`, so its price, its budget warning and its
   double-approve guards are the same), and from 1280 px the Pages tab puts its tools there too. The first page then starts
   at most 112 px from the top at 1440 x 900 (`tests/e2e/studio.layout.spec.ts`).
+- One next step in that row. The Pages tab's draw-all stands for a step that is worked on that tab, and "Next: …" steps
+  aside for it. A step worked anywhere else (a plan of work, a question, a top-up) always shows, with the draw-all quiet
+  beside it; while an approval or a plan of work is open, or the Director is planning, there is no draw-all or "Approve
+  plan only" in the row at all. Without the row (a phone, a tablet) the Pages tab says "The plan of work draws these
+  pages" in place of its draw-all.
 - A `nav` named "Comic stages" with an ordered list of five buttons. Ink only: the current stage is the heavier ink
   (`aria-current="step"`), a done stage gets a check (its name ends ", done"), the rest are muted. No hue, spark, wash
   or price.

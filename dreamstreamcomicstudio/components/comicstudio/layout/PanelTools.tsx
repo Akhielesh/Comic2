@@ -31,9 +31,9 @@ import { resizeChoice } from './layoutModel';
 export interface PanelToolsProps {
   studio: StudioController;
   page: Page;
-  /** The panel being changed, by its number on the page. */
-  panelN?: number;
-  onPanelN: (n: number | undefined) => void;
+  /** The panel being changed, by its id: its number is its place, and most tools here change that. */
+  panelId?: string;
+  onPanelId: (id: string | undefined) => void;
   /** The page is drawing: everything waits. */
   busy?: boolean;
   /** Open this panel's camera, light and people beside the button that asked. */
@@ -51,19 +51,32 @@ const Row: React.FC<{ label: string; children: React.ReactNode }> = ({ label, ch
 
 const Tool: React.FC<React.ComponentProps<typeof GhostButton>> = ({ className, ...rest }) => <GhostButton size="xs" className={cn('coarse:min-h-11', className)} {...rest} />;
 
+/** A question put away because the page changed under it. */
+const PANELS_MOVED = 'The panels on this page changed, so nothing was drawn. Pick the change again if you still want it.';
+
 interface ChangeAskProps {
   studio: StudioController;
   edits: readonly PlacedEdit[];
+  /** The page's panels, in order, when it was asked for. */
+  order: string;
   words: string;
   busy: boolean;
   onDone: (note: string) => void;
   onNote: (note: string) => void;
 }
 
+const orderOf = (page: Pick<Page, 'panels'>): string => page.panels.map((p) => p.id).join(' ');
+
 /** A change that needs a drawing, before it is made: the pages before and after, what it costs, and the one way to say yes. */
-const ChangeAsk: React.FC<ChangeAskProps> = ({ studio, edits, words, busy, onDone, onNote }) => {
+const ChangeAsk: React.FC<ChangeAskProps & { page: Page }> = ({ studio, page, edits, order, words, busy, onDone, onNote }) => {
   const doc = studio.doc!;
   const [working, setWorking] = useState(false);
+  // It was asked about the panels as they were: the Director, or another tab, may move them before it is answered. (Its
+  // own change moves them too, while it is working.)
+  const moved = !working && orderOf(page) !== order;
+  useEffect(() => {
+    if (moved) onDone(PANELS_MOVED);
+  }, [moved]); // eslint-disable-line react-hooks/exhaustive-deps
   const now = useEdits(studio, doc, edits);
   const plan = now.plan && now.plan.ok !== false ? now.plan : null;
   const views = useMemo(() => (plan ? structureViews(doc, applyOps(doc, plan.ops), plan) : null), [doc, plan]);
@@ -108,14 +121,14 @@ const ChangeAsk: React.FC<ChangeAskProps> = ({ studio, edits, words, busy, onDon
   );
 };
 
-export const PanelTools: React.FC<PanelToolsProps> = ({ studio, page, panelN, onPanelN, busy = false, onDirect }) => {
+export const PanelTools: React.FC<PanelToolsProps> = ({ studio, page, panelId, onPanelId, busy = false, onDirect }) => {
   const doc = studio.doc!;
   const [swapping, setSwapping] = useState(false);
   const [splitting, setSplitting] = useState<string | null>(null);
-  const [asked, setAsked] = useState<{ edits: PlacedEdit[]; words: string } | null>(null);
+  const [asked, setAsked] = useState<{ edits: PlacedEdit[]; words: string; order: string } | null>(null);
   const [note, setNote] = useState('');
   const splitId = useId();
-  const panel = page.panels.find((p) => p.n === panelN);
+  const panel = page.panels.find((p) => p.id === panelId);
   const last = page.panels.length;
 
   // Another panel, or another page: what was half asked for belongs to the one before.
@@ -149,7 +162,7 @@ export const PanelTools: React.FC<PanelToolsProps> = ({ studio, page, panelN, on
       return;
     }
     if (plan.draw.length) {
-      setAsked({ edits, words: own?.ask ?? plan.ask });
+      setAsked({ edits, words: own?.ask ?? plan.ask, order: orderOf(page) });
       return;
     }
     setAsked(null);
@@ -188,7 +201,7 @@ export const PanelTools: React.FC<PanelToolsProps> = ({ studio, page, panelN, on
               role="radio"
               aria-checked={on}
               aria-label={`Panel ${p.n}`}
-              onClick={() => onPanelN(on ? undefined : p.n)}
+              onClick={() => onPanelId(on ? undefined : p.id)}
               className={cn(
                 'grid h-8 min-w-8 place-items-center border px-2 text-[12.5px] font-semibold tabular-nums text-[var(--ds-ink)] coarse:h-11 coarse:min-w-11',
                 RADIUS_CONTROL,
@@ -294,7 +307,9 @@ export const PanelTools: React.FC<PanelToolsProps> = ({ studio, page, panelN, on
       {asked && (
         <ChangeAsk
           studio={studio}
+          page={page}
           edits={asked.edits}
+          order={asked.order}
           words={asked.words}
           busy={busy}
           onNote={setNote}

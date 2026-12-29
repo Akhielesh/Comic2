@@ -5,6 +5,7 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { CircleAlert, LoaderCircle, RotateCcw } from 'lucide-react';
 import type { ComicDoc, RenderState } from '../../../shared/comic/doc';
+import { isPlanLive } from '../../../shared/comic/workPlan';
 import { ACCENT_FILL, ACCENT_FILL_HOVER, ACCENT_SOFT_BG, DANGER_FILL, DANGER_FILL_HOVER, FOCUS_RING as RECIPE_FOCUS_RING, FOCUS_RING_FLUSH, HAIRLINE, ON_ACCENT_TEXT, OVERLINE, RADIUS_PANEL, SEGMENTED_ACTIVE, SHADOW_SOFT, STATUS_DOT, STATUS_SURFACE, TONE_CHIP, TONE_CHIP_ON_ART, TONE_TEXT, TRANSITION } from '../../chat/studioDesign';
 import { failureCaption, failureFacts, formatFailedAt } from '../conversation/cards/failure';
 import { formatElapsed, type VisualStatus } from './boardModel';
@@ -111,9 +112,10 @@ export const GhostButton: React.FC<ButtonProps & { tone?: 'default' | 'danger' }
 
 /**
  * The board's draw buttons (a page, the cover, Draw all, Render N sheets): while any approval is open its Approve is the
- * screen's one primary action, so a card's own draw button steps back to a ghost.
+ * screen's one primary action, so a card's own draw button steps back to a ghost. So it does while a plan of work is
+ * offered, running or paused: the plan is what draws the comic then.
  */
-export const drawButtonFor = (doc: Pick<ComicDoc, 'gate'>): React.FC<ButtonProps> => (doc.gate?.status === 'open' ? GhostButton : PrimaryButton);
+export const drawButtonFor = (doc: Pick<ComicDoc, 'gate' | 'workPlan'>): React.FC<ButtonProps> => (doc.gate?.status === 'open' || isPlanLive(doc.workPlan) ? GhostButton : PrimaryButton);
 
 export const IconButton: React.FC<React.ButtonHTMLAttributes<HTMLButtonElement> & {
   label: string;

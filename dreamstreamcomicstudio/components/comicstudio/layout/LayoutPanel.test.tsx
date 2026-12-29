@@ -5,11 +5,13 @@
 
 import React, { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act as act_, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { DEFAULT_CAPS, type StudioCaps } from '../../../shared/comic/capabilities';
 import { createEmptyDoc, emptyRender, type ComicDoc, type Page, type Panel } from '../../../shared/comic/doc';
 import { applyOps, type DocOp } from '../../../shared/comic/ops';
 import { chooseCompositions, withChoices } from '../../../shared/comic/composition/choose';
+import { planPlaced, type PlacedEdit } from '../../../shared/comic/structure/edit';
+import { structureOptionsFor } from '../conversation/cards/structure/edits';
 import { drawnLayoutBoxes } from '../../../shared/comic/pageGeometry';
 import { resetUsageStatus, showUsagePrices } from '../conversation/testing/fixtures';
 import { makeStudio } from '../board/__fixtures__/sampleDoc';
@@ -43,19 +45,26 @@ const CELLS: StudioCaps = { ...DEFAULT_CAPS, composedPages: true };
 /** The panel as the editor holds it: the studio patches a real doc, and the picked panel is the editor's own state. */
 const mount = (start: ComicDoc, { caps = DEFAULT_CAPS, act = vi.fn(async () => ({ ok: true, gated: false }) as never), pageId = 'pg_2' }: { caps?: StudioCaps; act?: StudioController['act']; pageId?: string } = {}) => {
   const patch = vi.fn();
-  const seen: { doc: ComicDoc } = { doc: start };
+  const seen: { doc: ComicDoc; change: (edits: PlacedEdit[]) => void } = { doc: start, change: () => undefined };
   const Host: React.FC = () => {
     const [doc, setDoc] = useState(start);
-    const [panelN, setPanelN] = useState<number | undefined>();
+    const [panelId, setPanelId] = useState<string | undefined>();
     seen.doc = doc;
+    // Somebody else's edit (the Director, another tab): it lands in the doc, not through this studio's patch.
+    seen.change = (edits) => {
+      const plan = planPlaced(doc, edits, structureOptionsFor(doc, caps));
+      if (plan.ok !== false) act_(() => setDoc((d) => applyOps(d, plan.ops)));
+    };
     patch.mockImplementation(async (ops: DocOp[]) => setDoc((d) => applyOps(d, ops)));
-    return <LayoutPanel studio={makeStudio(doc, { caps, patch, act })} pageId={pageId} byok={false} {...(panelN ? { panelN } : {})} onPanelN={setPanelN} />;
+    return <LayoutPanel studio={makeStudio(doc, { caps, patch, act })} pageId={pageId} byok={false} {...(panelId ? { panelId } : {})} onPanelId={setPanelId} />;
   };
   render(<Host />);
   return { patch, act, seen };
 };
 const pickPanel = (n: number) => fireEvent.click(within(screen.getByRole('radiogroup', { name: 'Panel to change' })).getByRole('radio', { name: `Panel ${n}` }));
 const row = (name: string) => within(screen.getByRole('group', { name }));
+/** The picked panel, by the number it has now. */
+const pickedPanel = () => screen.queryAllByRole('radio', { name: /^Panel \d$/ }).find((r) => r.getAttribute('aria-checked') === 'true')?.getAttribute('aria-label') ?? null;
 const lastLabel = (patch: ReturnType<typeof vi.fn>) => (patch.mock.calls[patch.mock.calls.length - 1][1] as { label: string }).label;
 
 const COLOUR = /--ds-(?:hue|accent|spark|art|success|warning|danger|info|wash)|\b(?:text|bg|border)-(?:red|amber|green|emerald|orange|blue|sky|rose|ds-hue)/;
@@ -202,7 +211,12 @@ describe('one panel by hand', () => {
     expect(actions()).toEqual([ACTIONS[2], ACTIONS[1], ACTIONS[0]]);
     expect(lastLabel(patch)).toMatch(/swap/i);
 
-    fireEvent.click(row('Shape').getByRole('button', { name: 'Join with panel 2' }));
+    // The panel that was picked is panel 3 now, and still the one picked.
+    expect(pickedPanel()).toBe('Panel 3');
+    fireEvent.click(row('Place').getByRole('button', { name: 'Earlier' }));
+    expect(actions()).toEqual([ACTIONS[2], ACTIONS[0], ACTIONS[1]]);
+
+    fireEvent.click(row('Shape').getByRole('button', { name: 'Join with panel 3' }));
     expect(actions()).toHaveLength(2);
 
     fireEvent.click(row('Shape').getByRole('button', { name: 'Split in two' }));
@@ -213,11 +227,55 @@ describe('one panel by hand', () => {
     expect(actions()).toHaveLength(3);
     expect(actions()).toContain('The map blows away.');
 
-    const shot = seen.doc.pages[1].panels[0].shot;
+    const shots = () => seen.doc.pages[1].panels.map((p) => p.shot);
+    const before = shots();
     fireEvent.click(row('Camera').getByRole('button', { name: 'Closer' }));
-    expect(seen.doc.pages[1].panels[0].shot).not.toBe(shot);
+    expect(shots()[1]).not.toBe(before[1]);
+    expect([shots()[0], shots()[2]]).toEqual([before[0], before[2]]);
     expect(act).not.toHaveBeenCalled();
     expect(patch.mock.calls.every((c) => (c[1] as { label?: string }).label)).toBe(true);
+  });
+
+  describe('the picked panel stays the picked one wherever it moves', () => {
+    const order = (d: ComicDoc) => d.pages[1].panels.map((p) => p.id);
+    const shot = (d: ComicDoc, id: string) => d.pages[1].panels.find((p) => p.id === id)!.shot;
+    const later = () => fireEvent.click(row('Place').getByRole('button', { name: 'Later' }));
+
+    it('Later twice moves the same panel two places', () => {
+      const { seen } = mount(bookOf({ count: 4 }));
+      pickPanel(1);
+      later();
+      expect(pickedPanel()).toBe('Panel 2');
+      later();
+      expect(order(seen.doc)).toEqual(['pn_2_2', 'pn_2_3', 'pn_2_1', 'pn_2_4']);
+    });
+
+    it('the tools after a move act on it: the camera, and Remove, which leaves nothing picked', () => {
+      const { seen } = mount(bookOf({ count: 4 }));
+      pickPanel(1);
+      later();
+      const was = [shot(seen.doc, 'pn_2_1'), shot(seen.doc, 'pn_2_2')];
+      fireEvent.click(row('Camera').getByRole('button', { name: 'Closer' }));
+      expect(shot(seen.doc, 'pn_2_1')).not.toBe(was[0]);
+      expect(shot(seen.doc, 'pn_2_2')).toBe(was[1]);
+      fireEvent.click(row('Shape').getByRole('button', { name: 'Remove' }));
+      expect(order(seen.doc)).toEqual(['pn_2_2', 'pn_2_3', 'pn_2_4']);
+      expect(pickedPanel()).toBeNull();
+      expect(screen.queryByRole('group', { name: 'Shape' })).toBeNull();
+    });
+
+    it('a change waiting for a yes is put away when somebody else moves the panels, and draws nothing', () => {
+      const { seen, patch, act } = mount(drawn(bookOf({ count: 4 }), 'pg_2'));
+      pickPanel(1);
+      later();
+      expect(screen.getByTestId('panel-change-ask')).toBeInTheDocument();
+      seen.change([{ do: 'swap_panels', pageId: 'pg_2', a: 'pn_2_1', b: 'pn_2_2' }]);
+      expect(screen.queryByTestId('panel-change-ask')).toBeNull();
+      expect(screen.getByText(/^The panels on this page changed, so nothing was drawn/)).toBeInTheDocument();
+      expect(pickedPanel()).toBe('Panel 2');
+      expect(patch).not.toHaveBeenCalled();
+      expect(act).not.toHaveBeenCalled();
+    });
   });
 
   it('on a drawn page the change is shown with its price first; saying yes changes the page and draws it once', async () => {
