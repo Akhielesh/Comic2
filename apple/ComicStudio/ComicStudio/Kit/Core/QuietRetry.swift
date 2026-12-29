@@ -32,7 +32,9 @@ public enum QuietRetry {
     }
 
     /// Runs `operation`, retrying transient failures when `policy` allows it.
-    /// - A cancel (classified `.cancelled`, or the task cancelled while waiting) ends with `CancellationError`.
+    /// - A cancel (classified `.cancelled`, or the task cancelled while waiting) ends with `CancellationError`. When this
+    ///   task still runs, nobody here cancelled the request: the system did, in the background, and it is retried like
+    ///   a dropped one.
     /// - A definite failure, a `.once` request's failure, or the last transient failure is rethrown as it was.
     public static func run<Value>(
         policy: RequestPolicy,
@@ -46,18 +48,22 @@ public enum QuietRetry {
             do {
                 return try await operation()
             } catch {
+                let wait: TimeInterval
                 switch classify(error) {
                 case .cancelled:
-                    throw CancellationError()
+                    guard error is URLError, !Task.isCancelled, policy.retriesQuietly,
+                          let next = delay(beforeRetry: retry, retryAfter: nil) else { throw CancellationError() }
+                    wait = next
                 case .definite:
                     throw error
                 case .transient(let retryAfter):
-                    guard policy.retriesQuietly, let wait = delay(beforeRetry: retry, retryAfter: retryAfter) else {
+                    guard policy.retriesQuietly, let next = delay(beforeRetry: retry, retryAfter: retryAfter) else {
                         throw error
                     }
-                    try await sleep(wait)
-                    retry += 1
+                    wait = next
                 }
+                try await sleep(wait)
+                retry += 1
             }
         }
     }

@@ -65,6 +65,8 @@ final class SignInModel {
     @ObservationIgnored private let session = AccountSession.shared
     @ObservationIgnored private var task: Task<Void, Never>?
     @ObservationIgnored private var isOpen = false
+    /// The app was in the background during this attempt.
+    @ObservationIgnored private var leftDuringWork = false
     @ObservationIgnored private var appleNonce: Redacted<String>?
 
     init() {
@@ -105,6 +107,15 @@ final class SignInModel {
         guard !isOpen else { return }
         isOpen = true
         session.signInSheetOpened()
+    }
+
+    func wentAway() {
+        check.wentAway()
+        if work != nil { leftDuringWork = true }
+    }
+
+    func cameBack() {
+        check.cameBack()
     }
 
     /// The sheet left the screen: nothing more is sent, and whoever asked for the sign-in hears how it ended.
@@ -293,6 +304,7 @@ final class SignInModel {
         clearProblem()
         note = nil
         self.work = work
+        leftDuringWork = false
         task = Task { [weak self] in
             var failure: Error?
             do {
@@ -314,6 +326,10 @@ final class SignInModel {
 
     private func report(_ error: Error) {
         if (error as? ASWebAuthenticationSessionError)?.code == .canceledLogin { return }
+        if step == .email && leftDuringWork && SignInProblem.isInterruption(error) {
+            note = SignInProblem.interrupted
+            return
+        }
         guard let problem = SignInProblem.from(error) else { return }
         switch problem {
         case .checkFailed where check.state == .failed:

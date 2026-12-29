@@ -48,6 +48,8 @@ public enum RequestOutcome: Sendable, Equatable {
     public static func classify(_ error: Error) -> RequestOutcome {
         if error is CancellationError { return .cancelled }
         if let failure = error as? APIFailure { return failure.outcome }
+        // A read as the signed-in person may renew their session first, and that server can be busy too.
+        if let failure = error as? AccountServiceFailure { return classify(status: failure.status, code: failure.code) }
         if let urlError = error as? URLError {
             if urlError.code == .cancelled { return .cancelled }
             if transientNetworkCodes.contains(urlError.code) { return .transient(retryAfter: nil) }

@@ -72,6 +72,13 @@ final class AccountServiceClientTests: XCTestCase {
         }
         XCTAssertNil(SignInProblem.from(CancellationError()))
         XCTAssertNil(SignInProblem.from(URLError(.cancelled)))
+        for error in [URLError(.cancelled), URLError(.networkConnectionLost), CancellationError()] as [Error] {
+            XCTAssertTrue(SignInProblem.isInterruption(error), "The system can end a request like this: \(error)")
+        }
+        for error in [AccountServiceFailure(status: 400, code: "invalid_credentials"), APIFailure(status: 503),
+                      SignInProblem.checkFailed] as [Error] {
+            XCTAssertFalse(SignInProblem.isInterruption(error), "An answer is said as it is: \(error)")
+        }
     }
 
     func testNoProblemShowsACodeOrAnExclamationMark() {

@@ -7,6 +7,17 @@ public enum PersonCheckRules {
     public static let action = "native_signin"
     public static let page = URL(string: "https://comics.dreamstreamstudio.ai/turnstile-native.html?action=native_signin")!
 
+    /// How long a check that shows nothing may take, its quiet tries included, before it counts as failed.
+    public static let longestWait: TimeInterval = 25
+    /// A token works for five minutes. An older one, from before a trip to another app, would only be refused.
+    public static let tokenLasts: TimeInterval = 240
+
+    /// EXPERIENCE gate B3: a page that could not load or check is loaded again quietly, after 1, 2 and 4 seconds, as the
+    /// site may be waking or the connection just gone. Nil once it is time to say so.
+    public static func wait(afterMiss misses: Int) -> TimeInterval? {
+        misses < 3 ? QuietRetry.delay(beforeRetry: misses, retryAfter: nil) : nil
+    }
+
     public enum Message: Sendable, Equatable {
         /// Good for one attempt.
         case token(Redacted<String>)
