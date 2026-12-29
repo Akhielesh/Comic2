@@ -91,14 +91,17 @@ export const RECEIPT_LIMITS = {
   drawTargets: 60,
   /** A structure change is one item with one Undo (its pages only make sense together), so it may hold more. */
   structureOps: 260,
-  structureBytes: 48000
+  structureBytes: 48000,
+  /** The whole comic in another format (pages_flow): room for forty regrouped pages, with what each says about itself
+   *  before and after. */
+  flowBytes: 200000
 } as const;
 
 /** The item a turn's structure change is on (structure/card.ts STRUCTURE_ITEM). */
 const STRUCTURE_ID = 'structure';
-/** The caps of one item's undo and check. */
-export const itemCaps = (id: string): { ops: number; bytes: number } =>
-  id === STRUCTURE_ID ? { ops: RECEIPT_LIMITS.structureOps, bytes: RECEIPT_LIMITS.structureBytes } : { ops: RECEIPT_LIMITS.opsPerItem, bytes: RECEIPT_LIMITS.itemBytes };
+/** The caps of one item's undo and check, by what its undo does. */
+export const itemCaps = (id: string, undo: readonly { op?: unknown }[] = []): { ops: number; bytes: number } =>
+  id === STRUCTURE_ID ? { ops: RECEIPT_LIMITS.structureOps, bytes: undo.some((o) => o.op === 'pages_flow') ? RECEIPT_LIMITS.flowBytes : RECEIPT_LIMITS.structureBytes } : { ops: RECEIPT_LIMITS.opsPerItem, bytes: RECEIPT_LIMITS.itemBytes };
 
 type Rec = Record<string, unknown>;
 const isRec = (v: unknown): v is Rec => !!v && typeof v === 'object' && !Array.isArray(v);
@@ -129,7 +132,7 @@ const normalizeItem = (v: unknown): ReceiptItem | null => {
     const caps = itemCaps(id);
     const undo = normalizeOps(v.undo, caps.ops);
     const check = normalizeOps(v.check, caps.ops);
-    if (undo && check && JSON.stringify(undo).length + JSON.stringify(check).length <= caps.bytes) {
+    if (undo && check && JSON.stringify(undo).length + JSON.stringify(check).length <= itemCaps(id, undo).bytes) {
       item.undoable = true;
       item.undo = undo;
       item.check = check;

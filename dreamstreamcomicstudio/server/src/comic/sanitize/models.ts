@@ -34,6 +34,8 @@ export const assertSettingsPatchAllowed = (doc: ComicDoc, patch: Partial<Setting
   if (!patch || !Object.prototype.hasOwnProperty.call(patch, 'imageModelOverride')) return;
   const locked = lockedModelId(doc);
   if (!locked) return;
+  const back = patch.imageModelStepBack;
+  if (back && JSON.stringify(back) !== JSON.stringify(doc.settings.imageModelStepBack)) throw modelLockedError(lockedSettingsMessage(locked));
   const next = patch.imageModelOverride || undefined;
   const current = doc.settings.imageModelOverride || undefined;
   if (next === current) return;

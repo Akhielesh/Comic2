@@ -6,7 +6,7 @@ import { DOC_LIMITS } from '../../../shared/comic/limits.js';
 import { applyShapeOps, draftShape, type BookShape } from '../../../shared/comic/bookShape.js';
 import { LAYOUT_LINE, draftPageCount, formatUntouched, lastLine } from '../../../shared/comic/draftLength.js';
 import { LAYOUT_LINE_LABEL, draftDesignOf, draftLayoutOf } from '../../../shared/comic/composition/draftLines.js';
-import { composedLayoutsOn, composedPagesOn, defaultLayoutFormat } from '../../../shared/comic/composition/family.js';
+import { composedLayoutsOn, composedPagesOn, defaultLayoutFormat, hasStartingFamily } from '../../../shared/comic/composition/family.js';
 import { layoutAudienceOf } from '../../../shared/comic/composition/audience.js';
 import { familyAllowed } from '../../../shared/comic/composition/change.js';
 import { designable } from '../../../shared/comic/composition/designs.js';
@@ -311,11 +311,7 @@ export async function runDirectorDraft(ctx: StudioContext, idea: string, screenN
     }
     // A kind or a kids book the draft just chose re-picks the layout family the comic was created with (a picture book
     // lays out like one); a family the person or a layout line chose stays.
-    const createdWith = (kids: boolean) => {
-      const d = defaultLayoutFormat(fam.kind, kids);
-      return fam.layoutFamily === d.layoutFamily && (fam.layoutVariety ?? 'varied') === d.layoutVariety;
-    };
-    if (!format.layoutFamily && fam.layoutFamily && (format.kind || shape) && (createdWith(false) || createdWith(true))) {
+    if (!format.layoutFamily && fam.layoutFamily && (format.kind || shape) && hasStartingFamily(fam)) {
       const next = defaultLayoutFormat(kind, kids);
       if (next.layoutFamily !== fam.layoutFamily || next.layoutVariety !== fam.layoutVariety) Object.assign(format, next);
     }

@@ -8,7 +8,8 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 import type { OpsUndo, StreamRequest, StudioEvent } from '../../shared/comic/events';
 import { PAID_TAKE_UNDO_NOTE } from '../../shared/comic/undo';
 import { applyOps, type DocOp } from '../../shared/comic/ops';
-import { normalizeDoc, type ComicDoc } from '../../shared/comic/doc';
+import { emptyRender, normalizeDoc, type ComicDoc, type Page } from '../../shared/comic/doc';
+import { reflowBook, reflowOps } from '../../shared/comic/reshape';
 import { DEFAULT_CAPS, resolveStudioCaps } from '../../shared/comic/capabilities';
 import { makeSampleDoc } from './board/__fixtures__/sampleDoc';
 import { comparable, mulberry32, randomLetteringOp } from './useUndo.testkit';
@@ -722,5 +723,54 @@ describe('a paid take lands with its own free Undo (VIS-2)', () => {
       await new Promise((r) => setTimeout(r, 220));
     });
     expect(patchRequests()).toHaveLength(sentBefore);
+  });
+});
+
+describe('the whole comic changed format', () => {
+  const page = (n: number): Page => ({
+    id: `pg_${n}`, n, summary: `Beat ${n}.`, layout: 'Row 1: one wide panel.', render: emptyRender(), balloons: [],
+    panels: [1, 2].map((k) => ({ id: `pn_${n}_${k}`, n: k, size: 'medium' as const, shot: 'medium' as const, action: `Maya climbs ${n}.${k}.`, castIds: [], lines: [] }))
+  });
+  /** A twelve-page webtoon the Director made a comic book, as the server sends it. */
+  const reshaped = async () => {
+    const sample = normalizeDoc(makeSampleDoc());
+    const hook = await setup({ doc: normalizeDoc({ ...sample, pages: Array.from({ length: 12 }, (_, i) => page(i + 1)), i18n: undefined, format: { ...sample.format, kind: 'webtoon', pageAspect: '9:16', pageCount: 12 } }) });
+    const before = hook.result.current.doc!;
+    let n = 0;
+    const undo = reflowOps(before, reflowBook(before, { kind: 'comic' }, () => `pg_new${++n}`)!);
+    directorQueue.push({ ops: undo.forward, label: 'Pages: Made a comic', undo: { label: 'Pages: Made a comic', ...undo } });
+    await act(async () => {
+      await hook.result.current.send('make it a comic book');
+    });
+    await waitFor(() => expect(hook.result.current.undoLabel).toBe('made a comic'));
+    expect(hook.result.current.doc!.pages.length).toBeLessThan(12);
+    return { ...hook, before };
+  };
+
+  it('undo brings every page back, here and on the server, and redo makes the change again', async () => {
+    const { result, before } = await reshaped();
+    const after = result.current.doc!;
+    act(() => result.current.undo());
+    expect(content(result.current.doc)).toEqual(content(before));
+    await settle(result);
+    expect(content(server)).toEqual(content(before));
+    act(() => result.current.redo());
+    await settle(result);
+    expect(content(server)).toEqual(content(after));
+  });
+
+  it('a page drawn since: undo leaves the comic as it is, says why, and never undoes something older instead', async () => {
+    const { result } = await reshaped();
+    const target = { kind: 'page' as const, id: result.current.doc!.pages[0].id };
+    directorQueue.push({ origin: 'job', ops: [{ op: 'render', target, patch: { status: 'ready', asset: { path: 'u/proj/pages/new.png', source: 'generated', at: T } } } as DocOp] });
+    await act(async () => {
+      await result.current.send('draw page 1');
+    });
+    await waitFor(() => expect(result.current.doc!.pages[0].render.asset?.path).toBe('u/proj/pages/new.png'));
+    const now = content(result.current.doc);
+    act(() => result.current.undo());
+    expect(content(result.current.doc)).toEqual(now);
+    expect(result.current.notice).toMatchObject({ kind: 'info', text: 'You changed these pages since, so this can’t be undone on its own.' });
+    expect(patchRequests()).toHaveLength(0);
   });
 });

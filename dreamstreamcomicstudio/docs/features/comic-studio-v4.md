@@ -118,6 +118,9 @@ counted, on the device's own clock.
   the brief, the page count, the format, who is in it) the plan still lands and says so: "You changed the premise while I
   was writing. Your changes are saved, and this plan doesn't use them yet. Update the plan?", with **Update the plan** at
   its price. Planning again then writes (the plan is stamped with the story it was made from).
+- **Panels moved while a page is rewritten** stay where the person put them (`landRewrite`): each takes its new words there,
+  so no panel is in the comic twice and none is lost. A panel merged, split or reworded meanwhile keeps what they made of
+  it, a deleted one stays away, and the reply says so.
 - **Planning again** over a plan shows a strip above the pages. They stay in use until the new plan is finished.
 
 ### Story shapes
@@ -171,8 +174,12 @@ It shows every page as a wireframe with its sentence (a tap opens the page), the
 comic (`RESHAPE_HINT_RE`). **A drawn page, a page being drawn and a page worked on by hand (balloons placed, layers, a
 marked spot) keep their id, panels, words and picture whatever is asked.**
 
-- **Another format is free**, applies at once and is one Undo (`reflowOps`: panel and page moves with their exact inverse,
-  never the whole-plan op, which has none); no model is called. Panels keep their ids, words and order
+- **Another format is free**, applies at once and is one Undo; no model is called. The format and the pages change in one
+  op, `pages_flow` (`shared/comic/pagesFlow.ts`): every page in order with what it says about itself, the pages taken
+  away, and every panel by its id. Its inverse is the same op saying what the comic was, so "undo that", the row on the
+  reply's receipt and the studio's own Undo each bring back every page, panel, line and picture as it was. Words
+  rewritten in the meantime stay with their panel. It is all or nothing: once a page or panel was added, or a regrouped
+  page was drawn, lettered or deleted, the op changes nothing and Undo says that these pages changed since. Panels keep their ids, words and order
   and only move between pages: a scroll takes them as stacked segments of two to four, cut where scenes change; a paged
   comic takes a scroll's panels by weight, inside what its kind holds and with the words fitting where they can; a new
   reading direction turns the layouts over. The page shape and the pace follow the kind. When drawn pages would no longer
@@ -319,8 +326,11 @@ big picture", "add a splash after page 2".
   waits on the card: before, after, and Approve with today's price. Approve plans the edits again on the comic as it is,
   makes them, then draws; if the server says no to the drawing, the page is put back and the card says why. If no
   answer comes (the connection dropped), the change stays and the card says the drawing may still be running. Not now
-  costs nothing. A page drawing now
-  waits.
+  costs nothing. A page drawing now waits. The price is one quote for all the pages, the one the server gives
+  (`edits.ts useEdits`): a character sheet two of them need counts once.
+- **No Undo takes newer work with it.** The card, an idea and a version offer Undo only while it takes back their own
+  change and nothing else (`edits.ts useMadeChange`, the receipt's own proof), and say so when it no longer does. The
+  put-back after a refused drawing follows the same rule: pages the person changed meanwhile keep the change.
 - **The card** (`structure_change`): both sides as small pages whose pictures keep the number they had, and travel once
   from the old place to the new (still under reduced motion). A drawn page shows its own pictures. Ink only.
 - **The rest stays put.** After a panel is joined or removed, the page takes the layout where the pictures left move the
@@ -599,6 +609,9 @@ tier only picks the resolution on the locked model.
   patch that would change the model is refused (409 `MODEL_LOCKED`). The director has no tool that changes the
   model and cannot change the tier of a locked comic; it explains options with `model_options` (real prices,
   characters held, redraw cost) and offers the picker chip (`suggest_model`).
+- **When the studio picks the model.** A key that is not served the newest everyday model yet gets the one before it, for
+  the qualities that draw on it (`settings.imageModelStepBack`, `shared/comic/stepBack.ts`). Pro still draws on the model
+  Pro names. A model the person picks holds at every quality.
 - **Preflight.** Before any spend reserves money, `preflightImageRun` (`server/src/comic/models/health.ts`)
   reads the process health port (OpenRouter's free public endpoint status, cached 3 min, plus our own outcomes).
   When the locked model is down on every route this account can use, nothing starts and nothing is charged: the

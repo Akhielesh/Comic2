@@ -24,7 +24,7 @@
 import { useCallback, useRef, useState } from 'react';
 import type { ComicDoc } from '../../shared/comic/doc';
 import { applyOp, CLIENT_PATCHABLE_OPS, type DocOp } from '../../shared/comic/ops';
-import { compactOps, describeOps, inverseOps, isNoopOn, isUndoable, renderPairCurrent, sameWire, sendableOps, waitsOnDrawing } from '../../shared/comic/undo';
+import { compactOps, describeOps, flowOutdated, inverseOps, isNoopOn, isUndoable, renderPairCurrent, sameWire, sendableOps, waitsOnDrawing } from '../../shared/comic/undo';
 
 export const UNDO_LIMIT = 100;
 export const COALESCE_WINDOW_MS = 600;
@@ -65,11 +65,12 @@ export const EMPTY_UNDO: UndoStacks = { undo: [], redo: [] };
 // ── Op helpers ───────────────────────────────────────────────────────────────
 // sendableOps, compactOps, sameWire, isNoopOn and waitsOnDrawing live in shared/comic/undo.ts (the receipts under each
 // Director reply read them too); they are re-exported here for the studio's callers.
-export { compactOps, isNoopOn, renderPairCurrent, sameWire, sendableOps, waitsOnDrawing };
+export { compactOps, flowOutdated, isNoopOn, renderPairCurrent, sameWire, sendableOps, waitsOnDrawing };
 
-/** "Undo Move balloon" / "Move balloon" → "move balloon" (the UI prefixes "Undo"). */
+/** "Undo Move balloon" / "Move balloon" → "move balloon" (the UI prefixes "Undo"); "Pages: Split page 2", how a change
+ *  to the pages is named for its receipt row → "split page 2". */
 export const normalizeUndoLabel = (label: string | undefined): string | undefined => {
-  const t = (label || '').replace(/^\s*(undo|redo)\b[\s:–—-]*/i, '').trim().slice(0, 80);
+  const t = (label || '').replace(/^\s*(undo|redo)\b[\s:–—-]*/i, '').replace(/^\s*Pages: /, '').trim().slice(0, 80);
   if (!t) return undefined;
   return /^[A-Z][a-z]/.test(t) ? t[0].toLowerCase() + t.slice(1) : t;
 };

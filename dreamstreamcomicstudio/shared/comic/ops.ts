@@ -155,12 +155,14 @@ export type { ChoicesPatch, GapState, HandmadeOp, HandmadePhotoPatch, LinePatch,
 import { applyStyleOp, STYLE_CLIENT_OPS, STYLE_SERVER_OPS, type StyleSampleOp } from './style/ops.js';
 import { applyCompositionOp, COMPOSITION_CLIENT_OPS, type CompositionOp } from './composition/ops.js';
 import { applyDesignOp, DESIGN_CLIENT_OPS, type DesignOp } from './composition/designOps.js';
+import { applyPagesFlowOp, FLOW_CLIENT_OPS, type PagesFlowOp } from './pagesFlow.js';
 import { normalizeReleaseCard, withReleasePart, type ReleaseCard } from './release/card.js';
 import { normalizeExtras, normalizePrint, normalizeReaderNote, type ReleaseExtras, type ReleasePrint } from './release/extras.js';
 import { normalizeMemberOf, normalizeSet, type ComicSet, type PreviouslyPlate, type SeriesPointer } from './release/set.js';
 import { applyCollectionPatch, type CollectionPatch } from './release/collection.js';
 import { applyTableReadPatch, type TableReadPatch } from './tableReadState.js';
 import type { LookRestore } from './style/lookRestore.js';
+import { withSettingsPatch } from './stepBack.js';
 export type { SampleRole, StyleSampleOp, StyleStrength } from './style/ops.js';
 
 export type AssetMetaPatch = { safety?: SafetyVerdict | null; variants?: AssetVariant[] | null };
@@ -361,7 +363,9 @@ export type DocOp =
   // --- Composed pages (composition/ops.ts): a page's composition, layout sentence and sizes together ---
   | CompositionOp
   // --- Page designs (composition/designOps.ts): the plate drawn around every page ---
-  | DesignOp;
+  | DesignOp
+  // --- Reshape the book (pagesFlow.ts): the format and which panels stand on which page, together ---
+  | PagesFlowOp;
 
 /** Where a line goes back to when a panel is removed (panel_remove.lineHomes; 0-based index in that panel). */
 export interface PanelLineHome {
@@ -690,6 +694,8 @@ export const CLIENT_PATCHABLE_OPS: ReadonlySet<DocOp['op']> = new Set<DocOp['op'
   ...COMPOSITION_CLIENT_OPS,
   // --- Page designs: catalog ids and known words only (server/src/comic/sanitize/panels.ts) ---
   ...DESIGN_CLIENT_OPS,
+  // --- Reshape the book: format and pages together, panels by id (server/src/comic/sanitize/flow.ts) ---
+  ...FLOW_CLIENT_OPS,
   // --- Ship 2 (K2a) ---
   ...(PRO_PAGE_OPS_PATCHABLE ? PRO_PAGE_PATCH_OPS : []),
   // --- Pro Edit (PE-0): off until PE-SERVER is deployed ---
@@ -2360,7 +2366,7 @@ export const applyOp = (doc: ComicDoc, op: DocOp): ComicDoc => {
       return { ...doc, format };
     }
     case 'settings':
-      return { ...doc, settings: { ...doc.settings, ...op.patch } };
+      return { ...doc, settings: withSettingsPatch(doc.settings, op.patch) };
     case 'source':
       return { ...doc, source: { ...doc.source, ...op.patch } };
     case 'style': {
@@ -2732,6 +2738,8 @@ export const applyOp = (doc: ComicDoc, op: DocOp): ComicDoc => {
       return applyCompositionOp(doc, op);
     case 'page_design':
       return applyDesignOp(doc, op);
+    case 'pages_flow':
+      return applyPagesFlowOp(doc, op);
     case 'table_read':
       return applyTableReadPatch(doc, op.patch);
     case 'plan_input_hash': {

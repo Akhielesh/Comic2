@@ -114,7 +114,10 @@ other work beside the turn (a plan's run, renders landing), else nothing. Scroll
   stamped on the server when a person presses Undo: every device reads the same state from the doc.
 - **Caps** (`RECEIPT_LIMITS`): 12 items (the rest counted as "And 3 more changes."), 12 steps, labels 140 characters,
   60 ops per undo, 4000 bytes per item and 12000 per receipt (past them a change keeps its words without an Undo), 60
-  drawing targets. `normalizeReceipt` drops junk on read; older messages have no receipt.
+  drawing targets. `normalizeReceipt` drops junk on read; older messages have no receipt. A change to how the pages are
+  built (a split, another format for the whole comic) is one item with one Undo, because its pages only make sense
+  together: 260 ops and 48000 bytes, or 200000 for the whole comic in another format (forty regrouped pages, with what
+  each says about itself).
 - **Never fails a reply:** `turnReceipt` catches any error (logged as `comic_receipt_failed`, no content) and the reply
   goes out without a receipt.
 

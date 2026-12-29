@@ -267,6 +267,7 @@ import { MODEL_LOCKED_CODE, assertSettingsPatchAllowed, modelLockedError, modelN
 import { LINE_STYLE_MAX_BYTES, lineStyleIdOf } from './sanitize/lettering.js';
 import { clipText, enteredText, storableText } from './sanitize/text.js';
 import { sanitizeDirection } from './sanitize/consistency.js';
+import { sanitizePagesFlow } from './sanitize/flow.js';
 import { sanitizePins } from './sanitize/pins.js';
 import { sayLine, youngCreatorFor } from './voice.js';
 import { finishingCardsOf, offerFinishingFor } from './finishing.js';
@@ -277,7 +278,7 @@ import type { LineKey } from './voice/lines/index.js';
 import { mergeRevisedPages, PLAN_WRITER_PASSES, proposeStyleDirections, REVISION_WRITER_PASSES, WRITER_SOURCE_LIMIT, SINGLE_CALL_PAGES, MAX_PAGES, writePagePlan } from './writer.js';
 import { planActivityLabel } from './planLayout.js';
 import { planFlagOn } from './planFlags.js';
-import { fitPlanToNow, storyChangedLine, storyChanges, wordsList } from './planMerge.js';
+import { fitPlanToNow, landRewrite, PAGES_GONE_LINE, storyChangedLine, storyChanges, wordsList } from './planMerge.js';
 import { planReporter } from './planProgress.js';
 import { layoutAudienceOf } from '../../../shared/comic/composition/audience.js';
 import { composedLayoutsOn, isComposed } from '../../../shared/comic/composition/family.js';
@@ -4553,7 +4554,9 @@ class RenderRun {
       this.swatchModelId = undefined;
       return false;
     }
-    if (comicMoves) this.commit([{ op: 'settings', patch: { imageModelOverride: back.id } }]);
+    // Only at the qualities that draw on the refused model: Pro stays Pro when the person chooses it (stepBack.ts).
+    const tiers = QUALITY_TIERS.filter((t) => resolveImageJob('page', t).spec.id === spec.id);
+    if (comicMoves) this.commit([{ op: 'settings', patch: { imageModelOverride: back.id, imageModelStepBack: { model: back.id, tiers } } }]);
     this.continuedNotes.push(noticeCard('info', (comicMoves ? steppedBackText : swatchSteppedBackText)(spec.nickname, back.nickname)));
     logger.warn('comic_image_model_stepped_back', { projectId: this.ctx.projectId, from: spec.id, to: back.id, scope: comicMoves ? 'comic' : 'style_tests' });
     return true;
@@ -6751,9 +6754,14 @@ export async function planPages(
     ops.push({ op: 'character', id: c.id, patch: { ...c, sheet: c.sheet || emptyRender(), refs: c.refs || [] } });
   }
   let pages: Page[];
+  // The pages with new words, and what to say when the person changed the panels of one meanwhile.
+  let landed: { ids: string[]; note?: string } = { ids: pageIds ?? [] };
   if (revising) {
-    // By id: every returned page lands on the page with the same id (art stays with its beat).
-    pages = mergeRevisedPages(resize ? applyResize(doc.pages, resize) : doc.pages, fitted.pages);
+    // By id: every returned page lands on the page with the same id (art stays with its beat), and a panel the person
+    // moved meanwhile is rewritten where it is now.
+    const land = landRewrite(resize ? { ...doc, pages: applyResize(doc.pages, resize) } : doc, fitted.pages, read);
+    pages = land.pages;
+    landed = land;
     // Pages taken out go to Media → Deleted, like any page: their beats are on the pages beside them now.
     if (resize) for (const p of doc.pages) if (!pages.some((k) => k.id === p.id)) ops.push({ op: 'page_delete', id: p.id, deletedAt: Date.now() });
   } else {
@@ -6818,15 +6826,16 @@ export async function planPages(
   // One approval: a plan nobody has drawn from is quoted now, and its card is the plan, the price and Approve in one.
   const offer = opts.planStep || opts.skipReview ? null : await quotePlan(ctx, runOpts, opts.draft?.assertActive, !!resize);
   const after = ctx.session.doc;
-  const headline = planHeadline(after, revising && !rewroteAll ? pageIds : undefined);
+  const headline = planHeadline(after, revising && !rewroteAll ? landed.ids : undefined);
   // Counts stamped at creation (settled cards): a passed plan card reads "Page plan · 12 pages · 38 panels".
-  const card: Card = withPlanCounts(breakdownCardFor(after, { view: 'plan', ...(revising && !rewroteAll ? { pageIds } : {}) }), after);
+  const card: Card = withPlanCounts(breakdownCardFor(after, { view: 'plan', ...(revising && !rewroteAll ? { pageIds: landed.ids } : {}) }), after);
   const drawnNote = drawn.length && revising ? ' Drawn pages that changed show as out of date until you redraw them.' : '';
   // Plan §4.1: what the free plan-fit pass did (a layout re-chosen so the words fit; the storybook panel clamp),
   // in plain words beside the plan card — never silent.
   const fitNotes = (Array.isArray(result.notes) ? result.notes : []).filter((n): n is string => typeof n === 'string' && !!n.trim()).slice(0, 6);
   const fitNote = fitNotes.length ? ` ${fitNotes.join(' ')}` : '';
   const abbreviatedSource = opts.draft && (opts.draft.writerSource ?? before.source.script ?? '').trim().length > WRITER_SOURCE_LIMIT;
+  const movedNote = landed.note ? ` ${landed.note}` : '';
   const sourceNote = abbreviatedSource ? ' Your full source is saved. For this draft the writer used the beginning and end of the script and omitted part of the middle.' : '';
   // In this person's voice (simple-creation.md § Studio lines; the voices off: the original wording).
   const planSeed = card.id;
@@ -6840,17 +6849,19 @@ export async function planPages(
   const behind = !revising || rewroteAll ? changed : [];
   const changedNote = behind.length ? ` ${storyChangedLine(behind)}` : '';
   const text = resize
-    ? `${resizedLine(seen, after, resize)}${priced ? ` ${priceLine()}` : ''}${fitNote}${castNote}`
+    ? `${resizedLine(seen, after, resize)}${movedNote}${priced ? ` ${priceLine()}` : ''}${fitNote}${castNote}`
+    : revising && !rewroteAll && !landed.ids.length
+    ? PAGES_GONE_LINE
     : revising && !rewroteAll
-    ? `Rewrote ${plural(result.pages.length, 'page')}.${dearer ? ` ${result.pages.length === 1 ? 'It costs' : 'They cost'} more to draw now, so the plan waits for your OK again.` : ''}${priced ? ` ${priceLine()}` : ''}${fitNote}${drawnNote}${castNote}`
-    : `${planReady} ${planReview}${fitNote}${drawnNote}${castNote}${changedNote}`;
+    ? `Rewrote ${plural(landed.ids.length, 'page')}.${movedNote}${dearer ? ` ${landed.ids.length === 1 ? 'It costs' : 'They cost'} more to draw now, so the plan waits for your OK again.` : ''}${priced ? ` ${priceLine()}` : ''}${fitNote}${drawnNote}${castNote}`
+    : `${planReady} ${planReview}${movedNote}${fitNote}${drawnNote}${castNote}${changedNote}`;
   const prices = await priceBookWithin(ctx);
   const update: NextStep[] = behind.length ? [{ label: 'Update the plan', action: { type: 'plan_pages' }, usd: planPagesUsd(after, byok, prices) }] : [];
   const steps = [...update, ...(offer ? offer.steps : opts.draft || opts.planStep ? [] : nextStepsFor(after, { byok, prices }))].slice(0, MAX_NEXT_STEPS);
   if (!priced) opts.draft?.assertActive();
   deliver(ctx, runOpts, text, priced ? offer!.cards : [card, ...(offer?.cards ?? [])], steps);
   const told = behind.length ? ` The user changed ${wordsList(behind)} while it was written; their edits are saved but not in this plan. Say so and offer to update the plan.` : '';
-  return { status: 'done', message: `${resize ? `${resizedLine(seen, after, resize)} ` : ''}${headline}${castNote}${fitNotes.length ? ` Plan-fit notes (tell the user): ${fitNotes.join(' ')}` : ''}${told}${planCardNote(priced)}`, nextSteps: steps, ...(priced ? { gate: priced } : {}) };
+  return { status: 'done', message: `${resize ? `${resizedLine(seen, after, resize)} ` : ''}${revising && !rewroteAll && !landed.ids.length ? PAGES_GONE_LINE : headline}${movedNote}${castNote}${fitNotes.length ? ` Plan-fit notes (tell the user): ${fitNotes.join(' ')}` : ''}${told}${planCardNote(priced)}`, nextSteps: steps, ...(priced ? { gate: priced } : {}) };
 }
 
 // ── Reshape the book: another length (docs/features/comic-studio-v4.md § Reshape the book) ──
@@ -7189,6 +7200,13 @@ export const sanitizeSettingsPatch = (raw: unknown): Partial<Settings> => {
       budgetUsd: (v) => (v === null ? null : num(v, 0, 100_000)),
       imageModelOverride: (v) =>
         v === null || v === '' ? null : typeof v === 'string' && IMAGE_MODELS.some((m) => m.id === v && m.lifecycle !== 'deprecated') ? v : undefined,
+      // The Undo of a picked model puts the studio's own step back in place again (stepBack.ts).
+      imageModelStepBack: (v) => {
+        if (v === null) return null;
+        const back = isObject(v) ? (v as { model?: unknown; tiers?: unknown }) : {};
+        const tiers = QUALITY_TIERS.filter((t) => Array.isArray(back.tiers) && back.tiers.includes(t));
+        return typeof back.model === 'string' && isEverydayImageModel(back.model) && tiers.length ? { model: back.model, tiers } : undefined;
+      },
       reviewFirstRender: (v) => (typeof v === 'boolean' ? v : undefined),
       // How the Director talks in this comic (simple-creation.md); null = Automatic again.
       voice: (v) => (v === null ? null : oneOf(v, VOICE_CHOICES)),
@@ -7200,6 +7218,8 @@ export const sanitizeSettingsPatch = (raw: unknown): Partial<Settings> => {
   // null clears an optional setting.
   if (out.budgetUsd === null || out.budgetUsd === 0) out.budgetUsd = undefined;
   if (out.imageModelOverride === null) out.imageModelOverride = undefined;
+  // It says whose choice the model beside it was, so it never travels alone.
+  if (out.imageModelStepBack === null || !('imageModelOverride' in out)) delete out.imageModelStepBack;
   if (out.voice === null) out.voice = undefined;
   if (out.notes === null) out.notes = undefined;
   return out as Partial<Settings>;
@@ -7727,6 +7747,12 @@ export function sanitizePatchOps(doc: ComicDoc, ops: unknown, sanitizeCtx?: Sani
         if (!status) throw badRequest('Invalid plan status.');
         if (status !== 'none' && !doc.pages.length) throw badRequest('There is no page plan yet.');
         out.push({ op: 'plan_status', status });
+        break;
+      }
+      case 'pages_flow': {
+        const clean = sanitizePagesFlow(working, raw, sanitizeCtx, (on, smaller) => sanitizePatchOps(on, smaller, sanitizeCtx));
+        out.push(clean);
+        working = applyOp(working, clean);
         break;
       }
       default: {

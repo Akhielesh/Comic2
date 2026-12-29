@@ -2,14 +2,13 @@
 // with its reason, the pages before and after, Apply and Not now. Up to three; a young creator sees one.
 //
 //   Apply     free on pages with no drawing, with Undo right there. A drawn page shows its price on the button. An idea
-//             that needs new words is sent to the Director as a message.
+//             that needs new words is sent to the Director as a message. Undo stays while it takes back the idea and
+//             nothing the person did since.
 //   Not now   free. It stays away until those pages change.
 
 import React, { useState } from 'react';
 import { Undo2 } from 'lucide-react';
 import type { ComicDoc } from '../../../../../shared/comic/doc';
-import type { DocOp } from '../../../../../shared/comic/ops';
-import { inverseOps } from '../../../../../shared/comic/undo';
 import { aspectValue } from '../../../../../shared/comic/composition/family';
 import { ideaNoteHash, ideaNoteKey, type IdeaRow, type IdeasCard as IdeasData } from '../../../../../shared/comic/structure/card';
 import { stampsHold } from '../../../../../shared/comic/structure/stamp';
@@ -18,18 +17,18 @@ import { MUTED, WRAP_TEXT } from '../../../../chat/studioDesign';
 import type { CardProps } from '../../../extensions';
 import type { StudioController } from '../../../types';
 import { CardShell, GhostButton, PrimaryButton } from '../../ui';
-import { changeThenDraw, drawAnswered, useEdits } from './edits';
+import { changeThenDraw, drawAnswered, UNDO_WORDS, useEdits, useMadeChange } from './edits';
 import { PageStage, STAGE_ART_WIDTH } from './PageStage';
 
 type Done = 'applied' | 'asked' | 'set_aside';
 
 const Idea: React.FC<{ idea: IdeaRow; studio: StudioController; doc: ComicDoc }> = ({ idea, studio, doc }) => {
   const [done, setDone] = useState<Done | null>(null);
-  const [back, setBack] = useState<DocOp[] | null>(null);
+  const change = useMadeChange(studio, doc, () => setDone((d) => (d === 'applied' ? null : d)));
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState('');
   const fresh = stampsHold(doc, idea.stamps);
-  const { plan, usd, price, spoken } = useEdits(studio, doc, !done && fresh ? idea.edits : undefined);
+  const { plan, usd, price, spoken, latest } = useEdits(studio, doc, !done && fresh ? idea.edits : undefined);
   const setAside = done === 'set_aside' || doc.settings.notes?.snoozed?.[ideaNoteKey(idea)] === ideaNoteHash(idea);
   const can = fresh && (idea.edits ? plan?.ok === true : !!idea.say);
   const run = async (work: () => Promise<void>) => {
@@ -53,20 +52,15 @@ const Idea: React.FC<{ idea: IdeaRow; studio: StudioController; doc: ComicDoc }>
         return;
       }
       if (!plan || plan.ok === false) return;
-      const undo = inverseOps(doc, plan.ops);
-      const out = await changeThenDraw(studio, doc, plan.ops, plan.draw, usd, idea.title);
+      const out = await changeThenDraw(studio, doc, plan.ops, plan.draw, usd, idea.title, latest);
       setNote(out.words);
       if (!drawAnswered(out.end)) return;
       setDone('applied');
-      if (!plan.draw.length) setBack(undo);
+      if (!plan.draw.length) change.made({ before: doc, ops: plan.ops });
     });
   const undo = () =>
     run(async () => {
-      let saved = true;
-      await studio.patch(back!, { label: idea.title, onFailed: () => (saved = false) });
-      if (!saved) return setNote('That didn’t save. Try again.');
-      setBack(null);
-      setDone(null);
+      if (!(await change.undo(idea.title))) setNote('That didn’t save. Try again.');
     });
   const notNow = () =>
     run(async () => {
@@ -74,7 +68,7 @@ const Idea: React.FC<{ idea: IdeaRow; studio: StudioController; doc: ComicDoc }>
       setDone('set_aside');
     });
   const over = done || setAside || !can;
-  const status = note || (done === 'applied' ? (back ? 'Done. Free, nothing was drawn.' : 'Done.') : done === 'asked' ? 'Asked. The Director is on it.' : setAside ? 'Set aside. It comes back only if these pages change.' : can ? '' : 'These pages have changed since.');
+  const status = note || (done === 'applied' ? (change.state === 'live' ? 'Done. Free, nothing was drawn.' : change.state ? UNDO_WORDS[change.state] : 'Done.') : done === 'asked' ? 'Asked. The Director is on it.' : setAside ? 'Set aside. It comes back only if these pages change.' : can ? '' : 'These pages have changed since.');
   return (
     <li className="flex min-w-0 flex-col gap-2 border-t border-[var(--ds-hairline-soft)] pt-3 first:border-t-0 first:pt-0" data-testid="idea" data-idea={idea.id}>
       <p className={cn('m-0 text-[13.5px] font-semibold leading-snug text-[var(--ds-ink)]', WRAP_TEXT)}>{idea.title}</p>
@@ -107,7 +101,7 @@ const Idea: React.FC<{ idea: IdeaRow; studio: StudioController; doc: ComicDoc }>
             Not now
           </GhostButton>
         )}
-        {done === 'applied' && back && (
+        {done === 'applied' && change.state === 'live' && (
           <GhostButton size="sm" disabled={busy} onClick={() => void undo()} data-testid="idea-undo">
             <Undo2 className="h-3.5 w-3.5" aria-hidden /> Undo
           </GhostButton>
