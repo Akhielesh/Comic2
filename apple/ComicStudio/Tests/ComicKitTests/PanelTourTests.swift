@@ -159,11 +159,25 @@ final class PanelTourTests: XCTestCase {
     func testAScreenOfAnotherShapeKeepsThePlace() throws {
         let panels = try places([(0, 0, 0.48, 0.3), (0, 0.32, 1, 0.3), (0, 0.64, 1, 0.3)])
         let turned = [page(1, panels, on: onItsSide)], held = [page(1, panels)]
-        XCTAssertEqual(PanelTour(stop: close(1, 2)).refitted(on: held), whole(1, 1), "the last strip only shows whole")
+        XCTAssertEqual(PanelTour(stop: close(1, 2)).refitted(on: held), whole(1, 2), "the last strip only shows whole")
+        XCTAssertEqual(PanelTour(stop: whole(1, 2)).refitted(on: turned), close(1, 2), "and closer again on the way back")
         XCTAssertEqual(PanelTour(stop: whole(1, 1)).refitted(on: turned), close(1, 1))
         XCTAssertEqual(PanelTour(stop: close(1, 0)).refitted(on: turned), close(1, 0))
         XCTAssertEqual(PanelTour(stop: close(1, 0)).refitted(on: []), close(1, 0))
         XCTAssertEqual(PanelTour(stop: close(1, 0)).step(forward: true, on: [], hasMore: true), .turn)
+    }
+
+    func testTurningThePhoneThereAndBackLeadsToTheSamePanel() throws {
+        // Four strips across the page: upright they are one whole page together.
+        let strips = try places([(0, 0, 1, 0.23), (0, 0.25, 1, 0.23), (0, 0.5, 1, 0.23), (0, 0.75, 1, 0.23)])
+        let turned = [page(1, strips, on: onItsSide)], held = [page(1, strips)]
+        let upright = PanelTour(stop: PanelTour(stop: close(1, 3)).refitted(on: held))
+        XCTAssertEqual(upright.stop, whole(1, 3))
+        XCTAssertEqual(upright.refitted(on: turned), close(1, 3))
+        // Meanwhile the taps go on from the whole page.
+        XCTAssertEqual(upright.step(forward: true, on: held, hasMore: true), .turn)
+        XCTAssertEqual(upright.step(forward: false, on: held, hasMore: true), .turn)
+        XCTAssertEqual(PanelTour(stop: whole(1, 3)).refitted(on: [page(1, [])]), whole(1, 3), "a page without panels")
     }
 
     func testOnlyAPanelThatShowsLargerComesCloser() throws {

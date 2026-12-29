@@ -83,10 +83,15 @@ public struct PanelTour: Equatable, Sendable {
         return hasMore || !stops[here].isCloser ? .turn : .wholePage
     }
 
-    /// The same stop once the screen has another shape, where other panels come closer.
+    /// The same panel once the screen has another shape, where it may come closer, or not any more. It stays the one the
+    /// reader was on, also among several that show as one whole page, so turning the phone back leads back to it.
     public func refitted(on leaf: [Page]) -> Stop {
-        let stops = Self.stops(on: leaf)
-        return place(in: stops).map { stops[$0] } ?? stop
+        guard let page = leaf.first(where: { $0.index == stop.page }) else { return stop }
+        var isCloser = false
+        if let room = page.room, page.panels.indices.contains(stop.panel) {
+            isCloser = PanelGuide.comesCloser(page.panels[stop.panel], on: room)
+        }
+        return Stop(page: stop.page, panel: stop.panel, isCloser: isCloser)
     }
 
     private func place(in stops: [Stop]) -> Int? {
