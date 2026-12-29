@@ -6,6 +6,7 @@ import { TILE_SIZES } from '../../shared/board/types';
 import { applyOps, tileIdentityOf } from '../../shared/board/ops';
 import { isPersonalTool, personalKindOf, sizeOf, viewOf } from '../../shared/board/tileKinds';
 import { newBoardId } from '../customDashboards';
+import { agendaAnswer } from './agenda';
 import { cryptoOf } from '../widgetIntent';
 import { resolveKnownSymbol } from '../symbolResolve';
 import { currencyOfPlace, isKnownPlace } from './places';
@@ -831,6 +832,9 @@ export const HELP = 'Say it in your own words. For example: “remove gold”, �
 
 const questionClause = (text: string, s: State): Out => {
   if (/^(?:help|commands|what\s+can\s+(?:you|i|this)\s+(?:do|say|type|ask)(?:\s+here)?|how\s+does\s+this\s+work)\??$/i.test(text)) return { answer: HELP };
+
+  const due = agendaAnswer(text, s.board, s.summaries, s.now);
+  if (due) return due;
 
   const why = text.match(/^why\s+(?:is|are|do\s+i\s+have|did\s+(?:you|i)\s+add|have\s+i\s+got|was|were)\s+(.+?)(?:\s+(?:added|here|on\s+(?:here|(?:this|the|my)\s+(?:board|dashboard))))*\??$/i);
   if (why) {

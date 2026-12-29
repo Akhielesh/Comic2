@@ -27,6 +27,12 @@ describe('board ideas', () => {
     expect(boardIdeas(money).map((i) => i.label)).toContain('Upcoming bills');
     expect(boardIdeas({ ...money, tiles: [tile('my_money', {}, 'Upcoming', { view: 'upcoming' })] }).map((i) => i.label)).not.toContain('Upcoming bills');
   });
+  it('offer what is due only on a board that knows a date', () => {
+    const soon = new Date(Date.now() + 2 * 86_400_000).toISOString().slice(0, 10);
+    const summaries = { Gold: { headline: 'x', state: 'ok' as const, urgency: 0 as const, dates: [{ at: soon, label: 'Rent', kind: 'bill' as const }] } };
+    expect(boardIdeas(desk, 4, summaries)[0].command).toBe('What is due this week');
+    expect(boardIdeas(desk, 10).map((i) => i.label)).not.toContain('What is due this week');
+  });
 });
 
 describe('what Enter will do', () => {
@@ -37,6 +43,7 @@ describe('what Enter will do', () => {
     ['remove the stock', 'Ask which one'],
     ['a board for my spending', 'Make a new board, Money'],
     ['make it all look a bit calmer', 'Work it out with the AI'],
+    ['why is gold here', 'Answer from this board'],
     ['undo', 'Undo the last change'],
     ['re', null],
     ['remove the', null]

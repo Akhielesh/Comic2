@@ -30,6 +30,8 @@ export const commandPreview = (draft: string, board: Board | null, ctx: { summar
       return 'Undo the last change';
     case 'lock':
       return out.locked ? 'Lock this board' : 'Unlock this board';
+    case 'answer':
+      return board ? 'Answer from this board' : null;
     case 'miss':
       // Half a sentence is not a request yet.
       return text.includes(' ') && (isCreateSentence(text) || text.split(/\s+/).length > 3) ? 'Work it out with the AI' : null;

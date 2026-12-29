@@ -100,6 +100,8 @@ How the board's parts are joined, all in `board/BoardView.tsx`:
   when the tile first shows (`services/board/seeds.ts`), and leaves the tile's arguments.
 - **Signals** (`services/board/signals.ts`): an open, a refresh of one tile, a change made inside one of the person's own
   tiles, and a failure that is the tile's own. Being offline or signed out never counts against a tile.
+- **What is due**: "what is due this week" or "what's next" in the command bar is answered on the device from the dates
+  of every tile (`services/board/agenda.ts`), so the person's own dates never leave it and it works offline.
 - **Receipts**: the command bar and the suggestion strip show their own, with Undo. The board only shows one for changes
   made on the board itself.
 - The grid has 2, 4, 6 or 12 columns by the board's own width; 12 from 1536 px, so a wide screen shows three large tiles
