@@ -141,7 +141,7 @@ public enum LibrarySearch {
 
 /// The last searches, newest first, kept on the device only.
 public struct RecentSearches: Codable, Equatable, Sendable {
-    public static let limit = 8
+    public static let limit = 5
     public private(set) var queries: [String]
 
     public init(queries: [String] = []) {
