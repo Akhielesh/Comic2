@@ -830,17 +830,17 @@ through the run accessory and "While you were away" when the person comes back.
 
 **My comics card** (native, worded by the server; IOS-3): the whole cover, title, an ink "Needs you" tag under it, the
 five stage marks and the stage word, two status lines ("9 of 12 pages drawn", "Edited 3 minutes ago"), **Next: …** (it
-says where it opens, "Opens the Pages tab") and **Read** once a page is drawn: a published comic in the reader, any
-other in the studio's own. While the studio draws, on a list read in this visit, the word is "Drawing now", the line
-counts the page being drawn, and a still bar shows how much is there; a kept list never says "now". Long press: Open,
-Read, then either **Share link** and **Copy link**, shown only when a read-only link or a publication already exists
-(a card-model field from IOS-3, `existingLink`), or **Share…**, which opens the studio's share settings. The app never
-creates a link itself: creating one belongs to the studio, where a young creator's Family link defaults and the share
-settings live. Last, after a divider, stands **Delete…**: "Delete “Spice Market”?", "This can't be undone.", **Delete
-comic** and Cancel, as on the web. It is not there while the comic is worked on, offline, for a series or a collection,
-or for an issue of a series: those are deleted in the studio, which sees to the comics around them. The card is at half
-strength until the server has answered; if it could not be done, the card stays and an alert says so. Rename stays in the
-studio.
+says where it opens, "Opens the Pages tab") and **Read** once a page is drawn, in the app's reader; a comic of the
+person's own that the app cannot show opens in the studio's (§ 5.10). While the studio draws, on a list read in this
+visit, the word is "Drawing now", the line counts the page being drawn, and a still bar shows how much is there; a kept
+list never says "now". Long press: Open, Read, then either **Share link** and **Copy link**, shown only when a read-only
+link or a publication already exists (a card-model field from IOS-3, `existingLink`), or **Share…**, which opens the
+studio's share settings. The app never creates a link itself: creating one belongs to the studio, where a young
+creator's Family link defaults and the share settings live. Last, after a divider, stands **Delete…**: "Delete “Spice
+Market”?", "This can't be undone.", **Delete comic** and Cancel, as on the web. It is not there while the comic is
+worked on, offline, for a series or a collection, or for an issue of a series: those are deleted in the studio, which
+sees to the comics around them. The card is at half strength until the server has answered; if it could not be done, the
+card stays and an alert says so. Rename stays in the studio.
 
 - iPhone: a list of row cards under a masthead like the Library's: Needs you first, then the ones being worked on, then
   most recent. The top bar has a filter menu once there are more than five comics, **+** and the account. Pull to
@@ -1604,8 +1604,8 @@ The bar asks for the small things too. Each is an option; the column says what i
 - **Immersive**: a tap in the middle hides and shows the chrome; hidden chrome also hides the status bar and the home
   indicator. Chrome returns on any VoiceOver focus or keyboard use.
 - Top bar: Close (an ✕, leading), title, Edition menu ("Edition: Hindi"), ⋯ (Share this page, Keep offline, Reader settings,
-  Report, Block this creator, Open in browser; in the owner's reader, Report this picture). The chrome buttons use the
-  system glass button style over the page.
+  Report, Block this creator, Open in browser; in the owner's reader Reader settings alone, and Report this picture once
+  IOS-4 is there). The chrome buttons use the system glass button style over the page.
 - Bottom bar: one row of 44 pt with Previous, the page control ("Page 4 of 12" over a thin track), Read to me, the
   transcript and Next, laid out in the book's reading direction. A tap on the page control shows every page; a finger
   that drags along it scrubs, with the track as wide as the row and the page under the finger above it. A row of 700 pt
@@ -1797,7 +1797,7 @@ still reads the transcript.
   native reader opens over the studio and starts, so it keeps going on the lock screen, as owner decision 30 asks. Read
   full screen sends it with `mode: "read"`. The app reads the comic before anything shows; when it cannot show it, the
   studio's own reader opens instead. Close brings the studio back as it was.
-- The owner's reader carries **Report this picture** (§ 4.4) in its ⋯ menu.
+- The ⋯ menu holds Reader settings alone. **Report this picture** (§ 4.4) joins it with IOS-4.
 - A recording in progress is a run: the run accessory and, in M3, the Live Activity show "Recording the table read — 34
   of 120 lines".
 
