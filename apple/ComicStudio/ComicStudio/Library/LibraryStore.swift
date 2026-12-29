@@ -11,6 +11,8 @@ final class LibraryStore {
     /// Everything the catalog answered and every comic read here, the hidden ones too.
     private var whole: LibraryCatalog
     private var readingLog: ReadingLog
+    /// The log with the places from the person's account in it, while they sync them.
+    private var everyPlace = ReadingLog()
     private(set) var recent: RecentSearches
     private(set) var originalsTrouble: LibraryTrouble?
     private(set) var membersTrouble: LibraryTrouble?
@@ -42,6 +44,7 @@ final class LibraryStore {
         readingLog = files.read(.reading, as: ReadingLog.self) ?? ReadingLog()
         recent = files.read(.searches, as: RecentSearches.self) ?? RecentSearches()
         daily = files.read(.daily, as: DailyOriginal.self) ?? DailyOriginal(today: Self.firstDay)
+        ReadingPlaceStore().takeTimes(from: readingLog)
         noteReading()
         chooseFeatured()
     }
@@ -61,8 +64,8 @@ final class LibraryStore {
     /// The catalog for the shelves, without the comics the person hid.
     var catalog: LibraryCatalog { whole.without(hidden) }
 
-    /// Where the person is in what they read, without the hidden comics on Continue reading.
-    var reading: ReadingLog { readingLog.without(hidden) }
+    /// Where the person is in what they read, here or on another device, without the hidden comics on Continue reading.
+    var reading: ReadingLog { everyPlace.without(hidden) }
 
     /// Everything Search looks through on the device.
     var searchable: [LibraryComic] {
@@ -102,7 +105,8 @@ final class LibraryStore {
         if DebugLaunchRoute.isUITestLaunch { return [] }
         #endif
         let places = ReadingPlaceStore()
-        return Set(whole.originals.map(\.id).filter { places.record(for: $0)?.isFinished == true })
+        let account = ReadingSyncStore.shared
+        return Set(whole.originals.map(\.id).filter { places.isFinished($0, account: account.place(in: $0)) })
     }
 
     private static var today: Int {
@@ -139,6 +143,7 @@ final class LibraryStore {
     /// The connection is back: what failed without it is read once more, and the covers on screen that are missing try
     /// again.
     func connectionReturned() {
+        ReadingSyncStore.shared.comeBack()
         // Nothing has been asked for yet; the first screen that shows comics asks.
         guard hasAnswered || refreshing != nil else { return }
         coverRound += 1
@@ -303,19 +308,38 @@ final class LibraryStore {
         keep(next)
     }
 
+    /// Whether this device keeps a place of its own in the comic. The account's place knows no edition, so a comic read
+    /// only elsewhere still asks which one.
+    func keepsPlace(in id: String) -> Bool {
+        readingLog.places.contains { $0.comic == id }
+    }
+
+    /// The places from the person's account have changed, or are gone with them.
+    func takeAccountPlaces() {
+        let places = ReadingPlaceStore()
+        let next = readingLog.with(ReadingSyncStore.shared.places) { places.record(for: $0) }
+        if next != everyPlace { everyPlace = next }
+    }
+
     /// Asks whether the comics that Continue reading shows from their kept cards alone are still listed. A comic that
     /// is not leaves nothing behind, as in the reader. Asked once: nobody waits for it, and the next refresh asks
     /// again.
     private func confirmReading() async {
-        let asked = readingLog.unconfirmed(in: whole, now: Date())
+        let asked = everyPlace.unconfirmed(in: whole, now: Date())
         guard !asked.isEmpty,
               let listed = try? await PublicCatalog.members(slugs: asked, transport: AppTransport.shared) else { return }
+        // A comic may be open in another window meanwhile.
+        noteReading()
         var next = readingLog
-        for slug in next.confirm(asked, listed: listed) { ReadingPlaceStore().forget(slug) }
+        let gone = next.confirm(asked, listed: listed)
+        for slug in gone { ReadingPlaceStore().forget(slug) }
         keep(next)
+        for slug in gone { ReadingSyncStore.shared.forget(slug) }
     }
 
     private func keep(_ next: ReadingLog) {
+        // The reader may have moved on in a comic without a change here, as when it was finished.
+        defer { takeAccountPlaces() }
         guard next != readingLog else { return }
         readingLog = next
         files.write(next, as: .reading)
@@ -326,12 +350,18 @@ final class LibraryStore {
         details[id] = nil
         HeldComics.shared.forget(id)
         ReadingPlaceStore().forget(id)
+        ReadingSyncStore.shared.forget(id)
         noteReading()
         forgottenRound += 1
     }
 
+    /// Whether there is anything for `forgetReading` to forget.
+    var keepsReading: Bool {
+        !ReadingHistory().isEmpty || !readingLog.places.isEmpty || !readingLog.cards.isEmpty
+    }
+
     /// Clear reading history (Account, Reading): every place on this device, the hidden comics' too, and the cards kept
-    /// with them.
+    /// with them. What the account has is cleared there.
     func forgetReading() {
         ReadingHistory().clear()
         keep(ReadingLog())

@@ -12,7 +12,7 @@ public struct SignedInAPI: Sendable {
     public let keeper: AccountKeeper
     private let transport: any HTTPTransport
     let service: AccountServiceClient
-    private let sleep: QuietRetry.Sleep
+    let sleep: QuietRetry.Sleep
 
     public init(keeper: AccountKeeper, transport: any HTTPTransport, service: AccountServiceClient,
                 sleep: @escaping QuietRetry.Sleep = QuietRetry.taskSleep) {

@@ -65,6 +65,28 @@ final class ScriptedTransportTests: XCTestCase {
         XCTAssertEqual(log.waits, [0.25], "the delay step runs once; later requests start at the next step")
     }
 
+    func testAnAnswerWithUntilRepeatsUntilThatRequestComes() async throws {
+        let transport = try ScriptedTransport(json: Data(#"""
+        {"routes": [{"method": "POST", "host": "example.com", "path": "/state", "steps": [
+            {"status": 200, "text": "off", "until": "\"on\""}, {"status": 200, "text": "on", "until": "\"off\""},
+            {"status": 200, "text": "off again"}]}]}
+        """#.utf8), sleep: WaitLog().sleep)
+        var answers: [String] = []
+        for ask in ["get", "get", "on", "get", "get", "off", "get", "on"] {
+            var asked = try request("POST", "https://example.com/state")
+            asked.httpBody = Data(#"{"do":"\#(ask)"}"#.utf8)
+            answers.append(String(decoding: try await transport.send(asked).0, as: UTF8.self))
+        }
+        XCTAssertEqual(answers, ["off", "off", "on", "on", "on", "off again", "off again", "off again"])
+
+        for step in [#"{"status": 200, "until": ""}"#, #"{"status": 200, "until": 1}"#, #"{"delayMs": 5, "until": "on"}"#] {
+            XCTAssertThrowsError(try ScriptedTransport(json: Data(
+                #"{"routes": [{"host": "example.com", "path": "/", "steps": [\#(step), {"status": 200}]}]}"#.utf8)), step)
+        }
+        XCTAssertThrowsError(try ScriptedTransport(json: Data(
+            #"{"routes": [{"host": "example.com", "path": "/", "steps": [{"status": 200, "until": "on"}]}]}"#.utf8)))
+    }
+
     func testMatchingIgnoresHostCaseAndQueryButNotMethodOrPath() async throws {
         let transport = try ScriptedTransport(json: fixture(), sleep: WaitLog().sleep)
         let (text, accepted) = try await transport.send(request("POST", "https://EXAMPLE.com/api/report"))

@@ -133,6 +133,7 @@ struct LibraryComicPage: View {
 
     /// Pull to refresh.
     private func refresh() async {
+        ReadingSyncStore.shared.refresh(.pull)
         await read(again: true)
         pictureRound += 1
     }
@@ -305,7 +306,7 @@ struct LibraryComicPage: View {
     private func offer(for comic: LibraryComic) -> EditionOffer? {
         guard let details else { return nil }
         let places = ReadingPlaceStore()
-        let hasPlace = savedPage(in: comic) != nil || places.record(for: id) != nil
+        let hasPlace = store.keepsPlace(in: id) || places.record(for: id) != nil
             || places.earlierPage(for: id) != nil
         return EditionOffer(preferred: DeviceLanguages.preferred, editions: details.editions,
                             original: details.originalEdition, hasPlace: hasPlace)
