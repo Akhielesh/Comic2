@@ -46,9 +46,12 @@ final class HiddenComicsTests: XCTestCase {
                                    refreshedAt: now)
         let gone: Set = [Samples.slug(1), Samples.slug(12)]
         let shown = whole.without(gone)
-        XCTAssertEqual(LibraryShelves.featured(in: whole, filter: .all)?.id, Samples.slug(1))
-        XCTAssertEqual(LibraryShelves.featured(in: shown, filter: .all)?.id, Samples.slug(2))
-        let shelves = LibraryShelves.home(shown, reading: ReadingLog(), filter: .all, now: now)
+        func featured(_ catalog: LibraryCatalog) -> String? {
+            LibraryShelves.featured(in: catalog, reading: ReadingLog(), finished: [], filter: .all, day: 0, now: now)?.id
+        }
+        XCTAssertEqual(featured(whole), Samples.slug(1))
+        XCTAssertEqual(featured(shown), Samples.slug(2))
+        let shelves = LibraryShelves.home(shown, reading: ReadingLog(), featured: featured(shown), filter: .all, now: now)
         XCTAssertFalse(shelves.isEmpty)
         XCTAssertTrue(gone.isDisjoint(with: shelves.flatMap(\.items).map(\.id)))
         XCTAssertEqual(shelves.first { $0.kind == .series(series.id) }?.items.map(\.caption), ["Issue 1", "Issue 3"])

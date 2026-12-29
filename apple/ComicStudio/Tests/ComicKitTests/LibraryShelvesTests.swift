@@ -5,12 +5,16 @@ final class LibraryShelvesTests: XCTestCase {
     private let now = Date(timeIntervalSince1970: 1_800_000_000)
     private func home(_ catalog: LibraryCatalog, _ log: ReadingLog = ReadingLog(),
                       _ filter: LibraryFilter = .all) -> [LibraryShelf] {
-        LibraryShelves.home(catalog, reading: log, filter: filter, now: now)
+        LibraryShelves.home(catalog, reading: log, featured: featured(catalog, log, filter)?.id, filter: filter, now: now)
+    }
+    private func featured(_ catalog: LibraryCatalog, _ log: ReadingLog = ReadingLog(),
+                          _ filter: LibraryFilter = .all) -> LibraryComic? {
+        LibraryShelves.featured(in: catalog, reading: log, finished: [], filter: filter, day: 0, now: now)
     }
 
     func testTheFeaturedOriginalIsNotRepeatedOnItsShelf() {
         let catalog = LibraryCatalog(originals: (1...3).map { LibrarySamples.comic($0, isOriginal: true) })
-        XCTAssertEqual(LibraryShelves.featured(in: catalog, filter: .all)?.id, LibrarySamples.slug(1))
+        XCTAssertEqual(featured(catalog)?.id, LibrarySamples.slug(1))
         let shelves = home(catalog)
         XCTAssertEqual(shelves.map(\.title), ["Studio Originals"])
         XCTAssertEqual(shelves.first?.items.map(\.id), [LibrarySamples.slug(2), LibrarySamples.slug(3)])
@@ -35,7 +39,7 @@ final class LibraryShelvesTests: XCTestCase {
         XCTAssertEqual(filtered.first?.items.count, 4)
         let none = LibraryCatalog(members: [LibrarySamples.comic(5, rating: "PG-13")])
         XCTAssertTrue(home(none, ReadingLog(), .kidsFriendly).isEmpty)
-        XCTAssertNil(LibraryShelves.featured(in: none, filter: .kidsFriendly))
+        XCTAssertNil(featured(none, ReadingLog(), .kidsFriendly))
     }
 
     func testSeriesAndStylesMakeShelvesWhenTheyHaveEnoughComics() {
@@ -69,14 +73,28 @@ final class LibraryShelvesTests: XCTestCase {
         let catalog = LibraryCatalog(originals: originals, members: kids + others)
         XCTAssertEqual(home(catalog).map(\.title),
                        ["Studio Originals", "New comics", "Kids-friendly", "Gouache", "Community comics"])
-        let sidebar = LibraryShelves.sidebar(catalog, reading: ReadingLog(), filter: .all, now: now)
+        let sidebar = LibraryShelves.sidebar(catalog, reading: ReadingLog(), featured: nil, filter: .all, now: now)
         XCTAssertEqual(sidebar.map(\.title), ["Studio Originals", "Kids-friendly", "Gouache"])
         for shelf in sidebar {
             XCTAssertNotNil(LibraryShelves.shelf(shelf.kind, in: catalog, reading: ReadingLog(), filter: .all, now: now))
         }
-        XCTAssertEqual(LibraryShelves.sidebar(catalog, reading: ReadingLog(), filter: .kidsFriendly, now: now)
+        XCTAssertEqual(LibraryShelves.sidebar(catalog, reading: ReadingLog(), featured: nil, filter: .kidsFriendly, now: now)
             .map(\.title), ["Studio Originals"], "The Library's own filter holds here too.")
-        XCTAssertTrue(LibraryShelves.sidebar(LibraryCatalog(), reading: ReadingLog(), filter: .all, now: now).isEmpty)
+        XCTAssertTrue(LibraryShelves.sidebar(LibraryCatalog(), reading: ReadingLog(), featured: nil, filter: .all,
+                                             now: now).isEmpty)
+    }
+
+    func testAStyleIsShownByItsNewestComic() throws {
+        let cover = URL(string: "https://example.com/cover.webp")
+        func member(_ number: Int, cover: URL?) -> LibraryComic {
+            LibraryComic(id: LibrarySamples.slug(number), link: LibrarySamples.comic(number).link, title: "A Quiet Tide",
+                         rating: "PG", style: "Gouache", cover: cover)
+        }
+        let original = LibrarySamples.comic(1, style: "Gouache", isOriginal: true)
+        let catalog = LibraryCatalog(originals: [original], members: [member(2, cover: nil), member(3, cover: cover)])
+        XCTAssertEqual(LibraryShelves.styles(in: catalog.comics).first?.newest?.id, LibrarySamples.slug(3))
+        XCTAssertEqual(LibraryShelves.styles(in: [original, member(2, cover: nil)]).first?.newest?.id, original.id,
+                       "An Original’s cover is in the app.")
     }
 
     func testMoreLikeThisKeepsTheLibrarysFilter() {

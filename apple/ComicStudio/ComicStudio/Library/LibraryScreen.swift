@@ -243,7 +243,7 @@ struct LibraryComicActions {
         }
         if savedPage != nil {
             Button { read(startingOver: true) } label: {
-                Label("Start from the beginning", systemImage: "arrow.counterclockwise")
+                Label("Start over", systemImage: "arrow.counterclockwise")
             }
         }
         windowItem

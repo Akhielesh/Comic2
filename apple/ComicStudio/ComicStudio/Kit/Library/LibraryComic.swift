@@ -48,6 +48,13 @@ public struct LibraryComic: Codable, Hashable, Identifiable, Sendable {
             && link.scheme == "https" && link.host == DreamStreamHosts.comicsHost
     }
 
+    /// The width of its cover divided by the height. A member's cover is only known once it has loaded, so its place has
+    /// the usual shape and the cover stands in it whole.
+    public var coverShape: Double {
+        guard isOriginal else { return 2.0 / 3.0 }
+        return StudioOriginals.edition(id)?.coverShape ?? (isLandscape ? 1.5 : 2.0 / 3.0)
+    }
+
     /// "15 pages · Rated PG", or the rating alone when the page count is not known.
     public var facts: String {
         guard let pages else { return "Rated " + rating }

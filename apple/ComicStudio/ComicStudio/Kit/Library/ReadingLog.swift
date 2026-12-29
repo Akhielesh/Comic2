@@ -88,6 +88,12 @@ public struct ReadingLog: Codable, Equatable, Sendable {
         return page
     }
 
+    /// The last page was the one on screen, whether or not the End card was.
+    public func isAtTheEnd(of comic: LibraryComic) -> Bool {
+        guard let pages = comic.pages, let page = places.first(where: { $0.comic == comic.id })?.page else { return false }
+        return page >= pages
+    }
+
     /// Continue reading, the comic read last first. The catalog's card wins over the one kept here. An Original has
     /// only the catalog's: its list is always whole, so one that is not on it was withdrawn.
     public func unfinished(in catalog: LibraryCatalog, now: Date) -> [Unfinished] {

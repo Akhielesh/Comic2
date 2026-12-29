@@ -5,11 +5,11 @@ import SwiftUI
 /// shorter way to places that exist, not places of their own.
 struct SidebarShelves: View {
     let open: (LibraryRoute) -> Void
-    /// The Library's own choice in this window (`DreamStreamLibrary`).
-    @SceneStorage("library.filter") private var filter: LibraryFilter = .all
+    private var filter: LibraryFilter { LibraryFilterStore.shared.filter }
 
     var body: some View {
-        let shelves = LibraryShelves.sidebar(LibraryStore.shared.catalog, reading: LibraryStore.shared.reading,
+        let store = LibraryStore.shared
+        let shelves = LibraryShelves.sidebar(store.catalog, reading: store.reading, featured: store.featured?.id,
                                              filter: filter, now: Date())
         if !shelves.isEmpty {
             VStack(alignment: .leading, spacing: 0) {

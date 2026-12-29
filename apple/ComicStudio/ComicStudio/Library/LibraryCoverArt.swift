@@ -8,6 +8,7 @@ struct LibraryCoverArt: View {
     let longEdge: CGFloat
     var alignment: Alignment = .bottomLeading
     @Environment(\.displayScale) private var displayScale
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var loaded: Loaded?
     @State private var hasNoPicture = false
 
@@ -43,16 +44,22 @@ struct LibraryCoverArt: View {
                         .accessibilityIgnoresInvertColors()
                         .clipShape(shape)
                         .overlay { edge }
+                        .transition(.opacity)
                 } else {
                     paperCover
                 }
             }
             .accessibilityHidden(true)
             .task(id: Attempt(request: request, round: LibraryStore.shared.coverRound)) {
+                let isHere = image != nil
                 let picture = await CoverImageLoader.shared.image(for: request)
                 guard !Task.isCancelled else { return }
-                if let picture { loaded = Loaded(comic: comic.id, image: picture) }
-                hasNoPicture = picture == nil
+                // A picture that comes after its place was on screen comes softly. One that was in memory is drawn
+                // already, so scrolling back to it shows it at once.
+                withAnimation(isHere || reduceMotion ? nil : .easeOut(duration: 0.2)) {
+                    if let picture { loaded = Loaded(comic: comic.id, image: picture) }
+                    hasNoPicture = picture == nil
+                }
             }
     }
 

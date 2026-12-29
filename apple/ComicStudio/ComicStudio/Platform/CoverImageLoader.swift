@@ -89,7 +89,7 @@ final class CoverImageLoader {
 
     nonisolated private static func load(_ request: CoverRequest, files: CoverFiles) async -> Outcome {
         if let asset = request.asset, let bundled = UIImage(named: asset) {
-            return .image(bundled.preparingForDisplay() ?? bundled)
+            return .image(await larger(than: bundled, for: request, files: files) ?? prepared(bundled, pixels: request.pixels))
         }
         guard let url = request.url, let name = CoverCacheLedger.fileName(for: url) else { return .missing }
         if let kept = await files.data(named: name) {
@@ -115,6 +115,33 @@ final class CoverImageLoader {
         } catch {
             return .unanswered
         }
+    }
+
+    nonisolated private static func longEdge(of image: UIImage) -> CGFloat {
+        max(image.size.width, image.size.height) * image.scale
+    }
+
+    /// The published cover of a Studio Original, where the one in the app is smaller than its place and this device has
+    /// the published one already. It is never downloaded for this, and a cover on screen is never changed for it.
+    nonisolated private static func larger(than bundled: UIImage, for request: CoverRequest,
+                                           files: CoverFiles) async -> UIImage? {
+        guard longEdge(of: bundled) < CGFloat(request.pixels), let url = request.url,
+              let name = CoverCacheLedger.fileName(for: url) else { return nil }
+        var kept = await files.data(named: name)
+        if kept == nil { kept = await OfflineReading.keptPicture(at: url) }
+        guard let image = kept.flatMap({ decode($0, pixels: request.pixels) }),
+              longEdge(of: image) > longEdge(of: bundled) else { return nil }
+        return image
+    }
+
+    /// The picture in the app, decoded at the size it is drawn and never enlarged.
+    nonisolated private static func prepared(_ bundled: UIImage, pixels: Int) -> UIImage {
+        let share = CGFloat(pixels) / max(1, longEdge(of: bundled))
+        if share < 1 {
+            let size = CGSize(width: bundled.size.width * share, height: bundled.size.height * share)
+            if let smaller = bundled.preparingThumbnail(of: size) { return smaller }
+        }
+        return bundled.preparingForDisplay() ?? bundled
     }
 
     /// Decodes at most `pixels` on the longer side, so a shelf of large covers never holds them at full size.

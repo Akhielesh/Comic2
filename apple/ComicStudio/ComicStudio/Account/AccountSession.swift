@@ -94,6 +94,7 @@ final class AccountSession {
         // A session can end just before the app is closed: what was kept of that account goes now.
         if phase == .signedOut {
             MyComicsStore.shared.forget()
+            LibraryFilterStore.shared.startedSignedOut()
             signedOutNotice = deletionDoubt.request?.notice
             deletionDoubt.forget()
         }
@@ -176,6 +177,7 @@ final class AccountSession {
         // who is here. When the Studio itself is waiting it is signed out already, and its page keeps its place.
         if isSomebodyElse && studioWaits.isEmpty { await StudioSession.shared.forgetAccount() }
         Task { await readUsername() }
+        Task { await LibraryFilterStore.shared.signedIn(tokens.user.id) }
     }
 
     /// "Use a different sign-in", or the sheet closed at the code step.
@@ -255,6 +257,7 @@ final class AccountSession {
         UserDefaults.standard.removeObject(forKey: Self.owesDeletionRead)
         MyComicsStore.shared.forget()
         UsageStore.shared.forget()
+        LibraryFilterStore.shared.signedOut()
     }
 
     /// Best effort: the session is already gone from this device.

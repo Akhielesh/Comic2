@@ -27,6 +27,9 @@ final class LibraryStore {
     private var found: [LibraryComic] = []
     /// What a comic's own page learned, by slug.
     private(set) var details: [String: ComicDetails] = [:]
+    private var daily: DailyOriginal
+    /// The Originals read to their End card on this device.
+    private var finished: Set<String> = []
 
     @ObservationIgnored private let files: LibraryFiles
     @ObservationIgnored private var refreshing: Task<Void, Never>?
@@ -38,7 +41,9 @@ final class LibraryStore {
         whole = kept ?? LibraryCatalog(originals: Self.firstLaunchComics)
         readingLog = files.read(.reading, as: ReadingLog.self) ?? ReadingLog()
         recent = files.read(.searches, as: RecentSearches.self) ?? RecentSearches()
+        daily = files.read(.daily, as: DailyOriginal.self) ?? DailyOriginal(today: Self.firstDay)
         noteReading()
+        chooseFeatured()
     }
 
     private static var firstLaunchComics: [LibraryComic] {
@@ -67,6 +72,55 @@ final class LibraryStore {
 
     /// There are comics, and the person hid every one of them.
     var hidesEverything: Bool { catalog.isEmpty && !whole.isEmpty }
+
+    // MARK: The comic the Library opens with
+
+    /// Today's Original. It was chosen when the Library came on screen and stays while it is there, unless it is hidden,
+    /// withdrawn or not what the filter shows.
+    var featured: LibraryComic? {
+        let catalog = catalog
+        let filter = LibraryFilterStore.shared.filter
+        if let id = daily.comic, let comic = catalog.comic(id), filter.includes(comic) { return comic }
+        return LibraryShelves.featured(in: catalog, reading: reading, finished: finished, filter: filter,
+                                       day: daily.number, now: Date())
+    }
+
+    /// The Library comes on screen: another day has another Original, and so has one the person has started meanwhile.
+    func chooseFeatured() {
+        finished = finishedOriginals()
+        var next = daily
+        next.choose(in: catalog, reading: reading, finished: finished, filter: LibraryFilterStore.shared.filter,
+                    today: Self.today, now: Date())
+        guard next != daily else { return }
+        daily = next
+        files.write(next, as: .daily)
+    }
+
+    private func finishedOriginals() -> Set<String> {
+        #if DEBUG && targetEnvironment(simulator)
+        // What an earlier test read to its end is not this one's.
+        if DebugLaunchRoute.isUITestLaunch { return [] }
+        #endif
+        let places = ReadingPlaceStore()
+        return Set(whole.originals.map(\.id).filter { places.record(for: $0)?.isFinished == true })
+    }
+
+    private static var today: Int {
+        #if DEBUG && targetEnvironment(simulator)
+        // COMIC_UI_TEST_DAY is the day of a UI test, counted from the first one: 0 opens with the first Original.
+        if DebugLaunchRoute.isUITestLaunch {
+            return ProcessInfo.processInfo.environment["COMIC_UI_TEST_DAY"].flatMap(Int.init) ?? 0
+        }
+        #endif
+        return DailyOriginal.day(of: Date())
+    }
+
+    private static var firstDay: Int {
+        #if DEBUG && targetEnvironment(simulator)
+        if DebugLaunchRoute.isUITestLaunch { return 0 }
+        #endif
+        return today
+    }
 
     // MARK: The catalog
 
