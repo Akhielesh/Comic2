@@ -12,8 +12,10 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { PageEditor, ZOOM_CONTROLS_CLEAR_PX, canvasHintBottom, toolsSheetOpenAtStart } from './PageEditor';
 import { SAMPLE_NOW, makeSampleDoc, makeStudio } from './__fixtures__/sampleDoc';
 import { FormFactorProvider, formFactorFor } from '../mobile/useFormFactor';
+import { handLayoutDemoDoc } from '../layout/LayoutGallery';
 import { COACH_KEY, TOOLS_HANDLE_CSS } from '../mobile/editor/editorModel';
 import { EditorCoachTipContext, type EditorCoachTip } from '../guide/editorTip';
+import { DEFAULT_CAPS } from '../../../shared/comic/capabilities';
 import type { ComicDoc } from '../../../shared/comic/doc';
 import { lineSourceHash } from '../../../shared/comic/i18n';
 
@@ -109,6 +111,30 @@ describe('which presentation the inspector takes at each width', () => {
     fireEvent.click(within(panel()!).getByRole('button', { name: 'Close the lettering panel' }));
     expect(panel()).toBeNull();
     expect(document.querySelector('[data-tools="side-tab"]')).not.toBeNull();
+  });
+
+  it('a landscape phone shaping a page: the page tools wait at their tab, and the other modes still open theirs', () => {
+    const doc = handLayoutDemoDoc();
+    const studio = makeStudio(doc, { focusedPageId: doc.pages[0].id, caps: { ...DEFAULT_CAPS, composedPages: true } });
+    render(
+      <FormFactorProvider value={formFactorFor({ w: 844, h: 390, coarse: true })}>
+        <PageEditor studio={studio} doc={doc} pageId={doc.pages[0].id} initialArea="layout" />
+      </FormFactorProvider>
+    );
+    const open = () => document.querySelector('[data-tools="side"]') !== null;
+    const press = (name: string) => fireEvent.click(screen.getAllByRole('button', { name })[0]);
+    const mode = (name: string) => fireEvent.click(screen.getByRole('radio', { name }));
+    expect(screen.getByTestId('layout-bar-host')).toBeInTheDocument();
+    expect(open()).toBe(false);
+    // Asked for, they come; put away again, only here.
+    press('Show page tools');
+    expect(open()).toBe(true);
+    press('Hide page tools');
+    expect(open()).toBe(false);
+    mode('Words');
+    expect(open()).toBe(true);
+    mode('Layout');
+    expect(open()).toBe(false);
   });
 
   it('a landscape phone with room beside the page keeps its side collapsed', () => {

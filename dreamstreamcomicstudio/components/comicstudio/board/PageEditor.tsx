@@ -1133,7 +1133,7 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
   proRef.current = pro;
   // The dock (in the lazily loaded workspace): state, not a ref, so the lettering panel's bounds follow it once it mounts.
   const [dockEl, setDockEl] = useState<HTMLElement | null>(null);
-  /** Phones in Layout mode: the tools sheet was asked for over the panel bar. */
+  /** Phones in Layout mode: the page tools were asked for (over the panel bar, or beside it on a landscape phone). */
   const [layoutTools, setLayoutTools] = useState(false);
   const [dockTab, setDockTab] = useState<DockTabId>('properties');
   const [leftTab, setLeftTab] = useState<'layers' | 'assets'>('layers');
@@ -1335,7 +1335,7 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
     if (layout.tools === 'sheet') {
       onTools({ open: true, detent: 'half' });
       setLayoutTools(true);
-    }
+    } else if (layout.tools === 'side') chooseSide(true);
     requestAnimationFrame(() => {
       const list = layoutsRef.current?.querySelector('[data-testid="layout-picker"]') ?? layoutsRef.current;
       list?.scrollIntoView?.({ block: 'start', behavior: ff.reducedMotion ? 'auto' : 'smooth' });
@@ -1534,7 +1534,16 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
   // Latched while the panel is up: once the side is open the room is there, and the page must not swing back and forth.
   const [sideForInspector, setSideForInspector] = useState(false);
   const floatingInspectorOpen = inspectorOpen && !partInspector && inspectorAt === 'floating';
-  const sideCanMakeRoom = layout.kind === 'phone-landscape' && layout.tools === 'side' && !tools.side;
+  // Shaping the page on a landscape phone has its own tools beside the page: the page tools wait at their tab until they
+  // are asked for, so the page gets their room (as `layoutDocks` keeps the sheet away in portrait).
+  const layoutRails = layout.kind === 'phone-landscape' && layout.tools === 'side' && mode === 'layout' && layoutView.on;
+  const sideChosen = tools.side && (!layoutRails || layoutTools);
+  const chooseSide = (side: boolean) => {
+    if (layoutRails) setLayoutTools(side);
+    // Folding them here is for shaping only: the other modes keep their tools open.
+    if (side || !layoutRails) onTools({ side });
+  };
+  const sideCanMakeRoom = layout.kind === 'phone-landscape' && layout.tools === 'side' && !sideChosen;
   useLayoutEffect(() => {
     if (!sideCanMakeRoom || !floatingInspectorOpen) {
       setSideForInspector((cur) => (cur ? false : cur));
@@ -1544,7 +1553,7 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
     if (!roomBesidePage(pageRect, inspectorBounds)) setSideForInspector(true);
   }, [sideCanMakeRoom, floatingInspectorOpen, pageRect, inspectorBounds, sideForInspector]);
   /** The side sheet shows: the person's choice, or opened for the floating panel (above). */
-  const sideOpen = tools.side || sideForInspector;
+  const sideOpen = sideChosen || sideForInspector;
 
   // Phones: the lettering inspector is a bottom sheet over the stage's foot. Shrink the stage by what it
   // covers, so the whole page — and the selected balloon — stays above it. The sheet itself is capped so
@@ -2139,7 +2148,7 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
   // The hint (fx-editor): one line inside the canvas, over its foot, never above the stage — so it costs the page no
   // height and showing or dismissing it never moves the page under a finger. Landscape phones with the side sheet open
   // keep it at the top of the sheet (their stage is short). Dismissed once per account (coachKeyFor).
-  const coachInSide = layout.kind === 'phone-landscape' && tools.side;
+  const coachInSide = layout.kind === 'phone-landscape' && sideChosen;
   const dismissCoach = () => {
     if (touchHint) {
       setTouchHint(false);
@@ -3245,8 +3254,8 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
           if (phoneLayersOpen) setLayersSheet(false);
           // Open only for the panel: putting it away puts the panel away (the side collapses back with it).
           if (layout.tools === 'side') {
-            if (sideForInspector && !tools.side) closeInspector();
-            else onTools({ side: !tools.side });
+            if (sideForInspector && !sideChosen) closeInspector();
+            else chooseSide(!sideChosen);
           } else if (compactInspectorOpen) {
             // The lettering sheet is up: put it away and bring the tools back.
             setInspectorClosed(true);
@@ -3303,9 +3312,9 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
       onOpenChange={(open) =>
         layout.tools === 'side'
           ? // Hiding a side opened only for the panel closes the panel (the selection stays); it then collapses back.
-            !open && sideForInspector && !tools.side
+            !open && sideForInspector && !sideChosen
             ? closeInspector()
-            : onTools({ side: open })
+            : chooseSide(open)
           : open
             ? openTools({})
             : onTools({ open })
