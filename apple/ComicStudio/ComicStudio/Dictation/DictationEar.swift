@@ -19,6 +19,12 @@ protocol DictationEar: AnyObject {
     func finish()
     /// Everything stops, whatever state it was in.
     func close()
+    /// How long a take goes on with nothing new heard.
+    var longestQuiet: Double { get }
+}
+
+extension DictationEar {
+    var longestQuiet: Double { DictationTake.longestQuiet }
 }
 
 struct DictationLanguages: Sendable {
@@ -180,7 +186,12 @@ final class DictationDeviceEar: DictationEar {
                 sounds.append(.words(result.bestTranscription.formattedString,
                                      endsUtterance: result.speechRecognitionMetadata != nil))
             }
-            if error != nil || result?.isFinal == true { sounds.append(.recognitionEnded) }
+            // Apple's table for `SFSpeechRecognitionTask.error`: Siri or Dictation is disabled.
+            if let error = error as NSError?, error.domain == "kLSRErrorDomain", error.code == 201 {
+                sounds.append(.lost(.turnedOff))
+            } else if error != nil || result?.isFinal == true {
+                sounds.append(.recognitionEnded)
+            }
             let heard = sounds
             MainActor.assumeIsolated { report(heard) }
         }

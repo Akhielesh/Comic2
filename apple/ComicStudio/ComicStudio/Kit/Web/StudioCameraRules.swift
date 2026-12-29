@@ -18,6 +18,11 @@ public enum StudioCameraMode: Sendable, Equatable {
         }
     }
 
+    /// Said before a book is scanned: the document camera sets no limit of its own.
+    public static func limit(for modes: [StudioCameraMode], room: Int) -> String? {
+        modes.contains(.pages) ? "Up to \(room) pages at a time." : nil
+    }
+
     /// What the person reads when they have turned the camera off.
     public static func cameraIsOff(for modes: [StudioCameraMode]) -> StudioCameraNotice {
         StudioCameraNotice(title: "The camera is off for DreamStream",
@@ -58,7 +63,7 @@ public struct StudioPageScan: Sendable, Equatable {
         "Page \(index + 1).jpg"
     }
 
-    /// Nil when every page goes in.
+    /// Nil when every page goes in. It never says how many the Studio takes: a message may hold pictures already.
     public var leftOut: StudioCameraNotice? {
         guard scanned > kept else { return nil }
         let left: String
@@ -67,8 +72,7 @@ public struct StudioPageScan: Sendable, Equatable {
         case 2: left = "Pages \(kept + 1) and \(scanned) are left out: scan them again"
         default: left = "Pages \(kept + 1) to \(scanned) are left out: scan them again"
         }
-        return StudioCameraNotice(title: kept == 1 ? "There’s room for 1 page" : "There’s room for \(kept) pages",
-                                  message: (kept == 1 ? "The first goes in now. " : "The first \(kept) go in now. ")
-                                      + left + " when there’s more room.")
+        return StudioCameraNotice(title: kept == 1 ? "One page at a time" : "Up to \(kept) pages at a time",
+                                  message: left + " when there’s more room.")
     }
 }

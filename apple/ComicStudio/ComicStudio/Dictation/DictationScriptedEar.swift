@@ -12,6 +12,9 @@ final class DictationScriptedEar: DictationEar {
         }
     }
 
+    /// The voice stops after its script, and a busy test machine may need minutes for the taps that follow.
+    let longestQuiet = 600.0
+
     private let results: [String]
     private var report: (@MainActor (DictationSound) -> Void)?
     private var speaking: Task<Void, Never>?

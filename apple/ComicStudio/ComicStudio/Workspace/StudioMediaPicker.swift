@@ -95,7 +95,7 @@ final class StudioMediaPicker: NSObject {
             explainCameraSetting(for: modes, over: view)
             return .denied
         }
-        guard let mode = modes.count > 1 ? await choose(from: modes, over: view) : modes.first else { return .cancelled }
+        guard let mode = modes.count > 1 ? await choose(from: modes, room: room, over: view) : modes.first else { return .cancelled }
         if cameraStatus == .notDetermined {
             _ = await AVCaptureDevice.requestAccess(for: .video)
         }
@@ -117,11 +117,12 @@ final class StudioMediaPicker: NSObject {
     }
 
     /// Nil when the person closed the menu.
-    private func choose(from modes: [StudioCameraMode], over view: UIView) async -> StudioCameraMode? {
+    private func choose(from modes: [StudioCameraMode], room: Int, over view: UIView) async -> StudioCameraMode? {
         guard let presenter = WebUIPanels.topmostController(over: view) else { return nil }
         return await withCheckedContinuation { continuation in
             let reply = WebPanelReply<StudioCameraMode?>(fallback: nil) { continuation.resume(returning: $0) }
-            let menu = UIAlertController(title: nil, message: nil, preferredStyle: .actionSheet)
+            let menu = UIAlertController(title: nil, message: StudioCameraMode.limit(for: modes, room: room),
+                                         preferredStyle: .actionSheet)
             for mode in modes {
                 menu.addAction(UIAlertAction(title: mode.title, style: .default) { _ in reply.send(mode) })
             }
@@ -167,7 +168,8 @@ final class StudioMediaPicker: NSObject {
         }
     }
 
-    /// The workspace is gone: whatever is still up closes, and its request ends as if the person had cancelled.
+    /// The workspace is gone, or its person signed out: whatever is still up closes, and its request ends as if the
+    /// person had cancelled.
     func cancel() {
         shown?.presentingViewController?.dismiss(animated: false)
         shown = nil

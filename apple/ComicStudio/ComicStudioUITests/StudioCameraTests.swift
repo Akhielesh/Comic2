@@ -21,7 +21,7 @@ final class StudioCameraTests: XCTestCase {
         let save = app.buttons["standInScanner.save"]
         XCTAssertTrue(save.waitToExist(timeout: Self.pageWait), "Scan pages opens the document camera.")
         save.tap()
-        let leftOut = app.alerts["There’s room for 3 pages"]
+        let leftOut = app.alerts["Up to 3 pages at a time"]
         XCTAssertTrue(leftOut.waitToExist(timeout: Self.pageWait), "Two of the five pages have no room, in words.")
         leftOut.buttons["OK"].tap()
 

@@ -11,7 +11,7 @@
     <key>NSPhotoLibraryAddUsageDescription</key>
     <string>Saves pictures you download from your comics to Photos.</string>
     <key>NSSpeechRecognitionUsageDescription</key>
-    <string>Turns what you say into text when you dictate in the Studio.</string>
+    <string>Turns what you say into text on this device when you dictate in the Studio.</string>
     <key>NSUserActivityTypes</key>
     <array>
         <string>ai.dreamstreamstudio.comicstudio.read-publication</string>

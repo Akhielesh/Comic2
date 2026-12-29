@@ -6,8 +6,11 @@ import UIKit
 final class DictationPresenter: NSObject, UIAdaptivePresentationControllerDelegate {
     /// The person swiped the panel away or tapped beside it.
     var onClose: (() -> Void)?
+    /// Said over the page once the panel has closed.
+    var notice: String?
 
     private weak var shown: UIViewController?
+    private weak var page: UIView?
     private var isAppearing = false
     /// UIKit may refuse to take a screen away while it is still coming up.
     private var closesOnceShown = false
@@ -38,6 +41,7 @@ final class DictationPresenter: NSObject, UIAdaptivePresentationControllerDelega
         }
         host.presentationController?.delegate = self
         shown = host
+        page = view
         isAppearing = true
         // A form sheet does not send the page's keyboard away, which would cover the buttons. The page keeps its caret.
         view.endEditing(true)
@@ -55,7 +59,10 @@ final class DictationPresenter: NSObject, UIAdaptivePresentationControllerDelega
         } else {
             self.shown = nil
         }
-        shown.presentingViewController?.dismiss(animated: animated)
+        let notice = notice
+        shown.presentingViewController?.dismiss(animated: animated) { [weak page] in
+            if let notice, let page { WebUIPanels.showAlert(notice, over: page) {} }
+        }
     }
 
     /// Says `words` with VoiceOver and waits until they are said, so the microphone does not hear them. Without

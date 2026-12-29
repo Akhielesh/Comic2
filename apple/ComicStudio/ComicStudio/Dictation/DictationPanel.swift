@@ -55,8 +55,16 @@ struct DictationPanel: View {
 
     @ViewBuilder
     private var languageMenu: some View {
-        if run.languages.count > 1 {
-            let name = DictationLanguage.name(of: run.language, among: run.languages)
+        let name = DictationLanguage.name(of: run.language, among: run.languages)
+        if run.languages.count == 1 {
+            // It may not be the person's first one, which this device may not know: they see what it listens for.
+            Text(name)
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(DSColor.muted)
+                .accessibilityLabel("Language")
+                .accessibilityValue(name)
+                .accessibilityIdentifier("dictation.language")
+        } else if run.languages.count > 1 {
             Menu {
                 Picker("Language", selection: Binding(get: { run.language }, set: { run.choose($0) })) {
                     ForEach(run.languages, id: \.self) { language in

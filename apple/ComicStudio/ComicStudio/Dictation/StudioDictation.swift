@@ -41,20 +41,21 @@ final class DictationRun {
     /// Counts up as listening begins, for the haptic that says so.
     private(set) var beginnings = 0
 
-    @ObservationIgnored private var take = DictationTake(asked: Date())
+    @ObservationIgnored private var take: DictationTake
     @ObservationIgnored private let ear: any DictationEar
     @ObservationIgnored private let presenter = DictationPresenter()
     @ObservationIgnored private var answered: CheckedContinuation<DictationAnswer, Never>?
     @ObservationIgnored private var clock: Task<Void, Never>?
     @ObservationIgnored private var patience: Task<Void, Never>?
     @ObservationIgnored private var background: (any NSObjectProtocol)?
-    /// Whether the screen stayed on already, before the take kept it on.
-    @ObservationIgnored private var stayedAwake: Bool?
+    /// What the take keeps the screen on as.
+    @ObservationIgnored private let awake = UUID()
 
     private static let lastLanguage = "ComicStudio.dictation.language"
 
     init(ear: any DictationEar) {
         self.ear = ear
+        take = DictationTake(asked: Date(), longestQuiet: ear.longestQuiet)
     }
 
     func answer(language asked: String?, over view: UIView) async -> DictationAnswer {
@@ -113,8 +114,7 @@ final class DictationRun {
         }
         guard !isOver else { return }
         take.microphoneOpened(at: Date())
-        stayedAwake = UIApplication.shared.isIdleTimerDisabled
-        UIApplication.shared.isIdleTimerDisabled = true
+        ScreenAwake.keep(true, for: awake)
         isListening = true
         beginnings += 1
         watchClock()
@@ -161,6 +161,7 @@ final class DictationRun {
     }
 
     func end(_ ending: DictationTake.Ending) {
+        if !isOver, words.isEmpty { presenter.notice = ending.notice }
         carryOut(take.end(ending), animated: ending != .abandoned && ending != .background)
     }
 
@@ -183,7 +184,7 @@ final class DictationRun {
             if let background { NotificationCenter.default.removeObserver(background) }
             ear.close()
             presenter.close(animated: animated)
-            if let stayedAwake { UIApplication.shared.isIdleTimerDisabled = stayedAwake }
+            ScreenAwake.keep(false, for: awake)
             answered?.resume(returning: answer)
             answered = nil
         }

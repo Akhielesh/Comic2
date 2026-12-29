@@ -43,10 +43,12 @@ public struct DictationTake: Equatable, Sendable {
         case unsupported
         /// There is no microphone.
         case noMicrophone
-        /// A call or another app has the microphone.
+        /// The microphone does not open: a call has it, say.
         case microphoneBusy
         /// The recogniser gives up as soon as it starts.
         case recognitionFailed
+        /// Siri and Dictation are off in Settings, and the recogniser with them.
+        case turnedOff
     }
 
     public enum Step: Equatable, Sendable {
@@ -67,7 +69,7 @@ public struct DictationTake: Equatable, Sendable {
     /// The page gives up after 300 s.
     static let longest = 285.0
     /// As long as the keyboard's own dictation waits, so thinking about the next sentence does not end a take.
-    static let longestQuiet = 30.0
+    public static let longestQuiet = 30.0
     /// How long the last words may take after the microphone closed.
     public static let patience = 2.0
     /// A recogniser that ends this soon with nothing heard did not run. One that does it twice will not.
@@ -75,6 +77,7 @@ public struct DictationTake: Equatable, Sendable {
 
     public private(set) var words = DictationWords()
     private let asked: Date
+    private let longestQuiet: Double
     private var phase = Phase.preparing
     /// When something was last heard; before that, when listening began.
     private var lastHeard = Date.distantPast
@@ -82,8 +85,9 @@ public struct DictationTake: Equatable, Sendable {
     private var heardInRecognition = false
     private var falseStarts = 0
 
-    public init(asked: Date) {
+    public init(asked: Date, longestQuiet: Double = DictationTake.longestQuiet) {
         self.asked = asked
+        self.longestQuiet = longestQuiet
     }
 
     public var isListening: Bool { phase == .listening }
@@ -136,14 +140,14 @@ public struct DictationTake: Equatable, Sendable {
     /// How long until `timesUp` is worth asking again.
     public func wait(from now: Date) -> Double {
         var end = asked.addingTimeInterval(Self.longest)
-        if isListening { end = min(end, lastHeard.addingTimeInterval(Self.longestQuiet)) }
+        if isListening { end = min(end, lastHeard.addingTimeInterval(longestQuiet)) }
         return max(0.05, end.timeIntervalSince(now))
     }
 
     public func timesUp(at now: Date) -> Ending? {
         guard phase == .preparing || phase == .listening else { return nil }
         if now.timeIntervalSince(asked) >= Self.longest { return .timeUp }
-        if isListening, now.timeIntervalSince(lastHeard) >= Self.longestQuiet { return .quiet }
+        if isListening, now.timeIntervalSince(lastHeard) >= longestQuiet { return .quiet }
         return nil
     }
 
@@ -187,6 +191,8 @@ public struct DictationTake: Equatable, Sendable {
         switch ending {
         // Something else came between: not an error, and nothing to say (§ 6.7).
         case .closed, .background, .interrupted, .inputLost: return .cancelled
+        // The app says it itself (`notice`), and the page's mic can be tapped again.
+        case .microphoneBusy, .turnedOff: return .cancelled
         case .recognitionFailed: return .unavailable
         default: return .nothingHeard
         }
@@ -200,7 +206,19 @@ extension DictationTake.Ending {
         case .done, .closed, .quiet, .timeUp, .full, .interrupted, .inputLost: return true
         // In the background the app may stop at any moment: the words heard so far go at once.
         case .cancelled, .background, .abandoned, .refused, .unsupported, .noMicrophone, .microphoneBusy,
-             .recognitionFailed: return false
+             .recognitionFailed, .turnedOff: return false
+        }
+    }
+
+    /// What the app says itself when a take could not begin: the page has no words for it.
+    var notice: String? {
+        switch self {
+        case .microphoneBusy:
+            return "The microphone isn’t free right now. If you’re on a call, try again when it ends, or type instead."
+        case .turnedOff:
+            return "Dictation is off. Turn on Enable Dictation in Settings, under General and Keyboard."
+        default:
+            return nil
         }
     }
 

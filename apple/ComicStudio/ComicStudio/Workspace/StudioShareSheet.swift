@@ -29,7 +29,7 @@ final class StudioShareSheet {
         }
     }
 
-    /// The workspace is gone: the sheet closes with it.
+    /// The workspace is gone, or its person signed out: the sheet closes with it.
     func cancel() {
         shown?.presentingViewController?.dismiss(animated: false)
         shown = nil

@@ -35,7 +35,7 @@ final class StudioPageScanner: NSObject {
         }
     }
 
-    /// The workspace is gone: the camera closes with it.
+    /// The workspace is gone, or its person signed out: the camera closes with it.
     func cancel() {
         shown?.presentingViewController?.dismiss(animated: false)
         shown = nil

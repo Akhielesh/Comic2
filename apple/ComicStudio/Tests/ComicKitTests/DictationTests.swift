@@ -42,13 +42,25 @@ final class DictationTests: XCTestCase {
 
     func testWithNothingHeardOnlyWhatThePersonDidIsAnsweredAloud() {
         let take = listening()
-        for ending in [DictationTake.Ending.done, .quiet, .timeUp, .microphoneBusy] {
+        for ending in [DictationTake.Ending.done, .quiet, .timeUp] {
             XCTAssertEqual(answer(take, to: ending), .nothingHeard, "\(ending)")
         }
         for ending in [DictationTake.Ending.closed, .background, .interrupted, .inputLost, .cancelled, .abandoned] {
             XCTAssertEqual(answer(take, to: ending), .cancelled, "\(ending) is never shown as an error.")
+            XCTAssertNil(ending.notice)
+        }
+        for ending in [DictationTake.Ending.microphoneBusy, .turnedOff] {
+            XCTAssertEqual(answer(take, to: ending), .cancelled, "\(ending) is said by the app, and the mic stays.")
+            XCTAssertNotNil(ending.notice)
         }
         XCTAssertEqual(answer(take, to: .recognitionFailed), .unavailable)
+    }
+
+    func testTheEarSaysHowLongQuietMayLast() {
+        var take = DictationTake(asked: start, longestQuiet: 600)
+        take.microphoneOpened(at: start)
+        XCTAssertNil(take.timesUp(at: at(284)))
+        XCTAssertEqual(take.timesUp(at: at(285)), .timeUp, "The whole take keeps its own limit.")
     }
 
     func testBeforeTheMicrophoneIsOpenThereIsNothingToWaitFor() {

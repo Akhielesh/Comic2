@@ -81,8 +81,6 @@ extension View {
 
 private struct ReaderScreenOn: ViewModifier {
     let isOn: Bool
-    /// The readers that want it, one in each window: closing one leaves the screen on for the others.
-    @MainActor private static var readers: Set<UUID> = []
     @State private var reader = UUID()
 
     func body(content: Content) -> some View {
@@ -92,8 +90,19 @@ private struct ReaderScreenOn: ViewModifier {
     }
 
     private func keep(_ isOn: Bool) {
-        if isOn { Self.readers.insert(reader) } else { Self.readers.remove(reader) }
-        UIApplication.shared.isIdleTimerDisabled = !Self.readers.isEmpty
+        ScreenAwake.keep(isOn, for: reader)
+    }
+}
+
+/// Who wants the screen to stay on: a reader in each window, and a take of dictation. One that ends leaves it on for the
+/// others.
+@MainActor
+enum ScreenAwake {
+    private static var wanting: Set<UUID> = []
+
+    static func keep(_ isOn: Bool, for id: UUID) {
+        if isOn { wanting.insert(id) } else { wanting.remove(id) }
+        UIApplication.shared.isIdleTimerDisabled = !wanting.isEmpty
     }
 }
 

@@ -191,6 +191,9 @@ final class StudioSession {
         isForgetting = true
         account += 1
         web.discard()
+        // The last person's picker, scanner or share sheet: the new page could not show the sign-in sheet over it.
+        picker.cancel()
+        shareSheet.cancel()
         runs = StudioRuns()
         place = nil
         await media.forgetAll()
