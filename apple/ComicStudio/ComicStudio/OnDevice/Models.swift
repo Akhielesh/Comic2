@@ -1,5 +1,6 @@
 import Combine
 import Foundation
+import os
 #if COMIC_STUDIO_PROTOTYPE
 import PDFKit
 #endif
@@ -237,7 +238,7 @@ final class ComicStore: ObservableObject {
 
     private struct ShelfRead: Sendable {
         var comics: [Comic] = []
-        var problem: String?
+        var trouble: ShelfTrouble?
     }
 
     private nonisolated static func shelfLocation() -> ShelfLocation {
@@ -252,7 +253,7 @@ final class ComicStore: ObservableObject {
 
     private func load(from location: ShelfLocation) async {
         guard let folder = location.folder else {
-            errorMessage = "The library couldn’t open. \(LibraryError.storageUnavailable.localizedDescription)"
+            errorMessage = ShelfTrouble.closed.message(device: OnDeviceWords.deviceName)
             isLoaded = true
             return
         }
@@ -266,7 +267,7 @@ final class ComicStore: ObservableObject {
         )
         savedWhileLoading = [:]
         removedWhileLoading = []
-        if let problem = read.problem { errorMessage = problem }
+        if let trouble = read.trouble { errorMessage = trouble.message(device: OnDeviceWords.deviceName) }
         isLoaded = true
     }
 
@@ -305,13 +306,14 @@ final class ComicStore: ObservableObject {
                 }
             }
             var read = ShelfRead(comics: ComicFileRules.newestFirst(comics, updatedAt: \.updatedAt, id: \.id))
-            if unreadableCount > 0 {
-                let noun = unreadableCount == 1 ? "comic" : "comics"
-                read.problem = "The library couldn’t open \(unreadableCount) saved \(noun)."
-            }
+            if unreadableCount > 0 { read.trouble = .unreadable(unreadableCount) }
             return read
         } catch {
-            return ShelfRead(problem: "The library couldn’t open. \(error.localizedDescription)")
+            // The system's reason is no help on screen. Its kind and number name nobody and no comic.
+            let reason = error as NSError
+            Logger(subsystem: "ai.dreamstreamstudio.comicstudio", category: "OnThisDevice")
+                .error("The shelf did not open: \(reason.domain, privacy: .public) \(reason.code)")
+            return ShelfRead(trouble: .closed)
         }
     }
 }

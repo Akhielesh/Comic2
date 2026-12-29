@@ -176,44 +176,57 @@ struct SignInSheet: View {
                         .focused($focus, equals: .password)
                         .onSubmit { model.signIn() }
                         .accessibilityIdentifier("signIn.password")
+                } accessory: {
+                    eye
                 }
-                Toggle("Show password", isOn: showsPassword)
-                    .tint(DSColor.switchTrack)
-                    .foregroundStyle(DSColor.ink)
-                    .frame(minHeight: 44)
-                    .accessibilityIdentifier("signIn.showPassword")
-            }
-            PersonCheckArea(check: model.check)
-            SignInStepProblem(model: model, focus: $isProblemFocused)
-            SignInPrimaryButton(title: "Sign in", isWorking: model.work == .email) { model.signIn() }
-                .disabled(model.work != nil)
-                .accessibilityIdentifier("signIn.submit")
-            VStack(alignment: .leading, spacing: 4) {
                 if !model.canGoBack {
                     // Nothing else on this screen says why no password works for such an account.
                     Text("Joined with Google? Choose Forgot password to make a password for this app.")
                         .font(.subheadline)
                         .foregroundStyle(DSColor.ink)
                         .fixedSize(horizontal: false, vertical: true)
+                        .padding(.top, 8)
                         .accessibilityIdentifier("signIn.googleHint")
                 }
                 textButton("Forgot password?", id: "signIn.forgot") { show(.reset) }
                     .accessibilityHint("Opens a secure web page.")
-                textButton("Create account", id: "signIn.create") { show(.signUp) }
+            }
+            PersonCheckArea(check: model.check)
+            SignInStepProblem(model: model, focus: $isProblemFocused)
+            VStack(spacing: 12) {
+                SignInPrimaryButton(title: "Sign in", isWorking: model.work == .email) { model.signIn() }
+                    .disabled(model.work != nil)
+                    .accessibilityIdentifier("signIn.submit")
+                Button("Create account") { show(.signUp) }
+                    .buttonStyle(OutlineButtonStyle(fillsWidth: true))
                     .accessibilityHint("Opens a secure web page.")
+                    .accessibilityIdentifier("signIn.create")
             }
             if !model.canGoBack { legalLinks }
         }
     }
 
+    /// Inside the password's box, at its end.
+    private var eye: some View {
+        let title = model.showsPassword ? "Hide password" : "Show password"
+        return Button(action: togglePassword) {
+            Image(systemName: model.showsPassword ? "eye.slash" : "eye")
+                .font(.body)
+                .foregroundStyle(DSColor.ink)
+                .frame(minWidth: 48, minHeight: 48)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(title)
+        .accessibilityIdentifier("signIn.showPassword")
+    }
+
     /// Two fields for the system, one for the person: what was typed stays, and so does the keyboard.
-    private var showsPassword: Binding<Bool> {
-        Binding(get: { model.showsPassword }, set: { shows in
-            let wasTyping = focus == .password
-            model.showsPassword = shows
-            // The other field has to be on screen before it can take the focus.
-            if wasTyping { Task { @MainActor in focus = .password } }
-        })
+    private func togglePassword() {
+        let wasTyping = focus == .password
+        model.showsPassword.toggle()
+        // The other field has to be on screen before it can take the focus.
+        if wasTyping { Task { @MainActor in focus = .password } }
     }
 
     @ViewBuilder
@@ -359,13 +372,15 @@ struct SignInStepProblem: View {
 }
 
 /// A field with its label above it, an edge that can be seen at every text size, and under it what is wrong with it.
-struct SignInFieldBox<Content: View>: View {
+/// `accessory` stands inside the box, at its end, with a name of its own.
+struct SignInFieldBox<Content: View, Accessory: View>: View {
     let title: String
     var optional = false
     let field: SignInModel.Field
     let model: SignInModel
     let focus: FocusState<SignInModel.Field?>.Binding
     @ViewBuilder let content: Content
+    @ViewBuilder let accessory: Accessory
 
     private var isFocused: Bool { focus.wrappedValue == field }
 
@@ -384,22 +399,33 @@ struct SignInFieldBox<Content: View>: View {
             }
             .font(.subheadline.weight(.medium))
             .accessibilityHidden(true)
-            content
-                // The words above are only seen. Without a prompt, iOS 27 leaves a field with no name of its own.
-                .accessibilityLabel(title)
-                .font(.body)
-                .foregroundStyle(DSColor.ink)
-                .padding(.horizontal, 12)
-                .frame(minHeight: 48)
-                // The field itself takes taps on its own line only.
-                .contentShape(Rectangle())
-                .onTapGesture { focus.wrappedValue = field }
-                .overlay {
-                    RoundedRectangle(cornerRadius: 10)
-                        .strokeBorder(isFocused ? DSColor.ink : DSColor.controlEdge, lineWidth: isFocused ? 2 : 1)
-                }
+            HStack(spacing: 0) {
+                content
+                    // The words above are only seen. Without a prompt, iOS 27 leaves a field with no name of its own.
+                    .accessibilityLabel(title)
+                    .font(.body)
+                    .foregroundStyle(DSColor.ink)
+                    .padding(.horizontal, 12)
+                    .frame(minHeight: 48)
+                    // The field itself takes taps on its own line only.
+                    .contentShape(Rectangle())
+                    .onTapGesture { focus.wrappedValue = field }
+                accessory
+            }
+            .overlay {
+                RoundedRectangle(cornerRadius: 10)
+                    .strokeBorder(isFocused ? DSColor.ink : DSColor.controlEdge, lineWidth: isFocused ? 2 : 1)
+            }
             if let problem = model.problem(on: field) { SignInProblemLine(text: problem) }
         }
+    }
+}
+
+extension SignInFieldBox where Accessory == EmptyView {
+    init(title: String, optional: Bool = false, field: SignInModel.Field, model: SignInModel,
+         focus: FocusState<SignInModel.Field?>.Binding, @ViewBuilder content: () -> Content) {
+        self.init(title: title, optional: optional, field: field, model: model, focus: focus, content: content,
+                  accessory: { EmptyView() })
     }
 }
 

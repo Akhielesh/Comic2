@@ -198,7 +198,8 @@ struct SearchTab: View {
                         .font(.body)
                         .foregroundStyle(DSColor.ink)
                         .frame(minHeight: 44)
-                        .contentShape(Rectangle())
+                        .contentShape([.interaction, .hoverEffect], RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        .hoverEffect(.highlight)
                     }
                     .buttonStyle(.plain)
                     .accessibilityHint("Searches again.")
@@ -275,7 +276,8 @@ struct SearchTab: View {
                 Divider()
             }
             .frame(minHeight: 44)
-            .contentShape(Rectangle())
+            .contentShape([.interaction, .hoverEffect], RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .hoverEffect(.highlight)
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)

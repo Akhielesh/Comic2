@@ -58,11 +58,12 @@ final class AccountProfileTests: XCTestCase {
         }
         XCTAssertNil(problem("Mira Vale", "mira_draws"))
         XCTAssertNil(problem("M", " Mira_2 "))
-        XCTAssertEqual(problem("  ", "mira_draws"), ProfileProblem(field: .name, message: "Name is required."))
-        XCTAssertEqual(problem("Mira", " "), ProfileProblem(field: .username, message: "Username is required."))
+        XCTAssertEqual(problem("  ", "mira_draws"), ProfileProblem(field: .name, message: "Add your name."))
+        XCTAssertEqual(problem("Mira", " "), ProfileProblem(field: .username, message: "Add a username."))
         for wrong in ["mi", "mira draws", "mira-draws", "míra", String(repeating: "m", count: 21)] {
             XCTAssertEqual(problem("Mira", wrong), .usernameRule, wrong)
         }
+        XCTAssertEqual(ProfileProblem.usernameRule.message, "Use 3–20 letters, numbers or underscores.")
     }
 
     func testAnOldUsernameIsAskedAboutOnlyWhenItChanges() {
@@ -184,7 +185,7 @@ final class AccountProfileTests: XCTestCase {
         let told = try await words(.respond(400, json: #"{"error":{"message":"Add your name (1–40 characters)."}}"#))
         XCTAssertEqual(told, "Add your name (1–40 characters).", "the route's own words")
         let offline = try await words(.fail(.notConnectedToInternet))
-        XCTAssertEqual(offline, "You seem to be offline. Your name wasn’t saved.")
+        XCTAssertEqual(offline, "You’re offline. Your name wasn’t saved.")
         let dropped = try await words(.fail(.networkConnectionLost))
         XCTAssertEqual(dropped, "Couldn’t save your name right now. Try again.")
         let odd = try await words(.respond(200, json: #"{"ok":false}"#))
@@ -278,10 +279,13 @@ final class AccountProfileTests: XCTestCase {
         let google = try await ways(#"{"provider":"email","providers":["email"],"dreamstream_google_sub":"1"}"#)
         XCTAssertEqual(google.providers, ["google", "email"])
         XCTAssertEqual(google.signInMethod, "Using Google")
+        XCTAssertEqual(google.signInWay, "Google", "Profile’s row asks how you sign in")
         let apple = try await ways(#"{"provider":"email","dreamstream_apple_sub":"1"}"#)
         XCTAssertEqual(apple.signInMethod, "Using Sign in with Apple")
+        XCTAssertEqual(apple.signInWay, "Sign in with Apple")
         let email = try await ways(#"{"provider":"email","providers":["email"],"dreamstream_google_sub":""}"#)
         XCTAssertEqual(email.signInMethod, "Using email")
+        XCTAssertEqual(email.signInWay, "Email")
     }
 
     // MARK: The kept session

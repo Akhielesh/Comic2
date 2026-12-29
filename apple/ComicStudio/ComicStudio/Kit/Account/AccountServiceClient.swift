@@ -279,6 +279,11 @@ public enum SignInForm {
         String(text.compactMap(\.wholeNumberValue).filter { (0...9).contains($0) }.map(String.init).joined().prefix(6))
     }
 
+    /// Whether these are all the digits of a code from an authenticator app.
+    public static func isWholeCode(_ code: String) -> Bool {
+        code.count == 6 && codeDigits(code) == code
+    }
+
     /// A recovery code has 12 letters and digits; spaces and dashes are how people copy it.
     public static func looksLikeRecoveryCode(_ text: String) -> Bool {
         text.unicodeScalars.filter { $0.isASCII && CharacterSet.alphanumerics.contains($0) }.count == 12

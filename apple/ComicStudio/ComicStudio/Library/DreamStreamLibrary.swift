@@ -230,7 +230,7 @@ struct DreamStreamLibrary: View {
             ContentUnavailableView {
                 Label("Every comic here is hidden.", systemImage: "eye.slash")
             } description: {
-                Text("To bring them back, open Account, then Hidden comics.")
+                Text("To bring them back, open Account › Hidden comics.")
             }
         } else {
             ContentUnavailableView("No published comics yet", systemImage: "books.vertical")

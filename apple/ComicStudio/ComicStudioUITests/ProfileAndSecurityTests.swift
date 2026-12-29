@@ -1,8 +1,8 @@
 import XCTest
 
 /// Account's Profile and Security pages, with the account's answers scripted: a taken @name says so, a saved one shows in
-/// the Account sheet at once, a weak password says so and a good one is taken, and the other devices are signed out
-/// after a question. Account's pages are also opened at the largest text size.
+/// the Account sheet at once, one that is not saved is thrown away only after a question, a weak password says so and a
+/// good one is taken, and the other devices are signed out after a question. Account's pages are also opened at the largest text size.
 final class ProfileAndSecurityTests: XCTestCase {
     private static let wait: TimeInterval = 15
 
@@ -24,7 +24,7 @@ final class ProfileAndSecurityTests: XCTestCase {
         XCTAssertEqual(username.value as? String, "mira_draws")
         XCTAssertTrue(app.staticTexts["Shown in every studio. In Stream Studio, family and nursery members see it too."].exists)
         XCTAssertTrue(words(of: element("profile.email", in: app)).contains("mira@example.com"))
-        XCTAssertTrue(words(of: element("profile.method", in: app)).contains("Using email"))
+        XCTAssertTrue(words(of: element("profile.method", in: app)).contains("Email"))
         XCTAssertFalse(app.buttons["profile.save"].isEnabled, "Nothing has changed yet.")
         attachDesignScreenshot(app, named: "account-profile")
         try auditAccessibility(of: app) { $0.isListRowMovedOffScreen }
@@ -48,6 +48,18 @@ final class ProfileAndSecurityTests: XCTestCase {
         XCTAssertTrue(waitUntil(row, isHittable: true))
         XCTAssertTrue(row.label.contains("Mira Vale Jr"), row.label)
         XCTAssertTrue(row.label.contains("@mira_draws23"), row.label)
+
+        // Something typed and not saved is not left behind without a question.
+        row.tap()
+        XCTAssertTrue(name.waitToExist(timeout: Self.wait))
+        name.tapToType()
+        name.typeText(" II")
+        app.buttons["profile.back"].tap()
+        let discard = app.buttons.matching(NSPredicate(format: "label == %@", "Discard")).first
+        XCTAssertTrue(discard.waitToExist(timeout: Self.wait), "Back asks before it throws the name away.")
+        discard.tap()
+        XCTAssertTrue(waitUntil(row, isHittable: true))
+        XCTAssertFalse(row.label.contains("II"), row.label)
     }
 
     @MainActor
@@ -170,7 +182,7 @@ final class ProfileAndSecurityTests: XCTestCase {
         XCTAssertTrue(waitUntil(app.buttons["account.done"], isHittable: true))
     }
 
-    /// `height` is more than the element has at the standard text size, where a row with one line is up to 74 points high.
+    /// `height` is more than the element has at the standard text size, where a row with one line is about 52 points high.
     @MainActor
     private func assertGrown(_ element: XCUIElement, over height: CGFloat, in app: XCUIApplication,
                              line: UInt = #line) {

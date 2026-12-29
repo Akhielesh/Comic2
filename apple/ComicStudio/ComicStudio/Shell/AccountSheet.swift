@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// The Account sheet's layer: full height on iPhone, the form size on iPad (EXPERIENCE § 2.6).
 struct AccountLayer: Presentable {
@@ -10,8 +11,8 @@ struct AccountLayer: Presentable {
 }
 
 /// EXPERIENCE § 2.6 and § 4.6.23, in its order: who is signed in, Security, Usage, Reading, Help, the legal pages, Sign
-/// out and, last, Delete my account. A row is here only once its page works; one without a native screen opens where it
-/// lives, in the Studio. Signed out, Sign in is the one filled button.
+/// out, Delete my account and, under everything, the app's version. A row is here only once its page works; one without
+/// a native screen opens where it lives, in the Studio. Signed out, Sign in is the one filled button.
 struct AccountSheet: View {
     @State private var session = AccountSession.shared
     @State private var webPage: SafariSheet.Link?
@@ -20,6 +21,9 @@ struct AccountSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openStudioPath) private var openStudioPath
     @Environment(PresentationStack.self) private var presentations
+
+    private static let version = AppVersion(Bundle.main.infoDictionary)
+    private static let whySignIn = "Make comics, and keep them on every device. Reading is free without an account."
 
     var body: some View {
         NavigationStack {
@@ -37,6 +41,7 @@ struct AccountSheet: View {
                 help
                 legal
                 if session.phase == .signedIn { leaving }
+                about
             }
             .navigationTitle("Account")
             .navigationBarTitleDisplayMode(.inline)
@@ -88,6 +93,8 @@ struct AccountSheet: View {
                         }
                     }
                     .fixedSize(horizontal: false, vertical: true)
+                    // The line under the row starts under the name, not under the letters in the circle.
+                    .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
                 }
                 .padding(.vertical, 4)
                 .accessibilityElement(children: .combine)
@@ -102,11 +109,9 @@ struct AccountSheet: View {
     private var signIn: some View {
         Section {
             VStack(alignment: .leading, spacing: 12) {
-                if let notice = session.signedOutNotice {
-                    Text(notice)
-                        .foregroundStyle(DSColor.ink)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
+                Text(session.signedOutNotice ?? Self.whySignIn)
+                    .foregroundStyle(DSColor.ink)
+                    .fixedSize(horizontal: false, vertical: true)
                 Button {
                     presentations.present(SignInLayer(reason: .account))
                 } label: {
@@ -115,8 +120,7 @@ struct AccountSheet: View {
                 .buttonStyle(InkButtonStyle())
                 .accessibilityIdentifier("account.signIn")
             }
-            .listRowInsets(EdgeInsets())
-            .listRowBackground(Color.clear)
+            .padding(.vertical, 4)
         }
     }
 
@@ -144,9 +148,14 @@ struct AccountSheet: View {
 
     private var legal: some View {
         Section {
-            row("Terms", id: "account.terms") { webPage = SafariSheet.Link(url: AccountLinks.terms) }
-            row("Privacy", id: "account.privacy") { webPage = SafariSheet.Link(url: AccountLinks.privacy) }
+            webRow("Terms", url: AccountLinks.terms, id: "account.terms")
+            webRow("Privacy", url: AccountLinks.privacy, id: "account.privacy")
         }
+    }
+
+    private func webRow(_ title: String, url: URL, id: String) -> some View {
+        row(title, opensOutside: true, id: id) { webPage = SafariSheet.Link(url: url) }
+            .accessibilityHint("Opens a web page.")
     }
 
     /// Last, and apart from everything else.
@@ -170,19 +179,38 @@ struct AccountSheet: View {
         }
     }
 
-    private func row(_ title: String, id: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(title)
-                .foregroundStyle(DSColor.ink)
-                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+    /// For whoever answers a question about the app: a long press copies it.
+    private var about: some View {
+        Section {
+            Text(verbatim: Self.version.line)
+                .font(.footnote)
+                .foregroundStyle(DSColor.muted)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: .infinity, minHeight: 44)
                 .contentShape(Rectangle())
+                .contextMenu {
+                    Button("Copy", systemImage: "doc.on.doc") { copyVersion() }
+                }
+                .accessibilityLabel(Self.version.spokenLine)
+                .accessibilityAction(named: "Copy") { copyVersion() }
+                .accessibilityIdentifier("account.version")
+                .listRowBackground(Color.clear)
         }
-        .accessibilityIdentifier(id)
+    }
+
+    private func copyVersion() {
+        UIPasteboard.general.string = Self.version.line
+    }
+
+    private func row(_ title: String, opensOutside: Bool = false, id: String,
+                     action: @escaping () -> Void) -> some View {
+        Button(action: action) { AccountRowLabel(title: title, opensOutside: opensOutside) }
+            .accessibilityIdentifier(id)
     }
 
     /// A page of the Studio's Settings.
     private func studioRow(_ title: String, id: String) -> some View {
-        row(title, id: id) {
+        row(title, opensOutside: true, id: id) {
             if let openStudioPath {
                 openStudioPath(HandoffPath.settings)
             } else {

@@ -3,8 +3,8 @@ import Foundation
 import FoundationNetworking
 #endif
 
-/// What the Profile page edits: the one name every studio shows, and the @name. The rules and the words are the web's
-/// (`shared/accountName.ts` and Settings, Profile).
+/// What the Profile page edits: the one name every studio shows, and the @name. The rules are the web's
+/// (`shared/accountName.ts` and Settings, Profile); what is wrong with a field is said in the app's own voice.
 public struct ProfileFields: Sendable, Equatable {
     public enum Field: Sendable, Hashable {
         case name, username
@@ -49,8 +49,8 @@ public struct ProfileFields: Sendable, Equatable {
     /// about until it is changed.
     public func problem(over saved: ProfileFields) -> ProfileProblem? {
         let wanted = cleaned
-        if wanted.name.isEmpty { return ProfileProblem(field: .name, message: "Name is required.") }
-        if wanted.username.isEmpty { return ProfileProblem(field: .username, message: "Username is required.") }
+        if wanted.name.isEmpty { return ProfileProblem(field: .name, message: "Add your name.") }
+        if wanted.username.isEmpty { return ProfileProblem(field: .username, message: "Add a username.") }
         if wanted.username != saved.cleaned.username, !SignupProfile(username: wanted.username).isUsernameValid {
             return .usernameRule
         }
@@ -90,7 +90,7 @@ public struct ProfileProblem: Error, Sendable, Equatable {
     }
 
     static let usernameRule = ProfileProblem(
-        field: .username, message: "Username must be 3-20 chars and use only letters, numbers, or underscore."
+        field: .username, message: "Use 3–20 letters, numbers or underscores."
     )
     static let usernameTaken = ProfileProblem(field: .username, message: "That username is taken.")
 
@@ -101,13 +101,13 @@ public struct ProfileProblem: Error, Sendable, Equatable {
             if failure.code == "23514" { return usernameRule }
         }
         return ProfileProblem(field: .username, message: try isOffline(error)
-            ? "You seem to be offline. Your username wasn’t saved."
+            ? "You’re offline. Your username wasn’t saved."
             : "Couldn’t save your username right now. Try again.")
     }
 
     static func name(_ error: Error) throws -> ProfileProblem {
         if try isOffline(error) {
-            return ProfileProblem(field: .name, message: "You seem to be offline. Your name wasn’t saved.")
+            return ProfileProblem(field: .name, message: "You’re offline. Your name wasn’t saved.")
         }
         // The route writes these two for people. Any other answer may hold words that are not.
         if let failure = error as? APIFailure, failure.status == 400 || failure.status == 503,

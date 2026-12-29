@@ -7,11 +7,11 @@
     <key>NSCameraUsageDescription</key>
     <string>Use the camera to add a photo of a drawing or a reference to your comic, or to scan the pages of a book you made by hand.</string>
     <key>NSMicrophoneUsageDescription</key>
-    <string>Use the microphone to dictate text into your comic in Studio.</string>
+    <string>Use the microphone to dictate text into your comic in the studio.</string>
     <key>NSPhotoLibraryAddUsageDescription</key>
     <string>Saves pictures you download from your comics to Photos.</string>
     <key>NSSpeechRecognitionUsageDescription</key>
-    <string>Turns what you say into text on this device when you dictate in the Studio.</string>
+    <string>Turns what you say into text on this device when you dictate in the studio.</string>
     <key>NSUserActivityTypes</key>
     <array>
         <string>ai.dreamstreamstudio.comicstudio.read-publication</string>

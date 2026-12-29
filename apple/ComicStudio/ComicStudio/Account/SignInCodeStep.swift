@@ -14,7 +14,8 @@ struct SignInCodeStep: View {
                     .font(.title2.weight(.semibold))
                     .accessibilityAddTraits(.isHeader)
                 Text(model.usesRecoveryCode
-                     ? "Enter one of the recovery codes you saved. It turns two-step sign-in off; you can turn it on again in Settings."
+                     ? "Enter one of the recovery codes you saved. It turns two-step sign-in off. "
+                         + "You can turn it on again in Stream Studio, under Settings › Security."
                      : "Enter the 6-digit code from your authenticator app.")
             }
             .foregroundStyle(DSColor.ink)
@@ -61,11 +62,8 @@ struct SignInCodeStep: View {
                 .font(.title3.monospacedDigit())
                 .focused(focus, equals: .code)
                 .onSubmit { model.verifyCode() }
-                .onChange(of: model.code) { _, typed in
-                    let digits = SignInForm.codeDigits(typed)
-                    if digits != typed { model.code = digits }
-                }
-                .accessibilityHint("6 digits.")
+                .onChange(of: model.code) { _, _ in model.codeChanged() }
+                .accessibilityHint("6 digits. The last one sends the code.")
                 .accessibilityIdentifier("signIn.code")
         }
     }
