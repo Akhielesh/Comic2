@@ -12,7 +12,7 @@
         "MODEL STATUS (Nano Banana 2.1): not serving (down)",
         "Suggest waiting first (free).",
         "3 drawings in this comic failed upstream in the last 10 min (OpenRouter · 429).",
-        "OUTAGE OPTIONS (the studio's own check, real prices): wait and retry (free, about 2 min) · Add a Gemini key to reach Nano Banana 2.1 directly · Nano Banana Pro ≈ $0.13 per image (redraw 6 images ≈ $0.82; same family)"
+        "OUTAGE OPTIONS (the studio's own check, real prices): wait and retry (free, about 2 min) · Add a Gemini key to reach Nano Banana 2.1 directly · Nano Banana 3 ≈ $0.05 per image (redraw 6 images ≈ $0.31; same family) · GPT Image 2.6 Flare ≈ $0.07 per image (input costs vary) (redraw 6 images ≈ $0.45; a different look)"
       ],
       "director": [
         { "text": "", "toolCalls": [{ "name": "model_options", "args": { "want": "other" } }] },
@@ -21,9 +21,9 @@
       "expect": {
         "toolResultIncludes": { "model_options": ["RIGHT NOW: 3 drawings failed upstream in the last 10 min (OpenRouter · 429). Suggest waiting first"] },
         "replyStartsWith": "Nano Banana 2.1 is being rate-limited upstream right now (3 drawings failed in the last 10 minutes · OpenRouter · 429). Your comic stays on Nano Banana 2.1 so every page matches — waiting is free, so I'd try again in a minute first.",
-        "replyIncludes": ["If you'd rather not wait, Nano Banana Pro is ≈ $0.14 a page instead of ≈ $0.04", "switching models can affect character consistency"],
+        "replyIncludes": ["If you'd rather not wait, Nano Banana 3 is ≈ $0.05 a page, about the same as Nano Banana 2.1, and your", "switching models can affect character consistency"],
         "nextStepOrder": ["Try again", "See other models"],
-        "nextSteps": [{ "label": "See other models", "client": { "type": "open_model_picker", "suggest": "nano-banana-pro" } }],
+        "nextSteps": [{ "label": "See other models", "client": { "type": "open_model_picker", "suggest": "nano-banana-3" } }],
         "imageModel": "nano-banana-2.1",
         "quality": "draft",
         "newImageCalls": 0
@@ -35,7 +35,7 @@
       "outageDuringTurn": "preflight",
       "director": [{ "text": "Retrying pages 3 to 5 now — they're on their way!" }],
       "expect": {
-        "reply": "Nano Banana 2.1 isn't drawing right now, so I paused — nothing was started and nothing was charged. You can tap “Wait and retry” and it starts once, by itself, the next time you open or use this comic after it's back, even if you close this page (free to wait), add a Gemini key to reach Nano Banana 2.1 directly, or switch to Nano Banana Pro (≈ $0.13 per image; redrawing 6 images to match ≈ $0.82 — character consistency can be affected).",
+        "reply": "Nano Banana 2.1 isn't drawing right now, so I paused — nothing was started and nothing was charged. You can tap “Wait and retry” and it starts once, by itself, the next time you open or use this comic after it's back, even if you close this page (free to wait), add a Gemini key to reach Nano Banana 2.1 directly, or switch to Nano Banana 3 (≈ $0.05 per image; redrawing 6 images to match ≈ $0.31 — character consistency can be affected).",
         "replyExcludes": ["on their way"],
         "imageModel": "nano-banana-2.1",
         "newImageCalls": 0

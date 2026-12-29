@@ -8,7 +8,7 @@ import type {
 import { getSupabaseAdmin } from './supabase.js';
 import { TtlCache } from '../lib/cache.js';
 import { getPlanPricingCatalog } from './stripePriceConfig.js';
-import { IMAGE_MODELS } from '../../../shared/comic/models.js';
+import { IMAGE_MODELS, thinkingUsd } from '../../../shared/comic/models.js';
 
 export const CT_USD = 0.0001;
 export const DEFAULT_MARKUP = Number(process.env.BILLING_PLATFORM_MARKUP || '1.30');
@@ -141,8 +141,10 @@ const HAND_PRICED_IMAGE_MODELS = new Set(['gemini:gemini-2.5-flash-image', 'open
 function comicImageModelPricing(): ModelPricing[] {
   const rows: ModelPricing[] = [];
   for (const spec of IMAGE_MODELS) {
-    const price = registryImagePriceUsd(spec.priceUsd);
-    if (!price) continue;
+    const listed = registryImagePriceUsd(spec.priceUsd);
+    if (!listed) continue;
+    // Nano Banana's thinking is billed on top of the picture (shared/comic/models.ts ImageThinking).
+    const price = Number((listed + thinkingUsd(spec)).toFixed(6));
     for (const [route, modelId] of Object.entries(spec.routes)) {
       if (!modelId) continue;
       const provider = route === 'gemini' ? 'gemini' : 'openrouter';
@@ -225,17 +227,6 @@ export const FALLBACK_MODEL_PRICING: ModelPricing[] = [
     inputPer1kUsd: 0.001,
     outputPer1kUsd: 0.006,
     imagePerOutputUsd: 0,
-    source: 'fallback/default',
-    confidence: 0.5,
-    status: 'ACTIVE',
-    effectiveFrom: '2026-02-13T00:00:00.000Z'
-  },
-  {
-    provider: 'gemini',
-    model: 'gemini-3-pro-image-preview',
-    inputPer1kUsd: 0,
-    outputPer1kUsd: 0,
-    imagePerOutputUsd: 0.134,
     source: 'fallback/default',
     confidence: 0.5,
     status: 'ACTIVE',

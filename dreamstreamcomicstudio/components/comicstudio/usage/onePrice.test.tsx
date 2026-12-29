@@ -222,8 +222,10 @@ describe('the chat\'s Cast card names the book\'s price and sends it as the quot
 });
 
 describe('the model-status banner names the book\'s price for "Try X instead"', () => {
+  // The comic has no lock yet, so its model is the one new comics start on; the first switch offered is the same
+  // maker's least dear one.
+  const NB3 = 'nano-banana-3';
   const NB21 = 'nano-banana-2.1';
-  const PRO = 'nano-banana-pro';
   const healthOf = (modelId: string, state: HealthState): ModelHealth => ({
     modelId,
     state,
@@ -245,7 +247,7 @@ describe('the model-status banner names the book\'s price for "Try X instead"', 
     vi.stubGlobal('fetch', vi.fn(async () => Promise.reject(new TypeError('offline'))));
     __resetPriceSheetForTests();
     __resetStatusStore();
-    __setStatusFetcherForTests(async (ids) => ids.map((id) => healthOf(id, id === NB21 ? 'down' : 'ok')));
+    __setStatusFetcherForTests(async (ids) => ids.map((id) => healthOf(id, id === NB3 ? 'down' : 'ok')));
     sessionStorage.clear();
     showDollarPrices();
   });
@@ -260,23 +262,23 @@ describe('the model-status banner names the book\'s price for "Try X instead"', 
 
   it('before any outage card: the per-image figure and the redraw are the book\'s, as the picker and the approval quote them', async () => {
     const doc = makeConversationDoc();
-    const res = redrawResolution(doc, PRO, 'page');
-    const sheet = priceSheetOf({ rows: [], observed: [{ modelId: PRO, kind: 'page', res, n: 8, medianUsd: 0.6, minUsd: 0.55, maxUsd: 0.7, scope: 'you' }], qc: null }, SAMPLE_NOW);
+    const res = redrawResolution(doc, NB21, 'page');
+    const sheet = priceSheetOf({ rows: [], observed: [{ modelId: NB21, kind: 'page', res, n: 8, medianUsd: 0.1, minUsd: 0.09, maxUsd: 0.12, scope: 'you' }], qc: null }, SAMPLE_NOW);
     __seedPriceSheetForTests(OWNER, sheet);
     const book = priceBookFromSources(sheet.sources);
     const caps = resolveStudioCaps({ planId: 'pro', byok: false, isAdmin: false });
     render(<ModelStatusBanner studio={makeFakeStudio({ doc, caps })} compact={false} />);
-    const group = await screen.findByRole('group', { name: /Ways to continue without Nano Banana 2\.1/ });
-    const button = within(group).getByRole('button', { name: /Try Nano Banana Pro instead/ });
+    const group = await screen.findByRole('group', { name: /Ways to continue without Nano Banana 3/ });
+    const button = within(group).getByRole('button', { name: /Try Nano Banana 2\.1 instead/ });
     const fmt = costFormat(DOLLAR_CONTEXT);
     const round4 = (n: number) => Math.round(n * 10000) / 10000;
-    const real = round4(book.unit(PRO, res, 'page').usd! * PLATFORM_MARKUP);
-    const registry = round4(registryPriceBook().unit(PRO, res, 'page').usd! * PLATFORM_MARKUP);
+    const real = round4(book.unit(NB21, res, 'page').usd! * PLATFORM_MARKUP);
+    const registry = round4(registryPriceBook().unit(NB21, res, 'page').usd! * PLATFORM_MARKUP);
     expect(fmt.approx(real)).not.toBe(fmt.approx(registry));
     expect(button).toHaveTextContent(`${fmt.approx(real)} per image`);
     expect(button).not.toHaveTextContent(fmt.approx(registry));
     // The redraw it names is the quote the change_image_model approval recomputes with the same book.
-    const redraw = redrawQuote(doc, PRO, 'pages_cover', book, false).usd!;
+    const redraw = redrawQuote(doc, NB21, 'pages_cover', book, false).usd!;
     expect(button.getAttribute('title')).toContain(`≈ ${formatUsd(redraw)}`);
   });
 });

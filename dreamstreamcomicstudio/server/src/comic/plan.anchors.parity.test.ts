@@ -11,7 +11,7 @@ import { harbourComic, lakeStory } from '../../../shared/comic/__fixtures__/cons
 import { compatBooks } from '../../../shared/comic/__fixtures__/planCompat.js';
 import type { ComicDoc, QualityTier } from '../../../shared/comic/doc.js';
 import type { PriceBook } from '../../../shared/comic/modelLock.js';
-import { PLATFORM_MARKUP, QC_USD_PER_PAGE, getImageModel, imagePriceUsd, nearestResolution } from '../../../shared/comic/models.js';
+import { PLATFORM_MARKUP, QC_USD_PER_PAGE, getImageModel, imageJobUsd, nearestResolution } from '../../../shared/comic/models.js';
 import { quoteRenderPages, summarizeBook, type AnchorQuoteLine, type AnchorRunOptions } from '../../../shared/comic/plan.js';
 import { estimateSpendAction, priceImageJobs, resolveJobFor, runPinOf } from './jobs.js';
 
@@ -27,16 +27,16 @@ const repriceAnchorLines = (doc: ComicDoc, lines: AnchorQuoteLine[], byok: boole
     if (l.kind === 'refs') return { label: l.label, count: l.count, usd: l.usd };
     const { spec } = resolveJobFor(pin, 'place');
     const res = nearestResolution(spec, ANCHOR_SHEET_RES);
-    const unit = prices.unit(spec.id, res, 'place').usd ?? imagePriceUsd(spec, res);
+    const unit = prices.unit(spec.id, res, 'place').usd ?? imageJobUsd(spec, res, 'place');
     return { label: l.label, count: l.count, usd: r4(unit * l.count * markup) };
   });
 };
 
-/** A PriceBook at `factor` × the registry list price (QC as listed). */
+/** A PriceBook at `factor` × the registry price of each drawing, its usual references included (QC as listed). */
 const bookAt = (factor: number): PriceBook => ({
-  unit: (modelId, res) => {
+  unit: (modelId, res, kind) => {
     const spec = getImageModel(modelId);
-    return { usd: spec ? imagePriceUsd(spec, res) * factor : null, basis: `test ×${factor}` };
+    return { usd: spec ? imageJobUsd(spec, res, kind) * factor : null, basis: `test ×${factor}` };
   },
   qcUsd: QC_USD_PER_PAGE
 });
@@ -118,10 +118,10 @@ describe('the PriceBook branch re-prices the anchor lines by kind, whatever the 
       const nb = getImageModel('nano-banana-2.1')!;
       const count = (kind: AnchorQuoteLine['kind']) => q.anchors!.lines.find((l) => l.kind === kind)!.count;
       expect(priced).toEqual([
-        { label: 'pages', count: 6, usd: r4((2 * nb.priceUsd['2K']! + QC_USD_PER_PAGE) * 6 * markup) },
-        { label: 'recurring character sheets', count: count('sheet'), usd: r4(2 * nb.priceUsd['2K']! * count('sheet') * markup) },
-        { label: 'place sheets', count: count('place'), usd: r4(2 * nb.priceUsd['1K']! * count('place') * markup) },
-        { label: 'prop sheets', count: count('prop'), usd: r4(2 * nb.priceUsd['1K']! * count('prop') * markup) },
+        { label: 'pages', count: 6, usd: r4((2 * imageJobUsd(nb, '2K', 'page') + QC_USD_PER_PAGE) * 6 * markup) },
+        { label: 'recurring character sheets', count: count('sheet'), usd: r4(2 * imageJobUsd(nb, '2K', 'sheet') * count('sheet') * markup) },
+        { label: 'place sheets', count: count('place'), usd: r4(2 * imageJobUsd(nb, '1K', 'place') * count('place') * markup) },
+        { label: 'prop sheets', count: count('prop'), usd: r4(2 * imageJobUsd(nb, '1K', 'place') * count('prop') * markup) },
         strip(q.anchors!.lines.filter((l) => l.kind === 'refs'))[0]
       ]);
       expect(count('place')).toBe(3);

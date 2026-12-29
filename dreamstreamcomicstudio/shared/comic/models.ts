@@ -16,6 +16,7 @@
 
 import type { AspectRatio, ImageModelLock, LetteringMode, QualityTier, Resolution } from './doc.js';
 import type { PriceBook } from './modelLock.js';
+import { imageModelRetirement, isShutDown, type ImageModelRetirement } from '../imageModelLifecycle.js';
 
 export type ImageRoute = 'openrouter' | 'gemini';
 export type Quality4 = 'none' | 'basic' | 'good' | 'excellent';
@@ -34,6 +35,8 @@ export interface ImageModelSpec {
   /** Reference-image caps (Gemini docs table). style=0 means style refs are not a distinct class — send as objects. */
   refs: { total: number; characters: number; objects: number; style: number };
   aspects: AspectRatio[];
+  /** Shapes added to `aspects` after comics were drawn on this model: what each was drawn at before (pageShape.ts). */
+  earlierShapes?: Partial<Record<AspectRatio, AspectRatio>>;
   /** Empty = a legacy fixed-size model with a 1K catalog row. */
   resolutions: Resolution[];
   /** Fixed-size transport with an explicit catalog tier but no resolution request parameter. */
@@ -63,7 +66,8 @@ export interface ImageModelSpec {
   outputTokenEstimate?: number;
   /** Known USD/token rates. Endpoints must publish rates at or below these limits. */
   tokenRateCeilings?: { input_image: number; input_text: number; output_image: number };
-  /** Vendor charge per reference image sent (USD). Absent = unpublished / UNVERIFIED (never 0 by assumption). */
+  /** Charge per reference image sent (USD): the vendor's own figure, or its tokens per image × its input rate where the
+   *  entry says "approximate". Absent = unpublished: comic quotes then add REF_ALLOWANCE_USD each (never 0 by assumption). */
   perRefUsd?: number;
   /** What `priceUsd` is: a published per-image price, a vendor tokens-per-image table × token price, derived
    *  from megapixels, or unverified (shown as "price list from {factsAsOf}"). */
@@ -72,38 +76,116 @@ export interface ImageModelSpec {
   factsAsOf: string;
   /** Where each quality grade comes from (a board + rank, or "our judgement"). */
   gradeSources?: Partial<Record<'text' | 'pages' | 'edit', string>>;
+  /** The day it came out (YYYY-MM-DD; the vendor's changelog, else OpenRouter's listing). Orders the picker, ends "New". */
+  releasedOn: string;
+  /** Thinking the vendor bills on top of the per-image price (Nano Banana 2.1 and 3). */
+  thinking?: ImageThinking;
 }
+
+export type ThinkingLevel = 'minimal' | 'medium' | 'high';
+
+/**
+ * The levels each route takes for Nano Banana 2.1 and 3, and the one it uses when a request names none. They differ:
+ * Google draws at 'medium' unless told otherwise and lists no way to turn thinking off; OpenRouter lists no 'medium' at
+ * all, starts at 'minimal', and also lists 'none'. A level is only ever sent on a route that lists it.
+ */
+export const THINKING_LEVELS: Record<ImageRoute, { levels: readonly ThinkingLevel[]; defaultLevel: ThinkingLevel; source: string; readOn: string }> = {
+  gemini: { levels: ['minimal', 'medium', 'high'], defaultLevel: 'medium', source: 'ai.google.dev/gemini-api/docs/image-generation', readOn: '2026-12-29' },
+  openrouter: { levels: ['minimal', 'high'], defaultLevel: 'minimal', source: 'openrouter.ai/api/v1/models, reasoning.supported_efforts', readOn: '2026-12-29' }
+};
+
+/**
+ * Nano Banana 2.1 and 3 think before they draw, and the thinking is billed as text output on top of the image (Google's
+ * pricing page: "$7.50 (text and thinking)"). Google publishes no thinking tokens per image, so `tokens` is OUR
+ * JUDGEMENT: 1,000 is a round figure above the few hundred that Nano Banana Pro's measured price ($0.138 against a
+ * $0.1344 list, docs/SOLUTION_LOG.md) leaves room for. It is in every quote, on every route; what a call really used is
+ * measured from the answer and is what is charged.
+ */
+export interface ImageThinking {
+  /** The level sent on each route, one THINKING_LEVELS lists for it. A route left out sends none: its own default draws. */
+  send: Partial<Record<ImageRoute, ThinkingLevel>>;
+  /** Tokens allowed for in a quote, per image. */
+  tokens: number;
+  /** USD per 1M tokens, to price the allowance and to measure a Google-direct answer. */
+  perM: { input: number; text: number; image: number };
+}
+
+const NANO_BANANA_RATES = { input: 1.5, text: 7.5, image: 30 } as const;
+/** What a quote adds for thinking, provider USD per image (0 for a model that bills none). */
+export const thinkingUsd = (spec: Pick<ImageModelSpec, 'thinking'> | undefined): number =>
+  spec?.thinking ? Math.round(spec.thinking.tokens * spec.thinking.perM.text) / 1_000_000 : 0;
+/** The level to send with a drawing on this route, or undefined to send none. The one place a sender reads it from. */
+export const thinkingLevelFor = (spec: Pick<ImageModelSpec, 'thinking'> | undefined, route: ImageRoute): ThinkingLevel | undefined => spec?.thinking?.send[route];
 
 const GEMINI_ASPECTS_FULL: AspectRatio[] = ['1:1', '1:4', '1:8', '2:3', '3:2', '3:4', '4:1', '4:3', '4:5', '5:4', '8:1', '9:16', '16:9', '21:9'];
 const GEMINI_ASPECTS_PRO: AspectRatio[] = ['1:1', '2:3', '3:2', '3:4', '4:3', '4:5', '5:4', '9:16', '16:9', '21:9'];
 const GPT_IMAGE_ASPECTS: AspectRatio[] = ['1:1', '3:2', '2:3', '4:3', '3:4', '16:9', '9:16', '21:9'];
+/** OpenRouter lists 4:5 and 5:4 for GPT Image 2.6 (2026-12-28), so it can draw a comic's 4:5 pages. */
+const GPT_IMAGE_26_ASPECTS: AspectRatio[] = [...GPT_IMAGE_ASPECTS, '4:5', '5:4'];
 
-/** OpenRouter's fixed-size 2.6 transport. The OpenAI calculator estimates 1,756 output tokens
- * for a high-quality 1024px square, the basis for the 1K tier estimate.
+/** OpenRouter's fixed-size 2.6 transport. The OpenAI cost calculator (gptImage26OutputTokens below) gives 1,756 output
+ * tokens for a high-quality 1024px square and 1,775 for a 4:5 page, the most any of our shapes takes: the 1K estimate.
  * The per-image number is an output estimate; image/text inputs are billed separately.
  */
 const GPT_IMAGE_26_COMMON = {
   vendor: 'openai',
   lifecycle: 'experimental',
   refs: { total: 16, characters: 4, objects: 12, style: 0 },
-  aspects: GPT_IMAGE_ASPECTS,
+  aspects: GPT_IMAGE_26_ASPECTS,
+  earlierShapes: { '4:5': '3:4', '5:4': '4:3' },
   resolutions: ['1K'],
   fixedResolution: '1K',
   text: 'good',
   pages: 'good',
   edit: 'good',
-  priceUsd: { '1K': 0.05268 },
+  priceUsd: { '1K': 0.05325 },
   priceBasis: 'per_token_table',
-  outputTokenEstimate: 1756,
+  outputTokenEstimate: 1775,
   tokenRateCeilings: { input_image: 0.000008, input_text: 0.000005, output_image: 0.00003 },
   fixedQuality: 'high',
-  factsAsOf: '2026-11-13',
+  factsAsOf: '2026-12-28',
+  releasedOn: '2026-11-04',
   pickable: true,
   api: { openrouter: 'images' },
   timeoutMs: 240_000
 } satisfies Omit<ImageModelSpec, 'id' | 'label' | 'nickname' | 'routes' | 'latencySec' | 'blurb'>;
 
 export const IMAGE_MODELS: ImageModelSpec[] = [
+  {
+    // Google's model page, pricing page and image guide, and OpenRouter's image list, all read 2026-12-28.
+    id: 'nano-banana-3',
+    label: 'Gemini Nano Banana 3',
+    nickname: 'Nano Banana 3',
+    vendor: 'google',
+    routes: { openrouter: 'google/gemini-nano-banana-3', gemini: 'gemini-nano-banana-3' },
+    lifecycle: 'ga',
+    refs: { total: 14, characters: 4, objects: 10, style: 0 },
+    aspects: GEMINI_ASPECTS_FULL,
+    // It also makes 8K ($0.3402). Left out on purpose: no comic page is printed or read that large, and no tier sells it.
+    resolutions: ['1K', '2K', '4K'],
+    // Too new for the boards we cite: rated level with the model it follows until one lists it.
+    text: 'good',
+    pages: 'good',
+    edit: 'excellent',
+    gradeSources: { text: 'our judgement', pages: 'our judgement', edit: 'our judgement' },
+    priceUsd: { '1K': 0.0336, '2K': 0.0504, '4K': 0.113 },
+    priceBasis: 'per_token_table',
+    // Approximate: Google's image guide says each reference is read as 1,120 input tokens, at $1.50 per 1M. Its pricing
+    // page gives no figure per image (read 2026-12-29).
+    perRefUsd: 0.0017,
+    factsAsOf: '2026-12-28',
+    releasedOn: '2026-12-08',
+    // Google's own default, set on purpose so it can't move under us; OpenRouter lists no 'medium', so its default.
+    thinking: { send: { gemini: 'medium', openrouter: 'minimal' }, tokens: 1000, perM: NANO_BANANA_RATES },
+    pickable: true,
+    api: { openrouter: 'chat', gemini: 'chat' },
+    latencySec: 25,
+    // Google: a 4K image at the high level can take minutes. We never ask for that level (`thinking.send`).
+    timeoutMs: 240_000,
+    // Its page: maxOutputTokens is not supported, and temperature and topP are deprecated.
+    unsupported: ['seed', 'temperature', 'topP', 'top_p', 'maxOutputTokens', 'max_tokens'],
+    blurb: 'The everyday choice: pages up to 4K, and careful edits.'
+  },
   {
     id: 'nano-banana-2.1',
     label: 'Gemini Nano Banana 2.1',
@@ -120,16 +202,22 @@ export const IMAGE_MODELS: ImageModelSpec[] = [
     edit: 'excellent',
     gradeSources: { text: 'AA text rendering #5 (2026-10-22)', pages: 'our judgement', edit: 'AA Edit #4 · LMArena edit #5 (2026-10-22)' },
     // Google pricing page: 1120 / 1680 tokens × $30/M. 4K is $0.113 on one Google page and $0.076 on another; we
-    // quote the higher (models.md §1.6). Reference input is billed per token; tokens per reference UNVERIFIED.
+    // quote the higher (models.md §1.6).
     priceUsd: { '1K': 0.0336, '2K': 0.0504, '4K': 0.113 },
     priceBasis: 'per_token_table',
-    factsAsOf: '2026-10-22',
+    // Approximate: the default image size on Google's media resolution page (1,120 tokens) at its $1.50 per 1M input
+    // (read 2026-12-29). No figure per image is published.
+    perRefUsd: 0.0017,
+    factsAsOf: '2026-12-28',
+    releasedOn: '2026-10-06',
+    // No level is sent: the request stays exactly as it was, and each route draws at its own default.
+    thinking: { send: {}, tokens: 1000, perM: NANO_BANANA_RATES },
     pickable: true,
     api: { openrouter: 'chat', gemini: 'chat' },
     latencySec: 20,
     timeoutMs: 150_000,
     unsupported: ['seed', 'temperature'],
-    blurb: 'Fast, sharp and consistent — keeps up to 4 characters on model. The everyday default.'
+    blurb: 'The everyday choice before Nano Banana 3, at the same price.'
   },
   {
     id: 'nano-banana-pro',
@@ -158,7 +246,8 @@ export const IMAGE_MODELS: ImageModelSpec[] = [
     latencySec: 35,
     timeoutMs: 210_000,
     unsupported: ['seed', 'temperature'],
-    blurb: 'Holds 5 characters per image, plus style references. 2K at the 1K price; about 2.7× the cost of Nano Banana 2.1.'
+    releasedOn: '2026-05-28',
+    blurb: 'For a big cast: one more character per image, plus separate style pictures.'
   },
   {
     id: 'nano-banana-2',
@@ -167,7 +256,7 @@ export const IMAGE_MODELS: ImageModelSpec[] = [
     vendor: 'google',
     routes: { openrouter: 'google/gemini-3.1-flash-image', gemini: 'gemini-3.1-flash-image' },
     lifecycle: 'deprecated',
-    replacement: 'nano-banana-2.1',
+    replacement: 'nano-banana-3',
     refs: { total: 14, characters: 4, objects: 10, style: 0 },
     aspects: GEMINI_ASPECTS_FULL,
     resolutions: ['512', '1K', '2K', '4K'],
@@ -176,13 +265,15 @@ export const IMAGE_MODELS: ImageModelSpec[] = [
     edit: 'good',
     gradeSources: { text: 'AA text rendering #11 (2026-10-22)', pages: 'our judgement', edit: 'AA Edit #12 · LMArena edit #14 (2026-10-22)' },
     priceUsd: { '512': 0.045, '1K': 0.067, '2K': 0.101, '4K': 0.151 },
+    perRefUsd: 0.0006, // approximate: 1,120 tokens at Google's $0.50 per 1M input (read 2026-12-29)
     priceBasis: 'per_token_table',
     factsAsOf: '2026-10-21',
     pickable: false, // existing comics only
     latencySec: 20,
     timeoutMs: 150_000,
     unsupported: ['seed', 'temperature'],
-    blurb: 'Previous Flash image model (deprecated Oct 2026 — superseded by 2.1).'
+    releasedOn: '2026-05-28',
+    blurb: 'An earlier Google model. Only comics already drawn with it still use it.'
   },
   {
     id: 'nano-banana-lite',
@@ -200,13 +291,15 @@ export const IMAGE_MODELS: ImageModelSpec[] = [
     edit: 'basic',
     gradeSources: { text: 'AA text rendering #14 (2026-10-22)', pages: 'our judgement', edit: 'AA Edit #32 (2026-10-22)' },
     priceUsd: { '1K': 0.0336 },
+    perRefUsd: 0.0003, // approximate: 1,120 tokens at Google's $0.25 per 1M input (read 2026-12-29)
     priceBasis: 'per_token_table',
     factsAsOf: '2026-10-21',
     pickable: false, // not used by any default
     latencySec: 10,
     timeoutMs: 90_000,
     unsupported: ['seed', 'temperature'],
-    blurb: 'Fastest/cheapest; cannot hold character identity — used only for style swatches.'
+    releasedOn: '2026-06-30',
+    blurb: 'Fast and cheap, but it cannot keep a character the same from page to page.'
   },
   {
     ...GPT_IMAGE_26_COMMON,
@@ -217,7 +310,7 @@ export const IMAGE_MODELS: ImageModelSpec[] = [
     edit: 'excellent',
     gradeSources: { text: 'our judgement', pages: 'our judgement', edit: 'our judgement (OpenAI recommends it for detailed edits)' },
     latencySec: 24,
-    blurb: 'Detailed compositions and precise raster edits using reference images. Served through OpenRouter.'
+    blurb: 'Detailed scenes and careful edits from reference pictures. Runs through OpenRouter.'
   },
   {
     ...GPT_IMAGE_26_COMMON,
@@ -227,7 +320,7 @@ export const IMAGE_MODELS: ImageModelSpec[] = [
     routes: { openrouter: 'openai/gpt-image-2.6-flare' },
     gradeSources: { text: 'our judgement', pages: 'our judgement', edit: 'our judgement' },
     latencySec: 15,
-    blurb: 'Faster raster generation and reference edits for iterating on a panel or page. Served through OpenRouter.'
+    blurb: 'Quicker than Sunburst, for trying ideas on a panel or a page. Runs through OpenRouter.'
   },
   {
     id: 'gpt-image-2.5',
@@ -259,6 +352,7 @@ export const IMAGE_MODELS: ImageModelSpec[] = [
     api: { openrouter: 'images' },
     latencySec: 24,
     timeoutMs: 240_000,
+    releasedOn: '2026-09-09',
     blurb: 'Quality leader on every public board. Slow, about 6× the price, and no 4:5 pages. Experimental in Comic Studio.'
   },
   {
@@ -285,6 +379,7 @@ export const IMAGE_MODELS: ImageModelSpec[] = [
     api: { openrouter: 'images' },
     latencySec: 15,
     timeoutMs: 240_000,
+    releasedOn: '2026-09-09',
     blurb: '#2 on every public board and faster than Sunburst (p50 15 s). Same price and limits. Experimental in Comic Studio.'
   },
   {
@@ -311,6 +406,7 @@ export const IMAGE_MODELS: ImageModelSpec[] = [
     pickable: false,
     latencySec: 25,
     timeoutMs: 150_000,
+    releasedOn: '2026-10-01',
     blurb: 'Painterly, cinematic frames. Weaker at multi-panel pages. Experimental.'
   },
   {
@@ -336,7 +432,8 @@ export const IMAGE_MODELS: ImageModelSpec[] = [
     pickable: false,
     latencySec: 58,
     timeoutMs: 150_000,
-    blurb: 'Strong manga/anime rendering and multi-reference. Slow (p50 58 s). Experimental.'
+    releasedOn: '2026-08-12',
+    blurb: 'Manga and anime looks from several reference pictures. Slow: about a minute an image.'
   },
   {
     id: 'nano-banana-legacy',
@@ -345,9 +442,10 @@ export const IMAGE_MODELS: ImageModelSpec[] = [
     vendor: 'google',
     routes: { openrouter: 'google/gemini-2.5-flash-image', gemini: 'gemini-2.5-flash-image' },
     lifecycle: 'deprecated',
-    // Google names Lite as the replacement, but Lite cannot hold characters. `replacement` is DISPLAY-ONLY: no
-    // code path may resolve a locked id to its replacement (models.md §3.4 item 7.2).
-    replacement: 'nano-banana-2.1',
+    // Shuts down 2027-03-15 (shared/imageModelLifecycle.ts). Google names Lite as the replacement, but Lite cannot hold
+    // characters. `replacement` is DISPLAY-ONLY: no code path may resolve a locked id to its replacement (models.md
+    // §3.4 item 7.2).
+    replacement: 'nano-banana-3',
     refs: { total: 3, characters: 2, objects: 1, style: 0 },
     aspects: GEMINI_ASPECTS_PRO,
     resolutions: [],
@@ -356,20 +454,117 @@ export const IMAGE_MODELS: ImageModelSpec[] = [
     edit: 'good',
     gradeSources: { text: 'AA text rendering #56 (2026-10-22)', pages: 'our judgement', edit: 'our judgement (AA Edit #53; edits of old projects still work)' },
     priceUsd: { '1K': 0.039 },
+    perRefUsd: 0.0007, // approximate, at most: 258 tokens a 768 px tile at Google's $0.30 per 1M input (read 2026-12-29)
     priceBasis: 'per_token_table',
     factsAsOf: '2026-10-21',
     pickable: false, // existing comics only
     latencySec: 12,
     timeoutMs: 90_000,
-    blurb: 'Legacy model (3 references max). Kept only so old projects can be re-edited.'
+    releasedOn: '2025-10-02',
+    blurb: 'An early Google model (3 reference pictures at most). Only comics already drawn with it still use it.'
   }
 ];
+
+// ── GPT Image 2.6 output tokens (OpenAI's own cost calculator) ───────────────
+
+export type GptImageQuality = 'low' | 'medium' | 'high' | 'xhigh' | 'max';
+const GPT_26_FACTOR: Record<GptImageQuality, number> = { low: 16, medium: 24, high: 48, xhigh: 64, max: 96 };
+const GPT_26_MULTIPLIER: Record<GptImageQuality, number> = { low: 4.2, medium: 3.3, high: 1, xhigh: 1, max: 1 };
+/** Half to even, as the calculator rounds. */
+const roundHalfEven = (n: number): number => {
+  const f = Math.floor(n);
+  return n - f === 0.5 ? f + (f % 2) : Math.round(n);
+};
+/**
+ * Image output tokens of one GPT Image 2.6 picture, the arithmetic of the calculator on OpenAI's image generation page
+ * (read 2026-12-28). Output only: the prompt and any reference pictures are billed on top, by the token.
+ */
+export const gptImage26OutputTokens = (quality: GptImageQuality, w: number, h: number): number => {
+  const long = GPT_26_FACTOR[quality];
+  const short = roundHalfEven(long / (Math.max(w, h) / Math.min(w, h)));
+  return Math.ceil(Math.ceil((long * short * (2_000_000 + w * h)) / 4_000_000) * GPT_26_MULTIPLIER[quality]);
+};
+/** The pixels OpenRouter gives a bare aspect ratio: 1:1 is 1024 square, anything else has a 1536 px long edge. */
+export const gptImageSize = (aspect: AspectRatio): { w: number; h: number } => {
+  const [a, b] = String(aspect).split(':').map(Number);
+  if (!(a > 0 && b > 0) || a === b) return { w: 1024, h: 1024 };
+  const short = Math.max(16, Math.ceil((1536 * Math.min(a, b)) / Math.max(a, b) / 16) * 16);
+  return a > b ? { w: 1536, h: short } : { w: short, h: 1536 };
+};
 
 /** Models a user may pick (hidden entries stay resolvable for the comics locked to them). */
 export const pickableImageModels = (): ImageModelSpec[] => IMAGE_MODELS.filter((m) => m.pickable);
 
 export const getImageModel = (id?: string): ImageModelSpec | undefined =>
   id ? IMAGE_MODELS.find((m) => m.id === id || Object.values(m.routes).includes(id)) : undefined;
+
+/** The vendor's shutdown on record for a registry model (it may still be ahead), or undefined. */
+export const modelRetirement = (spec: ImageModelSpec): ImageModelRetirement | undefined =>
+  imageModelRetirement(spec.routes.gemini) ?? imageModelRetirement(spec.routes.openrouter);
+
+/** How long a model carries the "New" mark after it came out. */
+export const NEW_MODEL_DAYS = 60;
+/** "New" ends by date: nobody has to remember to take it off. */
+export const isNewImageModel = (spec: Pick<ImageModelSpec, 'releasedOn'>, now: number = Date.now()): boolean => {
+  const out = Date.parse(`${spec.releasedOn}T00:00:00Z`);
+  return Number.isFinite(out) && now >= out && now < out + NEW_MODEL_DAYS * 86_400_000;
+};
+/** Newest first (ties keep the registry's order). */
+export const byNewestModel = (a: Pick<ImageModelSpec, 'releasedOn'>, b: Pick<ImageModelSpec, 'releasedOn'>): number => b.releasedOn.localeCompare(a.releasedOn);
+
+// ── The everyday model (the default new comics and new images start on) ──────
+
+/** Models every plan may use, newest first: the same list price, so moving between them never costs more. */
+export const EVERYDAY_IMAGE_MODELS: readonly string[] = ['nano-banana-3', 'nano-banana-2.1'];
+/** What new comics start on unless the owner's switch (COMIC_DEFAULT_IMAGE_MODEL) says otherwise. */
+export const BUILT_IN_DEFAULT_IMAGE_MODEL = 'nano-banana-3';
+
+let defaultModelId: string = BUILT_IN_DEFAULT_IMAGE_MODEL;
+
+/** The model new comics and new images start on. A comic that has been drawn keeps its own (shared/comic/modelLock.ts). */
+export const defaultImageModelId = (): string => defaultModelId;
+
+/**
+ * Set the default. The server reads COMIC_DEFAULT_IMAGE_MODEL at start (server/src/comic/defaultModel.ts) and tells the
+ * client with the price sheet, so both quote and draw on the same model. Only an everyday model that is still served
+ * can be the default; anything else (unknown, dearer, shut down) is refused and the built-in one stays.
+ */
+export const setDefaultImageModel = (id: string | null | undefined, now: number = Date.now()): boolean => {
+  const spec = getImageModel(typeof id === 'string' ? id.trim() : undefined);
+  const ok = !!spec && EVERYDAY_IMAGE_MODELS.includes(spec.id) && !Object.values(spec.routes).some((r) => isShutDown(r, now));
+  defaultModelId = ok ? spec.id : BUILT_IN_DEFAULT_IMAGE_MODEL;
+  return ok;
+};
+
+/** True for a model every plan may draw with (the default, and the one before it). */
+export const isEverydayImageModel = (id: string | undefined): boolean => {
+  const spec = getImageModel(id);
+  return !!spec && EVERYDAY_IMAGE_MODELS.includes(spec.id);
+};
+/** The everyday model to step back to when `id` is refused for a key, or undefined (it is already the last one). */
+export const previousEverydayModel = (id: string): ImageModelSpec | undefined => {
+  const at = EVERYDAY_IMAGE_MODELS.indexOf(id);
+  return at < 0 ? undefined : getImageModel(EVERYDAY_IMAGE_MODELS[at + 1]);
+};
+
+/**
+ * The model to offer in place of `id` on a comic locked to it: the everyday model that followed it, or the named
+ * replacement of one its vendor is retiring. Offer only, never a switch: the comic keeps its own model until its owner
+ * picks another in the confirm (models.md §3.4). Undefined when there is nothing newer to say.
+ */
+export const successorOf = (id: string): ImageModelSpec | undefined => {
+  const spec = getImageModel(id);
+  if (!spec) return undefined;
+  const at = EVERYDAY_IMAGE_MODELS.indexOf(spec.id);
+  const next = getImageModel(at > 0 ? defaultImageModelId() : at < 0 && (spec.lifecycle === 'deprecated' || modelRetirement(spec)) ? spec.replacement : undefined);
+  return next && next.pickable && next.id !== spec.id ? next : undefined;
+};
+
+/** Whether to mention that successor unasked: only while it is new, except on a retiring model, whose comic always hears. */
+export const newerModelFor = (id: string, now: number = Date.now()): ImageModelSpec | undefined => {
+  const next = successorOf(id);
+  return next && (!EVERYDAY_IMAGE_MODELS.includes(getImageModel(id)!.id) || isNewImageModel(next, now)) ? next : undefined;
+};
 
 // ── Quality tiers ─────────────────────────────────────────────────────────────
 
@@ -394,15 +589,20 @@ export interface TierPreset {
  */
 export const PRO_TIER_4K = false;
 
+// The everyday tiers read the default model each time they are asked, so the owner's switch reaches every quote and draw.
 export const tierPresetsFor = (pro4k: boolean): Record<QualityTier, TierPreset> => ({
   draft: {
     tier: 'draft',
     label: 'Draft',
     blurb: 'Quick 1K pages to test the story. Re-render the keepers later.',
-    model: 'nano-banana-2.1',
+    get model() {
+      return defaultImageModelId();
+    },
     pageRes: '1K',
     sheetRes: '1K',
-    coverModel: 'nano-banana-2.1',
+    get coverModel() {
+      return defaultImageModelId();
+    },
     coverRes: '1K',
     lettering: 'overlay'
   },
@@ -410,10 +610,14 @@ export const tierPresetsFor = (pro4k: boolean): Record<QualityTier, TierPreset> 
     tier: 'standard',
     label: 'Standard',
     blurb: 'Crisp 2K pages with consistent characters — the sweet spot.',
-    model: 'nano-banana-2.1',
+    get model() {
+      return defaultImageModelId();
+    },
     pageRes: '2K',
     sheetRes: '2K',
-    coverModel: 'nano-banana-2.1',
+    get coverModel() {
+      return defaultImageModelId();
+    },
     coverRes: '2K',
     lettering: 'overlay'
   },
@@ -421,11 +625,17 @@ export const tierPresetsFor = (pro4k: boolean): Record<QualityTier, TierPreset> 
     ? {
         tier: 'pro',
         label: 'Pro',
-        blurb: 'Nano Banana 2.1 at 4K for pages and the cover (2K character sheets) — the same model, the sharpest print size.',
-        model: 'nano-banana-2.1',
+        get blurb() {
+          return `${getImageModel(defaultImageModelId())!.nickname} at 4K for pages and the cover (2K character sheets): the same model, the sharpest print size.`;
+        },
+        get model() {
+          return defaultImageModelId();
+        },
         pageRes: '4K',
         sheetRes: '2K',
-        coverModel: 'nano-banana-2.1',
+        get coverModel() {
+          return defaultImageModelId();
+        },
         coverRes: '4K',
         lettering: 'overlay'
       }
@@ -433,7 +643,7 @@ export const tierPresetsFor = (pro4k: boolean): Record<QualityTier, TierPreset> 
         tier: 'pro',
         label: 'Pro',
         // Honest copy: Pro holds 5 characters and a style-reference class; the boards rank Nano Banana 2.1 above it.
-        blurb: 'Nano Banana Pro: holds up to 5 characters per page plus style references, at about 2.7× the price.',
+        blurb: 'Nano Banana Pro: holds up to 5 characters per page plus style references, at more than twice the price.',
         model: 'nano-banana-pro',
         pageRes: '2K',
         sheetRes: '2K',
@@ -447,7 +657,7 @@ export const tierPresetsFor = (pro4k: boolean): Record<QualityTier, TierPreset> 
 export const TIER_PRESETS: Record<QualityTier, TierPreset> = tierPresetsFor(PRO_TIER_4K);
 
 /** Style exploration is always cheap: small swatch boards on the everyday model. */
-export const STYLE_OPTION_MODEL = 'nano-banana-2.1';
+export const styleOptionModelId = (override?: string): string => (isEverydayImageModel(override) ? getImageModel(override)!.id : defaultImageModelId());
 export const STYLE_OPTION_RES: Resolution = '1K';
 
 /**
@@ -508,7 +718,8 @@ export const resolveImageJob = (kind: AnyImageJobKind, tier: QualityTier, overri
     return { spec, resolution: nearestResolution(spec, PANEL_RES_STEP[preset.pageRes]) };
   }
   if (kind === 'style_option') {
-    const spec = getImageModel(STYLE_OPTION_MODEL)!;
+    // A comic moved to the other everyday model (jobs.ts: its key was refused the newest) tests styles on that one too.
+    const spec = getImageModel(styleOptionModelId(override))!;
     return { spec, resolution: nearestResolution(spec, STYLE_OPTION_RES) };
   }
   if (kind === 'cover') {
@@ -558,12 +769,39 @@ export const STYLE_DIRECTIONS_USD = 0.015;
 /** The style-directions writer line as quoted to this user (markup unless BYOK), rounded like estimateJobs. */
 export const styleDirectionsUsd = (byok = false): number => Math.round(STYLE_DIRECTIONS_USD * (byok ? 1 : PLATFORM_MARKUP) * 10000) / 10000;
 
+/** The registry's price of one image: the vendor's per-image price plus the thinking billed on top of it. */
 export const imagePriceUsd = (spec: ImageModelSpec, resolution: Resolution): number => {
   const direct = spec.priceUsd[resolution];
-  if (typeof direct === 'number') return direct;
+  if (typeof direct === 'number') return Math.round((direct + thinkingUsd(spec)) * 1_000_000) / 1_000_000;
   const values = Object.values(spec.priceUsd).filter((v): v is number => typeof v === 'number');
-  return values.length ? Math.max(...values) : 0.1;
+  return values.length ? Math.round((Math.max(...values) + thinkingUsd(spec)) * 1_000_000) / 1_000_000 : 0.1;
 };
+
+/**
+ * What one reference picture is taken to cost while its maker publishes no price for it (GPT Image: input tokens at $8
+ * per 1M, with no count per picture). Our judgement (pro plan §7, §9), not a price.
+ */
+export const REF_ALLOWANCE_USD = 0.004;
+
+/**
+ * About how many reference pictures each kind of drawing sends, for a quote that has no drawing to count yet. OUR
+ * JUDGEMENT, from what prompts.ts attaches: a page sends two or three character sheets, the style picture, the page
+ * before and its place; a cover the same cast and one drawn page; a sheet the person's photo and the style picture; an
+ * edit the page and its cast; a panel its crop, its page and its cast. A style test sends none unless the person added
+ * their own. Never more than the model takes (expectedRefs).
+ */
+const EXPECTED_REFS: Record<AnyImageJobKind, number> = { page: 5, cover: 5, sheet: 2, place: 1, edit: 3, panel: 4, style_option: 0 };
+export const expectedRefs = (spec: Pick<ImageModelSpec, 'refs'>, kind: AnyImageJobKind): number => Math.min(EXPECTED_REFS[kind] ?? 0, Math.max(0, spec.refs.total));
+
+/** What `count` reference pictures cost on `spec`: its price for one, else the allowance. Provider USD. */
+export const referencesUsd = (spec: Pick<ImageModelSpec, 'perRefUsd'>, count: number): number => {
+  const each = typeof spec.perRefUsd === 'number' && Number.isFinite(spec.perRefUsd) ? spec.perRefUsd : REF_ALLOWANCE_USD;
+  return count > 0 ? Math.round(each * count * 1_000_000) / 1_000_000 : 0;
+};
+
+/** The registry's price of one comic drawing of this kind: the image, its thinking and the references it usually sends. */
+export const imageJobUsd = (spec: ImageModelSpec, resolution: Resolution, kind: AnyImageJobKind): number =>
+  Math.round((imagePriceUsd(spec, resolution) + referencesUsd(spec, expectedRefs(spec, kind))) * 10_000) / 10_000;
 
 export interface SpendEstimate {
   usd: number;
@@ -573,8 +811,9 @@ export interface SpendEstimate {
 }
 
 /**
- * One image's provider price: the book's unit (live list or observed median, never under the list; shared/comic/
- * priceBook.ts) when a book is given and has a number, else the registry's dated list.
+ * One image's provider price, with the references a drawing of this kind usually sends: the book's unit (live list or
+ * observed median, never under the list; shared/comic/priceBook.ts) when a book is given and has a number, else the
+ * registry's dated list.
  */
 export const jobUnitUsd = (spec: ImageModelSpec, resolution: Resolution, kind: AnyImageJobKind, prices?: PriceBook): number => {
   if (prices) {
@@ -586,7 +825,7 @@ export const jobUnitUsd = (spec: ImageModelSpec, resolution: Resolution, kind: A
     }
     if (typeof unit === 'number' && Number.isFinite(unit) && unit >= 0) return unit;
   }
-  return imagePriceUsd(spec, resolution);
+  return imageJobUsd(spec, resolution, kind);
 };
 
 /** QC per checked image: the book's figure when given, else the constant. */
@@ -800,11 +1039,11 @@ export const libraryAssetCostUsd = (modelId: string, res: Resolution): number =>
 
 export const tierPagePrice = (tier: QualityTier, byok = false): number => {
   const { spec, resolution } = resolveImageJob('page', tier);
-  return (imagePriceUsd(spec, resolution) + QC_USD_PER_PAGE) * (byok ? 1 : PLATFORM_MARKUP);
+  return (imageJobUsd(spec, resolution, 'page') + QC_USD_PER_PAGE) * (byok ? 1 : PLATFORM_MARKUP);
 };
 
 /** Ship 2: per-panel display price for a tier (one panel one resolution step down + its QC; markup unless BYOK). */
 export const tierPanelPrice = (tier: QualityTier, byok = false): number => {
   const { spec, resolution } = resolveImageJob('panel', tier);
-  return (imagePriceUsd(spec, resolution) + QC_USD_PER_PAGE) * (byok ? 1 : PLATFORM_MARKUP);
+  return (imageJobUsd(spec, resolution, 'panel') + QC_USD_PER_PAGE) * (byok ? 1 : PLATFORM_MARKUP);
 };

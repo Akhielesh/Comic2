@@ -29,6 +29,7 @@ import { applyStyleLockResolution } from "./styleLock";
 import { hasMultiFrameLanguage, sanitizePanelDescription } from "./panelDescription";
 import { getModelForTask } from "./appSettings";
 import { GEMINI_IMAGE_MODEL_ID, getImageModelById } from "./imageModels";
+import { keepProjectModel, type KeptModel } from "./projectImageModel";
 import { appendAgentEvent, patchAgentCard, transitionAgentRun } from "./comicAgentRun";
 
 const generationControllers = new Map<string, AbortController>();
@@ -46,13 +47,14 @@ const countDroppedEntities = (state: Project["state"]) =>
     issue.code === "ENTITY_NOT_FOUND" || issue.code === "ENTITY_REFERENCE_MISSING"
   ).length;
 
-const resolveLockedPanelModelId = (): string => {
+/** The model a run draws its panels with: the one chosen in Settings, else the one this project was drawn with, else the default. */
+const resolveLockedPanelModelId = (kept: KeptModel): string => {
   const configured = getModelForTask("panel");
   const model = getImageModelById(configured);
   if (model?.supportsReferences) {
     return model.id;
   }
-  return GEMINI_IMAGE_MODEL_ID;
+  return kept.lockedModelId ?? GEMINI_IMAGE_MODEL_ID;
 };
 
 export const cancelGeneration = (projectId: string) => {
@@ -93,7 +95,8 @@ export const startBackgroundGeneration = async (
   const strictMode = (state.continuity?.lockLevel || "strict") === "strict";
   const panelRunId = crypto.randomUUID();
   const configuredPanelModelId = getModelForTask("panel");
-  const lockedPanelModelId = resolveLockedPanelModelId();
+  let keptModel: KeptModel = {};
+  let lockedPanelModelId = resolveLockedPanelModelId(keptModel);
   const staleDownstreamFingerprint = hasStaleDownstreamFingerprint(state);
   const droppedEntityCount = countDroppedEntities(state);
   const ungroundedEntityCount = countUngroundedEntities(state);
@@ -195,6 +198,9 @@ export const startBackgroundGeneration = async (
       }
     }));
     addLog("Starting generation process...");
+    // A half-drawn project goes on with the model that drew it (services/projectImageModel.ts).
+    keptModel = await keepProjectModel("panel", { id: project.id, panels: state.panels, resolution: state.imageResolution });
+    lockedPanelModelId = resolveLockedPanelModelId(keptModel);
     addLog(`Story mood: ${storyMood.label} (${storyMood.brightness} palette). ${storyMood.summary}`);
 
     // --- Phase 0a: auto style anchor -------------------------------------------------
@@ -222,6 +228,7 @@ export const startBackgroundGeneration = async (
           {
             abortSignal: controller.signal,
             stage: "style",
+            ...keptModel,
             meta: { source: { type: "style", id: state.selectedStyleId || "auto_style", label: "Auto style anchor" }, auto_reference: 1, runId: panelRunId }
           }
         );
@@ -296,6 +303,7 @@ export const startBackgroundGeneration = async (
                 abortSignal: controller.signal,
                 stage: "world",
                 lockedModelId: CHARACTER_SHEET_MODEL,
+                ...keptModel,
                 meta: {
                   source: { type: task.kind, id: task.id, label: task.name },
                   auto_reference: 1,
@@ -363,7 +371,11 @@ export const startBackgroundGeneration = async (
       addLog("Warning: generation started with stale script/scene/world fingerprints.");
     }
     if (configuredPanelModelId !== lockedPanelModelId) {
-      addLog(`Configured panel model "${configuredPanelModelId}" does not support references. Locking run to "${lockedPanelModelId}".`);
+      addLog(
+        keptModel.lockedModelId
+          ? `Keeping this project's own image model: ${getImageModelById(lockedPanelModelId)?.label ?? lockedPanelModelId}.`
+          : `Configured panel model "${configuredPanelModelId}" does not support references. Locking run to "${lockedPanelModelId}".`
+      );
     }
     if (initialStyleResolution.changed) {
       onUpdate(project.id, (prev) => ({
@@ -640,6 +652,7 @@ export const startBackgroundGeneration = async (
                 cropToRatio: panelRatioConfig.cropRatio,
                 continuitySensitive: true,
                 requiredReferences,
+                ...keptModel,
                 lockedModelId: lockedPanelModelId,
                 disableModelFallback: prefersStrictConsistency(state.agentSettings),
                 meta: {
@@ -1008,7 +1021,8 @@ export const regenerateSinglePanel = async (
   const regenSlotCount = regenGridTemplate?.panelSlots.length || 0;
   const regenSlot = regenSlotCount > 0 ? regenGridTemplate!.panelSlots[panelIndex % regenSlotCount] : null;
   const ratioConfig = resolveAspectRatio(refState, regenSlot?.effectiveRatio || refState.styleAspectRatio);
-  const lockedModelId = resolveLockedPanelModelId();
+  const keptModel = await keepProjectModel("panel", { id: project.id, panels: state.panels, resolution: refState.imageResolution });
+  const lockedModelId = resolveLockedPanelModelId(keptModel);
   const runId = crypto.randomUUID();
 
   const generated = await generateImage(
@@ -1022,6 +1036,7 @@ export const regenerateSinglePanel = async (
       cropToRatio: ratioConfig.cropRatio,
       continuitySensitive: true,
       requiredReferences,
+      ...keptModel,
       lockedModelId,
       meta: {
         source: {

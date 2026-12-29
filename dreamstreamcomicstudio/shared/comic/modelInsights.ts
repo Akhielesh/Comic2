@@ -146,7 +146,7 @@ export const byTarget = (doc: ComicDoc, prices?: PriceBook): TargetRow[] => {
     }
     if (prices && locked && hasImage) {
       const kind = kindOfTarget(target);
-      const unit = prices.unit(locked, render.resolution || '1K', kind, 0);
+      const unit = prices.unit(locked, render.resolution || '1K', kind);
       row.redrawUsd = unit.usd === null ? null : round4(unit.usd + (kind === 'page' ? prices.qcUsd : 0));
     }
     rows.push(row);

@@ -3,7 +3,7 @@
 
 import type { AssetRef, ComicDoc, ImageModelLock, RedrawScope, RenderState, Resolution } from './doc.js';
 import type { StudioCaps } from './capabilities.js';
-import { PLATFORM_MARKUP, getImageModel, resolveImageJob, type AnyImageJobKind, type ImageJobKind, type ImageModelSpec } from './models.js';
+import { PLATFORM_MARKUP, defaultImageModelId, getImageModel, isEverydayImageModel, resolveImageJob, type AnyImageJobKind, type ImageJobKind, type ImageModelSpec } from './models.js';
 import type { TextRates } from './priceBook.js';
 
 const round4 = (n: number) => Math.round(n * 10000) / 10000;
@@ -95,7 +95,8 @@ export const drawnModels = (doc: ComicDoc): { modelId: string; images: number }[
 /**
  * Prices for a quote (models.md §2.3): the server builds one from the live catalog and observed costs; tests
  * inject hand values. `unit` already includes reference cost on the list basis — redrawQuote never adds it
- * again. usd null = no basis at all ("can't price yet").
+ * again; `refs` left out means the number a drawing of that kind usually sends (models.ts expectedRefs).
+ * usd null = no basis at all ("can't price yet").
  *
  * `kind` takes any image job kind, Ship 2's 'panel' included, so a panel quote reads the observed median of panel
  * calls (matched by kind) instead of being asked as a page. `unit` has exactly one signature: a book written as an
@@ -124,9 +125,9 @@ export const redrawResolution = (doc: ComicDoc, modelId: string, kind: ImageJobK
 /**
  * models.md §3.5: Σ over drawn targets in scope of unit(toModel, res(kind), kind, refs) (+ QC per page),
  * × PLATFORM_MARKUP unless BYOK. scope 'pages_cover' = drawn pages + cover; 'all' adds character sheets and
- * places; 'none' = $0. `refs` = reference images per image (the M0 fixture uses 0).
+ * places; 'none' = $0. `refs` = reference images per image; left out, the number each kind usually sends.
  */
-export const redrawQuote = (doc: ComicDoc, toModelId: string, scope: RedrawScope, prices: PriceBook, byok: boolean, refs = 0): RedrawQuote => {
+export const redrawQuote = (doc: ComicDoc, toModelId: string, scope: RedrawScope, prices: PriceBook, byok: boolean, refs?: number): RedrawQuote => {
   if (scope === 'none') return { usd: 0, lines: [], basis: [] };
   const targets = drawnTargets(doc);
   const markup = byok ? 1 : PLATFORM_MARKUP;
@@ -164,9 +165,6 @@ export interface FitReason {
   /** Exact picker copy (models.md §3.6 B / C). */
   text: string;
 }
-
-/** The everyday model every plan may use (models.md §3.4 item 7.3). */
-export const FREE_PLAN_IMAGE_MODEL = 'nano-banana-2.1';
 
 /** Distinct cast on a page (every panel). */
 const pageCastCount = (doc: ComicDoc, pageId: string): number => {
@@ -222,7 +220,8 @@ export const modelFit = (spec: ImageModelSpec, doc: ComicDoc, caps: StudioCaps, 
   else if (spec.lifecycle === 'deprecated' && !allowed) blocks.push({ code: 'hidden', severity: 'block', text: 'Not available in Comic Studio yet' });
   if (!Object.values(spec.routes).some(Boolean)) blocks.push({ code: 'transport', severity: 'block', text: 'Not available in Comic Studio yet' });
   if (!spec.aspects.includes(doc.format.pageAspect)) blocks.push({ code: 'aspect', severity: 'block', text: `Can't draw ${doc.format.pageAspect} pages` });
-  if (!caps.modelOverride && spec.id !== FREE_PLAN_IMAGE_MODEL) blocks.push({ code: 'access', severity: 'block', text: 'Needs a paid plan or your own key' });
+  // Every plan may use the everyday models (models.md §3.4 item 7.3; models.ts EVERYDAY_IMAGE_MODELS).
+  if (!caps.modelOverride && !isEverydayImageModel(spec.id)) blocks.push({ code: 'access', severity: 'block', text: 'Needs a paid plan or your own key' });
   if (spec.refs.characters === 0 && doc.cast.some((c) => c.tier !== 'extra')) {
     blocks.push({ code: 'refs', severity: 'block', text: `${spec.nickname} can't keep characters on model (no character references)` });
   }
@@ -232,7 +231,7 @@ export const modelFit = (spec: ImageModelSpec, doc: ComicDoc, caps: StudioCaps, 
     const worst = over.reduce((a, b) => (b.c > a.c ? b : a));
     warns.push({ code: 'characters', severity: 'warn', text: `${spec.nickname} holds up to ${spec.refs.characters} characters per image; page ${worst.n} has ${worst.c}.` });
   }
-  const want = redrawResolution(doc, FREE_PLAN_IMAGE_MODEL, 'page'); // the tier's resolution on a model that has every size
+  const want = redrawResolution(doc, defaultImageModelId(), 'page'); // the tier's resolution on a model that has every size
   if (spec.resolutions.length ? !spec.resolutions.includes(want) : want !== '1K') {
     warns.push({ code: 'resolution', severity: 'warn', text: `${spec.nickname} has no ${want} option here.` });
   }
@@ -247,6 +246,17 @@ export const modelFit = (spec: ImageModelSpec, doc: ComicDoc, caps: StudioCaps, 
     warns.push({ code: 'price_unverified', severity: 'warn', text: "Price per image isn't published, so you'll see the real cost after the first image" });
   }
   return [...blocks, ...warns];
+};
+
+/**
+ * The switches an outage offers, from candidates sorted best first: the best of the comic's own family, and always
+ * one from another maker when one fits, because a maker's outage often takes its whole family down.
+ */
+export const spreadSwitches = <T>(sorted: readonly T[], sameFamily: (candidate: T) => boolean, max: number): T[] => {
+  const shown = sorted.slice(0, max);
+  if (max < 2 || !shown.length || shown.some((c) => !sameFamily(c))) return shown;
+  const other = sorted.find((c) => !sameFamily(c));
+  return other ? [...shown.slice(0, max - 1), other] : shown;
 };
 
 /** Convenience: a registry id's fit, or a single 'hidden' block when the id is unknown. */

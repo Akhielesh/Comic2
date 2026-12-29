@@ -112,15 +112,18 @@ describe('createBillingHooks', () => {
   it("holds the studio's own price: the registry image price at the rendered resolution, the text list price for its tokens", async () => {
     const { hooks, reserve } = setup();
     await hooks.reserve({ ...pageArgs, resolution: '4K' });
-    expect(reserve.mock.calls[0][0].estimateFloorUsd).toBeCloseTo(0.113, 6); // Nano Banana 2.1 at 4K
+    expect(reserve.mock.calls[0][0].estimateFloorUsd).toBeCloseTo(0.1205, 6); // Nano Banana 2.1 at 4K: 0.113 + 0.0075 for thinking
     await hooks.reserve({ ...pageArgs, resolution: '2K' });
-    expect(reserve.mock.calls[1][0].estimateFloorUsd).toBeCloseTo(0.0504, 6);
+    expect(reserve.mock.calls[1][0].estimateFloorUsd).toBeCloseTo(0.0579, 6);
     await hooks.reserve({ operation: 'comic.text.director', provider: 'openrouter', model: 'google/gemini-3.8-flash', stage: 'chat', inputTokens: 10_000, outputTokens: 2_000 });
     // (10k × $0.825 + 2k × $4.125) / 1M
     expect(reserve.mock.calls[2][0].estimateFloorUsd).toBeCloseTo(0.0165, 6);
     // An unpriced text model adds no floor (the gate's own catalog estimate stands).
     await hooks.reserve({ operation: 'comic.text.director', provider: 'openrouter', model: 'unknown/text-model', stage: 'chat', inputTokens: 100, outputTokens: 100 });
     expect(reserve.mock.calls[3][0]).not.toHaveProperty('estimateFloorUsd');
+    // The reference pictures a page sends are held too: 5 × $0.0017 on Nano Banana 2.1.
+    await hooks.reserve({ ...pageArgs, resolution: '1K', references: 5 });
+    expect(reserve.mock.calls[4][0].estimateFloorUsd).toBeCloseTo(0.0411 + 0.0085, 6);
   });
 
   it('prices a text hold at the dearest model of its fallback chain and hands the chain to the ledger', async () => {
@@ -194,7 +197,7 @@ describe('createBillingHooks', () => {
     const res = await hooks.reserve({ ...pageArgs, provider: 'gemini', model: 'gemini-nano-banana-2.1', resolution: '1K' });
     if (!res.ok) throw new Error('expected ok');
     await res.reservation.settle({ imageUnits: 1 });
-    expect(settle.mock.calls[0][0].usage).toEqual({ providerCostUsd: 0.0336 });
+    expect(settle.mock.calls[0][0].usage).toEqual({ providerCostUsd: 0.0411 }); // the picture + the thinking Google bills on top
     expect(settle.mock.calls[0][0].imageUnits).toBe(1);
   });
 
@@ -261,7 +264,7 @@ describe('createBillingHooks', () => {
     vi.spyOn(logger, 'warn').mockImplementation(() => undefined);
     try {
       const settle = vi.fn(async () => Promise.reject(new Error('ledger offline')));
-      // The ledger held more than the studio's floor (0.0504): the log names the real hold.
+      // The ledger held more than the studio's floor (0.0579): the log names the real hold.
       const { hooks } = setup({ settle, reserve: budgetHold({ estimated: { estimatedProviderCostUsd: 0.0612 } }) });
       const res = await hooks.reserve({ ...pageArgs, resolution: '2K' });
       if (!res.ok) throw new Error('expected ok');
@@ -290,7 +293,7 @@ describe('createBillingHooks', () => {
       expect(error).toHaveBeenCalledWith(
         'comic_billing_settle_failed',
         // No ledger estimate on this hold: the studio's floor stands in for the amount.
-        expect.objectContaining({ stranded: true, attempts: 1, reservationId: expect.stringMatching(/^r-/), holdUsd: expect.closeTo(0.0504, 6) })
+        expect.objectContaining({ stranded: true, attempts: 1, reservationId: expect.stringMatching(/^r-/), holdUsd: expect.closeTo(0.0579, 6) })
       );
     } finally {
       vi.restoreAllMocks();

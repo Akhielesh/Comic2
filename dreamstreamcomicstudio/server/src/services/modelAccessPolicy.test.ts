@@ -54,13 +54,15 @@ describe('modelAccessPolicy', () => {
     expect(result.coerced).toBe(false);
   });
 
-  it('keeps free image model list to Flux + Nano Banana (+ Comic Studio Nano Banana 2.1)', () => {
+  it('keeps free image model list to Flux + Nano Banana (+ the everyday models, Nano Banana 3 and 2.1)', () => {
     const allowed = resolveAllowedModels('image', 'free');
     expect(allowed).toEqual([
       'pixazo/flux-1-schnell',
       'gemini-2.5-flash-image',
-      'gemini-nano-banana-2.1',
-      'google/gemini-nano-banana-2.1'
+      'google/gemini-nano-banana-3',
+      'gemini-nano-banana-3',
+      'google/gemini-nano-banana-2.1',
+      'gemini-nano-banana-2.1'
     ]);
   });
 });
@@ -83,11 +85,13 @@ describe('modelAccessPolicy — paid plans and Comic Studio image models', () =>
     for (const spec of IMAGE_MODELS) {
       for (const id of Object.values(spec.routes)) expect(allowed).toContain(id);
     }
-    expect(allowed).toContain('gemini-3-pro-image-preview');
+    // Google shut this preview down on 2026-06-25: no plan lists it any more.
+    expect(allowed).not.toContain('gemini-3-pro-image-preview');
     expect(new Set(allowed).size).toBe(allowed.length);
   });
 
-  it('lets free plans use Nano Banana 2.1 but not Pro', () => {
+  it('lets free plans use Nano Banana 3 and 2.1 but not Pro', () => {
+    expect(assertModelAllowedForTier({ scope: 'image', planTier: 'free', requestedModel: 'google/gemini-nano-banana-3' }).effectiveModel).toBe('google/gemini-nano-banana-3');
     expect(assertModelAllowedForTier({ scope: 'image', planTier: 'free', requestedModel: 'gemini-nano-banana-2.1' }).effectiveModel).toBe(
       'gemini-nano-banana-2.1'
     );

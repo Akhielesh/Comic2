@@ -23,8 +23,8 @@ describe('QualityPanel with a locked comic', () => {
     expect(tierRadio(/^Standard/)).toHaveTextContent('Nano Banana 2.1 · 2K');
     expect(tierRadio(/^Pro/)).toHaveTextContent('Nano Banana 2.1 · 2K');
     expect(tierRadio(/^Pro/)).not.toHaveTextContent('Nano Banana Pro');
-    // (0.0504 + 0.003) × 1.3 = 0.069 → $0.07, not Nano Banana Pro's $0.18.
-    expect(tierRadio(/^Pro/)).toHaveTextContent('$0.07/page');
+    // (0.0504 + 0.0075 thinking + 5 references × 0.0017 + 0.003) × 1.3 = 0.0902 → $0.09, not Nano Banana Pro's $0.18.
+    expect(tierRadio(/^Pro/)).toHaveTextContent('$0.09/page');
   });
 
   it('a tier change asks once (E) and applies only on "Use {Tier}"', () => {
@@ -58,6 +58,7 @@ describe('QualityPanel with a locked comic', () => {
   });
 
   it('the lock line names the model, labels the lock and its "Change…" opens the picker (closing the panel)', () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.parse('2027-06-01T12:00:00Z') }); // long after the last new model
     const onDone = vi.fn();
     const seen: unknown[] = [];
     const onOpen = (e: Event) => {
@@ -74,6 +75,7 @@ describe('QualityPanel with a locked comic', () => {
       expect(onDone).toHaveBeenCalled();
     } finally {
       window.removeEventListener(OPEN_MODEL_PICKER_EVENT, onOpen);
+      vi.useRealTimers();
     }
   });
 });
@@ -82,7 +84,7 @@ describe('QualityPanel before the lock', () => {
   it('applies a tier at once and says which model the comic will lock to', () => {
     const patch = vi.fn();
     render(<QualityPanel doc={freshDoc()} patch={patch} />);
-    expect(screen.getByText('Will draw with Nano Banana 2.1 · locks when the first image is drawn')).toBeInTheDocument();
+    expect(screen.getByText('Will draw with Nano Banana 3 · locks when the first image is drawn')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Choose model…' })).toBeInTheDocument();
     fireEvent.click(tierRadio(/^Draft/));
     expect(screen.queryByRole('alertdialog')).toBeNull();

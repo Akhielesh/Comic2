@@ -17,7 +17,7 @@
 
 import type { ComicDoc, Resolution } from '../../../../shared/comic/doc.js';
 import type { StudioCaps } from '../../../../shared/comic/capabilities.js';
-import { IMAGE_MODELS, getImageModel, type ImageModelSpec } from '../../../../shared/comic/models.js';
+import { IMAGE_MODELS, expectedRefs, getImageModel, referencesUsd, thinkingUsd, type ImageModelSpec } from '../../../../shared/comic/models.js';
 import { isAdminSpendCallKind } from '../../../../shared/comic/library.js';
 import { lockedModelId, modelFit, redrawResolution, type FitReason, type PriceBook } from '../../../../shared/comic/modelLock.js';
 import type {
@@ -26,6 +26,7 @@ import type {
   ModelCatalogDetail,
   ModelCatalogRow,
   ModelTrends,
+  ModelWatch,
   PriceBasis,
   TrendRange
 } from '../../../../shared/comic/modelCatalog.js';
@@ -47,6 +48,7 @@ import {
   type PlatformStatRow,
   type ReliabilityEntry
 } from './observed.js';
+import { buildModelWatch } from './watch.js';
 
 // ── Row types (models.md §4.3) ────────────────────────────────────────────────
 
@@ -511,6 +513,8 @@ export interface ModelCatalog {
   rows(opts?: { userId?: string; doc?: ComicDoc; caps?: StudioCaps }): Promise<ModelCatalogRow[]>;
   model(id: string, opts?: { userId?: string; doc?: ComicDoc; caps?: StudioCaps }): Promise<ModelCatalogDetail | null>;
   trends(range: TrendRange, opts?: { userId?: string }): Promise<ModelTrends>;
+  /** New and retiring image models for the admin console, from the same six-hour list (watch.ts). */
+  watch(): Promise<ModelWatch>;
   /** What a PriceBook needs for this user: live prices (bounded wait) + observed medians + observed QC. */
   priceSources(userId?: string, opts?: { maxWaitMs?: number }): Promise<PriceBookSources>;
 }
@@ -762,23 +766,30 @@ export const createModelCatalog = (deps: ModelCatalogDeps = {}): ModelCatalog =>
     };
   };
 
-  /** This model's list price per page for the comic vs the comic's current model (null when either is unknown). */
+  /** What one page costs at the shown price: the list price, the thinking billed on top of it and the references a page usually sends. */
+  const pageUsd = (spec: ImageModelSpec, res: Resolution, eps: KeyedView<OrImageEndpoint[]>): number | null => {
+    const { price, perRefUsd } = pricesFor(spec, eps);
+    const usd = price[res]?.usd;
+    return typeof usd === 'number' ? usd + thinkingUsd(spec) + referencesUsd({ perRefUsd: perRefUsd ?? spec.perRefUsd }, expectedRefs(spec, 'page')) : null;
+  };
+
+  /** This model's price per page for the comic vs the comic's current model (null when either is unknown). */
   const priceVsCurrent = (spec: ImageModelSpec, doc: ComicDoc, eps: KeyedView<OrImageEndpoint[]>): ModelCatalogRow['priceVsCurrent'] | null => {
     const currentId = lockedModelId(doc);
     const current = currentId ? getImageModel(currentId) : undefined;
     if (!current || current.id === spec.id) return null;
     const res = redrawResolution(doc, spec.id, 'page');
-    const mine = pricesFor(spec, eps).price[res]?.usd;
-    const theirs = pricesFor(current, eps).price[redrawResolution(doc, current.id, 'page')]?.usd;
+    const mine = pageUsd(spec, res, eps);
+    const theirs = pageUsd(current, redrawResolution(doc, current.id, 'page'), eps);
     if (typeof mine !== 'number' || typeof theirs !== 'number' || !(theirs > 0)) return null;
     return { currentId: current.id, ratio: Math.round((mine / theirs) * 100) / 100, res };
   };
 
-  /** The prices this catalog shows, as a PriceBook: modelFit's 'price' warning agrees with priceVsCurrent. */
+  /** A page at the prices this catalog shows, as a PriceBook (modelFit asks it about pages only): modelFit's 'price' warning agrees with priceVsCurrent. */
   const shownPrices = (eps: KeyedView<OrImageEndpoint[]>): PriceBook => ({
     unit: (modelId, res) => {
       const model = getImageModel(modelId);
-      return { usd: model ? (pricesFor(model, eps).price[res]?.usd ?? null) : null, basis: 'catalog' };
+      return { usd: model ? pageUsd(model, res, eps) : null, basis: 'catalog' };
     },
     qcUsd: 0
   });
@@ -939,5 +950,10 @@ export const createModelCatalog = (deps: ModelCatalogDeps = {}): ModelCatalog =>
     };
   };
 
-  return { rows, model, trends, priceSources };
+  const watch: ModelCatalog['watch'] = async () => {
+    const held = await list.get({ maxWaitMs: rowsWaitMs });
+    return buildModelWatch(held.value?.byId, { now: now(), ...(held.fetchedAt !== undefined ? { fetchedAt: iso(held.fetchedAt) } : {}), stale: held.stale });
+  };
+
+  return { rows, model, trends, watch, priceSources };
 };

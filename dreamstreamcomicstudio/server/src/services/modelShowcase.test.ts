@@ -2,6 +2,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { LibraryAssetPublic, LibraryIndex } from '../../../shared/comic/library.js';
 import type { ImageCallRow, PlatformStatRow } from '../comic/models/observed.js';
+import type { ModelShowcaseResponse } from '../../../shared/modelShowcase.js';
 import { getModelShowcase, type ModelShowcaseDeps } from './modelShowcase.js';
 
 const NOW = Date.parse('2026-11-13T12:00:00Z');
@@ -28,6 +29,9 @@ const deps = (assets: LibraryAssetPublic[] = [], stats: PlatformStatRow[] = []):
   platformStats: async () => stats
 });
 
+/** The row of the model these fixtures were recorded with. */
+const rowOf = (out: ModelShowcaseResponse) => out.rows.find((row) => row.modelId === MODEL)!;
+
 describe('Models showcase evidence', () => {
   it('keeps owner costs and timing private, groups exact resolution, and samples only successful recorded calls', async () => {
     const call = (i: number, patch: Partial<ImageCallRow> = {}): ImageCallRow => ({
@@ -45,47 +49,48 @@ describe('Models showcase evidence', () => {
     const source = { ...deps([], [stat({ distinctUsers: 1 })]), ownCalls };
     const personal = await getModelShowcase('owner-a', source);
     expect(ownCalls).toHaveBeenCalledWith('owner-a', '2026-10-14T12:00:00.000Z');
-    expect(personal.rows[0].ownMetrics).toEqual([
+    expect(rowOf(personal).ownMetrics).toEqual([
       expect.objectContaining({ resolution: '1K', medianCostUsd: null, costSamples: 0, medianLatencyMs: null, latencySamples: 0 }),
       expect.objectContaining({ resolution: '2K', calls: 27, successfulCalls: 26, failedCalls: 1, medianCostUsd: expect.closeTo(0.105, 6), costSamples: 20, medianLatencyMs: 10500, latencySamples: 20 })
     ]);
-    expect(personal.rows[0].metrics).toEqual([]);
+    expect(rowOf(personal).metrics).toEqual([]);
     const guest = await getModelShowcase(undefined, source);
-    expect(guest.rows[0]).not.toHaveProperty('ownMetrics');
+    expect(rowOf(guest)).not.toHaveProperty('ownMetrics');
     expect(ownCalls).toHaveBeenCalledTimes(1);
   });
 
   it('distinguishes an owner measurement failure from an empty successful read without borrowing public data', async () => {
     const failed = await getModelShowcase('owner', { ...deps([], [stat()]), ownCalls: async () => { throw new Error('private detail'); } });
     expect(failed.sourceStatus.ownMetrics).toBe('unavailable');
-    expect(failed.rows[0]).toMatchObject({ ownMetrics: [], ownMetricState: 'source_unavailable', metricState: 'available' });
+    expect(rowOf(failed)).toMatchObject({ ownMetrics: [], ownMetricState: 'source_unavailable', metricState: 'available' });
     expect(JSON.stringify(failed)).not.toContain('private detail');
     const empty = await getModelShowcase('owner', { ...deps(), ownCalls: async () => [] });
     expect(empty.sourceStatus.ownMetrics).toBe('ready');
-    expect(empty.rows[0].ownMetricState).toBe('insufficient_data');
+    expect(rowOf(empty).ownMetricState).toBe('insufficient_data');
   });
 
   it('does not report missing images when either requested example source failed', async () => {
     const failedPublic = await getModelShowcase('owner', { ...deps(), publishedLibrary: async () => null, ownExamples: async () => [] });
     const failedOwner = await getModelShowcase('owner', { ...deps(), ownExamples: async () => null });
-    expect(failedPublic.rows[0].sampleState).toBe('source_unavailable');
-    expect(failedOwner.rows[0].sampleState).toBe('source_unavailable');
+    expect(rowOf(failedPublic).sampleState).toBe('source_unavailable');
+    expect(rowOf(failedOwner).sampleState).toBe('source_unavailable');
   });
 
-  it('returns five honest comparison rows, with catalog-only entries gated and dated list prices separate', async () => {
+  it('returns six honest comparison rows, the newest first, with catalog-only entries gated and dated list prices separate', async () => {
     const out = await getModelShowcase(undefined, deps());
-    expect(out.rows).toHaveLength(5);
-    expect(out.rows.filter((row) => row.studioSupported)).toHaveLength(4);
+    expect(out.rows).toHaveLength(6);
+    expect(out.rows[0]).toMatchObject({ modelId: 'nano-banana-3', factsAsOf: '2026-12-28', quality: [] });
+    expect(out.rows.filter((row) => row.studioSupported)).toHaveLength(5);
     expect(out.rows.find((row) => row.modelId === 'flux-3')).toMatchObject({ studioSupported: false, catalogOnly: true });
-    expect(out.rows[0]).toMatchObject({ factsAsOf: '2026-10-22', examples: [], metrics: [], sampleState: 'not_recorded', metricState: 'insufficient_data' });
-    expect(out.rows[0].listPrices).toContainEqual({ resolution: '1K', usd: 0.0336, basis: 'per_token_table' });
+    expect(rowOf(out)).toMatchObject({ factsAsOf: '2026-12-28', examples: [], metrics: [], sampleState: 'not_recorded', metricState: 'insufficient_data' });
+    expect(rowOf(out).listPrices).toContainEqual({ resolution: '1K', usd: 0.0411, basis: 'per_token_table' }); // 0.0336 + 0.0075 thinking
     expect(out.windowStart).toBe('2026-10-14T12:00:00.000Z');
   });
 
   it('keeps sourced, dated benchmark performance separate and never substitutes another model version', async () => {
     const out = await getModelShowcase(undefined, deps());
-    expect(out.rows[0].quality?.[0]).toMatchObject({ board: 'lmarena_t2i', rank: 6, score: 1327.8, asOf: '2026-10-07' });
-    expect(out.rows[0].quality?.[0].source).toContain('LMArena leaderboard-dataset');
+    expect(rowOf(out).quality?.[0]).toMatchObject({ board: 'lmarena_t2i', rank: 6, score: 1327.8, asOf: '2026-10-07' });
+    expect(rowOf(out).quality?.[0].source).toContain('LMArena leaderboard-dataset');
     expect(out.rows.find((row) => row.modelId === 'flux-3')?.quality?.[0]).toMatchObject({ board: 'aa_t2i', rank: 19, score: 1115, asOf: '2026-11-13T22:41:51Z' });
     const sunburst = out.rows.find((row) => row.modelId === 'gpt-image-2.6-sunburst')?.quality;
     const flare = out.rows.find((row) => row.modelId === 'gpt-image-2.6-flare')?.quality;
@@ -107,11 +112,11 @@ describe('Models showcase evidence', () => {
       asset('data', { url: 'data:image/png;base64,AA==' }),
       asset('duplicate', { url: good.url })
     ]));
-    expect(out.rows[0].examples).toHaveLength(1);
-    expect(out.rows[0].examples[0]).toMatchObject({ id: good.id, modelId: MODEL, source: 'platform_library', width: 1024 });
+    expect(rowOf(out).examples).toHaveLength(1);
+    expect(rowOf(out).examples[0]).toMatchObject({ id: good.id, modelId: MODEL, source: 'platform_library', width: 1024 });
     expect(JSON.stringify(out)).not.toContain('Platform-authored prompt');
     expect(JSON.stringify(out)).not.toContain('modeltest');
-    expect(out.rows[0].publishedExampleCount).toBe(1);
+    expect(rowOf(out).publishedExampleCount).toBe(1);
   });
 
   it('counts published examples while bounding the newest displayed examples, and refuses private thumbnails', async () => {
@@ -120,14 +125,14 @@ describe('Models showcase evidence', () => {
       thumbs: { 640: 'https://example.supabase.co/storage/v1/object/sign/comic-private/u/owner/secret.png?token=x' }
     }));
     const out = await getModelShowcase(undefined, deps(assets));
-    expect(out.rows[0].examples.map((example) => example.id)).toEqual(['style.0', 'style.1', 'style.2']);
-    expect(out.rows[0].publishedExampleCount).toBe(5);
-    expect(out.rows[0].examples.every((example) => example.thumbnailUrl === example.url)).toBe(true);
+    expect(rowOf(out).examples.map((example) => example.id)).toEqual(['style.0', 'style.1', 'style.2']);
+    expect(rowOf(out).publishedExampleCount).toBe(5);
+    expect(rowOf(out).examples.every((example) => example.thumbnailUrl === example.url)).toBe(true);
   });
 
   it('retains privacy-approved observed costs and counts only, with no fabricated latency', async () => {
     const out = await getModelShowcase(undefined, deps([], [stat(), stat({ kind: 'cover', distinctUsers: 4 }), stat({ kind: 'library' }), stat({ kind: 'lab_page' }), stat({ kind: 'qc' })]));
-    expect(out.rows[0].metrics).toEqual([{
+    expect(rowOf(out).metrics).toEqual([{
       kind: 'page', resolution: '1K', calls: 12, successfulCalls: 10, failedCalls: 2,
       medianCostUsd: 0.041, costSamples: 7, costFrom: '2026-11-02T00:00:00.000Z', costTo: '2026-11-12T00:00:00.000Z',
       medianLatencyMs: null, latencySamples: 0
@@ -136,16 +141,16 @@ describe('Models showcase evidence', () => {
 
   it('suppresses insufficient/nonfinite cost samples independently of counts', async () => {
     const out = await getModelShowcase(undefined, deps([], [stat({ costN: 3 }), stat({ kind: 'cover', medianCostUsd: NaN }), stat({ kind: 'edit', calls: -2 })]));
-    expect(out.rows[0].metrics).toHaveLength(2);
-    expect(out.rows[0].metrics.every((m) => m.medianCostUsd === null && m.costSamples === 0)).toBe(true);
+    expect(rowOf(out).metrics).toHaveLength(2);
+    expect(rowOf(out).metrics.every((m) => m.medianCostUsd === null && m.costSamples === 0)).toBe(true);
   });
 
   it('distinguishes source failure from a successful empty read and never requests owner data for guests', async () => {
     const ownExamples = vi.fn(async () => []);
     const out = await getModelShowcase(undefined, { ...deps(), publishedLibrary: async () => { throw new Error('private storage detail'); }, ownExamples });
     expect(out.sourceStatus).toEqual({ samples: 'unavailable', metrics: 'ready', ownSamples: 'not_requested', ownMetrics: 'not_requested' });
-    expect(out.rows[0].sampleState).toBe('source_unavailable');
-    expect(out.rows[0].metricState).toBe('insufficient_data');
+    expect(rowOf(out).sampleState).toBe('source_unavailable');
+    expect(rowOf(out).metricState).toBe('insufficient_data');
     expect(ownExamples).not.toHaveBeenCalled();
     expect(JSON.stringify(out)).not.toContain('private storage detail');
   });
@@ -160,10 +165,10 @@ describe('Models showcase evidence', () => {
     const first = await getModelShowcase('owner-a', source);
     const second = await getModelShowcase('owner-b', source);
     const guest = await getModelShowcase(undefined, source);
-    expect(first.rows[0]).toMatchObject({ ownExampleCount: 1, publishedExampleCount: 0, sampleState: 'available' });
-    expect(first.rows[0].examples[0].id).toBe('own-owner-a');
-    expect(second.rows[0].examples[0].id).toBe('own-owner-b');
-    expect(guest.rows[0].examples).toEqual([]);
+    expect(rowOf(first)).toMatchObject({ ownExampleCount: 1, publishedExampleCount: 0, sampleState: 'available' });
+    expect(rowOf(first).examples[0].id).toBe('own-owner-a');
+    expect(rowOf(second).examples[0].id).toBe('own-owner-b');
+    expect(rowOf(guest).examples).toEqual([]);
     expect(first.scope).toBe('platform_and_yours');
     expect(first.sourceStatus.ownSamples).toBe('ready');
     expect(ownExamples).toHaveBeenCalledTimes(2);

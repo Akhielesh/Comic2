@@ -24,7 +24,7 @@ existing pipeline.
 OPENROUTER_API_KEY=sk-or-...
 # optional overrides (defaults shown)
 OPENROUTER_TEXT_MODEL=google/gemini-2.5-flash
-OPENROUTER_IMAGE_MODEL=google/gemini-2.5-flash-image
+OPENROUTER_IMAGE_MODEL=google/gemini-nano-banana-3
 ```
 
 ## 2. Fastest check — the smoke test

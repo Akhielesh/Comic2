@@ -164,7 +164,7 @@ describe('model catalog routes', () => {
   });
 
   it('a catalog failure is an honest 500 without internals', async () => {
-    current = { rows: async () => Promise.reject(new Error('secret internals')), model: async () => null, trends: async () => Promise.reject(new Error('x')), priceSources: async () => ({ rows: [] }) };
+    current = { rows: async () => Promise.reject(new Error('secret internals')), model: async () => null, trends: async () => Promise.reject(new Error('x')), priceSources: async () => ({ rows: [] }), watch: async () => Promise.reject(new Error('x')) };
     try {
       const r = await get('/api/comic/models/catalog', 'owner-1');
       expect(r.status).toBe(500);

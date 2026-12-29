@@ -191,7 +191,7 @@ describe('model registry', () => {
   });
 
   it('routes style exploration to the cheap model regardless of tier', () => {
-    expect(resolveImageJob('style_option', 'pro').spec.id).toBe('nano-banana-2.1');
+    expect(resolveImageJob('style_option', 'pro').spec.id).toBe('nano-banana-3');
     expect(resolveImageJob('page', 'pro').spec.id).toBe('nano-banana-pro');
     expect(resolveImageJob('page', 'draft').resolution).toBe('1K');
   });
@@ -213,7 +213,7 @@ describe('model registry', () => {
     const byok = estimateJobs([{ kind: 'page', count: 6 }], 'standard', { byok: true });
     expect(platform.usd).toBeCloseTo(byok.usd * PLATFORM_MARKUP, 3);
     expect(platform.imageCount).toBe(6);
-    expect(platform.model).toBe('Nano Banana 2.1');
+    expect(platform.model).toBe('Nano Banana 3');
   });
 
   it('formats money for humans', () => {
@@ -1937,9 +1937,9 @@ describe('Ship 2 contract (K2a)', () => {
     expect(plans.map((p) => p.lineId).sort()).toEqual(['lk_1', 'lk_2', 'lk_3']);
   });
 
-  it("estimateJobs('panel') at Standard = 0.0476 and BYOK = 0.0366 (the page tier one step down, one QC run)", () => {
-    expect(estimateJobs([{ kind: 'panel', count: 1 }], 'standard').usd).toBe(0.0476);
-    expect(estimateJobs([{ kind: 'panel', count: 1 }], 'standard', { byok: true }).usd).toBe(0.0366);
+  it("estimateJobs('panel') at Standard = 0.0662 and BYOK = 0.0509 (the page tier one step down, its thinking, 4 references, one QC run)", () => {
+    expect(estimateJobs([{ kind: 'panel', count: 1 }], 'standard').usd).toBe(0.0662);
+    expect(estimateJobs([{ kind: 'panel', count: 1 }], 'standard', { byok: true }).usd).toBe(0.0509);
     expect(resolveImageJob('panel', 'standard')).toMatchObject({ resolution: '1K' });
     expect(resolveImageJob('panel', 'standard').spec.id).toBe(resolveImageJob('page', 'standard').spec.id);
     expect(resolveImageJob('panel', 'draft').resolution).toBe('1K');
@@ -1947,10 +1947,10 @@ describe('Ship 2 contract (K2a)', () => {
     // The lock's model, one step down (Nano Banana Pro: 2K page → 1K panel).
     const lock = { modelId: 'nano-banana-pro', lockedAt: 1, origin: 'first_render' as const };
     expect(resolveImageJob('panel', 'standard', undefined, lock)).toMatchObject({ resolution: '1K' });
-    expect(estimateJobs([{ kind: 'panel', count: 2 }], 'standard', { lock, byok: true }).usd).toBe(Math.round((0.1344 + 0.003) * 2 * 10000) / 10000);
-    expect(tierPanelPrice('standard')).toBeCloseTo(0.0476, 4);
-    // The page quote is unchanged.
-    expect(estimateJobs([{ kind: 'page', count: 1 }], 'standard').usd).toBe(Math.round((0.0504 + 0.003) * PLATFORM_MARKUP * 10000) / 10000);
+    expect(estimateJobs([{ kind: 'panel', count: 2 }], 'standard', { lock, byok: true }).usd).toBe(Math.round((0.1344 + 4 * 0.0011 + 0.003) * 2 * 10000) / 10000);
+    expect(tierPanelPrice('standard')).toBeCloseTo(0.0662, 4);
+    // The page: its image, the thinking billed on top of it, 5 references and one check.
+    expect(estimateJobs([{ kind: 'page', count: 1 }], 'standard').usd).toBe(Math.round((0.0504 + 0.0075 + 5 * 0.0017 + 0.003) * PLATFORM_MARKUP * 10000) / 10000);
   });
 
   it('CLIENT_PATCHABLE_OPS ∩ SERVER_ONLY_OPS = ∅, page_panels stays server-only, and every Ship 2 op is known and invertible', () => {

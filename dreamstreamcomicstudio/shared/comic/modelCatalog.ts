@@ -123,7 +123,8 @@ export interface ModelCatalogRow {
   /** When a projectId is passed: this is the comic's locked (or migrated) model. */
   current?: boolean;
   /**
-   * When a projectId is passed and this is not the comic's model: this model's list price per page at the
+   * When a projectId is passed and this is not the comic's model: this model's list price per page (its
+   * thinking and the references a page usually sends included) at the
    * resolution it would draw this comic's pages at, divided by the current model's (models.md §5.1 acceptance
    * "Nano Banana Pro (warn: price)"). Absent when either price is unknown.
    */
@@ -153,6 +154,34 @@ export interface ModelCatalogDetail extends ModelCatalogRow {
   qualityHistory: { board: QualityBoard; asOf: string; rank?: number; score: number }[];
   /** NOT_RANKED_COPY when no public board lists the model. */
   qualityNote?: string;
+}
+
+// ── New and retiring models (the admin model console) ─────────────────────────
+
+/** One image model somebody should look at. Reported only: nothing here turns a model or a price on. */
+export interface WatchedImageModel {
+  id: string;
+  name: string;
+  /** 'new': OpenRouter lists it and we have no entry. 'retiring': ours, with a shutdown date, deprecated or delisted. */
+  status: 'new' | 'retiring';
+  /** YYYY-MM-DD OpenRouter first listed it ('new' only). */
+  listedOn?: string;
+  /** Facts we hold, in words. */
+  known: string[];
+  /** What a person has to find out before anything changes. */
+  check: string[];
+}
+
+export interface ModelWatch {
+  models: WatchedImageModel[];
+  /** Older models OpenRouter lists that we do not offer, by name. */
+  alsoListed: string[];
+  /** False when OpenRouter's list could not be read at all (then only our own dates are shown). */
+  read: boolean;
+  fetchedAt?: string;
+  stale: boolean;
+  /** The day the vendors' deprecation pages were last read (shared/imageModelLifecycle.ts). */
+  datesCheckedOn: string;
 }
 
 // ── Trends (models.md §4.4) ───────────────────────────────────────────────────

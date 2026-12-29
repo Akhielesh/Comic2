@@ -120,6 +120,7 @@ const {
   freeDailyCapApplies,
   publicImageUsage,
   IMAGE_MODEL_USAGE_MESSAGE,
+  OPENROUTER_MODEL_USAGE_MESSAGE,
   IDEOGRAM_MODEL_USAGE_MESSAGE,
   IDEOGRAM_UNKNOWN_MODEL_MESSAGE
 } = await import('./image.js');
@@ -328,7 +329,9 @@ describe('S12: the legacy OpenRouter route gates platform-funded image models li
     expect(res.status).toBe(403);
     const body = await res.json();
     expect(body.error.code).toBe('MODEL_NOT_ALLOWED_FOR_PLAN');
-    expect(body.error.message).toBe(IMAGE_MODEL_USAGE_MESSAGE);
+    // A model only OpenRouter serves says so: a Gemini key would not help with it.
+    const openRouterOnly = ['openai/gpt-image-2.5-sunburst', 'black-forest-labs/flux-3-image', 'bytedance-seed/seedream-5-0-pro'].includes(model);
+    expect(body.error.message).toBe(openRouterOnly ? OPENROUTER_MODEL_USAGE_MESSAGE : IMAGE_MODEL_USAGE_MESSAGE);
     expect(meter.reserveForOperation).not.toHaveBeenCalled();
     expect(providers.openrouter).not.toHaveBeenCalled();
     expect(meter.settleReservedOperation).not.toHaveBeenCalled();
@@ -347,14 +350,15 @@ describe('S12: the legacy OpenRouter route gates platform-funded image models li
     expect(providers.openrouter).not.toHaveBeenCalled();
   });
 
-  it('governed: the everyday models, the route default (Nano Banana legacy) and $0 `:free` variants still run', async () => {
-    for (const model of ['google/gemini-nano-banana-2.1', 'google/gemini-2.5-flash-image', 'some-lab/image-model:free']) {
+  it('governed: the everyday models, the route default (the newest of them) and $0 `:free` variants still run', async () => {
+    for (const model of ['google/gemini-nano-banana-3', 'google/gemini-nano-banana-2.1', 'google/gemini-2.5-flash-image', 'some-lab/image-model:free']) {
       expect((await post('/openrouter', { model })).status, model).toBe(200);
     }
-    // No model sent → the configured default (google/gemini-2.5-flash-image), judged by its Gemini twin.
+    // No model sent → the default for new images (google/gemini-nano-banana-3), judged by its Gemini twin.
     expect((await post('/openrouter', {})).status).toBe(200);
-    expect(providers.openrouter).toHaveBeenCalledTimes(4);
-    expect(meter.reserveForOperation).toHaveBeenCalledTimes(4);
+    expect(providers.openrouter).toHaveBeenCalledTimes(5);
+    expect(providers.openrouter.mock.calls.at(-1)![0]).toMatchObject({ model: 'google/gemini-nano-banana-3' });
+    expect(meter.reserveForOperation).toHaveBeenCalledTimes(5);
   });
 
   it('allow_pro rows, exempt rows and admins may run every registry model on the platform key', async () => {
@@ -598,7 +602,7 @@ describe('standalone images', () => {
     const ref = 'data:image/png;base64,' + image.toString('base64');
     const res = await post('/standalone/', { referenceImages: [ref, ref], projectId: 'ignored', storage: 'test' });
     expect(res.status).toBe(200);
-    expect(providers.gemini).toHaveBeenCalledWith(expect.any(String), 'a hero on a rooftop', '1:1', '1K', [ref, ref], 'gemini-2.5-flash-image', { singleRequest: true });
+    expect(providers.gemini).toHaveBeenCalledWith(expect.any(String), 'a hero on a rooftop', '1:1', '1K', [ref, ref], 'gemini-nano-banana-3', { singleRequest: true });
     expect(storage.persistGeneratedImage).toHaveBeenCalledWith(expect.objectContaining({ standalone: true, projectId: undefined, userId: 'tester-1' }));
     expect(meter.reserveForOperation).toHaveBeenCalledWith(expect.objectContaining({ stage: 'standalone-image' }));
   });
@@ -617,13 +621,13 @@ describe('standalone images', () => {
       const res = await post('/standalone', { prompt, aspectRatio, referenceImages });
       expect(res.status).toBe(200);
       expect(providers.gemini).toHaveBeenLastCalledWith(expect.any(String), aspectRatio === 'auto' ? expect.stringContaining(prompt) : prompt,
-        ratio, '1K', referenceImages, 'gemini-2.5-flash-image', { singleRequest: true });
+        ratio, '1K', referenceImages, 'gemini-nano-banana-3', { singleRequest: true });
     }
     expect(meter.reserveForOperation).toHaveBeenCalledTimes(examples.length);
     expect(providers.gemini).toHaveBeenCalledTimes(examples.length);
   });
 
-  it('includes all ten references in three numbered sheets in one provider call and rejects eleven before billing', async () => {
+  it('sends all ten references in one provider call (in three numbered sheets for Flash) and rejects eleven before billing', async () => {
     const colors = ['#f00','#0f0','#00f','#ff0','#0ff','#f0f','#fff','#000','#808080','#e05020'];
     const refs = await Promise.all(colors.map(async color => {
       const bytes = await sharp({ create: { width: 8, height: 8, channels: 3, background: color } }).png().toBuffer();
@@ -632,9 +636,25 @@ describe('standalone images', () => {
     expect((await post('/standalone', { referenceImages: [...refs, refs[0]] })).status).toBe(400);
     expect((await post('/standalone', { referenceImages: ['data:image/png;base64,AQID'] })).status).toBe(400);
     expect(meter.reserveForOperation).not.toHaveBeenCalled();
+    // The everyday model takes ten references as they are.
     expect((await post('/standalone', { referenceImages: refs })).status).toBe(200);
-    expect(providers.gemini).toHaveBeenCalledTimes(1);
-    const sheets = providers.gemini.mock.calls[0][4] as string[];
+    expect(providers.gemini.mock.calls[0][4]).toEqual(refs);
+    // An older copy of the app still asks for Flash, which takes three: the ten go in three numbered sheets. From the
+    // day Google shuts Flash down the same request draws with the everyday model, which takes them as they are.
+    let sheets: string[];
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.parse('2027-03-14T12:00:00Z') });
+    try {
+      providers.gemini.mockClear();
+      expect((await post('/standalone', { referenceImages: refs, model: 'gemini-2.5-flash-image' })).status).toBe(200);
+      expect(providers.gemini).toHaveBeenCalledTimes(1);
+      sheets = providers.gemini.mock.calls[0][4] as string[];
+      vi.setSystemTime(Date.parse('2027-03-15T12:00:00Z'));
+      providers.gemini.mockClear();
+      expect((await post('/standalone', { referenceImages: refs, model: 'gemini-2.5-flash-image' })).status).toBe(200);
+      expect(providers.gemini.mock.calls[0][4]).toEqual(refs);
+    } finally {
+      vi.useRealTimers();
+    }
     expect(sheets).toHaveLength(3);
     const observed: number[][] = [];
     for (const [i, sheet] of sheets.entries()) {
@@ -664,11 +684,11 @@ describe('standalone images', () => {
     expect(meter.reserveForOperation).not.toHaveBeenCalled();
     expect((await request({ 'X-OpenRouter-Key': 'sk-or-fixture' })).status).toBe(200);
     expect(providers.openrouter.mock.calls[0][0]).toMatchObject({
-      model: 'google/gemini-2.5-flash-image', retries: 1, aspectRatio: '16:9', imageSize: undefined
+      model: 'google/gemini-nano-banana-3', retries: 1, aspectRatio: '16:9', imageSize: '1K', thinkingLevel: 'minimal'
     });
     expect(storage.persistGeneratedImage.mock.calls[0][0]).toMatchObject({ source: 'openrouter', standalone: true, userId: 'tester-1' });
     expect(meter.reserveForOperation).toHaveBeenCalledWith(expect.objectContaining({
-      provider: 'openrouter', resolvedModel: 'google/gemini-2.5-flash-image'
+      provider: 'openrouter', resolvedModel: 'google/gemini-nano-banana-3'
     }));
     const replay = await request({ 'X-Gemini-Key': 'fixture-direct-key' });
     expect(replay.status).toBe(200);
@@ -687,7 +707,7 @@ describe('standalone images', () => {
     });
     const headers = { 'content-type': 'application/json', 'X-OpenRouter-Key': 'sk-or-retained-fixture', 'X-Gemini-Key': 'rejected-test-gemini' };
     const preview = await fetch(base + '/api/image/standalone/route', { headers });
-    expect(await preview.json()).toEqual({ provider: 'openrouter', payer: 'personal', model: 'google/gemini-2.5-flash-image' });
+    expect(await preview.json()).toEqual({ provider: 'openrouter', payer: 'personal', model: 'google/gemini-nano-banana-3' });
     expect(meter.reserveForOperation).not.toHaveBeenCalled();
     meter.byok = true;
     const generate = (id: string) => fetch(base + '/api/image/standalone', {
@@ -707,7 +727,7 @@ describe('standalone images', () => {
   });
 
   describe('generation-time Gemini refusals after both personal keys pass metadata', () => {
-    const alternate = { provider: 'openrouter', payer: 'personal', model: 'google/gemini-2.5-flash-image' };
+    const alternate = { provider: 'openrouter', payer: 'personal', model: 'google/gemini-nano-banana-3' };
     const pinned = '?expectedProvider=openrouter&expectedPayer=personal';
     const headers = (id: string) => ({ 'X-Gemini-Key': 'direct-' + id, 'X-OpenRouter-Key': 'sk-or-' + id });
     const render = (id: string, keys: Record<string, string>, query = '') => fetch(base + '/api/image/standalone' + query, {
@@ -718,7 +738,7 @@ describe('standalone images', () => {
       const network = globalThis.fetch;
       vi.spyOn(globalThis, 'fetch').mockImplementation((url, options) => {
         if (String(url).startsWith(base + '/')) return network(url, options);
-        if (String(url).startsWith('https://generativelanguage.googleapis.com/v1beta/models/')) return Promise.resolve(Response.json({ name: 'models/gemini-2.5-flash-image' }));
+        if (String(url).startsWith('https://generativelanguage.googleapis.com/v1beta/models/')) return Promise.resolve(Response.json({ name: 'models/gemini-nano-banana-3' }));
         if (String(url) === 'https://openrouter.ai/api/v1/key') return Promise.resolve(Response.json({ data: { limit_remaining: 10 } }));
         throw new Error('Unexpected non-local test request');
       });

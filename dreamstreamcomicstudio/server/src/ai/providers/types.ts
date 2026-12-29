@@ -137,6 +137,11 @@ export type GenerateImageRequest = {
   /** Provider-supported, validated native output settings for a standalone image. */
   aspectRatio?: string;
   imageSize?: string;
+  /** OpenAI-style image size ("1024x1536") and quality level, for a direct GPT Image call. */
+  size?: string;
+  quality?: string;
+  /** How long the model thinks before it draws, when it takes a level (shared/comic/models.ts ImageThinking). */
+  thinkingLevel?: string;
   model: string;
   prompt: string;
   /** Reference/input images as data URLs or public URLs (drives character consistency). */

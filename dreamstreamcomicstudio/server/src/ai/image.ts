@@ -1,12 +1,18 @@
-import { Modality } from '@google/genai';
+import { Modality, type ThinkingLevel } from '@google/genai';
 import { ImageGenerateResponse } from '../../../apiTypes.js';
 import { createClient } from './client.js';
 import { buildUsage } from './usage.js';
-import { IMAGE_MODEL, IMAGE_REQUEST_TIMEOUT_MS } from '../config.js';
+import { IMAGE_REQUEST_TIMEOUT_MS } from '../config.js';
+import { geminiImageModelId } from '../comic/defaultModel.js';
+import { geminiCallUsd } from '../comic/imageClient.js';
+import { getImageModel, isEverydayImageModel, thinkingLevelFor } from '../../../shared/comic/models.js';
 import { withRetry, withTimeout, nowMs } from './utils.js';
 
 const isGeminiImageModel = (model: string) => model.startsWith('gemini-');
-const supportsImageSize = (model: string) => model.includes('3-pro-image') || model === 'gemini-nano-banana-2.1';
+const supportsImageSize = (model: string) => model.includes('3-pro-image') || isEverydayImageModel(model);
+/** The longest one of these requests may take: a model with its own limit on record can think past the general one. */
+const requestTimeoutMs = (model: string) =>
+  isEverydayImageModel(model) ? Math.max(IMAGE_REQUEST_TIMEOUT_MS, Math.min(200_000, getImageModel(model)?.timeoutMs ?? 0)) : IMAGE_REQUEST_TIMEOUT_MS;
 
 const getMimeTypeFromDataUrl = (dataUrl: string, fallback: string) => {
   const match = dataUrl.match(/^data:(.*?);base64,/);
@@ -92,7 +98,10 @@ export const generateGeminiImage = async (
 ): Promise<ImageGenerateResponse> => {
   const ai = createClient(apiKey);
   const hasReferences = referenceImages.length > 0;
-  const effectiveModel = modelId || IMAGE_MODEL;
+  const effectiveModel = geminiImageModelId(modelId).id;
+  const spec = getImageModel(effectiveModel);
+  const level = thinkingLevelFor(spec, 'gemini');
+  const timeoutMs = requestTimeoutMs(effectiveModel);
 
   const imageSize = supportsImageSize(effectiveModel) ? resolution : undefined;
   const shouldUseGenerateContent = hasReferences || isGeminiImageModel(effectiveModel);
@@ -109,13 +118,13 @@ export const generateGeminiImage = async (
           model: effectiveModel,
           prompt,
           config: {
-            ...(options.singleRequest ? { abortSignal: AbortSignal.timeout(IMAGE_REQUEST_TIMEOUT_MS) } : {}),
+            ...(options.singleRequest ? { abortSignal: AbortSignal.timeout(timeoutMs) } : {}),
             numberOfImages: 1,
             aspectRatio,
             ...(imageSize ? { imageSize } : {})
           }
         }),
-        IMAGE_REQUEST_TIMEOUT_MS,
+        timeoutMs,
         'Image generation'
       ),
       options.singleRequest ? 1 : 2,
@@ -146,9 +155,11 @@ export const generateGeminiImage = async (
   const imageParts = referenceImages.map((img) => fileToGenerativePart(img, 'image/jpeg'));
 
   const requestImage = (imageConfig?: { aspectRatio?: string; imageSize?: string }) => {
-    const config: { responseModalities: Modality[]; imageConfig?: { aspectRatio?: string; imageSize?: string }; abortSignal?: AbortSignal } = {
-      ...(options.singleRequest ? { abortSignal: AbortSignal.timeout(IMAGE_REQUEST_TIMEOUT_MS) } : {}),
-      responseModalities
+    const config: { responseModalities: Modality[]; imageConfig?: { aspectRatio?: string; imageSize?: string }; thinkingConfig?: { thinkingLevel: ThinkingLevel }; abortSignal?: AbortSignal } = {
+      ...(options.singleRequest ? { abortSignal: AbortSignal.timeout(timeoutMs) } : {}),
+      responseModalities,
+      // Set on purpose, never left to a default that may move (shared/comic/models.ts ImageThinking).
+      ...(level ? { thinkingConfig: { thinkingLevel: level.toUpperCase() as ThinkingLevel } } : {})
     };
     if (imageConfig && Object.keys(imageConfig).length > 0) {
       config.imageConfig = imageConfig;
@@ -165,7 +176,7 @@ export const generateGeminiImage = async (
           ],
           config
         }),
-        IMAGE_REQUEST_TIMEOUT_MS,
+        timeoutMs,
         'Image generation'
       ),
       options.singleRequest ? 1 : 2,
@@ -180,10 +191,10 @@ export const generateGeminiImage = async (
     ...(imageSize ? { imageSize } : {})
   };
   if (Object.keys(baseConfig).length > 0) configsToTry.push(baseConfig);
-  if (!options.singleRequest && effectiveModel !== 'gemini-nano-banana-2.1' && aspectRatio && !configsToTry.some((cfg) => cfg?.aspectRatio === aspectRatio && !cfg?.imageSize)) {
+  if (!options.singleRequest && !isEverydayImageModel(effectiveModel) && aspectRatio && !configsToTry.some((cfg) => cfg?.aspectRatio === aspectRatio && !cfg?.imageSize)) {
     configsToTry.push({ aspectRatio });
   }
-  if (!configsToTry.length || (!options.singleRequest && effectiveModel !== 'gemini-nano-banana-2.1')) configsToTry.push(undefined);
+  if (!configsToTry.length || (!options.singleRequest && !isEverydayImageModel(effectiveModel))) configsToTry.push(undefined);
 
   let response: GeminiGenerateContentResponse | undefined;
   let lastError: unknown;
@@ -232,7 +243,8 @@ export const generateGeminiImage = async (
     dataUrl,
     mimeType,
     prompt,
-    usage: buildUsage(prompt, undefined, response.usageMetadata),
+    // Google reports tokens, not a price: what this call cost at the model's own rates, thinking included.
+    usage: buildUsage(prompt, undefined, response.usageMetadata && spec ? { ...response.usageMetadata, costUsd: geminiCallUsd(spec, response.usageMetadata) } : response.usageMetadata),
     model: effectiveModel,
     timings: { apiMs, totalMs: apiMs },
   };

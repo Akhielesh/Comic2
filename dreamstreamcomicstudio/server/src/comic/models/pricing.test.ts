@@ -124,7 +124,7 @@ describe('mapEndpointPricing (models.md §4.3 mapping rules, 17:51Z data)', () =
 
   it('registry fallback is labelled with its date; an unpriced resolution carries the §4.6 copy', () => {
     const nb = registryPrices(getImageModel('nano-banana-2.1')!);
-    expect(nb['1K']).toEqual({ usd: 0.0336, basis: 'registry', note: 'from our price list, 2026-10-22' });
+    expect(nb['1K']).toEqual({ usd: 0.0336, basis: 'registry', note: 'from our price list, 2026-12-28' });
     const seed = registryPrices(getImageModel('seedream-5-pro')!);
     expect(seed['2K']).toEqual({ usd: null, basis: 'registry', note: PRICE_UNPUBLISHED_COPY });
   });
@@ -145,32 +145,33 @@ describe('PriceBook (models.md §2.3)', () => {
   it('list = the live OpenRouter price, labelled with its source', () => {
     const book = priceBookFromSources({ rows: liveRows() });
     const u = book.unit('nano-banana-2.1', '1K', 'page');
-    expect(u.usd).toBe(0.0336);
+    expect(u.usd).toBe(0.0496); // 0.0336 + 0.0075 for the thinking Google bills on top + 5 references × 0.0017
     expect(u.basis).toContain('vendor token table via OpenRouter');
+    expect(u.basis).toContain('+ about $0.0075 for thinking + about $0.0085 for 5 references');
     expect(book.qcUsd).toBe(QC_USD_PER_PAGE);
   });
 
   it('no live row → the registry price labelled "price list from {factsAsOf}"', () => {
     const book = priceBookFromSources({ rows: [] });
-    expect(book.unit('nano-banana-pro', '2K', 'page')).toEqual({ usd: 0.1344, basis: 'price list from 2026-10-22' });
+    expect(book.unit('nano-banana-pro', '2K', 'page')).toEqual({ usd: 0.1399, basis: 'price list from 2026-10-22 + about $0.0055 for 5 references' });
   });
 
   it('observed median wins when it is higher and n ≥ 3 — and the basis says so', () => {
-    const book = priceBookFromSources({ rows: liveRows(), observed: [obs({})] });
+    const book = priceBookFromSources({ rows: liveRows(), observed: [obs({ medianUsd: 0.0514 })] });
     const u = book.unit('nano-banana-2.1', '1K', 'page');
-    expect(u.usd).toBe(0.047);
-    expect(u.basis).toBe('your last 4 pages: $0.0428–$0.0538; list $0.0336');
+    expect(u.usd).toBe(0.0514);
+    expect(u.basis).toBe('your last 4 pages: $0.0428–$0.0538; list $0.0496');
   });
 
   it('observed with n < 3 is ignored (only the list price)', () => {
     const book = priceBookFromSources({ rows: liveRows(), observed: [obs({ n: 2 })] });
-    expect(book.unit('nano-banana-2.1', '1K', 'page').usd).toBe(0.0336);
+    expect(book.unit('nano-banana-2.1', '1K', 'page').usd).toBe(0.0496);
   });
 
   it('never under-quotes: an observed median below list keeps the list price', () => {
     const book = priceBookFromSources({ rows: liveRows(), observed: [obs({ medianUsd: 0.02, minUsd: 0.019, maxUsd: 0.021 })] });
     const u = book.unit('nano-banana-2.1', '1K', 'page');
-    expect(u.usd).toBe(0.0336);
+    expect(u.usd).toBe(0.0496);
     expect(u.basis).toContain('your last 4 pages');
   });
 
@@ -180,16 +181,21 @@ describe('PriceBook (models.md §2.3)', () => {
     expect(book.unit('nano-banana-pro', '1K', 'page', 4).basis).toContain('for 4 references');
     const withObs = priceBookFromSources({ rows: liveRows(), observed: [obs({ modelId: 'nano-banana-pro', medianUsd: 0.139, minUsd: 0.134, maxUsd: 0.141 })] });
     expect(withObs.unit('nano-banana-pro', '1K', 'page', 4).usd).toBe(0.139); // max(0.1388, 0.139), refs not added again
-    // An unpublished per-reference price is never counted as 0 silently.
-    expect(book.unit('nano-banana-2.1', '1K', 'page', 3).basis).toContain('reference cost unpublished');
+    // A model whose maker prices references by the token: about $0.0017 each, and the basis says it is about that much.
+    expect(book.unit('nano-banana-2.1', '1K', 'page', 3).usd).toBe(0.0462); // 0.0336 + 0.0075 thinking + 3 × 0.0017
+    expect(book.unit('nano-banana-2.1', '1K', 'page', 3).basis).toContain('about $0.0051 for 3 references');
+    // No price at all: counted at our allowance, never as 0, and the basis says the price is not published.
+    expect(book.unit('gpt-image-2.6-flare', '1K', 'page', 3).basis).toMatch(/3 references/);
+    // No count given: the number a drawing of that kind usually sends, so an "each page" price is never short.
+    expect(book.unit('nano-banana-pro', '1K', 'page')).toEqual(book.unit('nano-banana-pro', '1K', 'page', 5));
   });
 
   it('platform aggregate is the fallback when the user has no own observation', () => {
     const book = priceBookFromSources({ rows: liveRows(), observed: [obs({ scope: 'platform', n: 30, medianUsd: 0.05, minUsd: 0.04, maxUsd: 0.06 })] });
     expect(book.unit('nano-banana-2.1', '1K', 'page').basis).toContain("DreamStream creators' last 30 pages");
     expect(book.quote('nano-banana-2.1', '1K', 'page').observed).toMatchObject({ scope: 'platform', n: 30 });
-    const both = priceBookFromSources({ rows: liveRows(), observed: [obs({ scope: 'platform', n: 30, medianUsd: 0.05 }), obs({})] });
-    expect(both.unit('nano-banana-2.1', '1K', 'page').usd).toBe(0.047); // the user's own first
+    const both = priceBookFromSources({ rows: liveRows(), observed: [obs({ scope: 'platform', n: 30, medianUsd: 0.053 }), obs({ medianUsd: 0.0514 })] });
+    expect(both.unit('nano-banana-2.1', '1K', 'page').usd).toBe(0.0514); // the user's own first
   });
 
   it('no basis at all → usd null (the UI shows no number)', () => {
@@ -206,26 +212,26 @@ describe('PriceBook (models.md §2.3)', () => {
   it('jobQuote: (unit + QC for pages) × PLATFORM_MARKUP unless BYOK', () => {
     const book = priceBookFromSources({ rows: liveRows(), qc: { medianUsd: 0.0049, n: 7 } });
     const page = book.jobQuote('nano-banana-2.1', '1K', 'page');
-    expect(page.usd).toBe(Math.round((0.0336 + 0.0049) * PLATFORM_MARKUP * 10000) / 10000);
+    expect(page.usd).toBe(Math.round((0.0496 + 0.0049) * PLATFORM_MARKUP * 10000) / 10000); // 0.0336 + 0.0075 thinking + 5 references × 0.0017
     expect(page.basis).toContain('QC $0.0049 (your last 7 checks)');
-    expect(book.jobQuote('nano-banana-2.1', '1K', 'page', { byok: true }).usd).toBe(0.0385);
-    expect(book.jobQuote('nano-banana-2.1', '1K', 'sheet', { byok: true })).toMatchObject({ usd: 0.0336, qcUsd: 0 });
+    expect(book.jobQuote('nano-banana-2.1', '1K', 'page', { byok: true }).usd).toBe(0.0545);
+    expect(book.jobQuote('nano-banana-2.1', '1K', 'sheet', { byok: true })).toMatchObject({ usd: 0.0445, qcUsd: 0 }); // 2 references
     expect(book.jobQuote('seedream-5-pro', '2K', 'page').usd).toBeNull();
   });
 
   it("a 'panel' job (Ship 2): QC once like a page, its own observed median by kind, and estimateJobs' number at list", () => {
     const book = priceBookFromSources({ rows: liveRows(), qc: { medianUsd: 0.0049, n: 7 } });
     const panel = book.jobQuote('nano-banana-2.1', '1K', 'panel');
-    expect(panel).toMatchObject({ providerUsd: 0.0336, qcUsd: 0.0049, markup: PLATFORM_MARKUP });
-    expect(panel.usd).toBe(Math.round((0.0336 + 0.0049) * PLATFORM_MARKUP * 10000) / 10000);
+    expect(panel).toMatchObject({ providerUsd: 0.0479, qcUsd: 0.0049, markup: PLATFORM_MARKUP });
+    expect(panel.usd).toBe(Math.round((0.0479 + 0.0049) * PLATFORM_MARKUP * 10000) / 10000);
     expect(panel.basis).toContain('QC $0.0049 (your last 7 checks)');
     expect(panel.basisDetail.qc).toEqual({ usd: 0.0049, source: 'observed', n: 7 });
-    expect(book.jobQuote('nano-banana-2.1', '1K', 'panel', { byok: true }).usd).toBe(0.0385);
+    expect(book.jobQuote('nano-banana-2.1', '1K', 'panel', { byok: true }).usd).toBe(0.0528);
     // Panel calls are priced from panel observations only: a page median never prices a panel, nor the reverse.
-    const seen = priceBookFromSources({ rows: liveRows(), observed: [obs({ kind: 'panel', n: 5, medianUsd: 0.041, minUsd: 0.039, maxUsd: 0.044 })] });
-    expect(seen.unit('nano-banana-2.1', '1K', 'panel')).toEqual({ usd: 0.041, basis: 'your last 5 panels: $0.039–$0.044; list $0.0336' });
-    expect(seen.unit('nano-banana-2.1', '1K', 'page').usd).toBe(0.0336);
-    expect(priceBookFromSources({ rows: liveRows(), observed: [obs({})] }).unit('nano-banana-2.1', '1K', 'panel').usd).toBe(0.0336);
+    const seen = priceBookFromSources({ rows: liveRows(), observed: [obs({ kind: 'panel', n: 5, medianUsd: 0.051, minUsd: 0.049, maxUsd: 0.054 })] });
+    expect(seen.unit('nano-banana-2.1', '1K', 'panel')).toEqual({ usd: 0.051, basis: 'your last 5 panels: $0.049–$0.054; list $0.0479' });
+    expect(seen.unit('nano-banana-2.1', '1K', 'page').usd).toBe(0.0496);
+    expect(priceBookFromSources({ rows: liveRows(), observed: [obs({})] }).unit('nano-banana-2.1', '1K', 'panel').usd).toBe(0.0479);
     // At the registry list (no live rows, default QC) a panel job equals the shared estimate for one panel.
     const lock = { modelId: 'nano-banana-2.1', lockedAt: 0, origin: 'user_change' } as const;
     const { resolution } = resolveImageJob('panel', 'draft', undefined, lock);
@@ -234,10 +240,10 @@ describe('PriceBook (models.md §2.3)', () => {
 
   it('every quote carries its basis as data too, so governed copy never has to print the dollar text', () => {
     const live = priceBookFromSources({ rows: liveRows(), qc: { medianUsd: 0.0049, n: 7 } });
-    expect(live.quote('nano-banana-2.1', '1K', 'page').basisDetail).toEqual({ source: 'list', listUsd: 0.0336, fetchedAt: at });
-    expect(priceBookFromSources({ rows: [] }).quote('nano-banana-pro', '2K', 'page').basisDetail).toEqual({ source: 'registry', listUsd: 0.1344, factsAsOf: '2026-10-22' });
-    const observed = priceBookFromSources({ rows: liveRows(), observed: [obs({})] });
-    expect(observed.quote('nano-banana-2.1', '1K', 'page').basisDetail).toEqual({ source: 'observed', n: 4, scope: 'you', minUsd: 0.0428, maxUsd: 0.0538, listUsd: 0.0336, fetchedAt: at });
+    expect(live.quote('nano-banana-2.1', '1K', 'page').basisDetail).toEqual({ source: 'list', listUsd: 0.0496, thinkingUsd: 0.0075, refs: 5, refsUsd: 0.0085, refsUnpriced: false, fetchedAt: at });
+    expect(priceBookFromSources({ rows: [] }).quote('nano-banana-pro', '2K', 'page').basisDetail).toEqual({ source: 'registry', listUsd: 0.1399, refs: 5, refsUsd: 0.0055, refsUnpriced: false, factsAsOf: '2026-10-22' });
+    const observed = priceBookFromSources({ rows: liveRows(), observed: [obs({ medianUsd: 0.0514 })] });
+    expect(observed.quote('nano-banana-2.1', '1K', 'page').basisDetail).toEqual({ source: 'observed', n: 4, scope: 'you', minUsd: 0.0428, maxUsd: 0.0538, listUsd: 0.0496, thinkingUsd: 0.0075, refs: 5, refsUsd: 0.0085, refsUnpriced: false, fetchedAt: at });
     expect(live.quote('seedream-5-pro', '2K', 'page').basisDetail).toEqual({ source: 'none' });
     expect(live.quote('nano-banana-pro', '1K', 'page', 4).basisDetail).toMatchObject({ source: 'list', refs: 4, refsUsd: 0.0044, refsUnpriced: false, listUsd: 0.1388 });
     expect(live.jobQuote('nano-banana-2.1', '1K', 'page').basisDetail).toMatchObject({ source: 'list', qc: { usd: 0.0049, source: 'observed', n: 7 } });
@@ -249,9 +255,9 @@ describe('PriceBook (models.md §2.3)', () => {
     const doc = makeLakeComic();
     const book = priceBookFromSources({ rows: [] });
     const q = redrawQuote(doc, 'nano-banana-pro', 'pages_cover', book, true);
-    expect(q.basis).toEqual(['price list from 2026-10-22']);
+    expect(q.basis).toEqual(['price list from 2026-10-22 + about $0.0055 for 5 references']);
     expect(q.usd).not.toBeNull();
-    // 5 pages × (0.1344 + QC) + 1 cover × 0.1344 at the draft tier's 1K.
-    expect(q.usd).toBeCloseTo(5 * (0.1344 + QC_USD_PER_PAGE) + 0.1344, 4);
+    // 5 pages × (0.1399 + QC) + 1 cover × 0.1399 at the draft tier's 1K (0.1344 + 5 references × 0.0011).
+    expect(q.usd).toBeCloseTo(5 * (0.1399 + QC_USD_PER_PAGE) + 0.1399, 4);
   });
 });

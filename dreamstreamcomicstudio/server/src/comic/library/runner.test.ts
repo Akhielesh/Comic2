@@ -21,7 +21,7 @@ describe('quote (no spend, no writes)', () => {
     const t = testLibrary();
     const q1 = await planQuote(t.deps, {});
     expect(q1.quote.images).toBe(5);
-    expect(q1.quote.usd).toBeCloseTo(5 * (0.0336 + 0.003), 4);
+    expect(q1.quote.usd).toBeCloseTo(5 * (0.0411 + 0.003), 4); // the thinking allowance included
     expect(q1.quote.worstCaseUsd).toBeGreaterThan(q1.quote.usd * 2.9);
     expect(t.images.calls).toHaveLength(0);
     expect(t.repo.assets.size).toBe(0);
@@ -253,7 +253,7 @@ describe('refine and review', () => {
     expect(s.status).toBe('completed');
     const one = t.repo.assets.get('1:style.test-one')!;
     expect(one.error).toMatch(/billed/);
-    expect(t.repo.costs.find((c) => c.metadata.assetId === 'style.test-one')?.costUsd).toBeCloseTo(0.0336, 4);
+    expect(t.repo.costs.find((c) => c.metadata.assetId === 'style.test-one')?.costUsd).toBeCloseTo(0.0411, 4);
     expect(t.repo.assets.get('1:style.test-two')!.error).toMatch(/declined this prompt/);
   });
 

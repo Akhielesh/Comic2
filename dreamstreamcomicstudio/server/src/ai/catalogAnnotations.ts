@@ -52,9 +52,19 @@ type AnnotationOverride = {
 // Curated notes for notable models. Keep short; derived fields cover the rest.
 const ANNOTATION_OVERRIDES: AnnotationOverride[] = [
   {
+    match: 'gemini-nano-banana-3',
+    roles: ['panel-art', 'cover'],
+    note: 'Nano Banana 3, Google’s newest image model. Keeps up to 4 characters on model. The everyday panel artist.'
+  },
+  {
+    match: 'gemini-nano-banana-2.1',
+    roles: ['panel-art', 'cover'],
+    note: 'Nano Banana 2.1. Keeps up to 4 characters on model, at the same price as Nano Banana 3.'
+  },
+  {
     match: 'gemini-2.5-flash-image',
     roles: ['panel-art', 'cover'],
-    note: 'Nano Banana — best-in-class character consistency via multi-image reference input. Default panel artist.'
+    note: 'Older. Google shuts it down on March 15, 2027. Use Nano Banana 3 instead.'
   },
   {
     match: 'gemini-3-pro-image',

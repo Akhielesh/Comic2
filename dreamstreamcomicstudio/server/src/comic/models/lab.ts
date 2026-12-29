@@ -99,12 +99,11 @@ const QUOTE_EPSILON = 0.000_05;
  */
 export const LAB_AB_HARD_CAP_USD = 1.2;
 /**
- * Headroom held under the A/B limit for each image a drawing attaches (references and the layout guide), because the
- * quote can't price them: Nano Banana 2.1's reference input is unpublished (plan §7 names this per-reference provider
- * allowance, and real 2K pages bill about 27% over list). The quote shown stays the PriceBook's; only the limit a run
- * may reserve against shrinks, so a finished run's larger reported cost still lands under the hard cap. The number
- * lives in one place: shared/comic/plan.ts REF_ALLOWANCE_USD, the same allowance quoteRenderPages adds per extra
- * reference.
+ * Headroom held under the A/B limit for each image a drawing attaches (references and the layout guide), on top of the
+ * quote. The quote's own figure per reference is approximate (models.ts perRefUsd), and real 2K pages billed about 27%
+ * over list (plan §7). The quote shown stays the PriceBook's; only the limit a run may reserve against shrinks, so a
+ * finished run's larger reported cost still lands under the hard cap. The number lives in one place:
+ * shared/comic/models.ts REF_ALLOWANCE_USD, the allowance a quote uses for a model with no price per reference.
  */
 export const LAB_AB_REF_ALLOWANCE_USD = REF_ALLOWANCE_USD;
 /** The checks that share the A/B cap. */
@@ -151,6 +150,7 @@ const labOnlySpec = (s: Pick<ImageModelSpec, 'id' | 'label' | 'nickname' | 'vend
   priceUsd: s.priceUsd,
   priceBasis: 'per_image',
   perRefUsd: s.perRefUsd,
+  releasedOn: '', // no release date on record; a lab candidate is never listed or called new
   factsAsOf: LAB_FACTS_AS_OF,
   pickable: false,
   api: { openrouter: 'images' },
@@ -249,11 +249,12 @@ const d4Items = (): LabItem[] => {
 export const LAB_CHECKS: readonly LabCheck[] = [
   {
     id: 'D1',
-    title: 'Pro tier → Nano Banana 2.1 at 4K',
-    decision: 'Turn on PRO_TIER_4K (Pro = Nano Banana 2.1 at 4K pages and cover) only if a real 4K page checks out.',
+    title: 'Pro tier → the everyday model at 4K',
+    decision: 'Turn on PRO_TIER_4K (Pro = Nano Banana 3 at 4K pages and cover) only if a real 4K page checks out.',
     answers: 'What a real 4K 2:3 page with 4 references costs (usage.cost), its pixel size, latency and file size.',
-    note: 'Google lists 4K as $0.076 in one place and $0.113 in another (models.md §1.6); this run settles it.',
+    note: 'Google lists 4K as $0.113 for both, and bills the thinking on top without saying how much an image takes. Our quotes allow $0.0075 for it; the cost this run reports shows whether that is enough.',
     items: [
+      { id: 'd1-nano-banana-3-4k', check: 'D1', title: 'Nano Banana 3 · 4K page', modelId: 'nano-banana-3', kind: 'page', res: '4K', aspect: '2:3', references: 'fixture', prompt: 'page-1' },
       { id: 'd1-nano-banana-2.1-4k', check: 'D1', title: 'Nano Banana 2.1 · 4K page', modelId: 'nano-banana-2.1', kind: 'page', res: '4K', aspect: '2:3', references: 'fixture', prompt: 'page-1' }
     ]
   },
@@ -1195,8 +1196,8 @@ const NOTHING_CHARGED = 'Nothing was charged.';
 //   * The comic's model lock holds (the studio's assertLockedModel): a page whose lock this server can't draw is not
 //     drawn on another model.
 //   * The A/B's own hard cap (LAB_AB_HARD_CAP_USD, every day, parts 1 and 2 together) is reserved atomically with the
-//     lab's daily cap, minus LAB_AB_REF_ALLOWANCE_USD per attached image (their price isn't in the quote), so a run's
-//     reported cost lands under the limit.
+//     lab's daily cap, minus LAB_AB_REF_ALLOWANCE_USD per attached image (the quote's figure for them is approximate),
+//     so a run's reported cost lands under the limit.
 //   * Blind: a page's two drawings are shown side by side as A and B, ordered by their random preview ids. Which arm
 //     is which, every number and the page check appear only after the owner's vote. While a pair waits for its vote
 //     neither arm can be redrawn; once voted its two drawings are final (a new one would be paid for and never shown).
@@ -1260,7 +1261,7 @@ export const PRO_PAGES_CHECK = {
     'Three of your golden pages, each drawn twice with everything else the same — guide off and guide on — and each drawing checked once (beats matched, panels drawn, art crossing a border). Shown side by side as A and B; which is which appears after your vote.',
   note:
     `Each drawing is one image call that is never retried, plus its one page check. The A/B has its own hard cap of $${LAB_AB_HARD_CAP_USD.toFixed(2)} over every day, shared with part 2. ` +
-    `Each drawing also keeps $${LAB_AB_REF_ALLOWANCE_USD} per attached image free under that cap, because reference input isn't priced yet. After your vote, mark whether each drawing copied the guide's lines.`
+    `Each drawing also keeps $${LAB_AB_REF_ALLOWANCE_USD} per attached image free under that cap, because what a reference costs is only an estimate. After your vote, mark whether each drawing copied the guide's lines.`
 };
 
 /** The A/B's budget switch as read from the server's environment. */
@@ -2453,11 +2454,11 @@ export function createModelLab(deps: ModelLabDeps): ModelLab {
   /** A voted pair keeps the two drawings the owner judged (proPairsOf pins them): a new one would be paid for and never shown. */
   const proPairVotedCopy = (label: string): string => `You voted on ${label}; its two drawings are final, so a new drawing here would never be shown.`;
   const dollars = (n: number) => (n >= 1 ? `$${n.toFixed(2)}` : money(n));
-  /** The headroom a drawing holds under the A/B limit for the images its quote can't price (LAB_AB_REF_ALLOWANCE_USD). */
+  /** The headroom a drawing holds under the A/B limit for the images it attaches (LAB_AB_REF_ALLOWANCE_USD). */
   const refAllowance = (images: number): number => round6(Math.max(0, images) * LAB_AB_REF_ALLOWANCE_USD);
   const abCapCopy = (spent: number, limit: number, quote: number, allowance = 0): string =>
     `The A/B budget can't cover this: ${dollars(spent)} of ${dollars(limit)} used (every day, parts 1 and 2 together), and this drawing is quoted at ${money(quote)}` +
-    `${allowance > 0 ? `, with ${money(allowance)} more held back for its attached images, whose price isn't published` : ''}. ${NOTHING_CHARGED}`;
+    `${allowance > 0 ? `, with ${money(allowance)} more held back for its attached images, whose price is an estimate` : ''}. ${NOTHING_CHARGED}`;
   const AB_UNCOUNTED_COPY = `The A/B budget can't be counted on this server right now, so nothing here will run. ${NOTHING_CHARGED}`;
   const NO_SOURCE_COPY = "This server can't read comics (storage isn't configured), so the golden pages can't be drawn here.";
 
@@ -2682,7 +2683,9 @@ export function createModelLab(deps: ModelLabDeps): ModelLab {
       const prices = await deps.prices(adminId).catch(() => null);
       const quote = quoteProPagesArm(prices, plan.compiled, references.length);
       if (!quote) throw labError('NO_QUOTE', 409, `There's no price to quote for ${spec.nickname} at ${res}, so the lab won't run it (it never spends without showing the cost first). ${NOTHING_CHARGED}`);
-      if (!sameQuote(quote.usd, input.quotedUsd)) {
+      // An image that couldn't be loaded is left out, which only makes the drawing cheaper than the price confirmed.
+      const cheaperWithoutLost = prepared.dropped > 0 && quote.usd < input.quotedUsd;
+      if (!cheaperWithoutLost && !sameQuote(quote.usd, input.quotedUsd)) {
         throw labError('QUOTE_CHANGED', 409, `The price changed since you opened this: it's now ${money(quote.usd)} (you confirmed ${money(input.quotedUsd)}). Check the new cost and confirm again. ${NOTHING_CHARGED}`, { quote });
       }
       const spent = await store.spent(utcDay(deps.now()));

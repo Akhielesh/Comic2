@@ -11,7 +11,7 @@ import { decodeImageDataUrl } from './assets.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cutFor, emptyRender, findPage, type AssetRef, type ComicDoc, type PanelCuts } from '../../../shared/comic/doc.js';
 import { DEFAULT_CAPS } from '../../../shared/comic/capabilities.js';
-import { getImageModel, imagePriceUsd, nearestResolution, PLATFORM_MARKUP, QC_USD_PER_PAGE } from '../../../shared/comic/models.js';
+import { getImageModel, imageJobUsd, imagePriceUsd, nearestResolution, PLATFORM_MARKUP, QC_USD_PER_PAGE } from '../../../shared/comic/models.js';
 import { ANCHOR_SHEET_RES } from '../../../shared/comic/anchors.js';
 import { partsOf } from '../../../shared/comic/parts.js';
 import { quoteRenderPages } from '../../../shared/comic/plan.js';
@@ -400,7 +400,7 @@ describe('the new spend actions go through the existing gate (zero paid calls)',
     const est = estimateSpendAction(doc, { type: 'fix_panel', pageId: 'pg_1', panelId: 'pn_1_2', mode: 'fix' }, false);
     const { spec, resolution } = resolveJobFor(runPinOf(doc), 'panel');
     expect(est.imageCount).toBe(1);
-    expect(est.usd).toBe(Math.round((imagePriceUsd(spec, resolution) + QC_USD_PER_PAGE) * PLATFORM_MARKUP * 10000) / 10000);
+    expect(est.usd).toBe(Math.round((imageJobUsd(spec, resolution, 'panel') + QC_USD_PER_PAGE) * PLATFORM_MARKUP * 10000) / 10000);
     const session = newSession(doc);
     const ctx = testContext(session, { caps: { ...DEFAULT_CAPS } });
     const started = await startAction(ctx, { type: 'fix_panel', pageId: 'pg_1', panelId: 'pn_1_2', mode: 'fix', instruction: 'Make the scarf red' } as never, { confirmed: false });
@@ -969,8 +969,9 @@ describe('render_pages anchors: quoted only once the run draws them, re-priced b
     expect(count(['sheet'])).toBeGreaterThan(0);
     const session = newSession(doc);
     const ctx = testContext(session);
-    // The provider bills the list price of what was asked (model × resolution), so a resolution the quote didn't price shows.
-    ctx.imagesFake.behave = (req) => ({ costUsd: imagePriceUsd(req.spec, req.resolution) });
+    // The provider bills the list price of what was asked (model × resolution) with the references such a drawing sends
+    // (place and prop anchors are the ones at 1K), so a resolution the quote didn't price shows.
+    ctx.imagesFake.behave = (req) => ({ costUsd: imageJobUsd(req.spec, req.resolution, req.resolution === '1K' ? 'place' : 'sheet') });
     const reserves: { operation: string; resolution?: string; model: string }[] = [];
     const reserve = ctx.billing.reserve.bind(ctx.billing);
     ctx.billing.reserve = async (args) => {

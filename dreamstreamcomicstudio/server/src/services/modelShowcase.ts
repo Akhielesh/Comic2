@@ -2,7 +2,7 @@
 // Authenticated owners may also see their own generated assets through the separately scoped owner reader.
 // Unpublished library candidates and Model Lab runs are never used here; this reader never generates images.
 import { isAdminSpendCallKind, sanitizeLibraryProvenance, type LibraryIndex } from '../../../shared/comic/library.js';
-import { getImageModel, type ImageModelSpec } from '../../../shared/comic/models.js';
+import { getImageModel, imagePriceUsd, type ImageModelSpec } from '../../../shared/comic/models.js';
 import {
   MODEL_SHOWCASE_IDS,
   type ModelShowcaseExample,
@@ -208,8 +208,8 @@ export async function getModelShowcase(userId?: string, deps: ModelShowcaseDeps 
         pageComposition: spec.pages
       },
       listPrices: spec.resolutions.flatMap((resolution) => {
-        const usd = spec.priceUsd[resolution];
-        return finiteNonnegative(usd) ? [{ resolution, usd, basis: spec.priceBasis }] : [];
+        // With the thinking billed on top of it, as every quote counts it; a size with no price of its own shows none.
+        return finiteNonnegative(spec.priceUsd[resolution]) ? [{ resolution, usd: imagePriceUsd(spec, resolution), basis: spec.priceBasis }] : [];
       }),
       examples: examples.slice(0, SHOWCASE_EXAMPLES_PER_MODEL),
       publishedExampleCount: published.length,

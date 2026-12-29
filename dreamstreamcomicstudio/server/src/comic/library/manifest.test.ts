@@ -137,14 +137,14 @@ describe('library manifest', () => {
     expect(sel.unknown).toEqual(['style.nope', '../x']);
   });
 
-  it('quote(all core) ≈ $4.48 at registry prices (≈ +$2.20 for the 60 new style samples), with no spend', async () => {
+  it('quote(all core) ≈ $5.15 at registry prices (the thinking of 90 Nano Banana 2.1 images included), with no spend', async () => {
     const t = testLibrary({ manifest: [...LIBRARY_MANIFEST] });
     const { quote } = await planQuote(t.deps, {});
     const expected = LIBRARY_MANIFEST.filter((e) => !e.optional).reduce((n, e) => n + libraryAssetCostUsd(e.model, e.resolution), 0);
     expect(quote.images).toBe(98);
     expect(quote.usd).toBeCloseTo(expected, 3);
-    expect(quote.usd).toBeGreaterThan(4.46);
-    expect(quote.usd).toBeLessThan(4.5);
+    expect(quote.usd).toBeGreaterThan(5.13);
+    expect(quote.usd).toBeLessThan(5.17);
     const styleLines = quote.lines.filter((l) => l.kind === 'style_preview' || l.kind === 'style_anchor');
     expect(styleLines.reduce((n, l) => n + l.count, 0)).toBe(72);
     expect(styleLines.reduce((n, l) => n + l.usd, 0)).toBeCloseTo(72 * libraryAssetCostUsd('nano-banana-2.1', '1K'), 3);

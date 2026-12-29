@@ -18,16 +18,16 @@
 
 import { isPageStale, type Card, type ComicDoc, type NextStep, type QualityTier, type RenderState, type RenderTarget, type Resolution } from '../../../../shared/comic/doc.js';
 import { DEFAULT_CAPS, type StudioCaps } from '../../../../shared/comic/capabilities.js';
-import { IMAGE_MODELS, TIER_PRESETS, estimateJobs, getImageModel, resolveImageJob, type ImageJobKind, type ImageModelSpec, type ImageRoute } from '../../../../shared/comic/models.js';
+import { IMAGE_MODELS, TIER_PRESETS, defaultImageModelId, estimateJobs, getImageModel, modelRetirement, resolveImageJob, successorOf, type ImageJobKind, type ImageModelSpec, type ImageRoute } from '../../../../shared/comic/models.js';
 import { deriveLock, drawnTargets, modelFit, redrawQuote, redrawResolution, type DrawnTargets } from '../../../../shared/comic/modelLock.js';
 import type { HealthState, ModelHealth } from '../../../../shared/comic/modelHealth.js';
 import type { ModelCatalogRow, QualityBoard } from '../../../../shared/comic/modelCatalog.js';
+import { dayWords, isShutDown } from '../../../../shared/imageModelLifecycle.js';
 import { logger } from '../../lib/logger.js';
 import { costFormatterFor, type CostFormatter } from '../costText.js';
 import { outageCardText, outageOptionWords, outageReplyLine } from '../outageWords.js';
 import { defineTool, toolArgError, type DirectorTool, type ToolGroup } from '../extensions.js';
 import { imageRouteFor, spendIsByok } from '../jobs.js';
-import { planPageReferences } from '../prompts.js';
 import { createPriceBook, modelCatalog, type QuoteBasis, type ServerPriceBook } from '../models/index.js';
 import { alternateRouteFor, isUpstreamFailureCode, modelHealth, primaryRouteFor, type ModelHealthPort } from '../models/health.js';
 import { joinList, retryNextSteps, sentencesOf } from '../replies.js';
@@ -248,6 +248,8 @@ export const lockUnusable = (doc: ComicDoc, caps: StudioCaps = DEFAULT_CAPS): st
   if (!lock) return '';
   const spec = getImageModel(lock.modelId);
   if (!spec) return 'is no longer offered by the studio';
+  const retired = modelRetirement(spec);
+  if (retired) return `${isShutDown(retired.id) ? 'was' : 'will be'} shut down by its vendor on ${dayWords(retired.shutdownOn)}`;
   if (spec.lifecycle === 'deprecated') return 'is deprecated by its vendor';
   const blocks = modelFit(spec, doc, caps).filter((f) => f.severity === 'block' && (f.code === 'access' || f.code === 'transport'));
   return blocks.length ? `can't draw for this account (${lower1(blocks[0].text)})` : '';
@@ -265,6 +267,7 @@ const reachableRoutes = (spec: ImageModelSpec, keys: StudioKeys): { route: Image
 
 const normName = (s: string) => s.toLowerCase().replace(/[^a-z0-9.]+/g, ' ').replace(/\s+/g, ' ').trim();
 
+/** 'everyday' = whichever everyday model new comics start on today (a bare "nano banana" names no version). */
 const MODEL_ALIASES: [RegExp, string][] = [
   [/\bflare\b/, 'gpt-image-2.6-flare'],
   [/\b(?:gpt|openai|chatgpt|sunburst)\b/, 'gpt-image-2.6-sunburst'],
@@ -272,7 +275,7 @@ const MODEL_ALIASES: [RegExp, string][] = [
   [/\bflux\b/, 'flux-3'],
   [/\b(?:nano ?banana|gemini|banana)\b.*\bpro\b|\bpro\b.*\b(?:nano ?banana|gemini)\b/, 'nano-banana-pro'],
   [/\b(?:nano ?banana|gemini)\b.*\blite\b/, 'nano-banana-lite'],
-  [/\b(?:nano ?banana|gemini|banana)\b/, 'nano-banana-2.1']
+  [/\b(?:nano ?banana|gemini|banana)\b/, 'everyday']
 ];
 
 const BY_NAME_LENGTH = [...IMAGE_MODELS].sort((a, b) => b.nickname.length - a.nickname.length);
@@ -297,7 +300,7 @@ export const resolveModelName = (raw: unknown): ImageModelSpec | undefined => {
     if (version === '2.6') return getImageModel(flare ? 'gpt-image-2.6-flare' : 'gpt-image-2.6-sunburst');
     return undefined;
   }
-  for (const [re, id] of MODEL_ALIASES) if (re.test(q)) return getImageModel(id);
+  for (const [re, id] of MODEL_ALIASES) if (re.test(q)) return getImageModel(id === 'everyday' ? defaultImageModelId() : id);
   return undefined;
 };
 
@@ -372,31 +375,6 @@ const byokFor = (spec: ImageModelSpec, keys: StudioKeys): boolean => {
 
 const pageRes = (doc: ComicDoc, spec: ImageModelSpec): Resolution => (spec.resolutions.length ? redrawResolution(doc, spec.id, 'page') : '1K');
 
-/**
- * Reference images one page job sends on `spec` — exactly what prompts.planPageReferences attaches (cast sheets,
- * places, the style anchor, the previous page, within the model's caps) — for the busiest page among `ids`, or
- * among all pages when `ids` is empty. Models that bill per reference (§2.3 step 3) are quoted with it.
- */
-const pageRefs = (doc: ComicDoc, spec: ImageModelSpec, ids: ReadonlySet<string>): number => {
-  const pages = [...doc.pages].sort((a, b) => a.n - b.n);
-  let most = 0;
-  pages.forEach((p, i) => {
-    if (ids.size && !ids.has(p.id)) return;
-    try {
-      most = Math.max(most, planPageReferences(doc, p, spec, pages[i - 1]).length);
-    } catch {
-      /* a page the planner can't read adds no references */
-    }
-  });
-  return Math.min(most, Math.max(0, spec.refs.total));
-};
-
-/** The pages a new drawing would draw (else every page) and the drawn pages a redraw would redo. */
-const refScopes = (doc: ComicDoc): { pending: Set<string>; drawn: Set<string> } => ({
-  pending: new Set(doc.pages.filter((p) => pendingPage(doc, p)).map((p) => p.id)),
-  drawn: new Set(drawnTargets(doc).pages)
-});
-
 const rankFacts = (row?: ModelCatalogRow): { text: string | null; editRank?: number } => {
   const ranked = (row?.quality || []).filter((q) => typeof q.rank === 'number');
   const lm = ranked.find((q) => q.board === 'lmarena_edit');
@@ -421,20 +399,19 @@ function optionFacts(
 ): ModelOptionFacts {
   const byok = byokFor(spec, i.keys);
   const res = pageRes(i.doc, spec);
-  const scopes = refScopes(i.doc);
   let perPageUsd: number | null = null;
   let basis: QuoteBasis | undefined;
   try {
-    const q = i.prices.jobQuote(spec.id, res, 'page', { byok, refs: pageRefs(i.doc, spec, scopes.pending) });
+    // No reference count of our own: the book's, so this is the price the Approve card will name.
+    const q = i.prices.jobQuote(spec.id, res, 'page', { byok });
     perPageUsd = typeof q.usd === 'number' && Number.isFinite(q.usd) ? q.usd : null;
     basis = q.basisDetail;
   } catch (err) {
     logger.warn('comic_model_options_quote_failed', { model: spec.id, message: (err as Error)?.message });
   }
-  const redrawRefs = pageRefs(i.doc, spec, scopes.drawn);
   const redraw = (scope: 'pages_cover' | 'all'): number | null => {
     try {
-      const usd = redrawQuote(i.doc, spec.id, scope, i.prices, byok, redrawRefs).usd;
+      const usd = redrawQuote(i.doc, spec.id, scope, i.prices, byok).usd;
       return typeof usd === 'number' && Number.isFinite(usd) ? usd : null;
     } catch {
       return null;
@@ -482,13 +459,11 @@ function cheaperTier(doc: ComicDoc, cur: CurrentModel, current: ModelOptionFacts
   const at = TIERS.indexOf(doc.settings.quality);
   if (current.perPageUsd === null) return undefined;
   const byok = byokFor(cur.spec, keys);
-  // The same references the current per-page price was quoted with (same model, same pages).
-  const refs = pageRefs(doc, cur.spec, refScopes(doc).pending);
   for (const tier of TIERS.slice(0, Math.max(0, at))) {
     const job = resolveImageJob('page', tier, doc.settings.imageModelOverride, lock);
     if (job.spec.id !== cur.spec.id || job.resolution === cur.res) continue;
     try {
-      const usd = prices.jobQuote(cur.spec.id, job.resolution, 'page', { byok, refs }).usd;
+      const usd = prices.jobQuote(cur.spec.id, job.resolution, 'page', { byok }).usd;
       if (typeof usd === 'number' && Number.isFinite(usd) && usd < current.perPageUsd) {
         return { tier, label: TIER_PRESETS[tier].label, res: job.resolution, perPageUsd: usd, currentRes: cur.res, currentPerPageUsd: current.perPageUsd };
       }
@@ -518,11 +493,13 @@ export async function buildModelAdvice(ctx: StudioContext, input: { want: ModelW
   const pool = ordered.filter((s) => s.pickable && s.id !== cur.id && s.id !== input.named?.id).map(factsOf);
   const fits = (f: ModelOptionFacts) => !f.blocks.length;
   const price = (f: ModelOptionFacts) => f.perPageUsd ?? Number.POSITIVE_INFINITY;
+  // Cheaper means a saving a person would notice: at least a tenth, never "≈ $0.06 instead of ≈ $0.06".
+  const saves = (f: ModelOptionFacts) => f.perPageUsd !== null && (current.unknown || (current.perPageUsd !== null && f.perPageUsd <= current.perPageUsd * 0.9));
   let options: ModelOptionFacts[];
   switch (input.want) {
     case 'cheaper':
       // An unlisted current model has no price to beat: the fitting models by price, each with its real number.
-      options = pool.filter((f) => fits(f) && f.perPageUsd !== null && (current.unknown || (current.perPageUsd !== null && f.perPageUsd < current.perPageUsd))).sort((a, b) => price(a) - price(b));
+      options = pool.filter((f) => fits(f) && saves(f)).sort((a, b) => price(a) - price(b));
       break;
     case 'characters':
       options = pool.filter((f) => fits(f) && f.characters > current.characters).sort((a, b) => price(a) - price(b));
@@ -530,8 +507,12 @@ export async function buildModelAdvice(ctx: StudioContext, input: { want: ModelW
     case 'better':
       options = pool.filter((f) => fits(f) && f.editRank !== undefined && (current.editRank === undefined || f.editRank < current.editRank));
       break;
-    default:
-      options = [...pool.filter(fits), ...pool.filter((f) => !fits(f))];
+    default: {
+      // The model that took this one's place comes first: too new for the public boards the catalog sorts by.
+      const next = cur.known ? successorOf(cur.id)?.id : undefined;
+      const fitting = pool.filter(fits);
+      options = [...fitting.filter((f) => f.id === next), ...fitting.filter((f) => f.id !== next), ...pool.filter((f) => !fits(f))];
+    }
   }
   const named = input.named && input.named.id !== cur.id ? factsOf(input.named) : undefined;
   const namedIsCurrent = !!input.named && input.named.id === cur.id;
@@ -773,15 +754,18 @@ export function modelAdviceReply(a: ModelAdvice, c: CostFormatter): { text: stri
   }
   const priceThem = `${priceWords(pick.perPageUsd, c)} a page${pick.perPageUsd !== null ? ` at ${pick.res}` : ''}`;
   const priceUs = cur.perPageUsd !== null ? c.approx(cur.perPageUsd) : null;
+  // Two prices that read the same are never set against each other ("≈ $0.04 instead of ≈ $0.04").
+  const samePrice = priceUs !== null && priceWords(pick.perPageUsd, c) === priceUs;
+  const versusUs = samePrice ? `, about the same as ${name}` : priceUs ? ` instead of ${priceUs}` : '';
   if (troubled(a) && !a.named && !pick.blocks.length && a.want !== 'characters') {
     // R5 / outage: waiting comes first; another model is the alternative, never the advice (§2.4 R5).
-    out.push(`If you'd rather not wait, ${pick.nickname} is ${priceWords(pick.perPageUsd, c)} a page${priceUs ? ` instead of ${priceUs}` : ''}${redrawClause(pick)} — ${lower1(consistency)}`);
+    out.push(`If you'd rather not wait, ${pick.nickname} is ${priceWords(pick.perPageUsd, c)} a page${versusUs}${redrawClause(pick)} — ${lower1(consistency)}`);
     steps.push(pickerStep('See other models', pick.id));
     return { text: out.join(' '), steps };
   }
   if (a.want === 'characters' && a.crowd && !a.named) {
     out.push(
-      `${name} keeps up to ${cur.characters} characters on model, and page ${a.crowd.n} has ${a.crowd.count}. ${pick.nickname} holds ${pick.characters}. It costs ${priceWords(pick.perPageUsd, c)} a page${priceUs ? ` instead of ${priceUs}` : ''}${redrawClause(pick)}. ${consistency} Want to see the options?`
+      `${name} keeps up to ${cur.characters} characters on model, and page ${a.crowd.n} has ${a.crowd.count}. ${pick.nickname} holds ${pick.characters}. It costs ${priceWords(pick.perPageUsd, c)} a page${versusUs}${redrawClause(pick)}. ${consistency} Want to see the options?`
     );
   } else if (pick.blocks.length) {
     out.push(
@@ -789,7 +773,7 @@ export function modelAdviceReply(a: ModelAdvice, c: CostFormatter): { text: stri
     );
   } else {
     out.push(
-      `${pick.nickname} is ${priceThem}${priceUs ? ` instead of ${priceUs}` : ''} and holds ${pick.characters} characters per image${pick.ranks ? ` (${pick.ranks})` : '; no public leaderboard ranks it yet'}${redrawClause(pick)}. ${consistency} Want to see the options?`
+      `${pick.nickname} is ${priceThem}${versusUs}${samePrice ? ',' : ''} and holds ${pick.characters} characters per image${pick.ranks ? ` (${pick.ranks})` : '; no public leaderboard ranks it yet'}${redrawClause(pick)}. ${consistency} Want to see the options?`
     );
   }
   steps.push(pickerStep(troubled(a) ? 'See other models' : 'See models', pick.blocks.length ? a.options.find((o) => !o.blocks.length)?.id : pick.id));

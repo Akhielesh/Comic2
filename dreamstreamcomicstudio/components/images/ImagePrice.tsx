@@ -2,9 +2,8 @@
 //
 // The same quote path as every comic surface: the person's PriceBook from their price sheet (services/priceSheet.ts,
 // read when the workspace opens; the registry list only if that read failed), `jobQuote` on the route's model at the
-// size Generate sends ('native' is 1K), with the references the model really receives on the list basis (Flash gets at
-// most three: more are combined into numbered sheets). Generating is a small paid step the person asks for directly,
-// so it starts at once and states its cost here.
+// size Generate sends, with its references. The thinking Nano Banana bills on top is in the number. Generating is a
+// small paid step the person asks for directly, so it starts at once and states its cost here.
 //
 // Who pays decides the words, through the studio's one formatter (conversation/cost.ts): the person's own key reads
 // dollars ("≈ $0.04 an image on your OpenRouter key"); DreamStream's allowance reads a share of the usage for a
@@ -13,52 +12,44 @@
 // known, and a model with no published price shows nothing rather than a guess.
 
 import React, { useSyncExternalStore } from 'react';
-import type { Resolution } from '../../shared/comic/doc';
 import { getImageModel } from '../../shared/comic/models';
 import { registryPriceBook, type SharedPriceBook } from '../../shared/comic/priceBook';
-import type { StandaloneRoute, WorkspaceQuality } from '../../shared/standaloneImage';
+import type { StandaloneRoute, WorkspaceSize } from '../../shared/standaloneImage';
 import { UNKNOWN_USAGE_SHARE } from '../../services/costDisplay';
 import { priceSheetFor, subscribePriceSheet, usePriceBook } from '../../services/priceSheet';
 import { useCostFormat, type CostFormat } from '../comicstudio/conversation/cost';
-
-/** Flash takes this many reference images; more are combined into that many sheets (server standaloneReferences). */
-export const NATIVE_REFERENCE_SLOTS = 3;
-
-/** The size Generate sends for a workspace quality. */
-export const standaloneResolution = (quality: WorkspaceQuality): Resolution => (quality === 'native' ? '1K' : quality);
-
-/** The reference images the model receives (Flash: at most three sheets; individual references: every one). */
-export const standaloneRefsSent = (quality: WorkspaceQuality, refs: number): number => {
-  const n = Number.isFinite(refs) && refs > 0 ? Math.floor(refs) : 0;
-  return quality === 'native' ? Math.min(NATIVE_REFERENCE_SLOTS, n) : n;
-};
 
 /**
  * One standalone image's quote for this person: the book's job quote on the route's model ('image': no page check,
  * no comic kind's observed median), × markup unless the person's own key pays. Null when the model has no price.
  */
-export const standaloneQuoteUsd = (book: SharedPriceBook, route: Pick<StandaloneRoute, 'model' | 'payer'>, quality: WorkspaceQuality, refs: number): number | null => {
-  const spec = getImageModel(route.model) ?? getImageModel(route.model.replace(/^google\//, ''));
+export const standaloneQuoteUsd = (book: SharedPriceBook, route: Pick<StandaloneRoute, 'model' | 'payer'>, size: WorkspaceSize, refs: number): number | null => {
+  const spec = getImageModel(route.model);
   if (!spec) return null;
-  const q = book.jobQuote(spec.id, standaloneResolution(quality), 'image', { refs: standaloneRefsSent(quality, refs), byok: route.payer === 'personal' });
+  const q = book.jobQuote(spec.id, size, 'image', { refs, byok: route.payer === 'personal' });
   return q.usd;
 };
 
 const providerName = (p: StandaloneRoute['provider']) => (p === 'openrouter' ? 'OpenRouter' : 'Gemini');
 
+/** References the model's maker bills by the token without saying how many a picture takes: the number leaves them out. */
+export const referencesUnpriced = (route: Pick<StandaloneRoute, 'model'>, refs: number): boolean =>
+  refs > 0 && getImageModel(route.model)?.perRefUsd === undefined;
+
 /** The sentence (pure): "≈ $0.04 an image on your OpenRouter key" · "≈0.4% of your usage an image" · "Each image uses a little of your usage". */
-export const imagePriceWords = (usd: number, route: Pick<StandaloneRoute, 'provider' | 'payer'>, cost: CostFormat): { text: string; spoken: string } => {
+export const imagePriceWords = (usd: number, route: Pick<StandaloneRoute, 'provider' | 'payer'>, cost: CostFormat, plusRefs = false): { text: string; spoken: string } => {
   const amount = cost.approx(usd);
   if (amount === 'Free') return { text: 'Free', spoken: 'This image is free.' };
   if (amount === UNKNOWN_USAGE_SHARE) return { text: `Each image ${amount}`, spoken: `Each image ${amount}.` };
   const on = route.payer === 'personal' ? ` on your ${providerName(route.provider)} key` : '';
-  return { text: `${amount} an image${on}`, spoken: `Each image costs ${cost.spoken(usd)}${on}.` };
+  const refs = plusRefs ? ', plus a little for your references' : '';
+  return { text: `${amount} an image${on}${refs}`, spoken: `Each image costs ${cost.spoken(usd)}${on}${refs}.` };
 };
 
 export interface ImagePriceProps {
   userId: string;
   route: StandaloneRoute | null;
-  quality: WorkspaceQuality;
+  size: WorkspaceSize;
   refs: number;
   /** For the Generate button's aria-describedby. */
   id?: string;
@@ -68,15 +59,15 @@ export interface ImagePriceProps {
  * The price line's words for this person, or null while there is nothing to say (the route or the sheet is not known
  * yet, or the model has no price). The workspace points Generate's aria-describedby at the line only when this is set.
  */
-export function useImagePrice({ userId, route, quality, refs }: Omit<ImagePriceProps, 'id'>): { text: string; spoken: string } | null {
+export function useImagePrice({ userId, route, size, refs }: Omit<ImagePriceProps, 'id'>): { text: string; spoken: string } | null {
   const book = usePriceBook(userId);
   // The registry's dated list only when the sheet could not be read (never while it is on its way: one true price).
   const failed = useSyncExternalStore(subscribePriceSheet, () => priceSheetFor(userId).failedAt > 0, () => false);
   const cost = useCostFormat({ byok: route?.payer === 'personal' });
   const priced = book ?? (failed ? registryPriceBook() : undefined);
   if (!route || !priced) return null;
-  const usd = standaloneQuoteUsd(priced, route, quality, refs);
-  return usd === null ? null : imagePriceWords(usd, route, cost);
+  const usd = standaloneQuoteUsd(priced, route, size, refs);
+  return usd === null ? null : imagePriceWords(usd, route, cost, referencesUnpriced(route, refs));
 }
 
 /** The line itself (nothing when there are no words). */

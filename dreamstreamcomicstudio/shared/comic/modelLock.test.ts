@@ -19,7 +19,7 @@ import { encodeStudioEvent } from './events';
 import { isUndoable } from './undo';
 import { DOC_LIMITS, MAX_SPEND_ENTRIES } from './limits';
 import { DEFAULT_CAPS, resolveStudioCaps } from './capabilities';
-import { IMAGE_MODELS, PRO_TIER_4K, STYLE_OPTION_MODEL, TIER_PRESETS, estimateJobs, getImageModel, nearestResolution, pickableImageModels, resolveImageJob, tierPresetsFor, type ImageJobKind } from './models';
+import { IMAGE_MODELS, PRO_TIER_4K, TIER_PRESETS, estimateJobs, getImageModel, nearestResolution, pickableImageModels, resolveImageJob, styleOptionModelId, tierPresetsFor, type ImageJobKind } from './models';
 import { deriveLock, drawnModels, drawnTargets, lockedModelId, modelFit, modelFitById, redrawQuote, type PriceBook } from './modelLock';
 import { LAKE_MODEL, LAKE_NOW, makeLakeComic } from './__fixtures__/lakeComic';
 
@@ -107,7 +107,7 @@ describe('resolveImageJob with a lock', () => {
   });
 
   it('without a lock the old behaviour holds (swatches on the everyday model, override honoured)', () => {
-    expect(resolveImageJob('style_option', 'pro').spec.id).toBe(STYLE_OPTION_MODEL);
+    expect(resolveImageJob('style_option', 'pro').spec.id).toBe(styleOptionModelId());
     expect(resolveImageJob('page', 'standard', 'nano-banana-pro').spec.id).toBe('nano-banana-pro');
     expect(resolveImageJob('page', 'standard', 'nano-banana-pro', undefined).spec.id).toBe('nano-banana-pro');
   });
@@ -120,7 +120,7 @@ describe('resolveImageJob with a lock', () => {
   it('estimateJobs quotes the locked model', () => {
     const est = estimateJobs([{ kind: 'page', count: 2 }], 'draft', { byok: true, lock });
     expect(est.model).toBe('Nano Banana Pro');
-    expect(est.usd).toBeCloseTo((0.1344 + 0.003) * 2, 4); // the Google list figure, unrounded (never under-quotes)
+    expect(est.usd).toBeCloseTo((0.1344 + 5 * 0.0011 + 0.003) * 2, 4); // the Google list figure, unrounded, with its references (never under-quotes)
   });
 });
 
@@ -333,12 +333,12 @@ describe('registry data (models.md §2.2)', () => {
     }
   });
 
-  it('offers both Nano Banana models and GPT Image 2.6 while legacy entries still resolve', () => {
-    expect(pickableImageModels().map((m) => m.id)).toEqual(['nano-banana-2.1', 'nano-banana-pro', 'gpt-image-2.6-sunburst', 'gpt-image-2.6-flare']);
+  it('offers the Nano Banana models and GPT Image 2.6, newest everyday model first, while legacy entries still resolve', () => {
+    expect(pickableImageModels().map((m) => m.id)).toEqual(['nano-banana-3', 'nano-banana-2.1', 'nano-banana-pro', 'gpt-image-2.6-sunburst', 'gpt-image-2.6-flare']);
     for (const id of ['flux-3', 'seedream-5-pro', 'gpt-image-2.5', 'gpt-image-2.5-flare', 'nano-banana-2', 'nano-banana-lite', 'nano-banana-legacy']) {
       expect(getImageModel(id)?.pickable, id).toBe(false);
     }
-    expect(getImageModel('nano-banana-2.1')).toMatchObject({ api: { openrouter: 'chat', gemini: 'chat' }, factsAsOf: '2026-10-22', priceBasis: 'per_token_table' });
+    expect(getImageModel('nano-banana-2.1')).toMatchObject({ api: { openrouter: 'chat', gemini: 'chat' }, factsAsOf: '2026-12-28', priceBasis: 'per_token_table' });
   });
 
   it('GPT Image 2.6 is priced for its fixed 1K transport even on the Pro tier', () => {
@@ -351,7 +351,7 @@ describe('registry data (models.md §2.2)', () => {
         api: { openrouter: 'images' },
         refs: { total: 16 },
         fixedQuality: 'high',
-        priceUsd: { '1K': 0.05268 },
+        priceUsd: { '1K': 0.05325 }, // the calculator's 4:5 page at high, the most any of our shapes takes
         tokenRateCeilings: { input_image: 0.000008, input_text: 0.000005, output_image: 0.00003 }
       });
     }
@@ -375,7 +375,7 @@ describe('registry data (models.md §2.2)', () => {
     expect(getImageModel('gpt-image-2.5')!.aspects).not.toContain('4:5');
     expect(getImageModel('gpt-image-2.5-flare')).toMatchObject({ routes: { openrouter: 'openai/gpt-image-2.5-flare' }, fixedQuality: 'max', pickable: false, lifecycle: 'experimental' });
     expect(getImageModel('nano-banana-pro')!.perRefUsd).toBe(0.0011);
-    expect(getImageModel('nano-banana-legacy')!.replacement).toBe('nano-banana-2.1'); // display-only
+    expect(getImageModel('nano-banana-legacy')!.replacement).toBe('nano-banana-3'); // display-only
   });
 
   it('grades no longer claim Nano Banana Pro letters better than Nano Banana 2.1; the blurbs match', () => {
@@ -385,14 +385,16 @@ describe('registry data (models.md §2.2)', () => {
     expect(rank[pro.text]).toBeLessThanOrEqual(rank[everyday.text]);
     expect(rank[pro.pages]).toBeLessThanOrEqual(rank[everyday.pages]);
     expect(pro.blurb.toLowerCase()).not.toMatch(/best|lettering/);
-    expect(pro.blurb).toContain('5 characters');
+    // The one thing Pro does more of: "one more character per image".
+    expect(pro.blurb).toContain('one more character per image');
+    expect(pro.refs.characters).toBe(everyday.refs.characters + 1);
     expect(TIER_PRESETS.pro.blurb.toLowerCase()).not.toMatch(/best|in-art lettering/);
   });
 
-  it('PRO_TIER_4K is off until D1 passes; on, the Pro tier is Nano Banana 2.1 at 4K pages/cover and 2K sheets', () => {
+  it('PRO_TIER_4K is off until D1 passes; on, the Pro tier is the everyday model at 4K pages/cover and 2K sheets', () => {
     expect(PRO_TIER_4K).toBe(false);
     expect(TIER_PRESETS.pro).toMatchObject({ model: 'nano-banana-pro', pageRes: '2K', sheetRes: '2K', coverRes: '2K', lettering: 'overlay' });
-    expect(tierPresetsFor(true).pro).toMatchObject({ model: 'nano-banana-2.1', pageRes: '4K', sheetRes: '2K', coverModel: 'nano-banana-2.1', coverRes: '4K', lettering: 'overlay' });
+    expect(tierPresetsFor(true).pro).toMatchObject({ model: 'nano-banana-3', pageRes: '4K', sheetRes: '2K', coverModel: 'nano-banana-3', coverRes: '4K', lettering: 'overlay' });
     expect(tierPresetsFor(false)).toEqual(TIER_PRESETS);
     expect(tierPresetsFor(true).draft).toEqual(TIER_PRESETS.draft);
     expect(tierPresetsFor(true).standard).toEqual(TIER_PRESETS.standard);

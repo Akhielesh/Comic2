@@ -86,6 +86,8 @@
     "COMIC_LIVE_QUEUE": "all",
     "COMIC_STEER": "all",
     "COMIC_CONFLICT_GUARD": "all",
+    // The everyday image model (COMIC_DEFAULT_IMAGE_MODEL; unset = Nano Banana 3) is left out on purpose: an entry here
+    // beats the D1 `backend_env` row, and that row is how to go back to `nano-banana-2.1` without a deploy (ENV_MATRIX.md).
     // Truer comic pages, admins first: no fixed smile and exact colour names in what a page is told to draw
     // (COMIC_STORY_FIXES), and the longer page check, about a tenth of a cent a page (COMIC_QC_V2). Scene chains
     // (COMIC_RUN_CHAINS) stay unset. Back to "off" = these lines + deploy.

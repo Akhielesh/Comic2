@@ -16,7 +16,7 @@ import {
 import type { SpendAction } from '../../../shared/comic/ops.js';
 import { canServeToOwner } from '../../../shared/comic/safety.js';
 import { cardSettle, isOpenQuestion } from '../../../shared/comic/settle.js';
-import { PLATFORM_MARKUP, QC_USD_PER_PAGE, TIER_PRESETS, estimateJobs, imagePriceUsd, resolveImageJob, type SpendEstimate } from '../../../shared/comic/models.js';
+import { PLATFORM_MARKUP, QC_USD_PER_PAGE, TIER_PRESETS, estimateJobs, imageJobUsd, imagePriceUsd, referencesUsd, resolveImageJob, type SpendEstimate } from '../../../shared/comic/models.js';
 import { logger } from '../lib/logger.js';
 import { DEFAULT_CAPS } from '../../../shared/comic/capabilities.js';
 import { castOpsForUncast, findUncastBeings } from './castScan.js';
@@ -149,7 +149,7 @@ describe('gateDecision', () => {
 describe('estimateSpendAction', () => {
   const price = (kind: 'page' | 'sheet' | 'style_option' | 'cover' | 'edit', byok = false) => {
     const { spec, resolution } = resolveImageJob(kind, 'standard');
-    return (imagePriceUsd(spec, resolution) + (kind === 'page' || kind === 'edit' ? QC_USD_PER_PAGE : 0)) * (byok ? 1 : PLATFORM_MARKUP);
+    return (imageJobUsd(spec, resolution, kind) + (kind === 'page' || kind === 'edit' ? QC_USD_PER_PAGE : 0)) * (byok ? 1 : PLATFORM_MARKUP);
   };
 
   it('style options: 3 by default, else the number of directions', () => {
@@ -176,7 +176,7 @@ describe('estimateSpendAction', () => {
     const est = estimateSpendAction(doc, { type: 'render_pages' }, false);
     expect(est.imageCount).toBe(5);
     expect(est.usd).toBeCloseTo(3 * price('page') + 2 * price('sheet'), 3);
-    expect(est.model).toBe('Nano Banana 2.1');
+    expect(est.model).toBe('Nano Banana 3');
 
     // Page 1 drawn and current; page 3 drawn but stale; sheets ready for Maya.
     doc.cast[0].sheet = { ...emptyRender(), status: 'ready', asset: { path: 's.webp', source: 'generated', at: 1 } };
@@ -238,7 +238,7 @@ describe('runAction render_pages', () => {
     for (const page of doc.pages) {
       expect(page.render.status).toBe('ready');
       expect(page.render.asset?.path).toMatch(/gen-/);
-      expect(page.render.model).toBe('nano-banana-2.1');
+      expect(page.render.model).toBe('nano-banana-3');
       expect(page.render.attempts).toBe(1);
       expect(page.render.specHash).toBe(pageSpecHash(doc, page));
       // QC failed → layout-based balloons for every line, no QC report claimed.
@@ -251,7 +251,7 @@ describe('runAction render_pages', () => {
     expect(entries.filter((e) => e.kind === 'sheet')).toHaveLength(2);
     expect(entries.filter((e) => e.kind === 'page').map((e) => e.label).sort()).toEqual(['Page 1', 'Page 2', 'Page 3']);
     for (const e of entries.filter((x) => x.kind === 'page')) {
-      expect(e).toMatchObject({ usd: Math.round(0.05 * PLATFORM_MARKUP * 10000) / 10000, byok: false, estimated: false, model: 'nano-banana-2.1' });
+      expect(e).toMatchObject({ usd: Math.round(0.05 * PLATFORM_MARKUP * 10000) / 10000, byok: false, estimated: false, model: 'nano-banana-3' });
     }
     expect(doc.spend.totalUsd).toBeCloseTo(5 * 0.05 * PLATFORM_MARKUP, 4);
     expect(ctx.billingFake.reserves.filter((r) => r.operation === 'comic.image.page')).toHaveLength(3);
@@ -380,7 +380,7 @@ describe('runAction render_pages', () => {
     });
     const ctx = testContext(session, { images });
     await runAction(ctx, { type: 'render_pages' }, { confirmed: true });
-    for (const page of session.doc.pages) expect(page.render.model).toBe('nano-banana-2.1');
+    for (const page of session.doc.pages) expect(page.render.model).toBe('nano-banana-3');
   });
 
   it('cancel stops unstarted work and restores previous statuses; in-flight images are kept', async () => {
@@ -533,10 +533,10 @@ describe('spend gating', () => {
     const ctx = testContext(session);
     const started = await startAction(ctx, { type: 'render_cover' }, { confirmed: false });
     expect(started.outcome.status).toBe('gated');
-    expect(started.outcome.message).toMatch(/^Waiting for the user to approve ~\$0\.\d\d \(the cover on Nano Banana 2\.1\)\.$/);
+    expect(started.outcome.message).toMatch(/^Waiting for the user to approve ~\$0\.\d\d \(the cover on Nano Banana 3\)\.$/);
     expect(ctx.imagesFake.calls).toHaveLength(0);
     const gate = session.doc.gate!;
-    expect(gate).toMatchObject({ status: 'open', reason: 'policy', imageCount: 1, model: 'Nano Banana 2.1', action: { type: 'render_cover' } });
+    expect(gate).toMatchObject({ status: 'open', reason: 'policy', imageCount: 1, model: 'Nano Banana 3', action: { type: 'render_cover' } });
     expect(cardsOf(session.doc)).toContainEqual(expect.objectContaining({ type: 'gate', gateId: gate.id }));
 
     await runAction(ctx, { type: 'approve_gate', gateId: gate.id }, { confirmed: false });
@@ -601,7 +601,7 @@ describe('spend gating', () => {
     const quoted = await startAction(ctx, { type: 'render_cover' }, { confirmed: false, forceGate: 'no_intent' });
     expect(quoted.outcome.status).toBe('gated');
     const first = session.doc.gate!;
-    expect(first).toMatchObject({ status: 'open', reason: 'no_intent', model: 'Nano Banana 2.1' });
+    expect(first).toMatchObject({ status: 'open', reason: 'no_intent', model: 'Nano Banana 3' });
     // The user switches quality to Pro (still under bigSpendUsd), then taps Approve on the old card.
     session.commit([{ op: 'settings', patch: { quality: 'pro' } }], { origin: 'user' });
     const proUsd = estimateSpendAction(session.doc, { type: 'render_cover' }, false).usd;
@@ -1724,7 +1724,7 @@ describe('safety hooks', () => {
     expect(session.doc.pages[0].render).toMatchObject({ status: 'ready', note: 'Safer take' });
     // The image is billed once; the declined take is recorded as a failed $0 attempt (models.md §3.4 item 9).
     expect(session.doc.spend.entries.filter((e) => e.kind === 'page' && e.outcome !== 'failed')).toHaveLength(1);
-    expect(session.doc.spend.entries.filter((e) => e.kind === 'page' && e.outcome === 'failed')).toEqual([expect.objectContaining({ usd: 0, model: 'nano-banana-2.1' })]);
+    expect(session.doc.spend.entries.filter((e) => e.kind === 'page' && e.outcome === 'failed')).toEqual([expect.objectContaining({ usd: 0, model: 'nano-banana-3' })]);
     expect(session.doc.conversation.at(-1)!.text).toContain('a little tamer');
   });
 });
@@ -1792,7 +1792,7 @@ describe('provider rate limits', () => {
     expect(session.doc.pages[0].render.errorDetail!.text).toMatch(/^OpenRouter · 429 · upstream Google · \d\d:\d\d UTC$/);
     // The message is the calm §3.6 G copy (never the raw error), with what was already tried.
     const text = session.doc.conversation.at(-1)!.text;
-    expect(text).toMatch(/^Google is rate-limiting Nano Banana 2\.1 right now \(OpenRouter · 429 · upstream Google\)\. Page 1 wasn't drawn, and you weren't charged for it\. Your comic stays on Nano Banana 2\.1 so every page matches\./);
+    expect(text).toMatch(/^Google is rate-limiting Nano Banana 3 right now \(OpenRouter · 429 · upstream Google\)\. Page 1 wasn't drawn, and you weren't charged for it\. Your comic stays on Nano Banana 3 so every page matches\./);
     expect(text).toContain('I already waited for the provider and tried it once more.');
     expect(text).not.toMatch(/sk-|Bearer|failed —/);
   });
@@ -2138,7 +2138,7 @@ describe('own Gemini key beside the platform OpenRouter key', () => {
   /** Production shape: the platform OpenRouter key from env plus the user's own Gemini key. */
   const OWN_GEMINI: StudioKeys = { openrouter: { key: 'sk-or-platform', byok: false }, gemini: { key: 'AIza-own', byok: true } };
   const OWN_BOTH: StudioKeys = { openrouter: { key: 'sk-or-own', byok: true }, gemini: { key: 'AIza-own', byok: true } };
-  const spec = getImageModel('nano-banana-2.1')!;
+  const spec = getImageModel('nano-banana-3')!;
 
   /** Billing hooks that remember which provider each reserve was made for (the fake keeps only the model). */
   const billingRecordingProvider = (allow: (provider: string) => boolean = () => true) => {
@@ -2187,9 +2187,12 @@ describe('own Gemini key beside the platform OpenRouter key', () => {
     await runAction(ctx, { type: 'render_cover' }, { confirmed: true });
     expect(images.calls).toHaveLength(1);
     expect(reserves).toEqual([{ provider: 'gemini', model: spec.routes.gemini, operation: 'comic.image.cover' }]);
-    // Own key: the registry price, no platform markup — the same figure the ledger sees.
-    expect(quote.usd).toBeCloseTo(imagePriceUsd(spec, '2K'), 6);
-    expect(session.doc.spend.entries).toEqual([expect.objectContaining({ label: 'Cover', byok: true, usd: quote.usd })]);
+    // Own key: the registry price with the references a cover usually sends, no platform markup.
+    expect(quote.usd).toBeCloseTo(imageJobUsd(spec, '2K', 'cover'), 6);
+    // No cost came back, so the call is recorded at the same price for the references it really sent: never above the quote.
+    const drawn = imagePriceUsd(spec, '2K') + referencesUsd(spec, images.calls[0].references.length);
+    expect(session.doc.spend.entries).toEqual([expect.objectContaining({ label: 'Cover', byok: true, usd: Math.round(drawn * 10000) / 10000 })]);
+    expect(drawn).toBeLessThanOrEqual(quote.usd);
     expect(session.doc.cover.render.status).toBe('ready');
   });
 

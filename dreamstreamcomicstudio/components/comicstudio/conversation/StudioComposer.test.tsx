@@ -206,7 +206,7 @@ describe('StudioComposer — the comic’s options', () => {
     const panel = screen.getByRole('dialog', { name: 'Quality' });
     expect(within(panel).getByRole('radio', { name: /Standard/ })).toHaveAttribute('aria-checked', 'true');
     expect(within(panel).getByRole('radio', { name: /Pro/ })).toHaveTextContent('Nano Banana Pro');
-    expect(within(panel).getByRole('radio', { name: /Draft/ })).toHaveTextContent('$0.05/page');
+    expect(within(panel).getByRole('radio', { name: /Draft/ })).toHaveTextContent('$0.07/page'); // Nano Banana 3 at 1K with its thinking and references
     fireEvent.click(within(panel).getByRole('radio', { name: /Pro/ }));
     expect(studio.patch).toHaveBeenCalledWith([{ op: 'settings', patch: { quality: 'pro' } }]);
   });

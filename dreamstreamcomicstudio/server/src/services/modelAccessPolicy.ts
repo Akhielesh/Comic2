@@ -6,7 +6,7 @@ import {
   FREE_TEXT_COMPAT_MODELS as SHARED_FREE_TEXT_COMPAT_MODELS,
   resolveFreeTextModel
 } from '../../../shared/freeModelPolicy.js';
-import { IMAGE_MODELS } from '../../../shared/comic/models.js';
+import { EVERYDAY_IMAGE_MODELS, IMAGE_MODELS, defaultImageModelId, getImageModel } from '../../../shared/comic/models.js';
 import { PAID_PLAN_IDS } from '../../../shared/comic/capabilities.js';
 
 export type ModelAccessScope = 'text' | 'vision' | 'assistant' | 'image';
@@ -28,8 +28,10 @@ const PRO_TEXT_MODELS = [
   'gemini-3-pro-preview'
 ] as const;
 
-/** Comic Studio v4's everyday image model (Nano Banana 2.1) — open to free plans too. */
-export const FREE_COMIC_IMAGE_MODELS = ['gemini-nano-banana-2.1', 'google/gemini-nano-banana-2.1'] as const;
+/** Comic Studio's everyday image models (Nano Banana 3, and 2.1 before it), by every transport's id: free plans too. */
+export const FREE_COMIC_IMAGE_MODELS: readonly string[] = EVERYDAY_IMAGE_MODELS.flatMap((id) =>
+  Object.values(getImageModel(id)?.routes ?? {}).filter((route): route is string => Boolean(route))
+);
 
 export const FREE_IMAGE_MODELS: readonly string[] = ['pixazo/flux-1-schnell', FREE_NANO_BANANA_MODEL, ...FREE_COMIC_IMAGE_MODELS];
 
@@ -37,7 +39,7 @@ export const FREE_IMAGE_MODELS: readonly string[] = ['pixazo/flux-1-schnell', FR
 const COMIC_IMAGE_MODEL_IDS = IMAGE_MODELS.flatMap((spec) => Object.values(spec.routes).filter((id): id is string => Boolean(id)));
 
 const PRO_IMAGE_MODELS: readonly string[] = Array.from(
-  new Set(['pixazo/flux-1-schnell', 'gemini-2.5-flash-image', 'gemini-3-pro-image-preview', ...COMIC_IMAGE_MODEL_IDS])
+  new Set(['pixazo/flux-1-schnell', ...COMIC_IMAGE_MODEL_IDS])
 );
 
 const isMissingTableError = (error: unknown) => {
@@ -185,8 +187,12 @@ export const assertModelAllowedForUser = async (input: {
   });
 };
 
+/**
+ * The free plan's five images a day count the model new images start on, and the older one it replaced: one shared
+ * count, so a newer default never gives (or costs) more than before.
+ */
 export const isFreeNanoBananaModel = (modelId: string) =>
-  normalizeModel(modelId) === FREE_NANO_BANANA_MODEL;
+  [FREE_NANO_BANANA_MODEL, getImageModel(defaultImageModelId())?.routes.gemini].includes(normalizeModel(modelId));
 
 export const tryConsumeFreeNanoBananaUsage = async (input: {
   userId: string;

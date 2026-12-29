@@ -105,9 +105,10 @@ comic; the worst case is some flagged panels, never a blocked build.
 
 ## Models
 
-- Panels/covers/sheets: `gemini-2.5-flash-image` (Nano Banana) by default —
-  reference-capable. `gemini-3-pro-image-preview` (Nano Banana Pro) is the
-  pro-tier upgrade. The user's own selection (Settings → API & Models, or the
+- Panels/covers/sheets: `gemini-nano-banana-3` (Nano Banana 3) by default,
+  reference-capable, with 2.1 still offered. `gemini-3-pro-image` (Nano Banana Pro)
+  is the pro-tier upgrade. A project that saved a model its maker has shut down moves
+  to the replacement and says so once. The user's own selection (Settings → API & Models, or the
   Models page) always wins. The legacy "Flux Schnell (Pixazo Free)" entry was
   removed from every picker/pricing surface; `fluxService` keeps the id only
   as an internal transport constant. (`services/imageModels.ts`)

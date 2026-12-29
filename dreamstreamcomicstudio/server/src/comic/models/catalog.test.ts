@@ -74,17 +74,18 @@ describe('catalog rows from the 17:51Z data (models.md §4.3)', () => {
     expect(pro.current).toBe(false);
     expect(pro.fit!.filter((f) => f.severity === 'block')).toEqual([]);
     expect(pro.price['1K']!.usd!).toBeGreaterThan(nb.price['1K']!.usd!);
-    // "Nano Banana Pro (warn: price)": machine-readable for the UI — about 4× per page on this draft (1K) comic.
-    expect(pro.priceVsCurrent).toEqual({ currentId: 'nano-banana-2.1', ratio: 4, res: '1K' });
+    // "Nano Banana Pro (warn: price)": machine-readable for the UI — about 2.8× per page on this draft (1K) comic
+    // ($0.1399 against $0.0496: each list price with its thinking and the 5 references a page usually sends).
+    expect(pro.priceVsCurrent).toEqual({ currentId: 'nano-banana-2.1', ratio: 2.82, res: '1K' });
     // …and in words, as a fit warning priced on the same numbers the row shows.
-    expect(pro.fit).toContainEqual({ code: 'price', severity: 'warn', text: 'About 4× the price of Nano Banana 2.1 per page' });
+    expect(pro.fit).toContainEqual({ code: 'price', severity: 'warn', text: 'About 2.8× the price of Nano Banana 2.1 per page' });
     expect(nb.fit!.some((f) => f.code === 'price')).toBe(false);
     expect(nb.priceVsCurrent).toBeUndefined(); // the current model is not compared with itself
-    expect(gpt.priceVsCurrent).toEqual({ currentId: 'nano-banana-2.1', ratio: 6.27, res: '1K' });
+    expect(gpt.priceVsCurrent).toEqual({ currentId: 'nano-banana-2.1', ratio: 4.65, res: '1K' });
     expect(row(await catalog.rows(), 'nano-banana-pro').priceVsCurrent).toBeUndefined(); // no comic, no comparison
     const standard = await catalog.rows({ doc: makeLakeComic((d) => (d.settings = { ...d.settings, quality: 'standard' })), caps: paid });
-    expect(row(standard, 'nano-banana-pro').priceVsCurrent).toEqual({ currentId: 'nano-banana-2.1', ratio: 2.67, res: '2K' }); // 0.1344 / 0.0504
-    expect(row(standard, 'nano-banana-pro').fit).toContainEqual({ code: 'price', severity: 'warn', text: 'About 2.7× the price of Nano Banana 2.1 per page' });
+    expect(row(standard, 'nano-banana-pro').priceVsCurrent).toEqual({ currentId: 'nano-banana-2.1', ratio: 2.11, res: '2K' }); // 0.1399 / 0.0664
+    expect(row(standard, 'nano-banana-pro').fit).toContainEqual({ code: 'price', severity: 'warn', text: 'About 2.1× the price of Nano Banana 2.1 per page' });
     expect(gpt.fit).toContainEqual({ code: 'aspect', severity: 'block', text: "Can't draw 4:5 pages" });
     const firstBlocked = rows.findIndex((r) => r.fit!.some((f) => f.severity === 'block'));
     expect(rows.slice(firstBlocked).every((r) => r.fit!.some((f) => f.severity === 'block'))).toBe(true);
@@ -156,7 +157,7 @@ describe('cadence (models.md §4.5): TTLs, single-flight, stale-while-error', ()
     fetch.failing.all = true;
     const { catalog } = setup({ fetch });
     const nb = row(await catalog.rows(), 'nano-banana-2.1');
-    expect(nb.price['1K']).toEqual({ usd: 0.0336, basis: 'registry', note: 'from our price list, 2026-10-22' });
+    expect(nb.price['1K']).toEqual({ usd: 0.0336, basis: 'registry', note: 'from our price list, 2026-12-28' });
     expect(nb.endpoints).toEqual([]);
     expect(nb.fetchedAt.catalog).toBeUndefined();
     expect(nb.fetchedAt.uptime).toBeUndefined();
@@ -454,7 +455,7 @@ describe('model detail', () => {
     expect(d.priceHistory.length).toBeGreaterThan(0);
     expect(await catalog.model('nope')).toBeNull();
     const legacy = (await catalog.model('nano-banana-legacy'))!;
-    expect(legacy.facts.replacement).toBe('nano-banana-2.1');
+    expect(legacy.facts.replacement).toBe('nano-banana-3');
   });
 
   it('a model on no public board says so instead of a number', async () => {
