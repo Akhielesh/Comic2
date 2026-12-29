@@ -77,6 +77,15 @@ public struct NarrationCasting: Equatable, Sendable {
         return candidates(ranked(for: language)).filter { titles.insert($0.title).inserted }
     }
 
+    /// The voice the person chose, as the list shows it: one that stands behind another of the same name reads as that one.
+    /// Nil is Automatic, also when the voice has been removed or speaks another Chinese.
+    public func chosenVoice(for language: String) -> NarrationVoice? {
+        let candidates = candidates(ranked(for: language))
+        let choice = chosen[language]
+        guard let title = candidates.first(where: { $0.identifier == choice })?.title else { return nil }
+        return candidates.first { $0.title == title }
+    }
+
     private func candidates(_ speaking: [NarrationVoice]) -> [NarrationVoice] {
         let natural = speaking.filter { !$0.isMechanical }
         return natural.isEmpty ? speaking : natural
@@ -86,9 +95,7 @@ public struct NarrationCasting: Equatable, Sendable {
     public func sound(for line: NarrationLine) -> NarrationSound? {
         let speaking = ranked(for: line.language)
         guard let best = speaking.first else { return nil }
-        // One that has been removed, or speaks another Chinese, is no choice.
-        let choice = chosen[line.language]
-        let narrator = candidates(speaking).first { $0.identifier == choice } ?? best
+        let narrator = chosenVoice(for: line.language) ?? best
         var voice = narrator
         var pitch = 1.0, rate = 1.0, volume = 1.0
         if let speaker = line.speaker {

@@ -48,7 +48,7 @@ struct ReaderSettingsForm: View {
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
-        let narrators = InstalledVoices.shared.casting?.choices(for: voiceLanguage) ?? []
+        let narrators = casting?.choices(for: voiceLanguage) ?? []
         Form {
             Section {
                 Picker("Page turn", selection: shownTurn) {
@@ -95,7 +95,7 @@ struct ReaderSettingsForm: View {
                 .accessibilityIdentifier("reader.settings.speed")
                 // One voice alone is no choice.
                 if narrators.count > 1 {
-                    Picker(voiceTitle, selection: shownVoice(among: narrators)) {
+                    Picker(voiceTitle, selection: shownVoice) {
                         Text("Automatic").tag("")
                         ForEach(narrators, id: \.identifier) { voice in
                             Text(voice.title).tag(voice.identifier)
@@ -166,13 +166,17 @@ struct ReaderSettingsForm: View {
         }
     }
 
-    /// A voice that has been removed since it was chosen shows as Automatic, which is how it reads.
-    private func shownVoice(among narrators: [NarrationVoice]) -> Binding<String> {
+    /// The voices this device has, with the person's choices.
+    private var casting: NarrationCasting? {
+        var casting = InstalledVoices.shared.casting
+        casting?.chosen = VoiceChoices(stored: voices)
+        return casting
+    }
+
+    /// The voice that reads: one that has been removed since it was chosen shows as Automatic.
+    private var shownVoice: Binding<String> {
         Binding(
-            get: {
-                let chosen = VoiceChoices(stored: voices)[voiceLanguage]
-                return narrators.contains { $0.identifier == chosen } ? chosen ?? "" : ""
-            },
+            get: { casting?.chosenVoice(for: voiceLanguage)?.identifier ?? "" },
             set: { chosen in
                 var choices = VoiceChoices(stored: voices)
                 choices[voiceLanguage] = chosen.isEmpty ? nil : chosen

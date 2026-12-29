@@ -181,6 +181,25 @@ final class NarrationCastingTests: XCTestCase {
             stored: #"{"en":"com.apple.eloquence.en-US.Eddy"}"#)), "en"), "Ava (Premium)", "what is not in the list is not chosen")
     }
 
+    func testAChosenVoiceBehindAnotherOfItsNameReadsAsTheOneInTheList() {
+        let old = voice("Samantha", "en-US", identifier: "com.apple.voice.super-compact.Samantha")
+        var casting = NarrationCasting(voices: [old], preferredLanguages: ["en-US"],
+                                       chosen: VoiceChoices(stored: #"{"en":"\#(old.identifier)"}"#))
+        XCTAssertEqual(casting.chosenVoice(for: "en"), old)
+        casting = NarrationCasting(voices: [old, voice("Samantha", "en-US"), voice("Ava", "en-US", .premium)],
+                                   preferredLanguages: ["en-US"], chosen: casting.chosen)
+        XCTAssertEqual(casting.choices(for: "en").map(\.title), ["Ava (Premium)", "Samantha"])
+        XCTAssertEqual(casting.chosenVoice(for: "en"), casting.choices(for: "en").last, "still Samantha in the list")
+        XCTAssertEqual(narrator(casting, "en"), "Samantha", "and that one reads")
+    }
+
+    func testTheListShowsAutomaticWhereTheAppChooses() {
+        XCTAssertNil(english().chosenVoice(for: "en"))
+        XCTAssertNil(english(choosing("Serena", for: "en")).chosenVoice(for: "en"), "removed")
+        XCTAssertNil(english(choosing("Kate", for: "hi")).chosenVoice(for: "en"))
+        XCTAssertEqual(english(choosing("Kate", for: "en")).chosenVoice(for: "en-GB")?.name, "Kate")
+    }
+
     func testAVoicesNameSaysItsQualityOnce() {
         XCTAssertEqual(voice("Ava", "en-US", .premium).title, "Ava (Premium)")
         XCTAssertEqual(voice("Anna (Erweitert)", "de-DE", .enhanced).title, "Anna (Enhanced)")
