@@ -57,12 +57,12 @@ const pct = (v: number) => `${(v * 100).toFixed(3)}%`;
 const gutterKey = (g: Pick<HandGutter, 'axis' | 'before' | 'after'>) => `${g.axis}:${g.before.join(',')}|${g.after.join(',')}`;
 /** Where a line sits at cross position s (its slant pivots at the page's middle). */
 const lineAt = (g: HandGutter, s: number) => g.at + g.k * (s - 0.5);
-/** Where a line's pill sits along it: the middle, or a quarter along when another line meets it there, so that on a
- *  small page each of the two can be grabbed. */
+/** Where a line's pill sits along it: the middle, or a third further from the one end where it meets another line, so
+ *  that on a small page the pills of both can be grabbed. */
 export const pillAlong = (g: HandGutter, gutters: readonly HandGutter[]): number => {
-  const middle = (g.from + g.to) / 2;
-  const met = gutters.some((o) => o.axis !== g.axis && Math.abs(lineAt(o, g.at) - middle) < 0.1 && o.from - 0.05 < g.at && o.to + 0.05 > g.at);
-  return met ? g.from + (g.to - g.from) / 4 : middle;
+  const meets = (end: number) => gutters.some((o) => o.axis !== g.axis && Math.abs(o.at - end) < 0.05 && o.from - 0.05 < g.at && o.to + 0.05 > g.at);
+  const [first, last] = [meets(g.from), meets(g.to)];
+  return g.from + (g.to - g.from) * (first === last ? 1 / 2 : first ? 2 / 3 : 1 / 3);
 };
 
 type Drag =

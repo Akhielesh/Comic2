@@ -7,7 +7,7 @@
 // patch are fakes.
 
 import React, { useMemo, useState } from 'react';
-import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { DEFAULT_CAPS, type StudioCaps } from '../../../shared/comic/capabilities';
 import { CUSTOM_COMPOSITION, type Box, type ComicDoc, type Page } from '../../../shared/comic/doc';
@@ -176,16 +176,18 @@ describe('the lines between pictures are sliders', () => {
     expect(spies.onLeave).toHaveBeenCalledTimes(1);
   });
 
-  it('a line that another line meets halfway has its pill a quarter along, so both can be grabbed on a small page', () => {
-    const along = (el: HTMLElement) => parseFloat((el.getAttribute('aria-orientation') === 'vertical' ? el.style.left : el.style.top).replace('calc(', ''));
+  it('a line that ends at another line has its pill further from it, so both can be grabbed on a small page', () => {
+    const at = (value: string) => parseFloat(value.replace('calc(', ''));
     mount(tiers());
-    expect(along(gutters()[0])).toBeCloseTo(50, 0);
+    expect(at(gutters()[0].style.left)).toBeCloseTo(50, 0);
     cleanup();
     mount(withPages(baseDoc(), [drawnPage('pg_a', 1, 'big-top-two', [panel('p1', 1), panel('p2', 2), panel('p3', 3)])]));
     const row = gutters().find((el) => el.getAttribute('aria-orientation') === 'vertical')!;
     const column = gutters().find((el) => el !== row)!;
-    expect(along(row)).toBeLessThan(30);
-    expect(parseFloat(column.style.left.replace('calc(', ''))).toBeCloseTo(50, 0);
+    expect(at(row.style.left)).toBeCloseTo(50, 0);
+    const [top, bottom] = [at(row.style.top), 100];
+    expect(at(column.style.left)).toBeCloseTo(50, 0);
+    expect(at(column.style.top) - top).toBeGreaterThan(((bottom - top) * 3) / 5);
   });
 
   it('Tab reaches the lines first, then the panels (DOM order, no tabindex games)', () => {
@@ -510,6 +512,10 @@ describe('in the page editor', () => {
     );
     return studio;
   };
+  // The editor opens its panel on demand: fetched first, so a busy machine is not a failure.
+  beforeAll(async () => {
+    await import('./LayoutPanel');
+  });
   beforeEach(() => {
     vi.spyOn(Date, 'now').mockReturnValue(SAMPLE_NOW);
   });
