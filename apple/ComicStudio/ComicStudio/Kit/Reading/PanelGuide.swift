@@ -1,0 +1,205 @@
+import Foundation
+#if canImport(CoreGraphics)
+import CoreGraphics
+#endif
+
+/// How a leaf lies under the screen: its scale, 1 being its own size, and the point of it in the screen's top left
+/// corner, in points of the leaf at that scale, as a scroll view counts.
+public struct LeafFraming: Equatable, Sendable {
+    public var scale: Double
+    public var x: Double
+    public var y: Double
+
+    public static let whole = LeafFraming(scale: 1, x: 0, y: 0)
+
+    public init(scale: Double, x: Double, y: Double) {
+        self.scale = scale
+        self.x = x
+        self.y = y
+    }
+
+    /// Too close to tell apart, so moving from one to the other would only be a twitch.
+    func isNear(_ other: LeafFraming) -> Bool {
+        abs(scale - other.scale) < 0.01 && abs(x - other.x) < 1 && abs(y - other.y) < 1
+    }
+
+    /// The framing at `progress`, from 0 to 1, of an eased move. The part of the page that shows grows or shrinks
+    /// straight from the one to the other, so nothing that is in sight at both ends leaves the screen on the way.
+    public static func between(_ start: LeafFraming, _ end: LeafFraming, at progress: Double) -> LeafFraming {
+        guard progress > 0, start.scale > 0, end.scale > 0 else { return start }
+        guard progress < 1 else { return end }
+        let eased = progress * progress * (3 - 2 * progress)
+        // By the same factor in every moment: a steady zoom to the eye.
+        let scale = start.scale * pow(end.scale / start.scale, eased)
+        let change = 1 / end.scale - 1 / start.scale
+        let share = abs(change) < 0.0001 ? eased : (1 / scale - 1 / start.scale) / change
+        func corner(_ from: Double, _ to: Double) -> Double {
+            let from = from / start.scale, to = to / end.scale
+            return (from + (to - from) * share) * scale
+        }
+        return LeafFraming(scale: scale, x: corner(start.x, end.x), y: corner(start.y, end.y))
+    }
+}
+
+/// Read to me leads the eye (§ 5.9): where the view goes for the panel being read. A page shown whole comes closer
+/// until the panel fills the room between the bars; a page longer than the screen scrolls instead (`PanelScroll`).
+public enum PanelGuide {
+    /// The page being read as it lies on its leaf, in points at its own size.
+    public struct Page: Equatable, Sendable {
+        /// The artwork on the leaf.
+        public var art: CGRect
+        public var screen: CGSize
+        /// What the bars cover of the screen while they show. The panel keeps clear of them also while they are hidden,
+        /// so a tap that brings them back never puts one over it.
+        public var above: Double
+        public var below: Double
+        /// How tall the leaf is; more than the screen when it scrolls.
+        public var length: Double
+        /// Whether coming closer is any use: not when the page's words are set outside its art.
+        public var canZoom: Bool
+
+        public init(art: CGRect, screen: CGSize, above: Double, below: Double, length: Double, canZoom: Bool) {
+            self.art = art
+            self.screen = screen
+            self.above = above
+            self.below = below
+            self.length = length
+            self.canZoom = canZoom
+        }
+
+        var isLongerThanTheScreen: Bool { length > Double(screen.height) + 1 }
+    }
+
+    /// The panel stands this far from the sides of the screen and from the bars.
+    static let margin = 12.0
+    /// Less than this is no closer look, only a movement.
+    static let smallestZoom = 1.2
+    /// A small panel keeps some of the page around it, and the art stays sharp.
+    static let largestZoom = 2.5
+    /// The lettering is drawn to the size of the page. On a page this wide, as on an iPad, it can be read as it is.
+    static let readablePage = 480.0
+    /// So can a panel this large, whatever its page.
+    static let readablePanel = 320.0
+    /// A box narrower than this share of the page's shorter side is a wrong measurement, not a panel.
+    static let sliver = 0.1
+
+    /// How long the view takes to a panel, and back to the whole page: within the breath before the page turns, with a
+    /// little of it left over.
+    public static let approach = 0.55
+    public static let retreat = 0.35
+
+    public static func duration(to framing: LeafFraming) -> Double {
+        framing.scale > 1 ? approach : retreat
+    }
+
+    /// Where the view belongs while `panel` is read, or with nil between panels: the whole page. Nil leaves it where it
+    /// is, which only a page that scrolls asks for. A box that cannot be a panel is treated as none.
+    public static func framing(for panel: NarrationPlace?, on page: Page, from current: LeafFraming) -> LeafFraming? {
+        let box = panel.flatMap { trustedBox(of: $0, on: page) }
+        if page.isLongerThanTheScreen {
+            guard let box, current.scale < 1.01 else { return nil }
+            return PanelScroll.offset(panel: Double(box.minY)...Double(box.maxY), current: current.y,
+                                      screen: Double(page.screen.height), above: page.above, below: page.below,
+                                      page: page.length)
+                .map { LeafFraming(scale: 1, x: 0, y: $0) }
+        }
+        guard page.canZoom, let box, !isReadable(box, on: page) else { return .whole }
+        let across = (margin, Double(page.screen.width) - margin)
+        let down = (page.above + margin, Double(page.screen.height) - page.below - margin)
+        guard across.0 < across.1, down.0 < down.1 else { return .whole }
+        let scale = min(largestZoom, (across.1 - across.0) / Double(box.width), (down.1 - down.0) / Double(box.height))
+        guard scale >= smallestZoom else { return .whole }
+        return LeafFraming(
+            scale: scale,
+            x: offset(panel: (Double(box.minX), Double(box.maxX)), art: (Double(page.art.minX), Double(page.art.maxX)),
+                      room: across, scale: scale),
+            y: offset(panel: (Double(box.minY), Double(box.maxY)), art: (Double(page.art.minY), Double(page.art.maxY)),
+                      room: down, scale: scale)
+        )
+    }
+
+    /// The panel on the leaf, or nil for a box that is a sliver, or the page itself.
+    private static func trustedBox(of panel: NarrationPlace, on page: Page) -> CGRect? {
+        let art = page.art
+        guard art.width > 0, art.height > 0, !panel.isWholePage else { return nil }
+        let box = CGRect(x: art.minX + art.width * panel.x, y: art.minY + art.height * panel.y,
+                         width: art.width * panel.width, height: art.height * panel.height)
+        return min(box.width, box.height) < sliver * min(art.width, art.height) ? nil : box
+    }
+
+    private static func isReadable(_ box: CGRect, on page: Page) -> Bool {
+        Double(min(page.art.width, page.art.height)) >= readablePage || Double(min(box.width, box.height)) >= readablePanel
+    }
+
+    /// Puts the panel in the middle of the room, but never pulls the edge of the page into it: a panel in a corner
+    /// stays in that corner. A page smaller than the room stands in its middle.
+    private static func offset(panel: (Double, Double), art: (Double, Double), room: (Double, Double),
+                               scale: Double) -> Double {
+        let first = art.0 * scale - room.0, last = art.1 * scale - room.1
+        guard first < last else { return (first + last) / 2 }
+        let centred = (panel.0 + panel.1) / 2 * scale - (room.0 + room.1) / 2
+        return min(max(centred, first), last)
+    }
+}
+
+/// Who moves a leaf while it is read aloud: the reading, until the person does. A zoom or a scroll by hand takes the
+/// leaf over at once, and it stays theirs until the reading is on another page.
+public struct PanelFollowing: Equatable, Sendable {
+    public enum Wish: Equatable, Sendable {
+        /// The page is not being read, or the view is to stay still.
+        case nothing
+        /// It is read, and no panel is: between panels and pages, or paused until Play.
+        case wholePage
+        case panel(NarrationPlace)
+    }
+
+    /// The page being read on this leaf; a spread has two.
+    public private(set) var page: String?
+    public private(set) var wish = Wish.nothing
+    /// The leaf lies where the reading put it, so it can still be turned like one nobody has zoomed.
+    public private(set) var isLeading = false
+    private var isTheirs = false
+
+    public init() {}
+
+    /// What the reading asks of the view on `page`. A page that is not being read has no say while another one is.
+    public mutating func wants(_ wish: Wish, on page: String) {
+        if wish == .nothing {
+            guard page == self.page else { return }
+            self.page = nil
+            isTheirs = false
+        } else if page != self.page {
+            self.page = page
+            isTheirs = false
+        }
+        self.wish = wish
+    }
+
+    public mutating func personMoved() {
+        isLeading = false
+        isTheirs = wish != .nothing
+    }
+
+    /// The leaf is out of sight, and back at its own size. When it is read again it is followed again.
+    public mutating func left() {
+        isLeading = false
+        isTheirs = false
+    }
+
+    /// Where the leaf should go now from `current`, where it is or is on its way to; nil to leave it.
+    public mutating func next(on page: PanelGuide.Page, from current: LeafFraming) -> LeafFraming? {
+        var panel: NarrationPlace?
+        if case .panel(let place) = wish, !isTheirs {
+            // A leaf that was zoomed before the reading came to it is the person's too.
+            guard isLeading || current.scale < 1.01 else { return nil }
+            panel = place
+        } else if !isLeading {
+            return nil
+        }
+        guard let target = PanelGuide.framing(for: panel, on: page, from: current), !target.isNear(current) else {
+            return nil
+        }
+        isLeading = true
+        return target
+    }
+}

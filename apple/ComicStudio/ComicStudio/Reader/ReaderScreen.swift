@@ -38,6 +38,7 @@ struct ReaderScreen: View {
     @State private var isAtEnd = false
     @State private var chrome = ReaderChromeState()
     @State private var images = ReaderPageImages()
+    @State private var editions = ReaderEditionPages()
     @State private var connection = ReaderConnection()
     @State private var nextStory: LibraryComic?
     @State private var browser: BrowserPage?
@@ -310,7 +311,8 @@ struct ReaderScreen: View {
         } else if !book.languages.contains(language) {
             language = book.selectedLanguage
         }
-        let pages = book.pages(in: language)
+        editions.forget()
+        let pages = editions.pages(of: book, in: language)
         let index = pageNumber.map { book.index(for: $0, in: pages) } ?? book.initialPage(in: pages)
         let page = pages.indices.contains(index) ? pages[index] : nil
         pageNumber = page?.number
@@ -393,7 +395,7 @@ struct ReaderScreen: View {
 
     @ViewBuilder
     private func reader(_ book: PublishedBook, link: PublishedComicLink) -> some View {
-        let pages = book.pages(in: language)
+        let pages = editions.pages(of: book, in: language)
         if pages.isEmpty {
             inRoom(ReaderNoPagesState(palette: palette, close: { dismiss() }))
         } else {
@@ -542,7 +544,7 @@ struct ReaderScreen: View {
 
     private func move(to target: ReaderPosition, by source: ReaderTurnSource, in book: PublishedBook,
                       link: PublishedComicLink) {
-        let pages = book.pages(in: language)
+        let pages = editions.pages(of: book, in: language)
         guard pages.indices.contains(target.page) else { return }
         let page = pages[target.page]
         guard page.number != pageNumber || target.isAtEnd != isAtEnd else { return }
@@ -566,7 +568,7 @@ struct ReaderScreen: View {
         guard edition != language, book.languages.contains(edition) else { return }
         let page = pageNumber
         language = edition
-        let pages = book.pages(in: edition)
+        let pages = editions.pages(of: book, in: edition)
         if let page, !pages.isEmpty { pageNumber = pages[book.index(for: page, in: pages)].number }
         if !isAtEnd { keepPlace(in: book, link: link) }
     }
@@ -617,6 +619,25 @@ struct ReaderScreen: View {
         #else
         overPages { browser = BrowserPage(url: url, mode: .browser) }
         #endif
+    }
+}
+
+/// The open book's pages, by edition. Working them out goes through the whole comic, and the reader needs them for
+/// everything it shows, also in the middle of a turn.
+@MainActor
+private final class ReaderEditionPages {
+    private var known: [String: [PublishedBookPage]] = [:]
+
+    func pages(of book: PublishedBook, in edition: String) -> [PublishedBookPage] {
+        if let pages = known[edition] { return pages }
+        let pages = book.pages(in: edition)
+        known[edition] = pages
+        return pages
+    }
+
+    /// Another book opens, or the same one with other pages.
+    func forget() {
+        known = [:]
     }
 }
 
