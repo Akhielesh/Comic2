@@ -2,7 +2,7 @@ import XCTest
 
 /// Signing in inside the app (EXPERIENCE § 3.2, 3.5, 3.9), with the account service and the person check scripted: from
 /// My comics with a wrong password first, then in, then out again from Account; and the two-step code that an earlier
-/// launch still owed.
+/// launch still owed, which goes by itself at its sixth digit and never twice.
 final class SignInTests: XCTestCase {
     @MainActor
     func testSignInFromMyComicsAndSignOutFromAccount() throws {
@@ -77,7 +77,10 @@ final class SignInTests: XCTestCase {
     func testTheTwoStepCodeStillDueComesBack() throws {
         continueAfterFailure = false
         let app = launchApp(environment: [
-            "COMIC_UI_TEST_SCENARIO": try AccountScenario.json(AccountScenario.code + AccountScenario.comics),
+            "COMIC_UI_TEST_SCENARIO": try AccountScenario.json(
+                AccountScenario.code([AccountScenario.wrongCode, AccountScenario.session(twoStep: true)])
+                    + AccountScenario.comics
+            ),
             AccountScenario.accountKey: "owesCode"
         ])
         let code = app.textFields["signIn.code"]
@@ -85,7 +88,16 @@ final class SignInTests: XCTestCase {
         attachDesignScreenshot(app, named: "sign-in-code")
         code.tapToType()
         code.typeText("123456")
-        app.buttons["signIn.code.submit"].tap()
+        let problem = app.descendants(matching: .any).matching(identifier: "signIn.problem").first
+        XCTAssertTrue(problem.waitToExist(timeout: 15), "The sixth digit sends the code.")
+        XCTAssertEqual(problem.label, "That code didn’t work.")
+        // The next code sent would be taken, so the step only stays when these digits are not sent again.
+        code.tapToType()
+        code.typeText("123456")
+        XCTAssertFalse(waitUntil(code, isHittable: false, timeout: 3), "Refused digits are not sent twice.")
+        XCTAssertTrue(problem.exists)
+        code.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 6))
+        code.typeText("654321")
         waitForDismissal(of: code)
 
         openMyComics(in: app)

@@ -47,15 +47,19 @@ enum AccountScenario {
         ]
     }
 
-    /// The two-step code: which authenticator apps there are, the challenge and its answer.
-    static var code: [[String: Any]] {
+    static let wrongCode: [String: Any] = [
+        "status": 422, "body": ["code": 422, "error_code": "mfa_verification_failed", "msg": "Invalid TOTP code entered"]
+    ]
+
+    /// The two-step code: which authenticator apps there are, the challenge and what each code sent is answered.
+    static func code(_ answers: [[String: Any]]) -> [[String: Any]] {
         [
             ["method": "GET", "host": service, "path": "/auth/v1/user",
              "steps": [["status": 200, "body": mira(twoStep: true)] as [String: Any]]],
             ["method": "POST", "host": service, "path": "/auth/v1/factors/factor-1/challenge",
              "steps": [["status": 200, "body": ["id": "challenge-1"]] as [String: Any]]],
             ["method": "POST", "host": service, "path": "/auth/v1/factors/factor-1/verify",
-             "steps": [session(twoStep: true)]]
+             "steps": answers]
         ]
     }
 
