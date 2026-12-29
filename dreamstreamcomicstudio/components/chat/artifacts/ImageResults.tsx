@@ -106,7 +106,8 @@ const Tile: React.FC<{
       className={`${cn('group/picture relative block shrink-0 cursor-zoom-in overflow-hidden bg-[var(--ds-well)]', RADIUS_CONTROL)} ${FOCUS_RING}`}
       onLoadCapture={(e) => {
         const img = e.target as HTMLImageElement;
-        if (img.naturalWidth && img.naturalHeight) setLoaded({ width: img.naturalWidth, height: img.naturalHeight });
+        // A drawing (SVG) may arrive without a size of its own: it is here all the same.
+        setLoaded(img.naturalWidth && img.naturalHeight ? { width: img.naturalWidth, height: img.naturalHeight } : { width, height });
       }}
       onErrorCapture={() => {
         setLoaded(null);
