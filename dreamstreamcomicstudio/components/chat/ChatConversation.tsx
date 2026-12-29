@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowDown, Braces, Check, Download, Hash, MoreHorizontal, PanelLeftClose, PanelLeftOpen, Pencil, X } from 'lucide-react';
-import type { ChatSession, ChatAttachment, ChatTurn } from '../../services/chatStorage';
+import { shownVariantIndex, type ChatSession, type ChatAttachment, type ChatTurn } from '../../services/chatStorage';
 import { serializeDebugBundle } from '../../services/chatDebug';
 import { answeredBy } from './turnStage';
 import { exportChat } from './exportChat';
@@ -285,7 +285,10 @@ export const ChatConversation: React.FC<ChatConversationProps> = ({
     const asked = run.current;
     const t = asked ? turns.find((x) => x.id === asked.turn) : turns[turns.length - 1];
     if (!t || !finishedAnswer(t)) return undefined;
-    return asked && t.variants?.length && t.variants.length <= asked.versions ? undefined : t;
+    // No version was added and the words are those of the one it set out from: that one came back. (Words that all came
+    // before the connection was lost are an answer too, though they are not saved as a version.)
+    const cameBack = asked && t.variants?.length && t.variants.length <= asked.versions && t.variants[shownVariantIndex(t)]?.content === t.content;
+    return cameBack ? undefined : t;
   };
 
   // A chat with spoken replies reads its new answer once, the moment it lands: when this chat's generation ends (busy
