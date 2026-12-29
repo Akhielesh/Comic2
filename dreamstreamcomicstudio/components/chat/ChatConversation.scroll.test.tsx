@@ -12,7 +12,6 @@ vi.mock('./ChatMessageView', () => ({ ChatMessageView: ({ turn }: { turn: { cont
 
 import { ChatConversation } from './ChatConversation';
 import { CHAT_SCROLL_KEY } from './useStickToBottom';
-import { STARTERS } from './starters';
 import { createEmptySession, type ChatSession } from '../../services/chatStorage';
 import { deriveModelFeatures } from '../../services/chatFeatures';
 
