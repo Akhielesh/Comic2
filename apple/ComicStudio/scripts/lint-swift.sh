@@ -11,6 +11,7 @@
 #   - No undeclared required-reason API (file timestamps, disk space, active keyboards, App Group defaults) in app code.
 #   - No print, debugPrint, dump or NSLog in Kit/, Account/ or Workspace/ (logging goes through Platform/Log.swift).
 #   - Haptics only through Design/HapticVocabulary.swift.
+#   - No calls of WebKit's Swift library: with them the app does not start in the iOS 18.4 and 18.5 simulators.
 #   - UI tests look things up with `first`, not XCTest's slow `firstMatch`.
 #   - Every colour token in Design/DesignTokens.swift has its colour set.
 #   - No third-party packages (R8).
@@ -63,6 +64,11 @@ LOGGING = r"\b(?:print|debugPrint|dump|NSLog)\s*\("
 HAPTICS = (r"\bUI(?:Impact|Selection|Notification)?FeedbackGenerator\b|\bCHHapticEngine\b|\bsensoryFeedback\s*\(",
            "haptics go through dsHaptic(_:trigger:) in Design/HapticVocabulary.swift (R102)")
 HAPTICS_FILE = "Design/HapticVocabulary.swift"
+# WebKit bug 293831: every call that WebKit marks NS_REFINED_FOR_SWIFT.
+WEBKIT_LIBRARY = (r"\b(?:callAsyncJavaScript|evaluateJavaScript|createPDF|createWebArchiveData)\s*\("
+                  r"|\bWKPDFConfiguration\b|\bproxyConfigurations\b",
+                  "WebKit's Swift library keeps the app from starting in the iOS 18.5 simulator: "
+                  "use runScript (Workspace/PageScript.swift)")
 SLOW_LOOKUP = (r"\bfirstMatch\b", "use first (UITestSupport.swift): firstMatch takes about 30 s a question on a busy CI Mac")
 IMPORT = re.compile(r"^[ \t]*(?:@\w+(?:\([^)\n]*\))?[ \t]+)*import[ \t]+"
                     r"(?:(?:typealias|struct|class|enum|protocol|let|var|func)[ \t]+)?([A-Za-z_]\w*)", re.M)
@@ -175,6 +181,7 @@ def lint(root):
             rules.append((LOGGING, "no print, debugPrint, dump or NSLog here; log through Platform/Log.swift (D16)"))
         if relative != HAPTICS_FILE:
             rules.append(HAPTICS)
+        rules.append(WEBKIT_LIBRARY)
         for pattern, message in rules:
             for match in re.finditer(pattern, text):
                 report(path, line_of(text, match.start()), message)
@@ -220,6 +227,7 @@ CLEAN = {
     "ComicStudio/Design/Availability.swift": "import SwiftUI\nextension View { func a() -> some View { "
                                              "presentationSizing(.form).buttonStyle(.glass) } }\n",
     "ComicStudio/Design/HapticVocabulary.swift": "import SwiftUI\nlet x = Text(\"\").sensoryFeedback(.success, trigger: 1)\n",
+    "ComicStudio/Workspace/PageScript.swift": "import WebKit\nlet v = try await web.__callAsyncJavaScript(\"x\")\n",
     "ComicStudio/ComicStudioApp.swift": "import SwiftUI\nlet t = Tab(\"Library\", systemImage: \"books\") { }\n",
     "ComicStudio/Assets.xcassets/Ink.colorset/Contents.json": "{}\n",
     "Tests/ComicKitTests/HostsTests.swift": "import XCTest\n@testable import ComicKit\n",
@@ -262,6 +270,8 @@ BROKEN = [
     ({"ComicStudio/Reader/Fold.swift": "let g = UIImpactFeedbackGenerator(style: .light)\n"}, "haptics go through"),
     ({"ComicStudio/Reader/Fold.swift": "let v = Text(\"\").sensoryFeedback(.selection, trigger: 1)\n"},
      "haptics go through"),
+    ({"ComicStudio/Workspace/Page.swift": "let v = try await web.callAsyncJavaScript(\"x\", contentWorld: .page)\n"},
+     "Page.swift:1: WebKit's Swift library"),
     ({"ComicStudioUITests/SlowTests.swift": "let b = app.buttons.firstMatch\n"}, "SlowTests.swift:1: use first"),
     ({"ComicStudio/Design/DesignTokens.swift": "let c = Color(\"Missing\")\n"}, "no colour set named Missing"),
     ({"ComicStudio.xcodeproj/project.pbxproj": "/* XCRemoteSwiftPackageReference */\n"}, "takes no Swift packages"),

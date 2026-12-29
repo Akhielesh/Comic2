@@ -152,9 +152,7 @@ final class StudioSession {
                 isGoingBack = false
             }
             Task {
-                let reply = try? await web.webView.callAsyncJavaScript(
-                    "return await window.dsStudio.back()", arguments: [:], in: nil, contentWorld: .page
-                )
+                let reply = try? await web.webView.runScript("return await window.dsStudio.back()", in: .page)
                 patience.cancel()
                 isGoingBack = false
                 if StudioBack.closesWorkspace(after: reply) { onLeave?() }
@@ -353,10 +351,8 @@ final class StudioSession {
     private func tell(_ message: [String: Any]) {
         guard let agreement, agreement.version >= 2 else { return }
         Task {
-            _ = try? await web.webView.callAsyncJavaScript(
-                "return await window.dsStudio.receive(message)", arguments: ["message": message], in: nil,
-                contentWorld: .page
-            )
+            _ = try? await web.webView.runScript("return await window.dsStudio.receive(message)",
+                                                 arguments: ["message": message], in: .page)
         }
     }
 
