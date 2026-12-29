@@ -23,6 +23,35 @@ final class AccountKeeperTests: XCTestCase {
         XCTAssertTrue(transport.requests.isEmpty)
     }
 
+    func testALockedStoreIsReadOnceItOpens() async throws {
+        let store = LockedTokenStore(Fixture.tokens())
+        let keeper = Fixture.keeper(transport(.respond(500)), store)
+        let before = await keeper.kept
+        XCTAssertNil(before)
+        store.unlock()
+        let tokens = try await keeper.current()
+        XCTAssertEqual(tokens, Fixture.tokens(), "locked is not signed out")
+        XCTAssertEqual(store.inside.saves, 0, "nothing was removed or written meanwhile")
+    }
+
+    func testASignInCountsBeforeWhatALockedStoreHeld() async throws {
+        let store = LockedTokenStore(Fixture.tokens())
+        let keeper = Fixture.keeper(transport(.respond(500)), store)
+        let newer = Fixture.tokens(endsIn: 7200)
+        await keeper.adopt(newer)
+        store.unlock()
+        let kept = await keeper.kept
+        XCTAssertEqual(kept, newer)
+    }
+
+    func testALockedStoreIsNotEmptiedByANewInstallsCheck() throws {
+        let settings = try XCTUnwrap(UserDefaults(suiteName: "AccountKeeperTests.locked"))
+        defer { settings.removePersistentDomain(forName: "AccountKeeperTests.locked") }
+        let store = LockedTokenStore(Fixture.tokens())
+        XCTAssertThrowsError(try InstalledTokenStore(store, settings: settings).load())
+        XCTAssertEqual(store.inside.saves, 0)
+    }
+
     func testEveryoneWaitsForOneEarlyRenewal() async throws {
         let transport = transport(.respond(200, json: Fixture.sessionJSON(), delayMs: 80))
         let store = MemoryTokenStore(Fixture.tokens(endsIn: 240))
@@ -67,10 +96,10 @@ final class AccountKeeperTests: XCTestCase {
         defer { settings.removePersistentDomain(forName: suite) }
         let keychain = MemoryTokenStore(Fixture.tokens())
         let store = InstalledTokenStore(keychain, settings: settings)
-        XCTAssertNil(store.load())
+        XCTAssertNil(try store.load())
         XCTAssertNil(keychain.load(), "what the deleted app left is gone")
         store.save(Fixture.tokens())
-        XCTAssertEqual(InstalledTokenStore(keychain, settings: settings).load()?.refresh.value, "refresh-one")
+        XCTAssertEqual(try InstalledTokenStore(keychain, settings: settings).load()?.refresh.value, "refresh-one")
         store.save(nil)
         XCTAssertNil(keychain.load())
     }

@@ -16,6 +16,9 @@ final class AccountSession {
     }
 
     private(set) var phase: Phase
+    /// False while the device, just started, has not been unlocked: the system may start the app ahead of time, and the
+    /// session cannot be read then. Signed out is not known to be true until this is, so nothing may be cleared for it.
+    private(set) var isRead: Bool
     private(set) var user: AccountUser?
     /// The @name, from the public profile once it has been read.
     private(set) var username: String?
@@ -32,6 +35,7 @@ final class AccountSession {
     @ObservationIgnored let deletionDoubt = DeletionDoubt()
     @ObservationIgnored private let service: AccountServiceClient
     @ObservationIgnored private let keeper: AccountKeeper
+    @ObservationIgnored private let store: any AccountTokenStore
 
     /// The stack of the window used last: where a sign-in the Studio asks for, and the welcome-back screen, appear.
     @ObservationIgnored private weak var window: PresentationStack?
@@ -55,10 +59,17 @@ final class AccountSession {
         let keeper = AccountKeeper(client: service, store: store)
         self.service = service
         self.keeper = keeper
+        self.store = store
         api = SignedInAPI(keeper: keeper, transport: AppTransport.shared, service: service)
         providers = ProviderSignInAPI(transport: AppTransport.shared)
         // Read before the first frame, so a signed-in person never sees the signed-out screens on the way in.
-        let kept = store.load()
+        var kept: AccountTokens?
+        do {
+            kept = try store.load()
+            isRead = true
+        } catch {
+            isRead = false
+        }
         let standing = Self.standing(of: kept)
         let person = standing == .signedIn ? kept?.user : nil
         phase = standing
@@ -71,9 +82,11 @@ final class AccountSession {
         return tokens.owesCode ? .owesCode : .signedIn
     }
 
-    /// Connects the Studio to the account. Called at launch; calling it again changes nothing.
+    /// Connects the Studio to the account. Called at launch, and again when a window comes to the front, which only
+    /// matters while the session could not be read.
     func start() {
-        guard !started else { return }
+        if !isRead { readAgain() }
+        guard isRead, !started else { return }
         started = true
         // A session can end just before the app is closed: what was kept of that account goes now.
         if phase == .signedOut {
@@ -83,6 +96,18 @@ final class AccountSession {
         }
         StudioAccountSeam.handoff = AccountStudioHandoff(api: api)
         StudioAccountSeam.signIn = { await AccountSession.shared.signInForStudio() }
+    }
+
+    private func readAgain() {
+        do {
+            let kept = try store.load()
+            isRead = true
+            phase = Self.standing(of: kept)
+            user = phase == .signedIn ? kept?.user : nil
+            username = user?.username
+        } catch {
+            // Still locked. No window can be in front then, so nobody sees the signed-out screens.
+        }
     }
 
     /// A window came to the front with this stack.
@@ -137,6 +162,7 @@ final class AccountSession {
     private func adopt(_ tokens: AccountTokens) async {
         let isSomebodyElse = user?.id != tokens.user.id
         await keeper.adopt(tokens)
+        isRead = true
         phase = Self.standing(of: tokens)
         guard phase == .signedIn else { return }
         user = tokens.user
