@@ -238,10 +238,12 @@ final class OfflineLibrary {
         case .unlisted:
             // It still opens from its link, but the Library does not have it any more.
             await removeCopy(of: slug, access)
+            // As in the reader, which does keep the place in a public comic from before there were ratings.
+            if case .success(let book) = answer.book, book.isUnlisted { LibraryStore.shared.forgetPlace(in: slug) }
             return false
         case .gone:
-            guard await removeCopy(of: slug, access) else { return false }
             LibraryStore.shared.forgetPlace(in: slug)
+            guard await removeCopy(of: slug, access) else { return false }
             withdrawal = Change(slug: slug)
             return true
         case .unknown:

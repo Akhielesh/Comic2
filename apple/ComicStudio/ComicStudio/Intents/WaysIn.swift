@@ -8,16 +8,21 @@ import UIKit
 final class WaysIn {
     static let shared = WaysIn()
 
-    struct Ask: Equatable {
-        let way: WayIn
-        /// Chosen on the Home Screen, where Continue reading shows the comic's title.
-        let namesComic: Bool
+    enum Ask: Equatable {
+        /// `namesComic` when it was chosen on the Home Screen, where Continue reading shows the comic's title.
+        case way(WayIn, namesComic: Bool)
+        /// A comic chosen by its name, in Siri or Shortcuts.
+        case comic(FoundComic, aloud: Bool)
     }
 
     private(set) var asked: Ask?
 
     func ask(_ way: WayIn, namesComic: Bool = false) {
-        asked = Ask(way: way, namesComic: namesComic)
+        asked = .way(way, namesComic: namesComic)
+    }
+
+    func ask(for comic: FoundComic, aloud: Bool) {
+        asked = .comic(comic, aloud: aloud)
     }
 
     /// False when the Home Screen's item is not one of ours.

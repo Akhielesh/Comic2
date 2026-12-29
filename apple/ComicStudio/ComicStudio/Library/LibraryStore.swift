@@ -21,6 +21,8 @@ final class LibraryStore {
     /// Goes up each time the catalog answers or the connection returns; the covers on screen that could not load try
     /// again then.
     private(set) var coverRound = 0
+    /// Goes up when places were forgotten. A finished comic has only its record, so `reading` stays the same then.
+    private(set) var forgottenRound = 0
     /// Comics a title search found that the loaded pages do not hold.
     private var found: [LibraryComic] = []
     /// What a comic's own page learned, by slug.
@@ -263,6 +265,7 @@ final class LibraryStore {
     func forgetPlace(in id: String) {
         ReadingPlaceStore().forget(id)
         noteReading()
+        forgottenRound += 1
     }
 
     /// Clear reading history (Account, Reading): every place on this device, the hidden comics' too, and the cards kept
@@ -270,6 +273,15 @@ final class LibraryStore {
     func forgetReading() {
         ReadingHistory().clear()
         keep(ReadingLog())
+        forgottenRound += 1
+    }
+
+    /// Every comic this device keeps a place in or a finished record of, for finding it again from outside the app.
+    nonisolated static var readHere: Set<String> {
+        #if DEBUG && targetEnvironment(simulator)
+        if DebugLaunchRoute.isUITestLaunch { return [] }
+        #endif
+        return ReadingHistory().slugs
     }
 
     func opened(_ comic: LibraryComic) {

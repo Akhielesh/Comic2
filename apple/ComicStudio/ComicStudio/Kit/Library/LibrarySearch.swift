@@ -101,10 +101,15 @@ public enum LibrarySearch {
 
     /// The person's own comics whose title holds every word, best first; ones that match equally keep their order.
     public static func titles(for query: String, in comics: [MyComic]) -> [MyComic] {
+        titled(query, in: comics, title: \.title)
+    }
+
+    /// The same for any kind of comic.
+    static func titled<Comic>(_ query: String, in comics: [Comic], title: (Comic) -> String) -> [Comic] {
         let phrase = words(query)
         guard !phrase.isEmpty else { return [] }
         return comics.enumerated()
-            .compactMap { index, comic in titleScore(words(comic.title), phrase).map { (index, $0, comic) } }
+            .compactMap { index, comic in titleScore(words(title(comic)), phrase).map { (index, $0, comic) } }
             .sorted { ($1.1, $0.0) < ($0.1, $1.0) }
             .map(\.2)
     }

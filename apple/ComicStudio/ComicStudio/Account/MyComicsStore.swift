@@ -123,6 +123,12 @@ final class MyComicsStore {
         return picture
     }
 
+    /// The cover as it is kept on this device, for what the system shows of the comic. It never asks the server.
+    func keptCover(at path: String) async -> Data? {
+        guard let owner else { return nil }
+        return await Self.read(Self.coversFolder(owner)?.appendingPathComponent(Self.fileName(path)))
+    }
+
     // MARK: Files
 
     private static let folder = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?
