@@ -1673,7 +1673,8 @@ VoiceOver still reads the transcript.
   Space pauses and resumes and ← → move by line; when it stops, the keys turn pages again. A "Stop after this page"
   choice in the bar's menu for bedtime.
 - A line longer than its place in the bar moves along with the voice by whole rows, the row being read on top. A finger
-  that scrolls it stops that until the next line. With VoiceOver on it stays at its top.
+  that scrolls it stops that until the next line, or until the edition changes, which starts the line at its top again.
+  With VoiceOver on it stays at its top.
 
 **One audio pipeline** (Recommended): synthesize device speech to audio buffers with
 `AVSpeechSynthesizer.write(_:toBufferCallback:)` and play them, and the cast's clips, through one `AVAudioEngine` player.

@@ -2,8 +2,9 @@ import SwiftUI
 
 /// The line Read to me's bar shows. It is as tall whatever it says, so the page above never moves while the book is read.
 /// A short line stands in the middle of its place, beside the buttons. A longer one moves along with the voice by whole
-/// rows (`CaptionRows`), until a finger moves it: then it is the person's until the next line. With VoiceOver on, and
-/// for a line nobody can tell the progress of, it stays at its top and can be scrolled.
+/// rows (`CaptionRows`), until a finger moves it: then it is the person's until the next line. The same line in another
+/// edition starts at its top again. With VoiceOver on, and for a line nobody can tell the progress of, it stays at its
+/// top and can be scrolled.
 @MainActor
 struct ReadToMeCaption: View {
     @ObservedObject var narrator: PublishedNarrator
@@ -26,7 +27,7 @@ struct ReadToMeCaption: View {
 
     /// What the words move by, for as long as it stays the same.
     private struct Following: Equatable {
-        let line: String?
+        let passage: NarrationQueue.Passage?
         let rows: CaptionRows?
     }
 
@@ -45,11 +46,11 @@ struct ReadToMeCaption: View {
                         }
                         .scrollBounceBehavior(.basedOnSize)
                         .dsOnScrolledByHand { isTheirs = true }
-                        .onChange(of: line?.id) {
+                        .onChange(of: narrator.queue.passage) {
                             isTheirs = false
                             scroll.scrollTo(Self.words, anchor: .top)
                         }
-                        .task(id: Following(line: line?.id, rows: rows)) { await follow(scroll) }
+                        .task(id: Following(passage: narrator.queue.passage, rows: rows)) { await follow(scroll) }
                     }
                     .onChange(of: space.size.height, initial: true) { _, height in place = height }
                 }

@@ -94,6 +94,19 @@ public struct NarrationQueue: Equatable, Sendable {
         return script.lines[index]
     }
 
+    /// The words being read, as one value: what goes along with them starts at their beginning when it changes. The same
+    /// line in another edition is another passage, whatever its words there, because it is read from its start again.
+    public struct Passage: Equatable, Sendable {
+        let edition: String
+        let line: String
+        let text: String
+        let language: String
+    }
+
+    public var passage: Passage? {
+        line.map { Passage(edition: script.edition, line: $0.id, text: $0.text, language: $0.language) }
+    }
+
     /// "Line 3 of 40": on a page with no words, the lines read so far.
     public var progress: (line: Int, count: Int) {
         switch stop {
@@ -235,15 +248,14 @@ public struct NarrationQueue: Equatable, Sendable {
         guard isActive, new != script else { return [] }
         guard !new.lines.isEmpty, let same = new.stop(matching: stop, in: script) else { return end(.stop) }
         let old = script
-        let spoken = line
+        let spoken = passage
         let changesEdition = new.edition != old.edition
         script = new
         stop = same
         shownPage = new.position(ofPage: shownPage, in: old)
         if changesEdition {
             holds.insert(.edition)
-        } else if let spoken, let now = line, spoken.id == now.id, spoken.text == now.text,
-                  spoken.language == now.language, phase == .speaking {
+        } else if let spoken, spoken == passage, phase == .speaking {
             // The line under way is unchanged: it is read on, uncut, whatever changed around it.
             return isPlaying ? [.prepare(window(from: same))] : []
         }
