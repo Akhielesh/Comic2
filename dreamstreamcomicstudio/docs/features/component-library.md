@@ -270,8 +270,12 @@ action twice.
    compact layout, add the type to `DENSITY_AWARE_TYPES` (`:77`); if it's large or
    interactive, add it to `FULL_WIDTH` (`:161`).
 4. **Add a gallery demo** to `GALLERY_DEMOS` in
-   `components/chat/ComponentGallery.tsx:576` with the `type` field and realistic
-   sample data. This is mandatory.
+   `components/chat/ComponentGallery.tsx` with the `type` field and realistic
+   sample data. This is mandatory. Dates come from `components/chat/gallery/demoDates.ts`
+   (days from today), so a sample never reads as overdue or finished. People see it as a
+   tile on the widget wall, so give the type a plain name, one line and what it helps with
+   in `gallery/widgetCopy.ts`, and an example in `EXAMPLE_PROMPT` (`widgetStudioMeta.ts`).
+   A settled or error state gets `state: true`, which keeps it in the Developer view.
 5. **Coverage test:** `components/chat/gallery.coverage.test.ts:9-18` fails CI if any
    `ARTIFACT_TYPES` entry lacks a matching `GALLERY_DEMO_TYPES` entry (or vice versa).
    Run `npx vitest run components/chat/gallery.coverage.test.ts`.

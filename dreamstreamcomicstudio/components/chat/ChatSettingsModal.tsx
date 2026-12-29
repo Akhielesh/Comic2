@@ -5,7 +5,6 @@ import {
 } from 'lucide-react';
 import { ModalPortal } from '../modals/ModalPortal';
 import { SystemDashboard } from './SystemDashboard';
-import { ComponentGallery } from './ComponentGallery';
 import { RecipeStudio } from './RecipeStudio';
 import { ToolsDashboard } from './ToolsDashboard';
 import { ConnectorsPage } from '../connectors/ConnectorsPage';
@@ -28,6 +27,9 @@ import {
   listCustomAgents, saveCustomAgent, deleteCustomAgent, newCustomAgent,
   parseMemoryItems, formatMemoryItems
 } from '../../services/chatAgents';
+
+// Every widget the assistant has: loaded only when the Gallery tab opens, so Settings itself opens light.
+const ComponentGallery = React.lazy(() => import('./ComponentGallery').then((m) => ({ default: m.ComponentGallery })));
 
 type Tab = 'general' | 'memory' | 'agents' | 'recipes' | 'tools' | 'connectors' | 'system' | 'gallery';
 
@@ -156,7 +158,11 @@ export const ChatSettingsModal: React.FC<ChatSettingsModalProps> = ({
                 {tab === 'tools' && isAdmin && <ToolsDashboard />}
                 {tab === 'connectors' && <ConnectorsPage embedded />}
                 {tab === 'system' && isAdmin && <SystemDashboard />}
-                {tab === 'gallery' && isAdmin && <ComponentGallery />}
+                {tab === 'gallery' && isAdmin && (
+                  <React.Suspense fallback={<div className="studio-shimmer h-64 rounded-[var(--ds-radius-panel)]" role="status" aria-label="Loading the gallery" />}>
+                    <ComponentGallery onLeave={onClose} />
+                  </React.Suspense>
+                )}
               </div>
             </div>
           </div>
