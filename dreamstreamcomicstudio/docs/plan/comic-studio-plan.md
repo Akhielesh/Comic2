@@ -4,7 +4,7 @@ This is the living plan for Comic Studio's current programme of work. It is upda
 production (`Dreamstrream-v1`), so a new session can pick the work up from here. The repository is public: this page
 holds no keys, no security details and no one's personal data.
 
-Last updated: 2026-12-29, with the seventh wave of the native iPhone and iPad app.
+Last updated: 2026-12-29, with the sixth and seventh waves of the native iPhone and iPad app.
 
 ## How work ships
 
@@ -62,9 +62,9 @@ Last updated: 2026-12-29, with the seventh wave of the native iPhone and iPad ap
 | #361 | The app's third wave (below), and the way onto a phone: every change to the app goes to TestFlight once Apple's key is set up, and a one-line Mac installer puts the app on an iPhone with a free Apple Account. |
 | #365 | The app's fourth wave (below): reading offline, Report and Hide, the account's pages, and Continue with Google in the copy a Mac installs. |
 | #366 | The app's fifth wave (below): a first visit, Read to me that follows the panels, Spotlight and Siri, the whole iPad, talking to the Studio and scanning a handmade book. |
-| #367 | The app's sixth wave (below): every screen looked at again, balloons drawn by the app itself, and the reading place on every device. |
+| #367 | The app's sixth and seventh waves (below): every screen looked at again, balloons drawn by the app itself, the reading place on every device, and what was half there works to the end. |
 
-## In this release (the native iPhone and iPad app, wave 7)
+## In #367 (the native iPhone and iPad app, wave 7)
 
 What was half there works to the end. **The Studio**: a PDF, a picture or any other file it makes comes out in the
 system's share sheet, with a line when it takes a while and plain words when it cannot be written; the swipe from the
@@ -79,7 +79,7 @@ and a copy installed from the person's own Mac says until when it opens. **Small
 Paste button, a second tap on Search is ready to type, shelves load small covers when they are near, and on a small
 iPhone New comic keeps its stories in sight. No SQL and no change to the web app or the server.
 
-## Shipped in #367 (the native iPhone and iPad app, wave 6)
+## In #367 (the native iPhone and iPad app, wave 6)
 
 Every screen looked at again as a person meets it, and the lettering drawn by the app itself. **The Library** opens
 higher on the screen, with another Studio Original each day on a stage in its cover's own colours, shelves of covers
