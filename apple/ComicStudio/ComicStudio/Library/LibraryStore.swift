@@ -459,7 +459,7 @@ struct ComicDetails: Equatable, Sendable {
         summary = book.preview.synopsis
         rating = book.preview.rating
         self.pages = book.preview.pageCount
-        cover = pages.first { $0.number == 0 }?.imageURL
+        cover = pages.first { $0.id == LetterSource.cover }?.imageURL
         editions = book.languages
         originalEdition = book.defaultLanguage
         readsAloud = pages.contains { !$0.isWithheld && !$0.narrationLines.isEmpty }

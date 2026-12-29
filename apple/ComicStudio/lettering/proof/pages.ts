@@ -28,10 +28,13 @@ export const EDGES_DIFFER: ReadonlySet<string> = new Set(['frames-borders-2', 'f
 
 const at = (name: string) => `pub/AAAAAAAAAAAAAAAAAAAAAA/${name}.webp`;
 const [DRAWING, TAKE, PHOTO] = [at('page-1'), at('take-2'), at('lamp')];
-/** The invented pictures and their sizes. */
+/**
+ * The invented pictures and their sizes. The cast's are what a publication has, a figure already cut (3 by 4), and what a
+ * person's own comic has, the whole model sheet: a wide, a tall and a square one.
+ */
 export const PICTURES: Record<string, [number, number]> = {
   [DRAWING]: [1024, 1536], [TAKE]: [1536, 1024], [PHOTO]: [800, 600],
-  [at('cast-1')]: [600, 800], [at('cast-2')]: [1200, 800], [at('cast-3')]: [700, 1400], [at('cast-4')]: [600, 800], [at('cast-5')]: [600, 800]
+  [at('cast-1')]: [600, 800], [at('cast-2')]: [1200, 800], [at('cast-3')]: [700, 1400], [at('cast-4')]: [600, 800], [at('cast-5')]: [900, 900]
 };
 
 const BOXES = [{ x: 0.03, y: 0.02, w: 0.94, h: 0.3 }, { x: 0.03, y: 0.34, w: 0.46, h: 0.3 }, { x: 0.51, y: 0.34, w: 0.46, h: 0.3 }, { x: 0.03, y: 0.66, w: 0.94, h: 0.32 }];

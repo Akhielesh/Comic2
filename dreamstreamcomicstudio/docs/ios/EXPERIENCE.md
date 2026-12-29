@@ -1645,7 +1645,7 @@ a low-power device. No haptic on a normal turn.
 - iPhone portrait: one page. Landscape: one page fitted to the height, or a spread when both pages are readable.
 - iPad, Mac, iPhone Duo inner display: spreads when wide enough, with the web's spread rules (cover alone, right to left
   respected, an unpaired last page). A book with a page design pairs as its page numbers do: page 1 stands alone after
-  the cover. Back to one page keeps the exact page.
+  the cover, or the cast's page (§ 5.8) in its stead. Back to one page keeps the exact page.
 - Vertical (webtoon) comics scroll and keep their own position.
 - iPhone Duo partly folded: lettering and controls stay out of the folding region; book pose shows facing pages;
   tabletop pose shows the art above and the transcript or Read to me bar below.
@@ -1658,7 +1658,8 @@ a low-power device. No haptic on a normal turn.
   panel by panel in reading order, each line under the name of whoever says it and marked with its language, Dynamic
   Type. The line being read is marked, and any line offers Copy and Read from here. While Read to me is on, playing or
   paused, a tap on a line reads from there; while it is off a tap does nothing, so no voice starts by accident. At
-  accessibility text sizes the transcript opens under the page by default, since lettering inside art cannot grow.
+  accessibility text sizes the transcript opens under the page by default, since lettering inside art cannot grow. The
+  cast's page (§ 5.8) has the names there, each with its role.
 
 ### 5.7 The End card
 
@@ -1684,19 +1685,24 @@ all of them are here. Turning, zoom, facing pages, panel by panel, Read to me an
 words under a story page's drawing are part of that picture too; the transcript has them at the person's own text size.
 When one picture does not come, the page says so and Try again asks for what is missing.
 
+A book whose author introduces the cast has the page **Meet the cast** after its cover, with up to six figures and their
+names and roles. It has no number: it says its name where another page says "Page 3 of 12", stands alone among facing
+pages as the cover does, and is never in Look inside. A link, a kept place and a report know it as the cover.
+
 The app cannot draw a page in motion, with a sticker from the web's library or an effect newer than the app, or with
-more than 24 lines or 3,000 letters over its art, nor yet a book that opens with its cast. Such a page shows its drawing
-with **Read original layout**, which opens the first-party reader at that page inside the app; without a connection it
-says **Show transcript** instead. It never opens by itself, and the other pages stay the app's. The chrome stays native
-(Close, Edition, ⋯), and VoiceOver still reads the transcript.
+more than 24 lines or 3,000 letters over its art. Such a page shows its drawing with **Read original layout**, which
+opens the first-party reader at that page inside the app; without a connection it says **Show transcript** instead. It
+never opens by itself, and the other pages stay the app's. The chrome stays native (Close, Edition, ⋯), and VoiceOver
+still reads the transcript.
 
 ### 5.9 Read to me and the cast's recordings
 
 **What plays** (Decided):
 
-- **Read to me** on any comic, with the web's narration order: the cover's title and tagline, then each page's panels
-  in Guided View order, each panel's lines in order; a steady voice per character seeded from its id; whispers softer
-  and slower, shouts quicker; sound effects skippable. Only the device's own voices; nothing is sent anywhere.
+- **Read to me** on any comic, with the web's narration order: the cover's title and tagline, "Meet the cast" and the
+  names where the book has that page, then each page's panels in Guided View order, each panel's lines in order; a
+  steady voice per character seeded from its id; whispers softer and slower, shouts quicker; sound effects skippable.
+  Only the device's own voices; nothing is sent anywhere.
 - **The narrator's voice** is the best one installed for the language (Automatic), or the one the person picks in
   Reader settings: one choice per language, kept on this device, from the next line on. It reads captions and titles.
   Characters keep their own voices; only the one who had the chosen voice takes the narrator's old one.

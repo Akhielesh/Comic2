@@ -35,6 +35,7 @@ struct ReaderScreen: View {
     @State private var phase: Phase
     /// The edition on screen; empty until a book has opened.
     @State private var language = ""
+    /// The page on screen by its `place`. What is kept, sent or reported has `ownNumber`.
     @State private var pageNumber: Int?
     @State private var isAtEnd = false
     @State private var chrome = ReaderChromeState()
@@ -375,7 +376,7 @@ struct ReaderScreen: View {
         let pages = editions.pages(of: book, in: language)
         let index = pageNumber.map { book.index(for: $0, in: pages) } ?? book.initialPage(in: pages)
         let page = pages.indices.contains(index) ? pages[index] : nil
-        pageNumber = page?.number
+        pageNumber = page?.place
         // Opening a finished comic to look at its cover does not start it again; turning a page does.
         if let opened, !opened.isFinished, let page, keepsPlace(book, link: link), !isGlancing {
             places.open(opened, at: page.number, for: link.slug)
@@ -490,7 +491,7 @@ struct ReaderScreen: View {
         if pages.isEmpty {
             inRoom(ReaderNoPagesState(palette: palette, close: { dismiss() }))
         } else {
-            let index = book.index(for: pageNumber ?? pages[0].number, in: pages)
+            let index = book.index(for: pageNumber ?? pages[0].place, in: pages)
             let url = book.webURL(page: pages[index].number, language: language)
             // In steps, so the compiler types each part on its own.
             let page = pagesView(book, pages: pages, index: index, link: link)
@@ -606,7 +607,7 @@ struct ReaderScreen: View {
     /// Reporting and hiding the comic on screen. A report from the End card is about the whole comic.
     private func safety(for book: PublishedBook, link: PublishedComicLink) -> ComicSafety {
         let title = book.preview.title.isEmpty ? "Untitled comic" : book.preview.title
-        let subject = ReportSubject(slug: link.slug, title: title, page: isAtEnd ? nil : pageNumber)
+        let subject = ReportSubject(slug: link.slug, title: title, page: isAtEnd ? nil : ownNumber)
         return ComicSafety(slug: link.slug, canHide: !book.isUnlisted,
                            report: { overPages { _ = presentations.present(ReportLayer(subject: subject)) } },
                            hide: {
@@ -645,8 +646,8 @@ struct ReaderScreen: View {
         let pages = editions.pages(of: book, in: language)
         guard pages.indices.contains(target.page) else { return }
         let page = pages[target.page]
-        guard page.number != pageNumber || target.isAtEnd != isAtEnd else { return }
-        pageNumber = page.number
+        guard page.place != pageNumber || target.isAtEnd != isAtEnd else { return }
+        pageNumber = page.place
         isAtEnd = target.isAtEnd
         if source.turnsPage { isGlancing = false }
         withAnimation(chromeMotion) { chrome.turned(by: source, isAtEnd: target.isAtEnd) }
@@ -688,7 +689,7 @@ struct ReaderScreen: View {
         let page = pageNumber
         language = edition
         let pages = editions.pages(of: book, in: edition)
-        if let page, !pages.isEmpty { pageNumber = pages[book.index(for: page, in: pages)].number }
+        if let page, !pages.isEmpty { pageNumber = pages[book.index(for: page, in: pages)].place }
         if !isAtEnd { keepPlace(in: book, link: link) }
     }
 
@@ -710,10 +711,13 @@ struct ReaderScreen: View {
     }
 
     private func keepPlace(in book: PublishedBook, link: PublishedComicLink) {
-        guard keepsPlace(book, link: link), !isGlancing, let pageNumber,
-              let readAt = ReadingPlaceStore().save(page: pageNumber, edition: language, for: link.slug) else { return }
-        reached(pageNumber, in: book, link: link, at: readAt)
+        guard keepsPlace(book, link: link), !isGlancing, let page = ownNumber,
+              let readAt = ReadingPlaceStore().save(page: page, edition: language, for: link.slug) else { return }
+        reached(page, in: book, link: link, at: readAt)
     }
+
+    /// The number of the page on screen, which for the cast's page is the cover's.
+    private var ownNumber: Int? { pageNumber.map { max(0, $0) } }
 
     /// A place the person has just come to goes along to their other devices, if they sync them.
     private func reached(_ page: Int, in book: PublishedBook, link: PublishedComicLink, at readAt: Date) {

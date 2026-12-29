@@ -69,9 +69,10 @@ struct ReaderBookFacts {
 }
 
 extension PublishedBookPage {
-    /// The page's name in the reader's English chrome: "Cover" for page 0, else "Page n".
+    /// The page's name in the reader's English chrome: "Page n", and its own for a page without a number.
     var readerLabel: String {
-        number == 0 ? "Cover" : "Page \(number)"
+        if isCast { return CastPage.title }
+        return number == 0 ? "Cover" : "Page \(number)"
     }
 }
 
