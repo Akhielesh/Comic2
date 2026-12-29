@@ -135,12 +135,13 @@ describe('each chat keeps its own draft', () => {
     vi.mocked(enhancePrompt).mockImplementation(() => new Promise((r) => (answer = r)) as never);
     const view = render(<Chat session={A} />);
     fireEvent.change(box(), { target: { value: 'draw a cat' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Improve my prompt' }));
+    fireEvent.keyDown(screen.getByRole('button', { name: 'Add files, sources and more' }), { key: 'Enter' });
+    fireEvent.click(screen.getByRole('menuitem', { name: /^Improve my message/ }));
     view.rerender(<Chat session={B} />);
     await act(async () => answer({ enhanced: 'Draw a fluffy cat in soft watercolour.' }));
     view.rerender(<Chat session={A} />);
     expect(box().value).toBe('draw a cat');
-    expect(screen.queryByText('Prompt enhanced.')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Undo' })).not.toBeInTheDocument();
   });
 });
 

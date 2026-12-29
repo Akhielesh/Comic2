@@ -1,7 +1,9 @@
-import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { PanelLeftOpen, PanelLeftClose, ChevronDown, Sparkles, Pencil, Check, X, Hash, Braces } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { ArrowDown, Braces, Check, Download, Hash, MoreHorizontal, PanelLeftClose, PanelLeftOpen, Pencil, Sparkles, X } from 'lucide-react';
 import type { ChatSession, ChatAttachment, ChatTurn } from '../../services/chatStorage';
 import { serializeDebugBundle } from '../../services/chatDebug';
+import { answeredBy } from './turnStage';
+import { exportChat } from './exportChat';
 import type { ChatReasoningLevel } from '../../apiTypes';
 import type { ChatModelFeatures } from '../../services/chatFeatures';
 import type { ChatConnector } from '../../services/chatConnectors';
@@ -16,12 +18,19 @@ import { ChatModelChip } from './ChatModelChip';
 import { FollowUpChips } from './FollowUpChips';
 import type { ConnectedDataAction } from './connectorPrivacy';
 import { CHAT_COLUMN } from './chatColumn';
+import { useStickToBottom } from './useStickToBottom';
+import { useStableActions } from './useStableActions';
+import type { TurnFailureAction } from './TurnNotice';
+import { cn } from '../../lib/utils';
+import { announce } from '../ds/announce';
 import { IconButton } from '../ds/IconButton';
+import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from '../ds/Menu';
+import { LiveDot } from '../ds/LiveDot';
 import { isImeComposing } from '../ds/enterKey';
 import type { ChatSendOptions, ChatSendResult } from './ChatComposer';
 import {
-  CANVAS_BG, GLASS, HAIRLINE, MENU, MUTED, INK, TRANSITION, SHADOW_SOFT,
-  CONTROL_BTN, PILL, HEADING, ACCENT_TEXT, ACCENT_SOFT_BG, HOVER_LIFT, DENSITY, TONE_TEXT
+  CANVAS_BG, GLASS, HAIRLINE, FIELD, MUTED, INK, TRANSITION, SHADOW_SOFT,
+  HEADING, ACCENT_TEXT, HOVER_LIFT, DENSITY, TONE_TEXT, FADE_IN, FOCUS_RING, OVERLAY, RADIUS_CONTROL, RADIUS_ROUND
 } from './studioDesign';
 
 interface ChatConversationProps {
@@ -54,6 +63,8 @@ interface ChatConversationProps {
   onSelectVariant: (turnId: string, index: number) => void;
   /** An action on a calm connected-data notice turn (components/chat/connectorPrivacy.ts). */
   onNoticeAction?: (turnId: string, action: ConnectedDataAction) => void;
+  /** A way forward from a failed or slow answer other than a plain Retry (TurnNotice.tsx). */
+  onFailureAction?: (turnId: string, action: TurnFailureAction) => void;
   onReasoningChange: (level: ChatReasoningLevel) => void;
   onDreamstreamToggle: (on: boolean) => void;
   onToggleConnector: (connector: ChatConnector, on: boolean) => void;
@@ -70,6 +81,9 @@ interface ChatConversationProps {
   headerAccessory?: React.ReactNode;
 }
 
+/** One empty list for every chat without its own servers (a new one each render would redraw the composer). */
+const NO_SERVERS: string[] = [];
+
 const SUGGESTIONS = [
   'Compare three options in a Markdown table',
   'Explain a concept with a code example',
@@ -79,108 +93,39 @@ const SUGGESTIONS = [
   'Summarize the latest on a topic'
 ];
 
-/**
- * Each chat's reading position for this tab: a scrollTop, or 'bottom' (follow the latest message).
- *
- * Why not components/ds/useScrollRestore: that hook remembers a number and waits for a list to grow into it. A chat's
- * position is mostly "the latest message", which no number can hold (the thread grows while the person is away, and a
- * stored offset would reopen above the new replies), and the 'bottom' it stores also drives "Jump to latest" and keeps
- * a reader on the newest reply as the pane changes height. The two share the rules that matter: restore in a layout
- * effect before anything listens, save only from real scroll events, at most once a frame, and flush on close.
- */
-export const CHAT_SCROLL_KEY = 'ds.chat.scroll.v1';
-type SavedScroll = number | 'bottom';
-const readScrollStore = (): Record<string, SavedScroll> => {
-  try {
-    const raw = JSON.parse(window.sessionStorage.getItem(CHAT_SCROLL_KEY) ?? '{}') as unknown;
-    return raw && typeof raw === 'object' ? (raw as Record<string, SavedScroll>) : {};
-  } catch {
-    return {};
-  }
-};
-const readSavedScroll = (id: string): SavedScroll | undefined => {
-  const v = readScrollStore()[id];
-  return v === 'bottom' || (typeof v === 'number' && Number.isFinite(v) && v >= 0) ? v : undefined;
-};
-const writeSavedScroll = (id: string, v: SavedScroll) => {
-  try {
-    const store = readScrollStore();
-    store[id] = v;
-    window.sessionStorage.setItem(CHAT_SCROLL_KEY, JSON.stringify(store));
-  } catch {
-    /* private mode — position just isn't remembered */
-  }
-};
-
-// Copy a chat handle for support/analysis. The PRIMARY action copies just the short
-// session ID (one click) — that alone is enough to look the chat up. The big JSON
-// debug bundle is a discreet secondary (the caret), for when the chat isn't synced.
-const ChatDebugMenu: React.FC<{ session: ChatSession }> = ({ session }) => {
-  const [open, setOpen] = useState(false);
-  const [done, setDone] = useState<'id' | 'bundle' | null>(null);
-  const ref = useRef<HTMLDivElement>(null);
-
+/** Everything about the chat itself that is not needed while talking: its name, a copy to keep, and its id for support. */
+const ChatMoreMenu: React.FC<{ session: ChatSession; onRename: () => void }> = ({ session, onRename }) => {
+  const [copied, setCopied] = useState(false);
   useEffect(() => {
-    if (!open) return;
-    const onDoc = (e: MouseEvent) => {
-      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
-    };
-    document.addEventListener('mousedown', onDoc);
-    return () => document.removeEventListener('mousedown', onDoc);
-  }, [open]);
-
-  const copy = async (kind: 'id' | 'bundle') => {
-    try {
-      await navigator.clipboard.writeText(kind === 'id' ? session.id : serializeDebugBundle(session));
-      setDone(kind);
-      setTimeout(() => setDone(null), 1500);
-    } catch {
-      /* clipboard unavailable */
-    }
-    setOpen(false);
+    if (!copied) return;
+    const t = window.setTimeout(() => setCopied(false), 1500);
+    return () => window.clearTimeout(t);
+  }, [copied]);
+  const copy = (words: string, done: string) => {
+    navigator.clipboard?.writeText(words).then(() => { setCopied(true); announce(done); }, () => announce('Copying is not allowed here.'));
   };
-
+  // A rename moves the focus to the title's box, so the menu must not take it back as it closes.
+  const renaming = useRef(false);
   return (
-    <div ref={ref} className="relative flex items-center">
-      {/* Primary: copy the short session ID. Phones (< sm) get the caret menu only — its first
-          item is the same "Copy chat ID" — so the header row fits beside the usage meter. */}
-      <button
-        onClick={() => copy('id')}
-        title={`Copy chat ID (${session.id})`}
-        aria-label="Copy chat ID"
-        className={`hidden sm:flex items-center gap-1 rounded-l-xl border border-r-0 border-[var(--ds-hairline)] bg-[var(--ds-surface-soft)] px-2 py-1.5 sm:py-1 ${DENSITY.coarse} text-[11px] font-semibold ${MUTED} ${TRANSITION} hover:bg-[var(--ds-hover)] hover:text-[var(--ds-ink)]`}
-      >
-        {done === 'id' ? <Check className="h-3.5 w-3.5 text-[var(--ds-success-text)]" /> : <Hash className="h-3.5 w-3.5" />}
-        {done === 'id' ? 'Copied' : 'ID'}
-      </button>
-      {/* Secondary: the full debug bundle */}
-      <button
-        onClick={() => setOpen((v) => !v)}
-        title="Chat ID and debug options"
-        aria-label="Chat ID and debug options"
-        // A disclosure (plain buttons inside), not an ARIA menu — so no aria-haspopup="menu",
-        // which would promise arrow-key menu navigation the popup doesn't have.
-        aria-expanded={open}
-        className={`tap-target flex items-center justify-center gap-0.5 rounded-xl sm:rounded-l-none sm:rounded-r-xl border border-[var(--ds-hairline)] bg-[var(--ds-surface-soft)] px-1.5 sm:px-1 py-1.5 sm:py-1 ${DENSITY.coarseSquare} ${MUTED} ${TRANSITION} hover:bg-[var(--ds-hover)] hover:text-[var(--ds-ink)]`}
-      >
-        {done === 'id' ? <Check className="h-3.5 w-3.5 text-[var(--ds-success-text)] sm:hidden" /> : <Hash className="h-3.5 w-3.5 sm:hidden" />}
-        <ChevronDown className="h-3.5 w-3.5" />
-      </button>
-      {open && (
-        <div className={`absolute right-0 top-full z-30 mt-1 w-56 overflow-hidden ${MENU} animate-fade-in`}>
-          <button onClick={() => copy('id')} className={`flex w-full items-center gap-2 px-3 py-2 ${DENSITY.coarse} text-left text-xs font-semibold hover:bg-[var(--ds-hover)]`}>
-            <Hash className="h-3.5 w-3.5 shrink-0" /> Copy chat ID
-          </button>
-          <button onClick={() => copy('bundle')} className={`flex w-full items-center gap-2 border-t border-[var(--ds-hairline)] px-3 py-2 ${DENSITY.coarse} text-left text-xs font-semibold hover:bg-[var(--ds-hover)]`}>
-            <Braces className="h-3.5 w-3.5 shrink-0" /> Copy full debug bundle
-            <span className="ml-auto text-[9px] font-normal text-[var(--ds-muted)]">large</span>
-          </button>
-          <div className={`border-t border-[var(--ds-hairline)] bg-[var(--ds-well)] px-3 py-1.5 text-[10px] leading-snug ${MUTED}`}>
-            The ID alone is enough to look up a synced chat. The bundle is for unsynced chats.
-          </div>
-        </div>
-      )}
-    </div>
+    <Menu>
+      <MenuTrigger asChild>
+        <IconButton label="More for this chat" className={MUTED}>
+          {copied ? <Check className="size-4" /> : <MoreHorizontal className="size-4" />}
+        </IconButton>
+      </MenuTrigger>
+      <MenuContent align="end" className="w-60" onCloseAutoFocus={(e) => {
+        if (!renaming.current) return;
+        renaming.current = false;
+        e.preventDefault();
+        onRename();
+      }}>
+        <MenuItem onSelect={() => { renaming.current = true; }}><Pencil aria-hidden /> Rename</MenuItem>
+        <MenuItem disabled={session.turns.length === 0} onSelect={() => exportChat(session)}><Download aria-hidden /> Save as a file</MenuItem>
+        <MenuSeparator />
+        <MenuItem onSelect={() => copy(session.id, 'Chat ID copied')}><Hash aria-hidden /> Copy chat ID</MenuItem>
+        <MenuItem onSelect={() => copy(serializeDebugBundle(session), 'Details copied')}><Braces aria-hidden /> Copy details for support</MenuItem>
+      </MenuContent>
+    </Menu>
   );
 };
 
@@ -202,9 +147,66 @@ export const generatingTurnOf = (turns: readonly ChatTurn[]): string | null => {
   return newest.id;
 };
 
+interface TurnRowActions {
+  branch: (turnId: string, chooseNewModel: boolean) => void;
+  regenerate: (turnId: string) => void;
+  edit: (turnId: string, newText: string) => void;
+  selectVariant: (turnId: string, index: number) => void;
+  notice: (turnId: string, action: ConnectedDataAction) => void;
+  failure: (turnId: string, action: TurnFailureAction) => void;
+  goOn: () => void;
+}
+
+/**
+ * One turn of the thread. Memoized on plain values and one set of actions that never changes, so an answer streaming
+ * in renders its own row and leaves the rest of a long chat alone.
+ */
+const TurnRow = React.memo<{
+  turn: ChatTurn;
+  sessionId: string;
+  busy: boolean;
+  isLast: boolean;
+  generating: boolean;
+  autoSpeak: boolean;
+  canUseAuto: boolean;
+  nextModelId?: string | null;
+  nextModelName?: string;
+  actions: TurnRowActions;
+}>(({ turn, actions, nextModelId, nextModelName, ...rest }) => {
+  const id = turn.id;
+  const handlers = useMemo(() => ({
+    onBranch: (chooseNew: boolean) => actions.branch(id, chooseNew),
+    onRegenerate: () => actions.regenerate(id),
+    onEdit: (text: string) => actions.edit(id, text),
+    onSelectVariant: (index: number) => actions.selectVariant(id, index),
+    onNoticeAction: (action: ConnectedDataAction) => actions.notice(id, action),
+    onFailureAction: (action: TurnFailureAction) => actions.failure(id, action)
+  }), [actions, id]);
+  const answer = turn.role === 'assistant';
+  return (
+    <ChatMessageView
+      {...rest}
+      turn={turn}
+      onBranch={answer && !turn.error ? handlers.onBranch : undefined}
+      onRegenerate={answer ? handlers.onRegenerate : undefined}
+      onEdit={answer ? undefined : handlers.onEdit}
+      onSelectVariant={handlers.onSelectVariant}
+      onNoticeAction={turn.notice ? handlers.onNoticeAction : undefined}
+      onFailureAction={answer ? handlers.onFailureAction : undefined}
+      onContinue={answer && rest.isLast ? actions.goOn : undefined}
+      nextModel={nextModelId ? { id: nextModelId, name: nextModelName } : null}
+    />
+  );
+});
+TurnRow.displayName = 'TurnRow';
+
+/** What "Continue" sends: a message like any other, there to read in the chat. */
+export const CONTINUE_MESSAGE = 'Continue from where you stopped.';
+
 /** An answer that finished normally (withAnswer gave it its response time): not stopped, cut off, failed or a notice. */
 const finishedAnswer = (t: ChatTurn): boolean =>
-  t.role === 'assistant' && !t.error && !t.notice && typeof t.durationMs === 'number' && Boolean(t.content.trim());
+  t.role === 'assistant' && !t.error && !t.notice && !t.failure && !t.interrupted &&
+  typeof t.durationMs === 'number' && Boolean(t.content.trim());
 
 export const ChatConversation: React.FC<ChatConversationProps> = ({
   session,
@@ -229,6 +231,7 @@ export const ChatConversation: React.FC<ChatConversationProps> = ({
   onEditUserMessage,
   onSelectVariant,
   onNoticeAction,
+  onFailureAction,
   onReasoningChange,
   onDreamstreamToggle,
   onToggleConnector,
@@ -239,102 +242,40 @@ export const ChatConversation: React.FC<ChatConversationProps> = ({
   onStartWithModel,
   headerAccessory
 }) => {
-  const scrollRef = useRef<HTMLDivElement>(null);
   // The newest turns, for a send that answers late (the box asks whether its turn is in the chat).
   const turnsRef = useRef(session.turns);
   turnsRef.current = session.turns;
   const hasTurn = React.useCallback((turnId: string) => turnsRef.current.some((t) => t.id === turnId), []);
   const [editingTitle, setEditingTitle] = useState(false);
   const [titleDraft, setTitleDraft] = useState(session.title);
-  const [atBottom, setAtBottom] = useState(true);
-  // Reading the latest message (within 120 px of the end), as of the last restore or scroll.
-  const pinnedRef = useRef(true);
-
-  // Consider "at bottom" when within 120px of the end, so we don't yank the view
-  // up while the user is reading scrollback.
-  const isNearBottom = (el: HTMLDivElement) => el.scrollHeight - el.scrollTop - el.clientHeight < 120;
-
-  const scrollToBottom = (behavior: ScrollBehavior = 'smooth') => {
-    const el = scrollRef.current;
-    // Optional call: environments without scrolling (jsdom: the QA harness test mounts every scene) have no scrollTo.
-    el?.scrollTo?.({ top: el.scrollHeight, behavior });
+  const lastTurn = session.turns[session.turns.length - 1];
+  const { scrollerRef, contentRef, atBottom, missed, pin, jump } = useStickToBottom(
+    session.id,
+    `${session.turns.length}:${lastTurn?.id ?? ''}:${lastTurn?.durationMs ?? ''}`
+  );
+  // Sending, retrying and editing always bring the new answer into view.
+  const send = (...message: Parameters<typeof onSend>): ChatSendResult => {
+    pin();
+    return onSend(...message);
   };
 
-  // Where I left off. On mount and on a session switch the saved reading position comes back BEFORE anything
-  // listens or paints (a layout effect, declared first): a saved number restores it; 'bottom', or nothing saved
-  // (a first open), lands on the latest message. Tab switches, Home and Library and reloads remount this view.
-  useLayoutEffect(() => {
-    const el = scrollRef.current;
-    if (!el) return;
-    const saved = readSavedScroll(session.id);
-    el.scrollTop = typeof saved === 'number' ? saved : el.scrollHeight;
-    pinnedRef.current = typeof saved !== 'number' || isNearBottom(el);
-    setAtBottom(pinnedRef.current);
-  }, [session.id]);
+  const actions = useStableActions({
+    branch: (turnId: string, chooseNewModel: boolean) => onBranch(turnId, chooseNewModel),
+    regenerate: (turnId: string) => { pin(); onRegenerate(turnId); },
+    edit: (turnId: string, text: string) => { pin(); onEditUserMessage(turnId, text); },
+    selectVariant: (turnId: string, index: number) => onSelectVariant(turnId, index),
+    notice: (turnId: string, action: ConnectedDataAction) => onNoticeAction?.(turnId, action),
+    failure: (turnId: string, action: TurnFailureAction) => {
+      if (action === 'faster' || action === 'use-auto') pin();
+      onFailureAction?.(turnId, action);
+    },
+    goOn: () => { send(CONTINUE_MESSAGE, []); },
+    openModelPicker: () => onOpenModelPicker(),
+    send
+  });
 
-  // Then only real scroll events save it (and toggle "Jump to latest"). Nothing is saved at mount: the 0 a fresh
-  // scroller starts at is not the person's position. A fling fires a scroll event every frame, so the store is written
-  // at most once a frame (the position as of the last event), and a position still waiting is written when this chat
-  // closes or another one opens. The value is taken at the event, never re-read at cleanup, when the scroller may
-  // already hold the next chat's restored position.
-  useEffect(() => {
-    const el = scrollRef.current;
-    if (!el) return;
-    const id = session.id;
-    let pending: SavedScroll | null = null;
-    let frame: number | null = null;
-    const flush = () => {
-      frame = null;
-      if (pending === null) return;
-      writeSavedScroll(id, pending);
-      pending = null;
-    };
-    const onScroll = () => {
-      const nearBottom = isNearBottom(el);
-      pinnedRef.current = nearBottom;
-      setAtBottom(nearBottom);
-      pending = nearBottom ? 'bottom' : el.scrollTop;
-      if (typeof window.requestAnimationFrame !== 'function') flush();
-      else if (frame === null) frame = window.requestAnimationFrame(flush);
-    };
-    el.addEventListener('scroll', onScroll, { passive: true });
-    // The thread's pane changes height under the reader (the composer grows with a long draft or attachments, the
-    // phone keyboard opens): someone reading the latest message stays on it. An observer, never a timer.
-    const resize = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => {
-      if (pinnedRef.current) el.scrollTop = el.scrollHeight;
-    });
-    resize?.observe(el);
-    return () => {
-      el.removeEventListener('scroll', onScroll);
-      resize?.disconnect();
-      if (frame !== null) window.cancelAnimationFrame(frame);
-      flush();
-    };
-  }, [session.id]);
-
-  // Auto-scroll on new content only when the user is already near the bottom.
-  const lastTurnContent = session.turns[session.turns.length - 1]?.content;
-  useEffect(() => {
-    const el = scrollRef.current;
-    if (el && isNearBottom(el)) scrollToBottom();
-  }, [session.turns.length, lastTurnContent, busy]);
-
-  // Keyboard handling (phones): when the on-screen keyboard opens/closes the visual
-  // viewport resizes — keep the thread pinned to the latest message if the user was
-  // already at the bottom, so the conversation doesn't end up "stuck" behind the
-  // keyboard mid-thread.
-  useEffect(() => {
-    const vv = window.visualViewport;
-    if (!vv) return;
-    const onResize = () => {
-      const el = scrollRef.current;
-      if (el && isNearBottom(el)) scrollToBottom('auto');
-    };
-    vv.addEventListener('resize', onResize);
-    return () => vv.removeEventListener('resize', onResize);
-  }, []);
-
-  const modelLabel = lockedModel?.name || session.modelName || session.modelId || 'Auto (free)';
+  // Whose name the welcome says: a pinned or locked model, else Auto.
+  const pinnedName = lockedModel?.name || (session.autoMode ? '' : session.modelName || session.modelId || '');
 
   // The answer this chat is writing now: the assistant turn the running generation started last (a new answer at the
   // end, or an earlier one being regenerated in place), while it has no response time yet. Only that answer hides
@@ -372,6 +313,31 @@ export const ChatConversation: React.FC<ChatConversationProps> = ({
     [session.turns]
   );
 
+  // The model behind the newest answer that has one.
+  let lastModel = '';
+  for (let i = session.turns.length - 1; i >= 0 && !lastModel; i--) if (session.turns[i].role === 'assistant' && session.turns[i].content) lastModel = answeredBy(session.turns[i]);
+  const answerLanded = React.useCallback(() => {
+    const last = turnsRef.current[turnsRef.current.length - 1];
+    return Boolean(last && finishedAnswer(last));
+  }, []);
+  // Kept between renders: a new element each time would redraw the message box with every word of an answer.
+  const modelControl = useMemo(
+    () => (showModelSelector === false ? null : (
+      <ChatModelChip
+        modelId={session.modelId}
+        modelName={session.modelName}
+        source={session.source}
+        autoMode={session.autoMode}
+        lockedSource={session.lockedSource}
+        lastAnsweredBy={lastModel || undefined}
+        locked={lockedModel}
+        onClick={actions.openModelPicker}
+      />
+    )),
+    [showModelSelector, session.modelId, session.modelName, session.source, session.autoMode, session.lockedSource, lastModel, lockedModel, actions]
+  );
+  const startRename = () => { setTitleDraft(session.title); setEditingTitle(true); };
+
   const commitTitle = () => {
     const next = titleDraft.trim();
     if (next && next !== session.title) onRenameTitle(next);
@@ -380,41 +346,13 @@ export const ChatConversation: React.FC<ChatConversationProps> = ({
 
   return (
     <div className={`flex-1 flex flex-col min-w-0 min-h-0 h-full ${CANVAS_BG}`}>
-      {/* Header. `relative z-20` is load-bearing: GLASS's backdrop-blur creates a
-          stacking context, and without an explicit z-index the positioned messages
-          container below paints OVER the header's dropdowns (session/debug menu,
-          context meter popover) — they open but appear "covered" by the thread. */}
-      <div className={`relative z-20 flex items-center gap-2 sm:gap-3 px-3 sm:px-4 py-3 border-b border-[var(--ds-hairline)] ${GLASS}`}>
-        <button
-          onClick={onToggleSidebar}
-          className={`${CONTROL_BTN} p-2 sm:p-1.5 tap-target grid shrink-0 place-items-center ${DENSITY.coarseSquare}`}
-          title={sidebarOpen ? 'Hide chats' : 'Show chats'}
-          aria-label={sidebarOpen ? 'Hide chats' : 'Show chats'}
-          aria-expanded={sidebarOpen}
-        >
-          {sidebarOpen ? <PanelLeftClose className="w-4 h-4" /> : <PanelLeftOpen className="w-4 h-4" />}
-        </button>
+      {/* `relative z-20`: the thread below is positioned, and would paint over the usage popover without it. */}
+      <div className={`relative z-20 flex items-center gap-1 sm:gap-2 px-2 sm:px-3 py-2 border-b border-[var(--ds-hairline)] ${GLASS}`}>
+        <IconButton label={sidebarOpen ? 'Hide chats' : 'Show chats'} aria-expanded={sidebarOpen} onClick={onToggleSidebar} className={MUTED}>
+          {sidebarOpen ? <PanelLeftClose className="size-4" /> : <PanelLeftOpen className="size-4" />}
+        </IconButton>
 
-        {showModelSelector !== false && (
-          // The chip shrinks into whatever the one-line header (toggle · model · context meter and
-          // chat-ID menu) leaves on a 320 px phone: its name and status lines stretch to the chip's
-          // width, so a name that fits is never cut, and a long pinned model name ends in an ellipsis
-          // with no overlap.
-          <div className="flex min-w-0">
-            <ChatModelChip
-              modelId={session.modelId}
-              modelName={session.modelName}
-              source={session.source}
-              autoMode={session.autoMode}
-              lockedSource={session.lockedSource}
-              locked={lockedModel}
-              onClick={onOpenModelPicker}
-            />
-          </div>
-        )}
-
-        {/* Editable session title */}
-        <div className="flex-1 min-w-0 hidden sm:flex items-center">
+        <div className="flex min-w-0 flex-1 items-center">
           {editingTitle ? (
             <div className="flex items-center gap-1 w-full max-w-sm">
               <input
@@ -429,32 +367,26 @@ export const ChatConversation: React.FC<ChatConversationProps> = ({
                   if (e.key === 'Escape') setEditingTitle(false);
                 }}
                 aria-label="Chat title"
-                className={`flex-1 min-w-0 text-sm font-semibold ${HAIRLINE} rounded-xl bg-[var(--ds-surface-soft)] px-2 py-1 outline-none focus:border-[var(--ds-focus)] focus:ring-1 focus:ring-[var(--ds-focus)]`}
+                className={cn(FIELD, DENSITY.coarse, 'h-8 min-w-0 flex-1 px-2 text-base font-medium sm:text-[length:var(--ds-text-base)]')}
               />
               <IconButton label="Save title" size="sm" onClick={commitTitle} className={TONE_TEXT.success}><Check className="size-4" /></IconButton>
               <IconButton label="Cancel rename" size="sm" onClick={() => setEditingTitle(false)} className={MUTED}><X className="size-4" /></IconButton>
             </div>
           ) : (
             <button
-              onClick={() => { setTitleDraft(session.title); setEditingTitle(true); }}
-              className={`group flex items-center gap-1.5 min-w-0 ${DENSITY.coarseSquare} ${MUTED} hover:text-[var(--ds-ink)] ${TRANSITION}`}
+              type="button"
+              onClick={startRename}
+              className={cn('flex min-w-0 items-center px-1.5 py-1', RADIUS_CONTROL, INK, 'hover:bg-[var(--ds-hover)]', TRANSITION, FOCUS_RING, DENSITY.coarse)}
               title="Rename this chat"
             >
-              <span className="font-semibold text-sm truncate">{session.title}</span>
-              <Pencil className="w-3.5 h-3.5 shrink-0 hover-reveal" />
+              <span className="truncate text-[length:var(--ds-text-base)] font-medium">{session.title}</span>
             </button>
           )}
         </div>
 
         <div className="ml-auto flex items-center gap-1.5 sm:gap-2 shrink-0">
           {headerAccessory}
-          <ChatDebugMenu session={session} />
-          <ChatContextMeter usedTokens={usedTokens} contextLength={features.contextLength} features={features} />
-          <div className={`hidden lg:flex items-center gap-1.5 text-[11px] ${MUTED}`}>
-            {session.dreamstreamAccess && <span className={`px-1.5 py-0.5 rounded-full ${HAIRLINE} ${ACCENT_SOFT_BG} font-semibold ${ACCENT_TEXT}`}>DreamStream</span>}
-            {features.vision && <span className={`px-1.5 py-0.5 rounded-full ${HAIRLINE}`}>Vision</span>}
-            {features.reasoning && <span className={`px-1.5 py-0.5 rounded-full ${HAIRLINE}`}>Reasoning</span>}
-          </div>
+          <ChatMoreMenu session={session} onRename={startRename} />
         </div>
       </div>
 
@@ -464,7 +396,7 @@ export const ChatConversation: React.FC<ChatConversationProps> = ({
           from bleeding into the page, overflow-x-hidden stops wide artifacts/code from
           causing page-level horizontal scroll on phones. */}
       <div
-        ref={scrollRef}
+        ref={scrollerRef}
         className={`absolute inset-0 overflow-y-auto overflow-x-hidden overscroll-contain [-webkit-overflow-scrolling:touch] px-3 sm:px-4 py-5 ${CANVAS_BG}`}
       >
         {/* The reading column: the composer's width from 1440 px (CHAT_COLUMN), so the two line up. An empty chat's
@@ -472,7 +404,7 @@ export const ChatConversation: React.FC<ChatConversationProps> = ({
             is taller than the thread (a 320×568 phone, a phone on its side) the column grows and it starts at the top,
             reachable by scrolling, instead of a centred box spilling its top above the scroller where nothing can reach
             it. */}
-        <div data-chat-column="" className={`${CHAT_COLUMN} space-y-5 ${session.turns.length === 0 ? 'flex min-h-full flex-col' : ''}`}>
+        <div ref={contentRef} data-chat-column="" className={`${CHAT_COLUMN} space-y-5 ${session.turns.length === 0 ? 'flex min-h-full flex-col' : ''}`}>
         {session.turns.length === 0 ? (
           <div data-chat-empty="" className="m-auto flex w-full max-w-md flex-col items-center text-center">
             <div className={`w-16 h-16 ${GLASS} ${HAIRLINE} ${SHADOW_SOFT} rounded-2xl flex items-center justify-center mb-4`}>
@@ -480,14 +412,14 @@ export const ChatConversation: React.FC<ChatConversationProps> = ({
             </div>
             <h2 className={`text-3xl ${HEADING} mb-1`}>Chat Studio</h2>
             <p className={`${MUTED} text-sm mb-5`}>
-              Chat with <span className={`font-semibold ${INK}`}>{modelLabel}</span>. Ask anything — answers render with
-              tables, code, links and images. Switch models anytime.
+              {pinnedName ? <><span className={cn('font-medium', INK)}>{pinnedName}</span> answers here. </> : 'Auto picks a model that suits each message. '}
+              You can change it at any time, below.
             </p>
             <div className="grid sm:grid-cols-2 gap-2 w-full">
               {SUGGESTIONS.map((s) => (
                 <button
                   key={s}
-                  onClick={() => onSend(s, [])}
+                  onClick={() => send(s, [])}
                   className={`text-left text-xs font-medium ${GLASS} ${HAIRLINE} ${SHADOW_SOFT} rounded-xl px-3 py-2 ${DENSITY.coarse} coarse:text-[13px] ${TRANSITION} hover:bg-[var(--ds-raised)] ${HOVER_LIFT}`}
                 >
                   {s}
@@ -501,44 +433,49 @@ export const ChatConversation: React.FC<ChatConversationProps> = ({
           </div>
         ) : (
           session.turns.map((turn, i) => (
-            <ChatMessageView
+            <TurnRow
               key={turn.id}
               turn={turn}
               sessionId={session.id}
               busy={busy}
-              onBranch={turn.role === 'assistant' && !turn.error ? (chooseNew) => onBranch(turn.id, chooseNew) : undefined}
-              onRegenerate={turn.role === 'assistant' ? () => onRegenerate(turn.id) : undefined}
-              onEdit={turn.role === 'user' ? (text) => onEditUserMessage(turn.id, text) : undefined}
-              onSelectVariant={(index) => onSelectVariant(turn.id, index)}
-              onNoticeAction={turn.notice && onNoticeAction ? (action) => onNoticeAction(turn.id, action) : undefined}
               isLast={i === session.turns.length - 1}
               generating={turn.id === generatingTurnId}
               autoSpeak={turn.id === speakTurnId}
+              canUseAuto={!session.autoMode && !lockedModel}
+              nextModelId={lockedModel?.id ?? session.modelId}
+              nextModelName={lockedModel?.name ?? session.modelName}
+              actions={actions}
             />
           ))
         )}
 
         {/* Proactive follow-up suggestions after the latest completed answer. */}
         {session.turns.length > 0 && (
-          <FollowUpChips session={session} busy={busy} onSend={(text) => onSend(text, [])} />
+          <FollowUpChips session={session} busy={busy} onSend={(text) => send(text, [])} />
         )}
         </div>
       </div>
 
-      {/* Jump-to-latest — a quiet arrow-only button; hidden whenever the user is
-          already reading the latest part of the thread. */}
       {!atBottom && session.turns.length > 0 && (
         <button
-          onClick={() => scrollToBottom()}
-          className={`absolute bottom-4 left-1/2 -translate-x-1/2 z-10 flex h-9 w-9 items-center justify-center rounded-full ${DENSITY.coarseSquare} ${PILL} ${SHADOW_SOFT} hover:bg-[var(--ds-raised)] animate-fade-in`}
+          type="button"
+          onClick={jump}
+          aria-label={busy ? 'Answering. Jump to latest' : missed ? 'New reply. Jump to latest' : 'Jump to latest'}
           title="Jump to latest"
-          aria-label="Jump to latest"
+          className={cn(
+            'absolute bottom-3 left-1/2 z-10 flex h-9 -translate-x-1/2 items-center justify-center gap-2 text-[13px] font-medium',
+            OVERLAY, RADIUS_ROUND, 'hover:bg-[var(--ds-overlay-hover)]', DENSITY.coarseSquare, FOCUS_RING, FADE_IN,
+            busy || missed ? 'px-3.5' : 'w-9'
+          )}
         >
-          <ChevronDown className="w-4 h-4" />
+          {busy ? <LiveDot className="text-[var(--ds-ink)]" /> : null}
+          {busy ? 'Answering' : missed ? 'New reply' : null}
+          <ArrowDown aria-hidden className="size-4" />
         </button>
       )}
       </div>
 
+      <div className="px-3"><div className={cn(CHAT_COLUMN, 'px-3 empty:hidden')}><ChatContextMeter usedTokens={usedTokens} contextLength={features.contextLength} /></div></div>
       <ChatComposer
         // This chat's own draft (AIChatPlatform keys this view by chat, so nothing typed here follows into another).
         draftId={session.id}
@@ -550,17 +487,19 @@ export const ChatConversation: React.FC<ChatConversationProps> = ({
         enabledTools={session.tools}
         toolsSupported={session.source !== 'nvidia'}
         mcpServers={mcpServers}
-        enabledMcpServers={session.mcpServers || []}
+        enabledMcpServers={session.mcpServers || NO_SERVERS}
         onReasoningChange={onReasoningChange}
         onDreamstreamToggle={onDreamstreamToggle}
         onToggleConnector={onToggleConnector}
         onToggleMcpServer={onToggleMcpServer}
-        onSend={onSend}
+        onSend={actions.send}
         seedText={seedText}
         onSeedConsumed={onSeedConsumed}
         seedAttachment={seedAttachment}
         onSeedAttachmentConsumed={onSeedAttachmentConsumed}
         onStop={onStop}
+        answerLanded={answerLanded}
+        modelControl={modelControl}
         voiceEntry={voiceEntry}
         onVoiceEntryDone={onVoiceEntryDone}
         spokenReplies={session.spokenReplies}

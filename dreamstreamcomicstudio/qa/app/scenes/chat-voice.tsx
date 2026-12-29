@@ -4,8 +4,7 @@
 //   ?surface=app&scene=chat-voice
 //
 // A new voice chat with spoken replies on, answered by a model locked in Settings: the "Tap to talk" sheet over the
-// composer (where the browser can listen), the "Speak replies" switch in the toggles row, and the model chip reading
-// "Locked · <service>". Under it, one finished exchange, so the reply's action row (Listen among Retry, Copy, .md and
+// composer (where the browser can listen), the "Reads answers aloud" chip, and the model chip of a locked model. Under it, one finished exchange, so the reply's action row (Listen among Retry, Copy, .md and
 // Branch) is measured beside the ratings on touch. What it checks: the sheet's 96 px mic, "Type instead" and every
 // control at 44 px under a coarse pointer, nothing off screen at 320 px, and the reply row's targets apart.
 

@@ -373,7 +373,9 @@ const FooterAccount: React.FC<{
 // Sidebar
 // ---------------------------------------------------------------------------
 
-export const ChatSidebar: React.FC<ChatSidebarProps> = ({
+// Memoized: an answer streaming in changes the open chat many times a second, and none of it shows here.
+// AIChatPlatform passes the same list until something this list shows has changed.
+const ChatSidebarView: React.FC<ChatSidebarProps> = ({
   sessions, projects, activeId, generatingIds, unseenIds, hasMemory, isAdmin = false, view = 'chat',
   userName, userEmail, planLabel,
   onSelect, onNew, onDelete, onRename, onMoveToProject,
@@ -603,3 +605,6 @@ export const ChatSidebar: React.FC<ChatSidebarProps> = ({
     </div>
   );
 };
+
+export const ChatSidebar = React.memo(ChatSidebarView);
+ChatSidebar.displayName = 'ChatSidebar';

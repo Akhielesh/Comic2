@@ -17,8 +17,10 @@
 // when another tab switches the device to account B, a tab still running as A keeps tagging
 // what A writes as A's — never as B's, whose next sync would upload it.
 
-import type { ChatReasoningLevel, ChatToolEvent, ChatToolImage, ChatArtifact, CapabilityNotice } from '../apiTypes';
+import type { AgentActivityStep, ChatReasoningLevel, ChatToolEvent, ChatToolImage, ChatArtifact, CapabilityNotice } from '../apiTypes';
 import type { ModelSourceId } from './modelSelection';
+import type { ChatAttempt } from '../shared/chatStream';
+import type { ChatTurnFailure } from './chatErrors';
 import { pullBodies, pullManifest, pushSession, pushProject, readSyncBase, removeRemote, syncDecision, writeSyncBase } from './chatSync';
 import { getLocalOwner, getUnownedDataOwner } from './localOwner';
 
@@ -85,6 +87,12 @@ export interface ChatTurnVariant {
    * (components/chat/followUps.ts). Never fetched again: not on open, switch or reload.
    */
   followUps?: string[];
+  /** Every model asked for this answer, in order (more than one when it was switched). */
+  attempts?: ChatAttempt[];
+  /** The answer ended before it was finished: its length limit, or the model stopped part-way. */
+  finishReason?: 'length' | 'cut';
+  /** The cards are real, but the model could not write them up. */
+  partial?: boolean;
 }
 
 /**
@@ -111,6 +119,8 @@ export interface ChatTurnInterruption {
   kind: 'connection-lost' | 'no-answer';
   /** 'no-answer' on a medium/high-thinking turn: Retry runs once with light thinking. */
   lightRetry?: boolean;
+  /** Some of this answer had arrived: its words stay, and the note says the rest did not come. */
+  partial?: boolean;
 }
 
 /**
@@ -192,6 +202,25 @@ export interface ChatTurn {
   notice?: ChatTurnNotice;
   /** The reply ended without a new answer (ChatTurnInterruption). */
   interrupted?: ChatTurnInterruption;
+  /** The person stopped this answer; what had arrived stays. */
+  stopped?: true;
+  /**
+   * Why this answer failed (services/chatErrors.ts classifyChatFailure). With no words the turn is also `error: true`,
+   * which keeps it out of the history and lets older app versions show it as failed; with some words it stays an
+   * answer and this says why it stopped.
+   */
+  failure?: ChatTurnFailure;
+  /**
+   * The tool steps of the answer being written. A finished answer keeps `toolEvents` instead; a stopped one keeps these,
+   * without what a connected account was asked or said (AIChatPlatform toStoppedTurn).
+   */
+  activity?: AgentActivityStep[];
+  /** Every model asked for the shown answer (ChatTurnVariant.attempts). */
+  attempts?: ChatAttempt[];
+  /** ChatTurnVariant.finishReason of the shown answer. */
+  finishReason?: 'length' | 'cut';
+  /** ChatTurnVariant.partial of the shown answer. */
+  partial?: boolean;
   /** The shown answer version's follow-up chips (ChatTurnVariant.followUps); older turns have none. */
   followUps?: string[];
   /**

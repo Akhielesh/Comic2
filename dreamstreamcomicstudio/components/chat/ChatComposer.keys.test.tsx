@@ -1,6 +1,6 @@
-// Chat composer on every screen (fx-chatcompose): Enter respects IME and touch, the toggles are real toggles with a
-// stable name, Send is the row's one filled control, the message box gets its own row on narrow composers, and every
-// control is 44 px under a coarse pointer.
+// Chat composer on every screen: Enter respects IME and touch, what a chat may use sits behind "+" and shows only while
+// it is on, Send is the row's one filled control, the words get the full width, a message written while an answer is
+// coming waits for it, and every control is 44 px under a coarse pointer.
 import React from 'react';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
@@ -69,7 +69,6 @@ describe('Enter in the chat composer', () => {
     expect(fireEvent.keyDown(box, { key: 'Enter' })).toBe(false); // prevented: we send
     expect(onSend).toHaveBeenCalledTimes(1);
     expect(box.getAttribute('enterkeyhint')).toBe('send');
-    expect(box.placeholder).toContain('Enter to send');
     expect(screen.getByRole('button', { name: 'Send' }).getAttribute('title')).toBe('Send (Enter)');
   });
 
@@ -78,7 +77,6 @@ describe('Enter in the chat composer', () => {
     expect(fireEvent.keyDown(box, { key: 'Enter' })).toBe(true); // a newline: the default is left alone
     expect(onSend).not.toHaveBeenCalled();
     expect(box.getAttribute('enterkeyhint')).toBe('enter');
-    expect(box.placeholder).not.toContain('Enter');
     expect(screen.getByRole('button', { name: 'Send' }).getAttribute('title')).toBe('Send');
     fireEvent.click(screen.getByRole('button', { name: 'Send' }));
     expect(onSend).toHaveBeenCalledWith('にほん', [], { turnId: expect.any(String) });
@@ -117,87 +115,117 @@ describe('a seeded draft', () => {
   });
 });
 
-describe('toggles and Send', () => {
-  it('no Web switch: the server grounds a real question on the web by itself, so a pill would change nothing', () => {
-    setup({ features: { webSearch: true } });
-    expect(screen.queryByRole('button', { name: /^Web\b/ })).toBeNull();
-    expect(document.querySelector('[title^="Web search"]')).toBeNull();
-  });
+const PROPS = {
+  busy: false,
+  features: FEATURES,
+  reasoningLevel: 'medium' as const,
+  dreamstreamAccess: false,
+  enabledTools: [],
+  toolsSupported: true,
+  mcpServers: [{ id: 'm1', name: 'Notes server', url: 'https://mcp.example.test', enabled: true } as never],
+  enabledMcpServers: [] as string[],
+  onReasoningChange: () => undefined,
+  onDreamstreamToggle: () => undefined,
+  onToggleConnector: () => undefined,
+  onToggleMcpServer: () => undefined,
+  onSend: () => undefined,
+  onStop: () => undefined
+};
+const openMenu = () => fireEvent.keyDown(screen.getByRole('button', { name: 'Add files, sources and more' }), { key: 'Enter' });
 
-  it('each toggle keeps one name and says its state with aria-pressed (the on/off word is not read twice)', () => {
+describe('what a chat may use', () => {
+  it('sits behind "+", and only what is on shows, as a chip that turns it off', () => {
     const onDreamstreamToggle = vi.fn();
     const onToggleMcpServer = vi.fn();
-    const props = {
-      busy: false,
-      features: FEATURES,
-      reasoningLevel: 'medium' as const,
-      enabledTools: [],
-      toolsSupported: true,
-      mcpServers: [{ id: 'm1', name: 'Notes server', url: 'https://mcp.example.test', enabled: true } as never],
-      onReasoningChange: () => undefined,
-      onDreamstreamToggle,
-      onToggleConnector: () => undefined,
-      onToggleMcpServer,
-      onSend: () => undefined,
-      onStop: () => undefined
-    };
-    const { rerender } = render(<ChatComposer {...props} dreamstreamAccess={false} enabledMcpServers={[]} />);
-    const ds = screen.getByRole('button', { name: 'DreamStream' });
-    const mcp = screen.getByRole('button', { name: 'Notes server' });
-    expect(ds.getAttribute('aria-pressed')).toBe('false');
-    expect(mcp.getAttribute('aria-pressed')).toBe('false');
-    // The word is still on screen for sighted people.
-    expect(ds.textContent).toContain('off');
-    fireEvent.click(ds);
-    fireEvent.click(mcp);
-    expect(onDreamstreamToggle).toHaveBeenCalledWith(true);
-    expect(onToggleMcpServer).toHaveBeenCalledWith('m1', true);
+    const props = { ...PROPS, onDreamstreamToggle, onToggleMcpServer };
+    const { rerender } = render(<ChatComposer {...props} />);
+    expect(screen.queryByText('DreamStream')).toBeNull();
+    openMenu();
+    fireEvent.click(screen.getByRole('menuitemcheckbox', { name: /^DreamStream/ }));
+    expect(onDreamstreamToggle).toHaveBeenLastCalledWith(true);
+    openMenu();
+    fireEvent.click(screen.getByRole('menuitemcheckbox', { name: /^Notes server/ }));
+    expect(onToggleMcpServer).toHaveBeenLastCalledWith('m1', true);
     rerender(<ChatComposer {...props} dreamstreamAccess enabledMcpServers={['m1']} />);
-    expect(screen.getByRole('button', { name: 'DreamStream' }).getAttribute('aria-pressed')).toBe('true');
-    expect(screen.getByRole('button', { name: 'Notes server' }).getAttribute('aria-pressed')).toBe('true');
-    expect(screen.getByRole('button', { name: 'DreamStream' }).textContent).toContain('on');
+    fireEvent.click(screen.getByRole('button', { name: 'DreamStream. Turn off for this chat' }));
+    expect(onDreamstreamToggle).toHaveBeenLastCalledWith(false);
+    fireEvent.click(screen.getByRole('button', { name: 'Notes server. Turn off for this chat' }));
+    expect(onToggleMcpServer).toHaveBeenLastCalledWith('m1', false);
   });
 
-  it('Send is the filled primary (ink under the skin), and sinks into the well while there is nothing to send', () => {
-    const { box } = setup();
-    const send = screen.getByRole('button', { name: 'Send' });
-    expect(send.getAttribute('data-variant')).toBe('default');
-    expect(send.className).toContain('bg-[var(--ds-accent-fill)]');
-    expect(send.className).toContain('rounded-full');
-    expect(send.className).toContain('disabled:bg-[var(--ds-well-strong)]');
-    expect(screen.getByRole('button', { name: 'Attach files' }).getAttribute('data-variant')).toBe('outline');
-    fireEvent.change(box, { target: { value: '' } });
-    expect((screen.getByRole('button', { name: 'Send' }) as HTMLButtonElement).disabled).toBe(true);
+  it('offers thinking only for a model that has it, and no Web switch (the server grounds real questions by itself)', () => {
+    const onReasoningChange = vi.fn();
+    const { rerender } = render(<ChatComposer {...PROPS} onReasoningChange={onReasoningChange} />);
+    openMenu();
+    expect(screen.queryByText(/^Web\b/)).toBeNull();
+    expect(screen.getByRole('menuitemradio', { name: 'Standard' }).getAttribute('aria-checked')).toBe('true');
+    fireEvent.click(screen.getByRole('menuitemradio', { name: 'Extended' }));
+    expect(onReasoningChange).toHaveBeenCalledWith('high');
+    rerender(<ChatComposer {...PROPS} features={{ ...FEATURES, reasoning: false }} />);
+    openMenu();
+    expect(screen.queryByRole('menuitemradio', { name: 'Standard' })).toBeNull();
+  });
+});
+
+describe('a message written while the answer is coming', () => {
+  const write = (words: string) => {
+    const box = screen.getByRole('textbox', { name: 'Message the model' }) as HTMLTextAreaElement;
+    fireEvent.change(box, { target: { value: words } });
+    fireEvent.keyDown(box, { key: 'Enter' });
+    return box;
+  };
+
+  it('waits, says so, and goes once when the answer lands', () => {
+    const onSend = vi.fn();
+    const { rerender } = render(<ChatComposer {...PROPS} busy onSend={onSend} answerLanded={() => true} />);
+    const box = write('And in euros?');
+    expect(onSend).not.toHaveBeenCalled();
+    expect(box.value).toBe('');
+    expect(screen.getByText('Sends when this finishes')).toBeTruthy();
+    // Stop stays the action for the answer on its way.
+    expect(screen.getByRole('button', { name: 'Stop' })).toBeTruthy();
+    rerender(<ChatComposer {...PROPS} onSend={onSend} answerLanded={() => true} />);
+    expect(onSend).toHaveBeenCalledTimes(1);
+    expect(onSend).toHaveBeenCalledWith('And in euros?', [], { turnId: expect.any(String) });
+    expect(screen.queryByText('Sends when this finishes')).toBeNull();
+  });
+
+  it('comes back to the box, before anything typed since, when the answer fails or is stopped', () => {
+    const onSend = vi.fn();
+    const { rerender } = render(<ChatComposer {...PROPS} busy onSend={onSend} answerLanded={() => false} />);
+    const box = write('And in euros?');
+    fireEvent.change(box, { target: { value: 'Also pounds' } });
+    rerender(<ChatComposer {...PROPS} onSend={onSend} answerLanded={() => false} />);
+    expect(onSend).not.toHaveBeenCalled();
+    expect(box.value).toBe('And in euros?\n\nAlso pounds');
+  });
+
+  it('can be taken back before it goes', () => {
+    render(<ChatComposer {...PROPS} busy />);
+    const box = write('And in euros?');
+    fireEvent.click(screen.getByRole('button', { name: 'Put the waiting message back in the box' }));
+    expect(box.value).toBe('And in euros?');
+    expect(screen.queryByText('Sends when this finishes')).toBeNull();
   });
 });
 
 describe('layout and touch targets', () => {
-  it('the message box is its own full-width row on a narrow composer and keeps ≥ 60 % of one row from 40rem', () => {
+  it('Send is the filled primary, and sinks into the well while there is nothing to send', () => {
     const { box } = setup();
-    const composer = box.closest('[data-chat-composer]') as HTMLElement;
-    expect(composer.className).toContain('[container-type:inline-size]');
-    expect(box.className).toMatch(/(^|\s)basis-full(\s|$)/);
-    expect(box.className).toContain('[@container(min-width:40rem)]:basis-0');
-    expect(box.className).toContain('[@container(min-width:40rem)]:flex-1');
-    expect(box.className).toContain('[@container(min-width:40rem)]:min-w-[60%]');
-    // DOM order is the visual order: the box, then its tools, then Send.
-    const row = box.parentElement as HTMLElement;
-    expect(row.firstElementChild).toBe(box);
-    const order = Array.from(row.querySelectorAll('textarea, button')).map((el) => el.getAttribute('aria-label'));
-    expect(order.indexOf('Message the model')).toBeLessThan(order.indexOf('Attach files'));
-    expect(order.indexOf('Attach files')).toBeLessThan(order.indexOf('Send'));
+    const send = screen.getByRole('button', { name: 'Send' });
+    expect(send.getAttribute('data-variant')).toBe('default');
+    expect(send.className).toContain('rounded-full');
+    expect(send.className).toContain('disabled:bg-[var(--ds-well-strong)]');
+    fireEvent.change(box, { target: { value: '' } });
+    expect((screen.getByRole('button', { name: 'Send' }) as HTMLButtonElement).disabled).toBe(true);
   });
 
-  it('on a phone the toggles are one sideways-scrolling row of 44 px pills; with a mouse or from 40rem they wrap', () => {
-    setup();
-    const row = document.querySelector('[data-composer-toggles]') as HTMLElement;
-    expect(row.className).toMatch(/(^|\s)flex-wrap(\s|$)/);
-    expect(row.className).toContain('coarse:[@container(max-width:39.99rem)]:flex-nowrap');
-    expect(row.className).toContain('coarse:[@container(max-width:39.99rem)]:overflow-x-auto');
-    // In that row nothing shrinks (a squeezed pill would cut its own words).
-    for (const pill of Array.from(row.children)) expect((pill as HTMLElement).className, pill.textContent ?? '').toContain('shrink-0');
-    // The Reasoning select is a 24 px target with a mouse (axe target-size), 44 on touch.
-    expect(screen.getByRole('combobox', { name: 'Reasoning' }).className).toContain('min-h-6');
+  it('the words get the full width, with one row of controls under them', () => {
+    const { box } = setup();
+    expect(box.className).toMatch(/(^|\s)w-full(\s|$)/);
+    const row = box.parentElement as HTMLElement;
+    const order = Array.from(row.querySelectorAll('textarea, button')).map((el) => el.getAttribute('aria-label'));
+    expect(order).toEqual(['Message the model', 'Add files, sources and more', 'Send']);
   });
 
   it('shares the 1440 px reading column with the message list', () => {
@@ -211,15 +239,11 @@ describe('layout and touch targets', () => {
     const { box } = setup();
     const touch = 'coarse:min-h-[var(--ds-density-touch)]';
     const square = 'coarse:min-w-[var(--ds-density-touch)]';
-    for (const name of ['Send', 'Attach files', 'Improve my prompt']) {
+    for (const name of ['Send', 'Add files, sources and more']) {
       const b = screen.getByRole('button', { name });
       expect(b.className, name).toContain(touch);
       expect(b.className, name).toContain(square);
     }
-    for (const name of ['DreamStream', 'Notes server']) {
-      expect(screen.getByRole('button', { name }).className, name).toContain(touch);
-    }
-    expect(screen.getByRole('combobox', { name: 'Reasoning' }).className).toContain(touch);
     expect(box.className).toContain(touch);
     // 16 px text on every touch device (no iOS focus zoom).
     expect(box.className).toContain('coarse:text-base');

@@ -1,8 +1,7 @@
 // P2-PLATFORM-FOLLOWUP: the chat view's header shows the user's usage left too. ChatConversation
-// takes a `headerAccessory` slot rendered first in the right-hand cluster (before the chat-ID menu);
+// takes a `headerAccessory` slot rendered first in the right-hand cluster (before the chat's menu);
 // AIChatPlatform passes the compact usage meter on phones/tablets. Governed users see percent only,
-// admins / exempt accounts see nothing, and the phone header keeps one line (the chat-ID button
-// folds into its caret menu below `sm`).
+// admins / exempt accounts see nothing.
 import React from 'react';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -71,15 +70,14 @@ describe('ChatConversation header accessory', () => {
     Element.prototype.scrollTo = (() => {}) as typeof Element.prototype.scrollTo;
   });
 
-  it('renders the accessory first in the right-hand cluster, before the chat-ID menu', () => {
+  it('renders the accessory first in the right-hand cluster, before the menu', () => {
     renderConversation(<span data-testid="accessory">meter</span>);
     const accessory = screen.getByTestId('accessory');
     const cluster = accessory.parentElement!;
     expect(cluster.className).toContain('ml-auto');
     expect(cluster.className).toContain('shrink-0');
     expect(cluster.firstElementChild).toBe(accessory);
-    // The chat-ID menu follows it in the same cluster.
-    expect(within(cluster).getByRole('button', { name: 'Chat ID and debug options' })).toBeTruthy();
+    expect(within(cluster).getByRole('button', { name: 'More for this chat' })).toBeTruthy();
   });
 
   it('governed user: the compact usage meter shows percent left — never dollars', () => {
@@ -112,21 +110,18 @@ describe('ChatConversation header accessory', () => {
 
   it('without an accessory the header is unchanged (prop is optional)', () => {
     renderConversation();
-    expect(screen.getByRole('button', { name: 'Chat ID and debug options' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'More for this chat' })).toBeTruthy();
   });
 
-  it('phones: the chat-ID button folds into the caret menu, which still copies the ID', () => {
+  it('the chat id, the details for support, a file to keep and Rename are in one menu, and the title is not hidden on phones', async () => {
+    const writeText = vi.fn(() => Promise.resolve());
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
     renderConversation(<UsageMeter compact />);
-    const idButton = screen.getByRole('button', { name: 'Copy chat ID' });
-    expect(idButton.className).toMatch(/(^|\s)hidden(\s|$)/);
-    expect(idButton.className).toContain('sm:flex');
-    const caret = screen.getByRole('button', { name: 'Chat ID and debug options' });
-    expect(caret.getAttribute('aria-expanded')).toBe('false');
-    fireEvent.click(caret);
-    expect(caret.getAttribute('aria-expanded')).toBe('true');
-    // The menu's first item is "Copy chat ID" (plus the desktop-only button, hidden by CSS on phones).
-    expect(screen.getAllByRole('button', { name: /Copy chat ID$/ })).toHaveLength(2);
-    expect(screen.getByRole('button', { name: /Copy full debug bundle/ })).toBeTruthy();
+    expect(screen.getByTitle('Rename this chat').closest('.hidden')).toBeNull();
+    fireEvent.keyDown(screen.getByRole('button', { name: 'More for this chat' }), { key: 'Enter' });
+    expect(screen.getAllByRole('menuitem').map((el) => el.textContent?.trim())).toEqual(['Rename', 'Save as a file', 'Copy chat ID', 'Copy details for support']);
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Copy chat ID' }));
+    expect(writeText).toHaveBeenCalledWith('sess-123');
   });
 });
 

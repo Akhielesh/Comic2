@@ -1,6 +1,6 @@
 // Chat's composer at the sizes its bugs were found at (fx-chatcompose), on the offline Chat scene (qa/app/scenes/chat.tsx).
-// Phones (320×568, 360×740, 390×844, touch): the message box has a full-width row of its own, with Attach, the mic and
-// Send on the row under it, every composer control owns a 44 px target, and the thread keeps room above the composer.
+// Phones (320×568, 360×740, 390×844, touch): the message box has a full-width row of its own, with "+", the model, the
+// mic and Send on the row under it, every composer control owns a 44 px target, and the thread keeps room above the composer.
 // A new chat (the chat-empty scene) at 320×568 and 852×393: the welcome starts inside the thread and scrolls.
 // Wide screens (1440, 1920, 2560): the composer and the message column share one centred 768 px reading column, and a
 // reply fills that column (beside its avatar) instead of 80 % of it; the person's own bubbles keep the 80 % cap.
@@ -11,8 +11,7 @@ const BOX = 'textarea[aria-label="Message the model"]';
 
 /**
  * Probes 21 px out on both axes and 15 px on the diagonals must land on the control (the layout smoke's hit-target rule).
- * The control is brought into view first: on a phone the toggles are one sideways-scrolling row, so a pill past its edge
- * is measured where a thumb meets it, after a swipe.
+ * The control is brought into view first.
  */
 const ownsTarget = (page: Page, selector: string) =>
   page.locator(selector).first().evaluate((el) => {
@@ -40,7 +39,7 @@ for (const viewport of [{ width: 320, height: 568 }, { width: 360, height: 740 }
           box: { width: box.width, bottom: box.bottom },
           inner: composer.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight),
           sendTop: rect('button[aria-label="Send"]').top,
-          attachTop: rect('button[aria-label="Attach files"]').top,
+          addTop: rect('button[aria-label="Add files, sources and more"]').top,
           // The thread's scroller (the reading column's parent).
           thread: (document.querySelector('[data-chat-column]')!.parentElement as HTMLElement).clientHeight,
           scrollWidth: document.documentElement.scrollWidth
@@ -49,11 +48,11 @@ for (const viewport of [{ width: 320, height: 568 }, { width: 360, height: 740 }
       // The squeeze was a 45–110 px box beside the tools: now the box spans the composer.
       expect(m.box.width, 'message box width').toBeGreaterThanOrEqual(m.inner - 2);
       expect(m.sendTop, 'Send sits under the box').toBeGreaterThanOrEqual(m.box.bottom - 1);
-      expect(m.attachTop, 'Attach sits under the box').toBeGreaterThanOrEqual(m.box.bottom - 1);
+      expect(m.addTop, '"+" sits under the box').toBeGreaterThanOrEqual(m.box.bottom - 1);
       expect(m.scrollWidth, 'no sideways page scroll').toBeLessThanOrEqual(viewport.width + 1);
-      // Even with a four-line draft, two attachments and four toggles, the thread keeps a readable band.
+      // Even with a four-line draft, two attachments and two sources on, the thread keeps a readable band.
       expect(m.thread, 'the thread above the composer').toBeGreaterThanOrEqual(120);
-      for (const sel of ['button[aria-label="Send"]', 'button[aria-label="Attach files"]', 'button[aria-label^="Remove "]', 'button[aria-pressed][title^="DreamStream"]']) {
+      for (const sel of ['button[aria-label="Send"]', 'button[aria-label="Add files, sources and more"]', 'button[aria-label^="Remove "]', 'button[aria-label^="DreamStream. Turn off"]']) {
         expect(await ownsTarget(page, sel), `${sel} owns a 44 px target`).toBe(true);
       }
     });

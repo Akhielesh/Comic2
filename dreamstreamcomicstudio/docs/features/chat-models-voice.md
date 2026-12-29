@@ -13,7 +13,7 @@ One rule decides the model of a message (`resolveRequest` in `components/chat/AI
 | --- | --- | --- | --- |
 | Pinned to its own model | That model, always (a Settings lock never replaces it) | Its name and service | That model's |
 | Auto (or no pinned model) with a model locked in Settings | The locked model | The locked model's name, "Locked · <service>"; the pill reads "Locked · <name>" | The locked model's |
-| Auto, nothing locked | Auto's pick per message (`pickAutoModel`) | "Auto · best per message" | Auto's (below) |
+| Auto, nothing locked | Auto's pick per message (`pickAutoModel`) | "Auto", with who answered last ("best per message" in a new chat) | Auto's (below) |
 
 - **Auto takes pictures** (`services/chatFeatures.ts` `deriveAutoFeatures`): Auto can see pictures when one of the
   models it may pick from (in scope, from the chat's Auto source when it has one; image generators excluded) reads
@@ -21,8 +21,8 @@ One rule decides the model of a message (`resolveRequest` in `components/chat/AI
   models: Auto picks among them only and tells the recommender the turn needs vision
   (`services/chatSuggest.ts` `recommendModels(…, { vision: true })`), even when the words never say "image". Until the
   model list loads, or where no such model is in scope, Auto says it cannot take pictures, as before.
-- **No key:** when the locked model's service has no usable key, the chip reads "Locked · no key" (the attention ink and
-  a key icon) and the pill's detail "<service> · no key", instead of failing at Send.
+- **No key:** when the locked model's service has no usable key, the chip reads "Locked · no key" (with a key icon,
+  at every width) and the pill's detail "<service> · no key", instead of failing at Send.
 - **The selector hidden in Settings** (Settings → General → "Show model selector in chat" off): the chip is not shown,
   and every way to choose a model, "Branch + new model" and a connected-data notice's "Use a standard model" when it
   needs a choice, opens Settings on General, whose first section is Model (`openModelChoice`). The picker is never
@@ -88,8 +88,8 @@ guide) asks Chat for one voice entry.
 - **Spoken replies:** the answer that was being written when the chat's generation ends (a new one, or an earlier one
   retried in place) is read aloud once, if it finished normally (it has its response time) and the chat is on screen
   (Listen's `autoPlay`). An answer the person stopped, a cut-off or failed one and a notice are never read by
-  themselves, and coming back to the chat never reads one again. The chat's toggles row shows a "Speak replies" switch
-  (`aria-pressed`); other chats never asked and show none. Starting a take stops a reading (the mic must not hear it).
+  themselves, and coming back to the chat never reads one again. While it is on, a chip above the message box says
+  "Reads answers aloud" and turns it off; "+" turns it on again. Other chats never asked and show neither. Starting a take stops a reading (the mic must not hear it).
 - **Where the browser cannot listen** (no microphone API), the landing does not offer "Talk by voice" (only "Start a
   chat" / "Open chat"), and Chat shows no sheet (`services/dictation/support.ts`, which imports nothing).
 
@@ -129,15 +129,15 @@ comic's Read to me, a speaker on choices), and the mic stops it. Comic Studio's 
 
 - `services/chatFeatures.auto.test.ts`: Auto's vision, and the vision need with a picture.
 - `components/chat/ChatModelChip.locked.test.tsx`: "Locked · <service>" and "Locked · no key".
-- `tests/e2e/overflow.spec.ts` on the QA scene `chat-voice`: the locked chip's name and "Locked · <service>" are not
-  cut at 320 px (the chip stretches into the header's free room; a fixed 76 px cap cut both).
+- `tests/e2e/overflow.spec.ts` on the QA scene `chat-voice`: the locked chip's name is not cut at 320 px. A phone
+  shows a lock beside the name; "Locked · <service>" joins it from 640 px, and "Locked · no key" shows at every width.
 - `services/chatHandoff.test.ts`: the seed queue (order, once, storage blocked) and the voice flag read once.
 - `components/QuickFinder.menu.test.tsx`: a prevented right-click and `[data-no-quickfinder]` get no menu (the latter
   keeps the browser's), and "Ask the Director" in the studio. `components/ComicReader.studio.test.tsx`: a right-click
   inside the v4 reader gets no QuickFinder menu and keeps the browser's.
 - `components/chat/ChatComposer.voice.test.tsx`: "Tap to talk" starts the take in its tap, the one-row sheet on a short
   screen (its help still the description), Type instead / Escape, no
-  sheet without a microphone, the Speak replies switch, focus to Send after a voice take, the Library picture in Auto,
+  sheet without a microphone, the "Reads answers aloud" chip, focus to Send after a voice take, the Library picture in Auto,
   and a handoff appended after the draft.
 - `components/chat/AIChatPlatform.models.test.tsx` (the real platform over a fake IndexedDB): the Library picture in a
   new Auto chat sent to a model that sees, also from an Auto chat limited to a service with no model that sees; the hidden selector opening Settings, no stale picker; the lock in the pill,
@@ -156,7 +156,7 @@ comic's Read to me, a speaker on choices), and the mic stops it. Comic Studio's 
 - `components/comicshost/landing/StudioDirectory.test.tsx` and `StudioGuide.test.tsx`: "Talk by voice" only where the
   browser can listen.
 - `qa/app/scenes/chat-voice.tsx` (new): a voice chat answered by a locked model, with the "Tap to talk" sheet, the
-  Speak replies switch and one finished exchange, in the layout smoke's app scenes.
+  "Reads answers aloud" chip and one finished exchange, in the layout smoke's app scenes.
 - The layout smoke's Chat scene (`qa/app/scenes/chat.tsx`) no longer needs the three `chat-reply-*` known failures (the
   Listen name, the action row's size and its overlap with the ratings on touch); they are removed from
   `tests/e2e/allowlist.json`. Checked with `node scripts/layout-smoke.mjs --project smoke-320x568 --project

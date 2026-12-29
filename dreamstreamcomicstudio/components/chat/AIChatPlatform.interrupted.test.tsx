@@ -237,9 +237,16 @@ describe('a reply that ended without an answer is a notice with Retry, never a s
     const last = (await stored()).turns.at(-1)!;
     expect(last.notice).toBeUndefined();
     expect(last.content).toContain('High tide is');
-    // The note under the words that did arrive says the rest didn't arrive, never that nothing came.
-    expect(last.content).toContain(INTERRUPTED_PARTIAL_COPY['connection-lost']);
-    expect(last.content).not.toContain(INTERRUPTED_COPY['connection-lost']);
+    // The words are the answer's alone; that the rest didn't arrive is a note beside them, never written into them.
+    expect(last.content).toBe('High tide is ');
+    expect(last.interrupted).toEqual({ kind: 'connection-lost', partial: true });
+    expect(last.error).toBeFalsy();
+    const view = render(<ChatMessageView turn={last} isLast onRegenerate={() => {}} />);
+    const note = within(view.container).getByRole('status');
+    expect(note.textContent).toContain(INTERRUPTED_PARTIAL_COPY['connection-lost']);
+    expect(note.textContent).not.toContain(INTERRUPTED_COPY['connection-lost']);
+    expect(within(view.container).getByTitle('Regenerate answer')).toBeTruthy();
+    view.unmount();
     expect(sendChatMessageStream).toHaveBeenCalledTimes(1);
     // An interruption (info), not a failure.
     expect(telemetry.events.some((e) => e.eventType === 'chat_turn_interrupted' && e.metadata?.partial === true)).toBe(true);

@@ -11,7 +11,8 @@ vi.mock('./FollowUpChips', () => ({ FollowUpChips: () => null }));
 vi.mock('./ChatComposer', () => ({ ChatComposer: () => null }));
 vi.mock('./ChatMessageView', () => ({ ChatMessageView: ({ turn }: { turn: { content: string } }) => <p>{turn.content}</p> }));
 
-import { CHAT_SCROLL_KEY, ChatConversation } from './ChatConversation';
+import { ChatConversation } from './ChatConversation';
+import { CHAT_SCROLL_KEY } from './useStickToBottom';
 import { createEmptySession, type ChatSession } from '../../services/chatStorage';
 import { deriveModelFeatures } from '../../services/chatFeatures';
 

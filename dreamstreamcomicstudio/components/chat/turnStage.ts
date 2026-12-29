@@ -1,0 +1,245 @@
+// What a running answer is doing right now, in words. Pure: the live facts of the stream (services/chatStreams.ts
+// TurnLive), the steps so far and the clock go in; one line comes out. TurnActivity draws it.
+import type { AgentActivityStep, ChatToolEvent } from '../../apiTypes';
+import type { TurnLive } from '../../services/chatStreams';
+import type { ChatFailureCode } from '../../shared/chatStream';
+import type { ChatTurn } from '../../services/chatStorage';
+import { prettyModelLabel } from '../../services/modelCatalog';
+
+/** Nothing back from our own server after this long: say that it is starting. */
+export const STARTING_AFTER_MS = 4_000;
+/** The clock shows once a wait is long enough to wonder about. */
+export const CLOCK_AFTER_MS = 3_000;
+/** With no usual time to compare with, a wait counts as slow after this. */
+export const SLOW_WITHOUT_USUAL_MS = 12_000;
+const SLOW_FLOOR_MS = 4_000;
+const SLOW_THINKING_MS = 30_000;
+const SLOW_TOOL_MS = 20_000;
+
+export interface ToolWords {
+  /** While it runs: "Checking the weather". */
+  doing: string;
+  /** In a list of finished steps: "Weather". */
+  name: string;
+  icon: ToolIcon;
+}
+export type ToolIcon = 'web' | 'page' | 'news' | 'weather' | 'market' | 'place' | 'media' | 'code' | 'chart' | 'calendar' | 'mail' | 'file' | 'trip' | 'board' | 'agents' | 'image' | 'connected' | 'tool';
+
+const T = (doing: string, name: string, icon: ToolIcon): ToolWords => ({ doing, name, icon });
+
+const TOOLS: Record<string, ToolWords> = {
+  web_search: T('Searching the web', 'Web search', 'web'),
+  search: T('Searching the web', 'Web search', 'web'),
+  read_url: T('Reading a page', 'Page', 'page'),
+  fetch_url: T('Reading a page', 'Page', 'page'),
+  get_news: T('Gathering news', 'News', 'news'),
+  news_search: T('Gathering news', 'News', 'news'),
+  hacker_news: T('Gathering news', 'News', 'news'),
+  get_weather: T('Checking the weather', 'Weather', 'weather'),
+  get_stock: T('Checking the market', 'Stock price', 'market'),
+  compare_stocks: T('Comparing stocks', 'Stock comparison', 'market'),
+  crypto_price: T('Checking crypto prices', 'Crypto prices', 'market'),
+  exchange_rate: T('Checking exchange rates', 'Exchange rate', 'market'),
+  convert_currency: T('Converting currency', 'Currency', 'market'),
+  get_ticker_tape: T('Checking the market', 'Market prices', 'market'),
+  get_earnings_calendar: T('Checking earnings dates', 'Earnings dates', 'market'),
+  get_econ_calendar: T('Checking economic dates', 'Economic dates', 'market'),
+  find_places: T('Finding places', 'Places', 'place'),
+  maps_lookup: T('Looking up a map', 'Map lookup', 'place'),
+  show_map: T('Drawing a map', 'Map', 'place'),
+  get_directions: T('Working out the route', 'Directions', 'place'),
+  plan_trip: T('Planning the trip', 'Trip plan', 'trip'),
+  get_flight_status: T('Checking the flight', 'Flight status', 'trip'),
+  search_flights: T('Looking for flights', 'Flights', 'trip'),
+  render_trip_budget: T('Adding up the trip', 'Trip budget', 'trip'),
+  image_search: T('Finding pictures', 'Pictures', 'image'),
+  generate_image: T('Drawing a picture', 'Picture', 'image'),
+  video_search: T('Finding videos', 'Videos', 'media'),
+  run_python: T('Running code', 'Code', 'code'),
+  analyze_data: T('Working through the data', 'Data', 'chart'),
+  render_chart: T('Drawing a chart', 'Chart', 'chart'),
+  render_table: T('Laying out a table', 'Table', 'chart'),
+  render_ui: T('Laying out the answer', 'Layout', 'board'),
+  render_react: T('Building a component', 'Component', 'code'),
+  generate_document: T('Writing a document', 'Document', 'file'),
+  deck_create: T('Drafting slides', 'Slides', 'file'),
+  calendar_agenda: T('Reading your calendar', 'Calendar', 'calendar'),
+  calendar_find_free_time: T('Looking for free time', 'Free time', 'calendar'),
+  calendar_create_event: T('Drafting an event', 'Event draft', 'calendar'),
+  calendar_create_events: T('Drafting events', 'Event drafts', 'calendar'),
+  calendar_update_event: T('Drafting a change to an event', 'Event change', 'calendar'),
+  calendar_delete_event: T('Finding the event', 'Event', 'calendar'),
+  calendar_rsvp: T('Finding the invitation', 'Invitation', 'calendar'),
+  gmail_search: T('Searching your mail', 'Mail search', 'mail'),
+  gmail_inbox: T('Reading your inbox', 'Inbox', 'mail'),
+  gmail_unread: T('Checking unread mail', 'Unread mail', 'mail'),
+  gmail_compose: T('Drafting an email', 'Email draft', 'mail'),
+  email_draft: T('Drafting an email', 'Email draft', 'mail'),
+  drive_search: T('Searching your files', 'File search', 'file'),
+  sheets_read: T('Reading your sheet', 'Sheet', 'file'),
+  connected_data_search: T('Searching your connected accounts', 'Connected accounts', 'connected'),
+  nango_call_api: T('Reading a connected account', 'Connected account', 'connected'),
+  pin_live_board: T('Building your board', 'Live board', 'board'),
+  create_dashboard: T('Building a dashboard', 'Dashboard', 'board'),
+  create_monitor: T('Setting up a watch', 'Watch', 'board'),
+  create_widget_stack: T('Laying out widgets', 'Widgets', 'board'),
+  comic_status: T('Checking your comic', 'Comic', 'page'),
+  ask_user: T('Writing a question for you', 'Question', 'tool'),
+  run_agent_swarm: T('Working with several agents', 'Agents', 'agents'),
+  delegate: T('Working with several agents', 'Agents', 'agents'),
+  deep_research: T('Researching', 'Research', 'web')
+};
+
+/** A tool this list does not know still reads as words, never as an id. */
+export const toolWords = (tool: string): ToolWords => {
+  const known = TOOLS[tool];
+  if (known) return known;
+  const plain = tool.replace(/^mcp_/, '').replace(/^(get|render|find|show|build|create|generate)_/, '').replace(/[_-]+/g, ' ').trim() || 'a tool';
+  const name = plain.charAt(0).toUpperCase() + plain.slice(1);
+  return T(`Using ${plain}`, name, 'tool');
+};
+
+const lowerFirst = (s: string): string => s.charAt(0).toLowerCase() + s.slice(1);
+
+/** "Searching the web, 1 of 3" for one kind of tool, "Checking the weather and gathering news, and 2 more" for several. */
+export const toolsLine = (steps: readonly AgentActivityStep[]): string => {
+  const round = steps.length ? steps[steps.length - 1].round : undefined;
+  const now = steps.filter((s) => s.round === round);
+  const running = now.filter((s) => s.status === 'running');
+  const shown = running.length ? running : now;
+  if (!shown.length) return 'Using tools';
+  const words = Array.from(new Set(shown.map((s) => toolWords(s.tool).doing)));
+  if (words.length === 1) {
+    const same = now.filter((s) => toolWords(s.tool).doing === words[0]);
+    const settled = same.filter((s) => s.status !== 'running').length;
+    return same.length > 1 ? `${words[0]}, ${Math.min(settled + 1, same.length)} of ${same.length}` : words[0];
+  }
+  const more = words.length - 2;
+  return `${words[0]} and ${lowerFirst(words[1])}${more > 0 ? `, and ${more} more` : ''}`;
+};
+
+const switchWords = (from: string | undefined, reason: ChatFailureCode | undefined): string => {
+  const who = from || 'The first model';
+  switch (reason) {
+    case 'MODEL_TIMEOUT': return `${who} was too slow`;
+    case 'MODEL_OVERLOADED':
+    case 'RATE_LIMITED': return `${who} was busy`;
+    case 'MODEL_UNAVAILABLE': return `${who} was not available`;
+    case 'EMPTY_ANSWER': return `${who} wrote nothing`;
+    default: return `${who} did not answer`;
+  }
+};
+
+export interface TurnStage {
+  /** Changes when the stage does, and only then (the announcer speaks it). */
+  key: string;
+  /** What is happening now. */
+  text: string;
+  /** The model's latest thought, shown after the words. */
+  thought?: string;
+  /** Whole seconds since the answer was asked for, once it is worth showing. */
+  seconds: number | null;
+  /** Longer than usual, and what usual is when it is known. */
+  slow: { usualMs?: number } | null;
+}
+
+/** The last non-empty line of a streaming reasoning trace, trimmed for one line. */
+export const latestThought = (reasoning?: string): string => {
+  const lines = (reasoning || '').slice(-2_000).split('\n').map((l) => l.replace(/[*_#\x60>]+/g, '').trim()).filter(Boolean);
+  const last = lines[lines.length - 1] || '';
+  return last.length > 140 ? `…${last.slice(-140)}` : last;
+};
+
+export const deriveTurnStage = (
+  live: TurnLive,
+  turn: { reasoning?: string; steps?: readonly AgentActivityStep[] },
+  now: number
+): TurnStage => {
+  const total = Math.max(0, now - live.startedAt);
+  const inPhase = Math.max(0, now - live.phaseAt);
+  const seconds = total >= CLOCK_AFTER_MS ? Math.floor(total / 1000) : null;
+  const who = live.modelName;
+  const stage = (key: string, text: string, slow: TurnStage['slow'] = null, thought?: string): TurnStage => ({
+    key, text, seconds, slow, ...(thought ? { thought } : {})
+  });
+  if (live.answerDone) return stage('finishing', 'Finishing up');
+  switch (live.phase) {
+    case 'preparing':
+      if (live.coldStart) return stage('starting', 'The server was asleep. Starting it, this takes a few seconds');
+      if (!live.accepted && total >= STARTING_AFTER_MS) return stage('starting', 'Starting the server, this can take a few seconds');
+      return stage('preparing', 'Getting ready');
+    case 'switching':
+      return stage(`switch:${live.model ?? ''}`, `${switchWords(live.fromName, live.reason)}. ${who ? `Using ${who}` : 'Using another model'}`);
+    case 'asking': {
+      const limit = live.expectedMs ? Math.max(live.expectedMs * 1.5, SLOW_FLOOR_MS) : SLOW_WITHOUT_USUAL_MS;
+      const slow = inPhase > limit ? { ...(live.expectedMs ? { usualMs: live.expectedMs } : {}) } : null;
+      const asking = who ? `Asking ${who}` : 'Asking the model';
+      const text = live.fromName ? `${switchWords(live.fromName, live.reason)}. ${asking}` : asking;
+      return stage(`asking:${live.model ?? ''}`, text, slow);
+    }
+    case 'thinking': {
+      const thought = latestThought(turn.reasoning);
+      return stage('thinking', who ? `${who} is thinking` : 'Thinking', inPhase > SLOW_THINKING_MS ? {} : null, thought || undefined);
+    }
+    case 'tools': {
+      const steps = turn.steps ?? [];
+      const text = steps.length
+        ? toolsLine(steps)
+        : toolsLine((live.tools ?? []).map((tool) => ({ tool, status: 'running' as const })));
+      return stage(`tools:${text}`, text, inPhase > SLOW_TOOL_MS ? {} : null);
+    }
+    default:
+      return stage('writing', who ? `${who} is writing` : 'Writing the answer');
+  }
+};
+
+/** "about 3 s", "about 1.2 s", "about 2 min". */
+export const aboutDuration = (ms: number): string => {
+  if (ms < 950) return 'under 1 s';
+  if (ms < 9_500) {
+    const s = ms / 1000;
+    return `about ${s < 3 ? (Math.round(s * 10) / 10).toString() : Math.round(s)} s`;
+  }
+  if (ms < 90_000) return `about ${Math.round(ms / 1000)} s`;
+  return `about ${Math.round(ms / 60_000)} min`;
+};
+
+/** A finished answer's time: "0.8 s", "12 s", "1 min 4 s". */
+export const answerTime = (ms: number): string => {
+  if (ms < 9_950) return `${(ms / 1000).toFixed(1).replace(/\.0$/, '')} s`;
+  const s = Math.round(ms / 1000);
+  return s < 60 ? `${s} s` : `${Math.floor(s / 60)} min${s % 60 ? ` ${s % 60} s` : ''}`;
+};
+
+/** One line of the finished answer's step list. */
+export interface ReceiptStep {
+  words: ToolWords;
+  query?: string;
+  /** What came back, or why it failed. */
+  result?: string;
+  state: 'running' | 'done' | 'failed';
+}
+
+export const receiptStepsOf = (events: readonly ChatToolEvent[] | undefined): ReceiptStep[] =>
+  (events || []).map((e) => ({
+    words: toolWords(e.tool),
+    ...(e.query ? { query: e.query } : {}),
+    ...(e.summary ? { result: e.summary } : {}),
+    state: e.ok ? 'done' : 'failed'
+  }));
+
+export const liveStepsOf = (steps: readonly AgentActivityStep[] | undefined): ReceiptStep[] =>
+  (steps || []).map((s) => ({
+    words: toolWords(s.tool),
+    ...(s.query ? { query: s.query } : {}),
+    ...(s.status !== 'running' && s.summary ? { result: s.summary } : {}),
+    state: s.status === 'error' ? 'failed' : s.status === 'running' ? 'running' : 'done'
+  }));
+
+export { switchWords };
+
+/** Who wrote the shown answer, under the name the person saw while it was being written ('' when not known). */
+export const answeredBy = (turn: Pick<ChatTurn, 'model' | 'attempts'>): string => {
+  const named = turn.attempts?.find((a) => a.ok)?.modelName;
+  return named || (turn.model ? prettyModelLabel(turn.model) : '');
+};
