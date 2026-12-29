@@ -58,6 +58,8 @@ export interface BuildReceiptInput {
   commits: readonly ReceiptCommit[];
   /** The doc when the reply is committed. An item a later change of the same turn already overwrote keeps no Undo. */
   doc: ComicDoc;
+  /** Kept on screen and never saved (a card's own Undo), so a change to the pages keeps its Undo however long it is. */
+  unsaved?: boolean;
   /** What the turn queued for drawing, in order. */
   draws?: readonly ReceiptDrawInput[];
   /** The turn's tool steps, already named ("Updating the cast"). */
@@ -614,15 +616,15 @@ const withoutWorkOnRemoved = (undo: DocOp[]): DocOp[] =>
   });
 
 /** The item's own undo and check, or null when it cannot be undone exactly on its own. */
-const undoFor = (group: Group, doc: ComicDoc): { undo: DocOp[]; check: DocOp[] } | null => {
+const undoFor = (group: Group, doc: ComicDoc, unsaved?: boolean): { undo: DocOp[]; check: DocOp[] } | null => {
   const inverses: DocOp[][] = [];
   for (const e of group.entries) {
     // A server-only op (a written plan, a style option), a guessed `before`, or an op with no exact inverse.
     if (!e.exact || !CLIENT_PATCHABLE_OPS.has(e.op.op) || !isUndoable(e.before, [e.op])) return null;
     inverses.push(inverseOps(e.before, [e.op]));
   }
-  const caps = itemCaps(group.key);
   const undo = withoutWorkOnRemoved(compactOps(sendableOps(inverses.reverse().flat())));
+  const caps = unsaved ? { ops: Infinity, bytes: Infinity } : itemCaps(group.key, undo);
   const itemAfter = group.entries[group.entries.length - 1].after;
   if (!undo.length || undo.length > caps.ops || isNoopOn(itemAfter, undo)) return null;
   // A page removed for good has no inverse of its own, so the way forward again is the change itself. The round trip
@@ -759,7 +761,7 @@ export function buildReceipt(input: BuildReceiptInput): Receipt | undefined {
     if (changedNothing(group)) continue;
     const before = group.entries[0].before;
     const after = group.entries[group.entries.length - 1].after;
-    const undo = undoFor(group, input.doc);
+    const undo = undoFor(group, input.doc, input.unsaved);
     items.push({
       id: group.key.slice(0, RECEIPT_LIMITS.id),
       kind: group.kind,

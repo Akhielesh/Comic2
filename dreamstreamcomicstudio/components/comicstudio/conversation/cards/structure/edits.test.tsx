@@ -4,7 +4,6 @@
 import React from 'react';
 import { act, cleanup, fireEvent, render, renderHook, screen, within } from '@testing-library/react';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
-import { estimateSpendAction } from '../../../../../server/src/comic/jobs';
 import { DEFAULT_CAPS } from '../../../../../shared/comic/capabilities';
 import type { ComicDoc } from '../../../../../shared/comic/doc';
 import { ideasCard, ideasFor } from '../../../../../shared/comic/ideas/doctor';
@@ -47,6 +46,12 @@ const live = (first: ComicDoc, card: (studio: StudioController) => React.ReactNo
 const press = (el: HTMLElement) => act(async () => void fireEvent.click(el));
 
 describe('the price on the button', () => {
+  // The server's own quote, loaded when the test runs: the browser's typecheck must not take the whole server in.
+  const serverJobs = '../../../../../server/src/comic/jobs.ts';
+  let estimateSpendAction: (doc: ComicDoc, action: object, byok: boolean) => { usd: number };
+  beforeAll(async () => {
+    ({ estimateSpendAction } = await import(/* @vite-ignore */ serverJobs));
+  });
   const quote = (doc: ComicDoc, edits: PlacedEdit[]) => {
     const { result } = renderHook(() => useEdits({ doc, caps, byok: true, busy: false, urlFor: () => undefined } as unknown as StudioController, doc, edits));
     const plan = result.current.plan!;
@@ -213,12 +218,12 @@ describe('a change whose drawing is refused', () => {
   ];
   const doc = drawnBook(structureGalleryDoc([4, 3, 2]));
   /** The change on a comic that `meanwhile` touches while the server is asked to draw. */
-  const run = async (edit: PlacedEdit, meanwhile?: (d: ComicDoc) => ComicDoc) => {
-    const plan = planPlaced(doc, [edit], structureOptionsFor(doc, caps));
+  const run = async (edit: PlacedEdit, meanwhile?: (d: ComicDoc) => ComicDoc, from = doc) => {
+    const plan = planPlaced(from, [edit], structureOptionsFor(from, caps));
     if (plan.ok === false) throw new Error(plan.reason);
-    let now = doc;
+    let now = from;
     const studio = {
-      doc,
+      doc: from,
       caps,
       patch: async (ops: DocOp[]) => void (now = applyOps(now, ops)),
       act: async () => {
@@ -226,8 +231,8 @@ describe('a change whose drawing is refused', () => {
         return REFUSED;
       }
     } as unknown as StudioController;
-    const out = await changeThenDraw(studio, doc, plan.ops, ['pg_1'], 0.07, 'Change', () => now);
-    return { now, out, changed: applyOps(doc, plan.ops) };
+    const out = await changeThenDraw(studio, from, plan.ops, ['pg_1'], 0.07, 'Change', () => now);
+    return { now, out, changed: applyOps(from, plan.ops) };
   };
 
   it.each(EDITS)('%s: every page goes back as it was', async (_what, edit) => {
@@ -236,6 +241,13 @@ describe('a change whose drawing is refused', () => {
     expect(out).toEqual({ end: 'refused', words: `${REFUSED.error} The pages are back as they were.` });
     expect({ ...timeless(now), trash: undefined }).toEqual({ ...timeless(doc), trash: undefined });
     expect(now.trash?.length ?? 0).toBe(0);
+  });
+
+  it('goes back on pages with a great deal written on them too', async () => {
+    const long: ComicDoc = { ...doc, pages: doc.pages.map((p) => ({ ...p, panels: p.panels.map((x) => ({ ...x, action: `${x.id} ${'far out at sea '.repeat(800)}` })) })) };
+    const { now, out } = await run(EDITS[4][1], undefined, long);
+    expect(out.words).toBe(`${REFUSED.error} The pages are back as they were.`);
+    expect(timeless(now)).toEqual(timeless(long));
   });
 
   it.each(EDITS)('%s: words written meanwhile are never lost', async (_what, edit) => {

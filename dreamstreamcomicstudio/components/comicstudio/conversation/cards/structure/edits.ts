@@ -40,7 +40,7 @@ type Step = Pick<ReceiptCommit, 'before' | 'ops'>;
  *  nothing to take back. */
 export const changeItem = (steps: readonly Step[]): ReceiptItem | undefined => {
   const last = steps[steps.length - 1];
-  const item = last && buildReceipt({ commits: steps.map((s) => ({ ...s, structure: 'The change' })), doc: applyOps(last.before, last.ops) })?.items[0];
+  const item = last && buildReceipt({ commits: steps.map((s) => ({ ...s, structure: 'The change' })), doc: applyOps(last.before, last.ops), unsaved: true })?.items[0];
   return item?.undoable ? item : undefined;
 };
 
