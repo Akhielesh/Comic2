@@ -1573,7 +1573,7 @@ The bar asks for the small things too. Each is an option; the column says what i
 | Swipe | Follows the finger; commits past a third of the width or on a quick flick; springs back otherwise |
 | Tap the outer quarter | Turns forward or back (mirrored for right-to-left books) |
 | Tap the middle | Shows or hides the chrome |
-| Double-tap a panel | It fills the screen, anywhere on the page. At the side the first tap has turned the page at once, and the second takes that back. Away from a panel, on a panel as wide as the screen, and while Read to me is on, the page zooms at the finger |
+| Double-tap a panel | It fills the screen, anywhere on the page. At the side the first tap has turned the page at once, and the second takes that back: the reading place, a look inside and a finished comic stay as they were. Away from a panel, on a panel as wide as the screen, and while Read to me is on, the page zooms at the finger |
 | Then tap the outer quarter | The next panel or the one before, in reading order, through both pages of a spread; after the last one the page turns and its first panel comes closer. Panels as wide as the screen, and pages without panels, show as the whole page, and the next tap goes on |
 | Double-tap again, or Escape | The whole page. A swipe, a pinch, a drag, the Pages grid, a chosen page and Read to me end it too, and so does the last panel of the book |
 | Pinch | Zooms; while zoomed, a swipe pans and never turns |

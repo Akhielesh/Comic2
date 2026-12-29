@@ -41,8 +41,9 @@ struct ReaderPager: UIViewControllerRepresentable {
     let onDoubleTap: (ReaderDoubleTap) -> Void
     /// A tap at the side; true when it went to another panel instead of turning.
     let onSideTap: (_ forward: Bool) -> Bool
-    /// The turn a first tap at the side made is taken back, to this place.
-    let onTurnTakenBack: (ReaderPosition) -> Void
+    /// Asked before a first tap at the side does anything: the way back to this place, for when that tap turns out to be
+    /// half of a double tap.
+    let wayBack: (ReaderPosition) -> () -> Void
     let onZoomChange: (Bool) -> Void
     /// A Paper turn under the finger crossed the point where it will turn.
     let onPaperCommit: () -> Void
@@ -84,9 +85,9 @@ final class ReaderPagerController: UIViewController, UIGestureRecognizerDelegate
     /// The first of what may be two taps at the side.
     private struct SideTap {
         let place: CGPoint
-        /// Where the reader was before it.
+        /// Where the reader was before it, and how to be there again.
         let leaf: Int
-        let position: ReaderPosition
+        let goBack: () -> Void
         /// What a second one does.
         let double: ReaderDoubleTap
     }
@@ -591,7 +592,7 @@ final class ReaderPagerController: UIViewController, UIGestureRecognizerDelegate
         sideTaps.tapped(touch, opens: double != .finger(onPanel: false))
         // The reader may be a page ahead already, waiting for a curl to land.
         let position = pager.leaves.position(at: shown, from: pager.position) ?? pager.position
-        sideTap = SideTap(place: place, leaf: shown, position: position, double: double)
+        sideTap = SideTap(place: place, leaf: shown, goBack: pager.wayBack(position), double: double)
         queuedTakeBack = nil
         guard !pager.onSideTap(zone == .next) else { return }
         let target = shown + (zone == .next ? 1 : -1)
@@ -608,7 +609,7 @@ final class ReaderPagerController: UIViewController, UIGestureRecognizerDelegate
         }
         queuedTakeBack = nil
         if first.leaf != shown { jump(to: first.leaf) }
-        pager.onTurnTakenBack(first.position)
+        first.goBack()
         perform(first.double, at: first.place)
     }
 

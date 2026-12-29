@@ -36,6 +36,8 @@ struct ReaderPages: View {
     @Binding var justHidden: HiddenComics.Entry?
 
     let move: (ReaderPosition, ReaderTurnSource) -> Void
+    /// Remembers where the reader is and what is kept of it. The answer puts all of it back.
+    let rememberPlace: () -> () -> Void
     let toggleChrome: () -> Void
     /// Read to me has come on or gone.
     let readingChanged: (_ isOn: Bool, _ isPlaying: Bool) -> Void
@@ -283,7 +285,7 @@ struct ReaderPages: View {
                 step(forward: forward, by: .edgeTap)
                 return true
             },
-            onTurnTakenBack: { takeTurnBack(to: $0) },
+            wayBack: { wayBack(to: $0) },
             onZoomChange: { zoomed in
                 isZoomed = zoomed
                 // The person has taken the page into their own hands, and it stays where they put it.
@@ -449,7 +451,7 @@ struct ReaderPages: View {
             ? ReaderPanelPlace(page: page.id, index: stop.panel, place: page.panels[stop.panel]) : nil
         if stop.isCloser { tips.learned(.doubleTap) }
         // In a spread the place goes along to the page being read, so closing the spread stays on it.
-        move(ReaderPosition(page: stop.page), .rotor)
+        move(ReaderPosition(page: stop.page), .panel)
     }
 
     private func showWholePage() {
@@ -484,12 +486,17 @@ struct ReaderPages: View {
         }
     }
 
-    /// The first of two taps at the side has turned the page, and the two were a double tap on the page before.
-    private func takeTurnBack(to place: ReaderPosition) {
-        endTour()
-        movingForward = true
-        // Whether the page has turned already, the screen around the pages knows better than this view.
-        move(place, .edgeTap)
+    /// For a first tap at the side: once a second one follows, the two were a double tap at `place`, and no page has
+    /// turned.
+    private func wayBack(to place: ReaderPosition) -> () -> Void {
+        let putBack = rememberPlace()
+        return {
+            endTour()
+            movingForward = true
+            putBack()
+            // While a page curls, the reader may be ahead of the page under the finger by a turn of its own.
+            move(place, .edgeTap)
+        }
     }
 
     /// Another shape of the screen brings other panels closer.

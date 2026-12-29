@@ -80,12 +80,18 @@ public struct ReadingSync: Equatable, Sendable {
     private var readFor: Set<String> = []
     private var isAsking = false
 
-    private struct Turn: Equatable, Sendable {
+    fileprivate struct Turn: Equatable, Sendable {
         let page: Int
         let lastPage: Int
         let readAt: Date
         /// It has rested, or its comic was closed: it goes as soon as it can.
         var isDue = false
+    }
+
+    /// The page of a comic that has yet to go, before a turn that may be taken back.
+    public struct Pending: Equatable, Sendable {
+        fileprivate let turn: Turn?
+        fileprivate let epoch: String?
     }
 
     public init(reading: SyncedReading? = nil, readAt: Date? = nil) {
@@ -124,6 +130,18 @@ public struct ReadingSync: Equatable, Sendable {
         guard saves[comic] == nil, accountHas(comic) else { return true }
         turns[comic] = nil
         return false
+    }
+
+    public func pending(in comic: String) -> Pending {
+        Pending(turn: turns[comic], epoch: reading?.epoch)
+    }
+
+    /// The turns since `before` were none, so no page of them goes. True when one had yet to go then: it rests anew.
+    public mutating func takeBack(in comic: String, to before: Pending) -> Bool {
+        turns[comic] = nil
+        // The account may have been read meanwhile.
+        guard let turn = before.turn, before.epoch == reading?.epoch, isNewest(turn, in: comic) else { return false }
+        return turned(to: turn.page, of: turn.lastPage, in: comic, at: turn.readAt)
     }
 
     /// The page has rested.
@@ -183,6 +201,11 @@ public struct ReadingSync: Equatable, Sendable {
         return nil
     }
 
+    /// Unless the person has read on somewhere else since: that place stays.
+    private func isNewest(_ turn: Turn, in comic: String) -> Bool {
+        reading?.place(in: comic).map { $0.readAt <= turn.readAt } ?? true
+    }
+
     private func accountHas(_ comic: String) -> Bool {
         guard !waiting.contains(comic), let turn = turns[comic], let known = reading?.place(in: comic) else { return false }
         return known.page == turn.page && known.lastPage == turn.lastPage
@@ -204,11 +227,9 @@ public struct ReadingSync: Equatable, Sendable {
         if let answer {
             if !answer.isOn || answer.epoch != reading?.epoch { turns = [:] }
             refused = []
-            let next = answer.withTimes(after: reading, now: now)
-            reading = next
+            reading = answer.withTimes(after: reading, now: now)
             readAt = now
-            // The person has read on somewhere else since: that place stays.
-            turns = turns.filter { comic, turn in next.place(in: comic).map { $0.readAt <= turn.readAt } ?? true }
+            turns = turns.filter { isNewest($0.value, in: $0.key) }
         } else {
             // Not at once again, but with the next turn.
             for comic in waited { turns[comic]?.isDue = false }

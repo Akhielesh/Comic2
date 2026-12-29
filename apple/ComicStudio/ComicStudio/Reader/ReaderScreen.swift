@@ -555,6 +555,7 @@ struct ReaderScreen: View {
             keptComic: keptComic(book, link: link), barsStay: barsStay,
             transcriptPlace: transcriptPlace, showsTranscript: $showsTranscript, justHidden: $justHidden,
             move: { move(to: $0, by: $1, in: book, link: link) },
+            rememberPlace: { rememberPlace(in: link.slug) },
             toggleChrome: { withAnimation(chromeMotion) { chrome.toggle() } },
             readingChanged: { isOn, isPlaying in
                 withAnimation(chromeMotion) { chrome.reading(isOn: isOn, isPlaying: isPlaying) }
@@ -654,19 +655,37 @@ struct ReaderScreen: View {
         guard page.number != pageNumber || target.isAtEnd != isAtEnd else { return }
         pageNumber = page.number
         isAtEnd = target.isAtEnd
-        isGlancing = false
+        if source.turnsPage { isGlancing = false }
         withAnimation(chromeMotion) { chrome.turned(by: source, isAtEnd: target.isAtEnd) }
         if target.isAtEnd {
             if keepsPlace(book, link: link), let last = pages.last?.number,
                let readAt = ReadingPlaceStore().finish(link.slug) {
                 reached(last, in: book, link: link, at: readAt)
             }
-        } else {
+        } else if source.turnsPage || !isFinished(link.slug) {
             keepPlace(in: book, link: link)
         }
         if source.saysPage(isAtEnd: target.isAtEnd) {
             UIAccessibility.post(notification: .pageScrolled, argument: target.isAtEnd ? "The End"
                                  : page.spokenLabel(lastNumber: pages.last?.number ?? 0))
+        }
+    }
+
+    /// For a turn that may be taken back: the answer makes it none. The page is the one from before, a look inside is
+    /// still one, and the kept place, its time and what has yet to go to the account are what they were.
+    private func rememberPlace(in slug: String) -> () -> Void {
+        let page = pageNumber, wasAtEnd = isAtEnd, wasGlancing = isGlancing
+        let kept = ReadingPlaceStore().kept(of: slug)
+        let pending = ReadingSyncStore.shared.pending(in: slug)
+        return {
+            guard lookup?.link.slug == slug, pageNumber != page || isAtEnd != wasAtEnd else { return }
+            pageNumber = page
+            isAtEnd = wasAtEnd
+            isGlancing = wasGlancing
+            // The bars stay away, as after any tap at the side; the End card may have brought them.
+            withAnimation(chromeMotion) { chrome.turned(by: .edgeTap, isAtEnd: wasAtEnd) }
+            ReadingPlaceStore().putBack(kept, of: slug)
+            ReadingSyncStore.shared.takeBack(in: slug, to: pending)
         }
     }
 
@@ -690,6 +709,11 @@ struct ReaderScreen: View {
     /// The comic's id, where reading it may leave something on this device.
     private func keptComic(_ book: PublishedBook, link: PublishedComicLink) -> String? {
         keepsPlace(book, link: link) ? link.slug : nil
+    }
+
+    /// Read to its end, here or on another device, and not started again since.
+    private func isFinished(_ slug: String) -> Bool {
+        ReadingPlaceStore().isFinished(slug, account: ReadingSyncStore.shared.place(in: slug))
     }
 
     private func keepPlace(in book: PublishedBook, link: PublishedComicLink) {

@@ -81,6 +81,14 @@ final class ReaderInputTests: XCTestCase {
         XCTAssertFalse(ReaderTurnSource.rotor.saysPage(isAtEnd: true), "the rotor reads the page it lands on")
     }
 
+    func testAPanelOnTheOtherPageOfASpreadTurnsNothing() {
+        XCTAssertEqual(ReaderTurnSource.allCases.filter { !$0.turnsPage }, [.panel])
+        XCTAssertFalse(ReaderTurnSource.panel.saysPage(isAtEnd: false))
+        var chrome = ReaderChromeState()
+        chrome.turned(by: .panel, isAtEnd: false)
+        XCTAssertTrue(chrome.isShown, "the bars stay as they are")
+    }
+
     func testATapOnThePageControlIsNoScrub() {
         XCTAssertFalse(PageScrubber.begins(x: 5, y: 2))
         XCTAssertFalse(PageScrubber.begins(x: 9, y: -30), "a swipe up from the bar")
