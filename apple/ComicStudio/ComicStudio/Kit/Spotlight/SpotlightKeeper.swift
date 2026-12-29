@@ -75,13 +75,13 @@ public actor SpotlightKeeper {
     private func opened(for wish: Wish) async throws -> SpotlightLedger {
         let isAsked = file.isAskedToStartAgain && newStarts < Self.mostNewStarts
         if !isAsked, let ledger = ledger ?? file.read() { return ledger }
+        // Written down first: where the disk cannot be written yet, Spotlight stays as the ledger there says it is.
+        if !isAsked { try file.noteNewStart() }
         try await index.removeEverything()
         let empty = SpotlightLedger(owner: wish.owner)
         try save(empty)
-        if isAsked {
-            newStarts += 1
-            file.startedAgain()
-        }
+        if isAsked { newStarts += 1 }
+        file.startedAgain()
         return empty
     }
 

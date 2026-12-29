@@ -276,6 +276,25 @@ final class SpotlightKeeperTests: XCTestCase {
         await assertHolds(["Fox"])
     }
 
+    /// Before the first unlock after a restart, the ledger can be neither read nor written.
+    func testSpotlightStaysAsItIsWhileTheDiskCannotBeWritten() async throws {
+        let comics = [original(1, "Fox"), read(2, "Tide")]
+        _ = await launch().bring(wish(comics))
+        let elsewhere = folder.appendingPathExtension("locked")
+        try FileManager.default.moveItem(at: folder, to: elsewhere)
+        // A file where the folder belongs: nothing can be read from it or written into it.
+        try Data().write(to: folder)
+        let keeper = launch()
+        let calls = await calls { _ = await keeper.bring(wish(comics)) }
+        XCTAssertEqual(calls, [])
+        await assertHolds(["Fox", "Tide"])
+        try FileManager.default.removeItem(at: folder)
+        try FileManager.default.moveItem(at: elsewhere, to: folder)
+        let done = await keeper.bring(wish(comics))
+        XCTAssertTrue(done)
+        await assertHolds(["Fox", "Tide"])
+    }
+
     func testSpotlightThatLostItsEntriesIsFilledAgainAtMostThreeTimesALaunch() async {
         let keeper = launch()
         let comics = [original(1, "Fox"), read(2, "Tide")]

@@ -73,8 +73,11 @@ struct AppShell: View {
                 if let url = activity.webpageURL { openLink(url) }
             }
             .onOpenFoundComic { comic in open(comic) }
-            .answersWaysIn { ask in answer(ask) }
-            .onChange(of: AccountSession.shared.phase) { openStudioOnceSignedIn() }
+            .answersWaysIn(isShowing: isShowing) { ask in answer(ask) }
+            .onChange(of: AccountSession.shared.phase) { _, phase in
+                if phase == .signedOut { presentations.forgetHeldWorkspace() }
+                openStudioOnceSignedIn()
+            }
             .onChange(of: presentations.letsAllClose) { _, isFree in
                 guard isFree else { return }
                 openStudioOnceSignedIn()
@@ -209,6 +212,15 @@ struct AppShell: View {
         switch ask {
         case .way(let way, let namesComic): answer(way, namesComic: namesComic)
         case .comic(let comic, let aloud): open(comic, aloud: aloud)
+        }
+    }
+
+    /// Whether what is asked for is about the comic in this window's reader.
+    private func isShowing(_ ask: WaysIn.Ask) -> Bool {
+        switch ask {
+        case .way(.readToMe, _), .way(.continueReading, namesComic: false): return openSlug != nil
+        case .comic(.published(let slug), _): return openSlug == slug
+        case .way, .comic: return false
         }
     }
 

@@ -117,6 +117,11 @@ final class LibraryStore {
     }
 
     private func load(keepingLaterPages: Bool) async {
+        // The connection is back: what was offline is only late now, while the server wakes.
+        if !whole.isEmpty && !NetworkStatus.shared.isOffline {
+            if originalsTrouble == .offline { originalsTrouble = nil }
+            if membersTrouble == .offline { membersTrouble = nil }
+        }
         // Comics show as they arrive: an answer that is slow, or asked for again, holds none of the others back. What
         // failed is said once every read has ended, so that Try again starts a new one.
         async let originals = loadOriginals()

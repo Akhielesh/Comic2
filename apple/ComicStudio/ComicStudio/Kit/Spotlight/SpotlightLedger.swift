@@ -56,8 +56,12 @@ public struct SpotlightLedgerFile: Sendable {
 
     /// Spotlight lost what it had. The request is a file of its own, so it outlasts the app being closed right after.
     public func askToStartAgain() {
-        try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try? Data().write(to: request, options: .atomic)
+        try? noteNewStart()
+    }
+
+    func noteNewStart() throws {
+        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data().write(to: request, options: .atomic)
     }
 
     var isAskedToStartAgain: Bool { FileManager.default.fileExists(atPath: request.path) }

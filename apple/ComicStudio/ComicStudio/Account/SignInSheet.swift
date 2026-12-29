@@ -92,6 +92,10 @@ struct SignInSheet: View {
             if let note { UIAccessibility.post(notification: .announcement, argument: note) }
         }
         .onChange(of: model.isDone) { _, done in if done { signedIn() } }
+        .onChange(of: AccountSession.shared.phase) { _, phase in
+            // Signed in from another window's sheet: nothing is left to ask here.
+            if phase == .signedIn && model.work == nil && !model.isDone { dismiss() }
+        }
         .onChange(of: network.isOffline) { _, offline in
             if !offline { Task { await model.connectionReturned() } }
         }

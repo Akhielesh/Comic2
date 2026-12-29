@@ -60,6 +60,7 @@ final class ComicFinder {
             _ = LibraryStore.shared.reading
             _ = LibraryStore.shared.forgottenRound
             _ = MyComicsStore.shared.comics
+            _ = AccountSession.shared.isRead
             _ = AccountSession.shared.phase
             _ = AccountSession.shared.user
         } onChange: {
@@ -91,6 +92,8 @@ final class ComicFinder {
     }
 
     private func isDone() async -> Bool {
+        // Not known yet is not signed out: nothing leaves for it. Reading the session is a change that comes back here.
+        guard AccountSession.shared.isRead else { return true }
         let known = known()
         let comics = await known.findable()
         guard !Task.isCancelled else { return false }

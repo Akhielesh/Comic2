@@ -136,6 +136,20 @@ final class PresentationLayersTests: XCTestCase {
         XCTAssertEqual(ids(layers), ["reader"])
     }
 
+    func testAHeldScreenThatIsForgottenNeverOpens() {
+        var layers = Layers()
+        layers.present(layer("signIn", .largeSheet, .routeAfter))
+        layers.present(layer("gate", .gate))
+        XCTAssertEqual(layers.route(layer("workspace", .cover)), .held)
+        layers.forgetHeld()
+        XCTAssertNil(layers.held)
+        layers.dismiss(from: 1)
+        XCTAssertEqual(ids(layers), ["signIn"])
+        layers.dismiss(from: 0)
+        layers.finishWaiting()
+        XCTAssertTrue(layers.entries.isEmpty)
+    }
+
     func testALinkWaitsForEveryGateAndHoldingLayer() {
         var layers = Layers()
         layers.present(layer("signIn", .largeSheet, .routeAfter))

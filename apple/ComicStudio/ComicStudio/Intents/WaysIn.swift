@@ -42,13 +42,16 @@ final class WaysIn {
 
 extension View {
     /// Answers what quick actions and App Shortcuts ask for while this window is the one in use, and keeps the Home
-    /// Screen's quick actions up to date as the person comes and goes.
-    func answersWaysIn(_ answer: @escaping @MainActor (WaysIn.Ask) -> Void) -> some View {
-        modifier(WaysInAnswer(answer: answer))
+    /// Screen's quick actions up to date as the person comes and goes. With windows side by side, the one that is showing
+    /// the comic already answers.
+    func answersWaysIn(isShowing: @escaping @MainActor (WaysIn.Ask) -> Bool,
+                       _ answer: @escaping @MainActor (WaysIn.Ask) -> Void) -> some View {
+        modifier(WaysInAnswer(isShowing: isShowing, answer: answer))
     }
 }
 
 private struct WaysInAnswer: ViewModifier {
+    let isShowing: @MainActor (WaysIn.Ask) -> Bool
     let answer: @MainActor (WaysIn.Ask) -> Void
     @State private var waysIn = WaysIn.shared
     @Environment(\.scenePhase) private var scenePhase
@@ -56,12 +59,20 @@ private struct WaysInAnswer: ViewModifier {
     func body(content: Content) -> some View {
         content
             .onChange(of: scenePhase == .active ? waysIn.asked : nil, initial: true) { _, asked in
-                guard asked != nil, let ask = waysIn.take() else { return }
-                answer(ask)
+                guard let asked else { return }
+                guard UIApplication.shared.connectedScenes.count > 1, !isShowing(asked) else { return take() }
+                Task {
+                    try? await Task.sleep(for: .milliseconds(300))
+                    take()
+                }
             }
             .onChange(of: scenePhase, initial: true) { _, phase in
                 if phase != .inactive { HomeScreenActions.refresh() }
             }
+    }
+
+    private func take() {
+        if let ask = waysIn.take() { answer(ask) }
     }
 }
 

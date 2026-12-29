@@ -139,6 +139,13 @@ final class PresentationStack {
         afterChange()
     }
 
+    /// Nobody is signed in any more: a Studio that waits for the sheets to close would only ask to sign in again.
+    func forgetHeldWorkspace() {
+        guard let held = layers.held, views[held.id]?.route == .workspace else { return }
+        layers.forgetHeld()
+        syncViews()
+    }
+
     /// Closes the layer at `level` and every layer above it.
     func dismiss(from level: Int) {
         layers.dismiss(from: level)

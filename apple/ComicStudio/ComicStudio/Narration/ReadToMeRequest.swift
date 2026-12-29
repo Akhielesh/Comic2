@@ -54,7 +54,9 @@ private struct ReadToMeWithdrawal: ViewModifier {
 
     func body(content: Content) -> some View {
         content.onDisappear {
-            if let comic { ReadToMeRequest.shared.withdraw(for: comic, in: screens) }
+            // Asked for by its name from this one's End card, the comic is in a new reader by now, which answers.
+            let open = screens.openComic.flatMap { PublishedComicLink($0.absoluteString)?.slug }
+            if let comic, comic != open { ReadToMeRequest.shared.withdraw(for: comic, in: screens) }
         }
     }
 }

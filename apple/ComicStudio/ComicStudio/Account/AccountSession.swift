@@ -192,7 +192,8 @@ final class AccountSession {
         if phase == .signedIn { return true }
         // Over the Studio while it is on screen, wherever the person touched last.
         let shown = studioWindow.flatMap { $0.workspaceLevel == nil ? nil : $0 } ?? window
-        guard let shown, shown.present(SignInLayer(reason: .studio)) else { return false }
+        // A sign-in sheet that is up there serves, such as the one for a code still owed.
+        guard let shown, shown.showsSignIn || shown.present(SignInLayer(reason: .studio)) else { return false }
         return await withCheckedContinuation { studioWaits.append($0) }
     }
 

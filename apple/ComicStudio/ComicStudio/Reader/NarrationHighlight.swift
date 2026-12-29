@@ -136,11 +136,21 @@ final class PanelFollowerView: UIView {
         report()
     }
 
+    /// The picture is going and its page stays, which is shown whole meanwhile.
+    override func willMove(toWindow newWindow: UIWindow?) {
+        super.willMove(toWindow: newWindow)
+        if newWindow == nil { guide?.moveSoon() }
+    }
+
     private func report() {
         guard window != nil, bounds.height > 0 else { return }
+        guide?.hear(self)
+    }
+
+    private var guide: ReaderLeafGuide? {
         var view = superview
         while let current = view, !(current is ReaderLeafScrollView) { view = current.superview }
-        (view as? ReaderLeafScrollView)?.guide.hear(self)
+        return (view as? ReaderLeafScrollView)?.guide
     }
 }
 

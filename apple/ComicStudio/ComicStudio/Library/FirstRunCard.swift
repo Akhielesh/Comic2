@@ -33,7 +33,10 @@ final class FirstRunCardStore {
     }
 
     /// The session is read from the Keychain before the first frame, so the card is there from the start or not at all.
-    var isShown: Bool { invitation.shows(to: Self.person(AccountSession.shared.phase)) }
+    var isShown: Bool {
+        let session = AccountSession.shared
+        return invitation.shows(to: session.isRead ? Self.person(session.phase) : .unsettled)
+    }
 
     func end() {
         invitation.end()
