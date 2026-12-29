@@ -156,11 +156,11 @@ describe('imageGen (BYOK)', () => {
       }
     });
 
-    it('an OpenRouter key alone draws, once, with the everyday model at its set thinking level', async () => {
+    it('an OpenRouter key alone draws, once, with the everyday model at a thinking level OpenRouter lists', async () => {
       expect(imageGenAvailable({ openrouterKey: 'k' })).toBe(true);
       expect((await draw({ openrouterKey: 'k' })).images).toHaveLength(1);
       expect(gatewayCalls).toHaveLength(1);
-      expect(gatewayCalls[0]).toMatchObject({ id: 'openrouter', request: { model: 'google/gemini-nano-banana-3', imageSize: '1K', thinkingLevel: 'medium', retries: 1 } });
+      expect(gatewayCalls[0]).toMatchObject({ id: 'openrouter', request: { model: 'google/gemini-nano-banana-3', imageSize: '1K', thinkingLevel: 'minimal', retries: 1 } });
     });
 
     it('a direct key still wins over OpenRouter, so adding one changes nobody\'s provider', async () => {

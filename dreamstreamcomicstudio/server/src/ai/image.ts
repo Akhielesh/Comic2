@@ -5,7 +5,7 @@ import { buildUsage } from './usage.js';
 import { IMAGE_REQUEST_TIMEOUT_MS } from '../config.js';
 import { geminiImageModelId } from '../comic/defaultModel.js';
 import { geminiCallUsd } from '../comic/imageClient.js';
-import { getImageModel, isEverydayImageModel } from '../../../shared/comic/models.js';
+import { getImageModel, isEverydayImageModel, thinkingLevelFor } from '../../../shared/comic/models.js';
 import { withRetry, withTimeout, nowMs } from './utils.js';
 
 const isGeminiImageModel = (model: string) => model.startsWith('gemini-');
@@ -100,6 +100,7 @@ export const generateGeminiImage = async (
   const hasReferences = referenceImages.length > 0;
   const effectiveModel = geminiImageModelId(modelId).id;
   const spec = getImageModel(effectiveModel);
+  const level = thinkingLevelFor(spec, 'gemini');
   const timeoutMs = requestTimeoutMs(effectiveModel);
 
   const imageSize = supportsImageSize(effectiveModel) ? resolution : undefined;
@@ -158,7 +159,7 @@ export const generateGeminiImage = async (
       ...(options.singleRequest ? { abortSignal: AbortSignal.timeout(timeoutMs) } : {}),
       responseModalities,
       // Set on purpose, never left to a default that may move (shared/comic/models.ts ImageThinking).
-      ...(spec?.thinking?.send ? { thinkingConfig: { thinkingLevel: spec.thinking.level.toUpperCase() as ThinkingLevel } } : {})
+      ...(level ? { thinkingConfig: { thinkingLevel: level.toUpperCase() as ThinkingLevel } } : {})
     };
     if (imageConfig && Object.keys(imageConfig).length > 0) {
       config.imageConfig = imageConfig;

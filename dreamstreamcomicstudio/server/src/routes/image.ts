@@ -34,7 +34,7 @@ import {
   tryConsumeFreeNanoBananaUsage
 } from '../services/modelAccessPolicy.js';
 import { getAllowanceStatus, isUsageExemptAdmin, meteringEnabled } from '../services/platformAllowance.js';
-import { IMAGE_MODELS, getImageModel, imagePriceUsd, nearestResolution } from '../../../shared/comic/models.js';
+import { IMAGE_MODELS, getImageModel, imagePriceUsd, nearestResolution, thinkingLevelFor } from '../../../shared/comic/models.js';
 import type { AspectRatio, Resolution } from '../../../shared/comic/doc.js';
 import type { BillingPlanTier, ReservationState } from '../../../shared/types/billing.js';
 
@@ -1253,7 +1253,7 @@ imageRouter.post(['/openrouter', '/standalone'], async (req, res, next) => {
               retries: 1,
               aspectRatio: aspectRatio === 'auto' ? undefined : aspectRatio,
               imageSize: selected?.resolutions.length ? resolution : undefined,
-              thinkingLevel: selected?.thinking?.send ? selected.thinking.level : undefined
+              thinkingLevel: thinkingLevelFor(selected, 'openrouter')
             } : {}),
             prompt: promptWithHint,
             referenceImages: Array.isArray(referenceImages) ? referenceImages : [],

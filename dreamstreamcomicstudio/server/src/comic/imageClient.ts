@@ -32,7 +32,7 @@ import { GoogleGenAI } from '@google/genai';
 import { GEMINI_BASE_URL, OPENROUTER_APP_TITLE, OPENROUTER_APP_URL, OPENROUTER_BASE_URL } from '../config.js';
 import { markSharedKeyCapped } from '../ai/providerCircuit.js';
 import { logger } from '../lib/logger.js';
-import { imagePriceUsd, nearestAspect, type ImageModelSpec, type ImageRoute } from '../../../shared/comic/models.js';
+import { imagePriceUsd, nearestAspect, thinkingLevelFor, type ImageModelSpec, type ImageRoute } from '../../../shared/comic/models.js';
 import type { AspectRatio, Resolution } from '../../../shared/comic/doc.js';
 import type { OrImageEndpoint } from './models/catalog.js';
 import {
@@ -1046,6 +1046,7 @@ export function createImageGenerator(keys: StudioKeys, deps: ImageClientDeps = {
   ): Promise<AttemptResult> => {
     const imageConfig: Record<string, unknown> = { aspect_ratio: prepared.aspect };
     if (prepared.resolution) imageConfig.image_size = prepared.resolution;
+    const thinkingEffort = thinkingLevelFor(req.spec, 'openrouter');
     const body = stripUnsupported(
       {
         model: picked.model,
@@ -1057,9 +1058,9 @@ export function createImageGenerator(keys: StudioKeys, deps: ImageClientDeps = {
           }
         ],
         image_config: imageConfig,
-        // Set on purpose, never left to a default that may move (models.ts ImageThinking). OpenRouter's /images has no
-        // such field, so that path draws at the model's own default, which is the same level.
-        ...(req.spec.thinking?.send ? { reasoning: { effort: req.spec.thinking.level } } : {}),
+        // Set on purpose, never left to a default that may move, and a level OpenRouter lists (models.ts THINKING_LEVELS).
+        // Its /images has no such field: there the provider's default draws, and the quote's allowance covers it.
+        ...(thinkingEffort ? { reasoning: { effort: thinkingEffort } } : {}),
         usage: { include: true }
       },
       req.spec.unsupported
@@ -1123,11 +1124,12 @@ export function createImageGenerator(keys: StudioKeys, deps: ImageClientDeps = {
     });
     const imageConfig: Record<string, unknown> = { aspectRatio: prepared.aspect };
     if (prepared.resolution) imageConfig.imageSize = prepared.resolution;
+    const thinkingLevel = thinkingLevelFor(req.spec, 'gemini');
     const config = stripUnsupported(
       {
         responseModalities: ['IMAGE', 'TEXT'],
         imageConfig,
-        ...(req.spec.thinking?.send ? { thinkingConfig: { thinkingLevel: req.spec.thinking.level.toUpperCase() } } : {})
+        ...(thinkingLevel ? { thinkingConfig: { thinkingLevel: thinkingLevel.toUpperCase() } } : {})
       },
       req.spec.unsupported
     );

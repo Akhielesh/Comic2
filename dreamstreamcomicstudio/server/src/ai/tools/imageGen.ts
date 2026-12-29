@@ -13,7 +13,7 @@ import { getProvider, resolveProviderContext } from '../gateway.js';
 import { logger } from '../../lib/logger.js';
 import { connectorPrivacyActive } from '../privacy/scope.js';
 import { createImageGenerator, isModelRefusal } from '../../comic/imageClient.js';
-import { defaultImageModelId, getImageModel, gptImageSize, previousEverydayModel, type ImageModelSpec } from '../../../../shared/comic/models.js';
+import { defaultImageModelId, getImageModel, gptImageSize, previousEverydayModel, thinkingLevelFor, type ImageModelSpec } from '../../../../shared/comic/models.js';
 import type { AspectRatio } from '../../../../shared/comic/doc.js';
 import { liveImageModelId } from '../../../../shared/imageModelLifecycle.js';
 import { workspaceModels } from '../../../../shared/standaloneImage.js';
@@ -119,7 +119,7 @@ const drawOpenRouter = async (key: string, spec: ImageModelSpec, prompt: string,
   if (spec.api?.openrouter !== 'images') {
     return (
       await getProvider('openrouter').generateImage(
-        { model: spec.routes.openrouter!, prompt, aspectRatio: aspect, imageSize: '1K', thinkingLevel: spec.thinking?.send ? spec.thinking.level : undefined, retries: 1, timeoutMs: spec.timeoutMs },
+        { model: spec.routes.openrouter!, prompt, aspectRatio: aspect, imageSize: '1K', thinkingLevel: thinkingLevelFor(spec, 'openrouter'), retries: 1, timeoutMs: spec.timeoutMs },
         resolveProviderContext(key, 'openrouter')
       )
     ).imageDataUrl;

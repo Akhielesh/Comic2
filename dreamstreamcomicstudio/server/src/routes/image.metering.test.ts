@@ -684,7 +684,7 @@ describe('standalone images', () => {
     expect(meter.reserveForOperation).not.toHaveBeenCalled();
     expect((await request({ 'X-OpenRouter-Key': 'sk-or-fixture' })).status).toBe(200);
     expect(providers.openrouter.mock.calls[0][0]).toMatchObject({
-      model: 'google/gemini-nano-banana-3', retries: 1, aspectRatio: '16:9', imageSize: '1K', thinkingLevel: 'medium'
+      model: 'google/gemini-nano-banana-3', retries: 1, aspectRatio: '16:9', imageSize: '1K', thinkingLevel: 'minimal'
     });
     expect(storage.persistGeneratedImage.mock.calls[0][0]).toMatchObject({ source: 'openrouter', standalone: true, userId: 'tester-1' });
     expect(meter.reserveForOperation).toHaveBeenCalledWith(expect.objectContaining({

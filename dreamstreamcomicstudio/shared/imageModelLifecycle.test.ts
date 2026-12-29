@@ -7,6 +7,7 @@ import {
   BUILT_IN_DEFAULT_IMAGE_MODEL,
   EVERYDAY_IMAGE_MODELS,
   IMAGE_MODELS,
+  THINKING_LEVELS,
   defaultImageModelId,
   getImageModel,
   isNewImageModel,
@@ -15,8 +16,10 @@ import {
   previousEverydayModel,
   setDefaultImageModel,
   styleOptionModelId,
+  thinkingLevelFor,
   thinkingUsd,
-  tierPresetsFor
+  tierPresetsFor,
+  type ImageRoute
 } from './comic/models';
 import { standaloneModelId, standaloneSpec, workspaceModels, workspaceSizes } from './standaloneImage';
 
@@ -128,11 +131,26 @@ describe('"New" and the quiet offer', () => {
 });
 
 describe('the thinking a quote allows for', () => {
-  it('is on both everyday models at the same level, sent on purpose with the newest', () => {
-    for (const id of EVERYDAY_IMAGE_MODELS) {
-      expect(getImageModel(id)!.thinking).toMatchObject({ level: 'medium', send: id === 'nano-banana-3', perM: { text: 7.5, image: 30 } });
-      expect(thinkingUsd(getImageModel(id))).toBeCloseTo(0.0075, 6);
+  it('only ever sends a level the route lists for the model', () => {
+    // Read on the public pages THINKING_LEVELS names, on 2026-12-29. 'medium' is Google's word and OpenRouter does not
+    // list it, so what a request asking OpenRouter for it would draw at is not on record anywhere.
+    expect(THINKING_LEVELS.gemini.levels).toEqual(['minimal', 'medium', 'high']);
+    expect(THINKING_LEVELS.openrouter.levels).toEqual(['minimal', 'high']);
+    for (const [route, facts] of Object.entries(THINKING_LEVELS) as [ImageRoute, (typeof THINKING_LEVELS)[ImageRoute]][]) {
+      expect(facts.levels, route).toContain(facts.defaultLevel);
+      expect(Date.parse(facts.readOn), route).toBeGreaterThanOrEqual(day('2026-12-29'));
+      for (const spec of IMAGE_MODELS) {
+        const level = thinkingLevelFor(spec, route);
+        if (level) expect(facts.levels, `${spec.id} on ${route}`).toContain(level);
+      }
     }
+  });
+
+  it('is set on purpose for the newest model on every route it draws on, and quoted for both everyday models', () => {
+    const nb3 = getImageModel('nano-banana-3')!;
+    for (const route of Object.keys(nb3.routes) as ImageRoute[]) expect(thinkingLevelFor(nb3, route), route).toBe(THINKING_LEVELS[route].defaultLevel);
+    expect(thinkingLevelFor(getImageModel('nano-banana-pro'), 'gemini')).toBeUndefined();
+    for (const id of EVERYDAY_IMAGE_MODELS) expect(thinkingUsd(getImageModel(id)), id).toBeCloseTo(0.0075, 6);
     expect(IMAGE_MODELS.filter((m) => m.thinking).map((m) => m.id).sort()).toEqual([...EVERYDAY_IMAGE_MODELS].sort());
   });
 });

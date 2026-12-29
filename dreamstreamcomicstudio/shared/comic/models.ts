@@ -81,18 +81,28 @@ export interface ImageModelSpec {
   thinking?: ImageThinking;
 }
 
+export type ThinkingLevel = 'minimal' | 'medium' | 'high';
+
 /**
- * Nano Banana 2.1 and 3 think before they draw, it cannot be turned off, and the thinking is billed as text output on
- * top of the image (Google's pricing page: "$7.50 (text and thinking)"). Google publishes no thinking tokens per image,
- * so `tokens` is OUR JUDGEMENT: 1,000 is a round figure above the few hundred that Nano Banana Pro's measured price
- * ($0.138 against a $0.1344 list, docs/SOLUTION_LOG.md) leaves room for. It is in every quote; what a call really used
- * is measured from the answer and is what is charged.
+ * The levels each route takes for Nano Banana 2.1 and 3, and the one it uses when a request names none. They differ:
+ * Google draws at 'medium' unless told otherwise and lists no way to turn thinking off; OpenRouter lists no 'medium' at
+ * all, starts at 'minimal', and also lists 'none'. A level is only ever sent on a route that lists it.
+ */
+export const THINKING_LEVELS: Record<ImageRoute, { levels: readonly ThinkingLevel[]; defaultLevel: ThinkingLevel; source: string; readOn: string }> = {
+  gemini: { levels: ['minimal', 'medium', 'high'], defaultLevel: 'medium', source: 'ai.google.dev/gemini-api/docs/image-generation', readOn: '2026-12-29' },
+  openrouter: { levels: ['minimal', 'high'], defaultLevel: 'minimal', source: 'openrouter.ai/api/v1/models, reasoning.supported_efforts', readOn: '2026-12-29' }
+};
+
+/**
+ * Nano Banana 2.1 and 3 think before they draw, and the thinking is billed as text output on top of the image (Google's
+ * pricing page: "$7.50 (text and thinking)"). Google publishes no thinking tokens per image, so `tokens` is OUR
+ * JUDGEMENT: 1,000 is a round figure above the few hundred that Nano Banana Pro's measured price ($0.138 against a
+ * $0.1344 list, docs/SOLUTION_LOG.md) leaves room for. It is in every quote, on every route; what a call really used is
+ * measured from the answer and is what is charged.
  */
 export interface ImageThinking {
-  /** The level drawings run at. 'medium' is both models' default, and the only level OpenRouter's Images API can give. */
-  level: 'minimal' | 'medium' | 'high';
-  /** Send the level with the request (Google direct and OpenRouter chat). False: rely on the model's own default. */
-  send: boolean;
+  /** The level sent on each route, one THINKING_LEVELS lists for it. A route left out sends none: its own default draws. */
+  send: Partial<Record<ImageRoute, ThinkingLevel>>;
   /** Tokens allowed for in a quote, per image. */
   tokens: number;
   /** USD per 1M tokens, to price the allowance and to measure a Google-direct answer. */
@@ -103,6 +113,8 @@ const NANO_BANANA_RATES = { input: 1.5, text: 7.5, image: 30 } as const;
 /** What a quote adds for thinking, provider USD per image (0 for a model that bills none). */
 export const thinkingUsd = (spec: Pick<ImageModelSpec, 'thinking'> | undefined): number =>
   spec?.thinking ? Math.round(spec.thinking.tokens * spec.thinking.perM.text) / 1_000_000 : 0;
+/** The level to send with a drawing on this route, or undefined to send none. The one place a sender reads it from. */
+export const thinkingLevelFor = (spec: Pick<ImageModelSpec, 'thinking'> | undefined, route: ImageRoute): ThinkingLevel | undefined => spec?.thinking?.send[route];
 
 const GEMINI_ASPECTS_FULL: AspectRatio[] = ['1:1', '1:4', '1:8', '2:3', '3:2', '3:4', '4:1', '4:3', '4:5', '5:4', '8:1', '9:16', '16:9', '21:9'];
 const GEMINI_ASPECTS_PRO: AspectRatio[] = ['1:1', '2:3', '3:2', '3:4', '4:3', '4:5', '5:4', '9:16', '16:9', '21:9'];
@@ -159,11 +171,12 @@ export const IMAGE_MODELS: ImageModelSpec[] = [
     priceBasis: 'per_token_table',
     factsAsOf: '2026-12-28',
     releasedOn: '2026-12-08',
-    thinking: { level: 'medium', send: true, tokens: 1000, perM: NANO_BANANA_RATES },
+    // Google's own default, set on purpose so it can't move under us; OpenRouter lists no 'medium', so its default.
+    thinking: { send: { gemini: 'medium', openrouter: 'minimal' }, tokens: 1000, perM: NANO_BANANA_RATES },
     pickable: true,
     api: { openrouter: 'chat', gemini: 'chat' },
     latencySec: 25,
-    // Google: a 4K image at the high level can take minutes. We draw at medium.
+    // Google: a 4K image at the high level can take minutes. We never ask for that level (`thinking.send`).
     timeoutMs: 240_000,
     // Its page: maxOutputTokens is not supported, and temperature and topP are deprecated.
     unsupported: ['seed', 'temperature', 'topP', 'top_p', 'maxOutputTokens', 'max_tokens'],
@@ -190,8 +203,8 @@ export const IMAGE_MODELS: ImageModelSpec[] = [
     priceBasis: 'per_token_table',
     factsAsOf: '2026-12-28',
     releasedOn: '2026-10-06',
-    // Its default level is medium too; the request stays exactly as it was.
-    thinking: { level: 'medium', send: false, tokens: 1000, perM: NANO_BANANA_RATES },
+    // No level is sent: the request stays exactly as it was, and each route draws at its own default.
+    thinking: { send: {}, tokens: 1000, perM: NANO_BANANA_RATES },
     pickable: true,
     api: { openrouter: 'chat', gemini: 'chat' },
     latencySec: 20,

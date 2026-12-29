@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { getImageModel, type ImageModelSpec } from '../../../shared/comic/models.js';
+import { THINKING_LEVELS, getImageModel, type ImageModelSpec } from '../../../shared/comic/models.js';
 import { __resetSharedKeyCircuit, isSharedKeyCapped } from '../ai/providerCircuit.js';
 import {
   __resetImageClientForTests,
@@ -206,6 +206,18 @@ describe('createImageGenerator — OpenRouter', () => {
     expect(urlOf(2)).toMatch(/\/chat\/completions$/);
   });
 
+  it('sends a thinking level OpenRouter lists for the newest model, on the one path that takes it, and none for 2.1', async () => {
+    const NB3 = getImageModel('nano-banana-3')!;
+    const { generate, bodyOf } = setup(OR, [json({ error: { message: 'Not Found' } }, 404), chatOk(), json({ error: { message: 'Not Found' } }, 404), chatOk()]);
+    await generate(baseReq({ spec: NB3 }));
+    expect(bodyOf(0)).not.toHaveProperty('reasoning'); // /images has no such field
+    expect(bodyOf(1).reasoning).toEqual({ effort: 'minimal' });
+    expect(THINKING_LEVELS.openrouter.levels).toContain(bodyOf(1).reasoning.effort);
+    await generate(baseReq());
+    expect(bodyOf(3).model).toBe('google/gemini-nano-banana-2.1');
+    expect(bodyOf(3)).not.toHaveProperty('reasoning');
+  });
+
   it('downloads hosted image URLs into data URLs', async () => {
     const png = new Response(Buffer.from([1, 2, 3]), { status: 200, headers: { 'content-type': 'image/png' } });
     const { generate } = setup(OR, [json({ data: [{ url: 'https://img.example.com/x.png' }] }), png]);
@@ -378,6 +390,17 @@ describe('createImageGenerator — Gemini direct', () => {
       text: 'Page done.'
     });
     expect(result.costUsd).toBeUndefined();
+  });
+
+  it('sends a thinking level Google lists for the newest model, and none for 2.1', async () => {
+    const generateContent = vi.fn(async (_params: Record<string, unknown>) => geminiImage());
+    const { generate } = setup(GEM, [], { generateContent });
+    await generate(baseReq({ spec: getImageModel('nano-banana-3')! }));
+    const sent = (generateContent.mock.calls[0][0] as any).config.thinkingConfig;
+    expect(sent).toEqual({ thinkingLevel: 'MEDIUM' });
+    expect(THINKING_LEVELS.gemini.levels).toContain(sent.thinkingLevel.toLowerCase());
+    await generate(baseReq());
+    expect((generateContent.mock.calls[1][0] as any).config).not.toHaveProperty('thinkingConfig');
   });
 
   it('omits imageSize for models without a resolution parameter', async () => {
