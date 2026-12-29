@@ -74,6 +74,7 @@ struct MyComicsView: View {
         }
         .background(DSColor.paper.ignoresSafeArea())
         .showsNotices(notice)
+        .deletesComics()
         .navigationTitle(Self.title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {

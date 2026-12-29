@@ -62,6 +62,12 @@ final class StudioRunFollower {
         return line
     }
 
+    /// The comic is being worked on, as far as the app has heard, or is open in the studio, perhaps in another window.
+    func isBusy(with comic: MyComic) -> Bool {
+        if isStudioOpen { return StudioSession.shared.place?.comicID == comic.id }
+        return workLine(of: comic) != nil
+    }
+
     func comic(_ id: UUID) -> MyComic? {
         let id = id.uuidString.lowercased()
         return MyComicsStore.shared.comics?.first { $0.id == id }
@@ -114,6 +120,14 @@ final class StudioRunFollower {
     private func wasJustSeen(_ comic: MyComic) -> Bool {
         guard let justLeft, justLeft.comic == comic.id else { return false }
         return justLeft.at.duration(to: .now) < Self.seen
+    }
+
+    /// The comic was deleted: nothing more is said of it.
+    func forget(_ comic: UUID) {
+        guard (watch?.run.comicID ?? line?.comicID) == comic else { return }
+        stop()
+        line = nil
+        listen()
     }
 
     // MARK: The studio

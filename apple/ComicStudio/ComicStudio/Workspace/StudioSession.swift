@@ -195,6 +195,15 @@ final class StudioSession {
         runs.clear(comic: comic)
     }
 
+    /// The comic was deleted. A Studio that was left at it starts over, so it never opens on something that is gone.
+    func forget(_ comic: UUID) {
+        clearRuns(of: comic)
+        guard place?.comicID == comic.uuidString.lowercased() else { return }
+        web.discard()
+        place = nil
+        if holder != nil { show(.studio) }
+    }
+
     // MARK: The account
 
     /// The app signed out or changed accounts: nothing of the last person's Studio stays on the device.
