@@ -37,7 +37,7 @@ export const CardWindow: React.FC<{ scroll: boolean; name: string; onOpen: () =>
   }, []);
   return (
     <div className="relative flex min-h-0 flex-1 flex-col">
-      <div ref={box} className={cn('min-h-0 flex-1 overflow-x-hidden', scroll ? 'overflow-y-auto overscroll-contain [scrollbar-width:thin]' : 'overflow-y-hidden')}>
+      <div ref={box} className={cn('min-h-0 flex-1 overflow-x-hidden', scroll ? 'overflow-y-auto [scrollbar-width:thin]' : 'overflow-y-hidden')}>
         <div ref={inner} className={BARE_CARD}>
           {children}
         </div>

@@ -197,7 +197,7 @@ const Timeline: React.FC<{ t: Trip }> = ({ t }) => {
   return (
     <TileCard label={`${d.destination}, day by day`} unsaved={t.unsaved}>
       <TileHead says={!!d.destination} title={d.destination || 'Your trip'} meta={d.start ? `${tripLength(d)} days from ${shortDay(d.start)}` : undefined}><TripSettings t={t} /></TileHead>
-      <div ref={box} role="region" aria-label="Days" tabIndex={0} className="relative min-h-0 flex-1 overflow-auto overscroll-contain px-3.5 pb-3 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--ds-ring)]">
+      <div ref={box} role="region" aria-label="Days" tabIndex={0} className="relative min-h-0 flex-1 overflow-auto px-3.5 pb-3 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--ds-ring)]">
         <ol className={cn('m-0 list-none p-0', wide && '[@container(min-width:44rem)]:grid [@container(min-width:44rem)]:auto-cols-[minmax(15rem,1fr)] [@container(min-width:44rem)]:grid-flow-col [@container(min-width:44rem)]:gap-5')}>
           {days.map((x) => {
             const stops = x.stops.filter((s) => s.kind !== 'stay' || s.date === x.day);

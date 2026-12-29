@@ -170,7 +170,7 @@ export const TileSmall: React.FC<{ label: string; over: React.ReactNode; says?: 
 export const ROWS = 'm-0 grid list-none gap-x-10 p-0 [@container(min-width:44rem)]:grid-cols-2 [@container(min-width:80rem)]:grid-cols-3';
 /** The part under the head that scrolls inside the tile. */
 export const TileScroll: React.FC<{ className?: string; children: React.ReactNode; label?: string }> = ({ className, children, label }) => (
-  <div {...(label ? { role: 'region', 'aria-label': label, tabIndex: 0 } : {})} className={cn('min-h-0 flex-1 overflow-y-auto overscroll-contain px-3.5 pb-3', label && FOCUS_RING, className)}>{children}</div>
+  <div {...(label ? { role: 'region', 'aria-label': label, tabIndex: 0 } : {})} className={cn('min-h-0 flex-1 overflow-y-auto px-3.5 pb-3', label && FOCUS_RING, className)}>{children}</div>
 );
 export const Figure: React.FC<{ children: React.ReactNode; className?: string }> = ({ children, className }) => (
   <span className={cn(HEADING, 'text-2xl leading-8 tabular-nums', className)}>{children}</span>
