@@ -147,7 +147,7 @@ const PasteStep: React.FC<{ wanted?: DatasetKind; typed: string; setTyped: (t: s
 
 const Foot: React.FC<{ sent?: boolean; children?: React.ReactNode }> = ({ sent, children }) => (
   <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-t border-[var(--ds-hairline)] px-5 py-3">
-    <span className={cn(MUTED, 'inline-flex items-center gap-1.5 text-[12px] leading-4')}>{sent ? <Sparkles aria-hidden="true" className="size-3.5" /> : <Lock aria-hidden="true" className="size-3.5" />}{sent ? 'This text was sent to be read with AI.' : 'Read on this device. Nothing is sent.'}</span>
+    <span className={cn(MUTED, 'inline-flex items-center gap-1.5 text-[12px] leading-4')}>{sent ? <Sparkles aria-hidden="true" className="size-3.5" /> : <Lock aria-hidden="true" className="size-3.5" />}{sent ? 'This text was sent to be read with AI.' : 'Read on this device. The file itself is never sent.'}</span>
     {children}
   </div>
 );

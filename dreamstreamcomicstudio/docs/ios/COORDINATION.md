@@ -60,6 +60,13 @@ Web asked for C1–C12 on Apple PR #337. The experience plan reached the product
   and insets sit in separate fields.
 - **Chat.** A picture answer can carry an `images` list of up to 12 and an `image_results` card. A `live_board` card can
   arrive with no tiles and an `update`.
+- **A refused `render_pages` closes its stream with `refused { message, code }`,** the optional field the other one-tap
+  actions already used. `message` is written for the person.
+- **When the number of pages changes while a plan waits,** its gate is replaced by one with the right price. An Approve on
+  the old card answers 409: show the newest gate.
+- **Drawing more looks adds to the list.** Looks that have a picture are kept, so `style.options` can hold more than three.
+- **Boards.** Money and holdings rows are not synced; a tile for them may carry `hasRows` to say they are on another
+  device.
 - **Reading a shared address:** `GET /api/system/image-url` is unchanged. The web now signs many pictures at once with
   `POST /api/system/image-urls`, which the app may use too.
 

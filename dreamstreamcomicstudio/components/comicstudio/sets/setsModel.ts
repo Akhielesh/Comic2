@@ -108,6 +108,8 @@ interface CardWords {
   pending: boolean;
   stageWord: string;
   status: string;
+  /** The same in one short line: what the card in the grid shows. */
+  brief: string;
   next: { label: string; destination: null | string; hint: string } | null;
   canRead: boolean;
   series?: { count: number };
@@ -126,12 +128,14 @@ export function seriesCardModel<M extends CardWords>(
 ): M & Pick<CardWords, 'series' | 'nextIssue'> {
   const latest = group.issues[group.issues.length - 1];
   const status = latest ? issueStatus(projects.get(latest.id), rows.get(latest.id)) : undefined;
+  const line = stackLine(group.issues.length, latest && status ? { n: latest.n, status } : undefined);
   return {
     ...model,
     stage: null,
     pending: false,
     stageWord: 'Series',
-    status: stackLine(group.issues.length, latest && status ? { n: latest.n, status } : undefined),
+    status: line,
+    brief: line,
     next: { label: 'Open series', destination: null, hint: 'Opens the series: its issues, their order and its page' },
     canRead: false,
     series: { count: group.issues.length },
@@ -152,6 +156,7 @@ export function collectionCardModel<M extends CardWords>(model: M, set: { count:
     pending: false,
     stageWord: word,
     status: storiesWord(set.count),
+    brief: storiesWord(set.count),
     next: { label: set.family ? 'Open shelf' : 'Open collection', destination: null, hint: 'Opens the collection: its stories, its look and its page' },
     canRead: false,
     series: { count: set.count }

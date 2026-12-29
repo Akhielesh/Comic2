@@ -110,9 +110,11 @@ describe('My comics series stacks', () => {
 
   it('say how many issues and where the latest stands, and start the next from the latest', () => {
     const { groups } = groupSeries(projects, rows);
-    const base = { stage: null, pending: true, stageWord: 'Drawing', status: 'x', next: null, canRead: true };
+    const base = { stage: null, pending: true, stageWord: 'Drawing', status: 'x', brief: 'No pages planned yet', next: null, canRead: true };
     const model = seriesCardModel(base, groups.get('set_moon')!, new Map(), rows);
     expect(model.status).toBe('2 issues · Issue 2 drawing');
+    // The grid card shows this one: never the empty series document's own "No pages planned yet".
+    expect(model.brief).toBe('2 issues · Issue 2 drawing');
     expect(model.stageWord).toBe('Series');
     expect(model.series).toEqual({ count: 2 });
     expect(model.nextIssue).toEqual({ from: 'i2', n: 3 });

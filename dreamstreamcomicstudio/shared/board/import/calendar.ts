@@ -21,6 +21,7 @@ const unescape = (s: string) => s.replace(/\\n/gi, '\n').replace(/\\([,;\\])/g, 
 export const readIcs = (raw: string): CalendarEvent[] => {
   const lines = raw.replace(/^\ufeff/, '').replace(/\r\n?/g, '\n').replace(/\n[ \t]/g, '').split('\n');
   const out: CalendarEvent[] = [];
+  const calledOff: { uid: string; date: string }[] = [];
   let ev: Record<string, { value: string; params: string }> | null = null;
   let start = 0;
   let depth = 0;
@@ -54,7 +55,11 @@ export const readIcs = (raw: string): CalendarEvent[] => {
       const from = when(ev.DTSTART);
       const to = when(ev.DTEND);
       const title = unescape(ev.SUMMARY?.value ?? '');
-      if (from && title) {
+      if (/^\s*CANCELLED\s*$/i.test(ev.STATUS?.value ?? '')) {
+        // Called off, so it is not read. One date of a series called off on its own is a day the series leaves out.
+        const day = when(ev['RECURRENCE-ID'])?.date;
+        if (day && ev.UID?.value) calledOff.push({ uid: ev.UID.value.trim(), date: day });
+      } else if (from && title) {
         // An all-day event ends the day after its last day.
         const end = to && !to.time && to.date > from.date ? { date: addDays(to.date, -1) } : to;
         out.push({
@@ -79,6 +84,7 @@ export const readIcs = (raw: string): CalendarEvent[] => {
       else if (m) ev[name!] ??= { value: m[3], params: m[2] };
     }
   });
+  for (const { uid, date } of calledOff) out.find((e) => e.repeat && e.uid === uid)?.repeat!.except.push(date);
   return out;
 };
 

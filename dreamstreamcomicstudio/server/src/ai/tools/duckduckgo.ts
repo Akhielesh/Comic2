@@ -179,6 +179,7 @@ export const ddgWebSearch = async (
   limit = 6
 ): Promise<WebResult[]> => {
   const t = withTimeout(signal, DEFAULT_TIMEOUT_MS);
+  let answered = false;
   try {
     // HTML scraper → Lite scraper → Instant Answer API. The scrapers give the richest
     // results but are often soft-blocked from datacenter IPs; the IA API is the
@@ -187,10 +188,14 @@ export const ddgWebSearch = async (
       try {
         const results = await attempt(query, t.signal, limit);
         if (results.length) return results;
+        // The Instant Answer API only knows a few subjects, so its silence says nothing about the web.
+        if (attempt !== ddgInstantAnswer) answered = true;
       } catch {
         /* try the next source */
       }
     }
+    // Nothing answered: a failed search, never "nothing found".
+    if (!answered) throw new Error('DuckDuckGo did not answer');
     return [];
   } finally {
     t.done();

@@ -27,6 +27,20 @@ const HabitForm: React.FC<{ h: Habits; habit: Habit; close: () => void }> = ({ h
 );
 const weekLine = (v: HabitView): string => (v.thisWeek >= v.habit.perWeek ? 'Done for the week' : `${v.thisWeek} of ${v.habit.perWeek} this week`);
 
+/** One button for each day, ticked or not. `letters` names the days where no line above them does. */
+const Days: React.FC<{ h: Habits; habit: Habit; days: HabitView['last14']; letters?: boolean }> = ({ h, habit, days, letters }) => (
+  <>
+    {days.map((x) => (
+      <button key={x.day} type="button" aria-pressed={x.done} aria-label={`${habit.name}, ${relativeDay(x.day, h.today)}`} title={`${weekdayName(x.day)} ${shortDay(x.day)}`} onClick={() => setTick(h, habit, x.day, !x.done)}
+        className={cn(RADIUS_PILL, 'flex h-6 min-w-0 items-center justify-center border text-[11px] leading-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--ds-ring)] coarse:h-9', TRANSITION, x.done ? 'border-transparent bg-[var(--ds-ink)] text-[var(--ds-canvas)]' : cn(MUTED, 'border-[var(--ds-hairline)] hover:bg-[var(--ds-hover)]'), x.day === h.today && !x.done && 'border-[var(--ds-ink)]')}>{x.done ? <Check aria-hidden="true" className="size-3" /> : letters && <span aria-hidden="true">{weekdayName(x.day, 'narrow')}</span>}</button>
+    ))}
+  </>
+);
+/** Where every habit fits in one line of a wide tile, the room under it shows its week. */
+const WEEK_ROOM: Record<number, string> = {
+  1: '[@container(min-width:44rem)]:grid', 2: '[@container(min-width:44rem)]:grid', 3: '[@container(min-width:80rem)]:grid'
+};
+
 const Today: React.FC<{ h: Habits; views: HabitView[] }> = ({ h, views }) => {
   const left = views.filter((v) => !v.today && v.thisWeek < v.habit.perWeek);
   if (h.size === 's') return <TileSmall label="Habits" over="Habits today" unsaved={h.unsaved} figure={left.length || 'Done'} line={left.length ? left.map((v) => v.habit.name).join(', ') : 'Nothing left for today'} />;
@@ -36,9 +50,12 @@ const Today: React.FC<{ h: Habits; views: HabitView[] }> = ({ h, views }) => {
       <TileScroll className={isTall(h.size) ? '' : 'pb-1'}>
         <ul className={ROWS}>
           {views.map((v) => (
-            <li key={v.habit.id} className="flex min-w-0 items-center gap-1.5">
-              <Tick on={v.today} label={v.habit.name} onChange={(on) => setTick(h, v.habit, h.today, on)} className="-ml-1.5" />
-              <EditableRow label={`${v.habit.name}, ${weekLine(v)}. Edit`} className="flex min-h-7 items-center gap-2 text-[13px] leading-5" form={(close) => <HabitForm h={h} habit={v.habit} close={close} />}><span className={cn(INK, CLIP_TEXT)}>{v.habit.name}</span><Quiet className="ml-auto shrink-0">{weekLine(v)}</Quiet></EditableRow>
+            <li key={v.habit.id} className="min-w-0">
+              <div className="flex min-w-0 items-center gap-1.5">
+                <Tick on={v.today} label={v.habit.name} onChange={(on) => setTick(h, v.habit, h.today, on)} className="-ml-1.5" />
+                <EditableRow label={`${v.habit.name}, ${weekLine(v)}. Edit`} className="flex min-h-7 items-center gap-2 text-[13px] leading-5" form={(close) => <HabitForm h={h} habit={v.habit} close={close} />}><span className={cn(INK, CLIP_TEXT)}>{v.habit.name}</span><Quiet className="ml-auto shrink-0">{weekLine(v)}</Quiet></EditableRow>
+              </div>
+              {!isTall(h.size) && WEEK_ROOM[views.length] && <div role="group" aria-label={`${v.habit.name}, last 7 days`} className={cn('mt-1.5 hidden grid-cols-7 gap-1', WEEK_ROOM[views.length])}><Days h={h} habit={v.habit} days={v.last14.slice(-7)} letters /></div>}
             </li>
           ))}
         </ul>
@@ -61,10 +78,7 @@ const Streaks: React.FC<{ h: Habits; views: HabitView[] }> = ({ h, views }) => {
             <li key={v.habit.id} className={cn('flex min-w-0 gap-x-3 gap-y-1', isTall(h.size) ? 'flex-col' : 'items-center')}>
               <span className={cn('flex min-w-0 items-baseline gap-2 text-[13px] leading-5', !isTall(h.size) && 'w-32 shrink-0')}><span className={cn(INK, 'truncate')}>{v.habit.name}</span>{isTall(h.size) && <Quiet className="ml-auto shrink-0">{v.streakWeeks ? `${v.streakWeeks} ${v.streakWeeks === 1 ? 'week' : 'weeks'} on track` : weekLine(v)}</Quiet>}</span>
               <span className={cn('grid min-w-0 flex-1 gap-1', isTall(h.size) ? 'grid-cols-[repeat(14,minmax(0,1fr))]' : 'grid-cols-7')}>
-                {(isTall(h.size) ? v.last14 : v.last14.slice(-7)).map((x) => (
-                  <button key={x.day} type="button" aria-pressed={x.done} aria-label={`${v.habit.name}, ${relativeDay(x.day, h.today)}`} title={`${weekdayName(x.day)} ${shortDay(x.day)}`} onClick={() => setTick(h, v.habit, x.day, !x.done)}
-                    className={cn(RADIUS_PILL, 'flex h-6 min-w-0 items-center justify-center border focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--ds-ring)] coarse:h-9', TRANSITION, x.done ? 'border-transparent bg-[var(--ds-ink)] text-[var(--ds-canvas)]' : 'border-[var(--ds-hairline)] hover:bg-[var(--ds-hover)]', x.day === h.today && !x.done && 'border-[var(--ds-ink)]')}>{x.done && <Check aria-hidden="true" className="size-3" />}</button>
-                ))}
+                <Days h={h} habit={v.habit} days={isTall(h.size) ? v.last14 : v.last14.slice(-7)} />
               </span>
             </li>
           ))}

@@ -191,6 +191,16 @@ describe('events that repeat', () => {
     expect(r.note).toBeUndefined();
   });
 
+  it('leaves out what was called off: a whole event, or one date of a series', () => {
+    const { due } = study(ics(
+      'UID:e\nSUMMARY:Essay draft\nRECURRENCE-ID;VALUE=DATE:20270115\nDTSTART;VALUE=DATE:20270115\nSTATUS:CANCELLED',
+      'UID:e\nSUMMARY:Essay draft\nDTSTART;VALUE=DATE:20270101\nRRULE:FREQ=WEEKLY;INTERVAL=2;COUNT=3',
+      'UID:x\nSUMMARY:Biology exam\nDTSTART;VALUE=DATE:20270110\nSTATUS:CANCELLED',
+      'UID:y\nSUMMARY:Lab report\nDTSTART;VALUE=DATE:20270111\nSTATUS:CONFIRMED'
+    ));
+    expect([...due].sort()).toEqual(['2027-01-01', '2027-01-11', '2027-01-29']);
+  });
+
   it('stops a daily one at a set number of dates and says so', () => {
     const { r, due } = study(ics('UID:d\nSUMMARY:Reading report\nDTSTART;VALUE=DATE:20200101\nRRULE:FREQ=DAILY'));
     expect([due.length, due[0]]).toEqual([60, '2026-12-28']);

@@ -188,6 +188,7 @@ export const parseSearxngJson = (data: { results?: SearxResult[] }, limit: numbe
 
 const searxngSearch = async (query: string, signal: AbortSignal, limit: number): Promise<WebResult[]> => {
   const bases = [process.env.SEARXNG_URL, ...PUBLIC_SEARXNG].filter(Boolean) as string[];
+  let answered = false;
   for (const base of bases.slice(0, 5)) {
     const t = timeoutSignal(signal, 3500); // bound each instance so one slow host can't eat the budget
     try {
@@ -195,12 +196,15 @@ const searxngSearch = async (query: string, signal: AbortSignal, limit: number):
       const data = await fetchJson<{ results?: SearxResult[] }>(url, { Accept: 'application/json' }, t.signal);
       const out = parseSearxngJson(data, limit);
       if (out.length) return out;
+      answered = true;
     } catch {
       /* try the next instance */
     } finally {
       t.done();
     }
   }
+  // No instance answered: that is a failed search, never "nothing found".
+  if (!answered) throw new Error('No SearXNG instance answered');
   return [];
 };
 

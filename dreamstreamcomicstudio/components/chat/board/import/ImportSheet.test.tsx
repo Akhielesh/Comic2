@@ -51,7 +51,7 @@ describe('ImportSheet', () => {
     open({ kind: 'trip' });
     paste('Mum says the boat to the island goes on the ninth\nsee you there, bring a coat and the good camera');
     const ask = await screen.findByRole('button', { name: 'Read it with AI' });
-    expect(screen.getByText('Read on this device. Nothing is sent.')).toBeTruthy();
+    expect(screen.getByText('Read on this device. The file itself is never sent.')).toBeTruthy();
     expect(calls).not.toHaveBeenCalled();
     fireEvent.click(ask);
     expect(await screen.findByText('This text was sent to be read with AI.')).toBeTruthy();

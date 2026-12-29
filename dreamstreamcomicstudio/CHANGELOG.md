@@ -20,7 +20,12 @@ All notable user-facing changes. Format loosely follows
     is one card with every page, the price and one Approve. Pacing for each kind of story, and longer or shorter books,
     are on for admins first.
   - **The studio puts your pages first.** One status row, a book strip that starts closed, page cards that lead with the
-    art, and a page editor with four modes (Layout, Pictures, Words, Effects). New comic is one screen.
+    art, and a page editor with four modes (Layout, Pictures, Words, Effects). New comic is one screen. A finished book
+    says Published once, under its name, and gives the rest of the space back to your pages.
+  - **Every layout, drawn with your page's own pictures.** Layout in the page editor shows them in groups, from the best
+    for this page to one big moment. Pick a panel to make it bigger or smaller, move the camera, swap, join or split it.
+    A page not drawn yet changes at once, free, with Undo. A drawn page shows before and after with the price, and waits
+    for your approval.
   - **A new Style page.** It opens on your own cover and pages, with the look's name, colours, art direction, linework and
     never list edited beside them. Colours are large named bars, and colours found in your pages can be added. Choosing a
     look shows real drawings first and honest colour cards for the rest. The made-up look pictures are gone.
@@ -40,18 +45,18 @@ All notable user-facing changes. Format loosely follows
     avoids asking the same thing twice.
   - **A calmer studio conversation.** The message box is one row with everything else under plus, menus no longer cover what
     you are writing, "Your book" shows your drawn pages, and a finished translation is a short sentence and a tidy list.
-  - **The newest image models.** New comics and images start on Nano Banana 3, Google's newest image model, and GPT Image
-    2.6 from OpenAI can be picked in comics, the Images workspace and chat. Comics you already started keep the model they
-    were drawn with. Models that Google or OpenAI are shutting down show their last day.
   - **Dashboards are living boards.** Each opens with what matters now and what changed since your last visit. New tiles for
     money, trips, kitchen, study, notes, habits, holdings and mail add up only the rows you give them; type "12.50 coffee",
     or drop in a bank file, a booking or a recipe, and check every row before it is added. Type "swap Apple for NVIDIA" or
     "make this about Lisbon" and the open board changes, with a receipt and Undo. Tiles pack without holes, move by mouse,
-    long press or keyboard, and say why a refresh failed. Boards follow your account to your other devices.
+    long press or keyboard, and say why a refresh failed. Boards follow your account to your other devices; money and
+    holdings stay on the device you added them on. Ask "what is due this week" and the answer comes from your own rows,
+    also without a connection.
   - **Chat says which model is answering, and keeps going when one does not.** One line shows the model, what it is doing and
     when it is slow or was switched; the picker shows how each model has been doing. If a model does not start, the next
     one answers instead. Stopped and failed answers say what happened and offer the step that helps, and you can write the
-    next message while an answer is coming.
+    next message while an answer is coming. The model picker says which models are working, slow, too busy or not
+    answering and when that was last seen, and can show only the ones that just answered.
   - **Pictures, cards and charts.** Picture results sit in tidy rows and nothing jumps while they load; press one to open it
     full screen, then swipe or pinch. Every chart can be read with a finger, a mouse or the arrow keys, and changing the
     range moves the line smoothly.
