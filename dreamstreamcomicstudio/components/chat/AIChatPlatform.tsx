@@ -28,7 +28,7 @@ import { CANVAS_BG, SIDEBAR_BG, GLASS, HEADING, INK, MUTED, ACCENT_TEXT, CONTROL
 import { IconButton } from '../ds/IconButton';
 import { isImeComposing } from '../ds/enterKey';
 import { persistUiState, resolveInitialUiState } from '../../services/viewState';
-import { getAdminAccess } from '../../services/billing';
+import { useIsAdmin } from '../../hooks/useIsAdmin';
 import { isFreeOnly, setFreeOnly } from '../../services/freeOnlyMode';
 import {
   connectedDataNoticeOf,
@@ -695,16 +695,8 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
     window.addEventListener(OPEN_DASHBOARD_EVENT, onOpen);
     return () => window.removeEventListener(OPEN_DASHBOARD_EVENT, onOpen);
   }, []);
-  // Admin-only surfaces (Tools, System, Gallery). Default FALSE so non-admins never see
-  // these options; confirmed admins get them after /api/admin/me resolves.
-  const [isAdmin, setIsAdmin] = useState(false);
-  useEffect(() => {
-    let alive = true;
-    getAdminAccess()
-      .then((a) => { if (alive) setIsAdmin(!!a.isAdmin); })
-      .catch(() => { /* not an admin / not signed in — stay false */ });
-    return () => { alive = false; };
-  }, []);
+  // Admin-only surfaces (Tools, System, Gallery): false until the server's one answer for this account says otherwise.
+  const isAdmin = useIsAdmin();
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [catalog, setCatalog] = useState<Map<string, CatalogModel>>(new Map());
   // Per-session generation state, so several chats can stream at the same time and a
