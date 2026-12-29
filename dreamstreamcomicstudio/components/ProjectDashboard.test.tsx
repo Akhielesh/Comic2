@@ -319,37 +319,50 @@ describe('ProjectDashboard — Comic Studio v4 cards', () => {
     expect(heading.className).not.toMatch(/(^|\s)(font-display|text-black)(\s|$)/);
   });
 
-  it('the search bar is laid out by its own width: the search keeps 16 rem and the filters wrap under it', () => {
+  it('a long list has one tools row, laid out by its own width: the search grows to a limit and the filters wrap', () => {
     renderDashboard(shelf(9, [studioProject(), classicProject()]));
     const search = screen.getByRole('textbox', { name: 'Search comics' });
     expect(search).toHaveAttribute('placeholder', 'Search comics…');
-    // A container query, not the window: the frame's sidebar takes a share of a 1024 px window.
+    // Not by the window: the frame's sidebar takes a share of it.
     const toolbar = search.closest('[data-comics-toolbar]') as HTMLElement;
-    expect(toolbar.className).toContain('[container-type:inline-size]');
-    expect(search.className.split(/\s+/)).toEqual(expect.arrayContaining(['basis-64', 'grow', 'min-w-0']));
+    expect(search.className.split(/\s+/)).toEqual(expect.arrayContaining(['basis-52', 'grow', 'min-w-0']));
     expect(search.className).not.toMatch(/(^|\s)lg:/);
     const filters = toolbar.querySelector('[data-comics-filters]') as HTMLElement;
     expect(filters.parentElement).toBe(search.parentElement);
     expect(filters.parentElement!.className.split(/\s+/)).toEqual(expect.arrayContaining(['flex', 'flex-wrap']));
-    expect(filters.className.split(/\s+/)).toEqual(
-      expect.arrayContaining(['grid', 'grid-cols-2', 'basis-full', 'min-w-0', '[@container(min-width:30rem)]:flex', '[@container(min-width:30rem)]:flex-wrap', '[@container(min-width:30rem)]:basis-auto'])
-    );
+    expect(filters.className.split(/\s+/)).toEqual(expect.arrayContaining(['flex', 'flex-wrap', 'min-w-0']));
     expect(filters.className).not.toMatch(/(^|\s)sm:/);
-    // Cards: as many 16 rem columns as fit.
-    expect(screen.getByRole('list', { name: 'Your comics' }).className).toContain('sm:grid-cols-[repeat(auto-fill,minmax(16rem,1fr))]');
+    // Cards: as many 13 rem columns as fit.
+    expect(screen.getByRole('list', { name: 'Your comics' }).className).toContain('sm:grid-cols-[repeat(auto-fill,minmax(13rem,1fr))]');
   });
 
-  it('every filter reads in sentence case, and the recent filter says "Recently updated"', () => {
+  it('every filter reads in sentence case, and the recent filter says "Recently updated"', async () => {
     renderDashboard(shelf(9, [studioProject()]));
     for (const name of ['Featured', 'Recently updated', 'More filters']) expect(screen.getByRole('button', { name })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Recent Changes/ })).toBeNull();
     const options = (label: string) => within(screen.getByRole('combobox', { name: label })).getAllByRole('option').map((o) => o.textContent);
     expect(options('Date range')).toEqual(['All dates', 'Last 7 days', 'Last 30 days', 'Last 90 days']);
-    expect(options('Sort by')).toEqual(['Needs you, then recent', 'Recently created', 'A–Z', 'Z–A']);
+    const sort = screen.getByRole('button', { name: 'Sort by: Needs you, then recent' });
+    sort.focus();
+    fireEvent.keyDown(sort, { key: 'Enter' });
+    const sorts = await screen.findAllByRole('menuitemradio');
+    expect(sorts.map((o) => o.textContent)).toEqual(['Needs you, then recent', 'Recently created', 'A–Z', 'Z–A']);
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
     fireEvent.click(screen.getByRole('button', { name: 'More filters' }));
     expect(options('Status')[0]).toBe('All statuses');
     expect(options('Step')[0]).toBe('All steps');
     for (const name of ['Has cover', 'Has comments', 'Reset filters']) expect(screen.getByRole('button', { name })).toBeInTheDocument();
+    // Closed, the button still says how many are on.
+    fireEvent.click(screen.getByRole('button', { name: 'Has cover' }));
+    fireEvent.click(screen.getByRole('button', { name: 'More filters, 1 on' }));
+    expect(screen.queryByRole('button', { name: 'Has cover' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'More filters, 1 on' })).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  it('says how many comics there are and how many wait for the person, and nothing when none do', () => {
+    renderDashboard(shelf(3, [studioProject()]));
+    expect(document.querySelector('[data-comics-count]')).toHaveTextContent(/^3 comics$/);
   });
 
   it('a short list has no filter bar: one search icon and a sort menu, and one comic has neither', async () => {
@@ -378,7 +391,7 @@ describe('ProjectDashboard — Comic Studio v4 cards', () => {
       const clock = vi.spyOn(Date, 'now').mockReturnValue(NOW + 2 * 3_600_000);
       try {
         renderDashboard([studioProject()]);
-        expect(statusOf(cardFor('Spice Market'))).toBe('2 of 6 pages drawn · edited il y a 2 heures');
+        expect(statusOf(cardFor('Spice Market'))).toBe('2 of 6 pages drawn · il y a 2\u00a0h');
       } finally {
         clock.mockRestore();
       }
@@ -389,7 +402,7 @@ describe('ProjectDashboard — Comic Studio v4 cards', () => {
 
   it('the main dashboard keeps its gutters inside the safe areas; in the comics workspace the frame’s content does', () => {
     const main = renderDashboard([studioProject()]);
-    const root = (heading: HTMLElement) => heading.closest('.max-w-7xl') as HTMLElement;
+    const root = (heading: HTMLElement) => heading.closest('.mx-auto') as HTMLElement;
     const page = root(screen.getByRole('heading', { level: 1, name: 'My comics' }));
     expect(page.className).toContain('pl-[calc(1rem+var(--sa-left,0px))]');
     expect(page.className).toContain('pr-[calc(1rem+var(--sa-right,0px))]');
@@ -407,7 +420,7 @@ describe('ProjectDashboard — Comic Studio v4 cards', () => {
     const studioCard = cardFor('Spice Market');
     // No stage read without an account: the studio comic reads "Open to see" and its listing row's counts.
     expect(within(studioCard).getByText('Open to see')).toBeInTheDocument();
-    expect(statusOf(studioCard)).toMatch(/^2 of 6 pages drawn · edited /);
+    expect(statusOf(studioCard)).toMatch(/^2 of 6 pages drawn · /);
     const cover = studioCard.querySelector('[data-slot="my-comic-cover"] img') as HTMLImageElement;
     expect(cover).toHaveAttribute('src', 'https://cdn.example/page1.webp');
     // Portrait pages are framed from the top; the heading names the comic, so the picture is decorative.
@@ -427,11 +440,11 @@ describe('ProjectDashboard — Comic Studio v4 cards', () => {
       { ...studioProject({ studioPages: 0, studioRendered: 0, coverImageId: undefined, coverImageUrl: undefined }), id: 'studio-2', name: 'Blank Slate' }
     ]);
     const done = cardFor('Spice Market');
-    expect(statusOf(done)).toMatch(/^All 3 pages drawn · edited /);
+    expect(statusOf(done)).toMatch(/^All 3 pages drawn · /);
     expect(within(done).getByRole('button', { name: 'Read Spice Market' })).toBeInTheDocument();
 
     const blank = cardFor('Blank Slate');
-    expect(statusOf(blank)).toMatch(/^No pages planned yet · edited /);
+    expect(statusOf(blank)).toMatch(/^No pages planned yet · /);
     expect(within(blank).queryByRole('button', { name: /^Read/ })).toBeNull();
     expect(blank.querySelector('[data-slot="my-comic-cover"] [data-slot="cover-empty"]')).not.toBeNull();
   });

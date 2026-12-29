@@ -332,7 +332,7 @@ describe('ProjectDashboard in Comic Studio: Continue, and no setup box', () => {
     expect(card.querySelector(`${FILLS}, [data-variant="default"]`)).toBeNull();
   });
 
-  it('starts the page outline at the h1 "My comics"; the Continue card and the key line come after it, above the filters', () => {
+  it('starts the page outline at the h1 "My comics"; then the tools row, the Continue card and the key line', () => {
     addKey({ provider: 'openrouter', key: 'test-key-not-real', limitUsd: 5 });
     recordKeyUsage('openrouter', 5);
     renderDashboard([studioProject('a', 'Harbour Lights'), studioProject('b', 'Older Tale', Date.now() - 30 * HOUR)], { comicWorkspace: true });
@@ -341,9 +341,11 @@ describe('ProjectDashboard in Comic Studio: Continue, and no setup box', () => {
     const card = screen.getByRole('region', { name: 'Continue Harbour Lights' });
     const line = screen.getByText('Your OpenRouter key reached its monthly limit.');
     const search = screen.getByRole('button', { name: 'Search comics' });
-    expect(h1.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(h1.compareDocumentPosition(search) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(search.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(card.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(line.compareDocumentPosition(search) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // The frame's bar shows the page's name, so the heading is for the page's outline only.
+    expect(h1).toHaveClass('sr-only');
   });
 
   it('keeps the Continue comic when another comic is starred, which stamps its updatedAt', async () => {

@@ -8,31 +8,28 @@ a breadcrumb (§6).
 
 ## 1. What it shows, from the top
 
-1. **Where you are.** "My comics", then the place itself in heavier ink as the current page: the comic's title, "New
-   comic" or "Images". On My comics, "My comics" is itself the current page. From anywhere else it is the way back
-   ("Back to My comics"). This is the panel's one `aria-current="page"`: the same place in Go to, and the open comic's
-   row in Your comics, only look current (`data-panel-current`), so a screen reader hears "current page" once. Inside a
-   comic the header's breadcrumb (§6b) is the page's current page, so there the comic's title here only looks current
-   too (`hereInBreadcrumb`): one current page in the whole document. The slim rail, which has no "Where you are", marks
-   its current destination instead.
-2. **This comic** (inside a comic only, `panel/ComicSection.tsx`). The comic's stage (SH-A, `comic-stages.md`): the five
-   marks beside "This comic", which open the stage map in place (`comic-stages.md` §5a), and one two-line button,
-   "Drawing · 6 of 12 pages drawn" / "Next: draw the rest", which only opens the place (a board tab, the approval or the
-   draft in the conversation, the composer, the Share sheet; its description says which). Its two lines are its label,
-   so they wrap in the panel's width rather than cut a word. Then Ask the Director, then
-   the board as the comic's parts tree (§6: Story, Cast with each character, Style, Pages with each page, the Cover,
-   Read and the registry tabs), with "Find a page" on a book over 10 pages. The slim rail keeps the board's tabs as
-   icons.
-3. **Your comics** (`panel/PanelComics.tsx`, `panel/panelModel.ts`). Every comic once, in the group that needs the
-   person most: **Needs you** (an approval, a question, a plan to review, a look to choose, an interrupted draft, a
-   drawing issue), **In progress**, **Finished**, **Recent**. Each row: the title, the stage's five marks, and one status
-   line. The old AI activity feed's groups live here now, not beside the list.
-4. **Go to.** New comic, Images, Chat, Library, the studio guide, Report a problem.
+The panel never repeats what the page beside it already says.
+
+1. **One way back or one way in.** Outside a comic: "My comics" (the current page on My comics itself) and, under it, New
+   comic. Inside a comic the header's breadcrumb (§6b) is the way back wherever it shows My comics (`backInHeader`, from
+   1024 px); in the phone drawer, where it does not, the panel's first row is "My comics".
+2. **The comic** (inside a comic only, `panel/ComicSection.tsx`): Ask the Director, then the board as the comic's parts
+   tree (§6: Story, Cast with each character, Style, Pages with each page, the Cover, Read and the registry tabs), with
+   "Find a page" on a book over 10 pages. The title, the stage, its five marks and its next step are the header's and the
+   stage strip's to say; the panel does not say them again.
+3. **Comics** (`panel/PanelComics.tsx`, `panel/panelModel.ts`). On My comics, New comic and Images: every comic once, in the
+   group that needs the person most: **Needs you** (an approval, a question, a plan to review, a look to choose, an
+   interrupted draft, a drawing issue), **In progress**, **Finished**, **Recent**. Each row is the title and one status line.
+   Inside a comic: "Other comics", up to six, and only as many as fit whole under the comic's sections (a row is never cut
+   in half; none show when there is no room).
+4. **The foot.** One compact row of icons over words: New (inside a comic; its name is "New comic"), Images, Chat,
+   Library, and More (the studio guide, Report a problem). It is 56 px tall, so on a 1129 px window every section fits
+   with other comics under them, and on an 800 px one every section fits without scrolling.
 
 Ink only: no hue, no ultramarine, no wash, no spark, no price (`tests/config/sparkGuard.test.ts` and
 `colourUseGuard.test.ts` hold `components/comicstudio/panel/**` to the ink-only navigation rule). One fill per view:
 New comic is the ink fill on My comics, an outline on its own view (where Make my comic is the fill), and a plain
-row on Images and inside a comic.
+row on Images; inside a comic it is one of the foot's quiet items.
 
 ## 2. Your comics: groups, words and order
 
@@ -57,17 +54,14 @@ row on Images and inside a comic.
   `at:count`, the keys the old feed wrote, so earlier clears still hold); newer work of the same kind brings it back.
   The Finished group (and the button) goes, so focus moves to Refresh (or, offline, to Your comics) and the status line
   says "Finished cleared" to screen readers. Three finished comics show, then "Show all N finished".
-- **The comic you are in** is always listed, looks current, and reads its live stage and its news from the open doc
-  (`summarizeComicWork(doc)` in `ComicStudioShell`, the summary the server saves, worked out only while the list
-  shows): approve an estimate and its row moves from Needs you to In progress as the drawing starts, without a
-  refetch. It is never "Finished": you are looking at it.
+- **The comic you are in** is not in the list inside it: the page is about it.
 - Five Recent comics show; "My comics · N more" opens the full list when some are left out.
 - Rows are links (`/?view=studio&id=…&task=…`), so a modified click opens a new tab; a plain click sets the task target
   (`home/workspaceTaskTarget.ts`) and opens the comic. A classic comic opens through App's classic routing.
 - A row's accessible name is its title, status, and stage when the status is something else: "Salt Road · Review
   drawing estimate · Drawing · 6 of 12 pages drawn". The marks are decorative. The words it shows (title, then status)
   sit in that name in order, with a space between the two lines, so voice control finds a row by what it shows (label
-  in name); "This comic"'s next-step button and the stage strip's phone button keep their two lines apart the same way.
+  in name); the stage strip's phone button keeps its two lines apart the same way.
 
 ## 3. When it fetches (the backend and the database stay idle)
 
@@ -111,10 +105,11 @@ response for a previous account is dropped. Without an account (previews, QA sce
   window widened past 1680 px opens it. Where the studio cannot dock it open (above), the
   choice is neither read nor written: the panel opens over the studio as a sheet, and the choice made on a wide screen
   waits for one.
-- **The rail**: My comics, then (inside a comic) Ask the Director and the board tabs, then New comic, Images, Chat and
-  Library, each a 44 px icon with its name as label and tooltip.
-- **Go to** stays at the foot on a window 720 px tall or more (the rest scrolls); on a shorter one the whole panel
-  scrolls, so nothing is squeezed. Its rows are 36 px under a mouse and 44 px for touch.
+- **The rail**: inside a comic, Ask the Director, the board tabs, New comic and More (My comics, Images, Chat, Library, the
+  guide, Report a problem); elsewhere My comics, New comic, Images, Chat, Library and More. Icons with their name as label
+  and tooltip, 40 px under a mouse and 44 px for touch, so all of it shows on an 800 px window.
+- **The foot stays** at the bottom; the sections above it scroll when a comic has more parts than fit. Rows are 36 px
+  under a mouse and 44 px for touch.
 - **Names**: one name everywhere: the panel is the navigation "Project navigation"; its toggle is "Open project
   navigation" (drawer), "Expand project navigation" / "Collapse project navigation" (docked); the drawer is the dialog
   "Project navigation".
@@ -138,6 +133,10 @@ response for a previous account is dropped. Without an account (previews, QA sce
   loaded lazily from the image chunk, so the first load does not carry it) and drops its own Back and main landmark.
 - `ComicWorkspaceFrame` lost its unused `onAccount` prop (the header's account menu opens Settings).
 - `ProjectDashboard` passes the same links for My comics and New comic.
+- Images is the one screen kept in memory while another shows (its private pictures and prompt, during a trip to Settings):
+  `KeptView` (`components/ds/viewActive.tsx`) hides it from the page, focus and screen readers, and everything in it reads
+  `useViewActive()` to pause: no request, clock or listener, its overlays and the frame's drawer closed, so Back is about
+  the screen shown. It asks once when it is back. The studio is never kept this way: its header leaves the page with it.
 - `tsconfig.json` leaves out `dist-qa/` (the QA harness build, gitignored): with `allowJs`, a QA build in the checkout
   made the client typecheck run out of memory.
 
@@ -190,7 +189,7 @@ each visible row is one `treeitem` with its level, position and set size, so a c
 - **Keyboard** (APG tree): one tab stop, the current row (coming back into the tree lands there again); Up and Down,
   Home and End move; Right opens a row or steps into it, Left closes it or steps out; Enter or Space goes there (a
   group opens or closes). The tree does not wrap.
-- **Rows**: the top level 44 px, the rows under it 36 px under a mouse and 44 px for touch; labels clip with an ellipsis,
+- **Rows**: 36 px under a mouse and 44 px for touch, at every level; labels clip with an ellipsis,
   every word in the tooltip and the name. Ink only (`components/comicstudio/panel/**` stays under the ink-only rule).
 - **Bringing a card into view** (`board/boardPart.ts` `revealPart`): once its tab has rendered (a few frames at most; a
   card that never appears, a character just removed, is left alone), the card scrolls to the top of the board (no smooth
@@ -241,8 +240,8 @@ the shell's way to build the trail from the card you are on, which `LiveStudioBr
 - `components/comicstudio/ComicCreationWorkspace.tsx` and `comicCreationWorkspace.css` (the frame, the rail column);
   `tests/config/creationWorkspaceTokens.test.ts`.
 - `components/comicstudio/ComicStudio.tsx` (the aside and the drawer), `ComicStudio.test.tsx` (open by default on a
-  wide desktop, the rail below, Chat, the phone drawer), `ComicStudio.stage.test.tsx` (the panel's next step only
-  navigates; the open comic's row follows the live doc from Needs you to In progress).
+  wide desktop, the rail below, Chat, the phone drawer), `ComicStudio.stage.test.tsx` (the docked panel beside the
+  stage strip says nothing the page already says).
 - `App.accountNav.test.tsx` (App gives the studio its Chat).
 - `tests/e2e/workspace.navigation.spec.ts` (the studio's panel at three sizes, its parts tree's keys and 44 px rows;
   the breadcrumb's crumbs whole and 44 px wide, the name readable, at three sizes, on usage and on an own key).

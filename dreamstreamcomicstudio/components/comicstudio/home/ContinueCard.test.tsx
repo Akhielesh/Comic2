@@ -131,13 +131,13 @@ describe('ContinueCard', () => {
     expect(within(card).queryByRole('button', { name: /^Continue/ })).toBeNull();
   });
 
-  it('on a phone the buttons run under the cover and the words, so the next step keeps its words; beside the cover from 640 px', () => {
+  it('on a phone the buttons run under the cover and the words, so the next step keeps its words; one low strip from 640 px', () => {
     renderCard(project(), { row: { stage: drawing, attention: null } });
     const card = screen.getByTestId('continue-card');
     expect(card.className).toContain('grid-cols-[5rem_minmax(0,1fr)]');
-    expect(card.className).toContain('sm:grid-cols-[7rem_minmax(0,1fr)]');
+    expect(card.className).toContain('sm:grid-cols-[4.5rem_minmax(0,1fr)_auto]');
     const actions = card.querySelector('[data-slot="continue-actions"]') as HTMLElement;
-    expect(actions.className.split(' ')).toEqual(expect.arrayContaining(['col-span-2', 'sm:col-span-1', 'sm:col-start-2', 'flex-wrap']));
+    expect(actions.className.split(' ')).toEqual(expect.arrayContaining(['col-span-2', 'sm:col-span-1', 'flex-wrap', 'sm:flex-nowrap']));
     expect(actions.contains(screen.getByRole('link', { name: /^Next:/ }))).toBe(true);
     expect(screen.getByRole('link', { name: /^Next:/ }).querySelector('[data-slot="button-label"]')).not.toHaveClass('truncate');
   });

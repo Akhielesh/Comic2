@@ -4,7 +4,7 @@ Use this checklist to make signup verification and account policies work in prod
 
 ## Public signup
 
-The Comic Studio landing opens `/?view=auth&mode=signup`. Ordinary creators can register with email or Google, and with Apple once it is configured. Existing invitations continue to grant their assigned studios after sign-in.
+The Comic Studio landing opens `/?view=auth&mode=signup`; `/?view=auth&mode=reset` opens the password reset step (for a link in a help reply or an email). Ordinary creators can register with email or Google, and with Apple once it is configured. Existing invitations continue to grant their assigned studios after sign-in.
 
 Email signup uses `/api/auth/email/signup` and the transactional mail Worker. Set the frontend Supabase URL and anon key, backend service role, `EMAIL_WORKER_URL`, and the matching `EMAIL_HMAC_SECRET`. Configure `VITE_TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET_KEY` together when bot protection is enabled.
 

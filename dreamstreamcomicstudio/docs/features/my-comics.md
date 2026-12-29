@@ -1,7 +1,7 @@
 # My comics
 
 **Status:** shipped (SH-B, on the comic stages of SH-A; ag-shell's fixes in §3, §4 and §5). The signed-in member's own
-comics: the Comic Studio host's My comics (`comicWorkspace`, the frame's title and the page's h1 say the same) and the
+comics: the Comic Studio host's My comics (`comicWorkspace`: the frame's bar shows the page's name, and the page's own h1 is for screen readers only) and the
 main dashboard both render `components/ProjectDashboard.tsx`.
 
 **What it is for.** Every comic as a calm card that says where it stands and what to do next, with that next step one tap
@@ -49,9 +49,9 @@ Each card has the cover, the title, the stage, one status line, the next step, R
 
 | Comic | Stage row | Status line | Next step | Read |
 | --- | --- | --- | --- | --- |
-| Studio, stage saved | five ink marks (`StageMarks`, `stage/stageMarks.tsx`, the strip's and the panel's own row) + the stage word ("Drawing", "Ready to publish", "Publishing paused", "Published") | the stage's progress · edited … ("6 of 12 pages drawn · edited 2 hours ago") | `Next: <step>` (the strip's words), opening where it is worked | when a page is drawn (`drawn > 0`: a withheld picture never counts) |
+| Studio, stage saved | five ink marks (`StageMarks`, `stage/stageMarks.tsx`, the strip's and the panel's own row) + the stage word ("Drawing", "Ready to publish", "Publishing paused", "Published") | the stage's progress · when it was last edited, in short ("6 of 12 pages drawn · 2h ago") | `Next: <step>` (the strip's words), opening where it is worked | when a page is drawn (`drawn > 0`: a withheld picture never counts) |
 | Studio, a question waiting, or a page whose drawing failed | as above | as above | `Next: answer the Director` (the conversation) or `Next: review the drawing problem` (the Pages tab), unless the stage itself is waiting (an approval, the Director planning, a draft to resume) or already says it (the stage names every wait `needsYouOf` finds, "Answer the Director", "Pick a look", "Review the plan", and its failed pages and redraws, "Review 2 failed pages", "Review 1 failed redraw"). For a summary written before the redraw counts, a failed page is read from the stage's counts, in Draw or Publish only: a page with no picture whose drawing failed, or a standing picture that is neither current nor out of date while nothing draws (its redraw failed). The summary's `render_failed` alone says only that *some* render failed (a look, the cover, a cast sheet: a failed look stays failed after another is picked), so with no failed page the stage's own step stays (a published comic keeps Read; a new one keeps "Tell the Director your idea"), and the card still says Needs you | as above |
-| Studio, every stage done | marks + "Published" | as above | none: Read is the next step (outline, the only button) | yes |
+| Studio, every stage done | one check + "Published" (nothing is left to count, and it never says Needs you) | as above | none: Read is the next step (outline, the only button) | yes |
 | Studio, saved before stages or unreadable | "Open to see" | the row's counts ("3 of 10 pages drawn", "All 4 pages drawn", "No pages planned yet", "Published") | what waits, if the activity data says ("Next: review the estimate"); a render that failed keeps its words but opens the comic as it was left (nothing says where it failed); else `Open` | the row's `studioRendered > 0` |
 | Studio, the read not answered yet | a placeholder line of the same height | the row's counts | `Open` | the row's count |
 | Classic / Page Studio | "Classic editor" / "Page Studio" | the step ("Step: Style"), drawn panels or pages, or "Building · 40% · about 2m left" (with a bar; the time only once the build has one, never "Calculating...") | `Edit` (a button: no studio URL) | a drawn panel or page |
@@ -88,32 +88,34 @@ Each card has the cover, the title, the stage, one status line, the next step, R
   document, which a copy of the listing row would not carry, so its menu offers no Duplicate rather than a row that can
   never be chosen), Delete… → the ds `AlertDialog` ("Delete “Title”?", focus on Cancel; `window.confirm` is gone, it
   threw in embedded webviews and deleted without asking). A delete is announced.
-- **The cover**: a box of fixed proportions before anything loads (3:4 beside the words on a phone, 4:3 across the top
-  from 640 px), the picture laid over it lazily (`RevealImage`; the first three cards load at once), framed from the top,
+- **The cover**: a page's own 3:4 at every width (beside the words on a phone, across the top from 640 px, so the art is
+  never a slice of itself), its box sized before anything loads, the picture laid over it lazily (`RevealImage`; the
+  first six cards load at once), framed from the top,
   decorative (the heading names the comic). If it fails, the next candidate is tried (cover → first drawn panel → first
   Page Studio page → first look), then a line drawing.
-- **Edit times** ("edited 2 hours ago") are `homeModel.ts` `editedAgo` in the page's language (`pageLocale`, the
-  document's `lang`), on every card and on the Continue card alike.
+- **Edit times** are `homeModel.ts` in the page's language (`pageLocale`, the document's `lang`): in short on a card
+  ("2h ago", model `brief`; a language whose shortest form is a bare "-2 h" uses its next one), in full on the Continue
+  card ("edited 2 hours ago", model `status`).
 - **No colour on a card**: ink, muted ink and the cover only. No hue, wash, spark or price on or beside the next step or
   Read, and no fill (the frame's New comic stays the view's one).
 
 ## 3. Layout
 
-- Grid (`ProjectDashboard` `MY_COMICS_GRID`): one column of row cards below 640 px (the cover in a 6 rem column, the
-  words beside it, the buttons across both); from 640 px as many 16 rem cards as fit (`auto-fill`, so the frame's
-  sidebar, open or collapsed, never squeezes a card). At 360 px a card is 328 px inside 16 px gutters; titles clamp to two
-  lines, the button row wraps, and the next step's words wrap inside their button rather than end in an ellipsis (they
-  say what happens next; the layout smoke's truncated-label check holds that at 0). **The status is never cut**
-  (`CardStatus`): its parts ("6 of 12 pages drawn", "1 out of date", "edited 2 hours ago") are inline blocks, so they
-  share a line while they fit and otherwise a part moves down whole: at 360 px (a 194 px column, about 27 characters)
-  "6 of 12 pages drawn ·" sits over "edited 2 hours ago". A part wider than the column wraps inside itself. No tooltip
-  stands in for it (touch has none); the Continue card uses the same line. Every control is a 44 px target on a coarse
-  pointer. Nothing is hover-only (the old Read / Open / Info row that showed on hover is gone).
-- **The search bar is laid out by its own width**, not the window's (a container query: the frame's side panel takes a
-  share of the window, so a 1024 px window with the panel open has about 700 px for the page). The search keeps 16 rem
-  and grows (`basis-64`); the filters sit beside it while they fit and otherwise wrap under it, where the search then
-  takes the whole row. Under 30 rem of bar the filters are a two-column grid (More filters across both), so a phone's
-  row reads aligned; the open More filters panel is three columns from 40 rem of bar.
+- **The page uses the window.** In the comics workspace it is up to 120 rem wide with 2 rem gutters. Grid
+  (`ProjectDashboard` `MY_COMICS_GRID`): one column of row cards below 640 px (the cover in a 5 rem column, the words and
+  the buttons beside it); from 640 px as many 13 rem cards as fit (`auto-fill`, so the frame's sidebar, open or collapsed,
+  never squeezes a card): Read sits on the cover's corner and the next step fills the row under the words. At 360 px a
+  card is 328 px inside 16 px gutters; titles clamp to two lines, and the next step's words wrap inside their button rather
+  than end in an ellipsis (they say what happens next; the layout smoke's truncated-label check holds that at 0). **The
+  status is never cut** (`CardStatus`): its parts ("6 of 12 pages drawn", "1 out of date", "2h ago") are inline blocks,
+  so they share a line while they fit and otherwise a part moves down whole. No tooltip stands in for it (touch has none);
+  the Continue card uses the same line. Every control is a 44 px target on a coarse pointer. Nothing is hover-only.
+- **One tools row above the comics.** How many there are and how many wait ("6 comics · 2 need you"), a search icon that
+  opens in place, the sort menu, New collection, and New comic where the side panel is a drawer. From nine comics the search
+  field is open and the filters sit beside it; on a phone they fold behind one Filters button. A closed filter button says
+  how many are on ("More filters, 1 on"), so a short list never looks like a full one.
+- **Continue** comes under it: one low strip from 640 px (cover, words, the next step and Read at the end of the row), a
+  large card when it is the only comic, and gone while the person is searching or filtering.
 - **Safe areas** (a phone held sideways): in the comics workspace the frame keeps them (`comicCreationWorkspace.css`: the
   header's and the content's left and right padding, the content's bottom padding, the docked column or rail beside the
   notch, the drawer's rows past it); the main dashboard pads its own gutters by `--sa-left`, `--sa-right` and

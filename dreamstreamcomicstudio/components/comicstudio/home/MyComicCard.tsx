@@ -9,12 +9,13 @@
 // Nothing here spends or shows a price: the next step only opens a place in the studio (a board tab, the
 // conversation, the Share sheet), and the card carries no colour, wash or spark: ink, muted ink and the cover only.
 //
-// Layout: below 640 px a row (the cover beside the words, the buttons under both); from 640 px the cover on top
-// (4:3, framed from the top). The cover box is sized before anything loads and its picture loads lazily, so nothing
-// moves. 44 px targets on a coarse pointer.
+// Layout: below 640 px a row (the cover beside the words and the buttons); from 640 px a book on a shelf: the cover on
+// top at a page's own proportions (3:4, never a slice of it), Read on the cover, the next step full width under the
+// words. The cover box is sized before anything loads and its picture loads lazily, so nothing moves. 44 px targets on
+// a coarse pointer.
 
 import React, { useEffect, useId, useRef, useState } from 'react';
-import { ArrowRight, BookOpen, BookPlus, Copy, Info, MoreHorizontal, Pencil, Star, Trash2 } from 'lucide-react';
+import { ArrowRight, BookOpen, BookPlus, Check, Copy, Info, MoreHorizontal, Pencil, Star, Trash2 } from 'lucide-react';
 import type { Project } from '../../../types';
 import { startIssueLabel } from '../../../shared/comic/release/set';
 import { cn } from '../../../lib/utils';
@@ -53,18 +54,28 @@ export interface MyComicCardActions {
 export const studioHref = (id: string, destination: TaskDestination | null): string =>
   '/?' + new URLSearchParams({ view: 'studio', id, ...(destination ? { task: destination } : {}) }).toString();
 
-/** Below 640 px: a row, the cover in a 6 rem column and the buttons under both. From 640 px: the cover on top. */
-export const MY_COMIC_CARD = 'grid grid-cols-[6rem_minmax(0,1fr)] gap-x-3 gap-y-3 overflow-hidden p-3 sm:flex sm:flex-col sm:gap-0 sm:p-0';
-/** The cover box: 3:4 beside the words on a phone, 4:3 across the top from 640 px. Its size is set before it loads. */
+/** Below 640 px: a row, the cover in a 5 rem column beside the words and the buttons. From 640 px: the cover on top. */
+export const MY_COMIC_CARD = 'grid grid-cols-[5rem_minmax(0,1fr)] grid-rows-[1fr_auto] gap-x-3 gap-y-2 overflow-hidden p-3 sm:grid-cols-1 sm:grid-rows-[auto_1fr_auto] sm:gap-0 sm:p-0';
+/** The cover box: a page's own 3:4, on a phone beside the words, from 640 px across the top. Its size is set before it loads. */
 export const MY_COMIC_COVER =
-  'relative block aspect-[3/4] w-full self-start overflow-hidden rounded-[var(--ds-radius-sm)] bg-[var(--ds-well)] sm:aspect-[4/3] sm:rounded-none sm:border-b sm:border-[var(--ds-hairline)]';
+  'relative row-span-2 block aspect-[3/4] w-full self-start overflow-hidden rounded-[var(--ds-radius-sm)] bg-[var(--ds-well)] sm:row-span-1 sm:rounded-none sm:border-b sm:border-[var(--ds-hairline)]';
+/**
+ * The buttons: a row beside the cover on a phone. From 640 px the row steps aside (`contents`) and each button takes its
+ * own place in the card's grid: Read on the cover's corner, the next step under the words.
+ */
+const CARD_ACTIONS = 'col-start-2 flex min-w-0 items-center gap-2 sm:contents';
+const CARD_ACTION_UNDER = 'min-w-0 flex-1 justify-between sm:col-start-1 sm:row-start-3 sm:mx-3 sm:mb-3 sm:mt-2.5';
+const CARD_READ_ON_COVER = 'relative sm:col-start-1 sm:row-start-1 sm:m-2 sm:self-end sm:justify-self-end sm:border-[var(--ds-hairline)] sm:bg-[var(--ds-raised)]';
 
-/** The five stages as ink marks (StageStrip's), then the stage's word. Screen readers hear "Stage 4 of 5: Drawing". */
+/**
+ * The five stages as ink marks (StageStrip's), then the stage's word. Screen readers hear "Stage 4 of 5: Drawing". A
+ * comic with every stage done has nothing left to count: one check and "Published".
+ */
 export function StageLine({ view, className }: { view: StageView; className?: string }) {
   const at = COMIC_STAGES.indexOf(view.stage) + 1;
   return (
     <p data-slot="stage-line" className={cn('m-0 flex min-w-0 items-center gap-2 text-[length:var(--ds-text-sm)] leading-5', className)}>
-      <StageMarks steps={view.steps} />
+      {view.complete ? <Check aria-hidden="true" data-stage-complete="" className="size-3.5 shrink-0" /> : <StageMarks steps={view.steps} />}
       <span className="sr-only">{view.complete ? 'Every stage done:' : `Stage ${at} of ${COMIC_STAGES.length}:`} </span>
       <span className={cn('font-medium text-[var(--ds-ink)]', CLIP_TEXT)}>{view.word}</span>
     </p>
@@ -76,9 +87,9 @@ export function CardStageLine({ model, className }: { model: MyComicCardModel; c
   if (model.stage) return <StageLine view={model.stage} className={className} />;
   if (model.pending) {
     return (
-      <p data-slot="stage-line" className={cn('m-0 flex h-5 items-center', className)}>
+      <div data-slot="stage-line" className={cn('flex h-5 items-center', className)}>
         <Skeleton shape="text" className="h-3.5 w-28" />
-      </p>
+      </div>
     );
   }
   return <p data-slot="stage-line" className={cn('m-0 text-[length:var(--ds-text-sm)] leading-5', MUTED, CLIP_TEXT, className)}>{model.stageWord}</p>;
@@ -241,7 +252,7 @@ export function CardMenu({ id, model, actions }: { id: string; model: MyComicCar
     <Menu modal={false}>
       {/* ⋯ is positioned, so it sits above the title's 44 px touch area where the two meet. */}
       <MenuTrigger asChild>
-        <IconButton size="sm" label={`More for ${title}`} title="More" className={cn('relative -mr-1 -mt-0.5 shrink-0', MUTED, 'hover:text-[var(--ds-ink)]')}>
+        <IconButton size="sm" label={`More for ${title}`} title="More" className={cn('relative -mr-1 -mt-0.5 shrink-0 coarse:-my-2.5', MUTED, 'hover:text-[var(--ds-ink)]')}>
           <MoreHorizontal />
         </IconButton>
       </MenuTrigger>
@@ -335,7 +346,7 @@ function MyComicCardImpl({ project, model, renaming, priority = false, actions }
       className={cn(COMIC_CARD, LIFT, COMIC_CARD_FOCUS, 'h-full cursor-pointer', MY_COMIC_CARD, model.series && COMIC_CARD_STACK)}
     >
       <CardCover project={project} title={title} priority={priority} needsYou={model.needsYou} />
-      <div className="flex min-w-0 flex-col gap-1 sm:px-3 sm:pt-3">
+      <div className="flex min-w-0 flex-col gap-0.5 sm:px-3 sm:pt-2.5">
         <div className="flex min-w-0 items-start gap-1">
           <h3 id={titleId} className="m-0 min-w-0 flex-1 text-[length:var(--ds-text-base)] font-semibold leading-5 text-[var(--ds-ink)]">
             {renaming ? (
@@ -360,7 +371,7 @@ function MyComicCardImpl({ project, model, renaming, priority = false, actions }
           <CardMenu id={id} model={model} actions={actions} />
         </div>
         <CardStageLine model={model} />
-        <CardStatus text={model.status} />
+        <CardStatus text={model.brief} />
         {model.building ? (
           <Progress
             value={model.building.progress}
@@ -373,10 +384,10 @@ function MyComicCardImpl({ project, model, renaming, priority = false, actions }
         ) : null}
       </div>
       {/* Always one of the two: a comic with no next step is one whose next step is reading it. */}
-      <div data-slot="card-actions" className="col-span-2 flex min-w-0 flex-wrap items-center gap-2 sm:mt-auto sm:px-3 sm:pb-3 sm:pt-3">
-        {model.next ? <NextStep id={id} title={title} next={model.next} kind={model.kind} onOpen={actions.open} className="min-w-0 flex-1 justify-between" /> : null}
+      <div data-slot="card-actions" className={CARD_ACTIONS}>
+        {model.next ? <NextStep id={id} title={title} next={model.next} kind={model.kind} onOpen={actions.open} className={CARD_ACTION_UNDER} /> : null}
         {model.canRead ? (
-          <Button type="button" variant={model.next ? 'ghost' : 'outline'} size="sm" aria-label={`Read ${title}`} className={model.next ? undefined : 'flex-1'} onClick={() => actions.read(id)}>
+          <Button type="button" variant={model.next ? 'ghost' : 'outline'} size="sm" aria-label={`Read ${title}`} className={model.next ? CARD_READ_ON_COVER : cn(CARD_ACTION_UNDER, 'justify-center')} onClick={() => actions.read(id)}>
             <BookOpen aria-hidden="true" />
             Read
           </Button>
@@ -393,13 +404,13 @@ export const MyComicCard = React.memo(MyComicCardImpl);
 export function MyComicCardPlaceholder() {
   return (
     <div aria-hidden="true" data-slot="my-comic-placeholder" className={cn(COMIC_CARD, 'h-full', MY_COMIC_CARD)}>
-      <Skeleton className="aspect-[3/4] w-full self-start rounded-[var(--ds-radius-sm)] sm:aspect-[4/3] sm:rounded-none" />
+      <Skeleton className="row-span-2 aspect-[3/4] w-full self-start rounded-[var(--ds-radius-sm)] sm:row-span-1 sm:rounded-none" />
       <div className="flex min-w-0 flex-col gap-2 sm:px-3 sm:pt-3">
         <Skeleton shape="text" className="w-3/4" />
         <Skeleton shape="text" className="h-3.5 w-1/2" />
         <Skeleton shape="text" className="h-3.5 w-2/3" />
       </div>
-      <div className="col-span-2 sm:px-3 sm:pb-3 sm:pt-3">
+      <div className="col-start-2 sm:col-start-1 sm:px-3 sm:pb-3 sm:pt-2.5">
         <Skeleton className="h-8 w-full coarse:h-11" />
       </div>
     </div>
