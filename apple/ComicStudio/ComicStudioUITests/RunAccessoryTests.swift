@@ -50,10 +50,11 @@ final class RunAccessoryTests: XCTestCase {
     @MainActor
     func testMyComicsFindsTheDrawingAfterALaunch() throws {
         continueAfterFailure = false
-        // The work ends a while after the app came to listen, and the stream had nothing to tell of it.
+        // The work ends a while after the app came to listen, and the stream had nothing to tell of it. On a busy Mac the
+        // looks at the line before that take most of a minute.
         let end = "event: done\ndata: {\"rev\":41,\"spentUsd\":0}\n\n"
         let app = try launch(AccountScenario.comicsBeingDrawn, attaches: [
-            ["status": 200, "pieces": [["text": hello], ["afterMs": 25_000, "text": end] as [String: Any]]]
+            ["status": 200, "pieces": [["text": hello], ["afterMs": 60_000, "text": end] as [String: Any]]]
         ])
         let line = app.buttons["run.accessory"]
         let library = app.tab("Library")
@@ -74,7 +75,7 @@ final class RunAccessoryTests: XCTestCase {
         let working = app.buttons.matching(NSPredicate(
             format: "identifier == %@ AND label CONTAINS %@", "run.accessory", "drawing page"
         )).first
-        waitForDismissal(of: working, timeout: 60)
+        waitForDismissal(of: working, timeout: 120)
         XCTAssertFalse(line.exists, "The line goes without a word.")
         XCTAssertTrue(comesTrue(within: 15) { market.label.hasPrefix("Night Market. Drawing now,") }, market.label)
     }

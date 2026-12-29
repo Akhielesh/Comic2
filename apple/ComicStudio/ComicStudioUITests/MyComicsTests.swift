@@ -112,7 +112,7 @@ final class MyComicsTests: XCTestCase {
         let market = waiting(AccountScenario.marketID, for: "approval")
         let app = launchSignedIn(try AccountScenario.json([
             AccountScenario.table("projects", method: "GET", steps: [
-                ["status": 200, "body": rows], ["delayMs": 12_000, "status": 200, "body": rows]
+                ["status": 200, "body": rows], ["delayMs": 30_000, "status": 200, "body": rows]
             ]),
             AccountScenario.table("comic_docs", method: "GET", steps: [
                 ["status": 200, "body": [market, waiting(AccountScenario.lighthouseID, for: "render_failed")]],
@@ -124,7 +124,8 @@ final class MyComicsTests: XCTestCase {
         XCTAssertTrue(comesTrue(within: 15) { self.words(of: tab).contains("2") }, "Two comics wait: " + words(of: tab))
         XCTAssertFalse(app.staticTexts["myComics.reconnecting"].exists)
 
-        // Back from the studio the list is read again, and this time the answer is slow.
+        // Back from the studio the list is read again, and this time the answer is slow: slower than two looks at the
+        // screen on a busy Mac, or the line would come and go between them.
         app.myComic(AccountScenario.marketID).tap()
         let close = app.buttons["workspace.close"]
         XCTAssertTrue(close.waitToExist(timeout: 15))
@@ -132,7 +133,7 @@ final class MyComicsTests: XCTestCase {
         let line = app.staticTexts["myComics.reconnecting"]
         XCTAssertTrue(line.waitToExist(timeout: 20), "A read that takes a while says so.")
         XCTAssertTrue(app.myComic(AccountScenario.lighthouseID).exists, "What was there stays.")
-        waitForDismissal(of: line, timeout: 30)
+        waitForDismissal(of: line, timeout: 60)
         XCTAssertTrue(comesTrue(within: 15) { self.words(of: tab).contains("1") }, "One is seen to: " + words(of: tab))
     }
 
