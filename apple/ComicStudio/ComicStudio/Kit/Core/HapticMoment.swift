@@ -17,6 +17,8 @@ public enum HapticMoment: String, Sendable, CaseIterable {
     case liked
     case foldTurnCompleted
     case paperTurnCommitted
+    /// The microphone is open: from here on, what the person says counts.
+    case dictationBegan
     case signedIn
     case runAccepted
     case purchaseLanded
@@ -27,7 +29,7 @@ public enum HapticMoment: String, Sendable, CaseIterable {
     public var kind: HapticKind {
         switch self {
         case .editionChosen, .pageChosen, .filterChosen: return .selection
-        case .liked, .foldTurnCompleted, .paperTurnCommitted: return .lightImpact
+        case .liked, .foldTurnCompleted, .paperTurnCommitted, .dictationBegan: return .lightImpact
         case .signedIn, .runAccepted, .purchaseLanded, .accountKept: return .success
         case .failureShown: return .error
         }
