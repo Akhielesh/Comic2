@@ -247,7 +247,7 @@ struct ReaderThumbnail: View {
 
     var body: some View {
         ZStack {
-            if !page.isWithheld, let url = page.imageURL, let small = images.page(url).standIn {
+            if let picture = page.picture, let small = images.page(picture).standIn {
                 Image(uiImage: small).resizable().scaledToFit().accessibilityIgnoresInvertColors()
             } else {
                 RoundedRectangle(cornerRadius: 3).fill(DSColor.muted.opacity(0.14))
@@ -259,12 +259,12 @@ struct ReaderThumbnail: View {
             }
         }
         .accessibilityHidden(true)
-        .task(id: page.id) {
-            guard !page.isWithheld, let url = page.imageURL else { return }
+        .task(id: page.picture) {
+            guard let picture = page.picture else { return }
             // A finger passing over a page does not load it; one that rests on it does.
             try? await Task.sleep(for: .milliseconds(150))
             guard !Task.isCancelled else { return }
-            await images.loadStandIn(url, load: content.loadArtwork)
+            await images.loadStandIn(picture, load: content.loadArtwork)
         }
     }
 }

@@ -3,6 +3,7 @@ import Foundation
 #if canImport(FoundationNetworking)
 import FoundationNetworking
 #endif
+import ComicKit
 @testable import PublishedComicContract
 
 final class PublishedComicTests: XCTestCase {
@@ -84,7 +85,9 @@ final class PublishedComicTests: XCTestCase {
         XCTAssertEqual(book.initialPage(in: pages), 0)
         XCTAssertNil(book.preview.rating)
         XCTAssertTrue(book.isUnlisted)
-        XCTAssertTrue(book.needsWebRenderer)
+        // Its balloons lie over its art, and the app draws those itself.
+        XCTAssertFalse(book.needsWebRenderer)
+        XCTAssertEqual(pages.map(\.letters?.page), [nil, "pg_1", "pg_2"])
         XCTAssertTrue(pages[1].transcript.contains("Maya says: “Line 1.1”"))
         XCTAssertEqual(pages[1].imageURL?.host, "bdjfmxfmhqhzvgrhbbzm.supabase.co")
     }
@@ -292,6 +295,56 @@ final class PublishedComicTests: XCTestCase {
             }
             let flat = try PublishedBook(data: data, for: link)
             XCTAssertEqual(flat.needsWebRenderer, id == "editorial")
+        }
+    }
+
+    /// Letters the app draws, letters in the art, and pages only the web puts together.
+    func testWhoDrawsTheLettersOfAPage() throws {
+        let link = try XCTUnwrap(PublishedComicLink(canonical))
+        func book(_ change: @escaping (inout [String: Any]) -> Void) throws -> PublishedBook {
+            try PublishedBook(data: bookFixture("bilingual-book") { root in
+                var doc = root["doc"] as! [String: Any]
+                change(&doc)
+                root["doc"] = doc
+            }, for: link)
+        }
+        func changing(_ page: Int, _ doc: inout [String: Any], _ change: (inout [String: Any]) -> Void) {
+            var pages = doc["pages"] as! [[String: Any]]
+            change(&pages[page])
+            doc["pages"] = pages
+        }
+        let answer = try bookFixture("bilingual-book")
+        let plain = try PublishedBook(data: answer, for: link)
+        let pages = plain.pages(in: "hi")
+        XCTAssertFalse(plain.needsWebRenderer)
+        XCTAssertEqual(pages.map(\.letters?.page), [nil, "pg_1", "pg_2"])
+        XCTAssertEqual(pages[1].letters?.language, "hi")
+        XCTAssertNotEqual(pages[1].letters, plain.pages(in: "en")[1].letters)
+        XCTAssertEqual(pages[1].letters.map { try? PublishedBook(data: $0.book.answer, for: link).languages }, ["en", "hi"])
+        // The same answer again is the same book: no page is drawn anew.
+        XCTAssertTrue(pages == (try PublishedBook(data: Data(answer), for: link)).pages(in: "hi"))
+
+        // Letters in the art, or no words at all.
+        XCTAssertEqual(try book { $0["format"] = ["lettering": "in_art", "language": "en"] }.pages(in: "en").compactMap(\.letters), [])
+        let silent = try book { doc in changing(0, &doc) { $0["panels"] = [] } }.pages(in: "en")
+        XCTAssertNil(silent[1].letters)
+        XCTAssertFalse(silent[1].needsWebRenderer)
+
+        // A page in frames, with layers or in motion is the web's, letters and all. The others are not.
+        for part in [["artMode": "panels"], ["layers": [["id": "l"]]], ["motion": ["id": "m"]]] as [[String: Any]] {
+            let mixed = try book { doc in changing(0, &doc) { $0.merge(part) { $1 } } }
+            XCTAssertTrue(mixed.needsWebRenderer)
+            XCTAssertEqual(mixed.pages(in: "en").map(\.needsWebRenderer), [false, true, false], "\(part.keys)")
+            XCTAssertEqual(mixed.pages(in: "en").map(\.letters?.page), [nil, nil, "pg_2"], "\(part.keys)")
+        }
+
+        // A cover without words of its own, a line above the title, and a badge.
+        for words in [["lettering": "overlay"], ["kicker": "A paper tale"], ["badge": ["text": "No. 2"]]] as [[String: Any]] {
+            let covered = try book { doc in
+                doc["cover"] = (doc["cover"] as! [String: Any]).merging(words) { $1 }
+            }
+            XCTAssertEqual(covered.pages(in: "hi")[0].letters?.page, LetterSource.cover, "\(words.keys)")
+            XCTAssertFalse(covered.needsWebRenderer)
         }
     }
 

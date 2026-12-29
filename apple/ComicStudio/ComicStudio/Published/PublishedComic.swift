@@ -355,8 +355,11 @@ struct PublishedBookPage: Identifiable, Equatable, Sendable {
     let narrationLines: [PublishedNarrationLine]
     var transcript: String { transcriptRuns.map(\.text).joined() }
     let isWithheld: Bool
+    /// Only the web's layout can put this page together, from pictures in frames, layers or motion.
     let needsWebRenderer: Bool
     let storyPlate: PublishedStoryPlate?
+    /// The letters that lie over the art, which the app draws itself; nil where the art has all there is.
+    var letters: LetterSource?
 }
 
 /// The public reader consumes only the frozen response, without any account credentials or project ID.
@@ -366,6 +369,8 @@ struct PublishedBook: Sendable {
     private let doc: Snapshot
     private let artwork: [String: URL]
     private let recordings: [String: [String: URL]]
+    /// The answer as it came, for a comic with letters over its art.
+    private let letterBook: LetterBook?
     let preview: PublishedComicPreview
     let languages: [String]
     let defaultLanguage: String
@@ -431,6 +436,8 @@ struct PublishedBook: Sendable {
             resolved[path] = url
         }
         artwork = resolved
+        let coverHasLetters = doc.cover?.hasLetters == true
+        letterBook = coverHasLetters || doc.format?.lettering != "in_art" ? LetterBook(answer: data) : nil
         recordings = doc.castAudio?.resolved(urls: payload.urls, key: key) ?? [:]
     }
 
@@ -451,6 +458,9 @@ struct PublishedBook: Sendable {
         let clips = audioEdition.flatMap { recordings[$0] } ?? [:]
         var output: [PublishedBookPage] = []
         let sourceLanguage = doc.format?.language ?? defaultLanguage
+        func letters(of page: String) -> LetterSource? {
+            letterBook.map { LetterSource(book: $0, page: page, language: language) }
+        }
         if let cover = doc.cover, let render = cover.render, render.isReadable {
             let title = title(in: language)
             let titleLanguage = title == self.title(in: sourceLanguage) ? sourceLanguage : language
@@ -464,7 +474,8 @@ struct PublishedBook: Sendable {
                                             narrationLines: cover.narration(brief: doc.brief, edition: edition, source: sourceLanguage,
                                                                             language: language, clips: clips),
                                             isWithheld: render.withheld == "safety",
-                                            needsWebRenderer: cover.lettering == "overlay" || hasCastPlate, storyPlate: nil))
+                                            needsWebRenderer: hasCastPlate, storyPlate: nil,
+                                            letters: cover.hasLetters && !hasCastPlate ? letters(of: LetterSource.cover) : nil))
         }
         let names = (doc.cast ?? []).reduce(into: [String: String]()) { $0[$1.id] = $1.name }
         var chapter = ""
@@ -490,13 +501,15 @@ struct PublishedBook: Sendable {
                                      outerRight: ltrRight != isRightToLeft, language: language,
                                      letteringInArt: letteringInArt, captions: captions)
             }
-            let needsWeb = needsComposition || (plate == nil && (hasDesign || (!letteringInArt && !lines.isEmpty)))
+            let needsWeb = needsComposition || (plate == nil && hasDesign)
+            let hasLetters = !needsWeb && plate == nil && !letteringInArt && !lines.isEmpty
             output.append(PublishedBookPage(id: page.id, number: page.n, imageURL: image(for: page.render),
                                             transcriptRuns: page.transcript(edition: edition, names: names, rtl: isRightToLeft,
                                                                             source: sourceLanguage, language: language),
                                             narrationLines: page.narration(edition: edition, rtl: isRightToLeft, source: sourceLanguage,
                                                                           language: language, clips: clips),
-                                            isWithheld: page.render?.withheld == "safety", needsWebRenderer: needsWeb, storyPlate: plate))
+                                            isWithheld: page.render?.withheld == "safety", needsWebRenderer: needsWeb, storyPlate: plate,
+                                            letters: hasLetters ? letters(of: page.id) : nil))
         }
         return output
     }
@@ -554,7 +567,10 @@ private struct Snapshot: Decodable, Sendable {
     }
     struct Cover: Decodable {
         let render: Render?
-        let title, tagline, readerAlt, lettering: String?
+        let title, tagline, readerAlt, lettering, kicker: String?
+        let badge: ComposedElement?
+        /// A cover without words of its own gets its title over the art. Any cover gets its line above and its badge.
+        var hasLetters: Bool { lettering == "overlay" || kicker?.isEmpty == false || badge != nil }
 
         func narration(brief: Brief?, edition: Edition?, source: String, language: String, clips: [String: URL]) -> [PublishedNarrationLine] {
             guard render?.withheld != "safety" else { return [] }
@@ -640,7 +656,7 @@ private struct Snapshot: Decodable, Sendable {
         let action: String?
         let lines: [Line]?
     }
-    // Only the presence of these composed elements matters to the native flat-art renderer.
+    // Only their presence matters here.
     struct ComposedElement: Decodable {}
     struct Page: Decodable {
         let id: String
