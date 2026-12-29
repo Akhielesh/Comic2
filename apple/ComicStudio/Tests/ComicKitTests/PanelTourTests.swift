@@ -192,4 +192,27 @@ final class PanelTourTests: XCTestCase {
         long.length = 3_000
         XCTAssertFalse(PanelGuide.comesCloser(small, on: long))
     }
+
+    func testAPageAloneInABookOfSpreadsIsJudgedByItsOwnSize() throws {
+        // An 11-inch iPad on its side with the transcript beside the page: spreads, and an unpaired last page, which is
+        // larger than one of two.
+        let screen = CGSize(width: 854, height: 834), size = CGSize(width: 854, height: 790), aspect = 2.0 / 3.0
+        let area = ComicReadingArea(size: size, division: nil, minimumPageWidth: 244,
+                                    allowsSpreads: SpreadReadability.prefersSpread(
+                                        width: 854, height: 790, pageAspect: aspect, minimumPageWidth: 244))
+        XCTAssertTrue(area.hasSpread)
+        func room(_ position: Int, in visible: Range<Int>) -> PanelGuide.Page {
+            let art = area.wholePage(aspect: aspect, at: position, in: visible, rightToLeft: false)
+            return PanelGuide.Page(art: CGRect(origin: .zero, size: art), screen: screen, above: 76, below: 80,
+                                   length: 834, canZoom: true)
+        }
+        // Nearly as tall as the page: beside another page it comes closer, on the page alone it is that large already.
+        for height in [0.72, 0.84] {
+            let tall = try places([(0, 0, 0.48, height), (0.52, 0, 0.48, 0.4)])
+            XCTAssertTrue(PanelGuide.comesCloser(tall[0], on: room(1, in: 1..<3)))
+            XCTAssertFalse(PanelGuide.comesCloser(tall[0], on: room(3, in: 3..<4)))
+            XCTAssertEqual(PanelTour.arriving(forward: true, on: [page(3, tall, on: room(3, in: 3..<4))]), whole(3))
+            XCTAssertTrue(PanelGuide.comesCloser(tall[1], on: room(3, in: 3..<4)), "a small one still does")
+        }
+    }
 }

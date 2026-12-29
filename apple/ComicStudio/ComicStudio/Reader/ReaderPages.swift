@@ -54,7 +54,8 @@ struct ReaderPages: View {
     let close: () -> Void
 
     @State private var usesSpreads = false
-    /// The room one page is laid out in. It stays the same when the bars come and go.
+    /// The room a page's letters are drawn for: one side of a spread where the book has them, so they are not drawn again
+    /// for a page that stands alone. It stays the same when the bars come and go.
     @State private var pageRoom = CGSize.zero
     @State private var insets = EdgeInsets()
     @State private var size = CGSize.zero
@@ -442,7 +443,7 @@ struct ReaderPages: View {
               let panel = PanelTour.panel(at: spot.point, of: pages[index].panels, art: spot.art) else {
             return .finger(onPanel: false)
         }
-        guard let room = panelRoom(of: pages[index]),
+        guard let room = panelRoom(of: index, in: visible),
               PanelGuide.comesCloser(pages[index].panels[panel], on: room) else { return .finger(onPanel: true) }
         return .panel(PanelTour.Stop(page: index, panel: panel, isCloser: true))
     }
@@ -510,20 +511,22 @@ struct ReaderPages: View {
     }
 
     private func tourPages(at leaf: Int) -> [PanelTour.Page] {
-        leaves.pages(at: leaf).map { PanelTour.Page(index: $0, panels: pages[$0].panels, room: panelRoom(of: pages[$0])) }
+        let visible = leaves.pages(at: leaf)
+        return visible.map { PanelTour.Page(index: $0, panels: pages[$0].panels, room: panelRoom(of: $0, in: visible)) }
     }
 
     /// The page as `ReaderPageArt` lays it out, or nil where its panels cannot come closer: it has no art here, a strip
-    /// scrolls, and words set outside the art would leave the screen.
-    private func panelRoom(of page: PublishedBookPage) -> PanelGuide.Page? {
+    /// scrolls, and words set outside the art would leave the screen. `visible` are the pages on its leaf.
+    private func panelRoom(of index: Int, in visible: Range<Int>) -> PanelGuide.Page? {
+        let page = pages[index]
         guard let laidOut, let picture = page.picture, page.storyPlate == nil,
               !page.hasReaderControls(images: images) else { return nil }
         let shown = images.page(picture)
         let size = (shown.picture ?? shown.standIn)?.size
         let aspect = size.map { Double($0.width / max(1, $0.height)) } ?? images.pageAspect ?? 2.0 / 3.0
         guard aspect > 0, PageFit(hasWordsBelow: false, pageAspect: aspect) == .whole else { return nil }
-        let width = min(pageRoom.width, pageRoom.height * aspect)
-        return PanelGuide.Page(art: CGRect(x: 0, y: 0, width: width, height: width / aspect), screen: laidOut.surface,
+        let art = laidOut.regions.wholePage(aspect: aspect, at: index, in: visible, rightToLeft: book.isRightToLeft)
+        return PanelGuide.Page(art: CGRect(origin: .zero, size: art), screen: laidOut.surface,
                                above: Double(laidOut.covered.top), below: Double(laidOut.covered.bottom),
                                length: Double(laidOut.surface.height), canZoom: true)
     }
