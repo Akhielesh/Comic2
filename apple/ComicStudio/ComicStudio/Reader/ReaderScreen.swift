@@ -804,6 +804,7 @@ struct ReaderScreen: View {
         let slug = comic.slug
         let kept = slug.map { ReadingPlaceStore().kept(of: $0) }
         let pending = slug.map { ReadingSyncStore.shared.pending(in: $0) }
+        let own = comic.own.map { (id: $0.id, place: OwnReaderMemory.shared.place(in: $0.id)) }
         return {
             guard lookup?.comic == comic, pageNumber != page || isAtEnd != wasAtEnd else { return }
             pageNumber = page
@@ -811,6 +812,7 @@ struct ReaderScreen: View {
             isGlancing = wasGlancing
             // The bars stay away, as after any tap at the side; the End card may have brought them.
             withAnimation(chromeMotion) { chrome.turned(by: .edgeTap, isAtEnd: wasAtEnd) }
+            if let own { OwnReaderMemory.shared.keep(own.place, in: own.id) }
             guard let slug, let kept, let pending else { return }
             ReadingPlaceStore().putBack(kept, of: slug)
             ReadingSyncStore.shared.takeBack(in: slug, to: pending)
