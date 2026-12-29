@@ -176,6 +176,18 @@ describe('the lines between pictures are sliders', () => {
     expect(spies.onLeave).toHaveBeenCalledTimes(1);
   });
 
+  it('a line that another line meets halfway has its pill a quarter along, so both can be grabbed on a small page', () => {
+    const along = (el: HTMLElement) => parseFloat((el.getAttribute('aria-orientation') === 'vertical' ? el.style.left : el.style.top).replace('calc(', ''));
+    mount(tiers());
+    expect(along(gutters()[0])).toBeCloseTo(50, 0);
+    cleanup();
+    mount(withPages(baseDoc(), [drawnPage('pg_a', 1, 'big-top-two', [panel('p1', 1), panel('p2', 2), panel('p3', 3)])]));
+    const row = gutters().find((el) => el.getAttribute('aria-orientation') === 'vertical')!;
+    const column = gutters().find((el) => el !== row)!;
+    expect(along(row)).toBeLessThan(30);
+    expect(parseFloat(column.style.left.replace('calc(', ''))).toBeCloseTo(50, 0);
+  });
+
   it('Tab reaches the lines first, then the panels (DOM order, no tabindex games)', () => {
     mount(grid());
     const stops = Array.from(screen.getByTestId('layout-handles').querySelectorAll<HTMLElement>('[role="slider"], [data-testid="layout-frame-button"]'));
