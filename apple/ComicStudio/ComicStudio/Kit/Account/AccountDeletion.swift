@@ -88,10 +88,12 @@ public struct AccountDeletion: Sendable, Equatable, Decodable {
     /// Days between asking and the permanent deletion.
     public static let graceDays = 30
 
-    /// The day an account asked for now would be deleted for good. The server's answer has the real one.
-    public static func day(askedAt date: Date) -> String {
-        day(date.addingTimeInterval(TimeInterval(graceDays) * 86_400))
+    /// When an account asked for now would be deleted for good. The server's answer has the real time.
+    static func due(askedAt date: Date) -> Date {
+        date.addingTimeInterval(TimeInterval(graceDays) * 86_400)
     }
+
+    public static func day(askedAt date: Date) -> String { day(due(askedAt: date)) }
 
     /// For the signed-out screens: asking ends every session of the account.
     public var signedOutNotice: String {

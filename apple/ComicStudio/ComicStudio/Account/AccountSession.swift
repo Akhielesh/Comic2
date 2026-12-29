@@ -28,6 +28,8 @@ final class AccountSession {
 
     @ObservationIgnored let api: SignedInAPI
     @ObservationIgnored let providers: ProviderSignInAPI
+    /// A deletion asked for here that was never answered. It lasts as long as the session at most.
+    @ObservationIgnored let deletionDoubt = DeletionDoubt()
     @ObservationIgnored private let service: AccountServiceClient
     @ObservationIgnored private let keeper: AccountKeeper
 
@@ -74,7 +76,11 @@ final class AccountSession {
         guard !started else { return }
         started = true
         // A session can end just before the app is closed: what was kept of that account goes now.
-        if phase == .signedOut { MyComicsStore.shared.forget() }
+        if phase == .signedOut {
+            MyComicsStore.shared.forget()
+            signedOutNotice = deletionDoubt.request?.notice
+            deletionDoubt.forget()
+        }
         StudioAccountSeam.handoff = AccountStudioHandoff(api: api)
         StudioAccountSeam.signIn = { await AccountSession.shared.signInForStudio() }
     }
@@ -184,6 +190,7 @@ final class AccountSession {
     /// account by itself, so there is none to end there.
     func endAfterDeletion(notice: String) async {
         await keeper.forget()
+        deletionDoubt.forget()
         endHere(notice: notice)
         await StudioSession.shared.forgetAccount()
     }
@@ -204,12 +211,15 @@ final class AccountSession {
     }
 
     private func endHere(notice: String?) {
+        // That the account may be set to be deleted, and until when it can be kept, matters more than what ended.
+        let doubtful = deletionDoubt.request(of: user?.id)?.notice
+        deletionDoubt.forget()
         phase = .signedOut
         user = nil
         username = nil
         deletion = nil
         canDeleteAccount = false
-        signedOutNotice = notice
+        signedOutNotice = doubtful ?? notice
         UserDefaults.standard.removeObject(forKey: Self.owesDeletionRead)
         MyComicsStore.shared.forget()
     }
@@ -244,7 +254,14 @@ final class AccountSession {
 
     /// Whether the account can be deleted from the app, read when the Account sheet opens.
     func readDeletionOffer() async {
-        guard let person = user?.id, let status = try? await api.deletion(), user?.id == person else { return }
+        guard let person = user?.id else { return }
+        let asked = deletionDoubt.request(of: person)
+        guard let status = try? await api.deletion(), user?.id == person else { return }
+        // What a deletion asked for here came to, once its sheet is closed.
+        if status.needsAnswer, deletionDoubt.request(of: person) != nil {
+            return await endAfterDeletion(notice: status.signedOutNotice)
+        }
+        deletionDoubt.settle(asked)
         canDeleteAccount = status.isAvailable && !status.needsAnswer
     }
 
@@ -270,6 +287,7 @@ final class AccountSession {
         canDeleteAccount = status.isAvailable && !status.needsAnswer
         if status.needsAnswer {
             deletion = status
+            deletionDoubt.forget()
         } else {
             settleDeletion()
         }

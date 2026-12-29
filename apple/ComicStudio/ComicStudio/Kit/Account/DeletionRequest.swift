@@ -11,7 +11,7 @@ public enum DeletionProblem: Error, Sendable, Equatable {
     case notAvailable
     case tooManyTries
     case unreachable
-    /// The answer was lost, and asking what became of the request brought none either.
+    /// The answer was lost or left it open, and asking what became of the request brought none either.
     case unknown
 
     public var message: String {
@@ -19,7 +19,7 @@ public enum DeletionProblem: Error, Sendable, Equatable {
         switch self {
         case .unreachable: return "Your account wasn’t deleted: we couldn’t reach it. Try again."
         case .unknown:
-            return "The connection dropped, so we can’t tell if your account is set to be deleted. Connect and try again."
+            return "We couldn’t find out if your account is set to be deleted. Check your connection and try again."
         case .notConfirmed: reason = DeletionWords.confirmLabel + "."
         case .notAvailable:
             reason = "Deleting an account isn’t available here yet. Write to \(SupportMail.address) and we’ll do it for you."
@@ -36,8 +36,8 @@ public enum DeletionProblem: Error, Sendable, Equatable {
             case (503, "NOT_AVAILABLE"): return .notAvailable
             case (429, _): return .tooManyTries
             case (408, _): return nil
-            // Refused before anything was done.
-            case (400..<500, _): return .unreachable
+            // Refused before anything was done. The 503 is the sign-in check's, which comes before the route.
+            case (400..<500, _), (503, "AUTH_PROVIDER_UNAVAILABLE"): return .unreachable
             default: return nil
             }
         }
@@ -53,31 +53,40 @@ public enum DeletionProblem: Error, Sendable, Equatable {
 public enum DeletionOutcome: Sendable, Equatable {
     /// It is set to be deleted, and the server has ended every session it had.
     case scheduled(AccountDeletion)
-    /// The answer was lost and the session is over. A deletion ends it, though something else can have too.
-    case uncertainlySignedOut
-    /// The session was over before anything was asked.
+    /// The session is over. When that leaves it open what became of a request, its `DeletionDoubt` is still there.
     case signedOut
     case problem(DeletionProblem)
 }
 
 extension SignedInAPI {
-    /// What the sheet's extra lines need.
-    public func deletionDetails() async throws -> DeletionDetails {
-        struct Answer: Decodable { let details: DeletionDetails? }
+    /// What the sheet's extra lines need, and the status that comes with them. An odd value costs only its own part.
+    public func deletionDetails() async throws -> (status: AccountDeletion, details: DeletionDetails) {
+        struct Answer: Decodable {
+            let status: AccountDeletion?
+            let details: DeletionDetails?
+
+            private enum Key: String, CodingKey { case details }
+
+            init(from decoder: Decoder) throws {
+                let values = try decoder.container(keyedBy: Key.self)
+                status = try? AccountDeletion(from: decoder)
+                details = try? values.decodeIfPresent(DeletionDetails.self, forKey: .details)
+            }
+        }
         let answer: Answer = try await read {
             Self.apiRequest("account/deletion", query: [URLQueryItem(name: "details", value: "1")], access: $0.access)
         }
-        return answer.details ?? DeletionDetails()
+        return (answer.status ?? AccountDeletion(isAvailable: false, state: .none), answer.details ?? DeletionDetails())
     }
 
     /// Asks for `account` to be deleted, with the word as it was typed. The request is sent once: when its answer is
-    /// lost, the account's status says what became of it, read for at most `seconds`. After an earlier answer that was
-    /// never found out, `looksFirst` reads the status before anything is asked again.
-    public func deleteAccount(_ account: String, typed: String, looksFirst: Bool = false,
+    /// lost, the account's status says what became of it, read for at most `seconds`. `doubt` keeps the request until
+    /// that is known; while an earlier one is in it, the status is read before anything is asked again.
+    public func deleteAccount(_ account: String, typed: String, doubt: DeletionDoubt,
                               within seconds: Double = 20) async -> DeletionOutcome {
         struct Body: Encodable { let confirm: String }
-        if looksFirst {
-            let earlier = await deletionOutcome(of: account, within: seconds)
+        if doubt.request(of: account) != nil {
+            let earlier = await deletionOutcome(of: account, doubt: doubt, within: seconds)
             // Only a status that says it was not asked for makes asking again right.
             guard earlier == .problem(.unreachable) else { return earlier }
         }
@@ -87,6 +96,7 @@ extension SignedInAPI {
         } catch {
             return error is AccountKeeper.Ending ? .signedOut : .problem(.unreachable)
         }
+        let asked = doubt.begin(account)
         do {
             let body = try JSONEncoder().encode(Body(confirm: typed))
             let data = try await send(policy: .once) { tokens in
@@ -97,18 +107,26 @@ extension SignedInAPI {
                 return request
             }
             if let status = try? JSONDecoder().decode(AccountDeletion.self, from: data), status.needsAnswer {
+                doubt.settle(asked)
                 return .scheduled(status)
             }
         } catch is AccountKeeper.Ending {
+            // Refused for its session, so it was never done.
+            doubt.settle(asked)
             return .signedOut
         } catch {
-            if let problem = DeletionProblem.certain(error) { return .problem(problem) }
+            if let problem = DeletionProblem.certain(error) {
+                doubt.settle(asked)
+                return .problem(problem)
+            }
         }
-        return await deletionOutcome(of: account, within: seconds)
+        return await deletionOutcome(of: account, doubt: doubt, within: seconds)
     }
 
     /// What became of a request whose answer was lost. It only reads.
-    public func deletionOutcome(of account: String, within seconds: Double = 20) async -> DeletionOutcome {
+    public func deletionOutcome(of account: String, doubt: DeletionDoubt,
+                                within seconds: Double = 20) async -> DeletionOutcome {
+        let asked = doubt.request(of: account)
         do {
             let status = try await withThrowingTaskGroup(of: AccountDeletion?.self) { group in
                 group.addTask {
@@ -123,10 +141,10 @@ extension SignedInAPI {
                 return try await group.next() ?? nil
             }
             guard let status else { return .problem(.unknown) }
+            doubt.settle(asked)
             return status.needsAnswer ? .scheduled(status) : .problem(.unreachable)
         } catch is AccountKeeper.Ending {
-            // A session that is still kept owes its code or is somebody else's: no deletion ended it.
-            return await keeper.kept == nil ? .uncertainlySignedOut : .signedOut
+            return .signedOut
         } catch {
             return .problem(.unknown)
         }

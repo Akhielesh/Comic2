@@ -19,40 +19,88 @@ final class DeletionWordsTests: XCTestCase {
         return String(source[first.lowerBound..<last.lowerBound])
     }
 
-    /// Every quoted text in a piece of the web's source, with its values filled in.
-    private func texts(in source: String, _ values: [String: String]) throws -> Set<String> {
+    /// Every quoted text in a piece of the web's source, in its order and with its values filled in.
+    private func texts(in source: String, _ values: [String: String]) throws -> [String] {
         let quoted = try NSRegularExpression(pattern: "'([^'\\n]*)'|`([^`]*)`")
         let found = quoted.matches(in: source, range: NSRange(source.startIndex..., in: source)).compactMap { match in
             (Range(match.range(at: 1), in: source) ?? Range(match.range(at: 2), in: source)).map { String(source[$0]) }
         }
-        return Set(found.map { text in
+        return found.map { text in
             values.reduce(text) { $0.replacingOccurrences(of: "${" + $1.key + "}", with: $1.value) }
-        })
+        }
+    }
+
+    /// `deletionCopy` in its three parts: the lines only some accounts need, a young creator's words, the others' words.
+    private func webCopy() throws -> (also: String, young: String, others: String) {
+        let copy = try part(of: web("shared/accountDeletion.ts"), from: "export function deletionCopy", to: "\n}\n")
+        let also = try part(of: copy, from: "const also", to: "\n  if (young) {\n")
+        let young = try part(of: copy, from: "\n  if (young) {\n", to: "\n  }\n")
+        let start = try XCTUnwrap(copy.range(of: young)).upperBound
+        return (also, young, String(copy[start...]))
+    }
+
+    /// The texts of one field of the words the web returns.
+    private func field(_ name: String, in words: String) throws -> [String] {
+        let value = try NSRegularExpression(pattern: "\\n +\(name): ('[^'\\n]*'|`[^`]*`|\\[[^\\]]*\\])")
+        let found = value.matches(in: words, range: NSRange(words.startIndex..., in: words))
+        XCTAssertLessThanOrEqual(found.count, 1, name)
+        guard let match = found.first, let range = Range(match.range(at: 1), in: words) else { return [] }
+        return try texts(in: String(words[range]), [
+            "purgeDate": day, "DELETION_CONFIRM_WORD": DeletionWords.confirmWord,
+            "DELETION_GRACE_DAYS": String(AccountDeletion.graceDays)
+        ])
     }
 
     private func lines(_ words: DeletionWords) -> [String] {
         [words.askFirst, words.atOnce, words.goesLead, words.grace, words.kept].compactMap { $0 } + words.goes
     }
 
-    func testEveryLineIsTheWebs() throws {
-        let copy = try part(of: web("shared/accountDeletion.ts"), from: "export function deletionCopy", to: "\n}\n")
-        var webs = try texts(in: copy, [
-            "purgeDate": day, "DELETION_CONFIRM_WORD": DeletionWords.confirmWord,
-            "DELETION_GRACE_DAYS": String(AccountDeletion.graceDays), "details.nurseries": "3", "classic": "2"
-        ])
-        // The sheet's title is its row's, and its other button is Cancel.
-        XCTAssertNotNil(webs.remove("Delete your account?"))
-        XCTAssertNotNil(webs.remove("Keep my account"))
-
-        var ours: Set = [DeletionWords.confirmLabel, DeletionWords.confirm]
-        for isYoung in [false, true] {
-            for details in [DeletionDetails(hasPlan: true, nurseries: 1, classicComics: 1),
-                            DeletionDetails(nurseries: 3, classicComics: 2)] {
-                ours.formUnion(lines(DeletionWords(isYoung: isYoung, day: day, details: details)))
-            }
+    func testEveryLineIsTheWebsForWhoReadsIt() throws {
+        let copy = try webCopy()
+        for (isYoung, webs) in [(true, copy.young), (false, copy.others)] {
+            let ours = DeletionWords(isYoung: isYoung, day: day)
+            let who = isYoung ? "young" : "others"
+            XCTAssertEqual([ours.askFirst].compactMap { $0 }, try field("askFirst", in: webs), who)
+            XCTAssertEqual([ours.atOnce], try field("atOnce", in: webs), who)
+            XCTAssertEqual([ours.goesLead], try field("goesLead", in: webs), who)
+            XCTAssertEqual(ours.goes, try field("goes", in: webs), who)
+            XCTAssertEqual([ours.grace], try field("grace", in: webs), who)
+            XCTAssertEqual([ours.kept], try field("kept", in: webs), who)
+            XCTAssertEqual([DeletionWords.confirmLabel], try field("confirmLabel", in: webs), who)
+            XCTAssertEqual([DeletionWords.confirm], try field("confirm", in: webs), who)
+            // The sheet's title is its row's, and its other button is Cancel. The web says nothing besides.
+            XCTAssertEqual(try field("title", in: webs) + field("keep", in: webs),
+                           ["Delete your account?", "Keep my account"])
+            XCTAssertEqual(try texts(in: webs, [:]).count, lines(ours).count + 4, who)
         }
-        XCTAssertEqual(ours.subtracting(webs), [], "the app says something the web does not")
-        XCTAssertEqual(webs.subtracting(ours), [], "the web says something the app does not")
+    }
+
+    func testTheLinesOnlySomeAccountsNeedAreTheWebsForWhoReadsThem() throws {
+        func line(_ isYoung: Bool, _ details: DeletionDetails) throws -> String {
+            let goes = DeletionWords(isYoung: isYoung, day: day, details: details).goes
+            XCTAssertEqual(goes.count, 5)
+            return try XCTUnwrap(goes.last)
+        }
+        for isYoung in [true, false] {
+            XCTAssertEqual(try line(isYoung, DeletionDetails(nurseries: 1)),
+                           "The Stream Studio nursery you own closes for everyone in it.")
+            XCTAssertEqual(try line(isYoung, DeletionDetails(nurseries: 3)),
+                           "The 3 Stream Studio nurseries you own close for everyone in them.")
+        }
+        // As the web's source has them: young before the others, and one before many.
+        XCTAssertEqual(try texts(in: webCopy().also, ["details.nurseries": "3", "classic": "2"]), [
+            try line(true, DeletionDetails(hasPlan: true)), try line(false, DeletionDetails(hasPlan: true)),
+            try line(true, DeletionDetails(nurseries: 1)), try line(true, DeletionDetails(nurseries: 3)),
+            try line(true, DeletionDetails(classicComics: 1)), try line(true, DeletionDetails(classicComics: 2)),
+            try line(false, DeletionDetails(classicComics: 1)), try line(false, DeletionDetails(classicComics: 2))
+        ])
+        XCTAssertEqual(try line(true, DeletionDetails(hasPlan: true)),
+                       "Your plan stops. Nobody is charged for it again.")
+        XCTAssertEqual(try line(true, DeletionDetails(classicComics: 1)),
+                       "Your old comic that anyone could read stays private, even if you keep your account.")
+        XCTAssertEqual(try line(false, DeletionDetails(classicComics: 1)),
+                       "Your classic comic that anyone with the link can read becomes private for good, "
+                       + "even if you keep your account.")
     }
 
     func testTheRuleAndTheReasonsAreTheWebs() throws {

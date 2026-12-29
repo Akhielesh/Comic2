@@ -111,9 +111,12 @@ struct DeleteAccountSheet: View {
                 ForEach(words.goes, id: \.self) { line in
                     HStack(alignment: .firstTextBaseline, spacing: 10) {
                         Text(verbatim: "•")
-                            .accessibilityHidden(true)
                         Text(line)
                     }
+                    // One element that covers its bullet and says only the line.
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(line)
+                    .accessibilityAddTraits(.isStaticText)
                 }
             }
             Text(words.grace)
@@ -181,7 +184,7 @@ struct DeleteAccountSheet: View {
                 }
             }
             .buttonStyle(InkDestructiveButtonStyle())
-            .disabled(!model.isConfirmed || model.isWorking || network.isOffline)
+            .disabled(!model.isConfirmed || model.isWorking || model.isLooking || network.isOffline)
             .accessibilityValue(model.isWorking ? "Working" : "")
             .accessibilityHint(whyNot)
             .accessibilityInputLabels(["Delete my account", "Delete"])
@@ -197,13 +200,15 @@ struct DeleteAccountSheet: View {
 
     /// What VoiceOver says of a button that is off.
     private var whyNot: String {
+        if model.isWorking { return "" }
+        if model.isLooking { return "Finding out if your account is set to be deleted." }
         if network.isOffline { return DeletionWords.needsConnection }
         return model.isConfirmed ? "" : "Type \(DeletionWords.confirmWord) first."
     }
 
     private var message: String? {
-        // Not knowing what became of a request matters more than being offline, and says to connect too.
-        if network.isOffline && model.problem != .unknown { return DeletionWords.needsConnection }
+        // Beside a request that is out, or whose answer was lost, this would read as if nothing had been asked.
+        if network.isOffline && !model.isWorking && model.problem != .unknown { return DeletionWords.needsConnection }
         return model.problem?.message
     }
 
