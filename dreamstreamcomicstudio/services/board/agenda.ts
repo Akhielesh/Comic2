@@ -1,6 +1,6 @@
 // "What is due this week": every dated thing the tiles of a board know about, day by day. Read on the device, so it is
 // instant, free and works without a connection.
-import type { Board, TileDate, TileSummaries } from '../../shared/board/types';
+import type { Board, TileDate, TileDateKind, TileSummaries } from '../../shared/board/types';
 import { dayOf, daysBetween, instantOf, sayDay, sayTime } from '../../shared/board/when';
 
 /** The question in the many ways it is asked. The span is how far ahead to look, in days. */
@@ -11,6 +11,10 @@ const ASKED = [
 ];
 const WEEK = 7;
 const MOST = 8;
+/** A full day of a trip must not push out what is planned on the days after it. */
+const PER_DAY = 4;
+/** What a person means by "due". A stop on a trip or a dinner is planned, not due. */
+const DUE = new Set<TileDateKind | undefined>(['bill', 'exam', 'deadline', undefined]);
 
 interface Dated extends TileDate {
   day: string;
@@ -39,18 +43,20 @@ export const agendaAnswer = (text: string, board: Board, summaries: TileSummarie
   if (!all.length) return null;
   const span = (asked[1] ?? '').toLowerCase().replace(/\s+/g, ' ');
   const today = dayOf(now) ?? '';
+  const onlyDue = /\bdue\b/i.test(text);
   const ahead = (d: Dated) => daysBetween(today, d.day);
   const list = all.filter((d) => {
+    if (onlyDue && !DUE.has(d.kind)) return false;
     const n = ahead(d);
     if (n < 0 || (n === 0 && sayTime(d.at) && instantOf(d.at) < now.getTime())) return false;
     return span === 'today' ? n === 0 : span === 'tomorrow' ? n === 1 : n <= WEEK;
   });
-  if (!list.length) return { answer: `Nothing on this board is due ${span === 'today' || span === 'tomorrow' ? span : 'in the next 7 days'}.`, tileIds: [] };
-  const shown = list.slice(0, MOST);
+  if (!list.length) return { answer: `Nothing on this board is ${onlyDue ? 'due' : 'planned'} ${span === 'today' || span === 'tomorrow' ? span : 'in the next 7 days'}.`, tileIds: [] };
+  const shown = list.filter((d) => span === 'today' || span === 'tomorrow' || list.filter((x) => x.day === d.day).indexOf(d) < PER_DAY).slice(0, MOST);
   const lines = [...new Set(shown.map((d) => d.day))].map((day) => {
     const name = sayDay(day, today);
     return `${name.charAt(0).toUpperCase()}${name.slice(1)}: ${shown.filter((d) => d.day === day).map((d) => `${d.label}${sayTime(d.at) ? ` at ${sayTime(d.at)}` : ''}`).join(', ')}.`;
   });
-  if (list.length > MOST) lines.push(`And ${list.length - MOST} more.`);
+  if (list.length > shown.length) lines.push(`And ${list.length - shown.length} more.`);
   return { answer: lines.join('\n'), tileIds: [...new Set(shown.map((d) => d.tileId))] };
 };

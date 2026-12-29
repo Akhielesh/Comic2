@@ -55,7 +55,7 @@ const DUE: BoardIdea = { label: 'What is due this week', command: 'What is due t
 /** At most `max`, without anything the board already has. */
 export const boardIdeas = (board: Board | null, max = 4, summaries: TileSummaries = {}): BoardIdea[] => {
   if (!board) return NEW_BOARDS.slice(0, max);
-  const due = agendaAnswer(DUE.command, board, summaries, new Date()) ? [DUE] : [];
+  const due = agendaAnswer(DUE.command, board, summaries, new Date())?.tileIds.length ? [DUE] : [];
   return [...due, ...forBoard(board)]
     .filter((i) => i === DUE || i.command.endsWith(' ') || parseLocal(i.command, board).kind === 'ops' || /^sort/i.test(i.command))
     .slice(0, max);
