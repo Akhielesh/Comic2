@@ -12,13 +12,15 @@ final class HeldComics {
         let book: PublishedBook
         /// Files the reader may want next, and the small copies Look inside draws.
         var pictures: [URL: Data] = [:]
-        var looks: [URL: UIImage] = [:]
+        var looks: [LookInside.Page: UIImage] = [:]
     }
 
     private var hold = BriefHold<String, Held>(limit: 2, lifetime: 120)
     /// The pictures on their way: a reader that opens meanwhile waits for the same download.
     private var fetching: [URL: Task<Data, any Error>] = [:]
     private var ending: Task<Void, Never>?
+    /// Look inside has had pages lettered, so the engine may still be there for it.
+    private var hasDrawnLetters = false
     /// A page's picture is far smaller; a larger file is fetched again when it is read.
     private static let largestPicture = 8 * 1_024 * 1_024
 
@@ -39,7 +41,7 @@ final class HeldComics {
             // A page may have been taken out since.
             let shown = Set(book.pictures)
             held.pictures = before.pictures.filter { shown.contains($0.key) }
-            held.looks = before.looks.filter { shown.contains($0.key) }
+            held.looks = before.looks.filter { shown.contains($0.key.picture) }
         }
         hold.keep(held, for: link.slug, now: now)
         letGoInTime()
@@ -84,12 +86,13 @@ final class HeldComics {
         return picture
     }
 
-    func look(at url: URL) -> UIImage? {
-        hold.values(now: Date()).lazy.compactMap { $0.looks[url] }.first
+    func look(of page: LookInside.Page) -> UIImage? {
+        hold.values(now: Date()).lazy.compactMap { $0.looks[page] }.first
     }
 
-    func keep(_ look: UIImage, at url: URL) {
-        change(url) { $0.looks[url] = look }
+    func keep(_ look: UIImage, of page: LookInside.Page) {
+        if page.letters != nil { hasDrawnLetters = true }
+        change(page.picture) { $0.looks[page] = look }
     }
 
     private func change(_ url: URL, _ change: (inout Held) -> Void) {
@@ -119,6 +122,9 @@ final class HeldComics {
                 hold.expire(now: Date())
             }
             ending = nil
+            // A reader that is open starts it again when it needs it.
+            if hasDrawnLetters { await LetterEngine.shared.letGo() }
+            hasDrawnLetters = false
         }
     }
 }

@@ -150,6 +150,7 @@ struct AccountSheet: View {
         Section {
             webRow("Terms", url: AccountLinks.terms, id: "account.terms")
             webRow("Privacy", url: AccountLinks.privacy, id: "account.privacy")
+            AccountPageRow(title: "Acknowledgements", id: "account.acknowledgements") { AcknowledgementsPage() }
         }
     }
 

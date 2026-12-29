@@ -322,8 +322,8 @@ struct ReaderPages: View {
     }
 
     private func isReady(_ page: PublishedBookPage) -> Bool {
-        guard !page.isWithheld, let url = page.imageURL else { return true }
-        return images.page(url).isSettled
+        guard let picture = page.picture else { return true }
+        return images.page(picture).isSettled
     }
 
     // MARK: Turning
@@ -390,8 +390,8 @@ struct ReaderPages: View {
         guard tips.isDue || tips.shown != nil, hidden == nil else { return false }
         let showsArt = !visible.isEmpty && visible.allSatisfy { position in
             let page = pages[position]
-            guard !page.isWithheld, !page.needsWebRenderer, let url = page.imageURL else { return false }
-            return images.page(url).picture != nil
+            guard !images.needsOriginal(page), let picture = page.picture else { return false }
+            return images.page(picture).picture != nil
         }
         return ReaderHints.Moment(showsControls: showsChrome, controlsStay: barsStay,
                                   isCovered: !isReading || showsTranscript, isReadingAloud: isReadingAloud,
@@ -401,21 +401,25 @@ struct ReaderPages: View {
     // MARK: Keeping pages ready
 
     private struct Preparation: Equatable {
-        let decoded: [URL]
-        let visible: Set<URL>
-        let mayFetch: Set<URL>
+        let decoded: [ReaderPicture]
+        let visible: Set<ReaderPicture>
+        let mayFetch: Set<ReaderPicture>
         let longestSide: CGFloat
+        let place: LetterPlace
     }
 
     private var preparation: Preparation {
         let window = PagePrefetchWindow(leaves: leaves, current: leaves.index(of: position), connection: connection,
                                         movingForward: movingForward)
-        func urls(_ positions: some Sequence<Int>) -> [URL] {
-            positions.compactMap { pages[$0].isWithheld ? nil : pages[$0].imageURL }
+        func pictures(_ positions: some Sequence<Int>) -> [ReaderPicture] {
+            positions.compactMap { pages[$0].picture }
         }
-        return Preparation(decoded: urls(window.decoded), visible: Set(urls(visible)),
-                           mayFetch: Set(urls(window.mayFetch)),
-                           longestSide: max(size.width, size.height) * displayScale)
+        // Letters are drawn sharper for somebody who comes closer, and Read to me goes from panel to panel.
+        let place = LetterPlace(width: size.width / (usesSpreads ? 2 : 1), height: size.height, scale: displayScale,
+                                isClose: isZoomed || isReadingAloud, pages: visible.count)
+        return Preparation(decoded: pictures(window.decoded), visible: Set(pictures(visible)),
+                           mayFetch: Set(pictures(window.mayFetch)),
+                           longestSide: max(size.width, size.height) * displayScale, place: place)
     }
 
     /// The next pages' files, which are kept on this device without being decoded, so reading goes on when the connection
@@ -429,6 +433,6 @@ struct ReaderPages: View {
         // Before the first layout the size to decode for is not known.
         guard wanted.longestSide > 0 else { return }
         images.keep(wanted.decoded, visible: wanted.visible, mayFetch: wanted.mayFetch,
-                    longestSide: wanted.longestSide, load: content.loadArtwork)
+                    longestSide: wanted.longestSide, place: wanted.place, load: content.loadArtwork)
     }
 }

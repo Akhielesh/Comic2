@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Builds and tests the Apple app. One mode per CI cell (README, Verification):
-#   package         the source lint and its self-test, the ui_plan self-test, and the Swift package tests (ComicKit,
-#                   the published-comic contract and the fold recognizer)
+#   package         the source lint and its self-test, the ui_plan self-test, that the lettering engine is as new as the
+#                   web's lettering code, and the Swift package tests (ComicKit, the published-comic contract, the fold
+#                   recognizer and, on a Mac, the lettering itself)
 #   iphone          the full offline UI suite on the newest iPhone runtime; UI_SHARD=k/n runs one shard of it
 #   iphone-xcode16  the smoke UI tests with Xcode 16.4 on iOS 18.5
 #   iphone-ios17    the smoke UI tests on an iOS 17 runtime (Xcode 16)
@@ -31,6 +32,8 @@ static_checks() {
   bash scripts/lint-swift.sh --self-test
   bash scripts/lint-swift.sh
   python3 scripts/ui_plan.py --self-test
+  python3 scripts/check-lettering.py --self-test
+  python3 scripts/check-lettering.py
   python3 scripts/testflight.py --self-test
   ./Install-on-iPhone.command --self-test
 }

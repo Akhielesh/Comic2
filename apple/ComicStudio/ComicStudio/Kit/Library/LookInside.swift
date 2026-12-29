@@ -8,18 +8,21 @@ public enum LookInside {
     static let fewest = 2
 
     /// One page of the published comic, as far as this row needs to know it.
-    public struct Page: Equatable, Identifiable, Sendable {
+    public struct Page: Hashable, Identifiable, Sendable {
         /// The number `?p=` uses.
         public let number: Int
         public let picture: URL
+        /// The letters the app paints over the picture, where it has none of its own.
+        public let letters: LetterSource?
         public var id: Int { number }
 
         /// Nil for a page that has nothing to show here: the cover, which is on the page already, one the studio
         /// withholds, one that only the web's layout draws whole, and one without a picture.
-        public init?(number: Int, picture: URL?, isWithheld: Bool, needsWebRenderer: Bool) {
+        public init?(number: Int, picture: URL?, letters: LetterSource? = nil, isWithheld: Bool, needsWebRenderer: Bool) {
             guard number > 0, let picture, !isWithheld, !needsWebRenderer else { return nil }
             self.number = number
             self.picture = picture
+            self.letters = letters
         }
     }
 
@@ -31,9 +34,9 @@ public enum LookInside {
 
     /// The pages to show now. Without a connection, and in Low Data Mode, only the ones that are on this device
     /// already.
-    public static func shown(_ pages: [Page], on connection: ReadingConnection, isHere: (URL) -> Bool) -> [Page] {
+    public static func shown(_ pages: [Page], on connection: ReadingConnection, isHere: (Page) -> Bool) -> [Page] {
         guard !mayFetch(on: connection) else { return pages }
-        let here = pages.filter { isHere($0.picture) }
+        let here = pages.filter(isHere)
         return here.count < fewest ? [] : here
     }
 

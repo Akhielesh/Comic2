@@ -423,7 +423,7 @@ struct LibraryComicPage: View {
         if let details, !isGone {
             let copy = OfflineLibrary.shared.shelf[comic.id]
             let pages = LookInside.shown(details.lookInside, on: connection) {
-                copy?.holds($0) == true || HeldComics.shared.look(at: $0) != nil
+                copy?.holds($0.picture) == true || HeldComics.shared.look(of: $0) != nil
             }
             if !pages.isEmpty {
                 LookInsideRow(pages: pages,

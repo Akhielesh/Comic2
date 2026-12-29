@@ -198,6 +198,17 @@ final class ComicPageTests: XCTestCase {
         XCTAssertEqual(LookInside.first(of: []), [])
     }
 
+    func testAPageInsideIsAnotherOnceItsLettersChange() throws {
+        func page(saying words: String) throws -> LookInside.Page? {
+            let letters = LetterSource(book: LetterBook(answer: Data(words.utf8)), page: "one", language: "en")
+            return LookInside.Page(number: 1, picture: try address(1), letters: letters, isWithheld: false,
+                                   needsWebRenderer: false)
+        }
+        XCTAssertEqual(try page(saying: "Hello"), try page(saying: "Hello"))
+        XCTAssertNotEqual(try page(saying: "Hello"), try page(saying: "Goodbye"))
+        XCTAssertNotEqual(try page(saying: "Hello"), try self.page(1))
+    }
+
     func testLookInsideFetchesNothingInLowDataMode() throws {
         let pages = try (1...4).compactMap { try page($0) }
         let here = Set([try address(2), try address(3)])
@@ -207,8 +218,8 @@ final class ComicPageTests: XCTestCase {
         }
         for connection in [ReadingConnection.lowData, .offline] {
             XCTAssertEqual(LookInside.shown(pages, on: connection) { _ in false }, [])
-            XCTAssertEqual(LookInside.shown(pages, on: connection) { here.contains($0) }.map(\.number), [2, 3])
-            XCTAssertEqual(LookInside.shown(pages, on: connection) { $0 == here.first }, [])
+            XCTAssertEqual(LookInside.shown(pages, on: connection) { here.contains($0.picture) }.map(\.number), [2, 3])
+            XCTAssertEqual(LookInside.shown(pages, on: connection) { $0.picture == here.first }, [])
             XCTAssertFalse(LookInside.holdsPlace(pages: 12, on: connection))
         }
         XCTAssertFalse(LookInside.holdsPlace(pages: 2, on: .unmetered))

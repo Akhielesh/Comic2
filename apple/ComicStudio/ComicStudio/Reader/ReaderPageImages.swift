@@ -5,7 +5,22 @@ import Observation
 import SwiftUI
 import UIKit
 
-/// One page's artwork as far as the reader has it.
+/// What a page's picture is made of: its art, and the letters the app paints over it, where the art has none. Two pages
+/// can share their art, and one page has other letters in another language.
+struct ReaderPicture: Hashable, Sendable {
+    let art: URL
+    var letters: LetterSource?
+}
+
+extension PublishedBookPage {
+    /// The page's picture; nil when it shows none.
+    var picture: ReaderPicture? {
+        guard !isWithheld, let imageURL else { return nil }
+        return ReaderPicture(art: imageURL, letters: needsWebRenderer ? nil : letters)
+    }
+}
+
+/// One page's picture as far as the reader has it.
 @MainActor
 @Observable
 final class ReaderPageImage {
@@ -15,6 +30,13 @@ final class ReaderPageImage {
     /// picture is decoded again, and the thumbnail in the scrubber and the page chooser.
     fileprivate(set) var standIn: UIImage?
     fileprivate(set) var problem: PageLoadProblem?
+    /// Its letters could not be drawn. The picture is the art alone, which is not the page: the reader shows the way to
+    /// its original layout with it.
+    fileprivate(set) var lacksLetters = false
+    /// Where the picture with letters was drawn for.
+    @ObservationIgnored fileprivate var place: LetterPlace?
+    /// The small copy is the page as it was lettered before, until its own is there.
+    @ObservationIgnored fileprivate var borrowsStandIn = false
 
     /// Nothing is left to wait for: the page is decoded, or it cannot be.
     var isSettled: Bool { picture != nil || problem != nil }
@@ -28,12 +50,12 @@ final class ReaderPageImages {
     /// A page's width over its height, from the first page decoded; spreads are laid out with it.
     private(set) var pageAspect: Double?
 
-    @ObservationIgnored private var pages: [URL: ReaderPageImage] = [:]
-    @ObservationIgnored private var tasks: [URL: (id: UUID, task: Task<Void, Never>)] = [:]
-    @ObservationIgnored private var window: [URL] = []
-    @ObservationIgnored private var visible: Set<URL> = []
-    @ObservationIgnored private var standIns = RecentPages<URL>()
-    @ObservationIgnored private var mayFetch: Set<URL> = []
+    @ObservationIgnored private var pages: [ReaderPicture: ReaderPageImage] = [:]
+    @ObservationIgnored private var tasks: [ReaderPicture: (id: UUID, task: Task<Void, Never>)] = [:]
+    @ObservationIgnored private var window: [ReaderPicture] = []
+    @ObservationIgnored private var visible: Set<ReaderPicture> = []
+    @ObservationIgnored private var standIns = RecentPages<ReaderPicture>()
+    @ObservationIgnored private var mayFetch: Set<ReaderPicture> = []
     /// Downloaded files of recent pages, so turning back never needs the network again. The system empties it under
     /// memory pressure.
     @ObservationIgnored private let files: NSCache<NSURL, NSData> = {
@@ -43,71 +65,103 @@ final class ReaderPageImages {
     }()
     @ObservationIgnored private var load: (@Sendable (URL) async throws -> Data)?
     @ObservationIgnored private var pixels = 2_048
+    /// The room a page has now, for the ones whose letters are drawn here.
+    @ObservationIgnored private var place = LetterPlace(width: 0, height: 0, scale: 2)
+    @ObservationIgnored private var hasDrawnLetters = false
 
-    private static let standInPixels = 480
-
-    /// The page at `url`. Reading it starts nothing.
-    func page(_ url: URL) -> ReaderPageImage {
-        if let known = pages[url] { return known }
+    /// The page with this picture. Reading it starts nothing.
+    func page(_ picture: ReaderPicture) -> ReaderPageImage {
+        if let known = pages[picture] { return known }
         let page = ReaderPageImage()
-        pages[url] = page
+        // In another language, or after its author changed it, the page keeps its old letters until it has the new ones,
+        // so it never goes blank.
+        if let letters = picture.letters {
+            let before = pages.filter { $0.key.art == picture.art && $0.key.letters?.page == letters.page && !$0.value.lacksLetters }
+            page.standIn = before.values.compactMap(\.picture).first ?? before.values.compactMap(\.standIn).first
+            page.borrowsStandIn = page.standIn != nil
+        }
+        pages[picture] = page
         return page
     }
 
-    /// Holds `urls` decoded, nearest need first, and lets every other picture go. `visible` are the ones on screen. A
-    /// page not in `mayFetch` is prepared only when its file is already here.
-    func keep(_ urls: [URL], visible: Set<URL>, mayFetch: Set<URL>, longestSide: CGFloat,
-              load: @escaping @Sendable (URL) async throws -> Data) {
+    /// Whether the page shows its original layout's button: only the web can put it together, or its letters could not be
+    /// drawn here.
+    func needsOriginal(_ page: PublishedBookPage) -> Bool {
+        page.needsWebRenderer || page.picture.map { self.page($0).lacksLetters } == true
+    }
+
+    /// Holds `pictures` ready, nearest need first, and lets every other one go. `visible` are the ones on screen, which
+    /// `place` tells about. A page not in `mayFetch` is prepared only when its file is already here.
+    func keep(_ pictures: [ReaderPicture], visible: Set<ReaderPicture>, mayFetch: Set<ReaderPicture>, longestSide: CGFloat,
+              place: LetterPlace, load: @escaping @Sendable (URL) async throws -> Data) {
         self.load = load
+        self.place = place
         pixels = min(2_600, max(1_600, Int(longestSide.rounded(.up))))
-        window = urls
+        window = pictures
         // A page that failed while it was only being prepared gets a fresh start when the reader reaches it.
-        for url in visible.subtracting(self.visible) { page(url).problem = nil }
+        for picture in visible.subtracting(self.visible) { page(picture).problem = nil }
         self.visible = visible
         self.mayFetch = mayFetch
-        for (url, entry) in tasks where !urls.contains(url) {
+        for (picture, entry) in tasks where !pictures.contains(picture) {
             entry.task.cancel()
-            tasks[url] = nil
+            tasks[picture] = nil
         }
-        for (url, page) in pages where !urls.contains(url) {
+        for (picture, page) in pages where !pictures.contains(picture) {
             page.picture = nil
             // It is tried again when it comes near.
             page.problem = nil
+            if page.lacksLetters || page.borrowsStandIn {
+                page.standIn = nil
+                page.lacksLetters = false
+            }
         }
         resume()
     }
 
     /// The pages in the window that are missing are prepared, as far as they may be fetched.
     func resume() {
-        for url in window where mayFetch.contains(url) || files.object(forKey: url as NSURL) != nil { start(url) }
+        for picture in window where mayFetch.contains(picture) || files.object(forKey: picture.art as NSURL) != nil {
+            start(picture)
+        }
     }
 
-    /// The reader has left the screen: nothing more is fetched or decoded for it.
+    /// The reader has left the screen: nothing more is fetched or drawn for it.
     func pause() {
         for entry in tasks.values { entry.task.cancel() }
         tasks = [:]
     }
 
     /// Try again on one page.
-    func retry(_ url: URL) {
-        page(url).problem = nil
-        start(url)
+    func retry(_ picture: ReaderPicture) {
+        page(picture).problem = nil
+        start(picture)
     }
 
     /// The connection is back: every page in the window that is missing loads by itself.
     func retryMissing() {
-        for url in window { retry(url) }
+        for picture in window { retry(picture) }
     }
 
     /// Loads a page's small copy for the scrubber or the page chooser, without holding the full picture.
-    func loadStandIn(_ url: URL, load: @escaping @Sendable (URL) async throws -> Data) async {
-        if page(url).standIn != nil { return standIns.use(url) }
-        guard tasks[url] == nil else { return }
+    func loadStandIn(_ picture: ReaderPicture, load: @escaping @Sendable (URL) async throws -> Data) async {
+        if page(picture).standIn != nil, !page(picture).borrowsStandIn { return standIns.use(picture) }
+        guard tasks[picture] == nil else { return }
         do {
-            let file = try await file(at: url, load: load)
-            let small = try await Self.decode(file, pixels: Self.standInPixels)
-            guard !Task.isCancelled else { return }
-            keepStandIn(small, for: url)
+            let file = try await file(at: picture.art, load: load)
+            let small: UIImage
+            var hasLetters = true
+            if let letters = picture.letters {
+                hasDrawnLetters = true
+                let made = try await LetteredPicture.make(from: file, letters: letters, place: place, onlySmall: true)
+                small = UIImage(cgImage: made.small)
+                hasLetters = made.hasLetters
+            } else {
+                small = try await Self.decode(file, pixels: LetteredPicture.smallPixels)
+            }
+            // The page itself may have come first.
+            guard !Task.isCancelled, page(picture).picture == nil else { return }
+            keepStandIn(small, for: picture)
+            page(picture).lacksLetters = !hasLetters
         } catch {
             // The thumbnail keeps its page number; the page itself reports a problem when it is opened.
         }
@@ -116,19 +170,22 @@ final class ReaderPageImages {
     /// Memory is short: keep only the pages on screen, and the small copies used last, which the page chooser may be
     /// showing. The others are decoded again when they come near.
     func trim() {
-        for (url, page) in pages where !visible.contains(url) { page.picture = nil }
-        letGoOfStandIns(downTo: RecentPages<URL>.limit / 2)
+        for (picture, page) in pages where !visible.contains(picture) { page.picture = nil }
+        letGoOfStandIns(downTo: RecentPages<ReaderPicture>.limit / 2)
+        Task { await LetterEngine.shared.letGo() }
     }
 
-    private func keepStandIn(_ small: UIImage, for url: URL) {
-        page(url).standIn = small
-        standIns.use(url)
-        letGoOfStandIns(downTo: RecentPages<URL>.limit)
+    private func keepStandIn(_ small: UIImage, for picture: ReaderPicture) {
+        let page = page(picture)
+        page.standIn = small
+        page.borrowsStandIn = false
+        standIns.use(picture)
+        letGoOfStandIns(downTo: RecentPages<ReaderPicture>.limit)
     }
 
     /// The pages in the window keep theirs, so a turn never starts on an empty page.
     private func letGoOfStandIns(downTo limit: Int) {
-        for url in standIns.letGo(downTo: limit, needed: Set(window)) { pages[url]?.standIn = nil }
+        for picture in standIns.letGo(downTo: limit, needed: Set(window)) { pages[picture]?.standIn = nil }
     }
 
     /// Another book, or none.
@@ -143,42 +200,80 @@ final class ReaderPageImages {
         pageAspect = nil
     }
 
-    private func start(_ url: URL) {
-        let page = page(url)
-        guard let load, tasks[url] == nil, page.picture == nil, page.problem == nil else { return }
+    deinit {
+        // The reader has closed. Another window that is reading starts the engine again by itself.
+        if hasDrawnLetters { Task { await LetterEngine.shared.letGo() } }
+    }
+
+    private func start(_ picture: ReaderPicture) {
+        let page = page(picture)
+        guard let load, tasks[picture] == nil, page.problem == nil, page.picture == nil || isOutgrown(page, picture) else { return }
         let id = UUID()
         let pixels = pixels
+        let place = place.looking(close: place.isClose && visible.contains(picture))
+        if picture.letters != nil { hasDrawnLetters = true }
         let task = Task { [weak self] in
             do {
-                guard let file = try await self?.file(at: url, load: load) else { return }
-                let picture = try await Self.decode(file, pixels: pixels)
-                let small = try await Self.decode(file, pixels: Self.standInPixels)
-                self?.finish(url, id: id, picture: picture, standIn: small)
+                guard let file = try await self?.file(at: picture.art, load: load) else { return }
+                if let letters = picture.letters {
+                    let made = try await LetteredPicture.make(from: file, letters: letters, place: place)
+                    self?.finish(picture, id: id, made: made, place: place)
+                } else {
+                    let whole = try await Self.decode(file, pixels: pixels)
+                    let small = try await Self.decode(file, pixels: LetteredPicture.smallPixels)
+                    self?.finish(picture, id: id, whole: whole, standIn: small)
+                }
             } catch {
-                self?.fail(url, id: id, error: error)
+                self?.fail(picture, id: id, error: error)
             }
         }
-        tasks[url] = (id, task)
+        tasks[picture] = (id, task)
     }
 
-    private func finish(_ url: URL, id: UUID, picture: UIImage, standIn: UIImage) {
-        guard tasks[url]?.id == id else { return }
-        tasks[url] = nil
-        let page = page(url)
-        keepStandIn(standIn, for: url)
-        page.picture = picture
+    /// A page with letters is drawn for its place, and again when that changed: the screen turned, or somebody came
+    /// closer. It keeps its picture until then.
+    private func isOutgrown(_ page: ReaderPageImage, _ picture: ReaderPicture) -> Bool {
+        guard picture.letters != nil, let drawn = page.place, let size = page.picture?.size, size.height > 0 else { return false }
+        let isOnScreen = visible.contains(picture)
+        return !place.looking(close: place.isClose && isOnScreen)
+            .isServed(by: drawn, aspect: Double(size.width / size.height), isOnScreen: isOnScreen)
+    }
+
+    private func finish(_ picture: ReaderPicture, id: UUID, made: LetteredPicture, place: LetterPlace) {
+        guard tasks[picture]?.id == id else { return }
+        let page = page(picture)
+        page.place = place
+        if page.picture != nil, !page.lacksLetters, !made.hasLetters {
+            // The letters it has are better than none, if they are a little coarse.
+            tasks[picture] = nil
+            return
+        }
+        page.lacksLetters = !made.hasLetters
+        finish(picture, id: id, whole: UIImage(cgImage: made.picture ?? made.small), standIn: UIImage(cgImage: made.small))
+        // The page moved on while it was being drawn.
+        if isOutgrown(page, picture) { start(picture) }
+    }
+
+    private func finish(_ picture: ReaderPicture, id: UUID, whole: UIImage, standIn: UIImage) {
+        guard tasks[picture]?.id == id else { return }
+        tasks[picture] = nil
+        let page = page(picture)
+        keepStandIn(standIn, for: picture)
+        page.picture = whole
         page.problem = nil
-        if pageAspect == nil, picture.size.height > 0 {
-            pageAspect = Double(picture.size.width / picture.size.height)
+        if pageAspect == nil, whole.size.height > 0 {
+            pageAspect = Double(whole.size.width / whole.size.height)
         }
     }
 
-    private func fail(_ url: URL, id: UUID, error: Error) {
+    private func fail(_ picture: ReaderPicture, id: UUID, error: Error) {
         // A task that was replaced or cancelled has nothing to say about the page.
-        guard tasks[url]?.id == id else { return }
-        tasks[url] = nil
+        guard tasks[picture]?.id == id else { return }
+        tasks[picture] = nil
         guard !PageLoadProblem.isCancellation(error) else { return }
-        page(url).problem = PageLoadProblem(error)
+        let page = page(picture)
+        // A picture that was only to be drawn anew stays as it is.
+        if page.picture == nil { page.problem = PageLoadProblem(error) } else { page.place = place }
     }
 
     private func file(at url: URL, load: @Sendable (URL) async throws -> Data) async throws -> Data {

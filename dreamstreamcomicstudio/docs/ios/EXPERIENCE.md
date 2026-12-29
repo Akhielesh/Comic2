@@ -315,7 +315,7 @@ A row that opens something outside the sheet (the studio, a web page, a new emai
 it has the system's chevron.
 
 Signed out, the sheet holds only **Sign in** (the one filled control) with one line that says what it is for, Reading, Downloads (public comics only), Help,
-Terms and Privacy. No Usage, Notifications, Blocked creators, Sign out or Delete.
+Terms, Privacy and Acknowledgements. No Usage, Notifications, Blocked creators, Sign out or Delete.
 
 ### 2.7 Links into the app
 
@@ -1627,6 +1627,10 @@ to it.
 
 ### 5.8 Composed pages
 
+Balloons over the art, and a cover's title over its picture, are drawn by the app: it runs the web's own lettering code
+on the device, so both look the same, and paints the page with its words in one picture. A page never shows without its
+words, and its letters stay sharp when somebody comes closer.
+
 Release 4's composed designs can need the web's layout engine. When the native renderer cannot draw a page faithfully,
 the reader opens the embedded first-party reader for that book inside the app, and fold to turn drives it through
 `window.dsReader.next()` (Decided in the contract, § 3.2). The chrome around it stays native (Close, Edition, ⋯), and
@@ -1711,8 +1715,9 @@ VoiceOver still reads the transcript.
   rating above the limit, removes the copy at once ("This comic isn’t available any more."). The check on the online return
   only takes away: a copy whose comic has new pages stays as it is until the comic is opened.
 - Withheld pages are never stored.
-- A comic whose lettering only the web's layout draws is kept as its art and its words. The question before the download
-  and the line on its page say so, and each such page offers its transcript while there is no connection.
+- Balloons over the art are drawn on the device, so they need no connection. A comic with pages that only the web's layout
+  draws (§ 5.8) is kept as its art and its words. The question before the download and the line on its page say so, and
+  each such page offers its transcript while there is no connection.
 - An author's "downloads off" setting: § 12, O9.
 
 ### 5.12 Screen standard: reader

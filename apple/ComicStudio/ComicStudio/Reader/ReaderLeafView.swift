@@ -35,7 +35,7 @@ struct ReaderPageActions {
     let showTranscript: () -> Void
     let openOriginal: (PublishedBookPage) -> Void
     let openWeb: (PublishedBookPage) -> Void
-    let retry: (URL) -> Void
+    let retry: (ReaderPicture) -> Void
     /// The panel that shows closer now, on this page or another.
     let panel: ReaderPanelPlace?
     let zoomToPanel: (PublishedBookPage) -> Void
@@ -97,8 +97,8 @@ extension PublishedBookPage {
     @MainActor
     func hasReaderControls(images: ReaderPageImages) -> Bool {
         if isWithheld { return false }
-        guard !needsWebRenderer, let imageURL else { return true }
-        return images.page(imageURL).problem != nil && images.page(imageURL).picture == nil
+        guard !images.needsOriginal(self), let picture else { return true }
+        return images.page(picture).problem != nil && images.page(picture).picture == nil
     }
 }
 
@@ -129,16 +129,16 @@ private struct ReaderPageView: View {
         if page.isWithheld {
             ReaderPageNote(title: "This page is not shown", symbol: "eye.slash", page: page)
                 .padding(room)
-        } else if page.needsWebRenderer {
+        } else if images.needsOriginal(page) {
             composed
-        } else if let url = page.imageURL {
+        } else if let picture = page.picture {
             if let plate = page.storyPlate {
-                PublishedStoryPage(plate: plate) { art(url, fit: .width) }
+                PublishedStoryPage(plate: plate) { art(picture, fit: .width) }
                     .frame(maxWidth: 700)
                     // Room to scroll the last line clear of the bars.
                     .padding(room)
             } else {
-                art(url, fit: PageFit(hasWordsBelow: false, pageAspect: aspect(url)), noteRoom: room)
+                art(picture, fit: PageFit(hasWordsBelow: false, pageAspect: aspect(picture)), noteRoom: room)
             }
         } else {
             ReaderPageNote(title: "This page has no picture", symbol: "photo", page: page) {
@@ -151,11 +151,12 @@ private struct ReaderPageView: View {
     /// The original layout is a web page, so without a connection the words are the transcript's.
     private var isOffline: Bool { OfflineLibrary.shared.connection == .none }
 
-    /// A page whose lettering or motion only the web's layout can draw: its art, and the way to the original.
+    /// A page only the web's layout can put together, or whose letters could not be drawn here: its art, and the way to
+    /// the original.
     private var composed: some View {
         VStack(spacing: 14) {
-            if let url = page.imageURL {
-                ReaderPageArt(page: page, image: images.page(url), fit: .whole,
+            if let picture = page.picture {
+                ReaderPageArt(page: page, image: images.page(picture), fit: .whole,
                               limit: CGSize(width: size.width,
                                             height: max(120, size.height - 190 - layout.roomAbove - layout.roomBelow)),
                               lastNumber: lastNumber, actions: actions, covered: layout.covered, canZoom: false)
@@ -179,13 +180,13 @@ private struct ReaderPageView: View {
         .padding(room)
     }
 
-    private func art(_ url: URL, fit: PageFit, noteRoom: EdgeInsets = EdgeInsets()) -> some View {
-        ReaderPageArt(page: page, image: images.page(url), fit: fit, limit: size, lastNumber: lastNumber,
+    private func art(_ picture: ReaderPicture, fit: PageFit, noteRoom: EdgeInsets = EdgeInsets()) -> some View {
+        ReaderPageArt(page: page, image: images.page(picture), fit: fit, limit: size, lastNumber: lastNumber,
                       actions: actions, covered: layout.covered, canZoom: fit == .whole, noteRoom: noteRoom)
     }
 
-    private func aspect(_ url: URL) -> Double {
-        let image = images.page(url)
+    private func aspect(_ picture: ReaderPicture) -> Double {
+        let image = images.page(picture)
         guard let size = (image.picture ?? image.standIn)?.size, size.height > 0 else { return 0 }
         return Double(size.width / size.height)
     }
@@ -205,6 +206,8 @@ private struct ReaderPageArt: View {
     let canZoom: Bool
     /// What the bars cover of the whole page. A page with words or buttons under its art keeps that room itself.
     var noteRoom = EdgeInsets()
+    /// The page's place was empty for a moment, so its picture fades in.
+    @State private var wasEmpty = false
 
     private var panel: NarrationPlace? { actions.panel?.page == page.id ? actions.panel?.place : nil }
 
@@ -220,12 +223,13 @@ private struct ReaderPageArt: View {
                 .modifier(ReaderPageAccessibility(page: page, lastNumber: lastNumber, actions: actions,
                                                   hasPanels: canZoom && !page.panels.allSatisfy(\.isWholePage),
                                                   isCloser: panel != nil))
+                .modifier(ReaderArtArrival(isLate: wasEmpty))
         } else if let problem = image.problem {
             ReaderPageNote(title: problem == .offline ? "You’re offline" : "This page couldn’t load",
                            symbol: problem == .offline ? "wifi.slash" : "photo",
                            message: problem == .offline ? "This page isn’t saved for offline reading. It shows by itself once you’re back online." : nil,
                            page: page) {
-                Button("Try again") { if let url = page.imageURL { actions.retry(url) } }
+                Button("Try again") { if let picture = page.picture { actions.retry(picture) } }
                     .accessibilityIdentifier("reader.page.retry")
                 if problem == .failed {
                     Button("Open in browser") { actions.openWeb(page) }
@@ -235,7 +239,21 @@ private struct ReaderPageArt: View {
         } else {
             ReaderPagePlaceholder(label: page.readerLabel)
                 .modifier(ReaderArtFrame(fit: fit, limit: limit, aspect: 2.0 / 3.0))
+                .onAppear { wasEmpty = true }
         }
+    }
+}
+
+/// A picture that comes after its place was on the screen fades in. One that is ready is there at once.
+private struct ReaderArtArrival: ViewModifier {
+    let isLate: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var hasArrived = false
+
+    func body(content: Content) -> some View {
+        content
+            .opacity(isLate && !hasArrived && !reduceMotion ? 0 : 1)
+            .onAppear { withAnimation(.easeOut(duration: 0.2)) { hasArrived = true } }
     }
 }
 

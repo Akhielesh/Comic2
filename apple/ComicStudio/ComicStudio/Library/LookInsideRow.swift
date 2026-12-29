@@ -72,11 +72,17 @@ private struct LookInsidePage: View {
     let round: Int
     let mayLoad: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var arrived: UIImage?
-    @State private var isMissing = false
+    @Environment(\.displayScale) private var displayScale
+    @State private var arrived: Arrived?
+
+    /// What came of asking for a page: its picture, or none.
+    private struct Arrived {
+        let page: LookInside.Page
+        let look: UIImage?
+    }
 
     private struct Attempt: Equatable {
-        let picture: URL
+        let page: LookInside.Page
         let round: Int
         let mayLoad: Bool
     }
@@ -85,7 +91,8 @@ private struct LookInsidePage: View {
     private static let pixels = 756
 
     var body: some View {
-        let picture = HeldComics.shared.look(at: page.picture) ?? arrived
+        let arrived = arrived?.page == page ? arrived : nil
+        let picture = HeldComics.shared.look(of: page) ?? arrived?.look
         let edge = RoundedRectangle(cornerRadius: 6, style: .continuous)
         ZStack {
             DSColor.paperRaised
@@ -94,7 +101,7 @@ private struct LookInsidePage: View {
                     .resizable()
                     .accessibilityIgnoresInvertColors()
                     .transition(.opacity)
-            } else if isMissing {
+            } else if arrived != nil {
                 Text("\(page.number)")
                     .font(.headline.monospacedDigit())
                     .foregroundStyle(DSColor.muted)
@@ -104,14 +111,13 @@ private struct LookInsidePage: View {
         .clipShape(edge)
         .overlay { edge.strokeBorder(DSColor.ink.opacity(0.16), lineWidth: 1) }
         .accessibilityHidden(true)
-        .task(id: Attempt(picture: page.picture, round: round, mayLoad: mayLoad)) {
-            guard mayLoad, HeldComics.shared.look(at: page.picture) == nil, arrived == nil else { return }
-            let look = await Self.load(page.picture)
+        .task(id: Attempt(page: page, round: round, mayLoad: mayLoad)) {
+            guard mayLoad, picture == nil else { return }
+            let look = await Self.load(page, place: LetterPlace(width: height * shape, height: height, scale: displayScale))
             guard !Task.isCancelled else { return }
-            if let look { HeldComics.shared.keep(look, at: page.picture) }
+            if let look { HeldComics.shared.keep(look, of: page) }
             withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) {
-                arrived = look
-                isMissing = look == nil
+                self.arrived = Arrived(page: page, look: look)
             }
         }
     }
@@ -121,8 +127,14 @@ private struct LookInsidePage: View {
         return size.width / size.height
     }
 
-    private static func load(_ url: URL) async -> UIImage? {
-        guard let file = try? await PublicationContentSource.current.loadGlimpse(url) else { return nil }
+    private static func load(_ page: LookInside.Page, place: LetterPlace) async -> UIImage? {
+        guard let file = try? await PublicationContentSource.current.loadGlimpse(page.picture) else { return nil }
+        if let letters = page.letters {
+            // Art without its words is not the page, so its place shows the number instead.
+            guard let made = try? await LetteredPicture.make(from: file, letters: letters, place: place, onlySmall: true,
+                                                             smallPixels: pixels), made.hasLetters else { return nil }
+            return UIImage(cgImage: made.small)
+        }
         let pixels = pixels
         return await Task.detached(priority: .userInitiated) {
             CoverImageLoader.decode(file, pixels: pixels)
