@@ -64,6 +64,8 @@ final class StudioRunFollower {
 
     /// The comic is being worked on, as far as the app has heard, or is open in the studio, perhaps in another window.
     func isBusy(with comic: MyComic) -> Bool {
+        // The studio may have gone on to another comic since it told of this one.
+        if let id = UUID(uuidString: comic.id), StudioSession.shared.runs.isLive(in: id) { return true }
         if isStudioOpen { return StudioSession.shared.place?.comicID == comic.id }
         return workLine(of: comic) != nil
     }

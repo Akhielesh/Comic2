@@ -47,6 +47,9 @@ public struct StudioRuns: Sendable, Equatable {
     /// The latest run still going, for the app to follow once the studio has closed.
     public var live: StudioRun? { all.last { $0.phase != .settled } }
 
+    /// Whether this comic is being worked on, as far as the latest news of it says.
+    public func isLive(in comic: UUID) -> Bool { all.contains { $0.comicID == comic && $0.phase != .settled } }
+
     public mutating func note(_ run: StudioRun) {
         all.removeAll { $0.id == run.id }
         // `needsYou` is the comic's, the same on each of its runs.
