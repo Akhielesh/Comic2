@@ -763,6 +763,9 @@ export const planCountsOf = (card: Card | null | undefined): PlanCounts | undefi
   return isPlanCounts(counts) ? counts : undefined;
 };
 
+/** Every page of the book has a picture. */
+const bookIsDrawn = (doc: ComicDoc): boolean => Array.isArray(doc.pages) && doc.pages.length > 0 && doc.pages.every((p) => !!p?.render?.asset?.path);
+
 /** The stamp for a gate closing now. */
 export function gateClosedFor(gate: Pick<Gate, 'estimateUsd' | 'imageCount' | 'model'>, status: GateClosedStatus, by: 'user' | 'system', at: number): GateClosed {
   if (status !== 'approved') return { status, by, at };
@@ -1131,6 +1134,9 @@ export function summaryOf(card: Card, doc: ComicDoc, settle: CardSettle, cost?: 
     case 'plan': {
       if (settle.outcome === 'newer') return { text: 'Closed — a newer plan replaced it', tone: 'quiet' };
       const counts = planCountsOf(card);
+      // A look at the pages as they were drawn, or an old card about a book that is drawn now, is not a plan.
+      if ((card.type === 'breakdown' && card.view === 'status') || (!counts && bookIsDrawn(doc)))
+        return { text: `An earlier view of the book${counts ? ` · ${plural(counts.pages, 'page')}` : ''}`, tone: 'plain' };
       return counts
         ? { text: `Page plan · ${plural(counts.pages, 'page')} · ${plural(counts.panels, 'panel')}`, tone: 'plain' }
         : { text: 'An earlier page plan', tone: 'plain' };

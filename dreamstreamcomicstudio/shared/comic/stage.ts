@@ -282,8 +282,8 @@ export function stageFacts(doc: ComicDoc, options: StageOptions = {}): StageFact
   const complete = done.length === COMIC_STAGES.length;
 
   const next = ((): StageNextKey => {
-    // Waits come first, whatever the stage: an open approval, and the Director planning a draft (picking a look or
-    // editing the brief then would void the plan it is writing, directorDraft.ts assertPlanUnchanged).
+    // Waits come first, whatever the stage: an open approval, and the Director planning a draft (changes made meanwhile
+    // are kept, but the plan about to land is the next thing to look at).
     if (doc?.gate?.status === 'open') return 'review_estimate';
     // A plan of work waiting for its one Approve: its card in the conversation is the approval (never the Pages tab,
     // whose buttons would spend outside the plan).
