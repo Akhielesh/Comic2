@@ -35,14 +35,16 @@ extension XCUIApplication {
     }
 
     /// Taps `button` once it is in reach, which may take scrolling. The keyboard is up with the sheet and Continue sits on
-    /// it, so the drag starts high up, where the sheet itself is.
+    /// it, so the drag starts high up, where the sheet itself is. It stops before the finger lifts: a sheet that went on
+    /// moving could carry the button past its bar, and no later drag brings it back.
     @MainActor
     private func tapInSheet(_ button: XCUIElement, file: StaticString, line: UInt) {
         XCTAssertTrue(button.waitToExist(timeout: 15), "\(button) is not in the sheet.", file: file, line: line)
         // A button with no frame on the screen is not asked whether it can be tapped.
         for _ in 0..<16 where !(!button.frame.isEmpty && frame.intersects(button.frame) && button.isHittable) {
             coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35))
-                .press(forDuration: 0.05, thenDragTo: coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.1)))
+                .press(forDuration: 0.05, thenDragTo: coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.1)),
+                       withVelocity: .slow, thenHoldForDuration: 0.2)
         }
         button.tap()
     }

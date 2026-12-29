@@ -43,6 +43,7 @@ final class ProfileAndSecurityTests: XCTestCase {
         username.typeText("23\n")
         XCTAssertTrue(element("profile.saved", in: app).waitToExist(timeout: Self.wait))
         XCTAssertFalse(problem.exists)
+        waitForDismissal(of: app.buttons["profile.back"]) // With nothing left to save, Back is the system's again.
 
         app.navigationBars["Profile"].buttons.first.tap()
         XCTAssertTrue(waitUntil(row, isHittable: true))

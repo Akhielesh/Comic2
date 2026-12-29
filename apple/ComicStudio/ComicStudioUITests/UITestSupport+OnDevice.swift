@@ -12,7 +12,8 @@ extension XCUIApplication {
     }
 
     /// Opens the shelf that lists the comics on this device, the On device tab while it exists, otherwise My comics
-    /// (its "On this iPhone" section), and scrolls until `item` can be tapped.
+    /// (its "On this iPhone" section), and scrolls until `item` can be tapped. Slow swipes carry no momentum, so none
+    /// carries it past the screen, and off the screen it is not asked whether it can be tapped (see waitUntil).
     @MainActor
     func openOnDeviceShelf(showing item: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
         let tabBar = tabBars.first
@@ -20,8 +21,10 @@ extension XCUIApplication {
         let onDevice = tabBar.buttons["On device"]
         (onDevice.exists ? onDevice : tabBar.buttons["My comics"]).tap()
         for _ in 0..<8 {
-            if item.waitToExist(timeout: 2) && item.isHittable { return }
-            swipeUp()
+            if item.waitToExist(timeout: 2) && !item.frame.isEmpty && frame.intersects(item.frame) && item.isHittable {
+                return
+            }
+            swipeUp(velocity: .slow)
         }
         XCTAssertTrue(item.exists && item.isHittable, "The on-device comic is not on the shelf.", file: file, line: line)
     }
