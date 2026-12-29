@@ -84,9 +84,13 @@ final class LibraryStore {
     /// again.
     func connectionReturned() {
         // Nothing has been asked for yet; the first screen that shows comics asks.
-        guard hasAnswered else { return }
+        guard hasAnswered || refreshing != nil else { return }
         coverRound += 1
-        catchUp()
+        Task {
+            // A read under way may have given up offline a moment ago, or may still make it by itself.
+            if let refreshing { await refreshing.value }
+            catchUp()
+        }
     }
 
     private func catchUp() {
@@ -101,20 +105,29 @@ final class LibraryStore {
     /// Reads the catalog again. The read is the store's own, so it finishes even when the view that asked goes away.
     func refresh(keepingLaterPages: Bool = false) async {
         if let refreshing { return await refreshing.value }
-        let task = Task { await load(keepingLaterPages: keepingLaterPages) }
+        let task = Task {
+            await load(keepingLaterPages: keepingLaterPages)
+            // Before anyone who waits for this read goes on: what they ask for next is a new one.
+            refreshing = nil
+        }
         refreshing = task
         await task.value
-        refreshing = nil
     }
 
     private func load(keepingLaterPages: Bool) async {
-        // Each answer shows as it arrives: one that is slow, or asked for again, holds none of the others back.
-        async let originals: Void = loadOriginals()
+        // Comics show as they arrive: an answer that is slow, or asked for again, holds none of the others back. What
+        // failed is said once every read has ended, so that Try again starts a new one.
+        async let originals = loadOriginals()
         async let members = loadMembers(keepingLaterPages: keepingLaterPages)
         async let series: Void = loadSeries()
-        let isWhole = await members
-        _ = await (originals, series)
+        let (originalsFailure, membersAnswer, _) = await (originals, members, series)
 
+        if let originalsFailure { originalsTrouble = originalsFailure }
+        var isWhole = false
+        switch membersAnswer {
+        case .success(let hasEveryPage): isWhole = hasEveryPage
+        case .failure(let trouble): membersTrouble = trouble
+        }
         hasAnswered = true
         if originalsTrouble == nil || membersTrouble == nil { coverRound += 1 }
         if originalsTrouble == nil && membersTrouble == nil && isWhole { whole.refreshedAt = Date() }
@@ -122,18 +135,19 @@ final class LibraryStore {
         if membersTrouble == nil { await confirmReading() }
     }
 
-    private func loadOriginals() async {
+    private func loadOriginals() async -> LibraryTrouble? {
         switch await Self.answer({ try await PublicCatalog.originals(transport: AppTransport.shared) }) {
         case .success(let comics):
             whole.originals = comics
             originalsTrouble = nil
+            return nil
         case .failure(let trouble):
-            originalsTrouble = trouble
+            return trouble
         }
     }
 
-    /// False when the members' comics are not all read again: a later page, or none of them, answered.
-    private func loadMembers(keepingLaterPages: Bool) async -> Bool {
+    /// Whether every page that was there was read again, or only the first.
+    private func loadMembers(keepingLaterPages: Bool) async -> Result<Bool, LibraryTrouble> {
         switch await Self.answer({ try await PublicCatalog.members(offset: 0, transport: AppTransport.shared) }) {
         case .success(let first):
             let page = keepingLaterPages ? await withLaterPages(first) : first
@@ -144,10 +158,9 @@ final class LibraryStore {
             }
             membersTrouble = nil
             laterPageTrouble = nil
-            return page != nil
+            return .success(page != nil)
         case .failure(let trouble):
-            membersTrouble = trouble
-            return false
+            return .failure(trouble)
         }
     }
 
