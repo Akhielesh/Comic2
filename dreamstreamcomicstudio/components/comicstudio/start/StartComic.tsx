@@ -398,7 +398,7 @@ const OtherWays: React.FC<{ ways: StartWays; disabled: boolean }> = ({ ways, dis
   return (
     <Menu>
       <MenuTrigger asChild>
-        <Button type="button" variant="ghost" size="lg" disabled={disabled}>
+        <Button type="button" variant="ghost" size="lg" disabled={disabled} className="has-[>svg]:px-3">
           Other ways
           <ChevronDown aria-hidden />
         </Button>
