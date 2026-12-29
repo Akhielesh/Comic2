@@ -15,7 +15,8 @@ struct CoverRequest: Hashable, Sendable {
         pixels = CoverCacheLedger.pixels(for: Double(longEdge * displayScale))
     }
 
-    fileprivate var key: NSString { "\(asset ?? "")|\(url?.absoluteString ?? "")|\(pixels)" as NSString }
+    fileprivate var picture: String { "\(asset ?? "")|\(url?.absoluteString ?? "")" }
+    fileprivate var key: NSString { "\(picture)|\(pixels)" as NSString }
 }
 
 /// Loads covers so shelves scroll smoothly: each is decoded off the main thread at the size it is drawn, kept in
@@ -37,6 +38,8 @@ final class CoverImageLoader {
     private let files = CoverFiles()
     private var loading: [CoverRequest: Task<Outcome, Never>] = [:]
     private var missing: Set<CoverRequest> = []
+    /// The sizes each picture has been drawn at, the largest last.
+    private var drawn: [String: [CoverRequest]] = [:]
 
     private init() {
         memory.totalCostLimit = 96 * 1_024 * 1_024
@@ -45,6 +48,12 @@ final class CoverImageLoader {
     /// The cover if it is ready now, so a shelf that comes back draws it in its first frame.
     func ready(_ request: CoverRequest) -> UIImage? {
         memory.object(forKey: request.key)
+    }
+
+    /// The comic's cover at the largest size that is in memory, for a share sheet, which never waits for one.
+    func inMemory(_ comic: LibraryComic) -> UIImage? {
+        let picture = CoverRequest(comic: comic, longEdge: 1, displayScale: 1).picture
+        return drawn[picture]?.reversed().lazy.compactMap { self.ready($0) }.first
     }
 
     func image(for request: CoverRequest) async -> UIImage? {
@@ -64,6 +73,9 @@ final class CoverImageLoader {
         case .image(let image):
             let pixels = image.size.width * image.scale * image.size.height * image.scale
             memory.setObject(image, forKey: request.key, cost: Int(pixels) * 4)
+            if drawn[request.picture]?.contains(request) != true {
+                drawn[request.picture] = (drawn[request.picture, default: []] + [request]).sorted { $0.pixels < $1.pixels }
+            }
             return image
         case .missing:
             missing.insert(request)

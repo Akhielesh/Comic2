@@ -271,6 +271,8 @@ struct ReaderThumbnail: View {
 
 /// The navigation bar's More menu.
 struct ReaderMoreMenu: View {
+    /// The comic's, over the link when it is shared.
+    let title: String
     let pageURL: URL
     /// The comic's, when it can be kept offline.
     let offlineSlug: String?
@@ -283,7 +285,9 @@ struct ReaderMoreMenu: View {
 
     var body: some View {
         Menu {
-            ShareLink(item: pageURL) { Label("Share this page", systemImage: "square.and.arrow.up") }
+            ComicShareLink(published: pageURL, title: title) {
+                Label("Share this page", systemImage: "square.and.arrow.up")
+            }
             if let offlineSlug { KeepOfflineMenuItem(slug: offlineSlug, ask: offlineAsk, clearing: overPages) }
             Button("Reader settings", systemImage: "textformat.size", action: openSettings)
             Button("Open in browser", systemImage: "safari", action: openWeb)

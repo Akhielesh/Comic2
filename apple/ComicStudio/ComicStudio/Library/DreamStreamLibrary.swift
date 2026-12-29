@@ -18,6 +18,8 @@ struct DreamStreamLibrary: View {
     @Environment(PresentationStack.self) private var presentations
     @State private var screen = LibraryScreen()
     @Bindable private var filters = LibraryFilterStore.shared
+    /// The shelf at the top of the screen; nil at the masthead.
+    @State private var topShelf: LibraryShelf.Kind?
 
     private static let top = "library.top"
     private var store: LibraryStore { .shared }
@@ -32,7 +34,8 @@ struct DreamStreamLibrary: View {
             let metrics = LibraryMetrics(width: geometry.size.width)
             ScrollViewReader { proxy in
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 16) {
+                    // Every shelf is a child of this one stack: `KeptPlace` finds the shelf at the top among them.
+                    VStack(alignment: .leading, spacing: 32) {
                         VStack(alignment: .leading, spacing: 12) {
                             LibraryMasthead(filter: $filters.filter, onPaste: onPaste, onCreate: onCreate,
                                             isInCorner: !hasTabBarOnTop)
@@ -43,20 +46,22 @@ struct DreamStreamLibrary: View {
                             if store.showsKeptCopyOffline { LibraryOfflineLine() }
                         }
                         .padding(.horizontal, metrics.margin)
+                        // The first comic stands closer to the masthead than the shelves do to one another.
+                        .padding(.bottom, -16)
                         .id(Self.top)
-                        VStack(alignment: .leading, spacing: 32) {
-                            if showsFirstRun {
-                                FirstRunCard(metrics: metrics, onStart: getStarted, onDismiss: endFirstRun)
-                                    .padding(.horizontal, metrics.margin)
-                                    .transition(.opacity)
-                            }
-                            catalog(metrics, isShort: LibraryMetrics.isShort(height: geometry.size.height))
+                        if showsFirstRun {
+                            FirstRunCard(metrics: metrics, onStart: getStarted, onDismiss: endFirstRun)
+                                .padding(.horizontal, metrics.margin)
+                                .transition(.opacity)
                         }
+                        catalog(metrics, isShort: LibraryMetrics.isShort(height: geometry.size.height))
                     }
+                    .scrollTargetLayout()
                     .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: session.signedOutNotice)
                     .padding(.bottom, 32)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
+                .modifier(KeptPlace("library.shelf", top: $topShelf, isReady: !store.catalog.isEmpty))
                 .refreshable { await refresh() }
                 .overlay(alignment: .top) { statusBarPaper(height: geometry.safeAreaInsets.top) }
                 // R21: tapping the Library tab while it shows its root scrolls back to the masthead.

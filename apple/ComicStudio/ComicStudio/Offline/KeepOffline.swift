@@ -176,20 +176,7 @@ private struct OfflineAsking: ViewModifier {
         content
             .environment(ask)
             .overlay(alignment: .bottom) {
-                if let note = ask.note {
-                    Text(note)
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(DSColor.onInk)
-                        .multilineTextAlignment(.center)
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 10)
-                        .background(DSColor.ink, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-                        .padding(16)
-                        .allowsHitTesting(false)
-                        // It has been announced.
-                        .accessibilityHidden(true)
-                        .transition(.opacity)
-                }
+                if let note = ask.note { NoticeCapsule(words: note).padding(16) }
             }
             .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: ask.note)
             .alert(ask.prompt?.title ?? "", isPresented: $ask.isAsking, presenting: ask.prompt) { prompt in

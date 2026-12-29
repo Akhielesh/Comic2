@@ -2,9 +2,9 @@ import Accessibility
 import SwiftUI
 import UIKit
 
-/// EXPERIENCE § 4.2 and § 4.6.19: one of the person's comics. Its cover, its title, where it stands in the Studio's words,
-/// and when it was edited; "Needs you" when something in it waits for them, and the next step as a button of its own.
-/// VoiceOver reads the card as one button, with the rest as its actions.
+/// EXPERIENCE § 4.2 and § 4.6.19: one of the person's comics. Its title, "Needs you" when something in it waits for them,
+/// where it stands in the Studio's words and when it was edited, beside its cover; under them the next step and Read, as
+/// buttons of their own. VoiceOver reads the card as one button, with the rest as its actions.
 struct MyComicCard: View {
     let comic: MyComic
     /// The moment the edit time is told from.
@@ -13,21 +13,26 @@ struct MyComicCard: View {
     /// Opens it in the studio, on one of its steps when one is named.
     let onOpen: (StudioPath.Task?) -> Void
     let onRead: (URL) -> Void
+    @Environment(ShortNotice.self) private var notice: ShortNotice?
     @Environment(\.dynamicTypeSize) private var textSize
     @Environment(\.accessibilityVoiceOverEnabled) private var hasVoiceOver
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ScaledMetric(relativeTo: .subheadline) private var markSize: CGFloat = 10
 
     private static let needsConnection = "Needs a connection"
 
     private var isLargeText: Bool { textSize.isAccessibilitySize }
 
+    /// Whether the words may say what the Studio does now: never from a kept copy.
+    private var isCurrent: Bool { !isOffline && MyComicsStore.shared.isCurrent }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             openButton
-            if let step = comic.nextStep {
-                nextButton(step)
+            if comic.nextStep != nil || comic.showsRead {
+                buttons
                     .padding([.horizontal, .bottom], 12)
-                    // The card has the step as an action, so a swipe goes from comic to comic.
+                    // The card has them as actions, so a swipe goes from comic to comic.
                     .accessibilityHidden(hasVoiceOver)
             }
         }
@@ -37,36 +42,49 @@ struct MyComicCard: View {
         .contentShape([.contextMenuPreview, .hoverEffect], RoundedRectangle(cornerRadius: 14))
         .hoverEffect(.highlight)
         .contextMenu { menu }
+        // What a new read changed fades into what was there.
+        .contentTransition(.opacity)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: comic)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: isCurrent)
     }
 
     // MARK: Opening
 
     private var openButton: some View {
         Button { onOpen(nil) } label: {
-            // Beside each other, or the cover above the words at the accessibility text sizes.
-            let layout = isLargeText
-                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
-                : AnyLayout(HStackLayout(alignment: .top, spacing: 16))
-            layout {
-                MyComicCover(comic: comic, width: isLargeText ? 140 : 84)
-                words
+            // Beside each other; at the accessibility text sizes the words come first, with the cover under them, so what
+            // the comic needs is on the first screen.
+            Group {
+                if isLargeText {
+                    VStack(alignment: .leading, spacing: 12) {
+                        words
+                        MyComicCover(comic: comic, width: 96)
+                    }
+                } else {
+                    HStack(alignment: .top, spacing: 16) {
+                        MyComicCover(comic: comic, width: 84)
+                        words
+                    }
+                }
             }
             .padding(12)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(comic.spokenLabel)
+        .accessibilityLabel(comic.spokenLabel(isCurrent: isCurrent))
         .accessibilityValue(comic.edited(now: now).capitalizedFirst)
         .accessibilityHint("Opens it in the studio.")
         .accessibilityInputLabels([comic.title])
         .accessibilityIdentifier("myComics.comic.\(comic.id)")
         .accessibilityActions {
+            if comic.showsRead, let reading = comic.reading {
+                Button("Read") { read(reading) }
+            }
             if let step = comic.nextStep {
                 Button(step.words) { take(step) }
             }
             if let link = comic.link {
-                Button("Read") { onRead(link) }
                 Button("Copy link") { copy(link) }
             } else if comic.canStartSharing, !isOffline {
                 Button("Share…") { onOpen(.share) }
@@ -74,32 +92,20 @@ struct MyComicCard: View {
         }
     }
 
-    private func nextButton(_ step: ComicNextStep) -> some View {
+    // MARK: The next step and Read
+
+    /// Side by side where they fit, Read under the step where they do not.
+    private var buttons: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Button { take(step) } label: {
-                HStack(spacing: 8) {
-                    Text(step.words).multilineTextAlignment(.leading)
-                    // At the largest sizes the words need the whole line.
-                    if !isLargeText { Image(systemName: "arrow.forward").imageScale(.small) }
+            if isLargeText {
+                VStack(alignment: .leading, spacing: 4) { bothButtons(isRow: false) }
+            } else {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 4) { bothButtons(isRow: true) }
+                    VStack(alignment: .leading, spacing: 4) { bothButtons(isRow: false) }
                 }
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(isOffline ? DSColor.muted : DSColor.ink)
-                .padding(.horizontal, 14)
-                .padding(.vertical, 8)
-                .frame(maxWidth: isLargeText ? .infinity : nil, minHeight: 44, alignment: .leading)
-                .overlay {
-                    RoundedRectangle(cornerRadius: 10)
-                        .strokeBorder(isOffline ? DSColor.controlEdge : DSColor.ink, lineWidth: 1)
-                }
-                .contentShape(RoundedRectangle(cornerRadius: 10))
             }
-            .buttonStyle(.plain)
-            .disabled(isOffline)
-            .accessibilityLabel(step.words)
-            .accessibilityHint(isOffline ? Self.needsConnection : step.hint)
-            .accessibilityInputLabels([step.label, "Next"])
-            .accessibilityIdentifier("myComics.next.\(comic.id)")
-            if isOffline {
+            if isStepOff || isReadOff {
                 Text(Self.needsConnection)
                     .font(.footnote)
                     .foregroundStyle(DSColor.muted)
@@ -108,21 +114,92 @@ struct MyComicCard: View {
         .fixedSize(horizontal: false, vertical: true)
     }
 
+    @ViewBuilder
+    private func bothButtons(isRow: Bool) -> some View {
+        if let step = comic.nextStep { nextButton(step) }
+        if comic.showsRead, let reading = comic.reading { readButton(reading, isRow: isRow) }
+    }
+
+    private var isStepOff: Bool { isOffline && comic.nextStep != nil }
+    private var isReadOff: Bool { comic.showsRead && !canRead }
+
+    /// Without a connection only a published comic that is kept on this device opens.
+    private var canRead: Bool {
+        guard isOffline else { return true }
+        guard case .published = comic.reading, let slug = comic.slug else { return false }
+        return OfflineLibrary.shared.state(of: slug) == .kept
+    }
+
+    private func nextButton(_ step: ComicNextStep) -> some View {
+        Button { take(step) } label: {
+            HStack(spacing: 8) {
+                Text(step.words).multilineTextAlignment(.leading)
+                // At the largest sizes the words need the whole line.
+                if !isLargeText { Image(systemName: "arrow.forward").imageScale(.small) }
+            }
+            .modifier(CardButtonLook(isOff: isOffline))
+        }
+        .buttonStyle(.plain)
+        .disabled(isOffline)
+        .accessibilityLabel(step.words)
+        .accessibilityHint(isOffline ? Self.needsConnection : step.hint)
+        .accessibilityInputLabels([step.label, "Next"])
+        .accessibilityIdentifier("myComics.next.\(comic.id)")
+    }
+
+    /// The card's one button when nothing waits; with a next step it stands back, without the outline, closer beside it
+    /// or with its words under the step's.
+    private func readButton(_ reading: ComicReading, isRow: Bool) -> some View {
+        Button { read(reading) } label: {
+            HStack(spacing: 8) {
+                Image(systemName: "book").imageScale(.small)
+                Text("Read")
+            }
+            .modifier(CardButtonLook(isOff: !canRead, isOutlined: comic.nextStep == nil,
+                                     inset: isRow && comic.nextStep != nil ? 10 : 14))
+        }
+        .buttonStyle(.plain)
+        .disabled(!canRead)
+        .accessibilityLabel("Read \(comic.title)")
+        .accessibilityHint(canRead ? "Opens the comic to read." : Self.needsConnection)
+        .accessibilityInputLabels(["Read", "Read \(comic.title)"])
+        .accessibilityIdentifier("myComics.read.\(comic.id)")
+    }
+
     private func take(_ step: ComicNextStep) {
         // Only VoiceOver's action gets here offline: the button is off.
-        guard !isOffline else { return AccessibilityNotification.Announcement(Self.needsConnection).post() }
+        guard !isOffline else { return sayNeedsConnection() }
         onOpen(step.task)
     }
 
-    // MARK: Reading and sharing
+    private func read(_ reading: ComicReading) {
+        guard canRead else { return sayNeedsConnection() }
+        switch reading {
+        case .published(let link): onRead(link)
+        case .studio: onOpen(.read)
+        }
+    }
+
+    private func sayNeedsConnection() {
+        AccessibilityNotification.Announcement(Self.needsConnection).post()
+    }
+
+    // MARK: The menu
 
     /// A link that is there is shared from here. The app never makes one: that is for the Studio's own share settings.
     @ViewBuilder
     private var menu: some View {
+        if let reading = comic.reading {
+            Button { read(reading) } label: {
+                Text("Read")
+                if !canRead { Text(Self.needsConnection) }
+                Image(systemName: "book")
+            }
+            .disabled(!canRead)
+        }
         Button { onOpen(nil) } label: { Label("Open", systemImage: "square.and.pencil") }
         if let link = comic.link {
-            Button { onRead(link) } label: { Label("Read", systemImage: "book") }
-            ShareLink(item: link, preview: SharePreview(comic.title)) {
+            ComicShareLink(link: link, title: comic.title, cover: MyComicsStore.shared.readyCover(of: comic)) {
                 Label("Share link", systemImage: "square.and.arrow.up")
             }
             Button { copy(link) } label: { Label("Copy link", systemImage: "link") }
@@ -134,7 +211,7 @@ struct MyComicCard: View {
 
     private func copy(_ link: URL) {
         UIPasteboard.general.url = link
-        AccessibilityNotification.Announcement("Link copied").post()
+        notice?.show("Link copied")
     }
 
     // MARK: Words
@@ -142,16 +219,9 @@ struct MyComicCard: View {
     private var words: some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(comic.title)
-                .font(.headline)
+                .font(.system(.headline, design: .serif, weight: .bold))
                 .foregroundStyle(DSColor.ink)
                 .lineLimit(isLargeText ? nil : 2)
-            HStack(spacing: 8) {
-                if let marks = comic.stage?.marks, comic.set == nil, !isLargeText { stageMarks(marks) }
-                Text(comic.word)
-                    .font(.subheadline)
-                    .foregroundStyle(DSColor.ink)
-            }
-            status
             if comic.needsYou {
                 Text("Needs you")
                     .font(.footnote.weight(.semibold))
@@ -160,7 +230,15 @@ struct MyComicCard: View {
                     .padding(.vertical, 3)
                     .background(DSColor.ink, in: Capsule())
                     .padding(.top, 2)
+                    .padding(.bottom, 4)
             }
+            HStack(spacing: 8) {
+                if let marks = comic.stage?.marks, comic.set == nil, !isLargeText { stageMarks(marks) }
+                Text(comic.word(isCurrent: isCurrent))
+                    .font(.subheadline.weight(comic.isWorkingNow(isCurrent: isCurrent) ? .semibold : .regular))
+                    .foregroundStyle(DSColor.ink)
+            }
+            status
         }
         .multilineTextAlignment(.leading)
         .fixedSize(horizontal: false, vertical: true)
@@ -171,7 +249,8 @@ struct MyComicCard: View {
     /// there with nothing to spare.
     private var status: some View {
         VStack(alignment: .leading, spacing: 4) {
-            if let progress = comic.progress { Text(progress) }
+            if let progress = comic.progress(isCurrent: isCurrent) { Text(progress) }
+            if let part = comic.drawnPart(isCurrent: isCurrent) { DrawnBar(part: part) }
             Text(comic.edited(now: now).capitalizedFirst)
         }
         .font(.subheadline)
@@ -197,7 +276,52 @@ struct MyComicCard: View {
     }
 }
 
-/// The cover of one of the person's comics. It is private, so it comes with their session and is kept with their list.
+/// How much is drawn while the Studio draws. It is still, because the list is read when the person comes back and not
+/// while they look; the words over it say the same.
+private struct DrawnBar: View {
+    let part: Double
+
+    var body: some View {
+        Capsule()
+            .fill(DSColor.ink.opacity(0.12))
+            .frame(height: 3)
+            .overlay(alignment: .leading) {
+                GeometryReader { geometry in
+                    Capsule().fill(DSColor.ink).frame(width: geometry.size.width * min(1, max(0, part)))
+                }
+            }
+            .padding(.vertical, 3)
+            .accessibilityHidden(true)
+    }
+}
+
+/// The outlined look of a button on the card, or without the outline beside one that has it.
+private struct CardButtonLook: ViewModifier {
+    let isOff: Bool
+    var isOutlined = true
+    var inset: CGFloat = 14
+    @Environment(\.dynamicTypeSize) private var textSize
+
+    func body(content: Content) -> some View {
+        let isLargeText = textSize.isAccessibilitySize
+        content
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(isOff ? DSColor.muted : DSColor.ink)
+            .padding(.horizontal, inset)
+            .padding(.vertical, 8)
+            .frame(maxWidth: isLargeText ? .infinity : nil, minHeight: 44, alignment: .leading)
+            .overlay {
+                if isOutlined {
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .strokeBorder(isOff ? DSColor.controlEdge : DSColor.ink, lineWidth: 1)
+                }
+            }
+            .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+    }
+}
+
+/// The cover of one of the person's comics, drawn as the Library draws covers: whole, with its own shape, at the top of
+/// its column. It is private, so it comes with their session and is kept with their list.
 struct MyComicCover: View {
     let comic: MyComic
     let width: CGFloat
@@ -205,6 +329,8 @@ struct MyComicCover: View {
     /// The last try ended without a picture.
     @State private var missed = false
     @State private var tries = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.redactionReasons) private var redaction
 
     private struct Shown {
         let path: String
@@ -217,26 +343,40 @@ struct MyComicCover: View {
     }
 
     var body: some View {
-        Rectangle()
-            .fill(DSColor.ink.opacity(0.08))
-            .aspectRatio(0.77, contentMode: .fit)
-            .frame(width: width)
-            .overlay {
-                // The old picture stays until the new one is there.
-                if let picture = MyComicsStore.shared.readyCover(of: comic) ?? shown?.image {
-                    Image(uiImage: picture).resizable().scaledToFill()
-                } else {
-                    Image(systemName: "book.closed")
-                        .font(.title2)
-                        .foregroundStyle(DSColor.muted)
-                }
+        ZStack(alignment: .topLeading) {
+            // The old picture stays until the new one is there.
+            if let picture = MyComicsStore.shared.readyCover(of: comic) ?? shown?.image {
+                let size = size(of: picture)
+                Image(uiImage: picture)
+                    .resizable()
+                    .accessibilityIgnoresInvertColors()
+                    .frame(width: size.width, height: size.height)
+                    .clipShape(PaperCover.shape)
+                    .overlay { PaperCover.edge }
+                    .transition(.opacity)
+            } else {
+                PaperCover(title: paperTitle)
+                    .frame(width: width, height: width / 0.77)
+                    .transition(.opacity)
             }
-            .clipShape(RoundedRectangle(cornerRadius: 6))
-            .overlay { RoundedRectangle(cornerRadius: 6).strokeBorder(DSColor.ink.opacity(0.16), lineWidth: 1) }
-            .accessibilityHidden(true)
-            .task(id: Attempt(path: comic.cover, number: tries)) { await load() }
-            // Only after a miss: a new round never stops a cover that is still on its way.
-            .onChange(of: MyComicsStore.shared.coverRound) { _, _ in if missed { tries += 1 } }
+        }
+        .frame(width: width, alignment: .topLeading)
+        .accessibilityHidden(true)
+        .task(id: Attempt(path: comic.cover, number: tries)) { await load() }
+        // Only after a miss: a new round never stops a cover that is still on its way.
+        .onChange(of: MyComicsStore.shared.coverRound) { _, _ in if missed { tries += 1 } }
+    }
+
+    /// Plain paper while a picture is on its way, and on the card that stands in for the list's first read.
+    private var paperTitle: String? {
+        (comic.cover == nil || missed) && redaction.isEmpty ? comic.title : nil
+    }
+
+    /// The whole picture in the column. A strip much taller than a page is made narrower instead of longer.
+    private func size(of picture: UIImage) -> CGSize {
+        let ratio = picture.size.height > 0 ? picture.size.width / picture.size.height : 1
+        let height = min(width / max(ratio, 0.01), width * 1.5)
+        return CGSize(width: height * ratio, height: height)
     }
 
     private func load() async {
@@ -248,8 +388,11 @@ struct MyComicCover: View {
         missed = false
         let picture = await MyComicsStore.shared.cover(of: comic)
         guard !Task.isCancelled else { return }
-        if let picture { shown = Shown(path: path, image: picture) }
-        missed = picture == nil
+        // It comes after its place was on screen; one that is in memory was drawn in the first frame.
+        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) {
+            if let picture { shown = Shown(path: path, image: picture) }
+            missed = picture == nil
+        }
     }
 }
 

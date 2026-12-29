@@ -499,7 +499,8 @@ struct ReaderScreen: View {
                     choose(edition: code, in: book, link: link)
                 }
             }
-            ReaderMoreMenu(pageURL: pageURL, offlineSlug: offlineSlug(of: book, link: link),
+            ReaderMoreMenu(title: book.title(in: language), pageURL: pageURL,
+                           offlineSlug: offlineSlug(of: book, link: link),
                            safety: safety(for: book, link: link),
                            openSettings: { overPages { showsSettings = true } },
                            openWeb: { openBrowser(pageURL) },
