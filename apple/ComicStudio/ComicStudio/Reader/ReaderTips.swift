@@ -78,15 +78,15 @@ private struct ReaderGestureTip: Tip {
 
     var title: Text {
         switch hint {
-        case .middleTap: return Text("Tap the middle of the page")
-        case .doubleTap: return Text("Double-tap a panel")
+        case .middleTap: return Text("Tap the middle to hide the controls")
+        case .doubleTap: return Text("Double-tap a panel to see it closer")
         }
     }
 
     var message: Text? {
         switch hint {
-        case .middleTap: return Text("It hides these controls and brings them back.")
-        case .doubleTap: return Text("The page comes closer. Double-tap again to see all of it.")
+        case .middleTap: return Text("Tap again to bring them back.")
+        case .doubleTap: return Text("Double-tap again to see the whole page.")
         }
     }
 
@@ -122,7 +122,7 @@ private struct ReaderTipCard: View {
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        // At the accessibility sizes the page keeps its room: the title says it all.
+        // At the accessibility sizes the page keeps its room: the title says what the gesture does.
         let isLarge = typeSize.isAccessibilitySize
         HStack(alignment: .top, spacing: 12) {
             if let image, !isLarge {

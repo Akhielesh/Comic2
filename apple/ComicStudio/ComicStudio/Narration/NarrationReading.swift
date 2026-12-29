@@ -3,6 +3,8 @@ import UIKit
 /// Everything the narrator needs to know about a book it reads: the words of the edition on screen, the page shown, how
 /// to turn to another, and what the lock screen may say.
 struct NarrationReading {
+    /// The comic's id, where the reading may leave its line on this device.
+    let comic: String?
     let title: String
     /// The byline, when the author shows it.
     let creator: String?
@@ -37,6 +39,7 @@ protocol NarrationLineFacts {
     var key: String? { get }
     var kind: NarrationLineKind { get }
     var speaker: String? { get }
+    var name: SpeakerName? { get }
     var place: NarrationPlace? { get }
 }
 
@@ -44,6 +47,7 @@ extension NarrationLineFacts {
     var key: String? { nil }
     var kind: NarrationLineKind { .caption }
     var speaker: String? { nil }
+    var name: SpeakerName? { nil }
     var place: NarrationPlace? { nil }
 }
 
@@ -66,7 +70,7 @@ extension PublishedBookPage {
     fileprivate var narrationSource: NarrationScript.SourcePage {
         NarrationScript.SourcePage(id: id, lines: isWithheld ? [] : narrationLines.map { line in
             NarrationScript.SourceLine(key: line.key, text: line.text, language: line.language, clip: line.clipURL,
-                                       kind: line.kind, speaker: line.speaker, place: line.place)
+                                       kind: line.kind, speaker: line.speaker, name: line.name, place: line.place)
         })
     }
 }
@@ -77,6 +81,7 @@ extension ReadToMeContext {
 
     var reading: NarrationReading {
         NarrationReading(
+            comic: keptComic,
             title: book.title(in: language),
             creator: creator ?? book.creator,
             coverURL: pages.first { !$0.isWithheld && $0.imageURL != nil }?.imageURL,

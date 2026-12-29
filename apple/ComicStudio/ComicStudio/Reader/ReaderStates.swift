@@ -3,25 +3,35 @@ import SwiftUI
 // The reader's states around the comic: the link form, loading, a failure, and a book with no pages. `ReaderScreen`
 // decides which one shows and passes in what each button does.
 
-/// The form for a pasted share link. Open comic stays disabled until the text is a `/c/` link.
+/// The form for a pasted share link. Open comic stays disabled until the text is a `/c/` link. Nothing is said about a
+/// link that is still being typed: only once it is longer than any link's beginning, or the field is left.
 struct ReaderLinkForm: View {
     @Binding var input: String
     let open: () -> Void
 
+    @State private var isLeft = false
+    @FocusState private var isTyping: Bool
+
     var body: some View {
         Form {
-            Section("Published comic link") {
-                TextField("Paste a DreamStream share link", text: $input)
+            Section("Comic link") {
+                TextField("Paste the link here", text: $input)
                     .keyboardType(.URL)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
-                    .accessibilityLabel("Published comic link")
+                    .focused($isTyping)
+                    .accessibilityLabel("Comic link")
                     .accessibilityIdentifier("sharedLink.input")
                     .submitLabel(.go)
-                    .onSubmit(open)
-                if !input.isEmpty && PublishedComicLink(input) == nil {
-                    Text("Use the /c/ link from a comic’s Share menu.")
+                    .onSubmit {
+                        isLeft = true
+                        open()
+                    }
+                    .onChange(of: isTyping) { _, isTyping in isLeft = !isTyping }
+                if saysWhatIsWrong {
+                    Text("That isn’t a DreamStream comic link. Copy it again from the comic’s Share button.")
                         .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                         .accessibilityIdentifier("sharedLink.validation")
                 }
                 Button("Open comic", action: open)
@@ -29,6 +39,10 @@ struct ReaderLinkForm: View {
                     .accessibilityIdentifier("sharedLink.preview")
             }
         }
+    }
+
+    private var saysWhatIsWrong: Bool {
+        !input.isEmpty && PublishedComicLink(input) == nil && (isLeft || input.count >= "https://".count)
     }
 }
 
@@ -80,7 +94,7 @@ struct ReaderLoadingState: View {
 }
 
 /// A book that could not open. One that is gone leaves one way forward, the Library. Any other failure has Try again
-/// first and the web reader second.
+/// first and the browser second.
 struct ReaderErrorState: View {
     let error: PublishedComicError
     let isOffline: Bool
@@ -103,7 +117,7 @@ struct ReaderErrorState: View {
             }
         } else {
             ReaderMessage(symbol: waitsForConnection ? "wifi.slash" : "book.closed",
-                          title: waitsForConnection ? "You’re offline" : "Couldn’t open comic",
+                          title: waitsForConnection ? "You’re offline" : "Couldn’t open this comic",
                           message: waitsForConnection
                               ? "This comic isn’t saved for offline reading. It opens by itself once you’re back online."
                               : error.localizedDescription,
@@ -112,7 +126,7 @@ struct ReaderErrorState: View {
                     .buttonStyle(.plain)
                     .keyboardShortcut(.defaultAction)
                 if !waitsForConnection, let link {
-                    Button { openWeb(link.url) } label: { Text("Open web reader").frame(maxWidth: .infinity) }
+                    Button { openWeb(link.url) } label: { Text("Open in browser").frame(maxWidth: .infinity) }
                 }
                 anotherLink
             }

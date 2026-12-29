@@ -1,4 +1,3 @@
-import UIKit
 import XCTest
 
 /// While Read to me reads a page shown whole, the page comes closer to the panel being read, and is whole again once
@@ -10,7 +9,7 @@ final class ReaderGuidedReadingTests: XCTestCase {
     func testThePageComesCloserToThePanelAndIsWholeAgainInAPause() throws {
         continueAfterFailure = false
         let app = launchReader(link: "https://comics.dreamstreamstudio.ai/c/Ab3dEf6hIj9kLm2nP?p=1&lang=hi",
-                               publication: try twoPanelFixture(), artwork: pageArtwork(), audio: try silentRecording())
+                               publication: try twoPanelFixture(), artwork: twoPanelArtwork(), audio: try silentRecording())
         let page = app.descendants(matching: .any).matching(identifier: "Page 1 artwork").first
         XCTAssertTrue(page.waitToExist(timeout: Self.wait))
         let width = app.windows.first.frame.width
@@ -57,16 +56,5 @@ final class ReaderGuidedReadingTests: XCTestCase {
         document["pages"] = pages
         fixture["doc"] = document
         return String(decoding: try JSONSerialization.data(withJSONObject: fixture), as: UTF8.self)
-    }
-
-    /// Two panels over an empty lower half, so the screenshot shows where the page went.
-    private func pageArtwork() -> Data {
-        UIGraphicsImageRenderer(size: CGSize(width: 400, height: 600)).pngData { draw in
-            UIColor.white.setFill()
-            draw.fill(CGRect(x: 0, y: 0, width: 400, height: 600))
-            UIColor.systemBlue.setFill()
-            draw.fill(CGRect(x: 0, y: 0, width: 192, height: 240))
-            draw.fill(CGRect(x: 208, y: 0, width: 192, height: 240))
-        }
     }
 }

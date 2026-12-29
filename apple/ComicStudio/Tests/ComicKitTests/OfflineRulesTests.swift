@@ -153,7 +153,7 @@ final class OfflineRulesTests: XCTestCase {
             XCTAssertFalse(text.contains("!"))
             XCTAssertNil(text.rangeOfCharacter(from: .decimalDigits))
         }
-        XCTAssertEqual(OfflineWords.Notice.gone.title, "This comic is no longer available.")
+        XCTAssertEqual(OfflineWords.Notice.gone.title, "This comic isn’t available any more.")
     }
 }
 

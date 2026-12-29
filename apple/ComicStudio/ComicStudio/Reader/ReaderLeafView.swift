@@ -21,6 +21,13 @@ struct ReaderLeafLayout: Equatable {
     }
 }
 
+/// A panel the reader has been asked to show closer.
+struct ReaderPanelPlace: Equatable {
+    let page: String
+    let index: Int
+    let place: NarrationPlace
+}
+
 /// What a page can ask of the reader.
 struct ReaderPageActions {
     let turn: (_ forward: Bool) -> Void
@@ -29,6 +36,10 @@ struct ReaderPageActions {
     let openOriginal: (PublishedBookPage) -> Void
     let openWeb: (PublishedBookPage) -> Void
     let retry: (URL) -> Void
+    /// The panel that shows closer now, on this page or another.
+    let panel: ReaderPanelPlace?
+    let zoomToPanel: (PublishedBookPage) -> Void
+    let showWholePage: () -> Void
 }
 
 /// One page or a spread, laid out on the whole surface. It is as wide as the surface and at least as tall; a page
@@ -196,6 +207,8 @@ private struct ReaderPageArt: View {
     /// What the bars cover of the whole page. A page with words or buttons under its art keeps that room itself.
     var noteRoom = EdgeInsets()
 
+    private var panel: NarrationPlace? { actions.panel?.page == page.id ? actions.panel?.place : nil }
+
     var body: some View {
         // The small copy only stands in while the page is on its way; once that failed, the page says so.
         if let picture = image.picture ?? (image.problem == nil ? image.standIn : nil) {
@@ -203,9 +216,11 @@ private struct ReaderPageArt: View {
                 .resizable()
                 .aspectRatio(contentMode: .fit)
                 .accessibilityIgnoresInvertColors()
-                .narrationHighlight(page: page, covered: covered, canZoom: canZoom)
+                .narrationHighlight(page: page, covered: covered, canZoom: canZoom, askedFor: panel)
                 .modifier(ReaderArtFrame(fit: fit, limit: limit, aspect: picture.size.width / max(1, picture.size.height)))
-                .modifier(ReaderPageAccessibility(page: page, lastNumber: lastNumber, actions: actions))
+                .modifier(ReaderPageAccessibility(page: page, lastNumber: lastNumber, actions: actions,
+                                                  hasPanels: canZoom && !page.panels.allSatisfy(\.isWholePage),
+                                                  isCloser: panel != nil))
         } else if let problem = image.problem {
             ReaderPageNote(title: problem == .offline ? "You’re offline" : "This page couldn’t load",
                            symbol: problem == .offline ? "wifi.slash" : "photo",
@@ -241,11 +256,18 @@ private struct ReaderArtFrame: ViewModifier {
 }
 
 /// How VoiceOver reads a page: one element with the page's number, its words in reading order, each in its own
-/// language, and the turns as actions.
+/// language, and what can be done with it as actions, the turns first. The pager adds the Pages rotor.
 private struct ReaderPageAccessibility: ViewModifier {
     let page: PublishedBookPage
     let lastNumber: Int
     let actions: ReaderPageActions
+    /// The page has panels to go through.
+    let hasPanels: Bool
+    /// One of them fills the screen.
+    let isCloser: Bool
+
+    @Environment(\.readToMeActions) private var readToMe
+    @Environment(\.isReadingAloud) private var isReadingAloud
 
     func body(content: Content) -> some View {
         content
@@ -261,14 +283,26 @@ private struct ReaderPageAccessibility: ViewModifier {
                 @unknown default: break
                 }
             }
-            .accessibilityAction(named: "Next page") { actions.turn(true) }
-            .accessibilityAction(named: "Previous page") { actions.turn(false) }
-            .accessibilityAction(named: "Show transcript") { actions.showTranscript() }
-            .accessibilityIdentifier(page.readerLabel + " artwork")
+            .accessibilityActions {
+                Button("Next page") { actions.turn(true) }
+                Button("Previous page") { actions.turn(false) }
+                if let readToMe {
+                    Button(isReadingAloud ? "Stop reading" : "Read to me", action: readToMe.toggle)
+                }
+                Button("Show transcript", action: actions.showTranscript)
+                if hasPanels {
+                    Button("Zoom to panel") { actions.zoomToPanel(page) }
+                    if isCloser { Button("Whole page", action: actions.showWholePage) }
+                }
+            }
+            .accessibilityIdentifier(page.artworkIdentifier)
     }
 }
 
 extension PublishedBookPage {
+    /// The picture's name for VoiceOver's rotor and the UI tests.
+    var artworkIdentifier: String { readerLabel + " artwork" }
+
     /// "Page 5 of 12", or "Cover".
     func spokenLabel(lastNumber: Int) -> String {
         number == 0 ? readerLabel : "\(readerLabel) of \(max(number, lastNumber))"

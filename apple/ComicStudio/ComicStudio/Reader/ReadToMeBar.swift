@@ -1,9 +1,9 @@
 import SwiftUI
 
-// Read to me in the reader (R60): the button that starts and stops it, and what ties the player to the book on screen.
+// Read to me in the reader (R60): the button that starts it, and what ties the player to the book on screen.
 // `ReaderPages` builds one `ReadToMeContext` and hands it to `ReadToMeBar` and to `readToMeLifecycle`. The lifecycle
-// owns the player (`PublishedNarrator`) for as long as the reader shows a book, passes it to the button and to
-// `NarrationHighlight` through the environment, and shows the player's bar (`Narration/ReadToMePlayerBar`) under the
+// owns the player (`PublishedNarrator`) for as long as the reader shows a book, passes it to the button, the transcript
+// and `NarrationHighlight` through the environment, and shows the player's bar (`Narration/ReadToMePlayerBar`) under the
 // reader while something is read, so the reader's other files never name the player.
 
 /// What Read to me knows about the reader: the book, the pages of the edition on screen, the current page's index,
@@ -18,6 +18,8 @@ struct ReadToMeContext {
     let turn: (PublishedBookPage) -> Void
     /// The byline for the lock screen, when the reader knows one the book itself does not give.
     var creator: String?
+    /// The comic's id, where the reading may leave its line on this device; nil for one that leaves no place behind.
+    var keptComic: String?
     /// The voice read the book to its end: the place for the End card. The reading itself has stopped.
     var finished: (() -> Void)?
 
@@ -25,60 +27,62 @@ struct ReadToMeContext {
     var page: PublishedBookPage { pages[index] }
 }
 
-/// Starts reading at the current page, or stops; nothing when this edition has no words to read.
+/// Starts reading at the current page; nothing when this edition has no words to read. Its bar ends the reading.
 @MainActor
 struct ReadToMeBar: View {
     let context: ReadToMeContext
     let accent: Color
 
     @Environment(\.readToMeNarrator) private var narrator
-
-    var body: some View {
-        if let narrator, context.hasWords {
-            ReadToMeButton(narrator: narrator, context: context, accent: accent)
-        }
-    }
-}
-
-@MainActor
-private struct ReadToMeButton: View {
-    @ObservedObject var narrator: PublishedNarrator
-    let context: ReadToMeContext
-    let accent: Color
-
     @Environment(\.publicationContent) private var source
 
     var body: some View {
-        let isActive = narrator.queue.isActive
-        let title = isActive ? "Stop reading" : "Read to me"
-        let symbol = isActive ? "stop.fill" : "speaker.wave.2.fill"
-        let spoken: [String] = isActive ? ["Stop reading", "Stop"] : ["Read to me", "Read"]
-        Button {
-            narrator.toggle(context, source: source)
-        } label: {
-            ViewThatFits(in: .horizontal) {
-                Label(title, systemImage: symbol)
-                    .font(.subheadline.weight(.semibold)).fixedSize(horizontal: true, vertical: false)
-                Image(systemName: symbol)
+        if let narrator, context.hasWords {
+            Button {
+                narrator.toggle(context, source: source)
+            } label: {
+                ViewThatFits(in: .horizontal) {
+                    Label("Read to me", systemImage: Self.symbol)
+                        .font(.subheadline.weight(.semibold)).fixedSize(horizontal: true, vertical: false)
+                    Image(systemName: Self.symbol)
+                }
+                .frame(minWidth: 44, minHeight: 44)
             }
-            .frame(minWidth: 44, minHeight: 44)
+            .accessibilityLabel("Read to me")
+            .accessibilityHint("Reads this comic aloud from this page.")
+            .accessibilityInputLabels(["Read to me", "Read"])
+            .accessibilityAddTraits(.startsMediaSession)
+            .accessibilityIdentifier("reader.readToMe")
+            .tint(accent)
         }
-        .accessibilityLabel(title)
-        .accessibilityHint(isActive ? "" : "Reads this comic aloud from this page.")
-        .accessibilityInputLabels(spoken)
-        .accessibilityAddTraits(isActive ? [] : .startsMediaSession)
-        .accessibilityIdentifier("reader.readToMe")
-        .tint(accent)
     }
+
+    private static let symbol = "speaker.wave.2.fill"
+}
+
+/// What the page and the transcript can ask of Read to me.
+struct ReadToMeActions {
+    /// Reads from the page shown, or stops.
+    let toggle: () -> Void
+    /// Reads on from the line with this id.
+    let read: (_ line: String) -> Void
 }
 
 extension PublishedNarrator {
-    /// The button and ⌘R: read from the page shown, or stop.
+    /// The button, the page's own action and ⌘R: read from the page shown, or stop.
     fileprivate func toggle(_ context: ReadToMeContext, source: PublicationContentSource) {
         if queue.isActive {
             stop()
         } else {
             start(context.reading, source: source)
+        }
+    }
+
+    fileprivate func read(from line: String, in context: ReadToMeContext, source: PublicationContentSource) {
+        if queue.isActive {
+            read(from: line)
+        } else {
+            start(context.reading, source: source, from: line)
         }
     }
 }
@@ -87,10 +91,12 @@ extension View {
     /// Owns Read to me's player while the reader shows a book and hands it to the `ReadToMeBar` and
     /// `NarrationHighlight` below. The reading follows the page and the edition the reader shows, waits while a sheet
     /// is over the pages and ends when the reader closes; its bar shows under the reader while it lasts, on the same
-    /// paper, and `isOn` says so to the reader around it.
+    /// paper, and `changed` says so to the reader around it. Where the app was ended with it on, it is back on its line,
+    /// paused. `joinsRow`: the reader's own row lies on the bar, the two as one panel.
     @MainActor
-    func readToMeLifecycle(_ context: ReadToMeContext, palette: ReaderPalette, isOn: Binding<Bool>) -> some View {
-        modifier(ReadToMeLifecycle(context: context, palette: palette, isOn: isOn))
+    func readToMeLifecycle(_ context: ReadToMeContext, palette: ReaderPalette, joinsRow: Bool,
+                           changed: @escaping (_ isOn: Bool, _ isPlaying: Bool) -> Void) -> some View {
+        modifier(ReadToMeLifecycle(context: context, palette: palette, joinsRow: joinsRow, changed: changed))
     }
 }
 
@@ -98,7 +104,8 @@ extension View {
 private struct ReadToMeLifecycle: ViewModifier {
     let context: ReadToMeContext
     let palette: ReaderPalette
-    let isOn: Binding<Bool>
+    let joinsRow: Bool
+    let changed: (_ isOn: Bool, _ isPlaying: Bool) -> Void
 
     @StateObject private var narrator = PublishedNarrator()
     @AppStorage(ReadToMePreferences.skipsSoundEffectsKey) private var skipsSoundEffects = false
@@ -117,15 +124,19 @@ private struct ReadToMeLifecycle: ViewModifier {
         content
             .environment(\.readToMeNarrator, narrator)
             .environment(\.isReadingAloud, isActive)
+            .environment(\.readToMeActions, context.hasWords ? actions : nil)
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 if isActive {
                     ReadToMePlayerBar(narrator: narrator, skipsSoundEffects: $skipsSoundEffects,
-                                      isRightToLeft: context.book.isRightToLeft, palette: palette)
+                                      isRightToLeft: context.book.isRightToLeft, palette: palette,
+                                      showsProgress: !joinsRow)
                         .transition(reduceMotion ? .identity : .move(edge: .bottom).combined(with: .opacity))
                 }
             }
             .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: isActive)
-            .onChange(of: isActive) { _, active in isOn.wrappedValue = active }
+            .onChange(of: isActive) { _, active in changed(active, narrator.isPlaying) }
+            // Before a reading that was asked for, which then plays on from the line.
+            .onAppear { narrator.comeBack(context.reading, source: source) }
             .background {
                 // Offered only while there is something to read, so ⌘R is not a command that does nothing.
                 if context.hasWords {
@@ -149,6 +160,11 @@ private struct ReadToMeLifecycle: ViewModifier {
             }
     }
 
+    private var actions: ReadToMeActions {
+        ReadToMeActions(toggle: { narrator.toggle(context, source: source) },
+                        read: { narrator.read(from: $0, in: context, source: source) })
+    }
+
     private func follow() {
         // The whole book's words are gathered for this, so not on every page turned in silence.
         if narrator.queue.isActive { narrator.follow(context.reading) }
@@ -163,11 +179,21 @@ private struct IsReadingAloudKey: EnvironmentKey {
     static let defaultValue = false
 }
 
+private struct ReadToMeActionsKey: EnvironmentKey {
+    static var defaultValue: ReadToMeActions? { nil }
+}
+
 extension EnvironmentValues {
     /// Read to me's player for the reader on screen, set by `readToMeLifecycle`; nil outside a reader.
     var readToMeNarrator: PublishedNarrator? {
         get { self[ReadToMeNarratorKey.self] }
         set { self[ReadToMeNarratorKey.self] = newValue }
+    }
+
+    /// nil outside a reader, and where the edition has no words to read.
+    var readToMeActions: ReadToMeActions? {
+        get { self[ReadToMeActionsKey.self] }
+        set { self[ReadToMeActionsKey.self] = newValue }
     }
 
     /// Whether Read to me is on, playing or paused. While it is, the arrow keys and Space are its own (EXPERIENCE

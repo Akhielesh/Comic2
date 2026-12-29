@@ -6,6 +6,8 @@ import UIKit
 struct ReaderPager: UIViewControllerRepresentable {
     let leaves: ReaderLeaves
     let index: Int
+    /// The page itself: in a spread, the one of the two whose place is kept.
+    let position: ReaderPosition
     let rendering: PageTurnRendering
     let rightToLeft: Bool
     let colorScheme: ColorScheme
@@ -17,10 +19,16 @@ struct ReaderPager: UIViewControllerRepresentable {
     /// Whether a leaf's artwork is decoded, or has failed: a failed page never holds a turn.
     let isReady: (Int) -> Bool
     let onTurn: (Int, ReaderTurnSource) -> Void
+    /// VoiceOver's Pages rotor has gone to a page.
+    let onRotor: (ReaderPosition) -> Void
+    /// The accessibility identifier of a page's artwork.
+    let nameOfPage: (Int) -> String
     let onMiddleTap: () -> Void
     let onZoomChange: (Bool) -> Void
     /// A Paper turn under the finger crossed the point where it will turn.
     let onPaperCommit: () -> Void
+    /// VoiceOver's two-finger scrub closes the comic.
+    let onEscape: () -> Void
 
     func makeUIViewController(context: Context) -> ReaderPagerController {
         ReaderPagerController(pager: self, environment: context.environment)
@@ -71,6 +79,8 @@ final class ReaderPagerController: UIViewController, UIGestureRecognizerDelegate
     private var curlPassedCommit = false
     /// The leaf asked for while a page was still curling; it is turned to once that page lands.
     private var queuedLeaf: Int?
+    /// Where the Pages rotor is, until the reader around the pager knows.
+    private var rotorPosition: ReaderPosition?
 
     private let pan = UIPanGestureRecognizer()
     private let edgeTap = UITapGestureRecognizer()
@@ -113,6 +123,11 @@ final class ReaderPagerController: UIViewController, UIGestureRecognizerDelegate
             recognizer.delegate = self
             view.addGestureRecognizer(recognizer)
         }
+        view.accessibilityCustomRotors = [
+            UIAccessibilityCustomRotor(name: "Pages") { [weak self] search in
+                self?.turnFromRotor(forward: search.searchDirection == .next)
+            }
+        ]
         applyAppearance()
         rebuild()
     }
@@ -122,6 +137,7 @@ final class ReaderPagerController: UIViewController, UIGestureRecognizerDelegate
     func update(_ newPager: ReaderPager, environment: EnvironmentValues) {
         let old = pager
         pager = newPager
+        if newPager.position != old.position { rotorPosition = nil }
         environmentValues = environment
         guard isViewLoaded else {
             shown = newPager.index
@@ -378,6 +394,74 @@ final class ReaderPagerController: UIViewController, UIGestureRecognizerDelegate
         guard pager.leaves.leaves.indices.contains(target) else { return false }
         pager.onTurn(target, .controls)
         return true
+    }
+
+    // MARK: VoiceOver
+
+    override func accessibilityPerformEscape() -> Bool {
+        pager.onEscape()
+        return true
+    }
+
+    /// Two fingers tapped twice: Read to me, while it is on. Without it the gesture is the system's, for music.
+    override func accessibilityPerformMagicTap() -> Bool {
+        guard let narrator = environmentValues.readToMeNarrator, narrator.queue.isActive else {
+            return super.accessibilityPerformMagicTap()
+        }
+        narrator.togglePlay()
+        return true
+    }
+
+    /// The next page of the rotor, on screen at once: VoiceOver goes to what it is given, so there is no turn to watch.
+    private func turnFromRotor(forward: Bool) -> UIAccessibilityCustomRotorItemResult? {
+        guard !curlIsMoving,
+              let target = pager.leaves.entry(forward: forward, from: rotorPosition ?? pager.position) else { return nil }
+        let leaf = pager.leaves.index(of: target)
+        if leaf != shown { jump(to: leaf) }
+        guard let controller = leafControllers[shown] else { return nil }
+        controller.view.layoutIfNeeded()
+        rotorPosition = target
+        pager.onRotor(target)
+        // A page that is still on its way has no picture to go to yet, only its place.
+        let picture = target.isAtEnd ? nil : Self.element(in: controller.view, named: pager.nameOfPage(target.page))
+        let place: NSObject = picture ?? Self.element(in: controller.view, named: nil) ?? controller.view
+        return UIAccessibilityCustomRotorItemResult(targetElement: place, targetRange: nil)
+    }
+
+    private func jump(to target: Int) {
+        guard let curl else {
+            finishTurn()
+            shown = target
+            settle()
+            return
+        }
+        let from = shown
+        leafControllers[from]?.willTurnAway()
+        leafControllers[from]?.isAtRest = false
+        shown = target
+        curl.setViewControllers([leafController(at: target)],
+                                direction: (target > from) != pager.rightToLeft ? .forward : .reverse, animated: false)
+        curlLanded()
+    }
+
+    /// The element with this identifier, or without a name the first there is. SwiftUI's elements are not views, so the
+    /// search goes the way VoiceOver does.
+    private static func element(in root: NSObject, named name: String?) -> NSObject? {
+        if let name {
+            if (root as? UIAccessibilityIdentification)?.accessibilityIdentifier == name { return root }
+        } else if root.isAccessibilityElement {
+            return root
+        }
+        var parts = root.accessibilityElements ?? []
+        if parts.isEmpty {
+            let count = root.accessibilityElementCount()
+            if count != NSNotFound { parts = (0..<max(0, count)).compactMap { root.accessibilityElement(at: $0) } }
+        }
+        if parts.isEmpty, let view = root as? UIView { parts = view.subviews }
+        for case let part as NSObject in parts {
+            if let found = element(in: part, named: name) { return found }
+        }
+        return nil
     }
 
     // MARK: The finger

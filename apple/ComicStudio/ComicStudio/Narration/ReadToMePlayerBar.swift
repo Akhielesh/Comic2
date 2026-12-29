@@ -1,15 +1,22 @@
 import AVKit
 import SwiftUI
 
-/// Read to me's bar while it is on (EXPERIENCE § 4.6.9): the line being read, play and pause, by line and by page, the
-/// speed, the sleep timer, AirPlay and Close. It is drawn in the reader's own paper and ink. The player's controls keep
-/// their left-to-right order in every book, as the system's do.
+/// Read to me's bar while it is on (EXPERIENCE § 4.6.9): how far the book is read, the line being read and who says it,
+/// play and pause, by line and by page, the speed, the sleep timer, AirPlay and Stop reading. It is drawn in the reader's
+/// own paper and ink. The player's controls keep their left-to-right order in every book, as the system's do. The bar is
+/// as tall whatever it shows, because the page takes its room from it.
 @MainActor
 struct ReadToMePlayerBar: View {
     @ObservedObject var narrator: PublishedNarrator
     @Binding var skipsSoundEffects: Bool
     let isRightToLeft: Bool
     let palette: ReaderPalette
+    /// False while the reader's row lies on the bar: the line is on top of both then.
+    let showsProgress: Bool
+
+    /// The controls stay together in the middle of a wide window.
+    static let widest: CGFloat = 700
+    static let margin: CGFloat = 8
 
     /// The speed can also be chosen in Reader settings, before or during the reading.
     @AppStorage(ReadToMePreferences.speedKey) private var chosenSpeed = NarrationSpeed.normal.rawValue
@@ -20,11 +27,12 @@ struct ReadToMePlayerBar: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            Divider()
+            ReadToMeProgressLine(narrator: narrator, palette: palette)
+                .opacity(showsProgress ? 1 : 0)
             layout
-                .padding(.horizontal, 8)
+                .padding(.horizontal, Self.margin)
                 .padding(.vertical, 6)
-                .frame(maxWidth: 700)
+                .frame(maxWidth: Self.widest)
         }
         .frame(maxWidth: .infinity)
         .foregroundStyle(palette.ink)
@@ -89,7 +97,7 @@ struct ReadToMePlayerBar: View {
         }
     }
 
-    /// Without the page buttons where they do not fit: the reader's own turn the page too.
+    /// Without the page buttons where they do not fit: a swipe turns the page too, and the reading goes along.
     private var transport: some View {
         ViewThatFits(in: .horizontal) {
             transportRow(hasPageButtons: true)
@@ -121,23 +129,26 @@ struct ReadToMePlayerBar: View {
 
     // MARK: The line
 
-    /// As tall whatever it says, so the page above never moves while the book is read; a longer line scrolls.
+    /// As tall whatever it says, so the page above never moves while the book is read. A short line stands in the middle
+    /// of its place, beside the buttons; a longer one scrolls.
     private func caption(lines: Int) -> some View {
         Text(verbatim: " ")
             .font(.callout)
             .lineLimit(lines, reservesSpace: true)
             .frame(maxWidth: .infinity)
             .hidden()
-            .overlay(alignment: .topLeading) {
-                ScrollViewReader { scroll in
-                    ScrollView {
-                        words.font(.callout).id(Self.words)
+            .overlay {
+                GeometryReader { place in
+                    ScrollViewReader { scroll in
+                        ScrollView {
+                            words(height: place.size.height).font(.callout).id(Self.words)
+                        }
+                        .scrollBounceBehavior(.basedOnSize)
+                        .onChange(of: queue.line?.id) { scroll.scrollTo(Self.words, anchor: .top) }
                     }
-                    .scrollBounceBehavior(.basedOnSize)
-                    .onChange(of: queue.line?.id) { scroll.scrollTo(Self.words, anchor: .top) }
                 }
             }
-            .padding(.leading, 8)
+            .padding(.leading, 14)
             .padding(.vertical, 2)
     }
 
@@ -145,18 +156,23 @@ struct ReadToMePlayerBar: View {
 
     /// One text for the whole reading, so VoiceOver stays on it from line to line. A new one for each line would move
     /// VoiceOver, which reads as the person moving it and pauses the voice.
-    private var words: some View {
+    private func words(height: CGFloat) -> some View {
         let line = queue.line
         return Text(line.map(tagged) ?? AttributedString("No words on this page."))
             .accessibilityIdentifier("readToMe.line")
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(maxWidth: .infinity, minHeight: height, alignment: .leading)
             .environment(\.layoutDirection, isRightToLeftText(line?.language ?? "en") ? .rightToLeft : .leftToRight)
     }
 
+    /// The words, after the name of whoever says them. A narrator's line has no name.
     private func tagged(_ line: NarrationLine) -> AttributedString {
         var text = AttributedString(line.text)
         text.languageIdentifier = line.language
-        return text
+        guard let name = line.name else { return text }
+        var speaker = AttributedString(name.text)
+        speaker.languageIdentifier = name.language
+        speaker.font = Font.callout.weight(.semibold)
+        return speaker + AttributedString("  ") + text
     }
 
     private func isRightToLeftText(_ language: String) -> Bool {
@@ -212,8 +228,8 @@ struct ReadToMePlayerBar: View {
     }
 
     private var closeButton: some View {
-        control("Close Read to me", symbol: "xmark", id: "close") { narrator.stop() }
-            .accessibilityInputLabels(["Close Read to me", "Close", "Stop"])
+        control("Stop reading", symbol: "xmark", id: "close") { narrator.stop() }
+            .accessibilityInputLabels(["Stop reading", "Stop", "Close"])
     }
 
     private var routeButton: some View {
@@ -314,6 +330,32 @@ struct ReadToMePlayerBar: View {
         case .decrement: narrator.setSpeed(queue.speed.calmer)
         @unknown default: break
         }
+    }
+}
+
+/// How much of the book has been read, as the rule on top of the player. It fills from the left in every book, like the
+/// player's own controls.
+@MainActor
+struct ReadToMeProgressLine: View {
+    @ObservedObject var narrator: PublishedNarrator
+    let palette: ReaderPalette
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        let progress = narrator.queue.progress
+        let share = progress.count > 0 ? CGFloat(progress.line) / CGFloat(progress.count) : 0
+        GeometryReader { geometry in
+            ZStack(alignment: .leading) {
+                palette.ink.opacity(0.22)
+                palette.ink.frame(width: geometry.size.width * share)
+            }
+        }
+        .frame(height: 2)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.3), value: share)
+        .environment(\.layoutDirection, .leftToRight)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }
 

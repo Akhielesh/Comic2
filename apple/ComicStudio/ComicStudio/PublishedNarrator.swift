@@ -14,6 +14,8 @@ final class PublishedNarrator: NSObject, ObservableObject, AVAudioPlayerDelegate
     /// The reading that has the sound. Every window's reader has a narrator of its own, but they share the audio session
     /// and the lock screen, so a new reading ends the one before it.
     private static weak var current: PublishedNarrator?
+    /// The line, kept while the reading lasts, so that an app the system ended comes back to it (§ 2.8).
+    private static let keeper = ReadingKeeper(bringsBack: bringsReadingsBack)
 
     /// The voice is reading now, not paused. `queue.isActive` is also true while it is paused.
     var isPlaying: Bool { queue.isPlaying }
@@ -35,6 +37,8 @@ final class PublishedNarrator: NSObject, ObservableObject, AVAudioPlayerDelegate
     private var session: NarrationSession?
     private var speaker: AVSpeechSynthesizer?
     private var reading: NarrationReading?
+    private var source: PublicationContentSource?
+    private var keptLine: String?
     private var timeline = NarrationTimeline(.empty)
     private var voice: Voice?
     private var upNext: (line: NarrationLine, player: AVAudioPlayer)?
@@ -55,22 +59,66 @@ final class PublishedNarrator: NSObject, ObservableObject, AVAudioPlayerDelegate
 
     // MARK: What the reader asks for
 
-    /// Reads from the page shown to the end of the book.
-    func start(_ reading: NarrationReading, source: PublicationContentSource) {
+    /// Reads from the page shown, or from the line with this id, to the end of the book.
+    func start(_ reading: NarrationReading, source: PublicationContentSource, from line: String? = nil) {
+        open(reading, source: source)
+        send { $0.start(reading.script, page: reading.page, line: line) }
+        if !queue.isActive { closeReading() }
+    }
+
+    /// Goes on from this line, chosen in the transcript, whether the voice reads or is paused.
+    func read(from line: String) {
+        ignoresVoiceOverUntil = Date().addingTimeInterval(1.5)
+        send { $0.read(from: line) }
+    }
+
+    /// The first comic opened after a launch: where the app was ended with Read to me on, it is back on its line, paused.
+    /// Another window's reading and the lock screen stay as they are until Play.
+    func comeBack(_ reading: NarrationReading, source: PublicationContentSource) {
+        guard !queue.isActive, let comic = reading.comic,
+              let line = Self.keeper.line(for: comic, edition: reading.script.edition, now: Date()) else { return }
+        open(reading, source: source)
+        // Kept as it is: a reading nobody goes on with lapses.
+        keptLine = line
+        send { queue in
+            queue.comeBack(to: line, in: reading.script, page: reading.page)
+            return []
+        }
+        if !queue.isActive { closeReading() }
+    }
+
+    private func open(_ reading: NarrationReading, source: PublicationContentSource) {
         stop()
         problem = nil
-        guard !reading.script.lines.isEmpty else { return }
-        if let other = Self.current, other !== self { other.stop() }
-        Self.current = self
         self.reading = reading
+        self.source = source
         timeline = NarrationTimeline(reading.script)
         sounds.open(loadAudio: source.loadAudio)
         ignoresVoiceOverUntil = Date().addingTimeInterval(3)
+    }
+
+    /// The sound and the lock screen are this reading's from its first word.
+    private func claimSound() {
+        guard Self.current !== self, let reading else { return }
+        Self.current?.stop()
+        Self.current = self
         var cover: (@Sendable () async throws -> Data)?
-        if let url = reading.coverURL { cover = { try await source.loadArtwork(url) } }
+        if let url = reading.coverURL, let source { cover = { try await source.loadArtwork(url) } }
         nowPlaying.begin(title: reading.title, creator: reading.creator, controls: controls, cover: cover)
-        send { $0.start(reading.script, page: reading.page) }
-        if !queue.isActive { closeReading() }
+    }
+
+    private static var bringsReadingsBack: Bool {
+        #if DEBUG && targetEnvironment(simulator)
+        return !DebugLaunchRoute.isUITestLaunch
+        #else
+        return true
+        #endif
+    }
+
+    private func keepLine() {
+        guard let comic = reading?.comic, let line = queue.line?.id, line != keptLine else { return }
+        keptLine = line
+        Self.keeper.keep(line: line, edition: queue.script.edition, of: comic, now: Date())
     }
 
     /// The reader shows another page or edition, or the book was refreshed.
@@ -127,6 +175,8 @@ final class PublishedNarrator: NSObject, ObservableObject, AVAudioPlayerDelegate
         var next = queue
         let commands = step(&next)
         if next != queue { queue = next }
+        if queue.isPlaying { claimSound() }
+        keepLine()
         for command in commands { run(command) }
         keepBed()
         updateNowPlaying()
@@ -333,9 +383,17 @@ final class PublishedNarrator: NSObject, ObservableObject, AVAudioPlayerDelegate
         bed?.stop()
         bed = nil
         sounds.clear()
-        nowPlaying.end()
+        // A reading that came back and was never played has neither the lock screen nor the kept line of another's.
+        let hasSound = Self.current === self
+        if keptLine != nil, hasSound || Self.current == nil { Self.keeper.forget() }
+        if hasSound {
+            nowPlaying.end()
+            Self.current = nil
+        }
         session?.deactivate()
         reading = nil
+        source = nil
+        keptLine = nil
     }
 
     private func keepBed() {

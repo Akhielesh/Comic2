@@ -30,8 +30,11 @@ final class ReadingHistoryTests: XCTestCase {
         defaults.set("night", forKey: "ComicStudio.reader.room")
         XCTAssertFalse(history.isEmpty)
 
+        ReadingKeeper(defaults: defaults).keep(line: "p4:l1", edition: "en", of: LibrarySamples.slug(1), now: Date())
+
         history.clear()
         XCTAssertTrue(history.isEmpty)
+        XCTAssertNil(ReadingKeeper(defaults: defaults).line(for: LibrarySamples.slug(1), edition: "en", now: Date()))
         for number in 1...3 {
             XCTAssertNil(places.record(for: LibrarySamples.slug(number)))
             XCTAssertNil(places.earlierPage(for: LibrarySamples.slug(number)))

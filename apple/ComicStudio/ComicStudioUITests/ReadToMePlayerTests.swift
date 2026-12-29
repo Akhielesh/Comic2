@@ -1,6 +1,7 @@
 import XCTest
 
 /// Read to me's bar: it shows the line being read, moves by line, and turns the page when the next line is on another.
+/// A tap on the page brings the reader's row back, with the bar as one panel.
 final class ReadToMePlayerTests: XCTestCase {
     private static let wait: TimeInterval = 15
 
@@ -17,7 +18,6 @@ final class ReadToMePlayerTests: XCTestCase {
 
         let line = app.staticTexts["readToMe.line"]
         XCTAssertTrue(line.waitToExist(timeout: Self.wait))
-        attachDesignScreenshot(app, named: "read-to-me-bar")
         // From the cover's title: its tagline, then page 2, since page 1 is withheld from the narrator.
         for _ in 1...2 {
             let before = line.label
@@ -26,6 +26,9 @@ final class ReadToMePlayerTests: XCTestCase {
                 .matching(NSPredicate(format: "label != %@", before)).first
             XCTAssertTrue(moved.waitToExist(timeout: Self.wait))
         }
-        XCTAssertTrue(app.buttons["Page 2"].waitToExist(timeout: Self.wait))
+        let art = app.descendants(matching: .any).matching(identifier: "Page 2 artwork").first
+        XCTAssertTrue(art.waitToExist(timeout: Self.wait))
+        showReaderBars(on: "Page 2", in: app)
+        attachDesignScreenshot(app, named: "read-to-me-bar")
     }
 }
