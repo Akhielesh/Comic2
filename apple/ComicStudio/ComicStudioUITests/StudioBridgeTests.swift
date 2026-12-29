@@ -9,7 +9,7 @@ final class StudioBridgeTests: XCTestCase {
 
     @MainActor
     func testBackLeavesTheStudioOneStepAtATimeAndItStaysAsItWas() throws {
-        let app = try launchBridgePage()
+        let app = try launchStudioBridgePage()
         XCTAssertTrue(app.webViews.staticTexts["USA true true unavailable"].exists,
                       "The page gets the storefront's answer, and an action nobody serves is unavailable.\n"
                           + app.debugDescription)
@@ -35,7 +35,7 @@ final class StudioBridgeTests: XCTestCase {
 
     @MainActor
     func testCloseStepsAsideOnlyForAHeaderOnScreenAndThePageCanLeave() throws {
-        let app = try launchBridgePage()
+        let app = try launchStudioBridgePage()
         let close = app.buttons["workspace.close"]
         XCTAssertTrue(close.waitToExist(timeout: Self.pageWait), "A header the page only keeps hides nothing.")
         app.webViews.buttons["Show the header"].tap()
@@ -45,24 +45,6 @@ final class StudioBridgeTests: XCTestCase {
 
         app.webViews.buttons["Leave the studio"].tap()
         XCTAssertTrue(waitUntilGone(close), "The page's own way out closes the workspace.")
-    }
-
-    @MainActor
-    private func launchBridgePage() throws -> XCUIApplication {
-        continueAfterFailure = false
-        XCUIDevice.shared.orientation = .portrait
-        let fixture = try XCTUnwrap(Bundle(for: StudioBridgeTests.self).url(forResource: "studio-bridge-fixture",
-                                                                            withExtension: "html"))
-        let app = XCUIApplication()
-        app.launchEnvironment["COMIC_UI_TEST_SCENARIO"] = UITestLaunch.offlineScenario
-        app.launchEnvironment["COMIC_UI_TEST_STOREFRONT"] = "USA"
-        app.launchEnvironment[AccountScenario.accountKey] = "signedIn"
-        app.launchEnvironment["COMIC_UI_TEST_STUDIO_PAGE"] = try String(contentsOf: fixture, encoding: .utf8)
-        startApp(app)
-        app.openStudioWorkspace()
-        XCTAssertTrue(app.webViews.staticTexts["Bridge 2: 4 actions"].waitToExist(timeout: 30),
-                      "The page and the app did not agree on the bridge. Accessibility tree:\n" + app.debugDescription)
-        return app
     }
 
     @MainActor

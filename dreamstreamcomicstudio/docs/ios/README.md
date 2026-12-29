@@ -312,7 +312,10 @@ app, or one that is not embedded or does not offer it, the IOS-1 hand-off and th
 
 **`nav.account`.** Sent `{}` from the Account row above; one request at a time (a second tap waits for the same
 answer). `success`: nothing more, the app's Account sheet is up. `cancelled`, `denied`, `unavailable` or no answer in
-5 s: the studio's own account page opens instead, and its account controls come back for the rest of the page.
+5 s: the studio's own account page opens instead, and its account controls come back for the rest of the page. The app
+offers `nav.account` and answers as soon as its sheet starts to come up over the studio; while nobody is signed in to the
+app it answers `unavailable`. Studio settings on that sheet closes it and opens `/?view=settings` in the studio that is
+there; signing out on it closes the workspace too. A photo changed on it shows in the studio after its next page load.
 
 **No browser feel.** On every Studio page inside the app (v1 and v2; never on `/c/` or `/share/`, never outside the
 app) the page sets `data-ds-app` on `<html>` and one stylesheet keyed to it: no tap highlight; no double-tap zoom; on

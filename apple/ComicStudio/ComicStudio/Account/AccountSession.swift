@@ -101,6 +101,7 @@ final class AccountSession {
         }
         StudioAccountSeam.handoff = AccountStudioHandoff(api: api)
         StudioAccountSeam.signIn = { await AccountSession.shared.signInForStudio() }
+        StudioSession.shared.openAccount = { AccountSession.shared.openOverStudio() }
     }
 
     private func readAgain() {
@@ -201,6 +202,15 @@ final class AccountSession {
         return await withCheckedContinuation { studioWaits.append($0) }
     }
 
+    /// The Studio asked for the account (bridge `nav.account`). The answer goes out while the sheet still comes up: the
+    /// page waits a few seconds at most. False leaves the Studio its own account page.
+    private func openOverStudio() -> Bool {
+        guard let stack = studioWindow, let studio = stack.workspaceLevel else { return false }
+        if stack.shows(AccountLayer.self, above: studio) { return true }
+        guard phase == .signedIn, stack.acceptsPresentation else { return false }
+        return stack.present(AccountLayer())
+    }
+
     func signInSheetOpened() {
         signInSheets += 1
     }
@@ -218,6 +228,7 @@ final class AccountSession {
     func signOut() async {
         let last = await keeper.forget()
         endHere(notice: nil)
+        leaveStudio()
         await StudioSession.shared.forgetAccount()
         endOnServer(last)
     }
@@ -228,7 +239,19 @@ final class AccountSession {
         await keeper.forget()
         deletionDoubt.forget()
         endHere(notice: notice)
+        leaveStudio()
         await StudioSession.shared.forgetAccount()
+    }
+
+    /// The Studio closes with the account, and so does everything over it: one that stays open signed out asks for a
+    /// sign-in at once. The person is back at the tab they opened it from.
+    private func leaveStudio() {
+        let stack = studioWindow
+        let studio = stack?.workspaceLevel
+        StudioSession.shared.leaveForSignOut()
+        guard let stack, let studio else { return }
+        // Opened from an Account sheet, the Studio would give way to that one.
+        stack.dismiss(from: stack.shows(AccountLayer.self, at: studio - 1) ? studio - 1 : studio)
     }
 
     /// Call when a signed-in request says the session is over. Signs out here if the kept session is really gone, or if

@@ -85,7 +85,17 @@ final class PresentationStack {
 
     /// Whether this screen is in the stack already.
     func shows(_ screen: any Presentable.Type) -> Bool {
-        layers.entries.contains { views[$0.id]?.screen == ObjectIdentifier(screen) }
+        shows(screen, above: -1)
+    }
+
+    /// Whether this screen lies somewhere over the layer at `level`.
+    func shows(_ screen: any Presentable.Type, above level: Int) -> Bool {
+        layers.entries.dropFirst(level + 1).contains { views[$0.id]?.screen == ObjectIdentifier(screen) }
+    }
+
+    /// Whether the layer at `level` shows this screen.
+    func shows(_ screen: any Presentable.Type, at level: Int) -> Bool {
+        layer(at: level)?.screen == ObjectIdentifier(screen)
     }
 
     /// Whether `closeAll` would close what is shown now.
