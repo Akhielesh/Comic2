@@ -18,7 +18,7 @@ import { boardHistory } from '../../../services/board/commit';
 import { setBoardSessionUser } from '../../../services/board/owner';
 import { createDataset, listDatasets, removeDataset, resetDatasetsForTests } from '../../../services/board/datasets';
 import { signalsFor } from '../../../services/board/signals';
-import { createDashboard, getDashboard } from '../../../services/customDashboards';
+import { createDashboard, getDashboard, updateDashboard } from '../../../services/customDashboards';
 import { clearTileCache } from '../../../services/board/tileCache';
 import { dayOf } from '../../../shared/board/data/dates';
 import { ToastHost, dismissToast } from '../../ds';
@@ -238,6 +238,18 @@ describe('a living board', { timeout: 20_000 }, () => {
     await waitFor(() => expect(marks()).toEqual([true, true]));
     act(() => void removeDataset(ledger));
     await waitFor(() => expect(marks()).toEqual([undefined, undefined]));
+  });
+
+  it('marks a locked board too, and that is the only thing it changes there', async () => {
+    const locked = createDashboard('Locked', undefined, [personalTile('my_money', 'upcoming')]).id;
+    updateDashboard(locked, { locked: true });
+    const before = getDashboard(locked)!;
+    createDataset('ledger', { data: data.ledger });
+    await show([personalTile('my_money', 'month')]);
+    await waitFor(() => expect(getDashboard(locked)!.tiles[0].hasRows).toBe(true));
+    const { hasRows: _mark, ...tile } = getDashboard(locked)!.tiles[0];
+    expect(getDashboard(locked)).toMatchObject({ locked: true, editedAt: before.editedAt });
+    expect(tile).toEqual(before.tiles[0]);
   });
 
   it('lets one of the person’s own tiles show something else', async () => {

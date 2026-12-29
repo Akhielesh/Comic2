@@ -222,11 +222,13 @@ export const BoardView: React.FC<BoardViewProps> = ({ boards, board, onSwitch, s
   // "Add a note: buy milk" already said what the note says: it goes into the person's notes, not into a second question.
   // On a board nobody has touched here yet, another device may have done it already, so what the account holds comes first.
   useEffect(() => {
-    if (!board?.tiles.length || board.locked || (waiting && !changedHere(board.id))) return;
+    if (!board?.tiles.length || (waiting && !changedHere(board.id))) return;
     let wanted = true;
     void loadDatasets().then(() => {
       const now = wanted ? getDashboard(board.id) : undefined;
-      const planted = now && !now.locked && plantBoard(now);
+      // A locked board stays as it is; only the mark that says where its rows are may change.
+      const marked = now?.locked ? markRows(now) : null;
+      const planted = now?.locked ? marked && { board: marked, notes: {} } : now && plantBoard(now);
       if (!planted) return;
       for (const [tileId, noteId] of Object.entries(planted.notes)) rememberNote(tileId, noteId);
       saveBoard(planted.board, { auto: true });
@@ -242,7 +244,7 @@ export const BoardView: React.FC<BoardViewProps> = ({ boards, board, onSwitch, s
     void loadDatasets().then(() => {
       if (!wanted) return;
       for (const other of listDashboards()) {
-        if (other.id === latest.current?.id || other.locked || (waiting && !changedHere(other.id))) continue;
+        if (other.id === latest.current?.id || (waiting && !changedHere(other.id))) continue;
         const marked = markRows(other);
         if (marked) saveBoard(marked, { auto: true });
       }

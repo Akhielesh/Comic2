@@ -1,7 +1,7 @@
 // What was changed on each board while this tab is open, and how to take it back.
 import type { BoardOp, By } from '../../shared/board/types';
 import type { WrittenRows } from './datasets';
-import { canSee } from './owner';
+import { canSee, ownerTag } from './owner';
 
 export interface HistoryEntry {
   id: string;
@@ -44,11 +44,12 @@ const writeHistory = (all: HistoryEntry[]) => {
 /** This account's changes, newest first. */
 export const boardHistory = (boardId: string): HistoryEntry[] => readHistory().filter((e) => e.boardId === boardId && canSee(e.owner)).reverse();
 
-export const rememberChange = (entry: HistoryEntry): void => {
+/** Kept for this account, whoever writes it down. */
+export const rememberChange = (entry: Omit<HistoryEntry, 'owner'>): void => {
   const all = readHistory();
   const own = all.filter((e) => e.boardId === entry.boardId);
   const drop = new Set(own.slice(0, Math.max(0, own.length - PER_BOARD + 1)).map((e) => e.id));
-  writeHistory([...all.filter((e) => !drop.has(e.id)), entry]);
+  writeHistory([...all.filter((e) => !drop.has(e.id)), { ...entry, owner: ownerTag() }]);
 };
 
 export const forgetChange = (entryId: string): void => writeHistory(readHistory().filter((e) => e.id !== entryId));

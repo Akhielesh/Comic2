@@ -4,7 +4,6 @@ import type { BoardOp, By, RejectReason } from '../../shared/board/types';
 import { getDashboard, newBoardId, saveBoard } from '../customDashboards';
 import { rowsChangedSince, takeBackRows } from './datasets';
 import { boardHistory, forgetChange, rememberChange, type HistoryEntry } from './history';
-import { ownerTag } from './owner';
 
 export { BOARD_HISTORY_CHANGED, boardHistory, type HistoryEntry } from './history';
 
@@ -39,7 +38,7 @@ export const commitOps = (boardId: string, ops: readonly BoardOp[], meta: { by: 
   const inverse = applied.length ? invertOps(before, applied) : [];
   if (inverse.length && !saveBoard(board)) return { ok: false, reason: 'storage', ...empty, rejected };
   if (!inverse.length && !rows.length) return { ok: true, receipt, applied, rejected, changedTileIds, touchedTileIds };
-  const entry: HistoryEntry = { id: newBoardId('change'), boardId, label: receipt, by: meta.by, at: now, inverse, ...(rows.length ? { rows } : {}), owner: ownerTag() };
+  const entry: HistoryEntry = { id: newBoardId('change'), boardId, label: receipt, by: meta.by, at: now, inverse, ...(rows.length ? { rows } : {}) };
   rememberChange(entry);
   return { ok: true, entry, receipt, applied, rejected, changedTileIds, touchedTileIds };
 };
