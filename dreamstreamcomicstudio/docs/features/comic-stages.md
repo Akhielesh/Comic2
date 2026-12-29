@@ -198,7 +198,9 @@ the same summary from `comic_docs.listing` instead, a small copy a trigger keeps
     On phones the board's tabs live in a drawer, so the strip is also a quick way between Story, Style, Pages and Read.
 - The side panel's own section for the comic (`panel/ComicSection.tsx`, SH-C1; `comic-navigation.md`) says the same
   words as one button ("Drawing · 6 of 12 pages drawn" / "Next: draw the rest", the five marks beside "This comic",
-  which open the stage map), and its board is labelled "Board" (it was "Project stages"): the board's tabs, grown into
+  which open the stage map), only where the strip is not on the screen beside it: on a phone, in the drawer. From
+  768 px the strip says it once (`stripShows`). A finished, published book says "Published" under its name in the header
+  and has neither. The section's board is labelled "Board" (it was "Project stages"): the board's tabs, grown into
   the comic's parts tree (SH-C2), not the comic's stages.
 - The stage map (§5a) is one control away in both layouts: a **Stage map** button ends the one-row strip (44 px on
   touch); in the compact row the marks open it.
@@ -221,8 +223,8 @@ The five stages on one small map, from the same facts as the strip, so it never 
   next step: the current stage's, or on a published comic (every row done) Publish's "Read your comic" / "Publish your
   changes", never Story's "Open Story". A target closes the map and goes there; Escape or a click outside closes it and
   returns focus to the button.
-- **From the side panel**: the five marks beside "This comic" are a disclosure ("Stage map", `aria-expanded`) that shows
-  the map in place under the next step; in the phone drawer a target closes the drawer first.
+- **From the side panel** (the phone's drawer): the five marks beside "This comic" are a disclosure ("Stage map",
+  `aria-expanded`) that shows the map in place under the next step; a target closes the drawer first.
 - **Keyboard and screen readers**: an ordered list labelled "Stage map"; the current stage's row is `aria-current="step"`.
   The targets are native buttons in reading order; Arrow Up and Down (or Left and Right), Home and End move between
   them; Enter opens one. Each target is described by its row and its place ("Draw, now. 6 pages to draw. Opens the

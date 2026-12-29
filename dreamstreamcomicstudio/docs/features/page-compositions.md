@@ -189,6 +189,9 @@ included.
   Remove. Every one of these is the edit the Director makes in chat (`shared/comic/structure/edit.ts`), so a tap and a
   sentence are the same change with the same Undo. Smaller and Bigger pick the nearest layout that really changes that
   panel's size (`resizeChoice`).
+- **Nothing is picked for the person.** A card is marked only when the page has that layout now. The larger preview,
+  its button and its price appear with the first pick.
+- **On a phone** the panel is the page's tools: tapping Layout lifts them to half the screen, with the page above.
 - **Money.** A page not drawn yet changes on the tap, free, with Undo. A drawn page shows the page before and after and
   what drawing it again costs, and nothing changes until **Change it and redraw** is pressed. A refused redraw puts the
   page back.
