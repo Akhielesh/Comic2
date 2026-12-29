@@ -10,6 +10,7 @@ import {
   THINKING_LEVELS,
   defaultImageModelId,
   getImageModel,
+  imagePriceUsd,
   isNewImageModel,
   newerModelFor,
   pickableImageModels,
@@ -43,7 +44,8 @@ describe('what a shut-down model means', () => {
     expect(liveImageModelId('google/gemini-2.5-flash-image', CHECKED)).toEqual({ id: 'google/gemini-2.5-flash-image' });
     expect(liveImageModelId('google/gemini-2.5-flash-image', day('2027-04-01'))).toMatchObject({
       id: 'google/gemini-nano-banana-3',
-      note: 'Gemini 2.5 Flash Image was shut down on March 15, 2027. New images use Nano Banana 3.'
+      note: 'Gemini 2.5 Flash Image was shut down on March 15, 2027. New images use Nano Banana 3, which costs more.',
+      priceNote: 'A 1K image is about $0.041. It was $0.039. Larger sizes cost more.'
     });
     expect(liveImageModelId('gemini-3-pro-image-preview', CHECKED).id).toBe('gemini-3-pro-image');
     expect(liveImageModelId('gpt-image-1', CHECKED).id).toBe('gpt-image-2.6-flare');
@@ -55,6 +57,25 @@ describe('what a shut-down model means', () => {
       expect(imageModelRetirement(r.use), r.id).toBeUndefined();
       expect(getImageModel(r.use) ?? getImageModel(`openai/${r.use}`), r.id).toBeTruthy();
     }
+  });
+
+  it('a replacement that costs more says so, with both prices, and never puts a figure in the sentence everybody reads', () => {
+    const held = IMAGE_MODEL_RETIREMENTS.filter((r) => getImageModel(r.id)?.priceUsd['1K'] !== undefined);
+    expect(held.map((r) => r.id)).toContain('gemini-2.5-flash-image');
+    for (const r of IMAGE_MODEL_RETIREMENTS) {
+      const old = getImageModel(r.id);
+      const next = getImageModel(r.use) ?? getImageModel(`openai/${r.use}`)!;
+      const wasUsd = old && old.id !== next.id ? imagePriceUsd(old, '1K') : undefined;
+      const nowUsd = imagePriceUsd(next, '1K'); // with its thinking
+      expect(r.costsMore, r.id).toEqual(wasUsd !== undefined && nowUsd > wasUsd ? { wasUsd, nowUsd } : undefined);
+      const { note, priceNote } = liveImageModelId(r.id, day('2028-01-01'));
+      expect(note, r.id).not.toContain('$');
+      expect(note!.includes('costs more'), r.id).toBe(!!r.costsMore);
+      expect(!!priceNote, r.id).toBe(!!r.costsMore);
+    }
+    // The figures in the list's own comment.
+    const nb3 = getImageModel('nano-banana-3')!;
+    expect((['1K', '2K', '4K'] as const).map((res) => imagePriceUsd(nb3, res))).toEqual([0.0411, 0.0579, 0.1205]);
   });
 
   it('says the day in words, before and after', () => {

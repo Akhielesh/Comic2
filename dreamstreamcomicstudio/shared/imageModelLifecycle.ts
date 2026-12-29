@@ -8,8 +8,9 @@
 //
 // Dates are the vendors' own, read on their deprecation pages on RETIREMENTS_CHECKED_ON:
 //   Google: aistudio.google.com/docs/deprecations     OpenAI: developers.openai.com/api/docs/deprecations
-// `vendorReplacement` is what the vendor recommends; `use` is the model DreamStream serves instead, which is never
-// dearer than the one it replaces where the old price is known.
+// `vendorReplacement` is what the vendor recommends; `use` is the model DreamStream serves instead. It is not always the
+// cheaper one: where we hold the old price and the replacement costs more, the entry carries both (`costsMore`), the
+// sentence says so, and imageModelLifecycle.test.ts checks the figures against the registry.
 
 /** The day the vendors' deprecation pages were last read. */
 export const RETIREMENTS_CHECKED_ON = '2026-12-28';
@@ -26,6 +27,8 @@ export interface ImageModelRetirement {
   /** What DreamStream uses instead (a bare model id). */
   use: string;
   useName: string;
+  /** The replacement costs more: provider USD for one 1K picture, before and now (thinking included). */
+  costsMore?: { wasUsd: number; nowUsd: number };
 }
 
 const NB3 = { use: 'gemini-nano-banana-3', useName: 'Nano Banana 3' } as const;
@@ -36,8 +39,10 @@ const SUNBURST = { use: 'gpt-image-2.6-sunburst', useName: 'GPT Image 2.6 Sunbur
 export const IMAGE_MODEL_RETIREMENTS: readonly ImageModelRetirement[] = [
   // Still answering, with a date.
   { id: 'gpt-image-2', name: 'GPT Image 2', vendor: 'openai', shutdownOn: '2027-02-10', vendorReplacement: 'gpt-image-2.6-sunburst or gpt-image-2.6-flare', ...SUNBURST },
-  // Google names Flash Lite Image, which keeps no character on model; Nano Banana 3 costs the same as Lite at 1K.
-  { id: 'gemini-2.5-flash-image', name: 'Gemini 2.5 Flash Image', vendor: 'google', shutdownOn: '2027-03-15', vendorReplacement: 'gemini-3.1-flash-lite-image', ...NB3 },
+  // Google names Flash Lite Image, which keeps no character on model, so ours is Nano Banana 3. That is the dearer
+  // choice: with its thinking it is about $0.041 at 1K against $0.039 here and $0.034 for Lite, and it also draws 2K
+  // ($0.058) and 4K ($0.121), sizes this one never had.
+  { id: 'gemini-2.5-flash-image', name: 'Gemini 2.5 Flash Image', vendor: 'google', shutdownOn: '2027-03-15', vendorReplacement: 'gemini-3.1-flash-lite-image', ...NB3, costsMore: { wasUsd: 0.039, nowUsd: 0.0411 } },
   // Shut down.
   { id: 'gemini-3-pro-image-preview', name: 'Gemini 3 Pro Image preview', vendor: 'google', shutdownOn: '2026-06-25', vendorReplacement: 'gemini-3-pro-image', ...PRO },
   { id: 'gemini-3.1-flash-image-preview', name: 'Gemini 3.1 Flash Image preview', vendor: 'google', shutdownOn: '2026-06-25', vendorReplacement: 'gemini-nano-banana-3', ...NB3 },
@@ -95,9 +100,13 @@ export interface LiveImageModel {
   id: string;
   /** Set when the saved id was shut down and this is its replacement. */
   movedFrom?: ImageModelRetirement;
-  /** One plain sentence for the person, with `movedFrom`. */
+  /** One plain sentence or two for the person, with `movedFrom`. Never a money figure: everybody may read it. */
   note?: string;
+  /** The prices behind "costs more" in `note`. Only for somebody who is shown dollars (services/costDisplay.ts). */
+  priceNote?: string;
 }
+
+const dollars = (usd: number): string => `$${usd.toFixed(3)}`;
 
 /**
  * The model a saved setting really means today: itself, or its replacement once the vendor shut it down. The one place a
@@ -107,5 +116,8 @@ export const liveImageModelId = (id: string, now: number = Date.now()): LiveImag
   const r = imageModelRetirement(id);
   if (!r || !isShutDown(id, now)) return { id };
   const prefix = PREFIX_RE.exec(id.trim().toLowerCase())?.[0] ?? '';
-  return { id: `${prefix}${r.use}`, movedFrom: r, note: `${r.name} was shut down on ${dayWords(r.shutdownOn)}. New images use ${r.useName}.` };
+  const note = `${r.name} was shut down on ${dayWords(r.shutdownOn)}. New images use ${r.useName}${r.costsMore ? ', which costs more' : ''}.`;
+  if (!r.costsMore) return { id: `${prefix}${r.use}`, movedFrom: r, note };
+  const priceNote = `A 1K image is about ${dollars(r.costsMore.nowUsd)}. It was ${dollars(r.costsMore.wasUsd)}. Larger sizes cost more.`;
+  return { id: `${prefix}${r.use}`, movedFrom: r, note, priceNote };
 };

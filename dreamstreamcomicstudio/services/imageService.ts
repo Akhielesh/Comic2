@@ -16,6 +16,8 @@ import { generateIdeogramImage } from "./ideogramService";
 import { generateImage as generateGeminiImage } from "./geminiService";
 import { ApiError } from "./apiClient";
 import { FLASH_IMAGE_MODEL } from "./pricingConfig";
+import { costContextFromAllowance } from "./costDisplay";
+import { getLastAllowanceStatus } from "./usageAllowance";
 
 export type GenerateImageOptions = {
   abortSignal?: AbortSignal;
@@ -76,10 +78,12 @@ export const generateImage = async (
     }
   };
 
-  const { note: movedNote } = liveImageModelId(options?.lockedModelId?.trim() || getSavedImageModel() || requestedModelId);
+  const { note: movedNote, priceNote } = liveImageModelId(options?.lockedModelId?.trim() || getSavedImageModel() || requestedModelId);
   if (movedNote && !movedModelsSaid.has(movedNote)) {
     movedModelsSaid.add(movedNote);
-    void notifyFallback(movedNote);
+    // The prices only for somebody who is shown dollars; everybody else reads "which costs more".
+    const showsDollars = !costContextFromAllowance(getLastAllowanceStatus()).governed;
+    void notifyFallback(priceNote && showsDollars ? `${movedNote} ${priceNote}` : movedNote);
   }
 
   const resolveInitialModel = () => {
