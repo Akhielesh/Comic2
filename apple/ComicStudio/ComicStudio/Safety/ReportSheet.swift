@@ -146,12 +146,19 @@ struct ReportSheet: View {
         .accessibilityIdentifier("report.reason." + reason.rawValue)
     }
 
+    @ViewBuilder
+    private var noteLabel: some View {
+        Text("Anything else?").foregroundStyle(DSColor.ink)
+        Text("(optional)").foregroundStyle(DSColor.muted)
+    }
+
     private var note: some View {
         let count = ComicReport.length(of: model.note)
         return VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 6) {
-                Text("Anything else?").foregroundStyle(DSColor.ink)
-                Text("(optional)").foregroundStyle(DSColor.muted)
+            // Side by side they broke inside their words at the largest text sizes.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 6) { noteLabel }
+                VStack(alignment: .leading, spacing: 0) { noteLabel }
             }
             .font(.subheadline.weight(.medium))
             .accessibilityHidden(true)
@@ -217,6 +224,10 @@ struct ReportSheet: View {
                 .font(.subheadline)
                 .foregroundStyle(DSColor.ink)
                 .fixedSize(horizontal: false, vertical: true)
+                // One element that says the message, as on the sign-in sheet.
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(message)
+                .accessibilityAddTraits(.isStaticText)
                 .accessibilityFocused($spoken, equals: .problem)
                 .accessibilityIdentifier("report.problem")
         }
