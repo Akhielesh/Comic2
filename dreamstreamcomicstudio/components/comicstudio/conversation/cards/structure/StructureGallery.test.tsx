@@ -106,6 +106,14 @@ describe('StructureCard', () => {
     expect(log.actions).toEqual([]);
   });
 
+  it('a change with no Undo says so on its card', () => {
+    const story = structureStory(structureGalleryDoc([3, 2]), [{ do: 'swap_panels', page: 1, a: 1, b: 2 }], 't_fixed');
+    const item = { ...story.message.receipt!.items[0], undoable: false, undo: undefined, check: undefined };
+    render(<Live doc={story.doc} log={newLog()}>{(studio) => <StructureCard card={story.card} message={{ ...story.message, receipt: { items: [item] } }} studio={studio} />}</Live>);
+    expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
+    expect(screen.getByRole('status').textContent).toBe('This one has no Undo. Say what to put back and I’ll change it.');
+  });
+
   const drawnStory = () => {
     const doc = structureGalleryDoc([3, 2]);
     const drawn = { ...doc, pages: doc.pages.map((p) => (p.n === 1 ? { ...p, render: { ...p.render, status: 'ready', asset: { path: 'a.webp' } } } : p)) } as unknown as ComicDoc;

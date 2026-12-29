@@ -62,6 +62,7 @@ import { resetBackStack } from './mobile/backStack';
 import type { FormFactor } from './mobile/formFactor';
 import { labelInName } from './mobile/testing/labelInName';
 import { DEFAULT_CAPS } from '../../shared/comic/capabilities';
+import { createEmptyDoc } from '../../shared/comic/doc';
 import type { Project } from '../../types';
 import type { PublicationOwnerView } from '../../shared/comic/publication';
 import { resetPanelPreferenceForTests, studioPanelDocksOpen } from './panel/panelPreference';
@@ -338,6 +339,30 @@ describe('ComicStudio shell', () => {
     expect(document.activeElement).not.toBe(title);
     expect(title).toHaveValue('Rooftop Heist');
     expect(studio.patch).toHaveBeenCalledTimes(1);
+  });
+
+  it('a new comic keeps the conversation when its board comes in, though Board only is remembered from another comic', () => {
+    for (const [ff, key] of [[LAPTOP, 'expanded'], [DESK, 'expanded'], [IPAD_PORTRAIT, 'medium']] as const) {
+      window.localStorage.setItem(`cs.split.mode.${key}`, 'board');
+      const blank = createEmptyDoc('doc_new', 'Untitled comic', 1);
+      const { rerenderWith, unmount } = mountAt(ff, makeFakeStudio({ doc: blank }));
+      expect(pane('chat')).not.toHaveAttribute('inert');
+      expect(pane('board')).toHaveAttribute('inert');
+      // The first thing the comic knows, while the answer is still being written.
+      const known = makeFakeStudio({ doc: { ...blank, brief: { ...blank.brief, logline: 'Two friends run a night boat.' } } });
+      rerenderWith(known);
+      expect(pane('chat')).not.toHaveAttribute('inert');
+      expect(pane('board')).not.toHaveAttribute('inert');
+      // What they chose elsewhere is still theirs, and the switcher works here as ever.
+      expect(window.localStorage.getItem(`cs.split.mode.${key}`)).toBe('board');
+      fireEvent.click(within(screen.getByRole('radiogroup', { name: 'Panes' })).getByRole('radio', { name: 'Board only' }));
+      expect(pane('chat')).toHaveAttribute('inert');
+      unmount();
+      // A comic that already had something opens as they left it.
+      const later = mountAt(ff, known);
+      expect(pane('chat')).toHaveAttribute('inert');
+      later.unmount();
+    }
   });
 
   it('Read in the header (board out of sight) opens the Read tab and brings the board back', () => {

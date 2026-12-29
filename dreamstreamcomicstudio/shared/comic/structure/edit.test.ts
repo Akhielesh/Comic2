@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { createEmptyDoc, emptyRender, type ComicDoc, type Page, type Panel, type PanelSize } from '../doc';
 import { applyOps } from '../ops';
 import { inverseOps, isUndoable, sameWire } from '../undo';
-import { effectiveLayout, layoutPanelCount, parseLayout } from '../pageGeometry';
+import { effectiveLayout, layoutPanelCount, panelBoxesFor, parseLayout } from '../pageGeometry';
 import { lostWords, pageStamp, planStructure, type StructureEdit, type StructurePlan } from './edit';
 
 const NOW = 1_700_000_000_000;
@@ -203,6 +203,72 @@ describe('no words are lost', () => {
       });
     }
   }
+
+  const inside = (b: { x?: number; y?: number }, box: { x: number; y: number; w: number; h: number }) =>
+    b.x! >= box.x - 0.001 && b.x! <= box.x + box.w + 0.001 && b.y! >= box.y - 0.001 && b.y! <= box.y + box.h + 0.001;
+  const boxesOf = (doc: ComicDoc, id: string) => {
+    const page = doc.pages.find((p) => p.id === id)!;
+    return new Map(panelBoxesFor(doc, page).map((box, i) => [page.panels[i].id, box]));
+  };
+
+  it('a balloon placed only in one translation goes with its panel too', () => {
+    const base = bookOf([3, 4], { translated: true });
+    const box = boxesOf(base, 'pg_1').get('pn_1_1')!;
+    const own = { x: box.x + box.w * 0.25, y: box.y + box.h * 0.5, w: 0.2, tailX: box.x + box.w * 0.5, tailY: box.y + box.h * 0.75, pinned: true };
+    // French has its balloon in panel 1 and only the height of the one in panel 2; no balloon of the original is placed.
+    const second = boxesOf(base, 'pg_1').get('pn_1_2')!;
+    const doc = applyOps(base, [
+      { op: 'edition_balloon', lang: 'fr', lineId: 'l_1_1_1', patch: own },
+      { op: 'edition_balloon', lang: 'fr', lineId: 'l_1_2_1', patch: { y: second.y + second.h * 0.5 } }
+    ]);
+    const { after } = ok(doc, [{ do: 'swap_panels', page: 1, a: 1, b: 2 }]);
+    const now = boxesOf(after, 'pg_1');
+    const moved = after.i18n!.editions.fr.balloons;
+    expect(moved.l_1_1_1).toMatchObject({ pinned: true });
+    expect(moved.l_1_1_1).not.toEqual(doc.i18n!.editions.fr.balloons.l_1_1_1);
+    expect(inside(moved.l_1_1_1, now.get('pn_1_1')!)).toBe(true);
+    expect(inside({ x: moved.l_1_1_1.tailX, y: moved.l_1_1_1.tailY }, now.get('pn_1_1')!)).toBe(true);
+    const to = now.get('pn_1_2')!;
+    expect(Object.keys(moved.l_1_2_1)).toEqual(['y']);
+    expect(moved.l_1_2_1.y).toBeCloseTo(to.y + to.h * 0.5, 3);
+    // A page the change never touched keeps every balloon where it was.
+    const elsewhere = applyOps(doc, [{ op: 'edition_balloon', lang: 'fr', lineId: 'l_2_1_1', patch: { x: 0.3, y: 0.1 } }]);
+    expect(ok(elsewhere, [{ do: 'swap_panels', page: 1, a: 1, b: 2 }]).after.i18n!.editions.fr.balloons.l_2_1_1).toEqual({ x: 0.3, y: 0.1 });
+  });
+
+  it('a balloon of a translation follows its panel to another page, and past a page that is joined', () => {
+    const base = bookOf([3, 2], { translated: true });
+    const box = boxesOf(base, 'pg_2').get('pn_2_2')!;
+    const doc = applyOps(base, [{ op: 'edition_balloon', lang: 'fr', lineId: 'l_2_2_1', patch: { x: box.x + 0.05, y: box.y + 0.05, w: 0.2, pinned: true } }]);
+    for (const edit of [{ do: 'move_panel', page: 2, panel: 2, toPage: 1, to: 1 }, { do: 'join_pages', pages: [1, 2] }] as StructureEdit[]) {
+      const { after } = ok(doc, [edit]);
+      const [page] = after.pages;
+      const at = page.panels.findIndex((p) => p.action === 'Beat 2.2');
+      expect(inside(after.i18n!.editions.fr.balloons[page.panels[at].lines[0].id], panelBoxesFor(after, page)[at]), edit.do).toBe(true);
+    }
+  });
+
+  it('balloons of panels that become one picture keep their places beside each other, in every language', () => {
+    const base = bookOf([3, 4], { translated: true });
+    const boxes = boxesOf(base, 'pg_1');
+    // Each balloon at the same spot of its own panel.
+    const at = (id: string) => ({ x: Number((boxes.get(id)!.x + 0.03).toFixed(4)), y: Number((boxes.get(id)!.y + 0.03).toFixed(4)), w: 0.2, pinned: true });
+    const placed = { l_1_1_1: at('pn_1_1'), l_1_2_1: at('pn_1_2'), l_1_3_1: at('pn_1_3') };
+    const doc = applyOps({ ...base, pages: base.pages.map((p) => (p.id === 'pg_1' ? { ...p, balloons: Object.entries(placed).map(([lineId, b]) => ({ lineId, ...b })) } : p)) }, [
+      ...Object.entries(placed).map(([lineId, b]) => ({ op: 'edition_balloon' as const, lang: 'fr', lineId, patch: b }))
+    ]);
+    for (const edit of [{ do: 'merge_panels', page: 1, panels: [1, 2, 3] }, { do: 'make_splash', page: 1, panel: 1, rest: 'merge' }] as StructureEdit[]) {
+      const { after } = ok(doc, [edit]);
+      const page = after.pages[0];
+      const spots = page.panels.flatMap((p) => p.lines.map((l) => page.balloons.find((b) => b.lineId === l.id)!));
+      expect(spots).toHaveLength(3);
+      expect(new Set(spots.map((b) => `${b.x},${b.y}`)).size, edit.do).toBe(3);
+      // The one that was above is still above.
+      const was = Object.values(placed);
+      was.forEach((a, i) => was.forEach((b, k) => { if (a.y < b.y) expect(spots[i].y).toBeLessThan(spots[k].y); }));
+      for (const [i, l] of page.panels.flatMap((p) => p.lines).entries()) expect(after.i18n!.editions.fr.balloons[l.id]).toMatchObject({ x: spots[i].x, y: spots[i].y });
+    }
+  });
 
   it('lostWords names what is missing', () => {
     const doc = bookOf();

@@ -8,6 +8,7 @@ vi.mock('../../services/telemetry', () => ({ captureEvent: h.capture }));
 
 const { ViewBoundary } = await import('./ViewBoundary');
 const { lazyImportWithRetry } = await import('../../services/lazyImportWithRetry');
+const { StudioErrorBoundary } = await import('../studio/kit/ErrorBoundary');
 
 const Broken = (): React.ReactElement => {
   throw new Error('boom');
@@ -57,6 +58,27 @@ describe('code that cannot be fetched', () => {
     const View = fresh.lazyImportWithRetry(gone);
     render(<Suspense fallback={<p>Loading</p>}><View /></Suspense>);
     await vi.waitFor(() => expect(h.reload).toHaveBeenCalledTimes(1));
+  });
+
+  it('inside the studio too: the same words and Refresh, never the crash panel whose Try again cannot work', async () => {
+    const View = lazyImportWithRetry(gone);
+    const back = vi.fn();
+    vi.useFakeTimers();
+    const { rerender } = render(page('dashboard', <p>My comics</p>, back));
+    rerender(page('comicstudio', <StudioErrorBoundary onBack={back}><View /></StudioErrorBoundary>, back));
+    await act(async () => void (await vi.advanceTimersByTimeAsync(2000)));
+    expect(screen.getByRole('alert')).toHaveTextContent('This page did not load');
+    expect(screen.queryByText('Something went wrong')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    expect(h.reload).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Back to My comics' }));
+    expect(back).toHaveBeenCalledTimes(1);
+    rerender(page('dashboard', <p>My comics</p>, back));
+    expect(screen.getByText('My comics')).toBeVisible();
+    // A real crash in the studio is still the studio's own to say.
+    rerender(page('comicstudio', <StudioErrorBoundary onBack={back}><Broken /></StudioErrorBoundary>, back));
+    expect(screen.getByRole('alert')).toHaveTextContent('Something went wrong');
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeVisible();
   });
 
   it('once a view is on screen: asked for again, then said in words with a Refresh, never a reload on its own', async () => {

@@ -271,6 +271,54 @@ describe('user edits', () => {
     expect(messageRequests()).toHaveLength(1);
   });
 
+  it('"take that back" is about the newest change: a drawing or a rewrite made since is never passed over for an older change', async () => {
+    const { result } = await setup();
+    // A reply that changed page 2, with its Undo on the receipt.
+    const was = result.current.doc!.pages.find((p) => p.id === 'pg_2')!.summary;
+    const check: DocOp[] = [{ op: 'page', id: 'pg_2', patch: { summary: 'Rain on the roof' } }];
+    const say = (id: string, role: 'user' | 'assistant', extra: object = {}): DocOp => ({ op: 'message', msg: { id, role, text: 'Done.', at: T, ...extra } }) as unknown as DocOp;
+    const receipt = (item: object) => ({ receipt: { items: [{ id: 'x', kind: 'page', target: 'Page 2', label: 'Changed the story', undoable: false, ...item }] } });
+    directorQueue.push(
+      { ops: [say('m_ask1', 'user')], origin: 'job' },
+      { ops: check, label: 'Edit page' },
+      { ops: [say('m_1', 'assistant', receipt({ undoable: true, undo: [{ op: 'page', id: 'pg_2', patch: { summary: was } }], check }))], origin: 'job' }
+    );
+    await act(async () => void (await result.current.send('make page 2 rain')));
+    await waitFor(() => expect(result.current.canUndo).toBe(true));
+    // Right after it, the change is this tab's to undo at once.
+    await act(async () => void (await result.current.send('take that back')));
+    expect(messageRequests()).toHaveLength(1);
+    expect(result.current.doc!.pages.find((p) => p.id === 'pg_2')!.summary).toBe(was);
+    act(() => result.current.redo());
+    await settle(result);
+
+    // Then page 5 is drawn again: it adds nothing to this tab's stack, and it is the newest change.
+    await act(async () => void (await new Promise((r) => setTimeout(r, 5))));
+    const prev = 'u/x/p/pages/five-old.webp';
+    directorQueue.push(
+      { ops: [say('m_ask2', 'user')], origin: 'job' },
+      { ops: [{ op: 'render', target: { kind: 'page', id: 'pg_5' }, patch: { status: 'ready', asset: { path: 'u/x/p/pages/five-new.webp', source: 'generated', at: T }, origin: 'render' } } as unknown as DocOp], origin: 'job' },
+      { ops: [say('m_2', 'assistant', receipt({ id: 'draw:pg_5', kind: 'drawing', target: 'Drawing', label: 'New version of page 5', draw: { targets: [{ kind: 'page', id: 'pg_5' }], prev } }))], origin: 'job' }
+    );
+    await act(async () => void (await result.current.send('draw page 5 again')));
+    await waitFor(() => expect(result.current.doc!.conversation.at(-1)?.id).toBe('m_2'));
+    for (const words of ['take that back', 'undo that']) {
+      const asked = messageRequests().length;
+      await act(async () => void (await result.current.send(words)));
+      // The chat answers for it; the older change stays.
+      expect(messageRequests()).toHaveLength(asked + 1);
+      expect(result.current.doc!.pages.find((p) => p.id === 'pg_2')!.summary).toBe('Rain on the roof');
+    }
+    // An edit made after the drawing is the newest again.
+    await act(async () => void (await new Promise((r) => setTimeout(r, 5))));
+    await act(async () => void (await result.current.patch([{ op: 'page', id: 'pg_3', patch: { summary: 'Mine' } }], { label: 'Edit page' })));
+    const asked = messageRequests().length;
+    await act(async () => void (await result.current.send('take that back')));
+    expect(messageRequests()).toHaveLength(asked);
+    expect(result.current.doc!.pages.find((p) => p.id === 'pg_3')!.summary).not.toBe('Mine');
+    expect(result.current.doc!.pages.find((p) => p.id === 'pg_2')!.summary).toBe('Rain on the roof');
+  });
+
   it('a rejected save drops its undo entry and shows calm copy; a failed undo goes back on the stack', async () => {
     const { result } = await setup();
     rejectNextPatch = { code: 'CONTENT_POLICY', message: 'TypeError: blocked' };

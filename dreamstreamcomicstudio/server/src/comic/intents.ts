@@ -81,8 +81,9 @@ export function voiceIntent(text: string, opts: VoiceIntentOpts): RoutedIntent |
 
 /**
  * "undo", "undo that", "go back": the Director's newest work still in place is taken back from its receipt, free and with
- * no model call. Part of it changed since: it asks before undoing the rest. Null when there is nothing of the Director's
- * to undo (the Director answers), or for anything else.
+ * no model call. Part of it changed since: it asks before undoing the rest. None of it can be undone (a drawing): it says
+ * so by name and changes nothing. Null when there is nothing of the Director's to undo (the Director answers), or for
+ * anything else.
  */
 export function undoIntent(doc: ComicDoc, text: string): RoutedIntent | null {
   const rest = UNDO_REST_RE.test(text);

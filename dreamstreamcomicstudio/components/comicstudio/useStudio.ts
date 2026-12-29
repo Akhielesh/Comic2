@@ -1410,6 +1410,19 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
     historyStep('undo', true, { onNothing: () => historyUndoFallback(historyHost()) });
   }, [historyStep, historyHost]);
 
+  /** What a typed "undo that" means now: `here`, the last change in this tab (typedUndo); else the Director's newest
+   *  reply, which the chat undoes from its receipt or answers for by name (shared/comic/structure/undoLast.ts). */
+  const undoMeans = useCallback((): { here: boolean; reply: ReturnType<typeof undoLast> } => {
+    const top = undoRef.current.stacks().undo.at(-1);
+    const doc = viewRef.current;
+    const reply = undoLast(doc);
+    if (!top || reply.status === 'nothing') return { here: !!top, reply };
+    const landed = stateRef.current.repliesLanded?.find((r) => r.id === reply.messageId);
+    const at = landed?.at ?? doc?.conversation.find((m) => m.id === reply.messageId)?.at ?? 0;
+    // The reply's own changes are on the stack too: they landed after the message it answers.
+    return { here: top.at >= (landed && top.origin === 'director' ? landed.asked : at), reply };
+  }, []);
+
   // An incoming `history_restore` replaced content under the undo stack: its inverses were computed against the old
   // doc and would misapply, so the stack starts over (the restore's own Undo is the before-restore moment).
   const historyRestoreRev = state.historyRestoreRev;
@@ -1547,14 +1560,17 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
       if (!clean && !files.length && !inbox.length) return 'refused';
       tapsRef.current += 1;
       // A typed "undo" is the editor's job: instant, free, never sent to the director (contract §13.1).
-      // "Go back", "take that back" too, while this tab has something to undo. With nothing here (a reload) but work of
-      // the Director's still in place, the chat undoes it, free (shared/comic/structure/undoLast.ts).
+      // "Go back", "take that back" too, while the newest change is one this tab made. When the Director's newest reply
+      // is newer (or this tab has nothing: a reload), the chat answers, free: it undoes that reply, or names what it did
+      // and says why it can't, and an older change here is never undone in its place.
       if (!files.length && !inbox.length && !o.card && UNDO_SAYING_RE.test(clean)) {
-        const here = undoRef.current.stacks().undo.length > 0;
-        if (here || (TYPED_UNDO_RE.test(clean) && undoLast(viewRef.current).status === 'nothing')) {
+        const { here, reply } = undoMeans();
+        if (here || (TYPED_UNDO_RE.test(clean) && reply.status === 'nothing')) {
           typedUndo();
           return 'sent';
         }
+        // Comic History can put back what a drawing or a rewrite replaced, so it is offered first.
+        if (reply.status === 'cannot' && historyEnabled(capsRef.current) && historyUndoFallback(historyHost())) return 'sent';
       }
       // Comic History typed intents ("show history", "undo the last AI change"): handled locally, free.
       if (!files.length && !inbox.length && historyEnabled(capsRef.current)) {
@@ -1642,7 +1658,7 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
       void startMessage({ ...message, ...(note ? { requeue: { notes: [note], at: 'tail' as const } } : {}) });
       return 'sent';
     },
-    [startMessage, typedUndo, historyHost, say]
+    [startMessage, typedUndo, undoMeans, historyHost, say]
   );
 
   const retryPendingMessage = useCallback(() => {

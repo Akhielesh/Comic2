@@ -5,6 +5,7 @@
 import { getRender, renderTargetKey, type ComicDoc } from '../../../shared/comic/doc.js';
 import type { StudioEvent } from '../../../shared/comic/events.js';
 import { buildReceipt, type Receipt, type ReceiptCommit, type ReceiptDrawInput, type ReceiptStep } from '../../../shared/comic/receipt.js';
+import { STRUCTURE_ITEM } from '../../../shared/comic/structure/card.js';
 import type { Voice } from '../../../shared/comic/voice.js';
 import { logger } from '../lib/logger.js';
 
@@ -117,6 +118,9 @@ export function turnReceipt(
     return undefined;
   }
 }
+
+/** Whether the row a structure change gets on the reply's receipt will carry its Undo, for the sentence that says so. */
+export const structureHasUndo = (commit: ReceiptCommit, doc: ComicDoc): boolean => !!buildReceipt({ commits: [commit], doc })?.items.some((i) => i.id === STRUCTURE_ITEM && i.undoable);
 
 /** The arguments that say which thing a tool call works on (a page, a panel, a line, a cast member, a language), not
  *  what it writes there. */

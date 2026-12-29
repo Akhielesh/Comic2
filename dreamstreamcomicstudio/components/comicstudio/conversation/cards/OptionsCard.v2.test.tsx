@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { Card, Msg } from '../../../../shared/comic/doc';
 import { YOU_DECIDE } from '../../../../shared/comic/chipPolicy';
+import { matchChoices } from '../../../../shared/comic/settle';
 import { ToastHost, resetToastsForTests } from '../../../ds/Toast';
 import { FormFactorProvider, formFactorFor } from '../../mobile/useFormFactor';
 import { makeFakeStudio, makeSampleDoc } from '../testing/fixtures';
@@ -383,6 +384,31 @@ describe('a question (ask_user v2)', () => {
       .map((b) => b.textContent);
     expect(labels).toHaveLength(4);
     expect(labels.some((l) => l?.includes('The frog'))).toBe(true);
+  });
+
+  it('a choice has the number a typed answer means, also when a phone leaves one out', () => {
+    const choices = question().choices.map((c, i) => ({ ...c, recommended: i === 4 || undefined }));
+    // In rows, and as pictures.
+    const pictured = choices.map((c) => ({ ...c, consequence: undefined, recommended: c.recommended, visual: { kind: 'pages' as const, count: 4 } }));
+    for (const card of [question({ choices }), question({ choices: pictured as never })]) {
+      const { studio, unmount } = renderAt(SCREENS.phone320, card);
+      const group = screen.getByRole('group', { name: 'Choices' });
+      const shown = within(group).getAllByRole('button');
+      expect(shown).toHaveLength(4);
+      for (const b of shown) {
+        const label = choices.find((c) => b.textContent?.includes(c.label))!.label;
+        const n = b.getAttribute('aria-keyshortcuts')!;
+        expect(choices[Number(n) - 1].label).toBe(label);
+        expect(matchChoices(card, n)).toEqual([choices.find((c) => c.label === label)!.id]);
+        if (b.querySelector('[data-choice-number]')) expect(b.querySelector('[data-choice-number]')).toHaveTextContent(n);
+      }
+      // The keys mean the same: 4 is the one left out, 5 the last one shown.
+      fireEvent.keyDown(group, { key: '4' });
+      expect(studio.send).not.toHaveBeenCalled();
+      fireEvent.keyDown(group, { key: '5' });
+      expect(studio.send).toHaveBeenCalledWith('The frog', { card: { id: 'q1', choiceIds: ['frog'] } });
+      unmount();
+    }
   });
 
   it('"You decide" hands the choice to the Director (no card named) and the card says so', async () => {

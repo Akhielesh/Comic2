@@ -623,6 +623,9 @@ export const OptionsCard: React.FC<OptionsCardProps> = ({ card, studio, message,
   const keep = new Set<string>([...(typeof card.picked === 'string' ? [card.picked] : []), ...picked, ...all.filter((c) => c.recommended || wasChosen(c)).map((c) => c.id)]);
   const choices = capChoices(all, layout.cap, keep);
   const visual = choices.some((c) => isVisual(c.visual));
+  // A choice keeps its number from the whole question when this screen shows fewer: a typed "5" is read against all of
+  // them (shared/comic/settle.ts exactChoices).
+  const numberOf = (c: OptionChoice) => all.indexOf(c) + 1;
 
   // With the live queue on (agent-editor plan §3 A1) an answer can go whenever the server's turn lock is free — also
   // while renders still stream — and never while it is held (a director turn, a plan_pages run): send() would refuse it.
@@ -709,7 +712,7 @@ export const OptionsCard: React.FC<OptionsCardProps> = ({ card, studio, message,
       <QuestionHead question={card.question} choices={choices} speaker={kid && !isAnswered ? 'kid' : undefined} />
       {tiles ? (
         <div className={cn(tileRow.row, 'mb-4')} role="group" aria-label="Choices" onKeyDown={onChoiceKeys}>
-          {choices.map((c, i) => {
+          {choices.map((c) => {
             const chosen = card.multi ? picked.includes(c.id) || wasChosen(c) : wasChosen(c);
             return (
               <Tile
@@ -720,7 +723,7 @@ export const OptionsCard: React.FC<OptionsCardProps> = ({ card, studio, message,
                 fit={tileRow.fit}
                 studio={studio}
                 aria-pressed={chosen}
-                aria-keyshortcuts={i < 9 ? String(i + 1) : undefined}
+                aria-keyshortcuts={numberOf(c) <= 9 ? String(numberOf(c)) : undefined}
                 disabled={disabled}
                 title={c.description}
                 onClick={() => onPick(c)}
@@ -732,9 +735,9 @@ export const OptionsCard: React.FC<OptionsCardProps> = ({ card, studio, message,
         </div>
       ) : (
         <div className={plain ? 'mb-4 flex flex-wrap gap-2' : cn(QUESTION_LIST, isAnswered && '-mb-4')} role="group" aria-label="Choices" onKeyDown={onChoiceKeys}>
-          {choices.map((c, i) => {
+          {choices.map((c) => {
             const chosen = card.multi ? picked.includes(c.id) || wasChosen(c) : wasChosen(c);
-            return <Choice key={c.id} choice={c} n={i + 1} multi={card.multi} on={chosen} art={pictureRows ? artOf(c) : undefined} disabled={disabled} onClick={() => onPick(c)} faded={isAnswered && !chosen} />;
+            return <Choice key={c.id} choice={c} n={numberOf(c)} multi={card.multi} on={chosen} art={pictureRows ? artOf(c) : undefined} disabled={disabled} onClick={() => onPick(c)} faded={isAnswered && !chosen} />;
           })}
         </div>
       )}

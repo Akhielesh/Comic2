@@ -4,8 +4,8 @@
 // buildReceipt groups the ops a Director turn committed into one item per thing it changed (the story, a cast member,
 // a page, the plan…), words each item from the doc before and after it, and gives each its own Undo: the inverse of its
 // ops alone (shared undo.ts), plus a `check` that proves the change is still what the Director left. An item whose
-// change cannot be undone exactly (a server-only op such as a written plan, an added page, too big to carry) keeps its
-// words and has no Undo. The drawings the turn started become drawing items: never a money undo; a redraw of something
+// change cannot be undone exactly (a server-only op such as a written plan, too big to carry) keeps its words and has no
+// Undo. The drawings the turn started become drawing items: never a money undo; a redraw of something
 // that had a picture offers its previous version back (a free restore_render).
 //
 // receiptItemState reads an item against the live doc, so every device agrees without a stored "undone" flag:
@@ -590,8 +590,17 @@ const applyAll = (doc: ComicDoc, ops: readonly DocOp[]): ComicDoc => ops.reduce(
  */
 const roundTrips = (doc: ComicDoc, there: readonly DocOp[], back: readonly DocOp[]): boolean => {
   const out = applyAll(applyAll(doc, there), back);
-  return out === doc || sameWire({ ...out, updatedAt: 0 }, { ...doc, updatedAt: 0 });
+  return out === doc || sameWire(timeless(out), timeless(doc));
 };
+/** The doc without its clock. A page in Trash carries the time of its latest delete, which the server stamps, so a Redo
+ *  that puts one back there writes a new time (and its place in the list, newest first) and nothing else. */
+const timeless = (doc: ComicDoc): ComicDoc => ({
+  ...doc,
+  updatedAt: 0,
+  ...(doc.trash?.length ? { trash: doc.trash.map((t) => ({ ...t, deletedAt: 0 })).sort((a, b) => (a.page.id < b.page.id ? -1 : 1)) } : {})
+});
+/** An undo that takes a page the change added away again: for good, not to Trash (undo.ts page_insert). */
+const removesAddedPage = (undo: readonly DocOp[]): boolean => undo.some((op) => op.op === 'page_delete' && !!op.purge);
 
 /** An undo that ends by removing a cast member or place the turn added needs no patches of them before that. */
 const withoutWorkOnRemoved = (undo: DocOp[]): DocOp[] =>
@@ -612,8 +621,12 @@ const undoFor = (group: Group, doc: ComicDoc): { undo: DocOp[]; check: DocOp[] }
   const caps = itemCaps(group.key);
   const undo = withoutWorkOnRemoved(compactOps(sendableOps(inverses.reverse().flat())));
   const itemAfter = group.entries[group.entries.length - 1].after;
-  if (!undo.length || undo.length > caps.ops || isNoopOn(itemAfter, undo) || !isUndoable(itemAfter, undo)) return null;
-  const check = compactOps(sendableOps(inverseOps(itemAfter, undo)));
+  if (!undo.length || undo.length > caps.ops || isNoopOn(itemAfter, undo)) return null;
+  // A page removed for good has no inverse of its own, so the way forward again is the change itself. The round trip
+  // below proves it as it proves the rest, and a page drawn or written on since fails it: that page is never removed.
+  const added = removesAddedPage(undo);
+  if (!added && !isUndoable(itemAfter, undo)) return null;
+  const check = compactOps(sendableOps(added ? group.entries.map((e) => e.op) : inverseOps(itemAfter, undo)));
   if (!check.length || check.length > caps.ops) return null;
   // A later change of the same turn (the creator's, or another step's) already overwrote it, or builds on it (a panel
   // the added character now stands in): no Undo that would undo both.
