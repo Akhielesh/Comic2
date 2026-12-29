@@ -74,6 +74,103 @@ final class SignedInAPITests: XCTestCase {
         XCTAssertEqual(select?.contains("slug:state->>shareSlug"), true)
     }
 
+    func testAnIssueOfASeriesIsKnownAsOne() async throws {
+        func isIssue(_ rows: String, status: Int = 200) async throws -> Bool? {
+            let projects = #"[{"id":"\#(Fixture.comicID)","name":"Paper Boat","updated_at":"2026-12-20T09:41:07+00:00"}]"#
+            let transport = KeptRequestsTransport([
+                .init(host: Fixture.service, path: "/rest/v1/projects", steps: [.respond(200, json: projects)]),
+                .init(host: Fixture.service, path: "/rest/v1/comic_docs", steps: [.respond(status, json: rows)])
+            ])
+            let comic = try await Fixture.api(transport, MemoryTokenStore(Fixture.tokens())).myComics().first
+            return try XCTUnwrap(comic).isIssue
+        }
+        func listing(_ listing: String) -> String { #"[{"project_id":"\#(Fixture.comicID)","listing":\#(listing)}]"# }
+        let cases: [(String, Bool?)] = [
+            (listing(#"{"activity":{"v":1,"series":{"setId":"set-1","n":2}}}"#), true),
+            (listing(#"{"activity":{"v":1,"series":"a later shape"}}"#), true),
+            (listing(#"{"activity":{"v":1}}"#), false),
+            (listing(#"{"activity":{"v":1,"series":null}}"#), false),
+            (listing(#"{"plan":"draft"}"#), false),
+            ("[]", false),
+            (listing(#"{"activity":{"v":1,"set":{"kind":"a later kind"}}}"#), nil),
+            (listing(#"{"activity":{"v":2}}"#), nil),
+            (listing(#""unreadable""#), nil)
+        ]
+        for (rows, expected) in cases {
+            let answer = try await isIssue(rows)
+            XCTAssertEqual(answer, expected, rows)
+        }
+        let unread = try await isIssue("{}", status: 400)
+        XCTAssertNil(unread, "Without the second read nobody knows.")
+    }
+
+    // MARK: Deleting a comic
+
+    private func deletion(_ steps: ScriptedTransport.Step...) -> ScriptedTransport.Route {
+        .init(method: "DELETE", host: Fixture.service, path: "/rest/v1/projects", steps: steps)
+    }
+
+    func testDeletingNamesTheComicAndThePerson() async throws {
+        let transport = KeptRequestsTransport([deletion(.respond(200, json: #"[{"id":"\#(Fixture.comicID)"}]"#))])
+        try await Fixture.api(transport, MemoryTokenStore(Fixture.tokens()))
+            .deleteComic(Fixture.comicID, of: Fixture.userID)
+        XCTAssertEqual(transport.requests.count, 1)
+        let sent = try XCTUnwrap(transport.requests.first)
+        XCTAssertEqual(sent.httpMethod, "DELETE")
+        XCTAssertEqual(sent.queryValue("id"), "eq.\(Fixture.comicID)")
+        XCTAssertEqual(sent.queryValue("user_id"), "eq.\(Fixture.userID)")
+        XCTAssertEqual(sent.queryValue("select"), "id", "What was in the comic does not come back.")
+        XCTAssertEqual(sent.value(forHTTPHeaderField: "Prefer"), "return=representation")
+        XCTAssertNil(sent.httpBody)
+    }
+
+    func testAnEmptyAnswerDeletedNothing() async {
+        for answer in ["[]", #"[{"id":"\#(otherID)"}]"#, "{}", ""] {
+            let transport = KeptRequestsTransport([deletion(.respond(200, json: answer))])
+            let error = await thrown {
+                try await Fixture.api(transport, MemoryTokenStore(Fixture.tokens()))
+                    .deleteComic(Fixture.comicID, of: Fixture.userID)
+            }
+            XCTAssertNotNil(error, answer)
+            XCTAssertEqual(transport.requests.count, 1, answer)
+        }
+    }
+
+    func testADeletionIsSentOnce() async {
+        for step in [ScriptedTransport.Step.respond(500), .respond(503), .respond(403), .fail(.timedOut),
+                     .fail(.notConnectedToInternet)] {
+            let transport = KeptRequestsTransport([deletion(step)])
+            let error = await thrown {
+                try await Fixture.api(transport, MemoryTokenStore(Fixture.tokens()))
+                    .deleteComic(Fixture.comicID, of: Fixture.userID)
+            }
+            XCTAssertNotNil(error)
+            XCTAssertEqual(transport.requests.count, 1, "An answer that was lost may have been a yes.")
+        }
+    }
+
+    func testARefusedDeletionIsAskedAgainOnlyWithARenewedSession() async throws {
+        let gone = #"[{"id":"\#(Fixture.comicID)"}]"#
+        let transport = KeptRequestsTransport([
+            deletion(.respond(401, json: "{}"), .respond(200, json: gone)),
+            refresh(.respond(200, json: Fixture.sessionJSON()))
+        ])
+        try await Fixture.api(transport, MemoryTokenStore(Fixture.tokens()))
+            .deleteComic(Fixture.comicID, of: Fixture.userID)
+        XCTAssertEqual(transport.requests.map(\.httpMethod), ["DELETE", "POST", "DELETE"])
+        XCTAssertEqual(transport.requests.last?.queryValue("user_id"), "eq.\(Fixture.userID)")
+    }
+
+    func testNothingIsSentForSomebodyElseOrForNoComic() async {
+        let transport = KeptRequestsTransport([deletion(.respond(200, json: "[]"))])
+        let api = Fixture.api(transport, MemoryTokenStore(Fixture.tokens()))
+        let other = await thrown { try await api.deleteComic(Fixture.comicID, of: self.otherID) }
+        XCTAssertEqual(other as? AccountKeeper.Ending, .signedOut)
+        let none = await thrown { try await api.deleteComic("", of: Fixture.userID) }
+        XCTAssertNotNil(none)
+        XCTAssertTrue(transport.requests.isEmpty)
+    }
+
     func testWhatWaitsIsNamedWhenThisVersionKnowsIt() async throws {
         func waits(_ listing: String) async throws -> (needsYou: Bool, attention: ComicAttention?)? {
             let projects = #"[{"id":"\#(Fixture.comicID)","name":"Paper Boat","updated_at":"2026-12-20T09:41:07+00:00"}]"#
