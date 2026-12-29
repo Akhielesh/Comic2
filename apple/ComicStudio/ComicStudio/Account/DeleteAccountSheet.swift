@@ -153,6 +153,8 @@ struct DeleteAccountSheet: View {
                     RoundedRectangle(cornerRadius: 10)
                         .strokeBorder(isTyping ? DSColor.ink : DSColor.controlEdge, lineWidth: isTyping ? 2 : 1)
                 }
+                // The words above are only seen. Without a prompt, iOS 27 leaves a field with no name of its own.
+                .accessibilityLabel(DeletionWords.confirmLabel)
                 .accessibilityInputLabels(["Confirm", DeletionWords.confirmLabel])
                 .accessibilityIdentifier("deleteAccount.word")
         }

@@ -18,6 +18,8 @@ final class ProfileAndSecurityTests: XCTestCase {
         let name = app.textFields["profile.name"]
         XCTAssertTrue(name.waitForExistence(timeout: Self.wait))
         let username = app.textFields["profile.username"]
+        XCTAssertEqual(name.label, "Name", "VoiceOver says which field it is.")
+        XCTAssertEqual(username.label, "Username")
         XCTAssertEqual(name.value as? String, "Mira Vale")
         XCTAssertEqual(username.value as? String, "mira_draws")
         XCTAssertTrue(element("profile.email", in: app).label.contains("mira@example.com"))
