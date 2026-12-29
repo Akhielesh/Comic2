@@ -8,6 +8,7 @@ struct NarrationReading {
     let title: String
     /// The byline, when the author shows it.
     let creator: String?
+    /// In its 1080-pixel copy where there is one: the lock screen shows no more.
     let coverURL: URL?
     let script: NarrationScript
     /// The position of the page shown in the script's pages.
@@ -88,7 +89,7 @@ extension ReadToMeContext {
             comic: keptComic,
             title: book.title(in: language),
             creator: creator ?? book.creator,
-            coverURL: pages.first { !$0.isWithheld && $0.imageURL != nil }?.imageURL,
+            coverURL: pages.lazy.compactMap(\.picture).first?.url(of: .medium),
             script: NarrationScript(edition: language, pages: pages.map(\.narrationSource),
                                     skipsSoundEffects: ReadToMePreferences.skipsSoundEffects),
             page: index,

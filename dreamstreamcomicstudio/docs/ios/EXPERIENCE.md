@@ -1726,9 +1726,9 @@ VoiceOver still reads the transcript.
 - Audio session `.playback` with mode `.spokenAudio`, and the `audio` background mode in `UIBackgroundModes` (missing in
   today's build).
 - Now Playing: title = the comic's title; artist = the byline when the author shows it, else "DreamStream"; album =
-  "Read to me" or "Table read"; artwork = the cover; elapsed and total when known. For a private comic (the owner's
-  reader, the Table read) the title and cover follow Show comic titles (§ 7.5): off, it reads "Your comic" with the
-  app mark as artwork. Public comics show their title, as anywhere else.
+  "Read to me" or "Table read"; artwork = the cover, in its 1080-pixel copy; elapsed and total when known. For a private
+  comic (the owner's reader, the Table read) the title and cover follow Show comic titles (§ 7.5): off, it reads "Your
+  comic" with the app mark as artwork. Public comics show their title, as anywhere else.
 - Remote commands: play, pause, toggle; next and previous **track** move by line; change playback rate offers 0.75, 1 and
   1.25; skip by seconds is off (lines are the unit).
 - Pages turn in the background as the reading moves on, so unlocking shows the page being read.

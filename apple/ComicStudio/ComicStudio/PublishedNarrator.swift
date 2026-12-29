@@ -103,7 +103,7 @@ final class PublishedNarrator: NSObject, ObservableObject, AVAudioPlayerDelegate
         Self.current?.stop()
         Self.current = self
         var cover: (@Sendable () async throws -> Data)?
-        if let url = reading.coverURL, let source { cover = { try await source.loadArtwork(url) } }
+        if let url = reading.coverURL, let source { cover = { try await source.loadGlimpse(url) } }
         nowPlaying.begin(title: reading.title, creator: reading.creator, controls: controls, cover: cover)
     }
 
