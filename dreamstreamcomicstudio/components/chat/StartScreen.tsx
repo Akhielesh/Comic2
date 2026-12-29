@@ -22,7 +22,6 @@ import { buildStartCards, type StartCard, type StartCardKind } from './startCard
 import { blanksIn, nextBlank, STARTERS, type Starter, type StarterId } from './starters';
 import {
   ARROW_NUDGE,
-  CLIP_TEXT,
   DENSITY,
   FOCUS_RING,
   HAIRLINE,
@@ -38,7 +37,8 @@ import {
   RISE_IN,
   SECTION_TITLE,
   TEXT_2XL,
-  TWO_LINE_TEXT
+  TWO_LINE_TEXT,
+  WRAP_TEXT
 } from './studioDesign';
 
 // ── What it needs ────────────────────────────────────────────────────────────
@@ -201,7 +201,7 @@ const ForYouCard: React.FC<{ card: StartCard; onOpen: (card: StartCard) => void 
         {card.cover ? <RevealImage src={card.cover} revealKey={card.cover} alt="" fallback={null} className="absolute inset-0 size-full" /> : null}
       </span>
       <span className="min-w-0 flex-1">
-        <span className={cn('block text-sm font-medium leading-5 text-[var(--ds-ink)]', CLIP_TEXT)}>{card.title}</span>
+        <span className={cn('block text-sm font-medium leading-5 text-[var(--ds-ink)]', TWO_LINE_TEXT)}>{card.title}</span>
         <span className={cn('block text-[13px] leading-5', MUTED, TWO_LINE_TEXT)}>{card.why}</span>
       </span>
       <ArrowRight aria-hidden className={cn('size-4 shrink-0', MUTED, ARROW_NUDGE)} />
@@ -217,10 +217,10 @@ const StarterButton: React.FC<{ starter: Starter; detailed: boolean; onPick: (st
         type="button"
         onClick={() => onPick(starter)}
         title={starter.hint}
-        className={`${cn('inline-flex h-9 w-full min-w-0 items-center gap-2 px-3 text-[13px] font-medium text-[var(--ds-ink)] transition-colors duration-[var(--ds-motion-medium)] hover:bg-[var(--ds-hover)]', RADIUS_PILL, HAIRLINE, 'bg-[var(--ds-surface)]', PRESS, DENSITY.coarse)} ${FOCUS_RING}`}
+        className={`${cn('inline-flex min-h-9 w-full min-w-0 items-center gap-2 px-3 py-1.5 text-left text-[13px] font-medium leading-4 text-[var(--ds-ink)] transition-colors duration-[var(--ds-motion-medium)] hover:bg-[var(--ds-hover)]', RADIUS_PILL, HAIRLINE, 'bg-[var(--ds-surface)]', PRESS, DENSITY.coarse)} ${FOCUS_RING}`}
       >
         <Icon aria-hidden className={cn('size-4 shrink-0', MUTED)} />
-        <span className={CLIP_TEXT}>{starter.label}</span>
+        <span className={WRAP_TEXT}>{starter.label}</span>
       </button>
     );
   }

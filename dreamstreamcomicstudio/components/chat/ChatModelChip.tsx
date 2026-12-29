@@ -6,7 +6,7 @@ import { sourceShortLabel } from '../../services/modelCatalog';
 import { getActiveKey, usageFraction, isModelSourceUsable, API_KEYS_CHANGED, type ApiKeyProvider } from '../../services/apiKeys';
 import { knownModelTrouble } from '../../services/modelHealth';
 import { cn } from '../../lib/utils';
-import { DENSITY, FOCUS_RING, INK, MUTED, TRANSITION } from './studioDesign';
+import { DENSITY, FOCUS_RING, INK, MUTED, TRANSITION, TWO_LINE_TEXT } from './studioDesign';
 
 interface ChatModelChipProps {
   modelId: string | null;
@@ -74,13 +74,14 @@ export const ChatModelChip: React.FC<ChatModelChipProps> = ({ modelId, modelName
   return (
     <button
       type="button" onClick={onClick} title={title}
-      className={cn('flex h-9 min-w-0 max-w-full items-center gap-1.5 rounded-full px-2.5 text-[length:var(--ds-text-sm)] hover:bg-[var(--ds-hover)]', TRANSITION, FOCUS_RING, DENSITY.coarse)}
+      className={cn('flex h-9 min-w-0 max-w-full items-center gap-1.5 rounded-full px-2 sm:px-2.5 text-[length:var(--ds-text-sm)] hover:bg-[var(--ds-hover)]', TRANSITION, FOCUS_RING, DENSITY.coarse)}
     >
+      {/* On a phone the model's name needs this room more than its mark does. */}
       {locked ? <Lock aria-hidden className={cn('size-4 shrink-0', MUTED)} />
         : service && hasProviderLogo(service)
-        ? <ProviderLogo provider={service} className={cn('size-4 shrink-0', MUTED)} />
-        : <Wand2 aria-hidden className={cn('size-4 shrink-0', MUTED)} />}
-      <span className={cn('min-w-0 truncate font-medium', INK)}>{name}</span>
+        ? <ProviderLogo provider={service} className={cn('hidden size-4 shrink-0 sm:block', MUTED)} />
+        : <Wand2 aria-hidden className={cn('hidden size-4 shrink-0 sm:block', MUTED)} />}
+      <span className={cn('min-w-0 text-left font-medium leading-4', TWO_LINE_TEXT, INK)}>{name}</span>
       {warning ? (
         <span className={cn('inline-flex shrink-0 items-center gap-1', INK)}><KeyRound aria-hidden className={cn('size-3.5', !/key/.test(warning) && 'hidden')} /> {warning}</span>
       ) : note ? (
