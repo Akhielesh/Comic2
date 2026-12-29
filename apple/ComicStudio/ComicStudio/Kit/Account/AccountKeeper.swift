@@ -76,6 +76,16 @@ public actor AccountKeeper {
     /// The session as it is kept, without renewing it.
     public var kept: AccountTokens? { tokens }
 
+    /// The person as the account has them now, in the kept session. Its tokens, and a renewal under way, stay as they
+    /// are. Two-step sign-in turned on or off elsewhere is left to the next renewal, which decides about the code.
+    public func take(_ user: AccountUser) {
+        guard let tokens, tokens.user.id == user.id, tokens.user != user else { return }
+        let next = tokens.with(user)
+        guard next.owesCode == tokens.owesCode else { return }
+        self.tokens = next
+        store.save(next)
+    }
+
     /// A session whose access token is good to send. Throws `Ending.signedOut` when there is none any more; a passing
     /// failure to renew uses the current token while it still works.
     public func current() async throws -> AccountTokens {
@@ -119,8 +129,12 @@ public actor AccountKeeper {
     private func renew(_ old: AccountTokens, generation started: Int) async throws -> AccountTokens {
         defer { if generation == started { renewal = nil } }
         do {
-            let next = try await client.refresh(old.refresh)
+            var next = try await client.refresh(old.refresh)
             guard generation == started else { return try newest() }
+            // The service knows only the @name of the sign-up. The kept one was read or saved since.
+            if let kept = tokens?.user, kept.id == next.user.id {
+                next = next.with(next.user.with(username: kept.username))
+            }
             tokens = next
             store.save(next)
             return next
@@ -135,5 +149,11 @@ public actor AccountKeeper {
     private func newest() throws -> AccountTokens {
         guard let tokens else { throw Ending.signedOut }
         return tokens
+    }
+}
+
+private extension AccountTokens {
+    func with(_ user: AccountUser) -> AccountTokens {
+        AccountTokens(access: access, refresh: refresh, expiresAt: expiresAt, user: user)
     }
 }

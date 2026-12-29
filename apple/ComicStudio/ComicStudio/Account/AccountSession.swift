@@ -245,12 +245,21 @@ final class AccountSession {
         guard let person = user?.id else { return }
         do {
             let name = try await api.username()
-            if user?.id == person, let name { username = name }
+            // The kept session learns it too, so it is there at the next launch and offline.
+            if let user, user.id == person, let name { await take(user.with(username: name)) }
         } catch is AccountKeeper.Ending {
             await sessionMayHaveEnded()
         } catch {
             // The name from the sign-up stays.
         }
+    }
+
+    /// The person signed in as they are now, after a save or a fresh read: for every screen, and in the kept session.
+    func take(_ person: AccountUser) async {
+        guard phase == .signedIn, user?.id == person.id else { return }
+        user = person
+        if let name = person.username { username = name }
+        await keeper.take(person)
     }
 
     /// Whether the account can be deleted from the app, read when the Account sheet opens.

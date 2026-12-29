@@ -61,31 +61,38 @@ struct AccountSheet: View {
 
     private func profile(_ person: AccountUser) -> some View {
         Section {
-            HStack(spacing: 14) {
-                if let initials = person.initials {
-                    AccountInitials(text: initials, size: 48)
-                        .accessibilityHidden(true)
-                }
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(person.shownName ?? "Signed in")
-                        .font(.headline)
-                        .foregroundStyle(DSColor.ink)
-                    if let username = session.username {
-                        Text(verbatim: "@" + username)
-                            .font(.subheadline)
-                            .foregroundStyle(DSColor.muted)
+            NavigationLink {
+                AccountProfilePage()
+            } label: {
+                HStack(spacing: 14) {
+                    if let initials = person.initials {
+                        AccountInitials(text: initials, size: 48)
+                            .accessibilityHidden(true)
                     }
-                    if let method = person.signInMethod {
-                        Text(method)
-                            .font(.subheadline)
-                            .foregroundStyle(DSColor.muted)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(person.shownName ?? "Signed in")
+                            .font(.headline)
+                            .foregroundStyle(DSColor.ink)
+                        if let username = session.username {
+                            Text(verbatim: "@" + username)
+                                .font(.subheadline)
+                                .foregroundStyle(DSColor.muted)
+                        }
+                        if let method = person.signInMethod {
+                            Text(method)
+                                .font(.subheadline)
+                                .foregroundStyle(DSColor.muted)
+                        }
                     }
+                    .fixedSize(horizontal: false, vertical: true)
                 }
-                .fixedSize(horizontal: false, vertical: true)
+                .padding(.vertical, 4)
+                .accessibilityElement(children: .combine)
             }
-            .padding(.vertical, 4)
-            .accessibilityElement(children: .combine)
+            .accessibilityHint("Shows your profile.")
+            .accessibilityInputLabels([person.shownName ?? "Signed in", "Profile"])
             .accessibilityIdentifier("account.profile")
+            AccountPageRow(title: "Security", id: "account.security") { AccountSecurityPage() }
         }
     }
 
