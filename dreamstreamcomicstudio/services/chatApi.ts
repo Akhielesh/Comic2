@@ -1,3 +1,4 @@
+import type { BoardPlanResult, PlannerBoard } from '../shared/board/plan';
 import { get, post, postStream, ApiError } from './apiClient';
 import { ChatFailureError, ChatInterruptedError } from './chatErrors';
 import {
@@ -223,33 +224,35 @@ export const fetchFollowUps = (
     options
   );
 
-/** A board plan from the Dashboards command bar's AI planner (server: ai/dashboardPlanner.ts). */
+/** The plan shape of the previous server, still understood while an older one may be answering. */
+export interface LegacyDashboardPlan {
+  action: 'create' | 'edit';
+  name?: string;
+  icon?: string;
+  reason?: string;
+  add: { tool: string; args: Record<string, unknown>; label?: string; density: 'compact' | 'detailed' }[];
+  remove: number[];
+  update: { index: number; args?: Record<string, unknown>; label?: string }[];
+  message: string;
+}
+
 export interface DashboardPlanResponse {
-  plan: {
-    action: 'create' | 'edit';
-    name?: string;
-    icon?: string;
-    reason?: string;
-    add: { tool: string; args: Record<string, unknown>; label?: string; density: 'compact' | 'detailed' }[];
-    remove: number[];
-    update: { index: number; args?: Record<string, unknown>; label?: string }[];
-    message: string;
-  };
+  plan: BoardPlanResult | LegacyDashboardPlan;
   model?: string;
 }
 
-/** Plan a board (create or edit) from a natural-language command. */
+/** Ask the planner (server: ai/dashboardPlanner.ts) to turn a sentence into board changes, a board or an answer. */
 export const planDashboard = async (
   command: string,
-  board: { name: string; tiles: { tool: string; args: Record<string, unknown>; label?: string }[] } | null,
-  options?: { signal?: AbortSignal }
+  board: PlannerBoard | null,
+  options?: { signal?: AbortSignal; recent?: string[] }
 ): Promise<DashboardPlanResponse> => {
   const { gatherClientContext } = await import('./clientContext');
   const clientContext = await gatherClientContext().catch(() => undefined);
   return post<Record<string, unknown>, DashboardPlanResponse>(
     '/api/chat/dashboard-plan',
-    { command, board, ...(clientContext ? { clientContext } : {}) },
-    options
+    { command, board, v: 2, ...(options?.recent?.length ? { recent: options.recent } : {}), ...(clientContext ? { clientContext } : {}) },
+    { signal: options?.signal }
   );
 };
 

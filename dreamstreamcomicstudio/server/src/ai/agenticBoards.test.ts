@@ -6,7 +6,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { needsFreshData, liveToolsBlock, tripGuidanceBlock, localWallClock, buildContextBlock } from './chat.js';
 import { coerceLiveBoardTiles, liveBoardKey, makeLiveBoardTool } from './tools/liveBoard.js';
 import { tripLiveBoard } from './tools/travel.js';
-import { parseDashboardPlan, plannerSystemPrompt, tileToolCheatsheet } from './dashboardPlanner.js';
+import { boardBlock, coercePlannerBoard, parseBoardPlan, plannerSystemPrompt, tileToolCheatsheet, toLegacyPlan } from './dashboardPlanner.js';
+import type { PlannerBoard } from '../../../shared/board/plan.js';
 import type { ChatTool } from './tools/types.js';
 import type { ItineraryArtifact, LiveBoardArtifact } from '../../../apiTypes.js';
 
@@ -123,6 +124,35 @@ describe('pin_live_board', () => {
   });
 });
 
+describe('pin_live_board changing a board the person has', () => {
+  const resolve = (names: string[]) => names.map((n) => (n === 'get_stock' ? fakeTool('get_stock', ['symbol'], async (a) => (a.symbol === 'BADX' ? { content: 'none' } : { content: 'q', artifacts: [{ type: 'stock_quote', data: {} }] })) : null)).filter((t): t is ChatTool => !!t);
+
+  it('sends checked changes in the person’s words, each request with its own id, and claims nothing', async () => {
+    const run = () => makeLiveBoardTool({}, resolve).execute({ mode: 'update', name: 'Trip · Lisbon', changes: [
+      { do: 'change', tile: 'the weather', to: 'Porto' },
+      { do: 'replace', tile: 'gold', new_tile: { tool: 'get_stock', args: { symbol: 'NVDA' }, label: 'NVIDIA' } },
+      { do: 'add', new_tile: { tool: 'get_stock', args: { symbol: 'BADX' }, label: 'Bad' } },
+      { do: 'add', new_tile: { tool: 'my_money', view: 'upcoming' } },
+      { do: 'add', new_tile: { tool: 'run_python', args: {} } },
+      { do: 'size', tile: 'the news', size: 'enormous' }
+    ] });
+    const [out, again] = [await run(), await run()];
+    const data = out.artifacts![0].data as LiveBoardArtifact;
+    expect(data.tiles).toEqual([]);
+    expect(data.update).toMatchObject({ board: 'Trip · Lisbon', changes: [{ do: 'change', tile: 'the weather', to: 'Porto' }, { do: 'replace', tile: 'gold', with: { tool: 'get_stock' } }, { do: 'add', tile: { tool: 'my_money', view: 'upcoming', args: {} } }] });
+    expect(data.update!.changes).toHaveLength(3);
+    expect((again.artifacts![0].data as LiveBoardArtifact).update!.id).not.toBe(data.update!.id);
+    expect(out.content).toContain('do not claim it worked');
+    expect(out.content).toContain('Bad: no data');
+  });
+
+  it('sends nothing when no change makes sense', async () => {
+    const out = await makeLiveBoardTool({}, resolve).execute({ mode: 'update', changes: [{ do: 'remove' }] });
+    expect(out.artifacts).toBeUndefined();
+    expect(out.content).toContain('remove needs tile');
+  });
+});
+
 describe('plan_trip emits a context-aware live board', () => {
   const plan: ItineraryArtifact = {
     title: 'Lisbon long weekend',
@@ -164,51 +194,103 @@ describe('the Dashboards planner', () => {
   };
   const resolve = (names: string[]) => names.map((n) => tools[n]).filter(Boolean);
 
-  it('builds its tool cheatsheet from the real specs', () => {
+  it('builds its tool cheatsheet from the real specs, with the person’s own tiles', () => {
     const sheet = tileToolCheatsheet(resolve);
     expect(sheet).toContain('get_stock(symbol*: string)');
     expect(sheet).toContain('calendar_agenda()');
-    expect(plannerSystemPrompt(sheet)).toContain('Reply with ONLY a JSON object');
+    expect(sheet).toContain('my_money views month|categories|recurring|upcoming|activity');
+    expect(plannerSystemPrompt(sheet)).toContain('Reply with ONLY one JSON object');
   });
 
-  it('validates a create plan: drops unknown tools and tiles missing required args', () => {
-    const plan = parseDashboardPlan(
-      JSON.stringify({
-        action: 'create',
-        name: 'Chips',
-        icon: '📈',
-        add: [
-          { tool: 'get_stock', args: { symbol: 'NVDA' }, label: 'NVDA' },
-          { tool: 'get_stock', args: {} },
-          { tool: 'delete_everything', args: {} },
-          { tool: 'get_news', args: { query: 'chips' }, size: 'detailed' }
-        ],
-        message: 'Built it.'
-      }),
-      null,
-      resolve
-    )!;
-    expect(plan.action).toBe('create');
-    expect(plan.add.map((t) => t.tool)).toEqual(['get_stock', 'get_news']);
-    expect(plan.add[1].density).toBe('detailed');
+  const board: PlannerBoard = {
+    name: 'Markets',
+    sections: [{ ref: 's1', title: 'Prices' }],
+    tiles: [
+      { ref: 't1', tool: 'get_stock', args: { symbol: '^GSPC' }, label: 'S&P 500', section: 's1', now: '5,200.10, up 1.4%' },
+      { ref: 't2', tool: 'get_news', args: { query: 'markets' }, label: 'News' },
+      { ref: 't3', tool: 'my_money', view: 'month', args: {}, label: 'This month' }
+    ]
+  };
+  const parse = (reply: unknown, b: PlannerBoard | null = board, r = resolve) => parseBoardPlan(typeof reply === 'string' ? reply : JSON.stringify(reply), b, r);
+
+  it('turns changes into board ops, keeping only tiles and tools that exist', async () => {
+    const plan = await parse(
+      '```json\n' +
+        JSON.stringify({
+          do: 'change',
+          changes: [
+            { op: 'update', tile: 't1', args: { symbol: '^IXIC' }, label: 'Nasdaq' },
+            { op: 'update', tile: 't9', args: { symbol: 'X' } },
+            { op: 'remove', tile: 't2' },
+            { op: 'add', tool: 'get_stock', args: { symbol: 'gold' }, label: 'Gold', at: 'after t1', section: 's1' },
+            { op: 'add', tool: 'my_trip', view: 'packing', args: { destination: 'Porto', cardNumber: 'x' } },
+            { op: 'add', tool: 'get_stock', args: {}, label: 'Tesla' },
+            { op: 'add', tool: 'delete_everything', args: {}, label: 'Everything' }
+          ]
+        }) +
+        '\n```'
+    );
+    expect(plan).toMatchObject({
+      kind: 'ops',
+      ops: [
+        { op: 'update', tileId: 't1', args: { symbol: '^IXIC' }, label: 'Nasdaq' },
+        { op: 'remove', tileId: 't2' },
+        { op: 'add', index: 1, sectionId: 's1', tile: { id: 'new1', tool: 'get_stock', args: { symbol: 'gold' }, size: 's' } },
+        { op: 'add', tile: { id: 'new2', tool: 'my_trip', view: 'packing', args: { destination: 'Porto' } } }
+      ],
+      dropped: [{ label: 'Tesla', reason: 'no symbol given' }, { label: 'Everything', reason: 'not something a board can show' }]
+    });
+    expect(plan!.kind === 'ops' && plan!.ops).toHaveLength(4);
   });
 
-  it('validates an edit plan against the current board', () => {
-    const board = { name: 'Markets', tiles: [{ tool: 'get_stock', args: { symbol: '^GSPC' } }, { tool: 'get_news', args: { query: 'markets' } }] };
-    const plan = parseDashboardPlan(
-      '```json\n{"action":"edit","update":[{"index":0,"args":{"symbol":"^IXIC"},"label":"Nasdaq"},{"index":7,"args":{}}],"remove":[1,9],"add":[{"tool":"get_stock","args":{"symbol":"gold"}}],"message":"Swapped."}\n```',
-      board,
-      resolve
-    )!;
-    expect(plan.action).toBe('edit');
-    expect(plan.update).toEqual([{ index: 0, args: { symbol: '^IXIC' }, label: 'Nasdaq' }]);
-    expect(plan.remove).toEqual([1]);
-    expect(plan.add.map((t) => t.args)).toEqual([{ symbol: 'gold' }]);
+  it('a replacement with no data leaves the old tile where it is', async () => {
+    const noData = (names: string[]) => names.map((n) => (n === 'get_stock' ? fakeTool('get_stock', ['symbol'], async () => ({ content: 'none' })) : tools[n])).filter(Boolean);
+    expect(await parse({ do: 'change', changes: [{ op: 'replace', tile: 't2', tool: 'get_stock', args: { symbol: 'ZZZZ' }, label: 'Zed' }] }, board, noData)).toEqual({ kind: 'ops', ops: [], dropped: [{ label: 'Zed', reason: 'no live data right now' }] });
   });
 
-  it('an edit with no current board becomes a create; garbage is null', () => {
-    expect(parseDashboardPlan('{"action":"edit","add":[]}', null, resolve)?.action).toBe('create');
-    expect(parseDashboardPlan('no json here', null, resolve)).toBeNull();
+  it('never writes the contents of a tile it cannot see', async () => {
+    expect(await parse({ do: 'change', changes: [{ op: 'update', tile: 't3', args: { account: 'x' } }, { op: 'update', tile: 't3', view: 'upcoming' }] })).toMatchObject({ kind: 'ops', ops: [{ op: 'update', tileId: 't3', view: 'upcoming' }] });
+  });
+
+  it('drops private contents from the request as well', () => {
+    const sent = coercePlannerBoard({ name: 'Mine', tiles: [
+      { ref: 't1', tool: 'my_money', args: { account: 'Joint' }, label: 'This month', now: '$4,210 spent' },
+      { ref: 't2', tool: 'build_portfolio', args: { holdings: [{ symbol: 'NVDA', shares: 120 }] }, label: 'Portfolio', now: 'Worth $48,900' },
+      { ref: 't3', tool: 'get_stock', args: { symbol: 'AAPL' }, label: 'Apple', now: '$204.20' }
+    ] });
+    const text = boardBlock(sent);
+    for (const secret of ['Joint', '4,210', '120', '48,900']) expect(text).not.toContain(secret);
+    expect(text).toContain('now: $204.20');
+  });
+
+  it('answers only with numbers the board shows', async () => {
+    expect(await parse({ do: 'answer', text: 'The S&P 500 is up 1.4% at 5,200.10.', tiles: ['t1', 't8'] })).toEqual({ kind: 'answer', text: 'The S&P 500 is up 1.4% at 5,200.10.', refs: ['t1'] });
+    expect(await parse({ do: 'answer', text: 'The S&P 500 is up 3.2%.', tiles: ['t1'] })).toMatchObject({ kind: 'answer', text: 'The tiles on this board do not show that.' });
+  });
+
+  it('asks with commands that settle it', async () => {
+    expect(await parse({ do: 'ask', question: 'Which news?', options: [{ label: 'Business', command: 'change the news to business' }, { label: 'broken' }] })).toEqual({ kind: 'clarify', question: 'Which news?', options: [{ label: 'Business', command: 'change the news to business' }] });
+  });
+
+  it('lays out a new board with sections and a purpose', async () => {
+    const plan = await parse({ do: 'create', board: { name: 'Lisbon', icon: '✈️', purpose: { kind: 'trip', subject: 'Lisbon', start: '2027-03-05', end: '2027-03-01' }, tiles: [
+      { tool: 'get_weather', args: { location: 'Lisbon' }, label: 'Weather', section: 'There' },
+      { tool: 'my_trip', view: 'packing', args: { destination: 'Lisbon' }, section: 'Before' },
+      { tool: 'get_weather', args: { location: 'Lisbon' }, label: 'Weather again' },
+      { tool: 'get_weather', args: {} }
+    ] } }, null);
+    expect(plan).toMatchObject({ kind: 'create', board: { name: 'Lisbon', purpose: { kind: 'trip', subject: 'Lisbon', start: '2027-03-05', source: 'ai' }, sections: [{ title: 'There', tiles: [0] }, { title: 'Before', tiles: [1] }], tiles: [{ tool: 'get_weather', size: 'm' }, { tool: 'my_trip', view: 'packing' }] } });
+    expect(plan!.kind === 'create' && plan!.board.purpose!.end).toBeFalsy();
+  });
+
+  it('with no board open, tiles to add start one; nonsense is null', async () => {
+    expect(await parse({ do: 'change', changes: [{ op: 'add', tool: 'get_stock', args: { symbol: 'gold' }, label: 'Gold' }] }, null)).toMatchObject({ kind: 'create', board: { tiles: [{ label: 'Gold' }] } });
+    expect(await parse('no json here')).toBeNull();
+  });
+
+  it('a tab from before this version still gets the shape it knows', async () => {
+    const plan = (await parse({ do: 'change', changes: [{ op: 'remove', tile: 't2' }, { op: 'add', tool: 'get_stock', args: { symbol: 'gold' }, label: 'Gold' }, { op: 'add', tool: 'my_pad' }, { op: 'board', name: 'Metals' }] }))!;
+    expect(toLegacyPlan(plan, board)).toEqual({ action: 'edit', name: 'Metals', add: [{ tool: 'get_stock', args: { symbol: 'gold' }, label: 'Gold', density: 'compact' }], remove: [1], update: [], message: 'Updated the board.' });
   });
 });
 
