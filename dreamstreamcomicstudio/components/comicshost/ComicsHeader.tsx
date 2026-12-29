@@ -8,6 +8,8 @@ import { AccountMenu } from '../account/AccountMenu';
 import { AppHeader } from '../ds/AppHeader';
 import { Button } from '../ds/Button';
 import { IconButton } from '../ds/IconButton';
+import { prefetchProps } from '../../services/viewPrefetch';
+import { usePendingView } from '../app/PendingView';
 import { ComicStudioBrand } from './ComicStudioBrand';
 import './comicsShell.css';
 
@@ -74,6 +76,7 @@ export const ComicsHeader: React.FC<ComicsHeaderProps> = ({
   onBrowseGallery,
   onShowSection
 }) => {
+  const pendingView = usePendingView();
   const [open, setOpen] = useState(false);
   const menuId = useId();
   const headerRef = useRef<HTMLElement>(null);
@@ -141,6 +144,8 @@ export const ComicsHeader: React.FC<ComicsHeaderProps> = ({
       <button
         type="button"
         aria-current={onLibrary ? 'page' : undefined}
+        aria-busy={pendingView === 'gallery' || undefined}
+        {...prefetchProps('gallery')}
         className={NAV_LINK}
         onClick={onBrowseGallery}
       >
@@ -155,7 +160,7 @@ export const ComicsHeader: React.FC<ComicsHeaderProps> = ({
           any press outside it does). Signed in, Appearance lives in the account menu instead. */}
       {!signedIn && <AppearanceButton paper wrapperClassName="comics-header-theme" onOpenChange={(opened) => opened && setOpen(false)} />}
       {signedIn ? (
-        <Button variant={home ? 'outline' : 'default'} className={cn(RADIUS_ROUND, 'comics-header-entry comics-header-my-comics', !home && 'comics-primary-action')} onClick={onOpenComics}>
+        <Button variant={home ? 'outline' : 'default'} className={cn(RADIUS_ROUND, 'comics-header-entry comics-header-my-comics', !home && 'comics-primary-action')} aria-busy={pendingView === 'dashboard' || undefined} {...prefetchProps('dashboard')} onClick={onOpenComics}>
           My comics
         </Button>
       ) : (

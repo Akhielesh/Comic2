@@ -6,7 +6,7 @@
 // network. Synthetic comics only.
 import React from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ComicState, Project } from './types';
 
 const USER = { id: 'acct-history-user', email: 'reader@example.invalid', user_metadata: { display_name: 'Ada Example' }, updated_at: 'x' };
@@ -226,6 +226,9 @@ const openComic = async (name: RegExp, id: string) => {
   fireEvent.click(screen.getAllByRole('link', { name })[0]);
   expect(await screen.findByText(`Studio open on ${id}`, undefined, SLOW)).toBeInTheDocument();
 };
+
+// My comics is a lazy page: its code first, so no test waits for it on its own clock.
+beforeAll(() => import('./components/ProjectDashboard'), 120_000);
 
 beforeEach(() => {
   vi.stubGlobal('fetch', vi.fn(async () => new Response('{}', { status: 404, headers: { 'content-type': 'application/json' } })));
@@ -514,7 +517,8 @@ describe('App: system Back from a comic', { timeout: 40_000 }, () => {
     // The header's Comic menu → Library.
     fireEvent.click(screen.getByRole('button', { name: 'Comic' }));
     fireEvent.click((await screen.findAllByText('Library', undefined, SLOW))[0]);
-    await waitFor(() => expect(`${window.location.pathname}${search()}`).toBe('/?view=gallery'));
+    // The catalog stays, and so does its address, until the Library can be shown.
+    await waitFor(() => expect(`${window.location.pathname}${search()}`).toBe('/?view=gallery'), SLOW);
     expect(window.history.length).toBe(length + 1);
     await waitFor(() => expect(screen.queryByRole('heading', { name: 'Models' })).toBeNull());
 
@@ -574,7 +578,8 @@ describe('App: system Back from a comic', { timeout: 40_000 }, () => {
 
     // Back then closes the reader, as it always does.
     await systemBack();
-    await waitFor(() => expect(screen.queryByTestId('reader')).toBeNull());
+    // The reader stays until the page under it is ready.
+    await waitFor(() => expect(screen.queryByTestId('reader')).toBeNull(), SLOW);
   });
 
   it('a profile opened from a reader has an entry of its own: system Back returns to the reader', async () => {

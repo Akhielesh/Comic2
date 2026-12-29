@@ -6,7 +6,7 @@
  */
 import React from 'react';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ComicState, Project } from '../types';
 import type { StageFacts } from '../shared/comic/stage';
 
@@ -20,6 +20,7 @@ vi.mock('./modals/ProjectInfoModal', () => ({ ProjectInfoModal: () => null }));
 vi.mock('../services/supabase', async () => ({ supabase: (await import('../services/projectRows.testkit')).fakeSupabase.client, isStoredSession: () => true }));
 
 import { ProjectDashboard } from './ProjectDashboard';
+import { startForms } from './comicstudio/start/startForms';
 import { fakeSupabase } from '../services/projectRows.testkit';
 import { STAGE_DOC_SELECT, STAGE_SELECT, type ComicStageRow } from '../services/comicWorkspaceActivity';
 import { ComicStagesSource, forgetComicStages, STAGE_READ_TIMEOUT_MS, STAGE_REFRESH_DELAY_MS, type ComicStagesLoader } from './comicstudio/home/useComicStages';
@@ -76,6 +77,15 @@ const renderDashboard = (projects: Project[], overrides: Partial<React.Component
 
 /** The grid's titles in order (a plain selector: role queries over 150 cards are slow in jsdom, not in a browser). */
 const gridTitles = () => [...document.querySelectorAll('ul[aria-label="Your comics"] > li article h3')].map((h) => h.textContent);
+/** A short list sorts from its menu (Radix opens it on Enter); from nine comics there is the full bar with a select. */
+const sortBy = async (name: string) => {
+  const trigger = screen.getByRole('button', { name: /^Sort by/ });
+  trigger.focus();
+  fireEvent.keyDown(trigger, { key: 'Enter' });
+  await act(async () => void (await new Promise((r) => setTimeout(r, 0))));
+  fireEvent.click(screen.getByRole('menuitemradio', { name }));
+  await act(async () => void (await new Promise((r) => setTimeout(r, 0))));
+};
 const showMore = () => document.querySelector<HTMLButtonElement>('button[data-show-more]');
 
 beforeEach(() => {
@@ -90,6 +100,9 @@ afterEach(() => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
+
+// As on the page once it has settled: the start forms are here before New comic is pressed.
+beforeAll(startForms.fetch, 120_000);
 
 describe('My comics: one stage read, Needs you first', () => {
   it('reads every stage in one narrow request, holds the grid briefly, then shows the cards with what needs you first', async () => {
@@ -142,11 +155,10 @@ describe('My comics: one stage read, Needs you first', () => {
     renderDashboard([studio('a', 'Alpha', 1), studio('b', 'Bravo', 5), studio('c', 'Charlie', 3)], {}, loader);
     await screen.findByRole('list', { name: 'Your comics' });
     expect(gridTitles()).toEqual(['Bravo', 'Alpha', 'Charlie']);
-    fireEvent.change(screen.getByRole('combobox', { name: 'Sort by' }), { target: { value: 'za' } });
+    await sortBy('Z–A');
     expect(gridTitles()).toEqual(['Charlie', 'Bravo', 'Alpha']);
-    fireEvent.change(screen.getByRole('combobox', { name: 'Sort by' }), { target: { value: 'updated' } });
+    await sortBy('Needs you, then recent');
     expect(gridTitles()).toEqual(['Bravo', 'Alpha', 'Charlie']);
-    expect(screen.getByRole('option', { name: 'Needs you, then recent' })).toBeInTheDocument();
   });
 
   it('a failed read leaves every card working: row counts, "Open to see", recency order', async () => {
@@ -175,7 +187,9 @@ describe('My comics: one stage read, Needs you first', () => {
       ['a', { id: 'a', stage: draw(12, 6), attention: null, working: false }],
       ['b', { id: 'b', stage: ready, attention: null, working: false }]
     ]);
-    renderDashboard([studio('a', 'Alpha', 1), studio('b', 'Bravo', 2), studio('c', 'Charlie', 3)], {}, loader);
+    // Nine comics: enough for the filter bar.
+    const rest = ['D', 'E', 'F', 'G', 'H', 'I'].map((n, i) => studio(n.toLowerCase(), n, 10 + i));
+    renderDashboard([studio('a', 'Alpha', 1), studio('b', 'Bravo', 2), studio('c', 'Charlie', 3), ...rest], {}, loader);
     await screen.findByRole('list', { name: 'Your comics' });
     fireEvent.click(screen.getByRole('button', { name: /More filters/ }));
     const step = screen.getByRole('combobox', { name: 'Step' });
@@ -187,7 +201,7 @@ describe('My comics: one stage read, Needs you first', () => {
     expect(screen.getByRole('status')).toHaveTextContent('No comics match');
     // The empty state's own Reset filters (the open filter panel has one by the same name, doing the same).
     fireEvent.click(within(screen.getByRole('status')).getByRole('button', { name: 'Reset filters' }));
-    expect(gridTitles()).toEqual(['Alpha', 'Bravo', 'Charlie']);
+    expect(gridTitles()).toEqual(['Alpha', 'Bravo', 'Charlie', 'D', 'E', 'F', 'G', 'H', 'I']);
   });
 });
 
@@ -388,16 +402,17 @@ describe('My comics: empty', () => {
     expect(container.querySelectorAll('[class*="--ds-wash-"]')).toHaveLength(1);
     expect(screen.getByRole('heading', { level: 1, name: 'No comics yet' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Create a new comic' }));
-    expect(screen.getByLabelText('Comic title')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: 'What comic are you making?' })).toBeInTheDocument();
     expect(screen.queryByRole('region', { name: 'No comics yet' })).toBeNull();
   });
 
   it('nothing matching is a working view: no wash, and Reset filters brings every comic back', async () => {
-    const { container } = renderDashboard([studio('a', 'Alpha', 1)], { accountId: undefined });
+    const { container } = renderDashboard([studio('a', 'Alpha', 1), studio('b', 'Bravo', 2)], { accountId: undefined });
+    fireEvent.click(screen.getByRole('button', { name: 'Search comics' }));
     fireEvent.change(screen.getByRole('textbox', { name: 'Search comics' }), { target: { value: 'zzz' } });
     expect(screen.getByRole('status')).toHaveTextContent('No comics match');
     expect(container.querySelectorAll('[class*="--ds-wash-"]')).toHaveLength(0);
     fireEvent.click(screen.getByRole('button', { name: 'Reset filters' }));
-    expect(gridTitles()).toEqual(['Alpha']);
+    expect(gridTitles()).toEqual(['Alpha', 'Bravo']);
   });
 });

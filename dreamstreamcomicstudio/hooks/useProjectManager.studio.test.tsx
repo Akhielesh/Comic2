@@ -101,6 +101,53 @@ const loaded = async () => {
   return hook;
 };
 
+describe('useProjectManager: the library shows before its covers', () => {
+  const cover = 'u/user-1/p/studio-1/img/page1.webp';
+  const studioOf = (hook: { result: { current: ReturnType<typeof useProjectManager> } }) => hook.result.current.projects.find((p) => p.id === 'studio-1')!;
+
+  it('lists the comics, loaded and fresh, while no cover has been signed', async () => {
+    db.getImageUrl.mockReturnValue(new Promise(() => undefined));
+    const hook = await loaded();
+    expect(hook.result.current.libraryState).toBe('fresh');
+    expect(studioOf(hook).name).toBe('Spice Market');
+    expect(studioOf(hook).state.coverImageUrl).toBeUndefined();
+  });
+
+  it('lays a cover over its card when it lands, whatever happened to the title meanwhile, but not over another picture', async () => {
+    let sign!: (url: string) => void;
+    db.getImageUrl.mockReturnValue(new Promise((resolve) => { sign = resolve; }));
+    const hook = await loaded();
+    act(() => hook.result.current.updateProject('studio-1', { name: 'Renamed' }));
+    await act(async () => { sign('https://signed.example/late'); });
+    await waitFor(() => expect(studioOf(hook).state.coverImageUrl).toBe('https://signed.example/late'));
+    expect(studioOf(hook).name).toBe('Renamed');
+
+    // Its picture changed while the next link was being signed: that link is for the old one, and is dropped.
+    db.getImageUrl.mockReturnValue(new Promise((resolve) => { sign = resolve; }));
+    await act(async () => { await hook.result.current.reloadProjects(); });
+    act(() => hook.result.current.updateProject('studio-1', (prev) => ({ state: { ...prev.state, coverImageId: 'u/user-1/p/studio-1/img/other.webp', coverImageUrl: undefined } })));
+    await act(async () => { sign('https://signed.example/wrong'); });
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    expect(studioOf(hook).state.coverImageUrl).toBeUndefined();
+  });
+
+  it('keeps the covers on screen while a reload signs them again', async () => {
+    const hook = await loaded();
+    await waitFor(() => expect(studioOf(hook).state.coverImageUrl).toContain(cover));
+    db.getImageUrl.mockReturnValue(new Promise(() => undefined));
+    await act(async () => { await hook.result.current.reloadProjects(); });
+    expect(studioOf(hook).state.coverImageUrl).toContain(cover);
+  });
+
+  it('says the list could not be read instead of looking empty', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    db.loadProjects.mockRejectedValue(new Error('offline'));
+    const { result } = renderHook(() => useProjectManager());
+    await waitFor(() => expect(result.current.projectsLoaded).toBe(true));
+    expect(result.current.libraryState).toBe('offline');
+  });
+});
+
 describe('useProjectManager — Comic Studio v4 rows', () => {
   it('signs only the cover thumbnail and never rewrites the server-mirrored state on load', async () => {
     const { result } = await loaded();

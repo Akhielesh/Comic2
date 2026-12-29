@@ -438,6 +438,10 @@ export interface PopInput {
   showView: (view: string, tab: string | null) => void;
 }
 
+/** `view` is being shown on the way back to it: a popstate landed on its entry, or it is under the entry being left. */
+export const isWayBack = (nav: AppNav, view: string): boolean =>
+  nav.fromHistory?.view === view || navMetaOf(window.history.state).below === view;
+
 /**
  * System Back and Forward: App follows the entry the browser landed on (entryRoute). App's own traversals land here
  * too: their write runs instead, a tick later (after the back stack has read the entry it landed on).

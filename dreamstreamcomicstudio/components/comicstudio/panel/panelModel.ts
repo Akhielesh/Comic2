@@ -129,6 +129,8 @@ export interface PanelComicsInput {
    * names, and an activity row whose comic is not in it (deleted, or another account's cache) is left out.
    */
   projectsLoaded?: boolean;
+  /** App's project list could not be read (offline, a failed request). */
+  projectsFailed?: boolean;
   /** The loaded activity rows; null until the first page has loaded. */
   rows: readonly ComicActivityRow[] | null;
   /**
@@ -152,6 +154,8 @@ export interface PanelComics {
   hiddenRecent: number;
   /** No comic at all. */
   empty: boolean;
+  /** 'loading': nothing to list yet, and App has not finished asking; 'failed': it asked and got no answer. */
+  status: 'loading' | 'failed' | 'empty' | 'ready';
 }
 
 /** Fresh: a real finish time (never the fallback's 0), from the last FINISHED_FRESH_MS, not cleared. */
@@ -192,7 +196,7 @@ function nestIssues(list: PanelComic[], issueOf: ReadonlyMap<string, { setId: st
 }
 
 /** Every comic once, in the group that needs the person most, each group in its own order. */
-export function panelComics({ projects, projectsLoaded = false, rows, stageRows, now, isCleared, current, recentLimit = RECENT_LIMIT }: PanelComicsInput): PanelComics {
+export function panelComics({ projects, projectsLoaded, projectsFailed = false, rows, stageRows, now, isCleared, current, recentLimit = RECENT_LIMIT }: PanelComicsInput): PanelComics {
   const rowById = new Map<string, ComicActivityRow>();
   for (const row of rows ?? []) if (row?.id && !rowById.has(row.id)) rowById.set(row.id, row);
   const projectById = new Map<string, Project>();
@@ -264,7 +268,9 @@ export function panelComics({ projects, projectsLoaded = false, rows, stageRows,
     }
     if (list.length) groups.push({ group, label: PANEL_GROUP_LABEL[group], comics: nestIssues(list, issueOf) });
   }
-  return { groups, hiddenRecent, empty: comics.length === 0 };
+  const empty = comics.length === 0;
+  const status = !empty ? 'ready' : projectsFailed ? 'failed' : projectsLoaded === false ? 'loading' : 'empty';
+  return { groups, hiddenRecent, empty, status };
 }
 
 /** A row's accessible name: the title, its status, and its stage when the status is not already the stage. */

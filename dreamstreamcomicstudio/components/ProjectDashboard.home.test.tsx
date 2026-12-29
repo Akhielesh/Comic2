@@ -1,6 +1,6 @@
 import React from 'react';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ComicState, Project } from '../types';
 
 vi.mock('./comicstudio/studioApi', () => ({ streamStudio: vi.fn(), fetchCaps: vi.fn(async () => null), peekCaps: vi.fn(() => null) }));
@@ -13,6 +13,7 @@ vi.mock('./modals/ProjectInfoModal', () => ({ ProjectInfoModal: () => null }));
 vi.mock('../services/supabase', async () => ({ supabase: (await import('../services/projectRows.testkit')).fakeSupabase.client }));
 
 import { ProjectDashboard } from './ProjectDashboard';
+import { startForms } from './comicstudio/start/startForms';
 import { clearOtherComicIdeaDrafts } from './comicstudio/comicIdeaDraft';
 import { HOME_START_HELP } from './comicstudio/home/homeModel';
 import { originalLook, originalDesign } from './comicstudio/library/originalLooks';
@@ -82,6 +83,9 @@ beforeEach(() => {
   clearAllKeys();
   clearOtherComicIdeaDrafts('author-home');
 });
+
+// As on the page once it has settled: the start forms are here before New comic is pressed.
+beforeAll(startForms.fetch, 120_000);
 
 describe('ProjectDashboard in Comic Studio: the brand opens your comics', () => {
   it('appends the selected public format to an existing private idea without creating or sending', () => {
@@ -217,6 +221,30 @@ describe('ProjectDashboard in Comic Studio: the brand opens your comics', () => 
   });
 });
 
+describe('My comics on the way back to it', () => {
+  const shelf = Array.from({ length: 6 }, (_, i) => studioProject(`p${i}`, `Harbour ${i + 1}`, Date.now() - (i + 1) * HOUR));
+
+  it('has the search and the scroll it was left with; opened from a menu it starts fresh', async () => {
+    const first = renderDashboard(shelf, { comicWorkspace: true });
+    fireEvent.click(await screen.findByRole('button', { name: 'Search comics' }));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Search comics' }), { target: { value: 'harbour' } });
+    const scroller = first.container.querySelector('main')!;
+    scroller.style.overflowY = 'auto';
+    scroller.scrollTop = 640;
+    first.unmount();
+
+    const host = document.body.appendChild(document.createElement('div'));
+    host.style.overflowY = 'auto';
+    const back = render(<ProjectDashboard {...first.props} comingBack={() => true} />, { container: host });
+    expect(screen.getByRole('textbox', { name: 'Search comics' })).toHaveValue('harbour');
+    await vi.waitFor(() => expect(host.scrollTop).toBe(640));
+    back.unmount();
+
+    renderDashboard(shelf, { comicWorkspace: true, comingBack: () => false });
+    expect(screen.queryByRole('textbox', { name: 'Search comics' })).toBeNull();
+  });
+});
+
 describe('ProjectDashboard in Comic Studio: Continue, and no setup box', () => {
   it('does not mount the setup checklist in Comic Studio, and still does on the main dashboard', () => {
     const studio = renderDashboard([studioProject('a', 'Harbour Lights')], { comicWorkspace: true });
@@ -243,6 +271,33 @@ describe('ProjectDashboard in Comic Studio: Continue, and no setup box', () => {
     expect(props.onOpenProject).toHaveBeenCalledExactlyOnceWith('newest');
     fireEvent.click(within(card).getByRole('button', { name: /Read/ }));
     expect(props.onReadProject).toHaveBeenCalledExactlyOnceWith('newest');
+  });
+
+  it('lists the Continue comic once: its card has the menu and the rename, and it joins the grid again in a search', async () => {
+    const { props } = renderDashboard(
+      [studioProject('newest', 'Harbour Lights', Date.now() - 2 * HOUR), studioProject('older', 'Older Tale', Date.now() - 30 * HOUR)],
+      { comicWorkspace: true }
+    );
+    const card = screen.getByRole('region', { name: 'Continue Harbour Lights' });
+    const grid = await screen.findByRole('list', { name: 'Your comics' });
+    expect(within(grid).getAllByRole('article').map((a) => a.getAttribute('aria-label') ?? within(a).getByRole('heading').textContent)).toHaveLength(1);
+    expect(within(grid).queryByRole('heading', { name: 'Harbour Lights' })).toBeNull();
+
+    const more = within(card).getByRole('button', { name: 'More for Harbour Lights' });
+    more.focus();
+    fireEvent.keyDown(more, { key: 'Enter' });
+    await flush();
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Rename' }));
+    await flush();
+    const input = within(card).getByRole('textbox', { name: 'Comic title' });
+    fireEvent.change(input, { target: { value: 'Harbour Nights' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(props.onUpdateProject).toHaveBeenCalledExactlyOnceWith('newest', { name: 'Harbour Nights' });
+    expect(props.onOpenProject).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Search comics' }));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Search comics' }), { target: { value: 'harbour' } });
+    expect(within(screen.getByRole('list', { name: 'Your comics' })).getByRole('heading', { name: 'Harbour Lights' })).toBeInTheDocument();
   });
 
   it('shows no Continue card when nothing was edited in the last 14 days, or while the idea form is open', () => {
@@ -278,12 +333,12 @@ describe('ProjectDashboard in Comic Studio: Continue, and no setup box', () => {
   it('starts the page outline at the h1 "My comics"; the Continue card and the key line come after it, above the filters', () => {
     addKey({ provider: 'openrouter', key: 'test-key-not-real', limitUsd: 5 });
     recordKeyUsage('openrouter', 5);
-    renderDashboard([studioProject('a', 'Harbour Lights')], { comicWorkspace: true });
+    renderDashboard([studioProject('a', 'Harbour Lights'), studioProject('b', 'Older Tale', Date.now() - 30 * HOUR)], { comicWorkspace: true });
     const h1 = screen.getByRole('heading', { level: 1, name: 'My comics' });
     expect(screen.getAllByRole('heading')[0]).toBe(h1);
     const card = screen.getByRole('region', { name: 'Continue Harbour Lights' });
     const line = screen.getByText('Your OpenRouter key reached its monthly limit.');
-    const search = screen.getByRole('textbox', { name: 'Search comics' });
+    const search = screen.getByRole('button', { name: 'Search comics' });
     expect(h1.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(card.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(line.compareDocumentPosition(search) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();

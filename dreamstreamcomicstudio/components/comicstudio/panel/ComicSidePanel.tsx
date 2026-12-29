@@ -38,6 +38,8 @@ export interface ComicPanelLinks {
    * only these comics (and the open one), by these names, so a delete or rename on My comics shows in the panel at once.
    */
   projectsLoaded?: boolean;
+  /** App's project list could not be read. */
+  projectsFailed?: boolean;
   accountId?: string;
   disabled?: boolean;
   /** Outside a comic, the view that is open. */
@@ -185,6 +187,7 @@ export function ComicSidePanel({ place, links, onMyComics, comic, comicSection, 
           <PanelComics
             projects={links.projects}
             projectsLoaded={links.projectsLoaded}
+            projectsFailed={links.projectsFailed}
             stageRows={links.stageRows}
             accountId={links.accountId}
             disabled={disabled}

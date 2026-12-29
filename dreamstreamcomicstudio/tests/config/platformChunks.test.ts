@@ -132,6 +132,13 @@ const EAGER_GZ_CEILING: Record<string, number> = { 'index.html': 325_300, 'live.
  */
 export const EAGER_CSS_GZ_CEILING: Record<string, number> = { 'index.html': 46_423, 'live.html': 36_515 };
 
+/**
+ * What opening a page adds to the first load of index.html: the gzip -9 bytes of its chunk and every static import the
+ * first load has not brought. My comics carried New comic's start forms, and Settings the admin console with the whole
+ * studio behind it (547 kB and 987 kB). Each ceiling is the measured size plus about 5%.
+ */
+const PAGE_GZ_CEILING: Record<string, number> = { ProjectDashboard: 315_000, AccountSettings: 156_000, ImageWorkspace: 56_000 };
+
 /** The stylesheets an HTML entry links before first paint. */
 export const eagerStylesheets = (html: string): string[] =>
   [...html.matchAll(/<link\b[^>]*\brel="stylesheet"[^>]*\bhref="\/assets\/([^"]+\.css)"/g)].map((m) => m[1]);
@@ -170,17 +177,9 @@ const callersOf = (r: Renderer, sources: string[]): string[] =>
 
 const STATIC_IMPORT = /\bfrom\s*["']\.\/([\w.-]+\.js)["']|\bimport\s*["']\.\/([\w.-]+\.js)["']/g;
 
-/** The chunks a page loads before any `import()`: its module scripts and modulepreloads, and their static imports. */
-const eagerChunks = (assets: string, entries: string[] = HTML_ENTRIES): Set<string> => {
+/** These chunks and everything they import statically. */
+const withStaticImports = (assets: string, queue: string[]): Set<string> => {
   const seen = new Set<string>();
-  const queue: string[] = [];
-  for (const html of entries) {
-    const file = path.join(DIST, html);
-    if (!existsSync(file)) continue;
-    const text = readFileSync(file, 'utf8');
-    for (const m of text.matchAll(/<script\b[^>]*\btype="module"[^>]*\bsrc="\/assets\/([^"]+\.js)"/g)) queue.push(m[1]);
-    for (const m of text.matchAll(/<link\b[^>]*\brel="modulepreload"[^>]*\bhref="\/assets\/([^"]+\.js)"/g)) queue.push(m[1]);
-  }
   while (queue.length) {
     const name = queue.shift()!;
     if (seen.has(name) || !existsSync(path.join(assets, name))) continue;
@@ -189,6 +188,19 @@ const eagerChunks = (assets: string, entries: string[] = HTML_ENTRIES): Set<stri
     for (const m of code.matchAll(STATIC_IMPORT)) queue.push(m[1] || m[2]);
   }
   return seen;
+};
+
+/** The chunks a page loads before any `import()`: its module scripts and modulepreloads, and their static imports. */
+const eagerChunks = (assets: string, entries: string[] = HTML_ENTRIES): Set<string> => {
+  const queue: string[] = [];
+  for (const html of entries) {
+    const file = path.join(DIST, html);
+    if (!existsSync(file)) continue;
+    const text = readFileSync(file, 'utf8');
+    for (const m of text.matchAll(/<script\b[^>]*\btype="module"[^>]*\bsrc="\/assets\/([^"]+\.js)"/g)) queue.push(m[1]);
+    for (const m of text.matchAll(/<link\b[^>]*\brel="modulepreload"[^>]*\bhref="\/assets\/([^"]+\.js)"/g)) queue.push(m[1]);
+  }
+  return withStaticImports(assets, queue);
 };
 
 describe('platform renderers stay out of the entry chunk (real build)', () => {
@@ -216,6 +228,17 @@ describe('platform renderers stay out of the entry chunk (real build)', () => {
         expect(files.length, `${html} loads no module script`).toBeGreaterThan(0);
         const gz = files.reduce((sum, f) => sum + gzipSync(readFileSync(path.join(assets, f)), { level: 9 }).length, 0);
         expect(gz, `${html} first load is ${gz} B gz (${files.join(', ')}); lower EAGER_GZ_CEILING after a cut, or raise it with a lead decision`).toBeLessThanOrEqual(ceiling);
+      });
+    }
+
+    for (const [page, ceiling] of Object.entries(PAGE_GZ_CEILING)) {
+      it(`${page}: opening it stays under its gzip ceiling (${ceiling.toLocaleString('en')} B)`, () => {
+        const chunk = chunks.filter((c) => c.startsWith(`${page}-`));
+        expect(chunk, `one ${page}-* chunk`).toHaveLength(1);
+        const first = eagerChunks(assets, ['index.html']);
+        const files = [...withStaticImports(assets, chunk)].filter((f) => !first.has(f));
+        const gz = files.reduce((sum, f) => sum + gzipSync(readFileSync(path.join(assets, f)), { level: 9 }).length, 0);
+        expect(gz, `${page} adds ${gz} B gz in ${files.length} files; import what its first view does not draw with import()`).toBeLessThanOrEqual(ceiling);
       });
     }
 

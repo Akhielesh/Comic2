@@ -12,6 +12,8 @@ import { UserAvatar } from '../UserAvatar';
 import { TokenAvailabilityPill } from '../TokenAvailabilityPill';
 import { useProductAccess } from '../../services/productAccess';
 import { comicsEntryUrl } from '../../services/productHost';
+import { prefetchProps } from '../../services/viewPrefetch';
+import { usePendingView } from '../app/PendingView';
 import { openLiveApp } from '../../services/liveLink';
 
 interface StaticSiteHeaderProps {
@@ -60,6 +62,7 @@ export const StaticSiteHeader: React.FC<StaticSiteHeaderProps> = ({
 }) => {
   const isHome = currentView === 'home';
   const notify = onNotify ?? (() => onNavigate('home'));
+  const pendingView = usePendingView();
   const [mobileOpen, setMobileOpen] = useState(false);
   const menuId = useId();
   const toggleRef = useRef<HTMLButtonElement>(null);
@@ -102,7 +105,7 @@ export const StaticSiteHeader: React.FC<StaticSiteHeaderProps> = ({
       { label: 'Model Catalog', onClick: () => onNavigate('models') },
     ] }] : []),
     { heading: 'Live', items: showLive
-      ? [{ label: 'Open Stream Studio', onClick: () => { void openLiveApp('/live.html'); } }]
+      ? [{ label: 'Open Stream Studio', onClick: () => { void openLiveApp('/live'); } }]
       : [{ label: 'Get notified', onClick: notify }] },
     { heading: 'Models', items: [
       { label: 'Browse Models', onClick: () => onNavigate('models') },
@@ -130,8 +133,8 @@ export const StaticSiteHeader: React.FC<StaticSiteHeaderProps> = ({
           label="Comic"
           icon={<BookOpen size={14} aria-hidden="true" />}
           items={[
-            { label: 'Studio', description: 'Turn your script into a comic', icon: <Palette size={16} />, onClick: onEnterStudio },
-            { label: 'Library', description: 'Browse public comics from creators', icon: <LayoutGrid size={16} />, onClick: onViewComics },
+            { label: 'Studio', description: 'Turn your script into a comic', icon: <Palette size={16} />, onClick: onEnterStudio, view: 'dashboard' },
+            { label: 'Library', description: 'Browse public comics from creators', icon: <LayoutGrid size={16} />, onClick: onViewComics, view: 'gallery' },
             ...(comicsAppHref
               ? [{ label: 'Comic Studio', description: 'Its own home at comics.dreamstreamstudio.ai', icon: <ExternalLink size={16} />, onClick: openComicsApp }]
               : []),
@@ -143,8 +146,8 @@ export const StaticSiteHeader: React.FC<StaticSiteHeaderProps> = ({
           label="Chat Studio"
           icon={<Bot size={14} aria-hidden="true" />}
           items={[
-            { label: 'Open Chat Studio', description: 'Chat with Claude, Gemini & 100+ models', icon: <MessageSquare size={16} />, onClick: () => onNavigate('chat') },
-            { label: 'Model Catalog', description: 'Compare every available model', icon: <Cpu size={16} />, onClick: () => onNavigate('models') },
+            { label: 'Open Chat Studio', description: 'Chat with Claude, Gemini & 100+ models', icon: <MessageSquare size={16} />, onClick: () => onNavigate('chat'), view: 'chat' },
+            { label: 'Model Catalog', description: 'Compare every available model', icon: <Cpu size={16} />, onClick: () => onNavigate('models'), view: 'models' },
           ]}
         />
       )}
@@ -153,7 +156,7 @@ export const StaticSiteHeader: React.FC<StaticSiteHeaderProps> = ({
           label="Live"
           icon={<Radio size={14} aria-hidden="true" />}
           items={[
-            { label: 'Open Stream Studio', description: 'Go live from your camera — chat, lobby & recording', icon: <Radio size={16} />, onClick: () => { void openLiveApp('/live.html'); } },
+            { label: 'Open Stream Studio', description: 'Go live from your camera — chat, lobby & recording', icon: <Radio size={16} />, onClick: () => { void openLiveApp('/live'); } },
           ]}
         />
       ) : (
@@ -172,8 +175,8 @@ export const StaticSiteHeader: React.FC<StaticSiteHeaderProps> = ({
         label="Models"
         icon={<Cpu size={14} aria-hidden="true" />}
         items={[
-          { label: 'Browse Models', description: 'Specs, pricing & benchmarks', icon: <Cpu size={16} />, onClick: () => onNavigate('models') },
-          { label: 'Use in Chat Studio', description: 'Start a conversation with any model', icon: <MessageSquare size={16} />, onClick: () => onNavigate('chat') },
+          { label: 'Browse Models', description: 'Specs, pricing & benchmarks', icon: <Cpu size={16} />, onClick: () => onNavigate('models'), view: 'models' },
+          { label: 'Use in Chat Studio', description: 'Start a conversation with any model', icon: <MessageSquare size={16} />, onClick: () => onNavigate('chat'), view: 'chat' },
         ]}
       />
     </nav>
@@ -191,6 +194,8 @@ export const StaticSiteHeader: React.FC<StaticSiteHeaderProps> = ({
           <button
             type="button"
             onClick={onOpenProfile}
+            aria-busy={pendingView === 'settings' || undefined}
+            {...prefetchProps('settings')}
             aria-label="Your profile and settings"
             data-slot="profile-button"
             className={`${cn('inline-flex shrink-0 items-center justify-center rounded-full', DENSITY.coarseSquare)} ${FOCUS_RING}`}

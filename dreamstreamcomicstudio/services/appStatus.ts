@@ -169,6 +169,8 @@ export const installAppStatusCapture = (): void => {
         // Art whose signed link ran out while the page was away re-signs on its own; failing to load it while the
         // browser wakes up is no warning to show (RES-1, services/resume.ts).
         if (isQuiet()) return;
+        // A page's code, usually fetched ahead of the press: the page that needs it says so (components/app/ViewBoundary).
+        if (target.tagName === 'LINK' && url.includes('/assets/')) return;
         appStatus.report('warn', `Failed to load ${target.tagName.toLowerCase()}`, { detail: url, source: 'resource' });
         return;
       }

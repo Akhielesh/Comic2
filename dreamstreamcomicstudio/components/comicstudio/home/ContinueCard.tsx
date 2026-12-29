@@ -3,17 +3,17 @@
 // No fill (the frame's New comic stays the view's one), no price, no request of its own (the cover is the URL the list
 // load already signed; the stage comes from the page's one stage read). The next step only opens a place in the studio.
 
-import React, { useId } from 'react';
-import { ArrowRight, BookOpen, MessageSquare } from 'lucide-react';
+import React, { useEffect, useId, useRef } from 'react';
+import { ArrowRight, BookOpen } from 'lucide-react';
 import type { Project } from '../../../types';
 import { cn } from '../../../lib/utils';
 import { Button } from '../../ds/Button';
 import { CARD } from '../../ds/Card';
 import { CLIP_TEXT, HEADING, LIFT, MUTED, OVERLINE, RADIUS_CONTROL, SHADOW_SOFT } from '../../chat/studioDesign';
-import { LoadingState } from '../../ds/LoadingState';
 import { SmartImage } from '../../common/SmartImage';
-import { coverCandidates, myComicCard, pageLocale, type CardStageRow, type CardStageStatus } from './homeModel';
-import { CardStageLine, CardStatus, NextStep } from './MyComicCard';
+import { hasArtOnFile, UndrawnCover } from '../../app/UndrawnCover';
+import { coverCandidates, myComicCard, pageLocale, type CardStageRow, type CardStageStatus, type MyComicCardModel } from './homeModel';
+import { CardMenu, CardStageLine, CardStatus, NextStep, TitleRenameInput, type MyComicCardActions } from './MyComicCard';
 import type { TaskDestination } from './workspaceTaskTarget';
 
 export interface ContinueCardProps {
@@ -25,6 +25,8 @@ export interface ContinueCardProps {
   stageRow?: CardStageRow;
   /** Whether the stage read has answered: until it does, the stage line is a placeholder. */
   stageStatus?: CardStageStatus;
+  /** The comic's card controls, when this card stands for it on the page: ⋯ and the title being renamed. */
+  card?: { model: MyComicCardModel; actions: MyComicCardActions; renaming: boolean };
   /** For tests and scenes; the card reads the clock when it renders otherwise. */
   now?: number;
   /** The relative time's language; the page's own language by default. */
@@ -41,12 +43,22 @@ const CONTINUE_LAYOUT = 'cursor-pointer grid grid-cols-[5rem_minmax(0,1fr)] item
 const COVER_W = 240;
 const COVER_H = 320;
 
-export function ContinueCard({ project, onOpen, onRead, stageRow, stageStatus = 'settled', now, locale }: ContinueCardProps) {
+export function ContinueCard({ project, onOpen, onRead, stageRow, stageStatus = 'settled', card, now, locale }: ContinueCardProps) {
   const id = useId();
   const model = myComicCard(project, stageRow, stageStatus, now ?? Date.now(), locale ?? pageLocale());
   const { title } = model;
   const [cover, ...fallbacks] = coverCandidates(project);
-  const open = () => onOpen(project.id, null);
+  const titled = <UndrawnCover id={project.id} title={title} undrawn={!hasArtOnFile(project)} />;
+  // A rename ended from the keyboard leaves focus on the title, as on the grid's cards.
+  const titleRef = useRef<HTMLHeadingElement>(null);
+  const focusTitle = useRef(false);
+  const renaming = !!card?.renaming;
+  useEffect(() => {
+    if (renaming || !focusTitle.current) return;
+    focusTitle.current = false;
+    titleRef.current?.focus();
+  }, [renaming]);
+  const open = () => !renaming && onOpen(project.id, null);
   const only = (action: () => void) => (event: React.MouseEvent) => {
     event.stopPropagation();
     action();
@@ -73,19 +85,22 @@ export function ContinueCard({ project, onOpen, onRead, stageRow, stageStatus = 
               decoding="async"
               className="h-full w-full object-cover object-top"
               containerClassName="h-full w-full"
-              loadingComponent={<LoadingState variant="inline" title="Loading cover…" className="h-full w-full justify-center bg-[var(--ds-well)]" />}
+              loadingComponent={titled}
               fallbackIcon={<BookOpen className={cn('size-6', MUTED)} aria-hidden />}
             />
           ) : (
-            <div className={cn('flex h-full w-full items-center justify-center', MUTED)}>
-              <MessageSquare className="size-7" aria-hidden />
-            </div>
+            titled
           )}
         </div>
         <div className="flex min-w-0 flex-col gap-1 sm:self-end">
-          <p id={`${id}-label`} className={cn('m-0', OVERLINE)}>Continue</p>
-          <h2 id={`${id}-title`} className={cn('m-0 text-[length:var(--ds-text-xl)] leading-7', HEADING, CLIP_TEXT)} title={title}>
-            {title}
+          <div className="flex min-w-0 items-center justify-between gap-2">
+            <p id={`${id}-label`} className={cn('m-0', OVERLINE)}>Continue</p>
+            {card && <span className="-my-2 shrink-0" onClick={(event) => event.stopPropagation()}><CardMenu id={project.id} model={card.model} actions={card.actions} /></span>}
+          </div>
+          <h2 ref={titleRef} tabIndex={-1} id={`${id}-title`} className={cn('m-0 outline-none text-[length:var(--ds-text-xl)] leading-7', HEADING, CLIP_TEXT)} title={title}>
+            {card && renaming ? (
+              <span onClick={(event) => event.stopPropagation()}><TitleRenameInput initial={project.name} onDone={(value, byKey) => { focusTitle.current = byKey; card.actions.finishRename(project.id, value); }} /></span>
+            ) : title}
           </h2>
           <CardStageLine model={model} />
           <CardStatus text={model.status} />

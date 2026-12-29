@@ -123,9 +123,10 @@ describe('useComicsHost', () => {
 
   it('boots a signed-in visitor on the bare comics host into the dashboard, once, after auth resolves', () => {
     const setView = vi.fn();
-    const { rerender } = renderHook((props: { ready: boolean; view: string }) =>
-      useComicsHost({ view: props.view, setView, signedIn: true, ready: props.ready, hostname: COMICS }), { initialProps: { ready: false, view: 'home' } }
-    );
+    const toDashboard: boolean[] = [];
+    const { rerender } = renderHook((props: { ready: boolean; view: string }) => {
+      toDashboard.push(useComicsHost({ view: props.view, setView, signedIn: true, ready: props.ready, hostname: COMICS }).toDashboard);
+    }, { initialProps: { ready: false, view: 'home' } });
     expect(setView).not.toHaveBeenCalled();
     rerender({ ready: true, view: 'home' });
     expect(setView).toHaveBeenCalledTimes(1);
@@ -134,6 +135,8 @@ describe('useComicsHost', () => {
     rerender({ ready: true, view: 'dashboard' });
     rerender({ ready: true, view: 'home' });
     expect(setView).toHaveBeenCalledTimes(1);
+    // The landing is never drawn (or fetched) on the way there, and is drawn when it is asked for later.
+    expect(toDashboard).toEqual([true, true, false, false]);
   });
 
   it('keeps signed-out visitors on the landing, and its chrome on the views they reach from it', () => {

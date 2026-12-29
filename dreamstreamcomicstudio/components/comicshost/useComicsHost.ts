@@ -37,6 +37,8 @@ export interface ComicsHostBoot {
   active: boolean;
   /** True while the current view is being handed to the main site (render a loader, not the view). */
   leaving: boolean;
+  /** The landing is asked for, but a signed-in visitor is about to be shown their comics: draw those, not the landing. */
+  toDashboard: boolean;
   /**
    * The comics host renders its own chrome for the landing, sign-in, Privacy, Terms and the Library, regardless
    * of sign-in state. The suite header and floating widgets step aside; the product menu retains account access.
@@ -61,6 +63,7 @@ export function useComicsHost({ view, setView, signedIn, ready, hostname, naviga
   const [bootEligible] = useState(snapshotBoot);
   const bootDecidedRef = useRef(false);
   const leaving = active && OFF_HOST_VIEWS.has(view);
+  const toDashboard = active && signedIn && view === 'home' && bootEligible && !bootDecidedRef.current;
 
   useBeforePaint(() => {
     if (!active || !ready || bootDecidedRef.current) return;
@@ -93,6 +96,7 @@ export function useComicsHost({ view, setView, signedIn, ready, hostname, naviga
   return {
     active,
     leaving,
+    toDashboard,
     ownsChrome: (v: string) => comicsChromeFor(v, { active, signedIn }).owns
   };
 }

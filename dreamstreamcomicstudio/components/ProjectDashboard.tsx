@@ -1,7 +1,7 @@
-import React, { useState, useEffect, useMemo, useRef, Suspense } from 'react';
-import { Plus, AlertTriangle, Star, Filter, Clock, Loader2, MessageSquare, X } from 'lucide-react';
+import React, { useState, useEffect, useLayoutEffect, useMemo, useRef, Suspense } from 'react';
+import { AlertTriangle, ArrowLeft, ArrowUpDown, Clock, Filter, Loader2, Plus, Search, Star, X } from 'lucide-react';
 import { AppStep, Project } from '../types';
-import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, Button, EmptyState, IconButton, Input, Select, Skeleton, announce } from './ds';
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, Button, EmptyState, IconButton, Input, Menu, MenuContent, MenuRadioGroup, MenuRadioItem, MenuTrigger, Select, Skeleton, announce } from './ds';
 import { FIELD_LABEL } from './ds/Field';
 import { FILTER_CHIP, FILTER_CHIP_ON } from './ds/FilterChips';
 import {
@@ -18,6 +18,7 @@ import {
   TEXT_3XL,
   OVERLAY,
   TONE_TEXT,
+  TRANSITION,
   Z
 } from './chat/studioDesign';
 import { cn } from '../lib/utils';
@@ -25,12 +26,12 @@ import { cn } from '../lib/utils';
 const ProjectInfoModal = React.lazy(() => import('./modals/ProjectInfoModal').then(module => ({ default: module.ProjectInfoModal })));
 import { DataRescue } from './DataRescue';
 import { ReadinessChecklist } from './ReadinessChecklist';
-import { LoadingState } from './ds/LoadingState';
+import { ErrorState } from './ds/ErrorState';
 import { peekCaps, streamStudio } from './comicstudio/studioApi';
 import { audienceOf } from './comicstudio/share/shareModel';
 import { isStudioV4Project, studioPageProgress } from '../services/studioDeepLink';
-import { ComicIdeaForm, ComicWorkspaceFrame, WORKSPACE_NAV_DRAWER_BELOW } from './comicstudio/ComicCreationWorkspace';
-import { SimpleStart } from './comicstudio/start/SimpleStart';
+import { ComicWorkspaceFrame, WORKSPACE_NAV_DRAWER_BELOW } from './comicstudio/ComicWorkspaceFrame';
+import { ComicIdeaForm, SimpleStart, startForms } from './comicstudio/start/startForms';
 import { useSimpleStart } from './comicstudio/start/useSimpleStart';
 import type { PreparedImage } from './comicstudio/refs/downscale';
 import { Segmented } from './ds/Segmented';
@@ -65,6 +66,8 @@ import { NewCollectionMenu } from './comicstudio/sets/NewCollectionMenu';
 import { NextIssueTransition, useStartNextIssue } from './comicstudio/sets/StartIssue';
 import { leaveSeries } from './comicstudio/sets/seriesApi';
 import { useOpenComicRequests } from './comicstudio/sets/openComic';
+import { prefetchProps, whenSettled } from '../services/viewPrefetch';
+import { keepPlace, keptPlace, scrollRootOf } from '../services/scrollMemory';
 
 /** How a new comic starts: the conversational Comic Studio (default) or a classic pipeline. */
 export type NewComicMode = 'studio' | 'classic' | 'pagestudio';
@@ -167,6 +170,15 @@ export const syncStudioTitle = async (projectId: string, title: string): Promise
 interface ProjectDashboardProps {
   projects: Project[];
   projectsLoaded?: boolean;
+  /** The list could not be read: say so (and offer Retry) instead of showing an account with no comics. */
+  projectsFailed?: boolean;
+  onReloadProjects?: () => void;
+  /** This page is being shown on the way back to it (asked once, as it mounts): the search and the scroll are kept. */
+  comingBack?: () => boolean;
+  /** The comic on its way to opening: its card is busy while this page stays. */
+  openingId?: string | null;
+  /** One quiet line above the comics (App's profile nudge); never over the New comic form. */
+  nudge?: React.ReactNode;
   /** One-shot navigation intent: show the existing creation form without creating a draft. */
   openNewComic?: boolean;
   initialLookBrief?: string;
@@ -196,7 +208,27 @@ interface ProjectDashboardProps {
   onNavigate?: (view: string, id?: string) => void;
 }
 
+/** What My comics was showing, kept for the way back to it. */
+interface ListView {
+  searchTerm: string;
+  sortOption: MyComicsSort;
+  filterFeatured: boolean;
+  filterRecent: boolean;
+  dateRange: 'all' | '7' | '30' | '90';
+  advancedOpen: boolean;
+  statusFilter: 'all' | 'generating' | 'completed' | 'draft';
+  hasCoverFilter: boolean;
+  hasCommentsFilter: boolean;
+  stepFilter: StepFilter;
+  visibleCount: number;
+}
 
+/** From this many comics the page has the full search and filter bar; below it, one search icon and a sort menu. */
+export const FULL_TOOLBAR_FROM = 9;
+/** The Material compact window (tailwind `medium`). */
+const PHONE_BELOW = 600;
+const SORT_LABEL: Record<MyComicsSort, string> = { updated: 'Needs you, then recent', created: 'Recently created', az: 'A–Z', za: 'Z–A' };
+const SORTS = Object.keys(SORT_LABEL) as MyComicsSort[];
 
 /**
  * New comic before its start is known (KID-4): the caps are on their way and no stored choice says Simple or Full, so
@@ -213,26 +245,40 @@ const NewComicStartHold: React.FC = () => (
   </section>
 );
 
+/** The list on its way: the page's title and cards of the real footprint, so nothing moves when the comics land. */
+const ComicsLoading: React.FC = () => (
+  <>
+    <h1 className={cn('mb-8', TEXT_3XL, HEADING)}>My comics</h1>
+    <ul role="list" aria-label="Your comics, loading" aria-busy="true" className={MY_COMICS_GRID}>
+      {[0, 1, 2, 3, 4, 5].map((n) => (
+        <li key={n} className="min-w-0">
+          <MyComicCardPlaceholder />
+        </li>
+      ))}
+    </ul>
+  </>
+);
+
 export const ProjectDashboard: React.FC<ProjectDashboardProps> = ({
-  projects, projectsLoaded = true, openNewComic = false, initialLookBrief, initialIdea, onNewComicOpened, onNewComicFormChange, comicWorkspace = false, accountId, onCreateProject, onOpenProject, onOpenStudioWork, onDeleteProject, onDuplicateProject, onReadProject, onUpdateProject, onMakeProjectPrivate, onNavigate
+  projects, projectsLoaded = true, projectsFailed = false, onReloadProjects, comingBack, openingId = null, nudge, openNewComic = false, initialLookBrief, initialIdea, onNewComicOpened, onNewComicFormChange, comicWorkspace = false, accountId, onCreateProject, onOpenProject, onOpenStudioWork, onDeleteProject, onDuplicateProject, onReadProject, onUpdateProject, onMakeProjectPrivate, onNavigate
 }) => {
-  const [isCreating, setIsCreating] = useState(openNewComic || (comicWorkspace && projectsLoaded && !projects.length));
+  const [isCreating, setIsCreating] = useState(openNewComic || (comicWorkspace && projectsLoaded && !projectsFailed && !projects.length));
   const ff = useFormFactor();
-  const initialEntryChosen = useRef(openNewComic || projectsLoaded);
+  const initialEntryChosen = useRef(openNewComic || (projectsLoaded && !projectsFailed));
   const [classicForm, setClassicForm] = useState(false);
   // The frame's title says New comic (or Classic editor) while the form shows: the tab says so too.
-  const newComicForm = comicWorkspace && isCreating;
+  const newComicForm = isCreating;
   useEffect(() => {
     if (!onNewComicFormChange) return;
     onNewComicFormChange(newComicForm);
     return () => onNewComicFormChange(false);
   }, [newComicForm, onNewComicFormChange]);
   useEffect(() => {
-    if (initialEntryChosen.current || !projectsLoaded) return;
+    if (initialEntryChosen.current || !projectsLoaded || projectsFailed) return;
     initialEntryChosen.current = true;
     if (comicWorkspace && !projects.length) setIsCreating(true);
-  }, [projectsLoaded, comicWorkspace, projects.length]);
-  const draft = useComicIdeaDraft(comicWorkspace ? accountId : undefined);
+  }, [projectsLoaded, projectsFailed, comicWorkspace, projects.length]);
+  const draft = useComicIdeaDraft(accountId);
   const requestOpened = useRef(false);
   useEffect(() => {
     if (!openNewComic) { requestOpened.current = false; return; }
@@ -254,13 +300,13 @@ export const ProjectDashboard: React.FC<ProjectDashboardProps> = ({
   }, [openNewComic, initialLookBrief, initialIdea, onNewComicOpened, draft.idea, draft.setIdea]);
   const { name: newProjectName, setName: setNewProjectName } = draft;
   // New comic's Simple start (KID-4): the account's caps are read only while the New comic form shows.
-  const simpleStart = useSimpleStart(comicWorkspace ? accountId : undefined, comicWorkspace && isCreating && !classicForm);
+  const simpleStart = useSimpleStart(accountId, isCreating && !classicForm);
   const [createPending, setCreatePending] = useState<NewComicMode | null>(null);
   // Synchronous guard: Enter + click in the same tick must not create two comics.
   const createInFlightRef = useRef(false);
   const [createError, setCreateError] = useState<string | null>(null);
+  useEffect(() => whenSettled(startForms.fetch), []);
   const beginNewComic = () => { initialEntryChosen.current = true; setClassicForm(false); setIsCreating(true); };
-  const formMode = comicWorkspace && classicForm ? 'classic' : 'studio';
   // The frame's brand opens the member's own comics, never the visitor landing ('home' keeps meaning the landing):
   // My comics when there are comics, the idea form when there are none. While the list is still loading it shows the
   // loading state and lets the first-entry rule above choose once the list arrives. Ignored while a create runs (the
@@ -269,7 +315,7 @@ export const ProjectDashboard: React.FC<ProjectDashboardProps> = ({
     if (createInFlightRef.current) return;
     setClassicForm(false);
     setCreateError(null);
-    if (!projectsLoaded) {
+    if (!projectsLoaded || projectsFailed) {
       initialEntryChosen.current = false;
       setIsCreating(false);
       return;
@@ -297,16 +343,19 @@ export const ProjectDashboard: React.FC<ProjectDashboardProps> = ({
   const infoProject = infoProjectId ? projects.find((p) => p.id === infoProjectId) : undefined;
   const [deleteId, setDeleteId] = useState<string | null>(null);
   const deleteTarget = deleteId ? projects.find((p) => p.id === deleteId) : undefined;
-  const [searchTerm, setSearchTerm] = useState('');
-  const [sortOption, setSortOption] = useState<MyComicsSort>('updated');
-  const [filterFeatured, setFilterFeatured] = useState(false);
-  const [filterRecent, setFilterRecent] = useState(false);
-  const [dateRange, setDateRange] = useState<'all' | '7' | '30' | '90'>('all');
-  const [advancedOpen, setAdvancedOpen] = useState(false);
-  const [statusFilter, setStatusFilter] = useState<'all' | 'generating' | 'completed' | 'draft'>('all');
-  const [hasCoverFilter, setHasCoverFilter] = useState(false);
-  const [hasCommentsFilter, setHasCommentsFilter] = useState(false);
-  const [stepFilter, setStepFilter] = useState<StepFilter>('all');
+  const placeKey = `my-comics:${accountId ?? ''}`;
+  const [kept] = useState(() => (!openNewComic && comingBack?.() ? keptPlace<ListView>(placeKey) : undefined));
+  const [searchTerm, setSearchTerm] = useState(kept?.view.searchTerm ?? '');
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [sortOption, setSortOption] = useState<MyComicsSort>(kept?.view.sortOption ?? 'updated');
+  const [filterFeatured, setFilterFeatured] = useState(kept?.view.filterFeatured ?? false);
+  const [filterRecent, setFilterRecent] = useState(kept?.view.filterRecent ?? false);
+  const [dateRange, setDateRange] = useState<ListView['dateRange']>(kept?.view.dateRange ?? 'all');
+  const [advancedOpen, setAdvancedOpen] = useState(kept?.view.advancedOpen ?? false);
+  const [statusFilter, setStatusFilter] = useState<ListView['statusFilter']>(kept?.view.statusFilter ?? 'all');
+  const [hasCoverFilter, setHasCoverFilter] = useState(kept?.view.hasCoverFilter ?? false);
+  const [hasCommentsFilter, setHasCommentsFilter] = useState(kept?.view.hasCommentsFilter ?? false);
+  const [stepFilter, setStepFilter] = useState<StepFilter>(kept?.view.stepFilter ?? 'all');
 
   // Every card's stage and "Needs you" come from ONE read of the saved summaries (never a full comic, never a request
   // per card), made when the view opens and again when the list reloads; nothing refreshes on a timer.
@@ -413,16 +462,22 @@ export const ProjectDashboard: React.FC<ProjectDashboardProps> = ({
     );
   }, [projects, searchTerm, filterFeatured, filterRecent, dateRange, sortOption, statusFilter, hasCoverFilter, hasCommentsFilter, stepFilter, stages.rows, models]);
 
-  const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
+  const [visibleCount, setVisibleCount] = useState(kept?.view.visibleCount ?? PAGE_SIZE);
 
-  // Reset visible count when filters change
+  // Another search or filter starts a list of its own (not the first render, which may have come back to one).
+  const listShown = useRef(false);
   useEffect(() => {
-    setVisibleCount(PAGE_SIZE);
+    if (listShown.current) setVisibleCount(PAGE_SIZE);
+    listShown.current = true;
   }, [searchTerm, filterFeatured, filterRecent, dateRange, sortOption, statusFilter, hasCoverFilter, hasCommentsFilter, stepFilter]);
 
   // PUB-2: one stacked card per series; its issues fold under it (an issue whose series is not listed stays on its own).
   const series = useMemo(() => groupSeries(filteredProjects, stages.rows), [filteredProjects, stages.rows]);
-  const listedProjects = series.top;
+  // The Continue card stands for its comic, unless the person is looking for something or its series is stacked under it.
+  const filtering = !!searchTerm.trim() || filterFeatured || filterRecent || dateRange !== 'all' || statusFilter !== 'all' || hasCoverFilter || hasCommentsFilter || stepFilter !== 'all';
+  const onContinueCard = !filtering && !isCreating && continueProject && !series.groups.has(continueProject.id) && stages.rows.get(continueProject.id)?.set?.kind !== 'collection' ? continueProject.id : null;
+  const listedProjects = useMemo(() => (onContinueCard ? series.top.filter((p) => p.id !== onContinueCard) : series.top), [series, onContinueCard]);
+  const fullToolbar = projects.length >= FULL_TOOLBAR_FROM || (filtering && !searchTerm.trim());
   // Each card keeps its model object while its words are the same (MyComicCard is memoised): typing in the search
   // regroups the list, and only a card whose series words changed re-renders.
   const seriesCards = useRef(new Map<string, { base: MyComicCardModel; key: string; model: MyComicCardModel }>());
@@ -458,6 +513,20 @@ export const ProjectDashboard: React.FC<ProjectDashboardProps> = ({
     seriesCards.current = kept;
     return out;
   }, [models, series, projects, stages.rows, kidsWords]);
+  // Leaving keeps the place; coming back returns to it before the page paints, once its cards are there.
+  const pageRef = useRef<HTMLDivElement>(null);
+  const listView = useRef<ListView | null>(null);
+  listView.current = { searchTerm, sortOption, filterFeatured, filterRecent, dateRange, advancedOpen, statusFilter, hasCoverFilter, hasCommentsFilter, stepFilter, visibleCount };
+  useLayoutEffect(() => () => {
+    if (pageRef.current && listView.current) keepPlace<ListView>(placeKey, { top: scrollRootOf(pageRef.current).scrollTop, view: listView.current });
+  }, [placeKey]);
+  const topToRestore = useRef(kept?.top ?? 0);
+  useLayoutEffect(() => {
+    if (!topToRestore.current || !pageRef.current || holdGrid || !listedProjects.length) return;
+    scrollRootOf(pageRef.current).scrollTop = topToRestore.current;
+    topToRestore.current = 0;
+  }, [holdGrid, listedProjects.length]);
+
   const displayedProjects = listedProjects.slice(0, visibleCount);
   const hasMore = visibleCount < listedProjects.length;
   const resetFilters = () => {
@@ -475,7 +544,7 @@ export const ProjectDashboard: React.FC<ProjectDashboardProps> = ({
   // The studio asks for a title as before but doesn't require one ("Untitled comic" until
   // the user or the director names it). Creating talks to the server, so the form stays
   // open with a spinner and shows the failure inline (offline, expired session…).
-  const handleCreate = async (mode: NewComicMode = 'studio') => {
+  const handleCreate = async (mode: NewComicMode) => {
     if (createInFlightRef.current) return;
     createInFlightRef.current = true;
     setCreateError(null);
@@ -608,33 +677,37 @@ export const ProjectDashboard: React.FC<ProjectDashboardProps> = ({
   }), []);
   const openContinue = (id: string, destination?: TaskDestination | null) => cardActions.open(id, destination ?? null);
 
+  // On a phone the comics come first: the collection menu sits under them there.
+  const phone = ff.width < PHONE_BELOW;
+  const collectionMenu = <NewCollectionMenu kids={kidsWords} onCreated={(setId) => (onOpenStudioWork ?? onOpenProject)(setId)} />;
+  const continueModel = continueProject ? cardModels.get(continueProject.id) : undefined;
+
   const dashboard = (
     // Inside the comics workspace its content keeps the safe areas; the main dashboard keeps its own.
-    <div className={cn('max-w-7xl mx-auto p-4 medium:p-8', !comicWorkspace && SAFE_AREA, RISE_IN)}>
+    <div ref={pageRef} className={cn('max-w-7xl mx-auto p-4 medium:p-8', !comicWorkspace && SAFE_AREA, RISE_IN)}>
       <DataRescue />
+      {!isCreating && nudge}
       {/* Comic Studio members draw on the platform allowance: no setup checklist there (below, under the page's h1: the
           comic to continue and a line when their own key, if they added one, is over its limit). The main dashboard
           keeps the checklist. */}
       {!comicWorkspace && <ReadinessChecklist onNavigate={(v) => onNavigate?.(v)} />}
       {projects.length > 0 && (
         <>
-          <div className="flex flex-wrap items-center justify-between gap-4 mb-8">
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-4 medium:mb-8">
             <div className="min-w-0">
               <h1 className={cn(TEXT_3XL, HEADING)}>My comics</h1>
-              <p className="mt-1 text-[length:var(--ds-text-base)] leading-6 text-[var(--ds-muted)]">Where each comic stands, and what’s next</p>
+              <p className="mt-1 hidden medium:block text-[length:var(--ds-text-base)] leading-6 text-[var(--ds-muted)]">Where each comic stands, and what’s next</p>
             </div>
             {/* One New comic per screen: the open form owns Create; in the comics workspace the frame's sidebar owns it,
                 and only where that sidebar folds into a drawer does the header keep a quiet outline one. */}
             {!isCreating && (!comicWorkspace || ff.width < WORKSPACE_NAV_DRAWER_BELOW) && (
               <div className="flex flex-wrap items-center gap-2">
-                {comicWorkspace && onNavigate && <Button variant="outline" onClick={() => onNavigate('images')}>Create an image</Button>}
-                <Button variant={comicWorkspace ? 'outline' : 'default'} onClick={beginNewComic}><Plus aria-hidden /> New comic</Button>
+                {comicWorkspace && onNavigate && <Button variant="outline" className="hidden medium:inline-flex" onClick={() => onNavigate('images')}>Create an image</Button>}
+                <Button variant={comicWorkspace ? 'outline' : 'default'} onPointerEnter={startForms.fetch} onFocus={startForms.fetch} onClick={beginNewComic}><Plus aria-hidden /> New comic</Button>
               </div>
             )}
             {/* PUB-3: a collection of the person's own comics (Collection, Magazine, Family shelf). Free; it opens its studio. */}
-            {!isCreating && comicWorkspace && projects.length > 0 && (
-              <NewCollectionMenu kids={kidsWords} onCreated={(setId) => (onOpenStudioWork ?? onOpenProject)(setId)} />
-            )}
+            {!isCreating && comicWorkspace && !phone && collectionMenu}
           </div>
 
         </>
@@ -644,10 +717,17 @@ export const ProjectDashboard: React.FC<ProjectDashboardProps> = ({
       {comicWorkspace && (
         <>
           {continueProject && !isCreating && (
-            <ContinueCard project={continueProject} stageRow={stages.rows.get(continueProject.id)} stageStatus={stages.status} now={now} onOpen={openContinue} onRead={onReadProject} />
+            <ContinueCard project={continueProject} card={continueModel && { model: continueModel, actions: cardActions, renaming: renamingId === continueProject.id }} stageRow={stages.rows.get(continueProject.id)} stageStatus={stages.status} now={now} onOpen={openContinue} onRead={onReadProject} />
           )}
           <OwnKeyLimitLine onManageKeys={() => onNavigate?.('settings', 'settings')} />
         </>
+      )}
+
+      {projectsFailed && projects.length > 0 && (
+        <p role="status" className="m-0 mb-6 flex flex-wrap items-center gap-x-2 text-[length:var(--ds-text-base)] leading-6 text-[var(--ds-muted)]">
+          Showing your last saved list.
+          {onReloadProjects && <Button variant="link" size="sm" className="px-0" onClick={onReloadProjects}>Retry</Button>}
+        </p>
       )}
 
       {notice && (
@@ -672,15 +752,12 @@ export const ProjectDashboard: React.FC<ProjectDashboardProps> = ({
             disabled={!!createPending}
             onChange={(e) => setNewProjectName(e.target.value)}
             placeholder="The Amazing Adventures of..."
-            onKeyDown={(e) => e.key === 'Enter' && void handleCreate(formMode)}
+            onKeyDown={(e) => e.key === 'Enter' && void handleCreate('classic')}
           />
 
-          <div className={cn('mt-5 border border-[var(--ds-hairline)] bg-[var(--ds-well)] p-4', RADIUS_CONTROL)}>
-            <div className="flex items-center gap-2 text-[length:var(--ds-text-base)] font-semibold leading-5 text-[var(--ds-ink)]"><MessageSquare className="w-4 h-4 shrink-0" aria-hidden /> {formMode === 'classic' ? 'Classic editor' : 'Comic Studio'}</div>
-            <p className="mt-1 text-[length:var(--ds-text-sm)] leading-5 text-[var(--ds-muted)]">
-              {formMode === 'classic' ? 'Open the step-by-step editor to add your script, choose a style and build your pages.' : 'Talk through your idea — the studio plans pages, keeps characters consistent, and letters every balloon. You see the page plan and the cost before anything is drawn.'}
-            </p>
-          </div>
+          <p className="mt-3 text-[length:var(--ds-text-sm)] leading-5 text-[var(--ds-muted)]">
+            The classic editor goes step by step: add your script, choose a style and build your pages.
+          </p>
 
           {createError && (
             <div role="alert" className={cn('mt-4 flex items-start gap-2 border px-3 py-2 text-[length:var(--ds-text-base)] font-medium leading-6', STATUS_SURFACE.error, STATUS_INK.error, RADIUS_CONTROL)}>
@@ -690,26 +767,47 @@ export const ProjectDashboard: React.FC<ProjectDashboardProps> = ({
           )}
 
           <div className="flex flex-wrap items-center gap-3 mt-5">
-            <Button onClick={() => void handleCreate(formMode)} loading={createPending === formMode} disabled={!!createPending}>
-              {createPending === formMode ? 'Creating…' : 'Create'}
+            <Button onClick={() => void handleCreate('classic')} loading={createPending === 'classic'} disabled={!!createPending}>
+              {createPending === 'classic' ? 'Creating…' : 'Create'}
             </Button>
-            <Button variant="outline" onClick={() => { if (comicWorkspace && classicForm) setClassicForm(false); else setIsCreating(false); setCreateError(null); }} disabled={!!createPending}>Cancel</Button>
-            {formMode !== 'classic' && <button
-              type="button"
-              onClick={() => void handleCreate('classic')}
-              disabled={!!createPending}
-              className={cn('ml-auto inline-flex min-h-8 items-center px-1 text-[length:var(--ds-text-sm)] font-medium text-[var(--ds-muted)] underline-offset-2 hover:text-[var(--ds-ink)] hover:underline disabled:opacity-50 coarse:min-h-[var(--ds-density-touch)]', RADIUS_CONTROL, FOCUS_RING)}
-            >
-              Use the classic editor instead
-            </button>}
+            <Button variant="outline" onClick={() => { setClassicForm(false); setCreateError(null); }} disabled={!!createPending}>Cancel</Button>
           </div>
         </div>
       )}
 
       {/* No comics yet: the empty state, until its Create opens the form above (the form is then the one action). */}
-      {projects.length === 0 ? (!projectsLoaded ? <LoadingState title="Loading your comics…" /> : isCreating ? null : <MyComicsEmpty onCreate={beginNewComic} />) : (
+      {projects.length === 0 ? (!projectsLoaded ? <ComicsLoading /> : isCreating ? null : projectsFailed ? (
+        <ErrorState title="Your comics could not be loaded" description="Your saved work is safe. Check your connection and try again." onRetry={onReloadProjects} />
+      ) : <MyComicsEmpty onCreate={beginNewComic} />) : (
         <>
-          <div data-comics-toolbar="" className={cn('mb-6 border border-[var(--ds-hairline)] bg-[var(--ds-surface)] p-4', TOOLBAR, RADIUS_PANEL, SHADOW_SOFT)}>
+          {!fullToolbar ? (projects.length > 1 && (
+            <div data-comics-toolbar="compact" className="mb-4 flex items-center justify-end gap-2">
+              {searchOpen || searchTerm ? (
+                <Input
+                  autoFocus
+                  value={searchTerm}
+                  onChange={(e) => setSearchTerm(e.target.value)}
+                  onKeyDown={(e) => { if (e.key === 'Escape') { setSearchTerm(''); setSearchOpen(false); } }}
+                  onBlur={() => { if (!searchTerm) setSearchOpen(false); }}
+                  placeholder="Search comics…"
+                  aria-label="Search comics"
+                  className="min-w-0 flex-1 medium:max-w-xs"
+                />
+              ) : (
+                <IconButton label="Search comics" onClick={() => setSearchOpen(true)}><Search /></IconButton>
+              )}
+              <Menu modal={false}>
+                <MenuTrigger asChild>
+                  <Button variant="ghost" size="sm" aria-label={`Sort by: ${SORT_LABEL[sortOption]}`}><ArrowUpDown aria-hidden /> {SORT_LABEL[sortOption]}</Button>
+                </MenuTrigger>
+                <MenuContent align="end">
+                  <MenuRadioGroup value={sortOption} onValueChange={(value) => setSortOption(value as MyComicsSort)}>
+                    {SORTS.map((sort) => <MenuRadioItem key={sort} value={sort}>{SORT_LABEL[sort]}</MenuRadioItem>)}
+                  </MenuRadioGroup>
+                </MenuContent>
+              </Menu>
+            </div>
+          )) : <div data-comics-toolbar="" className={cn('mb-6 border border-[var(--ds-hairline)] bg-[var(--ds-surface)] p-4', TOOLBAR, RADIUS_PANEL, SHADOW_SOFT)}>
             <div className={TOOLBAR_ROW}>
               <Input
                 value={searchTerm}
@@ -747,27 +845,23 @@ export const ProjectDashboard: React.FC<ProjectDashboardProps> = ({
                   <option value="30">Last 30 days</option>
                   <option value="90">Last 90 days</option>
                 </Select>
-                <Select
-                  size="sm"
-                  aria-label="Sort by"
-                  wrapperClassName={TOOLBAR_SELECT}
-                  value={sortOption}
-                  onChange={(e) => setSortOption(e.target.value as MyComicsSort)}
-                >
-                  <option value="updated">Needs you, then recent</option>
-                  <option value="created">Recently created</option>
-                  <option value="az">A–Z</option>
-                  <option value="za">Z–A</option>
-                </Select>
                 <Button
                   size="sm"
                   variant="outline"
                   aria-expanded={advancedOpen}
                   onClick={() => setAdvancedOpen((prev) => !prev)}
-                  className="col-span-2"
                 >
                   <Filter aria-hidden /> More filters
                 </Button>
+                <Select
+                  size="sm"
+                  aria-label="Sort by"
+                  wrapperClassName={cn(TOOLBAR_SELECT, 'col-span-2')}
+                  value={sortOption}
+                  onChange={(e) => setSortOption(e.target.value as MyComicsSort)}
+                >
+                  {SORTS.map((sort) => <option key={sort} value={sort}>{SORT_LABEL[sort]}</option>)}
+                </Select>
               </div>
             </div>
             {advancedOpen && (
@@ -829,7 +923,7 @@ export const ProjectDashboard: React.FC<ProjectDashboardProps> = ({
                 </Button>
               </div>
             )}
-          </div>
+          </div>}
 
           {(nextIssue.phase.kind === 'copying' || nextIssue.phase.kind === 'opening') && (
             <NextIssueTransition n={nextIssue.phase.kind === 'opening' ? nextIssue.phase.started.n : issueN} faces={[]} step={nextIssue.phase.kind} kids={kidsWords} />
@@ -846,7 +940,7 @@ export const ProjectDashboard: React.FC<ProjectDashboardProps> = ({
               </Button>
             </p>
           )}
-          {listedProjects.length === 0 ? (
+          {listedProjects.length === 0 && onContinueCard ? null : listedProjects.length === 0 ? (
             <EmptyState
               variant="inline"
               title="No comics match"
@@ -869,7 +963,7 @@ export const ProjectDashboard: React.FC<ProjectDashboardProps> = ({
                 const model = cardModels.get(project.id);
                 if (!model) return null;
                 return (
-                  <li key={project.id} className="min-w-0">
+                  <li key={project.id} {...prefetchProps('comicstudio')} aria-busy={openingId === project.id || undefined} className={cn('min-w-0', TRANSITION, openingId === project.id && 'pointer-events-none opacity-60')}>
                     <MyComicCard project={project} model={model} renaming={renamingId === project.id} priority={index < PRIORITY_COVERS} actions={cardActions} />
                   </li>
                 );
@@ -889,6 +983,7 @@ export const ProjectDashboard: React.FC<ProjectDashboardProps> = ({
               </Button>
             </div>
           )}
+          {!isCreating && comicWorkspace && phone && <div className="mb-6 flex justify-center">{collectionMenu}</div>}
         </>
       )}
       {deleteTarget && (
@@ -931,18 +1026,9 @@ export const ProjectDashboard: React.FC<ProjectDashboardProps> = ({
       )}
     </div>
   );
-  // The apex dashboard paints its own canvas and ink across the full width, so the page reads in both themes.
-  if (!comicWorkspace) return <div className={cn('min-h-full text-[var(--ds-ink)]', CANVAS_BG)}>{dashboard}</div>;
-  return <ComicWorkspaceFrame title={isCreating ? (classicForm ? 'Classic editor' : 'New comic') : 'My comics'}
-    onHome={showMyComics}
-    navigation={{ projects, projectsLoaded: projectsLoaded || projects.length > 0, accountId, onOpenStudioWork, activeView: isCreating ? 'new' : 'all', disabled: !!createPending,
-      stageRows: stages.rows,
-      onNewComic: beginNewComic,
-      onImages: onNavigate && (() => onNavigate('images')),
-      onChat: onNavigate && (() => onNavigate('chat')),
-      onAllComics: () => { initialEntryChosen.current = true; setIsCreating(false); setCreateError(null); },
-      onLibrary: () => onNavigate?.('gallery'), onOpenProject }}>
-    {isCreating && !classicForm ? <>
+  // New comic is one form on both sites. The start forms own the page while they show.
+  const newComic = isCreating && !classicForm ? (
+    <>
       {/* Simple | Full (KID-4): one remembered choice, above whichever start shows, so it keeps its focus when it switches. */}
       {simpleStart.available && <div className="mx-auto flex w-full max-w-[1080px] justify-end px-4 pt-4 medium:px-8" data-new-comic-start={simpleStart.on ? 'simple' : 'full'}>
         <Segmented label="How to start" size="sm" value={simpleStart.on ? 'simple' : 'full'} onChange={(v) => simpleStart.setOn(v === 'simple')} disabled={!!createPending}
@@ -950,6 +1036,7 @@ export const ProjectDashboard: React.FC<ProjectDashboardProps> = ({
       </div>}
       {/* dr-chatlink: what the next comic starts with, when the person saved defaults (never for a young creator). */}
       {!simpleStart.pending && <SavedDefaultsLine accountId={accountId} young={youngCreatorOf(simpleStart.caps ?? undefined)} />}
+      <Suspense fallback={<NewComicStartHold />}>
       {simpleStart.pending ? <NewComicStartHold />
       : simpleStart.on ? <SimpleStart idea={draft.idea} onIdea={draft.setIdea} pending={!!createPending} error={createError} onMake={(make) => void startSimple(make)}
         ways={{ onDraft: () => void startIdea('director'), onStart: () => void startIdea(), onStartBlank: () => void startIdea('blank'), onClassic: () => setClassicForm(true),
@@ -958,6 +1045,33 @@ export const ProjectDashboard: React.FC<ProjectDashboardProps> = ({
         onName={setNewProjectName} onIdea={draft.setIdea} onStart={(drawings) => void startIdea('hands-on', drawings)} onDraft={(drawings) => void startIdea('director', drawings)} onStartBlank={() => void startIdea('blank')}
         onImages={onNavigate && (() => onNavigate('images'))} onClassic={() => setClassicForm(true)} onLibrary={() => onNavigate?.('gallery')}
         onHandmade={() => void startHandmade()} caps={simpleStart.caps} />}
-    </> : dashboard}
+      </Suspense>
+    </>
+  ) : null;
+  // The apex dashboard paints its own canvas and ink across the full width, so the page reads in both themes.
+  if (!comicWorkspace) {
+    return (
+      <div className={cn('min-h-full text-[var(--ds-ink)]', CANVAS_BG)}>
+        {newComic ? (
+          <div className={cn('mx-auto max-w-[1080px]', SAFE_AREA, RISE_IN)}>
+            <div className="px-4 pt-4 medium:px-8">
+              <Button variant="ghost" size="sm" className="-ml-2" disabled={!!createPending} onClick={() => { setIsCreating(false); setCreateError(null); }}><ArrowLeft aria-hidden /> My comics</Button>
+            </div>
+            {newComic}
+          </div>
+        ) : dashboard}
+      </div>
+    );
+  }
+  return <ComicWorkspaceFrame title={isCreating ? (classicForm ? 'Classic editor' : 'New comic') : 'My comics'}
+    onHome={showMyComics}
+    navigation={{ projects, projectsLoaded: projectsLoaded || projects.length > 0, projectsFailed, accountId, onOpenStudioWork, activeView: isCreating ? 'new' : 'all', disabled: !!createPending,
+      stageRows: stages.rows,
+      onNewComic: beginNewComic,
+      onImages: onNavigate && (() => onNavigate('images')),
+      onChat: onNavigate && (() => onNavigate('chat')),
+      onAllComics: () => { initialEntryChosen.current = true; setIsCreating(false); setCreateError(null); },
+      onLibrary: () => onNavigate?.('gallery'), onOpenProject }}>
+    {newComic ?? dashboard}
   </ComicWorkspaceFrame>;
 };

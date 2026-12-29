@@ -12,7 +12,7 @@ import { fakeSupabase } from '../services/projectRows.testkit';
 import { assignImageTags, collectStateImageEntries } from '../services/imageTags';
 import { TOAST } from '../components/chat/studioDesign';
 
-vi.mock('../services/supabase', async () => ({ supabase: (await import('../services/projectRows.testkit')).fakeSupabase.client }));
+vi.mock('../services/supabase', async () => ({ supabase: (await import('../services/projectRows.testkit')).fakeSupabase.client, getAuthPersistMode: () => 'session' }));
 vi.mock('../services/db', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../services/db')>()),
   getImageUrl: vi.fn(async (id: string) => `https://signed.test/${id}`),

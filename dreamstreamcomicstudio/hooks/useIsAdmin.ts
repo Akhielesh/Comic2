@@ -2,42 +2,15 @@
 // every product/flag ("Run live", coming-soon surfaces, admin tools) is always available
 // to them — so this is the single signal the UI checks before hiding anything.
 //
-// Backed by /api/admin/me (services/billing.getAdminAccess). Cached per user-id at module
-// scope so the probe runs once per session, not once per component that asks.
+// Backed by /api/admin/me, asked once per account (services/adminAccess.ts). No answer means no.
 
 import { useEffect, useState } from 'react';
 import { useAuth } from '../contexts/AuthContext';
-import { getAdminAccess } from '../services/billing';
-
-let cache: { userId: string; isAdmin: boolean } | null = null;
-let inflight: { userId: string; promise: Promise<boolean> } | null = null;
-
-const fetchIsAdmin = (userId: string): Promise<boolean> => {
-  if (cache?.userId === userId) return Promise.resolve(cache.isAdmin);
-  if (inflight?.userId === userId) return inflight.promise;
-  const promise = getAdminAccess()
-    .then((access) => {
-      const value = !!access?.isAdmin;
-      cache = { userId, isAdmin: value };
-      return value;
-    })
-    .catch(() => {
-      // 403 / network → treat as non-admin (fail closed).
-      cache = { userId, isAdmin: false };
-      return false;
-    })
-    .finally(() => {
-      if (inflight?.userId === userId) inflight = null;
-    });
-  inflight = { userId, promise };
-  return promise;
-};
+import { adminAccessFor, knownAdminAccess } from '../services/adminAccess';
 
 export const useIsAdmin = (): boolean => {
   const { user } = useAuth();
-  const [isAdmin, setIsAdmin] = useState<boolean>(
-    user && cache?.userId === user.id ? cache.isAdmin : false
-  );
+  const [isAdmin, setIsAdmin] = useState<boolean>(() => !!user && knownAdminAccess(user.id)?.isAdmin === true);
 
   useEffect(() => {
     let active = true;
@@ -45,9 +18,10 @@ export const useIsAdmin = (): boolean => {
       setIsAdmin(false);
       return;
     }
-    fetchIsAdmin(user.id).then((value) => {
+    const settle = (value: boolean) => {
       if (active) setIsAdmin(value);
-    });
+    };
+    adminAccessFor(user.id).then((access) => settle(!!access?.isAdmin), () => settle(false));
     return () => {
       active = false;
     };

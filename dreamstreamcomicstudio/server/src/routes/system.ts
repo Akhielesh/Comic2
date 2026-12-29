@@ -1,4 +1,4 @@
-import { Router } from 'express';
+import { Router, type NextFunction, type Response } from 'express';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import type { SupabaseClient } from '@supabase/supabase-js';
@@ -165,16 +165,15 @@ const projectStateReferencesImagePath = (state: unknown, imagePath: string): boo
   return false;
 };
 
-const isPathReferencedByPublicProject = async (
-  supabaseAdmin: SupabaseClient,
+const isReferencedByPublicStates = (
+  states: Awaited<ReturnType<typeof loadPublicProjectStates>>,
   ownerId: string,
   imagePath: string
-): Promise<boolean> => {
+): boolean => {
   // A force-private (moderated) project is not public, whatever is_public says: the project-scoped rule below
   // already treats it so. Checked live, so an unpublish or a takedown stops a signed-in reader at once; it also
   // grants everything a signed-out reader is signed (the client's extension forms and tmp-lane twins of shown art),
   // which the exact-id match below misses.
-  const states = await loadPublicProjectStates(supabaseAdmin, ownerId);
   return (
     states.some((state) => projectStateReferencesImagePath(state, imagePath)) ||
     showsIn(shownPathsOf(states, ownerId), ownerId, imagePath)
@@ -235,6 +234,42 @@ const loadProjectAccessRow = async (supabaseAdmin: SupabaseClient, projectId: st
 };
 
 /**
+ * What the access rules below read. One request makes one of these, so a batch asks for each project, document and
+ * owner once, however many of its images it signs. Never kept between requests: visibility is always checked live.
+ */
+type AccessLookups = {
+  projectRow: (projectId: string) => Promise<ProjectAccessRow | null>;
+  /** The storage paths of a comic its owner may be shown (none when the comic is not theirs). */
+  ownerPaths: (projectId: string, requesterId: string) => Promise<{ has: (path: string) => boolean }>;
+  publicReference: (ownerId: string, imagePath: string) => Promise<boolean>;
+};
+
+const createAccessLookups = (supabaseAdmin: SupabaseClient): AccessLookups => {
+  const once = <T>(load: (...keys: string[]) => Promise<T>) => {
+    const kept = new Map<string, Promise<T>>();
+    return (...keys: string[]): Promise<T> => {
+      const key = keys.join('|');
+      const found = kept.get(key);
+      if (found) return found;
+      const started = load(...keys);
+      kept.set(key, started);
+      return started;
+    };
+  };
+  const states = once((ownerId) => loadPublicProjectStates(supabaseAdmin, ownerId));
+  return {
+    projectRow: once((projectId) => loadProjectAccessRow(supabaseAdmin, projectId)),
+    ownerPaths: once(async (projectId, requesterId) => {
+      const doc = await createSupabaseDocStore({ admin: () => supabaseAdmin }).load(projectId, requesterId);
+      const held = new Set(doc ? collectAssetPaths(doc) : []);
+      const blocked = doc ? blockedAssetPaths(doc) : new Set<string>();
+      return { has: (path: string) => held.has(path) && !blocked.has(path) };
+    }),
+    publicReference: async (ownerId, imagePath) => isReferencedByPublicStates(await states(ownerId), ownerId, imagePath)
+  };
+};
+
+/**
  * Who may get a signed URL for a storage path. The requester id comes only from the
  * verified bearer token (resolveRequesterId), never from the query.
  *
@@ -254,7 +289,8 @@ const canAccessImagePath = async (
   supabaseAdmin: SupabaseClient,
   imagePath: string,
   requesterId: string | null,
-  migrated = false
+  migrated = false,
+  lookups: AccessLookups = createAccessLookups(supabaseAdmin)
 ): Promise<AccessCheckResult> => {
   // Quarantine (q/…) is never served here — not even to its owner. Moderators reach it only
   // through the audited moderation route.
@@ -265,9 +301,8 @@ const canAccessImagePath = async (
   if (isPrivateDraftPath(imagePath) || migrated) {
     const owner = parseProjectScopedPath(imagePath);
     if (!owner || !requesterId || requesterId !== owner.ownerId) return denied(requesterId);
-    const doc = await createSupabaseDocStore({ admin: () => supabaseAdmin }).load(owner.projectId, requesterId);
-    return doc && collectAssetPaths(doc).includes(imagePath) && !blockedAssetPaths(doc).has(imagePath)
-      ? { allowed: true } : denied(requesterId);
+    const shown = await lookups.ownerPaths(owner.projectId, requesterId);
+    return shown.has(imagePath) ? { allowed: true } : denied(requesterId);
   }
   if (isPrivatePath(imagePath)) {
     return requesterId && imagePath.startsWith(`u/${requesterId}/`) ? { allowed: true } : denied(requesterId);
@@ -281,7 +316,7 @@ const canAccessImagePath = async (
     if (requesterId && requesterId === projectScoped.ownerId) return { allowed: true };
     if (projectScoped.kind === 'ref') return denied(requesterId);
 
-    const project = await loadProjectAccessRow(supabaseAdmin, projectScoped.projectId);
+    const project = await lookups.projectRow(projectScoped.projectId);
     if (!project) return { allowed: false, status: 404, message: 'Image not found.' };
     // The path's namespace must belong to the project's owner, or a public project id could
     // be paired with someone else's files.
@@ -303,7 +338,7 @@ const canAccessImagePath = async (
       if (await publiclyShown(tempScoped.ownerId, imagePath)) return { allowed: true };
       return { allowed: false, status: 401, message: 'Authentication required for this image.' };
     }
-    if (await isPathReferencedByPublicProject(supabaseAdmin, tempScoped.ownerId, imagePath)) {
+    if (await lookups.publicReference(tempScoped.ownerId, imagePath)) {
       return { allowed: true };
     }
     return { allowed: false, status: 403, message: 'Image access denied.' };
@@ -320,7 +355,7 @@ const canAccessImagePath = async (
       if (await publiclyShown(legacyScoped.ownerId, imagePath)) return { allowed: true };
       return { allowed: false, status: 401, message: 'Authentication required for this image.' };
     }
-    const referencedByPublicProject = await isPathReferencedByPublicProject(supabaseAdmin, legacyScoped.ownerId, imagePath);
+    const referencedByPublicProject = await lookups.publicReference(legacyScoped.ownerId, imagePath);
     if (referencedByPublicProject) {
       return { allowed: true };
     }
@@ -350,7 +385,7 @@ const canAccessImagePath = async (
   if (asset.user_id === requesterId) return { allowed: true };
 
   if (asset.project_id) {
-    const project = await loadProjectAccessRow(supabaseAdmin, String(asset.project_id));
+    const project = await lookups.projectRow(String(asset.project_id));
     if (project?.user_id === requesterId) return { allowed: true };
     if (project && !project.isStudioV4 && project.is_public && !project.is_forced_private) return { allowed: true };
   }
@@ -426,6 +461,84 @@ systemRouter.get('/ready', async (_req, res) => {
   });
 });
 
+/** The image routes' failures, in words a reader can act on. */
+const answerImageFault = (error: unknown, res: Response, next: NextFunction) => {
+  const maybeError = error as { publicCode?: string; status?: number; message?: string };
+  if (maybeError?.publicCode === 'STORAGE_TIMEOUT') {
+    return res.status(504).json({
+      error: { code: 'STORAGE_TIMEOUT', message: 'The image is taking too long to load right now. Please try again.' }
+    });
+  }
+  if (maybeError?.publicCode === 'MISSING_SUPABASE_CONFIG') {
+    return res.status(503).json({
+      error: {
+        code: maybeError.publicCode,
+        message: 'Server storage is unavailable. Missing VITE_SUPABASE_URL or VITE_SUPABASE_ANON_KEY.'
+      }
+    });
+  }
+  if (maybeError?.publicCode === 'MISSING_SERVICE_ROLE_KEY') {
+    return res.status(503).json({
+      error: {
+        code: maybeError.publicCode,
+        message: 'Server storage is unavailable. Missing SUPABASE_SERVICE_ROLE_KEY.'
+      }
+    });
+  }
+  return next(error);
+};
+
+/** Storage calls stop here: a stalled one would hold the connection until the gateway answers with an opaque 504. */
+const SIGN_TIMEOUT_MS = 12_000;
+
+type StorageFault = { status?: number; statusCode?: number | string; message?: string; publicCode?: string };
+type SignOutcome =
+  | { url: string; path: string; expiresIn: number; privateGrant: boolean }
+  | { missing: true; fault?: StorageFault };
+
+const isServerFault = (fault: StorageFault | null | undefined): boolean => Number(fault?.status ?? fault?.statusCode) >= 500;
+
+/**
+ * Signs one path the requester may have. Each path signs from the bucket that holds it, private lanes for 5 minutes
+ * only; a legacy path whose object is gone signs its tmp-lane twin instead.
+ */
+const signAllowedPath = async (
+  supabaseAdmin: SupabaseClient,
+  imagePath: string,
+  opts: { requesterId: string | null; migrated: boolean; transform?: SignedTransform }
+): Promise<SignOutcome> => {
+  const privateImage = (path: string) => (path === imagePath && opts.migrated) || isPrivatePath(path);
+  const shortGrant = (path: string) => privateImage(path) || (opts.requesterId !== null && legacyArtScope(path)?.owner === opts.requesterId);
+  const ttlFor = (path: string) => (shortGrant(path) ? PRIVATE_SIGNED_URL_TTL_SECONDS : SIGNED_URL_TTL_SECONDS);
+  const sign = async (path: string): Promise<{ url?: string; fault?: StorageFault }> => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const { data, error } = await Promise.race([
+        supabaseAdmin.storage.from(privateImage(path) ? PRIVATE_BUCKET : bucketForPath(path)).createSignedUrl(path, ttlFor(path), opts.transform ? { transform: opts.transform } : undefined),
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(() => reject(Object.assign(new Error('Storage sign timed out'), { status: 504, publicCode: 'STORAGE_TIMEOUT' })), SIGN_TIMEOUT_MS);
+        })
+      ]);
+      return error || !data?.signedUrl ? { fault: error ?? undefined } : { url: data.signedUrl };
+    } catch (error) {
+      return { fault: error as StorageFault };
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+
+  let signedPath = imagePath;
+  let result = await sign(signedPath);
+  if (!result.url) {
+    const twin = buildLegacyFallbackPath(imagePath);
+    if (!twin || privateImage(imagePath) || isPrivatePath(twin)) return { missing: true, fault: result.fault };
+    signedPath = twin;
+    result = await sign(signedPath);
+    if (!result.url) return { missing: true, fault: result.fault };
+  }
+  return { url: result.url!, path: signedPath, expiresIn: ttlFor(signedPath), privateGrant: shortGrant(signedPath) };
+};
+
 systemRouter.get('/image-url', async (req, res, next) => {
   try {
     const imagePath = sanitizeImagePath(req.query.path);
@@ -435,7 +548,8 @@ systemRouter.get('/image-url', async (req, res, next) => {
 
     const requesterId = await resolveRequesterId(req.headers.authorization);
     const supabaseAdmin = getSupabaseAdmin();
-    const access = await canAccessImagePath(supabaseAdmin, imagePath, requesterId);
+    const lookups = createAccessLookups(supabaseAdmin);
+    const access = await canAccessImagePath(supabaseAdmin, imagePath, requesterId, false, lookups);
     if (!access.allowed) {
       const denied = access as Exclude<AccessCheckResult, { allowed: true }>;
       return res.status(denied.status).json({ error: { message: denied.message } });
@@ -444,90 +558,117 @@ systemRouter.get('/image-url', async (req, res, next) => {
     const migrated = (await migratedArtPaths(() => supabaseAdmin, [imagePath])).has(imagePath);
     if (migrated) {
       if (PRIVATE_BUCKET === PUBLIC_BUCKET) return res.status(503).json({ error: { message: 'Private artwork storage is unavailable.' } });
-      const checked = await canAccessImagePath(supabaseAdmin, imagePath, requesterId, true);
+      const checked = await canAccessImagePath(supabaseAdmin, imagePath, requesterId, true, lookups);
       if (!checked.allowed) {
         const denied = checked as Exclude<AccessCheckResult, { allowed: true }>;
         return res.status(denied.status).json({ error: { message: denied.message } });
       }
     }
-    const privateImage = (path: string) => (path === imagePath && migrated) || isPrivatePath(path);
-    const transform = parseImageTransform(req.query as Record<string, unknown>);
-    let finalPath = imagePath;
 
-    // Sign with a hard timeout. Without it, a slow/stalled Storage call holds the
-    // connection until the platform gateway kills it (~30–60s) and surfaces an opaque
-    // 504 — telemetry showed exactly that. Fail fast (~12s) with a clear, retryable
-    // STORAGE_TIMEOUT instead, so the client can retry and the connection is released.
-    const SIGN_TIMEOUT_MS = 12_000;
-    // Each path signs from the bucket that holds it; private lanes for 5 minutes only.
-    const shortGrant = (path: string) => privateImage(path) || (requesterId !== null && legacyArtScope(path)?.owner === requesterId);
-    const ttlFor = (path: string) => (shortGrant(path) ? PRIVATE_SIGNED_URL_TTL_SECONDS : SIGNED_URL_TTL_SECONDS);
-    const signUrl = async (p: string) => {
-      try {
-        return await Promise.race([
-          supabaseAdmin.storage.from(privateImage(p) ? PRIVATE_BUCKET : bucketForPath(p)).createSignedUrl(p, ttlFor(p), transform ? { transform } : undefined),
-          new Promise<never>((_, reject) =>
-            setTimeout(() => reject(Object.assign(new Error('Storage sign timed out'), { status: 504, publicCode: 'STORAGE_TIMEOUT' })), SIGN_TIMEOUT_MS)
-          )
-        ]);
-      } catch (e) {
-        return { data: null, error: e as { status?: number; statusCode?: number; message?: string } };
-      }
-    };
-
-    let { data, error } = await signUrl(finalPath);
-
-    if (error || !data?.signedUrl) {
-      const fallbackPath = buildLegacyFallbackPath(imagePath);
-      if (!fallbackPath || privateImage(imagePath) || isPrivatePath(fallbackPath)) {
-        // A 4xx from storage means the object can't be signed (missing/inaccessible)
-        // — report that as 404, not the raw 400 Supabase returns. Only re-raise true
-        // server-side failures so they surface as 500.
-        if (error && Number((error as any).status ?? (error as any).statusCode) >= 500) throw error;
-        return res.status(404).json({ error: { message: 'Image not found.' } });
-      }
-
-      finalPath = fallbackPath;
-      const fallbackResult = await signUrl(finalPath);
-      data = fallbackResult.data;
-      error = fallbackResult.error;
-    }
-
-    if (error || !data?.signedUrl) {
-      if (error && Number((error as any).status ?? (error as any).statusCode) >= 500) throw error;
+    const signed = await signAllowedPath(supabaseAdmin, imagePath, { requesterId, migrated, transform: parseImageTransform(req.query as Record<string, unknown>) });
+    if ('missing' in signed) {
+      // A 4xx from storage means the object can't be signed (missing/inaccessible): report 404, not the raw 400
+      // Supabase returns. Only true server-side failures surface as such.
+      if (isServerFault(signed.fault)) throw signed.fault;
       return res.status(404).json({ error: { message: 'Image not found.' } });
     }
 
-    if (shortGrant(finalPath)) res.setHeader('Cache-Control', 'private, no-store');
-    return res.json({
-      url: data.signedUrl,
-      path: finalPath,
-      expiresIn: ttlFor(finalPath)
-    });
+    if (signed.privateGrant) res.setHeader('Cache-Control', 'private, no-store');
+    return res.json({ url: signed.url, path: signed.path, expiresIn: signed.expiresIn });
   } catch (error) {
-    const maybeError = error as { publicCode?: string; status?: number; message?: string };
-    if (maybeError?.publicCode === 'STORAGE_TIMEOUT') {
-      return res.status(504).json({
-        error: { code: 'STORAGE_TIMEOUT', message: 'The image is taking too long to load right now. Please try again.' }
-      });
+    return answerImageFault(error, res, next);
+  }
+});
+
+/** One request signs at most this many images (a library page of covers, a comic's panels). */
+const IMAGE_BATCH_MAX = 100;
+/** Checks and signatures running at once for one batch: a comic's document can be large, and the container is small. */
+const IMAGE_BATCH_PARALLEL = 8;
+
+type BatchItem = { path: string | null; transform?: SignedTransform };
+type BatchResult = { path: string; url: string; expiresIn: number } | { path: string; error: 'not_found' | 'forbidden' | 'unavailable' };
+
+const inParallel = async <T, R>(items: readonly T[], limit: number, run: (item: T) => Promise<R>): Promise<R[]> => {
+  const out = new Array<R>(items.length);
+  let at = 0;
+  const worker = async () => {
+    while (at < items.length) {
+      const index = at++;
+      out[index] = await run(items[index]);
     }
-    if (maybeError?.publicCode === 'MISSING_SUPABASE_CONFIG') {
-      return res.status(503).json({
-        error: {
-          code: maybeError.publicCode,
-          message: 'Server storage is unavailable. Missing VITE_SUPABASE_URL or VITE_SUPABASE_ANON_KEY.'
-        }
-      });
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+  return out;
+};
+
+const parseBatchItem = (value: unknown): BatchItem => {
+  if (!isRecord(value)) return { path: null };
+  const asQuery = (v: unknown) => (typeof v === 'number' ? String(v) : v);
+  return {
+    path: sanitizeImagePath(value.path) || null,
+    transform: parseImageTransform({ w: asQuery(value.width), h: asQuery(value.height), q: asQuery(value.quality), f: value.format })
+  };
+};
+
+/**
+ * GET /image-url for many images in one request, with exactly its access rules: the requester is resolved once, and
+ * each project's facts are read once. The answers come back in the order asked. One image that is missing, refused or
+ * briefly unavailable never fails the others.
+ */
+systemRouter.post('/image-urls', async (req, res, next) => {
+  try {
+    const items: unknown = isRecord(req.body) ? req.body.items : undefined;
+    if (!Array.isArray(items) || items.length < 1 || items.length > IMAGE_BATCH_MAX) {
+      return res.status(400).json({ error: { message: `Send between 1 and ${IMAGE_BATCH_MAX} images.` } });
     }
-    if (maybeError?.publicCode === 'MISSING_SERVICE_ROLE_KEY') {
-      return res.status(503).json({
-        error: {
-          code: maybeError.publicCode,
-          message: 'Server storage is unavailable. Missing SUPABASE_SERVICE_ROLE_KEY.'
-        }
-      });
+    const asked = items.map(parseBatchItem);
+    const requesterId = await resolveRequesterId(req.headers.authorization);
+    const supabaseAdmin = getSupabaseAdmin();
+    const lookups = createAccessLookups(supabaseAdmin);
+
+    const paths = [...new Set(asked.flatMap((item) => (item.path ? [item.path] : [])))];
+    const refusals = new Map<string, 'not_found' | 'forbidden' | 'unavailable'>();
+    const check = async (path: string, migrated: boolean) => {
+      try {
+        const access = await canAccessImagePath(supabaseAdmin, path, requesterId, migrated, lookups);
+        if (!access.allowed) refusals.set(path, (access as Exclude<AccessCheckResult, { allowed: true }>).status === 404 ? 'not_found' : 'forbidden');
+      } catch (error) {
+        console.warn('[image-urls] access check failed', error instanceof Error ? error.message : error);
+        refusals.set(path, 'unavailable');
+      }
+    };
+    await inParallel(paths, IMAGE_BATCH_PARALLEL, (path) => check(path, false));
+
+    const allowed = paths.filter((path) => !refusals.has(path));
+    let migrated = new Set<string>();
+    try {
+      migrated = await migratedArtPaths(() => supabaseAdmin, allowed);
+    } catch {
+      // Where this art lives could not be verified: those images wait, the rest are signed.
+      for (const path of allowed) if (legacyArtScope(path)) refusals.set(path, 'unavailable');
     }
-    next(error);
+    await inParallel([...migrated], IMAGE_BATCH_PARALLEL, async (path) => {
+      if (PRIVATE_BUCKET === PUBLIC_BUCKET) refusals.set(path, 'unavailable');
+      else await check(path, true);
+    });
+
+    const results = await inParallel(asked, IMAGE_BATCH_PARALLEL, async (item): Promise<BatchResult> => {
+      const path = item.path;
+      if (!path) return { path: '', error: 'not_found' };
+      const refusal = refusals.get(path);
+      if (refusal) return { path, error: refusal };
+      const signed = await signAllowedPath(supabaseAdmin, path, { requesterId, migrated: migrated.has(path), transform: item.transform });
+      if ('missing' in signed) {
+        // A fault with no status never reached storage: worth asking again, unlike an object that is not there.
+        const unreached = !!signed.fault && signed.fault.status === undefined && signed.fault.statusCode === undefined;
+        return { path, error: unreached || isServerFault(signed.fault) ? 'unavailable' : 'not_found' };
+      }
+      return { path, url: signed.url, expiresIn: signed.expiresIn };
+    });
+    res.setHeader('Cache-Control', 'private, no-store');
+    return res.json({ results });
+  } catch (error) {
+    return answerImageFault(error, res, next);
   }
 });
 

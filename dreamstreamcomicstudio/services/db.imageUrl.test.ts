@@ -179,4 +179,57 @@ describe('image URL resolution', () => {
     expect(sign).toHaveBeenCalledTimes(count);
     expect(auth.publicUrl).not.toHaveBeenCalled();
   });
+
+  const covers = Array.from({ length: 12 }, (_, i) => `u/${A}/p/comic-${i}/img/cover.webp`);
+  const batchAnswer = (init: RequestInit | undefined, answer: (path: string) => object) =>
+    Response.json({ results: JSON.parse(String(init?.body)).items.map((item: { path: string }) => ({ path: item.path, ...answer(item.path) })) });
+
+  it('asks for a page of covers in one request, sized as each caller asked', async () => {
+    sign.mockImplementation(async (_url, init) => batchAnswer(init, (path) => ({ url: 'signed-' + path, expiresIn: 300 })));
+    const urls = await Promise.all(covers.map((path) => resolve(path, { transform: { width: 480, quality: 70 } })));
+    expect(urls).toEqual(covers.map((path) => 'signed-' + path));
+    expect(sign).toHaveBeenCalledTimes(1);
+    const [url, init] = sign.mock.calls[0];
+    expect(String(url)).toBe('https://fixture.test/api/system/image-urls');
+    expect((init?.headers as Record<string, string>).Authorization).toBe('Bearer token-' + A);
+    expect(JSON.parse(String(init?.body)).items[0]).toEqual({ path: covers[0], width: 480, quality: 70 });
+    expect(await resolve(covers[3], { transform: { width: 480, quality: 70 } })).toBe('signed-' + covers[3]);
+    expect(sign).toHaveBeenCalledTimes(1);
+  });
+
+  it('retries only the images that were briefly unavailable; a refusal stays a refusal', async () => {
+    let round = 0;
+    sign.mockImplementation(async (url, init) => {
+      round += 1;
+      if (round === 1) return batchAnswer(init, (path) => (path === covers[0] ? { error: 'unavailable' } : path === covers[1] ? { error: 'forbidden' } : { url: 'ok-' + path, expiresIn: 300 }));
+      expect(new URL(String(url)).searchParams.get('path')).toBe(covers[0]);
+      return ok('second-try', 300);
+    });
+    expect(await Promise.all(covers.slice(0, 3).map((path) => resolve(path)))).toEqual(['second-try', undefined, 'ok-' + covers[2]]);
+    expect(sign).toHaveBeenCalledTimes(2);
+    expect(auth.publicUrl).not.toHaveBeenCalled();
+  });
+
+  it('goes back to one request per image on an API without the batch route, and stops asking for it', async () => {
+    sign.mockImplementation(async (url) => {
+      const path = new URL(String(url)).searchParams.get('path');
+      return path ? ok('single-' + path, 300) : failed(404);
+    });
+    expect(await Promise.all(covers.slice(0, 2).map((path) => resolve(path)))).toEqual(covers.slice(0, 2).map((path) => 'single-' + path));
+    expect(sign).toHaveBeenCalledTimes(3);
+    await Promise.all(covers.slice(2, 4).map((path) => resolve(path)));
+    expect(sign).toHaveBeenCalledTimes(5);
+  });
+
+  it('drops a batch that answers after the account changed', async () => {
+    let done!: () => void;
+    sign.mockImplementationOnce((_url, init) => new Promise((complete) => {
+      done = () => complete(batchAnswer(init, (path) => ({ url: 'late-' + path, expiresIn: 300 })));
+    }));
+    const pending = Promise.all(covers.slice(0, 2).map((path) => resolve(path)));
+    await vi.waitFor(() => expect(sign).toHaveBeenCalledTimes(1));
+    login(B);
+    done();
+    expect(await pending).toEqual([undefined, undefined]);
+  });
 });

@@ -28,7 +28,7 @@ import { Progress } from '../../ds/Progress';
 import { Skeleton } from '../../ds/Skeleton';
 import { ART_SCOPE, ART_SOFT_BG, CHIP, CLIP_TEXT, LIFT, MUTED, WRAP_TEXT } from '../../chat/studioDesign';
 import { COMIC_STAGES, type StageView } from '../../../shared/comic/stage';
-import { EmptyArt } from '../library/procedural/EmptyArt';
+import { hasArtOnFile, UndrawnCover } from '../../app/UndrawnCover';
 import { StageMarks } from '../stage/stageMarks';
 import { coverCandidates, PROJECT_NAME_MAX, type MyComicCardModel, type MyComicNext } from './homeModel';
 import type { TaskDestination } from './workspaceTaskTarget';
@@ -166,7 +166,7 @@ export function NextStep({ id, title, next, kind, onOpen, size = 'sm', className
 }
 
 /** Inline title editor: Enter saves, Escape cancels, leaving the field saves. Commits once; says how it ended. */
-function TitleRenameInput({ initial, onDone }: { initial: string; onDone: (value: string | null, byKey: boolean) => void }) {
+export function TitleRenameInput({ initial, onDone }: { initial: string; onDone: (value: string | null, byKey: boolean) => void }) {
   const [draft, setDraft] = useState(initial);
   const doneRef = useRef(false);
   const finish = (value: string | null, byKey: boolean) => {
@@ -197,24 +197,21 @@ function TitleRenameInput({ initial, onDone }: { initial: string; onDone: (value
 
 /**
  * The cover: a box of fixed proportions (so nothing moves), the first picture that loads from the comic's candidates
- * (cover, first drawn panel, first Page Studio page, first look; each later one tried only if the one before fails), and
- * a line drawing when there is none. Decorative: the heading names the comic.
+ * (cover, first drawn panel, first Page Studio page, first look; each later one tried only if the one before fails), over
+ * the comic's title on an empty page, which shows until a picture has come and stays when there is none. Decorative: the
+ * heading names the comic.
  */
-function CardCover({ project, priority, needsYou, studio }: { project: Project; priority: boolean; needsYou: boolean; studio: boolean }) {
+function CardCover({ project, title, priority, needsYou }: { project: Project; title: string; priority: boolean; needsYou: boolean }) {
   const sources = coverCandidates(project);
   // A handmade book's cover is the child's whole page: contained (never cropped to the box), on its own paper tone.
   const contain = project.state.coverFit === 'contain';
   const tone = contain && typeof project.state.coverTone === 'string' && /^#[0-9a-f]{6}$/i.test(project.state.coverTone) ? project.state.coverTone : undefined;
-  const empty = (
-    <span data-slot="cover-empty" className={cn('absolute inset-0 flex items-center justify-center p-[14%] [&_svg]:h-auto [&_svg]:w-full [&_svg]:max-w-20', MUTED)}>
-      <EmptyArt variant={studio ? 'studio' : 'reader'} />
-    </span>
-  );
+  const titled = <UndrawnCover id={project.id} title={title} undrawn={!hasArtOnFile(project)} />;
   const picture = sources.reduceRight<React.ReactNode>(
     (fallback, src, i) => (
       <RevealImage key={src} src={src} alt="" revealKey={revealKeyOf(null, src)} priority={priority && i === 0} fallback={fallback} {...(contain ? { fit: 'contain' as const } : { className: 'object-top' })} />
     ),
-    empty
+    contain ? titled : null
   );
   return (
     <span
@@ -223,6 +220,7 @@ function CardCover({ project, priority, needsYou, studio }: { project: Project; 
       className={cn(MY_COMIC_COVER, contain && cn(ART_SCOPE, ART_SOFT_BG))}
       style={tone ? ({ '--ds-art': tone } as React.CSSProperties) : undefined}
     >
+      {contain ? null : titled}
       {picture}
       {needsYou ? (
         // Seen on the cover; heard after the title (the card says it there), so it is not read twice.
@@ -231,6 +229,70 @@ function CardCover({ project, priority, needsYou, studio }: { project: Project; 
         </span>
       ) : null}
     </span>
+  );
+}
+
+/** ⋯: everything a comic's card offers besides opening it. The Continue card carries the same one. */
+export function CardMenu({ id, model, actions }: { id: string; model: MyComicCardModel; actions: MyComicCardActions }) {
+  const renameChosen = useRef(false);
+  const { title } = model;
+  const studio = model.kind === 'studio';
+  return (
+    <Menu modal={false}>
+      {/* ⋯ is positioned, so it sits above the title's 44 px touch area where the two meet. */}
+      <MenuTrigger asChild>
+        <IconButton size="sm" label={`More for ${title}`} title="More" className={cn('relative -mr-1 -mt-0.5 shrink-0', MUTED, 'hover:text-[var(--ds-ink)]')}>
+          <MoreHorizontal />
+        </IconButton>
+      </MenuTrigger>
+      <MenuContent
+        align="end"
+        className="min-w-52"
+        // Rename moves focus into the title field; the menu must not pull it back to ⋯ as it closes.
+        onCloseAutoFocus={(event) => {
+          if (!renameChosen.current) return;
+          renameChosen.current = false;
+          event.preventDefault();
+        }}
+      >
+        <MenuItem
+          onSelect={() => {
+            renameChosen.current = true;
+            actions.startRename(id);
+          }}
+        >
+          <Pencil aria-hidden="true" />
+          Rename
+        </MenuItem>
+        {studio && model.nextIssue && actions.startIssue && (
+          <MenuItem onSelect={() => actions.startIssue?.(model.nextIssue!.from, model.nextIssue!.n)}>
+            <BookPlus aria-hidden="true" />
+            {startIssueLabel(model.nextIssue.n, model.nextIssue.kids === true)}
+          </MenuItem>
+        )}
+        <MenuItem onSelect={() => actions.toggleFeatured(id)}>
+          <Star aria-hidden="true" />
+          {model.featured ? 'Unmark as featured' : 'Mark as featured'}
+        </MenuItem>
+        <MenuItem onSelect={() => actions.details(id)}>
+          <Info aria-hidden="true" />
+          Details
+        </MenuItem>
+        {/* A studio comic's content lives server-side (comic_docs): copying the listing row would make a comic with no
+            document, so its menu offers no Duplicate (a row that can never be chosen is only noise). */}
+        {!studio && (
+          <MenuItem onSelect={() => actions.duplicate(id)}>
+            <Copy aria-hidden="true" />
+            Duplicate
+          </MenuItem>
+        )}
+        <MenuSeparator />
+        <MenuItem variant="destructive" onSelect={() => actions.askDelete(id)}>
+          <Trash2 aria-hidden="true" />
+          Delete…
+        </MenuItem>
+      </MenuContent>
+    </Menu>
   );
 }
 
@@ -247,10 +309,8 @@ function MyComicCardImpl({ project, model, renaming, priority = false, actions }
   const id = project.id;
   const titleId = useId();
   const primaryRef = useRef<HTMLButtonElement>(null);
-  const renameChosen = useRef(false);
   const focusTitleAfterRename = useRef(false);
   const { title } = model;
-  const studio = model.kind === 'studio';
 
   // A rename ended from the keyboard puts focus back on the title; one ended by leaving the field leaves focus where the
   // person put it.
@@ -274,7 +334,7 @@ function MyComicCardImpl({ project, model, renaming, priority = false, actions }
       onClick={onCardClick}
       className={cn(COMIC_CARD, LIFT, COMIC_CARD_FOCUS, 'h-full cursor-pointer', MY_COMIC_CARD, model.series && COMIC_CARD_STACK)}
     >
-      <CardCover project={project} priority={priority} needsYou={model.needsYou} studio={studio} />
+      <CardCover project={project} title={title} priority={priority} needsYou={model.needsYou} />
       <div className="flex min-w-0 flex-col gap-1 sm:px-3 sm:pt-3">
         <div className="flex min-w-0 items-start gap-1">
           <h3 id={titleId} className="m-0 min-w-0 flex-1 text-[length:var(--ds-text-base)] font-semibold leading-5 text-[var(--ds-ink)]">
@@ -297,61 +357,7 @@ function MyComicCardImpl({ project, model, renaming, priority = false, actions }
           {/* Right after the title, for anyone who moves by heading: the reason this comic is listed first. */}
           {model.needsYou ? <span className="sr-only">Needs you</span> : null}
           {model.featured ? <Star role="img" aria-label="Featured" className="mt-1.5 size-3.5 shrink-0 fill-current text-[var(--ds-ink)]" /> : null}
-          <Menu modal={false}>
-            {/* ⋯ is positioned, so it sits above the title's 44 px touch area where the two meet. */}
-            <MenuTrigger asChild>
-              <IconButton size="sm" label={`More for ${title}`} title="More" className={cn('relative -mr-1 -mt-0.5 shrink-0', MUTED, 'hover:text-[var(--ds-ink)]')}>
-                <MoreHorizontal />
-              </IconButton>
-            </MenuTrigger>
-            <MenuContent
-              align="end"
-              className="min-w-52"
-              // Rename moves focus into the title field; the menu must not pull it back to ⋯ as it closes.
-              onCloseAutoFocus={(event) => {
-                if (!renameChosen.current) return;
-                renameChosen.current = false;
-                event.preventDefault();
-              }}
-            >
-              <MenuItem
-                onSelect={() => {
-                  renameChosen.current = true;
-                  actions.startRename(id);
-                }}
-              >
-                <Pencil aria-hidden="true" />
-                Rename
-              </MenuItem>
-              {studio && model.nextIssue && actions.startIssue && (
-                <MenuItem onSelect={() => actions.startIssue?.(model.nextIssue!.from, model.nextIssue!.n)}>
-                  <BookPlus aria-hidden="true" />
-                  {startIssueLabel(model.nextIssue.n, model.nextIssue.kids === true)}
-                </MenuItem>
-              )}
-              <MenuItem onSelect={() => actions.toggleFeatured(id)}>
-                <Star aria-hidden="true" />
-                {model.featured ? 'Unmark as featured' : 'Mark as featured'}
-              </MenuItem>
-              <MenuItem onSelect={() => actions.details(id)}>
-                <Info aria-hidden="true" />
-                Details
-              </MenuItem>
-              {/* A studio comic's content lives server-side (comic_docs): copying the listing row would make a comic with no
-                  document, so its menu offers no Duplicate (a row that can never be chosen is only noise). */}
-              {!studio && (
-                <MenuItem onSelect={() => actions.duplicate(id)}>
-                  <Copy aria-hidden="true" />
-                  Duplicate
-                </MenuItem>
-              )}
-              <MenuSeparator />
-              <MenuItem variant="destructive" onSelect={() => actions.askDelete(id)}>
-                <Trash2 aria-hidden="true" />
-                Delete…
-              </MenuItem>
-            </MenuContent>
-          </Menu>
+          <CardMenu id={id} model={model} actions={actions} />
         </div>
         <CardStageLine model={model} />
         <CardStatus text={model.status} />
