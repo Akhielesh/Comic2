@@ -34,6 +34,7 @@ import { DirectorDraftControl } from './DirectorDraftControl';
 import { QueuedMessages } from './QueuedMessages';
 import { composeInStudio } from './composerBus';
 import { EmptyConversation } from './EmptyConversation';
+import { StartedConversation, comicUnderWay } from './StartedConversation';
 import { AssistantMessageRow, DirectorMark, GutterMark, assistantRowEmpty, PendingMessageRow, UserMessageRow, seedEntrances, useRowStudio } from './MessageItem';
 import { ART_MEASURE, MEASURE, logFade } from './measure';
 import { bookTint } from '../breakdown/bookTint';
@@ -402,7 +403,8 @@ export const ConversationPane: React.FC<ConversationPaneProps> = ({ studio, repl
                   <h2 className="text-xl font-semibold tracking-tight text-[var(--ds-ink)]">Your story brief</h2>
                   <p className={`line-clamp-4 whitespace-pre-wrap text-sm leading-relaxed text-[var(--ds-muted)] ${WRAP_TEXT}`}>{doc.directorDraft.idea}</p>
                 </div>
-              ) : <EmptyConversation onSend={(t) => void studio.send(t)} disabled={!doc || messageBusy} pictures={calmVoice} />
+              ) : doc && comicUnderWay(doc) ? <StartedConversation doc={doc} disabled={messageBusy} />
+              : <EmptyConversation onSend={(t) => void studio.send(t)} disabled={!doc || messageBusy} pictures={calmVoice} />
             ) : (
               <ConversationRows studio={studio} model={rows} composer={() => composerRef.current} />
             )}

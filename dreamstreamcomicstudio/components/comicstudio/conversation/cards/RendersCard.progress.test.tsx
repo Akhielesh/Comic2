@@ -139,7 +139,7 @@ describe('several pages drawing at once', () => {
     expect(rows[0]).toHaveTextContent('Page 1');
     expect(rows[0]).toHaveTextContent('Drawn');
     expect(rows[3]).toHaveTextContent('Drawing');
-    expect(rows[3]).toHaveTextContent('12s · usually ~20s');
+    expect(rows[3]).toHaveTextContent('12s · usually ~25s');
     expect(rows[5]).toHaveTextContent('Waiting');
     // The model is named once, on the first page drawing.
     expect(screen.getAllByText(new RegExp(jobModel(doc, 'page').nickname))).toHaveLength(1);
@@ -169,7 +169,7 @@ describe('several pages drawing at once', () => {
     const off = registerStudioRefresh(refresh);
     try {
       const doc = runDoc(['drawn', 'drawing', 'queued']);
-      vi.setSystemTime(T0 + 201_000);
+      vi.setSystemTime(T0 + 251_000);
       const intervals = vi.spyOn(globalThis, 'setInterval');
       const { container } = show(doc);
       expect(screen.getByText(/Page 2 is taking much longer than usual/)).toBeInTheDocument();
@@ -187,16 +187,16 @@ describe('several pages drawing at once', () => {
     const refresh = vi.fn();
     const off = registerStudioRefresh(refresh);
     try {
-      // Page 2 has drawn since T0 (usually ~20 s: stuck past 200 s); the clock's last tick lands right on the line.
-      vi.setSystemTime(T0 + 195_000);
+      // Page 2 has drawn since T0 (usually ~25 s: stuck past 250 s); the clock's last tick lands right on the line.
+      vi.setSystemTime(T0 + 245_000);
       const doc = runDoc(['drawn', 'drawing', 'queued']);
       const { container, rerender, studio } = show(doc);
       act(() => void vi.advanceTimersByTime(5 * TILE_CLOCK_MS));
       expect(container.querySelector('[data-renders-stuck]')).toBeNull();
       // 400 ms later, before the next tick, page 3 starts: a doc update re-renders the card.
-      vi.setSystemTime(T0 + 200_400);
+      vi.setSystemTime(T0 + 250_400);
       const next = runDoc(['drawn', 'drawing', 'drawing']);
-      next.pages[2] = { ...next.pages[2], render: { status: 'rendering', history: [], updatedAt: T0 + 200_400 } };
+      next.pages[2] = { ...next.pages[2], render: { status: 'rendering', history: [], updatedAt: T0 + 250_400 } };
       rerender(<CardRenderer card={runCard(next)} studio={{ ...studio, doc: next } as ComicStudioController} />);
       expect(container.querySelector('[data-renders-stuck]')).toHaveTextContent('Page 2 is taking much longer than usual');
       fireEvent.click(screen.getByRole('button', { name: 'Check again' }));
