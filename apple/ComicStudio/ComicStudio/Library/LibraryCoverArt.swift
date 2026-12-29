@@ -41,10 +41,10 @@ struct LibraryCoverArt: View {
                         .resizable()
                         .scaledToFit()
                         .accessibilityIgnoresInvertColors()
-                        .clipShape(shape)
-                        .overlay { edge }
+                        .clipShape(PaperCover.shape)
+                        .overlay { PaperCover.edge }
                 } else {
-                    paperCover
+                    PaperCover(title: hasNoPicture ? comic.title : nil)
                 }
             }
             .accessibilityHidden(true)
@@ -54,30 +54,5 @@ struct LibraryCoverArt: View {
                 if let picture { loaded = Loaded(comic: comic.id, image: picture) }
                 hasNoPicture = picture == nil
             }
-    }
-
-    private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: 6, style: .continuous) }
-
-    private var edge: some View { shape.strokeBorder(DSColor.ink.opacity(0.16), lineWidth: 1) }
-
-    private var paperCover: some View {
-        shape.fill(DSColor.paperRaised)
-            .overlay(alignment: .topLeading) {
-                if hasNoPicture {
-                    GeometryReader { geometry in
-                        let width = min(geometry.size.width, geometry.size.height)
-                        VStack(alignment: .leading, spacing: width * 0.07) {
-                            Rectangle().fill(DSColor.ink).frame(height: 2)
-                            Text(comic.title)
-                                .font(.system(size: width * 0.15, weight: .black, design: .serif))
-                                .foregroundStyle(DSColor.ink)
-                                .minimumScaleFactor(0.5)
-                                .lineLimit(6)
-                        }
-                        .padding(width * 0.09)
-                    }
-                }
-            }
-            .overlay { edge }
     }
 }
