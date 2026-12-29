@@ -68,13 +68,18 @@ public struct DictationWords: Equatable, Sendable {
         let before = Self.units(of: current)
         let after = Self.units(of: new)
         guard !before.isEmpty else { return false }
-        guard Self.shared(before, after) * 2 < before.count else { return false }
+        let pauses = utteranceEnded || now.timeIntervalSince(heardAt) >= Self.pause
+        let isAlike = Self.shared(before, after) * 2 >= before.count
         if before.count <= 3 {
-            // One or two words are often heard anew as a whole ("Sheep", then "Ship."): then their letters are alike.
             let letters = before.joined().map(String.init)
-            guard Self.shared(letters, after.joined().map(String.init)) * 2 < letters.count else { return false }
+            let same = Self.shared(letters, after.joined().map(String.init))
+            // "The fox", then "The" after a pause: the next sentence begins with a word this one has as well.
+            if pauses, after.count < before.count, same * 3 < letters.count * 2 { return true }
+            // One or two words are often heard anew as a whole ("Sheep", then "Ship."): then their letters are alike.
+            if same * 2 >= letters.count { return false }
         }
-        if utteranceEnded || now.timeIntervalSince(heardAt) >= Self.pause { return true }
+        guard !isAlike else { return false }
+        if pauses { return true }
         // A correction in the middle of speaking keeps about as many words.
         return before.count >= 4 && after.count * 2 < before.count
     }

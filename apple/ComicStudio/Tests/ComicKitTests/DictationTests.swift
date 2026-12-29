@@ -176,6 +176,11 @@ final class DictationTests: XCTestCase {
                        "A fox paints the moon. Then it sleeps.", "Whole again at the end, it is not there twice.")
         XCTAssertEqual(heard([("Yes", 0), ("No", 0.3)], endsUtterance: [0]), "Yes No")
         XCTAssertEqual(heard([("Yes", 0), ("No", 0.3)]), "No", "In the middle of speaking it is a correction.")
+        XCTAssertEqual(heard([("The fox", 0), ("The", 0.4), ("The dog", 0.6)], endsUtterance: [0]), "The fox The dog",
+                       "Two short sentences may begin alike.")
+        XCTAssertEqual(heard([("The fox", 0), ("The", 2), ("The dog", 2.2)]), "The fox The dog")
+        XCTAssertEqual(heard([("The fox", 0), ("The", 0.3), ("The dog", 0.5)]), "The dog")
+        XCTAssertEqual(heard([("Ice cream", 0), ("Icecream.", 2)]), "Icecream.", "Two words heard anew as one.")
     }
 
     func testScriptsWithoutSpaces() {
