@@ -134,7 +134,7 @@ const MailView: React.FC<PersonalTileProps & { state: MailState; busy: boolean; 
     const act = <Button size="sm" variant={state.status === 'none' ? 'default' : 'outline'} disabled={busy} onClick={state.status === 'failed' ? onRead : onConnect}>{busy && state.status !== 'failed' ? 'Waiting for Google' : words.b}</Button>;
     return (
       <TileCard label={title}>
-        <div className={cn('flex min-h-0 flex-1 flex-col justify-center gap-2 overflow-y-auto px-4 py-3', isTall(size) && 'gap-4 [&_p]:max-w-md')}>
+        <div className={cn('flex min-h-0 flex-1 flex-col justify-center gap-2 overflow-y-auto px-4 py-3', isTall(size) && 'mx-auto w-full max-w-md gap-4')}>
           {size !== 's' && <Mail aria-hidden="true" className={cn(MUTED, 'size-5', !isTall(size) && 'hidden')} />}
           <div className="min-w-0"><h3 className={cn(INK, 'm-0 text-[13px] font-medium leading-5')}>{words.t}</h3><p className={cn(MUTED, 'm-0 text-[12px] leading-4', isTall(size) ? '' : 'line-clamp-2')}>{words.l}</p></div>
           <div>{act}</div>

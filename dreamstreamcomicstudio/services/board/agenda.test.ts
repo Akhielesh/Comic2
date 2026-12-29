@@ -24,6 +24,11 @@ describe('what is due', () => {
     expect(ask('what is due this week')).toEqual({ kind: 'answer', text: 'Tomorrow: Lab report at 5:00 PM.\nFriday: Rent.', tileIds: ['s', 'm'] });
   });
 
+  it('names the tile that lists a bill, not one that only counts it', () => {
+    const both = board([tile('my_money', {}, { id: 'month', view: 'month' }), tile('my_money', {}, { id: 'bills', view: 'upcoming' })]);
+    expect(parseLocal('what is due', both, { summaries: { month: SAYS.m, bills: SAYS.m }, now: NOW })).toMatchObject({ text: 'Friday: Rent.', tileIds: ['bills'] });
+  });
+
   it('keeps room for the days after a full one', () => {
     const full = { ...SAYS, t: says('Day 2', { dates: Array.from({ length: 9 }, (_, i) => ({ at: `2026-12-28T1${i}:30`, label: `Stop ${i}`, kind: 'stop' as const })) }) };
     const { text } = ask('what is coming up', full) as { text: string };

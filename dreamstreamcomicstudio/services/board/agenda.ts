@@ -1,5 +1,6 @@
 // "What is due this week": every dated thing the tiles of a board know about, day by day. Read on the device, so it is
 // instant, free and works without a connection.
+import { viewOf } from '../../shared/board/tileKinds';
 import type { Board, TileDate, TileDateKind, TileSummaries } from '../../shared/board/types';
 import { dayOf, daysBetween, instantOf, sayDay, sayTime } from '../../shared/board/when';
 
@@ -21,9 +22,12 @@ interface Dated extends TileDate {
   tileId: string;
 }
 
+/** Tiles that list dates. Another tile that knows the same bill does not show it, so these are named first. */
+const LISTS = new Set(['upcoming', 'deadlines', 'next', 'checklist', 'timeline', 'today']);
+
 const datedOn = (board: Board, summaries: TileSummaries): Dated[] => {
   const seen = new Set<string>();
-  return board.tiles
+  return [...board.tiles.filter((t) => LISTS.has(viewOf(t))), ...board.tiles.filter((t) => !LISTS.has(viewOf(t)))]
     .flatMap((t) => (summaries[t.id]?.dates ?? []).map((d) => ({ ...d, day: dayOf(d.at) ?? '', tileId: t.id })))
     .filter((d) => {
       const key = `${d.label}|${d.day}`;
