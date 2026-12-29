@@ -505,7 +505,7 @@ tier only picks the resolution on the locked model.
     the $2 day cap.
   - A/B runs reserve only through `comic_model_lab_reserve_ab` (`server/sql/comic_model_lab_pro_pages.sql`, applied
     after `comic_model_lab.sql`; that file's check-id list includes P1/P2 and its `comic_model_lab_reserve` refuses
-    them). The reservation leaves headroom for the unquoted reference cost: it reserves against
+    them). The reservation leaves headroom because the quoted reference cost is approximate: it reserves against
     `limit − images × LAB_AB_REF_ALLOWANCE_USD` ($0.004 per image).
   - Before the paid call the arm asserts the comic's model lock, withholds blocked, quarantined and not-yet-checked
     uploads (`shared/comic/sendable.ts`, the same helpers as the runner), and skips the page check when the drawing

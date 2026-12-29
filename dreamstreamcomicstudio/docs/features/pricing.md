@@ -13,7 +13,7 @@ re-exports it) builds one person's book:
 
 | Figure | Rule |
 | --- | --- |
-| One image (`unit`) | max(live list + per-reference × refs, observed median): the person's last ≤ 20 same model / kind / resolution calls when n ≥ 3, else everyone's when ≥ 5 people (models.md §2.3). Null when there is no basis. |
+| One image (`unit`) | max(live list + thinking + references, observed median): the person's last ≤ 20 same model / kind / resolution calls when n ≥ 3, else everyone's when ≥ 5 people (models.md §2.3). Null when there is no basis. |
 | Page check (`qcUsd`) | max(the person's observed QC median when n ≥ 5, `QC_USD_PER_PAGE`). An observed median below the constant no longer lowers it. |
 | Text rates (`text`) | the constants × max(1, observed factor) — §3. |
 
@@ -25,6 +25,12 @@ throws: the registry list and the constants on any failure).
 
 - A unit price includes the model's thinking allowance (`thinkingUsd`, 1,000 tokens for Nano Banana 2.1 and 3: our
   judgement, `docs/MODEL_PROVIDERS.md` § Image generation).
+- A comic quote includes the references a drawing of its kind usually sends (`expectedRefs`: page and cover 5, panel 4,
+  edit 3, character sheet 2, place 1, style test 0; never more than the model takes). The counts are our judgement.
+  Each costs the model's `perRefUsd`; a model whose maker publishes none (GPT Image) counts `REF_ALLOWANCE_USD`
+  ($0.004, our judgement) and its basis says so. No caller counts references of its own, so every surface names one
+  price. An observed median already includes them, so nothing is added to it. The run's endpoint limit
+  (`jobs.ts` `unitQuoteUsd`) leaves them out: it bounds what an endpoint charges for the picture.
 - `shared/comic/models.ts` `estimateJobs(jobs, tier, { …, prices })` is the image quote: Σ (unit + one check for page,
   edit and panel jobs) × count × markup unless own key. With a book each unit is the book's (`jobUnitUsd`, registry
   when it has no number) and the check is the book's (`jobQcUsd`); without one it is the registry quote byte for byte.
@@ -131,9 +137,10 @@ already spent keeps the board's per-call precision. The credit card's own-key fi
 
 `components/images/ImagePrice.tsx`, under Generate: the book's `jobQuote` on the route's model at the size Generate
 sends, kind `image` (no page check, no comic observed median), with its references and the thinking Nano Banana bills
-on top, × markup unless the person's own key pays. GPT Image bills references by the token without a count per
-picture, so with references the line ends "plus a little for your references". "≈ $0.04 an image on your OpenRouter key" · "≈0.4% of your usage an image" (governed) · "Each image uses a
-little of your usage" (governed, share unknown) · dollars for admins. Generating is a small paid step the person asks
+on top, × markup unless the person's own key pays. The server's hold counts the same references (`routes/image.ts`
+`listFloor`), so it never starts under the line. GPT Image bills references by the token without a count per picture,
+so with references the line ends "plus a little for your references". "≈ $0.04 an image on your OpenRouter key" ·
+"≈0.4% of your usage an image" (governed) · "Each image uses a little of your usage" (governed, share unknown) · dollars for admins. Generating is a small paid step the person asks
 for directly, so it starts at once and states its cost; Generate is described by the line (`aria-describedby`, set
 only while the line is there: `useImagePrice`), and a screen reader hears "Each image costs about $0.04 on your
 OpenRouter key." Hidden until the route is known and while the sheet is on its way (the registry list only if the read

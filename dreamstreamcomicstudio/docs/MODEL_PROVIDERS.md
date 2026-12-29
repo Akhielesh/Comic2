@@ -139,22 +139,44 @@ the Images workspace and chat's `generate_image` tool all choose from it.
 | Nano Banana Pro | Comics, classic Studio | The same | $0.1344 / $0.1344 / $0.24 | 2026-10-22 |
 | GPT Image 2.6 Sunburst and Flare | Comics, Images, chat | OpenRouter Images API; chat also uses a person's own OpenAI key | About $0.053 a picture at quality `high` (output only) | [OpenAI's calculator](https://developers.openai.com/api/docs/guides/image-generation), 2026-12-28 |
 
-- **Thinking.** Nano Banana 2.1 and 3 think before they draw. It cannot be turned off and is
-  billed on top at $7.50 per 1M tokens. Google publishes no tokens per image, so quotes allow
-  1,000 ($0.0075), which is our judgement. Drawings run at `medium`: Google direct sends
-  `thinkingConfig.thinkingLevel`, OpenRouter chat sends `reasoning.effort`. What a call
-  really used is measured from the answer, and that is what is charged.
+- **Thinking.** Nano Banana 2.1 and 3 think before they draw, and it is billed on top at
+  $7.50 per 1M tokens. Google publishes no tokens per image, so quotes allow 1,000 ($0.0075),
+  which is our judgement. What a call really used is measured from the answer, and that is
+  what is charged. The levels differ by route (read 2026-12-29, `THINKING_LEVELS`):
+
+  | Route | Levels it lists | Its default | What Nano Banana 3 is sent |
+  |---|---|---|---|
+  | Google direct ([image guide](https://ai.google.dev/gemini-api/docs/image-generation)) | `minimal`, `medium`, `high`; thinking can't be turned off | `medium` | `thinkingConfig.thinkingLevel: MEDIUM` |
+  | OpenRouter chat ([model list](https://openrouter.ai/api/v1/models)) | `none`, `minimal`, `high` | `minimal` | `reasoning.effort: minimal` |
+  | OpenRouter Images API | No such field | Not stated | Nothing |
+
+  Nano Banana 2.1 is sent no level anywhere. A route is only sent a level it lists.
+- **References** are in every comic quote. For Nano Banana 2.1 and 3 each counts about
+  $0.0017 (`perRefUsd`): 1,120 input tokens in Google's image guide, at $1.50 per 1M. Google
+  prints no price per picture, so it is marked approximate. How many each kind of drawing
+  counts: `docs/features/pricing.md` § 2.
 - **8K** is left out: no page is printed or read that large.
 - **GPT Image quality** is pinned (`high` in comics and Images, `medium` in chat). OpenAI
   bills reference pictures by the token without a count per picture, so a level chooser could
   not state its price honestly. The line under Generate says references cost a little more.
 - **The default** is `COMIC_DEFAULT_IMAGE_MODEL` (`docs/infrastructure/ENV_MATRIX.md`). A
   comic that has been drawn keeps its own model; the studio only mentions the newer one.
+- **A classic Studio project** has no lock, so once it has drawn panels it goes on with the
+  model that drew the latest one, for panels, sheets and covers
+  (`services/projectImageModel.ts`, read from the project's record). A model chosen in
+  Settings wins. With no such model on record, the person is told once which model draws now
+  and what an image costs.
+- **GPT Image 2.6 draws 4:5 and 5:4 pages** since 2026-12-28. Before that it drew them at 3:4
+  and 4:3, and a comic with pages drawn that way keeps their shape
+  (`shared/comic/pageShape.ts`).
 - **When a key is refused the newest model**, an everyday job draws with the one before it
-  (same price, same payer) and says so. A model somebody chose is never replaced.
+  (same price, same payer) and says so. A model somebody chose is never replaced. A comic on
+  the default moves as a whole. A style test refused in any other comic (Pro quality, or a
+  picked model) moves only the style tests, and the comic's settings stay as they are.
 - **Shutdown dates** live in `shared/imageModelLifecycle.ts`, with the vendor's replacement
   and ours. No model is offered, or used as a default, from its last day on. A saved setting
-  that names one moves to the replacement with one sentence. Next: `gpt-image-2` on
+  that names one moves to the replacement with one sentence, which says so when the
+  replacement costs more (Gemini 2.5 Flash Image: $0.039 to about $0.041 at 1K). Next: `gpt-image-2` on
   2027-02-10 and `gemini-2.5-flash-image` on 2027-03-15.
 - **New and retiring models** show in Admin, Model Lab (`server/src/comic/models/watch.ts`),
   from OpenRouter's image list. Nothing there turns a model on. Adding one:
