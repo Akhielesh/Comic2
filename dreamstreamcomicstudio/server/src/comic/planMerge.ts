@@ -80,21 +80,27 @@ const idsOf = (page: Page | undefined): string[] => (page?.panels ?? []).map((p)
 /**
  * Rewritten pages put into the comic as it is now. A rewrite gives the panels it was sent back under the same ids. When
  * the person moved, added or took out panels of such a page meanwhile, their arrangement stands and every panel takes
- * its new words where it is now: no panel is on two pages, and none they placed is lost. A panel they merged, split or
- * reworded keeps what they made of it, and so does a page being drawn, or drawn since with the words it had. `ids` are
+ * its new words where it is now: no panel is on two pages, and none they placed is lost. A panel they reworded, merged or
+ * split keeps what they made of it, and so does a page being drawn, or drawn since with the words it had. `ids` are
  * the pages with new words, `note` what to tell the person when they changed the panels meanwhile. Pure.
  */
 export function landRewrite(now: ComicDoc, revised: Page[], read: Pick<ComicDoc, 'pages'>): { pages: Page[]; ids: string[]; note?: string } {
   const wasOn = new Map(read.pages.map((p) => [p.id, idsOf(p)]));
-  const held = (p: Page) => same(idsOf(now.pages.find((n) => n.id === p.id)), wasOn.get(p.id) ?? []);
+  const asRead = new Map(read.pages.flatMap((p) => p.panels.map((x) => [x.id, x] as const)));
+  // Somebody (or somewhere) taken out of the comic is gone from every panel: that is no change to the panel itself.
+  const here = new Set([...now.cast, ...now.places].map((x) => x.id));
+  const said = (p: Panel) => [p.action, p.castIds.filter((id) => here.has(id)), p.placeId && here.has(p.placeId) ? p.placeId : '', p.lines.map((l) => [l.id, l.kind, l.text])];
+  const untouched = (p: Panel) => { const was = asRead.get(p.id); return !!was && same(said(was), said(p)); };
+  const held = (p: Page) => {
+    const page = now.pages.find((n) => n.id === p.id);
+    return same(idsOf(page), wasOn.get(p.id) ?? []) && !!page?.panels.every(untouched);
+  };
   const rearranged = revised.filter((p) => !held(p));
   const pages = mergeRevisedPages(now.pages, revised.filter(held));
   if (!rearranged.length) return { pages, ids: revised.map((p) => p.id) };
 
   const words = new Map<string, Panel>();
   for (const page of rearranged) for (const panel of page.panels) if (wasOn.get(page.id)?.includes(panel.id)) words.set(panel.id, panel);
-  const asRead = new Map(read.pages.flatMap((p) => p.panels.map((x) => [x.id, x] as const)));
-  const untouched = (p: Panel) => { const was = asRead.get(p.id); return !!was && same([was.action, was.castIds, was.placeId, was.lines], [p.action, p.castIds, p.placeId, p.lines]); };
   let kept = false;
   const told = new Set<string>();
   const out = pages.map((page): Page => {

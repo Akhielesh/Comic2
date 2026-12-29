@@ -81,6 +81,16 @@ describe('a page rewritten while the person arranges its panels', () => {
     expect(merged.said).toContain('You changed panels while I was writing. Those stay as you made them');
   });
 
+  it('a panel they rewrote meanwhile keeps their words; somebody taken out of the comic is no such change', async () => {
+    const t = await rewriteWhile(() => [{ op: 'panel', pageId: 'pg_2', id: 'pn_2_3', patch: { action: 'Mine.' } }]);
+    expect(beats(t.doc)).toEqual({ ...NEW, pn_2_3: 'Mine.' });
+    expect(t.said).toContain('You changed panels while I was writing. Those stay as you made them');
+    const who = book().pages[1].panels[0].castIds[0];
+    const gone = await rewriteWhile(() => [{ op: 'character_remove', id: who }]);
+    expect(beats(gone.doc)).toEqual(NEW);
+    expect(gone.said).not.toContain('while I was writing. Those');
+  });
+
   it('a panel deleted meanwhile does not come back, and one the writer adds joins the page', async () => {
     const t = await rewriteWhile(placed({ do: 'remove_panel', pageId: 'pg_2', panelId: 'pn_2_4', lines: 'move' }), 5);
     const page = t.doc.pages.find((p) => p.id === 'pg_2')!;
