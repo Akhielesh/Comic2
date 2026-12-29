@@ -83,6 +83,7 @@ export const FrameHandles: React.FC<FrameHandlesProps> = ({
   numbered
 }) => {
   const layerRef = useRef<HTMLDivElement>(null);
+  const buttons = useRef<Record<string, HTMLButtonElement | null>>({});
   const drag = useRef<Drag | null>(null);
   const [dragging, setDragging] = useState<string | null>(null);
   const [drawBox, setDrawBox] = useState<Box | null>(null);
@@ -306,6 +307,8 @@ export const FrameHandles: React.FC<FrameHandlesProps> = ({
             onSelect(ids[i]);
             if (ids[i] !== selectedId) onHandle(undefined);
           }}
+          // The arrow keys then move the panel just picked.
+          onClick={() => buttons.current[ids[i]]?.focus({ preventScroll: true })}
         />
       ))}
 
@@ -414,7 +417,8 @@ export const FrameHandles: React.FC<FrameHandlesProps> = ({
           );
         })}
 
-      {/* One named button per panel (after the lines in the tab order). */}
+      {/* One named button per panel (after the lines in the tab order), for the keyboard and screen readers. A tap goes
+          through it to the panel or the line below, so in a small panel it never covers a line's pill. */}
       {boxes.map((b, i) => {
         const id = ids[i];
         const speech = frameSpeech(doc, page, id, b, { kids });
@@ -422,6 +426,9 @@ export const FrameHandles: React.FC<FrameHandlesProps> = ({
         return (
           <button
             key={`frame-${id}`}
+            ref={(el) => {
+              buttons.current[id] = el;
+            }}
             type="button"
             aria-label={sel && handle ? `${speech}. ${handleWord(handle)}` : speech}
             aria-pressed={sel}
@@ -429,8 +436,9 @@ export const FrameHandles: React.FC<FrameHandlesProps> = ({
             title={waiting}
             data-testid="layout-frame-button"
             data-panel={id}
+            data-hit-exempt="the panel under it takes the tap, all of it"
             className={cn(
-              'absolute left-[min(var(--x),var(--mid-x))] top-[min(var(--y),var(--mid-y))] flex items-center justify-center rounded-full',
+              'absolute left-[min(var(--x),var(--mid-x))] top-[min(var(--y),var(--mid-y))] pointer-events-none flex items-center justify-center rounded-full',
               FOCUS_RING
             )}
             style={{ ...place(b), width: size, height: size, ...(unzoom ? { ...unzoom, transformOrigin: 'top left' } : {}) }}

@@ -187,6 +187,16 @@ describe('the lines between pictures are sliders', () => {
 });
 
 describe('handles under a pinch, and the phone dock', () => {
+  it('a tap goes through a panel’s number to the panel (or the line) under it, and the arrow keys then move that panel', () => {
+    mount(grid());
+    expect(frameButton('p2').className).toContain('pointer-events-none');
+    const body = document.querySelector<HTMLElement>('[data-testid="layout-frame"][data-panel="p2"]')!;
+    fireEvent.pointerDown(body);
+    fireEvent.click(body);
+    expect(frameButton('p2')).toHaveFocus();
+    expect(frameButton('p2')).toHaveAttribute('aria-pressed', 'true');
+  });
+
   it('in a panel too small for its corner, the panel’s button sits in the middle, clear of the lines around it', () => {
     mount(grid());
     const button = frameButton('p1');
