@@ -142,6 +142,12 @@ extension XCTestCase {
                       file: file, line: line)
     }
 
+    /// Whether `tab` is the one shown, a moment after it was tapped: a busy CI Mac can take a second to say so.
+    @MainActor
+    func isShown(_ tab: XCUIElement) -> Bool {
+        comesTrue(within: 15) { tab.isSelected }
+    }
+
     /// Waits until `element` can be tapped (true) or no longer can (false), as when a pushed screen covers it. An
     /// element with no frame on the screen (a tab under the workspace's full-screen cover on iOS 27) cannot be tapped:
     /// it is not asked whether it can, since XCUITest records that question as an error when there is no point to tap.
@@ -229,5 +235,21 @@ extension XCUIElement {
     @MainActor
     func waitToExist(timeout: TimeInterval) -> Bool {
         waitForExistence(timeout: timeout) || exists
+    }
+
+    /// Taps a field until it has the keyboard, for `typeText`, which fails the test without it. On a busy CI Mac a tap
+    /// can go nowhere while the field's sheet still moves.
+    @MainActor
+    func tapToType() {
+        let typedInto = XCUIApplication().descendants(matching: .any)
+            .matching(NSPredicate(format: "hasKeyboardFocus == 1")).first
+        for _ in 0..<3 {
+            tap()
+            let end = Date(timeIntervalSinceNow: 3)
+            repeat {
+                RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.3))
+                if typedInto.exists && typedInto.frame.intersects(frame) { return }
+            } while Date() < end
+        }
     }
 }

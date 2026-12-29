@@ -16,7 +16,7 @@ final class SearchTabTests: XCTestCase {
         let field = app.searchFields.first
         XCTAssertTrue(field.waitToExist(timeout: 15))
 
-        field.tap()
+        field.tapToType()
         field.typeText("zebra")
         let clear = app.buttons["search.clear"]
         XCTAssertTrue(clear.waitToExist(timeout: 15), "A search with no match offers to clear it.")
@@ -24,7 +24,7 @@ final class SearchTabTests: XCTestCase {
         clear.tap()
         XCTAssertTrue(app.staticTexts["Browse by style"].waitToExist(timeout: 15))
 
-        field.tap()
+        field.tapToType()
         field.typeText("PARROT\n")
         let result = app.buttons.matching(identifier: "library.comic.DSOriginalBird001").first
         XCTAssertTrue(result.waitToExist(timeout: 15), "A word from its title finds the comic, in any case.")
@@ -47,7 +47,7 @@ final class SearchTabTests: XCTestCase {
         mine.tap()
         let field = app.searchFields.first
         XCTAssertTrue(field.waitToExist(timeout: 15))
-        field.tap()
+        field.tapToType()
         field.typeText("zebra")
         let clear = app.buttons["search.clear"]
         XCTAssertTrue(clear.waitToExist(timeout: 15), "Once the list has been read, a title it does not have says so.")
@@ -55,7 +55,7 @@ final class SearchTabTests: XCTestCase {
         clear.tap()
         XCTAssertTrue(app.staticTexts["Search your comics"].waitToExist(timeout: 15))
 
-        field.tap()
+        field.tapToType()
         field.typeText("market")
         XCTAssertTrue(app.myComic(AccountScenario.marketID).waitToExist(timeout: 15))
         XCTAssertTrue(app.myComicNextStep(AccountScenario.marketID).exists, "The same card as on My comics.")

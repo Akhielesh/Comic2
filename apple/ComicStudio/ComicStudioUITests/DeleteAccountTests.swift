@@ -71,7 +71,7 @@ final class DeleteAccountTests: XCTestCase {
     private func type(_ text: String, in field: XCUIElement, of app: XCUIApplication) {
         XCTAssertTrue(field.waitToExist(timeout: Self.wait))
         scroll(app, to: field)
-        field.tap()
+        field.tapToType()
         field.typeText(text)
     }
 

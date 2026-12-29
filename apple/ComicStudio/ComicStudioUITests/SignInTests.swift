@@ -26,10 +26,10 @@ final class SignInTests: XCTestCase {
         attachDesignScreenshot(app, named: "sign-in")
         try auditAccessibility(of: app)
 
-        email.tap()
+        email.tapToType()
         email.typeText("mira@example.com")
         let password = app.secureTextFields["signIn.password"]
-        password.tap()
+        password.tapToType()
         password.typeText("not the one\n")
         let problem = app.descendants(matching: .any).matching(identifier: "signIn.problem").first
         XCTAssertTrue(problem.waitToExist(timeout: 15), "A wrong password says so.")
@@ -46,7 +46,7 @@ final class SignInTests: XCTestCase {
         answerSavePassword(in: app)
         XCTAssertTrue(waitUntil(password, isHittable: true),
                       "Nothing covers the form for another try. Accessibility tree:\n" + app.debugDescription)
-        password.tap()
+        password.tapToType()
         password.typeText("mira's password\n")
         waitForDismissal(of: email)
         let market = app.myComic(AccountScenario.marketID)
@@ -83,7 +83,7 @@ final class SignInTests: XCTestCase {
         let code = app.textFields["signIn.code"]
         XCTAssertTrue(code.waitToExist(timeout: 20), "The code step comes back at the next launch.")
         attachDesignScreenshot(app, named: "sign-in-code")
-        code.tap()
+        code.tapToType()
         code.typeText("123456")
         app.buttons["signIn.code.submit"].tap()
         waitForDismissal(of: code)

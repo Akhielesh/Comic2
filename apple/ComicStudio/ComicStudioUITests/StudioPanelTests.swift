@@ -40,7 +40,7 @@ final class StudioPanelTests: XCTestCase {
                       "prompt() must show a native alert with a field.")
         let field = prompt.textFields.first
         XCTAssertEqual(field.value as? String, "Harbor", "The field starts with the page's default text.")
-        field.tap()
+        field.tapToType()
         field.typeText(" Lantern")
         prompt.buttons["OK"].tap()
         XCTAssertTrue(app.webViews.staticTexts["prompt: Harbor Lantern"].waitToExist(timeout: Self.pageWait))
