@@ -11,7 +11,7 @@ import FoundationNetworking
 public struct SignedInAPI: Sendable {
     public let keeper: AccountKeeper
     private let transport: any HTTPTransport
-    private let service: AccountServiceClient
+    let service: AccountServiceClient
     private let sleep: QuietRetry.Sleep
 
     public init(keeper: AccountKeeper, transport: any HTTPTransport, service: AccountServiceClient,
@@ -247,21 +247,21 @@ public struct SignedInAPI: Sendable {
         }
     }
 
-    // MARK: Requests
+    // MARK: Requests (the account's other pages use them too)
 
-    private static func apiRequest(_ path: String, query: [URLQueryItem] = [],
-                                   access: Redacted<String>) -> URLRequest {
+    static func apiRequest(_ path: String, query: [URLQueryItem] = [],
+                           access: Redacted<String>) -> URLRequest {
         var request = URLRequest(url: DreamStreamHosts.apiURL(path, query: query))
         request.setValue("Bearer \(access.value)", forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         return request
     }
 
-    private func read<Answer: Decodable>(_ request: (AccountTokens) -> URLRequest) async throws -> Answer {
+    func read<Answer: Decodable>(_ request: (AccountTokens) -> URLRequest) async throws -> Answer {
         try JSONDecoder().decode(Answer.self, from: try await send(policy: .safe, request))
     }
 
-    private func send(policy: RequestPolicy, _ request: (AccountTokens) -> URLRequest) async throws -> Data {
+    func send(policy: RequestPolicy, _ request: (AccountTokens) -> URLRequest) async throws -> Data {
         try await QuietRetry.run(policy: policy, sleep: sleep) {
             let tokens = try await signedIn(keeper.current())
             let (data, response) = try await transport.send(request(tokens))

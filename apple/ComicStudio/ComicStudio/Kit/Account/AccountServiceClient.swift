@@ -148,7 +148,7 @@ public struct AccountServiceClient: Sendable {
         return signed(URLRequest(url: parts.url ?? origin), access: access)
     }
 
-    private func request(_ path: String, query: String? = nil, access: Redacted<String>? = nil) -> URLRequest {
+    func request(_ path: String, query: String? = nil, access: Redacted<String>? = nil) -> URLRequest {
         var parts = URLComponents(url: origin, resolvingAgainstBaseURL: false) ?? URLComponents()
         parts.percentEncodedPath = "/auth/v1/" + path
         parts.percentEncodedQuery = query
@@ -176,7 +176,7 @@ public struct AccountServiceClient: Sendable {
         return wire.tokens(now: now())
     }
 
-    private func send(_ request: URLRequest) async throws -> Data {
+    func send(_ request: URLRequest) async throws -> Data {
         let (data, response) = try await transport.send(request)
         guard (200..<300).contains(response.statusCode) else {
             throw AccountServiceFailure(status: response.statusCode, body: data)
