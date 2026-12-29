@@ -61,7 +61,9 @@ final class HideComicTests: XCTestCase {
         XCTAssertTrue(undo.waitToExist(timeout: 15))
         attachDesignScreenshot(app, named: "end-card-hidden")
 
-        XCTAssertTrue(waitUntil(more, isHittable: true), "The comic stays open.")
+        XCTAssertTrue(waitUntil(more, isHittable: true), "The comic stays open, and the note leaves its buttons free.")
+        XCTAssertGreaterThan(undo.frame.minY, more.frame.midY, "The note stands under the card, over the bottom bar.")
+        XCTAssertLessThanOrEqual(undo.frame.maxY, next.frame.minY)
         more.tap()
         let show = app.comicMenuItem("comic.showAgain", named: "Show this comic again")
         XCTAssertTrue(show.waitToExist(timeout: 15))

@@ -25,6 +25,7 @@ struct ReaderScreen: View {
     @Environment(\.readerLinkChanged) private var linkChanged
     @Environment(\.readerDoneChanged) private var doneChanged
     @Environment(\.openStudioPath) private var openStudioPath
+    @Environment(\.startComicLike) private var startComicLike
     @Environment(PresentationStack.self) private var presentations
     @AppStorage(ReaderPreferenceKey.room) private var room = ReaderRoom.system
     @AppStorage(ReaderPreferenceKey.keepsScreenOn) private var keepsScreenOn = true
@@ -40,7 +41,7 @@ struct ReaderScreen: View {
     @State private var images = ReaderPageImages()
     @State private var editions = ReaderEditionPages()
     @State private var connection = ReaderConnection()
-    @State private var nextStory: LibraryComic?
+    @State private var nextStory = ReaderNextStory.looking
     @State private var browser: BrowserPage?
     @State private var choosingPage = false
     @State private var choosingEdition = false
@@ -100,6 +101,8 @@ struct ReaderScreen: View {
         .keepsOffline(showsModal: showsModal || showsTranscriptSheet)
         .onAppear { images.resume() }
         .onDisappear { images.pause() }
+        // The shell takes back a request for the comic it opened; the next story may have followed since.
+        .withdrawsReadToMe(for: lookup?.link.slug)
         .task { connection.start() }
         .task(id: activeLookup) {
             guard let activeLookup else { return }
@@ -260,7 +263,7 @@ struct ReaderScreen: View {
         language = ""
         pageNumber = nil
         isAtEnd = false
-        nextStory = nil
+        nextStory = .looking
         hasChosenInitialLayout = false
         justHidden = nil
         chrome = ReaderChromeState()
@@ -373,20 +376,24 @@ struct ReaderScreen: View {
         WaysIn.shared.ask(.library)
     }
 
-    /// For somebody signed in, an Original lends its look to a new comic, as on the web's End card.
+    /// An Original lends its look to a new comic, as on the web's End card. The shell asks somebody signed out to sign
+    /// in first.
     private func startLikeThis(_ link: PublishedComicLink) -> (() -> Void)? {
-        guard !link.isEmbed, StudioOriginals.edition(link.slug) != nil, AccountSession.shared.phase == .signedIn,
-              let openStudioPath else { return nil }
+        let isSignedIn = AccountSession.shared.phase == .signedIn
+        guard !link.isEmbed, StudioOriginals.edition(link.slug) != nil,
+              startComicLike != nil || (isSignedIn && openStudioPath != nil) else { return nil }
         let path = StudioPath.newComic(look: link.slug)
         return {
             overPages {
-                guard let level = presentations.workspaceLevel else {
-                    openStudioPath(path.string)
-                    return
+                if isSignedIn, let level = presentations.workspaceLevel {
+                    // There is one Studio: the one under the reader goes there in place.
+                    presentations.dismiss(from: level + 1)
+                    StudioSession.shared.web.open(path.url)
+                } else if let startComicLike {
+                    startComicLike(link.slug)
+                } else {
+                    openStudioPath?(path.string)
                 }
-                // There is one Studio: the one under the reader goes there in place.
-                presentations.dismiss(from: level + 1)
-                StudioSession.shared.web.open(path.url)
             }
         }
     }
@@ -403,9 +410,6 @@ struct ReaderScreen: View {
             let url = book.webURL(page: pages[index].number, language: language)
             // In steps, so the compiler types each part on its own.
             let page = pagesView(book, pages: pages, index: index, link: link)
-                .overlay(alignment: .top) {
-                    if showsChrome { notices }
-                }
                 .toolbar { readerToolbar(book, link: link, pageURL: url) }
                 .toolbar(showsChrome ? .visible : .hidden, for: .navigationBar)
                 .readerBar(palette, scheme: roomScheme)
@@ -438,19 +442,13 @@ struct ReaderScreen: View {
                     linkChanged?(shown)
                 }
                 .publishedComicActivity(book.isUnlisted || link.isEmbed || browser != nil ? nil : url)
-                .task(id: wantsNextStory(at: index, of: pages.count) ? link.slug : nil) {
-                    guard wantsNextStory(at: index, of: pages.count) else { return }
-                    await findNextStory(after: link.slug, rating: book.preview.rating)
+                .task(id: search(for: link.slug, at: index, of: pages.count)) {
+                    guard let search = search(for: link.slug, at: index, of: pages.count) else { return }
+                    let next = await ReaderNextStory.find(after: search.slug, rating: book.preview.rating,
+                                                          isOffline: search.isOffline)
+                    guard !Task.isCancelled, lookup?.link.slug == search.slug else { return }
+                    nextStory = next.map { .story($0) } ?? .nothing
                 }
-        }
-    }
-
-    @ViewBuilder
-    private var notices: some View {
-        if let justHidden, HiddenComicsStore.shared.isHidden(justHidden.id) {
-            HiddenComicNotice(comic: justHidden) { self.justHidden = nil }
-                .padding(16)
-                .environment(\.colorScheme, roomScheme)
         }
     }
 
@@ -462,7 +460,7 @@ struct ReaderScreen: View {
             pages: pages, position: ReaderPosition(page: index, isAtEnd: isAtEnd), language: language,
             images: images, connection: connection.kind, nextStory: offeredStory, palette: palette,
             colorScheme: roomScheme, isReading: isReading, showsChrome: showsChrome, barsStay: barsStay,
-            transcriptPlace: transcriptPlace, showsTranscript: $showsTranscript,
+            transcriptPlace: transcriptPlace, showsTranscript: $showsTranscript, justHidden: $justHidden,
             move: { move(to: $0, by: $1, in: book, link: link) },
             toggleChrome: { withAnimation(chromeMotion) { chrome.toggle() } },
             sawLastPage: {
@@ -480,8 +478,11 @@ struct ReaderScreen: View {
                 overPages { browser = BrowserPage(url: url, mode: .original) }
             },
             openWeb: { page in openBrowser(book.webURL(page: page.number, language: language)) },
-            openNext: { story in
-                if let next = PublishedComicLink(story.link.absoluteString) { open(next) }
+            openNext: { story, aloud in
+                guard let next = PublishedComicLink(story.link.absoluteString) else { return }
+                LibraryStore.shared.opened(story)
+                if aloud { ReadToMeRequest.shared.ask(for: next.slug, in: presentations) }
+                open(next)
             },
             goToLibrary: goToLibrary,
             startLikeThis: startLikeThis(link)
@@ -587,30 +588,22 @@ struct ReaderScreen: View {
 
     // MARK: The next story
 
-    /// The last pages are near, so the End card is ready when it comes.
-    private func wantsNextStory(at index: Int, of count: Int) -> Bool {
-        offeredStory == nil && (isAtEnd || index >= count - 2)
+    /// One look for the next story; the connection coming back is a reason for another.
+    private struct StorySearch: Hashable {
+        let slug: String
+        let isOffline: Bool
+    }
+
+    /// The last pages are near, so the End card is ready when it comes. Nil when there is nothing to look for.
+    private func search(for slug: String, at index: Int, of count: Int) -> StorySearch? {
+        guard offeredStory.offer == nil, isAtEnd || index >= count - 2 else { return nil }
+        return StorySearch(slug: slug, isOffline: connection.kind == .offline)
     }
 
     /// The next story, unless it was hidden after it was found; another is looked for then.
-    private var offeredStory: LibraryComic? {
-        nextStory.flatMap { HiddenComicsStore.shared.isHidden($0.id) ? nil : $0 }
-    }
-
-    private func findNextStory(after slug: String, rating: String?) async {
-        async let originals = try? PublicCatalog.originals(transport: AppTransport.shared)
-        async let members = try? PublicCatalog.members(offset: 0, transport: AppTransport.shared)
-        let originalBooks = await originals ?? []
-        let memberBooks = await members?.books ?? []
-        guard !Task.isCancelled, lookup?.link.slug == slug else { return }
-        let catalog = originalBooks.map { NextStoryCandidate(slug: $0.id, rating: $0.rating, isOriginal: true) }
-            + memberBooks.map { NextStoryCandidate(slug: $0.id, rating: $0.rating, isOriginal: false) }
-        let places = ReadingPlaceStore()
-        let stories = NextStory.candidates(catalog, after: slug, hidden: HiddenComicsStore.shared.ids)
-        let next = NextStory.choose(after: slug, rating: rating, in: stories) {
-            places.record(for: $0)?.isFinished == true
-        }
-        nextStory = next.flatMap { story in (originalBooks + memberBooks).first { $0.id == story.slug } }
+    private var offeredStory: ReaderNextStory {
+        if let comic = nextStory.offer?.comic, HiddenComicsStore.shared.isHidden(comic.id) { return .looking }
+        return nextStory
     }
 
     private func openBrowser(_ url: URL) {

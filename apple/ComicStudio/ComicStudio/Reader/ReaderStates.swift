@@ -197,8 +197,9 @@ struct ReaderPrimaryLabel: View {
             .multilineTextAlignment(.center)
             .padding(.horizontal, 16)
             .padding(.vertical, 12)
-            .frame(maxWidth: .infinity, minHeight: 50)
-            .background(palette.ink, in: RoundedRectangle(cornerRadius: 12))
-            .contentShape(RoundedRectangle(cornerRadius: 12))
+            .frame(maxWidth: .infinity, minHeight: 48)
+            .background(palette.ink, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .contentShape([.interaction, .hoverEffect], RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .hoverEffect(.highlight)
     }
 }

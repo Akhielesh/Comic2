@@ -874,7 +874,7 @@ is the app starting again with this screen restored. "Signed out" says what a si
 | Edition menu | One edition: no menu (the button is hidden, not disabled) | The page's stand-in, then the new lettering | "Hindi couldn't load. Try again." and the current edition stays | Only editions held on the device are listed as ready; others say "Needs a connection" | Same edition | Same edition | Same |
 | Transcript | A wordless page: "No words on this page." | From the snapshot already held | n/a | From the cached snapshot | Open state kept | Open state kept | Same |
 | Reader settings | n/a | n/a (on the device) | n/a | Works | Same | Same | Same (stored on the device) |
-| End card | n/a | n/a | Next story fails to load: the row is left out | Read again works; Share copies the link | Same | Same | Like and Start a comic like this open the sign-in sheet with their reasons |
+| End card | No next story: **More from the Library** is the filled button | The next story's place is kept while it is looked for | The catalog does not answer: a story the Library already knows | The next story is one kept on this device; Read again works; Share copies the link | Same | Same | Like and Start a comic like this open the sign-in sheet with their reasons |
 | Read to me bar | No words in this edition: no Read to me button | A recording not fetched within 8 seconds: the device voice reads that line | No voice for the language and no recording: "This device has no voice for Telugu. Add a Telugu voice in Settings › Accessibility › Spoken Content › Voices." | Device voices work; kept comics keep their recordings | Paused on the same line; never starts by itself | Paused on the same line | Same |
 | Report sheet (a comic, or a picture) | n/a | Only Send shows progress | "That didn't send. Try again." and the sheet stays open | Queued on the device and said so ("We'll send this when you're back online.") | Sheet kept with its text | A queued report is sent at the first online return | Works for a comic; Report this picture is owner-only, so never signed out |
 | Block sheet | n/a | Only Block shows progress | "That didn't go through. Try again." | "Blocking needs a connection." | Sheet kept | Not restored | **Hide this comic** on this device, and "Sign in to block a creator." |
@@ -912,7 +912,7 @@ is the app starting again with this screen restored. "Signed out" says what a si
 
 Every screen's card, in § 1.3's lines. The reader's card is § 5.12; the states are in § 4.5. VoiceOver entries are
 written **label** · value · hint, with "—" for none; traits follow the control's kind (button, link, switch, header,
-adjustable). The numbered list is the reading order. Contrast lines name the pairs in § 9.1's contrast table (K1 to K9).
+adjustable). The numbered list is the reading order. Contrast lines name the pairs in § 9.1's contrast table (K1 to K10).
 Voice Control lines list the extra input labels beyond the visible title. "Keyboard" is the Full Keyboard Access order;
 Tab moves between groups, the arrow keys move within one.
 
@@ -1026,15 +1026,15 @@ Tab moves between groups, the arrow keys move within one.
 | Line | Standard |
 | --- | --- |
 | HIG rule | Buttons; Collections (the next story) |
-| VoiceOver | 1. **The End** (header). 2. **Next: The Lantern Thief** · — · "Opens the next story." (when there is one). 3. **Read again**. 4. **Share** · — · "Shares a link to Spice Market." 5. **Like** · "Not liked" or "Liked". 6. **More from the Library**. 7. **Start a comic like this** (signed in, when allowed). 8. **More** · — · "Report or block." |
+| VoiceOver | 1. **The End** (header). 2. **Next: The Lantern Thief**, in a series **Next: Issue 3, The Lantern Thief** · — · "Opens the next story." (when there is one). 3. **Read the next one to me** (when Read to me brought the card). 4. **Read again**. 5. **Share** · — · "Shares a link to Spice Market." 6. **Like** · "Not liked" or "Liked". 7. **More from the Library**. 8. **Start a comic like this** (when the look may be borrowed). 9. **Report or hide** · — · "Report this comic, or hide it on this iPhone." |
 | Rotors and actions | Headings; on the card: Report, Block this creator |
 | AX5 | One column; buttons full width; the next story's cover hidden above AX3 |
-| Voice Control | "Next", "Read again", "Share", "Like", "More", "Start a comic" |
+| Voice Control | "Next", "Read to me", "Read again", "Share", "Like", "More", "Report", "Hide", "Start a comic" |
 | Keyboard | In reading order; Escape closes the reader |
-| Contrast | K8 (the reader's ink on its paper) |
+| Contrast | K8 (the reader's ink on its paper); outlined buttons K10 |
 | Motion | Arrives as a page turn in the comic's style; Reduce Motion instant |
 | Haptic | `.impact(.light)` on Like |
-| Primary | **Next: …** (ink) when there is a next story; otherwise none. Never the spark (it is the reader) |
+| Primary | **Next: …** (ink), one button with the cover above it, when there is a next story; otherwise **More from the Library**. Never the spark (it is the reader) |
 
 #### 4.6.9 Read to me bar
 
@@ -1571,9 +1571,15 @@ a low-power device. No haptic on a normal turn.
 
 ### 5.7 The End card
 
-"The End", then **Read again**, **Share**, **Like** (signed in), the next issue or story when the comic belongs to a
-series or collection, **More from the Library**, and **Start a comic like this** for a signed-in person when the look may
-be borrowed (the web's rules). Nothing on it spends.
+"The End", the title and who made it, then the next story: the next issue when the comic belongs to a series, the next
+story of its collection, or else one from the same shelf. It is never rated above the comic just read and never a hidden
+one; a next issue that was read before is still the next. Under it, quietly: **Read again** and **Share**, **Like**
+(signed in), **More from the Library**, **Start a comic like this** when the look may be borrowed (the web's rules;
+signed out, the sign-in comes first), and last **Report or hide**. Nothing on it spends.
+
+The card fits a common iPhone without scrolling at the default text size: the next story's cover takes the room the
+words and buttons leave. "Hidden on this iPhone" stands above the bottom bar, where the tips stand, and a tip gives way
+to it.
 
 ### 5.8 Composed pages
 
@@ -1596,7 +1602,8 @@ VoiceOver still reads the transcript.
 **The whole book** (Recommended; it is the web's behaviour, and today's native narrator stops at the end of a page):
 
 - After the last line on the pages in view, the page turns by itself after a short breath; a wordless page holds 2 s;
-  after the last line the book goes to the End card and stops.
+  after the last line the book goes to the End card and stops. There, and only then, **Read the next one to me** opens
+  the next story and reads it aloud; nothing starts by itself.
 - A turn the person makes takes over: reading carries on from the first line of the page they turned to.
 - Changing the edition pauses on the current line; Play continues in the new edition.
 - While reading at the whole-page fit, the spoken balloon gets an ink ring (no colour) and the view eases to its panel;
@@ -2241,6 +2248,7 @@ Measured with the WCAG relative-luminance formula on the token values:
 | K7 | Switches and selection: on-track and knob | Ink track `#0a0a0a`, white knob: 19.8:1 | Track `#737373` (not ink, which would be white on white at 1.04:1): white knob 4.7:1, track on `#1a1a1a` 3.7:1 | Same |
 | K8 | The reader: its ink on its paper; the HUD over the Night room | `#3b3026` on `#f3eee4`: 11.1:1; `#fafafa` on `#0e0d0c`: 18.6:1 | Same (the reader's paper does not change with the theme) | Same |
 | K9 | The spark, only on a Live Activity's progress fill | `#3d44e8` on `#ffffff`: 6.6:1 | `#8b9bfe` on `#0a0a0a`: 7.8:1 | Same |
+| K10 | The reader's outlined buttons: its ink at 60% on its paper | `#857c72` on `#f3eee4`: 3.5:1; `#9c9b9b` on `#0e0d0c`: 7.0:1 | Same | Same |
 
 A grouped list uses the raised token for its rows, not the system's grouped grey, so K2 and K4 hold. Any new pair is
 added to this table with its measured ratio before it ships.

@@ -20,7 +20,7 @@ struct ReaderPages: View {
     let language: String
     let images: ReaderPageImages
     let connection: ReadingConnection
-    let nextStory: LibraryComic?
+    let nextStory: ReaderNextStory
     let palette: ReaderPalette
     let colorScheme: ColorScheme
     /// No sheet covers the pages.
@@ -30,6 +30,8 @@ struct ReaderPages: View {
     let barsStay: Bool
     let transcriptPlace: TranscriptPlace
     @Binding var showsTranscript: Bool
+    /// This comic, just after it was hidden, while Undo is offered.
+    @Binding var justHidden: HiddenComics.Entry?
 
     let move: (ReaderPosition, ReaderTurnSource) -> Void
     let toggleChrome: () -> Void
@@ -40,7 +42,7 @@ struct ReaderPages: View {
     let choosePage: () -> Void
     let openOriginal: (PublishedBookPage) -> Void
     let openWeb: (PublishedBookPage) -> Void
-    let openNext: (LibraryComic) -> Void
+    let openNext: (LibraryComic, _ aloud: Bool) -> Void
     let goToLibrary: () -> Void
     let startLikeThis: (() -> Void)?
 
@@ -50,6 +52,9 @@ struct ReaderPages: View {
     @State private var controlsHeight: CGFloat = 0
     @State private var isZoomed = false
     @State private var isReadingAloud = false
+    /// The voice brought the End card, so there it offers to read on.
+    @State private var endedByVoice = false
+    @State private var noteHeight: CGFloat = 0
     @State private var movingForward = true
     @State private var paperCommits = 0
     @State private var tips = ReaderTips()
@@ -101,7 +106,15 @@ struct ReaderPages: View {
                     .ignoresSafeArea()
                 if showsChrome {
                     VStack(spacing: 0) {
-                        ReaderTipPlace(tips: tips, palette: palette)
+                        if let hidden {
+                            HiddenComicNotice(comic: hidden) { withAnimation(noteMotion) { justHidden = nil } }
+                                .padding(.horizontal, 16)
+                                .padding(.vertical, 12)
+                                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { noteHeight = $0 }
+                                .transition(.opacity)
+                        } else {
+                            ReaderTipPlace(tips: tips, palette: palette)
+                        }
                         ReaderPageControls(book: book, pages: pages, position: position, leaves: leaves, images: images,
                                            palette: palette, readToMe: readToMe,
                                            turn: { turn(forward: $0, by: .controls) },
@@ -152,6 +165,15 @@ struct ReaderPages: View {
             guard tips.isDue, (try? await Task.sleep(for: .seconds(1.5))) != nil else { return }
             tips.offer()
         }
+        .task(id: nextStory.offer?.comic) {
+            // The End card arrives with the cover on it.
+            guard let comic = nextStory.offer?.comic, size.width > 0 else { return }
+            _ = await CoverImageLoader.shared.image(for: CoverRequest(
+                comic: comic, longEdge: ReaderEndCard.longEdge(of: comic, on: size), displayScale: displayScale))
+        }
+        .onChange(of: position.isAtEnd) { _, isAtEnd in
+            if !isAtEnd { endedByVoice = false }
+        }
         .onChange(of: placeBesideLastPage, initial: true) { _, place in
             if place != nil { sawLastPage() }
         }
@@ -171,6 +193,12 @@ struct ReaderPages: View {
         ReaderTranscriptPanel(pages: visible.isEmpty ? [pages[position.page]] : visible.map { pages[$0] },
                               language: language, close: { showsTranscript = false })
     }
+
+    private var hidden: HiddenComics.Entry? {
+        justHidden.flatMap { HiddenComicsStore.shared.isHidden($0.id) ? $0 : nil }
+    }
+
+    private var noteMotion: Animation? { reduceMotion ? nil : .easeInOut(duration: 0.2) }
 
     /// The place kept while the last page shows beside it; it changes whenever that place is kept again.
     private var placeBesideLastPage: String? {
@@ -252,9 +280,10 @@ struct ReaderPages: View {
         let visible = leaves.pages(at: index)
         guard !visible.isEmpty else {
             return AnyView(ReaderEndCard(title: book.title(in: language), creator: facts.creator, shareURL: shareURL,
-                                         next: nextStory, layout: layout, palette: palette, openNext: openNext,
-                                         readAgain: { select(0, by: .controls) }, goToLibrary: goToLibrary,
-                                         startLikeThis: startLikeThis)
+                                         next: nextStory, endedByVoice: endedByVoice, layout: layout,
+                                         noteHeight: hidden == nil ? 0 : noteHeight, palette: palette,
+                                         openNext: openNext, readAgain: { select(0, by: .controls) },
+                                         goToLibrary: goToLibrary, startLikeThis: startLikeThis)
                 // The outer quarters turn here too, so a tap goes back to the last page.
                 .contentShape(Rectangle())
                 .onTapGesture { point in
@@ -295,6 +324,7 @@ struct ReaderPages: View {
     /// The voice has read the last line: on to the End card.
     private func finishReading() {
         guard !pages.isEmpty else { return }
+        endedByVoice = true
         go(to: ReaderPosition(page: pages.count - 1, isAtEnd: true), by: .narration)
     }
 
@@ -322,7 +352,8 @@ struct ReaderPages: View {
     }
 
     private var letsTipShow: Bool {
-        guard tips.isDue || tips.shown != nil else { return false }
+        // The note about a hidden comic stands in the tip's place.
+        guard tips.isDue || tips.shown != nil, hidden == nil else { return false }
         let showsArt = !visible.isEmpty && visible.allSatisfy { position in
             let page = pages[position]
             guard !page.isWithheld, !page.needsWebRenderer, let url = page.imageURL else { return false }
