@@ -28,10 +28,11 @@ final class PageSheetTests: XCTestCase {
         XCTAssertEqual(PageMaker(of: Parts(isFramed: true)), .sheet)
         XCTAssertEqual(PageMaker(of: Parts(isDesigned: true)), .sheet)
         XCTAssertEqual(PageMaker(of: Parts(isFramed: true, isDesigned: true)), .sheet)
+        XCTAssertEqual(PageMaker(of: Parts(hasOverlays: true)), .sheet)
         for (what, parts) in [("motion", Parts(isFramed: true, isMoving: true)),
                               ("too many words", Parts(isDesigned: true, hasTooManyWords: true)),
                               ("too many words over a finished picture", Parts(hasTooManyWords: true)),
-                              ("overlays", Parts(isFramed: true, hasOverlays: true))] {
+                              ("a sticker", Parts(isFramed: true, hasOverlays: true, hasStickers: true))] {
             XCTAssertEqual(PageMaker(of: parts), .web, what)
         }
     }

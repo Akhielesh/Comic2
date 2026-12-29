@@ -464,13 +464,30 @@ final class PublishedComicTests: XCTestCase {
         XCTAssertNil(silent[1].letters)
         XCTAssertFalse(silent[1].needsWebRenderer)
 
-        // A page with overlays or in motion is the web's, letters and all. The others are not.
-        for part in [["layers": [["id": "l"]]], ["motion": ["id": "m"]]] as [[String: Any]] {
+        // A page in motion or with one of the web's stickers is the web's, letters and all. The others are not.
+        let sticker = ["id": "l", "kind": "image", "src": ["lib": ["id": "star"]]] as [String: Any]
+        for part in [["layers": [["id": "o", "kind": "shape"], sticker]], ["motion": ["id": "m"]]] as [[String: Any]] {
             let mixed = try book { doc in changing(0, &doc) { $0.merge(part) { $1 } } }
             XCTAssertTrue(mixed.needsWebRenderer)
             XCTAssertEqual(mixed.pages(in: "en").map(\.needsWebRenderer), [false, true, false], "\(part.keys)")
             XCTAssertEqual(mixed.pages(in: "en").map(\.letters?.page), [nil, nil, "pg_2"], "\(part.keys)")
+            XCTAssertTrue(mixed.pages(in: "en").allSatisfy { $0.sheet == nil }, "\(part.keys)")
         }
+
+        // Anything else printed over a page is drawn with it. A guide of the studio's is not printed.
+        for (layer, isDrawn) in [(["id": "o", "kind": "shape"], true), (["id": "o", "kind": "effect", "fx": ["gen": "newer"]], true),
+                                 (["id": "o", "print": "odd", "src": 7], true), (["id": "o", "print": false], false),
+                                 (sticker.merging(["print": false]) { $1 }, false)] as [([String: Any], Bool)] {
+            let page = try book { doc in changing(0, &doc) { $0["layers"] = [layer] } }.pages(in: "en")[1]
+            XCTAssertFalse(page.needsWebRenderer)
+            XCTAssertEqual([page.sheet?.letters.page, page.letters?.page], isDrawn ? ["pg_1", nil] : [nil, "pg_1"], "\(layer)")
+        }
+        // Also in a book with its words in the art.
+        let inArt = try book { doc in
+            doc["format"] = ["lettering": "in_art", "language": "en"]
+            changing(1, &doc) { $0["layers"] = [["id": "o", "kind": "shape"]] }
+        }
+        XCTAssertEqual(inArt.pages(in: "en").map(\.sheet?.letters.page), [nil, nil, "pg_2"])
 
         // More words than the engine takes: the web's page from the start, and the others stay the app's.
         for (lines, letters, fits) in [(24, 10, true), (25, 10, false), (24, 125, true), (24, 126, false)] {
@@ -555,6 +572,27 @@ final class PublishedComicTests: XCTestCase {
         }.pages(in: "en")[1]
         XCTAssertNil(undrawn.imageURL)
         XCTAssertNotNil(undrawn.sheet)
+    }
+
+    /// The pictures laid over a page belong to it as those in its frames do, and one without an address costs only the page.
+    func testAPageWithOverlaysNamesTheirPictures() throws {
+        let key = "pub/K1234567890abcdefghijk/", (lamp, gone, guide) = ("lamp.webp", "gone.webp", "guide.webp")
+        let book = try PublishedBook(data: bookFixture("bilingual-book") { root in
+            var doc = root["doc"] as! [String: Any], pages = doc["pages"] as! [[String: Any]]
+            var urls = root["urls"] as! [String: String]
+            for name in [lamp, guide] { urls[key + name] = self.storage + key + name }
+            pages[0]["layers"] = [lamp, gone, lamp].map { ["id": $0, "kind": "image", "src": ["path": key + $0]] as [String: Any] }
+                + [["id": "g", "kind": "image", "print": false, "src": ["path": key + guide]] as [String: Any]]
+            doc["pages"] = pages
+            root["doc"] = doc
+            root["urls"] = urls
+        }, for: XCTUnwrap(PublishedComicLink(canonical)))
+        let page = book.pages(in: "en")[1]
+        XCTAssertEqual(page.files.map(\.lastPathComponent), ["page-0123456789ab.webp", lamp])
+        XCTAssertNotNil(page.sheet?.url(of: key + lamp))
+        XCTAssertNil(page.sheet?.url(of: key + gone))
+        XCTAssertEqual(book.pictures.map(\.lastPathComponent),
+                       ["cover-0123456789ab.webp", "page-0123456789ab.webp", lamp, "p2-0123456789ab.webp"])
     }
 
     /// A frame's picture without an address that can be trusted concerns its page alone, which then says so when the

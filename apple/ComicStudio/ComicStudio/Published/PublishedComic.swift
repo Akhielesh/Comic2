@@ -471,7 +471,7 @@ struct PublishedBook: Sendable {
         }
         artwork = resolved
         let isDrawnHere = doc.cover?.hasLetters == true || doc.format?.lettering != "in_art" || doc.isDesigned
-            || doc.pages.contains(where: \.isFramed)
+            || doc.pages.contains { $0.isFramed || !$0.overlays.isEmpty }
         letterBook = isDrawnHere ? LetterBook(answer: data) : nil
         recordings = doc.castAudio?.resolved(urls: payload.urls, key: key) ?? [:]
         let editions = languages.map(edition(in:))
@@ -490,7 +490,8 @@ struct PublishedBook: Sendable {
         if hasCastPlate { return .web }
         let words = (page.panels ?? []).flatMap { $0.lines ?? [] }.map { edition?.lines?[$0.id]?.text ?? $0.text }
         return PageMaker(of: PageMaker.Parts(
-            isFramed: page.isFramed, isDesigned: doc.isDesigned, hasOverlays: page.hasOverlays, isMoving: page.motion != nil,
+            isFramed: page.isFramed, isDesigned: doc.isDesigned, hasOverlays: !page.overlays.isEmpty,
+            hasStickers: page.overlays.contains { $0.src?.value?.lib != nil }, isMoving: page.motion != nil,
             hasTooManyWords: doc.format?.lettering != "in_art" && !LetterSource.isLettered(words)
         ))
     }
@@ -803,12 +804,17 @@ private struct Snapshot: Decodable, Sendable {
         }
     }
     /// A picture a page names besides its own drawing.
-    struct Source: Decodable { let path: String? }
+    struct Source: Decodable {
+        let path: String?
+        /// A sticker of the web's library in its place.
+        let lib: ComposedElement?
+        var name: String? { path.flatMap { $0.isEmpty ? nil : $0 } }
+    }
     struct Panel: Decodable {
         struct Frame: Decodable {
             let box: Box?
             let src: Candidate<Source>?
-            var picture: String? { src?.value?.path.flatMap { $0.isEmpty ? nil : $0 } }
+            var picture: String? { src?.value?.name }
         }
         let id: String?
         let frame: Frame?
@@ -817,26 +823,32 @@ private struct Snapshot: Decodable, Sendable {
     }
     // Only their presence matters here.
     struct ComposedElement: Decodable {}
-    /// Something that lies over the page. A guide line of the studio's is not printed.
-    struct Overlay: Decodable { let print: Bool? }
+    /// Something that lies over the page: a picture, a shape or an effect. A guide line of the studio's is not printed.
+    /// What cannot be read of it is left out here, as the engine says whether the page can be drawn.
+    struct Overlay: Decodable {
+        let print: Candidate<Bool>?
+        let src: Candidate<Source>?
+        var isPrinted: Bool { print?.value != false }
+    }
     struct Page: Decodable {
         let id: String
         let n: Int
         let readerAlt, chapterTitle, summary, artMode: String?
         let render: Render?
         let panels: [Panel]?
-        let layers: [Candidate<Overlay>]?
+        let layers: [Overlay]?
         let motion: ComposedElement?
 
         var isFramed: Bool { artMode == "panels" }
-        var hasOverlays: Bool { layers?.contains { $0.value?.print != false } == true }
+        var overlays: [Overlay] { (layers ?? []).filter(\.isPrinted) }
         /// Frames that each have a picture of their own show nothing of the page's drawing.
         var showsDrawing: Bool {
             !isFramed || panels?.isEmpty != false || panels?.contains { $0.frame?.picture == nil || $0.frame?.box?.place == nil } == true
         }
-        /// The names of the pictures in its frames.
+        /// The names of the pictures in its frames and over it.
         var extraPictures: [String] {
-            isFramed ? (panels ?? []).compactMap { $0.frame?.picture } : []
+            (isFramed ? (panels ?? []).compactMap { $0.frame?.picture } : [])
+                + overlays.compactMap { $0.src?.value?.name }
         }
 
         func narration(edition: Edition?, names: [String: String], rtl: Bool, source: String, language: String,

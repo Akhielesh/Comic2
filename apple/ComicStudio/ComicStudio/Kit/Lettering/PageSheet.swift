@@ -52,27 +52,30 @@ public enum PageMaker: Equatable, Sendable {
         public var isFramed = false
         /// The book's own page design. A handmade book and a webtoon have none.
         public var isDesigned = false
-        /// Something printed over the page, a guide line does not count.
+        /// Pictures, shapes or effects printed over the page. A guide line does not count.
         public var hasOverlays = false
+        /// One of them is a sticker from the web's library, which the app does not have.
+        public var hasStickers = false
         public var isMoving = false
         /// More words over the art than the engine takes.
         public var hasTooManyWords = false
 
-        public init(isFramed: Bool = false, isDesigned: Bool = false, hasOverlays: Bool = false, isMoving: Bool = false,
-                    hasTooManyWords: Bool = false) {
+        public init(isFramed: Bool = false, isDesigned: Bool = false, hasOverlays: Bool = false, hasStickers: Bool = false,
+                    isMoving: Bool = false, hasTooManyWords: Bool = false) {
             self.isFramed = isFramed
             self.isDesigned = isDesigned
             self.hasOverlays = hasOverlays
+            self.hasStickers = hasStickers
             self.isMoving = isMoving
             self.hasTooManyWords = hasTooManyWords
         }
     }
 
     public init(of page: Parts) {
-        if page.isMoving || page.hasOverlays || page.hasTooManyWords {
+        if page.isMoving || page.hasStickers || page.hasTooManyWords {
             self = .web
         } else {
-            self = page.isFramed || page.isDesigned ? .sheet : .drawing
+            self = page.isFramed || page.isDesigned || page.hasOverlays ? .sheet : .drawing
         }
     }
 }
