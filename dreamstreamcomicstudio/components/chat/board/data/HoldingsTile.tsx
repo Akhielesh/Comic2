@@ -110,7 +110,7 @@ const View: React.FC<{ h: Holdings; view: string; tileId: string }> = ({ h, view
         <div className={cn('grid shrink-0 px-3.5', tall ? 'gap-2 pb-2' : 'min-h-0 flex-1 grid-cols-2 items-start gap-4 pb-3')}>
           <div className="min-w-0"><Figure className="block truncate">{figure}</Figure><Quiet className="line-clamp-2">{(tall ? facts : facts.slice(0, 2)).join('. ')}</Quiet></div>
           {tall ? priced.length > 1 && <SplitBar parts={marks.filter((p) => p.share).map((p) => ({ key: p.symbol, share: p.share!, mark: p.mark }))} label={`Split: ${priced.map((p) => `${p.symbol} ${Math.round((p.share ?? 0) * 100)}%`).join(', ')}`} />
-            : <ul className="m-0 flex list-none flex-col gap-1 p-0">{marks.slice(0, 3).map((p) => <li key={p.symbol} className="flex min-w-0 items-center gap-1.5 text-[12px] leading-4"><Swatch mark={p.mark} /><span className={cn(INK, CLIP_TEXT)}>{p.symbol}</span><span className={cn(MUTED, 'ml-auto shrink-0 tabular-nums')}>{p.share !== undefined ? `${Math.round(p.share * 100)}%` : `${p.shares}`}</span></li>)}</ul>}
+            : <ul className="m-0 flex list-none flex-col gap-1 p-0 pt-1">{marks.slice(0, 3).map((p) => <li key={p.symbol} className="flex min-w-0 items-center gap-1.5 text-[12px] leading-4"><Swatch mark={p.mark} /><span className={cn(INK, CLIP_TEXT)}>{p.symbol}</span><span className={cn(MUTED, 'ml-auto shrink-0 tabular-nums')}>{p.share !== undefined ? `${Math.round(p.share * 100)}%` : `${p.shares}`}</span></li>)}</ul>}
         </div>
       )}
       {(tall || view === 'lots') && <TileScroll className={tall ? '' : 'pb-1.5'}><ul className="m-0 list-none p-0">{(tall ? marks : marks.slice(0, 3)).map(row)}</ul></TileScroll>}

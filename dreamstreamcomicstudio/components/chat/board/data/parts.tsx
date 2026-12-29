@@ -283,7 +283,7 @@ export const HeadWithAdd: React.FC<HeadProps & { add?: AddSpec }> = ({ title, sa
   if (open && add) {
     const row = <QuickAdd spec={add} autoFocus over={!!framed} onClose={() => setOpen(false)} />;
     // Over the frame's header, for the same reason: the rows under it stay where they are.
-    return framed ? into(<div data-no-drag="" className="absolute inset-x-0 top-0 border-[var(--ds-hairline)] bg-[var(--ds-surface)] px-1.5 pt-0.5 has-[[role=alert]]:border-b" style={{ zIndex: 1 }}>{row}</div>, framed.header) : <div className="shrink-0 px-2 pt-1.5">{row}</div>;
+    return framed ? into(<div data-no-drag="" className="absolute inset-x-0 top-0 border-[var(--ds-hairline)] bg-[var(--ds-surface)] px-1.5 has-[[role=alert]]:border-b" style={{ zIndex: 1 }}>{row}</div>, framed.header) : <div className="shrink-0 px-2 pt-1.5">{row}</div>;
   }
   return (
     <TileHead title={title} says={says} meta={meta}>
