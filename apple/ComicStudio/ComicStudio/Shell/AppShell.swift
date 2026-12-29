@@ -120,7 +120,8 @@ struct AppShell: View {
                 DreamStreamLibrary(
                     onOpen: { url in _ = presentations.present(ReaderLayer(url: url)) },
                     onPaste: { openSharedLinkForm() },
-                    onCreate: { startComic(from: .library) }
+                    onCreate: { startComic(from: .library) },
+                    onGetStarted: { answer(WaysIn.Ask(way: .newComic, namesComic: false)) }
                 )
             case .myComics:
                 MyComicsView(onNewComic: { startComic(from: .myComics) })

@@ -4,6 +4,8 @@ import SwiftUI
 struct LibraryHero: View {
     let comic: LibraryComic
     let metrics: LibraryMetrics
+    /// False while the first-run card has the Library's one filled control.
+    var hasFilledControl = true
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(LibraryScreen.self) private var screen
     @Environment(PresentationStack.self) private var presentations
@@ -115,7 +117,7 @@ struct LibraryHero: View {
 
     private var readButton: some View {
         Button { actions.read() } label: {
-            LibraryPrimaryLabel(title: readTitle, systemImage: "book")
+            LibraryPrimaryLabel(title: readTitle, systemImage: "book", isFilled: hasFilledControl)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(readName)

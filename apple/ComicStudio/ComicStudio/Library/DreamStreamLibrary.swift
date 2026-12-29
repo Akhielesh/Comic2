@@ -9,6 +9,8 @@ struct DreamStreamLibrary: View {
     let onOpen: (URL) -> Void
     let onPaste: () -> Void
     let onCreate: () -> Void
+    /// From the first-run card: the sign-in sheet with its reason, then a new comic.
+    let onGetStarted: () -> Void
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.shellScrollToTopRequests) private var scrollToTopRequests
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -19,6 +21,7 @@ struct DreamStreamLibrary: View {
 
     private static let top = "library.top"
     private var store: LibraryStore { .shared }
+    private var firstRun: FirstRunCardStore { .shared }
 
     var body: some View {
         GeometryReader { geometry in
@@ -29,6 +32,10 @@ struct DreamStreamLibrary: View {
                         VStack(alignment: .leading, spacing: 12) {
                             LibraryMasthead(filter: $filter, onPaste: onPaste, onCreate: onCreate,
                                             isShort: geometry.size.height < 640)
+                            if firstRun.isShown {
+                                FirstRunCard(metrics: metrics, onStart: getStarted, onDismiss: endFirstRun)
+                                    .transition(.opacity)
+                            }
                             if store.showsKeptCopyOffline { LibraryOfflineLine() }
                         }
                         .padding(.horizontal, metrics.margin)
@@ -61,6 +68,16 @@ struct DreamStreamLibrary: View {
             // The reader has closed: Continue reading shows where it stopped.
             if !showsLayers { store.noteReading() }
         }
+        .onChange(of: AccountSession.shared.phase, initial: true) { _, phase in firstRun.meet(phase) }
+    }
+
+    private func endFirstRun() {
+        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.25)) { firstRun.end() }
+    }
+
+    private func getStarted() {
+        endFirstRun()
+        onGetStarted()
     }
 
     /// Whether the system's tab bar is along the top: in a wide iPad or Mac window, from iPadOS 18 on. Everywhere else it
@@ -108,7 +125,7 @@ struct DreamStreamLibrary: View {
         // The comic someone is in the middle of comes before the one the Library features (EXPERIENCE § 2.2).
         ForEach(shelves.filter { $0.kind == .continueReading }) { shelf in row(shelf, metrics) }
         if let featured {
-            LibraryHero(comic: featured, metrics: metrics)
+            LibraryHero(comic: featured, metrics: metrics, hasFilledControl: !firstRun.isShown)
                 .padding(.horizontal, metrics.margin)
         }
         // What is said about the Originals follows them.
