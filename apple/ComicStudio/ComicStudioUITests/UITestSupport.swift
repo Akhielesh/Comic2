@@ -118,13 +118,19 @@ extension XCTestCase {
                       "The reader's title should be \(title).", file: file, line: line)
     }
 
-    /// Whether `condition` holds within `timeout` seconds. One look at the screen has taken 15 seconds on a CI Mac
-    /// that other jobs keep busy, and XCTest's waiter gives up in the middle of a look, also of one that would have
-    /// found it. So when its time is up there is one more look, which is let finish. A quick Mac sees no difference.
+    /// Whether `condition` holds within `timeout` seconds, looked at once a second as XCTest's own waits do. One look at
+    /// the screen has taken 15 seconds on a CI Mac that other jobs keep busy. XCTest's waiter gives up in the middle of
+    /// a look, also of one that would have found it, and records a question cut short there (whether an element can be
+    /// tapped) as a failure. Here every look is let finish, and the last one begins once the time is up.
     @MainActor
-    func comesTrue(within timeout: TimeInterval, _ condition: @escaping () -> Bool) -> Bool {
-        let expectation = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in condition() }, object: nil)
-        return XCTWaiter().wait(for: [expectation], timeout: timeout) == .completed || condition()
+    func comesTrue(within timeout: TimeInterval, _ condition: () -> Bool) -> Bool {
+        let end = Date(timeIntervalSinceNow: timeout)
+        while true {
+            RunLoop.current.run(until: min(end, Date(timeIntervalSinceNow: 1)))
+            let isLast = Date() >= end
+            if condition() { return true }
+            if isLast { return false }
+        }
     }
 
     /// Waits until `element` has gone (a sheet or cover closed). Just after a sheet or cover moves, a busy CI

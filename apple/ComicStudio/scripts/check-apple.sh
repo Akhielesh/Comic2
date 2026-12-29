@@ -229,10 +229,11 @@ shutdown_simulator() {
   fi
 }
 
-# Builds and opens the app as a person would, and makes sure that it stays open.
+# Builds and opens the app as a person would, and makes sure that it stays open. "build-for-testing" builds the UI tests
+# with it.
 launch_app() {
-  local app bundle opened
-  "${build[@]}" -destination "platform=iOS Simulator,id=$device" build
+  local action="${1:-build}" app bundle opened
+  "${build[@]}" -destination "platform=iOS Simulator,id=$device" "$action"
   app="$work/Build/Products/Debug-iphonesimulator/ComicStudio.app"
   bundle=$(/usr/libexec/PlistBuddy -c "Print CFBundleIdentifier" "$app/Info.plist")
   xcrun simctl install "$device" "$app"
@@ -248,12 +249,13 @@ launch_app() {
   fi
 }
 
-# iPhone UI tests: family iphone, an optional iOS version (any 17.x for "17"), the ui_plan selection and shard. On an
-# older system the app must first open: tests of one that does not take an hour to say so.
+# iPhone UI tests: family iphone, an optional iOS version (any 17.x for "17"), the ui_plan selection and shard. The app
+# must first open: tests of one that does not take an hour to say so. That also has everything built, and the app opened
+# once, before the first test: right after a build of some minutes a first launch can take longer than XCTest waits.
 check_iphone() {
   local os="$1" selection="$2" shard="${3:-}"
   boot_simulator iphone "$os"
-  if [[ "$selection" == smoke ]]; then launch_app; fi
+  launch_app build-for-testing
   run_ui "platform=iOS Simulator,id=$device" "$selection" "$shard"
   shutdown_simulator
 }
