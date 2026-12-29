@@ -21,6 +21,8 @@ struct ReaderPages: View {
     let language: String
     let images: ReaderPageImages
     let connection: ReadingConnection
+    /// How often there were new links to the pictures of the person's own comic since it opened.
+    let renewals: Int
     let nextStory: ReaderNextStory
     let palette: ReaderPalette
     let colorScheme: ColorScheme
@@ -220,6 +222,14 @@ struct ReaderPages: View {
             // The pages are asked for in the files this connection gets.
             prepare(preparation)
             images.retryMissing()
+        }
+        .onChange(of: renewals) {
+            // A page that was to be ready could not come with the old links. The next turn would wait for it again.
+            let wanted = preparation
+            for picture in wanted.decoded where wanted.mayFetch.contains(picture) && images.page(picture).problem != nil {
+                images.retry(picture)
+            }
+            images.resume()
         }
         .onReceive(NotificationCenter.default.publisher(for: .NSProcessInfoPowerStateDidChange)
             .receive(on: DispatchQueue.main)) { _ in

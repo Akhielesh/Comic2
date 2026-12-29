@@ -96,16 +96,23 @@ final class RenewalStub: @unchecked Sendable {
     private var asked: [String?] = []
     private var reply: Reply
     private var heard: [OwnComicFiles.News] = []
+    private var renewed = 0
 
     init(_ reply: @escaping Reply = { try OwnComicFixture.manifest(round: $0) }) { self.reply = reply }
 
     var count: Int { lock.withLock { asked.count } }
     /// The edition each request asked the recordings of.
     var editions: [String?] { lock.withLock { asked } }
+    /// What was told of the comic; that there are new links is only counted.
     var news: [OwnComicFiles.News] { lock.withLock { heard } }
+    var renewals: Int { lock.withLock { renewed } }
 
     func answers(_ reply: @escaping Reply) { lock.withLock { self.reply = reply } }
-    func hear(_ news: OwnComicFiles.News) { lock.withLock { heard.append(news) } }
+    func hear(_ news: OwnComicFiles.News) {
+        lock.withLock {
+            if case .renewed = news { renewed += 1 } else { heard.append(news) }
+        }
+    }
 
     func ask(_ audio: String? = nil) async throws -> OwnComicManifest? {
         let (reply, round) = lock.withLock { () -> (Reply, Int) in

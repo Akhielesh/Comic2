@@ -13,6 +13,8 @@ final class OwnComicSource {
     /// The newest version that can be read here, and what the server calls it.
     private(set) var book: PublishedBook?
     private(set) var version: String?
+    /// How often there were new links since it opened.
+    private(set) var renewals = 0
     /// Why the comic cannot be read on, though it was open.
     private(set) var ending: Ending?
     private(set) var isClosed = false
@@ -89,6 +91,8 @@ final class OwnComicSource {
             guard let book = read.book else { return }
             self.book = book
             version = manifest.version
+        case .renewed:
+            if !isClosed { renewals += 1 }
         case .failed(let outcome):
             guard !isClosed else { return }
             switch outcome.step(at: .renewal) {

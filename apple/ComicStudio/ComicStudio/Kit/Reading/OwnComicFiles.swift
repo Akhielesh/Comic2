@@ -16,6 +16,8 @@ public actor OwnComicFiles {
     public enum News: Sendable {
         /// The comic has changed since it was opened.
         case changed(OwnComicManifest)
+        /// There are new links: what could not come with the old ones can be asked for again.
+        case renewed
         /// The server was asked, and did not give the comic.
         case failed(OwnComicOutcome)
     }
@@ -210,6 +212,7 @@ public actor OwnComicFiles {
             let isAnother = manifest.version != version
             take(manifest, audio: audio)
             if isAnother { hear(.changed(manifest)) }
+            hear(.renewed)
         } catch {
             restingSince = now()
             if !isClosed, !(error is NoLink), !PageLoadProblem.isCancellation(error) {

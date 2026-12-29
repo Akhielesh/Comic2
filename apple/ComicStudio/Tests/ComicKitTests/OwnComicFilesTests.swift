@@ -80,7 +80,8 @@ final class OwnComicFilesTests: XCTestCase {
         let shown = await reader.picture(1)
         XCTAssertNil(shown)
         XCTAssertEqual(reader.server.count, 1)
-        // The new links are there for it as well.
+        // The new links are there for it as well, and the reader hears of them.
+        XCTAssertEqual(reader.server.renewals, 1)
         let later = await reader.picture(2)
         XCTAssertNil(later)
         XCTAssertEqual(reader.server.count, 1)
@@ -171,6 +172,7 @@ final class OwnComicFilesTests: XCTestCase {
         XCTAssertEqual((failure as? APIFailure)?.status, 404)
         guard case .failed(let outcome)? = server.news.first else { return XCTFail("The reader has to hear of it.") }
         XCTAssertEqual(outcome, .notFound)
+        XCTAssertEqual(server.renewals, 0)
         let next = await reader.picture(1)
         XCTAssertTrue(next is OwnComicFiles.NoLink, "The permit is spent.")
         XCTAssertEqual(server.count, 1)
@@ -189,6 +191,7 @@ final class OwnComicFilesTests: XCTestCase {
         reader.turn(to: 1)
         _ = await reader.picture(1)
         XCTAssertEqual(server.news.count, 1, "It is told once.")
+        XCTAssertEqual(server.renewals, 2)
     }
 
     func testAnUnknownFormLeavesTheOpenBook() async throws {
