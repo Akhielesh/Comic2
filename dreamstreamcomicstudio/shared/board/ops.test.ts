@@ -72,6 +72,17 @@ describe('board ops', () => {
     expect(applyOps(full, [same], opts()).rejected[0].reason).toBe('limit');
   });
 
+  it('swaps a tile and takes a removal back on a board from before the limit, but adds no more to it', () => {
+    const tiles = Array.from({ length: 60 }, (_, i) => ({ id: `t${i}`, tool: 'get_stock', args: { symbol: `S${i}` }, density: 'compact' as const }));
+    const old = board({ tiles });
+    const next: BoardOp = { op: 'add', index: 3, tile: { tool: 'get_stock', args: { symbol: 'AAPL' }, density: 'compact' } };
+    const swapped = applyOps(old, [{ op: 'remove', tileId: 't3' }, next], opts());
+    expect([swapped.rejected, swapped.board.tiles.length, swapped.board.tiles[3].args.symbol]).toEqual([[], 60, 'AAPL']);
+    const back = applyOps(swapped.board, invertOps(old, swapped.applied), { ...opts(), restoring: true });
+    expect(back.board.tiles.map((t) => t.id)).toEqual(tiles.map((t) => t.id));
+    expect(applyOps(old, [next], opts()).rejected[0].reason).toBe('limit');
+  });
+
   it('asks for a new read only when a tile shows something else', () => {
     expect(applyOps(board(), cases.update, opts()).changedTileIds).toEqual(['a']);
     expect(applyOps(board(), [{ op: 'update', tileId: 'a', label: 'AAPL' }], opts()).changedTileIds).toEqual([]);

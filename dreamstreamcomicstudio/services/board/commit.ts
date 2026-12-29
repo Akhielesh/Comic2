@@ -80,7 +80,7 @@ export const undoChange = (boardId: string, entryId?: string): CommitResult => {
   const entry = entryId ? readHistory().find((e) => e.id === entryId && e.boardId === boardId) : boardHistory(boardId)[0];
   const before = entry && getDashboard(boardId);
   if (!entry || !before) return { ok: false, reason: 'missing', ...empty };
-  const { board, applied, rejected, changedTileIds, touchedTileIds } = applyOps(before, entry.inverse, { now: new Date().toISOString(), newId: newBoardId });
+  const { board, applied, rejected, changedTileIds, touchedTileIds } = applyOps(before, entry.inverse, { now: new Date().toISOString(), newId: newBoardId, restoring: true });
   if (!applied.length) return { ok: false, reason: rejected.some((r) => r.reason === 'locked') ? 'locked' : 'nothing', ...empty, rejected };
   if (!saveBoard(board)) return { ok: false, reason: 'storage', ...empty, rejected };
   writeHistory(readHistory().filter((e) => e.id !== entry.id));
