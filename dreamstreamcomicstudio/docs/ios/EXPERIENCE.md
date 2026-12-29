@@ -676,7 +676,8 @@ owner (O17).
 | **M2 (Recommended, Open): native email sign-up and reset** using the same account-service calls and verification page as the web | One seamless sheet; AutoFill offers a strong password | A change to how sign-up is presented (server rules unchanged): owner approval (§ 12, O12) |
 
 In M1, after the web sign-up says "Check your email", closing the Safari sheet shows "Confirm your email, then sign in
-here." with the address filled in. After a reset, the email field is filled in.
+here." with the address filled in. After a reset, the email field is filled in. Each opens at its own step:
+`/?view=auth&mode=signup` and `/?view=auth&mode=reset`.
 
 Offline, the app never opens a Safari sheet onto Safari's own error page: it checks reachability first
 (`NWPathMonitor`) and, without a network, keeps the person on the sign-in sheet with its offline line, "You're
