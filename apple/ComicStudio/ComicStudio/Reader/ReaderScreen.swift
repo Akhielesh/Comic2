@@ -416,10 +416,16 @@ struct ReaderScreen: View {
                 .sheet(isPresented: $showsSettings) {
                     ReaderSettingsPage(creatorTurn: ReaderBookFacts(book, slug: link.slug).creatorTurn)
                 }
-                .confirmationDialog("Edition", isPresented: $choosingEdition, titleVisibility: .visible) {
-                    ForEach(book.languages, id: \.self) { code in
-                        Button(ReaderEditionMenu.name(of: code)) { choose(edition: code, in: book, link: link) }
-                    }
+                .overlay(alignment: .topTrailing) {
+                    // On iPad the list is a popover: it points to the menus at the top, not to the middle of the page.
+                    Color.clear
+                        .frame(width: 44, height: 1)
+                        .accessibilityHidden(true)
+                        .confirmationDialog("Edition", isPresented: $choosingEdition, titleVisibility: .visible) {
+                            ForEach(book.languages, id: \.self) { code in
+                                Button(ReaderEditionMenu.name(of: code)) { choose(edition: code, in: book, link: link) }
+                            }
+                        }
                 }
             sheets
                 .focusedSceneValue(\.editionCommand, book.languages.count > 1

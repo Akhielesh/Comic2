@@ -11,6 +11,7 @@ struct LibraryComicPage: View {
     @Environment(PresentationStack.self) private var presentations
     @Environment(OfflineAsk.self) private var offlineAsk: OfflineAsk?
     @Environment(\.openLibraryComic) private var open
+    @OpenComicWindow private var openInNewWindow
     @State private var problem: PublishedComicError?
     @State private var attempt = 0
 
@@ -37,8 +38,7 @@ struct LibraryComicPage: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 32) {
                     if let comic {
-                        // An iPhone SE is this short: the smaller cover keeps Read on its screen under a long title.
-                        about(comic, metrics, isShort: geometry.size.height < 600)
+                        about(comic, metrics, height: geometry.size.height)
                             .padding(.horizontal, metrics.margin)
                         if let related = LibraryShelves.related(to: comic, in: store.catalog, filter: filter) {
                             LibraryShelfRow(shelf: LibraryShelf(kind: .new, title: related.title, items: related.items),
@@ -99,28 +99,35 @@ struct LibraryComicPage: View {
     }
 
     private func more(_ comic: LibraryComic) -> some View {
-        Menu {
+        let actions = LibraryComicActions(comic: comic, place: place, screen: screen, open: open,
+                                          presentations: presentations, offlineAsk: offlineAsk,
+                                          openWindow: openInNewWindow)
+        return Menu {
             if !isGone {
+                actions.windowItem
                 Button { screen.copyLink(to: comic) } label: { Label("Copy link", systemImage: "link") }
                 Divider()
             }
-            ComicSafetyItems(safety: LibraryComicActions(comic: comic, place: place, screen: screen, open: open,
-                                                         presentations: presentations, offlineAsk: offlineAsk).safety)
+            ComicSafetyItems(safety: actions.safety)
         } label: {
             Label("More", systemImage: "ellipsis.circle")
         }
-        .accessibilityHint(isGone ? "Report or hide this comic." : "Copy the link, report or hide this comic.")
+        .accessibilityHint(isGone ? "Report or hide this comic."
+                            : openInNewWindow == nil ? "Copy the link, report or hide this comic."
+                            : "Open it in a new window, copy the link, report or hide this comic.")
         .accessibilityIdentifier("comic.more")
     }
 
     // MARK: The page
 
-    private func about(_ comic: LibraryComic, _ metrics: LibraryMetrics, isShort: Bool) -> some View {
+    private func about(_ comic: LibraryComic, _ metrics: LibraryMetrics, height: CGFloat) -> some View {
+        // An iPhone SE is this short: the smaller cover keeps Read on its screen under a long title.
+        let isShort = height < 600
         let isLandscape = comic.isOriginal && comic.isLandscape
         let sideBySide = metrics.isWide && !typeSize.isAccessibilitySize
         let coverWidth = sideBySide
-            ? metrics.contentWidth * (isLandscape ? 0.46 : 0.34)
-            : min(metrics.contentWidth, isLandscape ? metrics.contentWidth : (isShort ? 200 : 236))
+            ? metrics.pageCoverWidth(isLandscape: isLandscape, height: height)
+            : min(metrics.contentWidth, isLandscape ? 520 : (isShort ? 200 : 236))
         let layout = sideBySide
             ? AnyLayout(HStackLayout(alignment: .top, spacing: 36))
             : AnyLayout(VStackLayout(alignment: .leading, spacing: 22))
@@ -146,8 +153,10 @@ struct LibraryComicPage: View {
                         .foregroundStyle(DSColor.ink)
                         .lineSpacing(3)
                         .fixedSize(horizontal: false, vertical: true)
+                        .libraryReadableWidth()
                 }
                 facts(comic)
+                    .libraryReadableWidth()
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }

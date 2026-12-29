@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 // D3: the deployment target is iOS 17. APIs from iOS 18 and iOS 26 are used only through these wrappers, each with an
 // iOS 17 fallback; iOS 26 ones are also behind `#if compiler(>=6.2)`, so Xcode 16.4 (Swift 6.1, iOS 18.5 SDK) still
@@ -67,6 +68,25 @@ extension View {
     /// The glass button style needs the iOS 26 SDK; with an older SDK the button is bordered.
     func dsGlassButtonStyle() -> some View {
         buttonStyle(.bordered)
+    }
+    #endif
+
+    #if compiler(>=6.2)
+    /// Moves what a screen without a navigation bar has at its top leading corner clear of the window's own controls,
+    /// which iPadOS 26 draws over that corner (`containerCornerOffset`, iOS 26): past them, or below them with `.top`.
+    /// `sizeToFit` also makes it smaller by as much. Nothing changes on iPhone, and before iPadOS 26.
+    @ViewBuilder
+    func dsClearOfWindowControls(_ edge: Edge.Set = .leading, sizeToFit: Bool = false) -> some View {
+        if #available(iOS 26.0, macCatalyst 26.0, *), UIDevice.current.userInterfaceIdiom == .pad {
+            containerCornerOffset(edge, sizeToFit: sizeToFit)
+        } else {
+            self
+        }
+    }
+    #else
+    /// Window controls over an iPad app's own screen came with iPadOS 26.
+    func dsClearOfWindowControls(_ edge: Edge.Set = .leading, sizeToFit: Bool = false) -> some View {
+        self
     }
     #endif
 

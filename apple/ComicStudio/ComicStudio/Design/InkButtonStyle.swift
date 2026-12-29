@@ -22,7 +22,8 @@ struct InkButtonStyle: ButtonStyle {
                 .frame(maxWidth: .infinity, minHeight: 50)
                 .background(isEnabled ? DSColor.ink : DSColor.paperRaised,
                             in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .contentShape([.interaction, .hoverEffect], RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .hoverEffect(.highlight)
                 .opacity(configuration.isPressed ? 0.8 : 1)
         }
     }

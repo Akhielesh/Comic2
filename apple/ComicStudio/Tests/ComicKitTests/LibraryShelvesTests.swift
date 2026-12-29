@@ -62,6 +62,23 @@ final class LibraryShelvesTests: XCTestCase {
                        [5, 1, 2, 3].map(LibrarySamples.slug), "The series comes first, then the rest.")
     }
 
+    func testTheSidebarListsTheShelvesThatHaveAPage() {
+        let kids = (1...4).map { LibrarySamples.comic($0, rating: "G", style: "Gouache") }
+        let others = (5...14).map { LibrarySamples.comic($0, rating: "PG-13") }
+        let originals = (20...22).map { LibrarySamples.comic($0, isOriginal: true) }
+        let catalog = LibraryCatalog(originals: originals, members: kids + others)
+        XCTAssertEqual(home(catalog).map(\.title),
+                       ["Studio Originals", "New comics", "Kids-friendly", "Gouache", "Community comics"])
+        let sidebar = LibraryShelves.sidebar(catalog, reading: ReadingLog(), filter: .all, now: now)
+        XCTAssertEqual(sidebar.map(\.title), ["Studio Originals", "Kids-friendly", "Gouache"])
+        for shelf in sidebar {
+            XCTAssertNotNil(LibraryShelves.shelf(shelf.kind, in: catalog, reading: ReadingLog(), filter: .all, now: now))
+        }
+        XCTAssertEqual(LibraryShelves.sidebar(catalog, reading: ReadingLog(), filter: .kidsFriendly, now: now)
+            .map(\.title), ["Studio Originals"], "The Library's own filter holds here too.")
+        XCTAssertTrue(LibraryShelves.sidebar(LibraryCatalog(), reading: ReadingLog(), filter: .all, now: now).isEmpty)
+    }
+
     func testMoreLikeThisKeepsTheLibrarysFilter() {
         let teen = (1...12).map { LibrarySamples.comic($0, rating: "PG-13", style: "Gouache") }
         let kids = [LibrarySamples.comic(20, rating: "G", style: "Gouache"), LibrarySamples.comic(21, rating: "PG")]

@@ -51,7 +51,9 @@ struct WorkspaceCover: View {
     var body: some View {
         ZStack {
             placeholder
+            // The Studio's own header has its way out in the corner where a window's controls are.
             WebStudioView(destination: opening, onOpenPublication: openReader, onLeave: leave)
+                .dsClearOfWindowControls(.top, sizeToFit: true)
         }
         .overlay(alignment: .topLeading) {
             // A page that is put aside takes its header, and the way out in it, along.
@@ -62,6 +64,8 @@ struct WorkspaceCover: View {
         .modalForVoiceOverOnIOS17()
         .accessibilityAction(.escape) { session.escape() }
         .background(DSColor.paper.ignoresSafeArea())
+        // There is one Studio, and it is in this window now: a sign-in it asks for shows here.
+        .onAppear { AccountSession.shared.studioWindow = presentations }
         .onChange(of: session.place, initial: true) { old, new in
             if let saved = StudioRestore.saved(from: old, to: new) { savedPath = saved }
         }
@@ -156,6 +160,7 @@ struct WorkspaceCover: View {
         .accessibilitySortPriority(1)
         .padding(.leading, 12)
         .padding(.top, 4)
+        .dsClearOfWindowControls()
     }
 }
 

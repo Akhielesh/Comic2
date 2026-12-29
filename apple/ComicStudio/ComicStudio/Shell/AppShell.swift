@@ -8,12 +8,16 @@ import SwiftUI
 /// outside (universal links, Handoff, Spotlight, quick actions, App Shortcuts), offers the keyboard commands that act on
 /// it, and tells the Library when the connection is back.
 struct AppShell: View {
+    /// The comic this window was opened for (`ComicWindow`); nil for every other window.
+    var startsOn: ComicWindow?
     /// This window's own stack: what one window presents never shows in another, and each window restores its own.
     @State private var presentations = PresentationStack()
     @Environment(TabBadges.self) private var badges
     @SceneStorage("shell.section") private var selection: AppSection = .library
     @SceneStorage("shell.paths") private var savedPaths = Data()
     @SceneStorage("shell.presented") private var savedRoute = Data()
+    /// This window has shown the comic it was opened for. From then on it comes back as it was left.
+    @SceneStorage("shell.startedOnComic") private var startedOnComic = false
     @State private var paths: [AppSection: NavigationPath] = [:]
     @State private var scrollToTopRequests: [AppSection: Int] = [:]
     @State private var searchFocusRequested = false
@@ -103,6 +107,7 @@ struct AppShell: View {
                 }
             }
             .tabViewStyle(.sidebarAdaptable)
+            .tabViewSidebarFooter { SidebarShelves(open: showShelf) }
         } else {
             TabView(selection: tabSelection) {
                 ForEach(AppSection.allCases) { section in
@@ -155,6 +160,14 @@ struct AppShell: View {
     /// Shows a tab as it was left (⌘1–⌘3, links between tabs); never a reselect.
     private func show(_ section: AppSection) {
         selection = section
+    }
+
+    /// A shelf from the sidebar: the Library's own See all page, one step from its root.
+    private func showShelf(_ shelf: LibraryRoute) {
+        var path = NavigationPath()
+        path.append(shelf)
+        paths[.library] = path
+        show(.library)
     }
 
     private func path(for section: AppSection) -> Binding<NavigationPath> {
@@ -347,13 +360,14 @@ struct AppShell: View {
 
     // MARK: Restoration (R27)
 
-    /// Once per scene: each tab's stack and the presented workspace or reader come back from scene storage; then, in
-    /// a Debug simulator build, a UI test's launch route runs.
+    /// Once per scene: each tab's stack and the presented workspace or reader come back from scene storage, or a window
+    /// opened for a comic shows it; then, in a Debug simulator build, a UI test's launch route runs.
     private func restoreOnce() {
         guard !restored else { return }
         restored = true
         #if DEBUG && targetEnvironment(simulator)
-        let restores = !DebugLaunchRoute.isUITestLaunch
+        // A window opened for a comic is the test's own, never one that an earlier test left.
+        let restores = !DebugLaunchRoute.isUITestLaunch || startsOn != nil
         #else
         let restores = true
         #endif
@@ -368,7 +382,10 @@ struct AppShell: View {
                         paths[section] = NavigationPath(stored)
                     }
                 }
-                switch PresentationRoute(restoring: savedRoute) {
+                let route = ComicWindow.opening(of: startsOn, hasOpenedBefore: startedOnComic,
+                                                saved: PresentationRoute(restoring: savedRoute))
+                startedOnComic = startsOn != nil
+                switch route {
                 case .workspace?:
                     presentations.route(WorkspaceLayer(origin: selection, isRestored: true))
                 case .reader(let url)?:

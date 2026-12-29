@@ -32,15 +32,15 @@ struct MyComicsView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 32) {
                     Group {
-                        if isSignedIn { signedIn } else { signedOutPanel }
+                        if isSignedIn { signedIn } else { signedOutPanel.libraryReadableWidth() }
                     }
                     .id(Self.top)
                     OnThisDeviceSection()
                 }
                 .padding(.horizontal, 20)
                 .padding(.vertical, 16)
-                .frame(maxWidth: isSignedIn ? 1100 : 720, alignment: .leading)
-                .frame(maxWidth: .infinity)
+                // Under the title at every width: more cards fit side by side in a wider window.
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
             .refreshable { await refresh(asked: true) }
             .onChange(of: scrollToTopRequests) { _, _ in
@@ -304,7 +304,8 @@ struct MyComicsView: View {
             .padding(12)
             .frame(maxWidth: 480, alignment: .leading)
             .background(DSColor.paperRaised, in: RoundedRectangle(cornerRadius: 14))
-            .contentShape(RoundedRectangle(cornerRadius: 14))
+            .contentShape([.interaction, .hoverEffect], RoundedRectangle(cornerRadius: 14))
+            .hoverEffect(.highlight)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(comic.title + ". Made in the Studio.")

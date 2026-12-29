@@ -82,9 +82,22 @@ extension View {
             }
     }
 
+    /// Running text and lists of facts keep a line that is easy to read, however wide the window is.
+    func libraryReadableWidth() -> some View {
+        modifier(LibraryReadableWidth())
+    }
+
     /// A cover's part in the zooms into the comic's page and into the reader.
     func libraryZoomSource(_ comic: LibraryComic, place: String) -> some View {
         modifier(LibraryZoomSource(comic: comic, place: place))
+    }
+}
+
+private struct LibraryReadableWidth: ViewModifier {
+    @ScaledMetric(relativeTo: .body) private var width = LibraryMetrics.readableWidth
+
+    func body(content: Content) -> some View {
+        content.frame(maxWidth: width, alignment: .leading)
     }
 }
 
@@ -174,6 +187,8 @@ struct LibraryComicActions {
     let open: OpenLibraryComic
     let presentations: PresentationStack
     let offlineAsk: OfflineAsk?
+    /// Opens the comic in a window of its own; nil where there is only one.
+    let openWindow: (@MainActor (LibraryComic) -> Void)?
 
     private var savedPage: Int? { LibraryStore.shared.reading.unfinishedPage(of: comic) }
 
@@ -206,9 +221,19 @@ struct LibraryComicActions {
         ReadToMeRequest.shared.ask(for: comic.id, in: presentations)
     }
 
-    /// Read to me among VoiceOver's actions.
-    @ViewBuilder var readToMeAction: some View {
+    /// The ways to read that not every comic or device has, among VoiceOver's actions.
+    @ViewBuilder var otherWaysToRead: some View {
         if canReadToMe { Button("Read to me") { readToMe() } }
+        if let openWindow { Button(OpenComicWindow.title) { openWindow(comic) } }
+    }
+
+    @ViewBuilder var windowItem: some View {
+        if let openWindow {
+            Button { openWindow(comic) } label: {
+                Label(OpenComicWindow.title, systemImage: OpenComicWindow.symbol)
+            }
+            .accessibilityIdentifier("comic.openWindow")
+        }
     }
 
     @ViewBuilder var menu: some View {
@@ -221,6 +246,7 @@ struct LibraryComicActions {
                 Label("Start from the beginning", systemImage: "arrow.counterclockwise")
             }
         }
+        windowItem
         KeepOfflineMenuItem(slug: comic.id, ask: offlineAsk)
         LibraryShareLink(comic: comic)
         Button { screen.copyLink(to: comic) } label: { Label("Copy link", systemImage: "link") }
@@ -241,6 +267,7 @@ struct LibraryComicLink<Content: View>: View {
     @Environment(PresentationStack.self) private var presentations
     @Environment(OfflineAsk.self) private var offlineAsk: OfflineAsk?
     @Environment(\.openLibraryComic) private var open
+    @OpenComicWindow private var openInNewWindow
 
     var body: some View {
         link
@@ -250,7 +277,7 @@ struct LibraryComicLink<Content: View>: View {
             .accessibilityHint(hint)
             .accessibilityIdentifier("library.comic." + comic.id)
             .accessibilityAction(named: actions.readTitle) { actions.read() }
-            .accessibilityActions { actions.readToMeAction }
+            .accessibilityActions { actions.otherWaysToRead }
             .accessibilityAction(named: actions.keepOffline.title) { actions.keepOffline.run() }
             .accessibilityAction(named: "Copy link") { screen.copyLink(to: comic) }
             .accessibilityAction(named: ComicSafetyItems.reportTitle) { actions.safety.report() }
@@ -274,7 +301,7 @@ struct LibraryComicLink<Content: View>: View {
 
     private var actions: LibraryComicActions {
         LibraryComicActions(comic: comic, place: place, screen: screen, open: open, presentations: presentations,
-                            offlineAsk: offlineAsk)
+                            offlineAsk: offlineAsk, openWindow: openInNewWindow)
     }
 }
 
@@ -334,7 +361,8 @@ struct LibraryPrimaryLabel: View {
             RoundedRectangle(cornerRadius: 10, style: .continuous)
                 .strokeBorder(isFilled ? Color.clear : DSColor.controlEdge, lineWidth: 1)
         }
-        .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .contentShape([.interaction, .hoverEffect], RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .hoverEffect(.highlight)
     }
 }
 
@@ -356,6 +384,7 @@ struct LibrarySecondaryLabel: View {
         .overlay {
             RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(DSColor.controlEdge, lineWidth: 1)
         }
-        .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .contentShape([.interaction, .hoverEffect], RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .hoverEffect(.highlight)
     }
 }

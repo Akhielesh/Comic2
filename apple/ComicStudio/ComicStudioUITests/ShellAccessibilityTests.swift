@@ -26,44 +26,6 @@ final class ShellAccessibilityTests: XCTestCase {
         try auditShelves(of: app, named: "Search")
     }
 
-    /// The audit on a screen of covers. Their Dynamic Type is checked at AX5 (`testTabRootsAtTheLargestTextSize`): the
-    /// masthead's name, Library and Create comic, and a shelf card's title and pages line, all grow and stay on screen.
-    /// The audit's own Dynamic Type check reports a different line each run ("partially unsupported": a card's pages,
-    /// another card's, a title, Create comic), with no fixed size capping any of them, and the run stops at the first
-    /// one; so here its reports are listed in the test's output rather than failing it. The featured comic's summary
-    /// and the titles under the covers are cut at two lines by design, and VoiceOver still reads them whole, so the
-    /// audit's clipped-text check and its text detection (which reads the cut line on screen and finds no element with
-    /// those words) report them. Text detection also reads words with no element at all: the titles lettered on the
-    /// covers, and the cards' lines blurred under the floating tab bar's glass; each card's VoiceOver label carries
-    /// its title. The contrast check reads such words too, and names no element for them. Every line the app writes is
-    /// an element, so its contrast is still checked; a report with none is listed in the output.
-    @MainActor
-    private func auditShelves(of app: XCUIApplication, named screen: String) throws {
-        var dynamicTypeReports: [String] = []
-        var paintedWords = 0
-        try auditAccessibility(of: app) { issue in
-            switch issue.auditType {
-            case .dynamicType:
-                let label = issue.element?.label ?? "(no element)"
-                let frame = issue.element.map { "\($0.frame)" } ?? "-"
-                dynamicTypeReports.append("\(label) at \(frame): \(issue.detailedDescription)")
-                return true
-            case .textClipped: return issue.element?.elementType == .staticText
-            case .elementDetection: return issue.element == nil || issue.element?.elementType == .staticText
-            case .contrast:
-                guard issue.element == nil else { return false }
-                paintedWords += 1
-                return true
-            default: return false
-            }
-        }
-        if !dynamicTypeReports.isEmpty {
-            print("\(screen) Dynamic Type reports, checked at AX5 instead:\n"
-                  + dynamicTypeReports.joined(separator: "\n"))
-        }
-        if paintedWords > 0 { print("\(screen) contrast reports with no element (words in the art): \(paintedWords)") }
-    }
-
     @MainActor
     func testTabRootsAtTheLargestTextSize() throws {
         continueAfterFailure = false
