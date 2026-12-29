@@ -1152,7 +1152,14 @@ export const ComicStudioShell: React.FC<
   // with the first thing the comic knows (or as soon as the person asks for it).
   const [boardWanted, setBoardWanted] = useState(false);
   const ideaFirst = ff.layout === 'split' && !!doc && nothingYet(doc) && !boardWanted;
-  const paneMode: PaneMode = !showsPaneSwitcher(ff) ? 'both' : ideaFirst ? 'chat' : paneModeState;
+  // A comic that began on the conversation keeps it when the board comes in: "Board only", kept from another comic, would
+  // hide the answer being written and the message box. It counts again once they use the switcher here.
+  const [beganOnChat, setBeganOnChat] = useState(false);
+  useEffect(() => {
+    if (ideaFirst) setBeganOnChat(true);
+  }, [ideaFirst]);
+  const chosenMode: PaneMode = beganOnChat && paneModeState === 'board' ? 'both' : paneModeState;
+  const paneMode: PaneMode = !showsPaneSwitcher(ff) ? 'both' : ideaFirst ? 'chat' : chosenMode;
 
   // The per-message hint (simple-creation.md § The hint): what is on screen when a message or an action goes, read at
   // that moment from the latest layout (no re-render, nothing sent on its own).
@@ -1187,6 +1194,7 @@ export const ComicStudioShell: React.FC<
   const setPaneMode = useCallback(
     (mode: PaneMode) => {
       if (mode !== 'chat') setBoardWanted(true);
+      setBeganOnChat(false);
       setPaneModeState(mode);
       writePaneMode(ff.widthClass, mode);
     },
