@@ -206,7 +206,7 @@ describe('an answer another model had to give', () => {
     await flush();
     const last = (await stored()).turns.at(-1)!;
     const view = render(<ChatMessageView turn={last} isLast onRegenerate={() => {}} onFailureAction={() => {}} />);
-    expect(within(view.container).getByRole('status').textContent).toContain('Fixture Large is not answering');
+    expect(within(view.container).getByRole('status').textContent).toContain('Fixture Large did not answer');
     const failed = vi.mocked(captureError).mock.calls.map(([, o]) => o as { eventType?: string; metadata?: Record<string, unknown> }).find((o) => o?.eventType === 'chat_failed');
     expect(failed?.metadata).toMatchObject({ code: 'MODEL_DOWN', failedModel: 'fixture/large', missed: [{ model: 'fixture/other', code: 'MODEL_TIMEOUT' }] });
   });

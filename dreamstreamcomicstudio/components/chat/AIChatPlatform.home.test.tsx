@@ -43,6 +43,7 @@ vi.mock('../../services/supabase', async () => {
     }
   };
 });
+vi.mock('./GalleryStudio', () => ({ default: undefined, GalleryStudio: () => <h1>Gallery</h1> }));
 vi.mock('./ChatConversation', () => ({
   ChatConversation: (props: { session: ChatSession }) => <p data-testid="showing">{`${props.session.id}|${props.session.turns.map((t) => t.content).join('/')}`}</p>
 }));
@@ -107,5 +108,15 @@ describe('Home', () => {
     await settle();
     view.unmount();
     expect((await listChatSessions()).map((s) => s.id)).toEqual(['chat-a']);
+  });
+
+  it('the search box opens the Gallery, for a person who is no admin', async () => {
+    render(<AIChatPlatform onBack={() => {}} projects={[]} />);
+    await box();
+    fireEvent.keyDown(document.body, { key: 'k', ctrlKey: true });
+    const search = await screen.findByRole('combobox');
+    fireEvent.change(search, { target: { value: 'gallery' } });
+    fireEvent.keyDown(search, { key: 'Enter' });
+    expect(await screen.findByRole('heading', { name: 'Gallery' })).toBeInTheDocument();
   });
 });

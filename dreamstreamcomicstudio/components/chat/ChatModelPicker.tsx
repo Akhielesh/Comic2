@@ -268,7 +268,7 @@ const PickerBody: React.FC<ChatModelPickerProps> = ({ selectedModelId, hasMessag
           {/* Not on a phone, where it would take a line of its own: the search finds a service by name there. */}
           {services.length > 1 ? (
             <Select
-              aria-label="Service" size="sm" wrapperClassName="hidden w-40 shrink-0 sm:inline-flex"
+              aria-label="Service" size="sm" wrapperClassName="ml-auto hidden w-40 shrink-0 sm:inline-flex"
               value={service} onChange={(e) => setService(e.target.value as ModelSource | 'all')}
               options={[{ value: 'all', label: 'Every service' }, ...services.map((d) => ({ value: d.id, label: d.label }))]}
             />

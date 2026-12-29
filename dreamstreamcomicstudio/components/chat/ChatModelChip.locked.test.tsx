@@ -4,7 +4,7 @@
 // usable key, instead of "Auto · best per message".
 import React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, render, screen } from '@testing-library/react';
 
 const keys = vi.hoisted(() => ({ usable: true }));
 vi.mock('../../services/apiKeys', async (orig) => ({
@@ -13,6 +13,7 @@ vi.mock('../../services/apiKeys', async (orig) => ({
 }));
 
 import { ChatModelChip } from './ChatModelChip';
+import { __resetModelHealthForTests, noteModelAttempt } from '../../services/modelHealth';
 
 afterEach(() => {
   cleanup();
@@ -43,5 +44,18 @@ describe('ChatModelChip with a Settings lock', () => {
     const chip = screen.getByRole('button');
     expect(chip).toHaveTextContent('Locked · no key');
     expect(chip.getAttribute('title')).toMatch(/no .* key/);
+  });
+});
+
+describe('a model that just failed, in the message box', () => {
+  afterEach(() => __resetModelHealthForTests());
+  it('is named with what happened, at once and without a request', () => {
+    render(<ChatModelChip modelId="vendor/large" modelName="Vendor: Large" source="openrouter" onClick={() => {}} />);
+    act(() => noteModelAttempt({ provider: 'openrouter', model: 'vendor/large', ok: false, code: 'MODEL_DOWN', ms: 1 }));
+    expect(screen.getByRole('button').textContent).toMatch(/^Large\s*did not answer/);
+    act(() => noteModelAttempt({ provider: 'openrouter', model: 'vendor/large', ok: false, code: 'MODEL_DOWN', ms: 1 }));
+    expect(screen.getByRole('button').textContent).toMatch(/not answering/);
+    act(() => noteModelAttempt({ provider: 'openrouter', model: 'vendor/large', ok: true, ttftMs: 500, ms: 900 }));
+    expect(screen.getByRole('button').textContent).not.toMatch(/answer/);
   });
 });
