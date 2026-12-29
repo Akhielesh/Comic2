@@ -23,6 +23,8 @@ import { StudioError, type AssetStore, type DocStore } from '../comic/types.js';
 import { logger } from '../lib/logger.js';
 
 export const READING_PATHS = ['/projects/:id/reading'];
+/** The same path for the gate before the route. It names no parameter, so an id that cannot be decoded is gated like any other. */
+export const READING_GATE_PATH = /^\/api\/comic\/projects\/[^/]+\/reading(?=\/|$)/i;
 
 const PROJECT_ID = /^[A-Za-z0-9-]{1,64}$/;
 const COULD_NOT_OPEN = "Couldn't open your comic right now. Please try again.";
@@ -92,7 +94,8 @@ export function createComicReadingRouter(deps: ComicReadingRouterDeps = {}): Rou
   router.use(READING_PATHS[0], readingHeaders);
 
   router.get(READING_PATHS[0], (req: Request, res: Response, next: NextFunction) => {
-    const projectId = String(req.params.id || '');
+    // The database finds a comic by its id in any case. Its pictures' places and its open session have it as stored.
+    const projectId = String(req.params.id || '').toLowerCase();
     const about = { projectId, unsigned: 0 };
     (async () => {
       const userId = req.user?.id;
@@ -116,6 +119,12 @@ export function createComicReadingRouter(deps: ComicReadingRouterDeps = {}): Rou
   router.all(READING_PATHS[0], (_req: Request, res: Response) => {
     res.set('Allow', 'GET, HEAD');
     sendJson(res, 405, { error: { code: 'METHOD_NOT_ALLOWED', message: 'Only GET is supported here.' } });
+  });
+
+  // An id that is not percent-encoding fails while the paths above are matched. It is no comic either.
+  router.use((err: unknown, _req: Request, res: Response, next: NextFunction) => {
+    if (!(err instanceof URIError)) return next(err);
+    sendError(res, notFound(), next, { projectId: '', unsigned: 0 });
   });
 
   return router;

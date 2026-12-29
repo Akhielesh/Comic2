@@ -187,13 +187,29 @@ describe('who may read', () => {
       await ask('no-such-comic/reading'),
       await ask('deleted/reading'),
       await ask('bad%20id!/reading'),
-      await ask(`${'a'.repeat(65)}/reading`)
+      await ask(`${'a'.repeat(65)}/reading`),
+      // Not percent-encoding at all: the framework refuses these while it matches a path with an id in it.
+      await ask('%zz/reading'),
+      await ask('%E0%A4%A/reading?audio=en')
     ];
     for (const a of answers) {
       expect([a.status, a.body]).toEqual([404, NOT_FOUND]);
       expectPrivate(a.headers);
+      expect(a.headers.get('etag')).toBeNull();
     }
     expect(new Set(answers.map((a) => a.text)).size).toBe(1);
+  });
+
+  it('takes the id in capitals too, as an iPhone writes one: the same comic, its pictures and its unsaved edits', async () => {
+    const id = 'abcdef33-3333-4333-8333-3333333333ab';
+    await addComic(id);
+    const plain = await ask(`${id}/reading`);
+    const capitals = await ask(`${id.toUpperCase()}/reading`);
+    expect([plain.status, Object.keys(plain.body.urls).length]).toEqual([200, 9]);
+    expect([capitals.status, capitals.body]).toEqual([200, plain.body]);
+    const session = await getStudioSession(id, OWNER, store, { saveDebounceMs: 60_000 });
+    session.commit([{ op: 'brief', patch: { title: 'Spice Rush' } }]);
+    expect((await ask(`${id.toUpperCase()}/reading`)).body.comic).toMatchObject({ id, title: 'Spice Rush' });
   });
 
   it('a restricted account reads; a suspended one does not', async () => {

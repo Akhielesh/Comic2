@@ -35,7 +35,7 @@ import { comicModelLabRouter } from './comicModelLab.js';
 import { comicModelStatusRouter } from './comicModelStatus.js';
 import { comicModelsRouter } from './comicModels.js';
 import { comicPublicationRouter } from './comicPublication.js';
-import { comicReadingRouter, readingHeaders } from './comicReading.js';
+import { comicReadingRouter, READING_GATE_PATH, readingHeaders } from './comicReading.js';
 import { comicSetsRouter } from './comicSets.js';
 import { comicRefsRouter } from './comicRefs.js';
 import { comicModerationRouter, comicReportRouter, comicSafetyRouter } from './comicSafety.js';
@@ -212,7 +212,7 @@ export function mountComicOwnerRoutes(app: Express, deps: ComicOwnerMountDeps): 
   app.use('/api/comic/projects/:id/refs', requireActive, ...deps.limits.upload);
   app.use('/api/comic/projects/:id/publication', requireActive, deps.textRateLimit, onlyWrites(deps.limits.publish));
   // The owner's reading: its headers first, so a refusal given here (403, 429) is as private as the answer.
-  app.use('/api/comic/projects/:id/reading', readingHeaders, requireActive, deps.textRateLimit);
+  app.use(READING_GATE_PATH, readingHeaders, requireActive, deps.textRateLimit);
   // PUB-2: Start issue N copies a comic's pictures: free, owner-only, counted like publishing.
   app.use('/api/comic/projects/:id/next-issue', requireActive, deps.textRateLimit, onlyWrites(deps.limits.publish));
   // PUB-3: membership (add, remove, reorder, leave before a delete) and making a set: free edits on their own budget, so

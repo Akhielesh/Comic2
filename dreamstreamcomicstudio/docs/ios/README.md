@@ -148,7 +148,8 @@ nothing. Code: `server/src/routes/comicReading.ts` and `server/src/comic/publica
 this section.
 
 - **Who.** The native bearer token, and the comic's owner alone. A malformed id, an unknown comic, a deleted one and
-  somebody else's all get the same `404`. A restricted account reads; a suspended one gets `403`.
+  somebody else's all get the same `404`. An id in capitals is the same comic; `comic.id` has it in lower case. A
+  restricted account reads; a suspended one gets `403`.
 - **Asking.** `?audio=<language>` (at most 20 characters) also gives the links of that edition's recordings. A language
   the comic has no recordings in is no error: there are no audio links. There is no other parameter and no links-only
   mode. Asking again is how links are renewed, only ever because a person did something, never on a timer.

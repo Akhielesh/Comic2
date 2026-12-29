@@ -141,10 +141,10 @@ describe('owner mounts', () => {
   });
 
   it('the owner’s reading: moderation gate and text limit once, GET alone, private on every answer, never the studio', async () => {
-    const reach = async (method: string, headers: Record<string, string> = {}) => {
+    const reach = async (method: string, headers: Record<string, string> = {}, id = 'p1') => {
       text.hits.length = 0;
       active.hits.length = 0;
-      const res = await fetch(`${base}/api/comic/projects/p1/reading`, { method, headers: { ...user, ...headers } });
+      const res = await fetch(`${base}/api/comic/projects/${id}/reading`, { method, headers: { ...user, ...headers } });
       return { status: res.status, cache: res.headers.get('cache-control'), vary: res.headers.get('vary'), body: await res.text(), counted: text.hits.length, gated: active.hits.length };
     };
     const priv = { cache: 'private, no-store', vary: expect.stringContaining('Authorization') };
@@ -156,6 +156,9 @@ describe('owner mounts', () => {
       expect(r.body, method).not.toContain('studio');
     }
     expect(await reach('GET', { 'x-limit': '1' })).toMatchObject({ status: 429, ...priv });
+    // An id that cannot be percent-decoded passes the same gate and gets the route's own 404.
+    expect(await reach('GET', {}, '%zz')).toMatchObject({ status: 404, ...priv, counted: 1, gated: 1, body: expect.stringContaining('NOT_FOUND') });
+    expect(await reach('GET', { 'x-limit': '1' }, '%zz')).toMatchObject({ status: 429, ...priv });
     expect((await call('/api/comic/projects/p1/readings', { headers: user })).body).toMatchObject({ route: 'studio' });
   });
 
