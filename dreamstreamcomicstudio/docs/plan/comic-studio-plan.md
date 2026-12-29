@@ -77,8 +77,10 @@ comic sheet that asks for the story first, words that are kept until the studio 
 the rest of the app in one line that counts its pages and says when it needs the person. **My comics and Account**: what needs the person comes first,
 rows the size of the system's, covers in Downloads, a code that checks itself at its sixth digit. **Lettering**:
 balloons, captions and sound words are planned by the web's own lettering engine and painted by the app, so a comic with
-live lettering reads like any other, also offline; a page the app cannot draw still opens in its original layout. No SQL
-and no change to the web app or the server.
+live lettering reads like any other, also offline; a page the app cannot draw still opens in its original layout.
+**The place on every device**: Sync my reading progress, in Account under Reading, off until the person turns it on. It
+is the web's own setting: a page turned here is where the next device goes on, a page only opened is not, and turning
+it off or clearing the history deletes the account's copy. No SQL and no change to the web app or the server.
 
 ## Shipped in #366 (the native iPhone and iPad app, wave 5)
 
