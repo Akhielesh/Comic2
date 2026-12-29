@@ -161,9 +161,11 @@ public actor OfflineStore {
     /// The answer about a comic nobody has opened. It takes out of the copy what the comic no longer shows. When the
     /// comic has new pages instead, the copy stays as it is until the comic is opened: they are not here, so without a
     /// connection there would be nothing in place of the old ones. A withheld page goes at once either way.
+    /// `kept` is what the snapshot was made from, when that was the copy's own answer: a newer one stays.
     @discardableResult
-    public func check(_ snapshot: OfflineSnapshot, for owner: OfflineOwner) -> Bool {
+    public func check(_ snapshot: OfflineSnapshot, madeFrom kept: Data? = nil, for owner: OfflineOwner) -> Bool {
         guard self.owner == owner, let copy = shelf[snapshot.slug] else { return false }
+        if let kept, publication(of: snapshot.slug, for: owner) != kept { return false }
         let hasNewFiles = !Set(snapshot.files.compactMap(OfflineFile.name(of:))).isSubset(of: copy.wanted)
         guard !hasNewFiles || snapshot.withholdsPages else { return false }
         return offer(snapshot, for: owner)

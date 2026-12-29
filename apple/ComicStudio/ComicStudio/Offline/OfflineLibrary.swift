@@ -127,7 +127,7 @@ final class OfflineLibrary {
                   let data = await store.publication(of: copy.slug, for: owner),
                   let book = try? PublishedBook(data: data, for: link), !book.needsWebRenderer,
                   let snapshot = PublishedCopy.make(of: book, from: data, for: link) else { continue }
-            await store.check(snapshot, for: owner)
+            await store.check(snapshot, madeFrom: data, for: owner)
         }
     }
 

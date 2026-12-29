@@ -15,14 +15,14 @@ struct AcknowledgementsPage: View {
                         }
                     }
                 } header: {
-                    Text("Licenses")
+                    Text("Licenses").foregroundStyle(DSColor.muted)
                 }
                 Section {
                     ForEach(credits.typefaces) { typeface in
                         row(typeface, licence: credits.licences.first { $0.id == typeface.licence }?.name)
                     }
                 } header: {
-                    Text("Typefaces")
+                    Text("Typefaces").foregroundStyle(DSColor.muted)
                 } footer: {
                     Text("The words in balloons are set in these typefaces.")
                         .foregroundStyle(DSColor.muted)

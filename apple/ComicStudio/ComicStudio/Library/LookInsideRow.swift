@@ -113,6 +113,7 @@ private struct LookInsidePage: View {
         .accessibilityHidden(true)
         .task(id: Attempt(page: page, round: round, mayLoad: mayLoad)) {
             guard mayLoad, picture == nil else { return }
+            if page.letters != nil { HeldComics.shared.startsLetters() }
             let look = await Self.load(page, place: LetterPlace(width: height * shape, height: height, scale: displayScale))
             guard !Task.isCancelled else { return }
             if let look { HeldComics.shared.keep(look, of: page) }

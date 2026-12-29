@@ -521,7 +521,9 @@ struct PublishedBook: Sendable {
                                      outerRight: ltrRight != isRightToLeft, language: language,
                                      letteringInArt: letteringInArt, captions: captions)
             }
-            let needsWeb = needsComposition || (plate == nil && hasDesign)
+            let words = (page.panels ?? []).flatMap { $0.lines ?? [] }.map { edition?.lines?[$0.id]?.text ?? $0.text }
+            let isTooMuch = plate == nil && !letteringInArt && !LetterSource.isLettered(words)
+            let needsWeb = needsComposition || (plate == nil && hasDesign) || isTooMuch
             let hasLetters = !needsWeb && plate == nil && !letteringInArt && !lines.isEmpty
             output.append(PublishedBookPage(id: page.id, number: page.n, imageURL: image(for: page.render),
                                             transcriptRuns: page.transcript(edition: edition, names: names, rtl: isRightToLeft,

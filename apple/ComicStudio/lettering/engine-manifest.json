@@ -2,10 +2,10 @@
   "note": "Made by scripts/build-lettering.mjs. Do not edit.",
   "esbuild": "0.25.12",
   "engine": {
-    "apple/ComicStudio/ComicStudio/Lettering/LetteringEngine.txt": "56835d7cead4a7b243aecb6eb440456c25f6e096d3913e4013ddb83bf4712523"
+    "apple/ComicStudio/ComicStudio/Lettering/LetteringEngine.txt": "3fa91c07675d21bce7ae1dd54c6f2db939be93d1e4a9bab7968b7d1a823faff5"
   },
   "inputs": {
-    "apple/ComicStudio/lettering/entry.ts": "d33411a25517c07d2e143c46c66a2a5edd9ea8617a766d7a56865ce0a1ea4f2b",
+    "apple/ComicStudio/lettering/entry.ts": "4f50721b53813e3cfd8cc00c8aae548034ddc0a94d8e867b76b08df388e15da9",
     "apple/ComicStudio/lettering/recorder.ts": "bc63bd3a970851085454f8f5e37f36f3ff63ab9a8f3ca73e2a96b2fa775f8d64",
     "dreamstreamcomicstudio/components/comicstudio/export/canvasDraw.ts": "2e0e808ed0208d7e82ccfa845a2f6b13891088e11f63d7dbe3d71c9d00d1afae",
     "dreamstreamcomicstudio/components/comicstudio/export/coverTitle.ts": "0fd11b6d4fb4ef476c6f6bc2a965dafb1c6af43ac6e59084a36183dc45dbe8c4",

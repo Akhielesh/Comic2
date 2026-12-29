@@ -21,7 +21,7 @@ let measure: Measure | null = null;
 
 /** The planner's search grows much faster than the page. Past this it takes longer than anybody waits for a page. */
 const MOST_LINES = 24;
-const MOST_LETTERS = 20_000;
+const MOST_LETTERS = 3_000;
 
 /** Widths already known. The planner asks for the same words again at every step of its search. */
 function remembering(native: NativeMeasure): Measure {

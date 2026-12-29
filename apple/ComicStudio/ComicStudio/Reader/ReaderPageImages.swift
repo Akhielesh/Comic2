@@ -54,6 +54,8 @@ final class ReaderPageImages {
     @ObservationIgnored private var tasks: [ReaderPicture: (id: UUID, task: Task<Void, Never>)] = [:]
     @ObservationIgnored private var window: [ReaderPicture] = []
     @ObservationIgnored private var visible: Set<ReaderPicture> = []
+    /// The pages on screen before these. A turn may still be taking them away.
+    @ObservationIgnored private var leaving: Set<ReaderPicture> = []
     @ObservationIgnored private var standIns = RecentPages<ReaderPicture>()
     @ObservationIgnored private var mayFetch: Set<ReaderPicture> = []
     /// Downloaded files of recent pages, so turning back never needs the network again. The system empties it under
@@ -71,16 +73,19 @@ final class ReaderPageImages {
 
     /// The page with this picture. Reading it starts nothing.
     func page(_ picture: ReaderPicture) -> ReaderPageImage {
-        if let known = pages[picture] { return known }
-        let page = ReaderPageImage()
+        let known = pages[picture]
+        let page = known ?? ReaderPageImage()
+        if known == nil { pages[picture] = page }
         // In another language, or after its author changed it, the page keeps its old letters until it has the new ones,
         // so it never goes blank.
-        if let letters = picture.letters {
+        if page.picture == nil, page.standIn == nil, let letters = picture.letters {
             let before = pages.filter { $0.key.art == picture.art && $0.key.letters?.page == letters.page && !$0.value.lacksLetters }
-            page.standIn = before.values.compactMap(\.picture).first ?? before.values.compactMap(\.standIn).first
-            page.borrowsStandIn = page.standIn != nil
+            // Views read the small copy: it is written only when there is one to borrow.
+            if let old = before.values.compactMap(\.picture).first ?? before.values.compactMap(\.standIn).first {
+                page.standIn = old
+                page.borrowsStandIn = true
+            }
         }
-        pages[picture] = page
         return page
     }
 
@@ -99,7 +104,9 @@ final class ReaderPageImages {
         pixels = min(2_600, max(1_600, Int(longestSide.rounded(.up))))
         window = pictures
         // A page that failed while it was only being prepared gets a fresh start when the reader reaches it.
-        for picture in visible.subtracting(self.visible) { page(picture).problem = nil }
+        let arrived = visible.subtracting(self.visible)
+        for picture in arrived { page(picture).problem = nil }
+        if visible != self.visible { leaving = self.visible }
         self.visible = visible
         self.mayFetch = mayFetch
         for (picture, entry) in tasks where !pictures.contains(picture) {
@@ -110,12 +117,14 @@ final class ReaderPageImages {
             page.picture = nil
             // It is tried again when it comes near.
             page.problem = nil
-            if page.lacksLetters || page.borrowsStandIn {
+            if page.lacksLetters || page.borrowsStandIn, !leaving.contains(picture) {
                 page.standIn = nil
                 page.lacksLetters = false
             }
         }
         resume()
+        // Its letters may have taken too long while it waited behind another page, and be there by now.
+        for picture in arrived where page(picture).lacksLetters { start(picture, again: true) }
     }
 
     /// The pages in the window that are missing are prepared, as far as they may be fetched.
@@ -194,6 +203,7 @@ final class ReaderPageImages {
         pages = [:]
         window = []
         visible = []
+        leaving = []
         standIns = RecentPages()
         mayFetch = []
         files.removeAllObjects()
@@ -205,9 +215,11 @@ final class ReaderPageImages {
         if hasDrawnLetters { Task { await LetterEngine.shared.letGo() } }
     }
 
-    private func start(_ picture: ReaderPicture) {
+    /// `again` asks once more for the letters of a page that shows its art without them.
+    private func start(_ picture: ReaderPicture, again: Bool = false) {
         let page = page(picture)
-        guard let load, tasks[picture] == nil, page.problem == nil, page.picture == nil || isOutgrown(page, picture) else { return }
+        guard let load, tasks[picture] == nil, page.problem == nil,
+              page.picture == nil || again || isOutgrown(page, picture) else { return }
         let id = UUID()
         let pixels = pixels
         let place = place.looking(close: place.isClose && visible.contains(picture))

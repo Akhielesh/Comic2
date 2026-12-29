@@ -19,8 +19,8 @@ final class HeldComics {
     /// The pictures on their way: a reader that opens meanwhile waits for the same download.
     private var fetching: [URL: Task<Data, any Error>] = [:]
     private var ending: Task<Void, Never>?
-    /// Look inside has had pages lettered, so the engine may still be there for it.
-    private var hasDrawnLetters = false
+    /// Until when the lettering engine that Look inside started may stay.
+    private var lettersEnd: Date?
     /// A page's picture is far smaller; a larger file is fetched again when it is read.
     private static let largestPicture = 8 * 1_024 * 1_024
 
@@ -91,8 +91,13 @@ final class HeldComics {
     }
 
     func keep(_ look: UIImage, of page: LookInside.Page) {
-        if page.letters != nil { hasDrawnLetters = true }
         change(page.picture) { $0.looks[page] = look }
+    }
+
+    /// Look inside is about to have a page lettered.
+    func startsLetters() {
+        lettersEnd = Date().addingTimeInterval(120)
+        letGoInTime()
     }
 
     private func change(_ url: URL, _ change: (inout Held) -> Void) {
@@ -112,19 +117,22 @@ final class HeldComics {
     /// Memory is short, or somebody signed in or out.
     func forgetAll() {
         hold.forgetAll()
+        // Its time still ends later: a page that was waiting may start it again. So may a reader that is open.
+        if lettersEnd != nil { Task { await LetterEngine.shared.letGo() } }
     }
 
     private func letGoInTime() {
         guard ending == nil else { return }
         ending = Task {
-            while let end = hold.nextEnd {
+            while let end = [hold.nextEnd, lettersEnd].compactMap({ $0 }).min() {
                 try? await Task.sleep(for: .seconds(max(1, end.timeIntervalSinceNow)))
                 hold.expire(now: Date())
+                if let end = lettersEnd, end <= Date() {
+                    lettersEnd = nil
+                    await LetterEngine.shared.letGo()
+                }
             }
             ending = nil
-            // A reader that is open starts it again when it needs it.
-            if hasDrawnLetters { await LetterEngine.shared.letGo() }
-            hasDrawnLetters = false
         }
     }
 }

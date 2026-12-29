@@ -107,21 +107,20 @@ final class LetteringTests: XCTestCase {
     // MARK: The typefaces
 
     func testEveryTypefaceOpensAndHasItsOwnLetters() throws {
-        struct List: Decodable {
-            struct Face: Decodable { let family: String; let weight: Int; let italic: Bool; let slice: String }
-            let faces: [Face]
-        }
         let samples = ["latin": "Hamburg", "latin-ext": "Š", "devanagari": "नमक"]
-        let list = try JSONDecoder().decode(List.self, from: Data(contentsOf: Self.files.faceList)).faces
-        XCTAssertGreaterThan(list.count, 100)
+        let list = try JSONDecoder().decode(LetterFaceList.self, from: Data(contentsOf: Self.files.faceList))
+        XCTAssertGreaterThan(list.faces.count, 100)
         let faces = try LetterFaces(Self.files)
-        for face in list {
+        for face in list.faces {
             let words = try XCTUnwrap(samples[face.slice], face.slice)
             let text = { (family: String) in
                 LetterText(words: words, family: family, weight: face.weight, isItalic: face.italic, size: 40)
             }
             let font = try XCTUnwrap(font(of: faces.line(text(face.family))), face.family)
-            XCTAssertNotEqual(font, self.font(of: faces.line(text("No such typeface"))), "\(face.family) \(face.slice)")
+            // A typeface that did not open would be one of the device's that stand in for it.
+            for other in list.deviceNames(for: face.family) + ["No such typeface"] {
+                XCTAssertNotEqual(font, self.font(of: faces.line(text(other))), "\(face.family) \(face.slice)")
+            }
         }
     }
 

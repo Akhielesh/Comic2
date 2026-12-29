@@ -370,6 +370,22 @@ final class PublishedComicTests: XCTestCase {
             XCTAssertEqual(mixed.pages(in: "en").map(\.letters?.page), [nil, nil, "pg_2"], "\(part.keys)")
         }
 
+        // More words than the engine takes: the web's page from the start, and the others stay the app's.
+        for (lines, letters, fits) in [(24, 10, true), (25, 10, false), (24, 125, true), (24, 126, false)] {
+            let wordy = try book { doc in
+                changing(0, &doc) { page in
+                    var panels = page["panels"] as! [[String: Any]]
+                    let line = ["kind": "speech", "text": String(repeating: "a", count: letters)]
+                    panels[0]["lines"] = (0..<lines).map { line.merging(["id": "many_\($0)"]) { $1 } }
+                    for other in panels.indices.dropFirst() { panels[other]["lines"] = [] }
+                    page["panels"] = panels
+                }
+            }
+            XCTAssertEqual(wordy.pages(in: "en").map(\.letters?.page), [nil, fits ? "pg_1" : nil, "pg_2"], "\(lines) × \(letters)")
+            XCTAssertEqual(wordy.pages(in: "en").map(\.needsWebRenderer), [false, !fits, false], "\(lines) × \(letters)")
+            XCTAssertEqual(wordy.needsWebRenderer, !fits)
+        }
+
         // A cover without words of its own, a line above the title, and a badge.
         for words in [["lettering": "overlay"], ["kicker": "A paper tale"], ["badge": ["text": "No. 2"]]] as [[String: Any]] {
             let covered = try book { doc in

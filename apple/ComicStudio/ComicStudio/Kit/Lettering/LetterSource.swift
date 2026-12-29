@@ -3,21 +3,27 @@ import Foundation
 /// A published comic as the server sent it, for the lettering engine, which reads the document itself.
 public final class LetterBook: Hashable, Sendable {
     public let answer: Data
+    /// Made once: a page's picture is looked up by its book many times while it is read, and an answer can be large.
+    private let digest: Int
 
     /// Far more than a comic of 500 pages takes. Beyond it nothing is planned.
     public static let largest = 24 * 1024 * 1024
 
     public init(answer: Data) {
         self.answer = answer
+        var hasher = Hasher()
+        // All of it. The hash of a Data looks only at how it begins.
+        answer.withUnsafeBytes { hasher.combine(bytes: $0) }
+        digest = hasher.finalize()
     }
 
     /// The same comic asked for again is the same book, as long as nothing in it changed.
     public static func == (one: LetterBook, other: LetterBook) -> Bool {
-        one === other || one.answer == other.answer
+        one === other || (one.answer.count == other.answer.count && one.digest == other.digest)
     }
 
     public func hash(into hasher: inout Hasher) {
-        hasher.combine(answer.count)
+        hasher.combine(digest)
     }
 }
 
@@ -29,6 +35,14 @@ public struct LetterSource: Hashable, Sendable {
     public let language: String
 
     public static let cover = "cover"
+    /// The engine's own limits (lettering/entry.ts): it refuses a page with more lines or more letters.
+    public static let mostLines = 24
+    public static let mostLetters = 3_000
+
+    /// Whether the engine takes a page with these lines, blank ones too.
+    public static func isLettered(_ lines: [String]) -> Bool {
+        lines.count <= mostLines && lines.reduce(0) { $0 + $1.utf16.count } <= mostLetters
+    }
 
     public init(book: LetterBook, page: String, language: String) {
         self.book = book

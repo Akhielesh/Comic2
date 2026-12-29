@@ -52,6 +52,8 @@ struct ReaderPages: View {
     let close: () -> Void
 
     @State private var usesSpreads = false
+    /// The room one page is laid out in. It stays the same when the bars come and go.
+    @State private var pageRoom = CGSize.zero
     @State private var insets = EdgeInsets()
     @State private var size = CGSize.zero
     @State private var controlsHeight: CGFloat = 0
@@ -272,6 +274,9 @@ struct ReaderPages: View {
             turn(forward: true, by: .fold)
         }
         .onChange(of: layout.regions.hasSpread, initial: true) { _, spread in usesSpreads = spread }
+        .onChange(of: (layout.regions.hasSpread ? layout.regions.leading : layout.regions.single).size, initial: true) { _, room in
+            pageRoom = room
+        }
     }
 
     private func layout(in geometry: GeometryProxy) -> ReaderLeafLayout {
@@ -417,8 +422,9 @@ struct ReaderPages: View {
             positions.compactMap { pages[$0].picture }
         }
         // Letters are drawn sharper for somebody who comes closer, and Read to me goes from panel to panel.
-        let place = LetterPlace(width: size.width / (usesSpreads ? 2 : 1), height: size.height, scale: displayScale,
-                                isClose: isZoomed || isReadingAloud, pages: visible.count)
+        let isClose = isZoomed || isReadingAloud || visible.contains { pages[$0].id == panelAskedFor?.page }
+        let place = LetterPlace(width: pageRoom.width, height: pageRoom.height, scale: displayScale, isClose: isClose,
+                                pages: visible.count)
         return Preparation(decoded: pictures(window.decoded), visible: Set(pictures(visible)),
                            mayFetch: Set(pictures(window.mayFetch)),
                            longestSide: max(size.width, size.height) * displayScale, place: place)
@@ -433,7 +439,7 @@ struct ReaderPages: View {
 
     private func prepare(_ wanted: Preparation) {
         // Before the first layout the size to decode for is not known.
-        guard wanted.longestSide > 0 else { return }
+        guard wanted.longestSide > 0, wanted.place.width > 0 else { return }
         images.keep(wanted.decoded, visible: wanted.visible, mayFetch: wanted.mayFetch,
                     longestSide: wanted.longestSide, place: wanted.place, load: content.loadArtwork)
     }

@@ -1629,7 +1629,8 @@ to it.
 
 Balloons over the art, and a cover's title over its picture, are drawn by the app: it runs the web's own lettering code
 on the device, so both look the same, and paints the page with its words in one picture. A page never shows without its
-words, and its letters stay sharp when somebody comes closer.
+words, and its letters stay sharp when somebody comes closer. A page with more than 24 lines or 3,000 letters would take
+the phone too long, so it opens in its original layout.
 
 Release 4's composed designs can need the web's layout engine. When the native renderer cannot draw a page faithfully,
 the reader opens the embedded first-party reader for that book inside the app, and fold to turn drives it through

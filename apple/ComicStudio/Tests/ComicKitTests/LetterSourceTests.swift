@@ -16,6 +16,19 @@ final class LetterSourceTests: XCTestCase {
         XCTAssertNotEqual(page(one, "p1", "en"), page(one, "p2", "en"))
     }
 
+    /// The engine refuses what is over these, so the app must know them.
+    func testTheEnginesLimitsAreTheOnesTheAppKnows() throws {
+        let entry = try String(contentsOf: URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .appendingPathComponent("../../lettering/entry.ts").standardizedFileURL, encoding: .utf8)
+        XCTAssertTrue(entry.contains("const MOST_LINES = \(LetterSource.mostLines);"))
+        XCTAssertTrue(entry.contains("const MOST_LETTERS = 3_000;"))
+        XCTAssertEqual(LetterSource.mostLetters, 3_000)
+        XCTAssertTrue(LetterSource.isLettered([]))
+        // JavaScript counts an emoji as two.
+        XCTAssertTrue(LetterSource.isLettered([String(repeating: "🏮", count: 1_500)]))
+        XCTAssertFalse(LetterSource.isLettered([String(repeating: "🏮", count: 1_500), "a"]))
+    }
+
     private let phone = LetterPlace(width: 402, height: 874, scale: 3)
     private let shape = 2.0 / 3.0
 
