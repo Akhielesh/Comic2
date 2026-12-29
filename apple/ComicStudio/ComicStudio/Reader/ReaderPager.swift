@@ -110,9 +110,8 @@ final class ReaderPagerController: UIViewController, UIGestureRecognizerDelegate
     private var queuedLeaf: Int?
     private var sideTaps = EdgeTaps()
     private var sideTap: SideTap?
-    /// The touches the side and the middle were given last.
+    /// The touch the side was given last.
     private var sideTouch: EdgeTaps.Tap?
-    private var middleTouch: EdgeTaps.Tap?
     /// A double tap at the side while the page was still curling; its turn is taken back once the page lands.
     private var queuedTakeBack: SideTap?
     /// Where the Pages rotor is, until the reader around the pager knows.
@@ -651,13 +650,13 @@ final class ReaderPagerController: UIViewController, UIGestureRecognizerDelegate
         let isSecondAtSide = sideTap != nil && sideTaps.completes(tap)
         // A leaf with buttons takes its own taps, the ones beside its buttons too.
         guard isSecondAtSide || !pager.hasControls(shown) else { return false }
-        let isZoomed = leafControllers[shown]?.isZoomed == true
-        let isMiddle = zone(at: place) == .middle || middleTouch?.isPaired(with: tap) == true
-        let isSide = isSecondAtSide || (!isZoomed && !isMiddle)
+        // On a zoomed page the middle is everywhere.
+        let isInMiddle = leafControllers[shown]?.isZoomed == true || zone(at: place) == .middle
+        let isSide = isSecondAtSide || !(isInMiddle || sideTaps.completesInMiddle(tap))
         if recognizer === edgeTap {
             if isSide { sideTouch = tap }
-        } else if recognizer === doubleTap, !isSide {
-            middleTouch = tap
+        } else if recognizer === doubleTap, isInMiddle, !isSide {
+            sideTaps.touchedMiddle(tap)
         }
         return recognizer === edgeTap ? isSide : !isSide
     }

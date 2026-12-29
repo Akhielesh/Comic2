@@ -53,6 +53,46 @@ final class EdgeTapsTests: XCTestCase {
         XCTAssertEqual(doubles([(0, 370), (0.2, 370), (1, 370), (1.2, 370)]), [1, 3])
     }
 
+    /// What each of these taps on a page from 295 points on its side does, as the pager asks for it.
+    private func answers(_ taps: [(time: Double, x: Double)]) -> [String] {
+        var edge = EdgeTaps()
+        return taps.map { time, x in
+            let tap = EdgeTaps.Tap(time: 1_000 + time, x: x, y: 400)
+            if edge.completes(tap) {
+                edge.tapped(tap, opens: false)
+                return "side double"
+            }
+            if x <= 295 {
+                edge.touchedMiddle(tap)
+                return "middle"
+            }
+            if edge.completesInMiddle(tap) { return "middle double" }
+            edge.tapped(tap, opens: true)
+            return "side"
+        }
+    }
+
+    func testADoubleTapInTheMiddleMayEndJustOverTheLine() {
+        XCTAssertEqual(answers([(0, 290), (0.2, 300)]), ["middle", "middle double"])
+        XCTAssertEqual(answers([(0, 290), (0.31, 300)]), ["middle", "side"])
+        XCTAssertEqual(answers([(0, 270), (0.2, 311)]), ["middle", "side"])
+        XCTAssertEqual(answers([(0, 340), (0.61, 290), (0.8, 300)]), ["side", "middle", "middle double"])
+        // The other way over the line it belongs to the side.
+        XCTAssertEqual(answers([(0, 300), (0.2, 290)]), ["side", "side double"])
+    }
+
+    func testOneTapOverTheLineDoesNotStopARunOfQuickOnes() {
+        XCTAssertEqual(answers([(0, 330), (0.4, 330), (0.65, 300), (0.9, 290), (1.15, 300), (1.4, 305), (1.65, 310)]),
+                       ["side", "side", "side", "middle", "side", "side", "side"])
+        // The one that missed is part of the run, so a longer gap at the side does not end it.
+        XCTAssertEqual(answers([(0, 330), (0.35, 300), (0.7, 290), (1.05, 300), (1.3, 305)]),
+                       ["side", "side", "middle", "side", "side"])
+    }
+
+    func testAThirdTapDoesNotCarryADoubleTapInTheMiddleOn() {
+        XCTAssertEqual(answers([(0, 290), (0.2, 300), (0.4, 305)]), ["middle", "middle double", "side"])
+    }
+
     func testATapFromBeforeIsNoSecondOne() {
         var edge = EdgeTaps()
         edge.tapped(EdgeTaps.Tap(time: 5, x: 370, y: 400), opens: true)
