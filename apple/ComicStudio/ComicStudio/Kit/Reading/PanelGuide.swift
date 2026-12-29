@@ -120,10 +120,22 @@ public enum PanelGuide {
         )
     }
 
+    /// Whether a panel somebody asks for shows larger than on the whole page. One as wide as the page does not on a
+    /// phone held upright, where it fills the screen from side to side already.
+    public static func comesCloser(_ panel: NarrationPlace, on page: Page) -> Bool {
+        guard !page.isLongerThanTheScreen,
+              let framing = framing(for: panel, on: page, from: .whole, isAskedFor: true) else { return false }
+        return framing.scale >= smallestZoom
+    }
+
     /// The panel on the leaf, or nil for a box that is a sliver, or the page itself.
     private static func trustedBox(of panel: NarrationPlace, on page: Page) -> CGRect? {
-        let art = page.art
-        guard art.width > 0, art.height > 0, !panel.isWholePage else { return nil }
+        panel.isWholePage ? nil : box(of: panel, on: page.art)
+    }
+
+    /// Where a panel lies on the artwork, or nil for a sliver, which cannot be one.
+    static func box(of panel: NarrationPlace, on art: CGRect) -> CGRect? {
+        guard art.width > 0, art.height > 0 else { return nil }
         let box = CGRect(x: art.minX + art.width * panel.x, y: art.minY + art.height * panel.y,
                          width: art.width * panel.width, height: art.height * panel.height)
         return min(box.width, box.height) < sliver * min(art.width, art.height) ? nil : box
@@ -145,8 +157,8 @@ public enum PanelGuide {
 }
 
 /// Who moves a leaf while it is read aloud: the reading, until the person does. A zoom or a scroll by hand takes the
-/// leaf over at once, and it stays theirs until the reading is on another page. A panel the person asks for by name
-/// (VoiceOver's Zoom to panel) goes before both.
+/// leaf over at once, and it stays theirs until the reading is on another page. A panel the person asks for (a double
+/// tap, or VoiceOver's Zoom to panel) goes before both.
 public struct PanelFollowing: Equatable, Sendable {
     public enum Wish: Equatable, Sendable {
         /// The page is not being read, or the view is to stay still.

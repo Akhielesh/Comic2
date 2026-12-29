@@ -24,6 +24,10 @@ final class ReaderInputTests: XCTestCase {
         XCTAssertEqual(rightToLeft, [.next, .previous, .next, .previous, .previous, .next, .first, .last])
     }
 
+    func testArrowsAndSpaceGoFromPanelToPanelAndTheOtherKeysByPage() {
+        XCTAssertEqual(ReaderKey.allCases.filter(\.stepsPanels), [.leftArrow, .rightArrow, .space, .shiftSpace])
+    }
+
     func testTurningByHandHidesTheBarsAndATapBringsThemBack() {
         for source in [ReaderTurnSource.swipe, .edgeTap, .fold] {
             var chrome = ReaderChromeState()

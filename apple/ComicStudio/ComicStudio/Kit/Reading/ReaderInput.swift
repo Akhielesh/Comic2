@@ -24,6 +24,14 @@ public enum ReaderTapZone: Equatable, Sendable {
 
 public enum ReaderKey: CaseIterable, Sendable {
     case leftArrow, rightArrow, space, shiftSpace, pageUp, pageDown, home, end
+
+    /// While a panel is close these go to the next one. The others say in their names where they lead.
+    public var stepsPanels: Bool {
+        switch self {
+        case .leftArrow, .rightArrow, .space, .shiftSpace: return true
+        case .pageUp, .pageDown, .home, .end: return false
+        }
+    }
 }
 
 public enum ReaderMove: Equatable, Sendable {
