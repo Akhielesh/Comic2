@@ -49,6 +49,8 @@ export interface FrameHandlesProps {
   onLeave(): void;
   /** The page is drawing: the handles show but wait. */
   waiting?: string;
+  /** The page under this already numbers its panels (the plan's sketch): the panel buttons keep their place, unseen. */
+  numbered?: boolean;
 }
 
 const pct = (v: number) => `${(v * 100).toFixed(3)}%`;
@@ -77,7 +79,8 @@ export const FrameHandles: React.FC<FrameHandlesProps> = ({
   onCommit,
   onPreview,
   onLeave,
-  waiting
+  waiting,
+  numbered
 }) => {
   const layerRef = useRef<HTMLDivElement>(null);
   const drag = useRef<Drag | null>(null);
@@ -419,8 +422,7 @@ export const FrameHandles: React.FC<FrameHandlesProps> = ({
             data-testid="layout-frame-button"
             data-panel={id}
             className={cn(
-              'absolute flex items-center justify-center rounded-full border text-[12px] font-semibold tabular-nums',
-              sel ? 'border-[var(--ds-accent)] bg-[var(--ds-raised)] text-[var(--ds-ink)]' : 'border-[var(--ds-hairline)] bg-[var(--ds-raised)] text-[var(--ds-ink)]',
+              'absolute flex items-center justify-center rounded-full',
               FOCUS_RING
             )}
             style={{ left: `calc(${pct(b.x)} + ${frameInset}px)`, top: `calc(${pct(b.y)} + ${frameInset}px)`, width: size, height: size, ...(unzoom ? { ...unzoom, transformOrigin: 'top left' } : {}) }}
@@ -437,7 +439,18 @@ export const FrameHandles: React.FC<FrameHandlesProps> = ({
             }}
             onKeyDown={frameKeys(id, b)}
           >
-            {page.panels[i]?.n}
+            {/* The target keeps its size; what shows is small, so it doesn't sit on the picture or its words. */}
+            {!numbered && (
+              <span
+                className={cn(
+                  'flex items-center justify-center rounded-full border bg-[var(--ds-raised)] font-semibold tabular-nums text-[var(--ds-ink)]',
+                  kids ? 'h-9 w-9 text-[15px]' : 'h-6 w-6 text-[12px]',
+                  sel ? 'border-[var(--ds-accent)]' : 'border-[var(--ds-hairline)]'
+                )}
+              >
+                {page.panels[i]?.n}
+              </span>
+            )}
           </button>
         );
       })}

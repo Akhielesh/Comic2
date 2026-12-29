@@ -566,6 +566,10 @@ describe('ComicStudio on phones (single)', () => {
     mountAt(PHONE, studio);
     const nav = screen.getByRole('navigation', { name: 'Studio views' });
     expect(within(nav).getByRole('button', { name: /^Board, 0 of 3 pages ready, drawing/ })).toBeInTheDocument();
+    // On the board its own strip counts them: the tab doesn't say it again.
+    fireEvent.click(within(nav).getByRole('button', { name: /^Board/ }));
+    expect(within(nav).getByRole('button', { name: /^Board/ })).not.toHaveTextContent('of 3');
+    fireEvent.click(within(nav).getByRole('button', { name: /^Chat/ }));
     // The status line above the composer is the only one (the old "3 pages rendering · View" pill is gone).
     expect(screen.queryByRole('button', { name: /pages rendering/ })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: /View the pages$/ }));

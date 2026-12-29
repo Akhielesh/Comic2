@@ -1,22 +1,18 @@
-// One clip of the book timeline (timeline.md §4.2): an aspect-true thumbnail in a fixed-height box,
-// a status ring, the version count and the real money recorded against it. The clip is a listbox
+// One clip of the book timeline (timeline.md §4.2): an aspect-true thumbnail in a fixed-height box, a status ring and its
+// name. What it cost and how many takes it has are said in Cost and on the page itself. The clip is a listbox
 // option (roving focus is handled by BookTimeline); every action it offers also exists in ClipMenu.
 // A11y (P1-QA timeline-clip-option-a11y): the option holds no focusable control (the ⋯ is a pointer
 // affordance; keyboard users press M / the context-menu key) and its name is its own content — the
 // full description for screen readers, the short visible label hidden from them — so no aria-label
-// can drift from the visible text. Money is printed for the viewer (governed users: no dollars).
-// Declutter (DC-1, F9; rubric C5): "Free" appears only beside something that costs. Add tiles and software
-// pages are free to add and edit, and nothing beside them costs, so they carry no price word at all.
+// can drift from the visible text.
 
 import React, { useState } from 'react';
 import { AlertTriangle, Info, LoaderCircle, MoreHorizontal, Plus } from 'lucide-react';
 import type { ComicDoc } from '../../../shared/comic/doc';
-import type { CostFormat } from '../conversation/cost';
 import { LayoutGlyph } from '../library/procedural/LayoutGlyph';
 import type { StudioController } from '../types';
 import { useHeldUrl } from '../board/Picture';
-import { STATUS_TEXT, plural, type ClipVM } from './bookModel';
-import { amountInSentence } from '../../../services/costDisplay';
+import { STATUS_TEXT, type ClipVM } from './bookModel';
 import { PlateView } from './PlateView';
 import type { PlateKind } from './plates';
 import { BlockedTile, cx, FOCUS_RING_FLUSH } from './ui';
@@ -52,16 +48,11 @@ const ringFor = (clip: ClipVM): string => {
   }
 };
 
-/**
- * "Page 3, out of date, 3 versions, $0.17 spent". `money` prints for the viewer; without one the
- * amount is left out (never dollars by default — governed users never see them).
- */
-export const clipAriaLabel = (clip: ClipVM, money?: (usd: number) => string): string => {
+/** "Page 3, out of date". */
+export const clipAriaLabel = (clip: ClipVM): string => {
   const parts = [clip.label];
   if (clip.plate) parts.push('made by software');
   else parts.push(STATUS_TEXT[clip.status].toLowerCase());
-  if (clip.versions > 1) parts.push(plural(clip.versions, 'version'));
-  if (clip.spentUsd > 0 && money) parts.push(`${amountInSentence(money(clip.spentUsd))} spent`);
   if (clip.mismatch) parts.push(`shape ${clip.mismatch.got}, book is ${clip.mismatch.want}`);
   if (clip.continuity) parts.push('neighbouring page changed');
   return parts.join(', ');
@@ -76,10 +67,6 @@ export interface TimelineClipProps {
   thumbHeight?: number;
   selected: boolean;
   tabIndex: 0 | -1;
-  /** "Redraw ≈ $0.06" hint on hover/focus (registry price, printed for the viewer); undefined hides it. */
-  nextPrice?: string;
-  /** The viewer's money format (conversation/cost useCostFormat). Absent: no amounts are printed. */
-  cost?: CostFormat;
   /** Drag visuals: translateX of this clip, and whether it is the lifted one. */
   shift?: number;
   lifted?: boolean;
@@ -102,8 +89,6 @@ export const TimelineClip: React.FC<TimelineClipProps> = ({
   thumbHeight,
   selected,
   tabIndex,
-  nextPrice,
-  cost,
   shift = 0,
   lifted,
   animate,
@@ -124,12 +109,7 @@ export const TimelineClip: React.FC<TimelineClipProps> = ({
   const [, drawAgain] = useState(0);
   const busy = clip.status === 'queued' || clip.status === 'rendering';
   const short = clip.kind === 'page' ? `P${clip.page?.n ?? ''}` : clip.kind === 'cover' ? 'Cover' : clip.label;
-  const money = cost?.exact;
-  // The tiny label under the thumb only fits a dollar amount; a governed share lives in the title and name.
-  const spentTiny = clip.spentUsd > 0 && cost && !cost.governed ? cost.exact(clip.spentUsd) : '';
-  const title = [clip.label, clip.plate ? 'Made by software' : STATUS_TEXT[clip.status], clip.versions > 1 ? `v${clip.versions}` : '', clip.spentUsd > 0 && money ? `${amountInSentence(money(clip.spentUsd))} spent` : '', nextPrice || '']
-    .filter(Boolean)
-    .join(' · ');
+  const title = `${clip.label} · ${clip.plate ? 'Made by software' : STATUS_TEXT[clip.status]}`;
 
   let body: React.ReactNode;
   if (clip.plate) {
@@ -191,7 +171,7 @@ export const TimelineClip: React.FC<TimelineClipProps> = ({
       )}
       style={{ transform: shift ? `translateX(${shift}px)` : undefined, minWidth: 44 }}
     >
-      <span className="sr-only">{clipAriaLabel(clip, money)}</span>
+      <span className="sr-only">{clipAriaLabel(clip)}</span>
       <div data-timeline-thumb className={cx('relative overflow-hidden rounded-lg bg-[var(--ds-well)]', ringFor(clip))} style={{ width: w, height: h }} aria-hidden>
         {body}
         {busy && (
@@ -243,65 +223,41 @@ export const TimelineClip: React.FC<TimelineClipProps> = ({
       {!compact && (
         <div className="w-full min-w-0 text-center leading-tight" style={{ maxWidth: w + 8 }} aria-hidden>
           <p className="truncate text-[10.5px] font-semibold text-[var(--ds-ink)]">{short}</p>
-          <p className="truncate text-[10px] tabular-nums text-[var(--ds-muted)]">
-            {clip.plate ? ' ' : [clip.versions > 1 ? `v${clip.versions}` : '', spentTiny].filter(Boolean).join(' · ') || ' '}
-          </p>
         </div>
       )}
     </div>
   );
 };
 
-/** "+ Add page" and "+ Title page" options. No price word (F9): adding one costs nothing, and nothing beside it does. */
+/** The page editor's small strip ends with one tile that adds a blank page. (The book strip has its Add menu instead.) */
 export const AddClip: React.FC<{
   label: string;
   hint: string;
-  compact: boolean;
-  thumbHeight?: number;
   tabIndex: 0 | -1;
-  ghost?: boolean;
   disabled?: boolean;
   itemRef?: (el: HTMLDivElement | null) => void;
   onActivate(): void;
   onKeyDown(e: React.KeyboardEvent<HTMLDivElement>): void;
   onFocus(): void;
-}> = ({ label, hint, compact, thumbHeight, tabIndex, ghost, disabled, itemRef, onActivate, onKeyDown, onFocus }) => {
-  const h = thumbHeight ?? (compact ? CLIP_THUMB_H.compact : CLIP_THUMB_H.full);
-  return (
-    <div
-      ref={itemRef}
-      role="option"
-      aria-selected={false}
-      aria-disabled={disabled || undefined}
-      title={`${label} — ${hint}`}
-      tabIndex={tabIndex}
-      onClick={() => !disabled && onActivate()}
-      onKeyDown={onKeyDown}
-      onFocus={onFocus}
-      className={cx('flex shrink-0 cursor-pointer flex-col items-center gap-0.5 rounded-xl p-1 hover:bg-[var(--ds-hover)]', FOCUS_RING_FLUSH, disabled && 'cursor-not-allowed opacity-45')}
-      style={{ minWidth: 44 }}
-    >
-      <span className="sr-only">{`${label} — ${hint}`}</span>
-      <div
-        aria-hidden
-        className={cx(
-          'flex items-center justify-center rounded-lg border border-dashed',
-          ghost ? 'border-[var(--ds-hairline)] bg-transparent text-[var(--ds-muted)]' : 'border-ds-accent/45 bg-[var(--ds-accent-soft)] text-[var(--ds-accent)]'
-        )}
-        style={{ width: compact ? 36 : ghost ? 56 : 44, height: h }}
-      >
-        <Plus className="h-4 w-4" aria-hidden />
-      </div>
-      {!compact && (
-        // The label may take both lines of the clips' two-line caption, so a longer one ("Meet the cast") wraps rather
-        // than lose its words; the box is at least those two lines tall (10.5 px and 10 px, leading-tight), so a short
-        // label still sits on the clips' baseline.
-        <div className="min-h-[calc((10.5px+10px)*1.25)] w-full min-w-0 text-center leading-tight" style={{ maxWidth: ghost ? 64 : 52 }} aria-hidden>
-          <p className="line-clamp-2 text-[10.5px] font-semibold text-[var(--ds-ink)]">{label}</p>
-        </div>
-      )}
+}> = ({ label, hint, tabIndex, disabled, itemRef, onActivate, onKeyDown, onFocus }) => (
+  <div
+    ref={itemRef}
+    role="option"
+    aria-selected={false}
+    aria-disabled={disabled || undefined}
+    title={`${label}: ${hint}`}
+    tabIndex={tabIndex}
+    onClick={() => !disabled && onActivate()}
+    onKeyDown={onKeyDown}
+    onFocus={onFocus}
+    className={cx('flex shrink-0 cursor-pointer flex-col items-center gap-0.5 rounded-xl p-1 hover:bg-[var(--ds-hover)]', FOCUS_RING_FLUSH, disabled && 'cursor-not-allowed opacity-45')}
+    style={{ minWidth: 44 }}
+  >
+    <span className="sr-only">{`${label}: ${hint}`}</span>
+    <div aria-hidden className="flex items-center justify-center rounded-lg bg-[var(--ds-well)] text-[var(--ds-muted)]" style={{ width: 36, height: CLIP_THUMB_H.compact }}>
+      <Plus className="h-4 w-4" aria-hidden />
     </div>
-  );
-};
+  </div>
+);
 
 export default TimelineClip;

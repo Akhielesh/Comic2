@@ -114,11 +114,11 @@ describe('call sites', () => {
   describe('timeline', () => {
     beforeEach(() => {
       showDollarPrices();
-      window.localStorage.setItem('comicstudio.timeline.dock', '1'); // the book strip starts closed
+      window.localStorage.setItem('comicstudio.book.open', '1'); // the book strip starts closed
     });
     afterEach(() => {
       resetUsageStatus();
-      window.localStorage.removeItem('comicstudio.timeline.dock');
+      window.localStorage.removeItem('comicstudio.book.open');
     });
 
     const writeFromTimeline = async (outcome: SendOutcome) => {

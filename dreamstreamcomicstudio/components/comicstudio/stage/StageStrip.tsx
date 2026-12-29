@@ -17,6 +17,9 @@
 // In the one-row layout this strip is the studio's one status surface: an open approval takes the place of the status and
 // the next step (`gate`: the board's own banner, so its price, its budget warning and its double-approve guards are the
 // same everywhere), and the board puts its own tools in the row (`toolsRef`) instead of a heading above the pages.
+// A finished book has no stages left to show: at rest (published, nothing to do) there is no strip at all, and the word is
+// under the comic's name (ComicStudio.tsx); with something to do (changes to publish, a page drawing again) it is one
+// line with that step, no ticks and no map.
 // The marks are SVG in the text colour, so they keep their shapes in forced colours (high contrast). Coarse pointers get
 // 44 px targets everywhere. The strip hides while the on-screen keyboard is up, like the tab bar.
 
@@ -29,7 +32,7 @@ import { CLIP_TEXT, FOCUS_RING, MUTED } from '../../chat/studioDesign';
 import type { FormFactor } from '../mobile/formFactor';
 import { useFormFactor } from '../mobile/useFormFactor';
 import { StageMapButton } from './StageMap';
-import { PLACE_HINT, StageMarks } from './stageMarks';
+import { bookAtRest, bookFinished, PLACE_HINT, StageMarks } from './stageMarks';
 
 /** From this width the named stages and the status share one row. */
 export const STAGE_STRIP_ONE_ROW_MIN = 768;
@@ -62,7 +65,10 @@ export function StageStrip({ doc, behind, young, onGo, gate, toolsRef }: StageSt
   const buttons = useRef<Array<HTMLButtonElement | null>>([]);
   const hinge = ff.layout === 'dual-screen' && ff.segments.axis === 'horizontal' ? ff.segments.hinge : undefined;
   const oneRow = stageStripOneRow(ff);
-  const marksOnly = !!gate && ff.width < GATE_NAMED_STAGES_MIN;
+  const finished = bookFinished(facts);
+  const marksOnly = !!gate && !finished && ff.width < GATE_NAMED_STAGES_MIN;
+  // "All pages drawn" is what published means, so beside "publish your changes" the word is enough.
+  const wordOnly = finished && view.next.key === 'update_published';
 
   // A polite word when the stage itself changes (never on each page drawn: the run's own card speaks for those).
   const stageKey = `${view.stage}:${view.complete}`;
@@ -73,6 +79,8 @@ export function StageStrip({ doc, behind, young, onGo, gate, toolsRef }: StageSt
     lastStage.current = stageKey;
     setSaid(`${view.word}. Next: ${lowerFirst(view.next.label)}.`);
   }, [stageKey, view.word, view.next.label]);
+
+  if (!gate && bookAtRest(facts)) return null;
 
   const move = (event: React.KeyboardEvent) => {
     const at = buttons.current.findIndex((b) => b === event.target);
@@ -123,9 +131,9 @@ export function StageStrip({ doc, behind, young, onGo, gate, toolsRef }: StageSt
   // In one row the status may shorten with an ellipsis (it is not a control's label; its title has every word). In the
   // compact row it is the button's label, so it wraps rather than cut a word.
   const summary = (
-    <span className={cn('max-w-full tabular-nums', oneRow && CLIP_TEXT)} title={oneRow ? view.summary : undefined}>
+    <span className={cn('max-w-full tabular-nums', oneRow && CLIP_TEXT)} title={oneRow ? (wordOnly ? view.word : view.summary) : undefined}>
       <span className="font-medium text-[var(--ds-ink)]">{view.word}</span>
-      <span className={MUTED}> · {view.progress}</span>
+      {!wordOnly && <span className={MUTED}> · {view.progress}</span>}
     </span>
   );
   const nextWords = (
@@ -158,8 +166,8 @@ export function StageStrip({ doc, behind, young, onGo, gate, toolsRef }: StageSt
     >
       {oneRow ? (
         <div className="group/strip flex min-w-0 items-center gap-3">
-          {marksOnly ? marks('h-8 min-w-8 coarse:h-11 coarse:min-w-11') : steps}
-          <span aria-hidden className="h-4 w-px shrink-0 bg-[var(--ds-hairline)]" />
+          {marksOnly ? marks('h-8 min-w-8 coarse:h-11 coarse:min-w-11') : !finished && steps}
+          {(marksOnly || !finished) && <span aria-hidden className="h-4 w-px shrink-0 bg-[var(--ds-hairline)]" />}
           {gate ? (
             <div className="min-w-0 flex-1" data-stage-gate>
               {gate}
@@ -186,17 +194,17 @@ export function StageStrip({ doc, behind, young, onGo, gate, toolsRef }: StageSt
           </p>
           )}
           <div ref={toolsRef} className="flex shrink-0 items-center gap-2 empty:hidden" data-stage-tools />
-          {!marksOnly && <StageMapButton facts={facts} onGo={onGo} />}
+          {!marksOnly && !finished && <StageMapButton facts={facts} onGo={onGo} />}
         </div>
       ) : (
         <div className="flex min-h-11 min-w-0 items-center gap-2" data-stage-status>
           {/* The marks: where the comic stands at a glance, and the way into the stage map. */}
-          {marks()}
+          {!finished && marks()}
           <button
             type="button"
             onClick={() => onGo(view.next.place)}
             // The two lines it shows, as one sentence (the visible words, in order).
-            aria-label={view.line}
+            aria-label={wordOnly ? `${view.word} · Next: ${lowerFirst(view.next.label)}` : view.line}
             aria-describedby={hintId}
             data-stage-next={view.next.key}
             className={cn('flex min-h-11 min-w-0 flex-1 flex-col items-start justify-center rounded-[var(--ds-radius-control)] px-1.5 text-left text-[12px] leading-4 hover:bg-[var(--ds-hover)]', FOCUS_RING)}

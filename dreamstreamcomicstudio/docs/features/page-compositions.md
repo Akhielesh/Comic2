@@ -130,9 +130,9 @@ and `tools/layout.ts`, `components/comicstudio/layout/` (the sheets and the card
 
 ## 5. The Layout sheet
 
-**Where it opens.** The **Layout** button on a page's card on the Pages tab, and **Layout** in the editor's Page
-actions. Both show only where page layouts are on for the person (§ 1), on
-a composed book, for a page with panels that are not placed by hand on no drawing (a drawn page shown in its frames
+**Where it opens.** The **Layout** button on a page's card on the Pages tab. In the page editor the same choices are in
+the Layout panel (below), with no button to press first. Both show only where page layouts are on for the person (§ 1),
+for a page with panels that are not placed by hand on no drawing (a drawn page shown in its frames
 re-crops, § 11) and that is not drawing (a page that starts drawing while the sheet is open shows "Page 3 is drawing now, so its layout waits. Ask
 again when the drawing is done." and no cards). It is a popover under the button on tablets and desktops and a bottom sheet on phones (`AdaptiveSheet`), and
 it loads on first use.
@@ -173,6 +173,36 @@ decline in chat leaves the new layout on the page, out of date, with its Undo.)
 
 **Kids.** Three big cards, **Try another** in place of Shuffle, plain names, no fit words, no Mirror, star or More
 layouts.
+
+### The Layout panel
+
+The page editor's **Layout** mode (`components/comicstudio/layout/LayoutPanel.tsx`, loaded on first use) is the place to
+change a page's layout with the page beside it as the preview. It works on every book, one planned before page families
+included.
+
+- **Every layout at once** (`LayoutPicker` with `inline`), in groups by what looks different first (`layoutGroupsOf`):
+  Best for this page, One big moment, Slanted, Small pictures on a big one, To the edge of the page, Even rows. A layout
+  is in one group only, and a group with nothing to offer is not shown. The slanted, inset and edge groups need pages
+  drawn into cells (§ 11).
+- **The page's own pictures.** On a drawn page each card shows this page's panels where that layout would put them
+  (`pageArt.ts` cuts the drawing at thumbnail size). A withheld drawing is never shown: the cards show numbers.
+- **One panel by hand** (`PanelTools.tsx`). Pick a panel by its number or by tapping it on the page, then: Smaller,
+  Bigger or A page of its own; Farther or Closer; Earlier, Later or Swap with; Join with the next, Split in two or
+  Remove. Every one of these is the edit the Director makes in chat (`shared/comic/structure/edit.ts`), so a tap and a
+  sentence are the same change with the same Undo. Smaller and Bigger pick the nearest layout that really changes that
+  panel's size (`resizeChoice`).
+- **Nothing is picked for the person.** A card is marked only when the page has that layout now. The larger preview,
+  its button and its price appear with the first pick.
+- **On a phone** the panel is the page's tools: tapping Layout lifts them to half the screen, with the page above.
+- **One picked panel.** Where the page has handles of its own (`LayoutMode`), a panel picked on the page is the one picked
+  in the panel, and the other way round (`panelN`, `onPanelN`). On a phone the panel's bar waits while the tools sheet is
+  up, and a layout picked in the sheet leaves the sheet open.
+- **The sketch is the plan.** A page not drawn yet shows slanted and round panels in their own shape (`PlanSketch`).
+- **Money.** A page not drawn yet changes on the tap, free, with Undo. A drawn page shows the page before and after and
+  what drawing it again costs, and nothing changes until **Change it and redraw** is pressed. A refused redraw puts the
+  page back.
+- **Who sees what.** Only a young creator gets the three big cards here (`youngLayoutsFor`). A grown-up laying out a
+  book for children gets the calm layouts first and all the others after them.
 
 ## 6. The page family
 

@@ -1,7 +1,7 @@
 // A page's script at a glance — the plan the user approves before any pixels are paid
 // for: chapter, summary, then each panel's size/shot, cast (groups read "three Ducklings"),
 // place, visible action and lettering, and how many words each panel carries against what it
-// holds ("12 words / fits about 18"). Long words wrap instead of overflowing a narrow card.
+// holds ("12 words / fits about 18"; on a card, only where the words are tight or too many). Long words wrap instead of overflowing a narrow card.
 
 import React from 'react';
 import { castNoun, findCharacter, type ComicDoc, type Line, type Page } from '../../../shared/comic/doc';
@@ -55,7 +55,9 @@ export const PageScript: React.FC<{ doc: ComicDoc; page: Page; className?: strin
         {page.panels.map((panel, i) => {
           const where = placeName(doc, panel.placeId);
           const lines = panel.lines.filter((l) => l.text.trim());
-          const fit = fits[i];
+          const fit = dense && fits[i]?.state !== 'tight' && fits[i]?.state !== 'overfull' ? undefined : fits[i];
+          const size = SIZE_LABEL[panel.size] || panel.size;
+          const shot = SHOT_LABEL[panel.shot] || panel.shot;
           return (
             <li key={panel.id} className="flex gap-2.5">
               <span className="mt-0.5 grid h-5 w-5 shrink-0 place-items-center rounded-full bg-[var(--ds-well-strong)] text-[10.5px] font-semibold tabular-nums text-[var(--ds-muted)]">
@@ -63,7 +65,7 @@ export const PageScript: React.FC<{ doc: ComicDoc; page: Page; className?: strin
               </span>
               <div className="min-w-0 flex-1">
                 <p className="text-[11px] text-[var(--ds-muted)]">
-                  {SIZE_LABEL[panel.size] || panel.size} · {SHOT_LABEL[panel.shot] || panel.shot}
+                  {size === shot ? size : `${size} · ${shot}`}
                   {panel.angle ? ` · ${panel.angle}` : ''}
                   {where ? ` · ${where}` : ''}
                   {panel.castIds.length > 0 && ` · ${panel.castIds.map((id) => castLabel(doc, id)).join(', ')}`}
@@ -72,7 +74,7 @@ export const PageScript: React.FC<{ doc: ComicDoc; page: Page; className?: strin
                       {' · '}
                       <span className={cx('tabular-nums', fit.state === 'overfull' && 'font-medium text-[var(--ds-danger-text)]')} data-fit={fit.state}>
                         {fit.text}
-                        {fit.state === 'overfull' ? ' — too full' : ''}
+                        {fit.state === 'overfull' ? ', too full' : ''}
                       </span>
                     </>
                   )}

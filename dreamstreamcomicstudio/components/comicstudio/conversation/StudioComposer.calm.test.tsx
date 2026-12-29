@@ -100,3 +100,21 @@ describe('StudioComposer — the calm voices', () => {
     expect(buttons.indexOf(screen.getByTestId('mic'))).toBeGreaterThan(buttons.indexOf(plus));
   });
 });
+
+describe('StudioComposer: the sheet of my own pictures', () => {
+  it('opens above the message box, so the words being written stay in sight', async () => {
+    const at = (top: number, bottom: number, left: number, right: number) => ({ left, right, top, bottom, width: right - left, height: bottom - top, x: left, y: top, toJSON: () => ({}) }) as DOMRect;
+    const spy = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      return this.hasAttribute('data-composer-box') ? at(600, 740, 360, 1000) : at(700, 736, 380, 416);
+    });
+    try {
+      renderAt(DESKTOP, makeFakeStudio({ caps: { styleSamples: true } as Partial<StudioCaps> as StudioCaps }));
+      fireEvent.click(document.querySelector('[data-composer-tools] [aria-haspopup="menu"]')!);
+      fireEvent.click(within(screen.getByRole('menu', { name: 'Add to your message' })).getByRole('menuitem', { name: /^From my comics and images/ }));
+      const sheet = await screen.findByRole('dialog', { name: 'Use a look from…' });
+      expect(parseFloat(sheet.style.top) + 240).toBeLessThanOrEqual(600);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+});

@@ -187,7 +187,7 @@ export const StaticSiteHeader: React.FC<StaticSiteHeaderProps> = ({
     <>
       {isAuthenticated ? (
         <>
-          <div className="hidden sm:block">
+          <div className="hidden sm:block sm:empty:hidden">
             <TokenAvailabilityPill />
           </div>
           <NotificationBell onNavigate={onNavigate} />

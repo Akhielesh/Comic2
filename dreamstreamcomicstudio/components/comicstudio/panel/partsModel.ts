@@ -97,6 +97,9 @@ const pageNode = (doc: ComicDoc, page: Page, n: number): PartNode => {
 
 const drawnOf = (nodes: PartNode[]): number => nodes.filter((n) => n.standing === 'current').length;
 
+/** "2/3" while pages are still to draw; once they all are, only how many there are. */
+const drawnCount = (drawn: number, total: number): string => (drawn === total ? String(total) : `${drawn}/${total}`);
+
 const groupNode = (kind: 'chapter' | 'block', label: string, pages: PartNode[], firstId: string): PartNode => {
   const drawn = drawnOf(pages);
   return {
@@ -104,7 +107,7 @@ const groupNode = (kind: 'chapter' | 'block', label: string, pages: PartNode[], 
     kind: 'group',
     label,
     name: `${label}, ${drawn} of ${pages.length} drawn`,
-    count: `${drawn}/${pages.length}`,
+    count: drawnCount(drawn, pages.length),
     hint: label,
     children: pages
   };
@@ -182,7 +185,7 @@ export function partsTree({ doc, tabs, samplesOn }: PartsInput): PartNode[] {
       const flat = groups.flatMap(function leaves(n: PartNode): PartNode[] {
         return n.children ? n.children.flatMap(leaves) : [n];
       });
-      out.push({ ...area, count: pages ? `${drawnOf(flat)}/${pages}` : undefined, children: groups.length ? groups : undefined });
+      out.push({ ...area, count: pages ? drawnCount(drawnOf(flat), pages) : undefined, children: groups.length ? groups : undefined });
       if (!pages) continue;
       const standing = pictureStanding(doc?.cover?.render);
       const word = standing === 'empty' || standing === 'planned' ? 'Not drawn' : STANDING_WORD[standing];

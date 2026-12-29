@@ -68,7 +68,7 @@ import {
   X
 } from 'lucide-react';
 import { artModeOf, findPage, knownLayersOf, newId, type Balloon, type Box, type ComicDoc, type Line, type LineKind, type Page, type Panel, type RenderTarget } from '../../../shared/comic/doc';
-import { composedLayoutsOn, isComposed } from '../../../shared/comic/composition/family';
+import { composedLayoutsOn } from '../../../shared/comic/composition/family';
 import { cellsNoticeView, MAKE_EDITABLE, makeEditableView } from './cellsModel';
 import { layoutModeOf } from '../../../shared/comic/editor/handLayout';
 import { layerWord } from '../../../shared/comic/editor/scene';
@@ -130,7 +130,7 @@ import {
   pagesForIds,
   renderModelNickname
 } from './boardModel';
-import { panelBoxesFor, panelForRegion, regionFromPoints, toPagePoint, type Point } from './pageLayout';
+import { panelAtPoint, panelBoxesFor, panelForRegion, regionFromPoints, toPagePoint, type Point } from './pageLayout';
 import { panelEditBounds, panelShownBox } from '../../../shared/comic/panelEdit';
 import { styleQcExtraUsd } from '../../../shared/comic/plan';
 import { GhostButton, IconButton, InlineField, PrimaryButton, RenderOverlay, SectionTitle, Segmented, StatusChip, cx, edgeFadeMask, useClickGuard, useEdgeClip, useElementSize, useFocusTrap } from './ui';
@@ -199,7 +199,7 @@ const PinLayerLazy = React.lazy(() => import('../layout/direct/PinLayer'));
 const PinComposerLazy = React.lazy(() => import('../layout/direct/PinComposer'));
 const SketchPadLazy = React.lazy(() => import('../layout/direct/SketchPad'));
 /** Page layouts (docs/features/page-compositions.md): the page's Layout sheet, loaded on first use. */
-const LayoutSheet = React.lazy(() => import('../layout/LayoutSheet'));
+const LayoutPanel = React.lazy(() => import('../layout/LayoutPanel'));
 /** Drawn to the layout (LAY-2): the page's notice after a drawing into cells, loaded when the page has one. */
 const CellsNotice = React.lazy(() => import('../layout/CellsNotice'));
 /** Layout mode (LAY-3; docs/features/pro-edit.md § Layout mode): the page's frames by hand, loaded when the mode opens. */
@@ -956,12 +956,10 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
   const status = pageVisualStatus(doc, sourcePage);
   const busy = isBusy(sourcePage.render);
   const drawn = hasImage(sourcePage.render);
-  // Page layouts (where composed pages are on): the Layout sheet, on a book the Director lays out, for a page with panels
-  // — a drawn page made editable re-crops into another layout with its panel count, free (LAY-2); frames placed by hand
-  // on no drawing stay as set.
-  const [layoutOpen, setLayoutOpen] = useState(false);
-  const layoutAnchor = useRef<HTMLSpanElement>(null);
-  const canLayout = isComposed(doc) && composedLayoutsOn(studio.caps) && sourcePage.panels.length > 0 && (artModeOf(sourcePage) !== 'panels' || drawn) && !busy;
+  // The page's layouts as pictures, and the picked panel's tools, in the Layout panel: for any page with panels of its own,
+  // whether or not the Director lays the book out (an older comic keeps its other pages as they are). Not for a handmade
+  // book, nor for frames placed by hand on no drawing, which stay as set.
+  const canLayout = !doc.handmade && composedLayoutsOn(studio.caps) && sourcePage.panels.length > 0 && (artModeOf(sourcePage) !== 'panels' || drawn) && !busy;
   // Layout mode (LAY-3): the page's frames by hand, where its panels are its own (a drawn page in panels, or a page not
   // drawn yet while it draws into cells). Elsewhere there is no Layout button at all: the Layout sheet stays the way in.
   const layoutView = useMemo(() => layoutModeOf(doc, sourcePage, studio.caps), [doc, sourcePage, studio.caps]);
@@ -1330,11 +1328,28 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
     setLayoutPreview(null);
     if (proRef.current.pro && railed) settleTool('select');
   };
+  // "Pick a look" in the bar on the page: the layouts come into view, in the tools sheet on a phone.
+  const layoutsRef = useRef<HTMLDivElement | null>(null);
+  const showLayouts = () => {
+    if (layout.tools === 'sheet') {
+      onTools({ open: true, detent: 'half' });
+      setLayoutTools(true);
+    }
+    requestAnimationFrame(() => {
+      const list = layoutsRef.current?.querySelector('[data-testid="layout-picker"]') ?? layoutsRef.current;
+      list?.scrollIntoView?.({ block: 'start', behavior: ff.reducedMotion ? 'auto' : 'smooth' });
+    });
+  };
+  const before = useRef({ area, handles: layoutView.on });
   // ── The editor's four modes: what a tap on the page does follows the mode, and the mode follows what is in hand ──
   // Layout puts the handles on the page where it has frames of its own; a page drawn as a whole (or one that stops
   // offering them: an undone Make panels editable, the flag off) stays in Layout with its tools and no handles.
   useLayoutEffect(() => {
+    const picked = before.current.area === area && !before.current.handles && layoutView.on;
+    before.current = { area, handles: layoutView.on };
     if (area === 'layout') {
+      // The layout just picked in the tools gave the page its handles: the sheet it was picked in stays.
+      if (picked && tools.open) setLayoutTools(true);
       if (layoutView.on && mode !== 'layout') changeMode('layout');
       else if (!layoutView.on && mode === 'layout') leaveLayout();
       else if (mode === 'markup') changeMode('move');
@@ -1701,9 +1716,23 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
     setRegion(null);
     setPanelN(undefined);
   };
+  const pickPanel = (n: number | undefined) => {
+    setRegion(null);
+    setPanelN(n);
+  };
+  // In Layout a tap on the page picks the panel under it. A balloon or a handle there keeps its own tap.
+  const pickOnPage = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (area !== 'layout' || layoutOn || !canLayout || (e.target as HTMLElement).closest('button, input, textarea, [role="button"], [data-line-id]')) return;
+    const at = e.currentTarget.getBoundingClientRect();
+    if (!at.width || !at.height) return;
+    const n = panelAtPoint({ x: (e.clientX - at.left) / at.width, y: (e.clientY - at.top) / at.height }, boxes);
+    if (n) pickPanel(n === panelN ? undefined : n);
+  };
   const selectedPanelBounds = panelN && !region ? panelEditBounds(sourcePage, panelN) : undefined;
   // Where that panel shows (its frame on a page shown in its frames): the dashed boundary sits there.
-  const selectedPanelShown = panelN && selectedPanelBounds?.ok ? panelShownBox(sourcePage, panelN, selectedPanelBounds.box) : undefined;
+  // Layout changes the page's plan, not its pixels: there the outline needs no checked edges.
+  const layoutPick = area === 'layout' && canLayout && panelN ? boxes[sourcePage.panels.findIndex((p) => p.n === panelN)] : undefined;
+  const selectedPanelShown = layoutPick ?? (panelN && selectedPanelBounds?.ok ? panelShownBox(sourcePage, panelN, selectedPanelBounds.box) : undefined);
   // The chosen panel ("Where"), for its quick fixes on a drawn, servable page whose edges for it are checked (they say
   // themselves while it draws). Unchecked edges: the scope line above already says why, once.
   const fixPanel = panelN && !region && artOk && selectedPanelBounds?.ok === true ? sourcePage.panels.find((p) => p.n === panelN) : undefined;
@@ -2383,6 +2412,7 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
               // A balloon taken on the page (after picking its line in the tools) opens its panel as usual.
               onPointerDownCapture={(e) => takeOnPage(e.target)}
               onFocusCapture={(e) => takeOnPage(e.target)}
+              onClick={pickOnPage}
             >
               <BalloonEditorExtrasContext.Provider value={balloonExtras}>
               <ComicPageView
@@ -2457,7 +2487,8 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
                     className="pointer-events-none absolute border-2 border-dashed border-[var(--ds-accent)] ring-1 ring-white"
                     style={{ left: `${selectedPanelShown.x * 100}%`, top: `${selectedPanelShown.y * 100}%`, width: `${selectedPanelShown.w * 100}%`, height: `${selectedPanelShown.h * 100}%` }}
                   >
-                    <span className="absolute left-1 top-1 rounded bg-[var(--ds-surface-strong)] px-1.5 py-0.5 text-[11px] font-semibold text-[var(--ds-ink)]">Panel {panelN}</span>
+                    {/* A planned page's sketch already carries the panel's number in this corner. */}
+                    {artOk && <span className="absolute left-1 top-1 rounded bg-[var(--ds-surface-strong)] px-1.5 py-0.5 text-[11px] font-semibold text-[var(--ds-ink)]">Panel {panelN}</span>}
                   </div>
                 )}
                 {pro.pro && tool === 'shapes' && pro.parts.compose && (
@@ -2494,7 +2525,9 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
                       onPreviewDoc={setLayoutPreview}
                       onLeave={leaveLayout}
                       onDockHeight={setLayoutPopDockH}
-                      {...(canLayout ? { onOpenLayouts: () => setLayoutOpen(true) } : {})}
+                      {...(panelN ? { panelN } : {})}
+                      onPanelN={pickPanel}
+                      {...(canLayout ? { onOpenLayouts: showLayouts } : {})}
                     />
                   </Suspense>
                 )}
@@ -2509,9 +2542,11 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
         // Layout mode's panel bar (portalled in by the mode): outside the zoomed page, inside the stage.
         <div
           ref={layoutBarHostRef}
+          // One set of tools at the foot of a phone: the bar waits under the sheet that was asked for.
+          hidden={layoutDocks && sheetOpen}
           className={cx(
             'absolute min-w-0',
-            layoutPresentation === 'dock' ? 'inset-x-0 flex flex-col' : layoutPresentation === 'rail' ? 'right-0 top-0' : 'pointer-events-none inset-x-0 top-0'
+            layoutPresentation === 'dock' ? cx('inset-x-0 flex-col', !(layoutDocks && sheetOpen) && 'flex') : layoutPresentation === 'rail' ? 'right-0 top-0' : 'pointer-events-none inset-x-0 top-0'
           )}
           style={
             layoutPresentation === 'rail'
@@ -2781,34 +2816,27 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
   // of a page drawn as one picture into its panels, the page's design, and the rows in words.
   const layoutSection = (
     <section aria-labelledby="pe-layout" className="space-y-2" data-testid="pe-layout">
-      <SectionTitle id="pe-layout" icon={<LayoutPanelLeft className="h-3.5 w-3.5" />}>
-        Layout
-      </SectionTitle>
-      <p className="text-[12px] leading-snug text-[var(--ds-muted)]">
-        {layoutOn
-          ? `${layoutWords(layoutView.on && layoutView.kids).hint} The art follows, free.`
-          : editable
-            ? 'This page was drawn as one picture. Make its panels editable to move and resize them on the page. The art stays as it is.'
-            : busy
-              ? 'The page is drawing. Its panels can be moved once it is done.'
-              : sourcePage.panels.length
-                ? 'The panels of this page, and how they sit.'
-                : 'This page has no panels yet.'}
-      </p>
-      <div className="flex min-w-0 flex-wrap gap-2">
-        {canLayout && (
-          <span ref={layoutAnchor} className="inline-flex min-w-0">
-            <GhostButton size="sm" aria-expanded={layoutOpen} aria-label={`Layout for page ${sourcePage.n}`} data-testid="editor-layout" onClick={() => setLayoutOpen((o) => !o)} className="min-w-0">
-              <LayoutGrid className="h-3.5 w-3.5 shrink-0" aria-hidden /> <span className="truncate">Layout</span>
-            </GhostButton>
-          </span>
-        )}
-        {canLayout && layoutOpen && (
-          <Suspense fallback={null}>
-            <LayoutSheet open onClose={() => setLayoutOpen(false)} anchorRef={layoutAnchor} studio={studio} pageId={sourcePage.id} byok={byok} {...(prices ? { prices } : {})} />
-          </Suspense>
-        )}
-        <PageDesignButton studio={studio} doc={doc} pageId={sourcePage.id} />
+      {/* On a phone the bar right under this already says Layout; the row goes to the choices. */}
+      <div className={phone ? 'sr-only' : undefined}>
+        <SectionTitle id="pe-layout" icon={<LayoutPanelLeft className="h-3.5 w-3.5" />}>
+          Layout
+        </SectionTitle>
+      </div>
+      {/* What the layouts under this can't say themselves: the handles on the page, the free cut, a page that waits. */}
+      {(layoutOn || editable || !canLayout) && (
+        <p className="text-[12px] leading-snug text-[var(--ds-muted)]">
+          {layoutOn
+            ? `${layoutWords(layoutView.on && layoutView.kids).hint} The art follows, free.`
+            : editable
+              ? 'Make the panels editable to move and resize them on the page. The art stays as it is.'
+              : busy
+                ? 'The page is drawing. Its panels can be moved once it is done.'
+                : sourcePage.panels.length
+                  ? 'The panels of this page, and how they sit.'
+                  : 'This page has no panels yet.'}
+        </p>
+      )}
+      <div className="flex min-w-0 flex-wrap gap-2 empty:hidden">
         {editable && (
           <GhostButton
             size="sm"
@@ -2824,11 +2852,28 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
             <span className="shrink-0 text-[var(--ds-muted)]">Free</span>
           </GhostButton>
         )}
+        <PageDesignButton studio={studio} doc={doc} pageId={sourcePage.id} />
       </div>
       {cellsNotice && (
         <Suspense fallback={null}>
           <CellsNotice studio={studio} pageId={sourcePage.id} byok={byok} {...(prices ? { prices } : {})} compact={phone} />
         </Suspense>
+      )}
+      {canLayout && (
+        <div ref={layoutsRef} className="scroll-mt-3">
+          <Suspense fallback={null}>
+            <LayoutPanel
+              studio={studio}
+              pageId={sourcePage.id}
+              byok={byok}
+              {...(prices ? { prices } : {})}
+              {...(panelN ? { panelN } : {})}
+              onPanelN={pickPanel}
+              busy={busy}
+              {...(lang ? {} : { onDirect: openDirect })}
+            />
+          </Suspense>
+        </div>
       )}
       <InlineField
         label="Layout (rows of panels)"
@@ -3146,7 +3191,11 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
       onArea={(next) => {
         onArea(next);
         // The mode's tools come up with it, unless a balloon's own panel holds the foot of the screen.
-        if (layout.tools === 'sheet' && next !== area && next !== 'layout') onTools({ open: true });
+        // Layout opens at half, so its choices are seen beside the page; a second tap on the mode lifts a peek the same way.
+        // (Where the page carries its own handles, `layoutDocks` keeps the sheet away until it is asked for.)
+        if (layout.tools === 'sheet' && (next !== area || tools.detent === 'peek')) {
+          onTools({ open: true, ...(next === 'layout' || next === area ? { detent: 'half' as const } : {}) });
+        }
         setLayoutTools(false);
       }}
       pins={area === 'pictures' ? { on: mode === 'markup' && markKind === 'pin', disabled: !artOk || busy, onToggle: () => changeMode(mode === 'markup' && markKind === 'pin' ? 'move' : 'markup', 'pin') } : null}

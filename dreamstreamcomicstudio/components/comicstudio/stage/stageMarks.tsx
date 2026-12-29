@@ -5,7 +5,7 @@
 
 import React from 'react';
 import { Check } from 'lucide-react';
-import type { StagePlace, StageStep } from '../../../shared/comic/stage';
+import { COMIC_STAGES, type StageFacts, type StagePlace, type StageStep } from '../../../shared/comic/stage';
 import { cn } from '../../../lib/utils';
 import { MUTED } from '../../chat/studioDesign';
 
@@ -22,6 +22,14 @@ export const PLACE_HINT: Readonly<Record<StagePlace, string>> = {
   bench: 'Opens the handmade book'
 };
 
+/** Drawn and published: the five stages have nothing left to say, so nothing on the screen ticks them off again. */
+export const bookFinished = (facts: Pick<StageFacts, 'done'>): boolean => facts.done.length === COMIC_STAGES.length;
+/**
+ * Finished, and nothing asks for the person: "Published" stands once, under the comic's name, and the strip and the side
+ * panel give their room back to the book.
+ */
+export const bookAtRest = (facts: Pick<StageFacts, 'done' | 'next'>): boolean => bookFinished(facts) && facts.next === 'read';
+
 /** One stage as a mark: a check when done, a filled dot when current, a ring otherwise. */
 export const StageMark = ({ done, current }: { done: boolean; current: boolean }) =>
   done ? (
@@ -34,9 +42,11 @@ export const StageMark = ({ done, current }: { done: boolean; current: boolean }
 
 /**
  * A comic's five stages as marks: a check when done, a filled dot for the current stage, a ring for the rest. Ink only
- * and decorative: the words beside it carry the meaning.
+ * and decorative: the words beside it carry the meaning. Nothing for a book with every stage done: five ticks beside
+ * "Published" only say it again.
  */
 export function StageMarks({ steps, className }: { steps: readonly StageStep[]; className?: string }) {
+  if (steps.every((s) => s.done)) return null;
   return (
     <span aria-hidden="true" className={cn('inline-flex shrink-0 items-center gap-0.5', className)} data-stage-marks>
       {steps.map((step) => (

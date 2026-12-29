@@ -204,7 +204,6 @@ describe('MediaBin', () => {
   });
 
   it('only one undo toast shows across timeline surfaces (the newest edit wins)', () => {
-    window.localStorage.setItem('comicstudio.timeline.dock', '1');
     const studio = makeFakeStudio({ doc: richDoc(), tab: 'media' });
     render(
       <>
@@ -214,6 +213,8 @@ describe('MediaBin', () => {
     );
     fireEvent.click(tile(/^Deleted page 4.*deleted$/));
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Restore this page · Free' }));
+    // On this tab the strip opens only when it is asked for.
+    fireEvent.click(screen.getByRole('button', { name: 'Book' }));
     fireEvent.keyDown(screen.getAllByRole('option').find((o) => /^Page 1,/.test(computeAccessibleName(o)))!, { key: 'Delete' });
     expect(screen.getAllByRole('button', { name: 'Undo' })).toHaveLength(1);
     expect(screen.getByText('Page 1 deleted')).toBeInTheDocument();

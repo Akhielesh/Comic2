@@ -12,8 +12,11 @@ export type LayoutCaps = Partial<Pick<StudioCaps, 'ratingCeiling' | 'youngCreato
  * a young creator, or a comic set to the simple voice where the simple voices are on.
  */
 export const layoutAudienceOf = (doc: Pick<ComicDoc, 'brief' | 'format'> & { settings?: Pick<ComicDoc['settings'], 'voice'> }, caps?: LayoutCaps): boolean =>
-  caps?.ratingCeiling === 'PG' ||
-  caps?.ratingCeiling === 'G' ||
-  caps?.youngCreator === true ||
-  (caps?.simple === true && doc.settings?.voice === 'simple') ||
-  isKidsAudience(doc);
+  youngLayoutsFor(doc, caps) || isKidsAudience(doc);
+
+/**
+ * The person making the book is young or asked for the simple voice. A grown-up laying out a book for children gets the
+ * calm picks first, but every layout to choose from.
+ */
+export const youngLayoutsFor = (doc: { settings?: Pick<ComicDoc['settings'], 'voice'> }, caps?: LayoutCaps): boolean =>
+  caps?.ratingCeiling === 'PG' || caps?.ratingCeiling === 'G' || caps?.youngCreator === true || (caps?.simple === true && doc.settings?.voice === 'simple');

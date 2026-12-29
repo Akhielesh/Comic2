@@ -13,6 +13,7 @@ import {
   Copy,
   Crop,
   EyeOff,
+  Flag,
   Layers,
   LayoutGrid,
   Plus,
@@ -21,13 +22,14 @@ import {
   SplitSquareHorizontal,
   SquarePen,
   Trash2,
-  Type
+  Type,
+  Users
 } from 'lucide-react';
 import { planUsd } from '../../../shared/comic/priceBook';
 import { isExtrasSlot } from '../../../shared/comic/book';
 import { failClosedMoney } from './bookModel';
 import { AdaptiveSheet } from '../mobile/sheets/AdaptiveSheet';
-import type { ClipVM } from './bookModel';
+import type { ClipVM, GhostPlate } from './bookModel';
 import { TONE_TEXT } from '../../chat/studioDesign';
 import { cx, FOCUS_RING } from './ui';
 
@@ -50,7 +52,9 @@ export type ClipAction =
   | 'plate_hide'
   | 'extras'
   /** A page card's own row (board/PagesTab CardMenuItem): the card runs it. */
-  | `card:${string}`;
+  | `card:${string}`
+  /** A row of the book strip's Add menu (addMenuItems): a blank page, or a page the studio makes by itself. */
+  | `add:${string}`;
 
 export interface ClipMenuItem {
   action: ClipAction;
@@ -167,18 +171,28 @@ export function clipMenuItems(
   return items;
 }
 
+/** The one Add menu of the book strip: a blank page at the end, then the pages the studio makes by itself. All free. */
+export const addMenuItems = (ghosts: readonly GhostPlate[], full?: string): ClipMenuItem[] => [
+  { action: 'add:page', label: 'Blank page at the end', icon: icon(Plus), disabled: !!full, reason: full },
+  ...ghosts.map((g): ClipMenuItem => ({ action: `add:${g.kind}`, label: g.label, icon: icon(PLATE_ICON[g.kind] ?? BookOpen) }))
+];
+const PLATE_ICON: Partial<Record<GhostPlate['kind'], React.ComponentType<{ className?: string }>>> = { title: Type, cast: Users, end: Flag, back_cover: BookOpen };
+
 const MENU_W = 272;
 
 export interface ClipMenuProps {
   open: boolean;
   onClose(): void;
-  clip: ClipVM | null;
+  /** What the menu is about: its label names the menu. */
+  clip: Pick<ClipVM, 'label'> | null;
+  /** The menu's spoken name, when "<label> actions" is not it. */
+  name?: string;
   anchor: DOMRect | null;
   items: ClipMenuItem[];
   onAction(action: ClipAction): void;
 }
 
-export const ClipMenu: React.FC<ClipMenuProps> = ({ open, onClose, clip, anchor, items, onAction }) => {
+export const ClipMenu: React.FC<ClipMenuProps> = ({ open, onClose, clip, name, anchor, items, onAction }) => {
   const listRef = useRef<HTMLDivElement>(null);
   // What the menu is placed against: the opener's box as it shows on screen, fixed in the viewport and taking no taps
   // (a tap on the card behind it closes the menu, as any tap outside does). Given an anchor, the popover is placed by
@@ -213,7 +227,7 @@ export const ClipMenu: React.FC<ClipMenuProps> = ({ open, onClose, clip, anchor,
       <AdaptiveSheet
         open
         onClose={onClose}
-        label={`${clip.label} actions`}
+        label={name ?? `${clip.label} actions`}
         title={clip.label}
         anchorRef={anchorRef}
         placement={above ? 'above' : 'below'}
@@ -221,7 +235,7 @@ export const ClipMenu: React.FC<ClipMenuProps> = ({ open, onClose, clip, anchor,
         presentation="auto"
         detents={['content']}
       >
-        <div ref={listRef} role="menu" aria-label={`${clip.label} actions`} className="p-1.5" onKeyDown={onKey}>
+        <div ref={listRef} role="menu" aria-label={name ?? `${clip.label} actions`} className="p-1.5" onKeyDown={onKey}>
           {items.map((it, i) => (
             <button
               key={it.action}

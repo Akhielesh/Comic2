@@ -3,7 +3,7 @@
 // is drawn, every page is drawn, or the person asked. Free: no model reads the pages, and nothing runs on a timer.
 
 import { newId, type Card, type ComicDoc } from '../../../shared/comic/doc.js';
-import { IDEA_TITLE_RE, IDEAS_ASK_RE, ideasCard, ideasFor, pageDoctor, type Idea } from '../../../shared/comic/ideas/doctor.js';
+import { IDEA_TITLE_RE, IDEAS_ASK_RE, ideasCard, ideasFor, pageDoctor, PLAN_CARD_SAYS, type Idea } from '../../../shared/comic/ideas/doctor.js';
 import type { Voice } from '../../../shared/comic/voice.js';
 import { logger } from '../lib/logger.js';
 import type { DirectorTurn } from './tools.js';
@@ -11,10 +11,13 @@ import { runPlacedEdits, structureOptions } from './tools/structure.js';
 import type { StudioContext } from './types.js';
 import { turnVoiceOf } from './voice.js';
 
-/** Today's ideas for this comic (young: one). Never throws: an idea that can't be worked out is no idea. */
-export function ideasNow(ctx: StudioContext, voice?: Voice): Idea[] {
+/**
+ * Today's ideas for this comic (young: one). `besidePlan`: a plan card stands right above them, so what it says itself is
+ * left out. Never throws: an idea that can't be worked out is no idea.
+ */
+export function ideasNow(ctx: StudioContext, voice?: Voice, besidePlan = false): Idea[] {
   try {
-    return ideasFor(ctx.session.doc, structureOptions(ctx), voice);
+    return ideasFor(ctx.session.doc, structureOptions(ctx), voice, besidePlan ? PLAN_CARD_SAYS : undefined);
   } catch (err) {
     logger.warn('comic_ideas_failed', { projectId: ctx.projectId, message: (err as Error)?.message });
     return [];
@@ -55,8 +58,8 @@ export async function takeIdeaByName(ctx: StudioContext, turn: DirectorTurn, tex
 }
 
 /** The card of a turn that asked, or whose plan just landed, read again on the pages as the turn left them. */
-export function ideasTurnCard(ctx: StudioContext, voice?: Voice): Card | null {
-  return ideasCard(newId('card'), ideasNow(ctx, voice));
+export function ideasTurnCard(ctx: StudioContext, voice?: Voice, besidePlan = false): Card | null {
+  return ideasCard(newId('card'), ideasNow(ctx, voice, besidePlan));
 }
 
 /**

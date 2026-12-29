@@ -67,6 +67,8 @@ export interface SourceSheetProps {
   onClose(): void;
   studio: StudioController;
   anchorRef?: React.RefObject<HTMLElement | null>;
+  /** The sheet opens above this box and never covers it (the composer's message box). */
+  clearOfRef?: React.RefObject<HTMLElement | null>;
   /** Camera and Files: the caller's own picker (the Your drawings tile's upload). Without it the tab says where to add. */
   onPickFiles?(): void;
   initialTab?: SourceTabId;
@@ -257,7 +259,7 @@ const TileMenu: React.FC<{
 
 // ── The sheet ─────────────────────────────────────────────────────────────────────────────────────────────────
 
-export const SourceSheet: React.FC<SourceSheetProps> = ({ open, onClose, studio, anchorRef, onPickFiles, initialTab = 'comics', comics: given, loaders: injected, inline, openComicId }) => {
+export const SourceSheet: React.FC<SourceSheetProps> = ({ open, onClose, studio, anchorRef, clearOfRef, onPickFiles, initialTab = 'comics', comics: given, loaders: injected, inline, openComicId }) => {
   const ff = useFormFactor();
   const loaders = useMemo(() => ({ ...DEFAULT_LOADERS, ...injected }), [injected]);
   const projects = useSourceProjects();
@@ -562,7 +564,8 @@ export const SourceSheet: React.FC<SourceSheetProps> = ({ open, onClose, studio,
         label={SOURCE_COPY.title}
         title={SOURCE_COPY.title}
         anchorRef={anchorRef}
-        placement="below"
+        clearOfRef={clearOfRef}
+        placement={clearOfRef ? 'above' : 'below'}
         detents={['full']}
         modal
         className="w-[min(44rem,calc(100vw-2rem))]"

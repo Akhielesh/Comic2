@@ -38,6 +38,11 @@
 // fn-effects (deliberate, flag-independent, refreshed): a drawn page's Page actions offer "Effects · Free" (the Effects
 // drawer, for everyone). Pinned by board/PageEditor.effects.test.tsx and editor/assets/EffectsDrawer.test.tsx.
 //
+// A calmer book strip (deliberate, flag-independent, refreshed): a page in the strip says its number and state, with no
+// price and no version count, and its Add tile has no dashed box; a drawn page's card says "Drawn" only to a screen reader;
+// a script on a card counts words only where they are tight or too many. Pinned by timeline/BookTimeline.test.tsx,
+// PagesTab.test.tsx and PageScript.test.tsx.
+//
 // VIS-1 (deliberate, flag-independent, refreshed): the drawn page card's "Fix a panel" is "Change a panel" (a target on
 // every panel opens its Panel sheet), and each panel's Camera <details> in the editor is one "Camera, mood and people"
 // button that opens the Panel sheet. Pinned by layout/PanelFixes.test.tsx, layout/direct/DirectPanel.test.tsx and

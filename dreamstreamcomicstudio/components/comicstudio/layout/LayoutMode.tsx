@@ -58,6 +58,9 @@ export interface LayoutModeProps {
   onLeave(): void;
   /** The panel chosen as the mode opens (the gallery and the QA scene open on one); none by default. */
   initialPanelId?: string | null;
+  /** The editor's own picked panel (its number), so the page and the panel beside it always speak of the same one. */
+  panelN?: number;
+  onPanelN?(n: number | undefined): void;
   /**
    * The popover docked at the stage's foot (no room beside, above or below the chosen panel): its height in px, so the
    * page re-fits above it and the bar never covers the panel or its handles; 0 when it is not docked.
@@ -81,7 +84,7 @@ const spotStyle = (spot: PopoverSpot | null): React.CSSProperties => {
   return { left: spot.left, top: spot.top, maxHeight: spot.maxHeight };
 };
 
-export const LayoutMode: React.FC<LayoutModeProps> = ({ studio, page, view, rtl, pro, presentation, barHost, byok, prices, onPreviewDoc, onLeave, initialPanelId, onDockHeight, onOpenLayouts }) => {
+export const LayoutMode: React.FC<LayoutModeProps> = ({ studio, page, view, rtl, pro, presentation, barHost, byok, prices, onPreviewDoc, onLeave, initialPanelId, panelN, onPanelN, onDockHeight, onOpenLayouts }) => {
   const doc = studio.doc;
   const { kids, drawn, compose, cellsPage } = view;
   const words = layoutWords(kids);
@@ -126,6 +129,17 @@ export const LayoutMode: React.FC<LayoutModeProps> = ({ studio, page, view, rtl,
       setHandle(undefined);
     }
   }, [page.panels, selectedId]);
+
+  // The panel picked beside the page is the one picked on it.
+  const shared = !!onPanelN;
+  useEffect(() => {
+    if (!shared) return;
+    const id = page.panels.find((p) => p.n === panelN)?.id ?? null;
+    setSelectedId((was) => {
+      if (was !== id) setHandle(undefined);
+      return id;
+    });
+  }, [shared, panelN, page.panels]);
 
   const waiting = isBusy(page.render) ? `Page ${page.n} is being drawn. Change its layout when it's done.` : undefined;
 
@@ -220,6 +234,9 @@ export const LayoutMode: React.FC<LayoutModeProps> = ({ studio, page, view, rtl,
 
   if (!doc) return null;
 
+  // Beside the editor's own Layout panel, a floating card that only says "Tap a picture first" is in the way.
+  const idle = shared && kids && presentation === 'popover' && !selectedId && !note && !notice && !waiting;
+
   const bar = (
     <FrameBar
       doc={doc}
@@ -302,6 +319,7 @@ export const LayoutMode: React.FC<LayoutModeProps> = ({ studio, page, view, rtl,
         onSelect={(id) => {
           setSelectedId(id);
           setNotice('');
+          onPanelN?.(page.panels.find((p) => p.id === id)?.n);
         }}
         handle={handle}
         onHandle={setHandle}
@@ -309,9 +327,10 @@ export const LayoutMode: React.FC<LayoutModeProps> = ({ studio, page, view, rtl,
         onPreview={onPreview}
         onLeave={onLeave}
         waiting={waiting}
+        numbered={!drawn}
       />
       {reachShown && liveReach && <ReachOutline reach={liveReach.reach} past={past} kids={kids} />}
-      {barHost ? (
+      {idle ? null : barHost ? (
         createPortal(
           <div
             ref={(el) => {

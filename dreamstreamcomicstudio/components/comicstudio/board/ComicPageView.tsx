@@ -32,7 +32,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useHeldUrl } from './Picture';
 import { EyeOff } from 'lucide-react';
-import { mapAssetRefs, type AssetRef, type Balloon, type ComicDoc, type LineKind, type Page } from '../../../shared/comic/doc';
+import { mapAssetRefs, type AssetRef, type Balloon, type CellShape, type ComicDoc, type LineKind, type Page } from '../../../shared/comic/doc';
 import type { DocOp } from '../../../shared/comic/ops';
 import { canServeToOwner, ratingRank, safetyStatusOf, type ContentRating, type SafetyStatus } from '../../../shared/comic/safety';
 import { composePage, pageComposes, type PageComposition } from '../../../shared/comic/panelize/compose';
@@ -225,6 +225,19 @@ const clip = (text: string, max: number) => {
   return t.length > max ? `${t.slice(0, max - 1).trimEnd()}…` : t;
 };
 
+/** A shaped panel's outline in a 100 by 100 box, and how far its slanted sides eat into the left and right (0..1). */
+const sketchShape = (shape: CellShape | undefined): { d: string; left: number; right: number } | undefined => {
+  if (shape?.kind === 'ellipse') return { d: 'M0 50A50 50 0 1 1 100 50A50 50 0 1 1 0 50Z', left: 0.15, right: 0.15 };
+  if (shape?.kind !== 'poly' || shape.pts.length < 6) return undefined;
+  const xs = shape.pts.filter((_, i) => i % 2 === 0);
+  const ys = shape.pts.filter((_, i) => i % 2 === 1);
+  return {
+    d: `M${xs.map((x, i) => `${x * 100} ${ys[i] * 100}`).join('L')}Z`,
+    left: Math.max(0, ...xs.filter((x) => x < 0.5)),
+    right: 1 - Math.min(1, ...xs.filter((x) => x >= 0.5))
+  };
+};
+
 /** The planned page as a sketch: panel boxes with numbers and the first beat of each action. */
 export const PlanSketch: React.FC<{ doc: ComicDoc; page: Page; width: number }> = ({ doc, page, width }) => {
   const boxes = panelBoxesFor(doc, page);
@@ -242,13 +255,22 @@ export const PlanSketch: React.FC<{ doc: ComicDoc; page: Page; width: number }> 
         const box = boxes[i];
         if (!box) return null;
         const lines = panel.lines.filter((l) => l.text.trim()).length;
+        const shape = sketchShape(page.composition?.shapes?.[panel.id]);
         return (
           <div
             key={panel.id}
-            className="absolute overflow-hidden rounded-[3px] border border-dashed border-[var(--ds-faint)] bg-[var(--ds-well)]"
+            className={cx('absolute overflow-hidden', !shape && 'rounded-[3px] border border-dashed border-[var(--ds-faint)] bg-[var(--ds-well)]')}
             style={{ left: `${box.x * 100}%`, top: `${box.y * 100}%`, width: `${box.w * 100}%`, height: `${box.h * 100}%` }}
           >
-            <div className="flex h-full flex-col gap-1 p-[6%]" style={{ fontSize: fontPx }}>
+            {shape && (
+              <svg aria-hidden className="absolute inset-0 h-full w-full" viewBox="0 0 100 100" preserveAspectRatio="none" data-testid="sketch-shape">
+                <path d={shape.d} vectorEffect="non-scaling-stroke" strokeDasharray="3 3" className="fill-[var(--ds-well)] stroke-[var(--ds-faint)]" />
+              </svg>
+            )}
+            <div
+              className={cx('flex h-full flex-col gap-1 p-[6%]', shape && 'relative')}
+              style={{ fontSize: fontPx, ...(shape ? { paddingLeft: `${(shape.left + 0.05) * 100}%`, paddingRight: `${(shape.right + 0.04) * 100}%` } : {}) }}
+            >
               <div className="flex items-center gap-1.5">
                 <span
                   className="grid shrink-0 place-items-center rounded-full bg-[var(--ds-surface-strong)] font-semibold text-[var(--ds-ink)] shadow-sm"

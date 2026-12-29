@@ -456,6 +456,15 @@ describe('book cards and counts', () => {
     expect(summaryById(legacy, 'pl')?.text).toBe('An earlier page plan');
     expect(JSON.stringify({ counts }).length).toBeLessThanOrEqual(40);
   });
+
+  it('a card about a drawn book folds to an earlier view of the book, never to a page plan', () => {
+    const base = withConv([reply('a1', [{ type: 'breakdown', id: 'bk' }]), user('u1', 'ok')]);
+    const pages = [1, 2].map((n) => ({ id: `pg_${n}`, n, panels: [], render: { status: 'ready', history: [], asset: { path: `u/x/${n}.webp`, w: 1024, h: 1536, at: 1 } } }));
+    expect(summaryById({ ...base, pages } as unknown as typeof base, 'bk')?.text).toBe('An earlier view of the book');
+    expect(summaryById({ ...base, pages: [pages[0], { ...pages[1], render: { status: 'none', history: [] } }] } as unknown as typeof base, 'bk')?.text).toBe('An earlier page plan');
+    const seen = withConv([reply('a1', [{ type: 'breakdown', id: 'bk', view: 'status', counts: { pages: 10, panels: 38 } } as unknown as Card]), user('u1', 'ok')]);
+    expect(summaryById(seen, 'bk')?.text).toBe('An earlier view of the book · 10 pages');
+  });
 });
 
 describe('other cards', () => {

@@ -284,6 +284,7 @@ export const BoardPane: React.FC<{
 }> = ({ studio, navigation = 'inline', lead, gateAbove = false, toolsHost = null }) => {
   const { doc, tab, setTab } = studio;
   const ff = useFormFactor();
+  const [dockTools, setDockTools] = useState<HTMLDivElement | null>(null);
   const [rootRef, rootSize] = useElementSize<HTMLDivElement>();
   const tabRefs = useRef<Partial<Record<BoardTab, HTMLButtonElement | null>>>({});
   const stripRef = useRef<HTMLDivElement>(null);
@@ -458,7 +459,7 @@ export const BoardPane: React.FC<{
           {tab === 'story' && <StoryTab studio={studio} doc={doc} />}
           {tab === 'cast' && <CastTab studio={studio} doc={doc} />}
           {tab === 'style' && <StyleTab studio={studio} doc={doc} />}
-          {tab === 'pages' && <PagesTab studio={studio} doc={doc} toolsHost={toolsHost} />}
+          {tab === 'pages' && <PagesTab studio={studio} doc={doc} toolsHost={toolsHost} dockHost={dockTools} />}
           {tab === 'read' && <ReaderTab studio={studio} doc={doc} />}
           {(() => {
             const reg = tabs.find((t) => t.id === tab)?.registration;
@@ -469,7 +470,7 @@ export const BoardPane: React.FC<{
         <div data-board-dock className="min-w-0 shrink-0 empty:hidden">
           {tab !== 'read' && (
             <DockBoundary>
-              <BookTimeline studio={studio} />
+              <BookTimeline studio={studio} toolsRef={setDockTools} />
             </DockBoundary>
           )}
         </div>

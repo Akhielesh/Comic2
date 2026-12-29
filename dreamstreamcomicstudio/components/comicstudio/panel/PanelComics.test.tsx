@@ -98,6 +98,15 @@ describe('Your comics: opening, clearing', () => {
     // The row says it in the words its width holds, whole; the name (and so a screen reader) has the full line.
     expect(screen.getByRole('link', { name: /^Night ferry/ })).toHaveTextContent('Night ferry Drawing · 6 of 12');
   });
+
+  it('a finished, published comic says Published and nothing more: no ticks, no count of its pages', async () => {
+    const stage: StageFacts = { v: 1, stage: 'publish', done: ['story', 'style', 'plan', 'draw', 'publish'], pages: 10, planned: 10, drawn: 10, current: 10, outOfDate: 0, drawing: 0, withheld: 0, failed: 0, looks: 0, paused: false, next: 'read' };
+    load.mockResolvedValue(result([row('c1', 'Night ferry', { stage, updatedAt: Date.now() })]));
+    render(mount('owner'));
+    const comic = await link('Night ferry · Published');
+    expect(comic.querySelector('[data-stage-mark]')).toBeNull();
+    expect(comic).not.toHaveTextContent(/pages drawn/);
+  });
 });
 
 describe('Your comics: loading', () => {

@@ -30,9 +30,17 @@ export interface CompositionThumbProps {
   numbered?: boolean;
   /** Glide from one layout to the next when `cells` changes. */
   morph?: boolean;
+  /** The page's own drawing, cut to each panel in reading order: a drawn page is shown in the layout, not as frames. */
+  art?: ThumbArt;
   /** An accessible name (otherwise the drawing is decorative). */
   label?: string;
   className?: string;
+}
+
+/** A page's drawing and where each panel sits on it (page fractions, reading order). */
+export interface ThumbArt {
+  url: string;
+  cuts: readonly (Box | undefined)[];
 }
 
 const W = 100;
@@ -53,7 +61,7 @@ const fromPlace = (from: Box, to: Box): string => {
   return `translate(${from.x - to.x * sx}px, ${from.y - to.y * sy}px) scale(${sx}, ${sy})`;
 };
 
-export const CompositionThumb: React.FC<CompositionThumbProps> = ({ cells, shadow, aspect = 2 / 3, star, numbered = false, morph = false, label, className }) => {
+export const CompositionThumb: React.FC<CompositionThumbProps> = ({ cells, shadow, aspect = 2 / 3, star, numbered = false, morph = false, art, label, className }) => {
   const h = Math.round((W / Math.max(0.2, aspect)) * 100) / 100;
   const id = useId();
   const svg = useRef<SVGSVGElement>(null);
@@ -116,7 +124,9 @@ export const CompositionThumb: React.FC<CompositionThumbProps> = ({ cells, shado
       {drawn.map((c) => {
         const mask = c.over.length ? `${id}m${c.i}` : undefined;
         const cast = shadow && !c.open && !c.bleed ? `${id}s${c.i}` : undefined;
-        const fill = star === c.i + 1 ? 0.24 : c.bleed ? 0.14 : 0.07;
+        const cut = art?.cuts[c.i];
+        const clip = cut ? `${id}c${c.i}` : undefined;
+        const fill = cut ? 0 : star === c.i + 1 ? 0.24 : c.bleed ? 0.14 : 0.07;
         return (
           <React.Fragment key={c.i}>
             {cast && shadow && (
@@ -140,6 +150,18 @@ export const CompositionThumb: React.FC<CompositionThumbProps> = ({ cells, shado
             )}
             <g {...(mask ? { mask: `url(#${mask})` } : {})}>
               <g data-frame={c.i} data-edge={c.bleed ? 'bleed' : c.open ? 'open' : undefined}>
+                {art && cut && clip && (
+                  <>
+                    <clipPath id={clip}>
+                      <path d={c.d} />
+                    </clipPath>
+                    <g clipPath={`url(#${clip})`}>
+                      <svg x={c.at.x} y={c.at.y} width={c.at.w} height={c.at.h} viewBox={`${cut.x * W} ${cut.y * h} ${Math.max(1, cut.w * W)} ${Math.max(1, cut.h * h)}`} preserveAspectRatio="xMidYMid slice">
+                        <image href={art.url} x={0} y={0} width={W} height={h} preserveAspectRatio="none" />
+                      </svg>
+                    </g>
+                  </>
+                )}
                 <path
                   d={c.d}
                   fill="currentColor"
@@ -151,7 +173,7 @@ export const CompositionThumb: React.FC<CompositionThumbProps> = ({ cells, shado
           </React.Fragment>
         );
       })}
-      {numbered &&
+      {numbered && !art &&
         drawn.map((c) => {
           // A picture under an inset keeps its number out from under it.
           const low = c.over.length > 0;

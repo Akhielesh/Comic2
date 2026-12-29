@@ -118,7 +118,8 @@ describe('the stage map from the strip', () => {
     doc.publication = { visibility: 'unlisted', status: 'live', slug: 'night-ferry', publishedRev: 1, publishedAt: NOW + 1, languages: ['en'] };
     render(
       <FormFactorProvider value={DESK}>
-        <StageStrip doc={doc} onGo={vi.fn()} />
+        {/* The strip has no map once the book is finished; the map itself still opens right wherever it is asked for. */}
+        <StageMapButton facts={stageFacts(doc)} onGo={vi.fn()} />
       </FormFactorProvider>
     );
     fireEvent.click(screen.getByRole('button', { name: 'Stage map' }));
