@@ -78,6 +78,8 @@ export interface ViewAddress {
   workspace?: { urlView: string; id: string } | null;
   /** The sign-in page opened on "Sign up". */
   signup?: boolean;
+  /** The sign-in page opened on "Reset your password". */
+  reset?: boolean;
   /** Keep the page's path: App's first write, while the page may still be settling on a path of its own. */
   keepPath?: boolean;
 }
@@ -87,6 +89,9 @@ export interface ViewAddress {
  * section; the Library's open sample, which would otherwise open again the next time the Library shows).
  */
 const VIEW_PARAMS: Readonly<Record<string, readonly string[]>> = { settings: ['tab', 'section'], gallery: ['sample'] };
+
+/** The sign-in page's own steps (?mode=): they never follow the person out of it. */
+const AUTH_STEPS: ReadonlySet<string> = new Set(['signup', 'reset']);
 
 /**
  * The address App keeps for a view: at '/' (App's views all live there; the catalog's /models and a /share/<token>
@@ -105,8 +110,9 @@ export const viewUrl = (href: string, target: ViewAddress): URL => {
     if (target.view === 'home') url.searchParams.delete('view');
     else url.searchParams.set('view', target.view);
   }
-  if (target.view === 'auth' && target.signup) url.searchParams.set('mode', 'signup');
-  else if (url.searchParams.get('mode') === 'signup') url.searchParams.delete('mode');
+  const step = target.view !== 'auth' ? null : target.signup ? 'signup' : target.reset ? 'reset' : null;
+  if (step) url.searchParams.set('mode', step);
+  else if (AUTH_STEPS.has(url.searchParams.get('mode') ?? '')) url.searchParams.delete('mode');
   return url;
 };
 
@@ -260,6 +266,7 @@ export interface SyncInput {
   /** A comic is being opened (its full state is loading; App shows its loader): the address waits for it. */
   opening: boolean;
   signup: boolean;
+  reset?: boolean;
   /** A cold shared reader link is still waiting for the reader deep-link effect (it waits for auth). */
   readerLinkWaiting: boolean;
   /** The back stack's mark taken as the view changed (layerHandoff.ts layerMark). */
@@ -316,6 +323,7 @@ export function syncAppHistory(nav: AppNav, i: SyncInput, force = false): void {
       view: i.view,
       workspace: WORKSPACE_VIEWS.has(i.view) && i.projectId ? { urlView: studioViewToUrlParam(i.view as StudioDeepLinkView), id: i.projectId } : null,
       signup: i.signup,
+      reset: i.reset,
       // The first write leaves the page's own path alone (/models, a /share/ link: their view may not be set yet).
       keepPath: !nav.prev && !(WORKSPACE_VIEWS.has(i.view) && i.projectId)
     };

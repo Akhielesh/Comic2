@@ -521,11 +521,12 @@ const App: React.FC = () => {
       else window.location.replace(dest);
     }
   }, [user]);
-  // Which tab the auth page opens on: existing users sign in; everyone else can
-  // open public account creation directly.
-  const [authInitialMode, setAuthInitialMode] = useState<'signin' | 'signup'>(() => {
+  // Which step the auth page opens on: existing users sign in; everyone else can
+  // open public account creation, or the password reset, directly.
+  const [authInitialMode, setAuthInitialMode] = useState<'signin' | 'signup' | 'forgot'>(() => {
     const params = new URLSearchParams(window.location.search);
-    return params.get('view') === 'auth' && params.get('mode') === 'signup' ? 'signup' : 'signin';
+    const step = params.get('view') === 'auth' ? params.get('mode') : null;
+    return step === 'signup' ? 'signup' : step === 'reset' ? 'forgot' : 'signin';
   });
   // Bumped by every goToAuth(): AuthPage reads its mode once, at mount, so a header "Sign in" / "Sign up"
   // pressed while the sign-in page is already open remounts it on the step asked for (an invite still wins there).
@@ -821,6 +822,7 @@ const App: React.FC = () => {
       // An older comic's full state is loading (handleOpenProject): its workspace's address is written once it shows.
       opening: isHydratingProject,
       signup: authInitialMode === 'signup',
+      reset: authInitialMode === 'forgot',
       readerLinkWaiting: !!readerDeepLinkRef.current,
       layerMark: layerMarkRef.current,
       again: (again) => syncUrlRef.current(again)

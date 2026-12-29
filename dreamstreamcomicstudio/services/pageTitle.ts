@@ -21,7 +21,7 @@ export interface ViewTitleContext {
   /** On comics.dreamstreamstudio.ai. */
   comicsHost: boolean;
   /** The sign-in page's step. */
-  authMode?: 'signin' | 'signup';
+  authMode?: 'signin' | 'signup' | 'forgot';
   /** The comic open in the classic editor, Page Studio or the classic reader. */
   comicTitle?: string | null;
   /** The classic reader is showing a Comic Studio v4 comic (its reader names the tab). */
@@ -67,7 +67,7 @@ export function viewTitle(view: string, ctx: ViewTitleContext): string | null {
   const host = ctx.comicsHost ? COMICS_BRAND : SUITE_BRAND;
   if (view === 'comicstudio' || view === 'publiccomic') return null;
   if (view === 'home') return ctx.comicsHost ? COMICS_HOME_TITLE : SUITE_HOME_TITLE;
-  if (view === 'auth') return named(ctx.authMode === 'signup' ? 'Create your account' : 'Sign in', host);
+  if (view === 'auth') return named(ctx.authMode === 'signup' ? 'Create your account' : ctx.authMode === 'forgot' ? 'Reset your password' : 'Sign in', host);
   const comic = clean(ctx.comicTitle);
   if (view === 'reader') {
     if (ctx.studioReader) return null;
