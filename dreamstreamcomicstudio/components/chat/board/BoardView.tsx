@@ -41,9 +41,12 @@ import { tileStore } from './tileStore';
 import { tileName } from './tileWords';
 import type { DropPlace } from './useTileDrag';
 import { TILE_FOR } from './data/personalTiles';
-import { rememberNote } from './data/shownNote';
+import { clearFieldWords, fieldWordsWaiting, putFieldWords } from './data/fieldWords';
+import { rememberNote, turnToNote } from './data/shownNote';
 
 const NOT_SAVED = 'Not saved: this browser’s storage is full.';
+/** Long enough for a tile's own code to arrive before the tile is opened in full instead. */
+const FIELD_WAIT_MS = 700;
 const LIT_MS = 2600;
 const NONE: ReadonlySet<string> = new Set();
 /** Pasted text this long, or in rows, is data; anything shorter is something to look up. */
@@ -352,18 +355,34 @@ export const BoardView: React.FC<BoardViewProps> = ({ boards, board, onSwitch, s
     [light, readAgain, refused]
   );
 
+  const finishing = useRef(0);
+  useEffect(() => () => window.clearTimeout(finishing.current), []);
+  /** Words the bar could not read open the tile's own field with them in it. A tile too small for a field opens in full. */
+  const finishIn = useCallback((tileId: string, words: string) => {
+    putFieldWords(tileId, words);
+    finishing.current = window.setTimeout(() => {
+      if (fieldWordsWaiting(tileId) && latest.current?.tiles.some((t) => t.id === tileId)) setPanel({ kind: 'open', tileId });
+    }, FIELD_WAIT_MS);
+  }, []);
   const onCommand = useCallback(
     (result: CommandResult) => {
+      window.clearTimeout(finishing.current);
+      clearFieldWords();
+      if (result.kind === 'created' || result.kind === 'applied' || result.kind === 'answer') {
+        for (const [tileId, noteId] of Object.entries(result.notes ?? {})) turnToNote(tileId, noteId);
+        if (result.open) finishIn(result.open.tileId, result.open.words);
+      }
       if (result.kind === 'created') {
         setPanel(null);
         return onSwitch(result.boardId);
       }
+      if (result.kind === 'answer' && result.open) return light([result.open.tileId], true);
       if (result.kind === 'answer' && result.tileIds?.length) return light(result.tileIds, true);
       if (result.kind !== 'applied') return;
       readAgain(result.changedTileIds);
       light(result.touchedTileIds, true);
     },
-    [light, onSwitch, readAgain]
+    [finishIn, light, onSwitch, readAgain]
   );
 
   const onImported = useCallback(

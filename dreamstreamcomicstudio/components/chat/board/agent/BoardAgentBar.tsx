@@ -5,6 +5,7 @@ import React, { useCallback, useDeferredValue, useEffect, useId, useMemo, useRef
 import { ArrowUp, Check, CircleAlert, CircleHelp, Loader2, Undo2, X } from 'lucide-react';
 import type { Board } from '../../../../shared/board/types';
 import { undoChange } from '../../../../services/board/commit';
+import { entriesIn, ownWords } from '../../../../services/board/entries';
 import { BOARD_OWNER_CHANGED } from '../../../../services/board/owner';
 import { runCommand, runOption, type CommandOption, type CommandResult } from '../../../../services/board/runCommand';
 import { voiceInputSupported } from '../../../../hooks/useDictation';
@@ -57,6 +58,8 @@ export const BoardAgentBar: React.FC<BoardAgentBarProps> = ({ board, summaries, 
   const running = useRef<AbortController | null>(null);
   const dictationBase = useRef('');
   const recall = useRef(-1);
+  /** The tile's own field took the cursor to finish what could not be read. */
+  const handedOver = useRef(false);
   const touched = useRef(lastTouchedTileId);
   const boardId = board?.id;
   const shownFor = useRef(boardId);
@@ -93,6 +96,7 @@ export const BoardAgentBar: React.FC<BoardAgentBarProps> = ({ board, summaries, 
 
   const show = useCallback(
     (done: CommandResult, asked: string) => {
+      handedOver.current = 'open' in done && !!done.open;
       switch (done.kind) {
         case 'applied':
           if (done.touchedTileIds.length === 1) touched.current = done.touchedTileIds[0];
@@ -175,7 +179,7 @@ export const BoardAgentBar: React.FC<BoardAgentBarProps> = ({ board, summaries, 
 
   const pick = (option: CommandOption) => {
     const asked = draft;
-    void start(asked, (signal) => runOption(option, { board, summaries, lastTouchedTileId: touched.current, signal })).then(() => field.current?.focus());
+    void start(asked, (signal) => runOption(option, { board, summaries, lastTouchedTileId: touched.current, signal })).then(() => { if (!handedOver.current) field.current?.focus(); });
   };
 
   const undo = (entryId: string, id: string | undefined) => {
@@ -336,6 +340,9 @@ export const BoardAgentBar: React.FC<BoardAgentBarProps> = ({ board, summaries, 
   );
 };
 
+/** Something they wrote down for themselves is not offered to the chat in one press. */
+const isOwn = (text: string) => ownWords(text) || !!entriesIn(text, null);
+
 const PanelBody: React.FC<{
   panel: Panel;
   onCancel: () => void;
@@ -399,7 +406,7 @@ const PanelBody: React.FC<{
             <p role="status" className={cn(text, 'm-0 py-1')}>
               {panel.message}
             </p>
-            {onAsk && panel.asked ? (
+            {onAsk && panel.asked && !isOwn(panel.asked) ? (
               <Button
                 size="sm"
                 variant="outline"

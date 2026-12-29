@@ -82,6 +82,31 @@ describe('BoardAgentBar', () => {
     expect(onAsk).toHaveBeenCalledWith('make it pop');
   });
 
+  it('asks before the person’s own numbers go to the AI, and can keep them as a note', async () => {
+    const b = setup();
+    await say('my rent is 1450 now so make room for that');
+    expect((await screen.findByRole('status')).textContent).toBe('That has your own details in it, so it was not sent to the AI.');
+    expect(planDashboard).not.toHaveBeenCalled();
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Keep it as a note' }));
+    });
+    await waitFor(() => expect(screen.getByRole('status').textContent).toContain('Added “my rent is 1450 now so make room for that” to Note'));
+    expect(getDashboard(b.id)!.tiles.map((t) => t.tool)).toContain('my_pad');
+    expect(planDashboard).not.toHaveBeenCalled();
+  });
+
+  it('does not offer the chat for them when the AI could not be reached', async () => {
+    setup();
+    await say('my rent is 1450 now so make room for that');
+    await act(async () => {
+      fireEvent.click(await screen.findByRole('button', { name: 'Send it to the AI' }));
+    });
+    await waitFor(() => expect(planDashboard).toHaveBeenCalledTimes(1));
+    expect((await screen.findByRole('status')).textContent).toContain('These still work');
+    expect(box().value).toBe('my rent is 1450 now so make room for that');
+    expect(screen.queryByRole('button', { name: 'Ask in chat' })).toBeNull();
+  });
+
   it('shows that it is thinking only when it takes a moment, and Cancel stops it', async () => {
     const b = setup();
     let signal: AbortSignal | undefined;

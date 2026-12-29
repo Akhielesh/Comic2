@@ -72,6 +72,13 @@ export const cleanCommand = (raw: string): string => {
   return s.replace(/[.!]+$/, '').trim();
 };
 
+/** Only the polite start taken off; everything after it exactly as typed. */
+export const withoutLead = (raw: string): string => {
+  let s = raw.trim();
+  for (let i = 0; i < 3; i++) s = s.replace(LEAD, '').replace(ASK_LEAD, '');
+  return s;
+};
+
 const VERBS =
   'remove|delete|hide|drop|clear|add|pin|track|watch|show|put|move|bring|send|make|resize|shrink|enlarge|expand|swap|replace|change|switch|set|rename|call|group|split|sort|refresh|reload|update|get\\s+rid\\s+of|compare|undo|lock|unlock';
 const EDIT_START = new RegExp(`^(?:${VERBS}|take|ditch|lose|ungroup|organi[sz]e|tidy|clean|collapse|order|arrange|rearrange|retitle|relabel|name|title|use|include|follow|monitor|keep|nudge|place|shift|maximi[sz]e|minimi[sz]e|widen|turn|point|convert)\\b`, 'i');
@@ -610,7 +617,7 @@ const swapOrRetarget = (what: string, to: string, s: State, orAdd = false): Out 
 
 const ADD = /^(?:add|pin|track|watch|follow|monitor|include|find|show(?:\s+me)?|see|display|give\s+me|get(?:\s+me)?|put(?:\s+in)?|throw\s+in|stick(?:\s+in)?|bring\s+in|keep\s+(?:an\s+)?eye\s+on|(?:create|make|start|build|set\s+up)(?:\s+me)?(?=\s+(?:a|an|another|some)\s)|plan|keep\s+track\s+of|want|need)\s+(?:also\s+|in\s+)?(.+)$/i;
 const SURE_ADD = /^(?:add|pin|track|watch|follow|monitor|include|keep)\b/i;
-const COIN_SYMBOL: Record<string, string> = { bitcoin: 'BTC-USD', ethereum: 'ETH-USD', solana: 'SOL-USD', cardano: 'ADA-USD', dogecoin: 'DOGE-USD', ripple: 'XRP-USD', litecoin: 'LTC-USD', polkadot: 'DOT-USD', chainlink: 'LINK-USD', binancecoin: 'BNB-USD' };
+export const COIN_SYMBOL: Record<string, string> = { bitcoin: 'BTC-USD', ethereum: 'ETH-USD', solana: 'SOL-USD', cardano: 'ADA-USD', dogecoin: 'DOGE-USD', ripple: 'XRP-USD', litecoin: 'LTC-USD', polkadot: 'DOT-USD', chainlink: 'LINK-USD', binancecoin: 'BNB-USD' };
 
 const placeOf = (s: State): string | null => {
   const subject = subjectOf(s.board);

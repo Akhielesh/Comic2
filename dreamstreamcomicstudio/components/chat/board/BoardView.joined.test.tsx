@@ -146,6 +146,48 @@ describe('a living board', { timeout: 20_000 }, () => {
     expect(boardHistory(id)).toHaveLength(0);
   });
 
+  const say = async (text: string) => {
+    const bar = screen.getByRole('textbox', { name: /^(?:Change this board|What do you want)/ });
+    fireEvent.change(bar, { target: { value: text } });
+    await act(async () => {
+      fireEvent.submit((bar as HTMLInputElement).form!);
+    });
+  };
+
+  it('opens the tile’s own field with the words the bar could not read', async () => {
+    createDataset('holdings', { data: data.holdings });
+    await show([{ ...personalTile('my_holdings', 'summary'), size: 'l' }]);
+    await say('add NVDA to my holdings');
+    const field = await screen.findByRole('textbox', { name: 'Add a holding' }, wait);
+    expect(slot(tiles()[0].id)).toContainElement(field);
+    expect(field).toHaveValue('NVDA');
+    expect(field).toHaveFocus();
+    fireEvent.change(field, { target: { value: '2 NVDA at 900' } });
+    fireEvent.submit((field as HTMLInputElement).form!);
+    expect(listDatasets('holdings')[0].data.lots.some((l) => l.symbol === 'NVDA' && l.shares === 2 && l.costPerShare === 900)).toBe(true);
+  });
+
+  it('opens a tile that is too small for a field', async () => {
+    createDataset('holdings', { data: data.holdings });
+    await show([{ ...personalTile('my_holdings', 'summary'), size: 's' }]);
+    await say('add NVDA to my holdings');
+    const field = await screen.findByRole('textbox', { name: 'Add a holding' }, wait);
+    expect(screen.getByRole('dialog')).toContainElement(field);
+    expect(field).toHaveValue('NVDA');
+  });
+
+  it('turns a note that is already open to the one just written', async () => {
+    createDataset('pad', { data: { ...data.pad, notes: [{ id: 'n1', text: 'an older note' }] } });
+    await show([{ ...personalTile('my_pad', 'note'), size: 'l' }]);
+    expect(await screen.findByDisplayValue('an older note', {}, wait)).toBeInTheDocument();
+    await say('add a note: the plumber comes at 9');
+    expect(await screen.findByDisplayValue('the plumber comes at 9', {}, wait)).toBeInTheDocument();
+    expect(tiles()).toHaveLength(1);
+    fireEvent.click(await screen.findByRole('button', { name: 'Undo' }));
+    await waitFor(() => expect(screen.queryByDisplayValue('the plumber comes at 9')).toBeNull());
+    expect(await screen.findByDisplayValue('an older note', {}, wait)).toBeInTheDocument();
+  });
+
   it('marks the money tiles of the other boards too, and takes the mark off with the last row', async () => {
     const other = createDashboard('Other', undefined, [personalTile('my_money', 'upcoming')]).id;
     const { id: ledger } = createDataset('ledger', { data: data.ledger }).dataset;

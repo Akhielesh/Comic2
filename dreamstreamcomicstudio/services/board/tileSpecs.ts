@@ -111,8 +111,14 @@ const ownTile = (phrase: string, now: Date): NewTile | null => {
     return personalTile(own.tool, own.view, { args: { ...(title ? { title } : {}), ...(when ? { at: when.start } : {}) }, label: title ? `Countdown · ${title}` : 'Countdown' });
   }
   if (own.tool === 'my_pad' && own.view === 'note') {
+    // Its words go into the note itself, not into the tile's name.
     const text = phrase.match(/\bnotes?\b\s*(?::|-|saying|that\s+says|to)\s*(.+)$/i)?.[1]?.trim();
-    return text ? personalTile(own.tool, own.view, { args: { text: text.slice(0, 500) }, label: sentence(text).slice(0, 60) }) : personalTile(own.tool, own.view);
+    return personalTile(own.tool, own.view, text ? { args: { text } } : undefined);
+  }
+  if ((own.tool === 'my_pad' && own.view === 'checklist') || (own.tool === 'my_kitchen' && own.view === 'shopping')) {
+    const about = phrase.match(/list\s+for\s+(.+)$/i)?.[1];
+    const base = personalTile(own.tool, own.view);
+    return about ? personalTile(own.tool, own.view, { label: `${base.label} \u00b7 ${sentence(about)}`.slice(0, 60) }) : base;
   }
   if (own.tool === 'my_kitchen' && own.view === 'recipe') {
     const dish = phrase.match(/\brecipes?\s+for\s+(.+)$/i)?.[1];
