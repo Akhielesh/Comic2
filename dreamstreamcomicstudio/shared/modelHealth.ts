@@ -34,8 +34,9 @@ const COUNTED: ReadonlySet<ChatFailureCode> = new Set<ChatFailureCode>(['MODEL_T
 
 export const countsForHealth = (outcome: { ok: boolean; code?: ChatFailureCode; byok?: boolean }): boolean => {
   if (outcome.ok) return true;
-  // A rate limit on someone's own key is that key's limit.
-  if (outcome.byok && outcome.code === 'RATE_LIMITED') return false;
+  // On someone's own key, a rate limit is that key's limit, and a model it cannot reach may only be shut out
+  // by that account's own settings.
+  if (outcome.byok && (outcome.code === 'RATE_LIMITED' || outcome.code === 'MODEL_UNAVAILABLE')) return false;
   return outcome.code !== undefined && COUNTED.has(outcome.code);
 };
 

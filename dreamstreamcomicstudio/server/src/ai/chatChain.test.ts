@@ -75,6 +75,30 @@ describe('runModelChain', () => {
   });
 });
 
+describe('a model the vendor passed over inside one request', () => {
+  const list: ChainStep[] = [{ provider: 'openrouter', model: 'a', models: ['a', 'b', 'c'] }, { provider: 'openrouter', model: 'b' }];
+  const answeredBy = async (model: string, from = list) => {
+    const passed: string[] = [];
+    const attempts: string[] = [];
+    await runModelChain(from, { maxAttempts: 2 }, async () => ok(model), {
+      onAttempt: (a) => attempts.push(`${a.model} ${a.ok}`),
+      onPassedOver: (m) => passed.push(m)
+    });
+    return { passed, attempts };
+  };
+
+  it('is told apart from the one that answered, and is not an attempt', async () => {
+    expect(await answeredBy('b')).toEqual({ passed: ['a'], attempts: ['b true'] });
+    expect(await answeredBy('c')).toEqual({ passed: ['a', 'b'], attempts: ['c true'] });
+  });
+
+  it('a dated name, a router’s own pick and a request without a list say nothing', async () => {
+    expect((await answeredBy('a-2026-05-01')).passed).toEqual([]);
+    expect((await answeredBy('vendor/picked')).passed).toEqual([]);
+    expect((await answeredBy('b', [{ provider: 'openrouter', model: 'a' }])).passed).toEqual([]);
+  });
+});
+
 describe('chainSteps', () => {
   it('the planned model with its routing list, then each other id once', () => {
     expect(chainSteps({ provider: 'openrouter', model: 'a', models: ['a', 'b', 'c'], fallbackModel: 'c' })).toEqual([

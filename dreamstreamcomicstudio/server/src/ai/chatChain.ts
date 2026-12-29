@@ -13,6 +13,7 @@ import type { GenerateTextResult } from './providers/types.js';
 import { canSwitchAfter, chatFailureCode, partialResultOf } from './providers/errors.js';
 import { isFreeModelId } from './privacy/connectorData.js';
 import { isTurnStopped, throwIfStopped } from './abort.js';
+import { sameModel } from '../../../shared/modelIdentity.js';
 import { isFastLaneChat, isTrivialChat } from './chatIntent.js';
 
 export interface ChainStep {
@@ -40,6 +41,11 @@ export interface ChainHooks {
   /** Thinking from the attempt that failed is on screen: discard it before the next model starts. */
   onReset?(): void;
   onAttempt?(attempt: ChatAttempt): void;
+  /**
+   * The vendor went past this model, inside one request, before another one of the list answered. Not an
+   * attempt of ours: only the health record hears of it.
+   */
+  onPassedOver?(model: string): void;
   /** A reply with nothing in it is a failed attempt; what to do about it stays with the caller. */
   isEmpty?(result: GenerateTextResult): boolean;
   /** Does the next model's worst case still fit the turn's hold? */
@@ -61,6 +67,13 @@ export interface ChainProgress {
   /** Milliseconds to the first token of this attempt. */
   ttftMs?: number;
 }
+
+/** The models of a routing list ahead of the one that answered. None when the answer came from outside the list. */
+const passedOver = (step: ChainStep, answeredBy: string | undefined): string[] => {
+  const list = Array.from(new Set([step.model, ...(step.models || [])]));
+  const at = list.findIndex((m) => sameModel(m, answeredBy));
+  return at > 0 ? list.slice(0, at) : [];
+};
 
 export const runModelChain = async (
   steps: ChainStep[],
@@ -89,6 +102,7 @@ export const runModelChain = async (
       const result = await call(step, { index, ...(next && policy.firstTokenMs ? { firstTokenMs: policy.firstTokenMs } : {}) }, progress);
       const code = result.finishReason === 'cut' ? 'MODEL_TIMEOUT' : hooks.isEmpty?.(result) ? 'EMPTY_ANSWER' : undefined;
       report(!code, result.model || step.model, code);
+      for (const model of passedOver(step, result.model)) hooks.onPassedOver?.(model);
       return { result, index };
     } catch (err) {
       if (stop?.aborted || isTurnStopped(err)) throw err;

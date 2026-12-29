@@ -22,7 +22,7 @@ import {
   stripToolCallJson
 } from './tools/jsonToolProtocol.js';
 import { isAboutThePerson, isTrivialChat } from './chatIntent.js';
-import { recordTextOutcome } from './textModelHealth.js';
+import { recordPassedOver, recordTextOutcome } from './textModelHealth.js';
 import { ToolDeadlineError, deadlineResult, runToolWithDeadline } from './tools/toolDeadline.js';
 import { capToolOutput, CHAT_TOOL_OUTPUT_MAX } from './tools/capToolOutput.js';
 import { spotlightToolOutput } from './tools/spotlight.js';
@@ -926,6 +926,10 @@ const runChatMetered = async (params: RunChatParams, meter: UsageMeter): Promise
 
   // The web plugin grounds the turn's first model call only (one search per turn, not per round).
   let webPending = useWeb;
+  /** Models the vendor went past this turn: each round asks again, and that is still one bad turn. */
+  const passedOver = new Set<string>();
+  /** Connected content may only go to private endpoints: a model without one is not a model in trouble. */
+  const privateOnly = () => connectedMemoryUsed || connectorPrivacyActive();
   /** How the last model call ended; the turn's own ending is that of its final answer. */
   let finishReason: 'stop' | 'length' | 'cut' = 'stop';
   const callModel = async (msgs: ChatMessage[], withTools: boolean, startAt = stepIndex): Promise<GenerateTextResult> => {
@@ -1023,8 +1027,14 @@ const runChatMetered = async (params: RunChatParams, meter: UsageMeter): Promise
         },
         onReset: params.onReset,
         onAttempt: (attempt) => {
-          recordTextOutcome({ ...attempt, byok: ctx.byok });
+          if (attempt.code !== 'MODEL_UNAVAILABLE' || !privateOnly()) recordTextOutcome({ ...attempt, byok: ctx.byok });
           params.onAttempt?.(attempt);
+        },
+        onPassedOver: (model) => {
+          // The vendor does not say why, and a key's own settings can be the reason too.
+          if (ctx.byok || privateOnly() || passedOver.has(model)) return;
+          passedOver.add(model);
+          recordPassedOver(model);
         },
         isEmpty: (r) => !String(r.text || '').trim() && !r.toolCalls?.length && !images.length && !artifacts.length,
         canSpend: (step) => stepAffordable(step, messageChars(msgs) + sentChars)

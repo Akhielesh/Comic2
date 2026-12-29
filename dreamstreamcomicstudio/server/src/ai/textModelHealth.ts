@@ -54,13 +54,20 @@ export const recordTextOutcome = (o: {
   remember(providers, o.provider, outcome);
 };
 
+/** A model its provider went past before another one answered. The provider itself did answer. */
+export const recordPassedOver = (model: string): void => {
+  const key = modelKey(model);
+  if (key) remember(models, key, { at: Date.now(), ok: false, model: key, code: 'MODEL_UNAVAILABLE' });
+};
+
 /** Fill in today's earlier turns, once per process, without holding anybody up. */
 export const seedTextModelHealth = (): Promise<void> => {
   seeding ??= getRecentTextOutcomes()
     .then((rows) => {
       for (const row of rows) {
         const key = modelKey(row.model);
-        if (key && countsForHealth(row)) earlier.set(key, [...(earlier.get(key) || []), { ...row, model: key }]);
+        // A browser's report does not say whose key was used, so what a key alone can cause is left out.
+        if (key && countsForHealth({ ...row, byok: true })) earlier.set(key, [...(earlier.get(key) || []), { ...row, model: key }]);
       }
     })
     .catch(() => undefined);

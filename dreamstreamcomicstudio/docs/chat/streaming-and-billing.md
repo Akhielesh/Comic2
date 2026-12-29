@@ -147,11 +147,14 @@ most 800 ms (2.5 s when the message is about the person), and not at all for a g
 ## Which models are answering
 
 `ai/textModelHealth.ts` remembers how real turns ended, per model, for half an hour. No model is ever asked just to find
-out. A refused key, a spending limit and a rate limit on someone's own key say nothing about a model and are not counted.
+out. A refused key and a spending limit say nothing about a model and are not counted. Nor is a rate limit or a missing
+model on someone's own key, or a missing model on a message whose connected content limits where it may go.
 
 - Auto leaves a model in trouble alone for eight minutes, then tries it again. When every candidate is in trouble the
   first is used anyway.
 - After a restart the memory is filled once, in the background, from the day's `chat_turn` and `chat_failed` telemetry.
+- When OpenRouter goes past a model of the list and another one answers, that model is remembered as not available. It is
+  not an attempt, so nothing about it is shown.
   That comes from browsers, so it is marked `seeded` and never keeps Auto away from a model.
 - `GET /api/chat/models/health` (signed in) returns it from memory. It holds nothing about any person.
 
