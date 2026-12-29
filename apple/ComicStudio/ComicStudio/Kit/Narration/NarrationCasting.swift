@@ -28,6 +28,22 @@ public struct NarrationVoice: Equatable, Sendable {
     var isMechanical: Bool {
         identifier.hasPrefix("com.apple.eloquence.") || identifier.hasPrefix("com.apple.speech.synthesis.voice.")
     }
+
+    /// "Ava (Premium)", as the person tells it from the others. The system puts the quality in some names itself, in the
+    /// device's language.
+    public var title: String {
+        let word: String
+        switch quality {
+        case .standard: return name
+        case .enhanced: word = "Enhanced"
+        case .premium: word = "Premium"
+        }
+        var plain = name
+        if name.hasSuffix(")"), let bracket = name.range(of: " (", options: .backwards) {
+            plain = String(name[..<bracket.lowerBound])
+        }
+        return "\(plain) (\(word))"
+    }
 }
 
 /// How one line sounds. The numbers multiply the voice's own (1 = unchanged); the person's speed is not in them.
@@ -39,31 +55,51 @@ public struct NarrationSound: Equatable, Sendable {
 }
 
 /// Who reads what with the device's voices (the web's rules, components/comicstudio/immersive/narration.ts): the
-/// narrator has the best voice installed for the language, and every character keeps one steady sound, picked by their
-/// id. A character's voice is never of a lower quality than the narrator's: when there is no other as good, the
-/// narrator's own voice speaks them at another pitch.
+/// narrator has the voice the person chose, else the best one installed for the language, and every character keeps one
+/// steady sound, picked by their id. A character's voice is never of a lower quality than the best: when there is no
+/// other as good, that voice speaks them at another pitch.
 public struct NarrationCasting: Equatable, Sendable {
     private let voices: [NarrationVoice]
     /// The person's own languages, best first ("en-GB"): they pick the accent when the comic does not name one.
     private let preferred: [String]
+    /// The narrators the person chose.
+    public var chosen: VoiceChoices
 
-    public init(voices: [NarrationVoice], preferredLanguages: [String] = []) {
+    public init(voices: [NarrationVoice], preferredLanguages: [String] = [], chosen: VoiceChoices = VoiceChoices()) {
         self.voices = voices.filter { !$0.isUnsuitable }
         preferred = preferredLanguages.map(Self.key)
+        self.chosen = chosen
+    }
+
+    /// The voices a person can choose the narrator from, best first. No two read the same in the list.
+    public func choices(for language: String) -> [NarrationVoice] {
+        var titles = Set<String>()
+        return candidates(ranked(for: language)).filter { titles.insert($0.title).inserted }
+    }
+
+    private func candidates(_ speaking: [NarrationVoice]) -> [NarrationVoice] {
+        let natural = speaking.filter { !$0.isMechanical }
+        return natural.isEmpty ? speaking : natural
     }
 
     /// Nil when no voice on the device speaks the line's language: it is never read in another one.
     public func sound(for line: NarrationLine) -> NarrationSound? {
         let speaking = ranked(for: line.language)
-        guard let narrator = speaking.first else { return nil }
+        guard let best = speaking.first else { return nil }
+        // One that has been removed, or speaks another Chinese, is no choice.
+        let choice = chosen[line.language]
+        let narrator = candidates(speaking).first { $0.identifier == choice } ?? best
         var voice = narrator
         var pitch = 1.0, rate = 1.0, volume = 1.0
         if let speaker = line.speaker {
             let seed = speaker + "|" + Self.base(line.language)
             let others = speaking.dropFirst().filter {
-                $0.quality >= narrator.quality && $0.isMechanical == narrator.isMechanical
+                $0.quality >= best.quality && $0.isMechanical == best.isMechanical
             }.sorted { $0.identifier < $1.identifier }
-            if !others.isEmpty { voice = others[Int(Self.unit(seed + "|voice") * Double(others.count))] }
+            // Whoever the narrator is, the characters sound as they always do. Only the one whose voice was chosen for the
+            // narrator changes: they take the best voice, which that leaves free.
+            voice = others.isEmpty ? best : others[Int(Self.unit(seed + "|voice") * Double(others.count))]
+            if voice == narrator { voice = best }
             pitch = 0.85 + Self.unit(seed + "|pitch") * 0.35
             rate = 0.94 + Self.unit(seed + "|rate") * 0.12
         }
@@ -101,6 +137,12 @@ public struct NarrationCasting: Equatable, Sendable {
     }
 
     private static let commonRegion = ["en": "us", "es": "es", "pt": "br", "fr": "fr", "de": "de", "nl": "nl", "zh": "cn", "it": "it"]
+
+    /// One name for a language in all its regions and scripts ("en"). Cantonese is a language of its own to a listener.
+    static func spokenLanguage(_ language: String) -> String {
+        let base = Self.base(language)
+        return base == "zh" && region(language) == "hk" ? "yue" : base
+    }
 
     private static func key(_ language: String) -> String {
         language.replacingOccurrences(of: "_", with: "-").lowercased()

@@ -84,8 +84,10 @@ final class NarrationScriptTests: XCTestCase {
     func testAMissingVoiceIsNamedInEnglish() {
         let problem = NarrationProblem.noVoice(language: "te")
         XCTAssertEqual(problem.title, "No voice for Telugu")
-        XCTAssertEqual(problem.message, "This device has no voice for Telugu. Add a Telugu voice in "
-            + "Settings › Accessibility › Spoken Content › Voices.")
+        XCTAssertEqual(problem.message(settings: VoiceSettings.path(system: 18)),
+                       "This device has no voice for Telugu. Add a Telugu voice in "
+                           + "Settings › Accessibility › Spoken Content › Voices.")
+        XCTAssertEqual(problem.message, problem.message(settings: VoiceSettings.path()))
         XCTAssertFalse(NarrationProblem.noAudio.message.isEmpty)
     }
 }

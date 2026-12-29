@@ -21,6 +21,8 @@ final class NarrationLineSounds {
     private var tasks: [NarrationLine: Task<Sound, Never>] = [:]
     /// The lines with a task, the one asked for longest ago first.
     private var order: [NarrationLine] = []
+    /// Those of them that the device's voice reads.
+    private var voiced: Set<NarrationLine> = []
 
     func open(loadAudio: @escaping @Sendable (URL) async throws -> Data) {
         clear()
@@ -32,7 +34,20 @@ final class NarrationLineSounds {
         tasks.values.forEach { $0.cancel() }
         tasks = [:]
         order = []
+        voiced = []
         loadAudio = nil
+    }
+
+    /// Another voice reads from now on. What the one before it said ahead of its time is dropped; recordings stay, and so
+    /// does what `line`, the one under way, is still waiting for.
+    func changeVoice(after line: NarrationLine?) {
+        speech.refreshVoices()
+        for old in voiced {
+            let task = tasks.removeValue(forKey: old)
+            if old != line { task?.cancel() }
+        }
+        order.removeAll { voiced.contains($0) }
+        voiced = []
     }
 
     func prepare(_ lines: [NarrationLine]) {
@@ -40,7 +55,9 @@ final class NarrationLineSounds {
         for line in lines { _ = task(for: line) }
         for line in lines.reversed() { touch(line) }
         while order.count > Self.kept {
-            tasks.removeValue(forKey: order.removeFirst())?.cancel()
+            let oldest = order.removeFirst()
+            tasks.removeValue(forKey: oldest)?.cancel()
+            voiced.remove(oldest)
         }
     }
 
@@ -67,11 +84,12 @@ final class NarrationLineSounds {
 
     private func task(for line: NarrationLine) -> Task<Sound, Never> {
         if let task = tasks[line] { return task }
-        let task = Task { [speech, loadAudio] () -> Sound in
+        let task = Task { [weak self, speech, loadAudio] () -> Sound in
             if let clip = line.clip, let loadAudio {
                 if let data = try? await loadAudio(clip) { return .recording(data) }
                 if Task.isCancelled { return .unrendered }
             }
+            self?.voiced.insert(line)
             return Self.sound(from: await speech.render(line))
         }
         tasks[line] = task

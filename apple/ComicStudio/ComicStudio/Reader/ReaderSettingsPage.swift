@@ -4,12 +4,14 @@ import SwiftUI
 struct ReaderSettingsPage: View {
     /// The style that shows until the reader picks one: the creator's, else Flip.
     let creatorTurn: PageTurnStyle?
+    /// The edition being read: the narrator's voice is chosen for its language.
+    let language: String
 
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         NavigationStack {
-            ReaderSettingsForm(scope: .comic(creatorTurn: creatorTurn))
+            ReaderSettingsForm(scope: .comic(creatorTurn: creatorTurn, language: language))
                 .toolbar {
                     ToolbarItem(placement: .confirmationAction) {
                         Button("Done") { dismiss() }
@@ -26,7 +28,7 @@ struct ReaderSettingsPage: View {
 struct ReaderSettingsForm: View {
     enum Scope {
         /// Over a comic, whose creator may have chosen a page turn.
-        case comic(creatorTurn: PageTurnStyle?)
+        case comic(creatorTurn: PageTurnStyle?, language: String)
         /// Away from any comic: until the reader picks a page turn, each comic keeps its creator's.
         case everyComic
     }
@@ -37,13 +39,16 @@ struct ReaderSettingsForm: View {
     @AppStorage(ReaderPreferenceKey.room) private var room = ReaderRoom.system
     @AppStorage(ReaderPreferenceKey.keepsScreenOn) private var keepsScreenOn = true
     @AppStorage(ReadToMePreferences.speedKey) private var speed = NarrationSpeed.normal.rawValue
+    @AppStorage(ReadToMePreferences.voicesKey) private var voices = ""
     @AppStorage(ReadToMePreferences.skipsSoundEffectsKey) private var skipsSoundEffects = false
     @AppStorage(ReadToMePreferences.followsPanelsKey) private var followsPanels = true
     @AppStorage(FoldToTurn.optedInKey) private var foldToTurn = false
     @AppStorage(FoldToTurn.hasHingeKey) private var hasHinge = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
+        let narrators = InstalledVoices.shared.casting?.choices(for: voiceLanguage) ?? []
         Form {
             Section {
                 Picker("Page turn", selection: shownTurn) {
@@ -88,6 +93,17 @@ struct ReaderSettingsForm: View {
                 }
                 .accessibilityInputLabels(["Read to me speed", "Speed"])
                 .accessibilityIdentifier("reader.settings.speed")
+                // One voice alone is no choice.
+                if narrators.count > 1 {
+                    Picker(voiceTitle, selection: shownVoice(among: narrators)) {
+                        Text("Automatic").tag("")
+                        ForEach(narrators, id: \.identifier) { voice in
+                            Text(voice.title).tag(voice.identifier)
+                        }
+                    }
+                    .accessibilityInputLabels(["Narrator’s voice", "Voice"])
+                    .accessibilityIdentifier("reader.settings.voice")
+                }
                 Toggle("Skip sound effects", isOn: $skipsSoundEffects)
                     .tint(DSColor.switchTrack)
                     .accessibilityInputLabels(["Skip sound effects", "Sound effects"])
@@ -97,12 +113,24 @@ struct ReaderSettingsForm: View {
                     .accessibilityInputLabels(["Follow the panels", "Follow panels"])
                     .accessibilityIdentifier("reader.settings.followPanels")
             } footer: {
-                Text(reduceMotion ? "Reduce Motion is on, so the page stays still while it is read to you."
-                     : "The page moves to each panel as it is read to you.")
-                    .foregroundStyle(DSColor.muted)
+                VStack(alignment: .leading, spacing: 8) {
+                    if narrators.count > 1 {
+                        Text("Comics with a recorded cast keep their own voices.")
+                    }
+                    if !narrators.isEmpty, narrators.allSatisfy({ $0.quality == .standard }) {
+                        Text("Better voices are free in \(VoiceSettings.path()).")
+                    }
+                    Text(reduceMotion ? "Reduce Motion is on, so the page stays still while it is read to you."
+                         : "The page moves to each panel as it is read to you.")
+                }
+                .foregroundStyle(DSColor.muted)
             }
         }
-        .dsHaptic(.filterChosen, trigger: pageTurn + room.rawValue + String(speed))
+        .dsHaptic(.filterChosen, trigger: pageTurn + room.rawValue + String(speed) + voices)
+        // Also on the way back from Settings, where there are more voices to get.
+        .task(id: scenePhase == .background) {
+            if scenePhase != .background { await InstalledVoices.shared.look() }
+        }
         .navigationTitle("Reader settings")
         .navigationBarTitleDisplayMode(.inline)
     }
@@ -113,13 +141,43 @@ struct ReaderSettingsForm: View {
             get: {
                 let picked = PageTurnStyle(rawValue: pageTurn)
                 switch scope {
-                case .comic(let creatorTurn):
+                case .comic(let creatorTurn, _):
                     return PageTurnStyle.resolved(readerPick: picked, creator: creatorTurn).rawValue
                 case .everyComic:
                     return picked?.rawValue ?? ""
                 }
             },
             set: { pageTurn = $0 }
+        )
+    }
+
+    /// Away from any comic it is the person's own language, which the row then names.
+    private var voiceLanguage: String {
+        switch scope {
+        case .comic(_, let language): return language
+        case .everyComic: return DeviceLanguages.preferred.first ?? "en"
+        }
+    }
+
+    private var voiceTitle: String {
+        switch scope {
+        case .comic: return "Narrator’s voice"
+        case .everyComic: return "Narrator’s voice (\(VoiceChoices.name(of: voiceLanguage)))"
+        }
+    }
+
+    /// A voice that has been removed since it was chosen shows as Automatic, which is how it reads.
+    private func shownVoice(among narrators: [NarrationVoice]) -> Binding<String> {
+        Binding(
+            get: {
+                let chosen = VoiceChoices(stored: voices)[voiceLanguage]
+                return narrators.contains { $0.identifier == chosen } ? chosen ?? "" : ""
+            },
+            set: { chosen in
+                var choices = VoiceChoices(stored: voices)
+                choices[voiceLanguage] = chosen.isEmpty ? nil : chosen
+                voices = choices.stored
+            }
         )
     }
 

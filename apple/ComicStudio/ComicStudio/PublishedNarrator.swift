@@ -162,6 +162,16 @@ final class PublishedNarrator: NSObject, ObservableObject, AVAudioPlayerDelegate
         send { $0.setSpeed(speed) }
     }
 
+    /// The person chose another narrator, or a voice came or went. It counts from the next line on: the one under way is
+    /// read to its end as it began.
+    func voicesChanged() {
+        sounds.changeVoice(after: voice?.line)
+        loadingNext?.cancel()
+        upNext = nil
+        // In a pause, going on makes the next line ready.
+        if queue.isPlaying, case .line(let index) = queue.stop { prepareNext(after: index) }
+    }
+
     func setSleep(_ choice: NarrationSleepTimer.Choice) {
         send { queue in
             queue.setSleep(choice, now: Date())
