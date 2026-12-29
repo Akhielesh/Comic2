@@ -43,7 +43,7 @@ export interface PartsTreeProps {
 }
 
 /** A level's left inset: level 1 has the icon column, deeper rows line up under its words. */
-const INDENT = ['', 'pl-11', 'pl-14', 'pl-16'];
+const INDENT = ['', 'pl-10', 'pl-14', 'pl-16'];
 
 const ATTENTION = new Set(['out_of_date', 'withheld', 'failed', 'redraw_failed']);
 
@@ -196,7 +196,7 @@ export function PartsTree({ doc, tabs, tab, focusedPageId, part, samplesOn, onOp
             )}
           >
             {top && (
-              <span className="flex h-5 w-5 shrink-0 items-center justify-center" aria-hidden>
+              <span className="flex h-5 w-4 shrink-0 items-center justify-center" aria-hidden>
                 {node.kind === 'cover' ? <BookImage className="h-3.5 w-3.5" /> : node.tab ? icons.get(node.tab) : null}
               </span>
             )}

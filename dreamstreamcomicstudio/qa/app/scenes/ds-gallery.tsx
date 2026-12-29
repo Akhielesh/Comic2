@@ -113,6 +113,10 @@ function Buttons() {
             <ImageIcon />
             With an icon
           </Button>
+          {/* A label that names a price wraps; the amount is never cut. */}
+          <div data-testid="narrow-price" className="w-40">
+            <Button variant="outline">Draw the other eleven pages · $1.32</Button>
+          </div>
         </div>
       </div>
     </SectionCard>
@@ -219,6 +223,21 @@ function Choices() {
             { value: 'spread', label: 'Three columns', disabled: true }
           ]}
         />
+        {/* In 224 px: the words do not fit, so the track scrolls and the chosen one stays in view. */}
+        <div data-testid="narrow-choice" className="w-56 max-w-full">
+          <Segmented<View>
+            label="Panel layout, in a narrow place"
+            fullWidth
+            size="sm"
+            value={view}
+            onChange={setView}
+            options={[
+              { value: 'scroll', label: 'Top to bottom' },
+              { value: 'page', label: 'Page by page' },
+              { value: 'spread', label: 'Two facing pages' }
+            ]}
+          />
+        </div>
         <Tabs defaultValue="pages">
           <TabsList label="Comic sections">
             <TabsTrigger value="pages">Pages</TabsTrigger>

@@ -184,13 +184,14 @@ describe('the studio stage strip', () => {
     const nav = screen.getByRole('navigation', { name: 'Project navigation' });
     expect(within(nav).getByRole('group', { name: 'This comic' })).toBeInTheDocument();
     expect(nav).not.toHaveTextContent(/Night ferry|Next:|Not chosen yet/);
-    // One way back on the screen and one current page, both the breadcrumb's; the next step is the strip's.
+    // One way back on the screen and one current page, both the breadcrumb's; the approval that waits is the strip's.
     expect(screen.getAllByRole('button', { name: /My comics/ })).toHaveLength(1);
     const crumb = screen.getByRole('navigation', { name: 'Breadcrumb' });
     expect(within(crumb).getByRole('button', { name: /My comics/ })).toBeInTheDocument();
     expect(document.querySelectorAll('[aria-current="page"]')).toHaveLength(1);
     expect(within(crumb).getByRole('button', { name: 'Story' })).toHaveAttribute('aria-current', 'page');
-    expect(within(screen.getByRole('navigation', { name: 'Comic stages' })).getByRole('button', { name: /Next: review the estimate/ })).toBeInTheDocument();
+    expect(within(strip()).getAllByRole('button', { name: /^Approve/ })).toHaveLength(1);
+    expect(within(nav).queryByRole('button', { name: /^Approve/ })).toBeNull();
   });
 
   it('the navigation’s list is labelled as the board it is, not as stages', () => {

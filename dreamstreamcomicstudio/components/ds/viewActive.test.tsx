@@ -2,7 +2,7 @@
 // A screen kept in memory while another one is shown (App keeps Images behind Settings): out of the page and of the
 // accessibility tree, its overlays closed, and Back (nav.state, the iPhone app's swipe) about the screen shown only.
 import React from 'react';
-import { act, cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { Dialog, DialogContent, DialogTitle } from './Dialog';
 import { resetDismissablesForTests } from './dismissStack';
@@ -53,7 +53,8 @@ it('closes the dialog left open in it, so Back is about the screen shown and not
 
   await act(async () => view.rerender(<Page active={false} onOpenChange={onOpenChange} />));
   expect(screen.queryByRole('dialog', { hidden: true })).toBeNull();
-  expect(studioNavState()).toEqual({ canGoBack: false, modalOpen: false });
+  // The dialog's own history step is taken back first; until then the answer is "not yet" (null).
+  await waitFor(() => expect(studioNavState()).toEqual({ canGoBack: false, modalOpen: false }));
   expect(openOverlayLayers()).toBe(0);
   expect(onOpenChange).toHaveBeenLastCalledWith(false);
   // Settings can be reached again: the dialog's scroll lock and its hiding of the rest of the page are gone.
