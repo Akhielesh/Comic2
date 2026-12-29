@@ -59,12 +59,19 @@ export const kidsFamiliesFor = (kind: ComicKind | undefined): readonly LayoutFam
   kind === 'strip' ? ['strip', ...KIDS_FAMILIES] : kind === 'webtoon' ? ['webtoon', ...KIDS_FAMILIES] : KIDS_FAMILIES;
 
 /**
- * Composed pages are on for this person (owner decisions 12 and 22): their new comics start with a layout family and
- * "Start a comic like this" carries its Layout line, compositions can be picked, and composed pages are drawn into their
- * cells (LAY-2). COMIC_COMPOSED_PAGES (off | admins | all; capabilities.ts) decides, through caps.composedPages;
- * everyone else's new comics stay Classic, exactly as before (no family, today's plan). The one switch for who gets them.
+ * Composed pages are on for this person (owner decisions 12 and 22): composed pages are drawn into their cells (LAY-2),
+ * can be laid out by hand (LAY-3) and wear a page design (LAY-4). COMIC_COMPOSED_PAGES (off | admins | all;
+ * capabilities.ts) decides, through caps.composedPages.
  */
 export const composedPagesOn = (caps: { composedPages?: boolean } | null | undefined): boolean => caps?.composedPages === true;
+
+/**
+ * Page layouts are on for this person: their new comics start with a layout family, the Director lays each page out for
+ * its moment, and layouts can be picked and shuffled. Free and drawn from plain rows as ever (COMIC_COMPOSED_LAYOUTS,
+ * everyone by default); composedPagesOn adds drawing into cells and brings these with it.
+ */
+export const composedLayoutsOn = (caps: { composedLayouts?: boolean; composedPages?: boolean } | null | undefined): boolean =>
+  caps?.composedLayouts === true || composedPagesOn(caps);
 
 /** A page aspect ("2:3") as width / height. */
 export const aspectValue = (a: AspectRatio | string | undefined): number => {

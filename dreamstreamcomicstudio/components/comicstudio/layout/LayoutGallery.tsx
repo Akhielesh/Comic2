@@ -1,4 +1,6 @@
-// Gallery demo "Page layouts" (LAY-1; docs/features/page-compositions.md): a synthetic composed comic's Layout sheet on
+// Gallery demo "Page layouts" (LAY-1; docs/features/page-compositions.md): the true thumbs, the book strip (row layouts,
+// cells layouts, still planning, all drawn, waiting for an approval, for kids) and an older comic's Design these pages;
+// then a synthetic composed comic's Layout sheet on
 // an undrawn page (the Director's pick first, a "Same as page 1" card), the same sheet on a drawn page (Redraw with its
 // price, in dollars on an own key and as a share of the usage on the allowance), the kids sheet, the family sheet and
 // the layout card in chat with its Undo. Drawn to the layout (LAY-2, with COMIC_COMPOSED_PAGES on): a page drawing into
@@ -36,6 +38,13 @@ import { designChangeOf, designPickOps } from '../../../shared/comic/composition
 import type { PageDesign } from '../../../shared/comic/doc';
 import { LayoutMode } from './LayoutMode';
 import { layoutModeOf } from '../../../shared/comic/editor/handLayout';
+import { COMPOSITIONS } from '../../../shared/comic/composition/catalog';
+import { compositionName } from '../../../shared/comic/composition/why';
+import { BookLayoutRow } from '../board/BookLayoutRow';
+import { CompositionThumb } from './CompositionThumb';
+import { RhythmStrip } from './RhythmStrip';
+import { rhythmDemoDoc, rhythmDemoImages, type RhythmDemoOptions } from './rhythmDemoDoc';
+import { thumbFor } from './layoutModel';
 
 const ACTIONS = ['Mara reads the map.', 'The boat leans into the wind.', 'A light on the far shore.', 'Everyone looks up.'];
 
@@ -289,9 +298,85 @@ const DesignChangeDemo: React.FC = () => {
   ) : null;
 };
 
+// ── The book strip and true thumbs ───────────────────────────────────────────────────────────────────────────────
+
+/** One layout of each kind a thumb has to draw truthfully: slants, a bleed, an inset, a round, an open edge, plain rows. */
+const THUMB_DEMO_IDS = ['two-tiers', 'slant-trio', 'blade-cuts', 'impact-then-cuts', 'low-bleed', 'inset-first', 'insets-down', 'round-window', 'open-memory', 'shadow-lone', 'crescendo-four', 'six-landing'];
+
+const ThumbDemo: React.FC = () => {
+  const doc = React.useMemo(() => layoutGalleryDoc(), []);
+  const entries = COMPOSITIONS.filter((c) => THUMB_DEMO_IDS.includes(c.id));
+  return (
+    <ul className="m-0 flex max-w-[34rem] list-none flex-wrap gap-3 p-0">
+      {entries.map((e) => (
+        <li key={e.id} className="w-16 text-center text-[11px] leading-tight text-[var(--ds-muted)]">
+          <CompositionThumb {...thumbFor(doc, e)} />
+          <span className="mt-1 block">{compositionName(e)}</span>
+        </li>
+      ))}
+    </ul>
+  );
+};
+
+/** The strip over its own copy of the comic (rhythmDemoDoc); `approval`: pages 3 and 4 wait for an Approve. */
+const StripDemo: React.FC<{ options: RhythmDemoOptions; kids?: boolean; approval?: boolean }> = ({ options, kids, approval }) => {
+  const doc = React.useMemo(() => rhythmDemoDoc(options), [options]);
+  const images = React.useMemo(() => rhythmDemoImages(doc), [doc]);
+  const base = useGalleryStudio(doc, 'allowance', undefined, images);
+  const studio = React.useMemo(
+    () => ({ ...base, caps: { ...base.caps, composedLayouts: true, ...(options.cells ? { composedPages: true } : {}), ...(kids ? { youngCreator: true as const } : {}) } }),
+    [base, kids, options.cells]
+  );
+  const waiting = React.useMemo(() => (approval ? new Set(['pg_3', 'pg_4']) : undefined), [approval]);
+  return (
+    <Frame className="max-w-[46rem]">
+      <RhythmStrip studio={studio} doc={studio.doc!} byok={false} waiting={waiting} />
+    </Frame>
+  );
+};
+
+const STRIP_ROWS: RhythmDemoOptions = { drawn: [1, 2], chosen: [7] };
+const STRIP_CELLS: RhythmDemoOptions = { cells: true };
+const STRIP_PLANNING: RhythmDemoOptions = { arrived: 5 };
+const STRIP_DRAWN: RhythmDemoOptions = { drawn: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12] };
+
+const OlderDemo: React.FC = () => {
+  const base = useGalleryStudio(React.useMemo(() => rhythmDemoDoc({ older: true, drawn: [1, 2] }), []));
+  const studio = React.useMemo(() => ({ ...base, caps: { ...base.caps, composedLayouts: true } }), [base]);
+  return (
+    <Frame>
+      <BookLayoutRow studio={studio} doc={studio.doc!} />
+    </Frame>
+  );
+};
+
 export function LayoutGallery() {
   return (
     <div className="grid min-w-0 gap-5" data-testid="layout-gallery">
+      <Demo title="A layout's small picture draws what the page will look like: slants, rounds, a picture that runs off the page, an inset in its ring of paper, an open edge.">
+        <ThumbDemo />
+      </Demo>
+      <Demo title="The book, page by page: each page's layout and moment. Two pages are drawn and page 7 is the person's pick. Tap a page for its layouts; Re-pace the book shows what would change first.">
+        <StripDemo options={STRIP_ROWS} />
+      </Demo>
+      <Demo title="The same book where pages are drawn into their layouts.">
+        <StripDemo options={STRIP_CELLS} />
+      </Demo>
+      <Demo title="While the Director is still planning: five pages in, seven to come.">
+        <StripDemo options={STRIP_PLANNING} />
+      </Demo>
+      <Demo title="Every page drawn: their layouts stay, so there is nothing to re-pace.">
+        <StripDemo options={STRIP_DRAWN} />
+      </Demo>
+      <Demo title="Pages 3 and 4 in an open approval: their layouts wait with it.">
+        <StripDemo options={STRIP_CELLS} approval />
+      </Demo>
+      <Demo title="For kids: plain words, no beats.">
+        <StripDemo options={STRIP_ROWS} kids />
+      </Demo>
+      <Demo title="A comic planned before page families: Design these pages says how many pages change and which stay.">
+        <OlderDemo />
+      </Demo>
       <Demo title="The Layout sheet on an undrawn page: the Director's pick first, each layout's reason and fit, and a card that would repeat page 1.">
         <PickerDemo doc={layoutGalleryDoc()} />
       </Demo>

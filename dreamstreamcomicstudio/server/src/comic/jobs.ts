@@ -275,7 +275,7 @@ import { planFlagOn } from './planFlags.js';
 import { fitPlanToNow, storyChangedLine, storyChanges, wordsList } from './planMerge.js';
 import { planReporter } from './planProgress.js';
 import { layoutAudienceOf } from '../../../shared/comic/composition/audience.js';
-import { composedPagesOn, isComposed } from '../../../shared/comic/composition/family.js';
+import { composedLayoutsOn, isComposed } from '../../../shared/comic/composition/family.js';
 import { pageDoctor } from '../../../shared/comic/ideas/doctor.js';
 import { milestoneIdeasCard } from './ideas.js';
 import { cellsMode, cellsOn, cellsOf, guideCutOps, withoutCellsPlan, type Cell, type CellsVerdict } from '../../../shared/comic/composition/cells.js';
@@ -5318,7 +5318,7 @@ class RenderRun {
     if (!cells?.length || job.target.kind !== 'page') return null;
     const page = findPage(this.session.doc, job.target.id);
     const entry = page?.composition ? compositionById(page.composition.id) : undefined;
-    const verdict = await measureCells(dataUrl, cells, { projectId: this.ctx.projectId, pageId: job.target.id, ...(entry ? { family: homeFamily(entry) } : {}) }).catch(() => null);
+    const verdict = await measureCells(dataUrl, cells, { projectId: this.ctx.projectId, pageId: job.target.id, ...(entry ? { family: homeFamily(entry), composition: entry.id } : {}) }).catch(() => null);
     return verdict ? { cells, verdict } : null;
   }
 
@@ -7276,9 +7276,9 @@ export function sanitizePatchOps(doc: ComicDoc, ops: unknown, sanitizeCtx?: Sani
       }
       case 'format': {
         const patch = sanitizeFormatPatch(raw.patch);
-        // A book's first page family turns composed pages on for it (page-compositions.md § 11): with them off for the
+        // A book's first page family turns page layouts on for it (page-compositions.md § 11): with them off for the
         // account, only a family change on a book that already has one, or clearing it (an Undo), passes.
-        if (patch.layoutFamily && !working.format.layoutFamily && !composedPagesOn(sanitizeCtx?.caps)) throw new StudioError('FORBIDDEN', 'Page layouts are not on for this account yet.', { status: 403 });
+        if (patch.layoutFamily && !working.format.layoutFamily && !composedLayoutsOn(sanitizeCtx?.caps)) throw new StudioError('FORBIDDEN', 'Page layouts are not on for this account yet.', { status: 403 });
         // A page count the person sets is the one their plan lands on (Story shapes: an unstated one has some leeway).
         // With pages there already it is an Undo putting the count back, not a choice.
         if (patch.pageCount !== undefined && !working.pages.length && !('pageCountBy' in patch) && planFlagOn('shapes', sanitizeCtx?.caps?.admin === true)) patch.pageCountBy = 'person';

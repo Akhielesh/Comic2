@@ -11,7 +11,7 @@
 import { newId, type ComicDoc, type ShotType } from '../../../../shared/comic/doc.js';
 import { SHOTS } from '../../../../shared/comic/direct/vocab.js';
 import { applyOps } from '../../../../shared/comic/ops.js';
-import { composedPagesOn } from '../../../../shared/comic/composition/family.js';
+import { composedLayoutsOn } from '../../../../shared/comic/composition/family.js';
 import { cellsOn } from '../../../../shared/comic/composition/cells.js';
 import { layoutAudienceOf } from '../../../../shared/comic/composition/audience.js';
 import {
@@ -108,7 +108,7 @@ export function readEdit(doc: ComicDoc, raw: unknown, i: number): StructureEdit 
 
 /** The planner's options for this person and this book. */
 export const structureOptions = (ctx: StudioContext): StructureOptions => ({
-  composed: composedPagesOn(ctx.caps),
+  composed: composedLayoutsOn(ctx.caps),
   cells: cellsOn(ctx.session.doc, ctx.caps),
   kids: layoutAudienceOf(ctx.session.doc, ctx.caps),
   ...(ctx.caps?.maxPages ? { maxPages: ctx.caps.maxPages } : {}),

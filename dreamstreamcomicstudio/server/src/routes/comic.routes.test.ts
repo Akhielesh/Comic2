@@ -1536,16 +1536,21 @@ describe('caps (GET/POST projects)', () => {
     expect(plain.doc.book?.titlePage ?? false).toBe(false);
   });
 
-  it('a new comic gets a page family only where composed pages are on for the person; off, it stays Classic as before', async () => {
+  it('a new comic gets a page family for everyone; with page layouts switched off, it stays Classic as before', async () => {
     usage = { governed: true, pctLeft: 64, exhausted: false, pctPerStandardPage: 1.5 };
     const plain = await (await api('/api/comic/projects', { user: 'user-1', body: { title: 'Rows' } })).json();
-    expect(plain.doc.format.layoutFamily).toBeUndefined();
-    expect(plain.doc.format.layoutVariety).toBeUndefined();
+    expect(plain.doc.format).toMatchObject({ layoutFamily: 'cinematic', layoutVariety: 'varied' });
+    expect(plain.caps).toMatchObject({ composedLayouts: true, composedPages: false });
+    vi.stubEnv('COMIC_COMPOSED_LAYOUTS', 'off');
+    const off = await (await api('/api/comic/projects', { user: 'user-1', body: { title: 'Off' } })).json();
+    vi.unstubAllEnvs();
+    expect(off.doc.format.layoutFamily).toBeUndefined();
+    expect(off.doc.format.layoutVariety).toBeUndefined();
     const composed = await (await api('/api/comic/projects', { user: 'admin-1', body: { title: 'Moments' } })).json();
     expect(composed.doc.format).toMatchObject({ layoutFamily: 'cinematic', layoutVariety: 'varied' });
     const bedtime = await (await api('/api/comic/projects', { user: 'admin-1', body: { title: 'Bedtime', kind: 'storybook' } })).json();
     expect(bedtime.doc.format).toMatchObject({ layoutFamily: 'picturebook', layoutVariety: 'steady' });
-    // LAY-4: the same switch gives a new comic a page design (Studio; a storybook gets Picture book). Off: none.
+    // LAY-4: composed pages give a new comic a page design too (Studio; a storybook gets Picture book). Without: none.
     expect(plain.doc.pageDesign).toBeUndefined();
     expect(composed.doc.pageDesign).toEqual({ id: 'studio' });
     expect(bedtime.doc.pageDesign).toEqual({ id: 'picturebook' });

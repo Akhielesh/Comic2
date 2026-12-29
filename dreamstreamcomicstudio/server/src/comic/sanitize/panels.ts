@@ -81,7 +81,7 @@ import type { OpSanitizer, SanitizeCtx } from '../extensions.js';
 import { isServerArt } from '../publication/snapshot.js';
 import { compositionById, drawableFor } from '../../../../shared/comic/composition/catalog.js';
 import { cellsOn } from '../../../../shared/comic/composition/cells.js';
-import { composedPagesOn } from '../../../../shared/comic/composition/family.js';
+import { composedLayoutsOn, composedPagesOn } from '../../../../shared/comic/composition/family.js';
 import { isDrawingNow, suitsBook } from '../../../../shared/comic/composition/choose.js';
 import { StudioError } from '../types.js';
 import { pageOf, safeIdOf, safeText, sanitizeDirection } from './consistency.js';
@@ -799,8 +799,8 @@ const layer: OpSanitizer<Op<'layer'>> = {
  * page's own sentence, bounded exactly like the `page` op's layout, one known size per panel and, when the layout
  * planned or re-cropped frames (LAY-2), one frame box (or null) per panel. Nothing else.
  *
- * Who may pick (LAY-2, page-compositions.md § Drawn to the layout): a new pick needs composed pages on for this person
- * (COMIC_COMPOSED_PAGES); a layout drawn into cells (isCellsEntry) also needs a book that can take the layout guide
+ * Who may pick (LAY-2, page-compositions.md § Drawn to the layout): a new pick needs page layouts on for this person
+ * (COMIC_COMPOSED_LAYOUTS, or COMIC_COMPOSED_PAGES); a layout drawn into cells (isCellsEntry) also needs a book that can take the layout guide
  * (cellsOn: lettering over the art, not handmade, a model with a reference slot to spare). An Undo's `restore` puts
  * back exactly what the page had, whatever the switch says now.
  */
@@ -831,22 +831,32 @@ const pageComposition: OpSanitizer<Op<'page_composition'>> = {
         if (!undo && !keep && !suitsBook(doc, entry)) throw conflict('That layout is not for this kind of book.');
       }
       if (keep && op.composition.by !== 'person') throw bad('Invalid layout.');
-      if (!undo && !composedPagesOn(ctx?.caps)) throw forbidden('Page layouts are not on for this account yet.');
+      if (!undo && !composedLayoutsOn(ctx?.caps)) throw forbidden('Page layouts are not on for this account yet.');
       const normal = normalizePageComposition(op.composition, page.panels.length, page.panels.map((p) => p.id));
       if (!normal) throw bad('Invalid layout.');
       composition = normal;
+      // A new pick says how its page is drawn: into cells where they are on, else from its row sentence (so the quote
+      // never counts a layout guide that is not sent). An Undo and a hand edit keep what the page had.
+      if (!undo && !keep) {
+        const { plain: _said, ...pick } = normal;
+        composition = cellsOn(doc, ctx?.caps) ? pick : { ...pick, plain: true };
+      }
     }
     const out: Op<'page_composition'> = { op: 'page_composition', pageId: page.id, composition, ...(keep ? { keep: true as const } : {}) };
     if (keep && !composition) throw bad('Nothing to change in the layout.');
     if (undo) {
       if (!isObject(op.restore)) throw bad('Invalid layout.');
-      const { layout, sizes, frames } = op.restore as Record<string, unknown>;
+      const { layout, sizes, frames, z } = op.restore as Record<string, unknown>;
       if (typeof layout !== 'string' || layout.length > COMPOSE_LIMITS.restoreLayoutChars) throw bad('Invalid layout.');
       if (!Array.isArray(sizes) || sizes.length !== page.panels.length || !sizes.every((s) => PANEL_SIZES.includes(s as PanelSize))) throw conflict('The page changed: its panels are not the ones that layout had.');
       out.restore = { layout: clipText(storableText(layout), COMPOSE_LIMITS.restoreLayoutChars), sizes: sizes as PanelSize[] };
       if (frames !== undefined && frames !== null) {
         if (!Array.isArray(frames) || frames.length !== page.panels.length) throw conflict('The page changed: its panels are not the ones that layout had.');
         out.restore.frames = frames.map((f) => (f === null ? null : boxIn(f, PRO_PAGE_LIMITS.boxMin, 'panel frame')));
+        if (z !== undefined && z !== null) {
+          if (!Array.isArray(z) || z.length !== page.panels.length || !z.every((v) => v === null || (Number.isInteger(v) && Math.abs(v as number) <= PRO_PAGE_LIMITS.zMax))) throw bad('Invalid layout.');
+          out.restore.z = z as (number | null)[];
+        }
       }
     } else if (!composition) throw bad('Nothing to change in the layout.');
     return out;

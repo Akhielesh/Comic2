@@ -19,6 +19,21 @@ export const BEAT_WORDS: Readonly<Record<LayoutBeat, string>> = {
   close: 'the ending'
 };
 
+/** The beat in a word or two, under a small picture of the page. */
+export const BEAT_LABELS: Readonly<Record<LayoutBeat, string>> = {
+  open: 'Opening',
+  establish: 'New place',
+  talk: 'Talk',
+  build: 'Build-up',
+  action: 'Action',
+  reveal: 'Reveal',
+  quiet: 'Quiet',
+  montage: 'Moments',
+  turn: 'Turn',
+  climax: 'Big moment',
+  close: 'Ending'
+};
+
 /** The name people see (kids: the plain one). */
 export const compositionName = (entry: CompositionEntry, kids = false): string => (kids ? (entry.kidName ?? entry.name) : entry.name);
 

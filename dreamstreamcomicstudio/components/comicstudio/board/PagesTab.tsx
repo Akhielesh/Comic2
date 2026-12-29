@@ -20,7 +20,7 @@ import React, { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { trayMayShow } from '../../../shared/comic/direct/trayGate';
 import { BookImage, BookOpen, ChevronDown, ChevronUp, CircleAlert, CircleCheck, Crop, Image as ImageIcon, LayoutGrid, LayoutTemplate, MoreHorizontal, PenLine, RotateCcw, ScrollText, Sparkles } from 'lucide-react';
 import { artModeOf, bookOf, newId, totalPanels, type BookSettings, type ComicDoc, type Page, type RenderTarget } from '../../../shared/comic/doc';
-import { composedPagesOn, isComposed } from '../../../shared/comic/composition/family';
+import { composedLayoutsOn, isComposed } from '../../../shared/comic/composition/family';
 import { cellsNoticeView, MAKE_EDITABLE, makeEditableView } from './cellsModel';
 import { CellsSweep } from './CellsSweep';
 import { layoutAudienceOf } from '../../../shared/comic/composition/audience';
@@ -61,7 +61,7 @@ import { proEditorV2On, styleSamplesOn } from '../../../shared/comic/capabilitie
 import { COVER_CARD_ID, pageCardId } from './cardIds';
 import { DRAWINGS_COPY, pageDrawingsCount } from '../style/drawingsModel';
 import { SAME_HAND_COPY, tileStyleView, type TileStyleView } from '../style/sameHandModel';
-import { BookLayoutRow } from './BookLayoutRow';
+import { BookLayoutRow, BookRhythm } from './BookLayoutRow';
 import { PageDesignRow } from './PageDesignEntry';
 import { PlanProgress } from './PlanProgress';
 import { EmptyHint, GhostButton, IconButton, InlineField, PrimaryButton, RenderOverlay, Segmented, SectionTitle, StatusChip, Surface, SwitchRow, cx, drawButtonFor, useClickGuard } from './ui';
@@ -295,7 +295,7 @@ export const PageCard: React.FC<{
   // a page whose frames were placed by hand on no drawing keeps them (no button).
   const [layoutOpen, setLayoutOpen] = useState(false);
   const layoutAnchor = useRef<HTMLSpanElement>(null);
-  const composedOn = composedPagesOn(studio.caps);
+  const composedOn = composedLayoutsOn(studio.caps);
   const canLayout = isComposed(doc) && composedOn && page.panels.length > 0 && (artModeOf(page) !== 'panels' || drawn) && !waiting && !busy && !blocked;
   // "Make panels editable" (free, everyone): a drawn page shown as one picture becomes its panels, looking the same.
   const editable = !waiting && !blocked ? makeEditableView(doc, page) : null;
@@ -1202,6 +1202,7 @@ export const PagesTab: React.FC<{ studio: StudioController; doc: ComicDoc }> = (
         onDensity={setDensity}
       />
       <BookLayoutRow studio={studio} doc={doc} />
+      <BookRhythm studio={studio} doc={doc} byok={byok} prices={prices} waiting={gateTargets?.pageIds} />
       <PageDesignRow studio={studio} doc={doc} />
       {trayWork && (
         <React.Suspense fallback={null}>

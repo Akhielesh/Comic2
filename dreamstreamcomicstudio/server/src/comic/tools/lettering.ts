@@ -47,6 +47,7 @@ import {
   type LetteringStyleOpPatch
 } from '../../../../shared/comic/lettering/style.js';
 import { panelBoxesFor } from '../../../../shared/comic/pageGeometry.js';
+import { letterBoxesOn } from '../../../../shared/comic/composition/letterBox.js';
 import { estimateWidthForText, normalizeLetteringText } from '../../../../shared/comic/textLayout.js';
 import { defineTool, toolArgError, type DirectorTool, type SanitizeCtx, type ToolGroup } from '../extensions.js';
 import type { DirectorTurn } from '../tools.js';
@@ -894,7 +895,7 @@ interface PageCtx {
 
 const pageCtx = (doc: ComicDoc, page: Page): PageCtx => {
   const aspect = letteringAspect(doc, page);
-  const boxes = panelBoxesFor(doc, page);
+  const boxes = letterBoxesOn(page, panelBoxesFor(doc, page));
   const ls = doc.letterStyle ?? DEFAULT_LETTERING;
   const safeMargin = typeof ls.safeMargin === 'number' ? ls.safeMargin : DEFAULT_SAFE_MARGIN;
   const sizer = letteringSizer(doc, page, aspect, estimateMeasure);

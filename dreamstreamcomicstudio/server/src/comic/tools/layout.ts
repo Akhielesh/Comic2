@@ -71,7 +71,7 @@ import {
   pickComposition,
   rechoosePages
 } from '../../../../shared/comic/composition/change.js';
-import { composedPagesOn, familyWords, kidsFamiliesFor, LAYOUT_FAMILIES, VARIETY_WORDS } from '../../../../shared/comic/composition/family.js';
+import { composedLayoutsOn, composedPagesOn, familyWords, kidsFamiliesFor, LAYOUT_FAMILIES, VARIETY_WORDS } from '../../../../shared/comic/composition/family.js';
 import { COMPOSE_LIMITS } from '../../../../shared/comic/limits.js';
 import { compositionFit, fitWord } from '../../../../shared/comic/composition/fit.js';
 import { isDesignTurn, isLayoutTurn } from '../../../../shared/comic/composition/hint.js';
@@ -145,7 +145,7 @@ export function fixPanelTool(ctx: StudioContext, turn: DirectorTurn): DirectorTo
 
 /** The layout tools' rule (only while the group is offered on a book with pages). */
 /** The layout rule (only while the group is offered), naming only the tools the turn carries. `shuffle`: a turn about
- *  layouts; `family`: arrange_book too (composed pages on). */
+ *  layouts; `family`: arrange_book too (page layouts on). */
 export const layoutRule = (o: { shuffle: boolean; family: boolean }): string =>
   [
     "PAGE LAYOUTS: You lay out every page for its moment; never ask the person about layouts. When they ask for one, change it: set_page_layout (a named layout, one big picture or a number of pictures, or a feel: action, quiet, reveal, talk…; fewer pictures merges panels and keeps the words); try_variations (two to four versions of one page to pick from, when they ask to see some or don't like a page and say nothing more)",
@@ -158,10 +158,10 @@ export const layoutRule = (o: { shuffle: boolean; family: boolean }): string =>
 const layoutable = (doc: ComicDoc): boolean => !doc.handmade && doc.pages.some((p) => p.panels.length > 0);
 
 /**
- * arrange_book's and set_page_design's answer with composed pages off. The group never offers them then; this is the
+ * arrange_book's answer with page layouts off, and set_page_design's with composed pages off. The group never offers them then; this is the
  * second lock, because the tools commit through the conflict guard, which does not ask the sanitizer, and a family set
  * that way would leave a book whose Change button the person's own sanitizer refuses. (One page's layout needs no family:
- * with composed pages off it is the page's own rows and sizes, structure/edit.ts.)
+ * with page layouts off it is the page's own rows and sizes, structure/edit.ts.)
  */
 export const LAYOUTS_OFF = "Page layouts and page designs aren't on for this account yet, so the pages stay as they are.";
 
@@ -240,7 +240,7 @@ export function setPageLayoutTool(ctx: StudioContext, turn: DirectorTurn): Direc
     (args) => {
       const doc = ctx.session.doc;
       const kids = layoutAudienceOf(doc, ctx.caps);
-      const cells = composedPagesOn(ctx.caps) && cellsOn(doc, ctx.caps);
+      const cells = cellsOn(doc, ctx.caps);
       const ns = pageNumbers(args);
       if (!ns.length) throw toolArgError(doc.pages.length ? `Pass page numbers from 1 to ${doc.pages.length}.` : 'This comic has no pages yet.');
       const pages = ns.map((n) => pageByN(doc, n));
@@ -275,7 +275,7 @@ export function setPageLayoutTool(ctx: StudioContext, turn: DirectorTurn): Direc
       const opts = structureOptions(ctx);
       const ops: DocOp[] = [];
       const placed: PlacedEdit[] = [];
-      const composed = composedPagesOn(ctx.caps);
+      const composed = composedLayoutsOn(ctx.caps);
       for (const page of open) {
         const plain = composed && !page.render.asset?.path;
         if (want !== undefined && want !== page.panels.length) {
@@ -368,8 +368,8 @@ export function shuffleLayoutTool(ctx: StudioContext, turn: DirectorTurn): Direc
       if (!page) throw toolArgError(doc.pages.length ? `Pass a page number from 1 to ${doc.pages.length}.` : 'This comic has no pages yet.');
       const lock = layoutLockOf(page);
       if (lock && lock !== 'drawn') return layoutLockWords(lock, page.n);
-      const only = `Page ${page.n} has only one layout for ${page.panels.length} panel${page.panels.length === 1 ? '' : 's'} in this book. Add or merge a panel${composedPagesOn(ctx.caps) ? ', or ask for another page family' : ''}.`;
-      if (lock === 'drawn' || !composedPagesOn(ctx.caps)) {
+      const only = `Page ${page.n} has only one layout for ${page.panels.length} panel${page.panels.length === 1 ? '' : 's'} in this book. Add or merge a panel${composedLayoutsOn(ctx.caps) ? ', or ask for another page family' : ''}.`;
+      if (lock === 'drawn' || !composedLayoutsOn(ctx.caps)) {
         const [take] = layoutTakes(doc, page, 1, structureOptions(ctx));
         return take ? runPlacedEdits(ctx, turn, take.edits) : only;
       }
@@ -396,7 +396,7 @@ export function arrangeBookTool(ctx: StudioContext, turn: DirectorTurn): Directo
       }
     },
     (args) => {
-      if (!composedPagesOn(ctx.caps)) return LAYOUTS_OFF;
+      if (!composedLayoutsOn(ctx.caps)) return LAYOUTS_OFF;
       const doc = ctx.session.doc;
       const kids = layoutAudienceOf(doc, ctx.caps);
       const family = (LAYOUT_FAMILY_IDS as readonly string[]).includes(String(args.family)) ? (args.family as LayoutFamilyId) : undefined;
@@ -606,7 +606,7 @@ const groupHalves = (ctx: StudioContext, turn: Pick<DirectorTurn, 'userText' | '
     base,
     fix: panelFixTurn(doc, text) || (loaded && hasDrawnPage(doc)),
     layout,
-    family: layout && composedPagesOn(ctx.caps),
+    family: layout && composedLayoutsOn(ctx.caps),
     design: designTurn(ctx, text) || (loaded && composedPagesOn(ctx.caps) && designable(doc))
   };
 };

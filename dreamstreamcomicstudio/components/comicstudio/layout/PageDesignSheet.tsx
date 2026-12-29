@@ -28,6 +28,7 @@ import { DesignCard } from './DesignCard';
 import { DesignTweaks } from './DesignTweaks';
 import { currentDesignId, designChoices, designPhrase, designPickOps, designTweakOps, libraryChoices, libraryLayoutsOffer, previewPageOf, withDesign, type TweakKey, type DesignTweaks as Tweaks } from './designModel';
 import { familyPreview } from './layoutModel';
+import { cellsOn } from '../../../shared/comic/composition/cells';
 import { composedPagesOn, LAYOUT_FAMILIES } from '../../../shared/comic/composition/family';
 
 /** The sheet's words, plain or for young voices (never "child", an age or a name). */
@@ -100,7 +101,7 @@ export const PageDesignPicker: React.FC<PageDesignPickerProps> = ({ studio, auto
   const offer = libraryLayoutsOffer(doc, kids, composedPagesOn(studio.caps));
   const layoutsToo = () => {
     if (!offer) return;
-    const { ops } = familyPreview(doc, offer.family, offer.variety, kids);
+    const { ops } = familyPreview(doc, offer.family, offer.variety, kids, cellsOn(doc, studio.caps));
     if (!ops.length) return;
     setNote(copy.layoutsDone(LAYOUT_FAMILIES[offer.family].name));
     void studio.patch(ops, { label: 'Undo page family', onFailed: () => setNote(copy.failed) });

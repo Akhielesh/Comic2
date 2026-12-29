@@ -11,7 +11,7 @@
 //     (ink in the gutter). A light cell (snow, a pale sky) is judged by its paper only: it is never off for being pale;
 //     an empty one (flat, no picture at all) is.
 // The page reads its weakest cell: ok ≥ cellsOk, loose ≥ cellsLoose, else off. Never throws (null: the page is committed
-// as today). Logs `comic_cells_measured {status, score, family}` — numbers only, no content.
+// as today). Logs `comic_cells_measured {status, score, family, composition}` — numbers and catalog ids only, no content.
 //
 // gutterScan finds a drawn page's panels from its white gutters (rows, then columns in each band) for "Make panels
 // editable" when the page check's own boxes do not match the panel count.
@@ -108,6 +108,11 @@ const textured = (g: Grey, x: number, y: number): boolean => range5(g, x, y) >= 
 /** Picture, not paper: darker than LIGHT, or light but textured. */
 const content = (g: Grey, x: number, y: number): boolean => at(g, x, y) < LIGHT || textured(g, x, y);
 const paper = (g: Grey, x: number, y: number): boolean => at(g, x, y) >= PAPER;
+/** Paper across the whole 5×5 place around a point. */
+const paperAround = (g: Grey, x: number, y: number): boolean => {
+  for (let dy = -2; dy <= 2; dy += 1) for (let dx = -2; dx <= 2; dx += 1) if (!paper(g, x + dx, y + dy)) return false;
+  return true;
+};
 
 type Side = 'l' | 'r' | 't' | 'b';
 const SIDES: Side[] = ['l', 'r', 't', 'b'];
@@ -134,10 +139,13 @@ const shapeEdge = (cell: Pick<GuideCell, 'box' | 'shape'>, side: Side, t: number
 interface SideRead {
   /** Measured offset of the drawn edge from the guide's (page units, + = right/down), median of the scanlines. */
   offset: number | null;
+  /** How far the edge leans along the scanlines (0: square to them), so a slide down a leaning cut is not read as one
+   *  sideways. */
+  lean: number;
   /** A drawn border's thickness just inside the edge (page units), or 0. */
   border: number;
 }
-const NO_READ: SideRead = { offset: null, border: 0 };
+const NO_READ: SideRead = { offset: null, lean: 0, border: 0 };
 
 /**
  * One side of a grown cell: on SCANS scanlines across its middle 60%, walk from inside the cell outward through the
@@ -195,7 +203,56 @@ const readSide = (g: Grey, cell: GuideCell, side: Side): SideRead => {
     // A drawn border is one unbroken line: ink all along the side, half its width in from the drawn edge.
     if (steady >= borders.length * 0.6 && unbroken(g, cell, side, offset, m / 2)) border = m;
   }
-  return { offset, border };
+  return { offset, lean: leanOf(cell, side), border };
+};
+
+/** The edge's run across the page per step along it, over the part readSide reads. */
+const leanOf = (cell: GuideCell, side: Side): number => {
+  if (!cell.shape) return 0;
+  const from = shapeEdge(cell, side, 0.25);
+  const to = shapeEdge(cell, side, 0.75);
+  const along = (side === 'l' || side === 'r' ? cell.box.h : cell.box.w) / 2;
+  return from === null || to === null ? 0 : (to - from) / along;
+};
+
+interface Slide {
+  dx: number;
+  dy: number;
+}
+
+/**
+ * How far cells slid from where their sides were read: the least-squares slide over the sides (a side drawn `offset`
+ * off reads dx − lean·dy across, dy − lean·dx down), a side that disagrees with the rest counting less. `toward` is
+ * where a cell with too few sides to tell (pale, or off the page's edge) is taken to have gone: with its page.
+ */
+const slideOf = (reads: readonly Record<Side, SideRead>[], toward: Slide, pull: number): Slide => {
+  const lines = reads.flatMap((sides) =>
+    SIDES.flatMap((s) => {
+      const { offset, lean } = sides[s];
+      if (offset === null) return [];
+      return [s === 'l' || s === 'r' ? { x: 1, y: -lean, o: offset } : { x: -lean, y: 1, o: offset }];
+    })
+  );
+  let at: Slide = toward;
+  for (let round = 0; round < 4; round += 1) {
+    let xx = pull;
+    let yy = pull;
+    let xy = 0;
+    let xo = pull * toward.dx;
+    let yo = pull * toward.dy;
+    for (const l of lines) {
+      const w = round ? 1 / (1 + Math.abs(l.x * at.dx + l.y * at.dy - l.o) / 0.004) : 1;
+      xx += w * l.x * l.x;
+      yy += w * l.y * l.y;
+      xy += w * l.x * l.y;
+      xo += w * l.x * l.o;
+      yo += w * l.y * l.o;
+    }
+    const det = xx * yy - xy * xy;
+    if (det < 1e-9) return at;
+    at = { dx: (xo * yy - yo * xy) / det, dy: (yo * xx - xo * xy) / det };
+  }
+  return at;
 };
 
 /** Ink on at least 85% of the side (its middle 90%), `depth` page units in from the edge drawn at `offset`. */
@@ -230,7 +287,9 @@ const paperNoise = (g: Grey, grown: readonly GuideCell[]): number => {
       if (grown.some((c) => x > c.box.x - pad && x < c.box.x + c.box.w + pad && y > c.box.y - pad && y < c.box.y + c.box.h + pad)) continue;
       const px = x * g.width;
       const py = y * g.height;
-      if (!paper(g, px, py)) continue;
+      // Only where the paper is clean all round: a sample beside a picture that slid into this margin reads the
+      // picture's edge, and would teach the measure to call every picture flat.
+      if (!paperAround(g, px, py)) continue;
       ranges.push(range5(g, px, py));
     }
   }
@@ -294,23 +353,27 @@ const ring = (g: Pick<Grey, 'width' | 'height'>, cell: Pick<GuideCell, 'box' | '
 
 const insideAny = (cells: readonly Pick<GuideCell, 'box' | 'shape'>[], x: number, y: number): boolean => cells.some((c) => pointInCell(c.box, c.shape, x, y));
 
+/** The nearest place outside a drawn edge that the blur leaves clean (page units), and the fewest places that make a
+ *  reading of the white around a cell. */
+const GUTTER_NEAR = 0.005;
+const GUTTER_MIN = 6;
+
 /** The pure measure over a grey copy (exported for tests and the eval script). */
 export const measureCellsGrey = (grey: Grey, cells: readonly Cell[]): CellsVerdict => {
   const grown = growCells(cells);
   const g: Grey = { ...grey, texture: grey.texture ?? paperNoise(grey, grown) };
-  const reads = grown.map((cell) => {
-    const sides = Object.fromEntries(SIDES.map((s) => [s, readSide(g, cell, s)])) as Record<Side, SideRead>;
-    const avg = (a: SideRead, b: SideRead) => {
-      const vals = [a.offset, b.offset].filter((v): v is number => v !== null);
-      return vals.length ? vals.reduce((s, v) => s + v, 0) / vals.length : 0;
-    };
-    const rawDx = avg(sides.l, sides.r);
-    const rawDy = avg(sides.t, sides.b);
-    const max = COMPOSE_LIMITS.cellsShift;
-    const strayed = Math.abs(rawDx) > max + 0.005 || Math.abs(rawDy) > max + 0.005;
-    const dx = Math.max(-max, Math.min(max, rawDx));
-    const dy = Math.max(-max, Math.min(max, rawDy));
-    return { cell, sides, dx, dy, strayed };
+  const max = COMPOSE_LIMITS.cellsShift;
+  const near = (v: number) => Math.max(-max, Math.min(max, v));
+  const sidesOf = grown.map((cell) => Object.fromEntries(SIDES.map((s) => [s, readSide(g, cell, s)])) as Record<Side, SideRead>);
+  // A drawing usually slides as one page, so the page's own slide is found first and each cell is read from there.
+  const whole = slideOf(sidesOf, { dx: 0, dy: 0 }, 0.05);
+  const page: Slide = { dx: near(whole.dx), dy: near(whole.dy) };
+  const reads = grown.map((cell, i) => {
+    const sides = sidesOf[i];
+    // A picture that runs off the paper stays with the paper where nothing was read.
+    const slid = slideOf([sides], cell.edge === 'bleed' ? { dx: 0, dy: 0 } : page, 0.05);
+    const strayed = Math.abs(slid.dx) > max + 0.005 || Math.abs(slid.dy) > max + 0.005;
+    return { cell, sides, dx: near(slid.dx), dy: near(slid.dy), strayed };
   });
   // Where each cell was really drawn (grown, moved by its shift): the paper outside all of them is the gutter.
   const drawn = reads.map((r) => ({ box: shiftBox(r.cell.box, r.dx, r.dy), shape: r.cell.shape }));
@@ -339,9 +402,15 @@ export const measureCellsGrey = (grey: Grey, cells: readonly Cell[]): CellsVerdi
     const contentScore = empty ? 0 : pale ? Math.max(edgeScore, 0.9) : edgeScore;
     // Paper kept white: points just outside the drawn cell that no other drawn cell covers.
     const others = drawn.filter((_, k) => k !== i);
-    // The middle of the white between neighbours (and as far into a margin).
-    const gutter = ring(g, drawn[i], -Math.max(0.004, COMPOSE_LIMITS.guideGapMin / 2)).filter((p) => keep(p.x, p.y) && !insideAny(others, p.x, p.y));
-    const gutterScore = gutter.length ? gutter.filter((p) => paper(g, p.x * g.width, p.y * g.height)).length / gutter.length : 1;
+    // The middle of the white between neighbours (and as far into a margin). A neighbour that slid closer narrows the
+    // white, so a place counts as white when it is white there or nearer the cell; a few leftover places say nothing.
+    let close: { x: number; y: number }[] | undefined;
+    const nearer = (k: number) => (close ??= ring(g, drawn[i], -GUTTER_NEAR))[k];
+    const gutter = ring(g, drawn[i], -Math.max(0.004, COMPOSE_LIMITS.guideGapMin / 2))
+      .map((p, k) => ({ p, k }))
+      .filter(({ p }) => keep(p.x, p.y) && !insideAny(others, p.x, p.y));
+    const white = (p: { x: number; y: number }) => paper(g, p.x * g.width, p.y * g.height);
+    const gutterScore = gutter.length >= GUTTER_MIN ? gutter.filter(({ p, k }) => white(p) || white(nearer(k) ?? p)).length / gutter.length : 1;
     let score = Math.min(contentScore, gutterScore);
     if (r.strayed) score = Math.min(score, COMPOSE_LIMITS.cellsLoose);
     // The cut: the frame where it was drawn, inset past a drawn border on a straight side.
@@ -368,12 +437,12 @@ export const measureCellsGrey = (grey: Grey, cells: readonly Cell[]): CellsVerdi
  * How well the drawing followed its cells, and where to cut it; null when it could not be read (the page is committed
  * as today). Never throws.
  */
-export async function measureCells(dataUrl: string, cells: readonly Cell[], context: { family?: string; projectId?: string; pageId?: string } = {}): Promise<CellsVerdict | null> {
+export async function measureCells(dataUrl: string, cells: readonly Cell[], context: { family?: string; composition?: string; projectId?: string; pageId?: string } = {}): Promise<CellsVerdict | null> {
   try {
     if (!cells.length) return null;
     const grey = await greyCopy(dataUrl);
     const verdict = measureCellsGrey(grey, cells);
-    logger.info('comic_cells_measured', { status: verdict.status, score: verdict.score, family: context.family ?? 'none', cells: cells.length, ...(context.projectId ? { projectId: context.projectId } : {}), ...(context.pageId ? { pageId: context.pageId } : {}) });
+    logger.info('comic_cells_measured', { status: verdict.status, score: verdict.score, family: context.family ?? 'none', composition: context.composition ?? 'none', cells: cells.length, ...(context.projectId ? { projectId: context.projectId } : {}), ...(context.pageId ? { pageId: context.pageId } : {}) });
     return verdict;
   } catch (err) {
     logger.warn('comic_cells_measure_failed', { ...(context.projectId ? { projectId: context.projectId } : {}), message: String((err as Error)?.message || err) });

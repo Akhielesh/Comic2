@@ -6,7 +6,7 @@ import type { ComicDoc } from '../../../../../shared/comic/doc';
 import { newId } from '../../../../../shared/comic/doc';
 import { applyOps, type DocOp } from '../../../../../shared/comic/ops';
 import { inverseOps } from '../../../../../shared/comic/undo';
-import { composedPagesOn } from '../../../../../shared/comic/composition/family';
+import { composedLayoutsOn } from '../../../../../shared/comic/composition/family';
 import { cellsOn } from '../../../../../shared/comic/composition/cells';
 import { layoutAudienceOf } from '../../../../../shared/comic/composition/audience';
 import { planPlaced, type PlacedEdit, type StructureOptions, type StructureResult } from '../../../../../shared/comic/structure/edit';
@@ -18,7 +18,7 @@ import { useCostFormat } from '../../cost';
 
 /** The planner's options for this person, the same as the server's (server/src/comic/tools/structure.ts). */
 export const structureOptionsFor = (doc: ComicDoc, caps: StudioController['caps']): StructureOptions => ({
-  composed: composedPagesOn(caps),
+  composed: composedLayoutsOn(caps),
   cells: cellsOn(doc, caps),
   kids: layoutAudienceOf(doc, caps),
   ...(caps?.maxPages ? { maxPages: caps.maxPages } : {}),

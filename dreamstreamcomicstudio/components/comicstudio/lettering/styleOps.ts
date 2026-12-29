@@ -8,6 +8,7 @@
 import { newId, type Balloon, type Box, type ComicDoc, type Line, type LineKind, type Page, type Panel } from '../../../shared/comic/doc';
 import type { DocOp } from '../../../shared/comic/ops';
 import { panelBoxesFor } from '../../../shared/comic/pageGeometry';
+import { letterBoxesOn } from '../../../shared/comic/composition/letterBox';
 import { estimateTextHeight, estimateWidthForText } from '../../../shared/comic/textLayout';
 import { drawnSpotPatch, letteringSizer, placementCoverOptions, turnedOutlineBox, type LetterPlan, type Measure } from '../../../shared/comic/lettering/layout';
 import { placeBalloonsWholeWords, safeAreaBox } from '../../../shared/comic/lettering/place';
@@ -466,7 +467,7 @@ export function tidyOps(doc: ComicDoc, page: Page, aspect: number, measure: Meas
   const qc = page.render?.qc;
   const result = placeBalloonsWholeWords({
     page,
-    boxes: panelBoxesFor(doc, page),
+    boxes: letterBoxesOn(page, panelBoxesFor(doc, page)),
     aspect,
     rtl: doc.format?.readingDirection === 'rtl',
     plansFor: letteringSizer(doc, page, aspect, measure),
@@ -650,7 +651,7 @@ export function resetPositionOps(doc: ComicDoc, page: Page, lineIds: readonly st
   const qc = page.render?.qc;
   const result = placeBalloonsWholeWords({
     page,
-    boxes: panelBoxesFor(doc, page),
+    boxes: letterBoxesOn(page, panelBoxesFor(doc, page)),
     aspect,
     rtl: doc.format?.readingDirection === 'rtl',
     plansFor: letteringSizer(doc, page, aspect, measure),

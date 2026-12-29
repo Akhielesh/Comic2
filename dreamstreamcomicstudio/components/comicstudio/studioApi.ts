@@ -352,6 +352,8 @@ export const asCaps = (v: unknown): StudioCaps | undefined => {
   if (v.presetBoard === true) caps.presetBoard = true;
   // Composed pages (page-compositions.md; LAY-2): only a literal `true` offers compositions, re-crops and their notices.
   if (v.composedPages === true) caps.composedPages = true;
+  // Page layouts from plain rows (COMIC_COMPOSED_LAYOUTS): only a literal `true` offers the family, the sheet and Shuffle.
+  if (v.composedLayouts === true) caps.composedLayouts = true;
   // Scheduled releases (PUB-5): only a literal `true` (the server found the release column) shows the When step.
   if (v.releaseScheduling === true) caps.releaseScheduling = true;
   // The first-comic coach (fn-coach): only a literal `true` shows the trail line and the one-time tips.

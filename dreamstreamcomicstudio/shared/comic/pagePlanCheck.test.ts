@@ -333,9 +333,14 @@ describe('rhythm rule — a composed book never repeats a page shape twice in a 
     expect(checks.find((c) => c.pageId === 'pg_1')?.issues.map((i) => i.kind)).not.toContain('rhythm');
   });
 
-  it('pages that differ, a book without a page family and a handmade book are not noted', () => {
+  it('an older comic in plain rows is told its pages can be designed; a webtoon and a strip are not', () => {
+    const pages = [page(1, rows, 3), page(2, rows, 3)];
+    expect(rhythmIssues(baseDoc(), pages).map((i) => i.issue.text)).toEqual(["Page 2 has the same layout as page 1: choose Design these pages so the pages don't repeat."]);
+    for (const kind of ['webtoon', 'strip'] as const) expect(rhythmIssues({ ...baseDoc(), format: { ...baseDoc().format, kind } }, pages)).toEqual([]);
+  });
+
+  it('pages that differ and a handmade book are not noted', () => {
     expect(rhythmIssues(composed(), [page(1, rows, 3), page(2, 'Row 1: two equal panels. Row 2: one wide panel.', 3)])).toEqual([]);
-    expect(rhythmIssues(baseDoc(), [page(1, rows, 3), page(2, rows, 3)])).toEqual([]);
     const handmade = { ...composed(), handmade: {} as ComicDoc['handmade'] };
     expect(rhythmIssues(handmade, [page(1, rows, 3), page(2, rows, 3)])).toEqual([]);
   });

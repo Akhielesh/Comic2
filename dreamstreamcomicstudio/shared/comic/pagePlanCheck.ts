@@ -16,6 +16,7 @@ import { letteringAspect, type Measure } from './lettering/layout.js';
 import { drawnLayoutBoxes, drawnPanelBoxes, estimatePanelBoxes, layoutPanelCount, parseLayout } from './pageGeometry.js';
 import { differs } from './composition/signature.js';
 import { plannedShapeOf } from './storyShape.js';
+import { fillsTheView } from './composition/pacing.js';
 import {
   minAreaFor,
   PANEL_LIMITS,
@@ -427,13 +428,16 @@ export function splashIssues(doc: Pick<ComicDoc, 'format'>, pages: Pick<Page, 'i
 }
 
 /**
- * The rhythm rule of composed pages (LAY-1; owner decision 14): two pages in a row with the same shape (signature.ts
- * `differs` is the one test) read as a repeat. A note, never sent to the writer: the Director's chooser already avoids
- * it whenever another layout with the page's panel count exists, so a repeat left here is a page the person chose, a
- * drawn page, or a panel count with one layout. Books without a page family are not checked.
+ * The rhythm rule (LAY-1; owner decision 14): two pages in a row with the same shape (signature.ts `differs` is the one
+ * test) read as a repeat. A note, never sent to the writer. In a composed book the Director's chooser already avoids it
+ * whenever another layout with the page's panel count exists, so a repeat left here is a page the person chose, a drawn
+ * page, or a panel count with one layout; an older comic (plain rows) is told that its pages can be designed. A webtoon
+ * scrolls and a strip has one row, so without a family neither is checked.
  */
 export function rhythmIssues(doc: Pick<ComicDoc, 'format' | 'handmade'>, pages: Pick<Page, 'id' | 'n' | 'panels' | 'layout'>[]): { pageId: string; issue: PlanIssue }[] {
-  if (!doc.format.layoutFamily || doc.handmade) return [];
+  if (doc.handmade) return [];
+  const composed = !!doc.format.layoutFamily;
+  if (!composed && (doc.format.kind === 'webtoon' || doc.format.kind === 'strip')) return [];
   const out: { pageId: string; issue: PlanIssue }[] = [];
   let prev: { n: number; boxes: Box[] } | undefined;
   for (const page of [...pages].sort((a, b) => a.n - b.n)) {
@@ -443,7 +447,7 @@ export function rhythmIssues(doc: Pick<ComicDoc, 'format' | 'handmade'>, pages: 
     }
     const boxes = drawnLayoutBoxes(doc, page);
     if (prev && !differs(prev.boxes, boxes)) {
-      out.push({ pageId: page.id, issue: { kind: 'rhythm', severity: 'note', text: `Page ${page.n} has the same layout as page ${prev.n}: Shuffle one of them so the pages don't repeat.` } });
+      out.push({ pageId: page.id, issue: { kind: 'rhythm', severity: 'note', text: `Page ${page.n} has the same layout as page ${prev.n}: ${composed ? 'Shuffle one of them' : 'choose Design these pages'} so the pages don't repeat.` } });
     }
     prev = { n: page.n, boxes };
   }
@@ -485,7 +489,7 @@ export function checkBookPlan(doc: ComicDoc, opts: { pages?: Page[]; measure?: M
   for (const issue of splashIssues(doc, pages)) checks[byId.get(issue.pageId)!].issues.push(issue.issue);
   for (const issue of rhythmIssues(doc, pages)) checks[byId.get(issue.pageId)!].issues.push(issue.issue);
 
-  // An establishing panel in a full-width row opens each scene (a new place).
+  // An establishing picture that fills the view opens each scene (a new place), the chooser's own rule.
   let place: string | undefined;
   pages.forEach((page, i) => {
     page.panels.forEach((panel, k) => {
@@ -494,7 +498,7 @@ export function checkBookPlan(doc: ComicDoc, opts: { pages?: Page[]; measure?: M
       if (!opens) return;
       const box = checks[i].panels[k]?.box;
       const wideShot = panel.shot === 'establishing' || panel.shot === 'wide';
-      if (!!box && box.w >= FULL_WIDTH && wideShot) return;
+      if (fillsTheView(box) && wideShot) return;
       checks[i].issues.push({
         kind: 'establishing',
         severity: 'note',

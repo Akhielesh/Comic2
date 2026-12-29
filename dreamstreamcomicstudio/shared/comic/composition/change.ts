@@ -34,7 +34,8 @@ export const snapshotOf = (page: Page): LayoutSnapshot => ({
   layout: page.layout,
   sizes: page.panels.map((p) => p.size),
   ...(page.composition ? { composition: { ...page.composition, ...(page.composition.params ? { params: { ...page.composition.params } } : {}) } } : {}),
-  ...(page.panels.some((p) => !!p.frame?.box) ? { frames: page.panels.map((p) => (p.frame?.box ? { ...p.frame.box } : null)) } : {})
+  ...(page.panels.some((p) => !!p.frame?.box) ? { frames: page.panels.map((p) => (p.frame?.box ? { ...p.frame.box } : null)) } : {}),
+  ...(page.panels.some((p) => p.frame?.z !== undefined) ? { z: page.panels.map((p) => p.frame?.z ?? null) } : {})
 });
 
 /** A beat named in words ("action", "a quiet moment") or as the enum. */
@@ -57,7 +58,7 @@ export const compositionOpFor = (doc: ComicDoc, page: Page, composition: PageCom
 export function pickComposition(doc: ComicDoc, page: Page, entry: CompositionEntry, params?: PageComposition['params'], cells = false): DocOp | null {
   if (!drawableFor(entry, cells) || entry.panels !== page.panels.length || !suitsBook(doc, entry)) return null;
   const beat = page.composition?.beat;
-  return compositionOpFor(doc, page, { id: entry.id, v: 1, by: 'person', ...(beat ? { beat } : {}), ...(params ? { params } : {}) });
+  return compositionOpFor(doc, page, { id: entry.id, v: 1, by: 'person', ...(beat ? { beat } : {}), ...(params ? { params } : {}), ...(cells ? {} : { plain: true as const }) });
 }
 
 /**
@@ -80,6 +81,18 @@ export function rechoosePages(doc: ComicDoc, pageIds: readonly string[], opts: {
   const family = doc.format.layoutFamily ?? 'classic';
   // The pages asked about are open again: the person's earlier pick or hand layout there may change.
   return chooseCompositions(doc, { pageIds: [...ids], reopen: [...ids], avoid, hints, kids: opts.kids, family, cells: opts.cells }).map((c) => ({ ...c, composition: byPerson(c.composition) }));
+}
+
+/**
+ * The whole book paced again in the family it has: the chooser over every page the Director laid out (undrawn, not
+ * drawing, not the person's pick or hand layout), as one op per page that changes. `skip`: pages that wait for an
+ * approval, whose price names the drawing they have now.
+ */
+export function repaceOps(doc: ComicDoc, opts: { kids?: boolean; cells?: boolean; skip?: ReadonlySet<string> } = {}): { ops: DocOp[]; choices: CompositionChoice[] } {
+  if (doc.handmade || !doc.format.layoutFamily) return { ops: [], choices: [] };
+  const pageIds = doc.pages.filter((p) => !opts.skip?.has(p.id)).map((p) => p.id);
+  const choices = chooseCompositions(doc, { pageIds, kids: opts.kids, cells: opts.cells });
+  return { ops: choices.map((c): DocOp => ({ op: 'page_composition', pageId: c.pageId, composition: c.composition })), choices };
 }
 
 /** A family the audience may use (kids: Picture book, Quiet, Classic, and a strip's or webtoon's own family). */
@@ -160,6 +173,7 @@ export function undoLayoutChange(card: LayoutChangeCard): DocOp[] {
   const ops: DocOp[] = card.changes.map((c) => {
     const restore: NonNullable<CompositionOp['restore']> = { layout: c.before.layout, sizes: [...c.before.sizes] };
     if (c.before.frames || c.after.frames) restore.frames = c.before.frames ? c.before.frames.map((b) => (b ? { ...b } : null)) : c.before.sizes.map(() => null);
+    if (restore.frames && (c.before.z || c.after.z)) restore.z = c.before.z ? [...c.before.z] : c.before.sizes.map(() => null);
     return { op: 'page_composition', pageId: c.pageId, composition: c.before.composition ?? null, restore };
   });
   if (card.family) {

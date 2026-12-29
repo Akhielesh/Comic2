@@ -649,6 +649,9 @@ export interface PageComposition {
   shapes?: Record<string, CellShape>;
   edges?: Record<string, CellEdge>;
   shadow?: CellShadow;
+  /** Chosen where drawing into cells is off: the page is drawn from its row sentence, so no layout guide is sent or
+   *  quoted for it, now or once cells come on (laying the page out again there drops this). */
+  plain?: true;
 }
 
 // ── LAY-4 page designs: a plate drawn around each page (paper, margins, running head, page number, words under the
@@ -2213,6 +2216,8 @@ export interface LayoutSnapshot {
    * layout's frames under another layout's name.
    */
   frames?: (Box | null)[];
+  /** Each panel's place in the drawing order (null: none of its own), only when some panel had one. */
+  z?: (number | null)[];
 }
 
 /** The layout tools' card (set_page_layout, shuffle_layout, arrange_book, set_page_design): before/after mini pages and one Undo. */
@@ -3594,7 +3599,7 @@ const perPanel = <T>(raw: unknown, panelIds: readonly string[] | undefined, read
  */
 export const normalizePageComposition = (raw: unknown, panels: number, panelIds?: readonly string[]): PageComposition | undefined => {
   if (!isObject(raw)) return undefined;
-  const { id, by, beat, params, shapes, edges, shadow } = raw as Record<string, unknown>;
+  const { id, by, beat, params, shapes, edges, shadow, plain } = raw as Record<string, unknown>;
   if (typeof id !== 'string' || !COMPOSITION_ID_RE.test(id) || (by !== 'director' && by !== 'person')) return undefined;
   const out: PageComposition = { id, v: 1, by };
   if (isOneOf(LAYOUT_BEATS, beat)) out.beat = beat;
@@ -3620,6 +3625,7 @@ export const normalizePageComposition = (raw: unknown, panels: number, panelIds?
       out.shadow = { dx: round4n(Math.max(-lim, Math.min(lim, sh.dx))), dy: round4n(Math.max(-lim, Math.min(lim, sh.dy))), color: sh.color.toLowerCase() };
     }
   }
+  if (plain === true) out.plain = true;
   return out;
 };
 

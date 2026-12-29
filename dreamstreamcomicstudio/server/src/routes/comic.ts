@@ -66,7 +66,7 @@ import type { PublicComicPayload } from '../../../shared/comic/publication.js';
 import { REF_LIMITS } from '../../../shared/comic/refs.js';
 import { effectiveRating, type ContentRating } from '../../../shared/comic/safety.js';
 import { layoutAudienceOf } from '../../../shared/comic/composition/audience.js';
-import { composedPagesOn, defaultLayoutFormat } from '../../../shared/comic/composition/family.js';
+import { composedLayoutsOn, composedPagesOn, defaultLayoutFormat } from '../../../shared/comic/composition/family.js';
 import { defaultDesignFor } from '../../../shared/comic/composition/designs.js';
 import { STYLE_PRESETS } from '../../../shared/comic/stylePresets.js';
 import { logger } from '../lib/logger.js';
@@ -1396,17 +1396,17 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
        *  usage read runs beside the store write. */
       const baseP = baseCapsFor(req, byok, projectId);
       const capsP = baseP.then((base) => withUsage(req, base, keys));
-      // Page compositions (LAY-1; page-compositions.md): where composed pages are on for this person, a new comic gets its
+      // Page compositions (LAY-1; page-compositions.md): where page layouts are on for this person, a new comic gets its
       // layout family by kind and audience, so the Director lays out each page for its moment. Off, it stays Classic
       // exactly as before. An import or a handmade book keeps its own rows (no family).
       if (!importFrom && body.start === undefined) {
         const base = await baseP;
-        if (composedPagesOn(base)) {
+        if (composedLayoutsOn(base)) {
           const kids = layoutAudienceOf(doc, base);
           doc = applyOps(doc, [{ op: 'format', patch: defaultLayoutFormat(doc.format.kind, kids) }]);
           // LAY-4 (page-compositions.md § Page designs): a new comic's pages get a plate (paper, margins, page
           // numbers): Picture book for storybooks and young voices, Studio otherwise. Existing comics stay Classic.
-          const design = defaultDesignFor(doc, { composed: true, kids });
+          const design = composedPagesOn(base) ? defaultDesignFor(doc, { composed: true, kids }) : undefined;
           if (design) doc = applyOps(doc, [{ op: 'page_design', design }]);
         }
       }

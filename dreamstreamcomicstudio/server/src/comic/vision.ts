@@ -20,6 +20,7 @@ import type { AspectRatio, Balloon, Box, ComicDoc, ComicKind, GlossaryTerm, Keep
 import { castKindOf } from '../../../shared/comic/doc.js';
 import { estimateMeasure, letteringAspect, letteringSizer, placementCoverOptions } from '../../../shared/comic/lettering/layout.js';
 import { placeBalloonsWholeWords } from '../../../shared/comic/lettering/place.js';
+import { letterBoxesOn } from '../../../shared/comic/composition/letterBox.js';
 import { resolveImageJob } from '../../../shared/comic/models.js';
 import { quoteLockOf } from '../../../shared/comic/plan.js';
 import { effectiveLayout, estimatePanelBoxes as sharedPanelBoxes } from '../../../shared/comic/pageGeometry.js';
@@ -122,7 +123,8 @@ const place = (
   const ls = doc?.letterStyle as { safeMargin?: number } | undefined;
   return placeBalloonsWholeWords({
     page,
-    boxes,
+    // A slanted or round cell letters inside its own picture, never its bounding box.
+    boxes: letterBoxesOn(page, boxes),
     aspect,
     rtl: rtlOf(page, opts),
     plansFor: doc ? letteringSizer(doc, page, aspect, estimateMeasure) : ESTIMATE_SIZER,

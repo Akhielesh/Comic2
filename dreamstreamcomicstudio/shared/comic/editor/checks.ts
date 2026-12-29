@@ -11,6 +11,7 @@ import { coverCapFor, outlineFill, type LetterPlan } from '../lettering/layout.j
 import { resolveLetterStyle, type LetterStylePatch } from '../lettering/style.js';
 import { EDITOR_LIMITS } from '../limits.js';
 import { pointInCell } from '../composition/cells.js';
+import { strayBalloons } from './strayBalloons.js';
 import type { DocOp } from '../ops.js';
 import { OFF_PANEL_SHOTS } from '../panelRules.js';
 import { frameAffine, pageSpaceQc, upscaleOf } from '../panelize/space.js';
@@ -150,6 +151,13 @@ function textCheck(doc: ComicDoc, page: Page, boxes: Box[], scene: PageScene, op
   });
   const overflow = (plans || []).filter((p) => p.overflow);
   const outside = (plans || []).filter((p) => p.outOfSafeArea);
+  // A balloon over the next picture on a slanted or round page reads as the wrong person's words: said first.
+  const stray = plans ? strayBalloons(page, plans, scene.aspect)[0] : undefined;
+  if (stray) {
+    return check('text', 'look', `Panel ${stray.n}'s balloon sits in panel ${stray.over}'s picture`, [{ kind: 'balloon', id: stray.lineId }], [
+      { key: 'move_clear', label: 'Move it clear', free: true, lineIds: [stray.lineId] }
+    ]);
+  }
   if (!worst && !overflow.length && !outside.length) {
     const words = page.panels.some((p) => p.lines.some((l) => l.text && l.text.trim()));
     return check('text', 'ok', words ? 'The words fit their panels.' : 'No words on this page yet.');

@@ -96,7 +96,7 @@ export interface StructureRefusal {
 export type StructureResult = StructurePlan | StructureRefusal;
 
 export interface StructureOptions {
-  /** Composed pages are on for this person (composition/family.ts composedPagesOn). */
+  /** Page layouts are on for this person (composition/family.ts composedLayoutsOn): a layout is kept by name. */
   composed?: boolean;
   /** Cells pages are on for this book (composition/cells.ts cellsOn). */
   cells?: boolean;
@@ -629,7 +629,7 @@ const plainLayout = (doc: ComicDoc, page: Page): { layout: string; sizes: PanelS
   return { layout: synthesizeLayout(sizes.map((size) => ({ size })), doc.format), sizes };
 };
 
-/** Set a page's rows and sizes: in one composition op where composed pages are on, else the page's sentence and sizes. */
+/** Set a page's rows and sizes: in one composition op where page layouts are on, else the page's sentence and sizes. */
 const layOut = (w: Work, page: Page, next: { layout: string; sizes: PanelSize[]; composition?: Page['composition'] }, opts: StructureOptions): void => {
   if (opts.composed && next.composition) return run(w, [{ op: 'page_composition', pageId: page.id, composition: next.composition }]);
   if (opts.composed && page.composition) {
@@ -680,7 +680,9 @@ const askedLayout = (w: Work, page: Page, e: Extract<PlacedEdit, { do: 'set_layo
     ...(e.params && Object.keys(e.params).length ? { params: e.params } : {}),
     ...(planned?.shapes ? { shapes: planned.shapes } : {}),
     ...(planned?.edges ? { edges: planned.edges } : {}),
-    ...(planned?.shadow ? { shadow: planned.shadow } : {})
+    ...(planned?.shadow ? { shadow: planned.shadow } : {}),
+    // Not drawn into frames: no guide picture goes with it (doc.ts PageComposition.plain).
+    ...(cells ? {} : { plain: true as const })
   };
   const solved = solvedFor(w.doc, page, composition);
   if (!solved) throw new Refuse("That layout isn't one this comic can use.");

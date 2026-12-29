@@ -30,6 +30,7 @@ import {
   compositionOf,
   differs,
   drawableFor,
+  fillsTheView,
   inFamily,
   isStickyPage,
   kidsFamiliesFor,
@@ -189,9 +190,9 @@ describe('chooseCompositions: the hard rules over 500 seeded plans', () => {
           const near = after.pages.some((q, k) => k !== i && Math.abs(k - i) < COMPOSE_LIMITS.rareEvery && isRarePage(q));
           if (near) expect(escape(i), `seed ${seed} page ${page.n}`).toBe(false);
         }
-        // A page that opens a new place starts on a full-width slot whenever one fits without a repeat.
-        if (opensNewPlace(page, after.pages[i - 1]) && boxes[i][0].w < 0.9) {
-          expect(escape(i, (c) => c.boxes[0].w >= 0.9), `seed ${seed} page ${page.n}`).toBe(false);
+        // A page that opens a new place starts on a picture that fills the view whenever one fits without a repeat.
+        if (opensNewPlace(page, after.pages[i - 1]) && !fillsTheView(boxes[i][0])) {
+          expect(escape(i, (c) => fillsTheView(c.boxes[0])), `seed ${seed} page ${page.n}`).toBe(false);
         }
       });
       // Never the same page twice in a row while either page had a way out.
@@ -248,15 +249,15 @@ describe('the golden beat map', () => {
   it('lays each moment out for itself (pinned)', () => {
     expect(ids).toMatchInlineSnapshot(`
       [
-        "letterbox",
-        "side-by-side",
+        "big-top-two",
+        "two-tiers",
         "tall-three",
-        "letterbox",
-        "establish-wide",
+        "reveal-bottom",
+        "hero-inset",
         "action-strip",
         "splash",
-        "slice-beat",
-        "side-by-side",
+        "tall-left-two",
+        "impact-pair",
         "two-big-bottom",
       ]
     `);
@@ -264,11 +265,11 @@ describe('the golden beat map', () => {
 
   it('reveals on a big picture, talks on even ones, and climaxes on a splash', () => {
     const at = (beat: LayoutBeat) => pages.filter((_, i) => CINEMATIC_BEATS[i] === beat).map((p) => compositionById(p.composition!.id)!);
-    for (const e of at('reveal')) expect(['big-reveal', 'reveal-bottom', 'hero-inset', 'splash', 'letterbox']).toContain(e.id);
+    for (const e of at('reveal')) expect(['big-reveal', 'reveal-bottom', 'impact-pair', 'splash', 'letterbox']).toContain(e.id);
     for (const e of at('talk')) expect(e.beats).toContain('talk');
     for (const e of at('climax')) expect(e.energy).toBeGreaterThanOrEqual(4);
-    // The opening page establishes on a full-width slot.
-    expect(compositionBoxes(compositionById(ids[0]!)!, { kind: 'comic' })[0].w).toBeGreaterThanOrEqual(0.9);
+    // The opening page starts on a picture that fills the view.
+    expect(fillsTheView(compositionBoxes(compositionById(ids[0]!)!, { kind: 'comic' })[0])).toBe(true);
   });
 });
 
@@ -364,4 +365,19 @@ describe('custom-page metrics on six books', () => {
       if (spec.kids) for (const e of entries) expect(e.energy).toBeLessThanOrEqual(COMPOSE_LIMITS.kidsEnergy);
     });
   }
+});
+
+describe('what the page is about', () => {
+  it('is never tucked into a corner, however long the plain pages have run', () => {
+    // Ten two-panel pages about their second picture: a big picture with a corner inset would break the grid, but the
+    // inset would be the page's own moment.
+    const doc = bookOf({ id: 'doc_star_corner', kind: 'comic', family: 'cinematic', variety: 'varied', pages: Array.from({ length: 10 }, () => ({ panels: 2, words: [6, 9], place: 1 })) });
+    const beats: LayoutBeat[] = ['build', 'climax', 'turn', 'action', 'reveal'];
+    const hints = Object.fromEntries(doc.pages.map((p, i) => [p.id, { beat: beats[i % beats.length], star: 2 }]));
+    const pages = withChoices(doc.pages, chooseCompositions(doc, { hints, cells: false }));
+    for (const p of pages) {
+      const [first, star] = boxesOn({ ...doc, pages }, p).map((b) => b.w * b.h);
+      expect(star, p.composition!.id).toBeGreaterThan(0.25 * first);
+    }
+  });
 });

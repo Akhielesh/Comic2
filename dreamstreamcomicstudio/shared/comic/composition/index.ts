@@ -10,6 +10,7 @@ export * from './audience.js';
 export * from './family.js';
 export * from './why.js';
 export * from './fit.js';
+export * from './pacing.js';
 export * from './ops.js';
 export * from './choose.js';
 export * from './draftLines.js';

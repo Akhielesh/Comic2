@@ -11,7 +11,7 @@ import { familyAllowed } from '../../../shared/comic/composition/change.js';
 import { designPickOps } from '../../../shared/comic/composition/designPick.js';
 import { designable } from '../../../shared/comic/composition/designs.js';
 import { draftDesignOf, draftLayoutOf } from '../../../shared/comic/composition/draftLines.js';
-import { composedPagesOn, defaultLayoutFormat } from '../../../shared/comic/composition/family.js';
+import { composedLayoutsOn, composedPagesOn, defaultLayoutFormat } from '../../../shared/comic/composition/family.js';
 import { ORIGINAL_DESIGNS, isLibraryDesign } from '../../../shared/comic/composition/originalDesigns.js';
 import type { ComicDoc, Format } from '../../../shared/comic/doc.js';
 import { applyOps, type DocOp } from '../../../shared/comic/ops.js';
@@ -41,13 +41,14 @@ export const startFormatOps = (doc: ComicDoc, read: StartRead, shape: BookShape 
   const wanted: Partial<Format> = { ...(kind ? pageOf(read, kind) : {}), ...(pages ? { pageCount: pages } : {}) };
 
   let designId = undefined as ReturnType<typeof draftDesignOf>;
-  if (composedPagesOn(caps)) {
+  if (composedLayoutsOn(caps)) {
     const idea = Object.values(read.lines).join('\n');
     const kids = !!shape || layoutAudienceOf(doc, caps);
     const chosen = draftLayoutOf(idea);
-    Object.assign(wanted, chosen);
+    // A book started like an Original keeps room to vary (as directorDraft.ts does).
+    Object.assign(wanted, chosen, chosen.layoutFamily ? { layoutVariety: 'varied' as const } : {});
     const bookKind = wanted.kind ?? fam.kind;
-    designId = draftDesignOf(idea);
+    designId = composedPagesOn(caps) ? draftDesignOf(idea) : undefined;
     if (designId && !designable({ handmade: doc.handmade, format: { ...fam, ...wanted } })) designId = undefined;
     const original = designId && isLibraryDesign(designId) ? ORIGINAL_DESIGNS[designId] : undefined;
     if (designId) wanted.lettering = 'overlay';

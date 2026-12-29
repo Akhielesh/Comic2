@@ -10,6 +10,7 @@
 import { useEffect, useMemo, useSyncExternalStore } from 'react';
 import type { Balloon, ComicDoc, Page } from '../../../shared/comic/doc';
 import { panelBoxesFor } from '../../../shared/comic/pageGeometry';
+import { letterBoxesOn } from '../../../shared/comic/composition/letterBox';
 import { normalizeLetteringText } from '../../../shared/comic/textLayout';
 import { coverCapFor, LETTER_FIT_POLICY, letteringAspect, letteringSizer, planLettering, withDrawnSpots, type CrowdedReason, type LetterPlan, type Measure } from '../../../shared/comic/lettering/layout';
 import { placeBalloonsDetailed } from '../../../shared/comic/lettering/place';
@@ -52,7 +53,7 @@ export function resolvePlacements(doc: ComicDoc, page: Page, aspect: number, mea
     const qc = page.render?.qc;
     const result = placeBalloonsDetailed({
       page,
-      boxes: panelBoxesFor(doc, page),
+      boxes: letterBoxesOn(page, panelBoxesFor(doc, page)),
       aspect: asp,
       rtl: doc.format?.readingDirection === 'rtl',
       plansFor: letteringSizer(doc, page, asp, measure),
