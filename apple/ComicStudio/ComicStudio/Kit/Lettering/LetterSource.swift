@@ -1,0 +1,96 @@
+import Foundation
+
+/// A published comic as the server sent it, for the lettering engine, which reads the document itself.
+public final class LetterBook: Hashable, Sendable {
+    public let answer: Data
+
+    /// Far more than a comic of 500 pages takes. Beyond it nothing is planned.
+    public static let largest = 24 * 1024 * 1024
+
+    public init(answer: Data) {
+        self.answer = answer
+    }
+
+    /// The same comic asked for again is the same book, as long as nothing in it changed.
+    public static func == (one: LetterBook, other: LetterBook) -> Bool {
+        one === other || one.answer == other.answer
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(answer.count)
+    }
+}
+
+/// Whose letters lie over a page's art, in which language.
+public struct LetterSource: Hashable, Sendable {
+    public let book: LetterBook
+    /// The page's name in the document, or `cover`.
+    public let page: String
+    public let language: String
+
+    public static let cover = "cover"
+
+    public init(book: LetterBook, page: String, language: String) {
+        self.book = book
+        self.page = page
+        self.language = language
+    }
+
+    /// The same page of the same comic, in whichever language.
+    public func isSamePage(as other: LetterSource) -> Bool {
+        page == other.page && book == other.book
+    }
+}
+
+/// Where a page with letters over its art is shown, which decides how large it is drawn and how thin its lines may get.
+public struct LetterPlace: Equatable, Sendable {
+    /// The room the page has on the screen, in points, and how many pixels a point has.
+    public let width, height, scale: Double
+    /// Somebody looks at it from close by: it is zoomed, or Read to me goes from panel to panel.
+    public let isClose: Bool
+    /// The pages on the screen together, which share the memory.
+    public let pages: Int
+
+    public init(width: Double, height: Double, scale: Double, isClose: Bool = false, pages: Int = 1) {
+        self.width = width
+        self.height = height
+        self.scale = scale
+        self.isClose = isClose
+        self.pages = pages
+    }
+
+    /// A page's own size here from close by, or not.
+    public func looking(close: Bool) -> LetterPlace {
+        LetterPlace(width: width, height: height, scale: scale, isClose: close, pages: pages)
+    }
+
+    /// The width in points of a whole page of this shape.
+    public func shownWidth(aspect: Double) -> Int {
+        guard aspect > 0, aspect.isFinite, width > 0, height > 0 else { return 390 }
+        return max(1, Int(min(width, height * aspect).rounded()))
+    }
+
+    /// 36 MB for what is on screen from close by, and 24 MB for any other page. A phone's page takes 9.
+    static let mostPixelsClose = 9_000_000.0
+    static let mostPixels = 6_000_000.0
+    /// How much closer the letters stay sharp.
+    static let closer = 2.4
+
+    /// The size to draw a page of this shape at.
+    public func pixels(aspect: Double) -> (width: Int, height: Int) {
+        guard aspect > 0, aspect.isFinite else { return (1, 1) }
+        let wanted = Double(shownWidth(aspect: aspect)) * max(1, scale) * (isClose ? Self.closer : 1)
+        let most = isClose ? Self.mostPixelsClose / Double(max(1, pages)) : Self.mostPixels
+        // Never coarser than a small phone, so a page opened on half of an iPad can still be zoomed.
+        let width = min(max(wanted, 900), (most * aspect).squareRoot())
+        return (max(1, Int(width.rounded())), max(1, Int((width / aspect).rounded())))
+    }
+
+    /// Whether a picture drawn for `other` does here as well. One that is on screen may be sharper than it needs to be:
+    /// the person may zoom in again. Any other is let go for a smaller one.
+    public func isServed(by other: LetterPlace, aspect: Double, isOnScreen: Bool) -> Bool {
+        let (wanted, has) = (Double(pixels(aspect: aspect).width), Double(other.pixels(aspect: aspect).width))
+        let (shown, was) = (Double(shownWidth(aspect: aspect)), Double(other.shownWidth(aspect: aspect)))
+        return has >= wanted * 0.95 && (isOnScreen || has <= wanted * 1.5) && (0.9...1.1).contains(shown / was)
+    }
+}
