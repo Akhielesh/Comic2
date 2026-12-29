@@ -77,7 +77,8 @@ final class HideComicTests: XCTestCase {
         let cover = app.buttons.matching(identifier: parrot).first
         XCTAssertTrue(cover.waitToExist(timeout: 15))
         // Its place comes first: asking whether something off the screen can be tapped can fail the test (see waitUntil).
-        for _ in 0..<8 where cover.frame.midY > app.frame.maxY - 160 || !cover.isHittable {
+        for _ in 0..<8 {
+            if cover.frame.midY <= app.frame.maxY - 160 && cover.isHittable { break }
             app.swipeUp(velocity: .slow)
         }
         cover.press(forDuration: 1.2)

@@ -187,7 +187,8 @@ final class ProfileAndSecurityTests: XCTestCase {
     @MainActor
     private func assertGrown(_ element: XCUIElement, over height: CGFloat, in app: XCUIApplication,
                              line: UInt = #line) {
-        for _ in 0..<6 where !element.waitToExist(timeout: 3) {
+        for _ in 0..<6 {
+            if element.waitToExist(timeout: 3) { break }
             app.swipeUp(velocity: .slow)
         }
         XCTAssertTrue(element.exists, line: line)
@@ -199,7 +200,8 @@ final class ProfileAndSecurityTests: XCTestCase {
     /// Rows further down a list exist only once they are near the screen.
     @MainActor
     private func reveal(_ element: XCUIElement, in app: XCUIApplication) {
-        for _ in 0..<5 where !waitUntil(element, isHittable: true, timeout: 3) {
+        for _ in 0..<5 {
+            if waitUntil(element, isHittable: true, timeout: 3) { break }
             app.swipeUp(velocity: .slow)
         }
         XCTAssertTrue(waitUntil(element, isHittable: true))

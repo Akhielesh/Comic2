@@ -21,7 +21,8 @@ extension XCTestCase {
                              file: StaticString = #filePath, line: UInt = #line) {
         XCTAssertTrue(element.waitToExist(timeout: 15), file: file, line: line)
         // Its place comes first: asking whether something off the screen can be tapped can fail the test (see waitUntil).
-        for _ in 0..<8 where element.frame.midY > app.frame.maxY - 160 || !element.isHittable {
+        for _ in 0..<8 {
+            if element.frame.midY <= app.frame.maxY - 160 && element.isHittable { break }
             app.swipeUp(velocity: .slow)
         }
         XCTAssertTrue(element.isHittable, "The cover never came into reach.", file: file, line: line)
