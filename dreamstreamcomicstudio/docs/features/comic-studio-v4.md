@@ -118,6 +118,9 @@ counted, on the device's own clock.
   the brief, the page count, the format, who is in it) the plan still lands and says so: "You changed the premise while I
   was writing. Your changes are saved, and this plan doesn't use them yet. Update the plan?", with **Update the plan** at
   its price. Planning again then writes (the plan is stamped with the story it was made from).
+- **Panels moved while a page is rewritten** stay where the person put them (`landRewrite`): each takes its new words there,
+  so no panel is in the comic twice and none is lost. A panel merged, split or reworded meanwhile keeps what they made of
+  it, a deleted one stays away, and the reply says so.
 - **Planning again** over a plan shows a strip above the pages. They stay in use until the new plan is finished.
 
 ### Story shapes

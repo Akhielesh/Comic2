@@ -4,7 +4,10 @@
 // stays theirs: the finished plan is fitted to the comic as it is now, never the other way round, and a change the
 // writer did not read is named so the person can ask for a fresh plan.
 
-import type { Character, ComicDoc, Page } from '../../../shared/comic/doc.js';
+import { isPageStale, type Character, type ComicDoc, type Page, type Panel } from '../../../shared/comic/doc.js';
+import { synthesizeLayout } from '../../../shared/comic/pageGeometry.js';
+import { PANEL_LIMITS } from '../../../shared/comic/panelRules.js';
+import { mergeRevisedPages } from './writer.js';
 
 const flat = (v: unknown): string => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim() : '');
 const nameKey = (name: string): string => flat(name).toLowerCase().replace(/^the\s+/, '');
@@ -71,3 +74,61 @@ export function fitPlanToNow(now: ComicDoc, plan: { pages: Page[]; newCast: Char
   }));
   return { pages, newCast };
 }
+
+const idsOf = (page: Page | undefined): string[] => (page?.panels ?? []).map((p) => p.id);
+
+/**
+ * Rewritten pages put into the comic as it is now. A rewrite gives the panels it was sent back under the same ids. When
+ * the person moved, added or took out panels of such a page meanwhile, their arrangement stands and every panel takes
+ * its new words where it is now: no panel is on two pages, and none they placed is lost. A panel they merged, split or
+ * reworded keeps what they made of it, and so does a page being drawn, or drawn since with the words it had. `ids` are
+ * the pages with new words, `note` what to tell the person when they changed the panels meanwhile. Pure.
+ */
+export function landRewrite(now: ComicDoc, revised: Page[], read: Pick<ComicDoc, 'pages'>): { pages: Page[]; ids: string[]; note?: string } {
+  const wasOn = new Map(read.pages.map((p) => [p.id, idsOf(p)]));
+  const held = (p: Page) => same(idsOf(now.pages.find((n) => n.id === p.id)), wasOn.get(p.id) ?? []);
+  const rearranged = revised.filter((p) => !held(p));
+  const pages = mergeRevisedPages(now.pages, revised.filter(held));
+  if (!rearranged.length) return { pages, ids: revised.map((p) => p.id) };
+
+  const words = new Map<string, Panel>();
+  for (const page of rearranged) for (const panel of page.panels) if (wasOn.get(page.id)?.includes(panel.id)) words.set(panel.id, panel);
+  const asRead = new Map(read.pages.flatMap((p) => p.panels.map((x) => [x.id, x] as const)));
+  const untouched = (p: Panel) => { const was = asRead.get(p.id); return !!was && same([was.action, was.castIds, was.placeId, was.lines], [p.action, p.castIds, p.placeId, p.lines]); };
+  let kept = false;
+  const told = new Set<string>();
+  const out = pages.map((page): Page => {
+    const target = rearranged.find((p) => p.id === page.id);
+    const mine = page.panels.filter((p) => words.has(p.id) && untouched(p));
+    if (page.panels.some((p) => words.has(p.id) && !untouched(p))) kept = true;
+    const more = (target?.panels ?? []).filter((p) => !words.has(p.id)).slice(0, Math.max(0, PANEL_LIMITS.codeMax - page.panels.length));
+    if (!mine.length && !more.length) return page;
+    const status = page.render.status;
+    if (status === 'queued' || status === 'rendering' || (!target && status === 'ready' && !isPageStale(now, page))) return page;
+    told.add(page.id);
+    const placed = page.panels.map((old): Panel => {
+      const next = mine.includes(old) ? words.get(old.id) : undefined;
+      if (!next) return old;
+      const { frame: _frame, ...rest } = next;
+      return { ...rest, n: old.n, size: old.size, ...(old.frame ? { frame: old.frame } : {}) };
+    });
+    const panels = [...placed, ...more.map(({ frame: _frame, ...p }, i) => ({ ...p, n: placed.length + i + 1 }))];
+    const lines = new Set(panels.flatMap((p) => p.lines.map((l) => l.id)));
+    const { composition, ...rest } = page;
+    return {
+      ...rest,
+      // The page's own words follow while most of what was rewritten for it is still on it.
+      ...(target && mine.length * 2 > target.panels.length ? { summary: target.summary, ...(target.turnHook ? { turnHook: target.turnHook } : {}) } : {}),
+      ...(more.length ? { layout: synthesizeLayout(panels, now.format) } : composition ? { composition } : {}),
+      panels,
+      balloons: page.balloons.filter((b) => lines.has(b.lineId))
+    };
+  });
+  return { pages: out, ids: out.filter((p) => told.has(p.id) || revised.some((r) => r.id === p.id && held(r))).map((p) => p.id), ...(told.size || kept ? { note: kept ? PANELS_CHANGED_LINE : PANELS_MOVED_LINE } : {}) };
+}
+
+/** What a rewrite says when the person arranged its panels another way meanwhile. */
+const PANELS_MOVED_LINE = 'You moved panels while I was writing, so each one has its new words where you put it.';
+const PANELS_CHANGED_LINE = 'You changed panels while I was writing. Those stay as you made them, and the others have their new words.';
+/** What a rewrite says when every page it was for is gone. */
+export const PAGES_GONE_LINE = 'The pages I was rewriting were taken out while I was writing, so nothing was changed.';
