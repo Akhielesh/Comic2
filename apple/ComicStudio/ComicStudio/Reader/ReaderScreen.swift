@@ -125,9 +125,13 @@ struct ReaderScreen: View {
         }
         .onDisappear {
             images.pause()
+            if let slug = lookup?.link.slug { ReadingSyncStore.shared.closed(slug) }
             changeKeptTranscript { $0.readerClosed() }
         }
         .onChange(of: showsTranscript) { keepTranscript() }
+        .onChange(of: lookup?.link.slug) { before, _ in
+            if let before { ReadingSyncStore.shared.closed(before) }
+        }
         // The shell takes back a request for the comic it opened; the next story may have followed since.
         .withdrawsReadToMe(for: lookup?.link.slug)
         .task { connection.start() }
@@ -343,13 +347,16 @@ struct ReaderScreen: View {
         if book.isUnlisted { places.forget(link.slug) }
         let isOpening = language.isEmpty
         let record = keepsPlace(book, link: link) ? places.record(for: link.slug) : nil
+        var isFinished = false
         if isOpening {
+            let account = keepsPlace(book, link: link) ? ReadingSyncStore.shared.place(in: link.slug) : nil
             let linkEdition = link.language == nil ? nil : book.selectedLanguage
             let start = ReadingStart(linkPage: link.page, linkEdition: linkEdition, record: record,
                                      earlierPage: keepsPlace(book, link: link) ? places.earlierPage(for: link.slug) : nil,
-                                     editions: book.languages, defaultEdition: book.selectedLanguage)
+                                     account: account, editions: book.languages, defaultEdition: book.selectedLanguage)
             language = start.edition
             pageNumber = start.page
+            isFinished = start.isFinished
             if link.language == nil, !link.isEmbed, !isGlancing {
                 let hasPlace = record != nil || places.earlierPage(for: link.slug) != nil
                 editionOffer = EditionOffer(preferred: DeviceLanguages.preferred, editions: book.languages,
@@ -366,7 +373,7 @@ struct ReaderScreen: View {
         let page = pages.indices.contains(index) ? pages[index] : nil
         pageNumber = page?.number
         // Opening a finished comic to look at its cover does not start it again; turning a page does.
-        if isOpening, record?.isFinished != true { keepPlace(in: book, link: link) }
+        if isOpening, !isFinished { keepPlace(in: book, link: link) }
         phase = .ready(book)
         guard !hasChosenInitialLayout else { return }
         hasChosenInitialLayout = true
@@ -382,6 +389,7 @@ struct ReaderScreen: View {
         if problem.closesComic {
             HeldComics.shared.forget(link.slug)
             ReadingPlaceStore().forget(link.slug)
+            ReadingSyncStore.shared.forget(link.slug)
             pageNumber = nil
         }
         editionOffer = nil
@@ -542,8 +550,9 @@ struct ReaderScreen: View {
                 withAnimation(chromeMotion) { chrome.reading(isOn: isOn, isPlaying: isPlaying) }
             },
             sawLastPage: {
-                guard keepsPlace(book, link: link), !isGlancing, let last = pages.last?.number else { return }
-                ReadingPlaceStore().sawLastPage(last, of: link.slug)
+                guard keepsPlace(book, link: link), !isGlancing, let last = pages.last?.number,
+                      let readAt = ReadingPlaceStore().sawLastPage(last, of: link.slug) else { return }
+                ReadingSyncStore.shared.turned(to: last, of: last, in: link.slug, at: readAt)
             },
             transcriptClosed: {
                 let next = afterTranscript
@@ -638,7 +647,10 @@ struct ReaderScreen: View {
         isGlancing = false
         withAnimation(chromeMotion) { chrome.turned(by: source, isAtEnd: target.isAtEnd) }
         if target.isAtEnd {
-            if keepsPlace(book, link: link) { ReadingPlaceStore().finish(link.slug) }
+            if keepsPlace(book, link: link), let last = pages.last?.number,
+               let readAt = ReadingPlaceStore().finish(link.slug) {
+                ReadingSyncStore.shared.turned(to: last, of: last, in: link.slug, at: readAt)
+            }
         } else {
             keepPlace(in: book, link: link)
         }
@@ -672,7 +684,9 @@ struct ReaderScreen: View {
 
     private func keepPlace(in book: PublishedBook, link: PublishedComicLink) {
         guard keepsPlace(book, link: link), !isGlancing, let pageNumber else { return }
-        ReadingPlaceStore().save(page: pageNumber, edition: language, for: link.slug)
+        let readAt = ReadingPlaceStore().save(page: pageNumber, edition: language, for: link.slug)
+        let last = editions.pages(of: book, in: language).last?.number ?? 0
+        ReadingSyncStore.shared.turned(to: pageNumber, of: last, in: link.slug, at: readAt)
     }
 
     // MARK: The next story

@@ -40,7 +40,10 @@ enum ReaderNextStory: Equatable {
             left.formUnion((originals + members).map(\.id).filter { OfflineLibrary.shared.state(of: $0) != .kept })
         }
         let places = ReadingPlaceStore()
+        let account = ReadingSyncStore.shared
         return NextStory.offer(after: slug, rating: rating, originals: originals, members: members, others: others,
-                               sets: sets, hidden: left) { places.record(for: $0)?.isFinished == true }
+                               sets: sets, hidden: left) {
+            places.isFinished($0, account: account.place(in: $0))
+        }
     }
 }

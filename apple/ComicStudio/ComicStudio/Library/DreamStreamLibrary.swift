@@ -91,6 +91,7 @@ struct DreamStreamLibrary: View {
             if !showsLayers {
                 store.noteReading()
                 store.chooseFeatured()
+                ReadingSyncStore.shared.refresh(.comingBack)
             }
         }
         .onChange(of: session.phase, initial: true) { _, phase in firstRun.meet(phase) }
@@ -133,10 +134,12 @@ struct DreamStreamLibrary: View {
         store.noteReading()
         store.chooseFeatured()
         store.refreshIfNeeded()
+        ReadingSyncStore.shared.refresh(.comingBack)
     }
 
     private func refresh() async {
         CoverImageLoader.shared.forgetMissing()
+        ReadingSyncStore.shared.refresh(.pull)
         await store.refresh()
     }
 

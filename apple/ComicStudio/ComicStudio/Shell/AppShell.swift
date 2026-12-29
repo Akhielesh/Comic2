@@ -284,7 +284,7 @@ struct AppShell: View {
         presentations.openComic.flatMap { PublishedComicLink($0.absoluteString)?.slug }
     }
 
-    /// Opens what was asked for. Continue reading goes by the places this device keeps, and by nothing else.
+    /// Opens what was asked for. Continue reading goes by the places this device has, and asks nobody first.
     private func answer(_ way: WayIn, namesComic: Bool) {
         restoreOnce()
         waitingTab = nil

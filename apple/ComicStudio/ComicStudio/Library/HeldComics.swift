@@ -55,7 +55,8 @@ final class HeldComics {
         guard let book = book(for: link) else { return nil }
         let places = ReadingPlaceStore()
         let start = ReadingStart(linkPage: nil, linkEdition: nil, record: places.record(for: link.slug),
-                                 earlierPage: places.earlierPage(for: link.slug), editions: book.languages,
+                                 earlierPage: places.earlierPage(for: link.slug),
+                                 account: ReadingSyncStore.shared.place(in: link.slug), editions: book.languages,
                                  defaultEdition: book.selectedLanguage)
         let pages = book.pages(in: start.edition)
         let index = start.page.map { book.index(for: $0, in: pages) } ?? book.initialPage(in: pages)
