@@ -34,7 +34,7 @@ struct ProfilePhotoRow: View {
         .onChange(of: picked) { _, item in
             guard let item else { return }
             picked = nil
-            model.choose { try await item.loadTransferable(type: Data.self) }
+            model.choose(for: person.id) { try await item.loadTransferable(type: Data.self) }
         }
         .dsHaptic(.failureShown, trigger: model.problems)
         .onChange(of: model.problems) { _, _ in announce(model.problem?.message) }
@@ -73,7 +73,7 @@ struct ProfilePhotoRow: View {
             .buttonStyle(OutlineButtonStyle())
             .accessibilityIdentifier("profile.photo.change")
         if person.avatarURL != nil {
-            Button("Remove photo", role: .destructive) { model.remove() }
+            Button("Remove photo", role: .destructive) { model.remove(for: person.id) }
                 .buttonStyle(OutlineButtonStyle())
                 .accessibilityIdentifier("profile.photo.remove")
         }
@@ -81,7 +81,7 @@ struct ProfilePhotoRow: View {
 
     private func pick() {
         #if DEBUG && targetEnvironment(simulator)
-        if let photo = AccountUITestSeam.photo { return model.choose { photo } }
+        if let photo = AccountUITestSeam.photo { return model.choose(for: person.id) { photo } }
         #endif
         isPicking = true
     }
@@ -96,7 +96,8 @@ struct ProfilePhotoRow: View {
     }
 }
 
-/// A change of the photo, from the choice to the answer. One at a time.
+/// A change of the photo, from the choice to the answer. One at a time, and only ever for the person whose page it was
+/// made on: a picture may still be coming from iCloud when they sign out and somebody else signs in.
 @MainActor
 @Observable
 final class ProfilePhotoModel {
@@ -114,19 +115,20 @@ final class ProfilePhotoModel {
     private(set) var problems = 0
     private(set) var saves = 0
 
-    func choose(_ read: @escaping () async throws -> Data?) {
-        save(showing: .reading) {
+    func choose(for person: String, _ read: @escaping () async throws -> Data?) {
+        save(for: person, showing: .reading) {
             let photo = try await Self.photo(from: read)
             self.change = .picture(photo.image)
             return photo
         }
     }
 
-    func remove() {
-        save(showing: .removal) { nil }
+    func remove(for person: String) {
+        save(for: person, showing: .removal) { nil }
     }
 
-    private func save(showing first: Change, _ make: @escaping () async throws -> AccountSession.NewPhoto?) {
+    private func save(for person: String, showing first: Change,
+                      _ make: @escaping () async throws -> AccountSession.NewPhoto?) {
         guard change == nil else { return }
         problem = nil
         change = first
@@ -134,7 +136,7 @@ final class ProfilePhotoModel {
         Task {
             defer { change = nil }
             do {
-                if try await AccountSession.shared.savePhoto(try await make()) { saves += 1 }
+                if try await AccountSession.shared.savePhoto(try await make(), for: person) { saves += 1 }
             } catch {
                 problem = error as? AvatarProblem ?? .unreadable
                 problems += 1

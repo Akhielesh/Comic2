@@ -337,6 +337,8 @@ final class AccountProfileTests: XCTestCase {
         XCTAssertEqual(transport.requests.count, 1)
         let second = await thrown { try await api.uploadAvatar(self.jpeg, named: self.photoID, for: Fixture.userID) }
         XCTAssertEqual(second as? AccountKeeper.Ending, .signedOut)
+        let third = await thrown { try await api.saveAvatar(url: nil, for: Fixture.userID) }
+        XCTAssertEqual(third as? AccountKeeper.Ending, .signedOut)
         XCTAssertEqual(transport.requests.count, 1, "nothing goes to somebody else’s folder, or as them")
     }
 

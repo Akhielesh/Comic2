@@ -43,17 +43,17 @@ extension AccountSession {
         let image: UIImage
     }
 
-    /// Makes `photo` the person's own, or takes away the one they have (nil); every screen shows it at once. Throws an
-    /// `AvatarProblem`. False when nobody is left to tell.
-    func savePhoto(_ photo: NewPhoto?) async throws -> Bool {
-        guard phase == .signedIn, let id = user?.id else { return false }
+    /// Makes `photo` the one of `person`, who chose it, or takes away the one they have (nil); every screen shows it at
+    /// once. Throws an `AvatarProblem`. False when they are no longer the one signed in.
+    func savePhoto(_ photo: NewPhoto?, for person: String) async throws -> Bool {
+        guard phase == .signedIn, user?.id == person else { return false }
         do {
             var url: URL?
             if let photo {
-                url = try await api.uploadAvatar(photo.jpeg, named: Self.newPhotoName(), for: id)
+                url = try await api.uploadAvatar(photo.jpeg, named: Self.newPhotoName(), for: person)
             }
-            try await api.saveAvatar(url: url, for: id)
-            guard user?.id == id else { return false }
+            try await api.saveAvatar(url: url, for: person)
+            guard user?.id == person else { return false }
             if let photo, let url { AvatarPhotos.shared.keep(photo.image, for: url) }
             profileWasSaved()
             await take(photo: url)
