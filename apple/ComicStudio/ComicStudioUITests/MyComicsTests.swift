@@ -74,7 +74,10 @@ final class MyComicsTests: XCTestCase {
 
     @MainActor
     private func launchSignedIn(_ scenario: String, arguments: [String] = []) -> XCUIApplication {
-        let app = launchApp(environment: ["COMIC_UI_TEST_SCENARIO": scenario, AccountScenario.accountKey: "signedIn"],
+        // Nothing kept on the device: the lettering on a draft's cover would lie half under the tab bar's glass, where
+        // the audit reads the glass. OnDeviceTests audits that shelf.
+        let app = launchApp(environment: ["COMIC_UI_TEST_SCENARIO": scenario, AccountScenario.accountKey: "signedIn",
+                                          "COMIC_UI_TEST_ON_DEVICE": "[]"],
                             arguments: arguments)
         let myComics = app.tab("My comics")
         XCTAssertTrue(myComics.waitForExistence(timeout: 15))
