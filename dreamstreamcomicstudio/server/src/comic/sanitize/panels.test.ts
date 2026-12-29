@@ -695,6 +695,26 @@ describe('page_composition (LAY-3: a page laid out by hand)', () => {
     expect(rejects(() => sanitize(doc, [keepOp(doc, null)], sctx({ caps: ON })), 400).message).toBe('Nothing to change in the layout.');
   });
 
+  it('picking a layout for a page laid out by hand and undoing it sends back each panel’s crop, border and lock', () => {
+    const doc = twoPanels();
+    const [first, second] = doc.pages[0].panels;
+    doc.pages[0] = {
+      ...doc.pages[0],
+      composition: { id: 'custom', v: 1, by: 'person' },
+      panels: [
+        { ...first, frame: { box: { x: 0.02, y: 0.02, w: 0.96, h: 0.47 }, fit: { s: 1.4, x: 0.1, y: 0 }, border: { w: 0.006, color: '#111111' } } },
+        { ...second, frame: { box: { x: 0.02, y: 0.51, w: 0.96, h: 0.47 }, locked: true } }
+      ]
+    };
+    const row = COMPOSITIONS.find((e) => drawableFor(e) && e.panels === 2 && e.kinds.includes('comic'))!;
+    const pick = sanitize(doc, [{ op: 'page_composition', pageId: doc.pages[0].id, composition: { id: row.id, v: 1, by: 'person' } }], sctx({ caps: ON })) as DocOp[];
+    const after = applyOps(doc, pick, 2);
+    expect(after.pages[0].panels.some((p) => p.frame)).toBe(false);
+    // The Undo is let through whatever the switch says now, as the wire carries it.
+    const back = applyOps(after, sanitize(after, JSON.parse(JSON.stringify(inverseOps(doc, pick)))) as DocOp[], 3);
+    expect(back.pages[0].panels.map((p) => p.frame)).toEqual(doc.pages[0].panels.map((p) => p.frame));
+  });
+
   it('a hand edit keeps the page’s own layout: a keep carrying any other catalog id is no pick (409), whatever it is', () => {
     const doc = twoPanels();
     const own = COMPOSITIONS.find((e) => drawableFor(e) && e.panels === 2 && e.kinds.includes('comic'))!;

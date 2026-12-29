@@ -224,5 +224,11 @@ export const invertCompositionOp = (doc: ComicDoc, op: CompositionOp): DocOp[] |
   if (touches) restore.frames = page.panels.map((p) => (p.frame?.box ? { ...p.frame.box } : null));
   // The drawing order only when either layout has one, so every other page's Undo reads as it always did.
   if (touches && (!!entry?.z || !!op.restore?.z || page.panels.some((p) => p.frame?.z !== undefined))) restore.z = page.panels.map((p) => p.frame?.z ?? null);
-  return [{ op: 'page_composition', pageId: page.id, composition: page.composition ? { ...page.composition } : null, restore }];
+  const back: DocOp[] = [{ op: 'page_composition', pageId: page.id, composition: page.composition ? { ...page.composition } : null, restore }];
+  // A layout without planned frames takes the panels' frames away: a panel's own crop, picture, border and lock go back too.
+  const own = touches ? page.panels.filter((p) => p.frame && (p.frame.fit || p.frame.src || p.frame.border || p.frame.locked)) : [];
+  const after = own.length ? applyCompositionOp(doc, op).pages.find((p) => p.id === page.id) : undefined;
+  const lost = own.filter((p) => !after?.panels.find((q) => q.id === p.id)?.frame);
+  if (lost.length) back.push({ op: 'page_frames', pageId: page.id, frames: lost.map((p) => ({ panelId: p.id, frame: { ...p.frame! } })), moveBalloons: false });
+  return back;
 };
