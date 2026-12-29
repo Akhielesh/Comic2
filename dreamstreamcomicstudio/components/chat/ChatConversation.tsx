@@ -192,10 +192,13 @@ TurnRow.displayName = 'TurnRow';
 /** What "Continue" sends: a message like any other, there to read in the chat. */
 export const CONTINUE_MESSAGE = 'Continue from where you stopped.';
 
-/** An answer that finished normally (withAnswer gave it its response time): not stopped, cut off, failed or a notice. */
+/**
+ * An answer that finished normally (withAnswer gave it its response time): not stopped, cut off, failed or a notice.
+ * A card or a picture is an answer too.
+ */
 const finishedAnswer = (t: ChatTurn): boolean =>
   t.role === 'assistant' && !t.error && !t.notice && !t.failure && !t.interrupted &&
-  typeof t.durationMs === 'number' && Boolean(t.content.trim());
+  typeof t.durationMs === 'number' && Boolean(t.content.trim() || t.artifacts?.length || t.images?.length);
 
 export const ChatConversation: React.FC<ChatConversationProps> = ({
   session,
@@ -292,7 +295,7 @@ export const ChatConversation: React.FC<ChatConversationProps> = ({
     answering.current.turn = null;
     if (!turnId || !session.spokenReplies) return;
     const done = session.turns.find((t) => t.id === turnId);
-    if (done && finishedAnswer(done)) setSpeakTurnId(done.id);
+    if (done?.content.trim() && finishedAnswer(done)) setSpeakTurnId(done.id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [busy, session.id, generatingTurnId]);
 

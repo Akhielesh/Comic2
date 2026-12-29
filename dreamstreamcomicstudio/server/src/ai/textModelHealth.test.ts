@@ -57,6 +57,17 @@ describe('text model health', () => {
     expect(textModelHealthReport().models).toEqual({});
   });
 
+  it('a model someone’s own key may not use is still fine for everyone else', () => {
+    fail('MODEL_UNAVAILABLE', { byok: true });
+    fail('MODEL_UNAVAILABLE', { byok: true });
+    expect(isInTrouble(M)).toBe(false);
+    expect(textModelHealthReport().models).toEqual({});
+    // On the shared key it is a model nobody here can be served by.
+    fail('MODEL_UNAVAILABLE');
+    fail('MODEL_UNAVAILABLE');
+    expect(isInTrouble(M)).toBe(true);
+  });
+
   it('Auto tries a model in trouble again after eight minutes', () => {
     const at = Date.now() - 9 * 60_000;
     fail('MODEL_TIMEOUT', { at });
@@ -78,6 +89,13 @@ describe('text model health', () => {
     expect(textModelHealthReport().providers.openrouter.state).not.toBe('trouble');
     recordTextOutcome({ provider: 'openrouter', model: 'vendor/other', ok: false, code: 'MODEL_OVERLOADED', byok: false });
     expect(textModelHealthReport().providers.openrouter.state).toBe('trouble');
+  });
+
+  it('an earlier failure that may have been one person’s key is not held against the model', async () => {
+    const at = Date.now() - 3 * 3_600_000;
+    stored.rows = ['MODEL_UNAVAILABLE', 'MODEL_UNAVAILABLE', 'RATE_LIMITED'].map((code) => ({ at, model: M, ok: false, code }));
+    await seedTextModelHealth();
+    expect(textModelHealthReport().models).toEqual({});
   });
 
   it('starts from today’s earlier turns, read once, marked as such, and never kept from Auto', async () => {

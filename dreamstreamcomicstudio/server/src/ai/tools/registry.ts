@@ -16,7 +16,7 @@ import { geocodePlaces } from './maps.js';
 import { getDirections } from './directions.js';
 import { fetchNews } from './news.js';
 import { getStockQuote } from './stocks.js';
-import { findPlaces, osmFilters } from './places.js';
+import { PLACES_BUDGET_MS, findPlaces, osmFilters } from './places.js';
 import { foursquareEnabled, findPlacesFoursquare } from './foursquare.js';
 import { learningPathTool } from './learningPath.js';
 import { planTripTool } from './travel.js';
@@ -451,6 +451,7 @@ const makePlacesTool = (ctx?: ToolContext): ChatTool => ({
         ? { lat: ctx.location.lat, lng: ctx.location.lng }
         : undefined;
     if (!query) return { content: 'No place type was provided to search for.' };
+    const startedAt = Date.now();
     try {
       // Prefer Foursquare (rich: ratings, price, photos) when configured; fall back
       // to keyless OpenStreetMap on absence or any Foursquare failure.
@@ -472,7 +473,7 @@ const makePlacesTool = (ctx?: ToolContext): ChatTool => ({
         }
       }
       if (!data) {
-        data = await findPlaces({ query, near: near || undefined, userLocation }, signal);
+        data = await findPlaces({ query, near: near || undefined, userLocation }, signal, PLACES_BUDGET_MS - (Date.now() - startedAt));
       }
       // Be honest about degraded mode — and don't misreport a Foursquare OUTAGE as "no matches".
       const notice = !usedFsq

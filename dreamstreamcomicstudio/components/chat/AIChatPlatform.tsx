@@ -642,6 +642,9 @@ export const autoCandidatesOf = (catalog: Map<string, CatalogModel>, lockedSourc
     return isSourceInScope(m.source);
   });
 
+/** Each chat's running answer, whichever mounted view started it: a retry waits for its own chat's one only. */
+const runningAnswers = new Map<string, Promise<void>>();
+
 export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects }) => {
   const { user } = useAuth();
   // Whose drafts the chats' message boxes keep (services/composerDrafts.ts): this account's, or a guest's.
@@ -1485,10 +1488,11 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
 
   const resolveRequest = (
     text: string,
-    overrideModel?: CatalogModel
+    overrideModel?: CatalogModel,
+    chat: ChatSession | null | undefined = openSession()
   ): { reqModel?: string; reqSource?: ModelSourceId; reqTools: string[] } => {
     // The newest copy: a model chosen a moment ago (a failure card's way forward) counts for this request.
-    const activeSession = openSession();
+    const activeSession = chat;
     let reqModel = overrideModel ? overrideModel.id : activeSession?.modelId || undefined;
     let reqSource: ModelSourceId | undefined = overrideModel ? overrideModel.source : activeSession?.source || undefined;
     let reqTools = activeSession?.tools || [];
@@ -1592,10 +1596,11 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
   // Core streaming generation, shared by first-send, regenerate and edit-resend.
   // `regenerateTurnId` reuses (and archives the prior answer of) an existing
   // assistant turn; otherwise a fresh assistant turn is appended.
-  const runRef = useRef<Promise<void> | null>(null);
   const runGeneration = (opts: Parameters<typeof generate>[0]): Promise<void> => {
-    const run = generate(opts);
-    runRef.current = run;
+    const run = generate(opts).finally(() => {
+      if (runningAnswers.get(opts.sessionId) === run) runningAnswers.delete(opts.sessionId);
+    });
+    runningAnswers.set(opts.sessionId, run);
     return run;
   };
   const generate = async (opts: {
@@ -2121,10 +2126,11 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
 
   // Regenerate an assistant turn: re-run the prompt that produced it, keeping the
   // prior answer(s) as selectable versions.
-  const handleRegenerate = async (turnId: string, overrideModel?: CatalogModel) => {
+  const handleRegenerate = async (turnId: string, overrideModel?: CatalogModel, chatId?: string) => {
     // (A "No answer came back" notice on a medium/high-thinking turn retries once with light thinking.)
-    // The stream registry, not this render's `busy`: a retry that first stopped a run arrives here a moment later.
-    const activeSession = openSession();
+    // The stream registry, not this render's `busy`: a retry that first stopped a run arrives here a moment later,
+    // for the chat it was tapped in (`chatId`), which may not be the one on screen by then.
+    const activeSession = chatId ? latestSession(chatId) : openSession();
     if (!activeSession || isStreaming(activeSession.id)) return;
     const turns = (latestSession(activeSession.id) ?? activeSession).turns;
     const idx = turns.findIndex((t) => t.id === turnId);
@@ -2165,7 +2171,7 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
     // The conversation up to (but excluding) this assistant turn is the prompt context.
     const baseTurns = turns.slice(0, idx);
     const lastUser = [...baseTurns].reverse().find((t) => t.role === 'user');
-    const { reqModel, reqSource, reqTools } = resolveRequest(lastUser?.content || '', overrideModel);
+    const { reqModel, reqSource, reqTools } = resolveRequest(lastUser?.content || '', overrideModel, activeSession);
     const reasoningLevel = target.interrupted?.kind === 'no-answer' && target.interrupted.lightRetry ? ('none' as ChatReasoningLevel) : undefined;
     await runGeneration({ sessionId: activeSession.id, baseTurns, reqModel, reqSource, reqTools, regenerateTurnId: turnId, reasoningLevel });
   };
@@ -2206,9 +2212,9 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
     }
     if (isStreaming(open.id)) {
       abortStream(open.id);
-      await runRef.current?.catch(() => {});
+      await runningAnswers.get(open.id)?.catch(() => {});
     }
-    await handleRegenerate(turnId, faster);
+    await handleRegenerate(turnId, faster, open.id);
   };
 
   // The calm connected-data notice's actions (connectorPrivacy.ts CONNECTED_DATA_ACTIONS).

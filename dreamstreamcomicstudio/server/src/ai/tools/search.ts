@@ -24,7 +24,8 @@ import { ProviderBudgetError, assertProviderBudget, noteProviderCall, releasePro
 
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36';
 const PER_PROVIDER_TIMEOUT_MS = 7_000;
-const GLOBAL_BUDGET_MS = 20_000;
+/** A little under the turn's own limit for a search (toolDeadline.ts), so it ends by itself. */
+const GLOBAL_BUDGET_MS = 19_000;
 
 const decodeEntities = (text: string): string =>
   text

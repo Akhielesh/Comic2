@@ -127,4 +127,37 @@ describe('a provider without native tools', () => {
     expect(out.artifacts).toHaveLength(2);
     expect([...keys].sort()).toEqual(out.artifactKeys);
   });
+
+  it('a line of prose before the calls changes nothing: both run and the JSON is never shown', async () => {
+    fake.script = [
+      { deltas: ['Let me look up both. ', '{"tool_', 'calls', '": [{"name": "get_weather", "arguments": {"place": "Lisbon"}}, {"name": "get_weather", "arguments": {"place": "Porto"}}]}'] },
+      { deltas: ['Both are mild.'] }
+    ];
+    const seen: string[] = [];
+    const out = await runChat({ ...direct, onDelta: (d) => d.content && seen.push(d.content) });
+    expect(weather.execute).toHaveBeenCalledTimes(2);
+    expect(seen.join('')).toBe('Let me look up both. Both are mild.');
+    expect(out.text).toBe('Both are mild.');
+  });
+
+  it('a JSON list the person asked for is the answer: one call, no tool, shown whole', async () => {
+    const cast = '[{"name": "Ana", "role": "pilot"}, {"name": "Bo", "role": "cook"}]';
+    fake.script = [{ deltas: [cast] }];
+    const seen: string[] = [];
+    const out = await runChat({ ...direct, onDelta: (d) => d.content && seen.push(d.content) });
+    expect(fake.requests).toHaveLength(1);
+    expect(seen.join('')).toBe(cast);
+    expect(out.text).toBe(cast);
+    expect(out.notices).toBeUndefined();
+  });
+
+  it('a model that still asks for a tool on the last round is asked for words: the call is never the answer', async () => {
+    const call = '{"tool_call": {"name": "get_weather", "arguments": {"place": "Lisbon"}}}';
+    weather.execute.mockResolvedValue({ content: 'no data' } as never);
+    fake.script = [...Array.from({ length: 10 }, () => ({ deltas: [call] })), { deltas: ['I could not find it.'] }];
+    const seen: string[] = [];
+    const out = await runChat({ ...direct, onDelta: (d) => d.content && seen.push(d.content) });
+    expect(out.text).toBe('I could not find it.');
+    expect(seen.join('')).toBe('I could not find it.');
+  });
 });

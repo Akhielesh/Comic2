@@ -120,7 +120,7 @@ export const findPlacesFoursquare = async (
   // Through fetchJson so the provider budget (lib/providerUsage.ts: 'foursquare') meters and
   // caps every call — a budget hit throws, and find_places falls back to OpenStreetMap.
   const json = await fetchJson<unknown>(`${SEARCH_URL}?${params.toString()}`, {
-    timeoutMs: 12_000,
+    timeoutMs: 7_000, // leaves OpenStreetMap time to answer instead
     accept: 'application/json',
     headers: {
       Authorization: `Bearer ${FOURSQUARE_API_KEY}`,

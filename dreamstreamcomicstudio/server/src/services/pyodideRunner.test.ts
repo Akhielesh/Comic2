@@ -88,6 +88,22 @@ describe('pyodideRunner — sandbox isolation', () => {
   );
 
   it(
+    'a running script whose turn was stopped ends at once, and the next one runs',
+    async () => {
+      const stop = new AbortController();
+      const loop = runPython({ code: 'while True:\n    pass', timeoutMs: 15_000, signal: stop.signal });
+      await new Promise((r) => setTimeout(r, 1_500));
+      const stoppedAt = Date.now();
+      stop.abort();
+      expect((await loop).ok).toBe(false);
+      const after = await runPython({ code: "print('next')" });
+      expect(after.stdout).toContain('next');
+      expect(Date.now() - stoppedAt).toBeLessThan(12_000);
+    },
+    60_000
+  );
+
+  it(
     'reads an input file and writes an output file',
     async () => {
       const bytes = new TextEncoder().encode('line1\nline2\nline3\n');

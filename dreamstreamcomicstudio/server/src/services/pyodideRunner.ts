@@ -39,6 +39,9 @@ const MAX_TIMEOUT_MS = 30_000;
 const HARD_KILL_GRACE_MS = 2_000;
 const MAX_OUTPUT_BYTES = 20 * 1024 * 1024; // 20MB total cap across all produced files
 const INIT_TIMEOUT_MS = 90_000; // first load pulls CPython/WASM; be generous
+// Each part of a job has its own limit, so a slow start or download never eats the script's time.
+const QUEUE_TIMEOUT_MS = 60_000; // waiting behind other people's scripts
+const PACKAGES_TIMEOUT_MS = 45_000; // fetching what the script imports
 
 export interface RunPythonFile {
   name: string;
@@ -57,6 +60,8 @@ export interface RunPythonResult {
   stderr: string;
   outputs: RunPythonOutput[];
   error?: string;
+  /** The script was never started: others were still running when its wait ran out. */
+  busy?: true;
 }
 
 // Env vars safe to forward to the Python worker: infra/proxy/locale only. Everything
@@ -169,6 +174,7 @@ parentPort.on('message', async (msg) => {
   // Keep stdout/stderr silenced across the package load (its "Loading X" logs would
   // otherwise hit the invalid fd), then install the capturing handlers for the run.
   try { await py.loadPackagesFromImports(msg.code); } catch {}
+  parentPort.postMessage({ type: 'running', id: msg.id });
 
   py.setStdout({ batched: (s) => { stdout += s + '\n'; } });
   py.setStderr({ batched: (s) => { stderr += s + '\n'; } });
@@ -226,11 +232,18 @@ interface ResultMessage {
   interrupted: boolean;
 }
 
+/** The packages are in and the script itself starts now. */
+interface RunningMessage {
+  type: 'running';
+  id: number;
+}
+
 interface WorkerHandle {
   worker: Worker;
   ready: Promise<void>;
   interruptBuffer: Uint8Array;
   pending: Map<number, (msg: ResultMessage) => void>;
+  started: Map<number, () => void>;
   /** Set when the worker is poisoned (init/exit error or an interrupted run) → recycle. */
   dead: boolean;
 }
@@ -249,7 +262,7 @@ function spawnWorker(): WorkerHandle {
     resourceLimits: { maxOldGenerationSizeMb: 512 }
   });
   const pending = new Map<number, (msg: ResultMessage) => void>();
-  const h: WorkerHandle = { worker, ready: Promise.resolve(), interruptBuffer, pending, dead: false };
+  const h: WorkerHandle = { worker, ready: Promise.resolve(), interruptBuffer, pending, started: new Map(), dead: false };
 
   h.ready = new Promise<void>((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error('Python runtime failed to start in time.')), INIT_TIMEOUT_MS);
@@ -260,8 +273,9 @@ function spawnWorker(): WorkerHandle {
     });
   });
 
-  worker.on('message', (m: ResultMessage) => {
+  worker.on('message', (m: ResultMessage | RunningMessage) => {
     if (m?.type === 'result') h.pending.get(m.id)?.(m);
+    else if (m?.type === 'running') h.started.get(m.id)?.();
   });
   const fail = () => {
     h.dead = true;
@@ -307,15 +321,27 @@ let queue: Promise<unknown> = Promise.resolve();
 /**
  * Run AI-authored Python in the sandbox. Input files land in `/input/<name>`; files the
  * code writes to `/output/` are returned as bytes with an inferred MIME type.
+ *
+ * `timeoutMs` is the script's own time. Once `signal` aborts nobody waits for the result: a script
+ * still in line is never started, and a running one is interrupted so the next can go.
  */
 export async function runPython(opts: {
   code: string;
   files?: RunPythonFile[];
   timeoutMs?: number;
+  signal?: AbortSignal;
 }): Promise<RunPythonResult> {
-  const run = async (): Promise<RunPythonResult> => {
-    const empty = (error: string): RunPythonResult => ({ ok: false, stdout: '', stderr: error, outputs: [], error });
+  const { signal } = opts;
+  const empty = (error: string): RunPythonResult => ({ ok: false, stdout: '', stderr: error, outputs: [], error });
+  const stopped = () => empty('The script was stopped.');
+  /** Nobody waits for this job any more; a job that has not started yet is skipped. */
+  let dropped = signal?.aborted === true;
+  if (dropped) return stopped();
+  let atTheFront = () => {};
 
+  const run = async (): Promise<RunPythonResult> => {
+    atTheFront();
+    if (dropped) return stopped();
     if (BANNED_IMPORT.test(opts.code)) {
       return empty('The module “fitz” / “PyMuPDF” is not available in this sandbox.');
     }
@@ -328,26 +354,43 @@ export async function runPython(opts: {
     } catch (err) {
       return empty(`The Python runtime could not start: ${(err as Error)?.message || 'unknown error'}.`);
     }
+    if (dropped) return stopped();
     h.interruptBuffer[0] = 0;
 
     const id = ++seq;
     const files = (opts.files ?? []).map((f) => ({ name: f.name, bytes: f.bytes }));
 
     const result = await new Promise<ResultMessage>((resolve) => {
-      h.pending.set(id, (msg) => {
+      const settle = (msg: ResultMessage) => {
         clearTimeout(softTimer);
         clearTimeout(hardTimer);
+        signal?.removeEventListener('abort', onStop);
         h.pending.delete(id);
+        h.started.delete(id);
         resolve(msg);
-      });
-      const softTimer = setTimeout(() => { h.interruptBuffer[0] = 2; }, timeoutMs);
-      const hardTimer = setTimeout(() => {
-        // Still stuck past the hard deadline (e.g. an un-interruptible native loop):
-        // kill the worker and report a timeout. A fresh worker spawns on the next call.
-        h.pending.delete(id);
+      };
+      // Still stuck past its limit (e.g. an un-interruptible native loop): kill the worker. A fresh
+      // one spawns on the next call.
+      const killAfter = (ms: number, error: string) => setTimeout(() => {
         void recycle(h);
-        resolve({ type: 'result', id, stdout: '', stderr: '', error: `Python execution timed out after ${timeoutMs}ms`, outputs: [], interrupted: true });
-      }, timeoutMs + HARD_KILL_GRACE_MS);
+        settle({ type: 'result', id, stdout: '', stderr: '', error, outputs: [], interrupted: true });
+      }, ms);
+      const interrupt = () => { h.interruptBuffer[0] = 2; };
+      const onStop = () => {
+        interrupt();
+        clearTimeout(hardTimer);
+        hardTimer = killAfter(HARD_KILL_GRACE_MS, 'The script was stopped.');
+      };
+      let softTimer: ReturnType<typeof setTimeout> | undefined;
+      let hardTimer = killAfter(PACKAGES_TIMEOUT_MS, 'The packages the script needs did not load in time.');
+      h.pending.set(id, settle);
+      h.started.set(id, () => {
+        if (dropped) return interrupt();
+        clearTimeout(hardTimer);
+        softTimer = setTimeout(interrupt, timeoutMs);
+        hardTimer = killAfter(timeoutMs + HARD_KILL_GRACE_MS, `Python execution timed out after ${timeoutMs}ms`);
+      });
+      signal?.addEventListener('abort', onStop, { once: true });
       const payload: RunMessage = { type: 'run', id, code: opts.code, files };
       h.worker.postMessage(payload);
     });
@@ -367,5 +410,22 @@ export async function runPython(opts: {
 
   const result = queue.then(run, run);
   queue = result.then(() => undefined, () => undefined);
-  return result;
+
+  return new Promise<RunPythonResult>((resolve, reject) => {
+    const leave = (outcome: RunPythonResult) => {
+      dropped = true;
+      resolve(outcome);
+    };
+    const waiting = setTimeout(
+      () => leave({ ...empty('Python is busy with other scripts, so this one was not run.'), busy: true }),
+      QUEUE_TIMEOUT_MS
+    );
+    const onStop = () => leave(stopped());
+    signal?.addEventListener('abort', onStop, { once: true });
+    atTheFront = () => clearTimeout(waiting);
+    result.then(resolve, reject).finally(() => {
+      clearTimeout(waiting);
+      signal?.removeEventListener('abort', onStop);
+    });
+  });
 }
