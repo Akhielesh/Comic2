@@ -372,10 +372,11 @@ struct AppShell: View {
     private func openStudio(at path: StudioPath, staysOver: Bool = false) {
         let section = path.comicID == nil ? selection : .myComics
         guard let level = presentations.workspaceLevel else {
-            let workspace = WorkspaceLayer(origin: section, destination: .path(path.string))
+            var workspace = WorkspaceLayer(origin: section, destination: .path(path.string))
             if staysOver {
                 presentations.presentWhenFree(workspace)
             } else {
+                workspace.changesTab = section != selection
                 presentations.route(workspace)
                 show(section)
             }

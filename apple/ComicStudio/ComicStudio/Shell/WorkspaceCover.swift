@@ -12,6 +12,8 @@ struct WorkspaceLayer: Presentable {
     var destination: WebStudioDestination = .studio
     /// The shell brings the workspace back after a launch, at the place it was at.
     var isRestored = false
+    /// The shell goes to another tab as the workspace opens: closing it does not come back to the screen that was there.
+    var changesTab = false
 
     var style: PresentationStyle { .cover }
     /// R75: ⌘W and Escape belong to the studio's own dialogs and pages. Whether the studio has nothing left to go back
@@ -20,7 +22,7 @@ struct WorkspaceLayer: Presentable {
     var route: PresentationRoute? { .workspace }
 
     func makeContent() -> some View {
-        WorkspaceCover(origin: origin, destination: destination, isRestored: isRestored)
+        WorkspaceCover(origin: origin, destination: destination, isRestored: isRestored, changesTab: changesTab)
     }
 }
 
@@ -33,6 +35,7 @@ struct WorkspaceCover: View {
     let origin: AppSection
     var destination: WebStudioDestination = .studio
     var isRestored = false
+    var changesTab = false
     @Environment(\.dismiss) private var dismiss
     @Environment(PresentationStack.self) private var presentations
     /// Where the studio is while the workspace is open: when the system ends the app, the next launch opens the
@@ -53,7 +56,7 @@ struct WorkspaceCover: View {
     }
 
     var body: some View {
-        SwipedWorkspace(swipe: swipe) { page }
+        SwipedWorkspace(swipe: swipe, showsScreenUnder: !changesTab) { page }
             .environment(swipe)
             .onAppear { swipe.onLeave = leaveAtOnce }
             .onDisappear { swipe.onLeave = nil }

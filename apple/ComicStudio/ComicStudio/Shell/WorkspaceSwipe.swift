@@ -65,10 +65,13 @@ final class WorkspaceSwipe {
 /// nothing of the page again.
 struct SwipedWorkspace<Page: View>: View {
     let swipe: WorkspaceSwipe
+    /// False when the window still shows another tab as the workspace opens: its picture would be of the wrong one.
+    let showsScreenUnder: Bool
     let page: Page
 
-    init(swipe: WorkspaceSwipe, @ViewBuilder page: () -> Page) {
+    init(swipe: WorkspaceSwipe, showsScreenUnder: Bool, @ViewBuilder page: () -> Page) {
         self.swipe = swipe
+        self.showsScreenUnder = showsScreenUnder
         self.page = page()
     }
 
@@ -76,7 +79,7 @@ struct SwipedWorkspace<Page: View>: View {
         page
             .background { shadow }
             .modifier(Shift(x: swipe.x).ignoredByLayout())
-            .background { underlay }
+            .background { if showsScreenUnder { underlay } }
             // The cover stays opaque, so nothing of the tabs is reached or read through it.
             .background(DSColor.paper.ignoresSafeArea())
     }
