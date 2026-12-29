@@ -92,7 +92,7 @@ import { settledCardsOn } from '../../../shared/comic/settle.js';
 import { actionMovesOn } from '../../../shared/comic/questions.js';
 import { askedNow, closeAsked } from '../comic/actions/questions.js';
 import { canFastPath, dialogueFastIntent, parseIntent, routeIntent } from '../comic/intents.js';
-import { ASPECT_RATIOS, budgetOf, directAskWaits, neverAskOffFor, offerDirectorDraftBook, pendingUsdOf, planPagesQuoteText, planPagesUsd, runAction, spendIsByok, startAction, suggestNextSteps, textRatesWithin } from '../comic/jobs.js';
+import { ASPECT_RATIOS, budgetOf, directAskWaits, neverAskOffFor, offerDirectorDraftBook, pendingUsdOf, planPagesQuoteText, planPagesUsd, refreshPlanCard, runAction, spendIsByok, startAction, suggestNextSteps, textRatesWithin } from '../comic/jobs.js';
 import { PLAN_WRITER_PASSES } from '../comic/writer.js';
 import { resolveTextRoute } from '../comic/textModels.js';
 import { studioKeysFromRequest } from '../comic/keys.js';
@@ -1854,6 +1854,7 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
     if (sessionSignal.aborted) turnAbort.abort();
     else sessionSignal.addEventListener('abort', onSessionAbort, { once: true });
 
+    const startDoc = session.doc;
     const startSpend = session.doc.spend.totalUsd;
     const startEntries = new Set(session.doc.spend.entries.map((e) => e.id));
     // The closing allowance notice says when this request started (Msg.runAt): it lands after the reply and never moves
@@ -1999,6 +2000,8 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
           send({ type: 'error', message: error?.userMessage || 'Something went wrong. Please try again.', code: error?.code ?? 'INTERNAL' });
         }
       }
+      // Pages added, split, joined or taken away while the plan's price card is open: the card is priced again (free).
+      await refreshPlanCard(turnCtx, startDoc, { runAt: requestAt });
       // Keep the stream open until every render this request started has settled.
       await turnCtx.settled();
       commitAllowanceNotices(req, session, requestAt);

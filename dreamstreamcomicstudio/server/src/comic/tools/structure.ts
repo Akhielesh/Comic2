@@ -153,7 +153,9 @@ export async function runPlacedEdits(ctx: StudioContext, turn: DirectorTurn, pla
     const g = commitGuarded(ctx, turn, plan.ops, `${STRUCTURE_COMMIT_LABEL}: ${plan.note}`, { unitOf: () => 'structure' });
     if (g.allowed.length) {
       turn.cards.push(structureCard(newId('card'), before, plan, 'done'));
-      said.push(`${plan.note} Free, nothing drawn. Undo is on the card.`, ...plan.notes);
+      // Loaded here: tools.ts loads this file (by way of jobs.ts) before its own exports exist.
+      const { repricedPlan } = await import('../tools.js');
+      said.push(`${plan.note} Free, nothing drawn. Undo is on the card.`, ...plan.notes, await repricedPlan(ctx, turn, before));
     }
     if (g.note) said.push(g.note);
   }

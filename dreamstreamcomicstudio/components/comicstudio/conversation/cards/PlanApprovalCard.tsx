@@ -11,6 +11,7 @@ import { layoutAudienceOf } from '../../../../shared/comic/composition/audience'
 import { planInputHashOf, type Card, type ComicDoc, type Gate, type Msg } from '../../../../shared/comic/doc';
 import { planUsd } from '../../../../shared/comic/priceBook';
 import { gateClosedOf } from '../../../../shared/comic/settle';
+import { splitHeldBack } from '../../../../shared/comic/pagePlanCheck';
 import { drawnLayoutBoxes } from '../../../../shared/comic/pageGeometry';
 import { STORY_SHAPES, isStoryShapeId, shapesOffered } from '../../../../shared/comic/storyShape';
 import { Menu, MenuContent, MenuRadioGroup, MenuRadioItem, MenuTrigger } from '../../../ds/Menu';
@@ -46,7 +47,7 @@ export const isPlanApproval = (doc: ComicDoc | null | undefined, gateId: string 
 export const shownOnPlanCard = (doc: ComicDoc | null | undefined, card: Card, message: Msg | undefined): boolean =>
   card.type === 'breakdown' && !!card.gateId && isPlanApproval(doc, card.gateId) && !!message?.cards?.some((c) => c.type === 'gate' && c.gateId === card.gateId);
 
-/** Pages drawn by this approval; a page held back (its words do not fit yet) is on the card, marked, and not in the price. */
+/** Pages drawn by this approval; any other page is on the card, marked with why, and not in the price. */
 const drawnBy = (gate: Gate, doc: ComicDoc): Set<string> => {
   const ids = (gate.action as { pageIds?: unknown }).pageIds;
   return new Set(Array.isArray(ids) ? ids.filter((id): id is string => typeof id === 'string') : doc.pages.map((p) => p.id));
@@ -113,7 +114,10 @@ export const PlanApprovalCard: React.FC<{ card: GateCardData; studio: ComicStudi
   const deciding = isPending('approve') || isPending('decline');
   const pages = [...doc.pages].sort((a, b) => a.n - b.n);
   const drawing = drawnBy(gate, doc);
-  const heldBack = pages.filter((p) => !drawing.has(p.id)).length;
+  const left = pages.filter((p) => !drawing.has(p.id)).map((p) => p.id);
+  // Left out because the words do not fit yet, or only because the page came after this price was made.
+  const tooFull = new Set(left.length ? splitHeldBack(doc, left).heldBack.map((h) => h.pageId) : []);
+  const later = open ? left.length - tooFull.size : 0;
   const panels = pages.reduce((sum, p) => sum + p.panels.length, 0);
   const stamp = gateClosedOf(card);
   return (
@@ -128,14 +132,15 @@ export const PlanApprovalCard: React.FC<{ card: GateCardData; studio: ComicStudi
       <ul className="-mx-4 m-0 flex list-none snap-x gap-3 overflow-x-auto overscroll-x-contain px-4 pb-3 pt-0.5 [scroll-padding-inline:16px] [scrollbar-width:thin]" aria-label="Planned pages">
         {pages.map((page) => {
           const boxes = drawnLayoutBoxes(doc, page);
-          const held = !drawing.has(page.id);
+          const held = !drawing.has(page.id) && tooFull.has(page.id);
+          const unpriced = open && !drawing.has(page.id) && !held;
           const idea = page.summary?.trim() || page.panels[0]?.action?.trim() || '';
           return (
             <li key={page.id} className="w-28 shrink-0 snap-start sm:w-32">
               <button
                 type="button"
                 onClick={() => studio.openPage(page.id)}
-                aria-label={`Page ${page.n}, ${plural(page.panels.length, 'panel')}. ${idea}${held ? ' Too much text to draw yet.' : ''}`}
+                aria-label={`Page ${page.n}, ${plural(page.panels.length, 'panel')}. ${idea}${held ? ' Too much text to draw yet.' : unpriced ? ' Not in this price.' : ''}`}
                 className={`press block w-full rounded-[var(--ds-radius-sm)] text-left ${FOCUS_RING}`}
               >
                 <span className="block w-full overflow-hidden rounded-[var(--ds-radius-sm)] border border-[var(--ds-hairline)]" style={{ aspectRatio: cssAspect(doc.format.pageAspect) }}>
@@ -157,6 +162,7 @@ export const PlanApprovalCard: React.FC<{ card: GateCardData; studio: ComicStudi
                     <TriangleAlert className="h-3 w-3 shrink-0" aria-hidden /> Too much text
                   </span>
                 )}
+                {unpriced && <span className="block text-[11px] font-medium text-[var(--ds-muted)]">Not in this price</span>}
                 {idea && <span className="mt-0.5 line-clamp-3 block text-[12px] leading-snug text-[var(--ds-muted)]">{idea}</span>}
               </button>
             </li>
@@ -169,7 +175,7 @@ export const PlanApprovalCard: React.FC<{ card: GateCardData; studio: ComicStudi
           <Pacing studio={studio} doc={doc} disabled={deciding} />
           <div className="mt-1 flex flex-wrap items-end justify-between gap-x-4 gap-y-2 border-t border-[var(--ds-hairline)] pt-3">
             <p className="min-w-0 flex-1 basis-[13rem] text-[12.5px] leading-snug text-[var(--ds-muted)] [overflow-wrap:anywhere]">
-              {usageSafeSpendText(gate.summary, cost)} {heldBack ? `${plural(heldBack, 'page')} left out until the words fit. ` : ''}Nothing is drawn until you approve.
+              {usageSafeSpendText(gate.summary, cost)} {tooFull.size ? `${plural(tooFull.size, 'page')} left out until the words fit. ` : ''}{later ? `${plural(later, 'page')} not in this price. You can draw ${later === 1 ? 'it' : 'them'} after. ` : ''}Nothing is drawn until you approve.
             </p>
             <div className="ml-auto min-w-0 max-w-full shrink-0 text-right">
               {price}

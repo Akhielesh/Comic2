@@ -11,7 +11,7 @@ import { costFormatterFor } from '../costText.js';
 import { defineTool, toolArgError, type DirectorTool, type ToolGroup } from '../extensions.js';
 import { ASPECT_RATIOS, COMIC_KINDS, planPages } from '../jobs.js';
 import { planFlagOn } from '../planFlags.js';
-import { guardPaidText, planReviewOf, planned, priceOf, type DirectorTurn } from '../tools.js';
+import { guardPaidText, planReviewOf, planned, priceOf, repricedPlan, type DirectorTurn } from '../tools.js';
 import type { StudioContext } from '../types.js';
 
 const MAX_PAGES = 40;
@@ -69,8 +69,10 @@ function reshapeBookTool(ctx: StudioContext, turn: DirectorTurn): DirectorTool {
         if (reply.waiting) return reply.text;
         said.push(reply.text);
       }
+      // A new length quotes its own card; another format can also change how many pages there are.
       if (wantsLength) said.push(await relength(ctx, turn, args));
-      return said.join(' ');
+      else said.push(await repricedPlan(ctx, turn, doc));
+      return said.filter(Boolean).join(' ');
     }
   );
 }

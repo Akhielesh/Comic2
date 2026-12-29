@@ -101,6 +101,7 @@ import {
   newTextSpendTracker,
   planPages,
   recordTextSpend,
+  repricePlan,
   sanitizeFormatPatch,
   sanitizeLook,
   sanitizeSettingsPatch,
@@ -614,6 +615,23 @@ export const planned = (turn: DirectorTurn, outcome: Awaited<ReturnType<typeof p
   if (!outcome.gate) return;
   turn.gated = true;
   turn.outcome = 'gated';
+};
+
+/**
+ * A free change of this turn gave the book other pages while its plan card is open: the card is priced again, in this
+ * reply. Returns what the Director is told ('' when no card changed). Not for "just draw it": that asks for no card.
+ */
+export const repricedPlan = async (ctx: StudioContext, turn: DirectorTurn, before: ComicDoc): Promise<string> => {
+  if (planReviewOf(turn).skipReview) return '';
+  const offer = await repricePlan(ctx, before, { confirmed: false, origin: 'director', ...(ctx.caps ? { caps: ctx.caps } : {}) });
+  if (!offer) return '';
+  turn.cards = turn.cards.filter((c) => !((c.type === 'gate' || c.type === 'breakdown') && c.gateId === offer.replaced));
+  turn.cards.push(...offer.cards);
+  pushNextSteps(turn, offer.steps);
+  // It waits for Approve, so nothing else is started this turn (as when a plan lands).
+  turn.gated = true;
+  turn.outcome = 'gated';
+  return `The plan card's pages changed, so it was priced again.${offer.note}`;
 };
 
 /** Handmade Books: the drawing's own offer (page 1 first, or the rest), which waits for Approve whatever the confirm setting. */

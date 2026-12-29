@@ -2299,6 +2299,28 @@ describe('Ship 2 actions through the route parser and the stream (refused before
     expect(images.calls.length).toBeGreaterThan(0);
   });
 
+  it('a page taken out by hand while the plan waits for its Approve: the card is priced again for the pages left, and nothing is drawn', async () => {
+    const doc = plannedDoc();
+    doc.gate = {
+      id: 'gate_plan', action: { type: 'render_pages', includeCover: true, pageIds: doc.pages.map((p) => p.id) }, estimateUsd: 9, imageCount: doc.pages.length + 1, model: 'Standard',
+      title: 'Draw the comic?', summary: 'Every page and the cover.', reason: 'plan_review', status: 'open', createdAt: Date.now()
+    };
+    doc.conversation = [{ id: 'm_plan', role: 'assistant', text: 'Here is the plan.', at: 1, cards: [{ type: 'breakdown', id: 'card_b', view: 'plan', gateId: 'gate_plan' }, { type: 'gate', id: 'card_g', gateId: 'gate_plan' }] }];
+    seed(doc);
+    const left = doc.pages.slice(0, -1).map((p) => p.id);
+    const res = await stream('proj-1', { kind: 'action', action: { type: 'patch', ops: [{ op: 'page_delete', id: doc.pages.at(-1)!.id, deletedAt: 1 }] } });
+    expect(res.events.at(-1)).toMatchObject({ type: 'done', spentUsd: 0 });
+    const now = store.docs.get('proj-1')!.doc;
+    expect(now.gate).toMatchObject({ status: 'open', reason: 'plan_review', action: { type: 'render_pages', includeCover: true, pageIds: left } });
+    expect(now.gate!.id).not.toBe('gate_plan');
+    expect(now.conversation).toHaveLength(1);
+    expect(now.conversation[0].cards!.filter((c) => c.type === 'gate')).toEqual([expect.objectContaining({ gateId: now.gate!.id })]);
+    // An edit that leaves the pages as they are leaves the card.
+    await stream('proj-1', { kind: 'action', action: { type: 'patch', ops: [{ op: 'page', id: left[0], patch: { summary: 'A quieter start.' } }] } });
+    expect(store.docs.get('proj-1')!.doc.gate!.id).toBe(now.gate!.id);
+    expect(images.calls).toHaveLength(0);
+  });
+
   it('the Table read’s Approve and its redo report a refusal on the closing done, so the sheet says why; caps say no voice key can record', async () => {
     usage = { governed: true, pctLeft: 64, exhausted: false, pctPerStandardPage: 1.5 };
     // A plan not yet approved, nothing drawn: the story is not settled, so nothing records and nothing is spent.
