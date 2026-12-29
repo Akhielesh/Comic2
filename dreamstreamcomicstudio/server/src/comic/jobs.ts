@@ -2189,7 +2189,7 @@ const validateSpendAction = (doc: ComicDoc, action: GatedSpend): string | null =
       }
       return null;
     case 'render_style_options':
-      // A second batch would replace options that are still being paid for.
+      // One batch at a time: a second would mix with looks that are still being paid for.
       if (doc.style.options.some((o) => isBusy(o.render))) return 'Style options are still drawing — pick one when they land, then ask for more if none fits.';
       return null;
     case 'render_cover':
@@ -3598,22 +3598,28 @@ class RenderRun {
       await this.post("I couldn't come up with style directions this time — pick a preset in Style instead.", [noticeCard('warn', 'No usable style directions came back.')]);
       return;
     }
-    // Another batch committed while we were proposing: never clear options being paid for.
+    // Another batch committed while we were proposing: one batch draws at a time.
     if (this.session.doc.style.options.some((o) => isBusy(o.render))) {
       await this.post('Another set of style options is already drawing — pick from those, then ask for more if none fits.', [noticeCard('info', 'Style options are already drawing.')]);
       return;
     }
     const at = Date.now();
-    // Per-option retry: every requested direction matches an existing not-ready option, so
-    // redraw those in place instead of clearing the whole board (and any paid, ready options).
+    // Per-option retry: every requested direction matches an existing not-ready option, so redraw those in place.
     const existing = this.session.doc.style.options;
     const matched = directions.map((d) => existing.find((o) => o.name === d.name && o.spec === d.spec && o.render.status !== 'ready'));
     const isRetry = matched.every((m): m is NonNullable<typeof m> => !!m) && new Set(matched.map((m) => m!.id)).size === matched.length;
     const options = isRetry
       ? matched.map((m, i) => ({ id: m!.id, name: directions[i].name, spec: directions[i].spec }))
       : directions.map((d) => ({ id: newId('so'), ...d }));
+    // New looks go after the ones that have a picture: those were paid for and stay to compare. Only boards that never
+    // drew make room.
+    const drawn = existing.filter((o) => !!o.render.asset?.path || !!o.render.history?.length);
+    const room: DocOp[] =
+      isRetry || drawn.length === existing.length
+        ? []
+        : [{ op: 'style_options_clear' }, ...drawn.map((o): DocOp => ({ op: 'style_option', id: o.id, patch: { name: o.name, spec: o.spec, render: o.render } }))];
     this.commit([
-      ...(isRetry ? [] : [{ op: 'style_options_clear' } as DocOp]),
+      ...room,
       ...options.map((o): DocOp => ({ op: 'style_option', id: o.id, patch: { name: o.name, spec: o.spec, render: { status: 'none', history: [], updatedAt: at } } }))
     ]);
     const jobs = options.map(
