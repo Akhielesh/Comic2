@@ -3,7 +3,8 @@ import SwiftUI
 import UIKit
 
 /// The colours behind a cover on its own page, worked out once for each cover and kept while the app runs: they are
-/// tiny. They come from whatever size of the cover is here already, so they are usually there with the first frame.
+/// tiny. They come from whatever size of the cover is here already, away from the main thread; until they are there the
+/// page is paper.
 @MainActor
 final class CoverBandColours {
     static let shared = CoverBandColours()
@@ -20,39 +21,45 @@ final class CoverBandColours {
     }
 
     private var known: [String: Colours] = [:]
+    /// The covers whose colours are being worked out, once for everything that stands behind them.
+    private var working: [String: Task<Colours?, Never>] = [:]
     private var veils: [Veil: Double] = [:]
     /// Long enough for any evening in the Library.
     private static let limit = 120
 
     private init() {}
 
-    /// The colours, if they can be had without waiting.
+    /// The colours, if they have been worked out.
     func ready(_ comic: LibraryComic) -> Colours? {
-        guard let name = Self.name(of: comic) else { return nil }
-        if let colours = known[name] { return colours }
-        // The smallest copy in memory says as much as the largest.
-        for pixels in [240, 480, 720, 1_080, 1_600] as [CGFloat] {
-            let request = CoverRequest(comic: comic, longEdge: pixels, displayScale: 1)
-            guard let cover = CoverImageLoader.shared.ready(request) else { continue }
-            guard let colours = Self.colours(of: cover) else { return nil }
-            keep(colours, as: name)
-            return colours
-        }
-        return nil
+        Self.name(of: comic).flatMap { known[$0] }
     }
 
-    /// Waits for the cover, which the page itself is loading. `longEdge` is what the page draws it at, so it is loaded
-    /// once.
+    /// From the cover that is in memory, or the one the page itself is loading: `longEdge` is what the page draws it at,
+    /// so it is loaded once.
     func colours(of comic: LibraryComic, longEdge: CGFloat, displayScale: CGFloat) async -> Colours? {
         guard let name = Self.name(of: comic) else { return nil }
-        if let colours = ready(comic) { return colours }
-        let request = CoverRequest(comic: comic, longEdge: longEdge, displayScale: displayScale)
-        guard let cover = await CoverImageLoader.shared.image(for: request) else { return nil }
         if let colours = known[name] { return colours }
-        guard let colours = await Task.detached(priority: .userInitiated, operation: { Self.colours(of: cover) }).value
-        else { return nil }
-        keep(colours, as: name)
+        var cover = inMemory(comic)
+        if cover == nil {
+            let request = CoverRequest(comic: comic, longEdge: longEdge, displayScale: displayScale)
+            cover = await CoverImageLoader.shared.image(for: request)
+        }
+        guard let cover else { return nil }
+        if let colours = known[name] { return colours }
+        if let running = working[name] { return await running.value }
+        let task = Task.detached(priority: .userInitiated) { Self.colours(of: cover) }
+        working[name] = task
+        let colours = await task.value
+        working[name] = nil
+        if let colours { keep(colours, as: name) }
         return colours
+    }
+
+    /// The smallest copy in memory says as much as the largest.
+    private func inMemory(_ comic: LibraryComic) -> UIImage? {
+        ([240, 480, 720, 1_080, 1_600] as [CGFloat]).lazy.compactMap { pixels in
+            CoverImageLoader.shared.ready(CoverRequest(comic: comic, longEdge: pixels, displayScale: 1))
+        }.first
     }
 
     /// How much paper lies over the colours behind the bar (`CoverColourGrid.veil`).

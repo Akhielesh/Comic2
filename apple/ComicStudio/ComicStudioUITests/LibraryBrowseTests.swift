@@ -90,6 +90,51 @@ final class LibraryBrowseTests: XCTestCase {
         XCTAssertTrue(app.buttons["reader.nextPage"].waitToExist(timeout: 15))
     }
 
+    /// A cover comes in its small file, or in its large one when there is no small one, and a shelf far down the page has
+    /// its covers when a person gets there.
+    @MainActor
+    func testCoversComeWithoutASmallFileAndOnTheLastShelf() throws {
+        continueAfterFailure = false
+        let app = try launchLibrary(environment: ["COMIC_UI_TEST_SCENARIO": try scenarioWithMembers()])
+        let first = app.buttons.matching(identifier: "library.comic." + member(1)).first
+        bringIntoReach(first, in: app)
+        XCTAssertTrue(showsMagenta(first), "The first comic's small cover is missing; its large one is not.")
+
+        // The first comic of the last shelf. It is in the grid of community comics too, which comes after the shelves.
+        let last = app.buttons.matching(identifier: "library.comic." + member(11)).first
+        for _ in 0..<15 where !last.exists || last.frame.midY > app.frame.maxY - 160 { app.swipeUp(velocity: .slow) }
+        XCTAssertTrue(waitUntil(last, isHittable: true), "The last shelf should come into reach.")
+        XCTAssertTrue(showsMagenta(last), "The last shelf shows its covers.")
+    }
+
+    private func member(_ number: Int) -> String { String(format: "LibraryCover%05d", number) }
+
+    /// The scripted catalog with thirteen community comics in four styles, so the shelf of the last style is several
+    /// screens down. Each cover is named by its large file. The first one has no small file.
+    private func scenarioWithMembers() throws -> String {
+        let host = "bdjfmxfmhqhzvgrhbbzm.supabase.co"
+        let cover = { (number: Int) in "pub/K1234567890abcdefghijk/cover-0000000000" + String(format: "%02d", number) }
+        let styles = ["Woodcut"] + ["Woodcut", "Ink", "Watercolour", "Pencil"].flatMap { Array(repeating: $0, count: 3) }
+        let rows = (1...13).map { number -> [String: Any] in
+            ["name": "Harbour Tale \(number)", "is_public": true, "is_forced_private": false,
+             "content_rating": number > 9 ? "PG-13" : "PG", "studioVersion": 4, "shareSlug": member(number),
+             "publicCover": cover(number) + "-w1080.webp", "shownStyle": styles[number - 1]]
+        }
+        let catalog = try JSONSerialization.jsonObject(with: Data(try libraryScenario().utf8)) as? [String: Any]
+        var routes = try XCTUnwrap(catalog?["routes"] as? [[String: Any]]).map { route -> [String: Any] in
+            guard route["path"] as? String == "/rest/v1/projects" else { return route }
+            return route.merging(["steps": [["status": 200, "body": rows] as [String: Any]]]) { $1 }
+        }
+        let storage = "/storage/v1/object/public/comic-assets/"
+        let picture = magentaPicture().base64EncodedString()
+        for number in 1...13 {
+            routes.append(["host": host, "path": storage + cover(number) + "-w1080.webp",
+                           "steps": [["status": 200, "base64": picture] as [String: Any]]])
+        }
+        routes.append(["host": host, "path": storage + cover(1) + "-w480.webp", "steps": [["status": 404]]])
+        return String(decoding: try JSONSerialization.data(withJSONObject: ["routes": routes]), as: UTF8.self)
+    }
+
     @MainActor
     private func launchLibrary(environment: [String: String] = [:]) throws -> XCUIApplication {
         let bundle = Bundle(for: LibraryBrowseTests.self)

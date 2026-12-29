@@ -2394,7 +2394,7 @@ crash or analytics SDK.
 | Memory, native reader | ≤ 250 MB steady, ≤ 400 MB peak; no memory terminations in a 30-minute read on the oldest device | ImageIO downsampling; three decoded pages |
 | Memory, studio | The system may end its process; one quiet reload | § 6.1 |
 | Energy | No timers, no background refresh, no location; background audio only while reading aloud | Organizer energy reports before each release |
-| Data, browsing | Covers at card size; prefetch two ahead on Wi-Fi, one on cellular, none in Low Data Mode | Per-request URLSession configuration |
+| Data, browsing | Covers at card size, a shelf's when it is within two screens; prefetch two ahead on Wi-Fi, one on cellular, stand-ins only in Low Data Mode | The 480-pixel copy up to 720 pixels, the 1080-pixel one above (§ 5.4 for pages) |
 | Data, offline | Only when asked, size shown first; a cap with oldest-first eviction in Account › Downloads | Caches directory |
 | App size | ≤ 50 MB download | Bundled art limited to the icon, launch screen and the Originals' cover thumbnails |
 | Crash-free | ≥ 99.8% sessions, ≥ 99.5% users in external TestFlight; a phased release pauses below the previous version | Organizer |

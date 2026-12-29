@@ -17,14 +17,17 @@ import FoundationNetworking
 ///                            {"status": 200, "body": {"ok": true}}]}]}
 ///
 /// - A route matches on method, host (any case) and percent-encoded path; the query is ignored. The first match wins.
+///   A picture's smaller copy (`…-w480.webp`) without a route of its own is answered by the one of its larger copy
+///   (`…-w1080.webp`), as a published picture has both.
 /// - Each request takes the route's next step. A step with only `delayMs` waits, then the same request goes on to the
 ///   following step; a step may also carry `delayMs` with its answer. Once the steps run out, the last one repeats,
 ///   so it must answer.
 /// - An answer with `until` repeats until a request comes whose body contains that text; that one takes the next step. It
 ///   is for an address that is asked different things, some of them any number of times.
 /// - An answer is `status` with optional `headers` and either `body` (a JSON object or array, sent as JSON with
-///   `Content-Type: application/json` unless a header says otherwise) or `text` (sent as it is), or `fail` with one of
-///   `networkConnectionLost`, `notConnectedToInternet`, `timedOut`, `cannotConnectToHost`, `cannotFindHost`.
+///   `Content-Type: application/json` unless a header says otherwise), `text` (sent as it is) or `base64` (a file, such
+///   as a picture), or `fail` with one of `networkConnectionLost`, `notConnectedToInternet`, `timedOut`,
+///   `cannotConnectToHost`, `cannotFindHost`.
 /// - An answer that arrives bit by bit has `pieces` in place of a body: `[{"text": "…"}, {"afterMs": 500, "text": "…"}]`,
 ///   each sent that long after the one before. Then the server ends it, or with `"ending": "cut"` the connection drops,
 ///   or with `"ending": "stay"` it stays open until the app closes it. It is sent as server-sent events unless a header
@@ -190,7 +193,10 @@ public actor ScriptedTransport: HTTPTransport, EventStreamTransport {
         let method = (request.httpMethod ?? "GET").uppercased()
         let host = (parts.host ?? "").lowercased()
         let path = parts.percentEncodedPath.isEmpty ? "/" : parts.percentEncodedPath
-        let index = routes.firstIndex { $0.method == method && $0.host == host && $0.path == path }
+        func route(to path: String) -> Int? {
+            routes.firstIndex { $0.method == method && $0.host == host && $0.path == path }
+        }
+        let index = route(to: path) ?? Self.largerCopy(of: path).flatMap(route)
         log.append(Record(method: method, host: host, path: path,
                           headerNames: (request.allHTTPHeaderFields ?? [:]).keys.map { $0.lowercased() }.sorted(),
                           matched: index != nil))
@@ -209,6 +215,10 @@ public actor ScriptedTransport: HTTPTransport, EventStreamTransport {
             if let failure = step.failure { throw URLError(failure) }
             if let answer = step.answer { return try respond(answer, to: url) }
         }
+    }
+
+    private static func largerCopy(of path: String) -> String? {
+        path.hasSuffix("-w480.webp") ? path.dropLast("-w480.webp".count) + "-w1080.webp" : nil
     }
 
     /// Every request so far, in order.
@@ -257,7 +267,7 @@ public actor ScriptedTransport: HTTPTransport, EventStreamTransport {
             step.until = until
             return step
         }
-        let known: Set<String> = ["delayMs", "status", "headers", "body", "text", "pieces", "ending", "fail"]
+        let known: Set<String> = ["delayMs", "status", "headers", "body", "text", "base64", "pieces", "ending", "fail"]
         if let unknown = fields.keys.filter({ !known.contains($0) }).sorted().first {
             throw ScenarioError(description: "\(label) has an unknown field \(unknown).")
         }
@@ -277,7 +287,7 @@ public actor ScriptedTransport: HTTPTransport, EventStreamTransport {
         }
         guard let rawStatus = fields["status"] else {
             guard fields["headers"] == nil, fields["body"] == nil, fields["text"] == nil,
-                  fields["pieces"] == nil, fields["ending"] == nil else {
+                  fields["base64"] == nil, fields["pieces"] == nil, fields["ending"] == nil else {
                 throw ScenarioError(description: "\(label) has headers or a body but no status.")
             }
             guard delayMs > 0 else { throw ScenarioError(description: "\(label) needs a status, a fail or a delayMs.") }
@@ -294,7 +304,7 @@ public actor ScriptedTransport: HTTPTransport, EventStreamTransport {
             headers = values
         }
         if let rawPieces = fields["pieces"] {
-            guard fields["body"] == nil, fields["text"] == nil else {
+            guard fields["body"] == nil, fields["text"] == nil, fields["base64"] == nil else {
                 throw ScenarioError(description: "\(label) has both pieces and a body.")
             }
             if !headers.keys.contains(where: { $0.caseInsensitiveCompare("Content-Type") == .orderedSame }) {
@@ -307,6 +317,11 @@ public actor ScriptedTransport: HTTPTransport, EventStreamTransport {
         }
         guard fields["ending"] == nil else { throw ScenarioError(description: "\(label) has an ending but no pieces.") }
         var body = Data()
+        if let rawFile = fields["base64"] {
+            guard fields["body"] == nil, fields["text"] == nil, let file = (rawFile as? String).flatMap({ Data(base64Encoded: $0) })
+            else { throw ScenarioError(description: "\(label): base64 must be a file in Base64, without another body.") }
+            return Step(delayMs: delayMs, answer: Answer(status: status, headers: headers, body: file), failure: nil)
+        }
         switch (fields["body"], fields["text"]) {
         case (nil, nil):
             break

@@ -1,7 +1,8 @@
 import SwiftUI
 
 /// A comic's cover, whole, at the bottom of the space it is given, so covers of different shapes stand on one shelf.
-/// Until the picture is ready its place is plain paper; a comic without one gets its title set on a paper cover.
+/// Until the picture is ready its place is plain paper; a comic without one gets its title set on a paper cover. A cover
+/// far from the screen waits (`loadsCovers`).
 struct LibraryCoverArt: View {
     let comic: LibraryComic
     /// The longer side it is drawn at, in points: the picture is decoded for that size.
@@ -9,6 +10,7 @@ struct LibraryCoverArt: View {
     var alignment: Alignment = .bottomLeading
     @Environment(\.displayScale) private var displayScale
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.loadsCovers) private var loadsCovers
     @State private var loaded: Loaded?
     @State private var hasNoPicture = false
 
@@ -22,6 +24,7 @@ struct LibraryCoverArt: View {
     private struct Attempt: Equatable {
         let request: CoverRequest
         let round: Int
+        let isNear: Bool
     }
 
     private var request: CoverRequest {
@@ -31,7 +34,9 @@ struct LibraryCoverArt: View {
     private var image: UIImage? {
         if let ready = CoverImageLoader.shared.ready(request) { return ready }
         // While another size loads (a turned iPad, a larger text size) the picture on screen stays.
-        return loaded?.comic == comic.id ? loaded?.image : nil
+        if let loaded, loaded.comic == comic.id { return loaded.image }
+        // The comic's page opens with the cover its shelf has drawn, until its own is there.
+        return CoverImageLoader.shared.inMemory(comic)
     }
 
     var body: some View {
@@ -50,7 +55,8 @@ struct LibraryCoverArt: View {
                 }
             }
             .accessibilityHidden(true)
-            .task(id: Attempt(request: request, round: LibraryStore.shared.coverRound)) {
+            .task(id: Attempt(request: request, round: LibraryStore.shared.coverRound, isNear: loadsCovers)) {
+                guard loadsCovers else { return }
                 let isHere = image != nil
                 let picture = await CoverImageLoader.shared.image(for: request)
                 guard !Task.isCancelled else { return }
@@ -61,5 +67,18 @@ struct LibraryCoverArt: View {
                     hasNoPicture = picture == nil
                 }
             }
+    }
+}
+
+private struct LoadsCoversKey: EnvironmentKey {
+    static let defaultValue = true
+}
+
+extension EnvironmentValues {
+    /// Whether covers here ask for their pictures. The ones of a shelf far down the page wait until it is near
+    /// (`NearShelves`); one that is in memory is drawn either way.
+    var loadsCovers: Bool {
+        get { self[LoadsCoversKey.self] }
+        set { self[LoadsCoversKey.self] = newValue }
     }
 }

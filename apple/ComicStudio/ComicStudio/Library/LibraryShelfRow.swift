@@ -8,6 +8,9 @@ struct LibraryShelfRow: View {
     var filter: LibraryFilter = .all
     /// Names this row's covers among the others on screen, for the zoom.
     var place: String
+    /// The height of the screen the shelf scrolls into, where it is one of many: then its covers wait until it is near.
+    var screen: CGFloat?
+    @State private var nearness = NearShelves()
     @Environment(\.dynamicTypeSize) private var typeSize
     @ScaledMetric(relativeTo: .caption) private var textScale: CGFloat = 1
 
@@ -29,6 +32,13 @@ struct LibraryShelfRow: View {
             } else {
                 covers
             }
+        }
+        .environment(\.loadsCovers, screen == nil || nearness.isNear)
+        .onGeometryChange(for: Bool.self) { [screen] row in
+            let frame = row.frame(in: .scrollView(axis: .vertical))
+            return NearShelves.isNear(top: frame.minY, bottom: frame.maxY, screen: screen ?? 0)
+        } action: { isNear in
+            nearness.moved(isNear: isNear)
         }
     }
 

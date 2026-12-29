@@ -173,6 +173,9 @@ final class ScriptedTransportTests: XCTestCase {
             (#"{"routes":[{"host":"a","path":"/b","steps":[{"status":99}]}]}"#, "status must be"),
             (#"{"routes":[{"host":"a","path":"/b","steps":[{"status":200,"body":"text"}]}]}"#, "use text"),
             (#"{"routes":[{"host":"a","path":"/b","steps":[{"status":200,"body":{},"text":"x"}]}]}"#, "both body and text"),
+            (#"{"routes":[{"host":"a","path":"/b","steps":[{"status":200,"base64":"no file"}]}]}"#, "in Base64"),
+            (#"{"routes":[{"host":"a","path":"/b","steps":[{"status":200,"base64":"AAEC","text":"x"}]}]}"#, "without another body"),
+            (#"{"routes":[{"host":"a","path":"/b","steps":[{"base64":"AAEC"}]}]}"#, "no status"),
             (#"{"routes":[{"host":"a","path":"/b","steps":[{"delayMs":-1,"status":200}]}]}"#, "delayMs must be"),
             (#"{"routes":[{"host":"a","path":"/b","steps":[{"headers":{"A":"b"}}]}]}"#, "no status"),
             (#"{"routes":[{"method":7,"host":"a","path":"/b","steps":[{"status":200}]}]}"#, "method"),
@@ -189,6 +192,27 @@ final class ScriptedTransportTests: XCTestCase {
                 let text = String(describing: error)
                 XCTAssertTrue(text.contains(reason), "\(json): \(text)")
             }
+        }
+    }
+
+    func testAPicturesSmallerCopyIsAnsweredAsItsLargerOneUnlessItHasItsOwnRoute() async throws {
+        let transport = try ScriptedTransport(json: Data(#"""
+        {"routes": [{"host": "a.example", "path": "/one-w1080.webp", "steps": [{"status": 200, "base64": "AAEC"}]},
+                    {"host": "a.example", "path": "/two-w1080.webp", "steps": [{"status": 200, "base64": "AAEC"}]},
+                    {"host": "a.example", "path": "/two-w480.webp", "steps": [{"status": 404}]}]}
+        """#.utf8))
+        func answer(_ name: String) async throws -> (Data, Int) {
+            let (data, response) = try await transport.send(request("GET", "https://a.example/\(name)"))
+            return (data, response.statusCode)
+        }
+        for name in ["one-w1080.webp", "one-w480.webp", "two-w1080.webp"] {
+            let (data, status) = try await answer(name)
+            XCTAssertEqual(status, 200, name)
+            XCTAssertEqual(data, Data([0, 1, 2]), name)
+        }
+        for name in ["two-w480.webp", "one.webp", "three-w480.webp"] {
+            let (_, status) = try await answer(name)
+            XCTAssertEqual(status, 404, name)
         }
     }
 

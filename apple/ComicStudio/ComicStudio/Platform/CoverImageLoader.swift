@@ -8,11 +8,18 @@ struct CoverRequest: Hashable, Sendable {
     let url: URL?
     /// The longer side, in pixels.
     let pixels: Int
+    /// The published cover's smaller file, where that one is sharp enough.
+    let small: URL?
 
     init(comic: LibraryComic, longEdge: CGFloat, displayScale: CGFloat) {
         asset = comic.isOriginal ? "Cover-" + comic.id : nil
         url = comic.cover
-        pixels = CoverCacheLedger.pixels(for: Double(longEdge * displayScale))
+        let pixels = CoverCacheLedger.pixels(for: Double(longEdge * displayScale))
+        self.pixels = pixels
+        // A member's landscape cover stands whole in an upright place, so it is never wider than an upright one.
+        small = comic.cover.flatMap {
+            CoverSize.smallCopy(of: $0, pixels: pixels, isLandscape: comic.isOriginal && comic.isLandscape)
+        }
     }
 
     fileprivate var picture: String { "\(asset ?? "")|\(url?.absoluteString ?? "")" }
@@ -20,14 +27,16 @@ struct CoverRequest: Hashable, Sendable {
 }
 
 /// Loads covers so shelves scroll smoothly: each is decoded off the main thread at the size it is drawn, kept in
-/// memory while there is room, and its file kept on the device (`CoverFiles`), so a cover is downloaded once. The same
-/// cover asked for twice at once is loaded once.
+/// memory while there is room, and its file kept on the device (`CoverFiles`), so a cover is downloaded once, and in the
+/// smaller of its two files where that will do (`CoverSize`). The same cover asked for twice at once is loaded once.
 @MainActor
 final class CoverImageLoader {
     static let shared = CoverImageLoader()
 
     private enum Outcome: Sendable {
         case image(UIImage)
+        /// The cover's smaller file, which was here, in a place that needs the larger: a later try may bring that.
+        case softer(UIImage)
         /// There is no such picture; asking again would get the same answer.
         case missing
         /// The network did not answer; a later try may.
@@ -38,6 +47,8 @@ final class CoverImageLoader {
     private let files = CoverFiles()
     private var loading: [CoverRequest: Task<Outcome, Never>] = [:]
     private var missing: Set<CoverRequest> = []
+    /// Covers whose smaller file is not there. Their larger one is asked for at once until the app starts again.
+    private var withoutSmall: Set<URL> = []
     /// The sizes each picture has been drawn at, the largest last.
     private var drawn: [String: [CoverRequest]] = [:]
 
@@ -50,7 +61,8 @@ final class CoverImageLoader {
         memory.object(forKey: request.key)
     }
 
-    /// The comic's cover at the largest size that is in memory, for a share sheet, which never waits for one.
+    /// The comic's cover at the largest size that is in memory: for a share sheet, which never waits for one, and for a
+    /// place whose own size is on its way.
     func inMemory(_ comic: LibraryComic) -> UIImage? {
         let picture = CoverRequest(comic: comic, longEdge: 1, displayScale: 1).picture
         return drawn[picture]?.reversed().lazy.compactMap { self.ready($0) }.first
@@ -77,6 +89,8 @@ final class CoverImageLoader {
                 drawn[request.picture] = (drawn[request.picture, default: []] + [request]).sorted { $0.pixels < $1.pixels }
             }
             return image
+        case .softer(let image):
+            return image
         case .missing:
             missing.insert(request)
             return nil
@@ -90,8 +104,11 @@ final class CoverImageLoader {
     /// ask while the app is closed, and opening them there would start their checks and downloads.
     nonisolated static func kept(asset: String?, url: URL?, pixels: Int) async -> UIImage? {
         if let asset, let bundled = UIImage(named: asset) { return bundled }
-        guard let url, let name = CoverCacheLedger.fileName(for: url) else { return nil }
-        return await shared.files.kept(name).flatMap { decode($0, pixels: pixels) }
+        for file in [url, url.flatMap { CoverSize.smallCopy(of: $0) }] {
+            if let name = file.flatMap(CoverCacheLedger.fileName), let kept = await shared.files.kept(name),
+               let image = decode(kept, pixels: pixels) { return image }
+        }
+        return nil
     }
 
     /// Pull to refresh asks again for covers that were not there.
@@ -103,15 +120,39 @@ final class CoverImageLoader {
         if let asset = request.asset, let bundled = UIImage(named: asset) {
             return .image(await larger(than: bundled, for: request, files: files) ?? prepared(bundled, pixels: request.pixels))
         }
-        guard let url = request.url, let name = CoverCacheLedger.fileName(for: url) else { return .missing }
-        if let kept = await files.data(named: name) {
-            if let image = decode(kept, pixels: request.pixels) { return .image(image) }
-            await files.remove(name)
-        }
+        guard let url = request.url, CoverCacheLedger.fileName(for: url) != nil else { return .missing }
+        // The larger file serves every place, so when it is here nothing is asked for.
+        if let image = await kept(url, pixels: request.pixels, files: files) { return .image(image) }
+        if let small = request.small, let image = await kept(small, pixels: request.pixels, files: files) { return .image(image) }
         // The system may have emptied Caches; a comic that is kept on this device still has its cover.
         if let kept = await OfflineReading.keptPicture(at: url), let image = decode(kept, pixels: request.pixels) {
             return .image(image)
         }
+        if let small = request.small, await !shared.withoutSmall.contains(url) {
+            let outcome = await fetched(small, pixels: request.pixels, files: files)
+            guard case .missing = outcome else { return outcome }
+            await shared.noteWithoutSmall(url)
+        }
+        let outcome = await fetched(url, pixels: request.pixels, files: files)
+        // Without a connection a soft cover is better than none.
+        if case .unanswered = outcome, request.small == nil, let small = CoverSize.smallCopy(of: url),
+           let image = await kept(small, pixels: request.pixels, files: files) { return .softer(image) }
+        return outcome
+    }
+
+    private func noteWithoutSmall(_ cover: URL) {
+        withoutSmall.insert(cover)
+    }
+
+    nonisolated private static func kept(_ url: URL, pixels: Int, files: CoverFiles) async -> UIImage? {
+        guard let name = CoverCacheLedger.fileName(for: url), let kept = await files.data(named: name) else { return nil }
+        if let image = decode(kept, pixels: pixels) { return image }
+        await files.remove(name)
+        return nil
+    }
+
+    nonisolated private static func fetched(_ url: URL, pixels: Int, files: CoverFiles) async -> Outcome {
+        guard let name = CoverCacheLedger.fileName(for: url) else { return .missing }
         var fetch = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20)
         fetch.httpShouldHandleCookies = false
         do {
@@ -119,7 +160,7 @@ final class CoverImageLoader {
             guard response.statusCode == 200 else {
                 return (400..<500).contains(response.statusCode) && response.statusCode != 429 ? .missing : .unanswered
             }
-            guard data.count <= 16 * 1_024 * 1_024, let image = decode(data, pixels: request.pixels) else {
+            guard data.count <= 16 * 1_024 * 1_024, let image = decode(data, pixels: pixels) else {
                 return .missing
             }
             await files.keep(data, named: name)

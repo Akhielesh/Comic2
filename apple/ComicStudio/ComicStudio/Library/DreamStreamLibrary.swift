@@ -54,7 +54,7 @@ struct DreamStreamLibrary: View {
                                 .transition(.opacity)
                                 .id(LibraryPlace.firstRun)
                         }
-                        catalog(metrics, isShort: LibraryMetrics.isShort(height: geometry.size.height))
+                        catalog(metrics, height: geometry.size.height)
                     }
                     .scrollTargetLayout()
                     .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: session.signedOutNotice)
@@ -152,25 +152,28 @@ struct DreamStreamLibrary: View {
     // MARK: The shelves
 
     @ViewBuilder
-    private func catalog(_ metrics: LibraryMetrics, isShort: Bool) -> some View {
+    private func catalog(_ metrics: LibraryMetrics, height: CGFloat) -> some View {
         let featured = store.featured
         let shelves = LibraryShelves.home(store.catalog, reading: store.reading, featured: featured?.id, filter: filter,
                                           now: Date())
         // The comic someone is in the middle of comes before the one the Library features (EXPERIENCE § 2.2).
-        ForEach(shelves.filter { $0.kind == .continueReading }, id: \.place) { shelf in row(shelf, metrics) }
+        ForEach(shelves.filter { $0.kind == .continueReading }, id: \.place) { shelf in row(shelf, metrics, height) }
         if let featured {
-            LibraryHero(comic: featured, metrics: metrics, hasFilledControl: !showsFirstRun, isShort: isShort)
+            LibraryHero(comic: featured, metrics: metrics, hasFilledControl: !showsFirstRun,
+                        isShort: LibraryMetrics.isShort(height: height))
                 .padding(.horizontal, metrics.margin)
                 .id(LibraryPlace.featured)
         }
         // What is said about the Originals follows them.
-        ForEach(shelves.filter { $0.kind == .originals }, id: \.place) { shelf in row(shelf, metrics) }
+        ForEach(shelves.filter { $0.kind == .originals }, id: \.place) { shelf in row(shelf, metrics, height) }
         if let trouble = store.originalsTrouble, !store.showsKeptCopyOffline {
             LibraryTroubleNote(message: trouble == .offline ? offlineMessage : "Studio Originals couldn’t load.",
                                retry: tryAgain)
                 .padding(.horizontal, metrics.margin)
         }
-        ForEach(shelves.filter { $0.kind != .continueReading && $0.kind != .originals }, id: \.place) { shelf in row(shelf, metrics) }
+        ForEach(shelves.filter { $0.kind != .continueReading && $0.kind != .originals }, id: \.place) { shelf in
+            row(shelf, metrics, height)
+        }
         if store.catalog.members.isEmpty && !store.hasAnswered {
             LibrarySkeleton(metrics: metrics)
         } else if featured == nil && shelves.isEmpty && store.originalsTrouble == nil && store.membersTrouble == nil {
@@ -184,7 +187,7 @@ struct DreamStreamLibrary: View {
     private var offlineMessage: String { "You’re offline. Connect to see the Library." }
 
     @ViewBuilder
-    private func row(_ shelf: LibraryShelf, _ metrics: LibraryMetrics) -> some View {
+    private func row(_ shelf: LibraryShelf, _ metrics: LibraryMetrics, _ height: CGFloat) -> some View {
         if shelf.kind == .community {
             VStack(alignment: .leading, spacing: 14) {
                 Text(shelf.title)
@@ -195,7 +198,8 @@ struct DreamStreamLibrary: View {
             }
             .padding(.horizontal, metrics.margin)
         } else {
-            LibraryShelfRow(shelf: shelf, metrics: metrics, filter: filter, place: "home/\(shelf.kind.name)")
+            LibraryShelfRow(shelf: shelf, metrics: metrics, filter: filter, place: "home/\(shelf.kind.name)",
+                            screen: height)
         }
     }
 
