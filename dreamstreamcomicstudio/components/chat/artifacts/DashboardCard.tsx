@@ -1,4 +1,4 @@
-// DashboardCard — the customizable widget board ("build me a dashboard for X").
+// DashboardCard: the customizable widget board ("build me a dashboard for X").
 //
 // Plain surfaces from the design tokens, so it reads the same in light and dark. Widgets are live (clock, countdown)
 // and can be dragged: drop a card on another to swap them. The order is kept per dashboard on this device.
