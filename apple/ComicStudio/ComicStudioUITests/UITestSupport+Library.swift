@@ -1,6 +1,20 @@
 import XCTest
 
 extension XCTestCase {
+    /// The Seventh Parrot fixture holds one page of the comic; here it is six pages, all with that page's art.
+    func parrotInSixPages() throws -> String {
+        let bundle = Bundle(for: type(of: self))
+        let url = try XCTUnwrap(bundle.url(forResource: "OriginalParrotPage", withExtension: "json"))
+        var book = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
+        var document = try XCTUnwrap(book["doc"] as? [String: Any])
+        let page = try XCTUnwrap((document["pages"] as? [[String: Any]])?.first)
+        document["pages"] = (1...6).map { number in
+            page.merging(["id": "page-\(number)", "n": number]) { _, new in new }
+        }
+        book["doc"] = document
+        return String(decoding: try JSONSerialization.data(withJSONObject: book), as: UTF8.self)
+    }
+
     /// Scrolls until the middle of `element` is clear of a tab bar at the bottom. Slow swipes carry no momentum.
     @MainActor
     func bringCoverIntoReach(_ element: XCUIElement, in app: XCUIApplication,

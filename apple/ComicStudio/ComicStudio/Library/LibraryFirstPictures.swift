@@ -25,8 +25,14 @@ enum LibraryFirstPictures {
         )
         for picture in screen.pictures(featured: featured, shelves: shelves) {
             let request = CoverRequest(comic: picture.comic, longEdge: picture.longEdge, displayScale: traits.displayScale)
-            Task { _ = await CoverImageLoader.shared.image(for: request) }
+            Task {
+                _ = await CoverImageLoader.shared.image(for: request)
+                // The stage the featured cover stands on (`LibraryHero`).
+                if picture.comic.id == featured?.id {
+                    _ = await CoverBandColours.shared.colours(of: picture.comic, longEdge: picture.longEdge,
+                                                              displayScale: traits.displayScale)
+                }
+            }
         }
-        if let featured { Task { _ = await CoverColours.image(of: featured) } }
     }
 }

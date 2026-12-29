@@ -30,6 +30,7 @@ final class HiddenComicsStore {
 
     func hide(_ comic: HiddenComics.Entry) {
         list.hide(comic)
+        HeldComics.shared.forget(comic.id)
         defaults?.set(list.kept, forKey: Self.key)
     }
 

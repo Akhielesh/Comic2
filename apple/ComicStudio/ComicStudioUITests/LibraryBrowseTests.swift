@@ -1,9 +1,9 @@
 import XCTest
 
 /// From the Library's shelves into a comic, with no network: a cover opens the comic's page, Read opens the reader over
-/// it, and Continue reading goes straight to the saved page. The catalog is LibraryOriginalsScenario.json, the comic
-/// itself the Seventh Parrot fixture, and the saved pages COMIC_UI_TEST_READING ({"<slug>": page}, Debug simulator
-/// builds only).
+/// it, Look inside opens it at a page without keeping the place, and Continue reading goes straight to the saved page.
+/// The catalog is LibraryOriginalsScenario.json, the comic itself the Seventh Parrot fixture in six pages, and the
+/// saved pages COMIC_UI_TEST_READING ({"<slug>": page}, Debug simulator builds only).
 final class LibraryBrowseTests: XCTestCase {
     private let parrot = "library.comic.DSOriginalBird001"
 
@@ -30,6 +30,48 @@ final class LibraryBrowseTests: XCTestCase {
         XCTAssertTrue(waitUntil(read, isHittable: true), "Closing the reader comes back to the comic's page.")
     }
 
+    /// A look at page 2 is not reading up to it: Read opens the comic where the person really was. It is the bar's Read
+    /// here, which comes when the page's own has scrolled away.
+    @MainActor
+    func testLookInsideOpensAPageAndTheBarsReadThePlace() throws {
+        continueAfterFailure = false
+        let app = try launchLibrary()
+        let cover = app.buttons.matching(identifier: parrot).first
+        bringIntoReach(cover, in: app)
+        cover.tap()
+        let read = app.buttons["comic.read"]
+        XCTAssertTrue(waitUntil(read, isHittable: true))
+        read.tap()
+        let next = app.buttons["reader.nextPage"]
+        XCTAssertTrue(next.waitToExist(timeout: 30))
+        // An earlier run on this simulator may have left the comic further on.
+        let previous = app.buttons["reader.previousPage"]
+        for _ in 0..<6 where previous.isEnabled { previous.tap() }
+        assertPage(1, in: app)
+        let close = app.buttons["sharedLink.close"]
+        close.tap()
+        waitForDismissal(of: close)
+
+        let second = app.buttons["comic.lookInside.2"]
+        bringIntoReach(second, in: app)
+        attachDesignScreenshot(app, named: "look-inside")
+        XCTAssertEqual(second.label, "Page 2")
+        second.tap()
+        XCTAssertTrue(next.waitToExist(timeout: 30), "A page of Look inside opens the reader.")
+        assertPage(2, in: app)
+        close.tap()
+        waitForDismissal(of: close)
+
+        let barRead = app.buttons["comic.barRead"]
+        for _ in 0..<8 where !barRead.exists { app.swipeUp(velocity: .slow) }
+        XCTAssertTrue(waitUntil(barRead, isHittable: true), "The bar has Read once the page's own is out of sight.")
+        XCTAssertFalse(app.buttons["comic.share"].exists, "Share waits in the menu, so the title keeps its room.")
+        attachDesignScreenshot(app, named: "comic-page-bar")
+        barRead.tap()
+        XCTAssertTrue(next.waitToExist(timeout: 30))
+        assertPage(1, in: app)
+    }
+
     @MainActor
     func testContinueReadingShowsTheSavedPageAndOpensTheReader() throws {
         continueAfterFailure = false
@@ -51,11 +93,10 @@ final class LibraryBrowseTests: XCTestCase {
     @MainActor
     private func launchLibrary(environment: [String: String] = [:]) throws -> XCUIApplication {
         let bundle = Bundle(for: LibraryBrowseTests.self)
-        let book = try XCTUnwrap(bundle.url(forResource: "OriginalParrotPage", withExtension: "json"))
         let page = try XCTUnwrap(bundle.url(forResource: "OriginalParrotPage", withExtension: "webp"))
         let app = launchApp(environment: [
             "COMIC_UI_TEST_SCENARIO": try libraryScenario(),
-            "COMIC_UI_TEST_PUBLICATION": try String(contentsOf: book, encoding: .utf8),
+            "COMIC_UI_TEST_PUBLICATION": try parrotInSixPages(),
             "COMIC_UI_TEST_ARTWORK": try Data(contentsOf: page).base64EncodedString()
         ].merging(environment) { _, new in new })
         let library = app.tab("Library")
@@ -63,6 +104,17 @@ final class LibraryBrowseTests: XCTestCase {
         library.tap()
         XCTAssertTrue(app.buttons["library.featured"].waitToExist(timeout: 15))
         return app
+    }
+
+    /// Waits until page `number` is the one on the screen. The next page may be ready beside it.
+    @MainActor
+    private func assertPage(_ number: Int, in app: XCUIApplication, file: StaticString = #filePath,
+                            line: UInt = #line) {
+        let page = app.descendants(matching: .any).matching(identifier: "Page \(number) artwork").first
+        let isShown = comesTrue(within: 30) {
+            page.exists && app.frame.contains(CGPoint(x: page.frame.midX, y: page.frame.midY))
+        }
+        XCTAssertTrue(isShown, "Page \(number) should show.", file: file, line: line)
     }
 
     /// Scrolls until the middle of `element` is clear of the tab bar. Slow swipes carry no momentum.

@@ -74,7 +74,10 @@ struct LibraryHero: View {
         if let stageHeight = layout.stageHeight {
             cover
                 .frame(maxWidth: .infinity, minHeight: stageHeight, maxHeight: stageHeight)
-                .background { CoverColourField(comic: comic) }
+                .background {
+                    CoverColourField(comic: comic)
+                        .environment(\.coverColourEdge, max(size.width, size.height))
+                }
                 .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         } else {
             cover
