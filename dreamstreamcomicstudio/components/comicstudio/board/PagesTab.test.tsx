@@ -8,7 +8,7 @@ import { formatUsd } from '../../../shared/comic/models';
 import { quoteRenderPages } from '../../../shared/comic/plan';
 import { layoutFitFix } from '../../../shared/comic/layoutFit';
 import { splitHeldBack } from '../../../shared/comic/pagePlanCheck';
-import type { Page } from '../../../shared/comic/doc';
+import type { Page, WorkPlan } from '../../../shared/comic/doc';
 import type { StudioController } from '../types';
 import { PagesTab, DENSITY_KEY } from './PagesTab';
 import { chooseCompositions, withChoices } from '../../../shared/comic/composition/choose';
@@ -844,6 +844,32 @@ describe('PagesTab', () => {
     expect(host.textContent).not.toMatch(/\$/);
     expect(within(host).getByRole('radio', { name: 'Compact' })).toBeInTheDocument();
     host.remove();
+  });
+
+  it('while a plan of work draws the pages, the header says so and offers no draw-all of its own', () => {
+    const step = { id: 's1', kind: 'pages' as const, label: 'Draw 3 pages', count: 3, usd: 0.2, status: 'todo' as const };
+    const withPlan = (status: WorkPlan['status'], kind: 'pages' | 'sheets' = 'pages') =>
+      dollarStudio(makeSampleDoc((d) => {
+        d.planStatus = 'approved';
+        d.workPlan = { id: 'wp_1', kind: 'run', status, createdAt: SAMPLE_NOW, steps: [{ ...step, kind }] };
+      }));
+    const show = (studio: StudioController) => <PagesTab studio={studio} doc={studio.doc!} />;
+    const view = render(show(withPlan('proposed')));
+    expect(header()).toHaveTextContent('The plan of work draws these pages. Approve it in the chat.');
+    expect(within(header()).queryByRole('button', { name: DRAW_ALL })).toBeNull();
+    expect(header()).not.toHaveTextContent(/\$/);
+    // One page can still be drawn on its own, quietly: the plan's Approve is the screen's one primary action.
+    expect(isPrimary(within(card(2)).getByRole('button', { name: 'Draw page 2' }))).toBe(false);
+    view.rerender(show(withPlan('paused')));
+    expect(header()).toHaveTextContent('Resume or end it in the chat.');
+    view.rerender(show(withPlan('running')));
+    expect(within(header()).queryByRole('button', { name: DRAW_ALL })).toBeNull();
+    // A plan that draws no pages, and one that is over, leave the draw-all to the person.
+    view.rerender(show(withPlan('proposed', 'sheets')));
+    expect(isPrimary(within(header()).getByRole('button', { name: DRAW_ALL }))).toBe(false);
+    view.rerender(show(withPlan('declined')));
+    expect(isPrimary(within(header()).getByRole('button', { name: DRAW_ALL }))).toBe(true);
+    expect(header()).not.toHaveTextContent('plan of work');
   });
 
   it('the Book section toggles free software pages with an undo', () => {
