@@ -49,7 +49,7 @@ import { resolveImageJob } from '../../../shared/comic/models.js';
 import { deriveLock } from '../../../shared/comic/modelLock.js';
 import { registryPriceBook } from '../comic/models/index.js';
 import { setImageCallRecorder, type ImageCallRecorder } from '../comic/billing.js';
-import { StudioError } from '../comic/types.js';
+import { StudioError, type CreditPort, type StudioKeys } from '../comic/types.js';
 import { encodeUploadBuffer as realEncodeUploadBuffer } from '../comic/assets.js';
 import {
   HANDS_ON_DRAFT_MESSAGE,
@@ -101,6 +101,9 @@ let realHealth: ModelHealthPort;
 let realRecorder: ImageCallRecorder | null;
 /** A usage notice the billing settle would raise on a GET's request (a wait started on open); null = none. */
 let openNotice: string | null;
+/** The keys a request draws with, and what the owner's own key has left (undefined: no reading, nothing blocks). */
+let keys: StudioKeys;
+let credit: CreditPort | undefined;
 
 const ALLOW: ScreenResult = { decision: 'allow', categories: [], strike: 0, blockedAttachmentPaths: [] };
 
@@ -130,7 +133,7 @@ app.use('/api/comic', (req, res, next) =>
     // (M1-LOCK-SERVER): registry prices here, and the process health port is a fake (beforeEach) — no test reaches
     // openrouter.ai, whose live status would otherwise decide whether these spends start.
     draftExecutor,
-    contextDeps: () => ({ keys: KEYS, llm, images: images.generate, billing: fakeBilling(), prices: async () => registryPriceBook() }),
+    contextDeps: () => ({ keys, ...(credit ? { credit } : {}), llm, images: images.generate, billing: fakeBilling(), prices: async () => registryPriceBook() }),
     qualityAccess: async () => ({ ok: true }),
     capsDeps: {
       billingEnabled: true,
@@ -190,6 +193,8 @@ beforeEach(() => {
   usage = undefined;
   fast = false;
   openNotice = null;
+  keys = KEYS;
+  credit = undefined;
   __resetAccessCacheForTests();
   realHealth = __setModelHealthForTests(fakeModelHealth());
   realRecorder = setImageCallRecorder({ record() {} });
@@ -2254,6 +2259,44 @@ describe('Ship 2 actions through the route parser and the stream (refused before
     const stub = await stream('proj-1', { kind: 'action', action: SHIP2_ACTIONS[2].action });
     expect(stub.events.at(-1)).toMatchObject({ type: 'done' });
     expect(stub.events.at(-1)).not.toHaveProperty('refused');
+  });
+
+  it('a drawing of pages that can’t start reports it on the closing done, in words for the person: not enough credit, a model that is down', async () => {
+    const draw = { kind: 'action', action: { type: 'render_pages', pageIds: ['pg_1'], force: true } };
+    const refusedOn = async (events: StudioEvent[]) => {
+      expect(events.some((e) => e.type === 'error')).toBe(false);
+      const done = events.at(-1) as Extract<StudioEvent, { type: 'done' }>;
+      expect(done).toMatchObject({ type: 'done', spentUsd: 0, refused: { message: expect.any(String), code: expect.any(String) } });
+      // The words the Director is told ("Do not say …") never reach the screen: it is the message the chat shows.
+      expect(done.refused!.message).not.toMatch(/do not say|the (outage )?card offers|the user\b/i);
+      expect(done.refused!.message).toBe(store.docs.get('proj-1')!.doc.conversation.at(-1)!.text);
+      expect(images.calls).toHaveLength(0);
+      return done.refused!;
+    };
+    keys = { openrouter: { key: 'sk-or-synthetic-owner', byok: true } };
+    credit = {
+      ownKeyBalance: async () => ({ provider: 'openrouter', status: 'reported', checkedAt: Date.now(), accountBalances: null, keyQuotaUsd: { limit: 20, remaining: 0.0001, usage: 19.9999 } })
+    };
+    seed();
+    const short = await refusedOn((await stream('proj-1', draw)).events);
+    expect(short).toMatchObject({ code: 'BILLING_DENIED', message: expect.stringMatching(/^Not enough credit, so I haven't started /) });
+
+    credit = undefined;
+    const health = fakeModelHealth();
+    const spec = resolveImageJob('page', 'standard').spec;
+    for (const [route, model] of Object.entries(spec.routes)) health.forceRoute(route as 'openrouter', model as string, 'down', 'every provider is failing');
+    __setModelHealthForTests(health);
+    seed();
+    const down = await refusedOn((await stream('proj-1', draw)).events);
+    expect(down.message).toMatch(/Nothing was charged/);
+
+    // One that starts closes plainly.
+    __setModelHealthForTests(fakeModelHealth());
+    seed();
+    const ok = await stream('proj-1', draw);
+    expect(ok.events.at(-1)).toMatchObject({ type: 'done' });
+    expect(ok.events.at(-1)).not.toHaveProperty('refused');
+    expect(images.calls.length).toBeGreaterThan(0);
   });
 
   it('the Table read’s Approve and its redo report a refusal on the closing done, so the sheet says why; caps say no voice key can record', async () => {

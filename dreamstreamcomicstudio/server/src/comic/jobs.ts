@@ -1549,6 +1549,8 @@ export type ActionOutcome =
   | {
       status: 'blocked';
       message: string;
+      /** The same for the person, where `message` is written for the Director: what a tap shows. */
+      say?: string;
       code?: StudioErrorCode;
       /** change_image_model: the server's fresh redraw quote when the confirmed one drifted (nothing was changed). */
       requote?: { usd: number | null; quotedUsd: number; lines: { label: string; count: number; usd: number | null }[] };
@@ -1753,7 +1755,7 @@ export async function planCreditShort(ctx: StudioContext, opts: RunActionOptions
   const words = shortCreditText(budget, step, costOf(ctx), undefined, { young: youngCreatorFor(ctx, ctx.session.doc) });
   deliver(ctx, opts, words.text, [shortCreditCard(budget, step)]);
   logger.info('comic_credit_short', { projectId: ctx.projectId, action: 'plan_pages', payer: budget.payer, fits: 0 });
-  return { status: 'blocked', message: words.outcome, code: 'BILLING_DENIED' };
+  return { status: 'blocked', message: words.outcome, say: words.text, code: 'BILLING_DENIED' };
 }
 
 /**
@@ -2678,6 +2680,7 @@ const preflightBlocked = (ctx: StudioContext, opts: RunActionOptions, action: Ga
   return finished({
     status: 'blocked',
     code: 'PROVIDER_ERROR',
+    say: text,
     message: `Not started: ${spec.nickname} is down on every route this account can use (${lowerLead(reason)}). Nothing was drawn and nothing was charged; the outage card offers: ${options}. Do not say the drawing is under way.`
   });
 };
@@ -2788,7 +2791,7 @@ const notEnoughCredit = (
   const words = shortCreditText(budget, step, costOf(ctx), fits ?? undefined, { young: youngCreatorFor(ctx, doc) });
   deliver(ctx, opts, words.text, [card]);
   logger.info('comic_credit_short', { projectId: ctx.projectId, action: action.type, payer: budget.payer, fits: fits?.pages ?? 0 });
-  return finished({ status: 'blocked', message: words.outcome, code: 'BILLING_DENIED' });
+  return finished({ status: 'blocked', message: words.outcome, say: words.text, code: 'BILLING_DENIED' });
 };
 
 /**
