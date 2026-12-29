@@ -122,16 +122,19 @@ public actor SpotlightKeeper {
             return entry.fingerprint == comic.fingerprint && !entry.hasCover
         }
         for start in stride(from: 0, to: changed.count, by: Self.batch) {
-            guard !Task.isCancelled else { return false }
-            let comics = changed[start..<min(start + Self.batch, changed.count)]
             var entries: [SpotlightEntry] = []
-            for comic in comics { entries.append(SpotlightEntry(comic: comic, cover: await cover(comic))) }
+            for comic in changed[start..<min(start + Self.batch, changed.count)] {
+                let cover = await cover(comic)
+                // Covers take a moment. Whoever signed out meanwhile gets no new entry.
+                guard !Task.isCancelled else { return false }
+                entries.append(SpotlightEntry(comic: comic, cover: cover))
+            }
             try await put(entries, &ledger)
         }
         for comic in coverless {
+            let cover = await cover(comic)
             guard !Task.isCancelled else { return false }
-            guard let cover = await cover(comic) else { continue }
-            try await put([SpotlightEntry(comic: comic, cover: cover)], &ledger)
+            if let cover { try await put([SpotlightEntry(comic: comic, cover: cover)], &ledger) }
         }
         return !Task.isCancelled
     }

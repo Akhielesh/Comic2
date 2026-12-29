@@ -251,6 +251,18 @@ final class SpotlightKeeperTests: XCTestCase {
         await assertHolds(["Comic 1"])
     }
 
+    func testSigningOutWhileCoversAreReadAddsNothing() async throws {
+        let keeper = SpotlightKeeper(index: spotlight, file: file) { _ in
+            withUnsafeCurrentTask { $0?.cancel() }
+            return nil
+        }
+        let wish = wish([try own(1, "Night Market"), try own(2, "Lanterns")], mira)
+        let done = await Task { await keeper.bring(wish) }.value
+        XCTAssertFalse(done)
+        let calls = await spotlight.calls
+        XCTAssertFalse(calls.contains { $0.hasPrefix("put") }, "\(calls)")
+    }
+
     // MARK: The ledger
 
     func testALostOrStrangeLedgerStartsAgain() async throws {
