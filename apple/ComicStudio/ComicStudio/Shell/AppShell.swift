@@ -104,6 +104,7 @@ struct AppShell: View {
                 }
             }
             .tabViewStyle(.sidebarAdaptable)
+            .tabViewSidebarFooter { SidebarShelves(open: showShelf) }
         } else {
             TabView(selection: tabSelection) {
                 ForEach(AppSection.allCases) { section in
@@ -155,6 +156,14 @@ struct AppShell: View {
     /// Shows a tab as it was left (⌘1–⌘3, links between tabs); never a reselect.
     private func show(_ section: AppSection) {
         selection = section
+    }
+
+    /// A shelf from the sidebar: the Library's own See all page, one step from its root.
+    private func showShelf(_ shelf: LibraryRoute) {
+        var path = NavigationPath()
+        path.append(shelf)
+        paths[.library] = path
+        show(.library)
     }
 
     private func path(for section: AppSection) -> Binding<NavigationPath> {

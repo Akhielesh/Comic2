@@ -101,6 +101,13 @@ public enum LibraryShelves {
         return shelves
     }
 
+    /// The shelves a wide window's sidebar lists under the tabs: the Library's own, in its order. New and Community
+    /// comics are left out, as they have no page of their own.
+    public static func sidebar(_ catalog: LibraryCatalog, reading: ReadingLog, filter: LibraryFilter,
+                               now: Date) -> [LibraryShelf] {
+        home(catalog, reading: reading, filter: filter, now: now).filter { $0.kind != .new && $0.kind != .community }
+    }
+
     /// Everything on one shelf, for See all. Nil when the catalog no longer has it.
     public static func shelf(_ kind: LibraryShelf.Kind, in catalog: LibraryCatalog, reading: ReadingLog,
                              filter: LibraryFilter, now: Date) -> LibraryShelf? {
