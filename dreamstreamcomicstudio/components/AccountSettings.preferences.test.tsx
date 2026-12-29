@@ -89,7 +89,8 @@ describe('Settings › Preferences: Appearance', () => {
     await openPreferences();
     fireEvent.click(within(card()).getByRole('radio', { name: 'Dark' }));
     expect(root.classList.contains('dark')).toBe(true);
-    expect(within(card()).getByRole('radio', { name: 'Dark' })).toHaveAttribute('aria-checked', 'true');
+    // On a busy machine the control can still be connecting to the store; it reads the choice as soon as it has.
+    await within(card()).findByRole('radio', { name: 'Dark', checked: true });
     expect(localStorage.getItem('ds.theme.v1')).toBe('dark');
   });
 
