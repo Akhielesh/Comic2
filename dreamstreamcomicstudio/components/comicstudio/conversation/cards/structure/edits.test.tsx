@@ -51,7 +51,7 @@ describe('the price on the button', () => {
   let estimateSpendAction: (doc: ComicDoc, action: object, byok: boolean) => { usd: number };
   beforeAll(async () => {
     ({ estimateSpendAction } = await import(/* @vite-ignore */ serverJobs));
-  });
+  }, 60_000); // The server's comic code is large, and loads slowly on a busy machine.
   const quote = (doc: ComicDoc, edits: PlacedEdit[]) => {
     const { result } = renderHook(() => useEdits({ doc, caps, byok: true, busy: false, urlFor: () => undefined } as unknown as StudioController, doc, edits));
     const plan = result.current.plan!;
@@ -259,6 +259,13 @@ describe('a change whose drawing is refused', () => {
     const where = (d: ComicDoc) => d.pages.map((p) => [p.id, p.panels.map((x) => x.id)]);
     if (/keep the change\.$/.test(out.words)) expect(timeless(now)).toEqual(timeless(mine(changed)));
     else expect(where(now)).toEqual(where(doc));
+  });
+
+  it('a new page that is drawing already stays, and that is what it says', async () => {
+    const elsewhere = (d: ComicDoc) => ({ ...d, pages: d.pages.map((p) => (doc.pages.some((x) => x.id === p.id) ? p : { ...p, render: { ...p.render, status: 'rendering' as const } })) });
+    const { now, out, changed } = await run(EDITS.find(([what]) => what === 'split the page')![1], elsewhere);
+    expect(out).toEqual({ end: 'refused', words: `${REFUSED.error} One of these pages is drawing, so they keep the change.` });
+    expect(timeless(now)).toEqual(timeless(elsewhere(changed)));
   });
 
   it('a page that keeps the change says why', async () => {

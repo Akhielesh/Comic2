@@ -121,7 +121,8 @@ export async function changeThenDraw(studio: StudioController, doc: ComicDoc, op
   if (mayBeDrawing(out)) return ended('unknown', `${unsureWhy(out)} ${DRAW_WORDS.unknown}`);
   const why = whyNotDrawn(out, youngCreatorOf(studio.caps));
   const state = change ? receiptItemState(latest?.() ?? applyOps(doc, ops), change) : 'changed';
-  if (!change?.undo || state === 'changed' || state === 'waiting') return ended('refused', `${why || 'The drawing didn’t start.'} You changed these pages meanwhile, so they keep the change.`);
+  if (!change?.undo || state === 'changed' || state === 'waiting')
+    return ended('refused', `${why || 'The drawing didn’t start.'} ${state === 'waiting' ? 'One of these pages is drawing' : 'You changed these pages meanwhile'}, so they keep the change.`);
   let putBack = true;
   await studio.patch(change.undo, { undo: false, onFailed: () => (putBack = false) });
   if (!putBack) return ended('refused', `${why || 'The drawing didn’t start.'} The pages kept the change. Undo puts them back.`);
