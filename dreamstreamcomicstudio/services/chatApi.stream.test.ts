@@ -20,6 +20,8 @@ vi.mock('./apiClient', () => {
 
 import { sendChatMessageStream, runSwarmStream, isTransportError, StreamIdleError } from './chatApi';
 import { interruptedNoticeOf } from './chatErrors';
+import { resetArrivedForTests, takeArrival } from './board/arrived';
+import type { LiveBoardArtifact } from '../apiTypes';
 
 const encoder = new TextEncoder();
 const sseStream = (records: string[]): ReadableStream<Uint8Array> =>
@@ -55,6 +57,25 @@ describe('sendChatMessageStream', () => {
     expect(deltas.join('')).toBe('Hello world');
     expect(res.text).toBe('Hello world');
     expect(postMock).not.toHaveBeenCalled(); // no fallback needed
+  });
+
+  it('a live board named early and again in the final answer arrives once per answer', async () => {
+    resetArrivedForTests();
+    const data = { key: 'desk', name: 'Desk', tiles: [{ tool: 'get_news', args: {}, density: 'compact' }] } as unknown as LiveBoardArtifact;
+    const artifact = { type: 'live_board', data };
+    const ask = () => {
+      postStreamMock.mockResolvedValue({
+        ok: true,
+        body: sseStream([`event: artifact\ndata: ${JSON.stringify({ artifact })}\n\n`, `event: final\ndata: ${JSON.stringify({ text: 'Here it is.', model: 'm', artifacts: [artifact] })}\n\n`])
+      });
+      return sendChatMessageStream({ messages: [{ role: 'user', content: 'hi' }] } as never);
+    };
+    expect(takeArrival(data)).toBe(false);
+    await ask();
+    expect([takeArrival(data), takeArrival(data)]).toEqual([true, false]);
+    // Asked for again: a new answer, so it counts again.
+    await ask();
+    expect([takeArrival(data), takeArrival(data)]).toEqual([true, false]);
   });
 
   it('falls back to the buffered endpoint when the stream stalls silently (the "loading forever" fix)', async () => {

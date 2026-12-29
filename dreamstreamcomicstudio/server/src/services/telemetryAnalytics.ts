@@ -416,7 +416,7 @@ export const getRecentTextOutcomes = async (limit = 1000): Promise<RecentTextOut
         if (typeof model !== 'string' || !model || model === 'auto') return missed;
         const code = typeof m.code === 'string' ? (m.code as ChatFailureCode) : undefined;
         // Without a code nothing says whether the model or a key or a limit was the cause.
-        if (failed && !code) return missed;
+        if (failed && (!code || m.aboutModel === false)) return missed;
         const ttftMs = Number(m.ttftMs);
         return [{
           at,

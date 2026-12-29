@@ -39,6 +39,7 @@ export const recordTextOutcome = (o: {
   code?: ChatFailureCode;
   ttftMs?: number;
   byok: boolean;
+  private?: boolean;
   at?: number;
 }): void => {
   const key = modelKey(o.model);

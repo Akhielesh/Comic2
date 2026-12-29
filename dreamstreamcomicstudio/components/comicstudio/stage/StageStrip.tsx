@@ -182,8 +182,9 @@ export function StageStrip({ doc, behind, young, onGo, gate, toolsRef }: StageSt
               data-stage-next={view.next.key}
               className={cn(
                 'inline-flex max-w-full shrink-0 items-center gap-1 rounded-[var(--ds-radius-control)] px-1.5 font-medium text-[var(--ds-ink)] underline-offset-2 hover:underline',
-                // The board's own draw button is in the row: it is the next step, said once.
-                'group-has-[[data-draws-next]]/strip:hidden',
+                // The Pages tab's draw button is in the row: a step worked on that tab is said once, there. Any other step
+                // (a plan of work, a question, a top-up) is somewhere else, so its way there always shows.
+                view.next.place === 'pages' && 'group-has-[[data-draws-next]]/strip:hidden',
                 target,
                 FOCUS_RING
               )}

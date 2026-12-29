@@ -195,12 +195,13 @@ included.
   its button and its price appear with the first pick.
 - **On a phone** the panel is the page's tools: tapping Layout lifts them to half the screen, with the page above.
 - **One picked panel.** Where the page has handles of its own (`LayoutMode`), a panel picked on the page is the one picked
-  in the panel, and the other way round (`panelN`, `onPanelN`). On a phone the panel's bar waits while the tools sheet is
+  in the panel, and the other way round (`panelId`, `onPanelId`: the panel itself, so it stays picked when it moves and is
+  let go when it is gone). On a phone the panel's bar waits while the tools sheet is
   up, and a layout picked in the sheet leaves the sheet open.
 - **The sketch is the plan.** A page not drawn yet shows slanted and round panels in their own shape (`PlanSketch`).
 - **Money.** A page not drawn yet changes on the tap, free, with Undo. A drawn page shows the page before and after and
   what drawing it again costs, and nothing changes until **Change it and redraw** is pressed. A refused redraw puts the
-  page back.
+  page back. If the page's panels change before the answer, the question is put away and says so.
 - **Who sees what.** Only a young creator gets the three big cards here (`youngLayoutsFor`). A grown-up laying out a
   book for children gets the calm layouts first and all the others after them.
 

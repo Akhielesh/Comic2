@@ -101,6 +101,9 @@ const boardFor = (name: string | undefined): Board | { which: string; boards: Bo
   return active ?? { which: boards.length ? 'Which board should this change?' : 'There is no board on this device to change yet.', boards };
 };
 
+/** Asked for in so many words, so the tile is the person's: a later rebuild of the board by the AI leaves it alone. */
+const asTheirs = (op: BoardOp): BoardOp => (op.op === 'add' ? { ...op, tile: { ...op.tile, by: 'you' } } : op.op === 'update' ? { ...op, by: 'you' } : op);
+
 const opsFor = (c: BoardChange, board: Board): { ops: BoardOp[] } | DroppedChange => {
   if (c.do === 'add') return { ops: [{ op: 'add', tile: { ...c.tile, id: newBoardId('tile') }, ...(c.at === 'first' ? { index: 0 } : {}) }] };
   if (c.do === 'board') {
@@ -150,8 +153,9 @@ export const applyChatUpdate = (update: BoardUpdate, boardId?: string): ChatUpda
       skipped.push(made);
       continue;
     }
-    ops.push(...made.ops);
-    state = applyOps(state, made.ops, { now: new Date().toISOString(), newId: newBoardId }).board;
+    const asked = made.ops.map(asTheirs);
+    ops.push(...asked);
+    state = applyOps(state, asked, { now: new Date().toISOString(), newId: newBoardId }).board;
   }
   const why = () => (skipped.length ? ` ${skipped.map((s) => `${s.label}: ${s.reason}`).join('. ')}.` : '');
   if (!ops.length) return record(update.id, { status: 'none', boardId: target.id, message: `Nothing changed on ${target.name}.${why()}` });

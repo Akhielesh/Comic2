@@ -81,7 +81,7 @@ const BOARDS = [
   { id: 'qa-home-b1', name: 'Morning', tiles: [{ id: 't1', tool: 'get_weather', args: {}, label: 'Weather' }, { id: 't2', tool: 'get_news', args: {}, label: 'News' }, { id: 't3', tool: 'gmail_unread', args: {}, label: 'Unread email' }], createdAt: iso(-20), updatedAt: iso(-1) },
   { id: 'qa-home-b2', name: 'Rent or buy', tiles: [{ id: 't4', tool: 'render_chart', args: {}, label: 'Cost over ten years' }], createdAt: iso(-9), updatedAt: iso(-8) }
 ];
-const BOARD_KEYS = { 'ds.dashboards.v1': JSON.stringify(BOARDS), 'ds.dashboards.active.v1': 'qa-home-b1' };
+const BOARD_KEYS = { 'ds.dashboards.v2': JSON.stringify({ boards: BOARDS }), 'ds.dashboards.active.v1': 'qa-home-b1' };
 
 /** Put the sample boards in this page's storage while the scene is open; what was there comes back after. */
 export function WithBoards({ children }: { children: React.ReactNode }) {

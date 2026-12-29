@@ -58,9 +58,9 @@ export interface LayoutModeProps {
   onLeave(): void;
   /** The panel chosen as the mode opens (the gallery and the QA scene open on one); none by default. */
   initialPanelId?: string | null;
-  /** The editor's own picked panel (its number), so the page and the panel beside it always speak of the same one. */
-  panelN?: number;
-  onPanelN?(n: number | undefined): void;
+  /** The editor's own picked panel (its id), so the page and the panel beside it always speak of the same one. */
+  panelId?: string;
+  onPanelId?(id: string | undefined): void;
   /**
    * The popover docked at the stage's foot (no room beside, above or below the chosen panel): its height in px, so the
    * page re-fits above it and the bar never covers the panel or its handles; 0 when it is not docked.
@@ -84,7 +84,7 @@ const spotStyle = (spot: PopoverSpot | null): React.CSSProperties => {
   return { left: spot.left, top: spot.top, maxHeight: spot.maxHeight };
 };
 
-export const LayoutMode: React.FC<LayoutModeProps> = ({ studio, page, view, rtl, pro, presentation, barHost, byok, prices, onPreviewDoc, onLeave, initialPanelId, panelN, onPanelN, onDockHeight, onOpenLayouts }) => {
+export const LayoutMode: React.FC<LayoutModeProps> = ({ studio, page, view, rtl, pro, presentation, barHost, byok, prices, onPreviewDoc, onLeave, initialPanelId, panelId, onPanelId, onDockHeight, onOpenLayouts }) => {
   const doc = studio.doc;
   const { kids, drawn, compose, cellsPage } = view;
   const words = layoutWords(kids);
@@ -131,15 +131,15 @@ export const LayoutMode: React.FC<LayoutModeProps> = ({ studio, page, view, rtl,
   }, [page.panels, selectedId]);
 
   // The panel picked beside the page is the one picked on it.
-  const shared = !!onPanelN;
+  const shared = !!onPanelId;
   useEffect(() => {
     if (!shared) return;
-    const id = page.panels.find((p) => p.n === panelN)?.id ?? null;
+    const id = page.panels.find((p) => p.id === panelId)?.id ?? null;
     setSelectedId((was) => {
       if (was !== id) setHandle(undefined);
       return id;
     });
-  }, [shared, panelN, page.panels]);
+  }, [shared, panelId, page.panels]);
 
   const waiting = isBusy(page.render) ? `Page ${page.n} is being drawn. Change its layout when it's done.` : undefined;
 
@@ -319,7 +319,7 @@ export const LayoutMode: React.FC<LayoutModeProps> = ({ studio, page, view, rtl,
         onSelect={(id) => {
           setSelectedId(id);
           setNotice('');
-          onPanelN?.(page.panels.find((p) => p.id === id)?.n);
+          onPanelId?.(id ?? undefined);
         }}
         handle={handle}
         onHandle={setHandle}

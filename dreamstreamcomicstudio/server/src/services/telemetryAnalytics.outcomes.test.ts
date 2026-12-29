@@ -52,10 +52,11 @@ describe('the day’s chat turns by model', () => {
     ]);
   });
 
-  it('leaves out what names no model or no cause', async () => {
+  it('leaves out what names no model or no cause, or was about a key or one message only', async () => {
     db.rows = [
       row('chat_failed', { requestedModel: 'auto', code: 'MODEL_TIMEOUT' }),
       row('chat_failed', { requestedModel: 'vendor/a' }),
+      row('chat_failed', { failedModel: 'vendor/a', code: 'MODEL_UNAVAILABLE', aboutModel: false }),
       row('chat_turn', null)
     ];
     expect(await getRecentTextOutcomes()).toEqual([]);

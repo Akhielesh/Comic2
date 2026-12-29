@@ -1018,8 +1018,14 @@ const runChatMetered = async (params: RunChatParams, meter: UsageMeter): Promise
         },
         onReset: params.onReset,
         onAttempt: (attempt) => {
-          if (attempt.code !== 'MODEL_UNAVAILABLE' || !privateOnly()) recordTextOutcome({ ...attempt, byok: ctx.byok });
-          params.onAttempt?.(ctx.byok ? { ...attempt, byok: true } : attempt);
+          // The page keeps its own record of how models do, so it is told what the failure was about too.
+          const told = {
+            ...attempt,
+            ...(ctx.byok ? { byok: true as const } : {}),
+            ...(attempt.code === 'MODEL_UNAVAILABLE' && privateOnly() ? { private: true as const } : {})
+          };
+          recordTextOutcome({ ...told, byok: ctx.byok });
+          params.onAttempt?.(told);
         },
         onPassedOver: (model) => {
           // The vendor does not say why, and a key's own settings can be the reason too.

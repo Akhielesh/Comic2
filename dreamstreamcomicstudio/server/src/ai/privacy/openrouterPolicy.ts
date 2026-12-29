@@ -32,6 +32,7 @@
 // 3. A capacity failure (the shared key at its spend cap, or out of credits) is reported without
 //    the generic "switch to a free model" advice, which a connector conversation cannot follow.
 
+import { CONNECTED_CONTENT } from '../../../../shared/chatStream.js';
 import { isFreeModelId } from './connectorData.js';
 
 export const DATA_COLLECTION_DENY = { data_collection: 'deny' } as const;
@@ -123,26 +124,27 @@ export const dataPolicyUnavailableError = (cause: unknown): Error & { status: nu
     status: 503,
     publicCode: 'CONNECTED_DATA_NO_PRIVATE_ENDPOINT',
     publicMessage:
-      "This reply uses content from your connected accounts, and right now no endpoint for this model promises not to keep or learn from it, so nothing was sent. Please try again shortly, or pick a different standard model."
+      `This reply uses ${CONNECTED_CONTENT}, and right now no service for this model promises not to keep or learn from it, so nothing was sent. ` +
+      'Try again shortly, or pick a different standard model.'
   });
 
 /** The shared AI service is at capacity (spend cap) or out of credits: providers/errors.ts PROVIDER_CAPACITY. */
 export const isCapacityFailure = (err: unknown): boolean => (err as { publicCode?: unknown })?.publicCode === 'PROVIDER_CAPACITY';
 
 /**
- * A capacity failure of a request that carries connected-account content, told honestly: the
- * generic copy ("switch to a free model") would send the user to a model that may never receive
- * this conversation. The error itself is kept (status, code, any spend it carries); only the
- * user-facing sentence changes.
+ * A capacity failure of a request that carries connected-account content, told honestly: the generic copy ("switch to
+ * a free model") would send the user to a model that may never receive this conversation. The error itself is kept
+ * (status, code, any spend it carries); only the user-facing sentence changes. A key of the person's own is named as
+ * theirs.
  */
 export const connectedDataCapacityError = <E>(err: E): E => {
-  const e = err as unknown as { message?: string; publicMessage?: string };
+  const e = err as unknown as { message?: string; publicMessage?: string; byok?: boolean };
   const outOfCredits = /credits?/i.test(String(e.publicMessage || '')) || /credits?|payment required/i.test(String(e.message || ''));
+  const cause = e.byok
+    ? outOfCredits ? 'Your key is out of credit' : 'Your key is over its spending limit'
+    : outOfCredits ? 'The shared AI service is temporarily out of credits' : 'The shared AI service is at capacity right now';
   e.publicMessage =
-    (outOfCredits
-      ? 'The shared AI service is temporarily out of credits. '
-      : 'The shared AI service is at capacity right now. ') +
-    "This chat includes content from your connected accounts, which is never sent to free models, so it can't switch to one. " +
-    'Try again shortly, or add your own API key in Settings.';
+    `${cause}, so nothing was sent. This chat includes ${CONNECTED_CONTENT}, which is never sent to free models, so it can't switch to one. ` +
+    (e.byok ? 'Top it up or raise its limit, then try again.' : 'Try again shortly, or add your own API key in Settings.');
   return err;
 };

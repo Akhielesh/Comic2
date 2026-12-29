@@ -7,7 +7,7 @@
 // "pick a faster model" guidance reaches the user instead of "Unexpected server error".
 
 import { redactSecrets } from '../../lib/redact.js';
-import type { ChatFailure, ChatFailureAction, ChatFailureCode } from '../../../../shared/chatStream.js';
+import { CONNECTED_CONTENT, type ChatFailure, type ChatFailureAction, type ChatFailureCode } from '../../../../shared/chatStream.js';
 import type { GenerateTextResult } from './types.js';
 
 export type TaggedError = Error & {
@@ -332,6 +332,8 @@ export const classifyChatError = (
   const code = chatFailureCode(error);
   const own = err?.byok ?? ctx.byok ?? false;
   const name = ctx.modelName || 'The model';
+  // A turn that holds connected-account content has its own sentence, which says what was not sent and why.
+  const connected = Boolean(err?.publicMessage?.includes(CONNECTED_CONTENT));
   const words: Record<ChatFailureCode, { message: string; action: ChatFailureAction; retryable: boolean }> = {
     MODEL_TIMEOUT: { message: `${name} did not answer in time. Try again, or use another model.`, action: 'retry', retryable: true },
     MODEL_OVERLOADED: { message: `${name} is too busy right now. Try again, or use another model.`, action: 'retry', retryable: true },
@@ -349,8 +351,8 @@ export const classifyChatError = (
       : { message: 'The AI service refused the request. This is on our side, not yours. Use another model, or try again later.', action: 'switch_model', retryable: false },
     KEY_LIMIT: { message: 'Your API key is out of credit or over its spending limit. Top it up, then try again.', action: 'open_keys', retryable: false },
     // Auto plans the next turn on free models (ai/providerCircuit.ts), so trying again works there; a
-    // pinned paid model would only hit the same limit.
-    PLATFORM_CAPPED: ctx.pinned
+    // pinned paid model would only hit the same limit. Connected content goes to no free model, so it waits.
+    PLATFORM_CAPPED: ctx.pinned && !connected
       ? { message: 'The shared AI service has reached its limit. Pick a free model, or add your own API key in Settings.', action: 'switch_model', retryable: false }
       : { message: 'The shared AI service has reached its limit. Try again to use a free model, or add your own API key in Settings.', action: 'retry', retryable: true },
     EMPTY_ANSWER: { message: `${name} sent back an empty answer. Try again, or use another model.`, action: 'retry', retryable: true },
@@ -362,8 +364,7 @@ export const classifyChatError = (
     }
   };
   const picked = words[code];
-  // The connected-account sentences say exactly what was and was not sent: keep them whole.
-  const keep = /^CONNECTED_DATA_/.test(err?.publicCode || '') || (code === 'UNKNOWN' && Boolean(err?.publicMessage?.trim()));
+  const keep = connected || /^CONNECTED_DATA_/.test(err?.publicCode || '') || (code === 'UNKNOWN' && Boolean(err?.publicMessage?.trim()));
   return {
     code,
     message: keep ? String(err?.publicMessage) : picked.message,

@@ -259,6 +259,11 @@ action twice.
 - `calendar_event_draft` and `clarify` record their outcome on `ChatTurn.artifactState` through
   `ArtifactTurnsContext` (`components/chat/artifacts/ChatArtifacts.tsx`). `artifactState` is an additive persisted
   field and rides `chat_sync`.
+- An outcome belongs to what the card would do, not to where it stands (`components/chat/artifacts/cardOutcomes.ts`):
+  an event by its calendar, name and start, an edit, a delete or an RSVP by its event, questions by their words, a
+  board change by its id. So a card that moves while the answer is arriving, a Retry, another answer version and a list
+  that repeats an added event all show it as added. Outcomes saved before this name only their place and are read
+  through the card that stands there. A new card that acts gets its identity in `cardIdentity`.
 - Calendar writes `pending` before each write and the outcome after it, so an N-row batch makes N+1 saves.
 - Inside a chat, a batch card reads its rows from the turn whenever it is not adding rows itself. A card remounted
   while an earlier view's Add all still runs shows "Adding n/N…" and never offers a row that view added, may have

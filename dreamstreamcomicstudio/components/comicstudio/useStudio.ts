@@ -132,6 +132,7 @@ import {
 import {
   ATTACH_ACTION,
   assetPath,
+  followTab,
   initialStudioState,
   isDirectUrl,
   isMessageBusy,
@@ -144,13 +145,13 @@ import {
   renderingCount,
   replyLandedBeyond,
   studioReducer,
-  tabForOps,
   urlIsFresh,
   visibleStreams,
   type PendingUserMessage,
   type StreamKind,
   type StudioState
 } from './studioReducer';
+import { boardInUse, onBoardTyping } from './board/boardWriting';
 import { useStudioMode } from './useStudioMode';
 import { requestOpenSettings, settingsSectionOf } from './openSettings';
 import { requestNewComic } from './newComic';
@@ -2196,24 +2197,30 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
     }
   }, []);
 
-  // Follow the work: show the board area the latest server ops touched, unless the user
-  // picked a tab recently, is reading, or has a page open.
+  // Follow the work: show the board area the latest server ops touched, unless the user picked a tab (or typed on one)
+  // recently, is reading, has a page open, or is writing on the board or in a sheet over it (board/boardWriting.ts).
+  const follow = useCallback((target: BoardTab | null) => {
+    if (!target || target === tabRef.current || tabRef.current === 'read' || focusedRef.current) return;
+    if (Date.now() - manualTabAtRef.current < MANUAL_TAB_HOLD_MS || boardInUse()) return;
+    setTabState(target);
+  }, []);
+  useEffect(
+    () =>
+      onBoardTyping(() => {
+        manualTabAtRef.current = Date.now();
+      }),
+    []
+  );
   const lastOps = state.lastOps;
   useEffect(() => {
-    if (!lastOps || lastOps.echo) return;
-    const target = tabForOps(lastOps.ops);
-    if (!target || target === tabRef.current) return;
-    if (Date.now() - manualTabAtRef.current < MANUAL_TAB_HOLD_MS) return;
-    if (tabRef.current === 'read' || focusedRef.current) return;
-    setTabState(target);
-  }, [lastOps]);
+    if (lastOps && !lastOps.echo) follow(followTab(lastOps.ops, tabRef.current));
+  }, [lastOps, follow]);
 
   // A plan being written shows on the Pages tab from its first moment, by the same rule.
   const planId = state.planPreview?.id;
   useEffect(() => {
-    if (!planId || tabRef.current === 'pages' || tabRef.current === 'read' || focusedRef.current) return;
-    if (Date.now() - manualTabAtRef.current >= MANUAL_TAB_HOLD_MS) setTabState('pages');
-  }, [planId]);
+    if (planId) follow('pages');
+  }, [planId, follow]);
 
   // A focused page that disappeared from the plan closes.
   const pageIds = state.doc?.pages.map((p) => p.id).join('|');

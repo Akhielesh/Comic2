@@ -321,6 +321,8 @@ export function stageFacts(doc: ComicDoc, options: StageOptions = {}): StageFact
         if (!pages.length) return 'plan_pages';
         return planned < pages.length ? 'plan_rest' : 'review_plan';
       case 'draw':
+        // A running plan of work draws the pages still to come: there is nothing to start.
+        if (doc?.workPlan?.status === 'running' && list(doc.workPlan.steps).some((s) => s?.kind === 'pages' && s.status !== 'done')) return 'watch_drawing';
         return drawn ? 'draw_rest' : 'draw_pages';
       default:
         // A paused publication cannot be shared again until it is reviewed: the step says why, it never offers to publish.

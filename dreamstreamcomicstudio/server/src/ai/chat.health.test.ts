@@ -4,6 +4,7 @@
 // The provider is a scripted fake; no network.
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ChatAttempt } from '../../../shared/chatStream.js';
+import { countsForHealth } from '../../../shared/modelHealth.js';
 import type { GenerateTextRequest, GenerateTextResult } from './providers/types.js';
 
 type Step = { throws: Error } | Partial<GenerateTextResult>;
@@ -67,6 +68,27 @@ describe('failures that say nothing about the model', () => {
     expect(await connected()).toMatchObject([{ model: M, ok: false }]);
     await connected();
     expect(isInTrouble(M)).toBe(false);
+  });
+
+  it('and the page is told so, whether another model answered or none did', async () => {
+    const refused = () => ({ throws: dataPolicyUnavailableError(noEndpoint(false)) });
+    /** The attempts as the page gets them, and which of them it learns from (services/modelHealth). */
+    const told = async (extra: Record<string, unknown>) =>
+      (await runWithConnectorPrivacy(true, () => ask(extra))).map((a) => JSON.parse(JSON.stringify(a)) as ChatAttempt).map((a) => [a.model, a.ok, countsForHealth(a)]);
+    fake.script = [refused(), { model: NEXT }];
+    expect(await told({ fallbackModels: [M, NEXT] })).toEqual([[M, false, false], [NEXT, true, true]]);
+    fake.script = [refused()];
+    expect(await told({ onlyThisModel: true })).toEqual([[M, false, false]]);
+    // A model that is really gone is still said.
+    fake.script = [{ throws: noEndpoint(false) }];
+    expect((await ask({ onlyThisModel: true })).map(countsForHealth)).toEqual([true]);
+  });
+
+  it('but a model that was down for such a message is down', async () => {
+    fake.script = [{ throws: makeProviderError(503, 'OpenRouter stream failed: 503', {}) }, { throws: makeProviderError(503, 'OpenRouter stream failed: 503', {}) }];
+    await runWithConnectorPrivacy(true, () => ask({ onlyThisModel: true }));
+    await runWithConnectorPrivacy(true, () => ask({ onlyThisModel: true }));
+    expect(isInTrouble(M)).toBe(true);
   });
 });
 

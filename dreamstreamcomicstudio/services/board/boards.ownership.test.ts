@@ -10,7 +10,7 @@ import type { SpaceDoc } from './spaceStore';
 const A = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const B = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
 const names = () => listDashboards().map((d) => d.name);
-const raw = () => JSON.parse(window.localStorage.getItem('ds.dashboards.v1') || '[]') as { name: string; ownerUserId?: string }[];
+const raw = () => (JSON.parse(window.localStorage.getItem('ds.dashboards.v2') || '{"boards":[]}') as { boards: { name: string; ownerUserId?: string }[] }).boards;
 const news = { tool: 'get_news', args: { query: 'x' }, density: 'compact' as const };
 
 beforeEach(() => {

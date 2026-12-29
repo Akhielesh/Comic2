@@ -2,7 +2,7 @@
 // A change asked for in chat: it lands on the right board, once, with an Undo, and says what it left alone.
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { BoardChange } from '../../shared/board/plan';
-import { createDashboard, getDashboard, updateDashboard } from '../customDashboards';
+import { createDashboard, getDashboard, updateDashboard, upsertLiveBoard } from '../customDashboards';
 import { applyChatUpdate, canUndoChatUpdate, chatUpdateState, undoChatUpdate } from './chatUpdate';
 
 const desk = (name = 'Desk') =>
@@ -60,5 +60,21 @@ describe('a board change from chat', () => {
     expect(labels(b.id)).toHaveLength(3);
     updateDashboard(b.id, { locked: false });
     expect(applyChatUpdate(u)).toMatchObject({ status: 'applied', receipt: 'Removed Gold' });
+  });
+});
+
+describe('whose tiles chat makes', () => {
+  it('marks what was asked for as the person’s, swaps and new subjects too', () => {
+    const { board } = upsertLiveBoard({ key: 'desk', name: 'Desk', tiles: ['NVDA', 'AMD', 'TSM'].map((symbol) => ({ tool: 'get_stock', args: { symbol }, label: symbol, density: 'compact' as const })) });
+    const state = applyChatUpdate(update('u7', [
+      { do: 'add', tile: { tool: 'get_news', args: { query: 'chips' }, label: 'Chip news', density: 'compact' } },
+      { do: 'replace', tile: 'AMD', with: { tool: 'get_weather', args: { location: 'Taipei' }, label: 'Taipei', density: 'compact' } },
+      { do: 'change', tile: 'TSM', to: 'Intel' }
+    ]));
+    expect(state.status).toBe('applied');
+    expect(getDashboard(board.id)!.tiles.map((t) => t.by)).toEqual(['ai', 'you', 'you', 'you']);
+    // Undo gives the AI its own tiles back.
+    undoChatUpdate('u7');
+    expect(getDashboard(board.id)!.tiles).toEqual(board.tiles);
   });
 });

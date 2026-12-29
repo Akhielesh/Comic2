@@ -21,7 +21,7 @@ import React, { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { trayMayShow } from '../../../shared/comic/direct/trayGate';
 import { createPortal } from 'react-dom';
 import { BookOpen, CheckSquare, ChevronDown, CircleAlert, CircleCheck, Crop, Image as ImageIcon, LayoutGrid, LayoutTemplate, MoreHorizontal, PenLine, RotateCcw, ScanSearch, ScrollText, SquareMousePointer } from 'lucide-react';
-import { artModeOf, bookOf, newId, type BookSettings, type ComicDoc, type Page, type RenderTarget } from '../../../shared/comic/doc';
+import { artModeOf, bookOf, newId, type BookSettings, type ComicDoc, type Page, type RenderTarget, type WorkPlanStatus } from '../../../shared/comic/doc';
 import { composedLayoutsOn, isComposed } from '../../../shared/comic/composition/family';
 import { cellsNoticeView, MAKE_EDITABLE, makeEditableView } from './cellsModel';
 import { CellsSweep } from './CellsSweep';
@@ -31,6 +31,8 @@ import { aspectMismatch } from '../../../shared/comic/book';
 import { planUsd } from '../../../shared/comic/priceBook';
 import { DOC_LIMITS } from '../../../shared/comic/limits';
 import { coverNeedsDraw, quoteRenderPages } from '../../../shared/comic/plan';
+import { comicStage } from '../../../shared/comic/stage';
+import { isPlanLive, remainingSteps } from '../../../shared/comic/workPlan';
 import { canServeToOwner, effectiveRating, type ContentRating } from '../../../shared/comic/safety';
 import type { StudioController } from '../types';
 import { openHandmadeBench } from '../handmade/openBench';
@@ -159,9 +161,15 @@ const PriceNote: React.FC<{ id: string; children: React.ReactNode; className?: s
 
 /** In place of a draw button and its price while the approval above holds that spend (muted, no price, no colour). */
 const WAITING_FOR_OK = 'Waiting for your OK above';
-const WaitingNote: React.FC<{ header?: boolean }> = ({ header }) => (
-  <span className={cx('min-w-0 leading-snug text-[var(--ds-muted)] [overflow-wrap:anywhere]', header ? 'text-[12px]' : 'text-[11px]')}>{WAITING_FOR_OK}</span>
+const WaitingNote: React.FC<{ header?: boolean; children?: string }> = ({ header, children = WAITING_FOR_OK }) => (
+  <span className={cx('min-w-0 leading-snug text-[var(--ds-muted)] [overflow-wrap:anywhere]', header ? 'text-[12px]' : 'text-[11px]')}>{children}</span>
 );
+/** In place of the draw-all while a plan of work draws the pages: its card is in the chat. */
+const PLAN_DRAWS: Partial<Record<WorkPlanStatus, string>> = {
+  proposed: 'The plan of work draws these pages. Approve it in the chat.',
+  running: 'The plan of work draws these pages.',
+  paused: 'The plan of work draws these pages. Resume or end it in the chat.'
+};
 
 /**
  * What an open page-render approval would draw: the pages and the cover its own run picks (the quote's targets, the
@@ -257,7 +265,10 @@ export const PageCard: React.FC<{
   const prices = useStudioPrices(studio);
   const rating = ratingProp ?? effectiveRating(doc, studio.caps?.ratingCeiling).rating;
   const status = pageVisualStatus(doc, page);
-  const [showScript, setShowScript] = useState(false);
+  // The script is asked for over the picture the card shows then (none yet: the plan). A new picture shows itself.
+  const picture = page.render.asset?.path ?? '';
+  const [scriptOver, setScriptOver] = useState<string | null>(null);
+  const showScript = scriptOver === picture;
   const [reviewContinuity, setReviewContinuity] = useState(false);
   const { busyKey, fire } = useClickGuard();
   const asset = page.render.asset;
@@ -338,7 +349,7 @@ export const PageCard: React.FC<{
       rows.push({ action: `card:${id}`, label, icon, run, ...more });
     if (canPick && !busy) {
       row('pick', 'Change a panel', <SquareMousePointer className="h-4 w-4" />, () => {
-        setShowScript(false);
+        setScriptOver(null);
         setPicking(true);
       });
     }
@@ -348,7 +359,7 @@ export const PageCard: React.FC<{
       row('panels', MAKE_EDITABLE, <LayoutGrid className="h-4 w-4" />, () => fire('panels', () => studio.act({ type: 'panelize_page', pageId: page.id })), { meta: 'Free', disabled: editable.disabled, ...(why ? { reason: why } : {}) });
     }
     if (letteringEntry) row('lettering', 'Edit lettering', <PenLine className="h-4 w-4" />, openLettering, { meta: 'Free' });
-    if ((drawn || sketched) && !compact) row('script', showScript ? (drawn ? 'Show the art' : 'Show the page') : 'Show the script', showScript ? <ImageIcon className="h-4 w-4" /> : <ScrollText className="h-4 w-4" />, () => setShowScript((v) => !v));
+    if ((drawn || sketched) && !compact) row('script', showScript ? (drawn ? 'Show the art' : 'Show the page') : 'Show the script', showScript ? <ImageIcon className="h-4 w-4" /> : <ScrollText className="h-4 w-4" />, () => setScriptOver(showScript ? null : picture));
     row('continuity', 'Check continuity', <ScanSearch className="h-4 w-4" />, () => setReviewContinuity(true));
     if (page.panels.length) row('select', selected ? 'Unselect this page' : 'Select this page', <CheckSquare className="h-4 w-4" />, onToggleSelect);
     return rows;
@@ -790,15 +801,20 @@ const PlanHeader: React.FC<{
   const quote = quoteRenderPages(doc, { includeCover, byok, tier: doc.settings.quality, modelOverride: doc.settings.imageModelOverride, holdBack: {}, ...(prices ? { prices } : {}) });
   const chosen = estimateDraw(doc, pagesForIds(doc, selected), byok, prices);
   const draft = doc.planStatus !== 'approved';
+  const inStrip = !!toolsHost;
   // While an approval is open its Approve is the screen's one primary action, so drawing everything (or a selection)
-  // steps back.
-  const DrawButton = drawButtonFor(doc);
+  // steps back; in the strip it also does beside a next step that is somewhere else (a question, a top-up).
+  const nextIsHere = useMemo(() => !inStrip || comicStage(doc).next.place === 'pages', [inStrip, doc]);
+  const DrawButton = nextIsHere ? drawButtonFor(doc) : GhostButton;
   // A page-render approval open in the banner above IS this spend: its price is shown once, there. The draw-all, its
   // price and its cover option wait (one muted line instead), and so does Render selected with its price; all of them
   // come back as soon as the approval closes.
   const waitingForOk = !!pageGateTargets(doc);
+  // A plan of work that draws the pages is that spend too, on its own card: these come back once it is done or ended.
+  const plan = isPlanLive(doc.workPlan) ? doc.workPlan : undefined;
   const coverOffer = coverNeedsDraw(doc) && !isBusy(doc.cover.render);
   const toDraw = quote.pageIds.length;
+  const planDraws = !waitingForOk && toDraw > 0 && !!plan && remainingSteps(plan).some((s) => s.kind === 'pages') ? plan : undefined;
   const what = [plural(toDraw, 'page'), quote.sheetIds.length ? plural(quote.sheetIds.length, 'character sheet') : '', quote.cover ? 'the cover' : ''].filter(Boolean).join(' + ');
   // Pages the plan check leaves out of this Render all: said in words beside the price (which leaves them out too),
   // and the label counts what it draws instead of "all" / "remaining".
@@ -825,9 +841,10 @@ const PlanHeader: React.FC<{
   );
   // Said beside the draw-all: its price, then whatever it draws beyond the pages its own name counts.
   const extras = [quote.sheetIds.length ? plural(quote.sheetIds.length, 'character sheet') : '', quote.cover ? 'the cover' : ''].filter(Boolean).join(' + ');
-  const inStrip = !!toolsHost;
-  // In the strip an open approval already stands as the one next step, so nothing else to draw is offered beside it.
-  const offersDraw = !waitingForOk && toDraw > 0 && !(inStrip && doc.gate?.status === 'open');
+  // In the strip an approval, a plan of work or the Director planning is the one next step: nothing else to draw or
+  // approve is offered beside it.
+  const stripTaken = inStrip && (doc.gate?.status === 'open' || !!plan || doc.directorDraft?.status === 'planning');
+  const offersDraw = !waitingForOk && !planDraws && toDraw > 0 && !stripTaken;
   const drawAll = offersDraw && (
     <>
       <DrawButton
@@ -862,7 +879,7 @@ const PlanHeader: React.FC<{
   );
   const planActions = (
     <>
-      {draft && !(inStrip && doc.gate?.status === 'open') && (
+      {draft && !stripTaken && (
         <GhostButton size={inStrip ? 'xs' : 'sm'} busy={busyKey === 'approve'} onClick={() => fire('approve', () => studio.act({ type: 'approve_plan' }))}>
           Approve plan only
         </GhostButton>
@@ -881,8 +898,8 @@ const PlanHeader: React.FC<{
     </>
   );
   // Nothing left to draw or approve: a row of its own for the card size alone would push the pages down.
-  const sizesInDock = !inStrip && !!dockHost && !waitingForOk && !offersDraw && !draft && !storyboardOffered(doc);
-  const heldNote = held.pages.length > 0 && !waitingForOk && (inStrip || !toDraw) && (
+  const sizesInDock = !inStrip && !!dockHost && !waitingForOk && !planDraws && !offersDraw && !draft && !storyboardOffered(doc);
+  const heldNote = held.pages.length > 0 && !waitingForOk && (inStrip || !offersDraw) && (
     <HeldBackNote
       doc={doc}
       ids={quote.heldBackIds}
@@ -908,7 +925,7 @@ const PlanHeader: React.FC<{
       <div className="space-y-2 empty:hidden" data-pages-header={inStrip ? undefined : 'inline'}>
         {!inStrip && !sizesInDock && (
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
-            {waitingForOk ? <WaitingNote header /> : drawAll}
+            {waitingForOk ? <WaitingNote header /> : planDraws ? <WaitingNote header>{PLAN_DRAWS[planDraws.status]}</WaitingNote> : drawAll}
             {planActions}
             {withCover}
             <span className="ml-auto">{sizes}</span>

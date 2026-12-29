@@ -272,30 +272,40 @@ export const ChatConversation: React.FC<ChatConversationProps> = ({
   // end, or an earlier one being regenerated in place), while it has no response time yet. Only that answer hides
   // Listen; every other answer keeps it (and a reading of it) while this one streams.
   const generatingTurnId = useMemo(() => (busy ? generatingTurnOf(session.turns) : null), [busy, session.turns]);
+  // That answer, remembered past the end of its run, with the versions it had: Retry may be on any answer of the chat,
+  // and one that was stopped or failed can leave the version it set out from, which looks finished. Set while
+  // rendering, because the message box hears of the end before this component's own effects run.
+  const run = useRef<{ chat: string; turn: string; versions: number } | null>(null);
+  if (run.current && run.current.chat !== session.id) run.current = null;
+  if (generatingTurnId) {
+    run.current = { chat: session.id, turn: generatingTurnId, versions: session.turns.find((t) => t.id === generatingTurnId)?.variants?.length ?? 0 };
+  }
+  /** The answer the last run brought: finished, and new. */
+  const newAnswer = (turns: readonly ChatTurn[]): ChatTurn | undefined => {
+    const asked = run.current;
+    const t = asked ? turns.find((x) => x.id === asked.turn) : turns[turns.length - 1];
+    if (!t || !finishedAnswer(t)) return undefined;
+    return asked && t.variants?.length && t.variants.length <= asked.versions ? undefined : t;
+  };
 
   // A chat with spoken replies reads its new answer once, the moment it lands: when this chat's generation ends (busy
   // goes true -> false for the SAME chat; a switch to an idle chat is not an answer landing), the answer that was
   // generating is read if it finished normally (it has its response time). A reply the person stopped, a cut-off or
   // failed one, and a notice are never read by themselves.
   const [speakTurnId, setSpeakTurnId] = useState<string | null>(null);
-  const answering = useRef<{ chat: string; turn: string | null }>({ chat: session.id, turn: null });
+  const spokenChat = useRef(session.id);
   useEffect(() => {
     // Another chat: its answers were read (or not) where they landed; coming back never reads one again.
-    if (answering.current.chat !== session.id) {
-      answering.current = { chat: session.id, turn: null };
+    if (spokenChat.current !== session.id) {
+      spokenChat.current = session.id;
       setSpeakTurnId(null);
     }
-    if (busy) {
-      // A new generation: the last answer read is no longer the newest, and this one is remembered for its end.
-      setSpeakTurnId(null);
-      if (generatingTurnId) answering.current.turn = generatingTurnId;
-      return;
-    }
-    const turnId = answering.current.turn;
-    answering.current.turn = null;
-    if (!turnId || !session.spokenReplies) return;
-    const done = session.turns.find((t) => t.id === turnId);
-    if (done?.content.trim() && finishedAnswer(done)) setSpeakTurnId(done.id);
+    // A new generation: the last answer read is no longer the newest.
+    if (busy) return setSpeakTurnId(null);
+    if (!run.current) return;
+    const done = newAnswer(session.turns);
+    run.current = null;
+    if (session.spokenReplies && done?.content.trim()) setSpeakTurnId(done.id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [busy, session.id, generatingTurnId]);
 
@@ -307,10 +317,8 @@ export const ChatConversation: React.FC<ChatConversationProps> = ({
   // The model behind the newest answer that has one.
   let lastModel = '';
   for (let i = session.turns.length - 1; i >= 0 && !lastModel; i--) if (session.turns[i].role === 'assistant' && session.turns[i].content) lastModel = answeredBy(session.turns[i]);
-  const answerLanded = React.useCallback(() => {
-    const last = turnsRef.current[turnsRef.current.length - 1];
-    return Boolean(last && finishedAnswer(last));
-  }, []);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const answerLanded = React.useCallback(() => Boolean(newAnswer(turnsRef.current)), []);
   // Kept between renders: a new element each time would redraw the message box with every word of an answer.
   const modelControl = useMemo(
     () => (showModelSelector === false ? null : (

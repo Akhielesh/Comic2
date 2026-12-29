@@ -4,7 +4,7 @@
 //  - attaches a live weather snapshot for the destination (Open-Meteo).
 // Both enrichments are best-effort — a network failure never sinks the plan.
 
-import type { ChatTool } from './types.js';
+import type { ChatTool, ToolContext } from './types.js';
 import type { ItineraryArtifact, ItineraryDay, ItineraryStop, ItineraryStopKind, ItineraryTransport, LiveBoardArtifact, LiveBoardTile } from '../../../../apiTypes.js';
 import { geocodePlaces } from './maps.js';
 import { getWeather } from './weather.js';
@@ -196,7 +196,7 @@ export const tripLiveBoard = (plan: ItineraryArtifact): LiveBoardArtifact | null
   };
 };
 
-export const planTripTool: ChatTool = {
+export const makePlanTripTool = (ctx?: ToolContext): ChatTool => ({
   name: 'plan_trip',
   description:
     'Create an interactive travel itinerary widget: day-by-day timeline with stops (flights, hotels, food, sights), ' +
@@ -280,8 +280,8 @@ export const planTripTool: ChatTool = {
     const stops = plan.days.reduce((n, d) => n + d.stops.length, 0);
     const located = plan.days.flatMap((d) => d.stops).filter((s) => s.lat !== undefined).length;
     // The trip also becomes a live board in Dashboards (saved by the client on arrival, keyed so a
-    // re-plan of the same trip updates it rather than adding another).
-    const board = tripLiveBoard(plan);
+    // re-plan of the same trip updates it rather than adding another), for a page that saves them.
+    const board = ctx?.savesBoards ? tripLiveBoard(plan) : null;
     return {
       content:
         `Created itinerary "${plan.title}": ${plan.days.length} days, ${stops} stops (${located} mapped)` +
@@ -291,4 +291,4 @@ export const planTripTool: ChatTool = {
       artifacts: [{ type: 'itinerary', data: plan }, ...(board ? [{ type: 'live_board', data: board }] : [])]
     };
   }
-};
+});

@@ -137,6 +137,11 @@ export interface ChatArtifactState {
   status: 'pending' | 'done' | 'sent';
   /** When the status was recorded (ms epoch). */
   at: number;
+  /**
+   * What the card would do, the same wherever it stands (components/chat/artifacts/cardOutcomes.ts cardIdentity).
+   * Older records have none and are read by their place.
+   */
+  of?: string;
   result?: {
     /** The written event's page (calendar create/update). */
     htmlLink?: string;
@@ -147,6 +152,8 @@ export interface ChatArtifactState {
     rows?: Array<'idle' | 'pending' | 'done' | 'error'>;
     /** Batch create: rows the user removed before adding (indexes in the original list). */
     removed?: number[];
+    /** Batch create: what identifies each listed event, so another card that proposes it knows it was added. */
+    events?: string[];
     /** Clarify: how many questions were answered. */
     answered?: number;
     /** A board change asked for in chat: what it did, so another device tells it instead of doing it again. */
@@ -233,8 +240,10 @@ export interface ChatTurn {
   /** The shown answer version's follow-up chips (ChatTurnVariant.followUps); older turns have none. */
   followUps?: string[];
   /**
-   * Outcomes of this turn's acting artifacts, keyed by `artifactStateKey(version, index)`, so a
-   * regenerated answer's cards start fresh while flipping back shows the old version's outcome.
+   * Outcomes of this turn's acting artifacts. Each names what its card would do (`of`), which is how it is found: a
+   * card that moves, or an event that a later answer proposes again, keeps its outcome. The key is the place it was
+   * settled at (`artifactStateKey(version, index)`, all that older versions of the app read), or that identity while
+   * the answer was still arriving.
    */
   artifactState?: Record<string, ChatArtifactState>;
 }

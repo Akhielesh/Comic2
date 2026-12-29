@@ -1,7 +1,7 @@
 // Pure, dependency-free chat error normalization. Kept standalone (no api/supabase imports)
 // so it's trivially testable and safe to import from anywhere.
 
-import type { ChatAttempt, ChatFailure, ChatFailureAction, ChatFailureCode } from '../shared/chatStream';
+import { CONNECTED_CONTENT, type ChatAttempt, type ChatFailure, type ChatFailureAction, type ChatFailureCode } from '../shared/chatStream';
 import { MISSED_WORDS } from '../shared/modelHealth';
 
 /**
@@ -187,7 +187,7 @@ const kindOfCode = (code: string, action?: ChatFailureAction): ChatFailureKind |
   if (code === 'MODEL_TIMEOUT') return 'timeout';
   if (code === 'MODEL_OVERLOADED' || code === 'RATE_LIMITED') return 'busy';
   if (code === 'MODEL_DOWN') return 'down';
-  if (code === 'MODEL_UNAVAILABLE' || code === 'MODEL_NOT_FOUND' || code === 'NO_FREE_MODEL_AVAILABLE') return 'model-unavailable';
+  if (code === 'MODEL_UNAVAILABLE' || code === 'MODEL_NOT_FOUND' || code === 'NO_FREE_MODEL_AVAILABLE' || code === 'CONNECTED_DATA_NO_PRIVATE_ENDPOINT') return 'model-unavailable';
   if (code === 'KEY_INVALID') return 'key-refused';
   if (code === 'KEY_LIMIT') return 'key-limit';
   if (code === 'PLATFORM_CAPPED') return action === 'open_usage' ? 'usage-used-up' : 'capacity';
@@ -200,13 +200,17 @@ const kindOfCode = (code: string, action?: ChatFailureAction): ChatFailureKind |
   return null;
 };
 
+/** The server's words when it is the person's own key that has run out, not the shared one. */
+const OWN_KEY_SPENT = /\bYour (?:[\w ]+ )?key is (?:out of credit|over its spending limit)/;
+
 /** The last resort, for a failure that arrived as words alone (an older server, a proxy). */
 const kindOfText = (text: string): ChatFailureKind => {
   const t = text.toLowerCase();
   if (/timed out|timeout|too long|stopped responding|aborted/.test(t)) return 'timeout';
   if (/failed to fetch|network ?error|load failed|connection was lost|connection to the ai server/.test(t)) return 'unreachable';
-  if (/no endpoints found|not found for account|isn't available|not available|function .*not found/.test(t)) return 'model-unavailable';
-  if (/at capacity|key limit exceeded|requires more credits|insufficient credits|payment required|quota/.test(t)) return 'capacity';
+  if (/no endpoints found|not found for account|isn't available|not available|function .*not found|no (?:endpoint|service) for this model/.test(t)) return 'model-unavailable';
+  if (OWN_KEY_SPENT.test(text)) return 'key-limit';
+  if (/at capacity|out of credits?|key limit exceeded|requires more credits|insufficient credits|payment required|quota/.test(t)) return 'capacity';
   if (/429|rate limit|too many requests|overloaded|busy/.test(t)) return 'busy';
   if (/(needs?|requires?|missing|add) .*\bkey\b/.test(t)) return 'needs-key';
   if (/(invalid|incorrect|expired) .*\bkey\b/.test(t)) return 'key-refused';
@@ -222,6 +226,13 @@ const safeDetail = (message: string): string | undefined => {
   if (!text || text.length > 400 || /[{}<>]|https?:\/\/|\bat \S+:\d+/.test(text)) return undefined;
   return /^(the request failed|internal server error|bad gateway|service unavailable|something went wrong)/i.test(text) ? undefined : text;
 };
+
+/**
+ * The server's words to keep. What it says about connected-account content is always kept: nobody else can say that
+ * nothing was sent, and why.
+ */
+const detailOf = (kind: ChatFailureKind, message: string): string | undefined =>
+  message && (KEEPS_DETAIL.has(kind) || message.includes(CONNECTED_CONTENT)) ? safeDetail(message) : undefined;
 
 /**
  * What a failed turn is, from the most exact fact available: the stream's failure code, then the
@@ -242,9 +253,10 @@ export const classifyChatFailure = (err: unknown, ctx: { online?: boolean; model
   if (!kind && status === 429) kind = 'busy';
   if (!kind && status === 504) kind = 'timeout';
   if (!kind) kind = kindOfText(message);
+  if (kind === 'capacity' && OWN_KEY_SPENT.test(message)) kind = 'key-limit';
   if ((kind === 'unreachable' || kind === 'server') && ctx.online === false) kind = 'offline';
   const retryAfter = v2?.retryAfterSec ?? (typeof e.retryAfterSeconds === 'number' ? e.retryAfterSeconds : undefined);
-  const detail = KEEPS_DETAIL.has(kind) ? safeDetail(message) : undefined;
+  const detail = detailOf(kind, message);
   const model = v2?.model ?? ctx.model;
   const modelName = v2?.modelName ?? ctx.modelName;
   return {
@@ -260,9 +272,18 @@ export const classifyChatFailure = (err: unknown, ctx: { online?: boolean; model
 
 export type FailureActionId = 'retry' | 'faster' | 'choose-model' | 'use-auto' | 'open-keys' | 'open-usage';
 
+/** The failure is about the connected-account content in the chat, and `detail` says so. */
+export const saysNothingWasSent = (f: ChatTurnFailure): f is ChatTurnFailure & { detail: string } => Boolean(f.detail?.includes(CONNECTED_CONTENT));
+
 /** The card's words and its ways forward, the likeliest first. */
 export const failureCopy = (f: ChatTurnFailure): { title: string; body: string; actions: FailureActionId[] } => {
   const who = f.modelName || 'The model';
+  if (saysNothingWasSent(f)) {
+    // Connected content never goes to a free model, so past a spent key or a full service only waiting or a key helps.
+    if (f.kind === 'capacity') return { title: 'This message was not sent to a model', body: f.detail, actions: ['retry', 'open-keys'] };
+    if (f.kind === 'key-limit') return { title: 'This message was not sent to a model', body: f.detail, actions: ['open-keys', 'retry'] };
+    if (f.kind === 'model-unavailable') return { title: `${who} cannot take this message`, body: f.detail, actions: ['choose-model', 'use-auto', 'retry'] };
+  }
   const again = f.retryAfterSec ? ` Try again in ${waitWords(f.retryAfterSec)}.` : '';
   switch (f.kind) {
     case 'timeout':
@@ -314,7 +335,7 @@ const LEGACY_CUT = /\n+---\n\*⚠️ Response interrupted: ([\s\S]*?)\*\s*$/;
 export const legacyFailureOf = (content: string): ChatTurnFailure => {
   const words = content.replace(LEGACY_FAILED, '').replace(LEGACY_KEY_HINT, '').trim();
   const kind = kindOfText(words);
-  const detail = KEEPS_DETAIL.has(kind) && words ? safeDetail(words) : undefined;
+  const detail = detailOf(kind, words);
   return { kind, ...(detail ? { detail } : {}) };
 };
 

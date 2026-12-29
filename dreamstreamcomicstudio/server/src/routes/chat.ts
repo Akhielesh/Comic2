@@ -39,7 +39,7 @@ import { defaultModelForProvider } from '../ai/gateway.js';
 import { NVIDIA_TEXT_MODEL, OPENROUTER_TEXT_MODEL, OPENROUTER_SMART_TEXT_MODEL, TEXT_REQUEST_TIMEOUT_MS, JSON_TOOL_PROTOCOL_ENABLED } from '../config.js';
 import { listConnections, type ConnectionRow } from '../connectors/store.js';
 import { primaryConnectorToolNames } from '../ai/tools/connectors.js';
-import { LIVE_BOARD_INTENT } from '../ai/tools/liveBoard.js';
+import { LIVE_BOARD_INTENT, LIVE_BOARD_TOOL_NAME } from '../ai/tools/liveBoard.js';
 import type { AIProviderId, ChatMessage, MessagePart } from '../ai/providers/types.js';
 import { safeClientMessage } from '../ai/providers/errors.js';
 import { isTextProvider, providerLabel } from '../../../shared/providers.js';
@@ -180,6 +180,7 @@ const sanitizeClientContext = (raw: unknown): ChatClientContext | undefined => {
   ctx.timezone = str(r.timezone, 64);
   ctx.locale = str(r.locale, 32);
   if (r.units === 'metric' || r.units === 'imperial') ctx.units = r.units;
+  if (r.savesBoards === true) ctx.savesBoards = true;
   if (r.location && typeof r.location === 'object') {
     const l = r.location as Record<string, unknown>;
     const num = (v: unknown): number | undefined =>
@@ -791,6 +792,7 @@ export const prepareChat = async (req: any): Promise<PrepResult> => {
           locale: clientContext?.locale,
           units: clientContext?.units,
           location: clientContext?.location,
+          savesBoards: clientContext?.savesBoards,
           ...(attachments.length ? { attachments } : {}),
           // Scopes connector tools (gmail_search, drive_search, …) to THIS user.
           ...(req.user?.id ? { userId: req.user.id } : {}),
@@ -836,8 +838,10 @@ export const prepareChat = async (req: any): Promise<PrepResult> => {
   }
   // A live board is offered whenever the turn is about something worth FOLLOWING: a trip, a
   // market/watchlist question, or an explicit "track / watch / keep an eye on". The model decides
-  // whether to pin one; this only makes sure the tool isn't crowded out by the cap.
-  if (
+  // whether to pin one; this only makes sure the tool isn't crowded out by the cap. Only a page that
+  // saves the board it is given gets one: a tab from an earlier version would hear of a board and have none.
+  if (!clientContext?.savesBoards) routedToolNames = routedToolNames.filter((n) => n !== LIVE_BOARD_TOOL_NAME);
+  else if (
     toolsEnabledForProvider &&
     !routedToolNames.includes('pin_live_board') &&
     (isTripIntent(lastUserText) || routedToolNames.some((n) => LIVE_BOARD_TRIGGER_TOOLS.has(n)) || LIVE_BOARD_INTENT.test(lastUserText))
@@ -3002,7 +3006,8 @@ const streamChatTurn = async (
         model: p.model,
         provider: p.resolved.provider,
         byok: hasByokForProvider(req, p.resolved.provider),
-        pinned: Boolean(p.requestedModel)
+        pinned: Boolean(p.requestedModel),
+        connected: connectorTurn(p)
       }));
     } else send('error', { message: safeClientMessage(error, 'The request failed. Please try again.') });
   } finally {

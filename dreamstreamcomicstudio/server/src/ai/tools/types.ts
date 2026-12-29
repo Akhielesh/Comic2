@@ -43,6 +43,8 @@ export interface ToolContext {
    * person, so comic_status may read their own comics. Absent: it reads nothing.
    */
   dreamstream?: boolean;
+  /** The page that asked saves a live board it is given (ChatClientContext.savesBoards). Absent: no tool makes one. */
+  savesBoards?: boolean;
 }
 
 export interface ToolExecResult {

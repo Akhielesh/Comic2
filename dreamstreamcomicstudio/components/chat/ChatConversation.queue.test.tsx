@@ -39,7 +39,8 @@ const chat = (answer: Partial<ChatTurn>, extra: Partial<ChatSession> = {}): Chat
     ]
   });
 /** Queue "Now at night" while the answer is being made, then end that answer as given. */
-const queueThenEnd = (answer: Partial<ChatTurn>, extra: Partial<ChatSession> = {}) => {
+const queueThenEnd = (answer: Partial<ChatTurn>, extra: Partial<ChatSession> = {}) => queueBetween(chat({}, extra), chat(answer, extra));
+const queueBetween = (running: ChatSession, ended: ChatSession) => {
   const onSend = vi.fn();
   const ui = (session: ChatSession, busy: boolean) => (
     <ChatConversation
@@ -64,12 +65,12 @@ const queueThenEnd = (answer: Partial<ChatTurn>, extra: Partial<ChatSession> = {
       onSpokenRepliesChange={noop}
     />
   );
-  const view = render(ui(chat({}, extra), true));
+  const view = render(ui(running, true));
   const box = screen.getByRole('textbox', { name: 'Message the model' }) as HTMLTextAreaElement;
   fireEvent.change(box, { target: { value: 'Now at night' } });
   fireEvent.keyDown(box, { key: 'Enter' });
   expect(onSend).not.toHaveBeenCalled();
-  view.rerender(ui(chat(answer, extra), false));
+  view.rerender(ui(ended, false));
   return { onSend, box };
 };
 
@@ -93,6 +94,43 @@ describe('a queued message', () => {
     const { onSend, box } = queueThenEnd(answer as Partial<ChatTurn>);
     expect(onSend).not.toHaveBeenCalled();
     expect(box.value).toBe('Now at night');
+  });
+
+  // Two answers, and the first one is asked again: what counts is that answer, not the last one in the chat.
+  const FIRST = { content: 'First answer', durationMs: 900, createdAt: 2 };
+  const retrying = (first: Partial<ChatTurn>, second: Partial<ChatTurn> = {}, extra: Partial<ChatSession> = {}): ChatSession =>
+    createEmptySession({
+      id: 'c1',
+      ...extra,
+      turns: [
+        { id: 'u1', role: 'user', content: 'one', createdAt: 1 },
+        { id: 'a1', role: 'assistant', createdAt: 2, startedAt: 10, variants: [FIRST], activeVariant: 0, content: '', ...first },
+        { id: 'u2', role: 'user', content: 'two', createdAt: 3 },
+        { id: 'a2', role: 'assistant', content: 'Second answer', createdAt: 4, startedAt: 4, durationMs: 900, ...second }
+      ]
+    });
+
+  it.each([
+    ['was stopped part-way', { content: 'Half', stopped: true }],
+    ['was stopped a moment ago and still has its half', { content: 'Half' }],
+    ['was stopped before a word, so the first answer is back', FIRST],
+    ['failed, so the first answer is back', { ...FIRST, failure: { kind: 'timeout' } }]
+  ])('returns to the box when the Retry of an earlier answer %s', (_what, first) => {
+    const { onSend, box } = queueBetween(retrying({}), retrying(first as Partial<ChatTurn>));
+    expect(onSend).not.toHaveBeenCalled();
+    expect(box.value).toBe('Now at night');
+  });
+
+  it('goes when the Retry of an earlier answer lands, even if the last answer in the chat had failed', () => {
+    const landed = { content: 'Better', durationMs: 700, variants: [FIRST, { ...FIRST, content: 'Better' }], activeVariant: 1 };
+    const { onSend, box } = queueBetween(retrying({}, { error: true, content: '' }), retrying(landed, { error: true, content: '' }));
+    expect(onSend).toHaveBeenCalledTimes(1);
+    expect(box.value).toBe('');
+  });
+
+  it('a Retry stopped before a word reads nothing aloud: the first answer was heard already', () => {
+    queueBetween(retrying({}, {}, { spokenReplies: true }), retrying(FIRST, {}, { spokenReplies: true }));
+    expect(synth.speak).not.toHaveBeenCalled();
   });
 
   it('an answer with only a picture has nothing to read aloud', () => {

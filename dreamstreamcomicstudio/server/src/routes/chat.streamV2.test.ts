@@ -101,16 +101,18 @@ vi.mock('../ai/tools/mcpClient.js', async (importOriginal) => {
   };
 });
 
-type Step = { tools?: string[]; text?: string; fail?: () => Error; finishReason?: 'stop' | 'length' };
-const engine = vi.hoisted(() => ({ script: [] as Step[], models: [] as string[] }));
+type Step = { tools?: string[]; args?: unknown; text?: string; fail?: () => Error; finishReason?: 'stop' | 'length' };
+const engine = vi.hoisted(() => ({ script: [] as Step[], models: [] as string[], asked: [] as { offered: string[]; messages: string }[] }));
 vi.mock('../ai/gateway.js', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../ai/gateway.js')>();
-  const run = async (req: { model: string }, onDelta?: (d: { content?: string }) => void) => {
+  type Asked = { model: string; messages?: unknown; tools?: { function: { name: string } }[] };
+  const run = async (req: Asked, onDelta?: (d: { content?: string }) => void) => {
     const step = engine.script.shift() ?? { text: 'Here is your answer.' };
     engine.models.push(req.model);
+    engine.asked.push({ offered: (req.tools ?? []).map((t) => t.function.name), messages: JSON.stringify(req.messages) });
     if (step.fail) throw step.fail();
     const usage = { promptTokens: 100, completionTokens: 20, totalTokens: 120, costUsd: 0.001 };
-    if (step.tools) return { text: '', model: req.model, usage, toolCalls: step.tools.map((name, i) => ({ id: `c${i}`, name, arguments: '{}' })) };
+    if (step.tools) return { text: '', model: req.model, usage, toolCalls: step.tools.map((name, i) => ({ id: `c${i}`, name, arguments: JSON.stringify(step.args ?? {}) })) };
     if (step.text) onDelta?.({ content: step.text });
     return { text: step.text ?? '', model: req.model, usage, ...(step.finishReason ? { finishReason: step.finishReason } : {}) };
   };
@@ -180,6 +182,7 @@ beforeEach(() => {
   lookups.reset();
   engine.script = [];
   engine.models = [];
+  engine.asked = [];
   __resetTextModelHealth();
   allowance.__resetPlatformAllowance();
   allowance.__setMeteringEnabledForTests(true);
@@ -270,6 +273,54 @@ describe('version 1: no header', () => {
     const refused = await open(ask({ onlyThisModel: true }), false);
     expect(refused.status).toBe(402);
     expect(refused.headers.get('content-type')).toContain('application/json');
+  });
+});
+
+describe('a live board is only for a page that saves the ones it is given', () => {
+  // The network, faked: only this test's own server answers.
+  const realFetch = globalThis.fetch;
+  beforeAll(() => {
+    globalThis.fetch = (async (url: string, init?: RequestInit) => (String(url).startsWith(base) ? realFetch(url, init) : new Response('{}', { status: 503 }))) as typeof fetch;
+  });
+  afterAll(() => {
+    globalThis.fetch = realFetch;
+  });
+
+  const trip = {
+    title: 'Lisbon',
+    destination: 'Lisbon',
+    startDate: '2027-01-10',
+    days: [{ title: 'Alfama', stops: [{ name: 'Castle', lat: 38.7139, lng: -9.1335 }, { name: 'Cathedral', lat: 38.7098, lng: -9.1326 }] }]
+  };
+  const plan = async (extra: Record<string, unknown>, v2: boolean) => {
+    engine.script = [{ tools: ['plan_trip'], args: trip }, { text: 'Done.' }];
+    const events = await stream(ask({ messages: [{ role: 'user', content: 'Plan a trip to Lisbon for 3 days' }], mcpServers: [], ...extra }), v2);
+    const cards = events.filter((e) => e.event === 'artifact').map((e) => e.data.artifact.type);
+    return { offered: engine.asked[0].offered, told: engine.asked[1].messages, cards, final: events.at(-1)!.data.artifacts.map((a: { type: string }) => a.type) };
+  };
+
+  it.each([false, true])('any other page gets the trip and hears nothing of a dashboard (version 2: %s)', async (v2) => {
+    const { offered, told, cards, final } = await plan({}, v2);
+    expect(offered).toContain('plan_trip');
+    expect(offered).not.toContain('pin_live_board');
+    expect(told).toContain('interactive trip widget');
+    expect(told).not.toMatch(/dashboard was saved|pin_live_board/);
+    expect([...cards, ...final]).not.toContain('live_board');
+    expect(final).toEqual(['itinerary']);
+  });
+
+  it.each([false, true])('a page that says so gets the board with the trip (version 2: %s)', async (v2) => {
+    const { offered, told, final } = await plan({ clientContext: { savesBoards: true } }, v2);
+    expect(offered).toContain('pin_live_board');
+    expect(told).toContain('dashboard was saved for the user');
+    expect(final).toEqual(['itinerary', 'live_board']);
+  });
+
+  it.each(['Track NVDA for me', 'Keep an eye on the weather in Lisbon'])('"%s" is offered a board only there', async (content) => {
+    const turn = { messages: [{ role: 'user', content }], mcpServers: [] };
+    await stream(ask(turn), true);
+    await stream(ask({ ...turn, clientContext: { savesBoards: true } }), true);
+    expect(engine.asked.map((a) => a.offered.includes('pin_live_board'))).toEqual([false, true]);
   });
 });
 

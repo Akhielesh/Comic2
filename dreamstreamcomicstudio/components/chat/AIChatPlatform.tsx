@@ -45,7 +45,8 @@ import { requestAccountSettings } from '../account/accountNav';
 import type { TurnFailureAction } from './TurnNotice';
 import { useStableActions } from './useStableActions';
 import { fetchModelSpeed, pickFasterModel } from '../../services/modelSpeed';
-import { ArtifactTurnsContext, type ArtifactTurnRef, type ArtifactTurnsValue } from './artifacts/ChatArtifacts';
+import { ArtifactTurnsContext, withoutSettledCards, type ArtifactTurnRef, type ArtifactTurnsValue } from './artifacts/ChatArtifacts';
+import { namedOutcomes, type OutcomeSource } from './artifacts/cardOutcomes';
 import {
   abortStream,
   beginStream,
@@ -563,6 +564,13 @@ export const sameSidebarRows = (a: readonly ChatSession[], b: readonly ChatSessi
         s.parentSessionId === t.parentSessionId && s.turns.length > 0 === t.turns.length > 0);
     }));
 
+/** A turn's recorded card outcomes, with the answer versions their cards stand in. */
+const outcomeSourceOf = (t: ChatTurn): OutcomeSource => ({
+  variant: shownVariantIndex(t),
+  versions: t.variants?.map((v) => v.artifacts),
+  artifactState: t.artifactState
+});
+
 /** What the acting cards of a chat depend on, in order (its words are not among them). */
 const artifactTurnsKey = (session: ChatSession | null, busy: boolean): unknown[] => {
   if (!session) return [];
@@ -572,7 +580,7 @@ const artifactTurnsKey = (session: ChatSession | null, busy: boolean): unknown[]
   });
   const key: unknown[] = [session.id, busy, lastUser];
   session.turns.forEach((t, i) => {
-    if (t.role === 'assistant' && t.artifacts?.length) key.push(i, t.id, t.artifacts, t.artifactState, shownVariantIndex(t));
+    if (t.role === 'assistant' && t.artifacts?.length) key.push(i, t.id, t.artifacts, t.artifactState, t.variants, shownVariantIndex(t));
   });
   return key;
 };
@@ -1077,8 +1085,7 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
           turnId: t.id,
           passed: i < lastUser,
           busy,
-          variant: shownVariantIndex(t),
-          artifactState: t.artifactState,
+          ...outcomeSourceOf(t),
           settle: (key, state) => settleArtifact(activeSession.id, t.id, key, state)
         });
       });
@@ -1724,7 +1731,8 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
           t.id === aiTurnId
             ? // The previous version's chips stay on that version (a stopped regenerate shows none).
               {
-                ...t, ...CLEARED, content: '', reasoning: undefined, error: false, followUps: undefined, startedAt: turnStartedAt, durationMs: undefined,
+                ...t, ...CLEARED, artifactState: namedOutcomes(outcomeSourceOf(t), t.artifacts),
+                content: '', reasoning: undefined, error: false, followUps: undefined, startedAt: turnStartedAt, durationMs: undefined,
                 artifacts: undefined, images: undefined, citations: undefined, toolEvents: undefined, notices: undefined, model: undefined,
                 requestedModel: undefined, attempts: undefined, finishReason: undefined, partial: undefined
               }
@@ -1787,7 +1795,8 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
         // The long-term memory is flagged as distilled from connected content: the server keeps it off
         // every turn that withholds connected content, and a paid turn carrying it denies data collection.
         ...(isChatMemoryConnected(user?.id) ? { memoryConnected: true } : {}),
-        ...(clientContext ? { clientContext } : {}),
+        // The board card saves what it is given (artifacts/LiveBoardCard), so an answer may bring one.
+        clientContext: { ...clientContext, savesBoards: true },
         ...(reqTools.length ? { tools: reqTools } : {}),
         // Custom agents only matter to the swarm (mode or tool); send them only then.
         ...((session.swarm || reqTools.includes('run_agent_swarm')) && customAgents.length ? { customAgents } : {}),
@@ -1886,8 +1895,13 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
         turns: s.turns.map((t) => (t.id === aiTurnId ? withAnswer(t, res, Date.now() - turnStartedAt) : t)),
         updatedAt: Date.now()
       }));
-      // The answer is saved: a chime and a toast if the person is elsewhere (a question or a confirm says so).
-      chatAnswered({ sessionId, turnId: aiTurnId, artifacts: res.artifacts });
+      // The answer is saved: a chime and a toast if the person is elsewhere (a question or a confirm says so, unless it
+      // was settled while the answer was still arriving).
+      const landed = latestSession(sessionId)?.turns.find((t) => t.id === aiTurnId);
+      const artifacts = landed?.artifacts
+        ? withoutSettledCards({ sessionId, turnId: aiTurnId, passed: false, busy: false, settle: () => {}, ...outcomeSourceOf(landed) }, landed.artifacts)
+        : res.artifacts;
+      chatAnswered({ sessionId, turnId: aiTurnId, artifacts });
       // Fold the tools that ran into local usage analytics (Settings → Tools).
       recordToolEvents(res.toolEvents);
       const asked = 'attempts' in res ? res.attempts : undefined;
@@ -2024,6 +2038,8 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
           model: failure.model,
           failedModel: failure.model,
           missed: missedModels(failure.attempts?.slice(0, -1)),
+          // The person's key or this message was the cause, not the model: the day's record of models leaves it out.
+          ...(failure.attempts?.length && !countsForHealth(failure.attempts[failure.attempts.length - 1]) ? { aboutModel: false } : {}),
           requestedModel: reqModel,
           source: reqSource,
           reasoningLevel: session.reasoningLevel,
