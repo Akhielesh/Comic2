@@ -760,7 +760,7 @@ through the run accessory and "While you were away" when the person comes back.
 | 3 | The workspace | Whatever the studio offers | Web | The web's catch-up: one `?since=<rev>` read, then `attach` if work runs; "While you were away: pages 4–9 finished". Native does no read of its own while the workspace is open: never a double catch-up |
 
 **My comics card** (native, worded by the server; IOS-3): cover, title, the five stage marks and the stage word, one
-status line ("9 of 12 pages drawn · edited 3 minutes ago"), **Next: …** (it says where it opens, "Opens the Pages tab"),
+status lines ("9 of 12 pages drawn", "Edited 3 minutes ago"), **Next: …** (it says where it opens, "Opens the Pages tab"),
 **Read** once a page is drawn, and an ink "Needs you" tag read after the title. Long press: Open, Read, and then either
 **Share link** and **Copy link**, shown only when a read-only link or a publication already exists (a card-model field
 from IOS-3, `existingLink`), or **Share…**, which opens the studio's share settings. The app never creates a link

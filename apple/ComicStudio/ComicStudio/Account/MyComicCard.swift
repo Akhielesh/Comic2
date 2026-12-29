@@ -166,22 +166,12 @@ struct MyComicCard: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    /// "9 of 12 pages drawn · edited 3 minutes ago", or its two parts under each other where they do not fit.
-    @ViewBuilder
+    /// "9 of 12 pages drawn", and under it "Edited 3 minutes ago". On one line they fit only the widest iPhones, and
+    /// there with nothing to spare.
     private var status: some View {
-        let edited = comic.edited(now: now)
-        Group {
-            if let progress = comic.progress {
-                ViewThatFits(in: .horizontal) {
-                    Text(progress + " · " + edited).lineLimit(1)
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(progress)
-                        Text(edited.capitalizedFirst)
-                    }
-                }
-            } else {
-                Text(edited.capitalizedFirst)
-            }
+        VStack(alignment: .leading, spacing: 4) {
+            if let progress = comic.progress { Text(progress) }
+            Text(comic.edited(now: now).capitalizedFirst)
         }
         .font(.subheadline)
         .foregroundStyle(DSColor.muted)

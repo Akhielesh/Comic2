@@ -119,6 +119,8 @@ private struct SecurityForm: View {
                 .font(.body)
                 .foregroundStyle(DSColor.muted)
                 .fixedSize(horizontal: false, vertical: true)
+                // The field behind gets the row's whole width: in one just as wide as its words they count as cut off.
+                .frame(maxWidth: .infinity, alignment: .leading)
                 .background(alignment: .topLeading) {
                     TextField("Account", text: .constant(email))
                         .textContentType(.username)
