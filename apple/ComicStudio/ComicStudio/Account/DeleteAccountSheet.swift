@@ -94,6 +94,7 @@ struct DeleteAccountSheet: View {
                 .onChange(of: isTyping) { _, isTyping in
                     if isTyping { show(Self.wordPlace, in: proxy) }
                 }
+                .dsHaptic(.failureShown, trigger: model.failures)
                 .onChange(of: model.failures) { _, _ in
                     show(Self.problemPlace, in: proxy)
                     isProblemSpoken = true

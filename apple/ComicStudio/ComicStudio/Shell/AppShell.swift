@@ -58,7 +58,7 @@ struct AppShell: View {
                 if !isOffline { LibraryStore.shared.connectionReturned() }
             }
             .accountWindow()
-            .environment(\.openStudioPath, { path in openWorkspace(from: selection, destination: .path(path)) })
+            .environment(\.openStudioPath, { path in openStudioPath(path) })
             .environment(\.startComicLike, { slug in startComic(like: slug) })
             // Tab content reads the stack from here; each presented layer passes it on to what it presents.
             .environment(presentations)
@@ -172,6 +172,8 @@ struct AppShell: View {
             paths[section] = NavigationPath()
         case .scrollToTop(let section):
             scrollToTopRequests[section, default: 0] += 1
+            // As in the system's own apps, the second tap on Search is ready to type.
+            if section == .search { searchFocusRequested = true }
         }
     }
 
@@ -196,6 +198,16 @@ struct AppShell: View {
 
     private func openWorkspace(from section: AppSection, destination: WebStudioDestination = .studio) {
         presentations.present(WorkspaceLayer(origin: section, destination: destination))
+    }
+
+    /// A page of the Studio that a row in Account opens. With the Studio under that sheet, the one that is there goes to
+    /// it, and what lies over it closes.
+    private func openStudioPath(_ path: String) {
+        if presentations.workspaceLevel != nil, let place = StudioPath(path) {
+            openStudio(at: place, staysOver: true)
+        } else {
+            openWorkspace(from: selection, destination: .path(path))
+        }
     }
 
     /// New comic asks what it is about before the Studio opens, and the quick action does the same.

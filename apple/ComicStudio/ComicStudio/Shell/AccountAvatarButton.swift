@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// R22, EXPERIENCE § 2.6: the account in the top bar of the Library and My comics: the person's initials, or a person
-/// symbol when nobody is signed in. It opens the Account sheet.
+/// R22, EXPERIENCE § 2.6: the account in the top bar of the Library and My comics: the person's photo or initials, or a
+/// person symbol when nobody is signed in. It opens the Account sheet.
 struct AccountAvatarButton: View {
     @State private var session = AccountSession.shared
     @Environment(PresentationStack.self) private var presentations
@@ -13,8 +13,8 @@ struct AccountAvatarButton: View {
             presentations.present(AccountLayer())
         } label: {
             Group {
-                if let initials = person?.initials {
-                    AccountInitials(text: initials, size: 30)
+                if let person, person.initials != nil || person.avatarURL != nil {
+                    AvatarPicture(person: person, size: 30)
                 } else {
                     Image(systemName: "person.crop.circle")
                         .imageScale(.large)

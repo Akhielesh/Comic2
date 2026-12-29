@@ -15,11 +15,13 @@ struct AccountLayer: Presentable {
 /// a native screen opens where it lives, in the Studio. Signed out, Sign in is the one filled button.
 struct AccountSheet: View {
     @State private var session = AccountSession.shared
+    @State private var network = NetworkStatus.shared
     @State private var webPage: SafariSheet.Link?
     @State private var asksToSignOut = false
     @State private var isSigningOut = false
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openStudioPath) private var openStudioPath
+    @Environment(\.scenePhase) private var scenePhase
     @Environment(PresentationStack.self) private var presentations
 
     private static let version = AppVersion(Bundle.main.infoDictionary)
@@ -60,7 +62,7 @@ struct AccountSheet: View {
         .onChange(of: session.phase) { _, _ in asksToSignOut = false }
         .task(id: session.user?.id) {
             guard session.phase == .signedIn else { return }
-            await session.readUsername()
+            await session.readPublicProfile()
             await session.readDeletionOffer()
         }
     }
@@ -73,10 +75,8 @@ struct AccountSheet: View {
                 AccountProfilePage()
             } label: {
                 HStack(spacing: 14) {
-                    if let initials = person.initials {
-                        AccountInitials(text: initials, size: 48)
-                            .accessibilityHidden(true)
-                    }
+                    AvatarPicture(person: person, size: 48)
+                        .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(person.shownName ?? "Signed in")
                             .font(.headline)
@@ -155,8 +155,11 @@ struct AccountSheet: View {
     }
 
     private func webRow(_ title: String, url: URL, id: String) -> some View {
-        row(title, opensOutside: true, id: id) { webPage = SafariSheet.Link(url: url) }
-            .accessibilityHint("Opens a web page.")
+        row(title, note: network.isOffline ? "Needs a connection" : nil, opensOutside: true, id: id) {
+            webPage = SafariSheet.Link(url: url)
+        }
+        .disabled(network.isOffline)
+        .accessibilityHint(network.isOffline ? "" : "Opens a web page.")
     }
 
     /// Last, and apart from everything else.
@@ -196,16 +199,32 @@ struct AccountSheet: View {
                 .accessibilityAction(named: "Copy") { copyVersion() }
                 .accessibilityIdentifier("account.version")
                 .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
+            if let line = opensUntil(in: scenePhase) {
+                Text(line)
+                    .font(.footnote)
+                    .foregroundStyle(DSColor.muted)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: .infinity)
+                    .accessibilityIdentifier("account.opensUntil")
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
+            }
         }
+    }
+
+    /// Asked again whenever the app comes back to the front, as in the Library.
+    private func opensUntil(in _: ScenePhase) -> String? {
+        InstalledCopy.current?.line(at: Date())
     }
 
     private func copyVersion() {
         UIPasteboard.general.string = Self.version.line
     }
 
-    private func row(_ title: String, opensOutside: Bool = false, id: String,
+    private func row(_ title: String, note: String? = nil, opensOutside: Bool = false, id: String,
                      action: @escaping () -> Void) -> some View {
-        Button(action: action) { AccountRowLabel(title: title, opensOutside: opensOutside) }
+        Button(action: action) { AccountRowLabel(title: title, note: note, opensOutside: opensOutside) }
             .accessibilityIdentifier(id)
     }
 

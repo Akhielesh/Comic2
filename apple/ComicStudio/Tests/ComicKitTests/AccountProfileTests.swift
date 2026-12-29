@@ -101,13 +101,15 @@ final class AccountProfileTests: XCTestCase {
 
     func testARenamedPersonKeepsEverythingElse() {
         let person = AccountUser(id: "a", email: "mira@example.com", isEmailConfirmed: false, username: "mira",
-                                 firstName: "Mira", lastName: "Vale", displayName: "Mira Vale",
+                                 firstName: "Mira", lastName: "Vale", displayName: "Mira Vale", avatarURL: photo,
                                  providers: ["google"], factors: [.init(id: "f")])
         XCTAssertEqual(person.with(), person)
+        XCTAssertEqual(person.with(avatarURL: nil).with(avatarURL: photo), person)
+        XCTAssertNil(person.with(avatarURL: nil).avatarURL)
         XCTAssertEqual(person.with(name: "Ana Maria Vale", username: "ana"),
                        AccountUser(id: "a", email: "mira@example.com", isEmailConfirmed: false, username: "ana",
                                    firstName: "Ana", lastName: "Maria Vale", displayName: "Ana Maria Vale",
-                                   providers: ["google"], factors: [.init(id: "f")]))
+                                   avatarURL: photo, providers: ["google"], factors: [.init(id: "f")]))
         XCTAssertNil(person.with(name: "Ana").lastName)
         XCTAssertEqual(person.with(name: "Ana").shownName, "Ana")
     }
@@ -231,6 +233,126 @@ final class AccountProfileTests: XCTestCase {
         XCTAssertEqual(error as? AccountKeeper.Ending, .signedOut)
     }
 
+    // MARK: The photo
+
+    private let photo = AvatarAddress.url(of: Fixture.userID + "/avatar-0c7c7f5e-1a2b-4c3d-8e4f-5a6b7c8d9e0f.jpeg")
+    private let photoID = UUID(uuidString: "0C7C7F5E-1A2B-4C3D-8E4F-5A6B7C8D9E0F")!
+    private let jpeg = Data([0xFF, 0xD8, 0xFF, 0xD9])
+
+    private var uploadPath: String {
+        "/storage/v1/object/comic-assets/" + Fixture.userID + "/avatar-0c7c7f5e-1a2b-4c3d-8e4f-5a6b7c8d9e0f.jpeg"
+    }
+
+    private func upload(_ steps: ScriptedTransport.Step...) -> KeptRequestsTransport {
+        KeptRequestsTransport([
+            route("POST", uploadPath, steps, host: Fixture.service),
+            route("POST", Fixture.refreshRoute, [.respond(200, json: Fixture.sessionJSON())], host: Fixture.service)
+        ])
+    }
+
+    func testThePublicProfileHasThePhoto() async throws {
+        func profile(_ json: String) async throws -> PublicProfile? {
+            try await api(KeptRequestsTransport([
+                route("GET", "/rest/v1/profiles", [.respond(200, json: json)], host: Fixture.service)
+            ])).publicProfile()
+        }
+        let transport = KeptRequestsTransport([
+            route("GET", "/rest/v1/profiles", [
+                .respond(200, json: #"[{"username":"mira_draws","avatar_url":"\#(photo.absoluteString)"}]"#)
+            ], host: Fixture.service)
+        ])
+        let mira = try await api(transport).publicProfile()
+        XCTAssertEqual(mira, PublicProfile(username: "mira_draws", avatarURL: photo))
+        XCTAssertEqual(transport.requests.first?.queryValue("select"), "username,avatar_url")
+        XCTAssertEqual(transport.requests.first?.queryValue("id"), "eq." + Fixture.userID)
+        for none in ["null", #""""#, #""https://pictures.example.com/mira.jpeg""#] {
+            let person = try await profile(#"[{"username":"mira_draws","avatar_url":\#(none)}]"#)
+            XCTAssertEqual(person, PublicProfile(username: "mira_draws", avatarURL: nil), none)
+        }
+        let nobody = try await profile("[]")
+        XCTAssertNil(nobody, "no row says nothing, not that the photo is gone")
+    }
+
+    func testANewPhotoGoesInThePersonsOwnFolder() async throws {
+        let transport = upload(.respond(200, json: #"{"Key":"comic-assets/x"}"#))
+        let url = try await api(transport).uploadAvatar(jpeg, named: photoID, for: Fixture.userID)
+        XCTAssertEqual(url, photo)
+        let sent = try XCTUnwrap(transport.requests.first)
+        XCTAssertEqual(sent.httpMethod, "POST")
+        XCTAssertEqual(sent.url?.path, uploadPath)
+        XCTAssertEqual(sent.httpBody, jpeg)
+        XCTAssertEqual(sent.value(forHTTPHeaderField: "Content-Type"), "image/jpeg")
+        XCTAssertEqual(sent.value(forHTTPHeaderField: "Cache-Control"), "max-age=31536000")
+        XCTAssertEqual(sent.value(forHTTPHeaderField: "x-upsert"), "false")
+        XCTAssertEqual(sent.value(forHTTPHeaderField: "Authorization"), "Bearer " + Fixture.accessToken())
+        XCTAssertEqual(sent.value(forHTTPHeaderField: "apikey"), ComicCatalogAPI.anonymousKey)
+    }
+
+    func testAPhotoIsUploadedOnce() async throws {
+        let dropped = upload(.fail(.networkConnectionLost), .respond(200, json: "{}"))
+        let error = await thrown { try await self.api(dropped).uploadAvatar(self.jpeg, named: self.photoID, for: Fixture.userID) }
+        XCTAssertEqual(dropped.requests.count, 1, "whether the file is there is not known")
+        XCTAssertEqual(try AvatarProblem(XCTUnwrap(error), isRemoving: false), .notSaved)
+
+        let refused = upload(.respond(401), .respond(200, json: "{}"))
+        _ = try await api(refused).uploadAvatar(jpeg, named: photoID, for: Fixture.userID)
+        XCTAssertEqual(refused.requests.map { $0.url?.path }, [uploadPath, Fixture.refreshRoute, uploadPath],
+                       "nothing was done with a refused token")
+    }
+
+    func testThePhotoIsSavedInTheProfile() async throws {
+        let saved = transport(username: .respond(200, json: #"[{"avatar_url":"x"}]"#))
+        try await api(saved).saveAvatar(url: photo, for: Fixture.userID)
+        let sent = try XCTUnwrap(saved.requests.first)
+        XCTAssertEqual(sent.httpMethod, "PATCH")
+        XCTAssertEqual(sent.queryValue("id"), "eq." + Fixture.userID)
+        XCTAssertEqual(sent.queryValue("select"), "avatar_url")
+        XCTAssertEqual(sent.value(forHTTPHeaderField: "Prefer"), "return=representation")
+        XCTAssertEqual(sent.sentJSON, ["avatar_url": photo.absoluteString] as NSDictionary, "nothing else of the profile")
+
+        let removed = transport(username: .respond(200, json: #"[{"avatar_url":null}]"#))
+        try await api(removed).saveAvatar(url: nil, for: Fixture.userID)
+        XCTAssertEqual(removed.requests.first?.sentJSON, ["avatar_url": NSNull()] as NSDictionary)
+    }
+
+    func testAPhotoNoRowAnswersForIsNotSaved() async throws {
+        for step in [ScriptedTransport.Step.respond(200, json: "[]"), .respond(403), .respond(204)] {
+            let transport = transport(username: step)
+            let error = await thrown { try await self.api(transport).saveAvatar(url: self.photo, for: Fixture.userID) }
+            XCTAssertEqual(try AvatarProblem(XCTUnwrap(error), isRemoving: false), .notSaved)
+        }
+    }
+
+    func testAPhotoIsNeverSavedForThePersonWhoSignsInNext() async {
+        let transport = KeptRequestsTransport([
+            route("POST", uploadPath, [.respond(200, json: "{}")], host: Fixture.service),
+            route("PATCH", "/rest/v1/profiles", [.respond(503), .respond(200, json: #"[{"avatar_url":"x"}]"#)],
+                  host: Fixture.service)
+        ])
+        let keeper = Fixture.keeper(transport, MemoryTokenStore(Fixture.tokens()))
+        let api = SignedInAPI(keeper: keeper, transport: transport, service: Fixture.client(transport),
+                              sleep: { _ in await keeper.adopt(Fixture.somebodyElse) })
+        let first = await thrown { try await api.saveAvatar(url: self.photo, for: Fixture.userID) }
+        XCTAssertEqual(first as? AccountKeeper.Ending, .signedOut)
+        XCTAssertEqual(transport.requests.count, 1)
+        let second = await thrown { try await api.uploadAvatar(self.jpeg, named: self.photoID, for: Fixture.userID) }
+        XCTAssertEqual(second as? AccountKeeper.Ending, .signedOut)
+        let third = await thrown { try await api.saveAvatar(url: nil, for: Fixture.userID) }
+        XCTAssertEqual(third as? AccountKeeper.Ending, .signedOut)
+        XCTAssertEqual(transport.requests.count, 1, "nothing goes to somebody else’s folder, or as them")
+    }
+
+    func testWhyAPhotoWasNotChanged() throws {
+        XCTAssertEqual(try AvatarProblem(URLError(.notConnectedToInternet), isRemoving: false).message,
+                       "You’re offline. Your photo wasn’t changed.")
+        XCTAssertEqual(try AvatarProblem(URLError(.notConnectedToInternet), isRemoving: true), .offline)
+        XCTAssertEqual(try AvatarProblem(URLError(.timedOut), isRemoving: true).message,
+                       "Couldn’t remove your photo right now. Try again.")
+        XCTAssertThrowsError(try AvatarProblem(AccountKeeper.Ending.signedOut, isRemoving: false))
+        XCTAssertThrowsError(try AvatarProblem(CancellationError(), isRemoving: false))
+        XCTAssertEqual(AvatarProblem.unreadable.message, "That picture can’t be used. Choose another one.")
+    }
+
     // MARK: Reading
 
     private func reading(account: String, metadata: String = #"{"username":"old","first_name":"Old"}"#,
@@ -323,6 +445,21 @@ final class AccountProfileTests: XCTestCase {
         XCTAssertEqual(renewed.user.username, "mira_v", "the service still answers with the one from the sign-up")
         XCTAssertEqual(renewed.user.firstName, "Mira", "everything else is the service's")
         XCTAssertEqual(store.load(), renewed)
+    }
+
+    func testThePhotoOutlivesTheNextRenewalAndTheNextLaunch() async throws {
+        let store = MemoryTokenStore(Fixture.tokens(endsIn: 10))
+        let keeper = Fixture.keeper(transport(), store)
+        await keeper.take(Fixture.tokens().user.with(avatarURL: photo))
+        let renewed = try await keeper.current()
+        XCTAssertEqual(renewed.refresh.value, "refresh-two")
+        XCTAssertEqual(renewed.user.avatarURL, photo)
+        let kept = try JSONDecoder().decode(AccountUser.self, from: JSONEncoder().encode(renewed.user))
+        XCTAssertEqual(kept, renewed.user)
+        let older = try JSONDecoder().decode(AccountUser.self, from: Data(
+            #"{"id":"a","isEmailConfirmed":true,"providers":[],"factors":[]}"#.utf8
+        ))
+        XCTAssertEqual(older, AccountUser(id: "a"), "a session kept by a version without photos still opens")
     }
 
     func testARenewalUnderWayGoesOnAfterANewName() async throws {

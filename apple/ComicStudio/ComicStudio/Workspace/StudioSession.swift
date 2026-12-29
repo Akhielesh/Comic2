@@ -237,6 +237,15 @@ final class StudioSession {
         waitingDestination = nil
     }
 
+    /// The person signs out: the workspace closes first, as its Close button closes it, because a Studio still on screen
+    /// would start again and ask for a sign-in.
+    func leaveForSignOut() {
+        guard let holder else { return }
+        let leave = onLeave
+        close(by: holder)
+        leave?()
+    }
+
     /// Somebody signed in to the app: a Studio that is already there starts again as them. When the Studio itself asked
     /// (`auth.required`) it goes on by itself.
     func accountDidSignIn() {

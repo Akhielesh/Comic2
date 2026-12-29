@@ -6,6 +6,8 @@ import SwiftUI
 struct AccountRowLabel: View {
     let title: String
     var value: String?
+    /// Why the row is off, under its title.
+    var note: String?
     /// A row that opens something outside this sheet carries an arrow, where a page inside it has the system's chevron.
     var opensOutside = false
     @Environment(\.isEnabled) private var isEnabled
@@ -25,6 +27,13 @@ struct AccountRowLabel: View {
                 Text(verbatim: value).foregroundStyle(DSColor.muted)
             } label: {
                 titleText
+            }
+        } else if let note {
+            VStack(alignment: .leading, spacing: 2) {
+                titleText
+                Text(note)
+                    .font(.subheadline)
+                    .foregroundStyle(DSColor.muted)
             }
         } else {
             titleText

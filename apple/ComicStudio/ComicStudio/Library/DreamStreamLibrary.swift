@@ -43,6 +43,7 @@ struct DreamStreamLibrary: View {
                                     .transition(.opacity)
                             }
                             if store.showsKeptCopyOffline { LibraryOfflineLine() }
+                            InstalledCopyLine()
                         }
                         .padding(.horizontal, metrics.margin)
                         // The first comic stands closer to the masthead than the shelves do to one another.

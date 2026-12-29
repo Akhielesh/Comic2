@@ -8,7 +8,7 @@ import UIKit
 /// the Library.
 /// Somebody signed in can search their own comics instead (`MyComicsSearch`).
 struct SearchTab: View {
-    /// Set by ⌘F; the tab focuses its field and clears the request.
+    /// Set by ⌘F and by a second tap on the tab; the tab focuses its field and clears the request.
     @Binding var focusRequested: Bool
     let onBrowseLibrary: () -> Void
     @Environment(PresentationStack.self) private var presentations
@@ -24,6 +24,7 @@ struct SearchTab: View {
     @State private var hasComeBack = false
     @State private var place = SearchPlace.library
     @State private var isSearching = false
+    @FocusState private var isTyping: Bool
     @State private var screen = LibraryScreen()
     /// The query the catalog has answered, or failed to.
     @State private var answered = ""
@@ -78,6 +79,7 @@ struct SearchTab: View {
         // next change of layout. In the bar the title takes no line, and the covers start higher.
         .navigationBarTitleDisplayMode(.inline)
         .searchable(text: $query, isPresented: $isSearching, placement: fieldPlacement, prompt: "Search comics")
+        .dsSearchFocused($isTyping)
         .autocorrectionDisabled()
         .onSubmit(of: .search) {
             // Recent stays on the device when the person signs out, so their own titles are not kept in it.
@@ -149,6 +151,8 @@ struct SearchTab: View {
         guard focusRequested else { return }
         focusRequested = false
         isSearching = true
+        // The search stays on when scrolling puts the keyboard away.
+        isTyping = true
     }
 
     // MARK: Before typing

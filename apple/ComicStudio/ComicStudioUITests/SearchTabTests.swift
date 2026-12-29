@@ -16,7 +16,10 @@ final class SearchTabTests: XCTestCase {
         let field = app.searchFields.first
         XCTAssertTrue(field.waitToExist(timeout: 15))
 
-        field.tapToType()
+        search.tap()
+        let typedInto = app.descendants(matching: .any).matching(NSPredicate(format: "hasKeyboardFocus == 1")).first
+        XCTAssertTrue(comesTrue(within: 15) { typedInto.exists && typedInto.frame.intersects(field.frame) },
+                      "A second tap on Search is ready to type.")
         field.typeText("zebra")
         let clear = app.buttons["search.clear"]
         XCTAssertTrue(clear.waitToExist(timeout: 15), "A search with no match offers to clear it.")
