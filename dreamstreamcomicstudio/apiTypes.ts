@@ -545,6 +545,8 @@ export type ChatClientContext = {
     /** Always true today — coordinates are coarse, never exact street level. */
     approximate?: boolean;
   };
+  /** This page saves a `live_board` card to the person's Dashboards when it arrives. Without it, no board is made. */
+  savesBoards?: boolean;
 };
 
 /** A user-defined specialized agent the swarm can deploy (stored client-side). */

@@ -184,7 +184,7 @@ const hasUsage = (u: MeteredUsage): boolean =>
 // the signed-in user. Nothing is read from the object's own properties; off: no change.
 const toolCtxFrom = (ctx?: ChatClientContext): ToolContext | undefined =>
   ctx
-    ? { timezone: ctx.timezone, locale: ctx.locale, units: ctx.units, location: ctx.location, ...platformToolContext(ctx) }
+    ? { timezone: ctx.timezone, locale: ctx.locale, units: ctx.units, location: ctx.location, savesBoards: ctx.savesBoards, ...platformToolContext(ctx) }
     : undefined;
 
 // Resilience (Phase 9): a single agent hiccup (a transient provider/network blip)

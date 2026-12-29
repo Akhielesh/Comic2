@@ -60,6 +60,9 @@ Web asked for C1–C12 on Apple PR #337. The experience plan reached the product
   and insets sit in separate fields.
 - **Chat.** A picture answer can carry an `images` list of up to 12 and an `image_results` card. A `live_board` card can
   arrive with no tiles and an `update`.
+- **Boards in chat are for an app that keeps them.** The server makes a `live_board` card, and tells the person a board was
+  saved, only when the request says `clientContext.savesBoards: true`. Leave it out and an answer never mentions one. Send
+  it once the app saves a `live_board` card to Dashboards when it arrives.
 - **A refused `render_pages` closes its stream with `refused { message, code }`,** the optional field the other one-tap
   actions already used. `message` is written for the person.
 - **When the number of pages changes while a plan waits,** its gate is replaced by one with the right price. An Approve on

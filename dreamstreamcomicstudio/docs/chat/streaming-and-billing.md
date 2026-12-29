@@ -127,6 +127,8 @@ unchanged: open tabs and the iPhone app keep working (`routes/chat.streamV2.test
 | `error` | Code, plain message, model, whether another try can help, and what would (`action`). |
 | `refused` | A refusal found after the stream opened, with the status and body the JSON answer has. Nothing ran. |
 
+- A live board is made, and said to be saved, only for a page that sends `clientContext.savesBoards: true`, in either
+  version: saving is the page's job (`artifacts/LiveBoardCard.tsx`), and a tab from an earlier version cannot do it.
 - A request that cannot be read is still a plain JSON 400: the stream opens only after the messages were checked.
 - Leaving at `answer_done` still settles the turn. If the billing write itself fails, `final` is still sent and the
   failure is logged: the person has their answer.

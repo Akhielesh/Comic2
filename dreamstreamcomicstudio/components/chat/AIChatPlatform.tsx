@@ -1795,7 +1795,8 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
         // The long-term memory is flagged as distilled from connected content: the server keeps it off
         // every turn that withholds connected content, and a paid turn carrying it denies data collection.
         ...(isChatMemoryConnected(user?.id) ? { memoryConnected: true } : {}),
-        ...(clientContext ? { clientContext } : {}),
+        // The board card saves what it is given (artifacts/LiveBoardCard), so an answer may bring one.
+        clientContext: { ...clientContext, savesBoards: true },
         ...(reqTools.length ? { tools: reqTools } : {}),
         // Custom agents only matter to the swarm (mode or tool); send them only then.
         ...((session.swarm || reqTools.includes('run_agent_swarm')) && customAgents.length ? { customAgents } : {}),

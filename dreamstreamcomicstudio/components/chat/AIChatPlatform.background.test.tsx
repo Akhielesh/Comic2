@@ -209,6 +209,14 @@ describe('a reply that finishes after the chat view unmounted is kept', () => {
   });
 });
 
+describe('a live board', () => {
+  it('is asked for by the page that saves it, with or without the rest of the context', async () => {
+    await mountChat();
+    await startReply();
+    expect(vi.mocked(sendChatMessageStream).mock.calls[0][0]).toMatchObject({ clientContext: { savesBoards: true } });
+  });
+});
+
 describe('a calendar card is never offered twice (B5, end to end)', () => {
   it('Confirm → done is saved on the turn; after a reload the card is one line with no Confirm', async () => {
     await mountChat();
