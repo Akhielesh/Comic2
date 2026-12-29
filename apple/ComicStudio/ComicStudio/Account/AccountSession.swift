@@ -212,7 +212,8 @@ final class AccountSession {
     private func openOverStudio() -> Bool {
         guard let stack = studioWindow, let studio = stack.workspaceLevel else { return false }
         if stack.shows(AccountLayer.self, above: studio) { return true }
-        guard phase == .signedIn, stack.acceptsPresentation else { return false }
+        // Photos being made ready hold links back, with nothing over the Studio: the sheet can come up.
+        guard phase == .signedIn, stack.acceptsPresentation || StudioSession.shared.isAddingPhotos else { return false }
         return stack.present(AccountLayer())
     }
 
