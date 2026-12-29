@@ -171,6 +171,12 @@ final class PersonCheckRulesTests: XCTestCase {
         XCTAssertNil(PersonCheckRules.message("token", isMainFrame: true, origin: site))
     }
 
+    func testAPageThatDidNotLoadGetsThreeQuietTries() {
+        XCTAssertEqual((0..<5).map(PersonCheckRules.wait(afterMiss:)), [1, 2, 4, nil, nil])
+        XCTAssertGreaterThan(PersonCheckRules.longestWait, 7, "The tries fit in the longest wait.")
+        XCTAssertLessThan(PersonCheckRules.tokenLasts, 300, "A token is let go before the check would refuse it.")
+    }
+
     func testWhereThePageMayGo() throws {
         for text in [PersonCheckRules.page.absoluteString, "https://challenges.cloudflare.com/turnstile/v0/x",
                      "about:blank", "about:srcdoc"] {

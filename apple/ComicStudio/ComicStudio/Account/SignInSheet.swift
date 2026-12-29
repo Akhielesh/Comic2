@@ -27,6 +27,7 @@ struct SignInSheet: View {
     @AccessibilityFocusState private var isProblemFocused: Bool
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
     @Environment(PresentationStack.self) private var presentations
 
     private struct WebPage: Identifiable {
@@ -82,7 +83,14 @@ struct SignInSheet: View {
             // The welcome-back screen over this one is not the end of it.
             if !presentations.layers.isGateShown { model.closed() }
         }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .background { model.wentAway() }
+            if phase == .active { model.cameBack() }
+        }
         .onChange(of: model.problems) { _, _ in tellProblem() }
+        .onChange(of: model.note) { _, note in
+            if let note { UIAccessibility.post(notification: .announcement, argument: note) }
+        }
         .onChange(of: model.isDone) { _, done in if done { signedIn() } }
         .onChange(of: network.isOffline) { _, offline in
             if !offline && model.check.state == .failed { model.check.renew() }
@@ -90,7 +98,6 @@ struct SignInSheet: View {
         .onChange(of: webPage?.id) { closed, shown in
             guard shown == nil, let closed, closed == .signUp || closed == .reset else { return }
             model.returnedFromWeb(afterSignUp: closed == .signUp)
-            if let note = model.note { UIAccessibility.post(notification: .announcement, argument: note) }
             focus = model.email.isEmpty ? .email : .password
         }
     }
