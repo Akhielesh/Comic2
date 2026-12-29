@@ -79,6 +79,10 @@ pays) and Delete my account, each as the app's own page with the web's rules and
 Library starts with the comics someone is in the middle of, and a long press on a cover shows how its story begins; a
 comic shows its cover while it loads, and one that needs a connection opens by itself once there is one.
 
+**The copy a Mac installs**: Continue with Google on its sign-in sheet; a renewal always gives a fresh week; and a phone
+new to that Mac gets the time Xcode needs to prepare it. On every phone, a restart no longer opens the app signed out,
+the person check has the room it needs on a small screen, and the Studio's microphone never downloads a speech model.
+
 ## Shipped in #361 (the native iPhone and iPad app, wave 3)
 
 The app becomes one people can use every day: a Library that opens at once from the copy on the device, with a page for
