@@ -475,7 +475,7 @@ export const renderingCount = (doc: ComicDoc | null): number => {
 
 const TAB_BY_RENDER_KIND: Record<RenderTarget['kind'], BoardTab> = {
   page: 'pages',
-  cover: 'pages',
+  cover: 'cover',
   sheet: 'cast',
   place: 'cast',
   style_option: 'style'
@@ -504,8 +504,9 @@ const tabForOp = (op: DocOp): BoardTab | null => {
     case 'balloons':
     case 'balloon':
     case 'plan_status':
-    case 'cover':
       return 'pages';
+    case 'cover':
+      return 'cover';
     case 'render':
       return TAB_BY_RENDER_KIND[op.target.kind] || null;
     case 'brief':
@@ -552,6 +553,20 @@ export const tabForOps = (ops: DocOp[]): BoardTab | null => {
     if (tab) return tab;
   }
   return null;
+};
+
+/** Something the Cover page shows: its words, its picture, or the comic's own title, which stands in for a missing one. */
+const showsOnCover = (op: DocOp): boolean => tabForOp(op) === 'cover' || (op.op === 'brief' && !!op.patch && 'title' in op.patch);
+
+/**
+ * Where to go to follow a batch of ops from the tab on screen (null: stay). The cover is on two pages, its own and a card
+ * in Pages, so a change to it leaves neither; and a batch that changed the pages too is followed to Pages, where both are.
+ */
+export const followTab = (ops: DocOp[], current: BoardTab): BoardTab | null => {
+  const latest = tabForOps(ops);
+  if (current === 'cover' && ops.some(showsOnCover)) return null;
+  const target = latest === 'cover' && (current === 'pages' || ops.some((op) => tabForOp(op) === 'pages')) ? 'pages' : latest;
+  return target === current ? null : target;
 };
 
 /**
