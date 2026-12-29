@@ -73,8 +73,25 @@ extension PublishedBookPage {
 extension View {
     /// Keeps the screen on while `isOn`, and hands it back to the system when the view goes.
     func readerKeepsScreenOn(_ isOn: Bool) -> some View {
-        onChange(of: isOn, initial: true) { _, isOn in UIApplication.shared.isIdleTimerDisabled = isOn }
-            .onDisappear { UIApplication.shared.isIdleTimerDisabled = false }
+        modifier(ReaderScreenOn(isOn: isOn))
+    }
+}
+
+private struct ReaderScreenOn: ViewModifier {
+    let isOn: Bool
+    /// The readers that want it, one in each window: closing one leaves the screen on for the others.
+    @MainActor private static var readers: Set<UUID> = []
+    @State private var reader = UUID()
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: isOn, initial: true) { _, isOn in keep(isOn) }
+            .onDisappear { keep(false) }
+    }
+
+    private func keep(_ isOn: Bool) {
+        if isOn { Self.readers.insert(reader) } else { Self.readers.remove(reader) }
+        UIApplication.shared.isIdleTimerDisabled = !Self.readers.isEmpty
     }
 }
 

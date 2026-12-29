@@ -62,6 +62,8 @@ struct WorkspaceCover: View {
         .modalForVoiceOverOnIOS17()
         .accessibilityAction(.escape) { session.escape() }
         .background(DSColor.paper.ignoresSafeArea())
+        // There is one Studio, and it is in this window now: a sign-in it asks for shows here.
+        .onAppear { AccountSession.shared.studioWindow = presentations }
         .onChange(of: session.place, initial: true) { old, new in
             if let saved = StudioRestore.saved(from: old, to: new) { savedPath = saved }
         }

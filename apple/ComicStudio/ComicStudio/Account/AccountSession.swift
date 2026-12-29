@@ -35,6 +35,9 @@ final class AccountSession {
 
     /// The stack of the window used last: where a sign-in the Studio asks for, and the welcome-back screen, appear.
     @ObservationIgnored private weak var window: PresentationStack?
+    /// The stack of the window the Studio opened in last. With two windows side by side the other may be the one used
+    /// last.
+    @ObservationIgnored weak var studioWindow: PresentationStack?
     @ObservationIgnored private var started = false
     @ObservationIgnored private var offeredCode = false
     @ObservationIgnored private var isReadingDeletion = false
@@ -161,7 +164,9 @@ final class AccountSession {
     /// The Studio is signed out and asked the app to sign in (bridge `auth.required`).
     private func signInForStudio() async -> Bool {
         if phase == .signedIn { return true }
-        guard let window, window.present(SignInLayer(reason: .studio)) else { return false }
+        // Over the Studio while it is on screen, wherever the person touched last.
+        let shown = studioWindow.flatMap { $0.workspaceLevel == nil ? nil : $0 } ?? window
+        guard let shown, shown.present(SignInLayer(reason: .studio)) else { return false }
         return await withCheckedContinuation { studioWaits.append($0) }
     }
 

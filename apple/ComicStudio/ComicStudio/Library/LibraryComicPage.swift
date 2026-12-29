@@ -11,6 +11,7 @@ struct LibraryComicPage: View {
     @Environment(PresentationStack.self) private var presentations
     @Environment(OfflineAsk.self) private var offlineAsk: OfflineAsk?
     @Environment(\.openLibraryComic) private var open
+    @OpenComicWindow private var openInNewWindow
     @State private var problem: PublishedComicError?
     @State private var attempt = 0
 
@@ -99,17 +100,22 @@ struct LibraryComicPage: View {
     }
 
     private func more(_ comic: LibraryComic) -> some View {
-        Menu {
+        let actions = LibraryComicActions(comic: comic, place: place, screen: screen, open: open,
+                                          presentations: presentations, offlineAsk: offlineAsk,
+                                          openWindow: openInNewWindow)
+        return Menu {
             if !isGone {
+                actions.windowItem
                 Button { screen.copyLink(to: comic) } label: { Label("Copy link", systemImage: "link") }
                 Divider()
             }
-            ComicSafetyItems(safety: LibraryComicActions(comic: comic, place: place, screen: screen, open: open,
-                                                         presentations: presentations, offlineAsk: offlineAsk).safety)
+            ComicSafetyItems(safety: actions.safety)
         } label: {
             Label("More", systemImage: "ellipsis.circle")
         }
-        .accessibilityHint(isGone ? "Report or hide this comic." : "Copy the link, report or hide this comic.")
+        .accessibilityHint(isGone ? "Report or hide this comic."
+                            : openInNewWindow == nil ? "Copy the link, report or hide this comic."
+                            : "Open it in a new window, copy the link, report or hide this comic.")
         .accessibilityIdentifier("comic.more")
     }
 
