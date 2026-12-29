@@ -194,7 +194,8 @@ test.describe('studio layout', () => {
 
       await qa.open({ surface: 'studio', fixture: 'heist-12p', tab: 'cast' });
       await qa.toBoard();
-      expect.soft(await page.locator('[role="radiogroup"][aria-label$=" tier"]').count(), `cast tiers are on the Cast tab (${at})`).toBeGreaterThan(0);
+      await page.getByRole('button', { name: /^Open Maya$/ }).first().click();
+      await expect.soft(page.locator('[role="radiogroup"][aria-label$=" tier"]'), `a character's page holds their tier (${at})`).toHaveCount(1);
       expect.soft(await cutRadioLabels(page, / tier$/), `cast tier labels whole at ${at}`).toEqual([]);
     }
     // Phones: the Easy | Pro switch lives at the top of the ⋯ menu.
