@@ -491,10 +491,10 @@ describe('in the page editor', () => {
     expect(screen.getAllByRole('slider', { name: /^Line between pictures/ }).length).toBeGreaterThan(0);
   });
 
-  it('no handles on a page not drawn yet without cells, and none with composed pages off: Layout says what the page is instead', () => {
+  it('no handles on a page not drawn yet without cells, and none with composed pages off: Layout has the page’s layouts instead', async () => {
     open(framedDoc(), 'pg_2', ON);
     expect(screen.queryByTestId('layout-mode')).toBeNull();
-    expect(screen.getByTestId('pe-layout')).toHaveTextContent('The panels of this page, and how they sit.');
+    expect(within(await screen.findByTestId('layout-panel')).getByRole('radiogroup', { name: 'Layouts for page 2' })).toBeInTheDocument();
     cleanup();
     open(framedDoc(), 'pg_1', { ...DEFAULT_CAPS });
     expect(screen.queryByTestId('layout-mode')).toBeNull();

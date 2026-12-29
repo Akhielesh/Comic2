@@ -1,6 +1,6 @@
 import React from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { DocOp } from '../../../shared/comic/ops';
 import { DEFAULT_CAPS } from '../../../shared/comic/capabilities';
 import type { EditorArea } from './EditorAreas';
@@ -981,29 +981,47 @@ describe('the editor’s four modes', () => {
 });
 
 describe('page layouts in the editor (docs/features/page-compositions.md)', () => {
-  it('a book the Director lays out offers the page’s Layout sheet from Page actions; an older book does not', async () => {
-    // Composed pages are behind COMIC_COMPOSED_PAGES (caps.composedPages; LAY-2).
-    const doc = makeSampleDoc((d) => {
+  const ON = { ...DEFAULT_CAPS, composedLayouts: true };
+  const laidOut = () =>
+    makeSampleDoc((d) => {
       d.format = { ...d.format, layoutFamily: 'classic', layoutVariety: 'varied' };
     });
-    render(<PageEditor studio={makeStudio(doc, { focusedPageId: 'pg_1', caps: { ...DEFAULT_CAPS, composedPages: true } })} doc={doc} pageId="pg_1" />);
-    const button = screen.getByTestId('editor-layout');
-    expect(button).toHaveAccessibleName('Layout for page 1');
-    fireEvent.click(button);
-    expect(await screen.findByTestId('layout-sheet')).toBeInTheDocument();
-    expect(screen.getByRole('radiogroup', { name: 'Layouts for page 1' })).toBeInTheDocument();
+  const inLayout = (doc: ComicDoc) => {
+    const studio = makeStudio(doc, { focusedPageId: 'pg_1', caps: ON });
+    render(<PageEditor studio={studio} doc={doc} pageId="pg_1" />);
+    fireEvent.click(screen.getByRole('radio', { name: 'Layout' }));
+    return studio;
+  };
+
+  it('Layout shows the page’s layouts and its panels’ tools right there, for a laid-out book and an older one', async () => {
+    for (const doc of [laidOut(), makeSampleDoc()]) {
+      inLayout(doc);
+      const panel = await screen.findByTestId('layout-panel');
+      expect(within(panel).getByRole('radiogroup', { name: 'Layouts for page 1' })).toBeInTheDocument();
+      expect(within(panel).getByRole('radiogroup', { name: 'Panel to change' })).toBeInTheDocument();
+      // No button to a sheet that says the same.
+      expect(screen.queryByTestId('editor-layout')).toBeNull();
+      cleanup();
+    }
   });
 
-  it('an older book (no page family) keeps the editor exactly as it was', () => {
-    open('pg_1', makeSampleDoc(), 'layout');
-    expect(screen.queryByTestId('editor-layout')).toBeNull();
+  it('a tap on the page in Layout picks the panel under it, and the tools are that panel’s', async () => {
+    const doc = laidOut();
+    inLayout(doc);
+    const chips = within(await screen.findByRole('radiogroup', { name: 'Panel to change' }));
+    expect(chips.getAllByRole('radio').some((r) => r.getAttribute('aria-checked') === 'true')).toBe(false);
+    const page = document.querySelector<HTMLElement>('[data-moment-stage]')!;
+    page.getBoundingClientRect = () => ({ x: 0, y: 0, left: 0, top: 0, right: 400, bottom: 600, width: 400, height: 600, toJSON: () => ({}) }) as DOMRect;
+    fireEvent.click(page, { clientX: 200, clientY: 570 });
+    const last = doc.pages[0].panels.length;
+    await waitFor(() => expect(chips.getByRole('radio', { name: `Panel ${last}` })).toBeChecked());
+    expect(screen.getByRole('group', { name: 'Size' })).toBeInTheDocument();
   });
 
-  it('without COMIC_COMPOSED_PAGES a laid-out book shows no Layout entry (LAY-2: no composed-page UI with the flag off)', () => {
-    open('pg_1', makeSampleDoc((doc) => {
-      doc.format = { ...doc.format, layoutFamily: 'classic', layoutVariety: 'varied' };
-    }), 'layout');
-    expect(screen.queryByTestId('editor-layout')).toBeNull();
+  it('with page layouts off there is nothing to choose, and the rows stay in words', () => {
+    open('pg_1', laidOut(), 'layout');
+    expect(screen.queryByTestId('layout-panel')).toBeNull();
+    expect(screen.getByLabelText('Layout (rows of panels)')).toBeInTheDocument();
   });
 });
 

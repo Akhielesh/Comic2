@@ -37,6 +37,7 @@ import { DESIGN_DEMO_IMAGES, designGalleryDoc } from './designGalleryDoc';
 import { designChangeOf, designPickOps } from '../../../shared/comic/composition/designPick';
 import type { PageDesign } from '../../../shared/comic/doc';
 import { LayoutMode } from './LayoutMode';
+import { LayoutPanel } from './LayoutPanel';
 import { layoutModeOf } from '../../../shared/comic/editor/handLayout';
 import { COMPOSITIONS } from '../../../shared/comic/composition/catalog';
 import { compositionName } from '../../../shared/comic/composition/why';
@@ -335,6 +336,22 @@ const StripDemo: React.FC<{ options: RhythmDemoOptions; kids?: boolean; approval
   );
 };
 
+// ── The page editor's Layout panel ───────────────────────────────────────────────────────────────────────────────
+
+/** The panel as the editor holds it, panel 2 picked: a page not drawn yet, or a drawn one (its own picture in each layout). */
+const PanelDemo: React.FC<{ drawn?: boolean; cells?: boolean }> = ({ drawn, cells }) => {
+  const doc = React.useMemo(() => rhythmDemoDoc({ ...(drawn ? { drawn: [1, 2] } : {}), ...(cells ? { cells: true } : {}) }), [drawn, cells]);
+  const images = React.useMemo(() => rhythmDemoImages(doc), [doc]);
+  const base = useGalleryStudio(doc, 'allowance', undefined, images);
+  const studio = React.useMemo(() => ({ ...base, caps: { ...base.caps, composedLayouts: true, ...(cells ? { composedPages: true } : {}) } }), [base, cells]);
+  const [panelN, setPanelN] = React.useState<number | undefined>(2);
+  return (
+    <Frame className="max-h-[36rem] max-w-[24rem] overflow-y-auto">
+      <LayoutPanel studio={studio} pageId="pg_2" byok={false} {...(panelN ? { panelN } : {})} onPanelN={setPanelN} />
+    </Frame>
+  );
+};
+
 const STRIP_ROWS: RhythmDemoOptions = { drawn: [1, 2], chosen: [7] };
 const STRIP_CELLS: RhythmDemoOptions = { cells: true };
 const STRIP_PLANNING: RhythmDemoOptions = { arrived: 5 };
@@ -436,6 +453,12 @@ export function LayoutGallery() {
       </Demo>
       <Demo title="Panels that now read out of order: a soft note and a free Renumber.">
         <HandDemo state="order" panelN={null} />
+      </Demo>
+      <Demo title="The page editor's Layout panel: panel 2 picked, its size, camera, place and shape, then every layout this page can take. A tap changes the page, free, with Undo.">
+        <PanelDemo cells />
+      </Demo>
+      <Demo title="The same on a drawn page: each layout shows the page's own pictures, and a change says what the redraw costs before anything moves.">
+        <PanelDemo drawn />
       </Demo>
     </div>
   );
