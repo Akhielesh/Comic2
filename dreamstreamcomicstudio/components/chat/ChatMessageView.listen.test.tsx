@@ -79,7 +79,7 @@ describe('ChatMessageView: Listen', () => {
   it('every action is a 24 px target with a mouse and 44 x 44 on touch, and none spills a hit area', () => {
     const turn = answer({ durationMs: 900, variants: [{ content: 'One.', createdAt: 1 }, { content: 'Two.', createdAt: 2 }], activeVariant: 1 });
     render(<ChatMessageView turn={turn} isLast onRegenerate={() => {}} onBranch={() => {}} />);
-    const names = ['Previous version', 'Next version', 'Regenerate answer', 'Copy answer', 'Listen', 'More actions'];
+    const names = ['Previous version', 'Next version', 'Retry answer', 'Copy answer', 'Listen', 'More actions'];
     for (const name of names) {
       const el = screen.getAllByRole('button').find((b) => b.getAttribute('title') === name || b.textContent?.trim() === name);
       expect(el, name).toBeTruthy();

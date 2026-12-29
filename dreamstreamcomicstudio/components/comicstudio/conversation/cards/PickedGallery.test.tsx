@@ -38,10 +38,10 @@ describe('PickedGallery', () => {
     const over = Array.from(container.querySelectorAll('figure')).find((f) => /^Over/.test(f.textContent ?? ''))!;
     const lines = Array.from(over.querySelectorAll('[data-settled]'));
     expect(lines.map((l) => l.textContent)).toEqual([
-      'You chose The foxWho is the hero?',
-      'Not nowWho is the hero?',
-      'You moved onKeep the rain in the last scene?',
-      'Closed when the comic was publishedWhich pages get one big picture?'
+      'You chose The fox Who is the hero?',
+      'Not now Who is the hero?',
+      'You moved on Keep the rain in the last scene?',
+      'Closed when the comic was published Which pages get one big picture?'
     ]);
     fireEvent.click(within(over).getByRole('button', { name: /^You moved on: Keep the rain/ }));
     expect(within(over).getByRole('button', { name: 'Clear skies' })).toBeInTheDocument();

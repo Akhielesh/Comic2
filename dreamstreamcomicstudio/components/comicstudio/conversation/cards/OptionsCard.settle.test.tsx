@@ -72,7 +72,7 @@ describe('OptionsCard settles at once', () => {
     fireEvent.click(within(slot(container, 'q_look')).getByRole('button', { name: /Noir ink/ }));
     expect(sent).toEqual([{ text: 'Noir ink', opts: { card: { id: 'q_look', choiceIds: ['c1'] } } }]);
     const row = slot(container, 'q_look');
-    expect(row.textContent).toBe('You chose Noir inkWhich look should the heist have?');
+    expect(row.textContent).toBe('You chose Noir ink Which look should the heist have?');
     expect(row.querySelectorAll(CONTROLS)).toHaveLength(0);
     expect(row.querySelector('[data-settle-tone="done"]')).not.toBeNull();
   });
@@ -103,7 +103,7 @@ describe('OptionsCard settles at once', () => {
     fireEvent.keyDown(screen.getByLabelText('Message the Comic Director'), { key: 'Enter' });
     expect(sent.map((s) => s.text)).toEqual(['Actually, make it a western']);
     const row = slot(container, 'q_look');
-    expect(row.textContent).toBe('You moved onWhich look should the heist have?');
+    expect(row.textContent).toBe('You moved on Which look should the heist have?');
     expect(row.querySelectorAll(CONTROLS)).toHaveLength(0);
   });
 

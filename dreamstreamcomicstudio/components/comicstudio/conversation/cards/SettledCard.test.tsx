@@ -105,7 +105,7 @@ describe('focus on settle (settle.md §5.8)', () => {
     const focus = vi.spyOn(HTMLElement.prototype, 'focus');
     rerender(<CardRenderer card={q} studio={studio} settle={PICKED} />);
     // The words that took the focus say what was chosen, and of what.
-    expect(document.activeElement?.textContent).toBe('You chose Noir inkWhich look?');
+    expect(document.activeElement?.textContent).toBe('You chose Noir ink Which look?');
     expect(focus).toHaveBeenCalledWith({ preventScroll: true });
     focus.mockRestore();
   });

@@ -453,7 +453,7 @@ export const ChatMessageView: React.FC<ChatMessageViewProps> = ({
               </button>
             )}
             {onRegenerate && !failure && (
-              <button onClick={onRegenerate} disabled={busy} className={`${REPLY_ACTION} disabled:opacity-40`} title="Regenerate answer" aria-label="Regenerate answer">
+              <button onClick={onRegenerate} disabled={busy} className={`${REPLY_ACTION} disabled:opacity-40`} title="Retry answer" aria-label="Retry answer">
                 <RefreshCw className="size-3.5" /> <ActionLabel>Retry</ActionLabel>
               </button>
             )}
