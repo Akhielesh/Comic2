@@ -18,6 +18,8 @@ struct DreamStreamLibrary: View {
     @Environment(PresentationStack.self) private var presentations
     @SceneStorage("library.filter") private var filter: LibraryFilter = .all
     @State private var screen = LibraryScreen()
+    /// The shelf at the top of the screen; nil at the masthead.
+    @State private var topShelf: LibraryShelf.Kind?
 
     private static let top = "library.top"
     private var store: LibraryStore { .shared }
@@ -42,9 +44,11 @@ struct DreamStreamLibrary: View {
                         .id(Self.top)
                         catalog(metrics)
                     }
+                    .scrollTargetLayout()
                     .padding(.bottom, 32)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
+                .modifier(KeptPlace("library.shelf", top: $topShelf, isReady: !store.catalog.isEmpty))
                 .refreshable { await refresh() }
                 .overlay(alignment: .top) { statusBarPaper(height: geometry.safeAreaInsets.top) }
                 // R21: tapping the Library tab while it shows its root scrolls back to the masthead.

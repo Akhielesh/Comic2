@@ -17,6 +17,10 @@ struct SearchTab: View {
     @Environment(\.horizontalSizeClass) private var width
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var query = ""
+    /// The words typed for the Library, which a window that comes back still has (EXPERIENCE § 2.8). What somebody
+    /// looks for among their own comics is never kept.
+    @SceneStorage("search.words") private var keptWords = ""
+    @State private var hasComeBack = false
     @State private var place = SearchPlace.library
     @State private var isSearching = false
     @State private var screen = LibraryScreen()
@@ -77,12 +81,20 @@ struct SearchTab: View {
         .task(id: Lookup(words: words, attempt: attempt, isInLibrary: !searchesMyComics)) { await askCatalog() }
         .onAppear {
             isShown = true
+            bringBackWords()
             focusIfRequested()
             comeBack()
         }
         .onDisappear {
             isShown = false
             keepSearch()
+        }
+        .onChange(of: words) { _, words in
+            if !searchesMyComics { keptWords = words }
+        }
+        // The same words, now looked for in the Library.
+        .onChange(of: place) { _, _ in
+            if isSignedIn, !searchesMyComics { keptWords = words }
         }
         // While a comic's page still covers the field, the request waits for the root to come back.
         .onChange(of: focusRequested) { _, _ in
@@ -119,6 +131,12 @@ struct SearchTab: View {
     private func comeBack() {
         store.noteReading()
         store.refreshIfNeeded()
+    }
+
+    private func bringBackWords() {
+        guard !hasComeBack else { return }
+        hasComeBack = true
+        if WindowRestoration.isOn, query.isEmpty { query = keptWords }
     }
 
     private func focusIfRequested() {
