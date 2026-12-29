@@ -31,14 +31,12 @@ struct LibraryMasthead: View {
                 }
             }
             ViewThatFits(in: .horizontal) {
-                // One line on every iPhone from 390 points up; the title's size is chosen for that.
-                HStack(spacing: 0) {
-                    libraryTitle.fixedSize(horizontal: true, vertical: false)
-                    Spacer(minLength: 12)
-                    createComicButton.fixedSize(horizontal: true, vertical: false)
-                }
+                // One line on every iPhone from 390 points up; the title's size is chosen for that. A little smaller, it
+                // is one line at 375 points too (iPhone SE and the minis).
+                titleLine(titleSize)
+                titleLine(titleSize * 0.9)
                 VStack(alignment: .leading, spacing: 10) {
-                    libraryTitle
+                    libraryTitle(titleSize)
                     createComicButton
                 }
             }
@@ -74,9 +72,17 @@ struct LibraryMasthead: View {
         .accessibilityIdentifier("library.toolbar.openShared")
     }
 
-    private var libraryTitle: some View {
+    private func titleLine(_ size: CGFloat) -> some View {
+        HStack(spacing: 0) {
+            libraryTitle(size).fixedSize(horizontal: true, vertical: false)
+            Spacer(minLength: 12)
+            createComicButton.fixedSize(horizontal: true, vertical: false)
+        }
+    }
+
+    private func libraryTitle(_ size: CGFloat) -> some View {
         Text("Library")
-            .font(.system(size: titleSize, weight: .black, design: .serif))
+            .font(.system(size: size, weight: .black, design: .serif))
             .tracking(-2)
             .lineLimit(1)
             .minimumScaleFactor(0.6)

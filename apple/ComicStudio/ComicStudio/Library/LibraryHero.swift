@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The comic the Library opens with: its cover large, a few words about it, and Read.
+/// The comic the Library opens with: its cover large, its name, Read, and a few words about it.
 struct LibraryHero: View {
     let comic: LibraryComic
     let metrics: LibraryMetrics
@@ -72,12 +72,6 @@ struct LibraryHero: View {
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(DSColor.muted)
                 .fixedSize(horizontal: false, vertical: true)
-            if !comic.summary.isEmpty {
-                Text(comic.summary)
-                    .font(.subheadline)
-                    .foregroundStyle(DSColor.ink)
-                    .lineLimit(isAccessibilitySize ? nil : (metrics.isWide ? 6 : 2))
-            }
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 10) {
                     readButton.fixedSize()
@@ -88,7 +82,14 @@ struct LibraryHero: View {
                     aboutButton
                 }
             }
-            .padding(.top, 8)
+            .padding(.vertical, 8)
+            // After the buttons, so Read shows without scrolling on the smallest iPhone.
+            if !comic.summary.isEmpty {
+                Text(comic.summary)
+                    .font(.subheadline)
+                    .foregroundStyle(DSColor.ink)
+                    .lineLimit(isAccessibilitySize ? nil : (metrics.isWide ? 6 : 2))
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
