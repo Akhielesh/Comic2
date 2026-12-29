@@ -220,6 +220,11 @@ All notable user-facing changes. Format loosely follows
   battery and data on your phone, less load on ours.
 
 ### Fixed
+- **Photos in the iPhone app.** A handmade book's photo buttons open the app's own camera and photo picker, so several
+  pages can be scanned in one go where the app offers it, and photos still waiting after a reload come back to the book.
+  A message asks for no more photos than it still has room for.
+- **The handmade book's steps are readable on a phone.** The step you are on shows its whole name, and Cast & look no longer
+  breaks onto two lines on bigger screens.
 - **Calls connect faster and say why when they can't (2026-10-22):** answering is about twice
   as fast (median Accept → connected ≈0.6 s, was ≈1.4 s) — the camera opens while the call
   connects. After 8 s a call says "Still connecting…", and if it fails it says why (your

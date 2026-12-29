@@ -1,6 +1,7 @@
 // The Photos step: the ways to bring photos (the camera, the photo library; on a desktop also a drop stage, a folder
 // and paste, with a link to open the comic on the phone) and the tray of tiles. The camera is the phone's own camera
-// (`capture="environment"`): after each photo the button offers the next one at once, until the family taps Done.
+// (`capture="environment"`): after each photo the button offers the next one at once, until the family taps Done. Inside
+// the iPhone app the same buttons open the app's own camera (with Scan pages) and photo picker (bookPhotos.ts).
 
 import React, { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { useReducedMotion } from '../../ds/useReducedMotion';
@@ -11,6 +12,9 @@ import { FOCUS_RING, MUTED, RADIUS_PANEL } from '../../chat/studioDesign';
 import { cn } from '../../../lib/utils';
 import { MESSAGES, type ProblemAction, type TileView } from './handmadeModel';
 import { PhotoTile, type TileReadView } from './PhotoTile';
+import { pickBookPhotos } from './bookPhotos';
+import { PendingMediaRow } from '../media/PendingMediaRow';
+import { pendingMediaPlace, pickRefusedLine } from '../../../services/appBridge';
 
 export interface PhotoTrayProps {
   tiles: TileView[];
@@ -24,6 +28,10 @@ export interface PhotoTrayProps {
   removed?: boolean;
   urlFor(path: string | undefined, width?: number): string | undefined;
   onFiles(files: File[]): void;
+  /** A young creator's words for the photos the iPhone app still holds. */
+  young?: boolean;
+  /** The bench's line: why photos from the iPhone app did not come along, or null to clear it. */
+  onLine(line: string | null): void;
   onProblem(tile: TileView, action: ProblemAction): void;
   onMenu(tile: TileView, action: 'rotate' | 'corners' | 'retake' | 'cover' | 'remove'): void;
   onMove(tile: TileView, dir: -1 | 1): void;
@@ -96,7 +104,7 @@ function useShuffle(list: React.RefObject<HTMLUListElement | null>, order: strin
   }, [order, reduced, list]);
 }
 
-export function PhotoTray({ tiles, room, desktop, comicUrl, notice, removed, urlFor, onFiles, onProblem, onMenu, onMove, readOf, trayOnly }: PhotoTrayProps) {
+export function PhotoTray({ tiles, room, desktop, comicUrl, notice, removed, urlFor, young, onFiles, onLine, onProblem, onMenu, onMove, readOf, trayOnly }: PhotoTrayProps) {
   const grid = useRef<HTMLUListElement>(null);
   useShuffle(grid, tiles.map((t) => t.key).join('|'));
   const camera = useRef<HTMLInputElement>(null);
@@ -125,7 +133,7 @@ export function PhotoTray({ tiles, room, desktop, comicUrl, notice, removed, url
     return () => window.removeEventListener('paste', onPaste);
   }, [desktop, onFiles, trayOnly]);
 
-  const take = (list: FileList | null, fromCamera = false) => {
+  const take = (list: FileList | File[] | null, fromCamera = false) => {
     const files = imagesOf(list);
     if (files.length) onFiles(files);
     if (fromCamera && files.length) {
@@ -134,6 +142,8 @@ export function PhotoTray({ tiles, room, desktop, comicUrl, notice, removed, url
       requestAnimationFrame(() => nextShot.current?.focus());
     }
   };
+  const choose = (source: 'library' | 'camera') =>
+    pickBookPhotos({ source, max: room, openInput: () => (source === 'camera' ? camera : library).current?.click(), onFiles: (files) => take(files, source === 'camera'), onLine });
 
   return (
     <div className="flex min-w-0 flex-col gap-4">
@@ -152,6 +162,21 @@ export function PhotoTray({ tiles, room, desktop, comicUrl, notice, removed, url
           e.target.value = '';
         }}
       />
+      {/* Photos picked for this book that the iPhone app still holds after a quiet reload (bridge v2 pendingMedia). Ones
+          picked elsewhere, or for a place this tab cannot tell, are never offered as pages of the book. */}
+      {!trayOnly && pendingMediaPlace() === 'book' && (
+        <PendingMediaRow
+          place="book"
+          words={young ? 'young' : 'photos'}
+          returnFocusRef={nextShot}
+          room={room}
+          onNotice={onLine}
+          onPicked={(picked) => {
+            onLine(pickRefusedLine(picked.refused));
+            take(picked.files);
+          }}
+        />
+      )}
       {!trayOnly && (
       <div
         className={cn(
@@ -177,11 +202,11 @@ export function PhotoTray({ tiles, room, desktop, comicUrl, notice, removed, url
           {full ? MESSAGES.limit : MESSAGES.coach}
         </p>
         <div className="flex flex-wrap gap-2">
-          <Button ref={nextShot} disabled={full} onClick={() => camera.current?.click()} aria-describedby={helpId}>
+          <Button ref={nextShot} disabled={full} onClick={() => choose('camera')} aria-describedby={helpId}>
             <Camera aria-hidden />
             {shots ? 'Take the next photo' : 'Take photos'}
           </Button>
-          <Button variant="outline" disabled={full} onClick={() => library.current?.click()}>
+          <Button variant="outline" disabled={full} onClick={() => choose('library')}>
             <ImagePlus aria-hidden />
             Choose photos
           </Button>

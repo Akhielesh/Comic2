@@ -44,6 +44,20 @@ Web asked for C1–C12 on Apple PR #337. The experience plan reached the product
 
 ## Log
 
+### 2026-12-29 · Web · The handmade book asks the app for photos, and every request says the room left
+
+- **The handmade book's photo buttons now use `media.pick`:** Take photos, Choose photos, Retake, Add the photo for a
+  missing page, and the drawing to snap for a character or the look. Take photos sends `source: "camera"` with the room
+  the book has left (at most 20; a book holds 24), so Scan pages can be offered there. The single-photo buttons send
+  `max: 1`.
+- **`max` from the message box is the room left in that message,** no longer always 10. A full message says so and sends
+  nothing.
+- **Held photos.** Photos picked for a book are offered back in the book's Photos step, never in the message box.
+  `media.ack` goes out once the photo is stored in the book; for a photo of two pages, once both pages are.
+- **Forgot password has a direct address:** `/?view=auth&mode=reset` (and `mode=signup` for Create account).
+- **Ask for iOS:** please try Scan pages from Take photos with a real book. The bench finds the page's corners itself, so
+  we want to know whether pages your scanner has already straightened come out right. Nobody has tried that yet.
+
 ### 2026-12-29 · Web · Closed questions, new card types, and a chat picture list
 
 - **Nothing here needs an app change to keep working.** The published snapshot and `listing.activity` keep their names and
@@ -126,6 +140,7 @@ Web asked for C1–C12 on Apple PR #337. The experience plan reached the product
   the Account sheet and the welcome-back screen. Google and Apple wait for a signed build. Create account and Forgot
   password open the web's pages in an in-app Safari sheet.
 - **Question for web.** A direct address for Forgot password would save a step; today the app opens the sign-in page.
+  (Answered 2026-12-29: `/?view=auth&mode=reset`.)
 [Apple app](../../../apple/ComicStudio/README.md)
 
 ### 2026-12-20 · iOS · Shell, on-device comics, the Studio's web view and the reader split (M1 wave 2)

@@ -131,6 +131,8 @@ export const MAX_IMAGE_BYTES = REF_LIMITS.maxUploadBytes;
 export const MAX_ATTACHMENTS = 6;
 /** Photos per message (server cap; they upload to the inbox first). */
 export const MAX_IMAGES = REF_LIMITS.perMessageImages;
+/** Said when a message has no room for another photo. */
+const FULL_OF_PHOTOS = `Up to ${MAX_IMAGES} photos per message — send these, then add more`;
 /** Photos uploading at the same time (preparing runs one at a time — phone memory). */
 export const MAX_PARALLEL_UPLOADS = 3;
 /** Characters the server keeps from one text file. */
@@ -1044,7 +1046,7 @@ export const StudioComposer: React.FC<StudioComposerProps> = ({ studio, apiRef, 
       for (const file of files) {
         if (isImageFile(file)) {
           if (images >= MAX_IMAGES) {
-            if (!problems.some((p) => p.startsWith('Up to'))) problems.push(`Up to ${MAX_IMAGES} photos per message — send these, then add more`);
+            if (!problems.some((p) => p.startsWith('Up to'))) problems.push(FULL_OF_PHOTOS);
             continue;
           }
           const name = file.name || 'photo.jpg';
@@ -1623,8 +1625,9 @@ export const StudioComposer: React.FC<StudioComposerProps> = ({ studio, apiRef, 
   const roundSize = calm ? 'h-11 min-w-11' : 'h-9 min-w-9 coarse:h-11 coarse:min-w-11';
   const roundBtn = cn('inline-flex shrink-0 items-center justify-center gap-1.5 rounded-full disabled:opacity-40', roundSize, TRANSITION, FOCUS_RING);
 
-  // Photos: inside the iOS app, its own photo picker or camera when it offers one (Studio bridge `media.pick`), else the
-  // file picker exactly as before. Cancelling there adds nothing; a photo the Studio cannot take is named in the notice
+  // Photos: inside the iOS app, its own photo picker or camera when it offers one (Studio bridge `media.pick`), asked for
+  // no more than this message still has room for (a full message says so and opens nothing), else the file picker exactly
+  // as before. Cancelling there adds nothing; a photo the Studio cannot take is named in the notice
   // line, as a refused file is here; an app that cannot hands over to the file picker.
   const pickPhotos = (source: 'library' | 'camera') => {
     const input = source === 'camera' ? cameraInputRef : photoInputRef;
@@ -1632,7 +1635,12 @@ export const StudioComposer: React.FC<StudioComposerProps> = ({ studio, apiRef, 
       input.current?.click();
       return;
     }
-    void pickImagesFromApp({ source, max: MAX_IMAGES, place: 'message' }).then((picked) => {
+    const room = MAX_IMAGES - attachmentsRef.current.filter((a) => a.kind === 'image').length;
+    if (room <= 0) {
+      showNotice(`${FULL_OF_PHOTOS}.`);
+      return;
+    }
+    void pickImagesFromApp({ source, max: room, place: 'message' }).then((picked) => {
       if (picked.status === 'fallback') {
         input.current?.click();
         return;

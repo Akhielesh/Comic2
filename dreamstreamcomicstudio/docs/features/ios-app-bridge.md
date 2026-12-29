@@ -57,14 +57,17 @@ The app registers `dsBridge` as a `WKScriptMessageHandlerWithReply`. The page po
 ### Where the Studio uses it
 
 - **Photos and the camera.** The composer's Photo library and Take a photo rows (and the "Use a look from…" sheet's
-  Files row) and the drawing tray's Add my drawings and Take a photo buttons ask the app (`pickImagesFromApp`); the
-  photos it returns go through exactly the same checks and preparation as picked files. A photo the Studio cannot take
-  (over 15 MB, or not a JPEG, PNG or WebP it can read) is never dropped in silence: the composer's notice line and the
-  tray's line say so ("That photo is over 15 MB — choose a smaller one.", "That photo couldn’t be opened — choose a JPG,
+  Files row), the drawing tray's Add my drawings and Take a photo buttons, and every photo button of the handmade book's
+  bench ask the app (`pickImagesFromApp`), each for no more photos than it can take now: the room left in the message
+  (a full one says so and opens nothing), the tray or the book, and one for a missing page, a retake or a drawing to
+  snap (`handmade/bookPhotos.ts`). An app that offers Scan pages for a camera request with room for more than one photo
+  therefore offers it on Take photos. The photos it returns go through exactly the same checks and preparation as picked files. A photo the Studio cannot take
+  (over 15 MB, or not a JPEG, PNG or WebP it can read) is never dropped in silence: the composer's notice line, the
+  tray's line and the bench's line say so ("That photo is over 15 MB — choose a smaller one.", "That photo couldn’t be opened — choose a JPG,
   PNG or WebP.", or "N photos couldn’t come along — …" for several; `pickRefusedLine`), and the others still come.
   Cancelling adds nothing and opens nothing. When the app cannot, today's file picker opens (a web view may need a
   second tap for it, because the first tap's user activation was spent on the app). Other file inputs (the references
-  drawer, the handmade bench, page objects) keep the web view's own picker.
+  drawer, page objects, Choose a folder) keep the web view's own picker.
 - **The microphone.** On-device (Whisper) dictation asks the app after the model is ready and before the browser opens
   the microphone (`requestMicFromApp`). `granted`, or an app that cannot ask, goes on to the browser's own request as
   before. Browser dictation (Web Speech) must start inside the tap and is not gated.
@@ -341,15 +344,19 @@ when offered, whenever the studio no longer needs the app's copy: the message bo
 (stored, or the server's exact duplicate) or reuses a copy already in the inbox, when the person takes a photo out
 (Remove, or cancelling its upload), when the content rules refuse it, or when the same picture is already in the
 message; Make my comic for each drawing its upload stored; the drawing tray when a drawing is removed or is already
-there; and `pickImagesFromApp` at once for a file the studio can never take (too big, not a JPEG, PNG or WebP). A
+there; the handmade bench when a photo is stored, is already in the book or is removed before it was sent (a photo of two
+pages only once both are settled); and `pickImagesFromApp` at once for a file the studio can never take (too big, not a JPEG, PNG or WebP). A
 failure that may pass (the network, a busy server, a full inbox, a photo that went inline) is never acknowledged, so
 the app offers it again after a reload.
 
 **Pending photos.** With a v2 hello's `pendingMedia` and `media.pick` offered, `PendingMediaRow`
-(components/comicstudio/media) shows one row back where the photos were going. Each v2 pick with photos records its
-place in this tab (`ds.appPickPlace`: `message` or `drawings`); a page reads it once when the bridge loads
+(components/comicstudio/media) shows one row back where the photos were going. Each v2 pick records its
+place in this tab before the app is asked (`ds.appPickPlace`: `message`, `drawings` or `book`), because iOS may end the
+page behind the camera and the app starts it again when a scan outlasts the wait; a pick that takes nothing puts the
+earlier place back. A page reads it once when the bridge loads
 (`pendingMediaPlace`), so photos picked for a message wait for the message box and photos picked for New comic's
-drawing tray wait for the tray. When the tab cannot tell, the first of the two to mount offers them (one at a time;
+drawing tray wait for the tray, and photos picked for a handmade book wait for its Photos step. When the tab cannot
+tell, the first of the message box and the tray to mount offers them, never the book (one at a time;
 the next takes over when it goes), and the tray then says "photos", never "drawings". The words: "Add the 12 photos
 you picked?" / "Add the photo you picked?", young creators "Add your 12 pictures?", the tray (photos picked for it) "Add
 your 12 drawings?", with Add and Not now (44 px on touch). Add sends `media.pick {source: "pending"}` for as many as the

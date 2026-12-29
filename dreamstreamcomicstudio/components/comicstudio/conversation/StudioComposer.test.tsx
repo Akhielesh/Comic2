@@ -905,6 +905,39 @@ describe('StudioComposer — attach sheet and inbox uploads', () => {
     }
   });
 
+  it('inside the app, its picker is asked for the room this message has left; a full message says so and opens nothing', async () => {
+    const PNG_1PX = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+    const bridge = await import('../../../services/appBridge');
+    bridge.resetAppBridgeForTests();
+    const picks: number[] = [];
+    const postMessage = vi.fn((m: { id: string; type: string; max?: number }) => {
+      if (m.type === 'bridge.hello') return Promise.resolve({ v: 1, id: m.id, status: 'success', version: 1, actions: ['media.pick'] });
+      if (m.type !== 'media.pick') return Promise.resolve({ v: 1, id: m.id, status: 'unavailable' });
+      picks.push(m.max!);
+      // Three the first time, then as many as it was asked for.
+      const files = Array.from({ length: picks.length === 1 ? 3 : m.max! }, (_, i) => ({ name: `p${picks.length}-${i}.png`, type: 'image/png', data: PNG_1PX }));
+      return Promise.resolve({ v: 1, id: m.id, status: 'success', files });
+    });
+    (window as unknown as { webkit?: unknown }).webkit = { messageHandlers: { dsBridge: { postMessage } } };
+    try {
+      await bridge.startAppBridge();
+      let n = 0;
+      const uploadRef = vi.fn(async () => ({ ref: { path: `u/1/ref/inbox/${(n += 1)}.webp` } }));
+      renderAt(PHONE, makeFakeStudio({ uploadRef: uploadRef as never }));
+      pickFromPlus(/Photo library/);
+      await waitFor(() => expect(uploadRef).toHaveBeenCalledTimes(3));
+      pickFromPlus(/Photo library/);
+      await waitFor(() => expect(uploadRef).toHaveBeenCalledTimes(MAX_IMAGES));
+      expect(picks).toEqual([MAX_IMAGES, MAX_IMAGES - 3]);
+      pickFromPlus(/Photo library/);
+      expect(await screen.findByText(`Up to ${MAX_IMAGES} photos per message — send these, then add more.`)).toBeInTheDocument();
+      expect(picks).toHaveLength(2);
+    } finally {
+      delete (window as unknown as { webkit?: unknown }).webkit;
+      bridge.resetAppBridgeForTests();
+    }
+  });
+
   it('with a mouse + opens the same menu, without a camera row', () => {
     renderAt(DESKTOP, makeFakeStudio());
     const menu = openPlus();
