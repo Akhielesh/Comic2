@@ -31,9 +31,12 @@ const WHAT_FOR: Record<string, string> = {
   'crypto-pulse': 'Bitcoin, funding rates, stablecoins and crypto mood.'
 };
 
+/** "My day" is the person's own day; this one is the weather and the news. */
+const NAMED: Record<string, string> = { 'my-day': 'Weather and headlines' };
+
 const LIVE_SPACES: StartingSpace[] = DASHBOARD_TEMPLATES.map((t) => ({
   id: t.id,
-  name: t.name,
+  name: NAMED[t.id] ?? t.name,
   icon: t.icon,
   description: WHAT_FOR[t.id] ?? t.description,
   group: 'live',

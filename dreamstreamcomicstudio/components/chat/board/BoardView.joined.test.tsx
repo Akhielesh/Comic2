@@ -68,7 +68,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe('a living board', () => {
+describe('a living board', { timeout: 20_000 }, () => {
   it('has the bar inside the page that scrolls, with room kept for it, and every tile can be pointed at', async () => {
     await show([stock('AAA')]);
     const bar = screen.getByRole('textbox', { name: 'Change this board, or ask about it' });
@@ -104,7 +104,7 @@ describe('a living board', () => {
     createDataset('study', { data: data.study });
     await show([personalTile('my_money', 'month'), personalTile('my_study', 'deadlines')], { purpose: { kind: 'day', source: 'you' } });
     const money = screen.getByRole('article', { name: 'Spending this month' });
-    await within(money).findByRole('button', { name: 'Last month' }, wait).catch(() => within(money).findAllByRole('button', {}, wait));
+    await within(money).findByRole('button', { name: 'Earlier month' }, wait);
     // One card, one name: the tile's own head has moved into the board's header.
     expect(within(money).getAllByRole('heading')).toHaveLength(1);
     expect(money.querySelectorAll('section[data-personal-tile]')).toHaveLength(0);

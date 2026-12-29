@@ -39,6 +39,8 @@ interface Point {
   chip: string;
   tileId: string;
   rank: number;
+  /** It is about the time since the last visit. */
+  since?: true;
 }
 
 const LEAD_CHARS = 170;
@@ -236,7 +238,7 @@ const changePoints = (c: Ctx): Point[] => {
       out.push({ about: `tile:${tile.id}`, say: `Your holdings are worth ${Math.abs(pct).toFixed(1)}% ${pct > 0 ? 'more' : 'less'} than ${when}.`, chip: `Holdings ${pct > 0 ? 'up' : 'down'} ${Math.abs(pct).toFixed(1)}%`, tileId: tile.id, rank: 20 });
     }
   }
-  return out;
+  return out.map((p) => ({ ...p, since: true }));
 };
 
 /** What single tiles have to say for themselves. */
@@ -317,7 +319,10 @@ export const composeBrief = (board: Board, summaries: TileSummaries, signals: Bo
     if (!plain && intro) parts.push({ text: intro });
     else if (plain) parts.push({ text: sentence(`${(plain.tile.tool === 'get_weather' && plain.said.subject) || tileName(plain.tile)}: ${plain.said.headline}`), tileId: plain.tile.id });
   }
-  const facts = points.filter((p) => !used.has(p)).slice(0, 3).map((p) => ({ text: p.chip, tileId: p.tileId }));
+  const left = points.filter((p) => !used.has(p));
+  // On a day full of things due, what changed while they were away still gets one place: it is why they came back.
+  const changed = [...used].some((p) => p.since) ? undefined : left.find((p) => p.since);
+  const facts = (changed ? [changed, ...left.filter((p) => p !== changed)] : left).slice(0, 3).map((p) => ({ text: p.chip, tileId: p.tileId }));
   return { lead: parts.map((p) => p.text).join(' '), parts, facts, hasNews: used.size > 0 };
 };
 

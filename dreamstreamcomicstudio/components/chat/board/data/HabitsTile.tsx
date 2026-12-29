@@ -10,7 +10,7 @@ import { habitView, parseHabit, pointsOf, tickId, ticked, type HabitView } from 
 import { parseAmount } from '../../../../shared/board/data/money';
 import { newRowId } from '../../../../services/board/datasets';
 import type { PersonalTileProps } from '../slots';
-import { AddBar, EditableRow, Figure, HeadWithAdd, Quiet, RowForm, Tick, TileCard, TileEmpty, TileLoading, TileScroll, TileSmall, isTall, usePersonalData, type AddSpec, type PersonalData } from './parts';
+import { AddBar, EditableRow, Figure, HeadWithAdd, Quiet, ROWS, RowForm, Tick, TileCard, TileEmpty, TileLoading, TileScroll, TileSmall, isTall, usePersonalData, type AddSpec, type PersonalData } from './parts';
 
 type Habits = PersonalData<'habits'> & { data: HabitsData };
 
@@ -34,7 +34,7 @@ const Today: React.FC<{ h: Habits; views: HabitView[] }> = ({ h, views }) => {
     <TileCard label="Habits today" unsaved={h.unsaved}>
       <HeadWithAdd title="Habits today" meta={left.length ? `${left.length} left` : 'All done'} add={isTall(h.size) ? undefined : habitAdd(h)} />
       <TileScroll className={isTall(h.size) ? '' : 'pb-1'}>
-        <ul className="m-0 list-none p-0">
+        <ul className={ROWS}>
           {views.map((v) => (
             <li key={v.habit.id} className="flex min-w-0 items-center gap-1.5">
               <Tick on={v.today} label={v.habit.name} onChange={(on) => setTick(h, v.habit, h.today, on)} className="-ml-1.5" />

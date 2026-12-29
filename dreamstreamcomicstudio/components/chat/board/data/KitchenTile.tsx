@@ -233,7 +233,7 @@ const Shopping: React.FC<{ k: Kitchen }> = ({ k }) => {
             ))}
             {done.length > 0 && <section aria-label="Bought" className="pt-2"><Quiet className="block font-medium">Bought</Quiet><ul className="m-0 grid list-none gap-x-4 p-0 [@container(min-width:28rem)]:grid-cols-2">{done.map((s) => row(s))}</ul></section>}
           </>
-        ) : <ul className="m-0 grid list-none grid-cols-2 gap-x-4 p-0">{sorted.flatMap((g) => g.items).slice(0, 6).map((s) => row(s, false))}</ul>}
+        ) : <ul className="m-0 grid list-none grid-cols-2 gap-x-4 p-0 [@container(min-width:44rem)]:gap-x-10 [@container(min-width:80rem)]:grid-cols-3">{sorted.flatMap((g) => g.items).slice(0, 6).map((s) => row(s, false))}</ul>}
         {!d.shopping.length && <Quiet className="block leading-5">Type what you need, or add it from a recipe.</Quiet>}
       </TileScroll>
       {isTall(k.size) && <AddBar spec={shopAdd(k)} onImport={() => k.openImport()} importLabel="Paste a list or a recipe" />}

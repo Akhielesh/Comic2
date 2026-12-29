@@ -68,12 +68,12 @@ export const packTiles = (tiles: readonly PackItem[], cols: BoardCols): Placed[]
     }
   }
 
-  // Close the last rows: a tile with nothing to its right reaches the edge, one with nothing below reaches the bottom.
+  // Close the last rows: a tile with nothing to its right grows to the next tile or the edge, one with nothing below reaches the bottom.
   const rows = placed.reduce((n, p) => Math.max(n, p.row + p.h), 0);
   for (const p of [...placed].reverse()) {
     let w = 0;
     while (isFree(p.row, p.col + p.w + w, 1, p.h)) w += 1;
-    if (w && p.col + p.w + w === cols) {
+    if (w) {
       p.w += w;
       fill(p);
     }

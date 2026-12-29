@@ -226,7 +226,8 @@ const WidgetBody: React.FC<{ w: DashboardWidget }> = ({ w }) => {
     case 'chart': {
       const pts = (w.points ?? []).filter((p) => Number.isFinite(p.y));
       if (pts.length < 2) return <div className="text-sm text-[var(--ds-muted)]">Not enough data to chart.</div>;
-      return <Chart points={pts.map((p) => ({ label: String(p.x), value: p.y }))} variant={w.chartVariant === 'line' ? 'line' : 'area'} color="#3B82F6" height={120} />;
+      // A box of its own height: the chart fills its parent, and the card is taller than the room under its name.
+      return <div className="h-36"><Chart points={pts.map((p) => ({ label: String(p.x), value: p.y }))} variant={w.chartVariant === 'line' ? 'line' : 'area'} color="#3B82F6" height={144} /></div>;
     }
     case 'list': return <ListWidget w={w} />;
     case 'globe': return <GlobeWidget w={w} />;

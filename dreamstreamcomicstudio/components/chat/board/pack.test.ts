@@ -60,6 +60,11 @@ describe('packTiles', () => {
     expect(order('m', 'xl', 'xl', 'xl', 'xl', 'xl', 's')[1]).toBe('t1');
   });
 
+  it('a last small tile beside a tall one leaves no gap between them', () => {
+    const placed = packTiles(items('m', 'l', 's'), 6);
+    expect(placed.find((p) => p.id === 't2')).toMatchObject({ col: 0, row: 1, w: 3 });
+  });
+
   it('a lone small tile spans the board instead of sitting beside a void', () => {
     expect(packTiles(items('s'), 6)[0]).toMatchObject({ w: 6, h: 1 });
   });

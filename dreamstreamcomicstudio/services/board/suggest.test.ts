@@ -82,8 +82,9 @@ describe('each rule at its threshold', () => {
   it('big_move', () => {
     const b = board([tile('get_stock', { symbol: 'NVDA' }, { id: 'n' }), tile('crypto_price', { coin: 'bitcoin' }, { id: 'c' })]);
     const s = fires('big_move', b, { n: stock('NVDA', 'NVIDIA', -3) });
+    // A price nobody has sized shows small on the board, so one step up is medium.
     expect(s).toMatchObject({ title: 'Look closer at NVIDIA', reason: 'It is down 3%. This makes it bigger and adds its news.', when: 'now' });
-    expect(s.ops).toMatchObject([{ op: 'size', tileId: 'n', size: 'l' }, { op: 'add', index: 1, tile: { tool: 'get_news', args: { query: 'NVIDIA' } } }]);
+    expect(s.ops).toMatchObject([{ op: 'size', tileId: 'n', size: 'm' }, { op: 'add', index: 1, tile: { tool: 'get_news', args: { query: 'NVIDIA' } } }]);
     silent('big_move', b, { n: stock('NVDA', 'NVIDIA', -2.9) });
     silent('big_move', b, { c: { ...stock('BTC', 'Bitcoin', 5.9), movers: [{ name: 'Bitcoin', symbol: 'BTC', changePct: 5.9, crypto: true }] } });
     fires('big_move', b, { c: { ...stock('BTC', 'Bitcoin', 6), movers: [{ name: 'Bitcoin', symbol: 'BTC', changePct: 6, crypto: true }] } });

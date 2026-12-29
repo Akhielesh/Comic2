@@ -174,7 +174,7 @@ From `ARTIFACT_RENDERERS` (`ChatArtifacts.tsx:42-69`). Density-aware =
 | `resource_bundle` | `ResourceBundle.tsx` | Multi-file kit with per-file and .zip download. | no | yes |
 | `code_exercise` | `CodePlayground.tsx` | JS/Python playground in a sandboxed Web Worker (Python via Pyodide, served from our own origin and pinned by hash — see "Python runtime" below). Run, Copy and Reset are 44 px on touch, the ⌘/Ctrl + Enter hint hides there, and Reset offers Undo, in its toast and in the button itself (it turns into Undo reset, so keyboard focus stays on it), until the next edit (`chat-composer.md`). | no | yes |
 | `generative_ui` | `GenerativeUICard.tsx` | Agent-composed layout from a whitelisted block tree of kit elements. | no | yes |
-| `dashboard` | `DashboardCard.tsx` | Customizable glass widget board with live widgets over an aurora gradient. | no | yes |
+| `dashboard` | `DashboardCard.tsx` | Customizable widget board on plain surfaces, light and dark, with live widgets you can drag. | no | yes |
 | `learning_path` | `LearningPathCard.tsx` | Progress-tracked guided course (see `guided-learning.md`). | yes | yes |
 | `itinerary` | `ItineraryCard.tsx` | Day-tabbed trip plan with map + budget (see `travel-planner.md`). | yes | yes |
 | `ticker_tape` | `TickerTape.tsx` | Live scrolling market strip (marquee + readable rows); pauses on hover, static under reduced motion. | yes | yes |

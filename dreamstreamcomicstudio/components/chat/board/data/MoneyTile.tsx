@@ -9,7 +9,7 @@ import { addMonths, dayWords, daysInMonth, monthName, monthOf, monthYear, relati
 import { CADENCE_WORDS, CATEGORIES, money, monthView, parseAmount, parseQuickBill, parseQuickMoney, payeeKey, recurringCharges, upcomingCharges, type MonthView, type Recurring } from '../../../../shared/board/data/money';
 import { newRowId } from '../../../../services/board/datasets';
 import type { PersonalTileProps } from '../slots';
-import { AddBar, DayColumns, EditableRow, Figure, FormButton, HeadWithAdd, Meter, MoreRows, Quiet, RowForm, SplitBar, Swatch, TileCard, TileEmpty, TileHead, TileLoading, TileScroll, TileSmall, isTall, markOf, usePaged, usePersonalData, type AddSpec, type FormValues, type PersonalData } from './parts';
+import { AddBar, DayColumns, EditableRow, Figure, FormButton, HeadWithAdd, Meter, MoreRows, Quiet, ROWS, RowForm, SplitBar, Swatch, TileCard, TileEmpty, TileHead, TileLoading, TileScroll, TileSmall, isTall, markOf, usePaged, usePersonalData, type AddSpec, type FormValues, type PersonalData } from './parts';
 
 export type MoneyView = 'month' | 'categories' | 'recurring' | 'upcoming' | 'activity';
 type Money = PersonalData<'ledger'> & { data: LedgerData };
@@ -247,7 +247,7 @@ const Bills: React.FC<{ m: Money; view: 'recurring' | 'upcoming' }> = ({ m, view
       <HeadWithAdd title={title} meta={list.length ? (view === 'recurring' ? `${money(total, cur, { whole: true })} a month` : `${money(total, cur, { whole: true })} in 30 days`) : undefined} add={tall ? undefined : billAdd(m)} />
       <TileScroll className={tall ? '' : 'pb-2'}>
         {list.length ? (
-          <ul className="m-0 list-none p-0">{(tall ? list : list.slice(0, 3)).map((r, i) => <li key={`${r.key}${r.next}${i}`}><BillRow m={m} r={r} when={view === 'upcoming'} /></li>)}</ul>
+          <ul className={ROWS}>{(tall ? list : list.slice(0, 3)).map((r, i) => <li key={`${r.key}${r.next}${i}`}><BillRow m={m} r={r} when={view === 'upcoming'} /></li>)}</ul>
         ) : (
           <Quiet className="block leading-5">{view === 'recurring' ? 'A charge that comes back at the same amount shows here by itself. You can also add one.' : 'Nothing expected in the next 30 days. Add a bill, or a few months of bank rows.'}</Quiet>
         )}

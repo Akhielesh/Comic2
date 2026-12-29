@@ -164,6 +164,8 @@ export const TileSmall: React.FC<{ label: string; over: React.ReactNode; says?: 
     </TileCard>
   );
 };
+/** Rows of a list. A tile as wide as the board sets them side by side, so a name and its number stay close together. */
+export const ROWS = 'm-0 grid list-none gap-x-10 p-0 [@container(min-width:44rem)]:grid-cols-2 [@container(min-width:80rem)]:grid-cols-3';
 /** The part under the head that scrolls inside the tile. */
 export const TileScroll: React.FC<{ className?: string; children: React.ReactNode; label?: string }> = ({ className, children, label }) => (
   <div {...(label ? { role: 'region', 'aria-label': label, tabIndex: 0 } : {})} className={cn('min-h-0 flex-1 overflow-y-auto overscroll-contain px-3.5 pb-3', label && FOCUS_RING, className)}>{children}</div>

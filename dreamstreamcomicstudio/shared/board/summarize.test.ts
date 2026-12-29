@@ -1,9 +1,13 @@
-import { describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it, vi } from 'vitest';
 import type React from 'react';
+
+// The gallery dates its examples from today when it loads, so today is the day this file tells.
+vi.hoisted(() => vi.useFakeTimers({ now: new Date('2026-06-10T12:00:00'), toFake: ['Date'] }));
 import { GALLERY_DEMOS } from '../../components/chat/ComponentGallery';
 import { SUMMARIZED_TYPES, degrees, failedSummary, move, soundsOutdoors, summarizeTile } from './summarize';
 
 const NOW = new Date('2026-06-10T12:00:00');
+afterAll(() => void vi.useRealTimers());
 const demo = (type: string, title?: string) => {
   const d = GALLERY_DEMOS.find((x) => x.type === type && (!title || x.title.includes(title)));
   return (d!.node as React.ReactElement<{ data: unknown }>).props.data;

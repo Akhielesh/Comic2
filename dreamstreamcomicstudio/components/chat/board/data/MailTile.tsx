@@ -130,11 +130,11 @@ const MailView: React.FC<PersonalTileProps & { state: MailState; busy: boolean; 
   if (state.status === 'loading') return <TileLoading size={size} label="Mail" />;
   const title = 'Mail that needs you';
   if (state.status !== 'ready') {
-    const words = { none: { t: 'See the few emails that matter', l: 'Connect Gmail and the ones that need an answer come first. Sorting happens on this device.', b: 'Connect Gmail' }, expired: { t: 'Gmail needs you to sign in again', l: 'Google ended the connection. Your mail shows again once you reconnect.', b: 'Reconnect' }, failed: { t: 'Your inbox did not answer', l: 'Nothing is lost. Try again in a moment.', b: 'Try again' } }[state.status];
+    const words = { none: { t: 'See the few emails that matter', l: 'Connect Gmail and the ones that need an answer come first. Sorting happens on this device.', b: 'Connect Gmail' }, expired: { t: 'Gmail needs you to sign in again', l: 'Google ended the connection. Your mail shows again once you reconnect.', b: 'Reconnect' }, failed: navigator.onLine === false ? { t: 'You are offline', l: 'Your mail shows again once you are connected.', b: 'Try again' } : { t: 'Your inbox did not answer', l: 'Nothing is lost. Try again in a moment.', b: 'Try again' } }[state.status];
     const act = <Button size="sm" variant={state.status === 'none' ? 'default' : 'outline'} disabled={busy} onClick={state.status === 'failed' ? onRead : onConnect}>{busy && state.status !== 'failed' ? 'Waiting for Google' : words.b}</Button>;
     return (
       <TileCard label={title}>
-        <div className={cn('flex min-h-0 flex-1 flex-col justify-center gap-2 overflow-y-auto px-4 py-3', isTall(size) && 'mx-auto w-full max-w-md gap-4')}>
+        <div className={cn('flex min-h-0 flex-1 flex-col justify-center gap-2 overflow-y-auto px-4 py-3', isTall(size) && 'gap-4 [&_p]:max-w-md')}>
           {size !== 's' && <Mail aria-hidden="true" className={cn(MUTED, 'size-5', !isTall(size) && 'hidden')} />}
           <div className="min-w-0"><h3 className={cn(INK, 'm-0 text-[13px] font-medium leading-5')}>{words.t}</h3><p className={cn(MUTED, 'm-0 text-[12px] leading-4', isTall(size) ? '' : 'line-clamp-2')}>{words.l}</p></div>
           <div>{act}</div>

@@ -10,7 +10,7 @@ import { parseAmount } from '../../../../shared/board/data/money';
 import { GRADES, courseName, dueCards, gradeCard, knownCount, minutesWords, newCard, nextInterval, nextUp, openDeadlines, parseQuickDeadline, parseSession, studyWeek, type Grade, type NextUp } from '../../../../shared/board/data/study';
 import { newRowId } from '../../../../services/board/datasets';
 import type { PersonalTileProps } from '../slots';
-import { AddBar, EditableRow, Figure, FormButton, HeadWithAdd, Meter, Quiet, RowForm, Tick, TileCard, TileEmpty, TileLoading, TileScroll, TileSmall, isTall, usePersonalData, type AddSpec, type PersonalData } from './parts';
+import { AddBar, EditableRow, Figure, FormButton, HeadWithAdd, Meter, Quiet, ROWS, RowForm, Tick, TileCard, TileEmpty, TileLoading, TileScroll, TileSmall, isTall, usePersonalData, type AddSpec, type PersonalData } from './parts';
 
 type Study = PersonalData<'study'> & { data: StudyData };
 const GRADE_WORDS: Record<Grade, string> = { again: 'Again', hard: 'Hard', good: 'Good', easy: 'Easy' };
@@ -87,7 +87,7 @@ const Deadlines: React.FC<{ s: Study }> = ({ s }) => {
     <TileCard label="Deadlines" unsaved={s.unsaved}>
       <HeadWithAdd title="Deadlines" meta={open.length ? `${week} in the next 7 days` : undefined} add={isTall(s.size) ? undefined : dueAdd(s)} />
       <TileScroll className={isTall(s.size) ? '' : 'pb-1'}>
-        <ul className="m-0 list-none p-0">{(isTall(s.size) ? open : open.slice(0, 4)).map((d) => <DeadlineRow key={d.id} s={s} d={d} />)}</ul>
+        <ul className={ROWS}>{(isTall(s.size) ? open : open.slice(0, 4)).map((d) => <DeadlineRow key={d.id} s={s} d={d} />)}</ul>
         {!open.length && <Quiet className="block leading-5">Nothing due. Add the next one, or paste a syllabus.</Quiet>}
         {isTall(s.size) && done.length > 0 && (
           <>

@@ -16,7 +16,7 @@ vi.mock('../../../services/chatApi', () => api);
 vi.mock('../../../contexts/AuthContext', () => ({ useAuth: () => ({ user: { id: 'member-1' } }) }));
 vi.mock('../../../services/chatStorage', () => ({ listChatSessions: async () => [], getChatMemory: () => ({}) }));
 vi.mock('./SuggestionStrip', () => ({ SuggestionStrip: (p: SuggestionStripProps) => { slots.strip = p; return null; } }));
-vi.mock('./agent/BoardAgentBar', () => ({ BoardAgentBar: (p: BoardAgentBarProps) => { slots.bar = p; return null; } }));
+vi.mock('./agent/BoardAgentBar', () => ({ BOARD_BAR_ROOM: '', BoardAgentBar: (p: BoardAgentBarProps) => { slots.bar = p; return null; } }));
 vi.mock('./import/ImportSheet', () => ({ ImportSheet: (p: ImportSheetProps) => { slots.sheet = p; return null; } }));
 
 import { boardHistory, commitOps, undoChange } from '../../../services/board/commit';

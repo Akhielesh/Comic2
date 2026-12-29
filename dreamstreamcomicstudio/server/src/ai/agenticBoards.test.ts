@@ -214,7 +214,7 @@ describe('the Dashboards planner', () => {
     const sheet = tileToolCheatsheet(resolve);
     expect(sheet).toContain('get_stock(symbol*: string)');
     expect(sheet).toContain('calendar_agenda()');
-    expect(sheet).toContain('my_money views month|categories|recurring|upcoming|activity');
+    expect(sheet).toContain('my_money views month|categories|upcoming|recurring|activity');
     expect(plannerSystemPrompt(sheet)).toContain('Reply with ONLY one JSON object');
   });
 

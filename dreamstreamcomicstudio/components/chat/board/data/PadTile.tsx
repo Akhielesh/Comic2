@@ -10,7 +10,7 @@ import { countdownLeft, parseCountdown } from '../../../../shared/board/data/lif
 import { newRowId } from '../../../../services/board/datasets';
 import type { PersonalTileProps } from '../slots';
 import { rememberNote, shownNote } from './shownNote';
-import { AddBar, EditableRow, Figure, HeadWithAdd, Quiet, RowForm, Tick, TileCard, TileEmpty, TileFrameContext, TileHead, TileLoading, TileScroll, TileSmall, isTall, usePersonalData, type AddSpec, type PersonalData } from './parts';
+import { AddBar, EditableRow, Figure, HeadWithAdd, Quiet, ROWS, RowForm, Tick, TileCard, TileEmpty, TileFrameContext, TileHead, TileLoading, TileScroll, TileSmall, isTall, usePersonalData, type AddSpec, type PersonalData } from './parts';
 
 type Pad = PersonalData<'pad'> & { data: PadData };
 
@@ -104,7 +104,7 @@ const Checklist: React.FC<{ p: Pad }> = ({ p }) => {
         {done.length > 0 && <IconButton size="sm" label={`Clear ${done.length} finished`} onClick={() => p.edit((d) => ({ ...d, checklist: d.checklist.filter((i) => !i.done) }), 'Cleared what is done', { say: `Cleared ${done.length} finished` })}><Trash2 /></IconButton>}
       </HeadWithAdd>
       <TileScroll className={isTall(p.size) ? '' : 'pb-1'}>
-        <ul className="m-0 list-none p-0">{(isTall(p.size) ? [...open, ...done] : [...open, ...done].slice(0, 12)).map((i) => <ItemRow key={i.id} p={p} i={i} />)}</ul>
+        <ul className={ROWS}>{(isTall(p.size) ? [...open, ...done] : [...open, ...done].slice(0, 12)).map((i) => <ItemRow key={i.id} p={p} i={i} />)}</ul>
         {!p.data.checklist.length && <Quiet className="block leading-5">Type the first thing. Add a day and it sorts itself.</Quiet>}
       </TileScroll>
       {isTall(p.size) && <AddBar spec={itemAdd(p)} onImport={() => p.openImport()} importLabel="Paste a list" />}

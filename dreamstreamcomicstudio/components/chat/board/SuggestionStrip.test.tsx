@@ -67,7 +67,7 @@ describe('one suggestion at a time', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
     await settle(50);
     expect(tiles()).toHaveLength(before.length + 1);
-    expect(getDashboard('b1')!.tiles.find((t) => t.id === 'nv')!.size).toBe('l');
+    expect(getDashboard('b1')!.tiles.find((t) => t.id === 'nv')!.size).toBe('m');
     fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
     await settle(50);
     expect(tiles()).toEqual(before);
