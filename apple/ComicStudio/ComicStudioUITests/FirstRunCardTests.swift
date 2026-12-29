@@ -63,7 +63,8 @@ final class FirstRunCardTests: XCTestCase {
         let title = app.staticTexts["library.firstRun.title"]
         XCTAssertTrue(title.waitToExist(timeout: 30))
         let start = app.buttons["library.firstRun.start"]
-        for _ in 0..<4 where !waitUntil(start, isHittable: true, timeout: 3) {
+        for _ in 0..<4 {
+            if waitUntil(start, isHittable: true, timeout: 3) { break }
             app.swipeUp(velocity: .slow)
         }
         XCTAssertTrue(waitUntil(start, isHittable: true))

@@ -203,10 +203,11 @@ colours.
 
 **New comic is a native sheet**, wherever it is asked for: "What's your story?" with a field (the keyboard's own mic
 dictates), six stories to start from, and **Continue in the studio**, which opens the studio with those words filled in.
-Under it: "Nothing is drawn until you say so." The quiet line "Have drawings or a script? Open the studio" goes there with
-nothing filled in. Signed out, the sign-in sheet comes first, and closing it leaves the person where they were. What was
-typed stays until the studio has opened with it, for that account and until the app ends. An Original's look ("Start a
-comic like this") goes to the studio directly.
+The keyboard comes up with the sheet, except on a small iPhone, where it would cover the stories. Under Continue:
+"Nothing is drawn until you say so." The quiet line "Have drawings or a script? Open the studio" goes there with nothing
+filled in. Signed out, the sign-in sheet comes first, and closing it leaves the person where they were. What was typed
+stays until the studio has opened with it, for that account and until the app ends. An Original's look ("Start a comic
+like this") goes to the studio directly.
 
 Tab rules:
 

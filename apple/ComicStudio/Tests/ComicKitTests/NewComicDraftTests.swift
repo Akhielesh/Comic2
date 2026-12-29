@@ -31,6 +31,16 @@ final class NewComicDraftTests: XCTestCase {
         XCTAssertTrue(try web("services/studioPaths.ts").contains("STUDIO_PATH_IDEA_MAX = \(NewComicDraft.longestIdea);"))
     }
 
+    func testTheKeyboardLeavesTheStoriesInSight() {
+        var draft = NewComicDraft()
+        XCTAssertTrue(draft.opensWriting(sheetHeight: 748, isPhone: true))
+        XCTAssertFalse(draft.opensWriting(sheetHeight: 647, isPhone: true), "An iPhone SE.")
+        XCTAssertFalse(draft.opensWriting(sheetHeight: 372, isPhone: true), "Held sideways.")
+        XCTAssertTrue(draft.opensWriting(sheetHeight: 620, isPhone: false), "A form sheet on an iPad.")
+        draft.choose(StoryStarter.all[0])
+        XCTAssertFalse(draft.opensWriting(sheetHeight: 748, isPhone: true))
+    }
+
     func testThereIsNothingToOpenWithUntilThereIsAnIdeaOrAStarter() {
         var draft = NewComicDraft()
         XCTAssertFalse(draft.canContinue)

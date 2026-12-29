@@ -69,7 +69,8 @@ final class NewComicTests: XCTestCase {
         ])
         let cover = app.buttons.matching(identifier: "library.comic.DSOriginalBird001").first
         XCTAssertTrue(cover.waitToExist(timeout: Self.wait))
-        for _ in 0..<8 where !(cover.frame.midY < app.frame.maxY - 160 && cover.isHittable) {
+        for _ in 0..<8 {
+            if cover.frame.midY < app.frame.maxY - 160 && cover.isHittable { break }
             app.swipeUp(velocity: .slow)
         }
         cover.press(forDuration: 1.2)

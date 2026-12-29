@@ -62,12 +62,25 @@ extension XCUIApplication {
     @MainActor
     private func tapInSheet(_ button: XCUIElement, file: StaticString, line: UInt) {
         XCTAssertTrue(button.waitToExist(timeout: 15), "\(button) is not in the sheet.", file: file, line: line)
-        // A button with no frame on the screen is not asked whether it can be tapped.
-        for _ in 0..<16 where !(!button.frame.isEmpty && frame.intersects(button.frame) && button.isHittable) {
+        for _ in 0..<16 {
+            if isInReach(button) { break }
             coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35))
                 .press(forDuration: 0.05, thenDragTo: coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.1)),
                        withVelocity: .slow, thenHoldForDuration: 0.2)
         }
         button.tap()
+    }
+
+    /// Whether a tap on the middle of a button in the sheet gets to it. XCTest also calls one hittable that lies under the
+    /// bar with Continue or under the keyboard.
+    @MainActor
+    private func isInReach(_ button: XCUIElement) -> Bool {
+        let place = button.frame
+        // A button with no frame on the screen is not asked whether it can be tapped.
+        guard !place.isEmpty, frame.contains(CGPoint(x: place.midX, y: place.midY)), button.isHittable else { return false }
+        let keyboard = keyboards.first
+        if keyboard.exists, place.midY > keyboard.frame.minY { return false }
+        let goOn = buttons["newComic.continue"]
+        return button.identifier == "newComic.continue" || !goOn.frame.intersects(place)
     }
 }

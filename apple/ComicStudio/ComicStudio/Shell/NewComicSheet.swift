@@ -47,6 +47,7 @@ struct NewComicSheet: View {
     @State private var drafts = NewComicDrafts.shared
     @State private var choices = 0
     @FocusState private var isWriting: Bool
+    @State private var isOpen = false
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.verticalSizeClass) private var height
@@ -87,7 +88,12 @@ struct NewComicSheet: View {
         }
         .tint(DSColor.ink)
         .dsHaptic(.filterChosen, trigger: choices)
-        .onAppear { isWriting = drafts.draft.starter == nil }
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
+            guard !isOpen, height > 0 else { return }
+            isOpen = true
+            isWriting = drafts.draft.opensWriting(sheetHeight: height,
+                                                  isPhone: UIDevice.current.userInterfaceIdiom == .phone)
+        }
         .onChange(of: AccountSession.shared.phase) { _, phase in
             // Signed out in another window, or by the server: there is nobody to make it for.
             if phase != .signedIn { dismiss() }
