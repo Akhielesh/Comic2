@@ -344,10 +344,10 @@ const PanelDemo: React.FC<{ drawn?: boolean; cells?: boolean }> = ({ drawn, cell
   const images = React.useMemo(() => rhythmDemoImages(doc), [doc]);
   const base = useGalleryStudio(doc, 'allowance', undefined, images);
   const studio = React.useMemo(() => ({ ...base, caps: { ...base.caps, composedLayouts: true, ...(cells ? { composedPages: true } : {}) } }), [base, cells]);
-  const [panelN, setPanelN] = React.useState<number | undefined>(2);
+  const [panelId, setPanelId] = React.useState<string | undefined>(() => doc.pages.find((p) => p.id === 'pg_2')?.panels[1]?.id);
   return (
     <Frame className="max-h-[36rem] max-w-[24rem] overflow-y-auto">
-      <LayoutPanel studio={studio} pageId="pg_2" byok={false} {...(panelN ? { panelN } : {})} onPanelN={setPanelN} />
+      <LayoutPanel studio={studio} pageId="pg_2" byok={false} {...(panelId ? { panelId } : {})} onPanelId={setPanelId} />
     </Frame>
   );
 };

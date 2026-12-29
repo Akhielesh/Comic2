@@ -13,18 +13,18 @@ export interface LayoutPanelProps {
   pageId: string;
   byok: boolean;
   prices?: PriceBook;
-  panelN?: number;
-  onPanelN: (n: number | undefined) => void;
+  panelId?: string;
+  onPanelId: (id: string | undefined) => void;
   busy?: boolean;
   onDirect?: (panelId: string, anchor: HTMLElement) => void;
 }
 
-export const LayoutPanel: React.FC<LayoutPanelProps> = ({ studio, pageId, byok, prices, panelN, onPanelN, busy, onDirect }) => {
+export const LayoutPanel: React.FC<LayoutPanelProps> = ({ studio, pageId, byok, prices, panelId, onPanelId, busy, onDirect }) => {
   const page = studio.doc?.pages.find((p) => p.id === pageId);
   if (!page) return null;
   return (
     <div className="flex min-w-0 flex-col gap-4" data-testid="layout-panel">
-      <PanelTools key={pageId} studio={studio} page={page} panelN={panelN} onPanelN={onPanelN} busy={busy} {...(onDirect ? { onDirect } : {})} />
+      <PanelTools key={pageId} studio={studio} page={page} panelId={panelId} onPanelId={onPanelId} busy={busy} {...(onDirect ? { onDirect } : {})} />
       <LayoutPicker key={`${pageId}-layouts`} studio={studio} pageId={pageId} byok={byok} {...(prices ? { prices } : {})} inline />
     </div>
   );

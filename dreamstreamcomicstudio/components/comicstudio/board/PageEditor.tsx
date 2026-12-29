@@ -872,7 +872,10 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
   };
   const [instruction, setInstruction] = useState('');
   const [editIntent, setEditIntent] = useState<'describe' | 'add' | 'replace' | 'remove'>('describe');
-  const [panelN, setPanelN] = useState<number | undefined>(undefined);
+  // The panel picked to change ("Where", Layout, the marked area's): by its id, since its number is only its place.
+  const [panelId, setPanelId] = useState<string | undefined>(undefined);
+  const pickedPanel = panelId ? sourcePage.panels.find((p) => p.id === panelId) : undefined;
+  const panelN = pickedPanel?.n;
   const [lettering, setLettering] = useState(true);
   // VIS-1: the Panel sheet, opened from a panel's "Camera, mood and people" (focus goes back to that button on close).
   const [directPanelId, setDirectPanelId] = useState<string | null>(null);
@@ -1177,8 +1180,6 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
   // (overlays are the same in every language, so it goes to the stored page even while an edition is shown).
   const handleLayerId =
     studio.selection?.pageId === sourcePage.id ? studio.selection.layerIds?.find((id) => knownLayersOf(sourcePage).some((l) => l.id === id)) : undefined;
-  /** The Effects drawer opens on the editor's "Where" panel. */
-  const effectsPanelId = panelN ? sourcePage.panels.find((p) => p.n === panelN)?.id : undefined;
   const removeOverlay = (id: string, name: string) => {
     void studio.patch([{ op: 'layer', pageId: sourcePage.id, id, patch: null }], { undo: true, label: `Remove ${name.toLowerCase()}` });
     selectLayers([]);
@@ -1708,34 +1709,40 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
     return () => clearTimeout(t);
   }, [notice]);
 
+  const panelIdOf = (n: number | undefined) => (n ? sourcePage.panels.find((p) => p.n === n)?.id : undefined);
   const markRegion = (box: Box) => {
     setRegion(box);
-    setPanelN(panelForRegion(box, boxes));
+    setPanelId(panelIdOf(panelForRegion(box, boxes)));
   };
-  const clearRegion = () => {
+  const pickPanel = (id: string | undefined) => {
     setRegion(null);
-    setPanelN(undefined);
+    setPanelId(id);
   };
-  const pickPanel = (n: number | undefined) => {
-    setRegion(null);
-    setPanelN(n);
-  };
+  const clearRegion = () => pickPanel(undefined);
+  // Removed or joined away, here or by the Director: nothing is picked any more. Words already typed for it would now
+  // change the whole page, so that is said first.
+  const pickGone = !!panelId && !pickedPanel;
+  useEffect(() => {
+    if (!pickGone) return;
+    setPanelId(undefined);
+    if (!region && instruction.trim()) setNotice(`The panel you picked is no longer on this page. ${editIntent === 'describe' ? 'Your edit is now for the whole page.' : 'Pick another one.'}`);
+  }, [pickGone]); // eslint-disable-line react-hooks/exhaustive-deps
   // In Layout a tap on the page picks the panel under it. A balloon or a handle there keeps its own tap.
   const pickOnPage = (e: React.MouseEvent<HTMLDivElement>) => {
     if (area !== 'layout' || layoutOn || !canLayout || (e.target as HTMLElement).closest('button, input, textarea, [role="button"], [data-line-id]')) return;
     const at = e.currentTarget.getBoundingClientRect();
     if (!at.width || !at.height) return;
     const n = panelAtPoint({ x: (e.clientX - at.left) / at.width, y: (e.clientY - at.top) / at.height }, boxes);
-    if (n) pickPanel(n === panelN ? undefined : n);
+    if (n) pickPanel(n === panelN ? undefined : panelIdOf(n));
   };
   const selectedPanelBounds = panelN && !region ? panelEditBounds(sourcePage, panelN) : undefined;
   // Where that panel shows (its frame on a page shown in its frames): the dashed boundary sits there.
   // Layout changes the page's plan, not its pixels: there the outline needs no checked edges.
-  const layoutPick = area === 'layout' && canLayout && panelN ? boxes[sourcePage.panels.findIndex((p) => p.n === panelN)] : undefined;
+  const layoutPick = area === 'layout' && canLayout && pickedPanel ? boxes[sourcePage.panels.indexOf(pickedPanel)] : undefined;
   const selectedPanelShown = layoutPick ?? (panelN && selectedPanelBounds?.ok ? panelShownBox(sourcePage, panelN, selectedPanelBounds.box) : undefined);
   // The chosen panel ("Where"), for its quick fixes on a drawn, servable page whose edges for it are checked (they say
   // themselves while it draws). Unchecked edges: the scope line above already says why, once.
-  const fixPanel = panelN && !region && artOk && selectedPanelBounds?.ok === true ? sourcePage.panels.find((p) => p.n === panelN) : undefined;
+  const fixPanel = !region && artOk && selectedPanelBounds?.ok === true ? pickedPanel : undefined;
   const changeMode = (m: Mode, kind: 'pin' | 'area' = 'pin') => {
     if (m === 'layout') {
       enterLayout();
@@ -2525,8 +2532,8 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
                       onPreviewDoc={setLayoutPreview}
                       onLeave={leaveLayout}
                       onDockHeight={setLayoutPopDockH}
-                      {...(panelN ? { panelN } : {})}
-                      onPanelN={pickPanel}
+                      {...(panelId ? { panelId } : {})}
+                      onPanelId={pickPanel}
                       {...(canLayout ? { onOpenLayouts: showLayouts } : {})}
                     />
                   </Suspense>
@@ -2729,8 +2736,7 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
               aria-label="Panel to change"
               value={panelN ? String(panelN) : ''}
               onChange={(e) => {
-                setRegion(null);
-                setPanelN(e.target.value ? Number(e.target.value) : undefined);
+                pickPanel(panelIdOf(Number(e.target.value)));
                 setMode('move');
               }}
               className={SELECT_CLS}
@@ -2867,8 +2873,8 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
               pageId={sourcePage.id}
               byok={byok}
               {...(prices ? { prices } : {})}
-              {...(panelN ? { panelN } : {})}
-              onPanelN={pickPanel}
+              {...(panelId ? { panelId } : {})}
+              onPanelId={pickPanel}
               busy={busy}
               {...(lang ? {} : { onDirect: openDirect })}
             />
@@ -2900,7 +2906,8 @@ const EditorBody: React.FC<EditorBodyProps> = ({ studio, doc, page: sourcePage, 
           studio={studio}
           page={sourcePage}
           disabled={busy || artBlocked}
-          {...(effectsPanelId ? { panelId: effectsPanelId } : {})}
+          // It opens on the editor's "Where" panel.
+          {...(pickedPanel ? { panelId: pickedPanel.id } : {})}
           {...(lang ? { editionLang: lang, sourceName } : {})}
           onSelectLayer={(id) => selectLayers([id])}
         />
