@@ -151,6 +151,21 @@ extension XCTestCase {
         }
     }
 
+    /// Answers Not Now to iOS's own "Save Password?" and waits until it has gone. On iOS 27 it comes a few seconds after a
+    /// filled-in sign-in was sent, also when the password was wrong, and covers whatever the app shows then. It is iOS's
+    /// to ask or not: when it does not come, there is nothing to answer.
+    @MainActor
+    func answerSavePassword(in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
+        let notNow = app.buttons["Not Now"]
+        guard notNow.waitToExist(timeout: 20) else { return }
+        // It shows a moment before it takes a touch, so one tap may do nothing.
+        for _ in 0..<5 {
+            notNow.tap()
+            if comesTrue(within: 5, { !notNow.exists }) { return }
+        }
+        XCTFail("iOS's question about the password should have gone.", file: file, line: line)
+    }
+
     /// Runs the system accessibility audit on what `app` shows (M1 plan § 3.1, critique 11). Issues on controls the
     /// system draws, which the app cannot change, are skipped: the tab bar (also the floating tab bar on iOS 26) and
     /// the search field `.searchable` draws. So are the checks that read the screen's pixels (contrast, text detection,

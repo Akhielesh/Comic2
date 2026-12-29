@@ -36,18 +36,23 @@ final class SignInTests: XCTestCase {
         XCTAssertEqual(problem.label, "That email and password don’t match.")
         XCTAssertLessThanOrEqual(problem.frame.maxY, app.buttons["signIn.submit"].frame.minY,
                                  "It is said under the field, not after the last link.")
-        // With a hardware keyboard there is none on screen, and this one may be leaving: one look says both.
+        // With a hardware keyboard there is none on screen, and iOS's question about the password sends this one away:
+        // one look says both.
         if let keyboard = try? app.keyboards.first.snapshot() {
             XCTAssertLessThanOrEqual(problem.frame.maxY, keyboard.frame.minY, "The keyboard does not cover it.")
         }
         XCTAssertEqual(email.value as? String, "mira@example.com", "What was typed stays.")
 
+        answerSavePassword(in: app)
+        XCTAssertTrue(waitUntil(password, isHittable: true),
+                      "Nothing covers the form for another try. Accessibility tree:\n" + app.debugDescription)
         password.tap()
         password.typeText("mira's password\n")
         waitForDismissal(of: email)
         let market = app.myComic(AccountScenario.marketID)
         XCTAssertTrue(market.waitToExist(timeout: 15), "Signed in, My comics shows the person's comics.")
 
+        answerSavePassword(in: app)
         app.buttons.matching(identifier: "shell.account").first.tap()
         let signOut = app.buttons["account.signOut"]
         XCTAssertTrue(signOut.waitToExist(timeout: 15))

@@ -237,6 +237,9 @@ final class StudioWebController: NSObject, ObservableObject {
         let webView = webView
         #if DEBUG && targetEnvironment(simulator)
         if surface == .studio, let page = StudioTestPage.html(inSheet: isInTestSheet) {
+            // The test page has the comics address, and WebKit holds a page's first alert back until its online check for
+            // fraudulent sites has answered: 6 to over 90 seconds on a busy CI Mac. The real Studio keeps the check.
+            webView.configuration.preferences.isFraudulentWebsiteWarningEnabled = false
             webView.loadHTMLString(page, baseURL: url)
             return
         }
