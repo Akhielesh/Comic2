@@ -182,10 +182,9 @@ struct DeleteAccountSheet: View {
                             .accessibilityHidden(true)
                     }
                     Text(DeletionWords.confirm)
-                        .multilineTextAlignment(.center)
                 }
             }
-            .buttonStyle(InkDestructiveButtonStyle())
+            .buttonStyle(InkButtonStyle())
             .disabled(!model.isConfirmed || model.isWorking || model.isLooking || network.isOffline)
             .accessibilityValue(model.isWorking ? "Working" : "")
             .accessibilityHint(whyNot)
@@ -227,32 +226,6 @@ struct DeleteAccountSheet: View {
                 .accessibilityAddTraits(.isStaticText)
                 .accessibilityFocused($isProblemSpoken)
                 .accessibilityIdentifier("deleteAccount.problem")
-        }
-    }
-}
-
-/// The sheet's one filled button, in the destructive role. Drawn here, because the system's filled style has a red of
-/// its own for that role and the app's chrome is ink and paper.
-private struct InkDestructiveButtonStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        Filled(configuration: configuration)
-    }
-
-    private struct Filled: View {
-        let configuration: ButtonStyleConfiguration
-        @Environment(\.isEnabled) private var isEnabled
-
-        var body: some View {
-            configuration.label
-                .font(.headline)
-                .foregroundStyle(isEnabled ? DSColor.onInk : DSColor.muted)
-                .padding(.horizontal, 18)
-                .padding(.vertical, 10)
-                .frame(maxWidth: .infinity, minHeight: 50)
-                .background(isEnabled ? DSColor.ink : DSColor.paperRaised,
-                            in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                .opacity(configuration.isPressed ? 0.8 : 1)
         }
     }
 }

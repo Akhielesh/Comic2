@@ -111,12 +111,8 @@ struct AccountSheet: View {
                     presentations.present(SignInLayer(reason: .account))
                 } label: {
                     Text("Sign in")
-                        .font(.headline)
-                        .foregroundStyle(DSColor.onInk)
-                        .frame(maxWidth: .infinity, minHeight: 44)
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(DSColor.ink)
+                .buttonStyle(InkButtonStyle())
                 .accessibilityIdentifier("account.signIn")
             }
             .listRowInsets(EdgeInsets())

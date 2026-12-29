@@ -285,27 +285,20 @@ struct SignInPrimaryButton: View {
     let title: String
     let isWorking: Bool
     let action: () -> Void
-    @Environment(\.isEnabled) private var isEnabled
-
-    /// The system draws a disabled button pale, so its words turn dark enough to read on that.
-    private var wordColor: Color { isEnabled ? DSColor.onInk : DSColor.muted }
 
     var body: some View {
         Button(action: action) {
             HStack(spacing: 10) {
                 if isWorking {
+                    // The button is off while it works.
                     ProgressView()
-                        .tint(wordColor)
+                        .tint(DSColor.muted)
                         .accessibilityHidden(true)
                 }
                 Text(title)
-                    .font(.headline)
-                    .foregroundStyle(wordColor)
             }
-            .frame(maxWidth: .infinity, minHeight: 44)
         }
-        .buttonStyle(.borderedProminent)
-        .tint(DSColor.ink)
+        .buttonStyle(InkButtonStyle())
         .accessibilityValue(isWorking ? "Working" : "")
     }
 }

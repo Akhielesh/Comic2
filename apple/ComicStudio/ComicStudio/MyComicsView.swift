@@ -314,12 +314,8 @@ struct MyComicsView: View {
     private func filledButton(_ title: String, id: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(title)
-                .font(.headline)
-                .foregroundStyle(DSColor.onInk)
-                .frame(maxWidth: .infinity, minHeight: 44)
         }
-        .buttonStyle(.borderedProminent)
-        .tint(DSColor.ink)
+        .buttonStyle(InkButtonStyle())
         .frame(maxWidth: 480)
         .accessibilityIdentifier(id)
     }
