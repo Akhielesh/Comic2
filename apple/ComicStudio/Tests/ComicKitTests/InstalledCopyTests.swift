@@ -36,8 +36,9 @@ final class InstalledCopyTests: XCTestCase {
     }
 
     func testWhatAccountSays() {
-        XCTAssertEqual(InstalledCopy(opensUntil: end).line(timeZone: utc), "Opens until Friday, January 8.")
-        XCTAssertEqual(InstalledCopy(opensUntil: end).line(timeZone: TimeZone(secondsFromGMT: -10 * 3600)!),
+        let copy = InstalledCopy(opensUntil: end)
+        XCTAssertEqual(copy.line(at: end, timeZone: utc), "Opens until Friday, January 8.")
+        XCTAssertEqual(copy.line(at: end, timeZone: TimeZone(secondsFromGMT: -10 * 3600)!),
                        "Opens until Thursday, January 7.", "the day where the person is")
     }
 
@@ -50,6 +51,16 @@ final class InstalledCopyTests: XCTestCase {
         XCTAssertNil(words(hoursBefore: 48.1))
         for hours in [48.0, 47, 0] {
             XCTAssertEqual(words(hoursBefore: hours), "This copy opens until Friday. Install it again from your Mac.")
+        }
+    }
+
+    func testACopyStillOpenAfterItsLastDayPromisesNoDay() {
+        let copy = InstalledCopy(opensUntil: end)
+        for days in [0.01, 1, 6, 30] {
+            let now = end.addingTimeInterval(days * 24 * 3600)
+            XCTAssertEqual(copy.notice(at: now, timeZone: utc),
+                           "This copy won’t open again once it’s closed. Install it again from your Mac.")
+            XCTAssertEqual(copy.line(at: now, timeZone: utc), "Won’t open again once it’s closed.")
         }
     }
 }

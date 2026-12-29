@@ -316,7 +316,8 @@ Opened from the avatar, as a sheet (large detent on iPhone, form sheet on iPad).
 9. **Sign out** (confirmed, § 3.9), then **Delete my account** last, away from anything that spends, as on the web.
 10. Under everything, the app's version as one quiet line; a long press copies it. A copy installed from the person's own
     Mac says under it how long it opens ("Opens until Friday, January 9."), and in its last two days the Library's
-    masthead says so too ("This copy opens until Friday. Install it again from your Mac.").
+    masthead says so too ("This copy opens until Friday. Install it again from your Mac."). One that is still open
+    after that day names no day: it won't open again once it's closed.
 
 A row that opens something outside the sheet (the studio, a web page, a new email) ends in a small arrow; a page inside
 it has the system's chevron. Terms and Privacy are off without a connection, and say "Needs a connection" under their

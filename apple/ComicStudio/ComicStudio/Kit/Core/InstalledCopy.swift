@@ -31,13 +31,18 @@ public struct InstalledCopy: Sendable, Equatable {
     }
 
     /// For Account, under the version: "Opens until Friday, January 9."
-    public func line(timeZone: TimeZone = .current) -> String {
-        "Opens until \(day("EEEE, MMMM d", timeZone))."
+    public func line(at now: Date, timeZone: TimeZone = .current) -> String {
+        guard now <= opensUntil else { return "Won’t open again once it’s closed." }
+        return "Opens until \(day("EEEE, MMMM d", timeZone))."
     }
 
     /// For the Library, in the last two days: "This copy opens until Friday. Install it again from your Mac."
+    /// An app that is still open after its last day names no day: "until Friday" would then promise the next one.
     public func notice(at now: Date, timeZone: TimeZone = .current) -> String? {
         guard opensUntil.timeIntervalSince(now) <= Self.notice else { return nil }
+        guard now <= opensUntil else {
+            return "This copy won’t open again once it’s closed. Install it again from your Mac."
+        }
         return "This copy opens until \(day("EEEE", timeZone)). Install it again from your Mac."
     }
 

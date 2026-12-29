@@ -21,6 +21,7 @@ struct AccountSheet: View {
     @State private var isSigningOut = false
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openStudioPath) private var openStudioPath
+    @Environment(\.scenePhase) private var scenePhase
     @Environment(PresentationStack.self) private var presentations
 
     private static let version = AppVersion(Bundle.main.infoDictionary)
@@ -199,8 +200,8 @@ struct AccountSheet: View {
                 .accessibilityIdentifier("account.version")
                 .listRowBackground(Color.clear)
                 .listRowSeparator(.hidden)
-            if let copy = InstalledCopy.current {
-                Text(copy.line())
+            if let line = opensUntil(in: scenePhase) {
+                Text(line)
                     .font(.footnote)
                     .foregroundStyle(DSColor.muted)
                     .multilineTextAlignment(.center)
@@ -210,6 +211,11 @@ struct AccountSheet: View {
                     .listRowSeparator(.hidden)
             }
         }
+    }
+
+    /// Asked again whenever the app comes back to the front, as in the Library.
+    private func opensUntil(in _: ScenePhase) -> String? {
+        InstalledCopy.current?.line(at: Date())
     }
 
     private func copyVersion() {
