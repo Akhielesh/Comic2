@@ -205,6 +205,23 @@ describe('set_page_layout', () => {
     }
   });
 
+  it('a feel never changes how many pictures a page has: a number they said may be about another page', async () => {
+    for (const said of ['give page 1 one big picture and make page 2 feel quiet', 'one panel on page 2 feels off, make that page quieter']) {
+      for (const caps of [CAPS_ON, DEFAULT_CAPS]) {
+        const { session, ctx, turn } = setup(composedDoc(), said, caps);
+        const reply = await setPageLayoutTool(ctx, turn).execute({ pages: [2], feel: 'quiet' });
+        expect(session.doc.pages.map((p) => p.panels.length), said).toEqual([3, 3, 3]);
+        expect(reply).not.toContain('one big picture');
+      }
+    }
+    // The number still counts where the call is about it: no feel, the layout they named, or 'fit' said out loud.
+    for (const args of [{ pages: [1] }, { pages: [1], layout: 'one big picture', feel: 'reveal' }, { pages: [1], feel: 'reveal', panels: 'fit' }]) {
+      const { session, ctx, turn } = setup(composedDoc(), 'give page 1 one big picture and make page 2 feel quiet');
+      await setPageLayoutTool(ctx, turn).execute(args);
+      expect(session.doc.pages.map((p) => p.panels.length), JSON.stringify(args)).toEqual([1, 3, 3]);
+    }
+  });
+
   it('shows a drawn page on a card before anything changes; refuses a wrong panel count with the options, and an unknown name', async () => {
     const { session, ctx, turn } = setup(drawn(composedDoc(), 2));
     const before = session.doc.pages[1];

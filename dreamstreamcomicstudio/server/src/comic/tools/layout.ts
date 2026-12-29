@@ -233,7 +233,7 @@ export function setPageLayoutTool(ctx: StudioContext, turn: DirectorTurn): Direc
         pages: { type: 'array', items: { type: 'integer' }, description: 'Page numbers.' },
         layout: { type: 'string', description: 'A layout name or id, e.g. "Big reveal", or "one big picture". Omit to let the feel choose.' },
         feel: { type: 'string', enum: [...LAYOUT_BEATS], description: "The page's moment, when no layout is named." },
-        panels: { type: 'string', enum: ['keep', 'fit'], description: "'fit' merges neighbouring panels, words kept, when the layout has fewer pictures (the default when they asked for a number). 'keep' never changes the panels." }
+        panels: { type: 'string', enum: ['keep', 'fit'], description: "'fit' merges neighbouring panels, words kept, when the layout has fewer pictures (the default when they asked for a number, but not with only a feel). 'keep' never changes the panels." }
       },
       required: ['pages']
     },
@@ -258,8 +258,9 @@ export function setPageLayoutTool(ctx: StudioContext, turn: DirectorTurn): Direc
       if (drawn.length > DRAWN_PAGES_PER_ASK) throw toolArgError(`${drawn.length} of those pages are drawn. Pass up to ${DRAWN_PAGES_PER_ASK} drawn pages at a time.`);
       const named = typeof args.layout === 'string' && args.layout.trim() ? args.layout : undefined;
       const feel = beatOf(args.feel);
-      // "One big picture", "three panels": a number of pictures, in the call or in the person's own words.
-      const asked = picturesAsked(named) ?? picturesAsked(turn.userText);
+      // "One big picture", "three panels": a number of pictures, in the call or in the person's own words. A call with only
+      // a feel keeps the panels: the number they said may be about another page. 'fit' says it is about this one.
+      const asked = picturesAsked(named) ?? (feel && !named && args.panels !== 'fit' ? undefined : picturesAsked(turn.userText));
       const entry = named ? entryByWords(named, COMPOSITIONS) : undefined;
       if (!named && !feel && asked === undefined) throw toolArgError('Name a layout, or pass a feel (action, quiet, reveal, talk…).');
       if (named && !entry && picturesAsked(named) === undefined) throw toolArgError(`"${named}" isn't a layout I can draw. ${optionsFor(doc, open[0], kids)}`);
