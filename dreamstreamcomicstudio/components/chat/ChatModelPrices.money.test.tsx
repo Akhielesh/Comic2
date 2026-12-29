@@ -23,7 +23,7 @@ vi.mock('../../services/modelSpeed', async (original) => ({
 const { ChatModelPicker } = await import('./ChatModelPicker');
 
 const model = (id: string, name: string, input: number, output: number, patch: Partial<CatalogModel> = {}): CatalogModel => ({
-  id, name, source: 'openrouter', createdAt: 1, inputModalities: ['text'], outputModalities: ['text'], supportedParameters: ['tools'],
+  id, name, source: 'openrouter', createdAt: 1, contextLength: 200_000, inputModalities: ['text'], outputModalities: ['text'], supportedParameters: ['tools'],
   pricing: { promptPerToken: input / 1e6, completionPerToken: output / 1e6, imagePerImage: 0, requestFlat: 0 },
   pricingKnown: true, pricingOrigin: 'provider', catalogOrigin: 'live', isFree: false, costClass: 'paid',
   supportsImageOutput: false, supportsImageInput: false, supportsJsonOutput: true, roles: ['text-brain'], costBand: 'low', drawbacks: [], possibilities: [],

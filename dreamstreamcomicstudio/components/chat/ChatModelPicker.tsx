@@ -2,7 +2,8 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, ChevronRight, CircleCheck, CircleDashed, KeyRound, TriangleAlert, Turtle, Wand2, type LucideIcon } from 'lucide-react';
 import { fetchModelCatalog, providerOrigin, sourceLabel, sourceShortLabel, type CatalogModel, type ModelSource } from '../../services/modelCatalog';
 import { chatModelPriceText, textPriceAnchor } from '../models/priceWords';
-import { focusedTextModels, recentModelsByMaker } from '../models/workspaceData';
+import { spokenModelName } from '../../shared/modelIdentity';
+import { focusedTextModels, modelMaker, recentModelsByMaker } from '../models/workspaceData';
 import { costContextFromAllowance } from '../../services/costDisplay';
 import { useUsageAllowance } from '../usage/useUsageAllowance';
 import { getCapabilities } from '../../services/modelCapabilities';
@@ -95,11 +96,11 @@ const ModelRow: React.FC<RowProps> = ({ model, selected, blocked, needsKey, pric
       </span>
       <span className="min-w-0 flex-1">
         <span className="flex min-w-0 items-baseline justify-between gap-3">
-          <span className={cn('text-[length:var(--ds-text-base)] font-medium leading-5', INK, CLIP_TEXT)}>{model.name}</span>
+          <span className={cn('text-[length:var(--ds-text-base)] font-medium leading-5', INK, CLIP_TEXT)}>{spokenModelName(model.name)}</span>
           <span className={cn('shrink-0 text-[length:var(--ds-text-sm)] tabular-nums leading-5', INK)}>{price}</span>
         </span>
         <span className={cn('block text-[length:var(--ds-text-sm)] leading-5', MUTED, CLIP_TEXT)}>
-          {sourceShortLabel(providerOrigin(model))}{purpose ? `. ${purpose}` : ''}
+          {sourceShortLabel(providerOrigin(model))}{purpose ? `. ${purpose.charAt(0).toUpperCase()}${purpose.slice(1)}` : ''}
         </span>
         {statusText || facts ? (
           <span className={cn('flex min-w-0 items-center gap-1 text-[length:var(--ds-text-sm)] leading-5', MUTED)}>
@@ -119,7 +120,7 @@ const ModelRow: React.FC<RowProps> = ({ model, selected, blocked, needsKey, pric
     return (
       <li className="flex items-center gap-2 pr-3">
         <span className={cn(ROW, 'flex-1')}>{body}</span>
-        <Button type="button" variant="outline" size="sm" onClick={onAddKey} aria-label={`Add a ${sourceLabel(model.source)} key for ${model.name}`}>Add key</Button>
+        <Button type="button" variant="outline" size="sm" onClick={onAddKey} aria-label={`Add a ${sourceLabel(model.source)} key for ${spokenModelName(model.name)}`}>Add key</Button>
       </li>
     );
   }
@@ -201,7 +202,11 @@ const PickerBody: React.FC<ChatModelPickerProps> = ({ selectedModelId, hasMessag
   }, [all, recentIds]);
   const recommended = useMemo(() => {
     const skip = new Set(recent.map((m) => m.id));
-    return recentModelsByMaker(focusedTextModels(all).filter((m) => choosable(m) && !doubtful(m) && !skip.has(m.id)), 1).slice(0, RECOMMENDED_SHOWN);
+    const fit = focusedTextModels(all).filter((m) => choosable(m) && !doubtful(m) && !skip.has(m.id));
+    // The ones that just answered come first, then one of each maker not named yet.
+    const answering = recentModelsByMaker(fit.filter((m) => wordsFor(m)?.tone === 'working'), 1);
+    const named = new Set(answering.map((m) => modelMaker(m).id));
+    return [...answering, ...recentModelsByMaker(fit.filter((m) => !named.has(modelMaker(m).id)), 1)].slice(0, RECOMMENDED_SHOWN);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [all, recent, health, conversationHasImages]);
   const found = useMemo(() => searchModels(all, query).filter((m) => {
@@ -228,7 +233,7 @@ const PickerBody: React.FC<ChatModelPickerProps> = ({ selectedModelId, hasMessag
   const troubled = health ? Object.entries(health.providers).filter(([id, h]) => h.state === 'trouble' && isProviderEnabled(id as ModelSource) && all.some((m) => m.source === id)).map(([id]) => sourceLabel(id as ModelSource)) : [];
 
   const notes = [
-    costs.governed && priceAnchor ? `Prices are compared with ${priceAnchor.name}.` : '',
+    costs.governed && priceAnchor ? `Prices are compared with ${spokenModelName(priceAnchor.name)}.` : '',
     hasMessages ? 'The model you choose carries on from this conversation.' : ''
   ].filter(Boolean);
 
@@ -263,7 +268,7 @@ const PickerBody: React.FC<ChatModelPickerProps> = ({ selectedModelId, hasMessag
           {/* Not on a phone, where it would take a line of its own: the search finds a service by name there. */}
           {services.length > 1 ? (
             <Select
-              aria-label="Service" size="sm" wrapperClassName="hidden w-auto max-w-48 sm:inline-flex"
+              aria-label="Service" size="sm" wrapperClassName="hidden w-40 shrink-0 sm:inline-flex"
               value={service} onChange={(e) => setService(e.target.value as ModelSource | 'all')}
               options={[{ value: 'all', label: 'Every service' }, ...services.map((d) => ({ value: d.id, label: d.label }))]}
             />

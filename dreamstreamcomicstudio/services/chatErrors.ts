@@ -268,9 +268,9 @@ export const failureCopy = (f: ChatTurnFailure): { title: string; body: string; 
     case 'timeout':
       return { title: `${who} did not answer in time`, body: 'Your message is saved here.', actions: ['retry', 'faster'] };
     case 'down':
-      return { title: `${who} is not answering`, body: 'The service that runs it has a problem. Your message is saved here.', actions: ['retry', 'choose-model'] };
+      return { title: `${who} is not answering`, body: 'The service that runs it has a problem. Your message is saved here.', actions: ['use-auto', 'retry', 'choose-model'] };
     case 'busy':
-      return { title: `${who} is too busy right now`, body: `Too many people are asking it at once.${again || ' Try again in a moment, or use another model.'}`, actions: ['retry', 'choose-model'] };
+      return { title: `${who} is too busy right now`, body: `Too many people are asking it at once.${again || ' Try again in a moment, or use another model.'}`, actions: ['retry', 'use-auto', 'choose-model'] };
     case 'model-unavailable':
       return { title: `${who} is not available`, body: 'It is listed, but it cannot be used for this message right now.', actions: ['choose-model', 'use-auto'] };
     case 'model-cannot':

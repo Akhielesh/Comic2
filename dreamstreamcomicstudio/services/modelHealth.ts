@@ -2,7 +2,7 @@
 // opens and kept for a moment; never on a timer. The server answers from memory, so asking costs no model anything.
 
 import type { ChatAttempt, ModelHealth, ModelHealthReport } from '../shared/chatStream';
-import { MISSED_WORDS, countsForHealth, troubleWords } from '../shared/modelHealth';
+import { MISSED_WORDS, MODEL_HEALTH_RULES, countsForHealth, troubleWords } from '../shared/modelHealth';
 import { modelKey } from '../shared/modelIdentity';
 import { get } from './apiClient';
 
@@ -31,7 +31,7 @@ export const fetchModelHealth = (): Promise<ModelHealthReport | null> => {
 export const modelHealthIn = (report: ModelHealthReport | null, modelId: string): ModelHealth | undefined => report?.models[modelKey(modelId)];
 
 /** What this device's own chats saw of a model last, newer than any report. */
-const seen = new Map<string, { at: number; attempt: ChatAttempt }>();
+const seen = new Map<string, { at: number; attempt: ChatAttempt; misses: number }>();
 const listeners = new Set<() => void>();
 export const subscribeModelHealth = (listener: () => void): (() => void) => {
   listeners.add(listener);
@@ -41,16 +41,25 @@ export const subscribeModelHealth = (listener: () => void): (() => void) => {
 /** One settled ask of a turn here. The next opening of the picker asks the server afresh, so the two agree. */
 export const noteModelAttempt = (attempt: ChatAttempt, now = Date.now()): void => {
   if (!countsForHealth(attempt)) return;
-  seen.set(modelKey(attempt.model), { at: now, attempt });
+  const key = modelKey(attempt.model);
+  seen.set(key, { at: now, attempt, misses: attempt.ok ? 0 : (seen.get(key)?.misses ?? 0) + 1 });
   if (kept) kept.stale = true;
   listeners.forEach((l) => l());
 };
 
-/** A model's trouble in two words, from the last ask here or the last report. Never asks the server. */
+/**
+ * A model's trouble in a few words, from the last ask here or the last report: one miss is said as what happened, and
+ * only a second one, or a model that is gone, as how the model is. The picker draws the same line. Never asks the server.
+ */
 export const knownModelTrouble = (modelId: string, now = Date.now()): string | null => {
   const own = seen.get(modelKey(modelId));
-  if (own && now - own.at < RECENT_MS && !own.attempt.ok) return troubleWords(own.attempt.code);
   const health = kept && now - kept.at < RECENT_MS ? modelHealthIn(kept.report, modelId) : undefined;
+  if (own && now - own.at < RECENT_MS) {
+    const { ok, code } = own.attempt;
+    const state = own.misses >= MODEL_HEALTH_RULES.inARow || code === 'MODEL_UNAVAILABLE' || health?.state === 'trouble';
+    if (!ok) return state ? troubleWords(code) : MISSED_WORDS[code ?? 'UNKNOWN'];
+    if ((own.attempt.ttftMs ?? 0) >= MODEL_HEALTH_RULES.slowMs) return 'slow';
+  }
   if (health?.state === 'slow') return 'slow';
   return !own && health?.state === 'trouble' ? troubleWords(health.reason) : null;
 };

@@ -57,8 +57,10 @@ describe('fetchModelHealth', () => {
 
 describe('what this device just saw', () => {
   beforeEach(() => { __resetModelHealthForTests(); getMock.mockReset(); });
-  const tried = (ok: boolean, code?: string) => ({ provider: 'openrouter', model: 'vendor/a', modelName: 'A', ok, code, ms: 900, byok: false }) as never;
+  const tried = (ok: boolean, code?: string) => ({ provider: 'openrouter', model: 'vendor/a', modelName: 'A', ok, code, ms: 900 }) as never;
   it('is said beside the model at once, without a request, and an answer ends it', () => {
+    noteModelAttempt(tried(false, 'MODEL_DOWN'));
+    expect(knownModelTrouble('vendor/a')).toBe('did not answer'); // one miss is what happened, not how it is
     noteModelAttempt(tried(false, 'MODEL_DOWN'));
     expect(knownModelTrouble('vendor/a')).toBe('not answering');
     noteModelAttempt(tried(false, 'MODEL_UNAVAILABLE'));
@@ -70,6 +72,10 @@ describe('what this device just saw', () => {
   it('a refused key says nothing about the model, and a new ask makes the next opening read again', async () => {
     getMock.mockResolvedValue({ models: {}, providers: {}, checkedAt: 'x' });
     noteModelAttempt(tried(false, 'KEY_INVALID'));
+    noteModelAttempt({ ...(tried(true) as object), ttftMs: 9_000 } as never); // it answered, and took nine seconds
+    expect(knownModelTrouble('vendor/a')).toBe('slow');
+    __resetModelHealthForTests();
+    noteModelAttempt({ ...(tried(false, 'RATE_LIMITED') as object), byok: true } as never); // their own key's limit
     expect(knownModelTrouble('vendor/a')).toBeNull();
     await fetchModelHealth();
     noteModelAttempt(tried(false, 'MODEL_DOWN'));

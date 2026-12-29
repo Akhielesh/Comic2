@@ -17,3 +17,6 @@ export const sameModel = (a: string | null | undefined, b: string | null | undef
   const key = modelKey(a);
   return key !== '' && key === modelKey(b);
 };
+
+/** The name as people say it: "Anthropic: Claude Sonnet 4.5" is "Claude Sonnet 4.5", in the picker, the box and the chat alike. */
+export const spokenModelName = (name: string): string => name.replace(/^[^:]{1,40}:\s+/, '');

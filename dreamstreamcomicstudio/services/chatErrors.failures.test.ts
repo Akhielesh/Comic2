@@ -55,6 +55,11 @@ describe('failureCopy', () => {
       expect(`${title} ${body}`).not.toMatch(/\bkey\b/i);
     }
   });
+  it('a model that is down or busy leaves Auto as a way to an answer now', () => {
+    // Free only is on until someone turns it off, so a chosen model is never swapped for a paid one by itself.
+    expect(failureCopy({ kind: 'down' }).actions[0]).toBe('use-auto');
+    expect(failureCopy({ kind: 'busy' }).actions).toEqual(['retry', 'use-auto', 'choose-model']);
+  });
   it('every cause has words and a way forward', () => {
     for (const kind of all) {
       const copy = failureCopy({ kind });

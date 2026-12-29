@@ -170,14 +170,14 @@ describe('an answer the person stopped', () => {
 });
 
 describe('an answer another model had to give', () => {
-  const MISSED = { provider: 'openrouter', model: 'fixture/large', modelName: 'Fixture Large', ok: false, code: 'RATE_LIMITED', ms: 200, byok: false };
-  const ANSWERED = { provider: 'openrouter', model: 'fixture/mid', modelName: 'Fixture Mid', ok: true, ms: 900, ttftMs: 640, byok: false };
+  const MISSED = { provider: 'openrouter', model: 'fixture/large', modelName: 'Fixture Large', ok: false, code: 'RATE_LIMITED', ms: 200 };
+  const ANSWERED = { provider: 'openrouter', model: 'fixture/mid', modelName: 'Fixture Mid', ok: true, ms: 900, ttftMs: 640 };
 
   it('is said once on the turn, beside the model from then on, and in the day’s record the server starts from', async () => {
     await mount();
     await send();
     await act(async () => { net.streams[0].opts.onAttempt?.(MISSED); });
-    expect(knownModelTrouble('fixture/large')).toBe('too busy');
+    expect(knownModelTrouble('fixture/large')).toBe('was too busy');
     await act(async () => {
       net.streams[0].opts.onAttempt?.(ANSWERED);
       net.streams[0].resolve({

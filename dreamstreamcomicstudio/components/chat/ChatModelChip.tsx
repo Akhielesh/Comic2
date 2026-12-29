@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { ChevronDown, KeyRound, Lock, Wand2 } from 'lucide-react';
+import { spokenModelName } from '../../shared/modelIdentity';
 import { getProviderDef } from '../../shared/providers';
 import { ProviderLogo, hasProviderLogo } from '../providerLogos';
 import { sourceShortLabel } from '../../services/modelCatalog';
@@ -43,7 +44,7 @@ export const ChatModelChip: React.FC<ChatModelChipProps> = ({ modelId, modelName
   }, []);
 
   const auto = !locked && (Boolean(autoMode) || !modelId);
-  const name = locked ? locked.name || locked.id : auto ? 'Auto' : modelName || modelId || 'Auto';
+  const name = locked ? spokenModelName(locked.name || locked.id) : auto ? 'Auto' : spokenModelName(modelName || modelId || 'Auto');
   const service = locked ? locked.source : auto ? lockedSource || null : source || null;
   const def = service ? getProviderDef(service) : null;
   const short = service ? sourceShortLabel(service) : '';

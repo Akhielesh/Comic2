@@ -78,9 +78,22 @@ describe('what the picker says of each model', () => {
     }
   });
 
+  it('recommends the ones that just answered before the ones nobody asked, and says each by its own name', async () => {
+    const claude = model('anthropic/fixture-writer', 'Anthropic: Fixture Writer', { createdAt: 9 });
+    const older = model('google/fixture-older', 'Google: Fixture Older', { createdAt: 2 });
+    const newer = model('google/fixture-newer', 'Google: Fixture Newer', { createdAt: 5 });
+    server.models = [claude, older, newer];
+    server.report = { models: { [older.id]: assessModelHealth([ok(1, 800)], { now: NOW }) }, providers: {}, checkedAt: new Date(NOW).toISOString() };
+    render(<ChatModelPicker selectedModelId={null} autoMode onSelect={vi.fn()} onSelectAuto={vi.fn()} onClose={vi.fn()} />);
+    await screen.findByText(/last answered 1 min ago/);
+    const group = screen.getByRole('heading', { name: 'Recommended' }).closest('section') as HTMLElement;
+    expect(within(group).getAllByText(/^Fixture /).map((n) => n.textContent)).toEqual(['Fixture Older', 'Fixture Writer']);
+    expect(document.body.textContent).not.toContain('Google: Fixture');
+  });
+
   it('"Working now" leaves only the ones that answered', async () => {
     await show();
-    fireEvent.click(screen.getByRole('button', { name: 'Working now' }));
+    fireEvent.click(screen.getByRole('radio', { name: 'Working now' }));
     expect(screen.getByText('Fixture Quick')).toBeInTheDocument();
     expect(screen.queryByText('Fixture Unused')).toBeNull();
     expect(screen.queryByText('Fixture Down')).toBeNull();

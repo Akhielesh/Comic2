@@ -1014,7 +1014,7 @@ const runChatMetered = async (params: RunChatParams, meter: UsageMeter): Promise
         onReset: params.onReset,
         onAttempt: (attempt) => {
           recordTextOutcome({ ...attempt, byok: ctx.byok });
-          params.onAttempt?.(attempt);
+          params.onAttempt?.(ctx.byok ? { ...attempt, byok: true } : attempt);
         },
         isEmpty: (r) => !String(r.text || '').trim() && !r.toolCalls?.length && !images.length && !artifacts.length,
         canSpend: (step) => stepAffordable(step, messageChars(msgs) + sentChars)

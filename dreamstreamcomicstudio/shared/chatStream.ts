@@ -56,6 +56,8 @@ export interface ChatAttempt {
   code?: ChatFailureCode;
   ttftMs?: number;
   ms: number;
+  /** Asked with the person's own key: a rate limit then is that key's, not news about the model. */
+  byok?: true;
 }
 
 export type ChatFailureAction = 'retry' | 'switch_model' | 'open_keys' | 'open_usage' | 'wait';
