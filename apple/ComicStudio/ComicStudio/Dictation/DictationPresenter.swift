@@ -39,9 +39,12 @@ final class DictationPresenter: NSObject, UIAdaptivePresentationControllerDelega
         host.presentationController?.delegate = self
         shown = host
         isAppearing = true
+        // A form sheet does not send the page's keyboard away, which would cover the buttons. The page keeps its caret.
+        view.endEditing(true)
         // Strong: a take can end before its panel is up, and the panel still has to go.
         presenter.present(host, animated: true) { self.appeared() }
-        return true
+        // UIKit refuses without a word while another screen is on its way. The microphone never opens without the panel.
+        return host.presentingViewController != nil
     }
 
     func close(animated: Bool) {

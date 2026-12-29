@@ -45,7 +45,6 @@ struct DictationPanel: View {
             Text(run.isListening ? "Listening" : "Getting ready")
                 .font(.headline)
                 .foregroundStyle(DSColor.ink)
-                .lineLimit(1)
         }
         // One name throughout: VoiceOver would say a new one into the microphone.
         .accessibilityElement(children: .ignore)
@@ -66,7 +65,7 @@ struct DictationPanel: View {
                 }
             } label: {
                 HStack(spacing: 6) {
-                    Text(name).lineLimit(1)
+                    Text(name).multilineTextAlignment(.leading)
                     Image(systemName: "chevron.down").font(.caption2.weight(.bold))
                 }
                 .font(.subheadline.weight(.medium))
