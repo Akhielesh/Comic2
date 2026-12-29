@@ -52,6 +52,7 @@ struct ReaderPages: View {
     @State private var isReadingAloud = false
     @State private var movingForward = true
     @State private var paperCommits = 0
+    @State private var tips = ReaderTips()
     @State private var isLowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
     @AppStorage(ReaderPreferenceKey.pageTurn) private var pageTurn = ""
     @Environment(\.publicationContent) private var content
@@ -99,14 +100,18 @@ struct ReaderPages: View {
                 GeometryReader { geometry in surface(geometry) }
                     .ignoresSafeArea()
                 if showsChrome {
-                    ReaderPageControls(book: book, pages: pages, position: position, leaves: leaves, images: images,
-                                       palette: palette, readToMe: readToMe,
-                                       turn: { turn(forward: $0, by: .controls) },
-                                       select: { select($0, by: .controls) },
-                                       choosePage: choosePage,
-                                       showTranscript: leavesOutTranscript ? nil : { showsTranscript.toggle() })
-                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { controlsHeight = $0 }
-                        .transition(.opacity)
+                    VStack(spacing: 0) {
+                        ReaderTipPlace(tips: tips, palette: palette)
+                        ReaderPageControls(book: book, pages: pages, position: position, leaves: leaves, images: images,
+                                           palette: palette, readToMe: readToMe,
+                                           turn: { turn(forward: $0, by: .controls) },
+                                           select: { select($0, by: .controls) },
+                                           choosePage: choosePage,
+                                           showTranscript: leavesOutTranscript ? nil : { showsTranscript.toggle() })
+                            // Without the tip, which comes and goes: the page never moves for it.
+                            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { controlsHeight = $0 }
+                    }
+                    .transition(.opacity)
                 }
             }
             if isTranscriptBeside {
@@ -140,6 +145,12 @@ struct ReaderPages: View {
             // Pages turned quickly go first: only the place where the reader stays is prepared further.
             guard !ahead.isEmpty, (try? await Task.sleep(for: .seconds(2))) != nil else { return }
             await content.keepAhead(ahead)
+        }
+        .task(id: letsTipShow) {
+            guard letsTipShow else { return tips.putAway() }
+            // The comic first: a tip comes only once the page has been still for a while.
+            guard tips.isDue, (try? await Task.sleep(for: .seconds(1.5))) != nil else { return }
+            tips.offer()
         }
         .onChange(of: placeBesideLastPage, initial: true) { _, place in
             if place != nil { sawLastPage() }
@@ -193,8 +204,12 @@ struct ReaderPages: View {
             onTurn: { leaf, source in
                 if let target = leaves.position(at: leaf, from: position) { go(to: target, by: source) }
             },
-            onMiddleTap: toggleChrome,
-            onZoomChange: { isZoomed = $0 },
+            onMiddleTap: { tappedMiddle() },
+            onZoomChange: { zoomed in
+                isZoomed = zoomed
+                // While it is read aloud, the reading may have done the zooming.
+                if zoomed && !isReadingAloud { tips.learned(.doubleTap) }
+            },
             onPaperCommit: { paperCommits += 1 }
         )
         // By the page, not the leaf: opening the fold makes leaves of two pages, which gives the same page another leaf.
@@ -295,10 +310,27 @@ struct ReaderPages: View {
     private func tapped(_ zone: ReaderTapZone) {
         // A zoomed page is being looked at, so no tap on it turns.
         switch isZoomed ? .middle : zone {
-        case .middle: toggleChrome()
+        case .middle: tappedMiddle()
         case .next: turn(forward: true, by: .edgeTap)
         case .previous: turn(forward: false, by: .edgeTap)
         }
+    }
+
+    private func tappedMiddle() {
+        tips.learned(.middleTap)
+        toggleChrome()
+    }
+
+    private var letsTipShow: Bool {
+        guard tips.isDue || tips.shown != nil else { return false }
+        let showsArt = !visible.isEmpty && visible.allSatisfy { position in
+            let page = pages[position]
+            guard !page.isWithheld, !page.needsWebRenderer, let url = page.imageURL else { return false }
+            return images.page(url).picture != nil
+        }
+        return ReaderHints.Moment(showsControls: showsChrome, controlsStay: barsStay,
+                                  isCovered: !isReading || showsTranscript, isReadingAloud: isReadingAloud,
+                                  showsArt: showsArt).isCalm
     }
 
     // MARK: Keeping pages ready

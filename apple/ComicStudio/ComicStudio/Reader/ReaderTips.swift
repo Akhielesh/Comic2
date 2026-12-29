@@ -1,0 +1,156 @@
+import SwiftUI
+import TipKit
+import UIKit
+
+/// The reader's tips (`ReaderHints`): one in a visit, once the page has been still for a moment, on top of the bottom
+/// bar. A popover would lie over the page like a sheet and take the next tap for itself, so the tip is part of the
+/// controls instead and goes with them.
+@MainActor
+@Observable
+final class ReaderTips {
+    private(set) var shown: ReaderHint?
+
+    @ObservationIgnored private var hadOne = false
+    @ObservationIgnored private lazy var hints = ReaderHints(
+        stored: UserDefaults.standard.string(forKey: ReaderPreferenceKey.knownHints) ?? "")
+
+    private static var isAllowed: Bool {
+        #if DEBUG && targetEnvironment(simulator)
+        return !DebugLaunchRoute.isUITestLaunch
+        #else
+        return true
+        #endif
+    }
+
+    /// Whether there is anything left to point out in this visit.
+    var isDue: Bool { !hadOne && hints.next != nil && Self.isAllowed }
+
+    func offer() {
+        guard isDue, let next = hints.next else { return }
+        hadOne = true
+        know(next)
+        // Not at launch: most launches have no tip to show.
+        try? Tips.configure()
+        show(next)
+    }
+
+    /// The person made the gesture, so there is nothing to tell about it.
+    func learned(_ hint: ReaderHint) {
+        know(hint)
+        if shown == hint { show(nil) }
+    }
+
+    func putAway() {
+        if shown != nil { show(nil) }
+    }
+
+    private func show(_ hint: ReaderHint?) {
+        withAnimation(UIAccessibility.isReduceMotionEnabled ? nil : .easeInOut(duration: 0.25)) { shown = hint }
+    }
+
+    private func know(_ hint: ReaderHint) {
+        guard hints.know(hint) else { return }
+        UserDefaults.standard.set(hints.stored, forKey: ReaderPreferenceKey.knownHints)
+    }
+}
+
+/// The tip's place above the bottom bar; nothing while there is none.
+struct ReaderTipPlace: View {
+    let tips: ReaderTips
+    let palette: ReaderPalette
+
+    var body: some View {
+        if let hint = tips.shown {
+            TipView(ReaderGestureTip(hint: hint))
+                .tipViewStyle(ReaderTipStyle(palette: palette) { tips.putAway() })
+                .padding(12)
+                .frame(maxWidth: 444)
+                .transition(.opacity)
+        }
+    }
+}
+
+private struct ReaderGestureTip: Tip {
+    let hint: ReaderHint
+
+    var id: String { "reader." + hint.rawValue }
+
+    var title: Text {
+        switch hint {
+        case .middleTap: return Text("Tap the middle of the page")
+        case .doubleTap: return Text("Double-tap a panel")
+        }
+    }
+
+    var message: Text? {
+        switch hint {
+        case .middleTap: return Text("It hides these controls and brings them back.")
+        case .doubleTap: return Text("The page comes closer. Double-tap again to see all of it.")
+        }
+    }
+
+    var image: Image? {
+        switch hint {
+        case .middleTap: return Image(systemName: "hand.tap")
+        case .doubleTap: return Image(systemName: "plus.magnifyingglass")
+        }
+    }
+}
+
+/// The tip on the reader's own paper, in the light of its room.
+private struct ReaderTipStyle: TipViewStyle {
+    let palette: ReaderPalette
+    let close: () -> Void
+
+    func makeBody(configuration: Configuration) -> some View {
+        ReaderTipCard(title: configuration.title, message: configuration.message, image: configuration.image,
+                      palette: palette) {
+            configuration.tip.invalidate(reason: .tipClosed)
+            close()
+        }
+    }
+}
+
+private struct ReaderTipCard: View {
+    let title: Text?
+    let message: Text?
+    let image: Image?
+    let palette: ReaderPalette
+    let close: () -> Void
+
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        // At the accessibility sizes the page keeps its room: the title says it all.
+        let isLarge = typeSize.isAccessibilitySize
+        HStack(alignment: .top, spacing: 12) {
+            if let image, !isLarge {
+                image
+                    .font(.title3)
+                    .padding(.top, 12)
+                    .accessibilityHidden(true)
+            }
+            VStack(alignment: .leading, spacing: 2) {
+                if let title { title.font(.subheadline.weight(.semibold)) }
+                if let message, !isLarge { message.font(.subheadline) }
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.vertical, 12)
+            .accessibilityElement(children: .combine)
+            Button(action: close) {
+                Image(systemName: "xmark")
+                    .font(.subheadline.weight(.semibold))
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Close tip")
+            .accessibilityIdentifier("reader.tip.close")
+        }
+        .padding(.leading, 14)
+        .foregroundStyle(palette.ink)
+        .background(palette.paper, in: RoundedRectangle(cornerRadius: 12))
+        .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(palette.ink.opacity(0.25), lineWidth: 1) }
+    }
+}

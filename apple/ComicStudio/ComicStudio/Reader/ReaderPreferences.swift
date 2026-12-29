@@ -7,6 +7,8 @@ enum ReaderPreferenceKey {
     static let pageTurn = "ComicStudio.reader.pageTurn"
     static let room = "ComicStudio.reader.room"
     static let keepsScreenOn = "ComicStudio.reader.keepsScreenOn"
+    /// The tips that need no more showing (`ReaderHints`).
+    static let knownHints = "ComicStudio.reader.knownHints"
 }
 
 /// The light around the page.
