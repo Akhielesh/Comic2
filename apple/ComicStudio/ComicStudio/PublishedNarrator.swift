@@ -1,168 +1,447 @@
 import AVFoundation
 import Combine
+import UIKit
 
-/// Reads the selected page one line at a time. A new page owns a new queue.
+/// Read to me: plays the whole book aloud and turns its pages (EXPERIENCE § 5.9). `NarrationQueue` decides what comes
+/// next; this class carries it out: each line is a sound (the cast's recording or the device's voice, `Narration/`)
+/// played by an `AVAudioPlayer`, with the next line's player ready before the current one ends. It keeps playing with
+/// the screen locked, where Now Playing shows the comic and moves by line.
 @MainActor
 final class PublishedNarrator: NSObject, ObservableObject, AVAudioPlayerDelegate, AVSpeechSynthesizerDelegate {
-    @Published private(set) var isPlaying = false
-    @Published var playbackError: String?
+    @Published private(set) var queue = NarrationQueue(speed: ReadToMePreferences.speed)
+    @Published var problem: NarrationProblem?
 
-    private let synthesizer = AVSpeechSynthesizer()
-    private let audioSession = AVAudioSession.sharedInstance()
-    private var lines: ArraySlice<PublishedNarrationLine> = []
-    private var loadAudio: (@Sendable (URL) async throws -> Data)?
-    private var clipTask: Task<Void, Never>?
-    private var player: AVAudioPlayer?
-    private var utterance: AVSpeechUtterance?
-    /// The audio session's calls wait for the audio hardware, so they run on this queue, in order, never on the main
-    /// thread (Apple advises against activating a session there): on a simulator with no audio device they took
-    /// seconds, and the reader stopped answering meanwhile.
-    private static let sessionQueue = DispatchQueue(label: "ai.dreamstreamstudio.comicstudio.narrator.session")
-    /// Which `play` a session activation answers; a later play or a stop leaves an earlier activation's answer unused.
-    private var playID = UUID()
+    /// The reading that has the sound. Every window's reader has a narrator of its own, but they share the audio session
+    /// and the lock screen, so a new reading ends the one before it.
+    private static weak var current: PublishedNarrator?
+
+    /// The voice is reading now, not paused. `queue.isActive` is also true while it is paused.
+    var isPlaying: Bool { queue.isPlaying }
+
+    /// The line under way: its player, or the utterance the synthesizer speaks when the line could not be rendered.
+    private struct Voice {
+        let token: Int
+        let line: NarrationLine
+        var player: AVAudioPlayer?
+        var utterance: AVSpeechUtterance?
+        /// Whether the synthesizer has the utterance; it is then paused and continued, not spoken again.
+        var isSpoken = false
+        /// Heard to its end; a player that has ended is back at its start.
+        var hasEnded = false
+    }
+
+    private let sounds = NarrationLineSounds()
+    private let nowPlaying = NarrationNowPlaying()
+    private var session: NarrationSession?
+    private var speaker: AVSpeechSynthesizer?
+    private var reading: NarrationReading?
+    private var timeline = NarrationTimeline(.empty)
+    private var voice: Voice?
+    private var upNext: (line: NarrationLine, player: AVAudioPlayer)?
+    /// Silence under the voice, so the output stays open between lines: headphones do not swallow a line's first word,
+    /// and the reading goes on with the screen locked while a page rests or a recording is on its way.
+    private var bed: AVAudioPlayer?
+    private var loading: Task<Void, Never>?
+    private var loadingNext: Task<Void, Never>?
+    private var waiting: Task<Void, Never>?
+    /// VoiceOver moves by itself when a page turns or a control appears; only later moves are the person's.
+    private var ignoresVoiceOverUntil = Date.distantPast
 
     override init() {
         super.init()
-        synthesizer.delegate = self
-        NotificationCenter.default.addObserver(self, selector: #selector(audioInterrupted(_:)),
-                                               name: AVAudioSession.interruptionNotification, object: audioSession)
+        NotificationCenter.default.addObserver(self, selector: #selector(voiceOverMoved(_:)),
+                                               name: UIAccessibility.elementFocusedNotification, object: nil)
     }
 
-    /// Reading starts at once (the button shows Stop reading); the first line plays once the session is active.
-    func play(_ pageLines: [PublishedNarrationLine], loadAudio: @escaping @Sendable (URL) async throws -> Data) {
+    // MARK: What the reader asks for
+
+    /// Reads from the page shown to the end of the book.
+    func start(_ reading: NarrationReading, source: PublicationContentSource) {
         stop()
-        let queued = pageLines.filter { !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }[...]
-        guard !queued.isEmpty else { return }
-        lines = queued
-        self.loadAudio = loadAudio
-        isPlaying = true
-        let id = UUID()
-        playID = id
-        Self.sessionQueue.async { [weak self] in
-            let session = AVAudioSession.sharedInstance()
-            let active: Bool
-            do {
-                try session.setCategory(.playback, mode: .spokenAudio)
-                try session.setActive(true)
-                active = true
-            } catch {
-                active = false
-            }
-            Task { @MainActor in
-                guard let self, self.playID == id, self.isPlaying else { return }
-                if active {
-                    self.playCurrentLine()
-                } else {
-                    self.stop()
-                    self.playbackError = "Audio is unavailable. Try reading this page again."
-                }
-            }
+        problem = nil
+        guard !reading.script.lines.isEmpty else { return }
+        if let other = Self.current, other !== self { other.stop() }
+        Self.current = self
+        self.reading = reading
+        timeline = NarrationTimeline(reading.script)
+        sounds.open(loadAudio: source.loadAudio)
+        ignoresVoiceOverUntil = Date().addingTimeInterval(3)
+        var cover: (@Sendable () async throws -> Data)?
+        if let url = reading.coverURL { cover = { try await source.loadArtwork(url) } }
+        nowPlaying.begin(title: reading.title, creator: reading.creator, controls: controls, cover: cover)
+        send { $0.start(reading.script, page: reading.page) }
+        if !queue.isActive { closeReading() }
+    }
+
+    /// The reader shows another page or edition, or the book was refreshed.
+    func follow(_ reading: NarrationReading) {
+        guard queue.isActive else { return }
+        if reading.script != queue.script {
+            timeline = reading.script.edition == queue.script.edition
+                ? NarrationTimeline(reading.script, keeping: timeline) : NarrationTimeline(reading.script)
+        }
+        self.reading = reading
+        nowPlaying.retitle(reading.title)
+        send { queue in queue.replace(reading.script) + queue.pageShown(reading.page) }
+    }
+
+    /// A sheet covers the pages (true), or they show again.
+    func cover(_ isCovered: Bool) {
+        send { $0.isActive && isCovered ? $0.pause(.covered) : $0.release(.covered) }
+    }
+
+    func play() {
+        ignoresVoiceOverUntil = Date().addingTimeInterval(1.5)
+        send { $0.play() }
+    }
+
+    func pause() { send { $0.pause() } }
+    func togglePlay() { queue.isPlaying ? pause() : play() }
+    func nextLine() { skip { $0.nextLine() } }
+    func previousLine() { skip { $0.previousLine() } }
+    func nextPage() { skip { $0.nextPage() } }
+    func previousPage() { skip { $0.previousPage() } }
+    func stop() { send { $0.close() } }
+
+    private func skip(_ step: (inout NarrationQueue) -> [NarrationQueue.Command]) {
+        // A skip can end VoiceOver's pause, as Play does.
+        if !queue.isPlaying { ignoresVoiceOverUntil = Date().addingTimeInterval(1.5) }
+        send(step)
+    }
+
+    func setSpeed(_ speed: NarrationSpeed) {
+        ReadToMePreferences.speed = speed
+        send { $0.setSpeed(speed) }
+    }
+
+    func setSleep(_ choice: NarrationSleepTimer.Choice) {
+        send { queue in
+            queue.setSleep(choice, now: Date())
+            return []
         }
     }
 
-    func stop() {
-        playID = UUID()
-        clipTask?.cancel()
-        clipTask = nil
-        loadAudio = nil
-        player?.stop()
-        player = nil
-        utterance = nil
-        synthesizer.stopSpeaking(at: .immediate)
-        lines = []
-        playbackError = nil
-        if isPlaying {
-            isPlaying = false
-            Self.sessionQueue.async {
-                try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
-            }
+    // MARK: Carrying out the queue's commands
+
+    private func send(_ step: (inout NarrationQueue) -> [NarrationQueue.Command]) {
+        var next = queue
+        let commands = step(&next)
+        if next != queue { queue = next }
+        for command in commands { run(command) }
+        keepBed()
+        updateNowPlaying()
+    }
+
+    private func run(_ command: NarrationQueue.Command) {
+        switch command {
+        case .turn(let page):
+            ignoresVoiceOverUntil = Date().addingTimeInterval(2)
+            // Over the voice, VoiceOver's "Page 2" would be a second one; while the reading waits, it is the only answer.
+            reading?.turn(page, !queue.isPlaying)
+        case .prepare(let indices):
+            sounds.prepare(indices.map { queue.script.lines[$0] })
+        case .speak(let index, let token):
+            speak(index, token: token)
+        case .wait(let seconds, let token):
+            wait(seconds, token: token)
+        case .hold:
+            voice?.player?.pause()
+            if voice?.utterance != nil { speaker?.pauseSpeaking(at: .immediate) }
+        case .resume:
+            startVoice()
+        case .silence:
+            silence()
+        case .rate(let speed):
+            voice?.player?.rate = Float(speed.rawValue)
+        case .report(let problem):
+            self.problem = problem
+        case .finish:
+            let finished = reading?.finished
+            closeReading()
+            finished?()
+        case .stop:
+            closeReading()
         }
     }
 
-    private func playCurrentLine() {
-        guard let line = lines.first else {
-            stop()
+    private func speak(_ index: Int, token: Int) {
+        silence()
+        let line = queue.script.lines[index]
+        var voice = Voice(token: token, line: line)
+        if let ready = upNext, ready.line == line { voice.player = ready.player }
+        upNext = nil
+        self.voice = voice
+        if voice.player != nil {
+            startVoice()
+        } else {
+            loading = Task { [weak self] in await self?.load(line, token: token) }
+        }
+    }
+
+    /// Reading starts at once (the bar shows Pause); the first line plays once the session is active.
+    private func load(_ line: NarrationLine, token: Int) async {
+        guard await openSession(for: token) else { return }
+        var sound = await sounds.sound(for: line)
+        guard isCurrent(token) else { return }
+        if case .recording(let data) = sound {
+            if let player = makePlayer(data) { return start(player) }
+            sound = await sounds.deviceVoice(for: line)
+            guard isCurrent(token) else { return }
+        }
+        switch sound {
+        case .voice(let data):
+            if let player = makePlayer(data) { return start(player) }
+            await speakDirectly(line, token: token)
+        case .recording, .unrendered:
+            await speakDirectly(line, token: token)
+        case .noVoice:
+            send { $0.voiceMissing(token, now: Date()) }
+        }
+    }
+
+    private func isCurrent(_ token: Int) -> Bool {
+        !Task.isCancelled && voice?.token == token
+    }
+
+    private func openSession(for token: Int) async -> Bool {
+        let active = await audioSession().activate()
+        guard isCurrent(token) else { return false }
+        if active {
+            keepBed()
+        } else {
+            send { $0.audioFailed(token) }
+        }
+        return active
+    }
+
+    private func audioSession() -> NarrationSession {
+        if let session { return session }
+        let session = NarrationSession { [weak self] event in self?.sessionChanged(event) }
+        self.session = session
+        return session
+    }
+
+    private func makePlayer(_ data: Data) -> AVAudioPlayer? {
+        guard let player = try? AVAudioPlayer(data: data), player.duration > 0 else { return nil }
+        player.enableRate = true
+        player.delegate = self
+        // Preparing takes the sound, so not while a call or another app has it; `play` prepares by itself.
+        if queue.isPlaying, session?.isActive == true { player.prepareToPlay() }
+        return player
+    }
+
+    private func start(_ player: AVAudioPlayer) {
+        voice?.player = player
+        startVoice()
+    }
+
+    /// Plays or goes on with the line's sound unless the reading is on hold. A line whose sound is still on its way
+    /// comes back here when it arrives.
+    private func startVoice() {
+        guard queue.isPlaying, let voice else { return }
+        guard voice.player != nil || voice.utterance != nil else {
+            // After an interruption the session comes back at once, with the silence that keeps the app going behind a
+            // locked screen until the sound arrives. Playing is left to `load`.
+            if session?.isActive != true {
+                Task { [weak self] in _ = await self?.openSession(for: voice.token) }
+            }
             return
         }
-        guard let url = line.clipURL, let loadAudio else {
-            speak(line)
-            return
+        if session?.isActive == true { return sound(voice) }
+        loading = Task { [weak self] in
+            guard let self, await self.openSession(for: voice.token), self.queue.isPlaying else { return }
+            self.sound(voice)
         }
-        clipTask = Task { [weak self] in
-            do {
-                let data = try await loadAudio(url)
-                guard !Task.isCancelled, let self else { return }
-                let clip = try AVAudioPlayer(data: data)
-                clip.delegate = self
-                if clip.play() {
-                    self.player = clip
-                } else {
-                    self.speak(line)
-                }
-            } catch {
-                guard !Task.isCancelled else { return }
-                self?.speak(line)
+    }
+
+    private func sound(_ voice: Voice) {
+        if let player = voice.player {
+            player.rate = Float(queue.speed.rawValue)
+            guard player.play() else {
+                self.voice?.player = nil
+                loading = Task { [weak self] in await self?.speakDirectly(voice.line, token: voice.token) }
+                return
+            }
+            // The line's position now: sound effects switched on or off move it.
+            if case .line(let index) = queue.stop {
+                timeline.measured(player.duration, line: index)
+                prepareNext(after: index)
+            }
+            updateNowPlaying()
+        } else if let utterance = voice.utterance {
+            let speaker = self.speaker ?? AVSpeechSynthesizer()
+            speaker.delegate = self
+            self.speaker = speaker
+            if voice.isSpoken {
+                speaker.continueSpeaking()
+            } else {
+                self.voice?.isSpoken = true
+                speaker.speak(utterance)
             }
         }
     }
 
-    private func speak(_ line: PublishedNarrationLine) {
-        guard let voice = AVSpeechSynthesisVoice(language: line.language) else {
-            stop()
-            let language = Locale.current.localizedString(forIdentifier: line.language) ?? line.language
-            playbackError = "A voice for \(language) is unavailable on this device."
+    /// The way out when a voice cannot be rendered to a sound: the synthesizer speaks the line itself.
+    private func speakDirectly(_ line: NarrationLine, token: Int) async {
+        let utterance = await sounds.utterance(for: line, speed: queue.speed)
+        guard isCurrent(token) else { return }
+        guard let utterance else { return send { $0.voiceMissing(token, now: Date()) } }
+        voice?.utterance = utterance
+        startVoice()
+    }
+
+    private func prepareNext(after index: Int) {
+        guard queue.script.lines.indices.contains(index + 1) else { return }
+        let next = queue.script.lines[index + 1]
+        guard upNext?.line != next else { return }
+        loadingNext?.cancel()
+        loadingNext = Task { [weak self, sounds] in
+            let sound = await sounds.soundAhead(of: next)
+            guard !Task.isCancelled, let self, self.queue.isActive else { return }
+            switch sound {
+            case .recording(let data), .voice(let data):
+                self.upNext = self.makePlayer(data).map { (line: next, player: $0) }
+            case .noVoice, .unrendered:
+                break
+            }
+        }
+    }
+
+    private func wait(_ seconds: Double, token: Int) {
+        waiting?.cancel()
+        waiting = Task { [weak self] in
+            if await self?.audioSession().activate() == true { self?.keepBed() }
+            try? await Task.sleep(for: .seconds(seconds))
+            guard !Task.isCancelled else { return }
+            self?.send { $0.waitFinished(token, now: Date()) }
+        }
+    }
+
+    private func silence() {
+        loading?.cancel()
+        waiting?.cancel()
+        let ended = voice
+        voice = nil
+        ended?.player?.stop()
+        if ended?.utterance != nil { speaker?.stopSpeaking(at: .immediate) }
+    }
+
+    private func closeReading() {
+        silence()
+        loadingNext?.cancel()
+        upNext = nil
+        bed?.stop()
+        bed = nil
+        sounds.clear()
+        nowPlaying.end()
+        session?.deactivate()
+        reading = nil
+    }
+
+    private func keepBed() {
+        guard queue.isPlaying, session?.isActive == true else {
+            bed?.pause()
             return
         }
-        let speech = AVSpeechUtterance(string: line.text)
-        speech.voice = voice
-        utterance = speech
-        synthesizer.speak(speech)
+        if bed == nil {
+            bed = try? AVAudioPlayer(data: WaveSound.silence(seconds: 1).data)
+            bed?.numberOfLoops = -1
+        }
+        if bed?.isPlaying == false { bed?.play() }
     }
 
-    private func advance() {
-        lines = lines.dropFirst()
-        playCurrentLine()
+    // MARK: The lock screen
+
+    private var controls: NarrationNowPlaying.Controls {
+        NarrationNowPlaying.Controls(
+            play: { [weak self] in self?.play() },
+            pause: { [weak self] in self?.pause() },
+            toggle: { [weak self] in self?.togglePlay() },
+            next: { [weak self] in self?.nextLine() },
+            previous: { [weak self] in self?.previousLine() },
+            stop: { [weak self] in self?.stop() },
+            speed: { [weak self] speed in self?.setSpeed(speed) }
+        )
     }
 
-    // Callbacks can arrive after the reader stops or restarts on another page.
-    nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish speech: AVSpeechUtterance) {
+    private func updateNowPlaying() {
+        guard queue.isActive else { return }
+        let progress = queue.progress
+        nowPlaying.update(position: timeline.position(at: queue.stop, in: queue.script, elapsed: elapsed),
+                          duration: timeline.total, speed: queue.speed, isPlaying: queue.isPlaying,
+                          line: progress.line, count: progress.count)
+    }
+
+    /// How far into the queue's line the voice is. As a page turns, the voice may still be the line before it.
+    private var elapsed: Double {
+        guard let voice, voice.line.id == queue.line?.id else { return 0 }
+        return voice.hasEnded ? .infinity : voice.player?.currentTime ?? 0
+    }
+
+    // MARK: What the system says
+
+    private func sessionChanged(_ event: NarrationSession.Event) {
+        guard queue.isActive else { return }
+        switch event {
+        case .interrupted:
+            send { $0.pause(.interruption) }
+        case .interruptionEnded(let goesOn):
+            send { $0.release(.interruption, goesOn: goesOn) }
+        case .outputLost:
+            send { $0.pause(.outputLost) }
+        case .servicesReset:
+            upNext = nil
+            bed = nil
+            speaker = nil
+            send { $0.audioLost() }
+        }
+    }
+
+    /// One voice at a time: when the person moves VoiceOver to something else, it speaks, so the reading pauses.
+    /// Its two-finger double-tap plays and pauses, as for any audio the system knows is playing.
+    @objc private nonisolated func voiceOverMoved(_ notice: Notification) {
         Task { @MainActor [weak self] in
-            guard let self, self.utterance === speech else { return }
-            self.utterance = nil
-            self.advance()
+            guard let self, self.queue.isPlaying, UIAccessibility.isVoiceOverRunning,
+                  Date() > self.ignoresVoiceOverUntil else { return }
+            self.send { $0.pause(.voiceOver) }
         }
     }
 
-    nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didCancel speech: AVSpeechUtterance) {
-        Task { @MainActor [weak self] in
-            guard let self, self.utterance === speech else { return }
-            self.stop()
-        }
-    }
-
+    // Callbacks can arrive after the reading stops or moves on to another line.
     nonisolated func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
-        clipFinished(player, successfully: flag)
+        lineEnded(player, successfully: flag)
     }
 
     nonisolated func audioPlayerDecodeErrorDidOccur(_ player: AVAudioPlayer, error: Error?) {
-        clipFinished(player, successfully: false)
+        lineEnded(player, successfully: false)
     }
 
-    private nonisolated func clipFinished(_ clip: AVAudioPlayer, successfully: Bool) {
+    private nonisolated func lineEnded(_ player: AVAudioPlayer, successfully: Bool) {
         Task { @MainActor [weak self] in
-            guard let self, self.player === clip, let line = self.lines.first else { return }
-            self.player = nil
+            guard let self, let voice = self.voice, voice.player === player else { return }
             if successfully {
-                self.advance()
+                self.voice?.hasEnded = true
+                self.send { $0.lineFinished(voice.token, now: Date()) }
             } else {
-                self.speak(line)
+                self.voice?.player = nil
+                self.loading = Task { [weak self] in await self?.speakDirectly(voice.line, token: voice.token) }
             }
         }
     }
 
-    @objc private nonisolated func audioInterrupted(_ notice: Notification) {
-        guard let raw = notice.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
-              AVAudioSession.InterruptionType(rawValue: raw) == .began else { return }
-        Task { @MainActor [weak self] in self?.stop() }
+    nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
+        Task { @MainActor [weak self] in
+            guard let self, let voice = self.voice, voice.utterance === utterance else { return }
+            self.voice?.hasEnded = true
+            self.send { $0.lineFinished(voice.token, now: Date()) }
+        }
+    }
+
+    /// Something else took the synthesizer: the reading waits on this line.
+    nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didCancel utterance: AVSpeechUtterance) {
+        Task { @MainActor [weak self] in
+            guard let self, self.voice?.utterance === utterance else { return }
+            self.send { $0.audioLost() }
+        }
     }
 }

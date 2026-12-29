@@ -1,0 +1,63 @@
+import XCTest
+
+/// My comics while signed in (EXPERIENCE § 2.2, § 4.6.19), with an invented person and a scripted list: what needs them
+/// comes first, a card opens the studio, and a list that cannot be read says so.
+final class MyComicsTests: XCTestCase {
+    @MainActor
+    func testTheListShowsWhatNeedsThePersonFirst() throws {
+        continueAfterFailure = false
+        let app = launchSignedIn(try AccountScenario.json(AccountScenario.comics))
+        let market = app.myComic(AccountScenario.marketID)
+        let lighthouse = app.myComic(AccountScenario.lighthouseID)
+        XCTAssertTrue(market.waitToExist(timeout: 15))
+        XCTAssertTrue(lighthouse.exists)
+        XCTAssertEqual(market.label, "Night Market. Drawing, 2 of 4 pages drawn. Needs you.")
+        XCTAssertEqual(lighthouse.label, "The Lighthouse Garden. Published.")
+        XCTAssertLessThan(market.frame.minY, lighthouse.frame.minY, "What needs the person comes first.")
+        XCTAssertFalse(app.buttons["myComics.signIn"].exists)
+        XCTAssertEqual(app.buttons.matching(identifier: "shell.account").first.value as? String, "Mira Vale")
+        attachDesignScreenshot(app, named: "my-comics-signed-in")
+        // As on the Library's shelves, the audit's own Dynamic Type check names a different line each run ("partially
+        // unsupported") with no fixed size behind it; the growth is checked at the largest size below.
+        try auditAccessibility(of: app) { $0.auditType == .dynamicType }
+
+        market.tap()
+        let close = app.buttons["workspace.close"]
+        XCTAssertTrue(close.waitToExist(timeout: 15), "A card opens the studio.")
+        close.tap()
+        waitForDismissal(of: close)
+        XCTAssertTrue(waitUntil(market, isHittable: true))
+    }
+
+    @MainActor
+    func testTheListAtTheLargestTextSize() throws {
+        continueAfterFailure = false
+        let app = launchSignedIn(try AccountScenario.json(AccountScenario.comics),
+                                 arguments: UITestLaunch.largestTextArguments)
+        let market = app.myComic(AccountScenario.marketID)
+        XCTAssertTrue(market.waitToExist(timeout: 15))
+        XCTAssertGreaterThan(market.frame.height, 300, "The card's words grow, with the cover above them.")
+        XCTAssertGreaterThanOrEqual(market.frame.minX, 0)
+        XCTAssertLessThanOrEqual(market.frame.maxX, app.frame.maxX, "The card stays inside the screen at AX5.")
+        attachDesignScreenshot(app, named: "my-comics-signed-in-ax5")
+    }
+
+    @MainActor
+    func testAListThatCannotBeReadSaysSo() throws {
+        continueAfterFailure = false
+        let app = launchSignedIn(try AccountScenario.json([AccountScenario.table("projects", status: 400)]))
+        XCTAssertTrue(app.staticTexts["myComics.failed"].waitToExist(timeout: 15))
+        XCTAssertTrue(app.buttons["myComics.retry"].exists)
+        XCTAssertFalse(app.staticTexts["myComics.empty"].exists, "A failed read never looks like having no comics.")
+    }
+
+    @MainActor
+    private func launchSignedIn(_ scenario: String, arguments: [String] = []) -> XCUIApplication {
+        let app = launchApp(environment: ["COMIC_UI_TEST_SCENARIO": scenario, AccountScenario.accountKey: "signedIn"],
+                            arguments: arguments)
+        let myComics = app.tab("My comics")
+        XCTAssertTrue(myComics.waitToExist(timeout: 15))
+        myComics.tap()
+        return app
+    }
+}

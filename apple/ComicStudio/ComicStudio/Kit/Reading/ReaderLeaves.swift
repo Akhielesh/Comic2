@@ -1,0 +1,100 @@
+import Foundation
+
+/// Where the reader is: a page (its index in the page list) or the End card after the last one. On the End card `page`
+/// stays the page read last.
+public struct ReaderPosition: Hashable, Sendable {
+    public var page: Int
+    public var isAtEnd: Bool
+
+    public init(page: Int, isAtEnd: Bool = false) {
+        self.page = page
+        self.isAtEnd = isAtEnd
+    }
+}
+
+/// The book as the reader turns through it: one page or one spread per leaf (`ComicSpreadPagination` decides which
+/// pages pair), then the End card (§ 5.7).
+public struct ReaderLeaves: Equatable, Sendable {
+    public enum Leaf: Hashable, Sendable {
+        case pages(Range<Int>)
+        case end
+    }
+
+    public let leaves: [Leaf]
+
+    public init(pageCount: Int, usesSpreads: Bool) {
+        var leaves: [Leaf] = []
+        var position: Int? = pageCount > 0 ? 0 : nil
+        while let current = position {
+            let pagination = ComicSpreadPagination(current: current, count: pageCount, usesSpreads: usesSpreads)
+            leaves.append(.pages(pagination.visible))
+            position = pagination.next
+        }
+        if !leaves.isEmpty { leaves.append(.end) }
+        self.leaves = leaves
+    }
+
+    public var count: Int { leaves.count }
+
+    /// The leaf that shows `position`, or 0 when no leaf does.
+    public func index(of position: ReaderPosition) -> Int {
+        if position.isAtEnd { return max(0, leaves.count - 1) }
+        return leaves.firstIndex { leaf in
+            guard case .pages(let range) = leaf else { return false }
+            return range.contains(position.page)
+        } ?? 0
+    }
+
+    /// The pages on the leaf at `index`; empty for the End card.
+    public func pages(at index: Int) -> Range<Int> {
+        guard leaves.indices.contains(index), case .pages(let range) = leaves[index] else { return 0..<0 }
+        return range
+    }
+
+    /// Where the reader is once the leaf at `index` is shown: still on the same page when the leaf holds it, else on
+    /// the leaf's first page.
+    public func position(at index: Int, from current: ReaderPosition) -> ReaderPosition? {
+        guard leaves.indices.contains(index) else { return nil }
+        switch leaves[index] {
+        case .end:
+            return ReaderPosition(page: current.page, isAtEnd: true)
+        case .pages(let range):
+            return ReaderPosition(page: range.contains(current.page) ? current.page : range.lowerBound)
+        }
+    }
+
+    /// Where a turn from `current` leads; nil at either end.
+    public func turning(forward: Bool, from current: ReaderPosition) -> ReaderPosition? {
+        position(at: index(of: current) + (forward ? 1 : -1), from: current)
+    }
+}
+
+/// Whether two facing pages are worth it without a fold (§ 5.5). A spread needs both pages readable, and must not
+/// shrink the page much below what it would be alone: a portrait iPad shows one large page, a landscape one shows two.
+public enum SpreadReadability {
+    static let gutter = 12.0
+    static let smallestShare = 0.75
+
+    /// `pageAspect` is a page's width over its height.
+    public static func prefersSpread(width: Double, height: Double, pageAspect: Double,
+                                     minimumPageWidth: Double) -> Bool {
+        guard width > 0, height > 0, pageAspect > 0 else { return false }
+        let alone = min(width, height * pageAspect)
+        let paired = min((width - gutter) / 2, height * pageAspect)
+        return paired >= minimumPageWidth && paired >= alone * smallestShare
+    }
+}
+
+/// How a page's artwork meets the reading area.
+public enum PageFit: Equatable, Sendable {
+    /// The whole page in view.
+    case whole
+    /// As wide as the area; a longer page scrolls down.
+    case width
+
+    /// A page with its words set under the art scrolls when it has to, and so does a strip (a vertical comic) that
+    /// would be unreadably thin if all of it had to fit.
+    public init(hasWordsBelow: Bool, pageAspect: Double) {
+        self = hasWordsBelow || (pageAspect > 0 && pageAspect < 0.42) ? .width : .whole
+    }
+}

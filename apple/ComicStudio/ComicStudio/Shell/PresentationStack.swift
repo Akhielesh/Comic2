@@ -13,6 +13,8 @@ import SwiftUI
 final class PresentationStack {
     private(set) var layers = PresentationLayers<UUID>()
     private var views: [UUID: PresentedLayer] = [:]
+    /// What a reader layer shows now, which its own link no longer says after another edition or the next story.
+    private var shownRoutes: [UUID: PresentationRoute] = [:]
     @ObservationIgnored private var waitFallback: Task<Void, Never>?
     /// When each shown layer joined the stack, and which of them have appeared on screen.
     @ObservationIgnored private var shownAt: [UUID: ContinuousClock.Instant] = [:]
@@ -52,7 +54,14 @@ final class PresentationStack {
 
     /// The root layer's restorable route, kept in scene storage by the shell (R27).
     var rootRoute: PresentationRoute? {
-        layer(at: 0)?.route
+        layer(at: 0).flatMap { shownRoutes[$0.id] ?? $0.route }
+    }
+
+    /// The reader in layer `id` shows the comic at `url`, so a relaunch brings back that comic in that edition (R27).
+    func reader(in id: UUID, shows url: URL) {
+        guard views[id] != nil, let route = PresentationRoute.readerRoute(for: url),
+              shownRoutes[id] != route else { return }
+        shownRoutes[id] = route
     }
 
     /// Presents `item` over the topmost layer, as a tap inside that layer does. Returns false, and shows nothing, while
@@ -163,6 +172,7 @@ final class PresentationStack {
         if let held = layers.held { kept.insert(held.id) }
         if kept.count != views.count {
             views = views.filter { kept.contains($0.key) }
+            shownRoutes = shownRoutes.filter { kept.contains($0.key) }
         }
     }
 }
@@ -244,6 +254,7 @@ private struct PresentedLayerView: View {
         styled(layer.content())
             .presentsLayers(of: stack, from: level + 1)
             .environment(stack)
+            .environment(\.readerLinkChanged, { url in stack.reader(in: layer.id, shows: url) })
             // The shell's commands (⌘W, Escape, ⌘⇧O) stay available while this layer has the keyboard focus.
             .focusedSceneValue(\.shellCommands, commands)
             .onAppear { stack.layerDidAppear(layer.id) }

@@ -92,6 +92,7 @@ Web asked for C1–C12 on Apple PR #337. The experience plan reached the product
 - **Optional.** `onlyThisModel: true` in the request body keeps the chosen model and never switches.
   `GET /api/chat/models/health` (signed in) says which models have been answering; read it when the person opens a model
   list, never on a timer.
+
 ### 2026-12-28 · Web · New comic is one screen; the Studio paths are unchanged
 
 - **What changed on the page.** New comic no longer has a Simple start and a Full form, so there is no switch and nothing
@@ -105,6 +106,26 @@ Web asked for C1–C12 on Apple PR #337. The experience plan reached the product
   the experience plan names them, or says "Simple or the full start, as the caps decide", read **Make my comic**.
 - **Check on a phone.** Open a look's path signed in: the Look chip names the book and shows its picture, the box holds only
   the person's words, and the studio opens with one first message after one tap.
+
+### 2026-12-28 · iOS · Library, reader, Read to me, the Studio session and the account (M1 wave 3)
+
+- **Library and Search.** Shelves from a catalog kept on the device, a page for each comic, Continue reading, and
+  search on the device with titles from further down the Library after a pause. Comics scheduled for later and series
+  rows are left out, as on the web.
+- **Reader.** Turns that follow the finger (Flip, Slide, Fade) or curl (Paper), zoom, spreads, a scrubber and page grid,
+  settings, the transcript and an End card. The creator's page turn counts only when `reader.turnChosen` is true. The
+  place is kept per comic and edition.
+- **Read to me.** Reads the whole comic with cast recordings, then the best installed voice; lock screen, speed, sleep
+  timer. A page turn no longer stops it.
+- **Studio.** One web view for the app's whole run. Bridge v2: `nav.state`, `nav.leave`, `media.pick` with held photos,
+  `media.ack`, `auth.handoff`, `auth.required`, sharing, haptics, microphone, `app.context`. Answered `unavailable` for
+  now: `notify.ask`, `reader.open` and `dictate`. The app does not offer its own account sheet to the page yet, because
+  Profile, Security and Delete my account still live only in the Studio's Settings.
+- **Account.** Email sign-in with the hidden person check, two-step and recovery codes, the kept session, My comics,
+  the Account sheet and the welcome-back screen. Google and Apple wait for a signed build. Create account and Forgot
+  password open the web's pages in an in-app Safari sheet.
+- **Question for web.** A direct address for Forgot password would save a step; today the app opens the sign-in page.
+[Apple app](../../../apple/ComicStudio/README.md)
 
 ### 2026-12-20 · iOS · Shell, on-device comics, the Studio's web view and the reader split (M1 wave 2)
 

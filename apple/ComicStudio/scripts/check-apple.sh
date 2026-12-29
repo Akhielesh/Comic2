@@ -31,6 +31,8 @@ static_checks() {
   bash scripts/lint-swift.sh --self-test
   bash scripts/lint-swift.sh
   python3 scripts/ui_plan.py --self-test
+  python3 scripts/testflight.py --self-test
+  ./Install-on-iPhone.command --self-test
 }
 
 if [[ "$(uname -s)" != Darwin ]]; then
@@ -83,6 +85,28 @@ cleanup() {
     for bundle in "$work"/*.xcresult; do
       [[ -e "$bundle" ]] || continue
       ditto -c -k --keepParent "$bundle" "$COMIC_RESULTS_DIR/$(basename "$bundle").zip" || true
+    done
+    # A test only says that the app could not be launched or is gone; its crash report says why.
+    for report in "$HOME"/Library/Logs/DiagnosticReports/ComicStudio*.ips; do
+      [[ -e "$report" ]] || continue
+      echo "The app or its tests ended by themselves: $(basename "$report")"
+      # The first line is a summary; the rest is one JSON object.
+      tail -n +2 "$report" | python3 -c '
+import json
+import sys
+
+report = json.load(sys.stdin)
+for key in ("exception", "termination", "asi"):
+    if report.get(key):
+        print("  %s: %s" % (key, json.dumps(report[key])[:1500]))
+images = report.get("usedImages", [])
+thread = next((one for one in report.get("threads", []) if one.get("triggered")), {})
+for frame in thread.get("frames", [])[:30]:
+    index = frame.get("imageIndex", -1)
+    image = images[index].get("name", "?") if 0 <= index < len(images) else "?"
+    print("    %s  %s" % (image, frame.get("symbol", hex(frame.get("imageOffset", 0)))))
+' || true
+      ditto -c -k "$report" "$COMIC_RESULTS_DIR/$(basename "$report").zip" || true
     done
   fi
   if [[ -n "$booted_by_script" ]]; then
@@ -148,9 +172,11 @@ run_ui() {
     exit 1
   fi
   result="$work/ComicStudioUITests-$selection.xcresult"
-  # One -only-testing argument per selected class; class names hold no spaces.
+  # One -only-testing argument per selected class; class names hold no spaces. A test that hangs ends after 15 minutes,
+  # about twice what the slowest needs on a busy Mac.
   # shellcheck disable=SC2086
-  "${build[@]}" -destination "$destination" -parallel-testing-enabled NO \
+  "${build[@]}" -destination "$destination" -parallel-testing-enabled NO -test-timeouts-enabled YES \
+    -default-test-execution-time-allowance 900 -maximum-test-execution-time-allowance 900 \
     -resultBundlePath "$result" $only_testing test
   xcrun xcresulttool get test-results summary --path "$result" | python3 -c '
 import json
@@ -203,19 +229,31 @@ shutdown_simulator() {
   fi
 }
 
+# Builds and opens the app as a person would, and makes sure that it stays open.
 launch_app() {
-  local app bundle
+  local app bundle opened
   "${build[@]}" -destination "platform=iOS Simulator,id=$device" build
   app="$work/Build/Products/Debug-iphonesimulator/ComicStudio.app"
   bundle=$(/usr/libexec/PlistBuddy -c "Print CFBundleIdentifier" "$app/Info.plist")
   xcrun simctl install "$device" "$app"
-  xcrun simctl launch --terminate-running-process "$device" "$bundle"
+  opened=$(xcrun simctl launch --terminate-running-process "$device" "$bundle")
+  echo "$opened"
+  # simctl says "<bundle>: <process>" for an app that ends at once too. A simulator's app is a process on the Mac.
+  sleep 10
+  if ! kill -0 "${opened##* }" 2>/dev/null; then
+    echo "The app ended by itself just after it opened." >&2
+    # Its crash report takes a moment to be written; cleanup shows it.
+    sleep 20
+    exit 1
+  fi
 }
 
-# iPhone UI tests: family iphone, an optional iOS version (any 17.x for "17"), the ui_plan selection and shard.
+# iPhone UI tests: family iphone, an optional iOS version (any 17.x for "17"), the ui_plan selection and shard. On an
+# older system the app must first open: tests of one that does not take an hour to say so.
 check_iphone() {
   local os="$1" selection="$2" shard="${3:-}"
   boot_simulator iphone "$os"
+  if [[ "$selection" == smoke ]]; then launch_app; fi
   run_ui "platform=iOS Simulator,id=$device" "$selection" "$shard"
   shutdown_simulator
 }

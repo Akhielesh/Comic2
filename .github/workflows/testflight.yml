@@ -1,0 +1,131 @@
+# Builds the iPhone and iPad app and sends it to TestFlight, on every change to the app that reaches the production
+# branch or from Run workflow. The setup is in apple/ComicStudio/README.md, "TestFlight".
+#
+# Three secrets from one App Store Connect API key (Admin): ASC_KEY_ID, ASC_ISSUER_ID and ASC_KEY_P8 (the text of the
+# .p8 file). Until they exist a push does nothing here. Apple signs the app in its cloud, so there are no certificates
+# or profiles to keep. Only the production branch can read the secrets; pull requests never run this file.
+
+name: TestFlight
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [Dreamstrream-v1]
+    paths:
+      - 'apple/ComicStudio/ComicStudio/**'
+      - 'apple/ComicStudio/ComicStudio.xcodeproj/**'
+      - 'apple/ComicStudio/ComicStudio-Info.plist'
+      - 'apple/ComicStudio/AppleSDK.xcconfig'
+      - 'apple/ComicStudio/scripts/testflight.py'
+      - '.github/workflows/testflight.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: testflight
+  cancel-in-progress: false
+
+defaults:
+  run:
+    working-directory: apple/ComicStudio
+
+jobs:
+  # A few seconds on Linux, so a missing key or app record shows at once and no Mac waits for it.
+  ready:
+    if: github.ref == 'refs/heads/Dreamstrream-v1'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: production-deploy
+    outputs:
+      go: ${{ steps.check.outputs.go }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Check the API key and the app record
+        id: check
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
+          ASC_KEY_FILE: ${{ runner.temp }}/asc-key.p8
+        run: |
+          missing=()
+          for name in ASC_KEY_ID ASC_ISSUER_ID ASC_KEY_P8; do
+            if [[ -z "${!name}" ]]; then missing+=("$name"); fi
+          done
+          if (( ${#missing[@]} )); then
+            message="TestFlight is not set up: add the secret(s) ${missing[*]}. See apple/ComicStudio/README.md."
+            if [[ "$GITHUB_EVENT_NAME" == push ]]; then echo "::notice::$message"; exit 0; fi
+            echo "::error::$message"
+            exit 1
+          fi
+          trap 'rm -f "$ASC_KEY_FILE"' EXIT
+          python3 scripts/testflight.py key --out "$ASC_KEY_FILE"
+          python3 scripts/testflight.py prepare
+          echo "go=true" >> "$GITHUB_OUTPUT"
+
+  upload:
+    needs: ready
+    if: needs.ready.outputs.go == 'true'
+    runs-on: xcode-27
+    timeout-minutes: 90
+    environment: production-deploy
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+      # Apple needs a higher number for each build of a version; a re-run gets its own.
+      BUILD_NUMBER: ${{ github.run_number }}.${{ github.run_attempt }}
+      ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+      ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Build the app
+        # Unsigned: a signed archive would need a registered device for its development profile. The export signs it.
+        run: |
+          xcodebuild -version
+          xcodebuild archive -project ComicStudio.xcodeproj -scheme ComicStudio -configuration Release \
+            -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/ComicStudio.xcarchive" \
+            CODE_SIGNING_ALLOWED=NO CURRENT_PROJECT_VERSION="$BUILD_NUMBER"
+          app="$RUNNER_TEMP/ComicStudio.xcarchive/Products/Applications/ComicStudio.app"
+          built=$(/usr/libexec/PlistBuddy -c 'Print CFBundleVersion' "$app/Info.plist")
+          if [[ "$built" != "$BUILD_NUMBER" ]]; then
+            echo "::error::The app says build $built, expected $BUILD_NUMBER."
+            exit 1
+          fi
+      - name: Write the API key for this job
+        env:
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
+        run: |
+          echo "ASC_KEY_FILE=$RUNNER_TEMP/asc-key.p8" >> "$GITHUB_ENV"
+          export ASC_KEY_FILE="$RUNNER_TEMP/asc-key.p8"
+          python3 scripts/testflight.py key --out "$ASC_KEY_FILE"
+          python3 scripts/testflight.py prepare
+      - name: Sign and upload
+        run: |
+          options="$RUNNER_TEMP/ExportOptions.plist"
+          cat > "$options" <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>method</key><string>app-store-connect</string>
+            <key>destination</key><string>upload</string>
+            <key>signingStyle</key><string>automatic</string>
+            <key>teamID</key><string>${APPLE_TEAM_ID}</string>
+            <key>manageAppVersionAndBuildNumber</key><false/>
+            <key>uploadSymbols</key><true/>
+          </dict></plist>
+          PLIST
+          plutil -lint "$options"
+          xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/ComicStudio.xcarchive" -exportOptionsPlist "$options" \
+            -exportPath "$RUNNER_TEMP/export" -allowProvisioningUpdates -authenticationKeyPath "$ASC_KEY_FILE" \
+            -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID"
+      - name: Wait for Apple and share it with the internal group
+        run: python3 scripts/testflight.py release --build "$BUILD_NUMBER"
+      - name: Remove the API key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/asc-key.p8"

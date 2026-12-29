@@ -1,0 +1,283 @@
+import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
+
+/// Reads and calls as the signed-in person: their comics and covers, the Studio hand-off, and the account's standing.
+/// The access token goes only to DreamStream's API and data service, and no request has an Origin header.
+///
+/// A refused request (401) is asked again once with a renewed session. Only the account service can end the session: when
+/// it says so, `AccountKeeper.Ending.signedOut` is thrown and the kept session is gone.
+public struct SignedInAPI: Sendable {
+    public let keeper: AccountKeeper
+    private let transport: any HTTPTransport
+    private let service: AccountServiceClient
+    private let sleep: QuietRetry.Sleep
+
+    public init(keeper: AccountKeeper, transport: any HTTPTransport, service: AccountServiceClient,
+                sleep: @escaping QuietRetry.Sleep = QuietRetry.taskSleep) {
+        self.keeper = keeper
+        self.transport = transport
+        self.service = service
+        self.sleep = sleep
+    }
+
+    // MARK: My comics
+
+    /// Every comic the person has, in My comics' order. There is no list route on the API: like the web's dashboard,
+    /// this reads the listing columns through the data service, where row-level security returns the person's own rows.
+    /// The stages come from a second read; without it the cards say what the listing knows.
+    public func myComics() async throws -> [MyComic] {
+        async let stages = try? await self.stages()
+        var comics = try await listings()
+        let known = await stages ?? [:]
+        for index in comics.indices {
+            guard let row = known[comics[index].id] else { continue }
+            comics[index].stage = row.stage
+            comics[index].set = row.set
+            comics[index].needsYou = row.needsYou
+            comics[index].isWorking = row.isWorking
+        }
+        return MyComic.ordered(comics)
+    }
+
+    static let pageSize = 200
+    /// Far more comics than anyone has; a server that never ends its pages cannot hold the app here.
+    private static let mostPages = 25
+
+    private func listings() async throws -> [MyComic] {
+        struct Row: Decodable {
+            let id: String
+            let name: String?
+            let is_public: Bool?
+            let updated_at: String?
+            let pages: Int?
+            let drawn: Int?
+            let cover: String?
+            let panel: String?
+            let page: String?
+        }
+        let rows: [Row] = try await allRows(
+            "projects",
+            select: "id,name,is_public,updated_at,pages:state->studioPages,drawn:state->studioRendered,"
+                + "cover:state->>coverImageId,panel:state->panels->0->>imageId,"
+                + "page:state->pageStudio->pages->0->>imageId",
+            order: "updated_at.desc,id"
+        )
+        return rows.compactMap { row in
+            guard HandoffPath.isComicID(row.id) else { return nil }
+            // A classic comic without a cover shows its first drawn picture, as on the web.
+            let cover = [row.cover, row.panel, row.page].lazy.compactMap(AccountUser.filled).first
+            return MyComic(id: row.id.lowercased(), name: row.name ?? "",
+                           updatedAt: row.updated_at.flatMap(ServerDate.read) ?? .distantPast,
+                           isPublic: row.is_public ?? false, cover: cover,
+                           pages: row.pages, drawn: row.drawn)
+        }
+    }
+
+    struct StageRow: Decodable {
+        private struct Activity: Decodable {
+            let v: Int?
+            let attention: String?
+            let working: Bool?
+            let stage: ComicStage?
+            let set: ComicSet?
+
+            private enum Key: String, CodingKey { case v, attention, working, stage, set }
+
+            init(from decoder: Decoder) throws {
+                let values = try decoder.container(keyedBy: Key.self)
+                v = try? values.decodeIfPresent(Int.self, forKey: .v)
+                attention = try? values.decodeIfPresent(String.self, forKey: .attention)
+                working = try? values.decodeIfPresent(Bool.self, forKey: .working)
+                stage = try? values.decodeIfPresent(ComicStage.self, forKey: .stage)
+                set = try? values.decodeIfPresent(ComicSet.self, forKey: .set)
+            }
+        }
+
+        private struct Listing: Decodable {
+            let activity: Activity?
+            let gate: String?
+            let plan: String?
+            let draft: String?
+            let lastCard: String?
+        }
+
+        let id: String
+        let stage: ComicStage?
+        let set: ComicSet?
+        let needsYou: Bool
+        let isWorking: Bool
+
+        private enum Key: String, CodingKey { case project_id, listing }
+
+        init(from decoder: Decoder) throws {
+            let values = try decoder.container(keyedBy: Key.self)
+            id = try values.decode(String.self, forKey: .project_id)
+            let listing = try? values.decodeIfPresent(Listing.self, forKey: .listing)
+            if let activity = listing?.activity, activity.v == 1 {
+                stage = activity.stage
+                set = activity.set
+                // A question from before the comic came out waits for nobody, as on the web. What is saved with a comic
+                // nobody opens again still names it.
+                let isOldQuestion = activity.attention == "question" && activity.stage?.isPublished == true
+                needsYou = activity.attention != nil && !isOldQuestion
+                isWorking = activity.working ?? false
+            } else {
+                // A comic saved before summaries: the same four facts the web reads "Needs you" from.
+                stage = nil
+                set = nil
+                needsYou = listing?.gate == "open" || listing?.draft == "interrupted"
+                    || (listing?.plan == "draft"
+                        && (listing?.lastCard == "plan" || listing?.lastCard == "breakdown"
+                            || listing?.draft == "review"))
+                isWorking = listing?.draft == "planning"
+            }
+        }
+    }
+
+    private func stages() async throws -> [String: StageRow] {
+        let rows: [StageRow] = try await allRows("comic_docs", select: "project_id,listing",
+                                                 order: "updated_at.desc,project_id")
+        return Dictionary(rows.map { ($0.id.lowercased(), $0) }, uniquingKeysWith: { first, _ in first })
+    }
+
+    private func allRows<Row: Decodable>(_ table: String, select: String, order: String) async throws -> [Row] {
+        var all: [Row] = []
+        for page in 0..<Self.mostPages {
+            let rows: [Row] = try await read { tokens in
+                service.restRequest(table, query: [
+                    URLQueryItem(name: "select", value: select),
+                    URLQueryItem(name: "user_id", value: "eq.\(tokens.user.id)"),
+                    URLQueryItem(name: "order", value: order),
+                    URLQueryItem(name: "limit", value: String(Self.pageSize)),
+                    URLQueryItem(name: "offset", value: String(page * Self.pageSize))
+                ], access: tokens.access)
+            }
+            all += rows
+            if rows.count < Self.pageSize { break }
+        }
+        return all
+    }
+
+    /// A card-sized picture of a comic's cover. The address the server signs lasts minutes and is not kept.
+    public func cover(_ path: String) async throws -> Data {
+        struct Answer: Decodable { let url: String }
+        let answer: Answer = try await read { tokens in
+            Self.apiRequest("system/image-url", query: [
+                URLQueryItem(name: "path", value: path),
+                URLQueryItem(name: "w", value: "640"),
+                URLQueryItem(name: "q", value: "75")
+            ], access: tokens.access)
+        }
+        guard let url = URL(string: answer.url), url.scheme == "https" else { throw SignInProblem.unavailable }
+        let (data, response) = try await transport.send(URLRequest(url: url))
+        guard response.statusCode == 200 else { throw APIFailure(response: response, body: Data()) }
+        return data
+    }
+
+    // MARK: Account
+
+    /// The @name, which lives in the public profile.
+    public func username() async throws -> String? {
+        struct Row: Decodable { let username: String? }
+        let rows: [Row] = try await read { tokens in
+            service.restRequest("profiles", query: [
+                URLQueryItem(name: "select", value: "username"),
+                URLQueryItem(name: "id", value: "eq.\(tokens.user.id)")
+            ], access: tokens.access)
+        }
+        return AccountUser.filled(rows.first?.username)
+    }
+
+    public func deletion() async throws -> AccountDeletion {
+        try await read { Self.apiRequest("account/deletion", access: $0.access) }
+    }
+
+    public enum KeepAnswer: Sendable, Equatable {
+        case kept(AccountDeletion)
+        /// The permanent deletion has begun meanwhile.
+        case tooLate
+    }
+
+    public func keepAccount() async throws -> KeepAnswer {
+        do {
+            let data = try await send(policy: .idempotent) { tokens in
+                var request = Self.apiRequest("account/deletion/cancel", access: tokens.access)
+                request.httpMethod = "POST"
+                return request
+            }
+            return .kept(try JSONDecoder().decode(AccountDeletion.self, from: data))
+        } catch let failure as APIFailure where failure.status == 409 && failure.code == "PURGING" {
+            return .tooLate
+        }
+    }
+
+    // MARK: The Studio
+
+    /// A single-use sign-in address for the embedded Studio. Sent once: the Studio asks again itself if it needs to.
+    public func handoff(_ request: StudioHandoffRequest) async -> StudioHandoffAnswer {
+        struct Body: Encodable {
+            let to = "comics"
+            let path: String
+            let sn: String
+        }
+        struct Answer: Decodable {
+            let ok: Bool
+            let url: Redacted<String>
+        }
+        do {
+            let body = try JSONEncoder().encode(Body(path: HandoffPath.allowed(request.path), sn: request.nonce))
+            let data = try await send(policy: .once) { tokens in
+                var request = Self.apiRequest("auth/handoff", access: tokens.access)
+                request.httpMethod = "POST"
+                request.httpBody = body
+                request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+                return request
+            }
+            let answer = try JSONDecoder().decode(Answer.self, from: data)
+            guard answer.ok, let url = HandoffPath.signInURL(answer.url.value, nonce: request.nonce) else {
+                return .unavailable
+            }
+            return .url(url)
+        } catch is AccountKeeper.Ending {
+            return .signedOut
+        } catch {
+            return .unavailable
+        }
+    }
+
+    // MARK: Requests
+
+    private static func apiRequest(_ path: String, query: [URLQueryItem] = [],
+                                   access: Redacted<String>) -> URLRequest {
+        var request = URLRequest(url: DreamStreamHosts.apiURL(path, query: query))
+        request.setValue("Bearer \(access.value)", forHTTPHeaderField: "Authorization")
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        return request
+    }
+
+    private func read<Answer: Decodable>(_ request: (AccountTokens) -> URLRequest) async throws -> Answer {
+        try JSONDecoder().decode(Answer.self, from: try await send(policy: .safe, request))
+    }
+
+    private func send(policy: RequestPolicy, _ request: (AccountTokens) -> URLRequest) async throws -> Data {
+        try await QuietRetry.run(policy: policy, sleep: sleep) {
+            let tokens = try await signedIn(keeper.current())
+            let (data, response) = try await transport.send(request(tokens))
+            if (200..<300).contains(response.statusCode) { return data }
+            guard response.statusCode == 401 else { throw APIFailure(response: response, body: data) }
+            // Refused before anything was done, so asking again is safe for every kind of request.
+            let renewed = try await signedIn(keeper.renew(after: tokens.access))
+            let (second, answer) = try await transport.send(request(renewed))
+            guard (200..<300).contains(answer.statusCode) else { throw APIFailure(response: answer, body: second) }
+            return second
+        }
+    }
+
+    /// A session that still owes its two-step code is not signed in yet.
+    private func signedIn(_ tokens: AccountTokens) throws -> AccountTokens {
+        guard !tokens.owesCode else { throw AccountKeeper.Ending.signedOut }
+        return tokens
+    }
+}

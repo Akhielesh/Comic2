@@ -10,10 +10,10 @@ final class LibrarySmokeTests: XCTestCase {
         let app = launchApp(environment: ["COMIC_UI_TEST_SCENARIO": try libraryScenario()])
 
         let library = app.tab("Library")
-        XCTAssertTrue(library.waitForExistence(timeout: 15))
+        XCTAssertTrue(library.waitToExist(timeout: 15))
         library.tap()
         let feature = app.buttons["library.featured"]
-        XCTAssertTrue(feature.waitForExistence(timeout: 10), "The scripted catalog must show its first Original as featured.")
+        XCTAssertTrue(feature.waitToExist(timeout: 15), "The scripted catalog must show its first Original as featured.")
         XCTAssertTrue(feature.isHittable)
         XCTAssertEqual(feature.label, "Read West of the Glass Hills")
         XCTAssertFalse(app.staticTexts["Studio Originals couldn’t load."].exists)

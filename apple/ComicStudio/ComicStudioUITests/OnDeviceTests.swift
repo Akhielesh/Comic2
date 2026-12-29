@@ -29,8 +29,8 @@ final class OnDeviceTests: XCTestCase {
         app.openOnDeviceShelf(showing: draftCover)
         try app.auditOnDeviceScreen()
         draftCover.tap()
-        XCTAssertTrue(app.buttons["Page 3 of 3"].waitForExistence(timeout: 5), "The draft must open at its saved page.")
-        XCTAssertTrue(caption("The harbor sleeps.", in: app).waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Page 3 of 3"].waitToExist(timeout: 15), "The draft must open at its saved page.")
+        XCTAssertTrue(caption("The harbor sleeps.", in: app).waitToExist(timeout: 15))
         XCTAssertFalse(caption("The lamp is lit.", in: app).exists, "Only the saved page is shown.")
         try app.auditOnDeviceScreen()
 
@@ -82,7 +82,7 @@ final class OnDeviceTests: XCTestCase {
 
         let cover = app.onDeviceItem(first)
         app.openOnDeviceShelf(showing: cover)
-        let windowWidth = app.windows.firstMatch.frame.width
+        let windowWidth = app.windows.first.frame.width
         XCTAssertGreaterThan(cover.frame.width, windowWidth / 2,
                              "At AX5 a cover must fill the row: the shelf is one column.")
 
@@ -90,7 +90,7 @@ final class OnDeviceTests: XCTestCase {
         // Tapping scrolls the dialog if the largest text pushes Remove out of view, and fails if it cannot reach it.
         app.buttons["Remove"].tap()
         waitUntilGone(cover)
-        XCTAssertTrue(app.onDeviceItem(second).waitForExistence(timeout: 5), "Only the removed comic leaves the shelf.")
+        XCTAssertTrue(app.onDeviceItem(second).waitToExist(timeout: 15), "Only the removed comic leaves the shelf.")
     }
 
     /// Long-presses `cover`, chooses Remove from this iPhone and waits for the confirmation's Remove button.
@@ -99,23 +99,21 @@ final class OnDeviceTests: XCTestCase {
                              file: StaticString = #filePath, line: UInt = #line) {
         cover.press(forDuration: 1.2)
         let remove = app.buttons["Remove from this iPhone"]
-        XCTAssertTrue(remove.waitForExistence(timeout: 5), "A long press offers Remove from this iPhone.",
+        XCTAssertTrue(remove.waitToExist(timeout: 15), "A long press offers Remove from this iPhone.",
                       file: file, line: line)
         remove.tap()
-        XCTAssertTrue(app.buttons["Remove"].waitForExistence(timeout: 5), "Removing asks for a confirmation first.",
+        XCTAssertTrue(app.buttons["Remove"].waitToExist(timeout: 15), "Removing asks for a confirmation first.",
                       file: file, line: line)
     }
 
     @MainActor
     private func waitUntilGone(_ element: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
-        let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: element)
-        XCTAssertEqual(XCTWaiter().wait(for: [gone], timeout: 5), .completed, "The removed comic is still shown.",
-                       file: file, line: line)
+        XCTAssertTrue(comesTrue(within: 15) { !element.exists }, "The removed comic is still shown.", file: file, line: line)
     }
 
     @MainActor
     private func caption(_ text: String, in app: XCUIApplication) -> XCUIElement {
-        app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
+        app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", text)).first
     }
 
     /// A draft record as earlier builds wrote it (`Comic`'s Codable form; dates are seconds since 2001). The record

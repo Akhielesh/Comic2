@@ -1,0 +1,29 @@
+import Foundation
+import Network
+import Observation
+
+/// Whether the device has a network at all, so a screen can say "You're offline" at once instead of after a request
+/// has failed. It never decides that a request will work.
+@MainActor
+@Observable
+final class NetworkStatus {
+    static let shared = NetworkStatus()
+
+    private(set) var isOffline = false
+    @ObservationIgnored private let monitor = NWPathMonitor()
+
+    private init() {
+        #if DEBUG && targetEnvironment(simulator)
+        // A UI test's network is a script, whatever the simulator's own is.
+        if DebugLaunchRoute.isUITestLaunch { return }
+        #endif
+        monitor.pathUpdateHandler = { [weak self] path in
+            let offline = path.status == .unsatisfied
+            Task { @MainActor [weak self] in
+                guard let self, self.isOffline != offline else { return }
+                self.isOffline = offline
+            }
+        }
+        monitor.start(queue: DispatchQueue(label: "ai.dreamstreamstudio.comicstudio.network"))
+    }
+}

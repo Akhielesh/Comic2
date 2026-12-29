@@ -1682,7 +1682,8 @@ VoiceOver still reads the transcript.
 ### 6.1 What is native around it
 
 - **One web view, kept warm** (Recommended). One `WKWebView` serves the workspace while the app runs; switching comics
-  is a route change inside the web app, not a reload. It is released only on a memory warning while no workspace is open.
+  is a route change inside the web app, not a reload. The app never releases it itself: iOS ends a page nobody sees when
+  it needs the room, and the page then reloads at its place with the words the person had not sent yet.
   Today's build has two (Studio and My comics), each loading the whole web app.
 - **Warm the process, not the page.** After the first frame of a launch, the app may create the web view and load
   `about:blank`. Loading the studio itself would read from the backend before anyone asked.
@@ -1803,7 +1804,8 @@ Apple page; the purpose string is added either way and the prompt behaviour is c
 ### 6.7 Bridge requests across the background and process end
 
 - Every pending bridge request resolves exactly once with `cancelled` when the web content process ends or the
-  workspace closes, so neither side waits forever.
+  workspace closes, so neither side waits forever. One goes on when the workspace closes: photos already chosen still
+  reach the page, which stays.
 - Photos and document-camera pages already taken are kept by the app in a temporary folder (excluded from backup,
   per account) until the web acknowledges them with `media.ack`. They are cleared after 24 hours, at sign-out and at
   account deletion.

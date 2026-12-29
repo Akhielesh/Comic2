@@ -1,0 +1,251 @@
+import SwiftUI
+
+/// One shelf: its title, See all, and its covers side by side; at the accessibility text sizes, one under the other as
+/// rows, so no title is cut.
+struct LibraryShelfRow: View {
+    let shelf: LibraryShelf
+    let metrics: LibraryMetrics
+    var filter: LibraryFilter = .all
+    /// Names this row's covers among the others on screen, for the zoom.
+    var place: String
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @ScaledMetric(relativeTo: .caption) private var textScale: CGFloat = 1
+
+    /// At the accessibility sizes a shelf is as tall as its rows, so it shows the first few and See all the rest.
+    private static let rowsShown = 6
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            header
+                .padding(.horizontal, metrics.margin)
+            if typeSize.isAccessibilitySize {
+                VStack(alignment: .leading, spacing: 28) {
+                    ForEach(shelf.rows(atMost: Self.rowsShown)) { item in
+                        LibraryListRow(item: item, place: coverPlace(item), coverWidth: metrics.contentWidth / 3,
+                                       continuesReading: continuesReading)
+                    }
+                }
+                .padding(.horizontal, metrics.margin)
+            } else {
+                covers
+            }
+        }
+    }
+
+    private var covers: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            LazyHStack(alignment: .top, spacing: 16) {
+                ForEach(shelf.items) { item in
+                    LibraryCoverCell(item: item, place: coverPlace(item),
+                                     coverHeight: metrics.coverHeight * min(textScale, 1.5),
+                                     continuesReading: continuesReading)
+                }
+            }
+            .scrollTargetLayout()
+        }
+        .contentMargins(.horizontal, metrics.margin, for: .scrollContent)
+        .scrollTargetBehavior(.viewAligned)
+        .scrollClipDisabled()
+    }
+
+    private var continuesReading: Bool { shelf.kind == .continueReading }
+
+    private func coverPlace(_ item: LibraryShelf.Item) -> String { place + "/" + item.id }
+
+    @ViewBuilder private var header: some View {
+        if typeSize.isAccessibilitySize {
+            VStack(alignment: .leading, spacing: 4) {
+                title
+                seeAll
+            }
+        } else {
+            HStack(alignment: .firstTextBaseline, spacing: 12) {
+                title
+                Spacer(minLength: 0)
+                seeAll
+            }
+        }
+    }
+
+    private var title: some View {
+        Text(shelf.title)
+            .font(.system(.title2, design: .serif, weight: .bold))
+            .foregroundStyle(DSColor.ink)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityAddTraits(.isHeader)
+    }
+
+    @ViewBuilder private var seeAll: some View {
+        if shelf.offersSeeAll {
+            NavigationLink(value: LibraryRoute.shelf(shelf.kind, filter)) {
+                HStack(spacing: 4) {
+                    Text("See all")
+                    Image(systemName: "chevron.right").imageScale(.small).accessibilityHidden(true)
+                }
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(DSColor.ink)
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("See all \(shelf.title)")
+            .accessibilityInputLabels(["See all", "See all \(shelf.title)"])
+        }
+    }
+}
+
+/// A cover on a shelf with its title and one line of facts. Every cell on a shelf is the same height, because the
+/// row's height is set by the first ones it draws.
+private struct LibraryCoverCell: View {
+    let item: LibraryShelf.Item
+    let place: String
+    let coverHeight: CGFloat
+    let continuesReading: Bool
+
+    /// A landscape Original keeps its own shape beside the portrait covers.
+    private var coverWidth: CGFloat {
+        item.comic.isOriginal && item.comic.isLandscape ? coverHeight * 1.5 : coverHeight * 2 / 3
+    }
+
+    var body: some View {
+        LibraryComicLink(comic: item.comic, place: place, continuesReading: continuesReading) {
+            VStack(alignment: .leading, spacing: 4) {
+                LibraryCoverArt(comic: item.comic, longEdge: max(coverHeight, coverWidth))
+                    .frame(width: coverWidth, height: coverHeight)
+                    .libraryZoomSource(item.comic, place: place)
+                    .padding(.bottom, 4)
+                if continuesReading {
+                    // Its place is kept when the page count is not known, so the cells stay one height.
+                    LibraryProgress(fraction: item.progress ?? 0).opacity(item.progress == nil ? 0 : 1)
+                }
+                Text(item.comic.title)
+                    .font(.system(.subheadline, design: .serif, weight: .bold))
+                    .foregroundStyle(DSColor.ink)
+                    .lineLimit(2, reservesSpace: true)
+                Text(item.caption ?? item.comic.facts)
+                    .font(.caption)
+                    .foregroundStyle(DSColor.muted)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+            }
+            .multilineTextAlignment(.leading)
+            .frame(width: coverWidth, alignment: .leading)
+        }
+    }
+}
+
+/// A comic as a row: the cover leading, its words wrapping beside it, and under it at the largest sizes, where a column
+/// beside the cover would break words. Search's results and every shelf at the accessibility sizes use it.
+struct LibraryListRow: View {
+    let item: LibraryShelf.Item
+    let place: String
+    let coverWidth: CGFloat
+    var continuesReading = false
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        let layout = typeSize >= .accessibility3
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
+            : AnyLayout(HStackLayout(alignment: .top, spacing: 14))
+        LibraryComicLink(comic: item.comic, place: place, continuesReading: continuesReading) {
+            layout {
+                LibraryCoverArt(comic: item.comic, longEdge: coverWidth * 1.5, alignment: .topLeading)
+                    .frame(width: coverWidth, height: coverHeight)
+                    .libraryZoomSource(item.comic, place: place)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(item.comic.title)
+                        .font(.system(.headline, design: .serif, weight: .bold))
+                        .foregroundStyle(DSColor.ink)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Text(item.caption ?? item.comic.facts)
+                        .font(.subheadline)
+                        .foregroundStyle(DSColor.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if let style = item.comic.style {
+                        Text(style)
+                            .font(.subheadline)
+                            .foregroundStyle(DSColor.muted)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    if let progress = item.progress { LibraryProgress(fraction: progress) }
+                }
+                .multilineTextAlignment(.leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private var coverHeight: CGFloat {
+        item.comic.isOriginal && item.comic.isLandscape ? coverWidth * 2 / 3 : coverWidth * 1.5
+    }
+}
+
+/// How far through a comic the person is. The words beside it say the same, so it is not read out.
+struct LibraryProgress: View {
+    let fraction: Double
+
+    var body: some View {
+        Capsule()
+            .fill(DSColor.controlEdge.opacity(0.4))
+            .frame(height: 4)
+            .overlay(alignment: .leading) {
+                GeometryReader { geometry in
+                    Capsule().fill(DSColor.ink).frame(width: max(4, geometry.size.width * fraction))
+                }
+            }
+            .accessibilityHidden(true)
+    }
+}
+
+/// Covers in even columns that fill the width, for Community comics and See all.
+struct LibraryGrid: View {
+    let items: [LibraryShelf.Item]
+    let metrics: LibraryMetrics
+    let place: String
+    var continuesReading = false
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        if typeSize.isAccessibilitySize {
+            LazyVStack(alignment: .leading, spacing: 28) {
+                ForEach(items) { item in
+                    LibraryListRow(item: item, place: place + "/" + item.id, coverWidth: metrics.contentWidth / 3,
+                                   continuesReading: continuesReading)
+                }
+            }
+        } else {
+            LazyVGrid(columns: columns, alignment: .leading, spacing: 26) {
+                ForEach(items) { item in cell(item) }
+            }
+        }
+    }
+
+    private var columns: [GridItem] {
+        Array(repeating: GridItem(.flexible(), spacing: 16, alignment: .topLeading), count: metrics.gridColumns)
+    }
+
+    private func cell(_ item: LibraryShelf.Item) -> some View {
+        let place = place + "/" + item.id
+        let columnWidth = metrics.contentWidth / CGFloat(metrics.gridColumns)
+        return LibraryComicLink(comic: item.comic, place: place, continuesReading: continuesReading) {
+            VStack(alignment: .leading, spacing: 4) {
+                LibraryCoverArt(comic: item.comic, longEdge: columnWidth * 1.5)
+                    .aspectRatio(2.0 / 3.0, contentMode: .fit)
+                    .libraryZoomSource(item.comic, place: place)
+                    .padding(.bottom, 4)
+                if let progress = item.progress { LibraryProgress(fraction: progress) }
+                Text(item.comic.title)
+                    .font(.system(.headline, design: .serif, weight: .bold))
+                    .foregroundStyle(DSColor.ink)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text(item.caption ?? item.comic.facts)
+                    .font(.caption)
+                    .foregroundStyle(DSColor.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .multilineTextAlignment(.leading)
+            .frame(maxWidth: .infinity, alignment: .topLeading)
+        }
+    }
+}

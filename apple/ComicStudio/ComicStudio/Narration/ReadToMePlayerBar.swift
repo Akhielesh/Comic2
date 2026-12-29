@@ -1,0 +1,325 @@
+import AVKit
+import SwiftUI
+
+/// Read to me's bar while it is on (EXPERIENCE § 4.6.9): the line being read, play and pause, by line and by page, the
+/// speed, the sleep timer, AirPlay and Close. The player's controls keep their left-to-right order in every book, as
+/// the system's do.
+@MainActor
+struct ReadToMePlayerBar: View {
+    @ObservedObject var narrator: PublishedNarrator
+    @Binding var skipsSoundEffects: Bool
+    let isRightToLeft: Bool
+
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.verticalSizeClass) private var heightClass
+
+    private var queue: NarrationQueue { narrator.queue }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Divider()
+            layout
+                .padding(.horizontal, 8)
+                .padding(.vertical, 6)
+                .frame(maxWidth: 700)
+        }
+        .frame(maxWidth: .infinity)
+        .foregroundStyle(DSColor.ink)
+        .tint(DSColor.ink)
+        .background(DSColor.paper, ignoresSafeAreaEdges: [.bottom, .horizontal])
+        .environment(\.layoutDirection, .leftToRight)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Read to me")
+        .accessibilityAction(.magicTap) { narrator.togglePlay() }
+        .accessibilityIdentifier("readToMe.bar")
+    }
+
+    @ViewBuilder
+    private var layout: some View {
+        if typeSize.isAccessibilitySize && heightClass == .compact {
+            // One row and one line: the full stack would leave a phone on its side no room for the comic.
+            HStack(spacing: 4) {
+                caption(lines: 1)
+                previousLineButton
+                playButton
+                nextLineButton
+                routeButton
+                moreMenu
+                closeButton
+            }
+        } else if typeSize.isAccessibilitySize {
+            VStack(spacing: 4) {
+                caption(lines: 2)
+                playButton
+                HStack(spacing: 0) {
+                    previousLineButton
+                    Spacer(minLength: 0)
+                    nextLineButton
+                    Spacer(minLength: 0)
+                    routeButton
+                    Spacer(minLength: 0)
+                    moreMenu
+                    Spacer(minLength: 0)
+                    closeButton
+                }
+            }
+        } else if heightClass == .compact {
+            HStack(spacing: 4) {
+                caption(lines: 2)
+                transportRow(hasPageButtons: true).fixedSize(horizontal: true, vertical: false)
+                routeButton
+                closeButton
+            }
+        } else {
+            VStack(spacing: 4) {
+                HStack(alignment: .top, spacing: 0) {
+                    caption(lines: 2)
+                    routeButton
+                    closeButton
+                }
+                transport
+            }
+        }
+    }
+
+    /// Without the page buttons where they do not fit: the reader's own turn the page too.
+    private var transport: some View {
+        ViewThatFits(in: .horizontal) {
+            transportRow(hasPageButtons: true)
+            transportRow(hasPageButtons: false)
+        }
+    }
+
+    private func transportRow(hasPageButtons: Bool) -> some View {
+        HStack(spacing: 0) {
+            speedMenu
+            Spacer(minLength: 0)
+            if hasPageButtons {
+                previousPageButton
+                Spacer(minLength: 0)
+            }
+            previousLineButton
+            Spacer(minLength: 0)
+            playButton
+            Spacer(minLength: 0)
+            nextLineButton
+            Spacer(minLength: 0)
+            if hasPageButtons {
+                nextPageButton
+                Spacer(minLength: 0)
+            }
+            sleepMenu
+        }
+    }
+
+    // MARK: The line
+
+    /// As tall whatever it says, so the page above never moves while the book is read; a longer line scrolls.
+    private func caption(lines: Int) -> some View {
+        Text(verbatim: " ")
+            .font(.callout)
+            .lineLimit(lines, reservesSpace: true)
+            .frame(maxWidth: .infinity)
+            .hidden()
+            .overlay(alignment: .topLeading) {
+                ScrollViewReader { scroll in
+                    ScrollView {
+                        words.font(.callout).id(Self.words)
+                    }
+                    .scrollBounceBehavior(.basedOnSize)
+                    .onChange(of: queue.line?.id) { scroll.scrollTo(Self.words, anchor: .top) }
+                }
+            }
+            .padding(.leading, 8)
+            .padding(.vertical, 2)
+    }
+
+    private static let words = "words"
+
+    /// One text for the whole reading, so VoiceOver stays on it from line to line. A new one for each line would move
+    /// VoiceOver, which reads as the person moving it and pauses the voice.
+    private var words: some View {
+        let line = queue.line
+        return Text(line.map(tagged) ?? AttributedString("No words on this page."))
+            .foregroundStyle(line == nil ? DSColor.muted : DSColor.ink)
+            .accessibilityIdentifier("readToMe.line")
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .environment(\.layoutDirection, isRightToLeftText(line?.language ?? "en") ? .rightToLeft : .leftToRight)
+    }
+
+    private func tagged(_ line: NarrationLine) -> AttributedString {
+        var text = AttributedString(line.text)
+        text.languageIdentifier = line.language
+        return text
+    }
+
+    private func isRightToLeftText(_ language: String) -> Bool {
+        Locale.Language(identifier: language).characterDirection == .rightToLeft
+    }
+
+    // MARK: Playing
+
+    private var playButton: some View {
+        let isPlaying = queue.isPlaying
+        let progress = queue.progress
+        return Button {
+            narrator.togglePlay()
+        } label: {
+            Image(systemName: isPlaying ? "pause.fill" : "play.fill")
+                .font(.title2)
+                .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+                .foregroundStyle(DSColor.onInk)
+                .frame(width: 56, height: 56)
+                .background(DSColor.ink, in: Circle())
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .keyboardShortcut(.space, modifiers: [])
+        .accessibilityLabel(isPlaying ? "Pause" : "Play")
+        .accessibilityValue("Line \(progress.line) of \(progress.count)")
+        .accessibilityAddTraits(isPlaying ? [] : .startsMediaSession)
+        .accessibilityAction(named: "Next line") { narrator.nextLine() }
+        .accessibilityAction(named: "Previous line") { narrator.previousLine() }
+        .accessibilityAction(named: "Stop reading") { narrator.stop() }
+        .accessibilityIdentifier("readToMe.playPause")
+    }
+
+    private var previousLineButton: some View {
+        control("Previous line", symbol: "backward.fill", id: "previousLine") { narrator.previousLine() }
+            .keyboardShortcut(isRightToLeft ? .rightArrow : .leftArrow, modifiers: [])
+    }
+
+    private var nextLineButton: some View {
+        control("Next line", symbol: "forward.fill", id: "nextLine") { narrator.nextLine() }
+            .keyboardShortcut(isRightToLeft ? .leftArrow : .rightArrow, modifiers: [])
+    }
+
+    // Named apart from the reader's own Previous page and Next page, which can be on screen with them.
+    private var previousPageButton: some View {
+        control("Read the previous page", symbol: "backward.end.fill", id: "previousPage") { narrator.previousPage() }
+            .disabled(!queue.canGoToPreviousPage)
+    }
+
+    private var nextPageButton: some View {
+        control("Read the next page", symbol: "forward.end.fill", id: "nextPage") { narrator.nextPage() }
+            .disabled(!queue.canGoToNextPage)
+    }
+
+    private var closeButton: some View {
+        control("Close Read to me", symbol: "xmark", id: "close") { narrator.stop() }
+            .accessibilityInputLabels(["Close Read to me", "Close", "Stop"])
+    }
+
+    private var routeButton: some View {
+        RoutePicker().frame(width: 44, height: 44)
+    }
+
+    private func control(_ title: String, symbol: String, id: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            icon(symbol)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(title)
+        .accessibilityIdentifier("readToMe." + id)
+    }
+
+    private func icon(_ symbol: String) -> some View {
+        Image(systemName: symbol)
+            .font(.body.weight(.semibold))
+            .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+            .frame(minWidth: 44, minHeight: 44)
+            .contentShape(Rectangle())
+    }
+
+    // MARK: Speed, sleep timer and sound effects
+
+    private var speedMenu: some View {
+        Menu {
+            speedPicker
+            soundEffectsToggle
+        } label: {
+            Text(queue.speed.label)
+                .font(.subheadline.weight(.semibold).monospacedDigit())
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        .accessibilityLabel("Speed")
+        .accessibilityValue(queue.speed.label)
+        .accessibilityAdjustableAction { adjustSpeed($0) }
+        .accessibilityIdentifier("readToMe.speed")
+    }
+
+    private var sleepMenu: some View {
+        Menu {
+            sleepPicker
+        } label: {
+            icon(queue.sleep.isOn ? "moon.zzz.fill" : "moon.zzz")
+        }
+        .accessibilityLabel("Sleep timer")
+        .accessibilityValue(queue.sleep.choice.label)
+        .accessibilityIdentifier("readToMe.sleepTimer")
+    }
+
+    /// At accessibility text sizes: everything the row has no room for.
+    private var moreMenu: some View {
+        Menu {
+            Button("Read the next page", systemImage: "forward.end.fill") { narrator.nextPage() }
+                .disabled(!queue.canGoToNextPage)
+            Button("Read the previous page", systemImage: "backward.end.fill") { narrator.previousPage() }
+                .disabled(!queue.canGoToPreviousPage)
+            speedPicker
+            sleepPicker
+            soundEffectsToggle
+        } label: {
+            icon("ellipsis.circle")
+        }
+        .accessibilityLabel("More")
+        .accessibilityIdentifier("readToMe.more")
+    }
+
+    private var speedPicker: some View {
+        Picker("Speed", selection: Binding(get: { queue.speed }, set: { narrator.setSpeed($0) })) {
+            ForEach(NarrationSpeed.allCases) { speed in
+                Text(speed.label).tag(speed)
+            }
+        }
+        .pickerStyle(.inline)
+    }
+
+    private var sleepPicker: some View {
+        Picker("Sleep timer", selection: Binding(get: { queue.sleep.choice }, set: { narrator.setSleep($0) })) {
+            ForEach(NarrationSleepTimer.Choice.all) { choice in
+                Text(choice.label).tag(choice)
+            }
+        }
+        .pickerStyle(.inline)
+    }
+
+    @ViewBuilder
+    private var soundEffectsToggle: some View {
+        if queue.script.hasSoundEffects {
+            Toggle("Skip sound effects", isOn: $skipsSoundEffects)
+        }
+    }
+
+    private func adjustSpeed(_ direction: AccessibilityAdjustmentDirection) {
+        switch direction {
+        case .increment: narrator.setSpeed(queue.speed.quicker)
+        case .decrement: narrator.setSpeed(queue.speed.calmer)
+        @unknown default: break
+        }
+    }
+}
+
+/// The system's AirPlay button, which names itself.
+private struct RoutePicker: UIViewRepresentable {
+    func makeUIView(context: Context) -> AVRoutePickerView {
+        let picker = AVRoutePickerView()
+        picker.tintColor = .dsInk
+        picker.activeTintColor = .dsInk
+        picker.prioritizesVideoDevices = false
+        return picker
+    }
+
+    func updateUIView(_ picker: AVRoutePickerView, context: Context) { }
+}
