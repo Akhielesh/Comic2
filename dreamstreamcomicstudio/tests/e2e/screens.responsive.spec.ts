@@ -19,6 +19,11 @@ const cutButtons = (page: Page, inside: string) =>
   page.evaluate((selector) => {
     const vw = document.documentElement.clientWidth;
     const out: string[] = [];
+    // A row that swipes sideways (the look filters on a phone) shows part of its next one on purpose.
+    const swipes = (el: HTMLElement) => {
+      for (let a = el.parentElement; a; a = a.parentElement) if (/auto|scroll/.test(getComputedStyle(a).overflowX) && a.scrollWidth > a.clientWidth + 1) return true;
+      return false;
+    };
     for (const box of Array.from(document.querySelectorAll<HTMLElement>(selector))) {
       const b = box.getBoundingClientRect();
       for (const button of Array.from(box.querySelectorAll<HTMLElement>('button, [role="button"], a[href]'))) {
@@ -27,7 +32,7 @@ const cutButtons = (page: Page, inside: string) =>
         // Shown to a keyboard only, or scrolled away inside a list of its own.
         if (r.width <= 2 || r.height <= 2 || r.top >= b.bottom || r.bottom <= b.top) continue;
         const name = button.getAttribute('aria-label') || button.textContent?.trim() || button.tagName;
-        if (r.left < b.left - 1 || r.right > b.right + 1 || r.right > vw + 1 || r.left < -1) out.push(`${name.slice(0, 60)} (${Math.round(r.left)} to ${Math.round(r.right)}, box ${Math.round(b.left)} to ${Math.round(b.right)})`);
+        if (!swipes(button) && (r.left < b.left - 1 || r.right > b.right + 1 || r.right > vw + 1 || r.left < -1)) out.push(`${name.slice(0, 60)} (${Math.round(r.left)} to ${Math.round(r.right)}, box ${Math.round(b.left)} to ${Math.round(b.right)})`);
         else if (button.scrollWidth > button.clientWidth + 1 && getComputedStyle(button).overflowX === 'hidden' && getComputedStyle(button).textOverflow !== 'ellipsis') out.push(`${name.slice(0, 60)} loses its end`);
       }
     }
