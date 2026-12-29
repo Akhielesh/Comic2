@@ -283,7 +283,7 @@ public struct SignedInAPI: Sendable {
     }
 
     /// A session that still owes its two-step code is not signed in yet.
-    private func signedIn(_ tokens: AccountTokens) throws -> AccountTokens {
+    func signedIn(_ tokens: AccountTokens) throws -> AccountTokens {
         guard !tokens.owesCode else { throw AccountKeeper.Ending.signedOut }
         return tokens
     }

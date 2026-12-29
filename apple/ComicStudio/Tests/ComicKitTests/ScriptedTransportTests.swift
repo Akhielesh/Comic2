@@ -154,7 +154,13 @@ final class ScriptedTransportTests: XCTestCase {
             (#"{"routes":[{"host":"a","path":"/b","steps":[{"delayMs":-1,"status":200}]}]}"#, "delayMs must be"),
             (#"{"routes":[{"host":"a","path":"/b","steps":[{"headers":{"A":"b"}}]}]}"#, "no status"),
             (#"{"routes":[{"method":7,"host":"a","path":"/b","steps":[{"status":200}]}]}"#, "method"),
-            (#"{"routes":[{"host":"a","path":"/b","steps":[{"status":200,"headers":{"A":1}}]}]}"#, "headers must map")
+            (#"{"routes":[{"host":"a","path":"/b","steps":[{"status":200,"headers":{"A":1}}]}]}"#, "headers must map"),
+            (#"{"routes":[{"host":"a","path":"/b","steps":[{"pieces":[{"text":"x"}]}]}]}"#, "no status"),
+            (#"{"routes":[{"host":"a","path":"/b","steps":[{"status":200,"pieces":[]}]}]}"#, "list of objects"),
+            (#"{"routes":[{"host":"a","path":"/b","steps":[{"status":200,"pieces":[{"text":"x"}],"text":"x"}]}]}"#, "both pieces"),
+            (#"{"routes":[{"host":"a","path":"/b","steps":[{"status":200,"pieces":[{"afterMs":-1,"text":"x"}]}]}]}"#, "afterMs"),
+            (#"{"routes":[{"host":"a","path":"/b","steps":[{"status":200,"pieces":[{"text":"x"}],"ending":"soon"}]}]}"#, "ending must be"),
+            (#"{"routes":[{"host":"a","path":"/b","steps":[{"status":200,"ending":"cut"}]}]}"#, "no pieces")
         ]
         for (json, reason) in cases {
             XCTAssertThrowsError(try ScriptedTransport(json: Data(json.utf8)), json) { error in
@@ -162,6 +168,37 @@ final class ScriptedTransportTests: XCTestCase {
                 XCTAssertTrue(text.contains(reason), "\(json): \(text)")
             }
         }
+    }
+
+    func testAnAnswerInPieces() async throws {
+        let json = #"{"routes":[{"host":"a.example","path":"/s","steps":[{"status":200,"pieces":"#
+            + #"[{"text":"one "},{"afterMs":500,"text":"two"}]},"#
+            + #"{"status":200,"pieces":[{"text":"one"}],"ending":"cut"},{"status":404,"text":"no"}]}]}"#
+        let log = WaitLog()
+        let transport = try ScriptedTransport(json: Data(json.utf8), sleep: log.sleep)
+        let asked = try request("GET", "https://a.example/s")
+        let stream = try await transport.open(asked)
+        XCTAssertEqual(stream.response.mimeType, "text/event-stream")
+        var pieces: [String] = []
+        for try await piece in stream.pieces { pieces.append(String(decoding: piece, as: UTF8.self)) }
+        XCTAssertEqual(pieces, ["one ", "two"])
+        XCTAssertEqual(log.waits, [0.5])
+
+        let cut = try await transport.open(asked)
+        pieces = []
+        do {
+            for try await piece in cut.pieces { pieces.append(String(decoding: piece, as: UTF8.self)) }
+            XCTFail("The connection drops after the first piece.")
+        } catch {
+            XCTAssertEqual((error as? URLError)?.code, .networkConnectionLost)
+        }
+        XCTAssertEqual(pieces, ["one"])
+
+        let missing = try await transport.open(asked)
+        XCTAssertEqual(missing.response.statusCode, 404)
+        let whole = try ScriptedTransport(json: Data(json.utf8), sleep: log.sleep)
+        let (body, _) = try await whole.send(asked)
+        XCTAssertEqual(String(decoding: body, as: UTF8.self), "one two", "Asked for whole, the pieces are joined.")
     }
 
     func testAJSONBodyDefaultsItsContentTypeUnlessAHeaderGivesOne() async throws {
