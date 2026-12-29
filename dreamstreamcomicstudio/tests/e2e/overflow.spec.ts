@@ -98,6 +98,15 @@ test.describe('overflow probe self-test @selftest', () => {
     expect(await page.evaluate(() => document.body.dataset.pressed)).toBeUndefined();
   });
 
+  test('a long menu that scrolls inside its sheet is not an escape; the same menu floating over a scrolling page is', async ({ page }) => {
+    const rows = '<p style="height:900px;margin:0">rows</p>';
+    const open = (id: string) => `<button aria-haspopup="menu" aria-expanded="false" onclick="document.getElementById('${id}').hidden=false">Open</button>`;
+    await page.setContent(html(`${open('s')}<div id="s" hidden role="dialog" aria-modal="true" style="position:fixed;left:0;right:0;bottom:0;height:300px;display:flex;flex-direction:column"><div style="overflow-y:auto"><div role="menu">${rows}</div></div></div><style>[hidden]{display:none!important}</style>`));
+    expect((await measurePopovers(page)).escapes).toEqual([]);
+    await page.setContent(html(`<div style="height:300px;overflow-y:auto">${open('m')}<div id="m" hidden role="menu" style="position:absolute;top:40px">${rows}</div></div><style>[hidden]{display:none!important}</style>`));
+    expect((await measurePopovers(page)).count).toBe(1);
+  });
+
   test('the ratchet: unlisted scenes are held to 0, listed ones neither rise nor fall; the updater only lowers', () => {
     expect(judgeOverflow('new@narrow-light', { textEscapes: 1 }, {}).over).toEqual(['new@narrow-light  textEscapes: 1, not in the baseline: a new scene is held to 0']);
     const listed = { 'a@desk-light': { textEscapes: 3 } };

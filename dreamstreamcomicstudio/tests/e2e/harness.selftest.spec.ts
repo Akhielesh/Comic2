@@ -239,6 +239,9 @@ test.describe('layout scanner', () => {
     const dialog = '<div role="dialog" aria-modal="true" aria-label="Pick" style="width:200px;height:80px">Pick one</div>';
     await p.setContent(resting(dialog));
     expect(await scanLayout(p, { checks: ['landmarks'] })).toEqual([]);
+    // The other way a dialog rests the page: hidden from assistive tech, the dialog marked by its role alone.
+    await p.setContent(page('<main aria-hidden="true">a</main><div role="dialog" aria-label="Pick" style="width:200px;height:80px">Pick one</div>'));
+    expect(await scanLayout(p, { checks: ['landmarks'] })).toEqual([]);
     await p.setContent(resting(''));
     expect((await scanLayout(p, { checks: ['landmarks'] })).map((x) => x.label)).toEqual(['0 main landmarks']);
     await p.setContent(resting(dialog, '<main>a</main><main>b</main>'));
