@@ -21,6 +21,8 @@ final class HideComicTests: XCTestCase {
 
         hideParrot(in: app)
         waitForDismissal(of: app.buttons.matching(identifier: parrot).first)
+        // Scrolling down shrinks the tab bar; back up, it has all its tabs again.
+        app.swipeDown(velocity: .slow)
         app.tab("Search").tap()
         let field = app.searchFields.first
         XCTAssertTrue(field.waitForExistence(timeout: 15))
@@ -46,6 +48,8 @@ final class HideComicTests: XCTestCase {
         XCTAssertTrue(next.waitForExistence(timeout: 30))
         next.tap()
 
+        // The next story comes above the buttons and moves them down, so it is there before anything is tapped.
+        XCTAssertTrue(app.buttons["reader.end.next"].waitForExistence(timeout: 15))
         let more = app.buttons["reader.end.more"]
         XCTAssertTrue(more.waitForExistence(timeout: 15))
         if !more.isHittable { app.swipeUp(velocity: .slow) }

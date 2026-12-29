@@ -44,6 +44,8 @@ final class LibraryBrowseTests: XCTestCase {
         bringIntoReach(cover, in: app)
         cover.tap()
         assertReaderTitle("The Weaver and the Seventh Parrot", in: app, timeout: 15)
+        // The comic's own page has the same title; the reader's controls show that the comic itself opened.
+        XCTAssertTrue(app.buttons["reader.nextPage"].waitForExistence(timeout: 15))
     }
 
     @MainActor

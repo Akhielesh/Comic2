@@ -44,6 +44,7 @@ final class WaysInTests: XCTestCase {
         ])
         let email = app.textFields["signIn.email"]
         XCTAssertTrue(email.waitForExistence(timeout: 30), "Making a comic needs an account.")
+        XCTAssertEqual(app.staticTexts["signIn.reason"].label, "Sign in to make comics. Reading stays free.")
         XCTAssertFalse(app.buttons["workspace.close"].exists, "The Studio waits for the sign-in.")
         email.tap()
         email.typeText("mira@example.com")
