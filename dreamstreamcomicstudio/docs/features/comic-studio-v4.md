@@ -179,7 +179,8 @@ marked spot) keep their id, panels, words and picture whatever is asked.**
   last one) and the writer is asked for those alone, with every other page as fixed context; more than five are written in
   order, each batch reading the one before. Shorter: pages that are not drawn are taken out (to Media → Deleted) and the
   ones beside them are rewritten to carry their beats; it never goes below the drawn pages and says so. Nothing lands
-  unless the writer answers. The plan then waits for an OK with one price, for the pages still to draw.
+  unless the writer answers. The plan then waits for an OK with one price, for the pages still to draw. Written pages have
+  no one-step Undo (`useUndo.ts makeUndoEntry` records none rather than half of one); a page can be deleted or restored.
 - A number past the limit is said: "Comics here go up to 40 pages, so I set 40."
 - `plan_pages` at another page count over drawn pages takes the same path instead of refusing.
 
