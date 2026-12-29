@@ -183,6 +183,12 @@ out. It opens the Account sheet (§ 2.6).
 | B. An editorial "Today" page (one large story card, then shelves) | A strong first impression; room for the Originals' art | Someone must choose the story every week; a stale Today looks abandoned; needs a curation field on the server | A curation field and an owner habit; about a week of iOS work |
 | C. One mixed feed | Simplest to scroll | Hides the Originals among everything; a feed is the "social media capability" Apple's age questions ask about, more strongly than shelves (§ 10.6); no landmarks for VoiceOver | Cheap to build, costly in rating and findability |
 
+Under Continue reading and above the shelves the Library opens with one Studio Original, another one each day: never one
+that Continue reading shows, and a finished one only when all are finished. A new install starts with West of the Glass
+Hills. The day and the reading places on the device decide, with no request, and the choice does not change while the
+Library is on screen. On a phone a portrait cover stands on a stage as wide as a landscape cover, in the cover's own
+colours.
+
 **Where New comic starts** (Recommended: A):
 
 | Option | For | Against | Cost |
@@ -333,7 +339,8 @@ Only one link is held at a time: a newer one replaces it. A held link is in memo
 | What | Kept in | Restored to |
 | --- | --- | --- |
 | Selected tab and each tab's navigation path | `SceneStorage` (a Codable path) | Same tab and stack |
-| Library and My comics scroll position and filter | `SceneStorage` | Same shelf and offset |
+| Library and My comics scroll position | `SceneStorage` | Same shelf and offset |
+| The Library's filter | A file on the device, the same in every window; signing out resets it | Same filter |
 | Open reader: comic, page, edition, transcript open | `SceneStorage`, plus the per-comic place on this device | Same page and edition |
 | Open workspace: comic id and studio task | `SceneStorage` (the id only); the web keeps its own snapshot | The placeholder, then the web's "comic as you left it" |
 | Read to me position | `SceneStorage` | Paused on the same line; never plays by itself after a cold launch |
@@ -652,7 +659,8 @@ In order:
 6. Keep public reading places, public offline copies and a queued Report (reporting works signed out): they are not
    personal to the account.
 
-After a 401 the signed-out Library shows one line: "You were signed out. Sign in to keep going."
+After a 401 the signed-out Library shows one line: "You were signed out. Sign in to keep going." Under it is **Sign in**.
+The first-run card is hidden meanwhile, and after a sign-out the person chose there is no line.
 
 ### 3.10 Delete my account (Decided design; Recommended screens)
 
@@ -804,7 +812,7 @@ or guesses one.
 
 | # | Screen | Different for a young creator | Native or web |
 | --- | --- | --- | --- |
-| 1 | Library | Kids-friendly is on by default and can be turned off (Recommended; § 12, O3 has the stronger option) | Native |
+| 1 | Library | Kids-friendly is on by default and can be turned off (Recommended; § 12, O3 has the stronger option). The app asks the caps once after a sign-in and keeps the answer, never at a cold launch; a filter chosen since then stays | Native |
 | 2 | Sign-in | The same sheet. The date of birth at sign-up is what makes an under-13 account | Native |
 | 3 | Before you create | Shorter words. An under-13 account cannot finish it alone: a grown-up says yes on their own signed-in device or from an email (O18), and creation waits until then; reading works meanwhile | Native |
 | 4 | New comic | The Simple start: "What's your story?", the mic and Take a photo through the bridge, **Make my comic** in ink (never the spark: it spends nothing) | Web |
@@ -867,7 +875,7 @@ is the app starting again with this screen restored. "Signed out" says what a si
 | Screen | Empty | Loading | Error (true failure only) | Offline | Warm return | Cold launch | Signed out |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | Library | Never an empty shelf: the Studio Originals alone; a filter with no results: "No kids-friendly comics yet." and **Clear filter** | Covers at final size in paper tone, words redacted; never a shimmer | Per shelf: "Studio Originals couldn't load." with Try again, shelf contents kept; a later page: "The next comics couldn't be loaded. Your place is saved." | Last catalog with "Offline — showing what you had"; kept comics marked with a small ink symbol | Same shelf and offset; refresh behind only if older than 10 minutes; pull to refresh | The last catalog from the device at once (the bundled Originals on a first launch); no `/api` request (B6) | Works fully; Continue reading from public places on this device only |
-| Search | Recent searches and the Originals; no results: "No comics match 'fox'." and **Clear filters** | Cached titles first, then the server's title search after a short pause | "Search isn't available right now." with Try again; cached matches stay | Matches from the cached catalog and own cards, labelled | Same query and results | Same query; results from the cache, then the server's search once | Library only; the My comics scope is hidden, not disabled |
+| Search | The last five searches, the Originals, then the art styles, each with a cover; no results: "No comics match 'fox'." and **Clear filters** | Cached titles first, then the server's title search after a short pause | "Search isn't available right now." with Try again; cached matches stay | Matches from the cached catalog and own cards, labelled | Same query and results | Same query; results from the cache, then the server's search once | Library only; the My comics scope is hidden, not disabled |
 | Cover context menu | n/a | The preview uses the cached cover | Each action's own line (Report, Block, Like) | Items that need a connection say so in their subtitle ("Needs a connection") | Closed by the system | n/a | Like and Block open the sign-in sheet with their reasons; **Hide this comic** is offered; Start a comic like this opens the sign-in sheet |
 | Cover card | n/a | The cover from the Library's cache at once; facts redacted until the snapshot answers | The comic gone: the unavailable state | A kept comic reads fully; otherwise the cover and "This comic isn't saved for offline reading." | Same | The reader restores past the cover card to the page | Same as signed in, without Like |
 | Reader | "This comic has no pages yet." and Close | The cover at once (cached from the Library), then pages; paper-tone stand-ins | One page: "Artwork couldn't load" on that page with Try again; the comic gone: the unavailable state | Kept comics read fully; others read cached pages, then "This page isn't saved for offline reading." | Same page, edition, chrome state; a refresh only if the publication changed | Same page and edition from scene storage; Read to me paused | Public and shared comics fully. A link to the person's own private comic: the sign-in sheet with "Sign in to open this comic.", then the comic; never the unavailable state |
@@ -921,11 +929,11 @@ Tab moves between groups, the arrow keys move within one.
 | Line | Standard |
 | --- | --- |
 | HIG rule | Tab bars; Collections; Layout; Materials (glass bars, paper content) |
-| VoiceOver | 1. **Library** (header). 2. **Account** · the person's name, or "Signed out" · "Opens your account." 3. **Filter** · "All comics" or "Kids-friendly" · "Changes which comics the shelves show." 4. The first-run card (§ 4.6.34) when shown. 5. "Offline — showing what you had" when offline. 6. Each shelf: its header ("Studio Originals"), **See all Studio Originals** · — · —, then its covers (§ 4.6.4's cover cell). 7. The tab bar |
+| VoiceOver | 1. **Library** (header) · — · "DreamStream Comic Studio". 2. **Open shared link**. 3. **Account** · the person's name, or "Signed out" · "Opens your account." 4. **Filter** · "All comics" or "Kids-friendly" · "Changes which comics the shelves show." 5. **New comic**. 6. Why they were signed out, then **Sign in**, when it was not their choice (§ 3.8). 7. "Offline — showing what you had" when offline. 8. The first-run card (§ 4.6.34) when shown. 9. The featured comic: its title (header), **Read**, **About**. 10. Each shelf: its header ("Studio Originals"), **See all Studio Originals** · — · —, then its covers (§ 4.6.4's cover cell). 11. The tab bar |
 | Rotors and actions | Headings (one per shelf); Containers. Each cover carries the custom actions in § 4.6.3's order |
-| AX5 | Shelves become one-column lists of row cards: the cover on the leading third, title and facts wrapping beside it; See all moves under the shelf header; the filter moves into the toolbar's overflow menu |
-| Voice Control | Account: "Account", "Profile". Filter: "Filter". See all: "See all". Each cover: its title |
-| Keyboard | Account → Filter → each shelf (← → within it, Return opens) → tab bar. ⌘F Search, ⌘1–⌘3 tabs |
+| AX5 | Shelves become one-column lists of row cards: the cover on the leading third, title and facts wrapping beside it; See all moves under the shelf header; the filter moves into a menu beside the account, and "Kids-friendly" shows under the title while it is on; the bar's symbols stay their size and show large on a long press; "Featured original" is only spoken; the first cover starts above 40% of a 420 by 912 pt screen |
+| Voice Control | Account: "Account", "Profile". Filter: "Filter". New comic: "New comic", "Create comic". Read: "Read", "Read comic". See all: "See all". Each cover: its title |
+| Keyboard | Open shared link → Account → Filter → New comic → each shelf (← → within it, Return opens) → tab bar. ⌘F Search, ⌘1–⌘3 tabs |
 | Contrast | Titles K1; facts and shelf captions K3; the kept-offline mark K1 |
 | Motion | Zoom from the tapped cover into the reader; shelves scroll natively; the tab bar minimises on scroll down. Reduce Motion: cross-fade, no minimise animation |
 | Haptic | `.selection` when the filter changes; none otherwise |
@@ -936,7 +944,7 @@ Tab moves between groups, the arrow keys move within one.
 | Line | Standard |
 | --- | --- |
 | HIG rule | Search fields; Tab bars (the search tab role); Scope bars |
-| VoiceOver | 1. **Search comics** (field) · the query · "Searches titles in the Library." 2. **Search in** · "Library" or "My comics" (signed in only). 3. **Recent** (header), each recent search · — · "Searches again.", **Clear recent searches**. 4. Results announced politely ("12 comics"), then cover cells as § 4.6.4 |
+| VoiceOver | 1. **Search comics** (field) · the query · "Searches titles in the Library." 2. **Search in** · "Library" or "My comics" (signed in only). 3. **Recent** (header), each recent search · — · "Searches again.", **Clear recent searches**. 4. **Studio Originals** (header) and its covers. 5. **Browse by style** (header), each style and how many comics it has. 6. While typing, results announced politely ("12 comics"), then cover cells as § 4.6.4 |
 | Rotors and actions | Headings; on a recent search: Remove. Results carry the cover actions |
 | AX5 | Results as one-column rows; the scope bar becomes a menu under the field |
 | Voice Control | Field: "Search". Scope: "Library", "My comics". Clear: "Clear", "Clear recent" |
