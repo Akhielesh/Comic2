@@ -20,4 +20,17 @@ final class LibrarySmokeTests: XCTestCase {
         XCTAssertFalse(app.staticTexts["Community comics couldn’t load."].exists)
         attachDesignScreenshot(app, named: "public-library")
     }
+
+    @MainActor
+    func testTheNextDayHasAnotherOriginalOnAStage() throws {
+        continueAfterFailure = false
+        let app = launchApp(environment: ["COMIC_UI_TEST_SCENARIO": try libraryScenario(), UITestLaunch.dayKey: "1"])
+        let feature = app.buttons["library.featured"]
+        XCTAssertTrue(feature.waitToExist(timeout: 30))
+        XCTAssertTrue(comesTrue(within: 15) { feature.label == "Read The Weaver and the Seventh Parrot" }, feature.label)
+        XCTAssertTrue(waitUntil(feature, isHittable: true), "Read shows without scrolling under a portrait cover too.")
+        XCTAssertTrue(app.buttons["library.comic.DSOriginalWest001"].waitToExist(timeout: 15), "Yesterday's is on its shelf again.")
+        XCTAssertFalse(app.buttons["library.comic.DSOriginalBird001"].exists, "Today's is not on the shelf as well.")
+        attachDesignScreenshot(app, named: "library-portrait-original")
+    }
 }

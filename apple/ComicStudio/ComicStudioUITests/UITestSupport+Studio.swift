@@ -1,14 +1,14 @@
 import XCTest
 
 extension XCUIApplication {
-    /// Opens the Studio workspace on the studio's own start, with the Library's Create comic.
+    /// Opens the Studio workspace on the studio's own start, with the Library's New comic.
     @MainActor
     func openStudioWorkspace(file: StaticString = #filePath, line: UInt = #line) {
         let library = tabBars.buttons["Library"]
         XCTAssertTrue(library.waitToExist(timeout: 15), "The app did not show its tabs.", file: file, line: line)
         library.tap()
         let create = buttons["library.create"]
-        XCTAssertTrue(create.waitToExist(timeout: 15), "The Library offers Create comic.", file: file, line: line)
+        XCTAssertTrue(create.waitToExist(timeout: 15), "The Library offers New comic.", file: file, line: line)
         create.tap()
     }
 }

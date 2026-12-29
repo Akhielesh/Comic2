@@ -37,14 +37,20 @@ final class ShellAccessibilityTests: XCTestCase {
         XCTAssertTrue(app.buttons["library.toolbar.openShared"].waitToExist(timeout: 15))
         XCTAssertTrue(app.buttons["library.toolbar.openShared"].isHittable)
         XCTAssertTrue(app.buttons["shell.account"].isHittable, "The avatar stays reachable at AX5.")
-        let brand = app.staticTexts["DreamStream Comic Studio"]
-        XCTAssertTrue(brand.exists)
-        XCTAssertGreaterThanOrEqual(brand.frame.minY, app.buttons["library.toolbar.openShared"].frame.maxY - 1,
-                                    "At AX5 the name takes its own line under the buttons, so no word breaks.")
+        let filter = app.buttons["library.more"]
+        XCTAssertTrue(filter.isHittable, "The filter is in a menu beside the avatar.")
+        XCTAssertEqual(filter.value as? String, "All comics")
+        let name = app.staticTexts["library.title"]
+        XCTAssertTrue(name.exists)
+        XCTAssertGreaterThan(name.frame.height, 60, "The Library's name grows with the text size.")
+        XCTAssertFalse(name.frame.insetBy(dx: 1, dy: 1).intersects(app.buttons["library.toolbar.openShared"].frame),
+                       "At AX5 the name has room of its own, so no word breaks.")
+        XCTAssertLessThanOrEqual(name.frame.maxX, app.frame.maxX)
         let create = app.buttons["library.create"]
-        XCTAssertTrue(create.exists && create.isHittable, "Create comic stays reachable at AX5.")
-        XCTAssertGreaterThan(app.staticTexts.matching(identifier: "Create comic").first.frame.height, 30,
-                             "Create comic grows with the text size.")
+        XCTAssertTrue(create.exists && create.isHittable, "New comic stays reachable at AX5.")
+        XCTAssertGreaterThan(app.staticTexts.matching(identifier: "New comic").first.frame.height, 30,
+                             "New comic grows with the text size.")
+        XCTAssertLessThan(create.frame.maxY, app.frame.height * 0.45, "The first cover starts above the middle.")
         attachDesignScreenshot(app, named: "library-ax5")
 
         app.tab("My comics").tap()

@@ -12,6 +12,9 @@ enum UITestLaunch {
     static let openURLKey = "COMIC_UI_TEST_OPEN_URL"
     /// The presentation demo's root layer kind (Shell/DebugLaunchRoute.swift).
     static let presentationDemoKey = "COMIC_UI_TEST_PRESENTATION_DEMO"
+    /// The day, counted from the first one the Library was opened on: each has another Studio Original at the top. 0,
+    /// which every test starts on, has West of the Glass Hills.
+    static let dayKey = "COMIC_UI_TEST_DAY"
     /// The largest accessibility text size (AX5).
     static let largestTextArguments = [
         "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"
@@ -47,6 +50,7 @@ extension XCTestCase {
         XCUIDevice.shared.orientation = .portrait
         let app = XCUIApplication()
         app.launchEnvironment["COMIC_UI_TEST_SCENARIO"] = UITestLaunch.offlineScenario
+        app.launchEnvironment[UITestLaunch.dayKey] = "0"
         for (key, value) in environment {
             app.launchEnvironment[key] = value
         }

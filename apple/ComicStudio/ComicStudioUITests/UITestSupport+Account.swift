@@ -83,6 +83,12 @@ enum AccountScenario {
         ]
     }
 
+    /// The server says that this is an under-13 account.
+    static var youngCreator: [String: Any] {
+        ["method": "GET", "host": api, "path": "/api/comic/caps",
+         "steps": [["status": 200, "body": ["caps": ["youngCreator": true]]] as [String: Any]]]
+    }
+
     static func table(_ name: String, rows: [[String: Any]]) -> [String: Any] {
         ["method": "GET", "host": service, "path": "/rest/v1/\(name)",
          "steps": [["status": 200, "body": rows] as [String: Any]]]
