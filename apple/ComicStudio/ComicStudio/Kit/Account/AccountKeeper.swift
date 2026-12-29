@@ -22,6 +22,16 @@ public struct InstalledTokenStore: AccountTokenStore, @unchecked Sendable {
     private let store: any AccountTokenStore
     /// Goes with the app when it is deleted. Safe to use from any thread.
     private let settings: UserDefaults
+    private let locked = SeenLocked()
+
+    /// Shared by the copies of the store.
+    private final class SeenLocked: @unchecked Sendable {
+        private let lock = NSLock()
+        private var isSet = false
+
+        var value: Bool { lock.withLock { isSet } }
+        func set() { lock.withLock { isSet = true } }
+    }
 
     public init(_ store: any AccountTokenStore, settings: UserDefaults = .standard) {
         self.store = store
@@ -29,8 +39,17 @@ public struct InstalledTokenStore: AccountTokenStore, @unchecked Sendable {
     }
 
     public func load() throws -> AccountTokens? {
-        guard let tokens = try store.load() else { return nil }
-        guard settings.bool(forKey: Self.mark) else {
+        let kept: AccountTokens?
+        do {
+            kept = try store.load()
+        } catch {
+            locked.set()
+            throw error
+        }
+        guard let tokens = kept else { return nil }
+        // An app started while the device was locked can go on finding its settings empty after the unlock. A missing
+        // mark says nothing then; the next launch looks again.
+        guard settings.bool(forKey: Self.mark) || locked.value else {
             store.save(nil)
             return nil
         }

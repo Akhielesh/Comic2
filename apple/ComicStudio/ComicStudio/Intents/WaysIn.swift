@@ -101,6 +101,18 @@ enum HomeScreenActions {
 /// UIKit gives a quick action to delegates only: to the app's with a new window, to the window's own when a kept one comes
 /// back or the app is already running. SwiftUI goes on managing the windows.
 final class ComicStudioAppDelegate: NSObject, UIApplicationDelegate {
+    /// The system can make the app ready before the device is first unlocked. By now it may be, and the first screen
+    /// should know who is signed in.
+    func application(_ application: UIApplication,
+                     didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+        AccountSession.shared.start()
+        return true
+    }
+
+    func applicationProtectedDataDidBecomeAvailable(_ application: UIApplication) {
+        AccountSession.shared.start()
+    }
+
     func application(_ application: UIApplication, configurationForConnecting connectingSceneSession: UISceneSession,
                      options: UIScene.ConnectionOptions) -> UISceneConfiguration {
         if let item = options.shortcutItem {
