@@ -88,7 +88,7 @@ const Cover: React.FC<{ studio: StudioController; doc: ComicDoc }> = ({ studio, 
                   {title}
                 </p>
                 {doc.cover.tagline && (
-                  <p data-user-content className="line-clamp-3 text-[13.5px] leading-snug text-[var(--ds-muted)]">
+                  <p data-user-content className="line-clamp-3 text-[13.5px] leading-snug text-[var(--ds-ink)]">
                     {doc.cover.tagline}
                   </p>
                 )}

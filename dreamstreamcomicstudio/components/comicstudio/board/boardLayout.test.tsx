@@ -68,3 +68,13 @@ describe('pageRanges', () => {
     expect(pageRanges([1, 2, 4, 5, 6, 9])).toBe('1, 2, 4–6, 9');
   });
 });
+
+describe('words on a picture that is not drawn yet', () => {
+  it('are in the ink colour: the comic’s own tint behind them can be too light for the muted grey', () => {
+    for (const file of ['CastTab.tsx', 'CoverTab.tsx']) {
+      const boxes = readFileSync(`components/comicstudio/board/${file}`, 'utf8').split('ART_PLACEHOLDER)}>').slice(1);
+      expect(boxes.length).toBeGreaterThan(0);
+      for (const box of boxes) expect(box.slice(0, box.indexOf('</div>'))).not.toContain('--ds-muted');
+    }
+  });
+});
