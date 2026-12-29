@@ -5,8 +5,8 @@ import { cn } from '../../../../lib/utils';
 import { Button, IconButton } from '../../../ds';
 import { HEADING, INK, MUTED, WRAP_TEXT } from '../../studioDesign';
 import { MEALS, type KitchenData, type Meal, type Recipe, type ShoppingItem } from '../../../../shared/board/data/types';
-import { addDays, dayWords, findDate, relativeDay, shortDay, weekOf, weekdayName, without } from '../../../../shared/board/data/dates';
-import { byAisle, ingredientAmount, missingFor, parseIngredient, parseShopLine, shopKey, type ShopLine } from '../../../../shared/board/data/kitchen';
+import { addDays, dayWords, relativeDay, shortDay, weekOf, weekdayName } from '../../../../shared/board/data/dates';
+import { byAisle, ingredientAmount, missingFor, parseIngredient, parseMeal, parseShopLine, recipeFor, shopKey, withMeal, type ShopLine } from '../../../../shared/board/data/kitchen';
 import { newRowId } from '../../../../services/board/datasets';
 import { toast } from '../accountToast';
 import type { PersonalTileProps } from '../slots';
@@ -38,21 +38,14 @@ const shopFor = (k: Kitchen, recipes: readonly Recipe[], scale = 1) => {
 
 // ------------------------------------------------------------------- week ------
 
-/** "Tacos friday" is Friday's dinner; "soup lunch tomorrow" is lunch. */
-const parseMeal = (text: string, today: string): { date: string; meal: Meal; text: string } | null => {
-  const date = findDate(text, { today, lean: 'future' });
-  const kind = /\b(?:for\s+)?(breakfast|lunch|dinner|tonight)\b/i.exec(text);
-  const name = without(text, [date, kind && { start: kind.index, end: kind.index + kind[0].length }]);
-  return name ? { date: date?.day ?? today, meal: kind && /breakfast|lunch/i.test(kind[1]) ? (kind[1].toLowerCase() as Meal) : 'dinner', text: name[0].toUpperCase() + name.slice(1, 80) } : null;
-};
 const mealAdd = (k: PersonalData<'kitchen'>): AddSpec => ({
   label: 'Plan a meal', placeholder: 'Tacos friday', hint: 'Say what you are eating, like tacos friday', onMany: k.openImport,
   preview: (text) => { const m = parseMeal(text, k.today); return m && `${MEAL_WORDS[m.meal]}, ${dayWords(m.date, k.today)}`; },
   add: (text) => {
     const m = parseMeal(text, k.today);
     if (!m) return;
-    const recipe = k.data?.recipes.find((r) => r.title.toLowerCase().includes(m.text.toLowerCase()) && m.text.length > 2);
-    k.edit((d) => ({ ...d, plan: [...d.plan.filter((p) => !(p.date === m.date && p.meal === m.meal)), { id: newRowId('m'), date: m.date, meal: m.meal, ...(recipe ? { recipeId: recipe.id } : { text: m.text }) }] }), `Planned ${m.text}`, { say: `${recipe?.title ?? m.text}, ${dayWords(m.date, k.today)}` });
+    const recipe = recipeFor(k.data, m.text);
+    k.edit((d) => withMeal(d, { id: newRowId('m'), date: m.date, meal: m.meal, ...(recipe ? { recipeId: recipe.id } : { text: m.text }) }), `Planned ${m.text}`, { say: `${recipe?.title ?? m.text}, ${dayWords(m.date, k.today)}` });
   }
 });
 

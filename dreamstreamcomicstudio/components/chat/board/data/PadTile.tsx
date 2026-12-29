@@ -5,12 +5,12 @@ import { cn } from '../../../../lib/utils';
 import { Button, IconButton } from '../../../ds';
 import { CLIP_TEXT, INK, MUTED, TRANSITION } from '../../studioDesign';
 import type { CheckItem, Countdown, PadData } from '../../../../shared/board/data/types';
-import { clock, dayWords, findDate, relativeDay, without } from '../../../../shared/board/data/dates';
-import { countdownLeft, parseCountdown } from '../../../../shared/board/data/life';
+import { clock, dayWords, relativeDay } from '../../../../shared/board/data/dates';
+import { countdownLeft, parseCountdown, parseItem } from '../../../../shared/board/data/life';
 import { newRowId } from '../../../../services/board/datasets';
 import { boardOwner } from '../../../../services/board/owner';
 import type { PersonalTileProps } from '../slots';
-import { rememberNote, shownNote } from './shownNote';
+import { onNoteShown, rememberNote, shownNote } from './shownNote';
 import { AddBar, EditableRow, Figure, HeadWithAdd, Quiet, ROWS, RowForm, Tick, TileCard, TileEmpty, TileFrameContext, TileHead, TileLoading, TileScroll, TileSmall, isTall, usePersonalData, type AddSpec, type PersonalData } from './parts';
 
 type Pad = PersonalData<'pad'> & { data: PadData };
@@ -44,6 +44,7 @@ const NoteEditor: React.FC<{ value: string; onSave: (text: string) => void; labe
 const Note: React.FC<{ p: PersonalData<'pad'>; tileId: string }> = ({ p, tileId }) => {
   const notes = p.data?.notes ?? [];
   const [id, setId] = useState(() => shownNote(tileId));
+  useEffect(() => onNoteShown((t, n) => { if (t === tileId) setId(n); }), [tileId]);
   // The first words get their note's id before it is saved, so saving does not replace the page under the cursor.
   const draft = useRef(newRowId('n'));
   const found = notes.findIndex((n) => n.id === id);
@@ -75,11 +76,6 @@ const Note: React.FC<{ p: PersonalData<'pad'>; tileId: string }> = ({ p, tileId 
 
 // -------------------------------------------------------------- checklist ------
 
-const parseItem = (text: string, today: string): { text: string; due?: string } | null => {
-  const date = findDate(text, { today, lean: 'future' });
-  const words = without(text, [date]) || text.trim();
-  return words ? { text: words[0].toUpperCase() + words.slice(1, 200), ...(date ? { due: date.day } : {}) } : null;
-};
 const itemAdd = (p: PersonalData<'pad'>): AddSpec => ({
   label: 'Add to the list', placeholder: 'Call the plumber tomorrow', hint: 'Type what to do', onMany: p.openImport,
   preview: (text) => { const i = parseItem(text, p.today); return i && (i.due ? relativeDay(i.due, p.today) : 'Add'); },

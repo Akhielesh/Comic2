@@ -6,8 +6,8 @@ import { Button, Checkbox, IconButton, SearchField } from '../../../ds';
 import { CLIP_TEXT, INK, MUTED } from '../../studioDesign';
 import { TOTAL_BUDGET, type LedgerData, type MoneyTx } from '../../../../shared/board/data/types';
 import { addMonths, dayWords, daysInMonth, monthName, monthOf, monthYear, relativeDay, shortDay } from '../../../../shared/board/data/dates';
-import { CADENCE_WORDS, CATEGORIES, money, monthView, parseAmount, parseQuickBill, parseQuickMoney, payeeKey, recurringCharges, upcomingCharges, type MonthView, type Recurring } from '../../../../shared/board/data/money';
-import { newRowId } from '../../../../services/board/datasets';
+import { CADENCE_WORDS, CATEGORIES, clashWords, currencyFor, money, monthView, noMoneyYet, parseAmount, parseQuickBill, parseQuickMoney, payeeKey, recurringCharges, setLimit, upcomingCharges, type MonthView, type Recurring } from '../../../../shared/board/data/money';
+import { homeCurrency, newRowId } from '../../../../services/board/datasets';
 import type { PersonalTileProps } from '../slots';
 import { AddBar, DayColumns, EditableRow, Figure, FormButton, HeadWithAdd, Meter, MoreRows, Quiet, ROWS, RowForm, SplitBar, Swatch, TileCard, TileEmpty, ELSEWHERE_WORDS, TileHead, TileLoading, TileScroll, TileSmall, isTall, markOf, usePaged, usePersonalData, type AddSpec, type FormValues, type PersonalData } from './parts';
 
@@ -15,31 +15,33 @@ export type MoneyView = 'month' | 'categories' | 'recurring' | 'upcoming' | 'act
 type Money = PersonalData<'ledger'> & { data: LedgerData };
 const CURRENCIES = ['USD', 'EUR', 'GBP', 'CAD', 'AUD', 'NZD', 'INR', 'JPY', 'CHF', 'SEK', 'NOK', 'DKK', 'PLN', 'BRL', 'MXN', 'SGD', 'ZAR', 'KRW', 'AED'];
 
-const setLimit = (d: LedgerData, category: string, limit: number): LedgerData => ({
-  ...d, budgets: limit > 0 ? [...d.budgets.filter((b) => b.category !== category), { id: category, category, limit }] : d.budgets.filter((b) => b.category !== category)
-});
-
+const mainCurrency = (m: PersonalData<'ledger'>): string => m.data?.currency ?? homeCurrency();
+const currencyOf = (m: PersonalData<'ledger'>, text: string) => currencyFor({ currency: mainCurrency(m) }, noMoneyYet(m.data), text);
+const inOneCurrency = (m: PersonalData<'ledger'>) => (text: string): string | null => {
+  const { clash } = currencyOf(m, text);
+  return clash ? clashWords(mainCurrency(m), clash) : null;
+};
 const spendAdd = (m: PersonalData<'ledger'>): AddSpec => ({
-  label: 'Add spending', placeholder: '12.50 coffee', hint: 'Start with an amount, like 12.50 coffee', onMany: m.openImport,
+  label: 'Add spending', placeholder: '12.50 coffee', hint: 'Start with an amount, like 12.50 coffee', onMany: m.openImport, refuse: inOneCurrency(m),
   preview: (text) => {
     const q = parseQuickMoney(text, { today: m.today, rules: m.data?.rules });
-    return q && `${q.category}, ${money(Math.abs(q.amount), m.data?.currency ?? 'USD', { sign: q.amount > 0 })}${q.date === m.today ? '' : `, ${dayWords(q.date, m.today)}`}`;
+    return q && `${q.category}, ${money(Math.abs(q.amount), currencyOf(m, text).currency ?? mainCurrency(m), { sign: q.amount > 0 })}${q.date === m.today ? '' : `, ${dayWords(q.date, m.today)}`}`;
   },
   add: (text) => {
     const q = parseQuickMoney(text, { today: m.today, rules: m.data?.rules });
     if (!q) return;
-    m.edit((d) => ({ ...d, tx: [{ id: newRowId('t'), date: q.date, amount: q.amount, payee: q.payee, category: q.category }, ...d.tx] }), `Added ${q.payee}`, { say: `Added ${q.payee} to ${q.category}` });
+    m.edit((d) => ({ ...d, ...currencyOf(m, text), tx: [{ id: newRowId('t'), date: q.date, amount: q.amount, payee: q.payee, category: q.category }, ...d.tx] }), `Added ${q.payee}`, { say: `Added ${q.payee} to ${q.category}` });
   }
 });
 const billAdd = (m: PersonalData<'ledger'>): AddSpec => ({
-  label: 'Add a bill', placeholder: 'Rent 1450 on the 1st', hint: 'Name it and give the amount, like Rent 1450 on the 1st', onMany: m.openImport,
+  label: 'Add a bill', placeholder: 'Rent 1450 on the 1st', hint: 'Name it and give the amount, like Rent 1450 on the 1st', onMany: m.openImport, refuse: inOneCurrency(m),
   preview: (text) => {
     const b = parseQuickBill(text, m.today);
-    return b && `${money(b.amount, m.data?.currency ?? 'USD')} ${CADENCE_WORDS[b.every]}, next ${shortDay(b.next)}`;
+    return b && `${money(b.amount, currencyOf(m, text).currency ?? mainCurrency(m))} ${CADENCE_WORDS[b.every]}, next ${shortDay(b.next)}`;
   },
   add: (text) => {
     const b = parseQuickBill(text, m.today);
-    if (b) m.edit((d) => ({ ...d, bills: [...d.bills, { id: newRowId('b'), ...b }] }), `Added ${b.payee}`, { say: `Added ${b.payee}` });
+    if (b) m.edit((d) => ({ ...d, ...currencyOf(m, text), bills: [...d.bills, { id: newRowId('b'), ...b }] }), `Added ${b.payee}`, { say: `Added ${b.payee}` });
   }
 });
 

@@ -1,7 +1,7 @@
 // A tile that shows the person's own data: one tool per kind, one view per tile, each view drawn for its size.
 import React, { Suspense } from 'react';
 import type { PersonalTileProps } from '../slots';
-import { TileLoading } from './parts';
+import { TileIdContext, TileLoading } from './parts';
 import { personalTool, personalView } from './personalTiles';
 
 type Drawn = PersonalTileProps & { view: string };
@@ -20,8 +20,10 @@ export const PersonalTile: React.FC<PersonalTileProps> = (props) => {
   const Tile = TILES[props.tile.tool];
   if (!Tile) return null;
   return (
-    <Suspense fallback={<TileLoading size={props.size} label={personalTool(props.tile.tool)?.label ?? 'Tile'} />}>
-      <Tile {...props} view={personalView(props.tile)} />
-    </Suspense>
+    <TileIdContext.Provider value={props.tile.id}>
+      <Suspense fallback={<TileLoading size={props.size} label={personalTool(props.tile.tool)?.label ?? 'Tile'} />}>
+        <Tile {...props} view={personalView(props.tile)} />
+      </Suspense>
+    </TileIdContext.Provider>
   );
 };

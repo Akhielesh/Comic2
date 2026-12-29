@@ -45,6 +45,15 @@ describe('tiles that hold the person\u2019s own data', () => {
     await waitFor(() => expect(listDatasets('ledger').flatMap((d) => d.data.tx)).toHaveLength(0));
   });
 
+  it('takes the first currency it is given, and does not count another one as that', async () => {
+    show('my_money', 'month');
+    await addText('Add spending', '42 euros at the clinic');
+    expect(listDatasets('ledger')[0].data).toMatchObject({ currency: 'EUR', tx: [{ amount: -42 }] });
+    await addText('Add spending', '$5 coffee');
+    expect(screen.getByRole('alert')).toHaveTextContent('This list counts in EUR, not USD. Give the amount in EUR');
+    expect(listDatasets('ledger')[0].data.tx).toHaveLength(1);
+  });
+
   it('hands a paste of many lines to the add sheet instead of making one row of it', async () => {
     const onImport = show('my_money', 'month');
     const box = await screen.findByLabelText('Add spending', {}, { timeout: 8000 });

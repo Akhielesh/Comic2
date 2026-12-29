@@ -2,7 +2,7 @@
 // change can be taken back without losing later ones. One account never sees another's.
 import { useCallback, useMemo, useSyncExternalStore } from 'react';
 import { DATASET_TITLES, blankData, isEmptyDataset, safeDataset } from '../../shared/board/data/shapes';
-import { mergeDatasets, removedAfter, sameValue, stampRows, takeBack } from '../../shared/board/data/rows';
+import { changedParts, mergeDatasets, removedAfter, sameValue, stampRows, takeBack, takeBackUntouched } from '../../shared/board/data/rows';
 import { DATASET_KINDS, type Dataset, type DatasetKind, type DatasetOf, type DatasetShapes } from '../../shared/board/data/types';
 import { tripPhase } from '../../shared/board/data/trip';
 import { dayOf } from '../../shared/board/data/dates';
@@ -170,7 +170,8 @@ const remember = (c: Omit<DatasetChange, 'id' | 'at'>): DatasetChange => {
   return entry;
 };
 
-const homeCurrency = (): string => {
+/** What this device's region pays in, until the person says otherwise. */
+export const homeCurrency = (): string => {
   const region = typeof navigator === 'undefined' ? undefined : navigator.language?.split('-')[1]?.toUpperCase();
   const euro = 'AT BE HR CY EE FI FR DE GR IE IT LV LT LU MT NL PT SK SI ES';
   const map: Record<string, string> = { US: 'USD', GB: 'GBP', CA: 'CAD', AU: 'AUD', NZ: 'NZD', IN: 'INR', JP: 'JPY', CH: 'CHF', SE: 'SEK', NO: 'NOK', DK: 'DKK', PL: 'PLN', BR: 'BRL', MX: 'MXN', SG: 'SGD', ZA: 'ZAR', KR: 'KRW', AE: 'AED' };
@@ -214,6 +215,29 @@ const patch = <K extends DatasetKind>(r: Dataset, change: (data: DatasetShapes[K
 export const patchDataset = <K extends DatasetKind>(id: string, change: (data: DatasetShapes[K]) => DatasetShapes[K], label: string, extra: Extra = {}): DatasetChange | null => {
   const r = getDataset(id);
   return r && patch<K>(r, change, label, extra);
+};
+
+/** What one sentence in the board bar wrote, small enough to keep so it can be taken back after a reload too. */
+export interface WrittenRows { datasetId: string; before: unknown; after: unknown; /** The dataset was made for it. */ made?: boolean }
+export const writeRows = <K extends DatasetKind>(id: string, change: (data: DatasetShapes[K]) => DatasetShapes[K], label: string): WrittenRows | null => {
+  const before = getDataset(id)?.data;
+  if (!before || !patchDataset<K>(id, change, label)) return null;
+  return { datasetId: id, ...changedParts(before, getDataset(id)!.data) };
+};
+/** Some of it has been changed since, so taking it back would leave that in place. */
+export const rowsChangedSince = (w: WrittenRows): boolean => {
+  const r = getDataset(w.datasetId);
+  return !!r && takeBackUntouched(w.before as object, w.after as object, r.data as object).kept;
+};
+/** Take the rows out again, except what the person has changed since. False when there was nothing left to take. */
+export const takeBackRows = (w: WrittenRows): boolean => {
+  const r = getDataset(w.datasetId);
+  if (!r) return false;
+  const { data, kept } = takeBackUntouched(w.before as object, w.after as object, r.data as object);
+  const done = patch<DatasetKind>(r, () => data as DatasetShapes[DatasetKind], 'Took a change back', {});
+  const left = getDataset(w.datasetId)?.data;
+  if (w.made && !kept && left && Object.values(left).every((v) => !Array.isArray(v) || !v.length)) removeDataset(w.datasetId);
+  return !!done;
 };
 
 export const removeDataset = (id: string): DatasetChange | null => {
