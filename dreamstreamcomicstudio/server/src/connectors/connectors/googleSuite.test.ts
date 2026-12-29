@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { afterEach, describe, it, expect, vi } from 'vitest';
 import { GoogleDriveConnector } from './googleDrive.js';
 import { GoogleCalendarConnector } from './googleCalendar.js';
 import { GoogleSheetsConnector } from './googleSheets.js';
@@ -84,5 +84,37 @@ describe('Google suite — grouping + normalize', () => {
       occurredAt: '2026-01-01T00:00:00Z'
     });
     expect(new YouTubeConnector().normalize({ snippet: { title: 'no video id' } })).toEqual([]);
+  });
+});
+
+describe('Google Calendar writes', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  /** What Google is asked to save (the network is faked). */
+  const saved = async (action: 'create' | 'update', params: Record<string, unknown>) => {
+    const fetched = vi.fn(async (_url: unknown, _init?: RequestInit) => new Response(JSON.stringify({ id: 'e1' }), { status: 200, headers: { 'content-type': 'application/json' } }));
+    vi.stubGlobal('fetch', fetched);
+    await new GoogleCalendarConnector().mutate({ connection: { id: 'c1', userId: 'u1' } as never, getAccessToken: async () => 'token', action, params });
+    expect(fetched).toHaveBeenCalledTimes(1);
+    return JSON.parse(String(fetched.mock.calls[0][1]?.body)) as { start: { dateTime?: string; date?: string }; end: { dateTime?: string; date?: string } };
+  };
+  const timeZone = 'America/New_York';
+
+  it('3 pm without an offset is 3 pm where the person is, as the card they confirmed says', async () => {
+    // Winter and summer: five and four hours behind UTC.
+    expect(await saved('create', { title: 'Call', start: '2026-01-16T15:00:00', end: '2026-01-16T15:30:00', timeZone })).toMatchObject({
+      start: { dateTime: '2026-01-16T20:00:00.000Z', timeZone }, end: { dateTime: '2026-01-16T20:30:00.000Z', timeZone }
+    });
+    // No end: an hour later.
+    expect(await saved('create', { title: 'Call', start: '2026-06-16T15:00', timeZone })).toMatchObject({
+      start: { dateTime: '2026-06-16T19:00:00.000Z' }, end: { dateTime: '2026-06-16T20:00:00.000Z' }
+    });
+    expect((await saved('update', { eventId: 'e1', start: '2026-06-16T15:00:00', end: '2026-06-16T16:00:00', timeZone })).start.dateTime).toBe('2026-06-16T19:00:00.000Z');
+  });
+
+  it('a time with an offset, and a whole day, are saved as they are written', async () => {
+    expect((await saved('create', { title: 'Call', start: '2026-06-16T15:00:00Z', timeZone })).start.dateTime).toBe('2026-06-16T15:00:00.000Z');
+    expect((await saved('create', { title: 'Call', start: '2026-06-16T15:00:00+02:00', timeZone })).start.dateTime).toBe('2026-06-16T13:00:00.000Z');
+    expect(await saved('create', { title: 'Trip', start: '2026-06-16', allDay: true, timeZone })).toMatchObject({ start: { date: '2026-06-16' }, end: { date: '2026-06-17' } });
   });
 });
