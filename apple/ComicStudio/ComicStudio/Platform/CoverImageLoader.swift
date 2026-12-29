@@ -73,6 +73,16 @@ final class CoverImageLoader {
         }
     }
 
+    /// A cover that is on this device already, for what the system shows of a comic. It never asks the network, and
+    /// looking for one here does not count as showing it.
+    nonisolated static func kept(asset: String?, url: URL?, pixels: Int) async -> UIImage? {
+        if let asset, let bundled = UIImage(named: asset) { return bundled }
+        guard let url, let name = CoverCacheLedger.fileName(for: url) else { return nil }
+        var data = await shared.files.kept(name)
+        if data == nil { data = await OfflineReading.keptPicture(at: url) }
+        return data.flatMap { decode($0, pixels: pixels) }
+    }
+
     /// Pull to refresh asks again for covers that were not there.
     func forgetMissing() {
         missing.removeAll()
@@ -156,6 +166,13 @@ actor CoverFiles {
         unsaved += 1
         if unsaved >= 24 { saveIndex() }
         return data
+    }
+
+    /// The file as it is, without counting it as shown.
+    func kept(_ name: String) -> Data? {
+        open()
+        guard let folder, ledger.names.contains(name) else { return nil }
+        return try? Data(contentsOf: folder.appendingPathComponent(name))
     }
 
     func keep(_ data: Data, named name: String) {

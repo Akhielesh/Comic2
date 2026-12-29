@@ -235,12 +235,13 @@ final class OfflineLibrary {
             if isRenewed { renewal = Change(slug: slug) }
             return false
         case .unlisted:
-            // It still opens from its link, but the Library does not have it any more.
+            // It still opens from its link, but the Library does not have it any more, and it leaves no place.
             await removeCopy(of: slug, access)
+            LibraryStore.shared.forgetPlace(in: slug)
             return false
         case .gone:
-            guard await removeCopy(of: slug, access) else { return false }
             LibraryStore.shared.forgetPlace(in: slug)
+            guard await removeCopy(of: slug, access) else { return false }
             withdrawal = Change(slug: slug)
             return true
         case .unknown:
