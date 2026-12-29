@@ -6,7 +6,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { createEmptyDoc, type AssetRef, type Character, type ComicDoc, type Page, type RenderState } from '../../../shared/comic/doc';
 import { DEFAULT_CAPS } from '../../../shared/comic/capabilities';
-import { stageFacts } from '../../../shared/comic/stage';
 import { BOARD_TABS } from '../board/boardNavigation';
 import type { StudioTab } from '../types';
 import { ComicSection } from './ComicSection';
@@ -192,12 +191,13 @@ describe('PartsTree', () => {
     expect(item('Pages')).toHaveAttribute('aria-expanded', 'true');
   });
 
-  it('rows are 44 px at the top and 36 px (44 px for touch) below, clip long names, and stay ink', () => {
+  it('rows are 36 px (44 px for touch), clip long names, and stay ink', () => {
     mount(comic(3, (d) => (d.cast = [character('c_long', 'A character with a very long name that will never fit the panel')])), { tab: 'cast' });
     const long = item('A character with a very long name that will never fit the panel');
-    expect(item('Cast').className).toMatch(/(?:^|\s)min-h-11(?:\s|$)/);
-    expect(long.className).toContain('min-h-9');
-    expect(long.className).toContain('coarse:min-h-11');
+    for (const row of [item('Cast'), long]) {
+      expect(row.className).toContain('min-h-9');
+      expect(row.className).toContain('coarse:min-h-11');
+    }
     expect(long).toHaveAttribute('title', 'A character with a very long name that will never fit the panel');
     expect(long.querySelector('.truncate')).not.toBeNull();
     const classes = Array.from(tree().querySelectorAll('[class]'), (el) => el.getAttribute('class')).join(' ');
@@ -207,7 +207,7 @@ describe('PartsTree', () => {
 
 describe('Find a page (books over 10 pages)', () => {
   const section = (doc: ComicDoc, onOpenPart = vi.fn()) => {
-    render(<ComicSection doc={doc} caps={DEFAULT_CAPS} tab="pages" facts={stageFacts(doc)} onSelect={vi.fn()} onConversation={vi.fn()} onGo={vi.fn()} onOpenPart={onOpenPart} />);
+    render(<ComicSection doc={doc} caps={DEFAULT_CAPS} tab="pages" onSelect={vi.fn()} onConversation={vi.fn()} onOpenPart={onOpenPart} />);
     return onOpenPart;
   };
 

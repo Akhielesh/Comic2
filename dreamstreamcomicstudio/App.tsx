@@ -6,6 +6,7 @@ import { HomePage } from './components/HomePage';
 import { lazyImportWithRetry } from './services/lazyImportWithRetry';
 import { prefetchIdle, registerView } from './services/viewPrefetch';
 import { forgetPlaces } from './services/scrollMemory';
+import { focusShownView } from './services/viewFocus';
 import { useAppNavigation } from './services/useAppNavigation';
 import { forgetAdminAccess } from './services/adminAccess';
 import { PendingViewContext, TopProgress } from './components/app/PendingView';
@@ -85,6 +86,7 @@ import { CANVAS_BG, INK } from './components/chat/studioDesign';
 import { Button } from './components/ds/Button';
 import { EmptyState } from './components/ds/EmptyState';
 import { ErrorState } from './components/ds/ErrorState';
+import { KeptView } from './components/ds/viewActive';
 import { LoadingState } from './components/ds/LoadingState';
 import { toast, ToastHost, TOAST_DURATION_MS } from './components/ds/Toast';
 import { AlertsHost } from './components/alerts/AlertsHost';
@@ -333,6 +335,8 @@ const ViewTitle: React.FC<{ view: string; ctx: ViewTitleContext; tabKey: string 
   const latest = useRef({ view, ctx });
   latest.current = { view, ctx };
   useEffect(() => nameTab(latest.current.view, latest.current.ctx), [tabKey]);
+  // After the view's own effects, which may have put the focus somewhere (a card, a message box).
+  useEffect(() => focusShownView(latest.current.view), [view]);
   return null;
 };
 
@@ -521,11 +525,12 @@ const App: React.FC = () => {
       else window.location.replace(dest);
     }
   }, [user]);
-  // Which tab the auth page opens on: existing users sign in; everyone else can
-  // open public account creation directly.
-  const [authInitialMode, setAuthInitialMode] = useState<'signin' | 'signup'>(() => {
+  // Which step the auth page opens on: existing users sign in; everyone else can
+  // open public account creation, or the password reset, directly.
+  const [authInitialMode, setAuthInitialMode] = useState<'signin' | 'signup' | 'forgot'>(() => {
     const params = new URLSearchParams(window.location.search);
-    return params.get('view') === 'auth' && params.get('mode') === 'signup' ? 'signup' : 'signin';
+    const step = params.get('view') === 'auth' ? params.get('mode') : null;
+    return step === 'signup' ? 'signup' : step === 'reset' ? 'forgot' : 'signin';
   });
   // Bumped by every goToAuth(): AuthPage reads its mode once, at mount, so a header "Sign in" / "Sign up"
   // pressed while the sign-in page is already open remounts it on the step asked for (an invite still wins there).
@@ -821,6 +826,7 @@ const App: React.FC = () => {
       // An older comic's full state is loading (handleOpenProject): its workspace's address is written once it shows.
       opening: isHydratingProject,
       signup: authInitialMode === 'signup',
+      reset: authInitialMode === 'forgot',
       readerLinkWaiting: !!readerDeepLinkRef.current,
       layerMark: layerMarkRef.current,
       again: (again) => syncUrlRef.current(again)
@@ -1774,7 +1780,9 @@ const App: React.FC = () => {
           {effectiveView === 'chat' && (
             // Keyed by account: a session for another account (another tab, a confirmed link)
             // remounts the chat with THAT account's rows and memory — never A's chats under B.
-            <AIChatPlatform key={user?.id ?? 'signed-out'} projects={projects} onBack={() => setCurrentView(user ? 'dashboard' : 'home')} />
+            <main>
+              <AIChatPlatform key={user?.id ?? 'signed-out'} projects={projects} onBack={() => setCurrentView(user ? 'dashboard' : 'home')} />
+            </main>
           )}
 
           {effectiveView === 'ventures' && (
@@ -1823,10 +1831,10 @@ const App: React.FC = () => {
 
           {(effectiveView === 'images' || (effectiveView === 'settings' && settingsReturnView === 'images')) && user && (
             // Keep private reference images and the generation retry key in memory during a trip to API settings.
-            <div hidden={effectiveView !== 'images'}>
+            <KeptView active={effectiveView === 'images'}>
               {/* On the comics host Images sits in the same frame and side panel as My comics and New comic. */}
               <ImageWorkspace key={user.id} userId={user.id} onBack={() => handleNavigate('dashboard')} panel={comicsHost.active ? comicPanelLinks : undefined} />
-            </div>
+            </KeptView>
           )}
 
           {effectiveView === 'learn' && (
@@ -1888,6 +1896,7 @@ const App: React.FC = () => {
           )}
 
           {effectiveView === 'settings' && (
+            <main>
             <AccountSettings
               // Keyed by account: settings held from mount are never saved into another account.
               key={user?.id ?? 'signed-out'}
@@ -1913,6 +1922,7 @@ const App: React.FC = () => {
               onPasswordResetHandled={handlePasswordResetHandled}
               onNavigate={handleNavigate}
             />
+            </main>
           )}
 
           {effectiveView === 'publiccomic' && publicComicRoute && (

@@ -88,6 +88,15 @@ describe('a studio comic with a saved stage', () => {
     expect(model.pending).toBe(false);
   });
 
+  it('a card says the time in short, in the page’s language, and never as a bare "-2 h"', () => {
+    const row = saved(drawing(12, 6));
+    const p = { ...studio('s'), updatedAt: NOW - 2 * 3_600_000 };
+    expect(myComicCard(p, row, 'settled', NOW, 'en').brief).toBe('6 of 12 pages drawn · 2h ago');
+    expect(myComicCard(p, row, 'settled', NOW, 'fr').brief).toBe('6 of 12 pages drawn · il y a 2\u00a0h');
+    // The Continue card has the room for the whole phrase.
+    expect(myComicCard(p, row, 'settled', NOW, 'en').status).toBe('6 of 12 pages drawn · edited 2 hours ago');
+  });
+
   it('a published comic whose saved summary still holds an old question: Read is next, and it is not under Needs you', () => {
     const asked = (doc: ComicDoc) => {
       doc.conversation = [

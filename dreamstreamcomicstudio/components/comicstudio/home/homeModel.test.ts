@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ComicState, Project } from '../../../types';
-import { CONTINUE_WINDOW_MS, continueLine, coverCandidates, editedAgo, pickContinue } from './homeModel';
+import { CONTINUE_WINDOW_MS, continueLine, coverCandidates, editedAgo, finishedComic, pickContinue } from './homeModel';
 
 const HOUR = 60 * 60 * 1000;
 const DAY = 24 * HOUR;
@@ -76,6 +76,16 @@ describe('pickContinue', () => {
     const stale = studio('stale', NOW - 40 * DAY);
     expect(pickContinue([stale], NOW, { stale: { status: { phase: 'waiting' } } })?.id).toBe('stale');
     expect(pickContinue([stale], NOW, { stale: { status: { phase: 'idle' } } })).toBeNull();
+  });
+
+  it('a finished comic is offered only when nothing is unfinished', () => {
+    const done = studio('done', NOW - HOUR, { studioRendered: 10 }, { isPublic: true });
+    const open = studio('open', NOW - 3 * DAY);
+    expect(pickContinue([done, open], NOW, undefined, (p) => finishedComic(p))?.id).toBe('open');
+    expect(pickContinue([done], NOW, undefined, (p) => finishedComic(p))?.id).toBe('done');
+    // Unpublished, or a page short: still work to go on with.
+    expect(finishedComic(studio('a', NOW, { studioRendered: 10 }))).toBe(false);
+    expect(finishedComic(studio('b', NOW, { studioRendered: 9 }, { isPublic: true }))).toBe(false);
   });
 
   it('meta never promotes a classic comic', () => {

@@ -131,15 +131,34 @@ describe('ContinueCard', () => {
     expect(within(card).queryByRole('button', { name: /^Continue/ })).toBeNull();
   });
 
-  it('on a phone the buttons run under the cover and the words, so the next step keeps its words; beside the cover from 640 px', () => {
+  it('on a phone the buttons run under the cover and the words, so the next step keeps its words; one low strip from 640 px', () => {
     renderCard(project(), { row: { stage: drawing, attention: null } });
     const card = screen.getByTestId('continue-card');
     expect(card.className).toContain('grid-cols-[5rem_minmax(0,1fr)]');
-    expect(card.className).toContain('sm:grid-cols-[7rem_minmax(0,1fr)]');
+    expect(card.className).toContain('sm:grid-cols-[4.5rem_minmax(0,1fr)_auto]');
     const actions = card.querySelector('[data-slot="continue-actions"]') as HTMLElement;
-    expect(actions.className.split(' ')).toEqual(expect.arrayContaining(['col-span-2', 'sm:col-span-1', 'sm:col-start-2', 'flex-wrap']));
+    expect(actions.className.split(' ')).toEqual(expect.arrayContaining(['col-span-2', 'sm:col-span-1', 'flex-wrap', 'sm:flex-nowrap']));
     expect(actions.contains(screen.getByRole('link', { name: /^Next:/ }))).toBe(true);
     expect(screen.getByRole('link', { name: /^Next:/ }).querySelector('[data-slot="button-label"]')).not.toHaveClass('truncate');
+  });
+
+  it('a finished, published comic has nothing to continue: Read first, then a plain Open, and never Needs you', () => {
+    const done: StageFacts = { ...drawing, stage: 'publish', done: ['story', 'style', 'plan', 'draw', 'publish'], drawn: 10, current: 10, next: 'read' };
+    const { onOpen, onRead } = renderCard(project({ studioRendered: 10 }, { isPublic: true }), { row: { stage: done, attention: null } });
+    const card = screen.getByRole('region', { name: 'Latest Harbour Lights' });
+    expect(within(card).getAllByRole('button').map((b) => b.textContent?.trim())).toEqual(['Read', 'Open']);
+    expect(card).not.toHaveTextContent(/Continue|Needs you/);
+    fireEvent.click(within(card).getByRole('button', { name: 'Read Harbour Lights' }));
+    expect(onRead).toHaveBeenCalledExactlyOnceWith('studio-7');
+    fireEvent.click(within(card).getByRole('button', { name: 'Open' }));
+    expect(onOpen).toHaveBeenCalledExactlyOnceWith('studio-7', null);
+  });
+
+  it('the only comic gets a large card', () => {
+    render(<ContinueCard lone project={project()} now={NOW} locale="en" onOpen={vi.fn()} onRead={vi.fn()} />);
+    const card = screen.getByTestId('continue-card');
+    expect(card).toHaveAttribute('data-lone');
+    expect(card.className).toContain('sm:grid-cols-[minmax(0,17rem)_minmax(0,1fr)]');
   });
 
   it('while the stage read runs, the stage line is a placeholder of the same height', () => {

@@ -247,6 +247,35 @@ describe('My comics on the way back to it', () => {
   });
 });
 
+describe('Coming back from a comic', () => {
+  const shelf = Array.from({ length: 4 }, (_, i) => studioProject(`p${i}`, `Harbour ${i + 1}`, Date.now() - (i + 1) * HOUR));
+
+  it.each([
+    ['a card in the list', 'Harbour 3', (name: string) => within(screen.getByRole('heading', { level: 3, name }).closest('article')!).getAllByRole('button')[0]],
+    ['the Continue card', 'Harbour 1', () => screen.getByTestId('continue-card')]
+  ])('puts the focus on %s it was opened from', async (_what, name, card) => {
+    const first = renderDashboard(shelf, { comicWorkspace: true });
+    await screen.findByRole('heading', { level: 3, name: 'Harbour 3' });
+    fireEvent.click(card(name));
+    first.unmount();
+    (document.activeElement as HTMLElement | null)?.blur();
+    render(<ProjectDashboard {...first.props} comingBack={() => true} />);
+    const id = shelf.find((p) => p.name === name)!.id;
+    await vi.waitFor(() => expect(document.activeElement?.closest<HTMLElement>('[data-comic]')?.dataset.comic).toBe(id));
+    expect(document.activeElement).toHaveTextContent(name);
+  });
+});
+
+it('one comic has nothing to find, sort or collect: no tools row beside the docked side panel; two have one', async () => {
+  const one = renderDashboard([studioProject('a', 'Harbour Lights')], { comicWorkspace: true });
+  expect(await screen.findByRole('region', { name: 'Continue Harbour Lights' })).toBeInTheDocument();
+  expect(document.querySelector('[data-comics-toolbar]')).toBeNull();
+  one.unmount();
+  renderDashboard([studioProject('a', 'Harbour Lights'), studioProject('b', 'Salt Road')], { comicWorkspace: true });
+  expect(document.querySelector('[data-comics-toolbar]')).not.toBeNull();
+  expect(screen.getByRole('button', { name: 'New collection' })).toBeInTheDocument();
+});
+
 describe('ProjectDashboard in Comic Studio: Continue, and no setup box', () => {
   it('does not mount the setup checklist in Comic Studio, and still does on the main dashboard', () => {
     const studio = renderDashboard([studioProject('a', 'Harbour Lights')], { comicWorkspace: true });
@@ -332,7 +361,7 @@ describe('ProjectDashboard in Comic Studio: Continue, and no setup box', () => {
     expect(card.querySelector(`${FILLS}, [data-variant="default"]`)).toBeNull();
   });
 
-  it('starts the page outline at the h1 "My comics"; the Continue card and the key line come after it, above the filters', () => {
+  it('starts the page outline at the h1 "My comics"; then the tools row, the Continue card and the key line', () => {
     addKey({ provider: 'openrouter', key: 'test-key-not-real', limitUsd: 5 });
     recordKeyUsage('openrouter', 5);
     renderDashboard([studioProject('a', 'Harbour Lights'), studioProject('b', 'Older Tale', Date.now() - 30 * HOUR)], { comicWorkspace: true });
@@ -341,9 +370,11 @@ describe('ProjectDashboard in Comic Studio: Continue, and no setup box', () => {
     const card = screen.getByRole('region', { name: 'Continue Harbour Lights' });
     const line = screen.getByText('Your OpenRouter key reached its monthly limit.');
     const search = screen.getByRole('button', { name: 'Search comics' });
-    expect(h1.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(h1.compareDocumentPosition(search) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(search.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(card.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(line.compareDocumentPosition(search) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // The frame's bar shows the page's name, so the heading is for the page's outline only.
+    expect(h1).toHaveClass('sr-only');
   });
 
   it('keeps the Continue comic when another comic is starred, which stamps its updatedAt', async () => {

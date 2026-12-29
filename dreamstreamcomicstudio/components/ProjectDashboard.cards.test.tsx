@@ -77,7 +77,7 @@ const renderDashboard = (projects: Project[], overrides: Partial<React.Component
 
 /** The grid's titles in order (a plain selector: role queries over 150 cards are slow in jsdom, not in a browser). */
 const gridTitles = () => [...document.querySelectorAll('ul[aria-label="Your comics"] > li article h3')].map((h) => h.textContent);
-/** A short list sorts from its menu (Radix opens it on Enter); from nine comics there is the full bar with a select. */
+/** The list sorts from its menu (Radix opens it on Enter). */
 const sortBy = async (name: string) => {
   const trigger = screen.getByRole('button', { name: /^Sort by/ });
   trigger.focus();

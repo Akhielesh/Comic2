@@ -10,7 +10,6 @@ import {
   RISE_IN,
   CANVAS_BG,
   SCRIM,
-  SHADOW_SOFT,
   STATUS_INK,
   STATUS_SURFACE,
   TEXT_3XL,
@@ -40,6 +39,7 @@ import { MyComicsEmpty } from './comicstudio/home/MyComicsEmpty';
 import { useComicStages } from './comicstudio/home/useComicStages';
 import { requestTaskTarget, type TaskDestination } from './comicstudio/home/workspaceTaskTarget';
 import {
+  finishedComic,
   matchesStageFilter,
   myComicCard,
   orderMyComics,
@@ -69,7 +69,7 @@ export type NewComicMode = 'studio' | 'classic' | 'pagestudio';
 /** Cards shown at first, and added by each "Show more comics". */
 const PAGE_SIZE = 24;
 /** The first cards load their covers at once; the rest load as they come near. */
-const PRIORITY_COVERS = 3;
+const PRIORITY_COVERS = 6;
 /**
  * Until a stage read has answered (this tab remembers the last one), the grid waits this long at most once it has cards
  * to show (skeleton cards in the same footprint), so a comic that needs the person is placed first from the start
@@ -85,19 +85,15 @@ const filterToggle = (on: boolean): string =>
 type StepFilter = 'all' | 'script' | 'style' | 'world' | 'cover' | 'layout' | 'build' | 'done' | `stage:${StageFilter}`;
 const stageFilterOf = (step: StepFilter): StageFilter | null => (step.startsWith('stage:') ? (step.slice(6) as StageFilter) : null);
 
-/** The grid: one column of row cards on a phone, then as many 16 rem cards as fit (the frame's sidebar may be open). */
-const MY_COMICS_GRID = 'm-0 mb-8 grid list-none grid-cols-1 gap-3 p-0 sm:grid-cols-[repeat(auto-fill,minmax(16rem,1fr))] sm:gap-4';
+/** The grid: one column of row cards on a phone, then as many book-sized cards as fit across the whole page. */
+const MY_COMICS_GRID = 'm-0 mb-8 grid list-none grid-cols-1 gap-2.5 p-0 sm:grid-cols-[repeat(auto-fill,minmax(13rem,1fr))] sm:gap-4';
 
 /**
- * The search bar is laid out by its own width, not the window's (the frame's sidebar takes a share of the window): the
- * search keeps 16 rem and grows; the filters sit beside it while they fit and wrap under it otherwise. Under 30 rem of
- * bar they are a two-column grid, so a phone's row reads aligned, not ragged.
+ * The row above the comics: how many there are and what is waiting (or the search and the filters of a long list), then
+ * the sort and what can be added. One row where it fits; it wraps by its own width, not the window's.
  */
-const TOOLBAR = '[container-type:inline-size]';
-const TOOLBAR_ROW = 'flex flex-wrap items-center gap-3';
-const TOOLBAR_SEARCH = 'min-w-0 grow basis-64';
-const TOOLBAR_FILTERS = 'grid min-w-0 basis-full grid-cols-2 gap-2 [@container(min-width:30rem)]:flex [@container(min-width:30rem)]:basis-auto [@container(min-width:30rem)]:flex-wrap [@container(min-width:30rem)]:items-center';
-const TOOLBAR_SELECT = 'w-full [@container(min-width:30rem)]:w-auto';
+const TOOLBAR = 'flex min-w-0 flex-wrap items-center gap-2';
+const TOOLBAR_SEARCH = 'min-w-0 grow basis-52 medium:max-w-md';
 /** The page's gutters inside the safe areas (a phone held sideways puts the notch beside the content). */
 const SAFE_AREA =
   'pl-[calc(1rem+var(--sa-left,0px))] pr-[calc(1rem+var(--sa-right,0px))] pb-[calc(1rem+var(--sa-bottom-eff,0px))] medium:pl-[calc(2rem+var(--sa-left,0px))] medium:pr-[calc(2rem+var(--sa-right,0px))] medium:pb-[calc(2rem+var(--sa-bottom-eff,0px))]';
@@ -208,6 +204,8 @@ interface ListView {
   hasCommentsFilter: boolean;
   stepFilter: StepFilter;
   visibleCount: number;
+  /** The comic that was opened from the list, so the way back lands on its card. */
+  opened?: string;
 }
 
 /** From this many comics the page has the full search and filter bar; below it, one search icon and a sort menu. */
@@ -229,9 +227,9 @@ const NewComicStartHold: React.FC = () => (
 );
 
 /** The list on its way: the page's title and cards of the real footprint, so nothing moves when the comics land. */
-const ComicsLoading: React.FC = () => (
+const ComicsLoading: React.FC<{ comicWorkspace: boolean }> = ({ comicWorkspace }) => (
   <>
-    <h1 className={cn('mb-8', TEXT_3XL, HEADING)}>My comics</h1>
+    <h1 className={comicWorkspace ? 'sr-only' : cn('mb-8', TEXT_3XL, HEADING)}>My comics</h1>
     <ul role="list" aria-label="Your comics, loading" aria-busy="true" className={MY_COMICS_GRID}>
       {[0, 1, 2, 3, 4, 5].map((n) => (
         <li key={n} className="min-w-0">
@@ -297,6 +295,10 @@ export const ProjectDashboard: React.FC<ProjectDashboardProps> = ({
     initialEntryChosen.current = true;
     setIsCreating(projects.length === 0);
   };
+  // Every card's stage and "Needs you" come from ONE read of the saved summaries (never a full comic, never a request
+  // per card), made when the view opens and again when the list reloads; nothing refreshes on a timer.
+  const stages = useComicStages(accountId, projectsLoaded);
+  const isFinished = (project: Project) => finishedComic(project, stages.rows.get(project.id)?.stage);
   // The Continue comic is chosen once per list load, not on every change to `projects`: updateProject stamps updatedAt
   // on any change (a rename, the Featured star), so ranking live would move an old comic into the card on that click.
   // The card shows the chosen comic's live row (a rename shows); a new choice is made when a load finishes or when the
@@ -305,7 +307,7 @@ export const ProjectDashboard: React.FC<ProjectDashboardProps> = ({
   if (comicWorkspace) {
     const choiceGone = !!continueChoice?.id && !projects.some((p) => p.id === continueChoice.id);
     if (projectsLoaded && (!continueChoice || !continueChoice.loaded || choiceGone)) {
-      setContinueChoice({ id: pickContinue(projects, Date.now())?.id ?? null, loaded: true });
+      setContinueChoice({ id: pickContinue(projects, Date.now(), undefined, isFinished)?.id ?? null, loaded: true });
     } else if (!projectsLoaded && continueChoice?.loaded) {
       setContinueChoice({ id: continueChoice.id, loaded: false });
     }
@@ -331,9 +333,6 @@ export const ProjectDashboard: React.FC<ProjectDashboardProps> = ({
   const [hasCommentsFilter, setHasCommentsFilter] = useState(kept?.view.hasCommentsFilter ?? false);
   const [stepFilter, setStepFilter] = useState<StepFilter>(kept?.view.stepFilter ?? 'all');
 
-  // Every card's stage and "Needs you" come from ONE read of the saved summaries (never a full comic, never a request
-  // per card), made when the view opens and again when the list reloads; nothing refreshes on a timer.
-  const stages = useComicStages(accountId, projectsLoaded);
   const hasStudioComics = useMemo(() => projects.some((p) => isStudioV4Project(p)), [projects]);
   const [stageWaitOver, setStageWaitOver] = useState(false);
   const waitingForStages = stages.status === 'loading' && !stages.known;
@@ -490,15 +489,25 @@ export const ProjectDashboard: React.FC<ProjectDashboardProps> = ({
   // Leaving keeps the place; coming back returns to it before the page paints, once its cards are there.
   const pageRef = useRef<HTMLDivElement>(null);
   const listView = useRef<ListView | null>(null);
+  const opened = useRef<string | undefined>(undefined);
   listView.current = { searchTerm, sortOption, filterFeatured, filterRecent, dateRange, advancedOpen, statusFilter, hasCoverFilter, hasCommentsFilter, stepFilter, visibleCount };
   useLayoutEffect(() => () => {
-    if (pageRef.current && listView.current) keepPlace<ListView>(placeKey, { top: scrollRootOf(pageRef.current).scrollTop, view: listView.current });
+    if (pageRef.current && listView.current) keepPlace<ListView>(placeKey, { top: scrollRootOf(pageRef.current).scrollTop, view: { ...listView.current, opened: opened.current } });
   }, [placeKey]);
   const topToRestore = useRef(kept?.top ?? 0);
+  const cardToRestore = useRef(kept?.view.opened);
   useLayoutEffect(() => {
-    if (!topToRestore.current || !pageRef.current || holdGrid || !listedProjects.length) return;
-    scrollRootOf(pageRef.current).scrollTop = topToRestore.current;
-    topToRestore.current = 0;
+    if (!pageRef.current || holdGrid || !listedProjects.length) return;
+    if (topToRestore.current) {
+      scrollRootOf(pageRef.current).scrollTop = topToRestore.current;
+      topToRestore.current = 0;
+    }
+    const id = cardToRestore.current;
+    cardToRestore.current = undefined;
+    // Back from a comic: its card is where the keyboard and a screen reader go on from.
+    if (!id || (document.activeElement && document.activeElement !== document.body)) return;
+    const card = Array.from(pageRef.current.querySelectorAll<HTMLElement>('[data-comic]')).find((el) => el.dataset.comic === id);
+    card?.querySelector<HTMLElement>('[data-card-primary], h2')?.focus({ preventScroll: true });
   }, [holdGrid, listedProjects.length]);
 
   const displayedProjects = listedProjects.slice(0, visibleCount);
@@ -546,6 +555,7 @@ export const ProjectDashboard: React.FC<ProjectDashboardProps> = ({
     open: (id: string, destination: TaskDestination | null) => {
       const { accountId: owner, onOpenProject: openProject } = latest.current;
       if (destination && owner) requestTaskTarget(owner, id, destination);
+      opened.current = id;
       openProject(id);
     },
     read: (id: string) => latest.current.onReadProject(id),
@@ -564,14 +574,149 @@ export const ProjectDashboard: React.FC<ProjectDashboardProps> = ({
   }), []);
   const openContinue = (id: string, destination?: TaskDestination | null) => cardActions.open(id, destination ?? null);
 
-  // On a phone the comics come first: the collection menu sits under them there.
+  // On a phone the comics come first: the collection menu sits under them there. One comic is nothing to collect yet.
   const phone = ff.width < PHONE_BELOW;
-  const collectionMenu = <NewCollectionMenu kids={kidsWords} onCreated={(setId) => (onOpenStudioWork ?? onOpenProject)(setId)} />;
+  const collectionMenu = projects.length > 1 && <NewCollectionMenu kids={kidsWords} onCreated={(setId) => (onOpenStudioWork ?? onOpenProject)(setId)} />;
   const continueModel = continueProject ? cardModels.get(continueProject.id) : undefined;
+
+  const waiting = useMemo(() => projects.filter((p) => models.get(p.id)?.needsYou).length, [projects, models]);
+  const searchField = (extra: Partial<React.ComponentProps<typeof Input>>) => (
+    <Input value={searchTerm} onChange={(e) => setSearchTerm(e.target.value)} placeholder="Search comics…" aria-label="Search comics" {...extra} />
+  );
+  const quickFilters = (
+    <>
+      <button type="button" aria-pressed={filterFeatured} onClick={() => setFilterFeatured((prev) => !prev)} className={cn(filterToggle(filterFeatured), 'justify-center')}>
+        <Star className="w-4 h-4" aria-hidden /> Featured
+      </button>
+      <button type="button" aria-pressed={filterRecent} onClick={() => setFilterRecent((prev) => !prev)} className={cn(filterToggle(filterRecent), 'justify-center')}>
+        <Clock className="w-4 h-4" aria-hidden /> Recently updated
+      </button>
+      <Select size="sm" aria-label="Date range" wrapperClassName="w-full medium:w-auto" value={dateRange} onChange={(e) => setDateRange(e.target.value as any)}>
+        <option value="all">All dates</option>
+        <option value="7">Last 7 days</option>
+        <option value="30">Last 30 days</option>
+        <option value="90">Last 90 days</option>
+      </Select>
+    </>
+  );
+  // How many filters are on behind the closed button: a short list never looks like a full one.
+  const moreOn = [statusFilter !== 'all', stepFilter !== 'all', hasCoverFilter, hasCommentsFilter, ...(phone ? [filterFeatured, filterRecent, dateRange !== 'all'] : [])].filter(Boolean).length;
+  const sortMenu = (
+    <Menu modal={false}>
+      <MenuTrigger asChild>
+        <Button variant="ghost" size="sm" aria-label={`Sort by: ${SORT_LABEL[sortOption]}`} title={phone ? SORT_LABEL[sortOption] : undefined}>
+          <ArrowUpDown aria-hidden /> {phone ? null : SORT_LABEL[sortOption]}
+        </Button>
+      </MenuTrigger>
+      <MenuContent align="end">
+        <MenuRadioGroup value={sortOption} onValueChange={(value) => setSortOption(value as MyComicsSort)}>
+          {SORTS.map((sort) => <MenuRadioItem key={sort} value={sort}>{SORT_LABEL[sort]}</MenuRadioItem>)}
+        </MenuRadioGroup>
+      </MenuContent>
+    </Menu>
+  );
+  const count = (
+    <p data-comics-count="" className="m-0 me-auto text-[length:var(--ds-text-sm)] leading-5 tabular-nums text-[var(--ds-muted)]">
+      {projects.length === 1 ? '1 comic' : `${projects.length} comics`}
+      {waiting > 0 && <span className="text-[var(--ds-ink)]"> · {waiting === 1 ? '1 needs you' : `${waiting} need you`}</span>}
+    </p>
+  );
+  /* One New comic per screen: the open form owns Create; in the comics workspace the frame's sidebar owns it, and only
+     where that sidebar folds into a drawer does the page keep a quiet outline one. */
+  const drawerNav = ff.width < WORKSPACE_NAV_DRAWER_BELOW;
+  const adding = !isCreating && (
+    <>
+      {comicWorkspace && !phone && collectionMenu}
+      {(!comicWorkspace || drawerNav) && (
+        <>
+          {comicWorkspace && onNavigate && <Button variant="outline" className="hidden medium:inline-flex" onClick={() => onNavigate('images')}>Create an image</Button>}
+          <Button variant={comicWorkspace ? 'outline' : 'default'} onPointerEnter={startForms.fetch} onFocus={startForms.fetch} onClick={beginNewComic}><Plus aria-hidden /> New comic</Button>
+        </>
+      )}
+    </>
+  );
+  // One comic beside the docked side panel (which has New comic) leaves this row nothing to say.
+  const toolbar = comicWorkspace && projects.length === 1 && !drawerNav ? null : !fullToolbar ? (
+    <div data-comics-toolbar="compact" className={cn(TOOLBAR, 'mb-4')}>
+      {count}
+      {projects.length > 1 && (
+        <>
+          {searchOpen || searchTerm ? (
+            searchField({
+              autoFocus: true,
+              onKeyDown: (e) => { if (e.key === 'Escape') { setSearchTerm(''); setSearchOpen(false); } },
+              onBlur: () => { if (!searchTerm) setSearchOpen(false); },
+              className: 'min-w-0 basis-40 grow medium:max-w-xs'
+            })
+          ) : (
+            <IconButton label="Search comics" onClick={() => setSearchOpen(true)}><Search /></IconButton>
+          )}
+          {sortMenu}
+        </>
+      )}
+      {adding}
+    </div>
+  ) : (
+    <div data-comics-toolbar="" className="mb-4 flex min-w-0 flex-col gap-2">
+      {phone && <div className="flex items-center gap-2">{count}{adding}</div>}
+      <div className={TOOLBAR}>
+        {searchField({ className: TOOLBAR_SEARCH })}
+        {!phone && <div data-comics-filters="" className="flex min-w-0 flex-wrap items-center gap-2">{quickFilters}</div>}
+        {phone ? (
+          <Button variant="outline" aria-label={moreOn ? `Filters, ${moreOn} on` : 'Filters'} aria-expanded={advancedOpen} className="shrink-0 px-2.5 tabular-nums" onClick={() => setAdvancedOpen((prev) => !prev)}><Filter aria-hidden />{moreOn || null}</Button>
+        ) : (
+          <Button size="sm" variant="outline" aria-expanded={advancedOpen} onClick={() => setAdvancedOpen((prev) => !prev)}>
+            <Filter aria-hidden /> {moreOn ? `More filters, ${moreOn} on` : 'More filters'}
+          </Button>
+        )}
+        {!phone && <span className="flex-1" />}
+        {sortMenu}
+        {!phone && adding}
+      </div>
+      {advancedOpen && (
+        <div data-comics-filters={phone ? '' : undefined} className="grid grid-cols-2 gap-2 medium:flex medium:flex-wrap medium:items-center">
+          {phone && quickFilters}
+          <Select size="sm" aria-label="Status" wrapperClassName="w-full medium:w-auto" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value as any)}>
+            <option value="all">All statuses</option>
+            <option value="generating">Generating</option>
+            <option value="completed">Completed</option>
+            <option value="draft">Draft</option>
+          </Select>
+          <Select size="sm" aria-label="Step" wrapperClassName="w-full medium:w-auto" value={stepFilter} onChange={(e) => setStepFilter(e.target.value as StepFilter)}>
+            <option value="all">All steps</option>
+            {/* The studio's stages read each comic's saved stage; a comic without one matches none of them. */}
+            <optgroup label="Studio stage">
+              {STAGE_FILTERS.map((stage) => (
+                <option key={stage} value={`stage:${stage}`}>{stage === 'published' ? 'Published' : STAGE_LABEL[stage]}</option>
+              ))}
+            </optgroup>
+            <optgroup label="Classic editor step">
+              <option value="script">Script</option>
+              <option value="style">Style</option>
+              <option value="world">World</option>
+              <option value="cover">Cover</option>
+              <option value="layout">Layout</option>
+              <option value="build">Build</option>
+              <option value="done">Done</option>
+            </optgroup>
+          </Select>
+          <button type="button" aria-pressed={hasCoverFilter} onClick={() => setHasCoverFilter((prev) => !prev)} className={cn(filterToggle(hasCoverFilter), 'justify-center')}>
+            Has cover
+          </button>
+          <button type="button" aria-pressed={hasCommentsFilter} onClick={() => setHasCommentsFilter((prev) => !prev)} className={cn(filterToggle(hasCommentsFilter), 'justify-center')}>
+            Has comments
+          </button>
+          <Button size="sm" variant="ghost" onClick={resetFilters}>
+            Reset filters
+          </Button>
+        </div>
+      )}
+    </div>
+  );
 
   const dashboard = (
     // Inside the comics workspace its content keeps the safe areas; the main dashboard keeps its own.
-    <div ref={pageRef} className={cn('max-w-7xl mx-auto p-4 medium:p-8', !comicWorkspace && SAFE_AREA, RISE_IN)}>
+    <div ref={pageRef} className={cn('mx-auto p-4', comicWorkspace ? 'max-w-[120rem] medium:px-8 medium:py-5' : cn('max-w-7xl medium:p-8', SAFE_AREA), RISE_IN)}>
       <DataRescue />
       {!isCreating && nudge}
       {/* Comic Studio members draw on the platform allowance: no setup checklist there (below, under the page's h1: the
@@ -580,31 +725,16 @@ export const ProjectDashboard: React.FC<ProjectDashboardProps> = ({
       {!comicWorkspace && <ReadinessChecklist onNavigate={(v) => onNavigate?.(v)} />}
       {projects.length > 0 && (
         <>
-          <div className="mb-4 flex flex-wrap items-center justify-between gap-4 medium:mb-8">
-            <div className="min-w-0">
-              <h1 className={cn(TEXT_3XL, HEADING)}>My comics</h1>
-              <p className="mt-1 hidden medium:block text-[length:var(--ds-text-base)] leading-6 text-[var(--ds-muted)]">Where each comic stands, and what’s next</p>
-            </div>
-            {/* One New comic per screen: the open form owns Create; in the comics workspace the frame's sidebar owns it,
-                and only where that sidebar folds into a drawer does the header keep a quiet outline one. */}
-            {!isCreating && (!comicWorkspace || ff.width < WORKSPACE_NAV_DRAWER_BELOW) && (
-              <div className="flex flex-wrap items-center gap-2">
-                {comicWorkspace && onNavigate && <Button variant="outline" className="hidden medium:inline-flex" onClick={() => onNavigate('images')}>Create an image</Button>}
-                <Button variant={comicWorkspace ? 'outline' : 'default'} onPointerEnter={startForms.fetch} onFocus={startForms.fetch} onClick={beginNewComic}><Plus aria-hidden /> New comic</Button>
-              </div>
-            )}
-            {/* PUB-3: a collection of the person's own comics (Collection, Magazine, Family shelf). Free; it opens its studio. */}
-            {!isCreating && comicWorkspace && !phone && collectionMenu}
-          </div>
-
+          {/* In the comics workspace the frame's bar right above already shows the page's name. */}
+          <h1 className={comicWorkspace ? 'sr-only' : cn('mb-5', TEXT_3XL, HEADING)}>My comics</h1>
+          {toolbar}
         </>
       )}
 
-      {/* After the h1 so the page outline starts at "My comics"; still above the filters and the grid. */}
       {comicWorkspace && (
         <>
-          {continueProject && !isCreating && (
-            <ContinueCard project={continueProject} card={continueModel && { model: continueModel, actions: cardActions, renaming: renamingId === continueProject.id }} stageRow={stages.rows.get(continueProject.id)} stageStatus={stages.status} now={now} onOpen={openContinue} onRead={onReadProject} />
+          {continueProject && !isCreating && !filtering && (
+            <ContinueCard lone={projects.length === 1} project={continueProject} card={continueModel && { model: continueModel, actions: cardActions, renaming: renamingId === continueProject.id }} stageRow={stages.rows.get(continueProject.id)} stageStatus={stages.status} now={now} onOpen={openContinue} onRead={onReadProject} />
           )}
           <OwnKeyLimitLine onManageKeys={() => onNavigate?.('settings', 'settings')} />
         </>
@@ -628,155 +758,10 @@ export const ProjectDashboard: React.FC<ProjectDashboardProps> = ({
       )}
 
       {/* No comics yet: the empty state, whose Create opens New comic. */}
-      {projects.length === 0 ? (!projectsLoaded ? <ComicsLoading /> : isCreating ? null : projectsFailed ? (
+      {projects.length === 0 ? (!projectsLoaded ? <ComicsLoading comicWorkspace={comicWorkspace} /> : isCreating ? null : projectsFailed ? (
         <ErrorState title="Your comics could not be loaded" description="Your saved work is safe. Check your connection and try again." onRetry={onReloadProjects} />
       ) : <MyComicsEmpty onCreate={beginNewComic} />) : (
         <>
-          {!fullToolbar ? (projects.length > 1 && (
-            <div data-comics-toolbar="compact" className="mb-4 flex items-center justify-end gap-2">
-              {searchOpen || searchTerm ? (
-                <Input
-                  autoFocus
-                  value={searchTerm}
-                  onChange={(e) => setSearchTerm(e.target.value)}
-                  onKeyDown={(e) => { if (e.key === 'Escape') { setSearchTerm(''); setSearchOpen(false); } }}
-                  onBlur={() => { if (!searchTerm) setSearchOpen(false); }}
-                  placeholder="Search comics…"
-                  aria-label="Search comics"
-                  className="min-w-0 flex-1 medium:max-w-xs"
-                />
-              ) : (
-                <IconButton label="Search comics" onClick={() => setSearchOpen(true)}><Search /></IconButton>
-              )}
-              <Menu modal={false}>
-                <MenuTrigger asChild>
-                  <Button variant="ghost" size="sm" aria-label={`Sort by: ${SORT_LABEL[sortOption]}`}><ArrowUpDown aria-hidden /> {SORT_LABEL[sortOption]}</Button>
-                </MenuTrigger>
-                <MenuContent align="end">
-                  <MenuRadioGroup value={sortOption} onValueChange={(value) => setSortOption(value as MyComicsSort)}>
-                    {SORTS.map((sort) => <MenuRadioItem key={sort} value={sort}>{SORT_LABEL[sort]}</MenuRadioItem>)}
-                  </MenuRadioGroup>
-                </MenuContent>
-              </Menu>
-            </div>
-          )) : <div data-comics-toolbar="" className={cn('mb-6 border border-[var(--ds-hairline)] bg-[var(--ds-surface)] p-4', TOOLBAR, RADIUS_PANEL, SHADOW_SOFT)}>
-            <div className={TOOLBAR_ROW}>
-              <Input
-                value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
-                placeholder="Search comics…"
-                aria-label="Search comics"
-                className={TOOLBAR_SEARCH}
-              />
-              <div data-comics-filters="" className={TOOLBAR_FILTERS}>
-                <button
-                  type="button"
-                  aria-pressed={filterFeatured}
-                  onClick={() => setFilterFeatured((prev) => !prev)}
-                  className={cn(filterToggle(filterFeatured), 'justify-center')}
-                >
-                  <Star className="w-4 h-4" aria-hidden /> Featured
-                </button>
-                <button
-                  type="button"
-                  aria-pressed={filterRecent}
-                  onClick={() => setFilterRecent((prev) => !prev)}
-                  className={cn(filterToggle(filterRecent), 'justify-center')}
-                >
-                  <Clock className="w-4 h-4" aria-hidden /> Recently updated
-                </button>
-                <Select
-                  size="sm"
-                  aria-label="Date range"
-                  wrapperClassName={TOOLBAR_SELECT}
-                  value={dateRange}
-                  onChange={(e) => setDateRange(e.target.value as any)}
-                >
-                  <option value="all">All dates</option>
-                  <option value="7">Last 7 days</option>
-                  <option value="30">Last 30 days</option>
-                  <option value="90">Last 90 days</option>
-                </Select>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  aria-expanded={advancedOpen}
-                  onClick={() => setAdvancedOpen((prev) => !prev)}
-                >
-                  <Filter aria-hidden /> More filters
-                </Button>
-                <Select
-                  size="sm"
-                  aria-label="Sort by"
-                  wrapperClassName={cn(TOOLBAR_SELECT, 'col-span-2')}
-                  value={sortOption}
-                  onChange={(e) => setSortOption(e.target.value as MyComicsSort)}
-                >
-                  {SORTS.map((sort) => <option key={sort} value={sort}>{SORT_LABEL[sort]}</option>)}
-                </Select>
-              </div>
-            </div>
-            {advancedOpen && (
-              <div className="mt-4 grid grid-cols-1 gap-3 [@container(min-width:40rem)]:grid-cols-3">
-                <Select
-                  size="sm"
-                  aria-label="Status"
-                  value={statusFilter}
-                  onChange={(e) => setStatusFilter(e.target.value as any)}
-                >
-                  <option value="all">All statuses</option>
-                  <option value="generating">Generating</option>
-                  <option value="completed">Completed</option>
-                  <option value="draft">Draft</option>
-                </Select>
-                <Select
-                  size="sm"
-                  aria-label="Step"
-                  value={stepFilter}
-                  onChange={(e) => setStepFilter(e.target.value as StepFilter)}
-                >
-                  <option value="all">All steps</option>
-                  {/* The studio's stages read each comic's saved stage; a comic without one matches none of them. */}
-                  <optgroup label="Studio stage">
-                    {STAGE_FILTERS.map((stage) => (
-                      <option key={stage} value={`stage:${stage}`}>{stage === 'published' ? 'Published' : STAGE_LABEL[stage]}</option>
-                    ))}
-                  </optgroup>
-                  <optgroup label="Classic editor step">
-                    <option value="script">Script</option>
-                    <option value="style">Style</option>
-                    <option value="world">World</option>
-                    <option value="cover">Cover</option>
-                    <option value="layout">Layout</option>
-                    <option value="build">Build</option>
-                    <option value="done">Done</option>
-                  </optgroup>
-                </Select>
-                <div className="flex gap-2">
-                  <button
-                    type="button"
-                    aria-pressed={hasCoverFilter}
-                    onClick={() => setHasCoverFilter((prev) => !prev)}
-                    className={cn(filterToggle(hasCoverFilter), 'flex-1 justify-center')}
-                  >
-                    Has cover
-                  </button>
-                  <button
-                    type="button"
-                    aria-pressed={hasCommentsFilter}
-                    onClick={() => setHasCommentsFilter((prev) => !prev)}
-                    className={cn(filterToggle(hasCommentsFilter), 'flex-1 justify-center')}
-                  >
-                    Has comments
-                  </button>
-                </div>
-                <Button size="sm" variant="ghost" onClick={resetFilters}>
-                  Reset filters
-                </Button>
-              </div>
-            )}
-          </div>}
-
           {(nextIssue.phase.kind === 'copying' || nextIssue.phase.kind === 'opening') && (
             <NextIssueTransition n={nextIssue.phase.kind === 'opening' ? nextIssue.phase.started.n : issueN} faces={[]} step={nextIssue.phase.kind} kids={kidsWords} />
           )}
@@ -815,7 +800,7 @@ export const ProjectDashboard: React.FC<ProjectDashboardProps> = ({
                 const model = cardModels.get(project.id);
                 if (!model) return null;
                 return (
-                  <li key={project.id} {...prefetchProps('comicstudio')} aria-busy={openingId === project.id || undefined} className={cn('min-w-0', TRANSITION, openingId === project.id && 'pointer-events-none opacity-60')}>
+                  <li key={project.id} data-comic={project.id} {...prefetchProps('comicstudio')} aria-busy={openingId === project.id || undefined} className={cn('min-w-0', TRANSITION, openingId === project.id && 'pointer-events-none opacity-60')}>
                     <MyComicCard project={project} model={model} renaming={renamingId === project.id} priority={index < PRIORITY_COVERS} actions={cardActions} />
                   </li>
                 );
@@ -835,7 +820,7 @@ export const ProjectDashboard: React.FC<ProjectDashboardProps> = ({
               </Button>
             </div>
           )}
-          {!isCreating && comicWorkspace && phone && <div className="mb-6 flex justify-center">{collectionMenu}</div>}
+          {!isCreating && comicWorkspace && phone && collectionMenu && <div className="mb-6 flex justify-center">{collectionMenu}</div>}
         </>
       )}
       {deleteTarget && (

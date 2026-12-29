@@ -9,6 +9,7 @@ const api = vi.hoisted(() => ({
 vi.mock('../../services/standaloneImages', () => api);
 vi.mock('../account/AccountMenu', () => ({ AccountMenu: () => null }));
 import { ImageWorkspace } from './ImageWorkspace';
+import { KeptView } from '../ds/viewActive';
 import { priceSheetOf } from '../../shared/comic/priceBook';
 import { __resetPriceSheetForTests, __seedPriceSheetForTests } from '../../services/priceSheet';
 
@@ -396,4 +397,23 @@ it('a model the person chose is never replaced when their key is refused it', as
   expect(await screen.findByText('This key cannot use it.')).toBeVisible();
   expect(api.renderStandalone).toHaveBeenCalledTimes(1);
   expect(screen.getByLabelText('Image model')).toHaveValue('nano-banana-3');
+});
+
+it('kept behind Settings it asks nothing, however many keys change, and asks once when it is shown again', async () => {
+  const kept = (active: boolean) => <KeptView active={active}><ImageWorkspace userId="first" onBack={() => {}} /></KeptView>;
+  const view = render(kept(true));
+  await waitFor(() => expect(api.loadStandaloneRoute).toHaveBeenCalledTimes(1));
+  fireEvent.change(screen.getByLabelText(/Describe your image/), { target: { value: 'A lighthouse at dusk' } });
+  const history = api.loadImageHistory.mock.calls.length;
+  await act(async () => view.rerender(kept(false)));
+  await act(async () => {
+    window.dispatchEvent(new Event('dreamstream:settings-changed'));
+    window.dispatchEvent(new Event('dreamstream:settings-changed'));
+    window.dispatchEvent(new Event('focus'));
+  });
+  expect(api.loadStandaloneRoute).toHaveBeenCalledTimes(1);
+  await act(async () => view.rerender(kept(true)));
+  expect(api.loadStandaloneRoute).toHaveBeenCalledTimes(2);
+  expect(api.loadImageHistory).toHaveBeenCalledTimes(history);
+  expect(screen.getByLabelText(/Describe your image/)).toHaveValue('A lighthouse at dusk');
 });

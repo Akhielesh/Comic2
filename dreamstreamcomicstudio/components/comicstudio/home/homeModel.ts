@@ -37,15 +37,17 @@ const rankOf = (meta: ContinueMeta | undefined, id: string): number => {
 /**
  * The studio comic to continue, or null. Classic comics are never offered. With status rows (`meta`), a comic waiting
  * on the member beats one with a problem, which beats one still drawing, whenever it was last edited; otherwise (and
- * without meta) the most recently edited studio comic within 14 days.
+ * without meta) the most recently edited studio comic within 14 days. A comic with nothing left to do (`finished`) is
+ * offered only when nothing is unfinished: there is no work in it to go on with.
  */
-export function pickContinue<T extends Project>(projects: readonly T[], now: number, meta?: ContinueMeta): T | null {
+export function pickContinue<T extends Project>(projects: readonly T[], now: number, meta?: ContinueMeta, finished?: (project: T) => boolean): T | null {
   let best: T | null = null;
-  let bestRank = -1;
+  let bestRank = -2;
   for (const project of projects) {
     if (!isStudioV4Project(project)) continue;
-    const rank = rankOf(meta, project.id);
-    if (rank === 0 && now - project.updatedAt > CONTINUE_WINDOW_MS) continue;
+    const asked = rankOf(meta, project.id);
+    const rank = asked === 0 && finished?.(project) ? -1 : asked;
+    if (rank <= 0 && now - project.updatedAt > CONTINUE_WINDOW_MS) continue;
     if (rank > bestRank || (rank === bestRank && best && project.updatedAt > best.updatedAt)) {
       best = project;
       bestRank = rank;
@@ -58,12 +60,12 @@ const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 
-const relativeFormat = (locale: string | undefined): Intl.RelativeTimeFormat => {
+const relativeFormat = (locale: string | undefined, style: Intl.RelativeTimeFormatStyle): Intl.RelativeTimeFormat => {
   try {
-    return new Intl.RelativeTimeFormat(locale || 'en', { numeric: 'auto' });
+    return new Intl.RelativeTimeFormat(locale || 'en', { numeric: 'auto', style });
   } catch {
     // An unknown or malformed tag (RangeError): the page's own language.
-    return new Intl.RelativeTimeFormat('en', { numeric: 'auto' });
+    return new Intl.RelativeTimeFormat('en', { numeric: 'auto', style });
   }
 };
 
@@ -74,18 +76,20 @@ const relativeFormat = (locale: string | undefined): Intl.RelativeTimeFormat => 
 export const pageLocale = (): string | undefined =>
   typeof document !== 'undefined' ? document.documentElement.lang || undefined : undefined;
 
-/** "edited 2 hours ago", "edited yesterday", "edited just now" (never a future time), in the given locale. */
-export function editedAgo(updatedAt: number, now: number, locale?: string): string {
+/** "2 hours ago", "yesterday", "just now" (never a future time); narrow: "2h ago", for a card's one line. */
+const timeAgo = (updatedAt: number, now: number, locale: string | undefined, style: 'long' | 'narrow'): string => {
   const age = Math.max(0, now - updatedAt);
-  if (age < MINUTE) return 'edited just now';
-  const rtf = relativeFormat(locale);
-  if (age < HOUR) return `edited ${rtf.format(-Math.floor(age / MINUTE), 'minute')}`;
-  if (age < DAY) return `edited ${rtf.format(-Math.floor(age / HOUR), 'hour')}`;
-  if (age < 7 * DAY) return `edited ${rtf.format(-Math.floor(age / DAY), 'day')}`;
-  if (age < 30 * DAY) return `edited ${rtf.format(-Math.floor(age / (7 * DAY)), 'week')}`;
-  if (age < 365 * DAY) return `edited ${rtf.format(-Math.floor(age / (30 * DAY)), 'month')}`;
-  return `edited ${rtf.format(-Math.floor(age / (365 * DAY)), 'year')}`;
-}
+  if (age < MINUTE) return 'just now';
+  const [size, unit]: [number, Intl.RelativeTimeFormatUnit] =
+    age < HOUR ? [MINUTE, 'minute'] : age < DAY ? [HOUR, 'hour'] : age < 7 * DAY ? [DAY, 'day'] : age < 30 * DAY ? [7 * DAY, 'week'] : age < 365 * DAY ? [30 * DAY, 'month'] : [365 * DAY, 'year'];
+  const words = (as: Intl.RelativeTimeFormatStyle) => relativeFormat(locale, as).format(-Math.floor(age / size), unit);
+  const text = words(style);
+  // Some languages' narrow form is a bare number ("-2 h" in French): theirs is the short one ("il y a 2 h").
+  return /^[-+\u2212\u200e\u200f]/.test(text) ? words('short') : text;
+};
+
+/** "edited 2 hours ago", "edited yesterday", "edited just now" (never a future time), in the given locale. */
+export const editedAgo = (updatedAt: number, now: number, locale?: string): string => `edited ${timeAgo(updatedAt, now, locale, 'long')}`;
 
 /**
  * Where a studio comic stands by its listing row alone (the server mirrors the page counts on every save): "3 of 10 pages
@@ -108,6 +112,12 @@ const capitalise = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 const editedOf = (updatedAt: number, now: number, locale?: string): string | null =>
   Number.isFinite(updatedAt) && Number.isFinite(now) ? editedAgo(updatedAt, now, locale) : null;
 
+/** The same for a grid card, whose width holds one short line: "6 of 12 pages drawn · 2h ago". */
+const briefLine = (words: string | null, updatedAt: number, now: number, locale?: string): string => {
+  const ago = Number.isFinite(updatedAt) && Number.isFinite(now) ? timeAgo(updatedAt, now, locale, 'narrow') : null;
+  return words ? (ago ? `${words} · ${ago}` : words) : ago ? `Edited ${ago}` : '';
+};
+
 /** The status words and the edit time as one line ("3 of 10 pages drawn · edited 2 hours ago"). */
 const statusLine = (words: string | null, edited: string | null): string =>
   words ? (edited ? `${words} · ${edited}` : words) : edited ? capitalise(edited) : '';
@@ -117,8 +127,16 @@ const statusLine = (words: string | null, edited: string | null): string =>
  * hours ago", the strip's words), else the row's counts ("3 of 10 pages drawn · edited 2 hours ago").
  */
 export function continueLine(project: Project, now: number, locale?: string, facts?: StageFacts | null): string {
-  return statusLine(facts ? stageView(facts).progress : rowWords(project), editedOf(project.updatedAt, now, locale));
+  return statusLine(studioWords(project, facts), editedOf(project.updatedAt, now, locale));
 }
+const studioWords = (project: Project, facts?: StageFacts | null) => (facts ? stageView(facts).progress : rowWords(project));
+
+/** Every page drawn and the comic published: by its saved stage when known, else by its listing row. */
+export const finishedComic = (project: Project, facts?: StageFacts | null): boolean => {
+  if (facts) return stageView(facts).complete;
+  const drawn = studioPageProgress(project);
+  return !!project.isPublic && !!drawn?.pages && drawn.rendered >= drawn.pages;
+};
 
 /** True when at least one page is drawn, so the comic can be read: the saved stage when known, else the row's count. */
 export const hasDrawnPage = (project: Project, facts?: StageFacts | null): boolean =>
@@ -172,6 +190,8 @@ export interface MyComicCardModel {
   stageWord: string;
   /** One line: "6 of 12 pages drawn · edited 2 hours ago". */
   status: string;
+  /** The same line for a grid card, its time in short: "6 of 12 pages drawn · 2h ago". */
+  brief: string;
   /** Something waits on the person (the activity summary's attention): ordered first, marked "Needs you". */
   needsYou: boolean;
   /** One tap away; null when reading is the next step (the Read button is it). Only ever navigates. */
@@ -313,6 +333,7 @@ export function myComicCard(project: Project, row: CardStageRow | undefined, sta
       pending: false,
       stageWord: kind === 'pagestudio' ? 'Page Studio' : 'Classic editor',
       status: statusLine(words, editedOf(project.updatedAt, now, locale)),
+      brief: briefLine(words, project.updatedAt, now, locale),
       needsYou: false,
       next: { label: 'Edit', destination: null, hint: kind === 'pagestudio' ? 'Opens Page Studio' : 'Opens the classic editor' },
       canRead,
@@ -348,6 +369,7 @@ export function myComicCard(project: Project, row: CardStageRow | undefined, sta
     pending,
     stageWord: view ? view.word : pending ? '' : STAGE_UNKNOWN,
     status: continueLine(project, now, locale, facts),
+    brief: briefLine(studioWords(project, facts), project.updatedAt, now, locale),
     needsYou: !!attention,
     next,
     canRead,

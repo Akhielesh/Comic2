@@ -88,7 +88,7 @@ describe('MyComicCard: structure', () => {
 
   it('a tap anywhere on the card opens the comic as it was left; its own controls never also open it', () => {
     const { card, actions: a } = renderCard(studio(), { stage: draw(6), attention: null });
-    expect(statusOf(card)).toBe('6 of 12 pages drawn · edited 2 hours ago');
+    expect(statusOf(card)).toBe('6 of 12 pages drawn · 2h ago');
     fireEvent.click(statusLine(card));
     expect(a.open).toHaveBeenCalledExactlyOnceWith('s1', null);
     fireEvent.click(within(card).getByRole('button', { name: 'Read Spice Market' }));
@@ -113,12 +113,12 @@ describe('MyComicCard: stage, status and the next step', () => {
     const line = card.querySelector('[data-slot="stage-line"]') as HTMLElement;
     expect([...line.querySelectorAll('[data-stage-mark]')].map((m) => m.getAttribute('data-stage-mark'))).toEqual(['done', 'done', 'done', 'current', 'upcoming']);
     expect(line).toHaveTextContent('Stage 4 of 5: Drawing');
-    expect(statusOf(card)).toBe('6 of 12 pages drawn · edited 2 hours ago');
+    expect(statusOf(card)).toBe('6 of 12 pages drawn · 2h ago');
     // Never cut, so no tooltip stands in for it (touch has none): each part moves to the next line whole.
     const status = statusLine(card);
     expect(status).not.toHaveAttribute('title');
     expect(tokens(status)).not.toContain('truncate');
-    expect([...status.querySelectorAll('[data-slot="status-part"]')].map((part) => part.textContent)).toEqual(['6 of 12 pages drawn\u00a0·', 'edited 2 hours ago']);
+    expect([...status.querySelectorAll('[data-slot="status-part"]')].map((part) => part.textContent)).toEqual(['6 of 12 pages drawn\u00a0·', '2h ago']);
     const next = within(card).getByRole('link', { name: 'Next: draw the rest, Spice Market' });
     expect(next).toHaveAttribute('href', studioHref('s1', 'pages'));
     expect(studioHref('s1', 'pages')).toBe('/?view=studio&id=s1&task=pages');
@@ -163,6 +163,10 @@ describe('MyComicCard: stage, status and the next step', () => {
     expect(read).toHaveAttribute('data-variant', 'outline');
     expect(within(card).getByText('Every stage done:')).toHaveClass('sr-only');
     expect(within(card).getByText('Published')).toBeInTheDocument();
+    // Nothing left to count: one check, not five marks, and it never says it needs you.
+    expect(card.querySelector('[data-stage-complete]')).not.toBeNull();
+    expect(card.querySelectorAll('[data-stage-mark]')).toHaveLength(0);
+    expect(card).not.toHaveTextContent('Needs you');
   });
 
   it('no Read before a page is drawn', () => {
@@ -174,7 +178,7 @@ describe('MyComicCard: stage, status and the next step', () => {
   it('an older comic reads "Open to see" with its row counts and a plain Open; while the read runs, a placeholder', () => {
     const older = renderCard(studio({ studioPages: 10, studioRendered: 3 }), { attention: null });
     expect(within(older.card).getByText('Open to see')).toBeInTheDocument();
-    expect(statusOf(older.card)).toBe('3 of 10 pages drawn · edited 2 hours ago');
+    expect(statusOf(older.card)).toBe('3 of 10 pages drawn · 2h ago');
     const open = within(older.card).getByRole('link', { name: 'Open, Spice Market' });
     expect(open).toHaveAttribute('href', '/?view=studio&id=s1');
     fireEvent.click(open);
@@ -197,7 +201,7 @@ describe('MyComicCard: stage, status and the next step', () => {
     // Before its first batch a build has no time left to give: the bar and the line say only how far it is.
     const starting = renderCard(classic({ generationStatus: { isActive: true, progress: 0, estimatedTimeRemaining: 'Calculating...', logs: [] } }));
     expect(within(starting.card).getByRole('progressbar', { name: 'Building' })).toHaveAttribute('aria-valuetext', '0%');
-    expect(statusOf(starting.card)).toBe('Building · 0% · edited 2 hours ago');
+    expect(statusOf(starting.card)).toBe('Building · 0% · 2h ago');
   });
 });
 
@@ -283,7 +287,7 @@ describe('MyComicCard: the cover', () => {
   it('is a box of fixed proportions before anything loads, its picture lazy and decorative', () => {
     const { card } = renderCard(studio(), { stage: draw(6), attention: null });
     const box = card.querySelector('[data-slot="my-comic-cover"]') as HTMLElement;
-    expect(tokens(box)).toEqual(expect.arrayContaining(['aspect-[3/4]', 'sm:aspect-[4/3]', 'relative', 'overflow-hidden']));
+    expect(tokens(box)).toEqual(expect.arrayContaining(['aspect-[3/4]', 'relative', 'overflow-hidden']));
     const img = box.querySelector('img') as HTMLImageElement;
     expect(img).toHaveAttribute('src', 'https://cdn.test/cover.webp');
     expect(img).toHaveAttribute('alt', '');
@@ -361,29 +365,36 @@ const rule = (root: postcss.Root, cls: string) => {
 };
 
 describe('MyComicCard on a phone (360 px, 16 px gutters)', () => {
-  it('is a row below 640 px (the cover in a 6 rem column, the buttons across both) and a column from 640 px', async () => {
+  it('is a row below 640 px (the cover in a 5 rem column, the words and the buttons beside it) and a book on a shelf from 640 px', async () => {
     const { card } = renderCard(studio(), { stage: draw(6), attention: null });
     expect(tokens(card)).toEqual(expect.arrayContaining(MY_COMIC_CARD.split(' ')));
-    const root = await compile([...MY_COMIC_CARD.split(' '), ...MY_COMIC_COVER.split(' '), 'col-span-2']);
-    expect(rule(root, 'grid-cols-[6rem_minmax(0,1fr)]')).toEqual({ decls: { 'grid-template-columns': '6rem minmax(0,1fr)' }, media: null });
-    expect(rule(root, 'sm:flex')).toEqual({ decls: { display: 'flex' }, media: '(min-width: 640px)' });
-    expect(rule(root, 'sm:aspect-[4/3]').media).toBe('(min-width: 640px)');
-    // The buttons span both columns of the row.
-    expect(tokens(card.querySelector('[data-slot="card-actions"]')!)).toContain('col-span-2');
-    // At 360 px the card is 328 px (16 px gutters): 12 px padding, a 96 px cover, a 12 px gap, 196 px of words.
+    const root = await compile([...MY_COMIC_CARD.split(' '), ...MY_COMIC_COVER.split(' '), 'col-start-2', 'sm:contents', 'sm:row-start-3']);
+    expect(rule(root, 'grid-cols-[5rem_minmax(0,1fr)]')).toEqual({ decls: { 'grid-template-columns': '5rem minmax(0,1fr)' }, media: null });
+    expect(rule(root, 'sm:grid-cols-1').media).toBe('(min-width: 640px)');
+    // A page's own proportions at every width: the art is never a slice of itself.
+    expect(rule(root, 'aspect-[3/4]')).toEqual({ decls: { 'aspect-ratio': '3/4' }, media: null });
+    // On a phone the buttons are a row in the words' column; from 640 px each takes its own place in the card's grid.
+    const buttons = card.querySelector('[data-slot="card-actions"]')!;
+    expect(tokens(buttons)).toEqual(expect.arrayContaining(['col-start-2', 'flex', 'sm:contents']));
+    expect(tokens(within(card).getByRole('link', { name: /^Next:/ }))).toContain('sm:row-start-3');
+    expect(tokens(within(card).getByRole('button', { name: 'Read Spice Market' }))).toEqual(expect.arrayContaining(['sm:row-start-1', 'sm:self-end', 'sm:justify-self-end']));
+    // Every part names its row from 640 px: one left to the browser would be pushed under the buttons.
+    expect(tokens(card.querySelector('[data-slot="my-comic-cover"]')!)).toEqual(expect.arrayContaining(['sm:col-start-1', 'sm:row-start-1']));
+    expect(tokens(card.querySelector('[data-slot="card-words"]')!)).toEqual(expect.arrayContaining(['sm:col-start-1', 'sm:row-start-2']));
+    // At 360 px the card is 328 px (16 px gutters): 12 px padding, an 80 px cover, a 12 px gap, 210 px of words.
     const inner = 360 - 2 * 16 - 2 - 2 * 12;
-    expect(inner - 96 - 12).toBeGreaterThanOrEqual(180);
+    expect(inner - 80 - 12).toBeGreaterThanOrEqual(200);
   });
 
   it('the whole status shows at 360 px: its parts break onto their own lines, nothing is cut or left to a tooltip', async () => {
     const { card } = renderCard(studio(), { stage: { ...draw(11), outOfDate: 1, current: 10 }, attention: null });
-    expect(statusOf(card)).toBe('10 of 12 pages drawn · 1 out of date · edited 2 hours ago');
+    expect(statusOf(card)).toBe('10 of 12 pages drawn · 1 out of date · 2h ago');
     const status = statusLine(card);
     // 13 px words in a 194 px column hold about 27 characters: the line has to break, and it may only between parts.
     expect(tokens(status)).not.toEqual(expect.arrayContaining(['truncate']));
     expect(tokens(status).some((t) => t.startsWith('line-clamp'))).toBe(false);
     const parts = [...status.querySelectorAll('[data-slot="status-part"]')];
-    expect(parts.map((part) => part.textContent)).toEqual(['10 of 12 pages drawn\u00a0·', '1 out of date\u00a0·', 'edited 2 hours ago']);
+    expect(parts.map((part) => part.textContent)).toEqual(['10 of 12 pages drawn\u00a0·', '1 out of date\u00a0·', '2h ago']);
     for (const part of parts) expect(tokens(part)).toEqual(expect.arrayContaining(['inline-block', 'max-w-full', '[overflow-wrap:anywhere]']));
     const root = await compile(['inline-block', 'max-w-full']);
     expect(rule(root, 'inline-block').decls).toEqual({ display: 'inline-block' });
@@ -401,7 +412,7 @@ describe('MyComicCard on a phone (360 px, 16 px gutters)', () => {
     const label = next.querySelector('[data-slot="button-label"]')!;
     expect(tokens(label)).toEqual(expect.arrayContaining(['whitespace-normal', '[overflow-wrap:anywhere]', 'min-w-0']));
     expect(tokens(label)).not.toContain('truncate');
-    expect(tokens(card.querySelector('[data-slot="card-actions"]')!)).toEqual(expect.arrayContaining(['flex-wrap', 'min-w-0']));
+    expect(tokens(card.querySelector('[data-slot="card-actions"]')!)).toContain('min-w-0');
   });
 
   it('every control is a 44 px target on a coarse pointer', () => {
@@ -423,6 +434,6 @@ describe('MyComicCard on a phone (360 px, 16 px gutters)', () => {
     const box = container.firstElementChild as HTMLElement;
     expect(box).toHaveAttribute('aria-hidden', 'true');
     expect(tokens(box)).toEqual(expect.arrayContaining(MY_COMIC_CARD.split(' ')));
-    expect(tokens(box.querySelector('[data-slot="skeleton"]')!)).toEqual(expect.arrayContaining(['aspect-[3/4]', 'sm:aspect-[4/3]']));
+    expect(tokens(box.querySelector('[data-slot="skeleton"]')!)).toContain('aspect-[3/4]');
   });
 });

@@ -14,6 +14,7 @@ describe('viewTitle', () => {
     expect(viewTitle('gallery', comics)).toBe('Library · Comic Studio');
     expect(viewTitle('auth', comics)).toBe('Sign in · Comic Studio');
     expect(viewTitle('auth', { ...comics, authMode: 'signup' })).toBe('Create your account · Comic Studio');
+    expect(viewTitle('auth', { ...comics, authMode: 'forgot' })).toBe('Reset your password · Comic Studio');
     expect(viewTitle('dashboard', comics)).toBe('My comics · Comic Studio');
     expect(viewTitle('images', comics)).toBe('Images · Comic Studio');
   });

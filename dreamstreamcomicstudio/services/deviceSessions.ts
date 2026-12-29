@@ -49,8 +49,14 @@ export const parseDeviceName = (ua: string): string => {
   return `${os} · ${browser}`;
 };
 
+/** A session event (a page load has two, every return to the tab may bring one) writes the device again only after this. */
+const REGISTER_AGAIN_AFTER_MS = 10 * 60_000;
+let registered: { userId: string; at: number } | null = null;
+
 /** Upsert this device into the user_devices table on login. */
 export const registerDevice = async (userId: string): Promise<void> => {
+  if (registered?.userId === userId && Date.now() - registered.at < REGISTER_AGAIN_AFTER_MS) return;
+  registered = { userId, at: Date.now() };
   try {
     const deviceId = getDeviceId();
     const ua = navigator.userAgent;
@@ -77,7 +83,8 @@ export const registerDevice = async (userId: string): Promise<void> => {
       .eq('user_agent', ua)
       .neq('device_id', deviceId);
   } catch {
-    // Non-critical — don't block login
+    // Non-critical — don't block login. The next session event tries again.
+    registered = null;
   }
 };
 

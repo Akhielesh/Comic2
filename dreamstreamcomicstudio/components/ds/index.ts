@@ -36,6 +36,7 @@ export { ErrorState, type ErrorStateProps } from './ErrorState';
 export { MessageText, LINE_CLAMP, MESSAGE_TEXT, MESSAGE_TOGGLE, type MessageTextLines, type MessageTextProps } from './MessageText';
 export { StateIconTile, STATE_DESCRIPTION, STATE_TITLE, type StateAction, type StateHeading, type StateVariant } from './stateParts';
 export { Skeleton, SKELETON_SHAPE, type SkeletonProps, type SkeletonShape } from './Skeleton';
+export { KeptView, useViewActive } from './viewActive';
 export { ErrorBoundary, type ErrorBoundaryFallbackProps, type ErrorBoundaryProps } from './ErrorBoundary';
 
 // Shell (DS-2; redesign plan §11.3 M1c)

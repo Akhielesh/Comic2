@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // The one side panel (SH-C1) in the frame around My comics, New comic and Images, and as the studio renders it: open and
 // collapse to the slim rail, the remembered choice (and storage that fails), keyboard and focus order, the phone drawer,
-// and the one fill per view.
+// the one fill per view, and nothing said twice inside a comic.
 import React from 'react';
 import { act, cleanup, fireEvent, render, renderHook, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -57,11 +57,15 @@ describe('the frame’s side panel: open, rail, remembered', () => {
   it('opens beside the page, collapses to a slim rail under the header, and remembers the choice', () => {
     const first = frame();
     expect(panel()).toHaveAttribute('data-comic-panel', 'open');
-    // From the top: where you are, your comics, then Go to.
-    const sections = [within(panel()).getByRole('list', { name: 'Where you are' }), within(panel()).getByRole('group', { name: 'Your comics' }), within(panel()).getByRole('list', { name: 'Go to' })];
-    for (let i = 1; i < sections.length; i += 1) expect(sections[i - 1].compareDocumentPosition(sections[i]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(within(sections[2]).getAllByRole('button').map((b) => b.textContent)).toEqual(['New comic', 'Images', 'Chat', 'Library', 'Report a problem']);
-    expect(within(sections[2]).getByRole('link', { name: 'Studio guide' })).toHaveAttribute('href', '/?tour=1');
+    // From the top: My comics, New comic, your comics, then the other places in one row.
+    const goTo = within(panel()).getByRole('list', { name: 'Go to' });
+    const parts = [within(panel()).getByRole('button', { name: 'My comics' }), within(panel()).getByRole('button', { name: 'New comic' }), within(panel()).getByRole('group', { name: 'Your comics' }), goTo];
+    for (let i = 1; i < parts.length; i += 1) expect(parts[i - 1].compareDocumentPosition(parts[i]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(within(goTo).getAllByRole('button').map((b) => b.textContent)).toEqual(['Images', 'Chat', 'Library', 'More']);
+    fireEvent.pointerDown(within(goTo).getByRole('button', { name: 'More' }), { button: 0, ctrlKey: false, pointerType: 'mouse' });
+    expect(screen.getByRole('menuitem', { name: 'Studio guide' })).toHaveAttribute('href', '/?tour=1');
+    expect(screen.getByRole('menuitem', { name: 'Report a problem' })).toBeInTheDocument();
+    fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });
     fireEvent.click(screen.getByRole('button', { name: 'Collapse project navigation' }));
     const rail = panel();
     expect(rail).toHaveAttribute('data-comic-panel', 'rail');
@@ -122,24 +126,18 @@ describe('the frame’s side panel: open, rail, remembered', () => {
 
   it('marks where you are once, and New comic is the one fill on My comics only', () => {
     const all = frame();
-    const here = within(panel()).getByRole('list', { name: 'Where you are' });
-    expect(within(here).getByRole('button', { name: 'My comics' })).toHaveAttribute('aria-current', 'page');
+    expect(within(panel()).getByRole('button', { name: 'My comics' })).toHaveAttribute('aria-current', 'page');
     expect(panel().querySelectorAll('[aria-current]')).toHaveLength(1);
     expect(panel().querySelectorAll('[data-panel-fill]')).toHaveLength(1);
     expect(within(panel()).getByRole('button', { name: 'New comic' })).toHaveAttribute('data-panel-fill', 'true');
     all.unmount();
     frame(WIDE, links({ activeView: 'images' }));
-    const images = within(panel()).getByRole('list', { name: 'Where you are' });
-    expect(within(images).getByRole('button', { name: 'Back to My comics' })).not.toHaveAttribute('aria-current');
-    expect(within(images).getByText('Images').closest('li')).toHaveAttribute('aria-current', 'page');
-    // Go to's Images looks current, but "Where you are" is the one current-page mark a screen reader hears.
+    expect(within(panel()).getByRole('button', { name: 'Back to My comics' })).not.toHaveAttribute('aria-current');
     const goImages = within(within(panel()).getByRole('list', { name: 'Go to' })).getByRole('button', { name: 'Images' });
-    expect(goImages).not.toHaveAttribute('aria-current');
-    expect(goImages).toHaveAttribute('data-panel-current', 'true');
+    expect(goImages).toHaveAttribute('aria-current', 'page');
     expect(goImages.className).toContain(PANEL_ROW_CURRENT.split(' ')[0]);
     expect(panel().querySelectorAll('[aria-current]')).toHaveLength(1);
     expect(panel().querySelectorAll('[data-panel-fill]')).toHaveLength(0);
-    // The rail has no "Where you are": there its Images is the current page.
     fireEvent.click(screen.getByRole('button', { name: 'Collapse project navigation' }));
     expect(within(panel()).getByRole('button', { name: 'Images' })).toHaveAttribute('aria-current', 'page');
     expect(panel().querySelectorAll('[aria-current]')).toHaveLength(1);
@@ -148,39 +146,85 @@ describe('the frame’s side panel: open, rail, remembered', () => {
 
 describe('keyboard, focus order and the phone drawer', () => {
   const doc = makeSampleDoc();
-  const comicPanel = (onSelect = vi.fn()) =>
+  const comicPanel = (onSelect = vi.fn(), extra: Partial<React.ComponentProps<typeof ComicSidePanel>> = {}) =>
     render(
       <ComicSidePanel
+        {...extra}
         place="comic"
         links={links({ activeView: undefined })}
         onMyComics={vi.fn()}
         comic={{ id: doc.id, title: doc.brief.title, facts: stageFacts(doc) }}
-        comicSection={<ComicSection doc={doc} caps={DEFAULT_CAPS} tab="pages" facts={stageFacts(doc)} onSelect={onSelect} onConversation={vi.fn()} onGo={vi.fn()} />}
+        comicSection={<ComicSection doc={doc} caps={DEFAULT_CAPS} tab="pages" compact={extra.compact} onSelect={onSelect} onConversation={vi.fn()} />}
       />
     );
   const tabbable = (root: HTMLElement) =>
     Array.from(root.querySelectorAll<HTMLElement>('a[href], button:not([disabled]), [tabindex]')).filter((el) => el.tabIndex >= 0 && !el.hidden);
 
-  it('reads top to bottom: where you are, this comic (next step, Ask, the open tab), your comics, Go to', () => {
+  it('reads top to bottom: the way back, Ask, the open section, the other comics, the other places', () => {
     comicPanel();
-    // One current-page mark (the comic's title in Where you are); Ask the Director tints under the pointer as every row.
-    expect(panel().querySelectorAll('[aria-current]')).toHaveLength(1);
+    // The page you are on is the header's to mark; Ask the Director tints under the pointer as every row.
+    expect(panel().querySelectorAll('[aria-current]')).toHaveLength(0);
     expect(within(panel()).getByRole('button', { name: 'Ask the Director' }).className).toContain(PANEL_ROW_INK.split(' ').find((c) => c.startsWith('hover:'))!);
     const names = tabbable(panel()).map((el) => el.getAttribute('aria-label') || el.textContent);
     const at = (name: string | RegExp) => names.findIndex((n) => (typeof name === 'string' ? n === name : name.test(n ?? '')));
-    const order = [at('Back to My comics'), at(/Next: /), at('Ask the Director'), at('Pages'), at(/^Salt Road/), at('New comic'), at('Report a problem')];
+    const order = [at('Back to My comics'), at('Ask the Director'), at('Pages'), at(/^Salt Road/), at('New comic'), at('More')];
     expect(order.every((i) => i >= 0)).toBe(true);
     expect([...order].sort((a, b) => a - b)).toEqual(order);
     // One tab stop for the board (roving focus): only the open tab is in the tab order.
     expect(names.filter((n) => ['Story', 'Cast', 'Style', 'Read'].includes(n ?? ''))).toEqual([]);
   });
 
+  it('inside a comic it says nothing the header and the status row already say: no title, stage, next step or second way back', () => {
+    const view = comicPanel(vi.fn(), { backInHeader: true });
+    expect(within(panel()).queryByRole('button', { name: /My comics/ })).toBeNull();
+    expect(panel()).not.toHaveTextContent(doc.brief.title);
+    expect(panel()).not.toHaveTextContent(/Next:|pages drawn/);
+    expect(panel().querySelector('[data-stage-marks]')).toBeNull();
+    view.unmount();
+    // Without the header's breadcrumb (a phone's drawer, a narrow window) the panel has the one way back, open or as a rail.
+    comicPanel();
+    expect(within(panel()).getAllByRole('button', { name: 'Back to My comics' })).toHaveLength(1);
+    cleanup();
+    comicPanel(vi.fn(), { compact: true });
+    expect(within(panel()).getAllByRole('button', { name: 'Back to My comics' })).toHaveLength(1);
+  });
+
+  it('inside a comic the other comics are listed without the open one, in whole rows only', () => {
+    const observed: Array<() => void> = [];
+    vi.stubGlobal('ResizeObserver', class { constructor(cb: () => void) { observed.push(cb); } observe() {} disconnect() {} });
+    const height = vi.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(0);
+    vi.spyOn(Element.prototype, 'getClientRects').mockReturnValue([{}] as unknown as DOMRectList);
+    const projects = [{ ...project(doc.id, 'The open comic', NOW) }, ...Array.from({ length: 9 }, (_, i) => project(`p${i}`, `Book ${i}`, NOW - i * 1000))];
+    render(<ComicSidePanel place="comic" links={links({ activeView: undefined, projects })} onMyComics={vi.fn()} comic={{ id: doc.id, title: doc.brief.title, facts: stageFacts(doc) }} />);
+    const rows = () => within(panel()).queryAllByRole('link');
+    // No room under a long section list: no half row, no heading over nothing.
+    expect(rows()).toHaveLength(0);
+    expect(within(panel()).queryByText('Other comics')).toBeNull();
+    height.mockReturnValue(200);
+    act(() => observed.forEach((cb) => cb()));
+    expect(rows().map((r) => r.getAttribute('title'))).toEqual(['Book 0', 'Book 1', 'Book 2']);
+    height.mockReturnValue(2000);
+    act(() => observed.forEach((cb) => cb()));
+    expect(rows()).toHaveLength(6);
+    expect(within(panel()).getByRole('list', { name: 'Other comics' })).toBeInTheDocument();
+    vi.unstubAllGlobals();
+  });
+
+  it('inside a comic the rail keeps its tabs whole: New comic and one More button hold every other place', () => {
+    comicPanel(vi.fn(), { compact: true, backInHeader: true });
+    const buttons = within(panel()).getAllByRole('button').map((b) => b.getAttribute('aria-label'));
+    expect(buttons).toEqual(['Ask the Director', 'New comic', 'More']);
+    fireEvent.pointerDown(within(panel()).getByRole('button', { name: 'More' }), { button: 0, ctrlKey: false, pointerType: 'mouse' });
+    expect(screen.getAllByRole('menuitem').map((i) => i.textContent)).toEqual(['Images', 'Chat', 'Library', 'Studio guide', 'Report a problem']);
+  });
+
   it('inside a comic the Studio guide opens there instead of leaving for the tour (fn-coach)', () => {
     const onGuide = vi.fn();
     render(<ComicSidePanel place="comic" links={links({ activeView: undefined })} onMyComics={vi.fn()} onGuide={onGuide} comic={{ id: doc.id, title: doc.brief.title, facts: stageFacts(doc) }} />);
-    const goTo = within(panel()).getByRole('list', { name: 'Go to' });
-    expect(within(goTo).queryByRole('link', { name: 'Studio guide' })).toBeNull();
-    fireEvent.click(within(goTo).getByRole('button', { name: 'Studio guide' }));
+    fireEvent.pointerDown(within(panel()).getByRole('button', { name: 'More' }), { button: 0, ctrlKey: false, pointerType: 'mouse' });
+    const guide = screen.getByRole('menuitem', { name: 'Studio guide' });
+    expect(guide).not.toHaveAttribute('href');
+    fireEvent.click(guide);
     expect(onGuide).toHaveBeenCalledTimes(1);
   });
 
@@ -205,19 +249,6 @@ describe('keyboard, focus order and the phone drawer', () => {
     expect(onSelect).not.toHaveBeenCalled();
     fireEvent.click(items()[0]);
     expect(onSelect).toHaveBeenCalledWith('story');
-  });
-
-  it('the next step wraps rather than cutting its words in the panel’s width (its two lines are its label)', () => {
-    comicPanel();
-    const next = within(panel()).getByRole('button', { name: /Next: / });
-    const lines = Array.from(next.children).filter((el) => el.tagName === 'SPAN');
-    expect(lines).toHaveLength(2);
-    for (const el of next.querySelectorAll('span')) expect(el.className.split(' ')).not.toContain('truncate');
-    expect(next.querySelectorAll('[class*="overflow-wrap:anywhere"]').length).toBe(2);
-    // The two lines, read in order, are its name word for word (never "drawnNext"), so voice control finds it by what
-    // it shows (axe's label-in-name check: letters and digits, in order).
-    const wordsOf = (text: string | null) => (text ?? '').toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean).join(' ');
-    expect(wordsOf(next.textContent)).toBe(wordsOf(next.getAttribute('aria-label')));
   });
 
   it('on a phone the panel is a drawer: it takes focus, Escape returns it to the toggle, and a choice closes it', () => {

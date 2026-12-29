@@ -381,8 +381,9 @@ per job, all in `components/chat/studioDesign.ts` (re-exported from `components/
   button never grows past its row. `Badge` does the same (`data-slot="badge-label"`) and sets a `title` only when the
   label is actually cut (measured on pointerenter; a caller's own `title` wins). The accessible name is always the
   full text. Words directly in a Fragment (`<>Use {name}</>`) count as the button's own; words inside another element
-  (a `<b>`) are not wrapped. **A priced control shows its price beside the button, not in its label**: a cut label
-  would hide the amount.
+  (a `<b>`) are not wrapped. **A price is never cut**: a priced control shows its price beside the
+  button where it can, and a label that names a price wraps onto a second line instead of ending in an ellipsis
+  (`namesPrice`, `Button.tsx`; the dialogs' action too).
 - **The row rule.** A row that can hold a Button with dynamic or translated text is `flex-wrap`: `max-w-full` caps a
   `shrink-0` button at its row, not at the space left in it.
 - **No ids in a Button label.** No model names, ids, slugs, URLs, paths or file names: the label span would cut them
@@ -431,7 +432,11 @@ each.
 
 <Segmented<View> label="Reading view" value={view} onChange={setView}
   options={[{ value: 'scroll', label: 'Scroll' }, { value: 'page', label: 'Page' }]} />   // radios; arrows choose
+                                              // equal shares, but never narrower than its words; when the words do not fit the row, the track
+                                              // scrolls sideways with the chosen item in view (Tabs too)
 <Segmented … orientation="vertical" />        // too narrow side by side: one wrapping row per choice, chosen row filled + checked
+
+<KeptView active={view === 'images'}>…</KeptView> // a screen kept in memory behind another: hidden, inert, overlays closed; read useViewActive() to pause
 
 <Tabs defaultValue="pages">
   <TabsList label="Comic sections"><TabsTrigger value="pages">Pages</TabsTrigger><TabsTrigger value="cast">Cast</TabsTrigger></TabsList>

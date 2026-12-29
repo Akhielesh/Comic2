@@ -1,4 +1,4 @@
-import React, { useId, useRef, useState } from 'react';
+import React, { useEffect, useId, useRef, useState } from 'react';
 import { Menu, X } from 'lucide-react';
 import { useFormFactor } from './mobile/useFormFactor';
 import { useFocusTrap } from './board/useFocusTrap';
@@ -6,6 +6,7 @@ import { useDialogA11y } from '../studio/kit/useDialogA11y';
 import { ModalPortal } from '../modals/ModalPortal';
 import { AccountMenu } from '../account/AccountMenu';
 import { IconButton } from '../ds/IconButton';
+import { useViewActive } from '../ds/viewActive';
 import { ComicStudioBrand } from '../comicshost/ComicStudioBrand';
 import { ComicSidePanel, PANEL_LABEL, type ComicPanelLinks, type PanelPlace } from './panel/ComicSidePanel';
 import { usePanelOpen } from './panel/panelPreference';
@@ -36,8 +37,13 @@ export function ComicWorkspaceFrame({ children, title, navigation, onHome }: {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const drawerRef = useRef<HTMLDivElement>(null);
   const navId = useId();
-  const modalOpen = narrow && drawerOpen;
+  // The frame around Images can be kept while Settings shows: its drawer never outlives the screen.
+  const active = useViewActive();
+  const modalOpen = narrow && drawerOpen && active;
   const close = () => setDrawerOpen(false);
+  useEffect(() => {
+    if (!active) setDrawerOpen(false);
+  }, [active]);
   useDialogA11y(modalOpen, close);
   useFocusTrap(drawerRef, modalOpen);
   const route = (action: () => void) => () => { close(); action(); };

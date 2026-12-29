@@ -15,6 +15,7 @@ import { Button } from '../ds/Button';
 import { Field } from '../ds/Field';
 import { Textarea } from '../ds/Input';
 import { Select } from '../ds/Select';
+import { useViewActive } from '../ds/viewActive';
 import { IMAGE_PROMPT_LIMIT, IMAGE_RATIOS, MAX_IMAGE_REFS, REF_MIME_TYPES, type SavedStandaloneImage, type StandaloneRoute, type ImageFormatChoice, suggestedImageRatio } from '../../shared/standaloneImage';
 import { downloadStandalone, loadImageHistory, loadStandaloneRoute, loadReference, reopenStandalone, renderStandalone, reuseStandalone } from '../../services/standaloneImages';
 import { API_KEYS_HREF } from '../usage/links';
@@ -124,13 +125,24 @@ function Workspace({ userId, onBack, framed }: Omit<ImageWorkspaceProps, 'panel'
   }
   // The route is asked again when something it depends on changed (keys, settings, free-only), never merely because the
   // window took focus: a refocus re-asked the server and blanked the line under Generate each time.
+  // Kept behind Settings, the page asks once when it is back, however many keys changed meanwhile.
+  const active = useViewActive();
+  const routeStale = useRef(false);
   useEffect(() => {
-    // Another key may have the newest model: ask for it again.
-    const refresh = () => { setRefusedModel(''); setRouteVersion(v => v + 1); };
+    if (active && routeStale.current) {
+      routeStale.current = false;
+      setRouteVersion(v => v + 1);
+    }
+    const refresh = () => {
+      // Another key may have the newest model: ask for it again.
+      setRefusedModel('');
+      if (active) setRouteVersion(v => v + 1);
+      else routeStale.current = true;
+    };
     const events = [API_KEYS_CHANGED, 'dreamstream:settings-changed', 'dreamstream:freeOnly:changed'];
     for (const event of events) window.addEventListener(event, refresh);
     return () => { for (const event of events) window.removeEventListener(event, refresh); };
-  }, []);
+  }, [active]);
   const routeAsked = useRef('');
   useEffect(() => {
     if (pending.current) return;
@@ -180,12 +192,16 @@ function Workspace({ userId, onBack, framed }: Omit<ImageWorkspaceProps, 'panel'
   const [page, setPage] = useState({ offset: 0, version: 0 });
   // What one image costs, said under Generate (and read with it) only once there is a price to say.
   const price = useImagePrice({ userId, route, size, refs: refs.length });
+  const workingSince = useRef(0);
   useEffect(() => {
-    if (!working) return;
-    const start = Date.now();
-    const timer = window.setInterval(() => setElapsed(Math.floor((Date.now() - start) / 1000)), 1000);
+    if (!working) workingSince.current = 0;
+    if (!working || !active) return;
+    workingSince.current ||= Date.now();
+    const tick = () => setElapsed(Math.floor((Date.now() - workingSince.current) / 1000));
+    tick();
+    const timer = window.setInterval(tick, 1000);
     return () => window.clearInterval(timer);
-  }, [working]);
+  }, [working, active]);
   const fileInput = useRef<HTMLInputElement>(null);
   const promptInput = useRef<HTMLTextAreaElement>(null);
   const submitLock = useRef(false);

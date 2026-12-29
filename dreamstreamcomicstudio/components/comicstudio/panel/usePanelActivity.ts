@@ -15,6 +15,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { onReturn } from '../../../services/resume';
+import { useViewActive } from '../../ds/viewActive';
 import { loadComicActivity, type ComicActivityRow } from '../../../services/comicWorkspaceActivity';
 import type { FinishedKind, FinishedWork } from '../../../shared/comic/workspaceActivity';
 import { WORK_CHANGED_EVENT, WORK_FOCUS_REFRESH_MS } from '../home/workspaceTaskTarget';
@@ -103,7 +104,18 @@ export function usePanelActivity(accountId: string): PanelActivity {
     };
   }, [accountId, request]);
 
+  // A screen kept while another one is shown listens to nothing and asks nothing; it reads again when it is back.
+  const active = useViewActive();
+  const wasAway = useRef(false);
   useEffect(() => {
+    if (!active) {
+      wasAway.current = true;
+      return;
+    }
+    if (wasAway.current) {
+      wasAway.current = false;
+      if (Date.now() - lastAttempt.current > CACHE_FRESH_MS) recheck();
+    }
     let settled: number | undefined;
     const visible = () => document.visibilityState !== 'hidden';
     const back = (cause: string) => {
@@ -135,7 +147,7 @@ export function usePanelActivity(accountId: string): PanelActivity {
       window.removeEventListener('storage', storage);
       window.clearTimeout(settled);
     };
-  }, [accountId, recheck]);
+  }, [accountId, recheck, active]);
 
   const isCleared = useCallback(
     (projectId: string, work: FinishedWork) => {

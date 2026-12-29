@@ -90,6 +90,8 @@ export interface PanelComic {
   group: PanelGroup;
   /** The line under the title; null while the activity is still loading (never a guess). */
   status: string | null;
+  /** The same in the few words a panel row holds ("Drawing · 4 of 10"); the row's name keeps the full line. */
+  short: string | null;
   /** Where the comic stands, when its saved (or, for the open comic, live) stage reads. */
   stage: StageView | null;
   /** Where opening it from this row goes (the old feed's task target); none for a plain Recent row. */
@@ -169,6 +171,9 @@ const titleOf = (row: ComicActivityRow | undefined, project: Project | undefined
   return row?.title?.trim() || fromProject || UNTITLED;
 };
 
+/** Where a comic stands, short enough to be read whole in the panel's width: the count only while its pages are drawn. */
+const shortStage = (facts: StageFacts, stage: StageView): string => (facts.stage === 'draw' && facts.pages > 0 ? `${stage.word} · ${facts.current} of ${facts.pages}` : stage.word);
+
 /** What a comic without stages opens in. */
 const unstagedLabel = (project: Project | undefined) => (resolveProjectView(project) === 'pagestudio' ? PAGE_STUDIO_LABEL : CLASSIC_LABEL);
 
@@ -232,6 +237,7 @@ export function panelComics({ projects, projectsLoaded, projectsFailed = false, 
     const fresh = live
       ? []
       : (row?.finished ?? []).filter((work) => !NOT_NEWS.has(work.kind) && isFreshWork(id, work, now, isCleared)).sort((a, b) => b.at - a.at);
+    const saying = (status: string | null) => ({ status, short: facts && stage && status === stage.summary ? shortStage(facts, stage) : status });
     const base = { id, title, stage, studio, fresh };
     // PUB-2: a series has no stages of its own; its row says what it holds.
     const setFacts = row?.set ?? listed?.set ?? live?.summary?.set;
@@ -240,19 +246,19 @@ export function panelComics({ projects, projectsLoaded, projectsFailed = false, 
     if (news?.attention) {
       // The credit step by who pays (and, for the open comic, who reads: its live facts), as the strip names it.
       const status = news.attention === 'credit' ? creditStepLabel(facts?.payer, facts?.young === true) : ATTENTION_LABEL[news.attention];
-      return { ...base, group: 'needs', status: status ?? STAGE_UNKNOWN, task: taskDestination(news.attention), at: updatedAt };
+      return { ...base, group: 'needs', ...saying(status ?? STAGE_UNKNOWN), task: taskDestination(news.attention), at: updatedAt };
     }
     if (news?.working) {
       // Silence means stalled only for a saved row; the open comic's doc is live.
       const stalled = !live && !!row?.updatedAt && now - row.updatedAt > STALLED_MS;
-      return { ...base, group: 'working', status: stalled ? STALLED_LABEL : stage?.summary ?? IN_PROGRESS_UNKNOWN, task: 'conversation', at: updatedAt };
+      return { ...base, group: 'working', ...saying(stalled ? STALLED_LABEL : stage?.summary ?? IN_PROGRESS_UNKNOWN), task: 'conversation', at: updatedAt };
     }
     if (fresh.length) {
       const latest = fresh[0];
-      return { ...base, group: 'finished', status: finishedLabel(latest), task: taskDestination(latest.kind), at: latest.at };
+      return { ...base, group: 'finished', ...saying(finishedLabel(latest)), task: taskDestination(latest.kind), at: latest.at };
     }
     const status = setFacts ? `Series · ${issuesWord(setFacts.count)}` : stage ? stage.summary : !studio ? unstagedLabel(project) : loaded || live ? STAGE_UNKNOWN : null;
-    return { ...base, group: 'recent', status, at: updatedAt };
+    return { ...base, group: 'recent', ...saying(status), at: updatedAt };
   });
 
   const groups: PanelComicsGroup[] = [];

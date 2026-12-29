@@ -246,40 +246,30 @@ describe('My comics on a touch screen: every control always shown, every one a 4
     expect(mediaMatches(CAN_HOVER, { hover: 'hover', pointer: 'fine' })).toBe(true);
   });
 
-  it('on the narrowest phone (320 px) the buttons share the row and wrap rather than push past the card', () => {
+  it('on the narrowest phone (320 px) the buttons share the row beside the cover without pushing past the card', () => {
     const { cards } = renderCards([studioProject]);
     const { card } = cards[0];
     const actions = card.querySelector('[data-slot="card-actions"]') as HTMLElement;
-    expect(tokens(actions)).toEqual(expect.arrayContaining(['flex', 'flex-wrap', 'min-w-0', 'col-span-2']));
+    expect(tokens(actions)).toEqual(expect.arrayContaining(['flex', 'min-w-0', 'col-start-2']));
     const next = within(card).getByRole('link', { name: 'Open, Spice Market' });
     // The next step takes the rest of the row and may shrink; its words wrap inside it before it pushes, never cut.
     expect(tokens(next)).toEqual(expect.arrayContaining(['flex-1', 'min-w-0', 'h-auto']));
     expect(next.querySelector('[data-slot="button-label"]')).toHaveClass('whitespace-normal');
     expect(next.querySelector('[data-slot="button-label"]')).not.toHaveClass('truncate');
-    // At 320 px the row is 262 px (16 px gutters, a 1 px edge, 12 px padding): Read (about 74 px) and an 8 px gap leave
-    // the next step 180 px, past its 44 px floor.
-    const row = 320 - 2 * 16 - 2 - 2 * 12;
+    // At 320 px the row is 170 px (16 px gutters, a 1 px edge, 12 px padding, an 80 px cover and its 12 px gap): Read
+    // (about 74 px) and an 8 px gap leave the next step 88 px, past its 44 px floor.
+    const row = 320 - 2 * 16 - 2 - 2 * 12 - 80 - 12;
     expect(row - 74 - 8).toBeGreaterThanOrEqual(44);
   });
 });
 
 describe('My comics on a phone: the header', () => {
-  it('the New comic button drops under the title when the two do not fit side by side', async () => {
+  it('New comic sits in the tools row, which wraps rather than push past the page', async () => {
     renderDashboard([studioProject]);
-    const title = screen.getByRole('heading', { level: 1, name: 'My comics' });
     const create = screen.getByRole('button', { name: /new comic/i });
-    // The row that holds both: the nearest ancestor of the title that also holds the button.
-    let header = title.parentElement as HTMLElement;
-    while (!header.contains(create)) header = header.parentElement as HTMLElement;
-
-    // As before on a wide screen: one row, title on the left, button on the right, centred on each other.
-    expect(tokens(header)).toEqual(expect.arrayContaining(['flex', 'items-center', 'justify-between', 'medium:mb-8']));
-    // New: the row may wrap, with a gap between its two lines (and between its two halves).
-    expect(tokens(header)).toEqual(expect.arrayContaining(['flex-wrap', 'gap-4']));
-    expect([...tokens(header)].sort()).toEqual(['flex', 'flex-wrap', 'gap-4', 'items-center', 'justify-between', 'mb-4', 'medium:mb-8']);
-
-    const root = await compile(tokens(header));
+    const row = create.closest('[data-comics-toolbar]') as HTMLElement;
+    expect(tokens(row)).toEqual(expect.arrayContaining(['flex', 'flex-wrap', 'items-center', 'min-w-0', 'gap-2']));
+    const root = await compile(tokens(row));
     expect(ruleFor(root, 'flex-wrap')).toMatchObject({ decls: { 'flex-wrap': 'wrap' }, touchOnly: false });
-    expect(ruleFor(root, 'gap-4')).toMatchObject({ decls: { gap: '1rem' }, touchOnly: false });
   });
 });

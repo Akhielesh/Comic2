@@ -34,10 +34,12 @@ aside.comic-workspace-sidebar, .comic-workspace-rail { margin-left:var(--sa-left
   .comic-workspace-header .comic-workspace-header-brand { margin-inline: 0; }
   .comic-workspace-header-brand + .comic-workspace-title { padding-inline-start: 4px; font-size: var(--ds-text-sm); }
 }
-.comic-workspace-icon:hover { background:var(--ds-hover); }
+.comic-workspace-icon:hover { background:var(--ds-active); }
 /* FOCUS_RING: a 2 px outline in --ds-focus, 2 px off the control (3 px under "increase contrast"). */
 .comic-creation-workspace button:focus-visible, .comic-workspace-drawer button:focus-visible { outline:2px solid var(--ds-focus); outline-offset:2px; }
 @media (prefers-contrast: more) { .comic-creation-workspace button:focus-visible, .comic-workspace-drawer button:focus-visible { outline-width:3px; } }
+/* A comic card draws one ring, around the whole card (ds COMIC_CARD_FOCUS), never a second around its title. */
+.comic-creation-workspace [data-card-primary]:focus-visible { outline:none; }
 .comic-creation-workspace button:disabled { opacity:.5; cursor:default; }
 /* The phone drawer: the scrim rung, the sheet rung above it, the overlay shadow (its edge reads in dark too). Go to sits
    at its foot, so the drawer stops above the home indicator (the studio's SideSheet pads the same way). */

@@ -153,7 +153,9 @@ describe('ComicStudio shell', () => {
     expect(rail).toHaveAttribute('data-comic-panel', 'rail');
     expect(within(rail).getByRole('tab', { name: 'Pages' })).toHaveAttribute('title', 'Pages');
     expect(within(rail).getByRole('button', { name: 'Ask the Director' })).toBeInTheDocument();
-    expect(within(rail).getByRole('button', { name: 'Back to My comics' })).toBeInTheDocument();
+    // One way back: the header's breadcrumb, not a second one in the rail.
+    expect(within(rail).queryByRole('button', { name: 'Back to My comics' })).toBeNull();
+    expect(within(document.querySelector('header[data-header]') as HTMLElement).getByRole('button', { name: /My comics/ })).toBeInTheDocument();
   });
 
   describe('the open panel never crushes the split (it lays over the studio where it would leave the split under 900 px)', () => {
