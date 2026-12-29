@@ -9,8 +9,8 @@
 #   duo             build and launch on iPhone Duo (Xcode and SDK 27.1 or later)
 #   ipad            build and launch on iPad, then the *iPadTests classes if any
 #   catalyst        compile for Mac Catalyst
-#   release         an unsigned Release build for devices, with its settings, Info.plist, privacy manifest, signing
-#                   switch and binary checked
+#   release         an unsigned Release build for devices, with its settings, Info.plist, privacy manifest, App
+#                   Shortcuts, signing switch and binary checked
 #   nightly         the *LiveTests classes, which use the network, on the newest iPhone runtime
 #   all             package, iphone, duo, ipad, catalyst and release
 # scripts/ui_plan.py picks the UI test classes and the number of tests that must pass.
@@ -277,8 +277,8 @@ check_duo() {
 
 # Release: the reattached project configuration, the Home Screen name, the launch colour, the export flag, the purpose
 # strings, no DEBUG and no prototype (R1) in the settings or the binary, the signing switch (D4), the icon set name, the
-# privacy manifest (R6), no UI test seams in the binary (D6), and no third-party packages (R8). Debug keeps DEBUG and
-# the prototype.
+# privacy manifest (R6), the App Shortcuts (EXPERIENCE 2.9), no UI test seams in the binary (D6), and no third-party
+# packages (R8). Debug keeps DEBUG and the prototype.
 check_release() {
   local app="$work/Build/Products/Release-iphoneos/ComicStudio.app" signing=unsigned check target configuration
   if grep -q XCRemoteSwiftPackageReference ComicStudio.xcodeproj/project.pbxproj || grep -q '\.package(' Package.swift; then
@@ -409,6 +409,13 @@ expected_reasons = {"NSPrivacyAccessedAPICategoryUserDefaults": ["CA92.1"],
 if reasons != expected_reasons:
     problems.append("required-reason APIs are %r, expected %r" % (reasons, expected_reasons))
 
+# EXPERIENCE 2.9: Siri, Spotlight and the Shortcuts app find the App Shortcuts through the metadata Xcode writes into the
+# app. A build that skips it only warns, and the shortcuts are then missing without a word.
+metadata = b"".join(path.read_bytes() for path in (app / "Metadata.appintents").rglob("*") if path.is_file())
+for intent in ("ContinueReadingIntent", "OpenLibraryIntent", "ReadToMeIntent"):
+    if intent.encode() not in metadata:
+        problems.append("the App Shortcut %s is missing from Metadata.appintents" % intent)
+
 # D4: the entitlements a signed build uses.
 with open(entitlements_path, "rb") as handle:
     entitlements = plistlib.load(handle)
@@ -424,8 +431,8 @@ if entitlements.get("com.apple.security.application-groups") != ["group.ai.dream
     problems.append("ComicStudio.entitlements has the wrong App Group")
 if problems:
     sys.exit("Release app: " + "; ".join(problems) + ".")
-print("Release app: name, launch screen, export flag, purpose strings, privacy manifest, entitlements, test seams and "
-      "the on-device prototype checked.")
+print("Release app: name, launch screen, export flag, purpose strings, privacy manifest, App Shortcuts, entitlements, "
+      "test seams and the on-device prototype checked.")
 PYTHON
 }
 
