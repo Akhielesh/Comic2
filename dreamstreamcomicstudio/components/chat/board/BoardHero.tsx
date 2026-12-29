@@ -56,22 +56,25 @@ export const BoardHero: React.FC<BoardHeroProps> = ({ board, summaries, onFocusT
           <h1 className={cn('sr-only m-0 md:not-sr-only', HEADING, TEXT_2XL, WRAP_TEXT)}>{board.name}</h1>
           {board.reason && <p className={cn('m-0 max-w-2xl text-pretty text-sm leading-6', MUTED, WRAP_TEXT)}>{board.reason}</p>}
           <BoardBrief board={board} summaries={summaries} onFocusTile={onFocusTile} onHighlight={onHighlight} />
-          <div className={cn('mt-1 flex min-h-5 min-w-0 flex-wrap items-center gap-x-4 gap-y-1 text-xs leading-5', MUTED)}>
-            {dates && (
-              <span className="flex items-center gap-1.5 text-[var(--ds-ink)]">
-                <CalendarDays className="size-3.5" aria-hidden="true" /> {dates}
-              </span>
-            )}
-            {read.length > 0 && <Ago iso={read[0]} prefix="Updated " />}
-            {failed.length > 0 && (
-              <span className="flex items-center gap-1.5">
-                {offline ? (read.length ? 'You are offline. This is what was saved' : 'You are offline') : failed.length === 1 ? '1 tile could not refresh' : `${failed.length} tiles could not refresh`}
-                <button type="button" onClick={() => onRetry(failed)} className={cn('rounded-[var(--ds-radius-sm)] font-medium text-[var(--ds-ink)] underline underline-offset-2 coarse:min-h-[var(--ds-density-touch)]', FOCUS_RING)}>
-                  Retry
-                </button>
-              </span>
-            )}
-          </div>
+          {/* The line keeps its place while prices load; a board of the person's own tiles has nothing to put there. */}
+          {(dates || live.length > 0) && (
+            <div className={cn('mt-1 flex min-h-5 min-w-0 flex-wrap items-center gap-x-4 gap-y-1 text-xs leading-5', MUTED)}>
+              {dates && (
+                <span className="flex items-center gap-1.5 text-[var(--ds-ink)]">
+                  <CalendarDays className="size-3.5" aria-hidden="true" /> {dates}
+                </span>
+              )}
+              {read.length > 0 && <Ago iso={read[0]} prefix="Updated " />}
+              {failed.length > 0 && (
+                <span className="flex items-center gap-1.5">
+                  {offline ? (read.length ? 'You are offline. This is what was saved' : 'You are offline') : failed.length === 1 ? '1 tile could not refresh' : `${failed.length} tiles could not refresh`}
+                  <button type="button" onClick={() => onRetry(failed)} className={cn('rounded-[var(--ds-radius-sm)] font-medium text-[var(--ds-ink)] underline underline-offset-2 coarse:min-h-[var(--ds-density-touch)]', FOCUS_RING)}>
+                    Retry
+                  </button>
+                </span>
+              )}
+            </div>
+          )}
         </div>
       </div>
     </div>

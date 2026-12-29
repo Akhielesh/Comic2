@@ -6,7 +6,8 @@ export { defaultSizeOf, sizeOf } from '../../../shared/board/tileKinds';
 
 export type BoardCols = 2 | 4 | 6 | 12;
 
-export const ROW_PX = 152;
+/** The height of one row. On a phone a list has finger-high rows, and three whole ones fit under the tile's name. */
+export const rowPx = (cols: BoardCols): number => (cols === 2 ? 176 : 152);
 export const GAP_PX = 12;
 
 export const SIZE_NAMES: Record<TileSize, string> = { s: 'Small', m: 'Medium', l: 'Large', xl: 'Extra large' };
@@ -34,7 +35,7 @@ export const roomSize = (size: TileSize, w: number, h: number, cols: BoardCols):
   return h > 1 ? 'l' : 'm';
 };
 
-export const heightOf = (rows: number): number => rows * ROW_PX + (rows - 1) * GAP_PX;
+export const heightOf = (rows: number, cols: BoardCols): number => rows * rowPx(cols) + (rows - 1) * GAP_PX;
 
 /** Small tiles get the short version of a card, large ones the full one. */
 export const densityFor = (size: TileSize): TileDensity => (size === 's' || size === 'm' ? 'compact' : 'detailed');
@@ -46,7 +47,7 @@ export const nearestSize = (width: number, height: number, boardWidth: number, c
   let bestGap = Infinity;
   for (const size of ['s', 'm', 'l', 'xl'] as const) {
     const { w, h } = spanOf(size, cols);
-    const gap = Math.hypot(w * cell + (w - 1) * GAP_PX - width, heightOf(h) - height);
+    const gap = Math.hypot(w * cell + (w - 1) * GAP_PX - width, heightOf(h, cols) - height);
     // Strictly nearer: where two sizes share a shape (tablet S and M), the first one wins.
     if (gap < bestGap) {
       best = size;

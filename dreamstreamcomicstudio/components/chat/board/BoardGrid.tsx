@@ -9,7 +9,7 @@ import { CLIP_TEXT, FOCUS_RING, HEADING, LIFTED, MUTED, RADIUS_PANEL } from '../
 import { BoardTile, isLiveTile } from './BoardTile';
 import type { BoardActions } from './boardActions';
 import { packTiles, roomAfter, type Placed } from './pack';
-import { GAP_PX, ROW_PX, SIZE_NAMES, colsFor, sizeOf, type BoardCols } from './tileSizes';
+import { GAP_PX, SIZE_NAMES, colsFor, rowPx, sizeOf, type BoardCols } from './tileSizes';
 import { useFlip } from './useFlip';
 import type { Held } from './useTileDrag';
 
@@ -128,7 +128,7 @@ export const layOut = (tiles: readonly Tile[], sections: readonly BoardSection[]
     if (!beside) placed.push(...packTiles(extra, cols).map((p) => ({ ...p, row: p.row + tileRows })));
     const rows = open ? Math.max(section && !own.length ? 1 : 0, placed.reduce((n, p) => Math.max(n, p.row + p.h), 0)) : 0;
     blocks.push({ section, tiles: own, placed, top: template.length + 1, rows });
-    for (let i = 0; i < rows; i += 1) template.push(section && !own.length ? '72px' : `${i >= tileRows ? OFFER_ROW_PX : ROW_PX}px`);
+    for (let i = 0; i < rows; i += 1) template.push(section && !own.length ? '72px' : `${i >= tileRows ? OFFER_ROW_PX : rowPx(cols)}px`);
   }
   return { blocks, template: template.join(' ') };
 };
