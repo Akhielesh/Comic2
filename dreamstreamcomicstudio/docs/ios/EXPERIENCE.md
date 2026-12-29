@@ -169,11 +169,11 @@ avatar in the top bar, where Apple's own App Store and Music put it, so no tab i
 | Tab | Symbol | Opens to | Signed out |
 | --- | --- | --- | --- |
 | Library | `books.vertical` | Continue reading (when there is any), Studio Originals, Discover, Community comics | Works fully; reading never needs an account |
-| My comics | `square.stack` (filled when selected) | Needs you first, then most recent. **+** (New comic) in the top bar | One sentence ("Make comics, and keep them on every device."), **Sign in**, and a Studio Original made in the Studio to peek at |
+| My comics | `square.stack` (filled when selected) | Needs you first, then most recent. **+** (New comic) in the top bar | One sentence ("Make comics, and keep them on every device."), **Sign in**, and a Studio Original made in Comic Studio to peek at |
 | Search | the system search tab role | Library titles; with a scope for My comics when signed in. Recent searches kept on this device, with Clear | Library only; the My comics scope is hidden, not disabled |
 
 The top bar of Library and My comics carries the account avatar: the person's initials, or a person symbol when signed
-out. It opens the Account sheet (§ 2.6).
+out. It is the last button on both, so it keeps its corner, and opens the Account sheet (§ 2.6).
 
 **The Library's home** (Recommended: A):
 
@@ -333,7 +333,8 @@ Only one link is held at a time: a newer one replaces it. A held link is in memo
 | What | Kept in | Restored to |
 | --- | --- | --- |
 | Selected tab and each tab's navigation path | `SceneStorage` (a Codable path) | Same tab and stack |
-| Library and My comics scroll position and filter | `SceneStorage` | Same shelf and offset |
+| Library and My comics scroll position and filter | `SceneStorage`: the shelf or the comic at the top, never an offset; the comic with the id of the person whose list it is | Same shelf, same comic, without a visible scroll; the top when it is gone, or for somebody else |
+| Search words for the Library | `SceneStorage`; words typed for the person's own comics are never kept | Same words and results |
 | Open reader: comic, page, edition, transcript open | `SceneStorage`, plus the per-comic place on this device | Same page and edition |
 | Open workspace: comic id and studio task | `SceneStorage` (the id only); the web keeps its own snapshot | The placeholder, then the web's "comic as you left it" |
 | Read to me position | `SceneStorage` | Paused on the same line; never plays by itself after a cold launch |
@@ -756,18 +757,21 @@ through the run accessory and "While you were away" when the person comes back.
 | # | Screen | The one next step | Native or web | Seamless |
 | --- | --- | --- | --- | --- |
 | 1 | Cold launch | | Native | The tab they last used, painted from the device's copy at once |
-| 2 | My comics | The card's next step | Native | One read when the tab opens or the app returns, if the last read is more than 30 seconds old (the web's rule). Cards change in place, never flash. A comic that needs the person moves first only on a read, never under the finger |
+| 2 | My comics | The card's next step | Native | One read when the tab opens or the app returns, if the last read is more than 30 seconds old (the web's rule). Closing the studio reads the list whatever its age, and the comic that was open keeps its place until the person leaves the list. Cards change in place, never flash. A comic that needs the person moves first only on a read, never under the finger |
 | 3 | The workspace | Whatever the studio offers | Web | The web's catch-up: one `?since=<rev>` read, then `attach` if work runs; "While you were away: pages 4–9 finished". Native does no read of its own while the workspace is open: never a double catch-up |
 
-**My comics card** (native, worded by the server; IOS-3): cover, title, the five stage marks and the stage word, one
-status lines ("9 of 12 pages drawn", "Edited 3 minutes ago"), **Next: …** (it says where it opens, "Opens the Pages tab"),
-**Read** once a page is drawn, and an ink "Needs you" tag read after the title. Long press: Open, Read, and then either
-**Share link** and **Copy link**, shown only when a read-only link or a publication already exists (a card-model field
-from IOS-3, `existingLink`), or **Share…**, which opens the studio's share settings. The app never creates a link
-itself: creating one belongs to the studio, where a young creator's Family link defaults and the share settings live.
-Rename and Delete stay in the studio in M1, where their confirmations already live.
+**My comics card** (native, worded by the server; IOS-3): the whole cover, title, an ink "Needs you" tag under it, the
+five stage marks and the stage word, two status lines ("9 of 12 pages drawn", "Edited 3 minutes ago"), **Next: …** (it
+says where it opens, "Opens the Pages tab") and **Read** once a page is drawn: a published comic in the reader, any
+other in the studio's own. While the studio draws, on a list read in this visit, the word is "Drawing now", the line
+counts the page being drawn, and a still bar shows how much is there; a kept list never says "now". Long press: Open,
+Read, and then either **Share link** and **Copy link**, shown only when a read-only link or a publication already exists
+(a card-model field from IOS-3, `existingLink`), or **Share…**, which opens the studio's share settings. The app never
+creates a link itself: creating one belongs to the studio, where a young creator's Family link defaults and the share
+settings live. Rename and Delete stay in the studio in M1, where their confirmations already live.
 
-- iPhone: a list of row cards, Needs you first, then most recent; **+** and a filter menu in the top bar. Pull to
+- iPhone: a list of row cards under a masthead like the Library's: Needs you first, then the ones being worked on, then
+  most recent. The top bar has a filter menu once there are more than five comics, **+** and the account. Pull to
   refresh reads once, as a return does.
 - iPad, iPhone Duo inner display, Mac: a list and a detail column (larger cover, stage, the same buttons). Opening the
   studio from detail fills the window, or opens a new window when the person chooses **Open in New Window**.
@@ -1191,9 +1195,9 @@ Tab moves between groups, the arrow keys move within one.
 | Line | Standard |
 | --- | --- |
 | HIG rule | Lists and tables; Refresh content controls; Tab bars |
-| VoiceOver | 1. **My comics** (header). 2. **Account** (as § 4.6.1). 3. **New comic** · — · "Starts a new comic in the studio." 4. **Filter** · "All". 5. Each card, one element: **Spice Market. Drawing, 9 of 12 pages. Needs you.** · "Edited 3 minutes ago" · "Opens the next step." Actions: **Next step** (named by the card, "Next: review the plan"), **Read**, **Share link** or **Share…**, **Open in New Window** (iPad) |
+| VoiceOver | 1. **Filter** · "All". 2. **New comic** · — · "Starts a new comic in the studio." 3. **Account** (as § 4.6.1). 4. **My comics** (header). 5. Each card, one element: **Spice Market. Needs you. Drawing, 9 of 12 pages.** · "Edited 3 minutes ago" · "Opens the next step." Actions: **Next step** (named by the card, "Next: review the plan"), **Read**, **Share link** or **Share…**, **Open in New Window** (iPad) |
 | Rotors and actions | Headings; a custom **Needs you** rotor that jumps between comics that need the person; the card actions above |
-| AX5 | The card restacks: cover above, text below, buttons full width; the stage marks become one line of words |
+| AX5 | The card restacks: the words first, the cover under them, buttons full width; the stage marks become one line of words |
 | Voice Control | New comic: "New comic", "Plus", "Add". Filter: "Filter". Each card: its title; "Next", "Read" |
 | Keyboard | New comic → Filter → cards (↑ ↓, Return is Next step) → tab bar. ⌘N New comic |
 | Contrast | Titles K1; status and edited time K3; the "Needs you" tag K2 |
@@ -1832,8 +1836,10 @@ On `scenePhase` becoming `.active` after `.background`:
    lane, never at launch and never on their own. Hiding again cancels lanes not yet started.
 3. **A waking backend is quiet**: retry after 1, 2, 4, 8 and 15 s; "Reconnecting…" only if the first lane still runs after
    2 s.
-4. **Report what changed**: one muted line, "While you were away: pages 3–5 finished", for 10 seconds, announced politely
-   to VoiceOver.
+4. **Report what changed**: one muted line for 10 seconds, announced politely to VoiceOver, once. The studio names the
+   pages: "While you were away: pages 3–5 finished". My comics says what two reads of its list prove, after five minutes
+   away or more: "Spice Market needs you.", "Spice Market finished 3 pages.", "Spice Market is ready to read." or
+   "2 comics moved on."
 5. **Leave the Library alone** unless its catalog is older than 10 minutes, and never clear shelves to reload them.
 6. **Owed reads**: the deletion status read, when owed, runs in the later lane.
 
@@ -2259,7 +2265,7 @@ lists the rest.
 **(e) VoiceOver strings that carry state** (exact):
 
 - Cover cell: "Spice Market. PG. 12 pages. Liked." with actions Read, Read to me, Share, Report.
-- My comics card: "Spice Market. Drawing, 9 of 12 pages. Needs you." with actions Next step, Read.
+- My comics card: "Spice Market. Needs you. Drawing, 9 of 12 pages." with actions Next step, Read.
 - Run accessory: "Spice Market, drawing page 3 of 8", hint "Returns to the studio."
 - Live Activity: "Spice Market, drawing page 3 of 8, started 9:41" ("Your comic" when titles are off).
 - Widgets: "Continue reading, Spice Market, page 4 of 12"; "2 comics need you: Spice Market, Night Train".
