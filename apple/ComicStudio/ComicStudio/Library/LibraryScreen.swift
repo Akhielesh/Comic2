@@ -82,9 +82,22 @@ extension View {
             }
     }
 
+    /// Running text and lists of facts keep a line that is easy to read, however wide the window is.
+    func libraryReadableWidth() -> some View {
+        modifier(LibraryReadableWidth())
+    }
+
     /// A cover's part in the zooms into the comic's page and into the reader.
     func libraryZoomSource(_ comic: LibraryComic, place: String) -> some View {
         modifier(LibraryZoomSource(comic: comic, place: place))
+    }
+}
+
+private struct LibraryReadableWidth: ViewModifier {
+    @ScaledMetric(relativeTo: .body) private var width = LibraryMetrics.readableWidth
+
+    func body(content: Content) -> some View {
+        content.frame(maxWidth: width, alignment: .leading)
     }
 }
 
@@ -342,7 +355,8 @@ struct LibraryPrimaryLabel: View {
         .padding(.vertical, 10)
         .frame(minHeight: 48)
         .background(DSColor.ink, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .contentShape([.interaction, .hoverEffect], RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .hoverEffect(.highlight)
     }
 }
 
@@ -364,6 +378,7 @@ struct LibrarySecondaryLabel: View {
         .overlay {
             RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(DSColor.controlEdge, lineWidth: 1)
         }
-        .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .contentShape([.interaction, .hoverEffect], RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .hoverEffect(.highlight)
     }
 }

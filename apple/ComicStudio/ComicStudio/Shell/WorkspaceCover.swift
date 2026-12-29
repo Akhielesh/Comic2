@@ -158,6 +158,7 @@ struct WorkspaceCover: View {
         .accessibilitySortPriority(1)
         .padding(.leading, 12)
         .padding(.top, 4)
+        .dsClearOfWindowControls()
     }
 }
 

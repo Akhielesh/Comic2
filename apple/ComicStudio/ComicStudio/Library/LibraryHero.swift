@@ -64,6 +64,7 @@ struct LibraryHero: View {
                     .libraryZoomSource(comic, place: place)
             }
             .buttonStyle(LibraryCoverButtonStyle())
+            .hoverEffect(.lift)
             .contextMenu {
                 actions.menu
             } preview: {
@@ -109,6 +110,7 @@ struct LibraryHero: View {
                     .font(.subheadline)
                     .foregroundStyle(DSColor.ink)
                     .lineLimit(isAccessibilitySize ? nil : (metrics.isWide ? 6 : 2))
+                    .libraryReadableWidth()
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

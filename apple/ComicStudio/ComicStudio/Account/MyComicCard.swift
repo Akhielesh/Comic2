@@ -34,7 +34,8 @@ struct MyComicCard: View {
         // As tall as its neighbour in the row, with its words at the top.
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(DSColor.paperRaised, in: RoundedRectangle(cornerRadius: 14))
-        .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 14))
+        .contentShape([.contextMenuPreview, .hoverEffect], RoundedRectangle(cornerRadius: 14))
+        .hoverEffect(.highlight)
         .contextMenu { menu }
     }
 

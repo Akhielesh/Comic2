@@ -8,6 +8,8 @@ struct LibraryMasthead: View {
     let onCreate: () -> Void
     /// A window as short as an iPhone SE's.
     var isShort = false
+    /// Nothing of the system's is above it, so it starts in the window's own corner.
+    var isInCorner = false
     @ScaledMetric(relativeTo: .largeTitle) private var titleSize: CGFloat = 53
     @Environment(\.dynamicTypeSize) private var typeSize
 
@@ -22,6 +24,7 @@ struct LibraryMasthead: View {
                     openSharedButton
                     AccountAvatarButton()
                 }
+                .dsClearOfWindowControls(isInCorner, sizeToFit: true)
                 brandName
             } else {
                 HStack(spacing: 8) {
@@ -31,6 +34,7 @@ struct LibraryMasthead: View {
                     openSharedButton
                     AccountAvatarButton()
                 }
+                .dsClearOfWindowControls(isInCorner, sizeToFit: true)
             }
             ViewThatFits(in: .horizontal) {
                 // One line on every iPhone from 390 points up; the title's size is chosen for that. A little smaller, it
@@ -71,6 +75,7 @@ struct LibraryMasthead: View {
                 .font(.headline)
                 .frame(width: 44, height: 44)
                 .contentShape(Rectangle())
+                .hoverEffect(.highlight)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Open shared link")
@@ -110,7 +115,8 @@ struct LibraryMasthead: View {
                 .frame(minHeight: 44)
                 .overlay { RoundedRectangle(cornerRadius: 5).stroke(DSColor.controlEdge, lineWidth: 1) }
                 // The outline is only a stroke: without this, only the words and the icon would take a tap.
-                .contentShape(RoundedRectangle(cornerRadius: 5))
+                .contentShape([.interaction, .hoverEffect], RoundedRectangle(cornerRadius: 5))
+                .hoverEffect(.highlight)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("library.create")

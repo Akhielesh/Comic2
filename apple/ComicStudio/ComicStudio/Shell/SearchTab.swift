@@ -15,6 +15,7 @@ struct SearchTab: View {
     @Environment(\.shellScrollToTopRequests) private var scrollToTopRequests
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.horizontalSizeClass) private var width
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var query = ""
     @State private var place = SearchPlace.library
     @State private var isSearching = false
@@ -34,7 +35,7 @@ struct SearchTab: View {
 
     var body: some View {
         GeometryReader { geometry in
-            let metrics = LibraryMetrics(width: geometry.size.width)
+            let metrics = LibraryMetrics(width: geometry.size.width, isUnderTitle: true)
             ScrollViewReader { proxy in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 32) {
@@ -142,6 +143,7 @@ struct SearchTab: View {
         }
         if !recent.isEmpty {
             recentSearches(recent)
+                .libraryReadableWidth()
                 .padding(.horizontal, metrics.margin)
         }
         if !styles.isEmpty {
@@ -202,11 +204,15 @@ struct SearchTab: View {
         }
     }
 
+    private func columns(_ metrics: LibraryMetrics, alignment: Alignment) -> [GridItem] {
+        Array(repeating: GridItem(.flexible(), spacing: 24, alignment: alignment),
+              count: metrics.rowColumns(isAccessibilitySize: typeSize.isAccessibilitySize))
+    }
+
     private func styleList(_ styles: [LibraryShelves.Style], _ metrics: LibraryMetrics) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             heading("Browse by style")
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 24, alignment: .top),
-                                     count: metrics.isWide ? 2 : 1), alignment: .leading, spacing: 0) {
+            LazyVGrid(columns: columns(metrics, alignment: .top), alignment: .leading, spacing: 0) {
                 ForEach(styles) { style in styleRow(style) }
             }
         }
@@ -300,8 +306,7 @@ struct SearchTab: View {
                     .font(.subheadline)
                     .foregroundStyle(DSColor.muted)
                     .accessibilityIdentifier("search.count")
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 24, alignment: .topLeading),
-                                         count: metrics.isWide ? 2 : 1), alignment: .leading, spacing: 22) {
+                LazyVGrid(columns: columns(metrics, alignment: .topLeading), alignment: .leading, spacing: 22) {
                     ForEach(comics) { comic in
                         LibraryListRow(item: .init(comic: comic), place: "search/results/" + comic.id,
                                        coverWidth: metrics.isWide ? 96 : metrics.contentWidth * 0.24)

@@ -28,7 +28,7 @@ struct DreamStreamLibrary: View {
                     VStack(alignment: .leading, spacing: 32) {
                         VStack(alignment: .leading, spacing: 12) {
                             LibraryMasthead(filter: $filter, onPaste: onPaste, onCreate: onCreate,
-                                            isShort: geometry.size.height < 640)
+                                            isShort: geometry.size.height < 640, isInCorner: !hasTabBarOnTop)
                             if store.showsKeptCopyOffline { LibraryOfflineLine() }
                         }
                         .padding(.horizontal, metrics.margin)
