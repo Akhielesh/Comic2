@@ -7,7 +7,7 @@ import WebKit
 /// opening the workspace again shows it as it was. It answers the bridge, runs native Back, keeps photos until the Studio
 /// has stored them, and brings the page back when the system ended it. The workspace shows it; `StudioRunFollower` goes on
 /// from `runs` once it has closed; the shell reads `closesOnCommand`; the account calls `forgetAccount` and
-/// `accountDidSignIn` and sets `openAccount`.
+/// `accountDidSignIn` and sets `openAccount` and `openReader`.
 @MainActor
 @Observable
 final class StudioSession {
@@ -32,6 +32,9 @@ final class StudioSession {
     /// Shows the app's Account sheet over the Studio; true once it is up. Set by the account; until then the Studio
     /// keeps its own account page.
     @ObservationIgnored var openAccount: (() -> Bool)?
+    /// Reads one of the person's own comics in the app's reader over the Studio, and says whether it did. Set by the
+    /// account; until then the Studio reads it itself.
+    @ObservationIgnored var openReader: ((StudioReaderRequest) async -> StudioBridgeAnswer)?
     /// Whether the app's own notifications are on: the Studio then stays quiet, so nobody hears both.
     @ObservationIgnored var alertsMuted = false {
         didSet { if alertsMuted != oldValue { tell(StudioAppMessage.muteAlerts(alertsMuted)) } }
@@ -279,7 +282,7 @@ final class StudioSession {
             return .cancelled
         }
         switch message {
-        case .hello, .askToNotify, .openReader:
+        case .hello, .askToNotify:
             return .unavailable
         case .context:
             return StudioBridgeAnswer(.success, fields: await context().fields(version: agreement?.version ?? 1))
@@ -289,6 +292,8 @@ final class StudioSession {
             return await signIn()
         case .account:
             return openAccount?() == true ? .success : .unavailable
+        case .openReader(let request):
+            return await openReader?(request) ?? .unavailable
         case .pickMedia(let request):
             return await pickMedia(request)
         case .acknowledgeMedia(let id):
@@ -319,7 +324,8 @@ final class StudioSession {
 
     private func greet(_ hello: StudioBridgeHello) async -> StudioBridgeAnswer {
         let build = StudioBridgeBuild(handsOffSignIn: StudioAccountSeam.handoff != nil,
-                                      signsIn: StudioAccountSeam.signIn != nil, opensAccount: openAccount != nil)
+                                      signsIn: StudioAccountSeam.signIn != nil, opensAccount: openAccount != nil,
+                                      opensReader: openReader != nil)
         let agreement = build.agree(with: hello)
         self.agreement = agreement
         picker.follow(web.webView)

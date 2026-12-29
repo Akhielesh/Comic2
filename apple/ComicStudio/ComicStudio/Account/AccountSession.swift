@@ -106,6 +106,13 @@ final class AccountSession {
         StudioAccountSeam.handoff = AccountStudioHandoff(api: api)
         StudioAccountSeam.signIn = { await AccountSession.shared.signInForStudio() }
         StudioSession.shared.openAccount = { AccountSession.shared.openOverStudio() }
+        StudioSession.shared.openReader = { request in
+            let account = AccountSession.shared
+            guard account.phase == .signedIn, let person = account.user?.id, let stack = account.studioWindow else {
+                return .cancelled
+            }
+            return await stack.read(request, for: person)
+        }
     }
 
     private func readAgain() {

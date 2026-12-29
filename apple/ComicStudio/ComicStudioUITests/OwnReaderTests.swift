@@ -52,4 +52,23 @@ final class OwnReaderTests: XCTestCase {
         waitForDismissal(of: close)
         XCTAssertTrue(waitUntil(read, isHittable: true), "Closing leads back to the card.")
     }
+
+    @MainActor
+    func testTheStudioOpensItsComicInTheReaderAndIsThereAgainAfterwards() throws {
+        let scenario = try AccountScenario.json(AccountScenario.comics + AccountScenario.marketPages(magentaPicture()))
+        let app = try launchStudioBridgePage(scenario: scenario)
+        let read = app.webViews.buttons["Read full screen"]
+        XCTAssertTrue(waitUntil(read, isHittable: true))
+        read.tap()
+        XCTAssertTrue(app.buttons["Page 2"].waitToExist(timeout: 30), "It opens at the page the Studio was at.")
+        assertReaderTitle("Night Market", in: app)
+
+        let close = app.buttons["sharedLink.close"]
+        XCTAssertTrue(waitUntil(close, isHittable: true))
+        close.tap()
+        waitForDismissal(of: close)
+        XCTAssertTrue(waitUntil(app.buttons["workspace.close"], isHittable: true))
+        XCTAssertTrue(app.webViews.staticTexts["Reader: success"].waitToExist(timeout: Self.wait),
+                      "The Studio is as it was, and has heard that the app read it.")
+    }
 }

@@ -1771,11 +1771,10 @@ VoiceOver still reads the transcript.
 - **Making it stays in the web studio** (Decided, owner decision 23): the person sees the cast, the line count, the
   length and the cost, and nothing is recorded until **Approve**. Recasting or editing re-records only changed lines,
   cost first. Governed people see the cost as a share of usage. The app never offers Table read on its own surfaces.
-- **Listening moves native** (Recommended, in 1.0 under § 11.1's option A; M3 under option B): the studio's **Listen**
-  sends `reader.open { comicId, mode: "tableRead" }` (IOS-2), and the native reader plays the owner's private
-  recordings through § 5.9's pipeline, so it keeps going on the lock screen, as owner decision 30 asks. It reads the
-  owner's pages and clips from an owner-only reading manifest in the public snapshot's shape, with short-lived signed
-  links (IOS-3). Until then, Listen plays in the web studio, where locking pauses it.
+- **Listening is native**: the studio's **Listen** sends `reader.open { comicId, mode: "tableRead" }` (§ 6.3), and the
+  native reader opens over the studio and starts, so it keeps going on the lock screen, as owner decision 30 asks. Read
+  full screen sends it with `mode: "read"`. The app reads the comic before anything shows; when it cannot show it, the
+  studio's own reader opens instead. Close brings the studio back as it was.
 - The owner's reader carries **Report this picture** (§ 4.4) in its ⋯ menu.
 - A recording in progress is a run: the run accessory and, in M3, the Live Activity show "Recording the table read — 34
   of 120 lines".

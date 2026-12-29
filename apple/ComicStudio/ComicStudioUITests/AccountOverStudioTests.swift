@@ -45,7 +45,7 @@ final class AccountOverStudioTests: XCTestCase {
     @MainActor
     private func openAccount(over app: XCUIApplication) {
         // A page that has just opened agrees on the bridge first.
-        XCTAssertTrue(app.webViews.staticTexts["Bridge 2: 5 actions"].waitToExist(timeout: Self.wait))
+        XCTAssertTrue(app.webViews.staticTexts["Bridge 2: 6 actions"].waitToExist(timeout: Self.wait))
         let ask = app.webViews.buttons["Open the account"]
         XCTAssertTrue(waitUntil(ask, isHittable: true))
         ask.tap()

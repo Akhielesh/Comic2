@@ -30,9 +30,16 @@ final class OwnReaderMemory {
 
     func note(_ outcome: OwnComicOutcome, of comic: UUID) {
         switch outcome {
-        case .webOnly: webOnly.insert(comic)
-        case .olderServer: isServerOlder = true
-        default: break
+        case .webOnly:
+            webOnly.insert(comic)
+        case .olderServer:
+            isServerOlder = true
+        case .readable:
+            // It has changed since, or the Studio asked, which asks each time.
+            webOnly.remove(comic)
+            isServerOlder = false
+        default:
+            break
         }
     }
 

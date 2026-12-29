@@ -4,19 +4,19 @@ extension XCTestCase {
     /// Opens the Studio with `studio-bridge-fixture.html` in its place, as somebody signed in, and waits until the page
     /// and the app have agreed on the bridge.
     @MainActor
-    func launchStudioBridgePage() throws -> XCUIApplication {
+    func launchStudioBridgePage(scenario: String = UITestLaunch.offlineScenario) throws -> XCUIApplication {
         continueAfterFailure = false
         XCUIDevice.shared.orientation = .portrait
         let fixture = try XCTUnwrap(Bundle(for: type(of: self)).url(forResource: "studio-bridge-fixture",
                                                                     withExtension: "html"))
         let app = XCUIApplication()
-        app.launchEnvironment["COMIC_UI_TEST_SCENARIO"] = UITestLaunch.offlineScenario
+        app.launchEnvironment["COMIC_UI_TEST_SCENARIO"] = scenario
         app.launchEnvironment["COMIC_UI_TEST_STOREFRONT"] = "USA"
         app.launchEnvironment[AccountScenario.accountKey] = "signedIn"
         app.launchEnvironment["COMIC_UI_TEST_STUDIO_PAGE"] = try String(contentsOf: fixture, encoding: .utf8)
         startApp(app)
         app.openStudioWorkspace()
-        XCTAssertTrue(app.webViews.staticTexts["Bridge 2: 5 actions"].waitToExist(timeout: 30),
+        XCTAssertTrue(app.webViews.staticTexts["Bridge 2: 6 actions"].waitToExist(timeout: 30),
                       "The page and the app did not agree on the bridge. Accessibility tree:\n" + app.debugDescription)
         return app
     }

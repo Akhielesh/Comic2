@@ -23,11 +23,11 @@ final class OwnComicSource {
     @ObservationIgnored private let files: OwnComicFiles
     @ObservationIgnored private let news: AsyncStream<OwnComicFiles.News>.Continuation
 
-    init(_ comic: OwnComic, api: SignedInAPI = AccountSession.shared.api,
-         transport: any HTTPTransport = AppTransport.shared) {
+    init(_ comic: OwnComic) {
+        let api = AccountSession.shared.api
         let (stream, news) = AsyncStream.makeStream(of: OwnComicFiles.News.self)
         let permit = OwnReadingPermit()
-        let files = OwnComicFiles(transport: transport, permit: permit) {
+        let files = OwnComicFiles(transport: AppTransport.shared, permit: permit) {
             try await api.ownComic(comic.id, of: comic.person, audio: $0, policy: .once)
         } hear: { news.yield($0) }
         self.comic = comic
@@ -43,16 +43,19 @@ final class OwnComicSource {
 
     deinit { news.finish() }
 
-    /// Reads the comic for the first time. The book is there when it can be shown.
-    func open(_ policy: RequestPolicy, sleep: QuietRetry.Sleep? = nil) async -> OwnComicOutcome {
+    /// Reads the comic for the first time. The book is there when it can be shown. With `audio` the recordings of that
+    /// edition can be heard without another request.
+    func open(_ policy: RequestPolicy, audio: String? = nil, sleep: QuietRetry.Sleep? = nil) async -> OwnComicOutcome {
         var outcome = OwnComicOutcome.webOnly
         do {
-            if let manifest = try await api.ownComic(comic.id, of: comic.person, policy: policy, sleep: sleep) {
+            if let manifest = try await api.ownComic(comic.id, of: comic.person, audio: audio, policy: policy,
+                                                     sleep: sleep) {
                 let read = await Self.read(manifest, for: comic)
                 guard !isClosed else { return .failed }
                 outcome = read.outcome
                 if let book = read.book {
-                    await files.open(manifest)
+                    // By the name the reading will use.
+                    await files.open(manifest, audio: EditionTag.match(audio, in: book.languages))
                     self.book = book
                     version = manifest.version
                     content.noticed(.asksForPage)

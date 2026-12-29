@@ -26,6 +26,35 @@ extension PresentationStack {
     }
 }
 
+extension PresentationStack {
+    /// The page gives an answer ten seconds and then opens its own reader, so this has to be over before.
+    private static let patience = 7.0
+
+    /// The Studio asked for one of the person's comics in this reader (bridge `reader.open`, docs/ios/README.md § 3.4).
+    /// It is read before anything shows, once, so the Studio's own reader opens in its place when it cannot be shown.
+    func read(_ request: StudioReaderRequest, for person: String) async -> StudioBridgeAnswer {
+        guard canReadOverStudio else { return .cancelled }
+        let isTableRead = request.mode == .tableRead
+        let comic = OwnComic(id: request.comicID, person: person, page: request.page ?? (isTableRead ? 0 : nil),
+                             language: request.language)
+        let source = OwnComicSource(comic)
+        let opening = Task { await source.open(.once, audio: isTableRead ? request.language : nil) }
+        let outcome = await FirstAnswer<OwnComicOutcome?>.value(of: opening, within: Self.patience) ?? .failed
+        // Meanwhile the Studio may have closed, something else may have come up, or somebody else signed in.
+        if outcome.step(at: .studio) == .show, canReadOverStudio, AccountSession.shared.user?.id == person,
+           present(OwnReaderLayer(source: source, origin: .myComics)) {
+            if isTableRead { ReadToMeRequest.shared.ask(for: ReaderComic.readAloudID(of: comic.id.uuidString), in: self) }
+            return .success
+        }
+        source.close()
+        return outcome.step(at: .studio) == .declineForGood ? .unavailable : .cancelled
+    }
+
+    private var canReadOverStudio: Bool {
+        workspaceLevel != nil && acceptsPresentation && !shows(OwnReaderLayer.self)
+    }
+}
+
 private struct OwnReaderView: View {
     let source: OwnComicSource
     let origin: AppSection
