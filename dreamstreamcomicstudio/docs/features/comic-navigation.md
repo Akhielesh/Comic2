@@ -160,6 +160,14 @@ each visible row is one `treeitem` with its level, position and set size, so a c
 | Cover (after Pages: it leads the Pages grid; only once there is a page, as the grid and its cover card) | its picture's state | the Pages tab, with focus on the cover's card |
 | A chapter or a block of pages | its name and drawn/total | nothing: it opens and closes |
 
+- **The board stays where the person is** (`useStudio.ts`). It moves by itself at two moments only, both to Pages: a plan
+  being written, and pages being drawn (waiting, drawing or landing). Never within 20 s of a tab they picked, while they
+  type on the board, read, have a page open or a sheet over it. Everything else the work changes (the cast, the look, the
+  cover, a line on a page) leaves the page alone.
+- **A dot marks the tab that changed** (`StudioController.changedTabs`; `boardNavigation.tsx` `ChangedDot`): in the tree,
+  in the slim rail and in the board's own tab row, until that tab is opened. Ink, never a hue; a screen reader hears
+  "Cast, changed". Not for the person's own edits, nor for the tab on screen; Pages shows the cover too, so opening either
+  settles the Cover's dot. It is this visit's: a reload starts without dots.
 - **A page's state** is the stage's own reading (`pageStanding`, `shared/comic/stage.ts`, which `stageFacts` counts
   with): a check when drawn and current, else one word: Out of date, Redrawing, Redraw failed, Drawing, Withheld,
   Failed, Planned, Empty (the page card's words). So the pages with a check are exactly the strip's "6 of 12 pages

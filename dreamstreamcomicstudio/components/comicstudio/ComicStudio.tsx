@@ -1549,6 +1549,7 @@ export const ComicStudioShell: React.FC<
               doc={doc}
               caps={studio.caps}
               tab={studio.tab}
+              changedTabs={studio.changedTabs}
               compact={compact}
               onSelect={closing(openArea)}
               onConversation={closing(skipToComposer)}

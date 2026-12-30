@@ -26,7 +26,7 @@ import { getImageModel } from '../../../shared/comic/models';
 import type { ComicDoc } from '../../../shared/comic/doc';
 import { DEFAULT_CAPS } from '../../../shared/comic/capabilities';
 import type { BoardTab, StudioController } from '../types';
-import { boardTabsFor } from './boardNavigation';
+import { boardTabsFor, CHANGED_WORD, ChangedDot } from './boardNavigation';
 import { ACCENT_SOFT_BG, CLIP_TEXT, FOCUS_RING, HAIRLINE, OVERLINE, RADIUS_PANEL, STATUS_SURFACE, TWO_LINE_TEXT, WRAP_TEXT } from '../../chat/studioDesign';
 import { Skeleton } from '../../studio/kit/Shimmer';
 import { CastTab } from './CastTab';
@@ -282,7 +282,7 @@ export const BoardPane: React.FC<{
   /** Where the Pages tab puts its tools (the stage strip's own row); without it they stand above the pages. */
   toolsHost?: HTMLElement | null;
 }> = ({ studio, navigation = 'inline', lead, gateElsewhere = false, toolsHost = null }) => {
-  const { doc, tab, setTab } = studio;
+  const { doc, tab, setTab, changedTabs } = studio;
   const ff = useFormFactor();
   const [dockTools, setDockTools] = useState<HTMLDivElement | null>(null);
   const [rootRef, rootSize] = useElementSize<HTMLDivElement>();
@@ -433,6 +433,12 @@ export const BoardPane: React.FC<{
                   <span className="hidden medium:inline-flex">{t.icon}</span>
                   {t.label}
                   {b !== null && (!hideInactiveBadges || active) && <TabBadge active={active}>{b}</TabBadge>}
+                  {!active && changedTabs?.has(t.id) && (
+                    <>
+                      <ChangedDot />
+                      <span className="sr-only">{CHANGED_WORD}</span>
+                    </>
+                  )}
                 </button>
               );
             })}

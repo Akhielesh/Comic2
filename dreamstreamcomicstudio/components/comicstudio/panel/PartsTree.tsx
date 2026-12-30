@@ -14,7 +14,7 @@ import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { BookImage, Check, ChevronRight } from 'lucide-react';
 import type { ComicDoc } from '../../../shared/comic/doc';
 import type { StudioTab } from '../types';
-import type { ShownTab } from '../board/boardNavigation';
+import { CHANGED_WORD, ChangedDot, type ShownTab } from '../board/boardNavigation';
 import { matchStoryPages, storyPageIndex } from '../breakdown/storyMapIndex';
 import { useBoardPart, type BoardPartStore } from '../board/boardPartStore';
 import { SearchField } from '../../ds/SearchField';
@@ -33,6 +33,8 @@ export interface PartsTreeProps {
   /** The board's tabs in order (boardTabsFor): the tree's areas, with their icons. */
   tabs: ShownTab[];
   tab: StudioTab;
+  /** Tabs the work changed since they were last open: a dot on their rows (the Cover's on its own). */
+  changedTabs?: ReadonlySet<StudioTab>;
   /** The page open in the page editor. */
   focusedPageId?: string | null;
   /** The card the person is on in the board. */
@@ -47,7 +49,7 @@ const INDENT = ['', 'pl-10', 'pl-14', 'pl-16'];
 
 const ATTENTION = new Set(['out_of_date', 'withheld', 'failed', 'redraw_failed']);
 
-export function PartsTree({ doc, tabs, tab, focusedPageId, part, samplesOn, onOpen }: PartsTreeProps) {
+export function PartsTree({ doc, tabs, tab, changedTabs, focusedPageId, part, samplesOn, onOpen }: PartsTreeProps) {
   // The tab list is rebuilt on every render; its ids and labels are what the tree depends on.
   const tabsKey = tabs.map((t) => `${t.id}:${t.label}`).join('|');
   const tree = useMemo(() => partsTree({ doc, tabs, samplesOn }), [doc, tabsKey, samplesOn]);
@@ -165,6 +167,8 @@ export function PartsTree({ doc, tabs, tab, focusedPageId, part, samplesOn, onOp
         const onPath = !selected && path.has(node.key);
         const top = row.level === 1;
         const attention = !!node.standing && ATTENTION.has(node.standing);
+        const itsTab = node.kind === 'cover' ? 'cover' : node.tab;
+        const changed = !selected && !!itsTab && !!changedTabs?.has(itsTab);
         return (
           <div
             key={node.key}
@@ -180,7 +184,7 @@ export function PartsTree({ doc, tabs, tab, focusedPageId, part, samplesOn, onOp
             aria-posinset={row.posInSet}
             aria-expanded={row.expanded}
             aria-selected={selected || undefined}
-            aria-label={node.name}
+            aria-label={changed ? `${node.name}${CHANGED_WORD}` : node.name}
             aria-describedby={node.key === holder ? holderHintId : undefined}
             title={node.hint}
             tabIndex={node.key === tabbable ? 0 : -1}
@@ -201,6 +205,7 @@ export function PartsTree({ doc, tabs, tab, focusedPageId, part, samplesOn, onOp
               </span>
             )}
             <span className={cn('flex-1 text-left', CLIP_TEXT)}>{node.label}</span>
+            {changed && <ChangedDot />}
             {node.count !== undefined && <span className={cn('shrink-0 text-xs font-normal tabular-nums', MUTED)}>{node.count}</span>}
             {node.standing &&
               (node.standing === 'current' ? (

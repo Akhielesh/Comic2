@@ -148,6 +148,7 @@ import {
   urlIsFresh,
   visibleStreams,
   type PendingUserMessage,
+  type TabRevs,
   type StreamKind,
   type StudioState
 } from './studioReducer';
@@ -695,6 +696,8 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
   const [notice, setNotice] = useState<StudioNotice | null>(null);
   const [readerRequest, setReaderRequest] = useState<ReaderRequest | null>(null);
   const manualTabAtRef = useRef(0);
+  /** The change each board tab had when it was last on screen (against state.touched: the changed tabs' dots). */
+  const [seenTabs, setSeenTabs] = useState<TabRevs>({});
   // The tab every consumer sees: History's tab never shows while caps.history is off (BoardPane always keeps the
   // ACTIVE registered tab in its strip, so the stored value must not leak out), not even for the one render before the
   // effect below moves the stored tab.
@@ -792,6 +795,7 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
     patchInFlightRef.current = false;
     refreshPromiseRef.current = null;
     manualTabAtRef.current = 0;
+    setSeenTabs({});
     attachingRef.current = null;
     attachBreaksRef.current = 0;
     setServerLive(null);
@@ -2205,8 +2209,9 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
     }
   }, []);
 
-  // Follow the work: show the board area the latest server ops touched, unless the user picked a tab (or typed on one)
-  // recently, is reading, has a page open, or is writing on the board or in a sheet over it (board/boardWriting.ts).
+  // The board moves by itself at two moments only: a plan being written and pages being drawn, both on Pages. Never when
+  // the person picked a tab (or typed on one) recently, is reading, has a page open, or is writing on the board or in a
+  // sheet over it (board/boardWriting.ts). Any other change keeps the page they are on; its own tab gets a dot (below).
   const follow = useCallback((target: BoardTab | null) => {
     if (!target || target === tabRef.current || tabRef.current === 'read' || focusedRef.current) return;
     if (Date.now() - manualTabAtRef.current < MANUAL_TAB_HOLD_MS || boardInUse()) return;
@@ -2229,6 +2234,20 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
   useEffect(() => {
     if (planId) follow('pages');
   }, [planId, follow]);
+
+  // The dot: a tab the work changed since the person last had it open, in this visit. Pages shows the cover too.
+  const touched = state.touched;
+  useEffect(() => {
+    if (!touched) return;
+    setSeenTabs((prev) => {
+      const open: BoardTab[] = shownTab === 'pages' ? ['pages', 'cover'] : [shownTab];
+      return open.every((t) => prev[t] === touched[t]) ? prev : { ...prev, ...Object.fromEntries(open.map((t) => [t, touched[t]])) };
+    });
+  }, [touched, shownTab]);
+  const changedTabs = useMemo<ReadonlySet<BoardTab>>(() => {
+    const revs = Object.entries(touched ?? {}) as [BoardTab, number][];
+    return new Set(revs.filter(([t, rev]) => t !== shownTab && !(t === 'cover' && shownTab === 'pages') && rev !== seenTabs[t]).map(([t]) => t));
+  }, [touched, seenTabs, shownTab]);
 
   // A focused page that disappeared from the plan closes.
   const pageIds = state.doc?.pages.map((p) => p.id).join('|');
@@ -2660,6 +2679,7 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
       refresh,
       tab: shownTab,
       setTab,
+      changedTabs,
       focusedPageId,
       openPage,
       isRendering,
@@ -2744,6 +2764,7 @@ export function useStudio(projectId: string, deps: UseStudioDeps = {}): ComicStu
       refresh,
       shownTab,
       setTab,
+      changedTabs,
       focusedPageId,
       openPage,
       isRendering,

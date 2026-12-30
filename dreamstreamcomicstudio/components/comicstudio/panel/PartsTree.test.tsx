@@ -239,3 +239,33 @@ describe('Find a page (books over 10 pages)', () => {
     expect(screen.getByRole('tree', { name: 'Board' })).toBeInTheDocument();
   });
 });
+
+describe('a tab that changed while the person was elsewhere', () => {
+  const dots = () => document.querySelectorAll('[data-tab-changed]');
+  const changed = new Set<StudioTab>(['cast', 'cover', 'story']);
+
+  it('has a dot on its row, read out with its name; the row the person is on never has one', () => {
+    render(<ComicSection doc={comic(3)} caps={DEFAULT_CAPS} tab="story" changedTabs={changed} onSelect={vi.fn()} onConversation={vi.fn()} />);
+    expect(item('Cast, changed').querySelector('[data-tab-changed]')).not.toBeNull();
+    // The Cover's own row, after Pages.
+    expect(item('Cover, Not drawn, changed')).toBeInTheDocument();
+    expect(item('Story')).toBeInTheDocument();
+    expect(dots()).toHaveLength(2);
+  });
+
+  it('has it in the slim rail too, where the tabs are icons', () => {
+    const onSelect = vi.fn();
+    render(<ComicSection doc={comic(3)} caps={DEFAULT_CAPS} tab="story" changedTabs={new Set<StudioTab>(['cast'])} compact onSelect={onSelect} onConversation={vi.fn()} />);
+    const cast = screen.getByRole('tab', { name: 'Cast, changed' });
+    expect(cast.querySelector('[data-tab-changed]')).not.toBeNull();
+    expect(dots()).toHaveLength(1);
+    fireEvent.click(cast);
+    expect(onSelect).toHaveBeenCalledWith('cast');
+  });
+
+  it('says nothing when nothing changed', () => {
+    render(<ComicSection doc={comic(3)} caps={DEFAULT_CAPS} tab="story" onSelect={vi.fn()} onConversation={vi.fn()} />);
+    expect(dots()).toHaveLength(0);
+    expect(item('Cast')).toBeInTheDocument();
+  });
+});
