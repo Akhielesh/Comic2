@@ -10,15 +10,14 @@ import { filterComingSoon } from '../../../services/publicListing';
 import { SHARE_PATH, SLUG_RE } from '../../../shared/comic/publication';
 import { isContentRating, type ContentRating } from '../../../shared/comic/safety';
 import { deviceZone, outShort, readReleaseAt } from '../../../shared/comic/release/schedule';
-import { cn } from '../../../lib/utils';
-import { FOCUS_RING, RADIUS_CONTROL } from '../../chat/studioDesign';
 import { Shelf } from '../../ds/Shelf';
-import { RatingBadge } from '../safety/RatingBadge';
+import { RatingWord } from './RatingWord';
+import { TILE, TILE_COVER, TILE_LINE, TILE_TITLE, type ShelfLook } from './tileLook';
 
 /** Only columns the Library lists already read, plus the mirrored release time. */
 export const COMING_SOON_SELECT = 'id,name,content_rating,is_public,is_forced_private,shareSlug:state->shareSlug,publicCover:state->publicCover,studioVersion:state->studioVersion,releaseAt:state->releaseAt';
 const SHELF_MAX = 12;
-const CARD_PX = 160;
+const SHELF_LOOK: ShelfLook = { cardPx: 160 };
 const PUBLIC_BUCKET = 'comic-assets';
 
 export interface ComingSoonCard {
@@ -57,25 +56,29 @@ export async function loadComingSoon(now: number = Date.now()): Promise<ComingSo
 export const ComingSoonTile: React.FC<{ card: ComingSoonCard; tz: string }> = ({ card, tz }) => {
   const url = card.coverPath ? supabase.storage.from(PUBLIC_BUCKET).getPublicUrl(card.coverPath).data?.publicUrl : undefined;
   return (
-    <a href={SHARE_PATH(card.slug)} className={cn('block', RADIUS_CONTROL, FOCUS_RING)} data-coming-soon="">
-      <span className={cn('relative block aspect-[2/3] overflow-hidden bg-[var(--ds-well)]', RADIUS_CONTROL)}>
+    <a href={SHARE_PATH(card.slug)} className={TILE} data-coming-soon="">
+      <span className={TILE_COVER}>
         {url && <img src={url} alt="" loading="lazy" className="h-full w-full object-cover" />}
-        {card.rating && (
-          <span className="absolute left-1.5 top-1.5">
-            <RatingBadge rating={card.rating} onArt />
-          </span>
-        )}
       </span>
-      <h3 className="m-0 mt-2 line-clamp-2 text-[14px] font-semibold text-[var(--ds-ink)] [overflow-wrap:anywhere]" dir="auto">
+      <h3 className={TILE_TITLE} dir="auto">
         {card.name}
       </h3>
-      <p className="m-0 text-[12px] tabular-nums text-[var(--ds-muted)]">{outShort(card.releaseAt, tz)}</p>
+      <p className={`${TILE_LINE} tabular-nums`}><RatingWord rating={card.rating} /><span>{outShort(card.releaseAt, tz)}</span></p>
     </a>
   );
 };
 
+export interface ComingSoonShelfProps {
+  kidsOnly?: boolean;
+  /** Whether there is a shelf to see (Arrange says when a section has nothing right now). */
+  onShows?: (shows: boolean) => void;
+  /** The covers' size and spacing, the same on every shelf of the page. */
+  look?: ShelfLook;
+  load?: () => Promise<ComingSoonCard[]>;
+}
+
 /** Loads once on open; a kids-only Library shows the G and PG ones. */
-export const ComingSoonShelf: React.FC<{ kidsOnly?: boolean; load?: () => Promise<ComingSoonCard[]> }> = ({ kidsOnly = false, load = loadComingSoon }) => {
+export const ComingSoonShelf: React.FC<ComingSoonShelfProps> = ({ kidsOnly = false, onShows, look = SHELF_LOOK, load = loadComingSoon }) => {
   const [cards, setCards] = useState<ComingSoonCard[]>([]);
   const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading');
   const [attempt, setAttempt] = useState(0);
@@ -98,13 +101,15 @@ export const ComingSoonShelf: React.FC<{ kidsOnly?: boolean; load?: () => Promis
   }, [attempt, load]);
   const shown = kidsOnly ? cards.filter((c) => c.rating === 'G' || c.rating === 'PG') : cards;
   // Loading and empty render nothing (a shelf that may well be empty never flashes skeletons); a failure says so.
-  if (state === 'loading' || (state === 'ready' && !shown.length)) return null;
+  const shows = state === 'error' || (state === 'ready' && shown.length > 0);
+  useEffect(() => onShows?.(shows), [shows, onShows]);
+  if (!shows) return null;
   return (
     <Shelf
       title="Coming soon"
       items={shown}
       getKey={(c) => c.id}
-      cardPx={CARD_PX}
+      {...look}
       error={state === 'error'}
       onRetry={() => setAttempt((n) => n + 1)}
       renderItem={(c) => <ComingSoonTile card={c} tz={tz} />}

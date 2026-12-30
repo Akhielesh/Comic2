@@ -1,88 +1,54 @@
-import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, ArrowRight, Baby, BookOpen, Check, Eye, Heart, Search, X } from 'lucide-react';
+// The public Library (docs/features/public-library.md): a page of sections a person can arrange. This file holds the
+// page: what it loads (the listing, the Studio Originals, places and likes), which view it is in (the shelves, a search,
+// one topic, a sample) and the sections in the person's order. What each shelf shows is decided in
+// services/libraryShelves.ts, how the page is arranged in services/libraryLayout.ts, and each part is drawn by its own
+// component in components/comicstudio/library/.
+import React, { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { ArrowLeft, ArrowRight, Baby, BookOpen, Check, SlidersHorizontal } from 'lucide-react';
 import { supabase } from '../services/supabase';
 import { useLibraryReadingProgress } from './useLibraryReadingProgress';
 import { Project } from '../types';
-import { GALLERY_CARD_SELECT, GALLERY_PAGE_SIZE, galleryCardStateOf, getImageUrl, getProjectLikeMap, toggleProjectLike } from '../services/db';
+import { GALLERY_CARD_SELECT, GALLERY_PAGE_SIZE, getProjectLikeMap, toggleProjectLike } from '../services/db';
 import { useAuth } from '../contexts/AuthContext';
-import { IMAGE_TRANSFORMS } from '../services/projectStorage';
-import { isStudioV4Project } from '../services/studioDeepLink';
-import { SLUG_RE, SHARE_PATH } from '../shared/comic/publication';
-import { isContentRating, type ContentRating } from '../shared/comic/safety';
-import { RatingBadge } from './comicstudio/safety/RatingBadge';
-import { SmartImage } from './common/SmartImage';
 import { cn } from '../lib/utils';
-import { CHIP, CHIP_VARIANT, FOCUS_RING, RADIUS_CONTROL } from './chat/studioDesign';
+import { FOCUS_RING } from './chat/studioDesign';
 import { Button } from './ds/Button';
 import { Segmented } from './ds/Segmented';
+import { Shelf } from './ds/Shelf';
 import { Skeleton } from './ds/Skeleton';
 import { useComicTheme } from './comicstudio/useComicTheme';
-import { clearLibraryReads, GUEST_LIBRARY_HISTORY_KEY, libraryPicks, libraryReads, LIBRARY_HISTORY_CHANGED, MEMBER_ORIGINALS_HISTORY_PREFIX, mergeLibraryReads, type DiscoveryComic } from '../services/libraryDiscovery';
+import { useBackLayer } from './comicstudio/mobile/backStack';
+import { GUEST_LIBRARY_HISTORY_KEY, libraryPicks, libraryReads, LIBRARY_HISTORY_CHANGED, MEMBER_ORIGINALS_HISTORY_PREFIX, mergeLibraryReads, type DiscoveryComic } from '../services/libraryDiscovery';
 import { flipLike, likeOf, seedLikes, settleLike, uniqueCards, withLike, type LikeMap, type LikeState } from '../services/libraryLikes';
+import { isShown, LIBRARY_SECTION_IDS, type LibraryLayout, type LibrarySectionId } from '../services/libraryLayout';
+import { dayNumber, featuredChoices, featuredComic, isFinished, likedRank, planShelves, READING_MIN, readingRow, SHELVES_MIN, stylesOf, type ShelfComic, type TopicShelf } from '../services/libraryShelves';
 import { loadStudioOriginals, type StudioOriginalCard } from '../services/studioOriginals';
-import { LOOK_ACTIONS, originalDesign, originalLook, pendingUseLook } from './comicstudio/library/originalLooks';
+import { originalLook, pendingUseLook } from './comicstudio/library/originalLooks';
 import { useComposedPagesCaps, useSeenOnce } from './comicstudio/library/useComposedPagesCaps';
 import { lazyImportWithRetry } from '../services/lazyImportWithRetry';
 import { isOriginalSlug } from '../shared/comic/originals';
-import { filterPublicListing, isPubliclyListed } from '../services/publicListing';
-import { SAMPLE_COVER_URL, SAMPLE_LOOKS } from './comicstudio/library/sampleArt';
-import { ComicSampleReader } from './comicshost/ComicSampleReader';
+import { filterPublicListing } from '../services/publicListing';
+import { discoveryComic, hydratePreview, isKidsFriendly, isOriginalCard, librarySlug, publicCards, shareSlugOf, shelfComicOf, type LibraryCard, type PublicProject } from './comicstudio/library/libraryCards';
+import { LibraryFeatured, LibraryFeaturedLoading } from './comicstudio/library/LibraryFeatured';
+import { LibraryGridCard, type LookActionsProps } from './comicstudio/library/LibraryGridCard';
+import { LibrarySampleReader, LibrarySamples, libraryHref, sampleFromLocation, type SampleStory } from './comicstudio/library/LibrarySamples';
+import { LibrarySearch } from './comicstudio/library/LibrarySearch';
+import { LibraryStyles } from './comicstudio/library/LibraryStyles';
+import { LibraryTile, LibraryTileLoading, plainClick } from './comicstudio/library/LibraryTile';
+import { ReadingProgressMenu } from './comicstudio/library/ReadingProgress';
+import { PICK_LOOK, SHELF_LOOK } from './comicstudio/library/shelfLook';
+import { useLibraryLayout } from './comicstudio/library/useLibraryLayout';
 import { SetShelves } from './comicstudio/library/SetShelves';
 import { ComingSoonShelf } from './comicstudio/library/ComingSoonShelf';
 import './comicshost/comicsLanding.css';
 import './publicGallery.css';
 
+export { isKidsFriendly, publicCoverUrl, shareSlugOf } from './comicstudio/library/libraryCards';
+
 // "Use this look" (STY-5): the sheet that asks where the look goes loads on the first tap (it carries no adoption rules).
 const UseLookSheet = lazyImportWithRetry(() => import('./comicstudio/style/UseLookSheet'));
-
-/** The public bucket that holds published (pub/<key>/…) comic copies. */
-const PUBLIC_COMIC_BUCKET = 'comic-assets';
-
-/** A published v4 comic's share slug (server-mirrored onto the listing row), when it has one. */
-export const shareSlugOf = (project: Project): string | undefined => {
-    const slug = (project.state as unknown as { shareSlug?: unknown } | undefined)?.shareSlug;
-    return isStudioV4Project(project) && typeof slug === 'string' && SLUG_RE.test(slug) ? slug : undefined;
-};
-
-/** Public URL of a published v4 cover (state.publicCover: an opaque pub/<key>/… path in the public bucket). */
-export const publicCoverUrl = (project: Project): string | undefined => {
-    const path = (project.state as unknown as { publicCover?: unknown } | undefined)?.publicCover;
-    if (!isStudioV4Project(project) || typeof path !== 'string' || !/^pub\/[A-Za-z0-9]{22}\/[A-Za-z0-9._/-]{1,200}$/.test(path) || path.includes('..')) return undefined;
-    return supabase.storage.from(PUBLIC_COMIC_BUCKET).getPublicUrl(path).data?.publicUrl || undefined;
-};
-
-/** G and PG comics are the kids-friendly ones; an unrated comic is never assumed to be. */
-export const isKidsFriendly = (rating: ContentRating | undefined): boolean => rating === 'G' || rating === 'PG';
-
-/**
- * The publish gate's rating of a listing row, honoured only for a real publication: a v4 row
- * carrying its server-mirrored share slug. The column is server-set, but the rest of a row is the
- * owner's, and a row that no longer reads as a publication (say, its studio marker was flipped)
- * shows its art outside the gate — it gets no badge and never counts as kids-friendly.
- */
-const gateRatingOf = (row: { content_rating?: unknown; state?: unknown }): ContentRating | undefined =>
-    isContentRating(row.content_rating) && shareSlugOf({ state: row.state } as Project) ? row.content_rating : undefined;
-
-/**
- * Ordered cover candidates for a comic: the stored cover first, then the first
- * rendered page, then the first style board. SmartImage walks this list so a
- * missing OR broken cover URL falls back to the first page rather than a
- * "no image" icon — the icon only appears when a comic truly has no art yet.
- * A Comic Studio (v4) comic shows ONLY its public cover (the frozen, safety-cleared pub/ copy):
- * its classic cover fields are owner-writable and never went through the publish gate, so
- * without a public cover the card shows the book icon rather than one of them.
- */
-const coverCandidates = (project: Project): string[] => {
-    const out: string[] = [];
-    const push = (url?: string | null) => { if (typeof url === 'string' && url.trim()) out.push(url); };
-    push(publicCoverUrl(project));
-    if (isStudioV4Project(project)) return out;
-    push(project.coverImage);
-    push(project.state?.coverImageUrl);
-    push(project.state?.panels?.find((p) => p.imageUrl)?.imageUrl);
-    push(project.state?.styleVariants?.find((v) => v.imageUrl)?.imageUrl);
-    return Array.from(new Set(out));
-};
+// "Arrange": the panel loads on the first tap too.
+const LibraryArrange = lazyImportWithRetry(() => import('./comicstudio/library/LibraryArrange'));
 
 interface PublicGalleryProps {
     onReadComic: (projectId: string) => void;
@@ -105,51 +71,11 @@ interface PublicGalleryProps {
     onRequireAuth?: () => void;
 }
 
-interface PublicProject extends Project {
-    editorial?: false;
-    average_rating?: number;
-    review_count?: number;
-    isLiked?: boolean;
-    /** The rating the publish gate assigned (projects.content_rating, server-set). */
-    contentRating?: ContentRating;
-    publicOverview?: string;
-}
-
-type LibraryCard = PublicProject | StudioOriginalCard;
-const librarySlug = (card: LibraryCard) => 'state' in card ? shareSlugOf(card) : card.slug;
-
-const normalizeTimestamp = (value: unknown): number | undefined => {
-    if (typeof value === 'number' && Number.isFinite(value)) return value;
-    if (typeof value === 'string' && value.trim()) {
-        const numeric = Number(value);
-        if (Number.isFinite(numeric)) return numeric;
-        const parsed = new Date(value).getTime();
-        if (Number.isFinite(parsed)) return parsed;
-    }
-    return undefined;
-};
-
 type GallerySort = 'discovery' | 'trending' | 'recent';
-type SampleStory = 'paper-boat' | 'last-tram';
-const SAMPLES = [
-    { id: 'last-tram' as const, title: 'The Last Tram', note: 'One last ride through a city after dark.', image: '/assets/comic-sample/last-tram-page-1-480.webp', detail: 'A city story · 2 pages' },
-    { id: 'paper-boat' as const, title: 'The Paper Boat', note: 'A small boat. A big adventure for Mira and Biscuit.', image: SAMPLE_COVER_URL, detail: 'An everyday adventure · 2 pages' }
-];
-const sampleFromLocation = (): SampleStory | null => {
-    const value = new URLSearchParams(window.location.search).get('sample');
-    return value === 'paper-boat' || value === 'last-tram' ? value : null;
-};
-const libraryHref = (sample?: SampleStory) => {
-    const url = new URL(window.location.href);
-    url.searchParams.set('view', 'gallery');
-    url.searchParams.delete('id');
-    if (sample) url.searchParams.set('sample', sample);
-    else url.searchParams.delete('sample');
-    url.hash = '';
-    return `${url.pathname}${url.search}${url.hash}`;
-};
-const plainClick = (event: React.MouseEvent<HTMLAnchorElement>) =>
-    !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey && event.button === 0;
+/** One topic in place of the shelves: a shelf's See all, or a style's tile. */
+type LibraryTopic = { kind: 'new' | 'originals' | 'kids' } | { kind: 'style'; style: string };
+const topicTitle = (topic: LibraryTopic): string => (topic.kind === 'style' ? topic.style : { new: 'New comics', originals: 'Studio Originals', kids: 'Kids-friendly' }[topic.kind]);
+
 // ilike is a structured PostgREST filter; escape SQL LIKE metacharacters so the input is literal.
 const literalLike = (value: string) => value.replace(/[\\%_]/g, '\\$&');
 // Only schema failures may fall back to creation-date ordering; network failures stay retryable.
@@ -167,72 +93,17 @@ export const LIBRARY_TOOLS_MIN = 6;
  */
 export const LIBRARY_FEW_MAX = 2;
 
-async function hydratePreview(project: PublicProject): Promise<PublicProject> {
-    // Never sign or display owner-writable draft images for a v4 publication.
-    if (isStudioV4Project(project)) return project;
-    const nextProject = structuredClone(project);
-    if (!nextProject.coverImage && nextProject.state.coverImageId) {
-        nextProject.coverImage = await getImageUrl(nextProject.state.coverImageId, { transform: IMAGE_TRANSFORMS.thumb });
-    }
-    if (Array.isArray(nextProject.state.panels)) {
-        const index = nextProject.state.panels.findIndex((panel) => !panel.imageUrl && !!panel.imageId);
-        if (index >= 0) {
-            const panel = nextProject.state.panels[index];
-            const imageUrl = await getImageUrl(panel.imageId!, { transform: IMAGE_TRANSFORMS.thumb });
-            if (imageUrl) nextProject.state.panels[index] = { ...panel, imageUrl };
-        }
-    }
-    if (Array.isArray(nextProject.state.styleVariants)) {
-        const index = nextProject.state.styleVariants.findIndex((variant) => !variant.imageUrl && !!variant.imageId);
-        if (index >= 0) {
-            const variant = nextProject.state.styleVariants[index];
-            const imageUrl = await getImageUrl(variant.imageId!, { transform: IMAGE_TRANSFORMS.thumb });
-            if (imageUrl) nextProject.state.styleVariants[index] = { ...variant, imageUrl };
-        }
-    }
-    return nextProject;
-}
-
-const DISCOVERY_SELECT = GALLERY_CARD_SELECT + ',publishedOverview:state->overview';
-
-function publicCards(received: Record<string, unknown>[], kidsOnly = false): PublicProject[] {
-    // The same rule again on the client (a backstop), then the card's own shape checks.
-    const rows = received.map((row) => ({ ...row, state: galleryCardStateOf(row) }))
-        .filter((row: any) => row && typeof row.id === 'string' && typeof row.name === 'string'
-            && typeof row.created_at === 'string' && typeof row.updated_at === 'string'
-            && isPubliclyListed(row) && !isOriginalSlug(row.state.shareSlug) && (!kidsOnly || isKidsFriendly(gateRatingOf(row)))
-            // PUB-3: a series or collection page has its own shelf (SetShelves), never a grid card of its own.
-            && !(row.state as { setKind?: unknown }).setKind);
-    // No maker on a card, by name or by id: profiles are readable by their owner only, and a publication's "show my
-    // name" choice is not on the listing row, so a name here would be wrong or a stand-in id. The listing does not
-    // ask for an owner id at all (GALLERY_CARD_SELECT): a card has no use for one.
-    return rows.map((row: any): PublicProject => ({
-        id: row.id, name: row.name,
-        publicOverview: typeof row.publishedOverview === 'string' ? row.publishedOverview.slice(0,600) : '',
-        createdAt: new Date(row.created_at).getTime(), updatedAt: new Date(row.updated_at).getTime(),
-        publishedAt: normalizeTimestamp(row.published_at) ?? normalizeTimestamp(row.state.publishedAt) ?? new Date(row.created_at).getTime(),
-        coverImage: typeof row.cover_image_url === 'string' ? row.cover_image_url : undefined,
-        state: row.state, isPublic: !!row.is_public,
-        likesCount: typeof row.likes_count === 'number' ? row.likes_count : 0,
-        viewsCount: typeof row.views_count === 'number' ? row.views_count : 0,
-        contentRating: gateRatingOf(row)
-    }));
-}
-
 /**
- * The one creator key the Library can know without a user id: the Studio Originals share one public byline, so
- * Discover can keep them from taking every pick. A member comic carries none (see publicCards).
+ * What the listing asks for: the shared card columns, and the Library's own three from the published copy (the overview,
+ * the style's name and the page count). Profile grids share the first list and need none of the three.
  */
-const ORIGINALS_CREATOR = 'studio-originals';
+const DISCOVERY_SELECT = GALLERY_CARD_SELECT + ',publishedOverview:state->overview,styleCategory:state->styleCategory,studioPages:state->studioPages';
+
 const NO_LIKES: LikeState = { liked: false, count: 0 };
 const EMPTY_LIKES: LikeMap = new Map();
-
-function discoveryComic(project: LibraryCard, like: LikeState): DiscoveryComic | null {
-    const slug = librarySlug(project);
-    return slug ? {slug, title:project.name, overview:project.publicOverview ?? '', owner:project.editorial ? ORIGINALS_CREATOR : undefined,
-        rating:project.contentRating, likes:like.count, publishedAt:project.publishedAt || project.createdAt,
-        liked:like.liked} : null;
-}
+const NO_CARDS: PublicProject[] = [];
+/** Whether the browser holds the reader's place itself when something above it changes height (Safari does not). */
+const keepsPlace = (): boolean => typeof CSS !== 'undefined' && !!CSS.supports?.('overflow-anchor', 'auto');
 
 export const PublicGallery: React.FC<PublicGalleryProps> = ({ onReadComic, onRequireAuth, onUseOriginalLook, onUseLookIn, onUseOriginalDesign, myComics = null }) => {
     const { user, loading: authLoading } = useAuth();
@@ -250,6 +121,9 @@ export const PublicGallery: React.FC<PublicGalleryProps> = ({ onReadComic, onReq
     const [askedUseLook, setAskedUseLook] = useState<string | null>(null);
     useEffect(() => { const slug = pendingUseLook(); if (slug) setAskedUseLook(slug); }, []);
     const owner = user?.id ?? null;
+    const { layout, kept, change: changeLayout } = useLibraryLayout(owner);
+    const [arranging, setArranging] = useState(false);
+    const arrangeButton = useRef<HTMLButtonElement>(null);
     const [historyVersion, setHistoryVersion] = useState(0);
     const [catalogVersion, setCatalogVersion] = useState(0);
     const progress = useLibraryReadingProgress(authLoading ? null : owner);
@@ -286,18 +160,27 @@ export const PublicGallery: React.FC<PublicGalleryProps> = ({ onReadComic, onReq
     const { theme } = useComicTheme();
     const [projects, setProjects] = useState<PublicProject[]>([]);
     const [originals, setOriginals] = useState<StudioOriginalCard[]>([]);
+    /** They have come, or failed to, at least once: the shelves wait for that and never again. */
+    const [originalsSettled, setOriginalsSettled] = useState(false);
     const [originalsFailed, setOriginalsFailed] = useState(false);
     const [originalsRefresh, setOriginalsRefresh] = useState(0);
     useEffect(() => {
         let active = true;
-        setOriginals([]);
         setOriginalsFailed(false);
         void loadStudioOriginals().then(cards => { if (active) setOriginals(cards); })
-          .catch(() => { if (active) setOriginalsFailed(true); });
+          .catch(() => { if (active) { setOriginals([]); setOriginalsFailed(true); } })
+          .finally(() => { if (active) setOriginalsSettled(true); });
         return () => { active = false; };
     }, [catalogVersion, originalsRefresh]);
     const [listingOwner, setListingOwner] = useState<string | null | undefined>(undefined);
-    const [earlierReading, setEarlierReading] = useState<PublicProject[]>([]);
+    /**
+     * The comics the shelves are made of: the first page that came for this account. A new sort, a search or a later
+     * page never changes them, so nothing above the reader moves; the page of a visit that begins with the Kids-friendly
+     * filter gives way to the whole one.
+     */
+    const [home, setHome] = useState<{ owner: string | null; version: number; kidsOnly: boolean; failed: boolean; cards: PublicProject[] } | null>(null);
+    /** Comics with a place or a like that the first page does not hold, kept while the page is open. */
+    const [past, setPast] = useState<{ owner: string | null; cards: PublicProject[] }>({ owner: null, cards: [] });
     const [loading, setLoading] = useState(true);
     const [loadingMore, setLoadingMore] = useState(false);
     /** The listing request that failed: its first page (nothing listed) or a later one (the first pages stay). */
@@ -307,12 +190,19 @@ export const PublicGallery: React.FC<PublicGalleryProps> = ({ onReadComic, onReq
     const [filter, setFilter] = useState<GallerySort>('discovery');
     const [search, setSearch] = useState('');
     const [query, setQuery] = useState('');
-    const [kidsOnly, setKidsOnly] = useState(false);
+    const [topic, setTopic] = useState<LibraryTopic | null>(null);
+    // Kids-friendly starts as the person arranged it; the button in All comics changes it for this visit.
+    const [kidsVisit, setKidsVisit] = useState<{ owner: string | null; on: boolean } | null>(null);
+    const kids = kidsVisit?.owner === owner ? kidsVisit.on : layout.kids;
+    const kidsOnly = kids || topic?.kind === 'kids';
+    const sort: GallerySort = topic?.kind === 'new' ? 'recent' : filter;
     // PUB-3: "Issue 2 · Moon Pirates" on an issue's card, from the public series rows the shelves load.
     const [issueLabel, setIssueLabel] = useState<Map<string, string>>(() => new Map());
     // The set shelves ask once, after the first page of comics has arrived (a Library with no comics has no sets: a set
     // page lists published comics), and stay: a new sort or filter never asks again.
     const [shelvesOn, setShelvesOn] = useState(false);
+    const [soonShows, setSoonShows] = useState(false);
+    const [seriesShows, setSeriesShows] = useState(false);
     const [likeBusy, setLikeBusy] = useState<Record<string, boolean>>({});
     const [likeError, setLikeError] = useState<string | null>(null);
     // One like record per comic for the signed-in account (services/libraryLikes.ts): the listing, earlier reading and
@@ -390,12 +280,50 @@ export const PublicGallery: React.FC<PublicGalleryProps> = ({ onReadComic, onReq
         if (story) window.scrollTo({ top: 0, behavior: 'instant' });
     };
 
+    // One topic in place of the shelves. The browser's Back leaves it as "Back to Library" does, and the reader is where
+    // they were, on the control that opened it.
+    const topicTitleRef = useRef<HTMLHeadingElement>(null);
+    const topicFrom = useRef<{ el: HTMLElement; scroll: number } | null>(null);
+    const topicShown = useRef(false);
+    const openTopic = (next: LibraryTopic, from: HTMLElement) => {
+        topicFrom.current = { el: from, scroll: window.scrollY };
+        setTopic(next);
+    };
+    useBackLayer(!!topic, () => setTopic(null), 'library-topic', 'route');
+    useEffect(() => {
+        if (topic) {
+            topicShown.current = true;
+            window.scrollTo({ top: 0, behavior: 'instant' });
+            topicTitleRef.current?.focus({ preventScroll: true });
+            return undefined;
+        }
+        const from = topicShown.current ? topicFrom.current : null;
+        topicShown.current = false;
+        topicFrom.current = null;
+        if (!from) return undefined;
+        const frame = window.requestAnimationFrame(() => {
+            from.el.focus({ preventScroll: true });
+            window.scrollTo({ top: from.scroll, behavior: 'instant' });
+        });
+        return () => window.cancelAnimationFrame(frame);
+    }, [topic]);
+    const changeSearch = (value: string) => {
+        setSearch(value);
+        // Searching from a topic leaves it, and the reader stays in the search field.
+        if (topic && value) { topicFrom.current = null; setTopic(null); }
+    };
+
     const fetchPage = useCallback(async (offset: number, generation: number) => {
         if (generation !== requestGeneration.current || pageBusy.current) return;
         pageBusy.current = true;
         setLoadFailure(null);
         if (offset === 0) setLoading(true);
         else setLoadingMore(true);
+        const keepHome = (cards: PublicProject[], failed: boolean) => {
+            if (offset > 0 || query) return;
+            setHome((previous) => previous && previous.owner === owner && previous.version === catalogVersion && !previous.failed && (failed || !previous.kidsOnly || kidsOnly)
+                ? previous : { owner, version: catalogVersion, kidsOnly, failed, cards });
+        };
         try {
             const cards = (order: 'likes_count' | 'created_at') => {
                 // The listing rule (services/publicListing.ts) runs in the database: hidden comics never download.
@@ -426,6 +354,7 @@ export const PublicGallery: React.FC<PublicGalleryProps> = ({ onReadComic, onReq
             if (offset > 0) nextFocusId.current = mapped[0]?.id;
             const page = hydrated.map((project) => ({ ...project, isLiked: !!likedIds[project.id] }));
             updateLikes(owner, (map) => seedLikes(map, page, likesInFlight.current));
+            keepHome(page, false);
             setProjects((previous) => offset === 0 ? page : [...previous, ...page.filter((project) => !previous.some((p) => p.id === project.id))]);
             setHasMore(received.length === GALLERY_PAGE_SIZE);
             setNextOffset(offset + received.length);
@@ -440,7 +369,11 @@ export const PublicGallery: React.FC<PublicGalleryProps> = ({ onReadComic, onReq
                 if (!query && !kidsOnly && listed !== null) setLibraryTotal(listed);
             } else setTotal((previous) => previous === null ? null : Math.max(0, previous - (received.length - mapped.length)));
         } catch {
-            if (generation === requestGeneration.current) setLoadFailure(offset === 0 ? 'first' : 'more');
+            if (generation === requestGeneration.current) {
+                setLoadFailure(offset === 0 ? 'first' : 'more');
+                // The Studio Originals still make a page without the listing.
+                keepHome([], true);
+            }
         } finally {
             if (generation === requestGeneration.current) {
                 pageBusy.current = false;
@@ -448,31 +381,30 @@ export const PublicGallery: React.FC<PublicGalleryProps> = ({ onReadComic, onReq
                 setLoadingMore(false);
             }
         }
-    }, [query, kidsOnly, user?.id, updateLikes]);
+    }, [query, kidsOnly, user?.id, updateLikes, catalogVersion]);
 
     useEffect(() => {
         const generation = ++requestGeneration.current;
         pageBusy.current = false;
         setLikeError(null);
         // A heart stays busy across a new sort or filter: its like belongs to the comic's one record, not to this listing.
-        effectiveSort.current = filter === 'recent' ? 'created_at' : 'likes_count';
+        effectiveSort.current = sort === 'recent' ? 'created_at' : 'likes_count';
         setProjects([]);
         setListingOwner(undefined);
-        setEarlierReading([]);
         setHasMore(false);
         setNextOffset(0);
         setTotal(null);
         focusNextPage.current = false;
         void fetchPage(0, generation);
         return () => { requestGeneration.current += 1; };
-    }, [filter, fetchPage, catalogVersion]);
+    }, [sort, fetchPage]);
 
     // Older reads may no longer be on the first grid page. Revalidate their slugs through exactly
     // the public listing query; local history never supplies a title, cover or private capability.
+    const pastCards = past.owner === owner ? past.cards : NO_CARDS;
     useEffect(() => {
         let cancelled = false;
-        setEarlierReading([]);
-        if (filter !== 'discovery' || query || kidsOnly || !hasMore || (!reads.length && !owner) || listingOwner !== owner) return;
+        if (sort !== 'discovery' || query || !hasMore || (!reads.length && !owner) || listingOwner !== owner) return;
         const missing = reads.map(row => row.slug).filter(slug => !isOriginalSlug(slug) && !projects.some(project => shareSlugOf(project) === slug));
         void (async () => {
             const publicSeedCards = async (column: 'id' | 'state->>shareSlug', values: string[]) => {
@@ -501,12 +433,12 @@ export const PublicGallery: React.FC<PublicGalleryProps> = ({ onReadComic, onReq
                 const cards = uniqueCards([...pastLikes, ...pastReads.map(card => ({ ...card, isLiked: liked.has(card.id) || !!readLikes[card.id] }))]);
                 if (!cancelled) {
                     updateLikes(owner, map => seedLikes(map, cards, likesInFlight.current));
-                    setEarlierReading(cards);
+                    setPast({ owner, cards });
                 }
             } catch { /* The rest of the Library stays available. */ }
         })();
         return () => { cancelled = true; };
-    }, [filter,query,kidsOnly,hasMore,reads,projects,owner,listingOwner,updateLikes]);
+    }, [sort,query,hasMore,reads,projects,owner,listingOwner,updateLikes]);
 
     useEffect(() => {
         if (!loadingMore && focusNextPage.current && projects.length > previousLength.current) {
@@ -521,8 +453,47 @@ export const PublicGallery: React.FC<PublicGalleryProps> = ({ onReadComic, onReq
         void fetchPage(nextOffset, requestGeneration.current);
     };
     useEffect(() => { if (!loading && !loadFailure && projects.length > 0) setShelvesOn(true); }, [loading, loadFailure, projects.length]);
-    const clearFilters = () => { setSearch(''); setQuery(''); setKidsOnly(false); };
-    const discoveryActive = filter === 'discovery' && !query && !search.trim() && !kidsOnly && !authLoading && listingOwner === owner;
+
+    // ── What is on the page ──────────────────────────────────────────────────────────────────────────────────────
+    const isSearching = search.trim() !== query;
+    const searching = !!query || !!search.trim();
+    /** All comics alone, in place of the shelves. */
+    const results = searching || !!topic;
+    /** The listing and the Originals have both answered, for this account. */
+    const homeReady = !authLoading && home?.owner === owner && originalsSettled;
+    const homeCards = home?.owner === owner ? home.cards : NO_CARDS;
+
+    const places = useMemo(() => new Map(reads.filter(read => !isFinished(read)).map(read => [read.slug, { page: read.page, pages: read.lastPage }])), [reads]);
+    const finished = useMemo(() => new Set(reads.filter(isFinished).map(read => read.slug)), [reads]);
+    const placeOf = (card: LibraryCard) => places.get(librarySlug(card) ?? '');
+    const isHidden = useCallback((card: LibraryCard) => (kids && !isKidsFriendly(card.contentRating)) || (layout.hideFinished && finished.has(librarySlug(card) ?? '')), [kids, layout.hideFinished, finished]);
+
+    const comics = useMemo(() => [...originals, ...homeCards].filter(card => !isHidden(card)).map(shelfComicOf), [originals, homeCards, isHidden]);
+    const reading = useMemo(() => {
+        if (comics.length < READING_MIN || !isShown(layout, 'reading')) return [];
+        const listed: LibraryCard[] = uniqueCards<LibraryCard>([...originals, ...homeCards, ...projects, ...pastCards]);
+        return readingRow(listed.filter(card => !isHidden(card)).map(shelfComicOf), reads);
+    }, [comics.length, layout, originals, homeCards, projects, pastCards, isHidden, reads]);
+    const day = useMemo(() => dayNumber(Date.now()), [catalogVersion]);
+    const featured = useMemo(() => (homeReady ? featuredComic(comics, layout, day) : undefined), [homeReady, comics, layout, day]);
+    // Today's picks (services/libraryDiscovery.ts). A comic in progress is on Continue reading; while that row is not on
+    // the page, one of them leads the picks instead. The featured comic is never one of the three, only a reason for them.
+    const ranked = useMemo(() => {
+        if (!homeReady) return [];
+        const toComic = (rows: LibraryCard[]) => rows.map(row => discoveryComic(row, isOriginalCard(row) ? NO_LIKES : likeOf(likeMap, row)))
+            .filter((c): c is DiscoveryComic => !!c);
+        return libraryPicks(
+            toComic(comics.filter(comic => comic.key !== featured?.key).map(comic => comic.card)),
+            reads.map(read => reading.length || read.slug === featured?.slug ? { ...read, page: read.lastPage } : read),
+            toComic([...(featured ? [featured.card] : []), ...pastCards.filter(card => !isHidden(card))]));
+    }, [homeReady, comics, featured, reading.length, reads, pastCards, isHidden, likeMap]);
+    const picks = useMemo(() => {
+        const cards = new Map([...pastCards.filter(card => !isHidden(card)).map(shelfComicOf), ...comics].map(comic => [comic.slug, comic]));
+        return ranked.flatMap(pick => { const comic = cards.get(pick.slug); return comic ? [{ ...pick, comic }] : []; });
+    }, [ranked, pastCards, isHidden, comics]);
+    const plan = useMemo(() => planShelves({ comics, layout, featured, reading, picks: picks.map(pick => pick.comic), kidsOnly: kids }), [comics, layout, featured, reading, picks, kids]);
+
+    // ── All comics ───────────────────────────────────────────────────────────────────────────────────────────────
     const visibleOriginals = useMemo(() => {
         const term = query.toLocaleLowerCase();
         return originals.filter(card => {
@@ -533,27 +504,23 @@ export const PublicGallery: React.FC<PublicGalleryProps> = ({ onReadComic, onReq
             return fields.some(value => value?.toLocaleLowerCase().includes(term));
         });
     }, [originals, query, kidsOnly]);
-    const ranked = useMemo(() => {
-        if (!discoveryActive) return [];
-        const toComic = (rows: LibraryCard[]) => rows.map(row => discoveryComic(row, row.editorial ? NO_LIKES : likeOf(likeMap, row)))
-            .filter((c): c is DiscoveryComic => !!c);
-        return libraryPicks(toComic([...originals, ...projects.slice(0,GALLERY_PAGE_SIZE)]),reads,toComic(earlierReading));
-    }, [discoveryActive,originals,projects,reads,earlierReading,likeMap]);
-    const picks = new Map(ranked.map(pick => [pick.slug,pick]));
-    const catalog = new Map([...earlierReading,...projects,...originals].map(project => [librarySlug(project),project]));
     const visibleProjects = listingOwner === owner ? projects : [];
-    const rankedProjects = ranked.flatMap(pick => catalog.get(pick.slug) ?? []);
-    const merged: LibraryCard[] = [...visibleOriginals, ...visibleProjects];
-    if (filter === 'recent') merged.sort((a,b) => b.createdAt-a.createdAt);
-    if (filter === 'trending') merged.sort((a,b) => (b.likesCount ?? 0)-(a.likesCount ?? 0));
-    const filteredProjects = [...rankedProjects,...merged.filter(project => !picks.has(librarySlug(project) ?? ''))]
-      .filter(project => !kidsOnly || isKidsFriendly(project.contentRating));
-    const isSearching = search.trim() !== query;
-    const filtering = !!query || !!search.trim() || kidsOnly;
-    const showSamples = !filtering;
+    // A Library too small for a For you shelf has its picks at the head of the grid.
+    const leads = !results && !kids && sort === 'discovery' && homeReady && listingOwner === owner && comics.length < SHELVES_MIN ? picks : [];
+    const leading = new Map(leads.map(pick => [pick.slug, pick]));
+    const listed: LibraryCard[] = topic?.kind === 'new' ? [...visibleProjects] : topic?.kind === 'originals' ? [...visibleOriginals] : [...visibleOriginals, ...visibleProjects];
+    if (sort === 'recent') listed.sort((a,b) => b.createdAt-a.createdAt);
+    if (sort === 'trending') listed.sort((a,b) => (b.likesCount ?? 0)-(a.likesCount ?? 0));
+    if (sort === 'discovery' && layout.styles.length && !searching) listed.sort((a,b) => likedRank(layout.styles, shelfComicOf(a).style)-likedRank(layout.styles, shelfComicOf(b).style));
+    const inView = [...leads.map(pick => pick.comic.card), ...listed.filter(project => !leading.has(librarySlug(project) ?? ''))]
+      .filter(project => (!kidsOnly || isKidsFriendly(project.contentRating)) && (topic?.kind !== 'style' || shelfComicOf(project).style === topic.style));
+    // A finished comic somebody has hidden is still found by a search.
+    const shownProjects = layout.hideFinished && !searching ? inView.filter(project => !finished.has(librarySlug(project) ?? '')) : inView;
+    const finishedHidden = inView.length - shownProjects.length;
+    const showSamples = !searching && !kidsOnly && !topic;
     // A small Library shows its comics and nothing else: no search box, sort or filter until it has enough
     // comics for them to help (and never while the size is unknown, so the tools do not flash in and out).
-    const showTools = filtering || originals.length > 0 || (libraryTotal !== null && libraryTotal > LIBRARY_TOOLS_MIN);
+    const showTools = searching || kidsOnly || originals.length > 0 || (libraryTotal !== null && libraryTotal > LIBRARY_TOOLS_MIN);
     // An empty Library shows no comics section at all (no empty shelf, no "0 comics"): the samples stay.
     const loadNotice = loadFailure === 'first' ? 'The Library could not be loaded.' : loadFailure === 'more' ? 'The next comics could not be loaded. Your place is saved.' : null;
     // Nothing came back at all, neither the comics nor the Studio Originals: one notice and one Try again for both.
@@ -562,12 +529,33 @@ export const PublicGallery: React.FC<PublicGalleryProps> = ({ onReadComic, onReq
         if (nothingLoaded) setOriginalsRefresh(n => n + 1);
         void fetchPage(nextOffset, requestGeneration.current);
     };
-    const showComics = loading || loadingMore || filtering || hasMore || !!loadNotice || originalsFailed || filteredProjects.length > 0;
-    const shownCount = total === null ? filteredProjects.length : total + visibleOriginals.length;
-    const few = !showTools && !hasMore && filteredProjects.length > 0 && filteredProjects.length <= LIBRARY_FEW_MAX;
+    const showComics = loading || loadingMore || results || kidsOnly || hasMore || !!loadNotice || originalsFailed || inView.length > 0;
+    // A style and the Originals are counted from what is here; every other view knows how many the database lists.
+    const counted = topic?.kind === 'style' || topic?.kind === 'originals' || total === null ? null : total;
+    const shownCount = counted === null ? shownProjects.length : counted + (topic?.kind === 'new' ? 0 : visibleOriginals.length) - finishedHidden;
+    const few = !showTools && !hasMore && shownProjects.length > 0 && shownProjects.length <= LIBRARY_FEW_MAX;
     const countText = loading || isSearching ? 'Finding your next read…'
-        : loadNotice && filteredProjects.length === 0 ? 'Comics are temporarily unavailable.'
-        : `${shownCount} ${shownCount === 1 ? 'comic' : 'comics'}${query ? ` for “${query}”` : ''}`;
+        : loadNotice && shownProjects.length === 0 ? 'Comics are temporarily unavailable.'
+        : `${shownCount} ${shownCount === 1 ? 'comic' : 'comics'}${query ? ` for “${query}”` : ''}${finishedHidden ? `. ${finishedHidden} you have finished ${finishedHidden === 1 ? 'is' : 'are'} hidden.` : ''}`;
+
+    // The filter changes the shelves above its button too. Where the browser does not hold the reader's place itself, the
+    // button is put back under the finger that pressed it.
+    const heldButton = useRef<{ el: HTMLElement; top: number } | null>(null);
+    useLayoutEffect(() => {
+        const held = heldButton.current;
+        heldButton.current = null;
+        if (held) window.scrollBy({ top: held.el.getBoundingClientRect().top - held.top, behavior: 'instant' });
+    });
+    const toggleKids = (event: React.MouseEvent<HTMLButtonElement>) => {
+        if (!keepsPlace()) heldButton.current = { el: event.currentTarget, top: event.currentTarget.getBoundingClientRect().top };
+        setKidsVisit({ owner, on: !kids });
+    };
+    const clearFilters = () => { setSearch(''); setQuery(''); setKidsVisit({ owner, on: false }); };
+    const arrange = (next: LibraryLayout) => {
+        // The arrangement's own Kids-friendly switch takes over from the button in All comics.
+        if (next.kids !== layout.kids) setKidsVisit(null);
+        changeLayout(next);
+    };
 
     // A like reads and writes the comic's one record, wherever its card came from (the listing, earlier reading, a
     // pick), so the heart and count change on every copy and a second tap undoes the like instead of repeating it.
@@ -606,151 +594,117 @@ export const PublicGallery: React.FC<PublicGalleryProps> = ({ onReadComic, onReq
         setAskedUseLook(null);
     }, [askedUseLook, authLoading, canUseLook, originals, originalsFailed, loading]);
 
+    const look: LookActionsProps | undefined = onUseOriginalLook && {
+        onStart: onUseOriginalLook,
+        onUse: canUseLook ? (slug, title, anchor) => setUseLook({ slug, title, anchor }) : undefined,
+        usingSlug: useLook?.slug,
+        onDesign: canUseDesign ? onUseOriginalDesign : undefined,
+        watchRow: designWanted ? watchDesignRow : undefined
+    };
+
     const comicsSection = showComics && (
         <section aria-labelledby="library-community-title" className="library-community" aria-busy={loading || isSearching || loadingMore}>
-            <div className="library-section-heading"><h2 id="library-community-title">{showTools && discoveryActive ? 'Find your next read' : 'New comics'}</h2>
-                <span>Made in Comic Studio</span></div>
-            {showTools && <>
-                <form role="search" className="library-search-form" onSubmit={(event) => { event.preventDefault(); setQuery(search.trim()); }}>
-                    <label className="library-search-field"><Search aria-hidden /><span className="sr-only">{originals.length ? 'Search titles, art styles and formats' : 'Search comic titles'}</span><input type="search" value={search} maxLength={100} onChange={(event) => setSearch(event.target.value)} placeholder={originals.length ? 'Search titles, styles or formats' : 'Search comic titles'} /></label>
-                    {search && <button type="button" className={cn('library-clear-search', FOCUS_RING)} aria-label="Clear search" onClick={() => { setSearch(''); setQuery(''); }}><X aria-hidden /></button>}
-                    {/* Below 360 px the label steps aside and the button is the magnifier alone; its name stays "Search". */}
-                    <Button type="submit" variant="outline" className="library-search-submit" aria-label="Search"><Search aria-hidden className="library-search-submit-icon" /><span className="library-search-submit-label">Search</span></Button>
-                </form>
-                <div className="library-toolbar">
-                    <Segmented<GallerySort> className="library-sort" label="Sort the Library" value={filter} onChange={setFilter} options={[{ value: 'discovery', label: 'Discover' }, { value: 'trending', label: 'Trending' }, { value: 'recent', label: 'Recent' }]} />
-                    <Button type="button" variant="outline" aria-pressed={kidsOnly} onClick={() => setKidsOnly((value) => !value)} title="Only published comics rated G or PG by the publish check" className="library-kids">{kidsOnly ? <Check aria-hidden /> : <Baby aria-hidden />} Kids-friendly (G/PG)</Button>
-                    {(query || kidsOnly) && <button type="button" className={cn('library-reset', FOCUS_RING)} onClick={clearFilters}>Clear filters</button>}
-                </div>
-            </>}
+            {topic && <button type="button" className={cn('library-back', FOCUS_RING)} onClick={() => setTopic(null)}><ArrowLeft aria-hidden /> Back to Library</button>}
+            <div className="library-section-heading"><h2 id="library-community-title" ref={topicTitleRef} tabIndex={-1}>{searching ? 'Search results' : topic ? topicTitle(topic) : 'All comics'}</h2>
+                {!results && <span>Made in Comic Studio</span>}</div>
+            {showTools && !topic && <div className="library-toolbar">
+                <Segmented<GallerySort> className="library-sort" label="Sort the Library" value={filter} onChange={setFilter} options={[{ value: 'discovery', label: 'Discover' }, { value: 'trending', label: 'Trending' }, { value: 'recent', label: 'Recent' }]} />
+                <Button type="button" variant="outline" aria-pressed={kids} onClick={toggleKids} title="Only published comics rated G or PG by the publish check" className="library-kids">{kids ? <Check aria-hidden /> : <Baby aria-hidden />} Kids-friendly (G/PG)</Button>
+                {(query || kids) && <button type="button" className={cn('library-reset', FOCUS_RING)} onClick={clearFilters}>Clear filters</button>}
+            </div>}
             <p className={cn('library-results-count', !showTools && 'sr-only')} role="status" aria-live="polite">{countText}</p>
             {originalsFailed && !nothingLoaded && <div role="status" className="library-inline-error"><p>Studio Originals could not be loaded.</p><Button type="button" variant="outline" size="sm" onClick={() => setOriginalsRefresh(n => n + 1)}>Try Originals again</Button></div>}
             {likeError && <p className="library-inline-error" role="alert">{likeError}</p>}
             {loading ? (
-                <div aria-label="Loading the Library" className="library-grid" aria-busy="true">{Array.from({ length: showTools ? 8 : 2 }, (_, index) => <div key={index}><Skeleton className="library-cover" /><Skeleton shape="text" className="mt-3 w-3/4" /><Skeleton shape="text" className="mt-2 w-1/2" /></div>)}</div>
+                <div aria-label="Loading the Library" className="library-grid" aria-busy="true">{Array.from({ length: showTools ? 8 : homeReady ? 2 : 4 }, (_, index) => <div key={index}><Skeleton className="library-cover" /><Skeleton shape="text" className="mt-3 w-3/4" /><Skeleton shape="text" className="mt-2 w-1/2" /></div>)}</div>
             ) : (
                 <>
-                    {filteredProjects.length > 0 && <ul className="library-grid" data-layout={few ? 'few' : undefined}>
-                        {filteredProjects.map((project) => {
-                            const covers = project.editorial ? [project.coverImage] : coverCandidates(project);
+                    {shownProjects.length > 0 && <ul className="library-grid" data-layout={few ? 'few' : undefined}>
+                        {shownProjects.map((project) => {
                             const slug = librarySlug(project);
-                            const look = project.editorial ? originalLook(project.slug) : undefined;
-                            const pick = slug ? picks.get(slug) : undefined;
-                            const resume = pick?.resumePage;
-                            const why = pick?.reason && (showTools || resume || pick.reason.startsWith('Because you')) ? pick.reason : '';
-                            const like = project.editorial ? NO_LIKES : likeOf(likeMap, project);
-                            const likes = like.count;
-                            // Every cover is the same 2:3 frame, so a row's titles line up; landscape art sits whole inside it.
-                            const cover = <div className="library-cover" data-orientation={look?.landscape ? 'landscape' : undefined}><SmartImage src={covers[0]} fallbackSources={covers.slice(1)} alt="" className={cn('h-full w-full', look?.landscape ? 'object-contain' : 'object-cover')} containerClassName="w-full h-full" fallbackIcon={<BookOpen aria-hidden className="size-10" />} />{project.contentRating && <div className="library-rating"><RatingBadge rating={project.contentRating} onArt /></div>}{!few && <span className="library-cover-read" aria-hidden>{resume ? 'Continue reading' : 'Read comic'} <ArrowRight /></span>}</div>;
-                            const published = <p className="library-published">{new Date(project.publishedAt || project.createdAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}</p>;
-                            // A wide card keeps one link (cover, title, date and "Read comic"); the likes sit beside it, outside the link.
-                            return <li key={project.id} ref={project.id === nextFocusId.current ? newResults : undefined} data-testid="gallery-card" data-share-slug={slug} data-layout={few ? 'wide' : undefined} className="library-card">
-                                <a href={slug ? SHARE_PATH(slug)+(resume ? '?p='+resume : '') : `/?view=read&id=${encodeURIComponent(project.id)}`} aria-label={resume ? `Continue ${project.name} from page ${resume}` : `Read ${project.name}`} className={cn('library-card-read', FOCUS_RING)} onClick={slug ? undefined : (event) => { if (plainClick(event)) { event.preventDefault(); onReadComic(project.id); } }}>
-                                    {cover}
-                                    {few
-                                        ? <div className="library-wide-copy"><h3>{project.name}</h3>{why && <p className="library-discovery-reason">{why}</p>}{published}<span className="library-read-link" aria-hidden>{resume ? 'Continue reading' : 'Read comic'} <ArrowRight /></span></div>
-                                        : <h3>{project.name}</h3>}
-                                    {slug && issueLabel.get(slug) && <span className="library-issue-line">{issueLabel.get(slug)}</span>}
-                                </a>
-                                {why && !few && <p className="library-discovery-reason">{why}</p>}
-                                {pick && !few && project.publicOverview && <p className="library-discovery-summary">{project.publicOverview}</p>}
-                                {!few && !project.editorial && published}
-                                {project.editorial ? <>
-                                  {/* One line of facts (each part kept whole, so a narrow card breaks between them), then the
-                                      art technique as a chip, and the format only where it is not the usual portrait page. */}
-                                  <p className="library-original-meta"><span>Studio Original ·</span> <span>{project.pageCount} pages</span></p>
-                                  {look && <div className="library-technique">
-                                    <p className="library-chips">
-                                      <span className={cn(CHIP, CHIP_VARIANT.filled, 'library-chip whitespace-normal')}>{look.label}</span>
-                                      {(look.landscape || look.rtl) && <span className={cn(CHIP, CHIP_VARIANT.outline, 'library-chip whitespace-normal')}>{look.landscape ? 'Landscape' : 'Right to left'}</span>}
-                                    </p>
-                                    {/* The book's look actions are one row: "Use this look" asks where it goes (signed in), "Start a
-                                        comic like this" opens New comic led by it, "Use this page design" (LAY-5, signed in with
-                                        composed pages) opens it with the book's page design. Stacked full width on a phone. */}
-                                    {onUseOriginalLook && <div className="library-look-actions" data-look-actions="" ref={designWanted && originalDesign(project.slug) ? watchDesignRow : undefined}>
-                                      <button type="button" className={cn('library-look-action', FOCUS_RING)} aria-label={LOOK_ACTIONS.startLabel(project.name)} onClick={() => onUseOriginalLook(project.slug)}><span>Start a comic like <span className="library-look-tail">this<ArrowRight aria-hidden /></span></span></button>
-                                      {canUseLook && <button type="button" data-use-look={project.slug} className={cn('library-look-action', FOCUS_RING)} aria-label={LOOK_ACTIONS.useLabel(project.name)} aria-haspopup="dialog" aria-expanded={useLook?.slug === project.slug} onClick={(event) => setUseLook({ slug: project.slug, title: project.name, anchor: event.currentTarget })}><span>{LOOK_ACTIONS.use}</span></button>}
-                                      {canUseDesign && originalDesign(project.slug) && <button type="button" data-use-design={project.slug} className={cn('library-look-action', FOCUS_RING)} aria-label={LOOK_ACTIONS.designLabel(project.name)} onClick={() => onUseOriginalDesign?.(project.slug)}><span>{LOOK_ACTIONS.design}</span></button>}
-                                    </div>}
-                                  </div>}
-                                </> :
-                                <div className="library-card-stats">
-                                    {/* Reading needs no account: a visitor sees the likes, a signed-in reader can add one. */}
-                                    {user
-                                        ? <button type="button" onClick={() => void toggleLike(project)} aria-pressed={like.liked} aria-label={`${like.liked ? 'Unlike' : 'Like'} ${project.name}, ${likes} likes`} disabled={!!likeBusy[project.id]} className={cn('library-like', RADIUS_CONTROL, FOCUS_RING)}><Heart aria-hidden className={like.liked ? 'fill-current' : undefined} />{likes}</button>
-                                        : <span><Heart aria-hidden /><span className="sr-only">Likes: </span>{likes}</span>}
-                                    {/* A current-studio comic's reads are counted with its publication, not on this row (whose count stays
-                                        0), so a zero is left out rather than shown as if nobody had read it. */}
-                                    {(project.viewsCount || 0) > 0 && <span><Eye aria-hidden /><span className="sr-only">Views: </span>{project.viewsCount}</span>}
-                                </div>}
-                            </li>;
+                            const pick = slug ? leading.get(slug) : undefined;
+                            const resume = placeOf(project)?.page;
+                            return <LibraryGridCard
+                                key={project.id}
+                                itemRef={project.id === nextFocusId.current ? newResults : undefined}
+                                card={project}
+                                wide={few}
+                                resumePage={resume}
+                                reason={pick?.reason && (showTools || pick.resumePage || pick.reason.startsWith('Because you')) ? pick.reason : undefined}
+                                picked={!!pick}
+                                issue={slug ? issueLabel.get(slug) : undefined}
+                                like={isOriginalCard(project) ? NO_LIKES : likeOf(likeMap, project)}
+                                likeBusy={!!likeBusy[project.id]}
+                                onLike={user ? (card) => void toggleLike(card) : undefined}
+                                look={look}
+                                onReadComic={onReadComic}
+                            />;
                         })}
                     </ul>}
                     {/* Said only when it is true: more pages, a search or the filter. An empty listing with only the Originals
                         failing shows the Originals notice alone, never a filter the reader did not turn on. */}
-                    {!loadNotice && filteredProjects.length === 0 && (hasMore || !!query || kidsOnly) && <div className="library-empty"><BookOpen aria-hidden /><h3>{hasMore ? 'Keep exploring the Library.' : query ? 'No matching comics.' : 'No kids-friendly comics yet.'}</h3><p>{hasMore ? 'No readable comics appeared in this batch. Load the next comics below.' : query ? 'Try another title.' : 'Only published comics rated G or PG show here.'}</p>{(query || kidsOnly) && <Button variant="outline" onClick={clearFilters}>Clear filters</Button>}</div>}
-                    {loadNotice && <div role="alert" className="library-load-error"><p className="[overflow-wrap:anywhere]">{loadNotice}</p><p>{showSamples ? 'Studio samples are still available below.' : 'Check your connection and try again.'}</p><Button variant="outline" onClick={retryLoad}>Try again</Button></div>}
-                    {hasMore && !loadNotice && <div className="library-more"><Button type="button" variant="outline" disabled={loadingMore} onClick={loadMore}>{loadingMore ? 'Loading more comics…' : 'Load more comics'}{!loadingMore && <ArrowRight aria-hidden />}</Button><p>Showing {filteredProjects.length} of {shownCount} comics.</p></div>}
+                    {!loadNotice && inView.length === 0 && (hasMore || !!query || kidsOnly) && <div className="library-empty"><BookOpen aria-hidden /><h3>{hasMore ? 'Keep exploring the Library.' : query ? 'No matching comics.' : 'No kids-friendly comics yet.'}</h3><p>{hasMore ? 'No readable comics appeared in this batch. Load the next comics below.' : query ? 'Try another title.' : 'Only published comics rated G or PG show here.'}</p>{(query || kids) && <Button variant="outline" onClick={clearFilters}>Clear filters</Button>}</div>}
+                    {!loadNotice && shownProjects.length === 0 && finishedHidden > 0 && <div className="library-empty"><BookOpen aria-hidden /><h3>You have finished every comic here.</h3><p>Finished comics are hidden, as you arranged it.</p><Button variant="outline" onClick={() => arrange({ ...layout, hideFinished: false })}>Show finished comics</Button></div>}
+                    {loadNotice && <div role="alert" className="library-load-error"><p className="[overflow-wrap:anywhere]">{loadNotice}</p><p>{showSamples && isShown(layout, 'samples') ? 'Studio samples are still available below.' : 'Check your connection and try again.'}</p><Button variant="outline" onClick={retryLoad}>Try again</Button></div>}
+                    {hasMore && topic?.kind !== 'originals' && !loadNotice && <div className="library-more"><Button type="button" variant="outline" disabled={loadingMore} onClick={loadMore}>{loadingMore ? 'Loading more comics…' : 'Load more comics'}{!loadingMore && <ArrowRight aria-hidden />}</Button><p>{counted === null ? `Showing ${shownProjects.length} so far.` : `Showing ${shownProjects.length} of ${shownCount} comics.`}</p></div>}
                 </>
             )}
         </section>
     );
 
+    const shelfLook = SHELF_LOOK[layout.covers];
+    const shelf = (title: string, row: TopicShelf<LibraryCard> | undefined, all: LibraryTopic) => row && (
+        <Shelf key={title} title={title} items={row.comics} getKey={(comic) => comic.key} {...shelfLook}
+            renderItem={(comic) => <LibraryTile card={comic.card} resume={placeOf(comic.card)} line={comic.slug ? issueLabel.get(comic.slug) : undefined} onReadComic={onReadComic} />}
+            seeAll={row.total > row.comics.length ? { name: `See all ${title}`, onClick: (event) => openTopic(all, event.currentTarget) } : undefined} />
+    );
+    const readingControls = { owner, progress };
+    // The menu was open when its row went (its places were cleared): the same controls are in Arrange now, so the focus
+    // goes there instead of nowhere.
+    const focusArrange = () => requestAnimationFrame(() => { if (document.activeElement === document.body) arrangeButton.current?.focus({ preventScroll: true }); });
+    const sections: Record<LibrarySectionId, React.ReactNode> = {
+        featured: !homeReady ? <LibraryFeaturedLoading /> : featured && <LibraryFeatured key={featured.key} card={featured.card} resume={placeOf(featured.card)} mine={layout.featured.mode === 'mine' && featured.slug === layout.featured.slug} onReadComic={onReadComic} onStartLike={onUseOriginalLook} />,
+        reading: homeReady && reading.length > 0 && <Shelf title="Continue reading" items={reading} getKey={(item) => item.comic.key} {...shelfLook} actions={<ReadingProgressMenu {...readingControls} onGone={focusArrange} />}
+            renderItem={(item) => <LibraryTile card={item.comic.card} resume={item} progress onReadComic={onReadComic} />} />,
+        picks: !homeReady ? <Shelf title="For you" items={[]} getKey={String} renderItem={() => null} loading skeletonCount={3} skeleton={<LibraryTileLoading />} {...PICK_LOOK} />
+            : plan.picks.length > 0 && <Shelf title="For you" items={plan.picks} getKey={(comic) => comic.key} {...PICK_LOOK}
+                renderItem={(comic) => <LibraryTile beside card={comic.card} resume={placeOf(comic.card)} line={ranked.find(pick => pick.slug === comic.slug)?.reason || undefined} onReadComic={onReadComic} />} />,
+        soon: shelvesOn && !sample && <ComingSoonShelf kidsOnly={kids} look={shelfLook} onShows={setSoonShows} />,
+        series: shelvesOn && !sample && <SetShelves kidsOnly={kids} look={shelfLook} onIssueLabels={setIssueLabel} onShows={setSeriesShows} />,
+        new: homeReady && shelf('New comics', plan.new, { kind: 'new' }),
+        originals: homeReady && shelf('Studio Originals', plan.originals, { kind: 'originals' }),
+        kids: homeReady && shelf('Kids-friendly', plan.kids, { kind: 'kids' }),
+        styles: homeReady && (plan.browse.length > 0 || plan.styles.length > 0) && <div className="library-shelves">
+            {plan.browse.length > 0 && <LibraryStyles styles={plan.browse} onOpen={(style, from) => openTopic({ kind: 'style', style }, from)} />}
+            {plan.styles.map((row) => shelf(row.name, row, { kind: 'style', style: row.name }))}
+        </div>,
+        all: comicsSection,
+        samples: showSamples && <LibrarySamples onNavigate={navigateSample} />
+    };
+    // Coming soon and the series load for themselves and say whether they have something.
+    const empty = new Set(LIBRARY_SECTION_IDS.filter(id => homeReady && isShown(layout, id) && (id === 'soon' ? !soonShows : id === 'series' ? !seriesShows : !sections[id])));
+
     return (
         <main data-comics-library="" data-comic-theme={theme} className="comics-library">
-            <div className="comics-shell-width library-content">
-                {sample && (
-                    <section aria-labelledby="library-sample-title" className="library-reader">
-                        <a className={cn('library-back', FOCUS_RING)} href={libraryHref()} onClick={(event) => navigateSample(event, null)}><ArrowLeft aria-hidden /> Back to Library</a>
-                        <div className="library-reader-heading">
-                            <p className="library-eyebrow">Studio sample · 2 pages</p>
-                            <h1 id="library-sample-title" ref={sampleTitle} tabIndex={-1}>{SAMPLES.find((story) => story.id === sample)?.title}</h1>
-                            <p>Read at your own pace. Use the arrows or swipe to turn the page.</p>
-                        </div>
-                        <ComicSampleReader key={sample} look={SAMPLE_LOOKS[0]} standalone story={sample} />
-                        <a className={cn('library-back', FOCUS_RING)} href={libraryHref()} onClick={(event) => navigateSample(event, null)}><ArrowLeft aria-hidden /> Find your next read</a>
-                    </section>
-                )}
+            <div className="comics-shell-width library-content" data-covers={layout.covers}>
+                {sample && <LibrarySampleReader sample={sample} titleRef={sampleTitle} onNavigate={navigateSample} />}
                 <div hidden={!!sample}>
                     <header className="library-heading">
-                        <h1 ref={libraryTitle} tabIndex={-1}>Library</h1>
-                        <p className="library-reading-note"><BookOpen aria-hidden /> Free to read. No account needed.</p>
-                    </header>
-                    {owner && !authLoading && <details className="library-progress">
-                        <summary className={FOCUS_RING}>Reading progress</summary>
-                        <p>Privately sync your place in up to 24 public comics across your DreamStream devices for 30 days.</p>
-                        {progress.current?.error && <p role="status">{progress.current.error}</p>}
-                        <div className="library-progress-controls" aria-busy={!!progress.current?.working}>
-                            {cloud?.enabled && <>
-                                <span>Sync is on</span>
-                                <button type="button" className={cn('library-reset', FOCUS_RING)} disabled={progress.current?.working} onClick={() => { clearLibraryReads({ owner }); void progress.run('clear', cloud.epoch); }}>Clear reading history</button>
-                                <button type="button" className={cn('library-reset', FOCUS_RING)} disabled={progress.current?.working} onClick={() => { clearLibraryReads({ owner }); void progress.run('disable', cloud.epoch); }}>Turn off sync and delete progress</button>
-                            </>}
-                            {cloud && !cloud.enabled && <Button variant="outline" disabled={progress.current?.working} onClick={() => void progress.run('enable', cloud.epoch)}>Sync my reading progress</Button>}
-                            {progress.current?.error && <button type="button" className={cn('library-reset', FOCUS_RING)} onClick={() => void progress.run()}>Refresh progress</button>}
-                            {!cloud && !progress.current?.error && <span role="status">Checking your sync settings…</span>}
+                        <div className="library-heading-words">
+                            <h1 ref={libraryTitle} tabIndex={-1}>Library</h1>
+                            <p className="library-reading-note"><BookOpen aria-hidden /> Free to read. No account needed.</p>
                         </div>
-                    </details>}
-                    {!owner && !authLoading && reads.length > 0 && <div className="library-guest-progress">
-                        <span>Reading progress stays in this tab.</span>
-                        <button type="button" className={cn('library-reset', FOCUS_RING)} onClick={() => clearLibraryReads()}>Clear reading history</button>
-                    </div>}
-                    {shelvesOn && !sample && <ComingSoonShelf kidsOnly={kidsOnly} />}
-                    {shelvesOn && !sample && <SetShelves kidsOnly={kidsOnly} onIssueLabels={setIssueLabel} />}
-                    {comicsSection}
-                    {showSamples && (
-                        <section aria-labelledby="library-samples-title" className="library-samples">
-                            <div className="library-section-heading"><h2 id="library-samples-title">Studio samples</h2><span>Two short stories to try the reader</span></div>
-                            <div className="library-sample-grid">
-                                {SAMPLES.map((story) => (
-                                    <a key={story.id} href={libraryHref(story.id)} onClick={(event) => navigateSample(event, story.id)} className={cn('library-sample-card', FOCUS_RING)} aria-label={`Read ${story.title}`}>
-                                        <div className="library-sample-image" data-story={story.id}><img src={story.image} srcSet={story.id === 'last-tram' ? '/assets/comic-sample/last-tram-page-1-480.webp 480w, /assets/comic-sample/last-tram-page-1-768.webp 768w, /assets/comic-sample/last-tram-page-1-1200.webp 1200w' : undefined} sizes={story.id === 'last-tram' ? '(max-width: 639px) 44vw, 24vw' : undefined} alt="" width={story.id === 'paper-boat' ? 768 : 480} height={story.id === 'paper-boat' ? 1152 : 384} decoding="async" /></div>
-                                        <div className="library-sample-copy"><h3>{story.title}</h3><p className="library-sample-note">{story.note}</p><p className="library-sample-detail">{story.detail}</p><span className="library-read-link">Read the story <ArrowRight aria-hidden /></span></div>
-                                    </a>
-                                ))}
-                            </div>
-                        </section>
-                    )}
+                        {showTools ? <LibrarySearch value={search} styles={originals.length > 0} onChange={changeSearch} onSubmit={() => setQuery(search.trim())} onClear={() => { setSearch(''); setQuery(''); }} />
+                            : !homeReady && <Skeleton className="library-search-waiting" />}
+                        <Button ref={arrangeButton} type="button" variant="ghost" className="library-arrange-open" aria-haspopup="dialog" aria-expanded={arranging} onClick={() => setArranging((open) => !open)}><SlidersHorizontal aria-hidden />Arrange</Button>
+                    </header>
+                    <div className="library-sections">
+                        {layout.order.map((id) => {
+                            const shown = isShown(layout, id);
+                            // A section switched off is not drawn, except the series, whose rows name the issues in the grid.
+                            return <div key={id} data-library-section={id} className="library-section" hidden={!shown || (results && id !== 'all')}>{(shown || id === 'series') && sections[id]}</div>;
+                        })}
+                    </div>
                 </div>
             </div>
             {useLook && canUseLook && <Suspense fallback={null}>
@@ -762,6 +716,21 @@ export const PublicGallery: React.FC<PublicGalleryProps> = ({ onReadComic, onReq
                     projects={myComics}
                     onNewComic={() => { setUseLook(null); onUseOriginalLook?.(useLook.slug); }}
                     onComic={(projectId) => { setUseLook(null); onUseLookIn?.(useLook.slug, projectId); }}
+                />
+            </Suspense>}
+            {arranging && !sample && <Suspense fallback={null}>
+                <LibraryArrange
+                    open
+                    onClose={() => { setArranging(false); arrangeButton.current?.focus({ preventScroll: true }); }}
+                    anchorRef={arrangeButton}
+                    layout={layout}
+                    kept={kept}
+                    onChange={arrange}
+                    empty={empty}
+                    choices={featuredChoices(comics, layout.featured.slug)}
+                    featuredSlug={featured?.slug}
+                    styles={stylesOf(comics, []).map((style) => style.name)}
+                    progress={!authLoading && !(reading.length > 0 && homeReady) && (owner || reads.length > 0) ? readingControls : null}
                 />
             </Suspense>}
         </main>
