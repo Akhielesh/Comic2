@@ -363,7 +363,7 @@ struct ReaderPages: View {
                       actions: ReaderPageActions) -> AnyView {
         let visible = leaves.pages(at: index)
         guard !visible.isEmpty else {
-            return AnyView(ReaderEndCard(title: book.title(in: language), creator: facts.creator, shareURL: shareURL,
+            return AnyView(ReaderEndCard(title: book.title(in: language), facts: facts, shareURL: shareURL,
                                          words: book.endWords, isOwn: book.own != nil,
                                          next: nextStory, endedByVoice: endedByVoice, layout: layout,
                                          noteHeight: hidden == nil ? 0 : noteHeight, palette: palette,

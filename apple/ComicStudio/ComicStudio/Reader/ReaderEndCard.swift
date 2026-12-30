@@ -1,11 +1,12 @@
 import SwiftUI
 
 /// After the last page (§ 5.7): the next story, then quietly the same one again, sharing it, the way to the Library, a
-/// new comic in an Original's style, and reporting or hiding it. Nothing on it spends. The person's own comic says how much
-/// of it is drawn, and can be read again or closed.
+/// new comic in an Original's style, and reporting or hiding it. Nothing on it spends. The author's credits stand in the
+/// place of the byline, with the cast under them. The person's own comic says how much of it is drawn, and can be read
+/// again or closed.
 struct ReaderEndCard: View {
     let title: String
-    let creator: String?
+    let facts: ReaderBookFacts
     /// Nil for the person's own comic, which has no page to share.
     let shareURL: URL?
     /// "The End", or how far the person's own comic is drawn.
@@ -43,18 +44,15 @@ struct ReaderEndCard: View {
     }
 
     var body: some View {
-        let columns = isShort ? AnyLayout(HStackLayout(spacing: 32)) : AnyLayout(VStackLayout(spacing: 20))
         OfferedHeight(height: room) {
-            columns {
-                VStack(spacing: 20) {
-                    heading
-                    if !isOwn { story }
+            if let starring = facts.starring, !typeSize.isAccessibilitySize {
+                // The cover gives way to the cast's names, and they to the rest of the card.
+                ViewThatFits(in: .vertical) {
+                    card(starring: starring)
+                    card(starring: nil)
                 }
-                .frame(maxWidth: 360)
-                .accessibilityElement(children: .contain)
-                actions
-                    .frame(maxWidth: 360)
-                    .accessibilityElement(children: .contain)
+            } else {
+                card(starring: facts.starring)
             }
         }
         .padding(.horizontal, 24)
@@ -73,7 +71,22 @@ struct ReaderEndCard: View {
         .onChange(of: noteHeight, initial: true) { _, height in keptForNote = max(keptForNote, height) }
     }
 
-    private var heading: some View {
+    private func card(starring: StarringLine?) -> some View {
+        let columns = isShort ? AnyLayout(HStackLayout(spacing: 32)) : AnyLayout(VStackLayout(spacing: 20))
+        return columns {
+            VStack(spacing: 20) {
+                heading(starring: starring)
+                if !isOwn { story }
+            }
+            .frame(maxWidth: 360)
+            .accessibilityElement(children: .contain)
+            actions
+                .frame(maxWidth: 360)
+                .accessibilityElement(children: .contain)
+        }
+    }
+
+    private func heading(starring: StarringLine?) -> some View {
         VStack(spacing: 4) {
             Text(words)
                 .font(.system(.largeTitle, design: .serif, weight: .bold))
@@ -81,15 +94,35 @@ struct ReaderEndCard: View {
                 .accessibilityIdentifier("reader.end")
             Text(title)
                 .font(.system(.headline, design: .serif, weight: .bold))
-            if !isOwn {
-                Text(creator.map { "By \($0)" } ?? "Made in Comic Studio")
-                    .font(.subheadline)
+            Group {
+                if let credits = facts.credits {
+                    Text(AttributedString(credits, in: facts.language))
+                        .environment(\.layoutDirection, LayoutDirection(language: facts.language))
+                        .accessibilityIdentifier("reader.end.credits")
+                } else if !isOwn {
+                    Text(facts.creator.map { "By \($0)" } ?? "Made in Comic Studio")
+                }
+                if let starring {
+                    Text(spoken(starring))
+                        .accessibilityIdentifier("reader.end.starring")
+                }
             }
+            .font(.subheadline)
         }
         .multilineTextAlignment(.center)
         // The navigation bar has the title too.
         .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
         .fixedSize(horizontal: false, vertical: true)
+    }
+
+    /// The names in the comic's own language, the words around them in the app's.
+    private func spoken(_ starring: StarringLine) -> AttributedString {
+        starring.parts.reduce(into: AttributedString()) { line, part in
+            switch part {
+            case .words(let words): line += AttributedString(words)
+            case .name(let name): line += AttributedString(name, in: facts.language)
+            }
+        }
     }
 
     // MARK: The next story
@@ -167,13 +200,15 @@ struct ReaderEndCard: View {
     /// At the largest text sizes the words need the room.
     private var showsCover: Bool { typeSize <= .accessibility3 }
 
-    /// The cover takes what the words and the buttons leave, so the whole card fits a common iPhone. At the
-    /// accessibility sizes the card scrolls anyway, and the cover keeps its size.
+    /// The cover takes what the words and the buttons leave, so the whole card fits a common iPhone. It gets no smaller
+    /// than its ideal height for the cast's names. At the accessibility sizes the card scrolls anyway, and the cover
+    /// keeps its size.
     private func inCoverPlace(_ cover: some View, of comic: LibraryComic?) -> some View {
         let tallest = Self.coverHeight(on: layout.surface)
         return cover
             .aspectRatio(Self.shape(of: comic), contentMode: .fit)
-            .frame(minHeight: typeSize.isAccessibilitySize ? tallest : 56, maxHeight: tallest)
+            .frame(minHeight: typeSize.isAccessibilitySize ? tallest : 56,
+                   idealHeight: typeSize.isAccessibilitySize ? tallest : 96, maxHeight: tallest)
     }
 
     private static func shape(of comic: LibraryComic?) -> CGFloat { comic?.isLandscape == true ? 3 / 2 : 3 / 4 }

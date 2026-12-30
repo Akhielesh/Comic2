@@ -57,18 +57,43 @@ struct ReaderPalette {
 }
 
 /// What the reader shows of a publication beyond its pages: the name of whoever made it, when it is shown publicly,
-/// and the page turn they chose.
+/// the page turn they chose, and what the End card says of the comic.
 struct ReaderBookFacts {
     let creator: String?
     let creatorTurn: PageTurnStyle?
+    /// The author's own line for the end of the comic.
+    let credits: String?
+    let starring: StarringLine?
+    /// The comic's own language, which the credits and the names of the cast are in.
+    let language: String
 
     init(_ book: PublishedBook, slug: String?) {
         creator = book.creator ?? (slug?.hasPrefix("DSOriginal") == true ? "DreamStream Studio Originals" : nil)
         creatorTurn = PageTurnStyle.creatorChoice(turn: book.storedTurn, chosen: book.isTurnChosen)
+        credits = book.credits
+        starring = StarringLine(book.leads)
+        language = book.languages.first ?? book.defaultLanguage
+    }
+}
+
+extension AttributedString {
+    /// Words in a language of their own, which VoiceOver says them in.
+    init(_ words: String, in language: String) {
+        self.init(words)
+        self.languageIdentifier = language
+    }
+}
+
+extension LayoutDirection {
+    /// The way a language is written.
+    init(language: String) {
+        self = Locale.Language(identifier: language).characterDirection == .rightToLeft ? .rightToLeft : .leftToRight
     }
 }
 
 extension PublishedBookPage {
+    var isCover: Bool { number == 0 && !isRecap && !isCast }
+
     /// The page's name in the reader's English chrome: "Page n", and its own for a page without a number.
     var readerLabel: String {
         if isRecap { return RecapPage.title }
