@@ -32,6 +32,38 @@ extension SeriesScript {
         )
         return environment
     }
+
+    /// An issue whose pages are files of its own, as every comic's are: having one issue is not having the other.
+    static func ownIssue(_ slug: String) throws -> [String: Any] {
+        let json = try JSONSerialization.data(withJSONObject: issue(slug), options: .withoutEscapingSlashes)
+        let own = String(decoding: json, as: UTF8.self)
+            .replacingOccurrences(of: "pub/S", with: slug == first ? "pub/S" : "pub/T")
+        return try JSONSerialization.jsonObject(with: Data(own.utf8)) as? [String: Any] ?? [:]
+    }
+
+    /// The first issue with more pages than a reader makes ready by itself, nine at the most.
+    static func longIssue(pages count: Int) -> [String: Any] {
+        var long = issue(first)
+        guard var doc = long["doc"] as? [String: Any], let page = (doc["pages"] as? [[String: Any]])?.first,
+              let (path, address) = (long["urls"] as? [String: String])?.first(where: { $0.key.hasSuffix("1.webp") }) else {
+            return long
+        }
+        let name = { (file: String, page: Int) in file.replacingOccurrences(of: "1.webp", with: "\(page).webp") }
+        doc["pages"] = (1...count).map { number in
+            page.merging(["id": "page-\(number)", "n": number, "readerAlt": "The harbour on page \(number).",
+                          "render": ["asset": ["path": name(path, number)]]]) { $1 }
+        }
+        long["doc"] = doc
+        long["urls"] = Dictionary(uniqueKeysWithValues: (1...count).map { (name(path, $0), name(address, $0)) })
+        return long
+    }
+
+    /// `answer` for something that opens from its link alone.
+    static func unlisted(_ answer: [String: Any]) -> [String: Any] {
+        var publication = answer["publication"] as? [String: Any] ?? [:]
+        publication["visibility"] = "unlisted"
+        return answer.merging(["publication": publication]) { $1 }
+    }
 }
 
 extension XCUIApplication {
@@ -59,6 +91,18 @@ extension XCTestCase {
         try auditAccessibility(of: app) { issue in
             guard let element = issue.element, identifiers.contains(element.identifier) else { return true }
             return issue.auditType == .dynamicType
+        }
+    }
+
+    /// The audit for the page of a series. A row holds a cover, whose letters are art, so what is read from the screen's
+    /// pixels is left out there.
+    @MainActor
+    func auditSeriesPage(_ app: XCUIApplication) throws {
+        try auditAccessibility(of: app) { issue in
+            guard let name = issue.element?.identifier, issue.auditType != .dynamicType else { return true }
+            if name == "set.start" || name == "set.more" { return false }
+            return !name.hasPrefix("set.issue.") || issue.auditType == .contrast || issue.auditType == .textClipped
+                || issue.auditType == .elementDetection
         }
     }
 

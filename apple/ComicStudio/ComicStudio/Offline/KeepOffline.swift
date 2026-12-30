@@ -182,8 +182,16 @@ final class OfflineAsk {
         guard isActive, let batch = library.endedBatch, !isCovered, library.isTold(batch, in: presentations) else { return }
         Task {
             guard await hasRoom(), isActive, let words = await library.end(batch) else { return }
-            show(words, for: 5)
+            show(words, for: Self.endStay)
         }
+    }
+
+    private static var endStay: Double {
+        #if DEBUG && targetEnvironment(simulator)
+        // One look at the screen can take a busy CI simulator longer than the note stays.
+        if DebugLaunchRoute.isUITestLaunch { return 120 }
+        #endif
+        return 5
     }
 
     func screen(isShown: Bool) {
