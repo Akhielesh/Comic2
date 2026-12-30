@@ -447,6 +447,50 @@ final class NarrationQueueTests: XCTestCase {
         XCTAssertEqual(summary(queue.waitFinished(token(end), now: noon)), ["turn 2", "wait \(rest)"])
     }
 
+    /// Its own next turn would take the column out of the hand that is scrolling it, back to where the person comes from.
+    func testTheVoiceTurnsNoPageWhileThePersonIsScrollingAway() {
+        for (page, inSight, then) in [(3, 2..<4, ["silence", "wait \(settle)"]), (0, 0..<2, [])] {
+            var queue = NarrationQueue()
+            let line = queue.start(book(skipsSoundEffects: true), page: 1)
+            _ = queue.pageShown(page, scrolled: true)
+            var waits = queue.lineFinished(token(line), now: noon)
+            for _ in 0..<3 {
+                waits = queue.waitFinished(token(waits), now: noon)
+                XCTAssertEqual(summary(waits), ["wait \(breath)"], "to page \(page)")
+            }
+            XCTAssertEqual(queue.line?.id, "p1:l1")
+            XCTAssertEqual(summary(queue.settled(on: page, inSight: inSight)), then)
+            if page == 3 {
+                XCTAssertEqual(queue.line?.id, "p3:l3", "they have come to rest there")
+                XCTAssertEqual(queue.waitFinished(token(waits), now: noon), [])
+            } else {
+                XCTAssertEqual(summary(queue.waitFinished(token(waits), now: noon)), ["turn 2", "wait \(rest)"],
+                               "page 1 is still in sight, so the voice goes on from it")
+            }
+        }
+        // On a page without words too, and not for ever: a finger can hold the column as long as it likes.
+        var queue = NarrationQueue()
+        var waits = queue.start(book(), page: 2)
+        _ = queue.pageShown(0, scrolled: true)
+        var count = 0
+        while count < 50, !waits.contains(where: { if case .turn = $0 { true } else { false } }) {
+            waits = queue.waitFinished(token(waits), now: noon)
+            count += 1
+        }
+        XCTAssertEqual(count, NarrationQueue.mostWaits + 1)
+        XCTAssertEqual(queue.line?.id, "p3:l3")
+    }
+
+    /// The column came to rest in the moment in which the voice turned to its next page, and is on its way there.
+    func testARestFromBeforeTheVoicesOwnTurnTakesNothingBack() {
+        var queue = NarrationQueue()
+        let first = queue.start(book(skipsSoundEffects: true), page: 0, line: "cover:tagline")
+        let over = queue.lineFinished(token(first), now: noon)
+        XCTAssertEqual(summary(queue.waitFinished(token(over), now: noon)), ["turn 1", "wait \(settle)"])
+        XCTAssertEqual(queue.settled(on: 0, inSight: 0..<1, reader: 1), [])
+        XCTAssertEqual(queue.line?.id, "p1:l1")
+    }
+
     /// Paused in the breath before a turn, the reading waits on the next page's line.
     func testAReadingThatWaitsForTheNextPageStaysWithItsLine() {
         var queue = NarrationQueue()

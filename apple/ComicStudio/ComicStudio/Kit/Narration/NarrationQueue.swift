@@ -9,7 +9,7 @@ import Foundation
 ///   words rests a moment and turns too. After the last page, with the same breath, the reading is over.
 /// - A page the person turns to takes over: the reading goes on from its first line. In a vertical comic, which is one
 ///   column, scrolling is no turn: the voice keeps its line while its page is still partly in sight, and goes along
-///   once the column has come to rest without it.
+///   once the person has let the column come to rest without it. Until then it does not turn a page of its own.
 /// - Changing the edition pauses on the same line in the new edition.
 /// - Several things can hold the voice at once (the person, a phone call, a sheet over the pages). The call and the
 ///   sheet let go by themselves; the voice goes on only when nothing holds it any more.
@@ -68,6 +68,8 @@ public struct NarrationQueue: Equatable, Sendable {
     public static let settle = 0.35
     /// How many lines after the current one are fetched or rendered ahead.
     public static let linesAhead = 2
+    /// How many breaths the voice waits for a column that is being scrolled. A finger can hold it for as long as it likes.
+    static let mostWaits = 10
 
     public private(set) var script = NarrationScript.empty
     public private(set) var stop: Stop = .page(0)
@@ -83,6 +85,9 @@ public struct NarrationQueue: Equatable, Sendable {
     private var shownPage = 0
     /// The person has scrolled another page to the reading line than the one being read, which is still partly in sight.
     private var isAside = false
+    /// They are still scrolling it, and how many breaths the voice has waited for that.
+    private var isScrolling = false
+    private var waits = 0
     /// Back after a launch on a line whose page is not the one shown, which only Play and the skip buttons bring back.
     private var waitsElsewhere = false
 
@@ -197,6 +202,7 @@ public struct NarrationQueue: Equatable, Sendable {
         sleep = .off
         shownPage = page
         isAside = false
+        isScrolling = false
         waitsElsewhere = false
     }
 
@@ -280,15 +286,20 @@ public struct NarrationQueue: Equatable, Sendable {
         guard isActive, page != shownPage, let first = start(of: page, line: id) else { return [] }
         shownPage = page
         waitsElsewhere = false
+        isScrolling = scrolled
+        waits = 0
         isAside = scrolled && !isReady && page != script.page(of: stop)
         return scrolled && !isReady ? [] : move(to: first, settles: true)
     }
 
-    /// The column has come to rest with this page at the reading line and with these in sight. Once the voice's own page
-    /// is not among them any more, the reading goes along, to the line the person looks at. One that is only ready waits
-    /// there, as quiet as before.
-    public mutating func settled(on page: Int, inSight: Range<Int>, line id: String? = nil) -> [Command] {
-        guard isActive, let first = start(of: page, line: id) else { return [] }
+    /// The person has let the column come to rest with this page at the reading line and with these in sight. Once the
+    /// voice's own page is not among them any more, the reading goes along, to the line the person looks at. One that is
+    /// only ready waits there, as quiet as before. `reader` is the page the reader is on by the time this is heard: where
+    /// the voice has just turned to another one, the column is on its way there.
+    public mutating func settled(on page: Int, inSight: Range<Int>, reader: Int? = nil,
+                                 line id: String? = nil) -> [Command] {
+        isScrolling = false
+        guard isActive, page == reader ?? page, let first = start(of: page, line: id) else { return [] }
         let own = script.page(of: stop)
         guard isReady || (isAside || page != shownPage) && page != own && !inSight.contains(own) else { return [] }
         shownPage = page
@@ -350,12 +361,14 @@ public struct NarrationQueue: Equatable, Sendable {
         guard isPlaying, answer == token else { return [] }
         switch phase {
         case .breathing:
+            if let wait = waitForTheColumn() { return wait }
             guard let next = script.stop(after: stop) else { return end(.finish) }
             return begin(next)
         case .settling:
             guard case .line(let index) = stop else { return begin(stop) }
             return speak(index)
         case .resting:
+            if let wait = waitForTheColumn() { return wait }
             return pass(now: now)
         case .ready, .speaking:
             return []
@@ -398,6 +411,16 @@ public struct NarrationQueue: Equatable, Sendable {
             return [.silence] + rest(on: next, turns: false)
         }
         return endsPage && phase == .speaking ? breathe() : begin(next)
+    }
+
+    /// The person has scrolled away from the voice's page and is still scrolling. A turn to its next page would take the
+    /// column out of their hand, so the page waits: where they stop says what is read next.
+    private mutating func waitForTheColumn() -> [Command]? {
+        guard isAside, isScrolling, waits < Self.mostWaits,
+              script.stop(after: stop).map(script.page(of:)) != shownPage else { return nil }
+        waits += 1
+        token += 1
+        return [.wait(seconds: Self.breath, token: token)]
     }
 
     private mutating func breathe() -> [Command] {
