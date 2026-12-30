@@ -1,10 +1,14 @@
 # Public Library: what a visitor sees listed
 
 Code: `services/publicListing.ts` (the rule), `components/PublicGallery.tsx` and `components/publicGallery.css` (the
-Library on both hosts), `services/libraryLikes.ts` (one like record per comic), `services/db.ts` `getPublicProjectsByUser`
-(a public profile's comics), `services/stats.ts` (public counts). Tests: `services/publicListing.test.ts`,
-`components/PublicGallery.test.tsx`, `components/publicGallery.layout.test.ts`, `services/libraryLikes.test.ts`,
-`services/db.publicProjects.test.ts`, `services/db.likes.test.ts`.
+Library on both hosts; its parts are in `components/comicstudio/library/`), `services/libraryLayout.ts` (how a person has
+arranged the page), `services/libraryShelves.ts` (what each shelf shows), `services/libraryStyles.ts` (the art styles it
+names), `services/libraryLikes.ts` (one like record per comic), `services/db.ts` `getPublicProjectsByUser` (a public
+profile's comics), `services/stats.ts` (public counts). Tests: `services/publicListing.test.ts`,
+`components/PublicGallery.test.tsx`, `components/PublicGallery.sections.test.tsx`,
+`components/publicGallery.layout.test.ts`, `services/libraryLayout.test.ts`, `services/libraryShelves.test.ts`,
+`services/libraryStyles.test.ts`, `components/comicstudio/library/*.test.*`, `services/libraryLikes.test.ts`,
+`services/db.publicProjects.test.ts`, `services/db.likes.test.ts`, `tests/e2e/library.responsive.spec.ts`.
 
 ## The rule
 
@@ -29,6 +33,98 @@ What the rule is, and is not: it decides what the public lists show and count. I
 owner), as before this release; an older public comic is hidden from lists, not made private. Making older public
 rows reachable by id only would take a view or function that applies the rule and a narrower select policy (a
 schema change, not part of this release).
+
+## The page
+
+The Library is one page of sections. Each has an id, a default place and, except All comics, a switch
+(`LIBRARY_SECTIONS`, `services/libraryLayout.ts`). The heading, the search and All comics are always there.
+
+| Section | What it shows |
+|---|---|
+| Featured comic | One large comic: § The featured comic |
+| Continue reading | Comics with a saved place, the one read last first, each with a thin line and "Page 7 of 15". The small **Reading progress** menu on this row has the guest's line and the member's sync settings |
+| For you | Today's three Discover picks, the cover beside its words: the reason ("Because you read …", "Liked by readers", "Published Nov 2026") and the overview |
+| Coming soon, Series and collections | As in their own sections below |
+| New comics | The members' comics that came out last, newest first |
+| Studio Originals | The approved editions |
+| Kids-friendly | Comics rated G or PG. An unrated comic is never here |
+| Art styles | **Browse by style** (a tile per style), then a shelf per style |
+| All comics | Every comic: sort, the Kids-friendly filter, the full cards with likes and look actions, Load more |
+| Studio samples | The two samples |
+
+**One request.** The shelves are made from what the page loads anyway: the first page of the listing (48 comics, the
+most liked first) and the Studio Originals. They do not change with a sort, a search or Load more, so nothing above the
+reader moves. A comic beyond the first page reaches Continue reading through the revalidated earlier reads.
+
+**A shelf** (`components/ds/Shelf.tsx` with `fit`) is one sideways list: whole covers with the edge of the next one
+showing, snapping to a cover. With a mouse it has two arrows that go a row of covers at a time; the one that has nowhere
+to go is hidden and hands its focus to the other. **See all** shows when the topic holds more than the shelf. It opens
+the topic in place of the shelves, under its own title, with **Back to Library**; the browser's Back does the same, and
+the focus returns to the button that opened it. The address does not change. A card on a shelf is one link: cover, title,
+one quiet line. The rating is that line's first word; nothing is written on the art, because a cover carries its own title.
+
+**The search** is a field in the heading. While there are words in it, All comics shows the results in place of every
+section; clearing it brings them back.
+
+### When a shelf shows
+
+A shelf earns its place by showing something. The numbers are named constants in `services/libraryShelves.ts`:
+
+| Constant | Value | Meaning |
+|---|---|---|
+| `SHELVES_MIN` | 8 | Fewer comics have no topic shelves and no For you: All comics shows them all, and the day's picks lead it with their reasons |
+| `FEATURED_MIN` | 5 | Fewer comics feature none |
+| `READING_MIN` | 3 | Fewer comics have no Continue reading row; their wide cards say where the reader is |
+| `SHELF_MIN` | 3 | The fewest covers in a shelf |
+| `SHELF_NEW_MIN` | 2 | The comics a shelf must have that no earlier row shows |
+| `SHOWN_MAX` | 2 | A comic in this many rows is left off the next one |
+| `SHELF_MAX`, `NEW_MAX` | 12, 10 | The most covers in a shelf, and in New comics |
+| `KIDS_MIN` | 4 | Kids-friendly needs this many, and some comic that is not |
+| `STYLE_MIN`, `STYLE_SHELVES_MAX` | 3, 4 | Comics a style needs for a shelf, and the most style shelves |
+| `BROWSE_MIN` | 3 | Styles that Browse by style needs, one of them with two comics or more |
+
+`planShelves` decides the rows in the page's own order, wherever the person has put the sections: moving a section only
+moves it. A hidden section counts for nothing. After liked styles, a shelf starts with the comics no row has shown, and
+a liked style's own shelf is decided before the rows that begin with it.
+
+### The featured comic
+
+The day's comic is the UTC day's number round the list of Studio Originals (without any, round the comics with a cover,
+newest first), so it is the same for everybody on a day. There is no timer and nothing at random. A comic the reader is in
+the middle of does not take its place; when the day's comic happens to be one, its button reads "Continue from page 7".
+It shows the title, one line of facts (pages, rating, technique), the opening of the overview (`openingWords`: its first
+whole sentence), **Read**, and for an Original the quiet **Start a comic like this**. The words are beside the art or
+under it, never on it, and the art is always whole: portrait art stands on the well colour, landscape art fills the end
+of the frame. With Kids-friendly on only G and PG comics take part.
+
+### Art styles
+
+A listing row's style name and page count are read as untrusted words (`services/libraryStyles.ts`): the type is
+checked, a name is one short line of at most 60 characters with nothing like a link in it, and a page count is a whole
+number from 1 to 500. Anything odd counts as absent. A shelf title, a tile or a "Styles I like" chip only ever says a
+name the app knows: the style picker's looks and the Originals' techniques, matched ignoring case and spacing. A name
+somebody typed is at most that one card's plain text.
+
+### Arrange
+
+**Arrange**, at the end of the heading, opens a panel under the button on a desktop and a sheet on a phone
+(`components/comicstudio/library/LibraryArrange.tsx`, loaded on the first tap). Changes show on the page at once.
+
+- **Sections:** a row for each, with a handle to drag it, **Move up** and **Move down**, and a switch. A section that is
+  on and has nothing in it says "Nothing to show right now".
+- **Cover size:** Small, Medium or Large, for the shelves and the grid.
+- **Featured comic:** Today's pick, My choice (from at most 12: the Originals, then the newest) or Off.
+- **Styles I like:** a chip for each style on the page. Comics in these styles come first on the shelves and in Discover.
+- **Hide comics I have finished:** they leave every section. All comics says how many are hidden, and a search still
+  finds them.
+- **Kids-friendly only:** the filter starts switched on. The button in All comics still changes it for the visit.
+- **Reading progress:** the same controls as in the menu, while Continue reading is not on the page.
+- **Put everything back**, with **Undo**.
+
+The arrangement is kept on the device (`ds.library.layout.v1.guest`, or `.u.<account>`), one per account, and never sent
+anywhere. The panel says "Saved on this device." A stored copy is normalised when it is read (`normaliseLayout`): an
+unknown section is dropped, one the copy lacks goes where it belongs by default, and any other odd value is the default.
+Where storage is blocked or full the change lasts for the visit and the panel says so. The page as it ships stores nothing.
 
 ## Older comics
 
@@ -76,6 +172,9 @@ A public read asks only for what a reader is shown, and a row that is public aga
   record stays in `project_moderation_actions` (action, reason, moderator, time) and in the owner's notification, and
   the approve reply still says `approved`. A rejection keeps its review fields only while the comic is held, so the row
   is not public (`server/src/routes/moderation.test.ts`, `server/src/comic/safety/store.test.ts`).
+- The Library asks for three more keys of the published copy in the same listing request (`DISCOVERY_SELECT`,
+  `PublicGallery.tsx`): the overview, `styleCategory` and `studioPages`. Profile grids do not ask for them. A row without
+  them is a card without a style or a page count, and so is one on a database whose listing falls back to another order.
 - On a public Comic Studio row the card shows what was published: the cover (`pub/` only), the published blurb, and the
   style name, page aspect and page counts (`styleCategory`, `styleAspectRatio`, `studioPages`, `studioRendered`). Every
   publish and update writes them from the published snapshot (`listingFactsOf`, publication `mirrorState`), so the
@@ -86,7 +185,8 @@ A public read asks only for what a reader is shown, and a row that is public aga
 
 ## Discover and reading progress
 
-Discover is the default Library order. It recommends up to three comics from the first 48 eligible results. Likes and completed or unfinished reads can match another story through words shared by its published title and synopsis. A recommendation explains which comic prompted it. The remaining entries keep their catalog order. Without a match, Discover mixes popular and newer publications, preferring different rating categories, and at most one Studio Original, when available. The standard Trending and Recent orders, title search and Kids-friendly filter are also available.
+Discover is the default Library order. It recommends up to three comics from the first 48 eligible results: they are the
+For you shelf, or lead the grid in a Library too small for one. The featured comic is never one of the three. Likes and completed or unfinished reads can match another story through words shared by its published title and synopsis. A recommendation explains which comic prompted it. The remaining entries keep their catalog order. Without a match, Discover mixes popular and newer publications, preferring different rating categories, and at most one Studio Original, when available. The standard Trending and Recent orders, title search and Kids-friendly filter are also available.
 
 A listing row never carries who made a comic: the card select (`GALLERY_CARD_SELECT`) has no `user_id`, so Discover
 ranks member comics without an owner. The Studio Originals share one public byline, so they share one creator key
@@ -96,7 +196,8 @@ whose they are; a like reads the owner of that one comic when it sends the like 
 
 Guests keep up to 24 recent public reading positions in tab session storage. Clearing reading history removes these positions. Guests’ earlier bookmarks stay separate. Neither guest history nor device bookmarks are imported into a member account.
 
-Members can open **Reading progress → Sync my reading progress** in the Library. Sync starts off. An opted-in member’s public reader saves the last actual page displayed, and their Library on another signed-in device can resume at that page. **Clear reading history** erases the saved positions across devices. **Turn off sync and delete progress** also withdraws consent. A tab opened under the old consent or book revision cannot restore a cleared or superseded position. If the account service is unavailable, the catalog and reader remain usable; the control offers a refresh.
+The **Reading progress** menu is on the Continue reading row. While that row is not on the page the same controls are in
+Arrange. Members can choose **Sync my reading progress** there. Sync starts off. An opted-in member’s public reader saves the last actual page displayed, and their Library on another signed-in device can resume at that page. **Clear reading history** erases the saved positions across devices. **Turn off sync and delete progress** also withdraws consent. A tab opened under the old consent or book revision cannot restore a cleared or superseded position. If the account service is unavailable, the catalog and reader remain usable; the control offers a refresh.
 
 The account stores the publication ID, page, database timestamp and revision. The consenting member can retrieve up to 24 positions from the past 30 days. Owner previews, embeds and unlisted links are excluded. Visibility, current publication slug, rating, moderation holds and frozen page bounds are checked in the database. Withdrawals, rotations and moderation holds remove affected saved positions. Discovery also rechecks the public listing before showing a card or using its published title as a recommendation reason.
 
@@ -138,11 +239,11 @@ An unfinished comic opens directly at its saved page. Older reads beyond the fir
 
 The Library combines the approved editorial editions from `comic_originals_catalog()` with member results. Title search, rating filters, guest and synced reading history (see above) and recommendations include these books. Member project pagination, likes and profile grids keep their existing scope.
 
-An editorial card has the grid's one 2:3 cover frame; a landscape edition's art sits whole inside it, on the well
+In the grid, an editorial card has the one 2:3 cover frame; a landscape edition's art sits whole inside it, on the well
 colour, so every title in a row starts at the same height. Under the title comes one line of facts, "Studio Original ·
 15 pages" (two whole parts: a 133 px phone card breaks between them, never inside one). The art technique follows as a
 chip (`CHIP` + `CHIP_VARIANT.filled`, the chip that names a style); a long technique wraps inside its chip. A second,
-outlined chip appears only for a format other than the usual portrait page ("Landscape", "Right to left"). An editorial
+outlined chip appears only for a format other than the usual portrait page ("Landscape", "Right to left"). The rating badge stands beside the facts, on every card, never on the art. An editorial
 card shows no date. **Start a comic like this** keeps its arrow on the end of its words. It is one line wherever the card
 has the room (every tablet and desktop width, and phones from about 360 px). On a narrower card (a 320 px phone) it
 breaks once between words ("Start a comic / like this →") and never pushes the arrow to the card's edge.
@@ -266,6 +367,8 @@ has blocked the other ([contract](../ios/README.md#22-report-this-picture-and-bl
 
 ## When something does not load
 
+- **While they load**, the heading, Arrange, the featured frame, a For you row and the grid hold their places. The shelves
+  come once both requests have answered.
 - **The comics and the Studio Originals both fail:** one notice, "The Library could not be loaded.", with one **Try
   again** that reloads both. No separate Originals notice.
 - **Only the Originals fail:** the comics show, with "Studio Originals could not be loaded." and a **Try Originals
@@ -277,6 +380,8 @@ has blocked the other ([contract](../ios/README.md#22-report-this-picture-and-bl
 
 ## Layout
 
+- **Heading:** the title, the search and Arrange in one row; below 900 px the search has a row of its own. With larger
+  text, what no longer fits beside the title goes under it.
 - **Search:** one row at every width. The field shrinks, and the submit never wraps under it. Below 360 px the submit is
   the magnifier alone, a 44 px square named "Search". Under touch the submit is 44 px tall at every width.
 - **Dates:** a card's date sits below its title with a small gap, never pulled up into it.
@@ -294,8 +399,8 @@ inside the inset bands.
 ## A small Library
 
 With no listed Originals and `LIBRARY_TOOLS_MIN` (6) member comics or fewer the Library shows the comics and nothing else: no search box, sort,
-Kids-friendly toggle or visible count (the count stays in a screen-reader status). With none it shows the Studio samples
-alone, never an empty shelf. With one or two (`LIBRARY_FEW_MAX`) a cover grid would leave most of its row empty, so
+Kids-friendly toggle or visible count (the count stays in a screen-reader status). Arrange is there at every size. With
+no comics it shows the Studio samples alone, never an empty shelf. With one or two (`LIBRARY_FEW_MAX`) a cover grid would leave most of its row empty, so
 each comic is a wide card the shape of the Studio samples below it: the cover on the left; title, date and "Read
 comic" on the right (one link), the likes at its foot; two a row from `sm`, one below. The page is the `<main>` landmark. Cards carry no maker name: profiles are readable by their owner only, and a publication's
 "show my name" choice is not on the listing row.
@@ -340,7 +445,8 @@ After the first page of comics arrives, the Library asks once more (the same lis
 for public set rows (`state->>setKind` not null; only columns every Library list already reads, the publish time from
 the mirrored `state.publishedAt`, newest rows first by `created_at` as in the grid) and shows them as two ds Shelf rows, **Series** and **Collections &
 magazines** (`components/comicstudio/library/SetShelves.tsx`, model in `setShelves.ts`), plus **New from series you
-follow** from this device's Follow list (`services/seriesFollow.ts`, one `.in('state->>shareSlug', …)` query). Set rows
+follow** from this device's Follow list (`services/seriesFollow.ts`, one `.in('state->>shareSlug', …)` query). They are the **Series and
+collections** section, and look like every other shelf. Set rows
 never take a grid card; an issue's card reads "Issue 2 · Moon Pirates" from its series row's `setMembers`. Kids-friendly
 applies to the shelves. Family shelves are link-only, so never listed. See series-and-collections.md.
 
@@ -350,7 +456,7 @@ A comic scheduled for later (`state.releaseAt`, mirrored by the server with the 
 is off every list until its time: `filterPublicListing` adds `or=(state->>releaseAt.is.null,state->>releaseAt.lte.<now>)`
 (a 13-digit epoch-ms text compare) and `isPubliclyListed` keeps the same rule as the client backstop. It joins the lists
 by itself when the time passes; nothing writes. The Library's **Coming soon** shelf (`library/ComingSoonShelf.tsx`,
-above the set shelves) lists the inverse (`filterComingSoon`, soonest first, at most 12, G and PG in a kids Library),
+above the set shelves unless the person moved it) lists the inverse (`filterComingSoon`, soonest first, at most 12, G and PG in a kids Library),
 each card saying "Out Fri 18 Dec" in the reader's zone and linking to its Coming soon page. One query when the Library
 opens; no refresh timer. The account Library view (`comic_reader_private.listed`) and Discover leave it out in the
 database too (`server/sql/comic_release_schedule.sql`).
