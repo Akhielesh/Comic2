@@ -40,6 +40,12 @@ public struct OfflineSeveral: Equatable, Sendable {
         /// `bytes` is what is still to download, nil when nobody could say.
         case ready(bytes: Int?, lettersOnline: Bool)
         case refused
+
+        /// All of it has been read already, so there is nothing to download.
+        public var isHere: Bool {
+            if case .ready(bytes: 0, _) = self { return true }
+            return false
+        }
     }
 
     /// The question before anything downloads.
@@ -76,6 +82,11 @@ public struct OfflineSeveral: Equatable, Sendable {
     static func count(_ number: Int, isCollection: Bool) -> String {
         let one = isCollection ? "story" : "issue", many = isCollection ? "stories" : "issues"
         return number == 1 ? "1 \(one)" : "\(number) \(many)"
+    }
+
+    /// After the yes.
+    public static func started(_ number: Int, isCollection: Bool) -> String {
+        "Keeping \(count(number, isCollection: isCollection)) offline"
     }
 
     // The choices in the page's menu.

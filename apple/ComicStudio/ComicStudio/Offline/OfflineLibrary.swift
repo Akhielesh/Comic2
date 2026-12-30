@@ -48,6 +48,10 @@ final class OfflineLibrary {
     private var pending: [String: Set<URL>] = [:]
     /// The comics whose download stopped because the device is full.
     private var outOfRoom: Set<String> = []
+    /// The series whose files are just being handed over: nothing of them is under way yet, and nothing is over.
+    private var starting: Set<String> = []
+    /// What went on while the app was closed has been taken in, so a download that is not running is over.
+    private var knowsDownloads = false
 
     @ObservationIgnored let store: OfflineStore
     @ObservationIgnored private let network = PublicationNetwork.current
@@ -58,6 +62,13 @@ final class OfflineLibrary {
     @ObservationIgnored private let monitor = NWPathMonitor()
     @ObservationIgnored private var hasConnection = false
     @ObservationIgnored private var checking: Task<Void, Never>?
+    @ObservationIgnored private var takingIn: Task<Void, Never>?
+    /// The window each series was asked for in, which says how it ended.
+    @ObservationIgnored private var askers: [String: Window] = [:]
+
+    private struct Window {
+        weak var screens: PresentationStack?
+    }
 
     private static let wifiOnlyKey = "offline.wifiOnly"
     private static let limitKey = "offline.limit"
@@ -172,6 +183,7 @@ final class OfflineLibrary {
         pending = [:]
         attempts = [:]
         outOfRoom = []
+        knowsDownloads = false
         HeldComics.shared.forgetAll()
         fetcher?.stop(nil)
         openShelf()
@@ -294,7 +306,27 @@ final class OfflineLibrary {
     // MARK: Keep offline
 
     /// Asks the server for the comic and for the size of what is still missing. Nothing is downloaded yet.
-    func offer(_ slug: String) async -> Offer {
+    func offer(_ slug: String) async -> Offer { await offer(slug, isOpened: true) }
+
+    /// The same for several comics, in their order: a few at a time, each with the time a single one has.
+    func offers(for slugs: [String]) async -> [Offer] {
+        await withTaskGroup(of: (Int, Offer).self) { group in
+            var rest = Array(slugs.enumerated())[...]
+            func ask(_ next: (offset: Int, element: String)) {
+                group.addTask { (next.offset, await self.offer(next.element, isOpened: false)) }
+            }
+            for next in rest.prefix(3) { ask(next) }
+            rest = rest.dropFirst(3)
+            var offers = [Offer?](repeating: nil, count: slugs.count)
+            while let (place, offer) = await group.next() {
+                offers[place] = offer
+                if !Task.isCancelled, let next = rest.popFirst() { ask(next) }
+            }
+            return offers.map { $0 ?? .refused(.noAnswer) }
+        }
+    }
+
+    private func offer(_ slug: String, isOpened: Bool) async -> Offer {
         let access = await access()
         switch permission {
         case .needsConnection: return .refused(.needsConnection)
@@ -304,7 +336,7 @@ final class OfflineLibrary {
         guard let address = DreamStreamHosts.publicComicLink(slug),
               let link = PublishedComicLink(address.absoluteString) else { return .refused(.notInLibrary) }
         let answer = await network.answer(link)
-        _ = await settle(answer, for: slug, access)
+        _ = await settle(answer, for: slug, access, isOpened: isOpened)
         guard let copy = answer.copy else {
             switch answer.verdict {
             case .gone: return .refused(.gone)
@@ -351,15 +383,72 @@ final class OfflineLibrary {
         return nil
     }
 
+    /// The person's yes to several. Every comic is written down and all their files are handed to the system at once, in
+    /// the order of the series: none of them has to wait for the app to come back.
+    func keep(_ snapshots: [OfflineSnapshot], as batch: OfflineBatch, in window: PresentationStack?) async -> OfflineWords.Notice? {
+        let access = await access()
+        starting.insert(batch.id)
+        defer { starting.remove(batch.id) }
+        askers[batch.id] = Window(screens: window)
+        let asked = await access.store.ask(snapshots, as: batch, for: access.owner)
+        guard access.owner == owner else { return nil }
+        for (slug, missing) in asked {
+            outOfRoom.remove(slug)
+            if !missing.isEmpty { download(missing, of: slug) }
+        }
+        return asked.count < snapshots.count ? .noRoom : nil
+    }
+
     /// Stops the download. The pages the person has read stay, like those of any comic they read.
     func stop(_ slug: String) async {
         endDownload(of: slug)
+        await store.leaveBatches(slug, for: owner)
         await store.stopAsking(slug, for: owner)
     }
 
     func remove(_ slug: String) async {
         endDownload(of: slug)
+        await store.leaveBatches(slug, for: owner)
         await store.remove(slug, for: owner)
+    }
+
+    // MARK: A whole series
+
+    /// Something of the series the person asked for as a whole is still to come.
+    func isKeepingAll(of series: String) -> Bool {
+        starting.contains(series) || shelf.batches[series]?.comics.contains(where: isDownloading) == true
+    }
+
+    /// Stops what is still to come. What has come stays, also of a comic that is not whole.
+    func stopKeeping(allOf series: String) async {
+        guard let batch = shelf.batches[series] else { return }
+        let running = batch.comics.filter(isDownloading)
+        for slug in running { endDownload(of: slug) }
+        _ = await store.end(series, for: owner)
+        askers[series] = nil
+        for slug in running where (shelf[slug]?.keptFileCount ?? 0) == 0 { await store.stopAsking(slug, for: owner) }
+    }
+
+    /// A series of which nothing more comes, and nobody has said so yet.
+    var endedBatch: OfflineBatch? {
+        guard knowsDownloads else { return nil }
+        return shelf.batches.values
+            .filter { !starting.contains($0.id) && !$0.comics.contains(where: isDownloading) }
+            .min { $0.id < $1.id }
+    }
+
+    /// Whether a screen in this window says it. The window it was asked for in goes first, as long as somebody sees it.
+    func isTold(_ batch: OfflineBatch, in window: PresentationStack?) -> Bool {
+        guard let asker = askers[batch.id]?.screens, asker !== window else { return true }
+        return asker.window?.windowScene?.activationState != .foregroundActive
+    }
+
+    /// What there is to say, for the one screen that asks first.
+    func end(_ batch: OfflineBatch) async -> String? {
+        let isOutOfRoom = batch.comics.contains(where: outOfRoom.contains)
+        guard let result = await store.end(batch.id, for: owner) else { return nil }
+        askers[batch.id] = nil
+        return result.note(isOutOfRoom: isOutOfRoom, device: OnDeviceWords.deviceName)
     }
 
     func removeAll() async {
@@ -425,6 +514,7 @@ final class OfflineLibrary {
 
     /// A download that went on while the app was closed is shown again. Without one nothing starts by itself.
     private func resumeDownloads(of owner: OfflineOwner) async {
+        defer { if self.owner == owner { takesIn() } }
         guard let folder = owner.folder, let shelf = await store.shelf(for: owner),
               shelf.asked.contains(where: { !$0.isWhole }), let fetcher = readyFetcher() else { return }
         var missing: [String: Set<URL>] = [:]
@@ -437,7 +527,18 @@ final class OfflineLibrary {
         }
     }
 
+    /// The files that came while the app was closed arrive one after the other in its first moments. Until a moment after
+    /// the last one nobody can say what is missing.
+    private func takesIn() {
+        takingIn?.cancel()
+        takingIn = Task {
+            guard (try? await Task.sleep(for: .seconds(3))) != nil else { return }
+            knowsDownloads = true
+        }
+    }
+
     private func fetched(_ url: URL, for ticket: OfflineTicket, _ outcome: OfflineOutcome) async {
+        if !knowsDownloads { takesIn() }
         let owner = owner
         guard ticket.owner == owner.folder else {
             if case .arrived(let file) = outcome { try? FileManager.default.removeItem(at: file) }
@@ -448,12 +549,12 @@ final class OfflineLibrary {
             switch await store.bring(file, at: url, of: ticket.slug, for: owner) {
             case .kept, .dropped: finish(url, of: ticket.slug)
             case .unusable: tryAgain(url, of: ticket.slug)
-            case .noRoom: stopForRoom(ticket.slug)
+            case .noRoom: await makeRoom(for: url, of: ticket.slug)
             }
         case .failed:
             tryAgain(url, of: ticket.slug)
         case .noRoom:
-            stopForRoom(ticket.slug)
+            await makeRoom(for: url, of: ticket.slug)
         case .ended:
             finish(url, of: ticket.slug)
         }
@@ -479,6 +580,11 @@ final class OfflineLibrary {
             try? await Task.sleep(for: .seconds(2 * attempt))
             if pending[slug]?.contains(url) == true { download([url], of: slug) }
         }
+    }
+
+    /// Pages that were only fetched ahead go before something the person asked for has to stop.
+    private func makeRoom(for url: URL, of slug: String) async {
+        if await store.dropAhead(for: owner) { tryAgain(url, of: slug) } else { stopForRoom(slug) }
     }
 
     private func stopForRoom(_ slug: String) {
