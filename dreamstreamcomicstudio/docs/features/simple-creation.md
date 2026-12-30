@@ -645,23 +645,23 @@ already ships.
 ## 15. Make my comic (kids-make KID-4)
 
 Two taps from an idea to a whole book being drawn: **Make my comic** on New comic, then the one
-**Make it!** on the Book card. Everything between them is free and can be changed: the look, the length and the friends
-are pickers on the card. Nothing is drawn, and nothing is spent, before Make it!.
+**Make it!** on the Book card. Everything between them is free and can be changed: the look, the length, the characters
+and the parts of the book are pickers on the card. Nothing is drawn, and nothing is spent, before Make it!.
 
 ### Where it lives
 
 | Part | File |
 |---|---|
-| The book plan: steps, book words, what happens, the shorter total | `shared/comic/workPlan.ts` (`bookPlanFor`, `stepLabel(kind, count, 'book')`, `bookHappens`, `scaledBookTotal`); `shared/comic/doc.ts` (`WorkPlanKind`, `WorkStep.room`, `WorkPlan.short`) |
+| The book plan: steps, book words, the shorter total, when it stands and what it waits for | `shared/comic/workPlan.ts` (`bookPlanFor`, `stepLabel(kind, count, 'book')`, `scaledBookTotal`, `offerOpen`, `offerWaits`, `pagesFirstRow`, `wasLine`), `shared/comic/finish.ts` (`bookOfferStands`); `shared/comic/doc.ts` (`WorkPlanKind`, `WorkStep.room`, `WorkPlan.short`, `WorkPlan.was`) |
 | The Simple start mark on a message | `shared/comic/events.ts` (`StudioHint.start`) |
 | The set-up turn, its rule and the Book card fallback | `server/src/comic/simpleStart.ts`, `director.ts` |
-| Pricing, re-quoting after a free pick, the shorter book | `server/src/comic/workPlan.ts` (`proposeWorkPlan` kind `book`, `refreshOfferedBook`, `shortBookOf`) |
+| Making, moving, re-pricing and closing the one offer, the shorter book | `server/src/comic/workPlan.ts` (`offerForReply`, `offerAfterPages`, `answerWithBook`, `refreshOfferedBook`, `closeOfferedBook`, `offerBookAgain`, `shortBookOf`) |
 | `GET /api/comic/caps`, a young or simple "make me a comic" | `server/src/routes/comic.ts` (`simpleDelegationOf`) |
 | New comic: the screen, its chips, their pictures, and the one place a start is sent from | `components/comicstudio/start/StartComic.tsx`, `StartChips.tsx`, `startArt.tsx`, `StorySeeds.tsx`, `StartComicScreen.tsx`; mounted by `components/ProjectDashboard.tsx` |
 | What a start's words and lines say, on both sides | `shared/comic/startLines.ts`; `server/src/comic/startSetup.ts` |
 | Add my drawings | `components/comicstudio/start/DrawingTray.tsx`, `uploadDrawings.ts` |
 | The first message sends itself | `App.tsx` (`handleCreateProject` start `simple`), `conversation/StudioComposer.tsx` (`ComposerSeed.send`), `useStudio.ts` (`SendOptions.start`) |
-| The Book card and its pickers | `components/comicstudio/simple/BookCard.tsx`, `PicturePicker.tsx`, `conversation/cards/WorkPlanCard.tsx` (the `book` presentation), `workPlanWords.ts` |
+| The Book card and its pickers | `components/comicstudio/simple/BookCard.tsx`, `BookParts.tsx`, `PicturePicker.tsx`, `conversation/cards/WorkPlanCard.tsx` (the `book` presentation), `workPlanWords.ts` |
 | The account's caps on the client | `components/comicstudio/studioApi.ts` (`fetchCaps`) |
 | Sharing for a young creator | `components/comicstudio/share/ShareSheet.tsx` (`publishDefaultsFor`), `PublishPanel.tsx` |
 
@@ -722,59 +722,101 @@ Before the model reads the comic, the studio sets the book up, free, as one step
 ("Set up your book"): the format, length and feel the lines or the words ask for, else §14's book shape; then the look
 they picked, else their drawings as the look and the hero (§13's drawings picked, with its Picked card to change that),
 else the best sample look. With a picked look and drawings, the drawings are the hero only. The Director hears SIMPLE START:
-capture the story and the friends with the free tools, set the format only if a length or a shape was named, and call
-`propose_work_plan` with kind `book`. No How long card joins it (the Length tile is the way to change the length). If
-the turn ends without the Book card, the studio posts it on the reply itself. A turn that adapts a tricky idea (a
-SAFETY NOTE) is not a Simple start: the book waits for the next turn.
+capture the story and the characters with the free tools, set the format only if a length or a shape was named, and tell
+the story back. No How long card joins it (the Length row is the way to change the length). The studio puts the Book card
+on the reply itself and adds one sentence with what it picked: "I picked 12 pages and Noir ink for you." (`pickedLine`:
+the length is only said when the person did not name one; the look is the one on the card). The sentence is always shown,
+never folded away. The reply says no price, never "tap", and no page count inside the story. A turn that asks the person
+something, or adapts a tricky idea (a SAFETY NOTE), carries no card: the book comes with the next reply. A plain question
+to the studio ("what can you do?") is not a story, so it sets nothing up.
+
+### One offer, one Approve
+
+A comic that is not a handmade book has **one** offer, the Book card, in every voice, from its first story until every page
+is drawn. There is never a second price for the same pages: no gate card, no other plan card, and no chip or board button
+that starts the writing or the drawing while it is up (`startsBookWork`). It lives in `doc.workPlan` (kind `book`); the
+kind `run` is only what a finished comic still has to redraw, and what older comics stored. Older open plans and gates
+open and can be approved as before.
+
+What happens to the card (`server/src/comic/workPlan.ts`):
+
+| When | What the person sees |
+|---|---|
+| A Director reply changed what the card shows or costs (`offerForReply`) | The card moves into that reply; the old one folds to one line. If the price moved, one line says how: "12 pages now, so it went from … to …" (`WorkPlan.was`, `wasLine`) |
+| A reply changed none of it | No card. The free chip "See your book" brings the card into view (`show_book`) |
+| The reply asks something | No card; the open one is priced again where it is |
+| A free change on the card or the board, an Undo | The same card, priced again in place (`refreshOfferedBook`): no message, the ticks stay on their rows |
+| Pages were written (a button, a background draft) | The card comes with the message that shows the pages (`offerAfterPages`) |
+| "approve", "draw everything" or "how much will it cost?" typed | The card comes under the message at once, for free (`answerWithBook`). Typed words never spend; the button is the Approve |
+| Drawing started another way (an older card, one page from the board) | The card covers only what is left; every page drawn, or nothing paid left, closes it |
+| "Not now" | The card folds to "Your book · not now" with one free button, **Show my book** (`offer_book`), which brings a new card, priced now. No reply brings it back by itself until the person asks or pages are written |
+
+Rules the code keeps:
+
+- **The card and its plan are one commit.** `offerForReply` prices the offer and returns its ops; the Director's reply
+  commits them together with its message. A stop or a restart leaves both or neither. Where the plan goes up before its
+  message (pages written outside a turn), a restart puts the card up again (`recoveryOps`).
+- **An answer wins.** The plan is read again after every wait for a price or a balance: an Approve or Not now meanwhile
+  means nothing is committed over it. Approve on a card that was replaced starts nothing and says so.
+- **It waits, by itself.** `offerWaits(doc, {planning})` says what the book waits for: the pages being written, looks out
+  to pick, or another paid question. The card then is one line ("Your book waits for your look.") with no Approve, and it
+  is back as soon as the choice is made. Nothing about the wait is stored, and the server asks the same function before an
+  Approve spends, so an older tab hears the same words. An older gate for the pages is refused too while they are being
+  written.
+- **It ends with the pages.** `bookOfferStands` is false once every page is drawn, so an offer that was never answered
+  never hides a finished comic from the stage strip, Needs you or the finish.
 
 ### The Book card
 
 The `book` plan of work, offered, shows as the Book card (`WorkPlanCard`'s `book` presentation, a region named "Your
-book"):
-- the book's title and its story line;
-- three tiles, each a free picker: **Look** (the sample look's picture, or the child's drawing: "Your drawing guides the
-  look", or the Studio Original's look a "Start a comic like this" brought: its title, "A Studio Original's look", and
-  its picture; the picker offers it first and gives it the lead back after a sample look, `style-from-drawings.md`
-  § 24), **Length** (a page stack, "4 pages · about 3 minutes"), **Friends** (their faces, "Bo + 2"). Each tile is named
-  by its own words (no label over them). They sit three across, the picture above the words, once their row is 19rem
-  wide; narrower (a phone's conversation column) each tile is a row of its own, the picture at its start and the words
-  beside it, so no word is cut;
-- **What happens**, closed: "I write the story · I draw Bo · I draw 4 pages and a cover", then each row's price. It
-  names the friends who get a picture, the lead first ("I draw Bo", "I draw Bo and Ana", "I draw Bo and 2 friends").
-  An idea alone, with no friends yet, still has the hero's picture row ("I draw the hero"), with the same room, so the
-  hero the writer adds after Make it! is the book that was approved, not a plan that grew;
-- the total, what is left, and **Make it!** in the young and simple voices ("Approve" otherwise), the one Approve. Its
-  name says what it shows, and its description is the total. **Not now** closes the offer.
+book"). It is about 300 px high on a phone and has six controls:
 
-Ink on paper: no colour sits on or beside the total or Make it!. A governed person reads shares of the usage, never
-dollars. Running, paused and closed, the book keeps the plan of work's stepper rows in book words ("Write the story",
-"Character pictures (2)", "Draw 4 pages", "Cover").
+- **Look, Length, Characters**: three rows, each a free picker, named by its own words. Look shows the sample look's
+  picture, or the person's drawing ("Your drawing guides the look"), or a Studio Original's look that a "Start a comic
+  like this" brought (`style-from-drawings.md` § 24). Length says "4 pages · about 3 minutes". Once the pages are written
+  it shows their real number and opens the list of pages, with "Want it longer or shorter? Tell me in the chat."
+  Characters shows their names.
+- **In your book**: the book's parts in order as small pictures (cover, pages, last page), one button. It opens the parts
+  panel: every part with its switch, **Who it's for**, **Show me the pages before you draw** (only while there are pages
+  to write: a stop after the writing; on for the balanced and detailed voices, off for the young and simple ones, and the
+  person's own choice stays), and **What each step costs**. The price is not repeated anywhere else on the card.
+- **Approve** (**Make it!** in the young and simple voices), with the full price on it at once. Its name says the price
+  and what it covers, and it is described by the line above it. A sample of a look is offered in the Look picker, never
+  required.
+- **Not now**.
+
+One small muted line holds "at most …" and what is left. When pages are held back (too many words for their panels) the
+card names them with their free fix, because Approve does not draw them. Ink on paper: no colour sits on or beside the
+price or Approve. A governed person reads shares of the usage, never dollars. Running, paused and closed, the book keeps
+the plan of work's stepper rows in book words ("Write the story", "Character pictures (2)", "Draw 4 pages", "Cover").
+
+An idea alone, with no characters yet, still has the hero's picture row, with the same room, so the hero the writer adds
+after Make it! is the book that was approved, not a plan that grew.
 
 **The pickers** (`PicturePicker`) open on the bottom sheet at its half detent on a phone (pull up for full; a short
-picker rests at its own height) and a popover elsewhere; Escape closes one
-and puts the focus back on its tile. Look offers three sample looks a page ("Different ones" brings the next three) and
-"Your drawing" when there are drawings. Length offers the book lengths, 4 · 6 · 8 pages (4 is a young creator's default), with the
-comic's own count when it is none of them: the one `BOOK_LENGTHS` list in `shared/comic/bookShape.ts` (owner decision 5),
-which the server's shorter book that fits (`shortBookOf`) reads too, so a change to a shape's lengths reaches both. Friends renames (typed or said), adds and takes out a friend, and stays open for the
+picker rests at its own height) and a popover elsewhere; Escape closes one and puts the focus back on its row. Look offers
+three sample looks a page ("Different ones" brings the next three) and "Your drawing" when there are drawings. Length
+offers the book lengths, 4 · 6 · 8 pages (4 is a young creator's default), with the comic's own count when it is none of
+them: the one `BOOK_LENGTHS` list in `shared/comic/bookShape.ts` (owner decision 5), which the server's shorter book that
+fits (`shortBookOf`) reads too. Characters renames (typed or said), adds and takes out a character, and stays open for the
 next one; a row shows the stored name whenever it is not being typed in (so an Undo brings the old name back). Each pick
-is a free, undoable patch (its own entry in the studio's Undo) with "Changed to 6 pages · Undo" under the tiles: a
-sample look is the Style tab's own patch, and "Your drawing" takes the sample look away again so the drawings guide the
-look (`drawingLookOps`). After every free action, and after every Director turn (a length or a friend asked for in
-words), the server re-prices the offered book under the same plan (`refreshOfferedBook`), so the total follows the
-change and Make it! sends the new quote.
+is a free, undoable patch (its own entry in the studio's Undo) with "Changed to 6 pages · Undo" under the rows: a sample
+look is the Style tab's own patch, and "Your drawing" takes the sample look away again so the drawings guide the look
+(`drawingLookOps`). After every free action the server prices the offered book again under the same plan, so Approve
+always carries the new price.
 
-**When it does not fit**, the plan carries `short` (and `fits`, the longest length the balance covers). The card says
-what the book needs and what is left, in spoken money words, and offers "Make it N pages: that fits" as a free tile.
-A young creator reads "Ask a grown-up for more", never a top-up or a price.
+**When it does not fit**, the plan carries `short` (and `fits`, the longest length the balance covers, only while the
+pages are still to be written). The card says what the book needs and what is left, in spoken money words, and offers
+"Make it N pages: that fits" as a free button. A young creator reads "Ask a grown-up for more", never a top-up or a price.
 
-**After Make it!** the plan of work runs as live-agent.md §13 (Plan of work) describes: the story, the friends' pictures,
-the pages, the cover. It stops only when the book grew, the price moved or the money ran out (and on Stop). Its "at
-most" covers one extra friend's picture (`room: 1` on that row). Make it! starts only the rows the person saw: when a
-pick lands while it checks the balance and the rows no longer match, nothing starts and a fresh card is offered, priced
-now (stop reason `price`). A young creator can never turn asking off, on any plan: a `confirm: 'never'` patch from an
-under-13 account is refused, Settings does not offer Never ask ("For a young creator Comic Studio always asks before big
-steps…"), and a comic that still stores it reads as "Ask for big spends only" wherever a spend is judged
-(`neverAskOffFor` in `server/src/comic/jobs.ts`).
+**After Approve** the plan runs as live-agent.md §13 (Plan of work) describes: the story, the character pictures, the
+pages, the cover. It stops only when the book grew, the price moved, the money ran out or the person asked to see the pages
+first (and on Stop). Its "at most" covers one extra character's picture (`room: 1` on that row). Approve starts only the
+rows the person saw: when a pick lands while it checks the balance and the rows no longer match, nothing starts and a fresh
+card is offered, priced now (stop reason `price`). A young creator can never turn asking off, on any plan: a
+`confirm: 'never'` patch from an under-13 account is refused, Settings does not offer Never ask ("For a young creator Comic
+Studio always asks before big steps…"), and a comic that still stores it reads as "Ask for big spends only" wherever a
+spend is judged (`neverAskOffFor` in `server/src/comic/jobs.ts`).
 
 ### Sharing for a young creator
 
@@ -795,16 +837,18 @@ whatever was asked or kept (`publication.ts`), and the Director's publish tool o
 ### Where to see it and tests
 
 - **Settings → Gallery → Comic Studio, the plan of work** (`conversation/cards/WorkPlanGallery.tsx`): the Book card on an
-  own key, on the allowance, and for a young creator who is short.
+  own key, on the allowance, for a young creator who is short, moved by a reply with its price line, and waiting for a look.
 - **QA scene `simple-start`** (`?surface=app&scene=simple-start`, `&state=drawings|pending`, `&dir=rtl`): the Simple
   start with synthetic drawings; Make my comic and every way in are recorded client ops.
 - **QA scene `book-card`** (`?surface=app&scene=book-card`, `&state=key|short`): the real reply rows; Make it! and every
   pick are recorded.
-- **QA scene `picture-picker`** (`?surface=app&scene=picture-picker`, `&picker=look|length|friends`, `&as=sheet|popover`):
+- **QA scene `picture-picker`** (`?surface=app&scene=picture-picker`, `&picker=look|length|characters|parts`, `&as=sheet|popover`):
   a young creator's Book card with one picker open, as a bottom sheet or a popover (by default the screen decides); a
   pick is a recorded op.
-- **Shared:** `shared/comic/workPlan.test.ts` (book steps and words, room, the shorter total).
-- **Server:** `server/src/comic/simpleStart.test.ts` (when a turn is one, the free set-up, the rule, the fallback card),
+- **Shared:** `shared/comic/workPlan.test.ts` (book steps and words, room, the shorter total, when the offer stands and
+  waits), `shared/comic/stage.test.ts`, `attention.test.ts` and `finish.test.ts` (an old offer never hides a drawn comic).
+- **Server:** `server/src/comic/oneOffer.test.ts` (one card: moved, kept, closed, declined and shown again; the races, the
+  waits, a restart), `server/src/comic/simpleStart.test.ts` (when a turn is one, the free set-up, the rule, the card on the reply),
   `server/src/comic/startSetup.test.ts` (the chips' lines as the comic's own format, feel and look),
   `server/src/routes/comic.simpleStart.test.ts` (`GET /caps` is the caller's own, the young delegation),
   `server/src/comic/workPlan.test.ts` (re-quote after a pick, Make it! re-offers when the rows moved),

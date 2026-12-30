@@ -696,9 +696,14 @@ card the creator approves once; the server then runs every step itself, one afte
     approve / decline / resume; `PLAN_KINDS` is the seam a later kind fills (KID-4's `book`).
   - `server/src/comic/actions/workPlan.ts`: `approve_work_plan`, `decline_work_plan`, `resume_work_plan` (no spend of
     their own). `doc.workPlan` holds the comic's one plan; the `work_plan` op is server-only.
+  - **The one offer** (`docs/features/simple-creation.md` § One offer): until every page is drawn, a comic's plan is its
+    Book card (kind `book`) in every voice, made and moved by `offerForReply`, `offerAfterPages` and `answerWithBook`, and
+    priced again in place by `refreshOfferedBook`. The kind `run` below is what a finished comic still has to redraw, and
+    every plan stored before that rule; both run the same way.
   - `propose_work_plan` (`server/src/comic/tools.ts`): a free Director tool, offered only on a turn that asks to draw or
-    asks what it would cost, with two or more steps left; refused while a plan runs, and so are `plan_pages` and the
-    book-wide `render_pages`. Director rule 4: "2+ steps → propose_work_plan, never beyond the approved plan".
+    asks what it would cost. It posts nothing itself: it marks the turn, and the card comes with the reply, committed with
+    it. Refused while a plan runs, and so are `plan_pages` and the book-wide `render_pages`. Director rule 4: "2+ steps →
+    propose_work_plan, never beyond the approved plan".
 - **The card** (`components/comicstudio/conversation/cards/WorkPlanCard.tsx`): every step in order, each Free or its
   price ("≈ $0.48, up to $0.60" when the writer's repair passes could cost more). A governed person reads a share of
   their usage, never dollars. Each paid row after the first has a "Show me first" checkpoint (off by default: the owner's
@@ -706,10 +711,10 @@ card the creator approves once; the server then runs every step itself, one afte
   and what is left ("62% of your usage left", or "$4.20 left on your key"). Then Approve, in ink, with Not now beside
   it. No colour sits on or beside a price. A long price (a share with its at-most) wraps inside its row on a phone
   rather than widening the card. Approve and Resume are named by exactly what they show, then what they cover ("Approve
-  · ≈ $0.68, the whole plan of work"; `spendButtonName`), so voice control can say the button a person sees (WCAG 2.5.3).
+  · ≈ $0.68, every step"; `spendButtonName`), so voice control can say the button a person sees (WCAG 2.5.3).
   Approve sends `{planId, quotedUsd: total, checkpoints}`. While it is
-  offered, the stage strip's next step is "Review the plan of work" and opens this card (`review_work_plan`, place
-  `approval`), never Plan or Draw on the Pages tab. Paused, it is "Resume the plan of work" (`resume_work_plan`, after
+  offered, the stage strip's next step is "See your book" and opens this card (`review_work_plan`, place
+  `approval`), never Plan or Draw on the Pages tab. Paused, it is "Resume your comic" (`resume_work_plan`, after
   an open approval and a credit stop): the paused card carries `data-approval-open` too, so the strip lands on its
   Resume and never on the Pages tab's Draw beside a paused plan.
 - **Young words:** the young voice reads the card and the plan's messages in everyday words (`plainCopy`:
@@ -753,10 +758,11 @@ card the creator approves once; the server then runs every step itself, one afte
     a row that failed past its checkpoint is tried again. End plan stops
     for good and keeps what the run made; the card reads "Ended. Anything it already made is kept." There is no Resume
     chip: a chip goes as soon as anything else is posted.
-  - A restart pauses a plan that was running (`session.ts` recovery) and says so in the conversation ("Your plan of
-    work paused when the studio restarted…"), dated to the run.
-- **Done:** "Your plan of work is done". Pages the plan-fit check held back (too many words for their panels) were never
-  drawn: the message names them and their free fixes instead of calling the comic ready to publish.
+  - A restart pauses a plan that was running (`session.ts` recovery) and says so in the conversation ("I stopped when
+    the studio restarted. What is already drawn is kept."), dated to the run. A plan that was offered but whose card never
+    reached a message gets its card, once.
+- **Done:** "Your comic is finished." with what the whole comic cost. Pages the plan-fit check held back (too many words for their panels) were never
+  drawn: the message ("I drew everything I could.") names them and their free fixes instead.
 - **Live status:** the one ActivityLine (no second line component) leads with "Step 3 of 4 · Drawing pages…" (what is
   drawing right now when the server says so). It shows the run under it: a slim ink bar on phones (`single`,
   `single-rail`), a stepper of the rows on tablets and desktops. The line names the running row's own work (a drawing
@@ -780,6 +786,7 @@ card the creator approves once; the server then runs every step itself, one afte
   - `server/src/comic/workPlan.test.ts`: propose, approve chain, every stop, Stop and Resume, End plan, decline, the
     Approve races, a one-row fresh card, own-spend counting, held-back pages at the finish, recovery.
   - `jobs.approvals.test.ts`: hold sums; the governed "never" refusal.
+  - `oneOffer.test.ts`: the one offer (moved, kept, closed, declined, shown again), its races and waits, a restart.
   - `extensions.test.ts`: the tool's seat in the 30-tool budget.
   - `WorkPlanCard.test.tsx`, `WorkPlanGallery.test.tsx`, `ActivityLine.test.tsx` (§ plan of work),
     `SettingsPanel.confirm.test.tsx`, `qa/app/scenes/work-plan.test.tsx`.

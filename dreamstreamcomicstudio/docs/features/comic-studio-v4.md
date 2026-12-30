@@ -270,7 +270,10 @@ once instead of holding the turn lock.
 
 The whole rule, the stops and the tests: `docs/features/live-agent.md` § 13.
 
-- **The card:** work of two or more steps (the page plan, cast sheets, pages, cover) comes as one `work_plan` card.
+- **One offer:** until every page is drawn the comic has one offer, its Book card, in every voice
+  (`docs/features/simple-creation.md` § One offer). The rows below are what it shows while it runs, and what a finished
+  comic's redraws are offered as.
+- **The card:** the steps (the page plan, character pictures, pages, cover) come as one `work_plan` card.
   - Every step in order, each Free or its price. On DreamStream's allowance it reads a share of the usage, never
     dollars.
   - A "Show me first" checkpoint under each paid row after the first.
@@ -960,7 +963,7 @@ acting entry is about 30–40 tokens):
   70 words in 22% of the page …") carries fix chips, free first:
   - "Use the layout that fits" — a free patch from `layoutFixOps`: the blueprint plus panel sizes that agree with
     it (a bare layout patch would be drawn as the old layout). Offered only when the page really fits once applied.
-  - "Draw page N anyway (with the rest)" next to an open Render-all gate: that same Render all with the page added
+  - "Draw page N anyway (with the rest)" next to an open price for every page (an older comic's gate): that same Render all with the page added
     to `render_pages.drawOverfull`, quoted for the whole run, so it extends the open gate instead of replacing it.
   - "Draw page N anyway" after a run, or when nothing else is left to draw: that page alone (`pageIds: [id]`),
     quoted. Explicit page draws and forced new takes always pass through the gate unchanged.

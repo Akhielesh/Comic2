@@ -452,6 +452,10 @@ The full inventory of cards and chip rows, with where each settled before and af
     gone, read from the live doc (`cards/patchState.ts`, shared with the notice; it also reads `settings` and `format`
     switches), so a reload agrees. A free edit whose page is gone is not offered;
   - chip keys come from the offered row, so a chip retired by a doc update never shifts the key of the one running.
+- **The offered book** (`work_plan`, kind `book`): a reply that changes the book moves the card into it, so the earlier
+  one folds to "A newer price replaced this one". After "Not now" the line reads "Your book · not now" and keeps one free
+  button, **Show my book** (`offer_book`), as long as it is the comic's last offer, nothing is up and something is left
+  to draw (`canShowBookAgain`). A run that ended reads "Done · 4 steps" or "Stopped here. What is drawn is kept."
 - **Notice fixes are alternatives** (`NoticeCard`): once one is taken (tapped and running, a free fix in the comic, a
   paid one drawing), the other fixes for the same page are not offered any more; a fix for another page stays.
 - **Unchanged on purpose (open for a decision):** an open gate stays the one live approval after a typed reply or a
