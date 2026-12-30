@@ -169,7 +169,7 @@ struct MyComicsSearch: View {
         }
         LazyVGrid(columns: columns, alignment: .leading, spacing: 16) {
             ForEach(comics) { comic in
-                MyComicCard(comic: comic, now: now, isOffline: network.isOffline,
+                MyComicCard(comic: comic, now: now, isOffline: network.isOffline, place: .search,
                             onOpen: { openStudioPath?(comic.studioPath(on: $0)) },
                             onRead: { read(comic, as: $0) })
             }
@@ -188,12 +188,12 @@ struct MyComicsSearch: View {
         }
     }
 
-    /// Nothing to search yet. The first comic starts on the My comics tab.
+    /// Nothing to search yet.
     private var noComics: some View {
         ContentUnavailableView {
-            Label(MyComicsFilter.all.nothing, systemImage: AppSection.myComics.systemImage)
-        } description: {
-            Text("To start one, choose New comic on the My comics tab.").foregroundStyle(DSColor.muted)
+            Label("You have no comics yet.", systemImage: AppSection.myComics.systemImage)
+        } actions: {
+            StartComicButton()
         }
     }
 
@@ -211,5 +211,17 @@ struct MyComicsSearch: View {
         typeSize.isAccessibilitySize
             ? [GridItem(.flexible(), alignment: .top)]
             : [GridItem(.adaptive(minimum: 300), spacing: 16, alignment: .top)]
+    }
+}
+
+/// New comic, as in the Library and My comics. A view of its own: the shell's commands change more often than the list.
+private struct StartComicButton: View {
+    @Environment(\.shellCommandActions) private var commands
+
+    var body: some View {
+        Button("New comic") { commands.newComic?() }
+            .buttonStyle(OutlineButtonStyle())
+            .accessibilityHint("Asks what your story is about.")
+            .accessibilityIdentifier("search.newComic")
     }
 }

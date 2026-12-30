@@ -16,7 +16,7 @@ public struct RunLine: Sendable, Equatable {
     public let kind: StudioRun.Kind
     public let standing: Standing
     /// "Drawing page 3 of 8".
-    public let words: String
+    public private(set) var words: String
     /// Fewer words, for a line without the room; the same when there are none.
     public let shortWords: String
     /// "Night Market, drawing page 3 of 8".
@@ -47,13 +47,28 @@ public struct RunLine: Sendable, Equatable {
         }
     }
 
-    /// After the end, with what My comics then says of the comic, when it could be read.
+    /// After the end, with what My comics then says of the comic, when it could be read. A comic that waits says what for
+    /// in its card's own words, which never name a price.
     public static func ended(_ watch: RunWatch, comic: MyComic?, title: String?) -> RunLine {
+        let name = title ?? "Your comic"
         if comic?.needsYou ?? watch.run.needsYou {
-            return RunLine(watch, .needsYou, words: "Your comic needs you", shortWords: "Your comic needs you",
-                           spoken: (title ?? "Your comic") + " needs you")
+            let waits = "Your comic needs you"
+            return RunLine(watch, .needsYou, words: waits, shortWords: waits, spoken: name + " needs you")
+                .current(for: comic)
         }
-        return RunLine(watch, .settled, title, words(for: watch.outcome(comic)))
+        let outcome = watch.outcome(comic)
+        let words = words(for: outcome)
+        guard outcome == .nothingDrawn else { return RunLine(watch, .settled, title, words) }
+        return RunLine(watch, .settled, words: words, shortWords: "Nothing was drawn", spoken: name + ", drawing stopped")
+    }
+
+    /// The line as it is shown with `comic`, which My comics may have read again since the end: what a waiting comic waits
+    /// for is always what its card says now, and where a tap leads.
+    public func current(for comic: MyComic?) -> RunLine {
+        guard standing == .needsYou, let comic, comic.needsYou else { return self }
+        var line = self
+        line.words = comic.nextStep?.words ?? shortWords
+        return line
     }
 
     /// Where the line leads in the studio. A studio that is still at the comic stays as it was left; otherwise the comic
@@ -77,7 +92,7 @@ public struct RunLine: Sendable, Equatable {
         case .translation: return "Translation finished"
         case .drawingEnded: return "Drawing finished"
         case .recordingEnded: return "Recording finished"
-        case .nothingDrawn: return "Drawing stopped"
+        case .nothingDrawn: return "Nothing was drawn. Open it to see why."
         }
     }
 

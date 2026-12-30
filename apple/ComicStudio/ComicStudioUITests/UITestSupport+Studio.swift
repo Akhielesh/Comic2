@@ -53,6 +53,11 @@ extension XCUIApplication {
         XCTAssertTrue(library.waitToExist(timeout: 15), "The app did not show its tabs.", file: file, line: line)
         library.tap()
         let create = buttons["library.create"]
+        // A studio that has just closed left My comics on screen. A busy tab bar has been seen to miss a tap.
+        if !create.waitToExist(timeout: 15) {
+            print("The tab bar did not take a tap on Library. It is tapped once more.")
+            library.tap()
+        }
         XCTAssertTrue(create.waitToExist(timeout: 15), "The Library offers New comic.", file: file, line: line)
         create.tap()
     }

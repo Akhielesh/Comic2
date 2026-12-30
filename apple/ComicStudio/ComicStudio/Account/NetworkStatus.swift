@@ -16,8 +16,11 @@ final class NetworkStatus {
 
     private init() {
         #if DEBUG && targetEnvironment(simulator)
-        // A UI test's network is a script, whatever the simulator's own is.
-        if DebugLaunchRoute.isUITestLaunch { return }
+        // A UI test's network is a script, whatever the simulator's own is: it is there unless the test says that it is not.
+        if DebugLaunchRoute.isUITestLaunch {
+            isOffline = ProcessInfo.processInfo.environment["COMIC_UI_TEST_NO_NETWORK"] == "1"
+            return
+        }
         #endif
         monitor.pathUpdateHandler = { [weak self] path in
             let offline = path.status == .unsatisfied

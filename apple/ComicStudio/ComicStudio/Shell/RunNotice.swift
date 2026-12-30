@@ -136,8 +136,9 @@ private struct RunNoticeHost: ViewModifier {
             .background { RunNoticePlace { course.place = $0 }.accessibilityHidden(true) }
             .overlay {
                 if let line = shown {
+                    let comic = follower.comic(line.comicID)
                     GeometryReader { room in
-                        RunNotice(line: line, comic: follower.comic(line.comicID), height: room.size.height / 3,
+                        RunNotice(line: line.current(for: comic), comic: comic, height: room.size.height / 3,
                                   onOpen: { open(line) }, onClose: { close(line) })
                             .padding(.horizontal, 12)
                             .padding(.top, Self.bar)
