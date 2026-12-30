@@ -460,7 +460,7 @@ there.
 
 | When this works | Add this |
 | --- | --- |
-| Delete my account shows in Account | `ACCOUNT DELETION: Account > Delete my account. It signs the person out and hides their public comics at once. Signing in within 30 days offers to keep the account; after that it is deleted for good.` |
+| Delete my account opens its sheet in Account | `ACCOUNT DELETION: Account > Delete my account. It signs the person out and hides their public comics at once. Signing in within 30 days offers to keep the account; after that it is deleted for good.` |
 | A creator can be blocked | `BLOCKING: a comic’s menu > Block this creator. Account > Blocked creators undoes it.` |
 | An AI picture can be reported | `AI PICTURES: every generated page and cover has “Report this picture” in its menu.` |
 | The app asks before sending to AI services | `AI PERMISSION: asked the first time a person opens the Studio, before anything is sent.` |
@@ -580,7 +580,10 @@ iPhone](../../../apple/ComicStudio/README.md#put-it-on-your-iphone-from-a-mac-fr
 - Leaves the test-only editor and PDF tools out of the store build, and checks that they are out.
 - Has a native Library, search, reader, My comics, sign-in and Account, so it is not only a website (guideline 4.2).
 - Lets anybody report a published comic, and hide one on their device.
-- Has the whole of Delete my account, waiting for one step on the server (row 5 below).
+- Has the app’s half of blocking a creator and of reporting a picture in one’s own comic. Neither shows until the server
+  can do it (rows 1 and 2 below).
+- Has the whole of Delete my account, waiting for one step on the server (row 5 below). The row is always there; until
+  that step it offers an email to support.
 - Hides Apple and Google sign-in, links into the app, password AutoFill and notifications, because the TestFlight build
   is not signed for them.
 
@@ -592,11 +595,11 @@ row 6.
 
 | # | What is missing | Apple’s guideline | Today | Who |
 | --- | --- | --- | --- | --- |
-| 1 | A way to **block a creator** | 1.2 | Not built. Hide this comic hides one comic on one device, which is not the same | App and server |
-| 2 | A way to **report an AI picture** | 1.2 | Not built. Only published comics can be reported | Studio and server |
+| 1 | A way to **block a creator** | 1.2 | The app’s half is built and stays out of sight until the server can block. That needs a new table, your yes to it, and its SQL applied. Hide this comic hides one comic on one device, which is not the same | You, then server |
+| 2 | A way to **report an AI picture** | 1.2 | The app’s half is built for the reader of one’s own comics and stays out of sight until the server takes such reports. The Studio’s is not built | Studio and server |
 | 3 | **Asking first** before sending words and pictures to AI services | 5.1.2(i) | Not built. The terms at sign-up are not enough | App, Studio and server; you approve the words |
 | 4 | **A grown-up’s yes** for somebody under 13 | 5.1.4 | Not built | You with legal advice, then app and server |
-| 5 | **Delete my account** in the app | 5.1.1(v) | Built. It shows only once `server/sql/account_deletion.sql` has been applied. The repository cannot say whether it has: sign in to the app and look at the bottom of Account | You |
+| 5 | **Delete my account** in the app | 5.1.1(v) | Built. It works only once `server/sql/account_deletion.sql` has been applied; until then the row says that it isn’t available yet and offers an email to support, which somebody has to read. The repository cannot say whether the SQL has been applied: sign in to the app and tap the last row of Account | You |
 | 6 | The **age rating** and the **privacy answers** | 2.3.6, 5.1.1 | Ready above, not sent | You |
 | 7 | **How fast you answer reports**, on a support page | 1.2 | Not published. The plan recommends within 24 hours (O14) | You, then the website |
 | 8 | A **privacy policy** that covers the app | 5.1.1(i) | It does not mention the app, and its list of AI services is not complete ([part 3](#the-privacy-policy-itself)) | You, with legal advice |
