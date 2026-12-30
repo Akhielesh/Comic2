@@ -8,9 +8,9 @@ final class RunAccessoryTests: XCTestCase {
     @MainActor
     func testTheDrawingGoesOnInSight() throws {
         continueAfterFailure = false
-        let app = try launchWithARun(attaches: [
-            stream([hello, drawn("p3")], ending: "stay"),
-            stream([hello, "event: done\ndata: {\"rev\":44,\"spentUsd\":0}\n\n"])
+        let app = try launchWithRuns(AccountScenario.comics, attaches: [
+            RunScript.stream([RunScript.hello, RunScript.drawn("p3")], ending: "stay"),
+            RunScript.stream([RunScript.hello, RunScript.done])
         ])
         let line = app.buttons["run.accessory"]
         // From its card: only a studio that is at the comic when it closes hands its count over.
@@ -22,7 +22,7 @@ final class RunAccessoryTests: XCTestCase {
         market.tap()
         waitForTheRun(in: app)
         XCTAssertFalse(line.exists, "Nothing over the studio.")
-        close(app)
+        closeStudio(app)
 
         XCTAssertTrue(line.waitToExist(timeout: 20), "The run goes on in sight.")
         // Two pages were drawn when the studio closed, and the stream has told of the third.
@@ -35,7 +35,7 @@ final class RunAccessoryTests: XCTestCase {
 
         line.tap()
         waitForTheRun(in: app)
-        close(app)
+        closeStudio(app)
         // The server says that nothing runs any more, and My comics that the comic waits for an answer.
         XCTAssertTrue(line.waitToExist(timeout: 20))
         XCTAssertTrue(comesTrue(within: 20) { line.label == "Night Market needs you" }, line.label)
@@ -43,7 +43,7 @@ final class RunAccessoryTests: XCTestCase {
 
         line.tap()
         XCTAssertTrue(app.buttons["workspace.close"].waitToExist(timeout: 20), "The line leads back to the studio.")
-        close(app)
+        closeStudio(app)
         XCTAssertTrue(waitUntil(market, isHittable: true))
     }
 
@@ -53,8 +53,8 @@ final class RunAccessoryTests: XCTestCase {
         // The work ends a while after the app came to listen, and the stream had nothing to tell of it. On a busy Mac the
         // looks at the line before that take most of a minute.
         let end = "event: done\ndata: {\"rev\":41,\"spentUsd\":0}\n\n"
-        let app = try launch(AccountScenario.comicsBeingDrawn, attaches: [
-            ["status": 200, "pieces": [["text": hello], ["afterMs": 60_000, "text": end] as [String: Any]]]
+        let app = try launchWithRuns(AccountScenario.comicsBeingDrawn, attaches: [
+            ["status": 200, "pieces": [["text": RunScript.hello], ["afterMs": 60_000, "text": end] as [String: Any]]]
         ])
         let line = app.buttons["run.accessory"]
         let library = app.tab("Library")
@@ -83,7 +83,8 @@ final class RunAccessoryTests: XCTestCase {
     @MainActor
     func testTheLineAtTheLargestTextSize() throws {
         continueAfterFailure = false
-        let app = try launchWithARun(attaches: [stream([hello], ending: "stay")],
+        let app = try launchWithRuns(AccountScenario.comics,
+                                     attaches: [RunScript.stream([RunScript.hello], ending: "stay")],
                                      arguments: UITestLaunch.largestTextArguments)
         let myComics = app.tab("My comics")
         XCTAssertTrue(myComics.waitToExist(timeout: 15))
@@ -92,7 +93,7 @@ final class RunAccessoryTests: XCTestCase {
         XCTAssertTrue(market.waitToExist(timeout: 15))
         market.tap()
         waitForTheRun(in: app)
-        close(app)
+        closeStudio(app)
         let line = app.buttons["run.accessory"]
         XCTAssertTrue(line.waitToExist(timeout: 20))
         XCTAssertTrue(comesTrue(within: 20) { line.label == "Night Market, drawing page 3 of 4" }, line.label)
@@ -111,74 +112,10 @@ final class RunAccessoryTests: XCTestCase {
     }
 
     @MainActor
-    private func close(_ app: XCUIApplication) {
-        let close = app.buttons["workspace.close"]
-        XCTAssertTrue(close.waitToExist(timeout: 15))
-        close.tap()
-        waitForDismissal(of: close)
-    }
-
-    @MainActor
     private func assertIsOverTheTabBar(_ line: XCUIElement, in app: XCUIApplication) {
         let tab = app.tabBars.buttons["Library"]
         XCTAssertTrue(waitUntil(line, isHittable: true))
         XCTAssertTrue(tab.isHittable, "The line covers no tab.")
         XCTAssertLessThanOrEqual(line.frame.maxY, tab.frame.minY + 1, "The line is over the tab bar.")
     }
-
-    // MARK: What the test answers
-
-    @MainActor
-    private func launchWithARun(attaches: [[String: Any]], arguments: [String] = []) throws -> XCUIApplication {
-        try launch(AccountScenario.comics, attaches: attaches, arguments: arguments)
-    }
-
-    @MainActor
-    private func launch(_ comics: [[String: Any]], attaches: [[String: Any]],
-                        arguments: [String] = []) throws -> XCUIApplication {
-        let attach: [String: Any] = ["method": "POST", "host": "dreamstreamstudio.ai",
-                                     "path": "/api/comic/projects/\(AccountScenario.marketID)/stream", "steps": attaches]
-        return launchApp(environment: [
-            "COMIC_UI_TEST_SCENARIO": try AccountScenario.json(comics + [attach]),
-            AccountScenario.accountKey: "signedIn", "COMIC_UI_TEST_ON_DEVICE": "[]", "COMIC_UI_TEST_STUDIO_PAGE": page
-        ], arguments: arguments)
-    }
-
-    private let hello = "event: hello\ndata: {\"rev\":41}\n\n"
-
-    private func drawn(_ page: String) -> String {
-        """
-        event: ops
-        data: {"rev":42,"ops":[{"op":"render","target":{"kind":"page","id":"\(page)"},"patch":{"status":"ready"}}]}
-
-
-        """
-    }
-
-    private func stream(_ pieces: [String], ending: String = "close") -> [String: Any] {
-        ["status": 200, "pieces": pieces.map { ["text": $0] }, "ending": ending]
-    }
-
-    /// The studio while it draws a comic of four pages, two of them done.
-    private let page = """
-    <!doctype html><html lang="en"><head><meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><title>Studio</title>
-    <style>body { font: 17px -apple-system, sans-serif; margin: 24px; padding-top: 120px; }</style></head>
-    <body><p id="run">Starting</p><script>
-    let next = 0;
-    const ask = (type, fields) =>
-      window.webkit.messageHandlers.dsBridge.postMessage({ ...fields, v: 1, id: 'r' + (next += 1), type });
-    (async () => {
-      let words = 'no bridge';
-      try {
-        await ask('bridge.hello', { version: 2, actions: ['bridge.hello', 'nav.state', 'run.state'] });
-        await ask('nav.state', { canGoBack: false, modalOpen: false });
-        const answer = await ask('run.state', { comicId: '\(AccountScenario.marketID)', runId: 'card-1', kind: 'pages',
-          state: 'progress', done: 2, total: 4, needsYou: false });
-        words = answer.status;
-      } catch (error) {}
-      document.getElementById('run').textContent = 'Drawing: ' + words;
-    })();
-    </script></body></html>
-    """
 }
