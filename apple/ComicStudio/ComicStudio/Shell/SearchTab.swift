@@ -173,11 +173,11 @@ struct SearchTab: View {
             }
     }
 
-    /// Over a list that scrolls, iPhone keeps the field out of sight until the list is pulled down. Here the field is
-    /// what the tab is for, so it stays under the title, also on a large iPhone held sideways; a wide iPad or Mac window
-    /// shows it in its bar anyway.
+    /// Over a list that scrolls, iPhone keeps the field out of sight until the list is pulled down, and beside the tabs in
+    /// the bar of an upright iPad it shrinks to a button. Here the field is what the tab is for, so it stays under the bar
+    /// on both; a wide Mac window has room for it in its toolbar.
     private var fieldPlacement: SearchFieldPlacement {
-        width == .regular && UIDevice.current.userInterfaceIdiom != .phone
+        width == .regular && ProcessInfo.processInfo.isMacCatalystApp
             ? .automatic : .navigationBarDrawer(displayMode: .always)
     }
 

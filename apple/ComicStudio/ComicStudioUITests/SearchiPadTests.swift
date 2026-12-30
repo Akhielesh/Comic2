@@ -45,6 +45,7 @@ final class SearchiPadTests: XCTestCase {
         XCTAssertTrue(app.buttons["search.filter.showAll"].waitToExist(timeout: Self.wait))
         // The rows under it exist only near the screen, and at the largest text size they are far below it.
         XCTAssertTrue(app.staticTexts["Browse by style"].waitToExist(timeout: Self.wait))
+        XCTAssertTrue(app.searchFields.first.waitToExist(timeout: Self.wait), "Search opens with its field, not a button for it.")
     }
 
     @MainActor
