@@ -704,7 +704,8 @@ and looks). There is no Simple or Full to choose, and nothing waits for the caps
   nothing.
 
 On a phone it is one column with Make my comic docked at the foot, and the ideas step aside while the keyboard is up. A
-phone held sideways puts the box beside the ideas.
+phone held sideways puts the box beside the ideas. The two floating buttons (the assistant and Send feedback) step aside
+while the form is open, on every width, so nothing covers the dock (`App.tsx` `newComicOpen`).
 
 **The idea is one text**: the person's words, then one line for each pick ("Format: 8-page manga.", "Feel: Funny.",
 "Look: Retro pop."), the convention the Library, Chat and Studio paths already write. The box shows the words and the
