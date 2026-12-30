@@ -257,7 +257,8 @@ like this". It is presented full screen (`fullScreenCover`). A native placeholde
 far it is and "Opening…" (a page with empty panels when there is no comic yet) until the studio's own header is there, or
 1.5 s after the page has loaded where it has none; then the studio fades in. While the comic is worked on, how far it is
 stays a word, "Drawing": the count in the list is older than the one on the card. After 8 s the line is "Still opening.
-Your comic is as you left it."
+Your comic is as you left it.", and after 20 s "This is taking longer than usual. Check your connection." with an
+outlined **Try again** under it, which starts over at once; Close stays where it is.
 
 **Closes** three ways:
 
@@ -980,7 +981,7 @@ is the app starting again with this screen restored. "Signed out" says what a si
 | Before you create | n/a | Only Continue | "Couldn't save your answer. Try again." | "Connect to start creating." | Shown again until answered | Shown again until answered | n/a (signed in only) |
 | My comics | "No comics yet.", one sentence, **New comic**; the one warm empty-state wash the design allows | Placeholder rows of the same height for up to 1.2 s so a comic that needs the person is first from the start | "Couldn't load your comics. They're safe." with Try again; cached cards stay. A read that takes more than 2 s says "Reconnecting…" over the cached cards until the answer comes; scrolled down, the list never moves for it | Cached cards with the offline line; Read works for kept comics; Next step says it needs a connection | Last cards at once; one read if older than 30 s; pull to refresh reads once | Last cards at once; one read when the tab is shown (the backend's first wake) | One sentence ("Make comics, and keep them on every device."), **Sign in**, and a Studio Original to peek at |
 | My comics detail column | "Choose a comic" with nothing selected | The cover at once from the card | Per action, as the card | Next step says it needs a connection | Same selection | Same selection | Not shown |
-| Workspace (native frame and placeholder) | The web's empty conversation | Native placeholder (cover, title, how far it is, "Opening…"), then the studio; a sign of progress only after 2 s, "Still opening." after 8 s | After quiet retries (1, 2, 4, 8, 15 s): "Couldn't open Spice Market just now" ("the studio" for no comic), "It's as you left it. Give it another try in a moment." with Try again; never a raw status code | The web's own offline line; native adds nothing on top | The web's seamless return; the app never reloads the page on return | The placeholder, then the web's "comic as you left it" | A studio deep link: the sign-in sheet first, then the workspace at that step |
+| Workspace (native frame and placeholder) | The web's empty conversation | Native placeholder (cover, title, how far it is, "Opening…"), then the studio; a sign of progress only after 2 s, "Still opening." after 8 s, "This is taking longer than usual. Check your connection." with Try again after 20 s | After quiet retries (1, 2, 4, 8, 15 s), about a minute after the person asked at the latest: "Couldn't open Spice Market just now" ("the studio" for no comic), "It's as you left it. Give it another try in a moment." with Try again; never a raw status code | The web's own offline line; native adds nothing on top | The web's seamless return; the app never reloads the page on return | The placeholder, then the web's "comic as you left it" | A studio deep link: the sign-in sheet first, then the workspace at that step |
 | Run accessory | Not shown | "Drawing…" until the first event | Removed quietly if the attach fails twice; My comics carries the state | Not shown | Attaches once more; the stream itself says whether work is live. After missed news, one read of My comics gives the count | Not shown until My comics' read says work is live; never a read of its own at launch | Never shown; ended at sign-out |
 | Account sheet | n/a | Usage shows its last value with "Updated 2 minutes ago" while it reads | Per row; the sheet never blocks | Everything from cache; Terms, Privacy, Buy, Delete and Blocked creators say they need a connection; the photo cannot be changed | Same section | Same section | Sign in, Reading, Downloads (public comics only), Help, Terms, Privacy. No Usage, Notifications, Blocked creators, Sign out or Delete |
 | Usage page | n/a | The last value with "Updated …" | The last value kept with "Couldn't update. Updated …"; never 0% | The last value with "Updated …" | Same; the caps refresh in the later lane only | The last value | Not shown |
@@ -1314,15 +1315,15 @@ Tab moves between groups, the arrow keys move within one.
 | Line | Standard |
 | --- | --- |
 | HIG rule | Modality (full-screen task); Web views; Launching (placeholders) |
-| VoiceOver | Placeholder: "Opening Spice Market" announced once, and "Still opening." once after 8 s, politely. Before bridge v2: **Close Studio** first in order, · — · "Back to My comics." Error state: the calm line, **Try again**, **Close Studio**. After the web paints, the web's own order; the native frame adds nothing else |
+| VoiceOver | Placeholder: "Opening Spice Market" announced once, and "Still opening." after 8 s and "This is taking longer than usual." after 20 s once each, politely; from then on its words and **Try again** can be reached too. Before bridge v2: **Close Studio** first in order, · — · "Back to My comics." Error state: the calm line, **Try again**, **Close Studio**. After the web paints, the web's own order; the native frame adds nothing else |
 | Rotors and actions | The web's own |
 | AX5 | The placeholder's text wraps and its picture gives way; the studio gets `textScale` (§ 6.4) |
 | Voice Control | "Close Studio", "Close", "Try again" |
 | Keyboard | ⌘W and Escape reach the web first (§ 2.4); Tab enters the web content |
 | Contrast | Placeholder K1 and K3 on paper; the floating Close is a system glass button |
 | Motion | The system's full-screen cover; the studio fades in over the placeholder in 0.25 s, at once with Reduce Motion. The swipe that closes it follows the finger (§ 2.4); with Reduce Motion nothing follows, and it closes as the finger lifts |
-| Haptic | `.error` when a file cannot be saved (§ 6.1); otherwise none of ours (the web's map through `haptics.play`) |
-| Primary | None; in the error state, **Try again** |
+| Haptic | `.error` when a file cannot be saved (§ 6.1); otherwise the web's map through `haptics.play`, with `.success` when a run the person approved has started |
+| Primary | None; after 20 s and in the error state, **Try again** |
 
 #### 4.6.22 Run accessory
 
@@ -1853,6 +1854,9 @@ still reads the transcript.
   placeholder; the web's own catch-up restores the comic. Only a second failure shows the calm line from § 4.5.
 - **Page-level HTTP failures** never show a raw status code. 502, 503 and 504 are a waking backend: retry quietly after
   1, 2, 4, 8 and 15 seconds (the web's delays), then the calm line.
+- **A load nobody answers** counts as a dropped connection after 20 s and is tried again in the same way. No quiet try
+  begins later than a minute after the person asked; Try again and a connection that comes back start a new minute. A
+  page that has begun to arrive is never cut off.
 - **JavaScript panels**: `alert`, `confirm` and `prompt` from the studio's main frame become native alerts (confirm is
   built).
 - **`mailto:`, `tel:`, `sms:`** open the system composer or `openURL`; they are not silently cancelled.
@@ -1903,7 +1907,7 @@ still reads the transcript.
 | `auth.handoff` | Nothing: the studio signs in without a second sign-in. Tokens never travel in bridge messages |
 | `media.pick` | The system photo picker (multi-select to the web's limit, no permission prompt) or the camera. Images are converted to JPEG at the web's size cap, and **location metadata is removed before the web receives them** (photos of children's drawings should not carry where they were taken) |
 | `mic.request` | The system prompt only after the person taps the mic, with the purpose string already in the app |
-| `haptics.play` | The web's names mapped onto § 9.3; an unknown name plays nothing |
+| `haptics.play` | The web's names (`selection`, `light`, `medium`, `success`) mapped onto § 9.3; an unknown name plays nothing |
 | `share.open` | The system share sheet with rich link metadata |
 | `app.context` | Nothing visible: the studio hides web-only chrome ("Get the app"), hides Google sign-in, and sends eligible US purchases to Safari |
 
