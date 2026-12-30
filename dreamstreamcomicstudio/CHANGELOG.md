@@ -223,6 +223,11 @@ All notable user-facing changes. Format loosely follows
   battery and data on your phone, less load on ours.
 
 ### Fixed
+- **Tables in chat stop colouring names red and green.** A table read the dash in a name like GPT-6.3 as a minus sign,
+  so names turned red or green and got bars that meant nothing. Now only real numbers count as numbers, and only a change
+  (+3%, -1.2) has a colour: green for up, red for down. Bars are off until you press Show bars, start at zero, and say
+  under the table what they mean. A price like $4 / $20 stays on one line, a sentence beside it wraps, and sorting
+  follows what the column holds: names as names, 2 GB above 900 MB, $1.2 billion above $900 million.
 - **Calls connect faster and say why when they can't (2026-10-22):** answering is about twice
   as fast (median Accept → connected ≈0.6 s, was ≈1.4 s) — the camera opens while the call
   connects. After 8 s a call says "Still connecting…", and if it fails it says why (your
