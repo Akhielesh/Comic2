@@ -34,6 +34,15 @@ aside.comic-workspace-sidebar, .comic-workspace-rail { margin-left:var(--sa-left
   .comic-workspace-header .comic-workspace-header-brand { margin-inline: 0; }
   .comic-workspace-header-brand + .comic-workspace-title { padding-inline-start: 4px; font-size: var(--ds-text-sm); }
 }
+/* Inside the iPhone app its own Close floats in the top corner (services/appChrome.ts): the header's controls start past
+   it, and on a phone the lockup gives them its room. A docked column is at that corner instead, and starts below it. */
+html[data-ds-app] .comic-workspace-header { padding-left:calc(68px + var(--workspace-inset-left)); }
+html[data-ds-app] aside.comic-workspace-sidebar { padding-top:calc(var(--sa-top, 0px) + 52px); }
+html[data-ds-app] .comic-workspace-sidebar + .comic-workspace-body .comic-workspace-header { padding-left:calc(12px + var(--workspace-inset-left)); }
+@media (max-width:599px) {
+  html[data-ds-app] .comic-workspace-header-brand { display:none; }
+  html[data-ds-app] .comic-workspace-title { padding-inline-start:0; border-inline-start:0; }
+}
 .comic-workspace-icon:hover { background:var(--ds-active); }
 /* FOCUS_RING: a 2 px outline in --ds-focus, 2 px off the control (3 px under "increase contrast"). */
 .comic-creation-workspace button:focus-visible, .comic-workspace-drawer button:focus-visible { outline:2px solid var(--ds-focus); outline-offset:2px; }

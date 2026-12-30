@@ -312,7 +312,7 @@ and `/share/` never post to `dsBridge`.
 | `auth.handoff` | `sn`, `path` | `url` (the `comics` hand-off URL, § 2) |
 | `media.pick` | `source` (`library` or `camera`), `max` (1 to 20), `accept` (`image/jpeg`, `image/png`, `image/webp`) | `files: [{name, type, data}]`, `data` in base64; HEIC sent as JPEG; 15 MB each at most |
 | `mic.request` | nothing | nothing (`denied` when the person said no) |
-| `haptics.play` | `style: "selection"` | nothing |
+| `haptics.play` | `style: "selection"`; with a v2 app also `"success"` (§ 3.4) | nothing |
 | `share.open` | `title`, `url`, optional `text` | nothing (`cancelled` when dismissed) |
 
 Links the Studio opens with `target="_blank"` (a top-up provider page) and `mailto:` links (a governed person's "Ask
@@ -450,6 +450,9 @@ chrome (buttons, tabs, menus, headers, the dock) no text selection, no long-pres
 Fields, the conversation's words, the reader and the art keep selection, callouts and the reader's own pinch zoom; a
 pinch on them still zooms the page, which stays zoomable for accessibility. Every page already ships
 `viewport-fit=cover` and pads itself by the safe-area insets, so the app draws the web view edge to edge.
+The app's own Close floats in the top leading corner over every page but the studio's (whose header has its own way
+out), so there the page's header starts below the clock and past Close. Privacy and Terms, opened from Settings, have a
+Back of their own inside the app, which has no browser's Back around the page.
 
 **Dictation, photos and pending photos (v2).**
 
@@ -572,6 +575,13 @@ direct paid step without an Approve (Do these lines again is one), a free step, 
 page loaded or before the Approve, or work another tab started. Per account on this device: `success`, `unavailable` (already answered)
 and `denied` end it for good; `cancelled` (Not now) allows one more ask at a later approved run, then never. Young
 creators are asked too (the app words its sheet for them).
+
+**`haptics.play` with `style: "success"`** (EXPERIENCE.md § 9.3). A v2 app that lists `haptics.play` gets one for each
+approval once its work has really started: the same moment as `notify.ask` above, every time and not only the first, and
+only while the person's own request is still open on the page. Never for a free step, a direct paid step without an
+Approve, work already running when the page loaded, or a start the page only hears of when it catches up. It follows the
+studio's own Haptics switch, reduced motion and Save-Data, like every other moment. The two halves can ship in either
+order: an app that does not know a style answers `cancelled` and plays nothing, and the page goes on offering the others.
 
 **`alerts.mute`** (app → web). `{muted: true}` while the app's own notifications are on: the studio's alert core then
 makes no chime, no toast and no tab count for comic alerts (the alert's own card in the studio is unchanged), and an

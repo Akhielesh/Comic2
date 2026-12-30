@@ -9,7 +9,8 @@
 // The look lands at once on every screen, in one cross-fade under the skin: the class through services/theme.ts, and
 // the material through its change event, which the scope hook (components/comicstudio/useComicTheme.ts) turns into
 // <html data-comic-theme>: App mounts it for the whole app on the comics host (useComicsHost), and off the comics host
-// Comic Studio mounts it for its own screens. A device choice: no account sync, no cookie (navtheme SPEC §4).
+// Comic Studio mounts it for its own screens. A device choice: no account sync, no cookie (navtheme SPEC §4). Inside the
+// iOS app a studio where nothing is chosen reads System (services/theme.ts), and the control shows it so.
 
 import { useSyncExternalStore } from 'react';
 import { loadComicMaterial, subscribeComicMaterial, type ComicTheme } from './comicMaterial';
