@@ -2,10 +2,11 @@
   "note": "Made by scripts/build-lettering.mjs. Do not edit.",
   "esbuild": "0.25.12",
   "engine": {
-    "apple/ComicStudio/ComicStudio/Lettering/LetteringEngine.txt": "075f5783b5b561be99c0f70c14f21f37d9cf649c02ae6770912b6e2ff28ef087"
+    "apple/ComicStudio/ComicStudio/Lettering/LetteringEngine.txt": "4755248e1bf26ae0130da81d603bb8032b045478db97f0f069b092520bb0095e"
   },
   "inputs": {
-    "apple/ComicStudio/lettering/entry.ts": "1683d270e09682a71cff28b6e4c35d97f1c3ed29c85e420e418645b6a8808f4a",
+    "apple/ComicStudio/lettering/entry.ts": "b3d2dbf78afff50211f65d48dc83f69cffc57a406715f9a068ae594de0243906",
+    "apple/ComicStudio/lettering/places.ts": "061521f320e9150937432213b4a9688975782902ad2f27edbe31b448337e6f01",
     "apple/ComicStudio/lettering/recorder.ts": "5d3d3a01d6827664aefb7ba73662c3a60560bc90e8ae7de4b926611c06d1c3bf",
     "dreamstreamcomicstudio/components/comicstudio/compose/composeCanvas.ts": "c43774e30d392a9cad52dd8633b460bdf879a81fda1859e0e8bbc9db6e62e8e6",
     "dreamstreamcomicstudio/components/comicstudio/compose/pageNodes.ts": "9462d2a449b91889c0f859686d51b3cbba2a34993e7356bb4e01f72cc8292c12",

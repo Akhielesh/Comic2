@@ -4,13 +4,16 @@
 //
 //   node apple/ComicStudio/lettering/proof/prove.mjs [folder with node_modules] [folder for the pictures] [folder for fixtures]
 //
-// ONLY_WHOLE=1 leaves the letters out. The app's tests read five of the letter fixtures and six of the whole pages
+// ONLY_WHOLE=1 leaves the letters out. The app's tests read six of the letter fixtures and six of the whole pages
 // (Tests/ComicKitTests/Fixtures/letters-….json and pages-….json and, for a Mac, the web's pictures of them and what is on
 // them in Tests/LetteringTests/Pictures): copy those again after a change.
 //
 // It needs esbuild and Playwright's Chromium (CHROMIUM names another browser). It runs the engine and the typefaces as
 // the app ships them. A page fails when more than 1 in 5 000 of its pixels are more than 16 of 255 off: the smoothing of
 // an edge may differ by a hair, a balloon or a letter may not. pages.ts names the four pages that may differ in more edges.
+//
+// It also asks where each line stands (places.ts): every line has a place, its balloon as the web draws it alone and without
+// a tail reaches beyond it by no more than its shadow, and the place is no larger than the balloon by more than a hair.
 
 import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -55,6 +58,22 @@ const html = `<!doctype html><meta charset="utf-8"><style>${css.join('\n')}</sty
 
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM });
 let failed = 0;
+/** In units of a page 1000 wide. Words without an outline are measured by the size of their letters, not by their ink. */
+const OVER = 5;
+const LOOSE = 5;
+const LOOSE_WORDS = 30;
+const most = { over: 0, loose: 0, words: 0, lines: 0 };
+const checkPlaces = (name, lines) => {
+  for (const { line, isOutlined, over, loose } of lines) {
+    if (isOutlined) most.loose = Math.max(most.loose, loose);
+    else most.words = Math.max(most.words, loose);
+    most.over = Math.max(most.over, over);
+    most.lines += 1;
+    if (over <= OVER && loose <= (isOutlined ? LOOSE : LOOSE_WORDS)) continue;
+    failed += 1;
+    console.log(`FAIL ${name}: the place of ${line} is ${over.toFixed(1)} too small and ${loose.toFixed(1)} too large`);
+  }
+};
 try {
   const page = await browser.newPage();
   page.on('pageerror', (error) => console.log('page:', error.message));
@@ -85,6 +104,7 @@ try {
       );
       if (got.web) for (const which of ['web', 'mine']) save(pictures, `${name}.${which}`, got[which]);
     }
+    checkPlaces(name, await page.evaluate((n) => Proof.places(n), name));
   }
   for (const { name, limit } of wholes) {
     for (const width of [1206, 640]) {
@@ -96,6 +116,7 @@ try {
         `${bad ? 'FAIL' : 'ok  '} ${name} ${got.width}x${got.height}: ${got.differ} of ${pixels} differ, ${got.far} by more than 16` +
           `${limit > 1 / 5_000 ? ' (its edges may)' : ''}, most ${got.most}${got.height === got.asked ? '' : `; the engine says ${got.asked} high`}`
       );
+      checkPlaces(`${name} ${width}px`, got.lines);
       if (got.web) for (const which of ['web', 'mine']) save(pictures, `${name}.${which}`, got[which]);
     }
   }
@@ -114,5 +135,9 @@ try {
 } finally {
   await browser.close();
 }
+console.log(
+  `${most.lines} places: a balloon reaches ${most.over.toFixed(1)} of 1000 beyond its own at most, and has ${most.loose.toFixed(1)} to spare ` +
+    `(${most.words.toFixed(1)} round words without an outline)`
+);
 console.log(failed ? `${failed} FAILED` : 'ALL THE SAME');
 process.exitCode = failed ? 1 : 0;
