@@ -118,6 +118,18 @@ Both switches are on only when exactly `on`, and then only for the people the ro
 | `PLATFORM_DOCS` | `server/src/ai/tools/platformDocs.ts` (`platformDocsFor(req)`: the chat tools `email_draft` and `deck_create`) | ⭕ | — | Backend env: a `vars` entry in `api-proxy/wrangler.jsonc` or a D1 `backend_env` row. Default unset = off. `off` rolls back the chat tools |
 | `VITE_PLATFORM_DOCS` | frontend (`services/platformFlags.ts`: the Word button on chat documents, the comic pitch deck, the draft cards, their rows in Settings → Tools) | ⭕ | — | Cloudflare Pages **build** var. Default unset = off, for admins too. Rolling back means unsetting it and rebuilding. Pairs with `PLATFORM_DOCS` |
 
+## Chat: 3D designs (`build_3d_design`)
+
+One rollout **stage**, read once per chat request with the Comic Studio parser below (`parseFlagStage`): `off` |
+`admins` | `all`, case and spaces ignored; `everyone` = `all`; a bare `on` / `true` / `1` / `yes` means **admins
+only**; `false` / `0` / `no` = `off`; unset or anything else = the code default, `all`. "Admins" is the same check the usage budget makes
+(bootstrap `ADMIN_EMAILS` + `user_roles`), which fails closed. The client reads no env: the switch decides only
+whether the server offers the tool, so with it off no new `design_3d` card is made.
+
+| Var | Consumer | Req? | Cost | Notes |
+|---|---|---|---|---|
+| `CHAT_3D_DESIGN` | `server/src/ai/tools/registry.ts` (`design3DStage`, `resolveTools`) and `server/src/routes/chat.ts` (`prepareChat`): the chat tool `build_3d_design` and its `design_3d` card (`shared/design3d`) | ⭕ | — | Staged: `off` \| `admins` \| `all`. Code default `all`. **Production: `all`** (a `vars` entry in `api-proxy/wrangler.jsonc`). Free: the tool places and checks the parts in-app and makes no model call of its own, so free turns keep it; a design turn sends the tool's guide and the current design with the message and leads with the strong chat model. **Kill switch:** `off` = the tool is never offered or built on any path (chat, agents) and a design sent with a message (`ChatRequest.design3d`) is ignored; cards made earlier are not touched. `admins` = only admin accounts are offered it. Way back = this `vars` line + deploy |
+
 ## Comic Studio: live agent, dialogue, Pro editor v2 (agent-editor plan §5)
 
 Each flag is a rollout **stage**, read once per request by `server/src/comic/access.ts` (`studioCapsFor` →

@@ -66,7 +66,9 @@ import { EmailDraftCard } from './artifacts/EmailDraftCard';
 import { DeckDraftCard } from './artifacts/DeckDraftCard';
 import { ComicIdeaCard } from './artifacts/ComicIdeaCard';
 import { ComicStatusCard } from './artifacts/ComicStatusCard';
-import type { ComicIdeaArtifact, ComicStatusArtifact } from '../../apiTypes';
+import { Design3DCard } from './artifacts/Design3DCard';
+import { DRONE_DESIGN_DEMO } from './artifacts/design3d/demoDesign';
+import type { ComicIdeaArtifact, ComicStatusArtifact, Design3DArtifact } from '../../apiTypes';
 
 // dr-chatlink demos (synthetic): "Make this a comic" and "How's my comic going?".
 const comicIdeaDemo: ComicIdeaArtifact = {
@@ -1596,9 +1598,14 @@ const demoTurn = (over: Partial<ArtifactTurn>): ArtifactTurn => ({
   ...over
 });
 
+// The same drone with something for the checks to say: a part left hanging is named in plain words.
+const design3dChecksDemo: Design3DArtifact = { ...DRONE_DESIGN_DEMO, warnings: ['Landing pad does not touch any other part.'] };
+
 export const GALLERY_DEMOS: GalleryDemo[] = [
   { title: 'Comic idea from a chat (title · logline · format and look · cast · Open in Comic Studio fills in New comic)', type: 'comic_idea', category: 'World & media', node: <ComicIdeaCard data={comicIdeaDemo} /> },
   { title: 'My comic status (cover · stage · pages drawn · what it waits on · Open)', type: 'comic_status', category: 'World & media', node: <ComicStatusCard data={comicStatusDemo} /> },
+  { title: '3D design (turn · zoom · pull apart · pick a part and ask · changed by talking)', type: 'design_3d', category: 'World & media', node: <Design3DCard data={DRONE_DESIGN_DEMO} /> },
+  { title: '3D design · the checks found something (the checks line names the part)', type: 'design_3d', category: 'World & media', state: true, node: <Design3DCard data={design3dChecksDemo} /> },
   { title: 'Model popularity ranking (What DreamStream users run · share bars · req/user counts)', category: 'Data & charts', state: true, node: <ModelPopularityCard data={modelPopularityDemo} /> },
   { title: 'Guided learning path (modules · tracked progress · practice prompts)', type: 'learning_path', category: 'Learning', node: <LearningPathCard data={learningPathDemo} /> },
   { title: 'Travel itinerary (day tabs · map · budget · live weather)', type: 'itinerary', category: 'World & media', node: <ItineraryCard data={itineraryDemo} /> },

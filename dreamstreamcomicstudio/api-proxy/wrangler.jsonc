@@ -79,6 +79,10 @@
     "RATE_LIMIT_IMAGE_MAX_REQUESTS": "40",
     "RATE_LIMIT_VISION_MAX_REQUESTS": "120",
     "RATE_LIMIT_SYSTEM_MAX_REQUESTS": "240",
+    // 3D designs in chat (build_3d_design; docs/infrastructure/ENV_MATRIX.md): the model describes an object as parts
+    // and the person gets a 3D card to turn, pull apart and change by talking. Free: placed and checked in-app, no
+    // model call of its own. A kill switch: off | admins | all; "off" = never offered, a sent design is ignored; + deploy.
+    "CHAT_3D_DESIGN": "all",
     // Comic Studio rollout stages (off | admins | all; docs/infrastructure/ENV_MATRIX.md). Keep talking while it works,
     // for every creator (the admins stage has been live): Up next while the Director works (COMIC_LIVE_QUEUE), "Add to this"
     // into the running turn (COMIC_STEER, the capped safety screen per note, about half a cent) and the conflict card

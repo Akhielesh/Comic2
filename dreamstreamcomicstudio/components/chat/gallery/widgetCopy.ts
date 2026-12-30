@@ -110,6 +110,7 @@ export const WIDGET_COPY: Record<string, WidgetCopy> = {
   // Create
   comic_idea: { label: 'Comic idea', line: 'A story idea you can open as a new comic.', needs: ['create', 'fun'] },
   comic_status: { label: 'Your comic', line: 'How far your comic has got and what it waits on.', needs: ['create'] },
+  design_3d: { label: '3D design', line: 'An object built from named parts that you can turn, pull apart and change by asking.', needs: ['create', 'work'] },
   react_component: { label: 'Small app', line: 'A working tool made for you, running safely in the chat.', needs: ['create', 'work'] },
   generative_ui: { label: 'Custom page', line: 'A layout put together for exactly what you asked.', needs: ['create', 'work'] },
   dashboard: { label: 'Desk of widgets', line: 'Clocks, lists and charts you can move around.', needs: ['create', 'work'] },

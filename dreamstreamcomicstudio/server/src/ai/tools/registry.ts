@@ -51,8 +51,20 @@ import { convertImageTool } from './convertImage.js';
 import { makeRunPythonTool, runPythonTool } from './runPython.js';
 import { PLATFORM_CHAT_TOOL_NAMES, buildPlatformChatTool, isPlatformChatToolName } from './platformTools.js';
 import { buildComicStatusTool, startComicIdeaTool } from './comicLink.js';
+import { design3DTool, makeDesign3DTool } from './design3d.js';
+import { DESIGN3D_TOOL_NAME } from '../../../../shared/design3d/spec.js';
+import { parseFlagStage, type FlagStage } from '../../../../shared/comic/capabilities.js';
 
 export type { ChatTool, ToolExecResult, ToolContext } from './types.js';
+
+// build_3d_design has a switch (docs/infrastructure/ENV_MATRIX.md): CHAT_3D_DESIGN is a stage, off | admins | all,
+// read per request with the house parser (a bare `on` means admins only). Unset = all. `off` holds here, so no
+// path builds the tool; `admins` is decided by the chat route, which knows who is asking.
+export const DESIGN3D_ENV = 'CHAT_3D_DESIGN';
+export const DESIGN3D_FLAG_DEFAULT: FlagStage = 'all';
+
+export const design3DStage = (env: Readonly<Record<string, string | undefined>> = process.env): FlagStage =>
+  parseFlagStage(env?.[DESIGN3D_ENV], DESIGN3D_FLAG_DEFAULT);
 
 // Derive Google-News-style region/language from the user's context: prefer an
 // explicit country, else the country segment of the locale (e.g. "en-US" ⇒ US).
@@ -1230,6 +1242,8 @@ const STATIC_TOOLS: Record<string, ChatTool> = {
   create_dashboard: dashboardTool,
   render_ui: generativeUiTool,
   render_react: renderReactTool,
+  // An interactive 3D model made of named parts. This entry is the allowlist's; resolveTools builds one per request.
+  [DESIGN3D_TOOL_NAME]: design3DTool,
   convert_data: convertDataTool,
   analyze_data: analyzeDataTool,
   transform_data: transformDataTool,
@@ -1308,6 +1322,12 @@ export const resolveTools = (names: string[] | undefined, ctx?: ToolContext): Ch
     if (name === 'run_python') {
       // Built per-request so the current turn's attachments (on ctx) reach the sandbox.
       tools.push(makeRunPythonTool(ctx));
+      continue;
+    }
+    if (name === DESIGN3D_TOOL_NAME) {
+      // Built per-request: the design this chat already shows (on ctx) is the one it changes, and the calls of one
+      // answer share one session that no other request sees. Left out while CHAT_3D_DESIGN is off.
+      if (design3DStage() !== 'off') tools.push(makeDesign3DTool(ctx));
       continue;
     }
     if (isPlatformChatToolName(name)) {
