@@ -75,6 +75,7 @@ public struct ReadingLog: Codable, Equatable, Sendable {
     public static let shownLimit = 24
     public static let shownFor: TimeInterval = 30 * 24 * 60 * 60
     static let keptCards = 48
+    static let keptRemovals = 200
 
     /// The reader's saved pages among everything `UserDefaults` holds.
     public static func bookmarks(in defaults: [String: Any]) -> [String: Int] {
@@ -117,10 +118,14 @@ public struct ReadingLog: Codable, Equatable, Sendable {
         }
     }
 
-    /// The person takes a comic off Continue reading. What is older than the shelf goes back has nothing left to hide.
+    /// The person takes a comic off Continue reading. That is kept as long as a new day could bring the comic back as what
+    /// its series goes on with (`NextIssue.followedFor`).
     public mutating func remove(_ comic: String, now: Date) {
-        removed = removed.filter { now.timeIntervalSince($0.value) < Self.shownFor }
+        removed = removed.filter { now.timeIntervalSince($0.value) < NextIssue.followedFor }
         removed[comic] = now
+        guard removed.count > Self.keptRemovals else { return }
+        let oldest = removed.sorted { ($0.value, $0.key) < ($1.value, $1.key) }.prefix(removed.count - Self.keptRemovals)
+        for entry in oldest { removed[entry.key] = nil }
     }
 
     /// Undo, or nothing of the comic stays here: it is where it was.
@@ -171,10 +176,10 @@ public struct ReadingLog: Codable, Equatable, Sendable {
             .map { $0 }
     }
 
-    /// The comics on Continue reading that show only their kept cards, because the loaded pages do not hold them, also
-    /// where one is an older issue of a series. The catalog is asked whether they are still listed.
+    /// The comics on Continue reading that the loaded pages do not hold, also where one is an older issue of a series or
+    /// was published here. The catalog is asked whether they are still listed.
     public func unconfirmed(in catalog: LibraryCatalog, now: Date) -> [String] {
-        let loaded = Set(catalog.comics.map(\.id))
+        let loaded = Set((catalog.originals + catalog.members).map(\.id))
         return unfinished(in: catalog, now: now).map(\.comic.id).filter { !loaded.contains($0) }
     }
 
