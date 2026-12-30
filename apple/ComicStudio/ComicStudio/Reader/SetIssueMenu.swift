@@ -115,12 +115,18 @@ struct SetKeepAllItem: View {
         }
     }
 
+    private static func several(of page: PublishedSet, _ issues: [SetIssue], now: Date) -> OfflineSeveral {
+        OfflineSeveral(id: page.slug, isCollection: page.isCollection,
+                       issues: issues.filter { !HiddenComicsStore.shared.isHidden($0.slug) },
+                       filter: LibraryFilterStore.shared.filter, now: now, state: OfflineLibrary.shared.state)
+    }
+
     @ViewBuilder private var keep: some View {
-        let several = OfflineSeveral(id: page.slug, isCollection: page.isCollection, issues: issues,
-                                     filter: LibraryFilterStore.shared.filter, now: now, state: library.state)
         let isOffline = library.connection == .none
-        if !several.comics.isEmpty {
-            Button { ask?.keepAll(several) } label: {
+        if !Self.several(of: page, issues, now: now).comics.isEmpty {
+            Button {
+                ask?.keepAll { [page, issues] in Self.several(of: page, issues, now: ReleaseClock.now) }
+            } label: {
                 Text(OfflineSeveral.keepTitle(isCollection: page.isCollection))
                 if isOffline { Text(OfflineSeveral.needsConnection) }
                 Image(systemName: "arrow.down.circle")

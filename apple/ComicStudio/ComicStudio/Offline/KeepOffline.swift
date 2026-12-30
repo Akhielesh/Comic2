@@ -62,10 +62,14 @@ final class OfflineAsk {
     @ObservationIgnored private var room = QuestionRoom()
     @ObservationIgnored private var waiting: Waiting?
 
+    /// What of a series can be kept, as it is when it is asked: the page can change while the sizes are looked up or the
+    /// question waits.
+    typealias SeriesNow = @MainActor () -> OfflineSeveral
+
     /// What found no room, for when the screen can be seen again.
     private enum Waiting {
         case keep(slug: String, fromMenu: Bool)
-        case keepAll(OfflineSeveral)
+        case keepAll(SeriesNow)
         case notice(OfflineWords.Notice)
     }
 
@@ -94,28 +98,38 @@ final class OfflineAsk {
         }
     }
 
-    /// All of a series that is not here yet, with one question.
-    func keepAll(_ series: OfflineSeveral) {
+    deinit {
+        // The screen has closed for good, and nobody would see the question.
+        measuring?.cancel()
+    }
+
+    /// All of a series that is not here yet, with one question. `list` must not hold on to this.
+    func keepAll(_ list: @escaping SeriesNow) {
+        let series = list()
         guard checking == nil, checkingAll == nil, !series.comics.isEmpty else { return }
         begins()
         checkingAll = series.id
         // As long as it takes: a long series is asked for a few comics at a time.
         show(OfflineSeveral.checkingTitle, for: 300)
-        measuring = Task {
+        measuring = Task { [weak self] in
             let offers = await OfflineLibrary.shared.offers(for: series.comics)
-            let hasRoom = await hasRoom()
+            guard let self else { return }
+            let hasRoom = await self.hasRoom()
             guard !Task.isCancelled else { return }
-            checkingAll = nil
-            note = nil
-            answer(offers, about: series, hasRoom: hasRoom)
+            self.checkingAll = nil
+            self.note = nil
+            self.answer(Array(zip(series.comics, offers)), about: list, hasRoom: hasRoom)
         }
     }
 
-    private func answer(_ offers: [OfflineLibrary.Offer], about series: OfflineSeveral, hasRoom: Bool) {
+    private func answer(_ offers: [(slug: String, offer: OfflineLibrary.Offer)], about list: @escaping SeriesNow,
+                        hasRoom: Bool) {
+        let series = list()
         var snapshots: [OfflineSnapshot] = []
         var answers: [OfflineSeveral.Answer] = []
         var refusal: OfflineWords.Notice?
-        for offer in offers {
+        // One that was hidden meanwhile, or kept by itself, is not asked about any more.
+        for (slug, offer) in offers where series.comics.contains(slug) {
             switch offer {
             case .ready(let snapshot, let bytes):
                 snapshots.append(snapshot)
@@ -125,16 +139,17 @@ final class OfflineAsk {
                 answers.append(.refused)
             }
         }
+        guard !answers.isEmpty else { return }
         let words = series.question(answers, device: OnDeviceWords.deviceName)
         let several = Several(title: words.title, detail: words.detail, snapshots: snapshots,
                               batch: OfflineBatch(id: series.id, isCollection: series.isCollection,
-                                                  comics: snapshots.map(\.slug), refused: offers.count - snapshots.count))
+                                                  comics: snapshots.map(\.slug), refused: answers.count - snapshots.count))
         let hasSomeToFetch = answers.contains { $0 != .refused && !$0.isHere }
         if !snapshots.isEmpty, !hasSomeToFetch {
             // Everything has been read already. The note at the end says it.
             Task { await start(several) }
         } else if !hasRoom {
-            waiting = .keepAll(series)
+            waiting = .keepAll(list)
         } else if snapshots.isEmpty, let refusal {
             ask(.notice(refusal))
         } else {
@@ -176,13 +191,14 @@ final class OfflineAsk {
         tellEnd()
     }
 
-    /// Everything of a series has ended. One screen says so, once: this one, if it can be seen.
+    /// Everything of a series has ended. One screen says so, once: this one, if it can be seen. What it says already is
+    /// read to its end first.
     func tellEnd() {
         let library = OfflineLibrary.shared
-        guard isActive, !isAsking, let batch = library.endedBatch, !isCovered,
+        guard isActive, !isAsking, note == nil, let batch = library.endedBatch, !isCovered,
               library.isTold(batch, in: presentations) else { return }
         Task {
-            guard await hasRoom(), isActive, !isAsking, let words = await library.end(batch) else { return }
+            guard await hasRoom(), isActive, !isAsking, note == nil, let words = await library.end(batch) else { return }
             show(words, for: Self.endStay)
         }
     }
@@ -221,7 +237,7 @@ final class OfflineAsk {
             waiting = nil
             switch next {
             case .keep(let slug, let fromMenu): keep(slug, fromMenu: fromMenu)
-            case .keepAll(let series): keepAll(series)
+            case .keepAll(let list): keepAll(list)
             case .notice(let notice): ask(.notice(notice))
             }
         }
@@ -279,9 +295,9 @@ final class OfflineAsk {
         note = text
         AccessibilityNotification.Announcement(text).post()
         noteEnd?.cancel()
-        noteEnd = Task {
+        noteEnd = Task { [weak self] in
             try? await Task.sleep(for: .seconds(seconds))
-            if !Task.isCancelled { note = nil }
+            if !Task.isCancelled { self?.note = nil }
         }
     }
 }
@@ -334,8 +350,9 @@ private struct OfflineAsking: ViewModifier {
             .onChange(of: presentations.layers) { ask.screenMoved() }
             .onChange(of: scenePhase, initial: true) { _, phase in ask.app(isActive: isScreen && phase == .active) }
             .onChange(of: OfflineLibrary.shared.endedBatch) { ask.tellEnd() }
-            // What ended while a question was up is said once it has closed.
+            // What ended while a question or another note was up is said once that has gone.
             .onChange(of: ask.isAsking) { _, asks in if !asks { ask.screenMoved() } }
+            .onChange(of: ask.note == nil) { _, isQuiet in if isQuiet { ask.tellEnd() } }
             .holdsLinks(while: ask.isAsking, key: ask.key)
     }
 }
