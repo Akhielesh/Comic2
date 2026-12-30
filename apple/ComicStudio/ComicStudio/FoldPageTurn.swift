@@ -80,7 +80,7 @@ private struct HingePageTurning: ViewModifier {
                 if hasHinge && showsOption {
                     ToolbarItem(placement: .topBarTrailing) {
                         Menu {
-                            Toggle("Fold to turn pages", isOn: $optedIn)
+                            Toggle("Fold to turn", isOn: $optedIn)
                         } label: {
                             Label("Page-turn options", systemImage: "book.pages")
                         }

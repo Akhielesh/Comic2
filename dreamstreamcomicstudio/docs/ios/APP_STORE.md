@@ -74,7 +74,7 @@ LISTEN
 • Change the speed, set a sleep timer, and keep listening with the screen locked.
 
 KEEP
-• Your place in a comic is kept on your device.
+• Your place in a comic is kept on your device. Signed in, you can choose to sync it to your other devices.
 • Keep a Library comic offline and read it without a connection. Some comics still need one to show their lettering.
 
 MAKE
@@ -98,7 +98,7 @@ Terms: https://dreamstreamstudio.ai/?view=terms
 Privacy: https://dreamstreamstudio.ai/?view=privacy
 ```
 
-**2,202 characters** of 4,000.
+**2,262 characters** of 4,000.
 
 Where each part comes from, so you can check it on your own phone:
 
@@ -109,6 +109,7 @@ Where each part comes from, so you can check it on your own phone:
 | Languages and the transcript | `Reader/EditionMenu.swift`, `Reader/TranscriptPanel.swift` |
 | Read to me, speed, sleep timer, lock screen | `Narration`, `Kit/Narration/NarrationOptions.swift` |
 | Keep offline, and its limit | `Offline`, `Kit/Offline/OfflineWords.swift` |
+| Your place on this device, and syncing it | `Kit/Reading/ReadingPlace.swift`, `Account/AccountReadingPage.swift` |
 | Search, in the Library and among your own comics | `Shell/SearchTab.swift`, `Kit/Library/LibrarySearch.swift`, `Shell/MyComicsSearch.swift` |
 | Making a comic | The web Comic Studio inside the app, `Workspace` |
 | Where a comic stands, its next step, and the filter | `Account/MyComicCard.swift`, `Kit/Account/ComicNextStep.swift`, `Kit/Account/MyComicsFilter.swift` (the filter shows from the sixth comic on) |
@@ -293,7 +294,7 @@ analytics kit and shares nothing with data brokers.
 | **Contacts** | No | | | The address book is never opened |
 | **User content** | | | | |
 | Emails or text messages | No | | | Messages to the Comic Director are Other user content |
-| Photos or videos | Yes | App functionality | Yes | Pictures, drawings and camera photos added to a comic |
+| Photos or videos | Yes | App functionality | Yes | Pictures, drawings and camera photos added to a comic, and a profile photo |
 | Audio data | No, see [U2](#not-settled-by-the-code) | | | Talking instead of typing turns into words on the device by default |
 | Gameplay content | No | | | Not a game |
 | Customer support | Yes | App functionality | Yes | Report a comic, feedback sent from the Studio, and emails to support |
@@ -305,7 +306,7 @@ analytics kit and shares nothing with data brokers.
 | Device ID | **Yes** | App functionality | Yes | When the Studio signs in, it stores a random number for this device, its kind and when it was last used, for the list of signed-in devices (`services/deviceSessions.ts`). Not the advertising number |
 | **Purchases** | No | | | Nothing is sold. Change this before anything is |
 | **Usage data** | | | | |
-| Product interaction | Yes | App functionality. Analytics: [U4](#not-settled-by-the-code) | Yes | In the Studio: likes, reading places when a person turns syncing on, which notices were opened. Reading places in the app’s own reader stay on the device |
+| Product interaction | Yes | App functionality. Analytics: [U4](#not-settled-by-the-code) | Yes | In the Studio: likes, reading places when a person turns syncing on, which notices were opened. In the app itself: the page reached in up to 24 public comics, for 30 days, once the person turns on Sync my reading progress; until then, and for everything read before, reading places stay on the device |
 | Advertising data | No | | | No ads |
 | Other usage data | No | | | |
 | **Diagnostics** | | | | |

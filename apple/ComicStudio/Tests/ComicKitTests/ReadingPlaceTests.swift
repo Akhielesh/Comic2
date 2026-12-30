@@ -84,6 +84,56 @@ final class ReadingPlaceTests: XCTestCase {
         XCTAssertNil(defaults.object(forKey: "ComicStudio.publication.page." + slug), "looked at again, not begun again")
     }
 
+    func testATurnTakenBackLeavesThePlaceOfAComicThatIsOnlyLookedAt() {
+        let store = ReadingPlaceStore(defaults: defaults)
+        let yesterday = Date(timeIntervalSince1970: 1_800_000_000.25)
+        store.save(page: 3, edition: "hi", for: slug, now: yesterday)
+        store.save(page: 12, edition: "en", for: slug, now: yesterday)
+        let before = store.record(for: slug), kept = store.kept(of: slug)
+        // Look inside has opened page 3, and a first tap at the side turns to page 4.
+        store.save(page: 4, edition: "en", for: slug)
+        store.putBack(kept, of: slug)
+        XCTAssertEqual(store.record(for: slug), before)
+        XCTAssertEqual(store.record(for: slug)?.readAt, yesterday)
+        XCTAssertEqual(defaults.object(forKey: ReadingPlaceStore.pageKey(slug)) as? Int, 12)
+    }
+
+    func testATurnTakenBackLeavesAFinishedComicFinished() {
+        let store = ReadingPlaceStore(defaults: defaults)
+        store.save(page: 12, edition: "en", for: slug)
+        store.finish(slug)
+        let before = store.record(for: slug), kept = store.kept(of: slug)
+        store.save(page: 2, edition: "en", for: slug)
+        XCTAssertFalse(store.isFinished(slug, account: nil))
+        store.putBack(kept, of: slug)
+        XCTAssertEqual(store.record(for: slug), before)
+        XCTAssertTrue(store.isFinished(slug, account: nil))
+        XCTAssertNil(defaults.object(forKey: ReadingPlaceStore.pageKey(slug)), "nothing is left to continue")
+    }
+
+    func testATurnTakenBackLeavesNothingWhereNothingWasKept() {
+        let store = ReadingPlaceStore(defaults: defaults)
+        let none = store.kept(of: slug)
+        store.save(page: 4, edition: "en", for: slug)
+        store.putBack(none, of: slug)
+        XCTAssertNil(store.record(for: slug))
+        XCTAssertNil(defaults.object(forKey: ReadingPlaceStore.pageKey(slug)))
+        // The last spread, whose second page counts as read, and the page an earlier version kept.
+        store.save(page: 11, edition: "en", for: slug)
+        store.sawLastPage(12, of: slug)
+        let spread = store.kept(of: slug)
+        store.finish(slug)
+        store.putBack(spread, of: slug)
+        XCTAssertEqual(store.record(for: slug)?.page(in: "en"), 11)
+        XCTAssertNil(store.sawLastPage(12, of: slug), "it was seen before")
+        store.forget(slug)
+        defaults.set(7, forKey: ReadingPlaceStore.pageKey(slug))
+        let earlier = store.kept(of: slug)
+        store.save(page: 8, edition: "en", for: slug)
+        store.putBack(earlier, of: slug)
+        XCTAssertEqual(store.earlierPage(for: slug), 7)
+    }
+
     func testTheLinkWinsThenTheSavedPlaceThenThePublication() {
         var record = ReadingRecord()
         record.read(page: 5, edition: "hi")

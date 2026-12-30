@@ -6,7 +6,7 @@ import Security
 
 /// Why the sign-in sheet is up, in its first line (EXPERIENCE § 3.1).
 enum SignInReason {
-    case account, myComics, studio
+    case account, myComics, studio, readingSync
     /// A sign-in from before the app was closed still owes its code.
     case finish
 
@@ -15,6 +15,7 @@ enum SignInReason {
         case .account: return "Sign in or create an account."
         case .myComics: return "Sign in to see your comics."
         case .studio: return "Sign in to make comics. Reading stays free."
+        case .readingSync: return "Sign in to keep your place on every device."
         case .finish: return "Finish signing in."
         }
     }
@@ -70,6 +71,7 @@ final class SignInModel {
     /// The app was in the background during this attempt.
     @ObservationIgnored private var leftDuringWork = false
     @ObservationIgnored private var appleNonce: Redacted<String>?
+    @ObservationIgnored private var codeTries = CodeTries()
 
     init() {
         if AccountSession.shared.phase == .owesCode {
@@ -160,6 +162,7 @@ final class SignInModel {
         cancelWork()
         clearProblem()
         code = ""
+        codeTries = CodeTries()
         recoveryCode = ""
         usesRecoveryCode = false
         password = ""
@@ -202,9 +205,21 @@ final class SignInModel {
 
     // MARK: Two-step code
 
+    /// The field changed. Only digits stay in it, and a whole new code goes without the button: a number pad has no
+    /// Return, and a code the system filled in needs no second look.
+    func codeChanged() {
+        let digits = SignInForm.codeDigits(code)
+        guard digits == code else { return code = digits }
+        if work == nil && codeTries.sendsByItself(code) { verifyCode() }
+    }
+
     func verifyCode() {
-        guard code.count == 6 else { return show("Enter all 6 digits.", fix: .code) }
+        // Return on a hardware keyboard, right after the sixth digit sent it.
+        guard work == nil else { return }
+        guard SignInForm.isWholeCode(code) else { return show("Enter all 6 digits.", fix: .code) }
+        guard !codeTries.isRefused(code) else { return show(SignInProblem.wrongCode.message, fix: .code) }
         let code = self.code
+        codeTries.sending(code)
         run(.code) { [self] in
             try await session.verify(code: code)
             await afterSession()
@@ -362,7 +377,10 @@ final class SignInModel {
         case .wrongPassword:
             show(problem.message, fix: .password)
         case .wrongCode, .codeExpired:
-            code = ""
+            codeTries.wasRefused()
+            // A code put right while the answer was on its way stays, and goes now.
+            if codeTries.isRefused(code) { code = "" }
+            if codeTries.sendsByItself(code) { return verifyCode() }
             show(problem.message, fix: .code)
         case .wrongRecoveryCode:
             show(problem.message, fix: .recoveryCode)

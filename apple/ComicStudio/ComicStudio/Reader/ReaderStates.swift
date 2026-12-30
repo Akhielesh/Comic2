@@ -1,27 +1,37 @@
+import Accessibility
 import SwiftUI
+import UniformTypeIdentifiers
 
 // The reader's states around the comic: the link form, loading, a failure, and a book with no pages. `ReaderScreen`
 // decides which one shows and passes in what each button does.
 
-/// The form for a pasted share link. Open comic stays disabled until the text is a `/c/` link.
+/// The form for a pasted share link. Open comic stays disabled until the text is a `/c/` link. Nothing is said about a
+/// link that is still being typed: only once it is longer than any link's beginning, or the field is left. The app never
+/// looks at the clipboard itself: the system's Paste button hands over what is on it when the person asks.
 struct ReaderLinkForm: View {
     @Binding var input: String
     let open: () -> Void
 
+    @State private var isLeft = false
+    @FocusState private var isTyping: Bool
+    @Environment(\.dynamicTypeSize) private var typeSize
+
     var body: some View {
         Form {
-            Section("Published comic link") {
-                TextField("Paste a DreamStream share link", text: $input)
-                    .keyboardType(.URL)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .accessibilityLabel("Published comic link")
-                    .accessibilityIdentifier("sharedLink.input")
-                    .submitLabel(.go)
-                    .onSubmit(open)
-                if !input.isEmpty && PublishedComicLink(input) == nil {
-                    Text("Use the /c/ link from a comic’s Share menu.")
+            Section("Comic link") {
+                if typeSize.isAccessibilitySize {
+                    field
+                    pasteButton
+                } else {
+                    HStack(spacing: 12) {
+                        field
+                        pasteButton.fixedSize()
+                    }
+                }
+                if saysWhatIsWrong {
+                    Text("That isn’t a DreamStream comic link. Copy it again from the comic’s Share button.")
                         .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                         .accessibilityIdentifier("sharedLink.validation")
                 }
                 Button("Open comic", action: open)
@@ -30,15 +40,76 @@ struct ReaderLinkForm: View {
             }
         }
     }
+
+    private var field: some View {
+        TextField("Paste the link here", text: $input)
+            .keyboardType(.URL)
+            .textInputAutocapitalization(.never)
+            .autocorrectionDisabled()
+            .focused($isTyping)
+            .accessibilityLabel("Comic link")
+            .accessibilityIdentifier("sharedLink.input")
+            .submitLabel(.go)
+            .onSubmit {
+                isLeft = true
+                open()
+            }
+            .onChange(of: isTyping) { _, isTyping in isLeft = !isTyping }
+    }
+
+    /// The system draws its word in white, so it stands on the one ink that is dark enough in both appearances.
+    private var pasteButton: some View {
+        PasteButton(supportedContentTypes: [.url, .plainText]) { items in
+            Task { @MainActor in
+                guard let text = await Self.text(of: items) else { return }
+                input = PublishedComicLink.field(pasting: text)
+                // Nobody is still typing: what is wrong with it can be said at once.
+                isLeft = true
+            }
+        }
+        .labelStyle(.titleOnly)
+        .buttonBorderShape(.roundedRectangle(radius: 10))
+        .controlSize(.large)
+        // The row's own margins are room enough around it.
+        .padding(.vertical, -6)
+        .tint(DSColor.switchTrack)
+        .accessibilityIdentifier("sharedLink.paste")
+    }
+
+    /// A copied link can be there as a link, as words, or as both.
+    private static func text(of items: [NSItemProvider]) async -> String? {
+        for item in items where item.canLoadObject(ofClass: URL.self) {
+            let link = await withCheckedContinuation { loaded in
+                _ = item.loadObject(ofClass: URL.self) { url, _ in loaded.resume(returning: url?.absoluteString) }
+            }
+            if let link { return link }
+        }
+        for item in items where item.canLoadObject(ofClass: String.self) {
+            let words = await withCheckedContinuation { loaded in
+                _ = item.loadObject(ofClass: String.self) { words, _ in loaded.resume(returning: words) }
+            }
+            if let words { return words }
+        }
+        return nil
+    }
+
+    private var saysWhatIsWrong: Bool {
+        !input.isEmpty && PublishedComicLink(input) == nil && (isLeft || input.count >= "https://".count)
+    }
 }
 
 /// While the book loads: the comic's cover where its first page will be, or a sheet of paper when this device does not
-/// know the comic yet. It shows progress only once that has taken a moment.
+/// know the comic yet. It shows progress only once that has taken a moment, and says so once it takes long.
 struct ReaderLoadingState: View {
     let comic: LibraryComic?
     let palette: ReaderPalette
     @State private var insets = EdgeInsets()
     @State private var isSlow = false
+    @State private var isLong = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.verticalSizeClass) private var heightClass
+
+    private static let longWait = "This is taking longer than usual."
 
     var body: some View {
         GeometryReader { geometry in
@@ -54,7 +125,13 @@ struct ReaderLoadingState: View {
         .background { WindowInsetsReader(insets: $insets).allowsHitTesting(false) }
         .task {
             try? await Task.sleep(for: .seconds(QuietRetry.progressGrace))
-            if !Task.isCancelled { isSlow = true }
+            guard !Task.isCancelled else { return }
+            isSlow = true
+            // As long as the studio takes to say the same.
+            try? await Task.sleep(for: .seconds(StudioWait.isLongAfter - QuietRetry.progressGrace))
+            guard !Task.isCancelled, !isLong else { return }
+            isLong = true
+            AccessibilityNotification.Announcement(Self.longWait).post()
         }
     }
 
@@ -68,19 +145,40 @@ struct ReaderLoadingState: View {
                 Rectangle().fill(DSColor.muted.opacity(0.12))
             }
             if isSlow {
-                // On paper of its own, so it shows on dark and light covers alike.
-                ProgressView()
-                    .padding(14)
-                    .background(palette.paper, in: Circle())
+                // On paper of its own, so it shows on dark and light covers alike. As much stands above it as below, so
+                // it stays in the middle when the words come.
+                VStack(spacing: 10) {
+                    if isLong { words.hidden() }
+                    ProgressView()
+                        .padding(14)
+                        .background(palette.paper, in: Circle())
+                    if isLong { words.transition(.opacity) }
+                }
+                .padding(.horizontal, 16)
+                .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: isLong)
             }
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(comic?.title ?? "Comic"), loading")
+        .accessibilityValue(isLong ? Self.longWait : "")
+    }
+
+    /// A phone on its side has room for about three rows on either side of the ring.
+    private var words: some View {
+        Text(Self.longWait)
+            .font(.subheadline)
+            .multilineTextAlignment(.center)
+            .foregroundStyle(palette.ink)
+            .fixedSize(horizontal: false, vertical: true)
+            .dynamicTypeSize(...(heightClass == .compact ? DynamicTypeSize.accessibility1 : .accessibility5))
+            .padding(.horizontal, 14)
+            .padding(.vertical, 8)
+            .background(palette.paper, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
     }
 }
 
 /// A book that could not open. One that is gone leaves one way forward, the Library. Any other failure has Try again
-/// first and the web reader second.
+/// first and the browser second.
 struct ReaderErrorState: View {
     let error: PublishedComicError
     let isOffline: Bool
@@ -103,7 +201,7 @@ struct ReaderErrorState: View {
             }
         } else {
             ReaderMessage(symbol: waitsForConnection ? "wifi.slash" : "book.closed",
-                          title: waitsForConnection ? "You’re offline" : "Couldn’t open comic",
+                          title: waitsForConnection ? "You’re offline" : "Couldn’t open this comic",
                           message: waitsForConnection
                               ? "This comic isn’t saved for offline reading. It opens by itself once you’re back online."
                               : error.localizedDescription,
@@ -112,7 +210,7 @@ struct ReaderErrorState: View {
                     .buttonStyle(.plain)
                     .keyboardShortcut(.defaultAction)
                 if !waitsForConnection, let link {
-                    Button { openWeb(link.url) } label: { Text("Open web reader").frame(maxWidth: .infinity) }
+                    Button { openWeb(link.url) } label: { Text("Open in browser") }
                 }
                 anotherLink
             }
@@ -124,7 +222,7 @@ struct ReaderErrorState: View {
     @ViewBuilder
     private var anotherLink: some View {
         if let enterAnotherLink {
-            Button(action: enterAnotherLink) { Text("Enter another link").frame(maxWidth: .infinity) }
+            Button(action: enterAnotherLink) { Text("Enter another link") }
         }
     }
 }
@@ -170,8 +268,7 @@ private struct ReaderMessage<Actions: View>: View {
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
                     VStack(spacing: 10) { actions() }
-                        .buttonStyle(.bordered)
-                        .controlSize(.large)
+                        .buttonStyle(OutlineButtonStyle(fillsWidth: true, words: palette.ink, edge: palette.controlEdge))
                 }
                 .frame(maxWidth: 360)
                 .padding(24)
@@ -197,8 +294,9 @@ struct ReaderPrimaryLabel: View {
             .multilineTextAlignment(.center)
             .padding(.horizontal, 16)
             .padding(.vertical, 12)
-            .frame(maxWidth: .infinity, minHeight: 50)
-            .background(palette.ink, in: RoundedRectangle(cornerRadius: 12))
-            .contentShape(RoundedRectangle(cornerRadius: 12))
+            .frame(maxWidth: .infinity, minHeight: 48)
+            .background(palette.ink, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .contentShape([.interaction, .hoverEffect], RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .hoverEffect(.highlight)
     }
 }

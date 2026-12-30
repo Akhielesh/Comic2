@@ -61,6 +61,10 @@ final class PresentationLayersTests: XCTestCase {
         XCTAssertNil(layers.commandCloseLevel, "The workspace keeps ⌘W for the studio until it reports its root (R75).")
         layers.present(layer("account", .formSheet))
         XCTAssertEqual(layers.commandCloseLevel, 1)
+        layers.setUnsavedWork("profile", isThere: true)
+        XCTAssertNil(layers.commandCloseLevel, "Typed words are not thrown away by a key.")
+        layers.setUnsavedWork("profile", isThere: false)
+        XCTAssertEqual(layers.commandCloseLevel, 1)
         layers.dismiss(from: 1)
         XCTAssertNil(layers.commandCloseLevel)
     }
@@ -148,6 +152,67 @@ final class PresentationLayersTests: XCTestCase {
         layers.dismiss(from: 0)
         layers.finishWaiting()
         XCTAssertTrue(layers.entries.isEmpty)
+    }
+
+    func testAScreenThatGoesOverWhatIsShownWaitsForSignInAndClosesNothing() {
+        var layers = Layers()
+        layers.present(layer("reader", .cover))
+        layers.present(layer("signIn", .formSheet, .routeAfter))
+        XCTAssertEqual(layers.presentWhenFree(layer("workspace", .cover)), .held)
+        XCTAssertEqual(ids(layers), ["reader", "signIn"])
+        layers.dismiss(from: 1)
+        XCTAssertEqual(ids(layers), ["reader"], "The sheet is still leaving the place the workspace takes.")
+        XCTAssertEqual(layers.waiting?.after, "signIn")
+        layers.didDisappear("signIn")
+        XCTAssertEqual(ids(layers), ["reader", "workspace"], "Closing the workspace comes back to the reader.")
+        XCTAssertNil(layers.held)
+        XCTAssertNil(layers.waiting)
+    }
+
+    func testWithNothingToWaitForItIsPresentedAtOnce() {
+        var layers = Layers()
+        layers.present(layer("reader", .cover))
+        XCTAssertEqual(layers.presentWhenFree(layer("workspace", .cover)), .shown)
+        XCTAssertEqual(ids(layers), ["reader", "workspace"])
+        layers.present(layer("gate", .gate))
+        XCTAssertEqual(layers.presentWhenFree(layer("sheet", .sheet)), .held, "A gate is answered first.")
+        layers.dismiss(from: 2)
+        layers.didDisappear("gate")
+        XCTAssertEqual(ids(layers), ["reader", "workspace", "sheet"])
+    }
+
+    func testALinkIsNewerThanAScreenThatWaitsToGoOver() {
+        var layers = Layers()
+        layers.present(layer("reader", .cover))
+        layers.present(layer("signIn", .formSheet, .routeAfter))
+        layers.presentWhenFree(layer("workspace", .cover))
+        XCTAssertEqual(layers.route(layer("newer", .cover)), .held)
+        layers.dismiss(from: 1)
+        XCTAssertEqual(ids(layers), ["newer"], "A link takes the place of everything, as ever.")
+
+        layers = Layers()
+        layers.present(layer("reader", .cover))
+        layers.present(layer("signIn", .formSheet, .routeAfter))
+        layers.presentWhenFree(layer("workspace", .cover))
+        layers.dismiss(from: 1)
+        XCTAssertEqual(layers.route(layer("newest", .cover)), .waiting)
+        XCTAssertTrue(layers.entries.isEmpty, "The reader under the leaving sheet goes too.")
+        layers.didDisappear("reader")
+        XCTAssertEqual(ids(layers), ["newest"])
+    }
+
+    func testAGateInBetweenKeepsWhatWasUnderIt() {
+        var layers = Layers()
+        layers.present(layer("reader", .cover))
+        layers.present(layer("signIn", .formSheet, .routeAfter))
+        layers.presentWhenFree(layer("workspace", .cover))
+        layers.dismiss(from: 1)
+        XCTAssertEqual(layers.present(layer("gate", .gate)), .waiting)
+        layers.didDisappear("signIn")
+        XCTAssertEqual(ids(layers), ["reader", "gate"])
+        layers.dismiss(from: 1)
+        layers.didDisappear("gate")
+        XCTAssertEqual(ids(layers), ["reader", "workspace"])
     }
 
     func testALinkWaitsForEveryGateAndHoldingLayer() {

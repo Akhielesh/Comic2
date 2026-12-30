@@ -1,3 +1,4 @@
+import Accessibility
 import SwiftUI
 import UIKit
 
@@ -11,6 +12,8 @@ struct WorkspaceLayer: Presentable {
     var destination: WebStudioDestination = .studio
     /// The shell brings the workspace back after a launch, at the place it was at.
     var isRestored = false
+    /// The shell goes to another tab as the workspace opens: closing it does not come back to the screen that was there.
+    var changesTab = false
 
     var style: PresentationStyle { .cover }
     /// R75: ⌘W and Escape belong to the studio's own dialogs and pages. Whether the studio has nothing left to go back
@@ -19,19 +22,20 @@ struct WorkspaceLayer: Presentable {
     var route: PresentationRoute? { .workspace }
 
     func makeContent() -> some View {
-        WorkspaceCover(origin: origin, destination: destination, isRestored: isRestored)
+        WorkspaceCover(origin: origin, destination: destination, isRestored: isRestored, changesTab: changesTab)
     }
 }
 
-/// The workspace's native frame. A placeholder (the comic's cover and title, or the studio's name, "Opening…", and a
-/// progress indicator only after 2 s) sits under the web view, so it shows wherever the studio has not painted yet;
-/// VoiceOver hears "Opening" and the same name once instead. Close floats at the top leading corner inside the safe
-/// area, in the system glass style, first in VoiceOver order; it steps aside only where the studio shows a header with
-/// its own way out.
+/// The workspace's native frame. A placeholder (`StudioWaitView`) sits under the web view, so it shows until the studio's
+/// page is there; VoiceOver hears "Opening" and the same name once instead. Close floats at the top leading corner inside
+/// the safe area, where the reader's own first button stands, in the system glass style, first in VoiceOver order; it
+/// steps aside only where the studio shows a header with its own way out. A swipe from the left edge at the Studio's start
+/// takes the whole page along (`SwipedWorkspace`).
 struct WorkspaceCover: View {
     let origin: AppSection
     var destination: WebStudioDestination = .studio
     var isRestored = false
+    var changesTab = false
     @Environment(\.dismiss) private var dismiss
     @Environment(PresentationStack.self) private var presentations
     /// Where the studio is while the workspace is open: when the system ends the app, the next launch opens the
@@ -39,25 +43,35 @@ struct WorkspaceCover: View {
     @SceneStorage("workspace.path") private var savedPath = ""
     @ObservedObject private var web = StudioSession.shared.web
     @State private var showsProgress = false
+    @State private var takesLong = false
     /// The last place VoiceOver has been told of, or was already at.
     @State private var announced: String?
+    @State private var swipe = WorkspaceSwipe()
 
     /// A place on its way to the screen, or there.
     private struct Opening: Equatable {
         let place: StudioPath?
-        let isPainted: Bool
+        /// On its way, with nothing of the page or of a failure over the placeholder.
+        let isWaiting: Bool
     }
 
     var body: some View {
+        SwipedWorkspace(swipe: swipe, showsScreenUnder: !changesTab) { page }
+            .environment(swipe)
+            .onAppear { swipe.onLeave = leaveAtOnce }
+            .onDisappear { swipe.onLeave = nil }
+    }
+
+    private var page: some View {
         ZStack {
-            placeholder
+            StudioWaitView(wait: wait, comic: comic, showsProgress: showsProgress, takesLong: takesLong)
             // The Studio's own header has its way out in the corner where a window's controls are.
             WebStudioView(destination: opening, onOpenPublication: openReader, onLeave: leave)
                 .dsClearOfWindowControls(.top, sizeToFit: true)
         }
         .overlay(alignment: .topLeading) {
             // A page that is put aside takes its header, and the way out in it, along.
-            if session.showsClose || web.isPutAside { closeButton }
+            if session.showsClose || web.isPutAside { closeButton.allowsHitTesting(!swipe.isMoving) }
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("workspace")
@@ -65,29 +79,51 @@ struct WorkspaceCover: View {
         .accessibilityAction(.escape) { session.escape() }
         .background(DSColor.paper.ignoresSafeArea())
         // There is one Studio, and it is in this window now: a sign-in it asks for shows here.
-        .onAppear { AccountSession.shared.studioWindow = presentations }
+        .onAppear {
+            AccountSession.shared.studioWindow = presentations
+            MyComicsStore.shared.studioOpened()
+        }
         .onChange(of: session.place, initial: true) { old, new in
             if let saved = StudioRestore.saved(from: old, to: new) { savedPath = saved }
         }
-        .task(id: Opening(place: session.place, isPainted: web.painted)) {
-            showsProgress = false
-            let words = comic.map { "Opening " + $0.title } ?? "Opening the studio"
-            let isNew = words != announced
-            announced = words
-            guard !web.painted else { return }
-            // A page that comes back by itself at the same place is not announced again.
-            if isNew { UIAccessibility.post(notification: .announcement, argument: words) }
-            try? await Task.sleep(for: .seconds(2))
-            if !Task.isCancelled { showsProgress = true }
+        .onChange(of: web.painted) { _, isPainted in
+            // The words are in the studio now, which keeps them from here on.
+            if isPainted, let path = web.opening { NewComicDrafts.shared.studioOpened(with: path) }
         }
+        .task(id: Opening(place: session.place, isWaiting: !web.painted && web.failure == nil)) { await waitForPage() }
     }
 
     private var session: StudioSession { .shared }
 
+    /// What says that the studio is on its way: a sign of it after 2 s, and other words after 8 s, spoken once.
+    private func waitForPage() async {
+        showsProgress = false
+        takesLong = false
+        let wait = wait
+        let isNew = wait.announcement != announced
+        announced = wait.announcement
+        guard !web.painted, web.failure == nil else { return }
+        // A page that comes back by itself at the same place is not announced again.
+        if isNew { UIAccessibility.post(notification: .announcement, argument: wait.announcement) }
+        guard (try? await Task.sleep(for: .seconds(StudioWait.showsProgressAfter))) != nil else { return }
+        showsProgress = true
+        let rest = StudioWait.isLongAfter - StudioWait.showsProgressAfter
+        guard (try? await Task.sleep(for: .seconds(rest))) != nil else { return }
+        takesLong = true
+        var spoken = AttributedString(wait.longWait)
+        spoken.accessibilitySpeechAnnouncementPriority = .low
+        AccessibilityNotification.Announcement(spoken).post()
+    }
+
+    private var place: StudioPath? { session.place ?? opening.studioPath }
+
     /// The comic that is opening, when My comics has it.
-    private var comic: MyComic? {
-        guard let id = (session.place ?? opening.studioPath)?.comicID else { return nil }
-        return MyComicsStore.shared.comics?.first { $0.id == id }
+    private var comic: MyComic? { place?.myComic }
+
+    private var wait: StudioWait {
+        if let comic { return StudioWait(comic) }
+        let isNewComic = place?.comicID == nil && (web.opening ?? destination.studioPath)?.startsComic == true
+        return isNewComic ? .newComic : .studio
     }
 
     /// The place asked for, or the one the workspace was at when the system ended the app.
@@ -106,40 +142,20 @@ struct WorkspaceCover: View {
         dismiss()
     }
 
+    /// After a swipe that has taken the page off the screen: nothing is left to slide away.
+    private func leaveAtOnce() {
+        savedPath = ""
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction) {
+            if let level = presentations.workspaceLevel { presentations.dismiss(from: level) } else { dismiss() }
+        }
+    }
+
     /// A published comic opens in the app's own reader over the workspace. A shared link has no native page.
     private func openReader(_ url: URL) -> Bool {
         guard let link = PublishedComicLink(url.absoluteString) else { return false }
         return presentations.present(ReaderLayer(url: link.url))
-    }
-
-    private var placeholder: some View {
-        VStack(spacing: 10) {
-            if let comic {
-                MyComicCover(comic: comic, width: 112)
-                    .padding(.bottom, 6)
-            } else {
-                Image(systemName: "square.stack")
-                    .font(.largeTitle)
-                    .foregroundStyle(DSColor.muted)
-            }
-            Text(comic?.title ?? "Studio")
-                .font(.title2.weight(.semibold))
-                .foregroundStyle(DSColor.ink)
-                .lineLimit(3)
-                .minimumScaleFactor(0.6)
-            Text("Opening…")
-                .font(.body)
-                .foregroundStyle(DSColor.muted)
-            if showsProgress {
-                ProgressView()
-                    .tint(DSColor.ink)
-                    .padding(.top, 6)
-            }
-        }
-        .multilineTextAlignment(.center)
-        .padding(24)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .accessibilityHidden(true)
     }
 
     private var closeButton: some View {
@@ -158,9 +174,104 @@ struct WorkspaceCover: View {
         .accessibilityInputLabels(["Close Studio", "Close"])
         .accessibilityIdentifier("workspace.close")
         .accessibilitySortPriority(1)
-        .padding(.leading, 12)
-        .padding(.top, 4)
+        .padding(.leading, 20)
+        .padding(.top, 1)
         .dsClearOfWindowControls()
+    }
+}
+
+/// What stands in the studio's place until its page is there: the comic itself, or what is about to open, on an empty
+/// page. Only seen; VoiceOver is told by the workspace.
+private struct StudioWaitView: View {
+    let wait: StudioWait
+    let comic: MyComic?
+    let showsProgress: Bool
+    let takesLong: Bool
+
+    var body: some View {
+        // In a low window, or at the largest text sizes, the picture gives way before the words do.
+        ViewThatFits(in: .vertical) {
+            content(pictureWidth: 160)
+            content(pictureWidth: 96)
+            content(pictureWidth: nil)
+        }
+        .multilineTextAlignment(.center)
+        .padding(24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .accessibilityHidden(true)
+    }
+
+    private func content(pictureWidth: CGFloat?) -> some View {
+        VStack(spacing: 0) {
+            if let pictureWidth {
+                Group {
+                    if let comic {
+                        MyComicCover(comic: comic, width: pictureWidth)
+                    } else {
+                        EmptyComicPage(width: pictureWidth)
+                    }
+                }
+                .padding(.bottom, 20)
+            }
+            Text(wait.title)
+                .font(.system(.title2, design: .serif, weight: .bold))
+                .foregroundStyle(DSColor.ink)
+                .lineLimit(3)
+                .minimumScaleFactor(0.6)
+            if let standing = wait.standing {
+                Text(standing)
+                    .font(.subheadline)
+                    .padding(.top, 6)
+            }
+            Text(takesLong ? wait.longWait : "Opening…")
+                .font(.footnote)
+                .padding(.top, 6)
+            // Its room is kept, so nothing moves when it comes.
+            ProgressView()
+                .tint(DSColor.ink)
+                .opacity(showsProgress ? 1 : 0)
+                .padding(.top, 14)
+        }
+        .foregroundStyle(DSColor.muted)
+    }
+}
+
+/// A comic page with its panels drawn and nothing in them yet.
+private struct EmptyComicPage: View {
+    let width: CGFloat
+
+    var body: some View {
+        let height = width * 1.5
+        let margin = width * 0.1
+        let gap = width * 0.06
+        let inner = width - 2 * margin
+        let rows = (height - 2 * margin - 2 * gap) / 10
+        VStack(spacing: gap) {
+            panel.frame(height: rows * 4)
+            HStack(spacing: gap) {
+                panel.frame(width: (inner - gap) * 0.42)
+                panel
+            }
+            .frame(height: rows * 3)
+            panel.frame(height: rows * 3)
+        }
+        .padding(margin)
+        .frame(width: width, height: height)
+        .background(DSColor.paper, in: RoundedRectangle(cornerRadius: 6))
+        .overlay { RoundedRectangle(cornerRadius: 6).strokeBorder(DSColor.ink.opacity(0.12), lineWidth: 1) }
+    }
+
+    private var panel: some View {
+        Rectangle().strokeBorder(DSColor.ink, lineWidth: 2)
+    }
+}
+
+extension StudioPath {
+    /// The person's own comic there, when My comics has it.
+    @MainActor
+    var myComic: MyComic? {
+        guard let id = comicID else { return nil }
+        return MyComicsStore.shared.comics?.first { $0.id == id }
     }
 }
 

@@ -8,6 +8,17 @@ public enum ReadingConnection: Sendable, Equatable {
     case unmetered, cellular, lowData, offline
 }
 
+/// The files a page's picture comes in. A page without a smaller copy has its full file in that copy's place.
+public enum PageFile: Int, Comparable, Sendable {
+    /// About 480 pixels wide: sharp as a thumbnail, soft as a page.
+    case small
+    /// About 1080 pixels wide: sharp on a phone until somebody comes closer.
+    case medium
+    case full
+
+    public static func < (one: Self, other: Self) -> Bool { one.rawValue < other.rawValue }
+}
+
 /// Which pages are kept decoded around the one on screen (§ 5.4), nearest need first. The next and the previous leaf
 /// are always in it, so a turn either way starts with its page ready; without a metered connection so is the leaf after
 /// next. Low Data Mode does not fetch a page nobody has asked for except the next one.
@@ -16,8 +27,14 @@ public struct PagePrefetchWindow: Equatable, Sendable {
     public let decoded: [Int]
     /// The ones of them that may be downloaded; the others are prepared only from data already held.
     public let mayFetch: Set<Int>
+    /// The file the pages on screen are asked for in, and the one their neighbours are; a full file on the device always
+    /// goes first. Low Data Mode does without the full one, on screen until somebody zooms or asks for a panel. Without a
+    /// connection no full file can come, and a page read in Low Data Mode may still have its medium one.
+    public let visibleFile: PageFile
+    public let neighbourFile: PageFile
 
-    public init(leaves: ReaderLeaves, current: Int, connection: ReadingConnection, movingForward: Bool = true) {
+    public init(leaves: ReaderLeaves, current: Int, connection: ReadingConnection, movingForward: Bool = true,
+                isCloser: Bool = false) {
         let visible = Array(leaves.pages(at: current))
         let next = Array(leaves.pages(at: current + 1))
         let previous = Array(leaves.pages(at: current - 1))
@@ -27,6 +44,11 @@ public struct PagePrefetchWindow: Equatable, Sendable {
         }
         decoded = order
         mayFetch = connection == .lowData ? Set(visible + (movingForward ? next : previous)) : Set(order)
+        switch connection {
+        case .unmetered, .cellular: (visibleFile, neighbourFile) = (.full, .full)
+        case .lowData: (visibleFile, neighbourFile) = (isCloser ? .full : .medium, .small)
+        case .offline: (visibleFile, neighbourFile) = (.medium, .medium)
+        }
     }
 }
 

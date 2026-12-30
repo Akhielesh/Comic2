@@ -3,9 +3,12 @@ import UIKit
 /// Everything the narrator needs to know about a book it reads: the words of the edition on screen, the page shown, how
 /// to turn to another, and what the lock screen may say.
 struct NarrationReading {
+    /// The comic's id, where the reading may leave its line on this device.
+    let comic: String?
     let title: String
     /// The byline, when the author shows it.
     let creator: String?
+    /// In its 1080-pixel copy where there is one: the lock screen shows no more.
     let coverURL: URL?
     let script: NarrationScript
     /// The position of the page shown in the script's pages.
@@ -22,6 +25,8 @@ enum ReadToMePreferences {
     static let skipsSoundEffectsKey = "ComicStudio.readToMe.skipsSoundEffects"
     /// On until it is switched off.
     static let followsPanelsKey = "ComicStudio.readToMe.followsPanels"
+    /// The narrator's voice for each language, as `VoiceChoices` writes it.
+    static let voicesKey = "ComicStudio.readToMe.voices"
 
     static var speed: NarrationSpeed {
         get { NarrationSpeed(nearest: UserDefaults.standard.double(forKey: speedKey)) }
@@ -29,6 +34,8 @@ enum ReadToMePreferences {
     }
 
     static var skipsSoundEffects: Bool { UserDefaults.standard.bool(forKey: skipsSoundEffectsKey) }
+
+    static var voices: VoiceChoices { VoiceChoices(stored: UserDefaults.standard.string(forKey: voicesKey) ?? "") }
 }
 
 /// What a published line may tell besides its words. `PublishedNarrationLine` answers with its own properties of these
@@ -37,6 +44,7 @@ protocol NarrationLineFacts {
     var key: String? { get }
     var kind: NarrationLineKind { get }
     var speaker: String? { get }
+    var name: SpeakerName? { get }
     var place: NarrationPlace? { get }
 }
 
@@ -44,6 +52,7 @@ extension NarrationLineFacts {
     var key: String? { nil }
     var kind: NarrationLineKind { .caption }
     var speaker: String? { nil }
+    var name: SpeakerName? { nil }
     var place: NarrationPlace? { nil }
 }
 
@@ -66,7 +75,7 @@ extension PublishedBookPage {
     fileprivate var narrationSource: NarrationScript.SourcePage {
         NarrationScript.SourcePage(id: id, lines: isWithheld ? [] : narrationLines.map { line in
             NarrationScript.SourceLine(key: line.key, text: line.text, language: line.language, clip: line.clipURL,
-                                       kind: line.kind, speaker: line.speaker, place: line.place)
+                                       kind: line.kind, speaker: line.speaker, name: line.name, place: line.place)
         })
     }
 }
@@ -77,9 +86,10 @@ extension ReadToMeContext {
 
     var reading: NarrationReading {
         NarrationReading(
+            comic: keptComic,
             title: book.title(in: language),
             creator: creator ?? book.creator,
-            coverURL: pages.first { !$0.isWithheld && $0.imageURL != nil }?.imageURL,
+            coverURL: pages.lazy.compactMap(\.picture).first?.url(of: .medium),
             script: NarrationScript(edition: language, pages: pages.map(\.narrationSource),
                                     skipsSoundEffects: ReadToMePreferences.skipsSoundEffects),
             page: index,

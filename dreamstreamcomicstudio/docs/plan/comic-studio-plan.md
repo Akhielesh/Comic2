@@ -4,7 +4,7 @@ This is the living plan for Comic Studio's current programme of work. It is upda
 production (`Dreamstrream-v1`), so a new session can pick the work up from here. The repository is public: this page
 holds no keys, no security details and no one's personal data.
 
-Last updated: 2026-12-29, with the fifth wave of the native iPhone and iPad app.
+Last updated: 2026-12-29, with the sixth and seventh waves of the native iPhone and iPad app.
 
 ## How work ships
 
@@ -61,8 +61,44 @@ Last updated: 2026-12-29, with the fifth wave of the native iPhone and iPad app.
 | #360 | Read to me starts without a stutter: the sound session starts away from the main thread. |
 | #361 | The app's third wave (below), and the way onto a phone: every change to the app goes to TestFlight once Apple's key is set up, and a one-line Mac installer puts the app on an iPhone with a free Apple Account. |
 | #365 | The app's fourth wave (below): reading offline, Report and Hide, the account's pages, and Continue with Google in the copy a Mac installs. |
+| #366 | The app's fifth wave (below): a first visit, Read to me that follows the panels, Spotlight and Siri, the whole iPad, talking to the Studio and scanning a handmade book. |
+| #367 | The app's sixth and seventh waves (below): every screen looked at again, balloons drawn by the app itself, the reading place on every device, and what was half there works to the end. |
 
-## In this release (the native iPhone and iPad app, wave 5)
+## In #367 (the native iPhone and iPad app, wave 7)
+
+What was half there works to the end. **The Studio**: a PDF, a picture or any other file it makes comes out in the
+system's share sheet, with a line when it takes a while and plain words when it cannot be written; the swipe from the
+left edge moves the Studio with the finger and shows the screen under it; its account button opens the app's own Account
+over it. **My comics**: a comic being drawn is found also when it was started elsewhere, the tab carries the number of
+comics that need the person, a stage that cannot be read is not guessed, and a comic can be deleted after one question.
+**The reader**: a double tap on a panel brings it closer and side taps go on from panel to panel, over page turns; a page
+shows its small copy while its own file is on the way; Low Data Mode keeps to the smaller copies until somebody zooms or
+keeps the comic. **Read to me**: a tap on a line of the transcript reads from there, a long line moves along in the bar,
+and Reader settings has the narrator's voice for each language. **Account**: the profile photo shows and can be changed,
+and a copy installed from the person's own Mac says until when it opens. **Smaller**: Open shared link has the system's
+Paste button, a second tap on Search is ready to type, shelves load small covers when they are near, and on a small
+iPhone New comic keeps its stories in sight. No SQL and no change to the web app or the server.
+
+## In #367 (the native iPhone and iPad app, wave 6)
+
+Every screen looked at again as a person meets it, and the lettering drawn by the app itself. **The Library** opens
+higher on the screen, with another Studio Original each day on a stage in its cover's own colours, shelves of covers
+with one height and their own widths, one filter for every window, and Search that shows something before a word is
+typed. **A comic's page** has the cover whole on its colours, one line of facts, Look inside with the first pages, one
+control for keeping it offline, and beside Read the edition in the person's own language when there is one.
+**The reader** has one row at the bottom: the page number that opens every page and scrubs, Read to me, the transcript
+as a script, and the page alone while Read to me plays; a comic the system closed comes back with its transcript or its
+reading paused on the line. **The End card** offers the next story and Start a comic like this. **Making**: one New
+comic sheet that asks for the story first, words that are kept until the studio has them, and a running comic followed from
+the rest of the app in one line that counts its pages and says when it needs the person. **My comics and Account**: what needs the person comes first,
+rows the size of the system's, covers in Downloads, a code that checks itself at its sixth digit. **Lettering**:
+balloons, captions and sound words are planned by the web's own lettering engine and painted by the app, so a comic with
+live lettering reads like any other, also offline; a page the app cannot draw still opens in its original layout.
+**The place on every device**: Sync my reading progress, in Account under Reading, off until the person turns it on. It
+is the web's own setting: a page turned here is where the next device goes on, a page only opened is not, and turning
+it off or clearing the history deletes the account's copy. No SQL and no change to the web app or the server.
+
+## Shipped in #366 (the native iPhone and iPad app, wave 5)
 
 The app meets somebody new, follows the story as it is read aloud, and uses the whole iPad. **A first visit**: Make
 your own comic, a card above the shelves with Get started, for people who have not signed in; it goes for good once

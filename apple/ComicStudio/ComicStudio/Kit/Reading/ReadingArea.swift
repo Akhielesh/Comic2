@@ -56,4 +56,13 @@ public struct ComicReadingArea: Equatable {
         let first = position == visible.lowerBound
         return (rightToLeft ? !first : first) ? leading : trailing
     }
+
+    /// How large a page shown whole is at `position`, `aspect` being its width over its height. A page that stands alone
+    /// has the whole area, also in a book that is laid out in spreads.
+    public func wholePage(aspect: Double, at position: Int, in visible: Range<Int>, rightToLeft: Bool) -> CGSize {
+        guard aspect > 0 else { return .zero }
+        let room = region(for: position, in: visible, rightToLeft: rightToLeft)
+        let width = min(Double(room.width), Double(room.height) * aspect)
+        return CGSize(width: width, height: width / aspect)
+    }
 }

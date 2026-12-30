@@ -3,6 +3,7 @@ import UIKit
 
 /// Help, in Account (EXPERIENCE § 4.6.29): the two emails a person can start. They send them from their own mail app.
 struct AccountHelpPage: View {
+    private static let version = AppVersion(Bundle.main.infoDictionary)
     @State private var showsAddress = false
     @Environment(\.openURL) private var openURL
 
@@ -12,7 +13,8 @@ struct AccountHelpPage: View {
                 contact
                 problem
             } footer: {
-                Text("Report a problem adds the app’s version and this device’s system version to your email.")
+                Text("Report a problem adds the app’s version and your \(OnDeviceWords.deviceName)’s system version "
+                    + "to your email.")
                     .foregroundStyle(DSColor.muted)
             }
         }
@@ -29,14 +31,17 @@ struct AccountHelpPage: View {
 
     private var contact: some View {
         Button { write(SupportMail.contact) } label: {
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Contact us")
-                    .foregroundStyle(DSColor.ink)
-                Text(verbatim: SupportMail.address)
-                    .font(.subheadline)
-                    .foregroundStyle(DSColor.muted)
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Contact us")
+                        .foregroundStyle(DSColor.ink)
+                    Text(verbatim: SupportMail.address)
+                        .font(.subheadline)
+                        .foregroundStyle(DSColor.muted)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                AccountRowArrow()
             }
-            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
             .contentShape(Rectangle())
         }
         .accessibilityLabel("Contact us")
@@ -51,11 +56,8 @@ struct AccountHelpPage: View {
     }
 
     private var problem: some View {
-        Button { write(SupportMail.problem(appVersion: Self.appVersion, system: Self.system)) } label: {
-            Text("Report a problem")
-                .foregroundStyle(DSColor.ink)
-                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                .contentShape(Rectangle())
+        Button { write(SupportMail.problem(appVersion: Self.version.numbers, system: Self.system)) } label: {
+            AccountRowLabel(title: "Report a problem", opensOutside: true)
         }
         .accessibilityHint("Writes an email.")
         .accessibilityIdentifier("account.help.problem")
@@ -69,13 +71,6 @@ struct AccountHelpPage: View {
 
     private func copyAddress() {
         UIPasteboard.general.string = SupportMail.address
-    }
-
-    private static var appVersion: String {
-        let info = Bundle.main.infoDictionary
-        let version = info?["CFBundleShortVersionString"] as? String ?? "?"
-        guard let build = info?["CFBundleVersion"] as? String else { return version }
-        return "\(version) (\(build))"
     }
 
     private static var system: String {

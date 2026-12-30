@@ -9,6 +9,7 @@ struct AppCommands: Commands {
     @FocusedValue(\.readToMeCommand) private var readToMe
     @FocusedValue(\.editionCommand) private var edition
     @FocusedValue(\.transcriptCommand) private var transcript
+    @FocusedValue(\.wholePageCommand) private var wholePage
 
     var body: some Commands {
         // File: New comic, Open shared link, Close. They replace the system's New Window item, which also takes ⌘N
@@ -27,9 +28,12 @@ struct AppCommands: Commands {
             Button("Close") { shell?.close?() }
                 .keyboardShortcut("w", modifiers: .command)
                 .disabled(shell?.close == nil)
-            Button("Dismiss") { shell?.close?() }
-                .keyboardShortcut(.escape, modifiers: [])
-                .disabled(shell?.close == nil)
+            // Escape goes one step back: from a panel to its page, and then out of the comic.
+            Button(wholePage == nil ? "Dismiss" : "Whole page") {
+                if let wholePage { wholePage.perform() } else { shell?.close?() }
+            }
+            .keyboardShortcut(.escape, modifiers: [])
+            .disabled(shell?.close == nil && wholePage == nil)
         }
         // View: the tabs, Search, then the reader's commands.
         CommandGroup(before: .toolbar) {
@@ -61,7 +65,7 @@ struct ShellCommandActions {
     var select: ((AppSection) -> Void)?
     /// ⌘F: the Search tab with its field focused.
     var find: (() -> Void)?
-    /// ⌘N: the workspace on the studio's own start.
+    /// ⌘N: New comic, which leads to the studio.
     var newComic: (() -> Void)?
     /// ⌘⇧O: the reader's link form.
     var openSharedLink: (() -> Void)?
@@ -90,6 +94,10 @@ private struct TranscriptCommandKey: FocusedValueKey {
     typealias Value = ScreenCommand
 }
 
+private struct WholePageCommandKey: FocusedValueKey {
+    typealias Value = ScreenCommand
+}
+
 extension FocusedValues {
     /// Published by the shell and by every presented layer.
     var shellCommands: ShellCommandActions? {
@@ -113,6 +121,12 @@ extension FocusedValues {
     var transcriptCommand: ScreenCommand? {
         get { self[TranscriptCommandKey.self] }
         set { self[TranscriptCommandKey.self] = newValue }
+    }
+
+    /// Escape, published by the reader while a panel fills the screen.
+    var wholePageCommand: ScreenCommand? {
+        get { self[WholePageCommandKey.self] }
+        set { self[WholePageCommandKey.self] = newValue }
     }
 }
 

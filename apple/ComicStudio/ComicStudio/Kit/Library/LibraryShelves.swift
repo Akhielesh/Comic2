@@ -61,15 +61,30 @@ public enum LibraryShelves {
     static let seriesLimit = 6
     static let relatedLimit = 10
 
-    /// The comic the Library opens with: the first Studio Original, or else the newest comic that has a cover.
-    public static func featured(in catalog: LibraryCatalog, filter: LibraryFilter) -> LibraryComic? {
-        catalog.originals.first(where: filter.includes)
-            ?? catalog.members.first { filter.includes($0) && $0.cover != nil }
+    /// The comic the Library opens with: another Studio Original each `day`, never one that Continue reading shows above
+    /// it, and one the person has finished only when they have finished them all. Nil while they are reading every one.
+    /// `current` stays when it still may, so that starting another comic does not change it. Without an Original it is
+    /// the newest comic that has a cover.
+    public static func featured(in catalog: LibraryCatalog, reading: ReadingLog, finished: Set<String>,
+                                filter: LibraryFilter, day: Int, keeping current: String? = nil,
+                                now: Date) -> LibraryComic? {
+        let started = Set(reading.unfinished(in: catalog, now: now).map(\.comic.id))
+        let originals = catalog.originals.filter(filter.includes)
+        guard !originals.isEmpty else {
+            return catalog.members.first { filter.includes($0) && $0.cover != nil && !started.contains($0.id) }
+        }
+        let open = originals.filter { !started.contains($0.id) }
+        let unread = open.filter { !finished.contains($0.id) && !reading.isAtTheEnd(of: $0) }
+        let choice = unread.isEmpty ? open : unread
+        guard !choice.isEmpty else { return nil }
+        if let current, let comic = choice.first(where: { $0.id == current }) { return comic }
+        // A clock set back gives a day before the first.
+        return choice[(day % choice.count + choice.count) % choice.count]
     }
 
-    public static func home(_ catalog: LibraryCatalog, reading: ReadingLog, filter: LibraryFilter,
+    /// `featured` is the comic above the shelves, which is not on them again.
+    public static func home(_ catalog: LibraryCatalog, reading: ReadingLog, featured: String?, filter: LibraryFilter,
                             now: Date) -> [LibraryShelf] {
-        let featured = featured(in: catalog, filter: filter)?.id
         var shelves: [LibraryShelf] = []
         func add(_ shelf: LibraryShelf?, atLeast minimum: Int = 1) {
             if let shelf, shelf.items.count >= minimum { shelves.append(shelf) }
@@ -103,9 +118,10 @@ public enum LibraryShelves {
 
     /// The shelves a wide window's sidebar lists under the tabs: the Library's own, in its order. New and Community
     /// comics are left out, as they have no page of their own.
-    public static func sidebar(_ catalog: LibraryCatalog, reading: ReadingLog, filter: LibraryFilter,
+    public static func sidebar(_ catalog: LibraryCatalog, reading: ReadingLog, featured: String?, filter: LibraryFilter,
                                now: Date) -> [LibraryShelf] {
-        home(catalog, reading: reading, filter: filter, now: now).filter { $0.kind != .new && $0.kind != .community }
+        home(catalog, reading: reading, featured: featured, filter: filter, now: now)
+            .filter { $0.kind != .new && $0.kind != .community }
     }
 
     /// Everything on one shelf, for See all. Nil when the catalog no longer has it.
@@ -148,6 +164,10 @@ public enum LibraryShelves {
         public let name: String
         public let comics: [LibraryComic]
         public var id: String { name }
+
+        /// The comic whose cover stands for the style. The catalog lists members' comics newest first, after the
+        /// Originals, which have been there all along.
+        public var newest: LibraryComic? { comics.first { !$0.isOriginal && $0.cover != nil } ?? comics.first }
     }
 
     /// The art styles in the catalog, the one with the most comics first. Two spellings that differ only in case or

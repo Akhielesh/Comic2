@@ -94,6 +94,19 @@ public struct NarrationQueue: Equatable, Sendable {
         return script.lines[index]
     }
 
+    /// The words being read, as one value: what goes along with them starts at their beginning when it changes. The same
+    /// line in another edition is another passage, whatever its words there, because it is read from its start again.
+    public struct Passage: Equatable, Sendable {
+        let edition: String
+        let line: String
+        let text: String
+        let language: String
+    }
+
+    public var passage: Passage? {
+        line.map { Passage(edition: script.edition, line: $0.id, text: $0.text, language: $0.language) }
+    }
+
     /// "Line 3 of 40": on a page with no words, the lines read so far.
     public var progress: (line: Int, count: Int) {
         switch stop {
@@ -120,17 +133,34 @@ public struct NarrationQueue: Equatable, Sendable {
 
     // MARK: Starting and stopping
 
-    /// Starts on the page shown. When neither it nor any page after it has words, from the book's first words.
-    public mutating func start(_ script: NarrationScript, page: Int) -> [Command] {
+    /// Starts on the page shown, or on the line with this id. When neither the page nor any after it has words, from the
+    /// book's first words.
+    public mutating func start(_ script: NarrationScript, page: Int, line id: String? = nil) -> [Command] {
         guard !script.lines.isEmpty, script.pages.indices.contains(page), let here = script.start(of: page) else { return [] }
+        open(script, page: page)
+        if let chosen = id.flatMap(script.position(ofLine:)) { return begin(.line(chosen)) }
+        var first = here
+        if case .page = here, script.line(after: here) == nil { first = .line(0) }
+        return begin(first)
+    }
+
+    /// Comes back to a reading that was on when the app was ended: on its line, and quiet until Play. Nothing comes back
+    /// when the reader shows another page than the reading had, or the line is gone. In the breath before a turn the
+    /// reading is on the next page's first line already.
+    public mutating func comeBack(to id: String, in script: NarrationScript, page: Int) {
+        guard !isActive, script.pages.indices.contains(page), let line = script.position(ofLine: id),
+              script.lines[line].page == page || script.start(of: page + 1) == .line(line) else { return }
+        open(script, page: page)
+        holds = [.person]
+        _ = rest(on: .line(line), turns: false)
+    }
+
+    private mutating func open(_ script: NarrationScript, page: Int) {
         self.script = script
         isActive = true
         holds = []
         sleep = .off
         shownPage = page
-        var first = here
-        if case .page = here, script.line(after: here) == nil { first = .line(0) }
-        return begin(first)
     }
 
     public mutating func close() -> [Command] {
@@ -170,6 +200,13 @@ public struct NarrationQueue: Equatable, Sendable {
     }
 
     // MARK: Moving
+
+    /// The person chose this line in the transcript: the voice goes on from there, also out of a pause.
+    public mutating func read(from id: String) -> [Command] {
+        guard isActive, let line = script.position(ofLine: id) else { return [] }
+        holds = []
+        return [.silence] + begin(.line(line))
+    }
 
     /// Past the last line the reading ends while it plays, as the voice itself would.
     public mutating func nextLine() -> [Command] {
@@ -211,15 +248,14 @@ public struct NarrationQueue: Equatable, Sendable {
         guard isActive, new != script else { return [] }
         guard !new.lines.isEmpty, let same = new.stop(matching: stop, in: script) else { return end(.stop) }
         let old = script
-        let spoken = line
+        let spoken = passage
         let changesEdition = new.edition != old.edition
         script = new
         stop = same
         shownPage = new.position(ofPage: shownPage, in: old)
         if changesEdition {
             holds.insert(.edition)
-        } else if let spoken, let now = line, spoken.id == now.id, spoken.text == now.text,
-                  spoken.language == now.language, phase == .speaking {
+        } else if let spoken, spoken == passage, phase == .speaking {
             // The line under way is unchanged: it is read on, uncut, whatever changed around it.
             return isPlaying ? [.prepare(window(from: same))] : []
         }

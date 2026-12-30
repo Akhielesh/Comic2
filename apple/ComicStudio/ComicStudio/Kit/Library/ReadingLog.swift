@@ -2,18 +2,27 @@ import Foundation
 
 /// Where the person left off in the comics they read here, for Continue reading. The reader keeps each comic's page
 /// under its own key; this log adds when that page last changed, so the newest comes first, and the comic's card, so
-/// one from far down the Library can still be shown. It stays on the device.
+/// one from far down the Library can still be shown. It stays on the device. What the screens read also has the places
+/// of the person's account, while they sync them (`with(_:record:)`).
 public struct ReadingLog: Codable, Equatable, Sendable {
     public struct Place: Codable, Equatable, Sendable {
         public let comic: String
         /// The page's number as the reader keeps it: 0 is the cover.
         public var page: Int
         public var readAt: Date
+        /// The comic's last page, for a place from the account, which knows it.
+        public let lastPage: Int?
 
-        public init(comic: String, page: Int, readAt: Date) {
+        public init(comic: String, page: Int, readAt: Date, lastPage: Int? = nil) {
             self.comic = comic
             self.page = page
             self.readAt = readAt
+            self.lastPage = lastPage
+        }
+
+        func isAtTheEnd(of comic: LibraryComic) -> Bool {
+            if let lastPage, page >= lastPage { return true }
+            return comic.pages.map { page >= $0 } ?? false
         }
     }
 
@@ -63,10 +72,14 @@ public struct ReadingLog: Codable, Equatable, Sendable {
     /// gone (it was taken down) leaves the log.
     public mutating func note(_ bookmarks: [String: Int], now: Date) {
         let known = Dictionary(places.map { ($0.comic, $0) }, uniquingKeysWith: { first, _ in first })
-        places = bookmarks.map { slug, page in
+        places = Self.newestFirst(bookmarks.map { slug, page in
             if let place = known[slug], place.page == page { return place }
             return Place(comic: slug, page: page, readAt: now)
-        }.sorted { ($1.readAt, $0.comic) < ($0.readAt, $1.comic) }
+        })
+    }
+
+    static func newestFirst(_ places: [Place]) -> [Place] {
+        places.sorted { ($1.readAt, $0.comic) < ($0.readAt, $1.comic) }
     }
 
     /// The person opened `comic`: it comes first on Continue reading, even when they stop on the same page.
@@ -83,9 +96,14 @@ public struct ReadingLog: Codable, Equatable, Sendable {
 
     /// The saved page of a comic that was started: past its first page, and not on its last.
     public func unfinishedPage(of comic: LibraryComic) -> Int? {
-        guard let page = places.first(where: { $0.comic == comic.id })?.page, page > 1 else { return nil }
-        if let pages = comic.pages, page >= pages { return nil }
-        return page
+        guard let place = places.first(where: { $0.comic == comic.id }), place.page > 1,
+              !place.isAtTheEnd(of: comic) else { return nil }
+        return place.page
+    }
+
+    /// The last page was the one on screen, whether or not the End card was.
+    public func isAtTheEnd(of comic: LibraryComic) -> Bool {
+        places.first { $0.comic == comic.id }?.isAtTheEnd(of: comic) ?? false
     }
 
     /// Continue reading, the comic read last first. The catalog's card wins over the one kept here. An Original has

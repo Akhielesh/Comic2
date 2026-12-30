@@ -2,11 +2,12 @@ import SwiftUI
 
 /// The reader's keys on iPad and Mac (§ 5.2): arrows, Space and Shift-Space, Page Up and Page Down, Home and End. They
 /// are buttons nobody sees, so they work while the bars are hidden. While Read to me is on, playing or paused, the arrows
-/// and Space belong to its bar.
+/// and Space belong to its bar. Escape, which goes back from a panel to its page, is a command (`AppCommands`).
 @MainActor
 struct ReaderKeyboard: View {
     let rightToLeft: Bool
-    let perform: (ReaderMove) -> Void
+    /// `byPanel`: while a panel is close, the key goes to the next one and not to the next page.
+    let perform: (_ move: ReaderMove, _ byPanel: Bool) -> Void
 
     @Environment(\.readToMeNarrator) private var narrator
     @Environment(\.isReadingAloud) private var isReadingAloud
@@ -41,7 +42,7 @@ struct ReaderKeyboard: View {
     }
 
     private func move(_ key: ReaderKey) {
-        perform(ReaderMove(key: key, rightToLeft: rightToLeft))
+        perform(ReaderMove(key: key, rightToLeft: rightToLeft), key.stepsPanels)
     }
 }
 

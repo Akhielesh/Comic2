@@ -1,3 +1,4 @@
+import Accessibility
 import SwiftUI
 
 /// What a web view shows, by trust level (D8): the signed-in Studio and its dashboard, or a comic's public reader in its
@@ -27,11 +28,12 @@ enum WebStudioDestination {
         }
     }
 
+    /// As it goes in a sentence: "Loading the studio".
     var title: String {
         switch self {
-        case .studio, .path: return "Studio"
+        case .studio, .path: return "the studio"
         case .myComics: return "My comics"
-        case .publication: return "Comic reader"
+        case .publication: return "the comic"
         }
     }
 
@@ -51,8 +53,11 @@ enum WebStudioDestination {
 @MainActor
 struct WebStudioView: View {
     @StateObject private var web: StudioWebController
+    /// The workspace's, for the swipe that takes it away.
+    @Environment(WorkspaceSwipe.self) private var swipe: WorkspaceSwipe?
     @State private var showsProgress = false
     @State private var showsAddingPhotos = false
+    @State private var showsPreparingFile = false
     @State private var opened = false
     /// Names this view to the session, and its Safari sheet to the presentation stack, apart from any other web view's.
     @State private var key = UUID()
@@ -91,10 +96,17 @@ struct WebStudioView: View {
             try? await Task.sleep(for: .seconds(2))
             if !Task.isCancelled { showsAddingPhotos = true }
         }
+        .task(id: isPreparingFile) {
+            showsPreparingFile = false
+            guard isPreparingFile, (try? await Task.sleep(for: .seconds(2))) != nil else { return }
+            showsPreparingFile = true
+            AccessibilityNotification.Announcement(Self.preparingFile).post()
+        }
+        .dsHaptic(.failureShown, trigger: isStudio ? session.downloads.failures : 0)
         .dsHaptic(.pageChosen, trigger: isStudio ? session.selectionHaptics : 0)
         .dsHaptic(.paperTurnCommitted, trigger: isStudio ? session.impactHaptics : 0)
         .safariSheet(item: $web.safariLink, url: \.url)
-        // The Safari sheet, the photo picker, the camera and the share sheet are modals outside the stack; in the
+        // The Safari sheet, the photo picker, the camera and the share sheets are modals outside the stack; in the
         // workspace they come from the controller that presents the next layer. While one is up, links wait for it to
         // close and nothing is presented over the workspace (R33, app-map bug 15).
         .holdsLinks(while: web.safariLink != nil || (isStudio && session.showsSystemSheet),
@@ -103,7 +115,8 @@ struct WebStudioView: View {
 
     private var page: some View {
         StudioWebView(controller: web, webViewNumber: web.webViewNumber, onOpenPublication: onOpenPublication,
-                      session: isStudio ? session : nil, onRelease: release)
+                      session: isStudio ? session : nil, swipe: swipe, isCovered: web.failure != nil,
+                      onRelease: release)
             // The Studio pads itself by the safe area and moves its fields above the keyboard, as it does in Safari.
             .ignoresSafeArea(isStudio ? .all : [])
             .accessibilityHidden(web.failure != nil)
@@ -122,13 +135,19 @@ struct WebStudioView: View {
                 .background(.regularMaterial, in: Capsule())
                 .accessibilityLabel("Loading \(destination.title)")
         } else if showsAddingPhotos {
-            addingPhotos
+            atWork("Adding your photos…")
+        } else if showsPreparingFile {
+            atWork(Self.preparingFile)
         }
     }
 
     private var isStudio: Bool { destination.isStudio }
 
     private var isAddingPhotos: Bool { isStudio && session.isAddingPhotos }
+
+    private var isPreparingFile: Bool { isStudio && session.isPreparingFile }
+
+    private static let preparingFile = "Preparing your file…"
 
     /// Once for this view, however often SwiftUI says it appeared.
     private func open() {
@@ -152,10 +171,10 @@ struct WebStudioView: View {
         web.loading && showsProgress && (web.painted || !isStudio)
     }
 
-    private var addingPhotos: some View {
+    private func atWork(_ words: String) -> some View {
         HStack(spacing: 8) {
             ProgressView()
-            Text("Adding your photos…")
+            Text(words)
                 .font(.subheadline)
                 .foregroundStyle(DSColor.ink)
         }
@@ -173,20 +192,21 @@ struct WebStudioView: View {
         } actions: {
             if destination.url != nil {
                 Button("Try again") { web.retry() }
-                    .buttonStyle(.bordered)
-                    .controlSize(.large)
-                    .tint(DSColor.ink)
+                    .buttonStyle(OutlineButtonStyle())
                     .accessibilityIdentifier("web.tryAgain")
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(DSColor.paper.ignoresSafeArea())
+        // The swipe that leaves begins in the web view's container, which keeps the page from any other touch meanwhile.
+        .background(DSColor.paper.ignoresSafeArea().allowsHitTesting(false))
     }
 
     private func failureTitle(_ failure: StudioRecovery.Failure) -> String {
         switch failure {
         case .offline: return "You’re offline"
-        case .unavailable: return isStudio ? "Couldn’t open the Studio just now" : "Couldn’t open this comic just now"
+        case .unavailable:
+            guard isStudio else { return "Couldn’t open this comic just now" }
+            return "Couldn’t open \(comicTitle ?? "the studio") just now"
         }
     }
 
@@ -196,8 +216,13 @@ struct WebStudioView: View {
             return failure == .offline ? "It opens again once you’re back online." : "Give it another try in a moment."
         }
         switch failure {
-        case .offline: return "The Studio opens again once you’re back online. Your comics are safe."
-        case .unavailable: return "Your comics are safe. Give it another try in a moment."
+        case .offline: return "The studio opens again once you’re back online. Your comics are safe."
+        case .unavailable:
+            return (comicTitle == nil ? "Your comics are safe." : "It’s as you left it.")
+                + " Give it another try in a moment."
         }
     }
+
+    /// The comic the studio was asked for, when My comics has it.
+    private var comicTitle: String? { session.place?.myComic?.title }
 }

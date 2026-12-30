@@ -65,6 +65,28 @@ final class ScriptedTransportTests: XCTestCase {
         XCTAssertEqual(log.waits, [0.25], "the delay step runs once; later requests start at the next step")
     }
 
+    func testAnAnswerWithUntilRepeatsUntilThatRequestComes() async throws {
+        let transport = try ScriptedTransport(json: Data(#"""
+        {"routes": [{"method": "POST", "host": "example.com", "path": "/state", "steps": [
+            {"status": 200, "text": "off", "until": "\"on\""}, {"status": 200, "text": "on", "until": "\"off\""},
+            {"status": 200, "text": "off again"}]}]}
+        """#.utf8), sleep: WaitLog().sleep)
+        var answers: [String] = []
+        for ask in ["get", "get", "on", "get", "get", "off", "get", "on"] {
+            var asked = try request("POST", "https://example.com/state")
+            asked.httpBody = Data(#"{"do":"\#(ask)"}"#.utf8)
+            answers.append(String(decoding: try await transport.send(asked).0, as: UTF8.self))
+        }
+        XCTAssertEqual(answers, ["off", "off", "on", "on", "on", "off again", "off again", "off again"])
+
+        for step in [#"{"status": 200, "until": ""}"#, #"{"status": 200, "until": 1}"#, #"{"delayMs": 5, "until": "on"}"#] {
+            XCTAssertThrowsError(try ScriptedTransport(json: Data(
+                #"{"routes": [{"host": "example.com", "path": "/", "steps": [\#(step), {"status": 200}]}]}"#.utf8)), step)
+        }
+        XCTAssertThrowsError(try ScriptedTransport(json: Data(
+            #"{"routes": [{"host": "example.com", "path": "/", "steps": [{"status": 200, "until": "on"}]}]}"#.utf8)))
+    }
+
     func testMatchingIgnoresHostCaseAndQueryButNotMethodOrPath() async throws {
         let transport = try ScriptedTransport(json: fixture(), sleep: WaitLog().sleep)
         let (text, accepted) = try await transport.send(request("POST", "https://EXAMPLE.com/api/report"))
@@ -77,6 +99,22 @@ final class ScriptedTransportTests: XCTestCase {
             let (body, missing) = try await transport.send(request(method, url))
             XCTAssertEqual(missing.statusCode, 404, "\(method) \(url)")
             XCTAssertEqual(APIFailure(response: missing, body: body).code, "NOT_FOUND")
+        }
+    }
+
+    /// Two readers of one table: each has its own answers, whichever asks first.
+    func testARouteWithAQueryIsOnlyForRequestsThatHaveIt() async throws {
+        let json = #"""
+        {"routes": [{"host": "example.com", "path": "/table", "query": "user_id=eq.7:a",
+                     "steps": [{"status": 200, "text": "mine"}, {"status": 200, "text": "mine again"}]},
+                    {"host": "example.com", "path": "/table", "steps": [{"status": 200, "text": "everybody's"}]}]}
+        """#
+        let transport = try ScriptedTransport(json: Data(json.utf8), sleep: WaitLog().sleep)
+        for (query, expected) in [("", "everybody's"), ("?is_public=eq.true", "everybody's"),
+                                  ("?select=id&user_id=eq.7%3Aa&limit=2", "mine"), ("?user_id=eq.8", "everybody's"),
+                                  ("?user_id=eq.7:a", "mine again")] {
+            let (body, _) = try await transport.send(request("GET", "https://example.com/table" + query))
+            XCTAssertEqual(String(decoding: body, as: UTF8.self), expected, query)
         }
     }
 
@@ -151,10 +189,20 @@ final class ScriptedTransportTests: XCTestCase {
             (#"{"routes":[{"host":"a","path":"/b","steps":[{"status":99}]}]}"#, "status must be"),
             (#"{"routes":[{"host":"a","path":"/b","steps":[{"status":200,"body":"text"}]}]}"#, "use text"),
             (#"{"routes":[{"host":"a","path":"/b","steps":[{"status":200,"body":{},"text":"x"}]}]}"#, "both body and text"),
+            (#"{"routes":[{"host":"a","path":"/b","steps":[{"status":200,"base64":"no file"}]}]}"#, "in Base64"),
+            (#"{"routes":[{"host":"a","path":"/b","steps":[{"status":200,"base64":"AAEC","text":"x"}]}]}"#, "without another body"),
+            (#"{"routes":[{"host":"a","path":"/b","steps":[{"base64":"AAEC"}]}]}"#, "no status"),
             (#"{"routes":[{"host":"a","path":"/b","steps":[{"delayMs":-1,"status":200}]}]}"#, "delayMs must be"),
             (#"{"routes":[{"host":"a","path":"/b","steps":[{"headers":{"A":"b"}}]}]}"#, "no status"),
             (#"{"routes":[{"method":7,"host":"a","path":"/b","steps":[{"status":200}]}]}"#, "method"),
-            (#"{"routes":[{"host":"a","path":"/b","steps":[{"status":200,"headers":{"A":1}}]}]}"#, "headers must map")
+            (#"{"routes":[{"host":"a","path":"/b","query":"","steps":[{"status":200}]}]}"#, "query must be"),
+            (#"{"routes":[{"host":"a","path":"/b","steps":[{"status":200,"headers":{"A":1}}]}]}"#, "headers must map"),
+            (#"{"routes":[{"host":"a","path":"/b","steps":[{"pieces":[{"text":"x"}]}]}]}"#, "no status"),
+            (#"{"routes":[{"host":"a","path":"/b","steps":[{"status":200,"pieces":[]}]}]}"#, "list of objects"),
+            (#"{"routes":[{"host":"a","path":"/b","steps":[{"status":200,"pieces":[{"text":"x"}],"text":"x"}]}]}"#, "both pieces"),
+            (#"{"routes":[{"host":"a","path":"/b","steps":[{"status":200,"pieces":[{"afterMs":-1,"text":"x"}]}]}]}"#, "afterMs"),
+            (#"{"routes":[{"host":"a","path":"/b","steps":[{"status":200,"pieces":[{"text":"x"}],"ending":"soon"}]}]}"#, "ending must be"),
+            (#"{"routes":[{"host":"a","path":"/b","steps":[{"status":200,"ending":"cut"}]}]}"#, "no pieces")
         ]
         for (json, reason) in cases {
             XCTAssertThrowsError(try ScriptedTransport(json: Data(json.utf8)), json) { error in
@@ -162,6 +210,58 @@ final class ScriptedTransportTests: XCTestCase {
                 XCTAssertTrue(text.contains(reason), "\(json): \(text)")
             }
         }
+    }
+
+    func testAPicturesSmallerCopyIsAnsweredAsItsLargerOneUnlessItHasItsOwnRoute() async throws {
+        let transport = try ScriptedTransport(json: Data(#"""
+        {"routes": [{"host": "a.example", "path": "/one-w1080.webp", "steps": [{"status": 200, "base64": "AAEC"}]},
+                    {"host": "a.example", "path": "/two-w1080.webp", "steps": [{"status": 200, "base64": "AAEC"}]},
+                    {"host": "a.example", "path": "/two-w480.webp", "steps": [{"status": 404}]}]}
+        """#.utf8))
+        func answer(_ name: String) async throws -> (Data, Int) {
+            let (data, response) = try await transport.send(request("GET", "https://a.example/\(name)"))
+            return (data, response.statusCode)
+        }
+        for name in ["one-w1080.webp", "one-w480.webp", "two-w1080.webp"] {
+            let (data, status) = try await answer(name)
+            XCTAssertEqual(status, 200, name)
+            XCTAssertEqual(data, Data([0, 1, 2]), name)
+        }
+        for name in ["two-w480.webp", "one.webp", "three-w480.webp"] {
+            let (_, status) = try await answer(name)
+            XCTAssertEqual(status, 404, name)
+        }
+    }
+
+    func testAnAnswerInPieces() async throws {
+        let json = #"{"routes":[{"host":"a.example","path":"/s","steps":[{"status":200,"pieces":"#
+            + #"[{"text":"one "},{"afterMs":500,"text":"two"}]},"#
+            + #"{"status":200,"pieces":[{"text":"one"}],"ending":"cut"},{"status":404,"text":"no"}]}]}"#
+        let log = WaitLog()
+        let transport = try ScriptedTransport(json: Data(json.utf8), sleep: log.sleep)
+        let asked = try request("GET", "https://a.example/s")
+        let stream = try await transport.open(asked)
+        XCTAssertEqual(stream.response.mimeType, "text/event-stream")
+        var pieces: [String] = []
+        for try await piece in stream.pieces { pieces.append(String(decoding: piece, as: UTF8.self)) }
+        XCTAssertEqual(pieces, ["one ", "two"])
+        XCTAssertEqual(log.waits, [0.5])
+
+        let cut = try await transport.open(asked)
+        pieces = []
+        do {
+            for try await piece in cut.pieces { pieces.append(String(decoding: piece, as: UTF8.self)) }
+            XCTFail("The connection drops after the first piece.")
+        } catch {
+            XCTAssertEqual((error as? URLError)?.code, .networkConnectionLost)
+        }
+        XCTAssertEqual(pieces, ["one"])
+
+        let missing = try await transport.open(asked)
+        XCTAssertEqual(missing.response.statusCode, 404)
+        let whole = try ScriptedTransport(json: Data(json.utf8), sleep: log.sleep)
+        let (body, _) = try await whole.send(asked)
+        XCTAssertEqual(String(decoding: body, as: UTF8.self), "one two", "Asked for whole, the pieces are joined.")
     }
 
     func testAJSONBodyDefaultsItsContentTypeUnlessAHeaderGivesOne() async throws {

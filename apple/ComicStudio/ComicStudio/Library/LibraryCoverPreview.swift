@@ -33,11 +33,10 @@ struct LibraryCoverPreview: View {
             LibraryFacts(comic: comic)
                 .font(.caption)
                 .foregroundStyle(DSColor.muted)
-            if !comic.summary.isEmpty {
-                Text(comic.summary)
+            if !comic.hook.isEmpty {
+                Text(comic.hook)
                     .font(.subheadline)
                     .foregroundStyle(DSColor.ink)
-                    .lineLimit(isLandscape ? 3 : 5)
                     .padding(.top, 4)
             }
         }

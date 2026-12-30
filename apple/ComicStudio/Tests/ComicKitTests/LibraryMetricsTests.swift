@@ -63,4 +63,98 @@ final class LibraryMetricsTests: XCTestCase {
             }
         }
     }
+
+    // MARK: The covers on the Library's front
+
+    private func original(_ slug: String) throws -> LibraryComic {
+        try XCTUnwrap(StudioOriginals.firstLaunch.first { $0.id == slug })
+    }
+
+    func testCoversOnAShelfAreOneHeightAndAsWideAsTheyAre() throws {
+        let phone = LibraryMetrics(width: 420)
+        func size(_ comic: LibraryComic) -> CGSize { phone.shelfCover(of: comic, textScale: 1) }
+        XCTAssertEqual(size(try original("DSOriginalFox0001")).width, 163.2, accuracy: 0.01)
+        XCTAssertEqual(size(try original("DSOriginalNine001")).width, 129.54, accuracy: 0.01)
+        XCTAssertEqual(size(try original("DSOriginalNite001")).width, 306, accuracy: 0.01)
+        XCTAssertEqual(size(LibrarySamples.comic(1, isLandscape: true)).width, 136, accuracy: 0.01,
+                       "A member’s cover has the usual place until it has loaded.")
+        for comic in StudioOriginals.firstLaunch { XCTAssertEqual(size(comic).height, 204, comic.title) }
+        XCTAssertEqual(phone.shelfCover(of: LibrarySamples.comic(1), textScale: 3).height, 306, "It stops growing.")
+    }
+
+    func testTheShapesAreThoseOfTheCoversInTheApp() throws {
+        let app = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().appendingPathComponent("ComicStudio/Assets.xcassets")
+        for edition in StudioOriginals.editions {
+            let file = app.appendingPathComponent("Cover-\(edition.slug).imageset/cover.jpg")
+            let size = try XCTUnwrap(Self.pixels(ofJPEG: Data(contentsOf: file)), edition.slug)
+            XCTAssertEqual(edition.coverShape, size.width / size.height, accuracy: 0.001, edition.slug)
+            // The largest place the app draws it at on an iPhone at 3x: the hero, 404 points wide, or its stage.
+            XCTAssertGreaterThanOrEqual(max(size.width, size.height), edition.isLandscape ? 1_212 : 780, edition.slug)
+        }
+    }
+
+    /// The size in a JPEG's frame header.
+    private static func pixels(ofJPEG data: Data) -> CGSize? {
+        let bytes = [UInt8](data)
+        var index = 2
+        while index + 8 < bytes.count, bytes[index] == 0xFF {
+            let marker = bytes[index + 1]
+            if (0xC0...0xC3).contains(marker) {
+                return CGSize(width: Int(bytes[index + 7]) << 8 | Int(bytes[index + 8]),
+                              height: Int(bytes[index + 5]) << 8 | Int(bytes[index + 6]))
+            }
+            index += 2 + (Int(bytes[index + 2]) << 8 | Int(bytes[index + 3]))
+        }
+        return nil
+    }
+
+    func testTheLibraryOpensWithALargePicture() throws {
+        let west = try original("DSOriginalWest001"), bird = try original("DSOriginalBird001")
+        for width in phones {
+            let metrics = LibraryMetrics(width: width)
+            let landscape = metrics.hero(for: west, isShort: false, isAccessibilitySize: false)
+            XCTAssertTrue(landscape.isStacked)
+            XCTAssertNil(landscape.stageHeight)
+            XCTAssertEqual(landscape.cover.width, metrics.contentWidth, accuracy: 0.01)
+            for comic in StudioOriginals.firstLaunch where !comic.isLandscape {
+                let portrait = metrics.hero(for: comic, isShort: false, isAccessibilitySize: false)
+                XCTAssertEqual(portrait.stageHeight, 292)
+                XCTAssertEqual(portrait.cover.height, 260, accuracy: 0.01)
+                XCTAssertLessThan(portrait.cover.width, metrics.contentWidth - 32, "\(comic.title) at \(width)")
+            }
+        }
+        let small = LibraryMetrics(width: 375).hero(for: bird, isShort: true, isAccessibilitySize: false)
+        XCTAssertEqual(small.stageHeight, 240, "Read stays above the tab bar on an iPhone SE.")
+
+        let largest = LibraryMetrics(width: 420).hero(for: bird, isShort: false, isAccessibilitySize: true)
+        XCTAssertTrue(largest.isStacked)
+        XCTAssertNil(largest.stageHeight, "The largest text needs the room.")
+        XCTAssertEqual(largest.cover, CGSize(width: 220, height: 330))
+
+        let iPad = LibraryMetrics(width: 1_024)
+        for comic in [west, bird] {
+            let hero = iPad.hero(for: comic, isShort: false, isAccessibilitySize: false)
+            XCTAssertFalse(hero.isStacked)
+            XCTAssertNil(hero.stageHeight)
+            XCTAssertEqual(hero.cover.width / hero.cover.height, CGFloat(comic.coverShape), accuracy: 0.001)
+        }
+    }
+
+    func testTheFirstPicturesHaveTheSizesTheViewsDraw() throws {
+        let comics = StudioOriginals.firstLaunch
+        let catalog = LibraryCatalog(originals: comics)
+        let shelves = LibraryShelves.home(catalog, reading: ReadingLog(), featured: comics[0].id, filter: .all, now: Date())
+        let metrics = LibraryMetrics(width: 420)
+        func pictures(isAccessibilitySize: Bool) -> [LibraryFirstScreen.Picture] {
+            LibraryFirstScreen(metrics: metrics, isShort: false, textScale: 1, isAccessibilitySize: isAccessibilitySize)
+                .pictures(featured: comics[0], shelves: shelves)
+        }
+        let first = pictures(isAccessibilitySize: false)
+        XCTAssertEqual(first.map(\.comic), Array(comics.prefix(4)), "The hero, then the first of its shelf.")
+        XCTAssertEqual(first.map(\.longEdge), [384, 204, 204, 204])
+        XCTAssertEqual(pictures(isAccessibilitySize: true).map(\.longEdge), [384, 192, 192, 192], "There a shelf is rows.")
+        XCTAssertTrue(LibraryFirstScreen(metrics: metrics, isShort: false, textScale: 1, isAccessibilitySize: false)
+            .pictures(featured: nil, shelves: []).isEmpty)
+    }
 }

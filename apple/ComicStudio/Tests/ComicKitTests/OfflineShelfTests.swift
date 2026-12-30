@@ -183,11 +183,9 @@ final class OfflineShelfTests: XCTestCase {
                        "1 of 2 pages saved on this iPhone. " + lettering)
         shelf.stored(name(1), bytes: 1_000_000, of: slug)
         XCTAssertEqual(OfflineWords.offlineLine(shelf[slug], device: "iPhone"), lettering)
-        XCTAssertEqual(OfflineWords.kept(try XCTUnwrap(shelf[slug])), "Kept offline, 3 MB. " + lettering)
         // Published again with its lettering in the art.
         _ = shelf.take(OfflineFixture.snapshot(pages: 2), now: start)
         XCTAssertNil(OfflineWords.offlineLine(shelf[slug], device: "iPhone"))
-        XCTAssertEqual(OfflineWords.kept(try XCTUnwrap(shelf[slug])), "Kept offline, 3 MB")
     }
 
     func testDownloadsInWords() {

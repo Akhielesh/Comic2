@@ -14,6 +14,7 @@ public struct ReadingHistory {
     public func clear() {
         let places = ReadingPlaceStore(defaults: defaults)
         for slug in slugs { places.forget(slug) }
+        ReadingKeeper(defaults: defaults).forget()
     }
 
     public var slugs: Set<String> {

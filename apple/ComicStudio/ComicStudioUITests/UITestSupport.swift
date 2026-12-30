@@ -12,6 +12,9 @@ enum UITestLaunch {
     static let openURLKey = "COMIC_UI_TEST_OPEN_URL"
     /// The presentation demo's root layer kind (Shell/DebugLaunchRoute.swift).
     static let presentationDemoKey = "COMIC_UI_TEST_PRESENTATION_DEMO"
+    /// The day, counted from the first one the Library was opened on: each has another Studio Original at the top. 0,
+    /// which every test starts on, has West of the Glass Hills.
+    static let dayKey = "COMIC_UI_TEST_DAY"
     /// The largest accessibility text size (AX5).
     static let largestTextArguments = [
         "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"
@@ -20,10 +23,13 @@ enum UITestLaunch {
 
 extension XCUIApplication {
     /// The tab named `name`: a tab bar button on iPhone (iOS 17 to 26), or the sidebar's row when the tab bar shows as
-    /// a sidebar. Before the app has drawn either, the tab bar button, so `waitForExistence` waits for it.
+    /// a sidebar. Before the app has drawn either, the tab bar button, so `waitForExistence` waits for it. A number on
+    /// the tab is its value; should a system read it with the name ("My comics, 2 items"), it is still the same tab.
     @MainActor
     func tab(_ name: String) -> XCUIElement {
-        let inTabBar = tabBars.buttons[name]
+        let inTabBar = tabBars.buttons.matching(NSPredicate(
+            format: "identifier == %@ OR label == %@ OR label BEGINSWITH %@", name, name, name + ","
+        )).first
         if inTabBar.exists { return inTabBar }
         let inSidebar = collectionViews.descendants(matching: .any)
             .matching(NSPredicate(format: "label == %@", name)).first
@@ -47,6 +53,7 @@ extension XCTestCase {
         XCUIDevice.shared.orientation = .portrait
         let app = XCUIApplication()
         app.launchEnvironment["COMIC_UI_TEST_SCENARIO"] = UITestLaunch.offlineScenario
+        app.launchEnvironment[UITestLaunch.dayKey] = "0"
         for (key, value) in environment {
             app.launchEnvironment[key] = value
         }
@@ -55,10 +62,26 @@ extension XCTestCase {
         return app
     }
 
-    /// Launches the app, after closing the one that is open.
+    /// Launches the app, after closing the one that is open. XCTest gives an app up when the system's accessibility code in
+    /// it is not ready after a minute. That code runs at the lowest priority there is, so on a busy CI Mac this once
+    /// happened to an app that had long been waiting for a tap. Such an app is closed and launched once more, and one
+    /// that is not ready then either fails the test.
     @MainActor
     func startApp(_ app: XCUIApplication) {
         if app.state != .notRunning && app.state != .unknown { quitApp(app) }
+        let goesOn = continueAfterFailure
+        var isReady = true
+        continueAfterFailure = true
+        XCTExpectFailure("XCTest did not hear that the app is ready.", strict: false) {
+            app.launch()
+        } issueMatcher: { issue in
+            guard issue.compactDescription.contains("has not loaded accessibility") else { return false }
+            isReady = false
+            return true
+        }
+        continueAfterFailure = goesOn
+        guard !isReady else { return }
+        quitApp(app)
         app.launch()
     }
 
@@ -89,9 +112,11 @@ extension XCTestCase {
     }
 
     /// Opens `link` in the reader at launch through the Debug launch route, with the publication, artwork and audio
-    /// the reader's simulator source answers with (COMIC_UI_TEST_PUBLICATION, _ARTWORK, _AUDIO).
+    /// the reader's simulator source answers with (COMIC_UI_TEST_PUBLICATION, _ARTWORK, _AUDIO). `languages` are the
+    /// device's ("hi,en"); without them it is set to English.
     @MainActor
-    func launchReader(link: String, publication: String, artwork: Data? = nil, audio: Data? = nil) -> XCUIApplication {
+    func launchReader(link: String, publication: String, artwork: Data? = nil, audio: Data? = nil,
+                      languages: String? = nil) -> XCUIApplication {
         let image = artwork ?? UIGraphicsImageRenderer(size: CGSize(width: 96, height: 32)).pngData { draw in
             UIColor.systemBlue.setFill()
             draw.fill(CGRect(x: 0, y: 0, width: 96, height: 32))
@@ -104,6 +129,7 @@ extension XCTestCase {
         if let audio {
             environment["COMIC_UI_TEST_AUDIO"] = audio.base64EncodedString()
         }
+        if let languages { environment["COMIC_UI_TEST_LANGUAGES"] = languages }
         return launchApp(environment: environment)
     }
 

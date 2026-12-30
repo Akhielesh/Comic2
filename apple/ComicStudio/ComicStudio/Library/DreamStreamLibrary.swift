@@ -16,41 +16,59 @@ struct DreamStreamLibrary: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.horizontalSizeClass) private var width
     @Environment(PresentationStack.self) private var presentations
-    @SceneStorage("library.filter") private var filter: LibraryFilter = .all
     @State private var screen = LibraryScreen()
+    @Bindable private var filters = LibraryFilterStore.shared
+    /// What is at the top of the screen; nil at the masthead.
+    @State private var place: LibraryPlace?
 
-    private static let top = "library.top"
     private var store: LibraryStore { .shared }
     private var firstRun: FirstRunCardStore { .shared }
+    private var session: AccountSession { .shared }
+    private var filter: LibraryFilter { filters.filter }
+    /// The first-run card asks for a sign-in too, and one of them at a time is enough.
+    private var showsFirstRun: Bool { firstRun.isShown && session.signedOutNotice == nil }
 
     var body: some View {
         GeometryReader { geometry in
             let metrics = LibraryMetrics(width: geometry.size.width)
             ScrollViewReader { proxy in
                 ScrollView {
+                    // Every shelf is a child of this one stack: `KeptPlace` finds the shelf at the top among them.
                     VStack(alignment: .leading, spacing: 32) {
                         VStack(alignment: .leading, spacing: 12) {
-                            LibraryMasthead(filter: $filter, onPaste: onPaste, onCreate: onCreate,
-                                            isShort: geometry.size.height < 640, isInCorner: !hasTabBarOnTop)
-                            if firstRun.isShown {
-                                FirstRunCard(metrics: metrics, onStart: getStarted, onDismiss: endFirstRun)
+                            LibraryMasthead(filter: $filters.filter, onPaste: onPaste, onCreate: onCreate,
+                                            isInCorner: !hasTabBarOnTop)
+                            if let notice = session.signedOutNotice {
+                                LibrarySignedOutNote(message: notice, onSignIn: signIn)
                                     .transition(.opacity)
                             }
                             if store.showsKeptCopyOffline { LibraryOfflineLine() }
+                            InstalledCopyLine()
                         }
                         .padding(.horizontal, metrics.margin)
-                        .id(Self.top)
-                        catalog(metrics)
+                        // The first comic stands closer to the masthead than the shelves do to one another.
+                        .padding(.bottom, -16)
+                        .id(LibraryPlace.top)
+                        if showsFirstRun {
+                            FirstRunCard(metrics: metrics, onStart: getStarted, onDismiss: endFirstRun)
+                                .padding(.horizontal, metrics.margin)
+                                .transition(.opacity)
+                                .id(LibraryPlace.firstRun)
+                        }
+                        catalog(metrics, height: geometry.size.height)
                     }
+                    .scrollTargetLayout()
+                    .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: session.signedOutNotice)
                     .padding(.bottom, 32)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
+                .modifier(KeptPlace("library.place", top: $place, first: .top, isReady: !store.catalog.isEmpty))
                 .refreshable { await refresh() }
                 .overlay(alignment: .top) { statusBarPaper(height: geometry.safeAreaInsets.top) }
                 // R21: tapping the Library tab while it shows its root scrolls back to the masthead.
                 .onChange(of: scrollToTopRequests) { _, _ in
                     withAnimation(reduceMotion ? nil : .default) {
-                        proxy.scrollTo(Self.top, anchor: .top)
+                        proxy.scrollTo(LibraryPlace.top, anchor: .top)
                     }
                 }
             }
@@ -60,15 +78,24 @@ struct DreamStreamLibrary: View {
         .navigationTitle("Library")
         .toolbar(.hidden, for: .navigationBar)
         .libraryScreens(screen, filter: filter, open: onOpen)
+        .dsHaptic(.filterChosen, trigger: filters.choices)
         .onAppear(perform: comeBack)
         .onChange(of: scenePhase) { _, phase in
-            if phase == .active { comeBack() }
+            if phase == .active {
+                comeBack()
+                Task { await filters.askAgain() }
+            }
         }
         .onChange(of: presentations.showsLayers) { _, showsLayers in
-            // The reader has closed: Continue reading shows where it stopped.
-            if !showsLayers { store.noteReading() }
+            // The reader has closed: Continue reading shows where it stopped, and a comic that is there now is not
+            // featured under it as well.
+            if !showsLayers {
+                store.noteReading()
+                store.chooseFeatured()
+                ReadingSyncStore.shared.refresh(.comingBack)
+            }
         }
-        .onChange(of: AccountSession.shared.phase, initial: true) { _, phase in firstRun.meet(phase) }
+        .onChange(of: session.phase, initial: true) { _, phase in firstRun.meet(phase) }
     }
 
     private func endFirstRun() {
@@ -78,6 +105,10 @@ struct DreamStreamLibrary: View {
     private func getStarted() {
         endFirstRun()
         onGetStarted()
+    }
+
+    private func signIn() {
+        presentations.present(SignInLayer(reason: .account))
     }
 
     /// Whether the system's tab bar is along the top: in a wide iPad or Mac window, from iPadOS 18 on. Everywhere else it
@@ -102,11 +133,14 @@ struct DreamStreamLibrary: View {
 
     private func comeBack() {
         store.noteReading()
+        store.chooseFeatured()
         store.refreshIfNeeded()
+        ReadingSyncStore.shared.refresh(.comingBack)
     }
 
     private func refresh() async {
         CoverImageLoader.shared.forgetMissing()
+        ReadingSyncStore.shared.refresh(.pull)
         await store.refresh()
     }
 
@@ -119,23 +153,28 @@ struct DreamStreamLibrary: View {
     // MARK: The shelves
 
     @ViewBuilder
-    private func catalog(_ metrics: LibraryMetrics) -> some View {
-        let shelves = LibraryShelves.home(store.catalog, reading: store.reading, filter: filter, now: Date())
-        let featured = LibraryShelves.featured(in: store.catalog, filter: filter)
+    private func catalog(_ metrics: LibraryMetrics, height: CGFloat) -> some View {
+        let featured = store.featured
+        let shelves = LibraryShelves.home(store.catalog, reading: store.reading, featured: featured?.id, filter: filter,
+                                          now: Date())
         // The comic someone is in the middle of comes before the one the Library features (EXPERIENCE § 2.2).
-        ForEach(shelves.filter { $0.kind == .continueReading }) { shelf in row(shelf, metrics) }
+        ForEach(shelves.filter { $0.kind == .continueReading }, id: \.place) { shelf in row(shelf, metrics, height) }
         if let featured {
-            LibraryHero(comic: featured, metrics: metrics, hasFilledControl: !firstRun.isShown)
+            LibraryHero(comic: featured, metrics: metrics, hasFilledControl: !showsFirstRun,
+                        isShort: LibraryMetrics.isShort(height: height))
                 .padding(.horizontal, metrics.margin)
+                .id(LibraryPlace.featured)
         }
         // What is said about the Originals follows them.
-        ForEach(shelves.filter { $0.kind == .originals }) { shelf in row(shelf, metrics) }
+        ForEach(shelves.filter { $0.kind == .originals }, id: \.place) { shelf in row(shelf, metrics, height) }
         if let trouble = store.originalsTrouble, !store.showsKeptCopyOffline {
             LibraryTroubleNote(message: trouble == .offline ? offlineMessage : "Studio Originals couldn’t load.",
                                retry: tryAgain)
                 .padding(.horizontal, metrics.margin)
         }
-        ForEach(shelves.filter { $0.kind != .continueReading && $0.kind != .originals }) { shelf in row(shelf, metrics) }
+        ForEach(shelves.filter { $0.kind != .continueReading && $0.kind != .originals }, id: \.place) { shelf in
+            row(shelf, metrics, height)
+        }
         if store.catalog.members.isEmpty && !store.hasAnswered {
             LibrarySkeleton(metrics: metrics)
         } else if featured == nil && shelves.isEmpty && store.originalsTrouble == nil && store.membersTrouble == nil {
@@ -149,7 +188,7 @@ struct DreamStreamLibrary: View {
     private var offlineMessage: String { "You’re offline. Connect to see the Library." }
 
     @ViewBuilder
-    private func row(_ shelf: LibraryShelf, _ metrics: LibraryMetrics) -> some View {
+    private func row(_ shelf: LibraryShelf, _ metrics: LibraryMetrics, _ height: CGFloat) -> some View {
         if shelf.kind == .community {
             VStack(alignment: .leading, spacing: 14) {
                 Text(shelf.title)
@@ -160,7 +199,8 @@ struct DreamStreamLibrary: View {
             }
             .padding(.horizontal, metrics.margin)
         } else {
-            LibraryShelfRow(shelf: shelf, metrics: metrics, filter: filter, place: "home/\(shelf.kind.name)")
+            LibraryShelfRow(shelf: shelf, metrics: metrics, filter: filter, place: "home/\(shelf.kind.name)",
+                            screen: height)
         }
     }
 
@@ -192,14 +232,14 @@ struct DreamStreamLibrary: View {
             ContentUnavailableView {
                 Label("No kids-friendly comics yet.", systemImage: "books.vertical")
             } actions: {
-                Button { filter = .all } label: { LibrarySecondaryLabel(title: "Clear filter", systemImage: nil) }
+                Button { filters.filter = .all } label: { LibrarySecondaryLabel(title: "Clear filter", systemImage: nil) }
                     .buttonStyle(.plain)
             }
         } else if store.hidesEverything {
             ContentUnavailableView {
                 Label("Every comic here is hidden.", systemImage: "eye.slash")
             } description: {
-                Text("To bring them back, open Account, then Hidden comics.")
+                Text("To bring them back, open Account › Hidden comics.")
             }
         } else {
             ContentUnavailableView("No published comics yet", systemImage: "books.vertical")
@@ -220,4 +260,14 @@ extension LibraryShelf.Kind {
         case .style(let style): return "style-" + style
         }
     }
+}
+
+/// Where the Library can stand. One type for everything in its stack, so that the system can say what is at the top.
+private enum LibraryPlace: Codable, Hashable {
+    case top, firstRun, featured
+    case shelf(LibraryShelf.Kind)
+}
+
+private extension LibraryShelf {
+    var place: LibraryPlace { .shelf(kind) }
 }

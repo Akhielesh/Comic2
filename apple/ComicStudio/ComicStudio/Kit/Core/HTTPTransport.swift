@@ -18,6 +18,12 @@ public final class URLSessionTransport: HTTPTransport, @unchecked Sendable {
     private let session: URLSession
 
     public init(timeout: TimeInterval = 20) {
+        session = URLSession(configuration: Self.configuration(timeout: timeout), delegate: RedirectRefusal(),
+                             delegateQueue: nil)
+    }
+
+    /// What every request of the app's goes by: nothing of it is kept.
+    static func configuration(timeout: TimeInterval) -> URLSessionConfiguration {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.urlCache = nil
         configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
@@ -26,7 +32,7 @@ public final class URLSessionTransport: HTTPTransport, @unchecked Sendable {
         configuration.httpCookieAcceptPolicy = .never
         configuration.urlCredentialStorage = nil
         configuration.timeoutIntervalForRequest = timeout
-        session = URLSession(configuration: configuration, delegate: RedirectRefusal(), delegateQueue: nil)
+        return configuration
     }
 
     deinit {

@@ -174,6 +174,38 @@ final class OfflineStoreTests: XCTestCase {
         XCTAssertFalse(elsewhere)
     }
 
+    /// The app draws balloons now that a copy from before says need a connection. Nothing else about it has changed.
+    func testACopyLearnsThatItsLetteringNeedsNoConnectionAnyMore() async throws {
+        let store = await store()
+        await store.offer(OfflineFixture.snapshot(lettersOnline: true), for: .reader)
+        await store.keep(OfflineFixture.picture(50), at: page(0), for: .reader)
+        let before = await store.shelf(for: .reader)?[OfflineFixture.slugs[0]]
+        XCTAssertEqual(before?.lettersOnline, true)
+        let showsOtherFiles = await store.check(OfflineFixture.snapshot(), for: .reader)
+        XCTAssertFalse(showsOtherFiles)
+        let after = await store.shelf(for: .reader)?[OfflineFixture.slugs[0]]
+        XCTAssertEqual(after?.lettersOnline, false)
+        XCTAssertEqual(after?.files, before?.files)
+    }
+
+    /// What was made from an older answer is not written over a newer one.
+    func testACheckOfAnOlderAnswerChangesNothing() async throws {
+        let store = await store()
+        let old = OfflineFixture.snapshot(lettersOnline: true)
+        await store.offer(old, for: .reader)
+        await store.keep(OfflineFixture.picture(50), at: page(0), for: .reader)
+        let new = OfflineFixture.snapshot(bytes: 120, lettersOnline: true)
+        await store.offer(new, for: .reader)
+        let late = await store.check(OfflineFixture.snapshot(), madeFrom: old.data, for: .reader)
+        XCTAssertFalse(late)
+        let kept = await store.publication(of: old.slug, for: .reader)
+        XCTAssertEqual(kept, new.data)
+        XCTAssertNotEqual(old.data, new.data)
+        await store.check(OfflineFixture.snapshot(bytes: 120), madeFrom: new.data, for: .reader)
+        let after = await store.shelf(for: .reader)?[old.slug]
+        XCTAssertEqual(after?.lettersOnline, false)
+    }
+
     func testReadingAgainIsWrittenDownOnceAMinute() async {
         let store = await store()
         await store.offer(OfflineFixture.snapshot(), for: .reader)

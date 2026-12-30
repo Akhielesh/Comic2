@@ -126,6 +126,7 @@ struct MyComicsSearch: View {
         // Back from the studio or the reader: what changed there shows here.
         .onChange(of: presentations.showsLayers) { _, shows in if !shows { cameBack() } }
         .task(id: count) { await announce(count) }
+        .deletesComics()
     }
 
     /// The kept list at once, then a read if the last one is old.

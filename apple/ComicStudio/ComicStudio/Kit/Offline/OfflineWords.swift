@@ -39,7 +39,7 @@ public enum OfflineWords {
             switch self {
             case .needsConnection: return "You’re offline"
             case .needsWiFi: return "Connect to Wi-Fi"
-            case .gone: return "This comic is no longer available."
+            case .gone: return "This comic isn’t available any more."
             case .notInLibrary: return "This comic can’t be kept offline"
             case .noAnswer: return "The comic couldn’t be reached"
             case .noRoom: return "There isn’t enough room"
@@ -49,7 +49,7 @@ public enum OfflineWords {
         public func message(device: String) -> String {
             switch self {
             case .needsConnection: return "Connect to keep this comic offline."
-            case .needsWiFi: return "Comics download on Wi-Fi only. You can change that in Account, under Downloads."
+            case .needsWiFi: return "Comics download on Wi-Fi only. You can change that in Account › Downloads."
             case .gone: return ""
             case .notInLibrary: return "Only comics in the Library can be kept on this \(device)."
             case .noAnswer: return "Try again in a moment."
@@ -58,12 +58,7 @@ public enum OfflineWords {
         }
     }
 
-    /// The line on the comic's page once it is kept.
-    public static func kept(_ copy: OfflineCopy) -> String {
-        "Kept offline, " + size(copy.bytes) + (copy.lettersOnline ? ". " + lettering : "")
-    }
-
-    /// The state next to the control on the comic's page; nil where the control says it all.
+    /// The state in words, for the Downloads page; nil where there is nothing to say.
     public static func state(_ state: OfflineState, bytes: Int) -> String? {
         switch state {
         case .notKept: return nil

@@ -19,13 +19,16 @@ public struct AccountUser: Codable, Sendable, Equatable {
     public let lastName: String?
     /// The one name the person chose for every DreamStream studio, when they set one.
     public let displayName: String?
+    /// The photo in the public profile, only where `AvatarAddress` lets the app show one from. Kept with the session, so
+    /// it is known at the next launch; the account service itself does not know it.
+    public let avatarURL: URL?
     /// The ways in the account has, in the service's words ("email", "apple", "google").
     public let providers: [String]
     /// Verified authenticator apps. Any of them means a password alone does not finish a sign-in.
     public let factors: [Factor]
 
     public init(id: String, email: String? = nil, isEmailConfirmed: Bool = true, username: String? = nil,
-                firstName: String? = nil, lastName: String? = nil, displayName: String? = nil,
+                firstName: String? = nil, lastName: String? = nil, displayName: String? = nil, avatarURL: URL? = nil,
                 providers: [String] = [], factors: [Factor] = []) {
         self.id = id
         self.email = email
@@ -34,6 +37,7 @@ public struct AccountUser: Codable, Sendable, Equatable {
         self.firstName = firstName
         self.lastName = lastName
         self.displayName = displayName
+        self.avatarURL = avatarURL
         self.providers = providers
         self.factors = factors
     }
@@ -57,12 +61,18 @@ public struct AccountUser: Codable, Sendable, Equatable {
         return letters.isEmpty ? nil : String(letters).uppercased()
     }
 
-    /// The way in, in words, for the Account sheet; nil when it is not known.
-    public var signInMethod: String? {
-        if providers.contains("apple") { return "Using Sign in with Apple" }
-        if providers.contains("google") { return "Using Google" }
-        if providers.contains("email") { return "Using email" }
+    /// The way in by its name, for a row whose title already asks how; nil when it is not known.
+    public var signInWay: String? {
+        if providers.contains("apple") { return "Sign in with Apple" }
+        if providers.contains("google") { return "Google" }
+        if providers.contains("email") { return "Email" }
         return nil
+    }
+
+    /// The way in as a line of its own, for the Account sheet; nil when it is not known.
+    public var signInMethod: String? {
+        guard let way = signInWay else { return nil }
+        return "Using " + (way == "Email" ? "email" : way)
     }
 
     static func filled(_ text: String?) -> String? {

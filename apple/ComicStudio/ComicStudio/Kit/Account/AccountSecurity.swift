@@ -11,14 +11,14 @@ public enum PasswordRules {
 
     public static let shortest = 8
 
-    /// What has to be put right, in the web's words and order, and the field it is about.
+    /// What has to be put right, in the web's order, and the field it is about.
     public static func problem(password: String, confirmation: String) -> (field: Field, message: String)? {
         // The web counts UTF-16 units, so an emoji is two there and here.
         if password.utf16.count < shortest { return (.password, "Password must be at least 8 characters.") }
         let hasLetter = password.range(of: "[A-Za-z]", options: .regularExpression) != nil
         let hasDigit = password.range(of: "[0-9]", options: .regularExpression) != nil
         if !hasLetter || !hasDigit { return (.password, "Password must include letters and numbers.") }
-        if password != confirmation { return (.confirmation, "Passwords do not match.") }
+        if password != confirmation { return (.confirmation, "Those passwords don’t match.") }
         return nil
     }
 }

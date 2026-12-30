@@ -67,7 +67,8 @@ final class StudioCameraTests: XCTestCase {
                                                                             withExtension: "html"))
         let app = launchApp(environment: [
             "COMIC_UI_TEST_STUDIO_PAGE": try String(contentsOf: fixture, encoding: .utf8),
-            "COMIC_UI_TEST_CAMERA_PAGES": String(scannedPages)
+            "COMIC_UI_TEST_CAMERA_PAGES": String(scannedPages),
+            AccountScenario.accountKey: "signedIn"
         ])
         app.openStudioWorkspace()
         XCTAssertTrue(app.webViews.staticTexts["Bridge 2, waiting: 0"].waitToExist(timeout: Self.pageWait),

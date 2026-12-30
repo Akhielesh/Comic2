@@ -93,6 +93,9 @@ final class OfflineRulesTests: XCTestCase {
         for name in ["cover-0123456789ab-w480.webp", "cover-0123456789ab-w1080.webp", "cover-0123456789ab.webp"] {
             XCTAssertEqual(OfflineFile.fullSize(of: OfflineFixture.url(name)), cover, name)
         }
+        // A page's small copy, which the reader asks for, is answered with the page that is kept.
+        let page = OfflineFile.fullSize(of: OfflineFixture.url("page-0123456789ab-w480.webp"))
+        XCTAssertEqual(OfflineFile.name(of: page), OfflineFile.name(of: OfflineFixture.url("page-0123456789ab.webp")))
         for name in ["cover-w1080-0123456789ab.webp", "cover-0123456789ab-w720.webp", "audio-0123456789ab.wav"] {
             XCTAssertEqual(OfflineFile.fullSize(of: OfflineFixture.url(name)), OfflineFixture.url(name))
         }
@@ -153,7 +156,7 @@ final class OfflineRulesTests: XCTestCase {
             XCTAssertFalse(text.contains("!"))
             XCTAssertNil(text.rangeOfCharacter(from: .decimalDigits))
         }
-        XCTAssertEqual(OfflineWords.Notice.gone.title, "This comic is no longer available.")
+        XCTAssertEqual(OfflineWords.Notice.gone.title, "This comic isn’t available any more.")
     }
 }
 

@@ -30,6 +30,12 @@ public struct ComicNextStep: Sendable, Equatable {
     }
 }
 
+/// How one of the person's comics opens to be read.
+public enum ComicReading: Sendable, Equatable {
+    case published(URL)
+    case studio
+}
+
 extension MyComic {
     /// What the card offers next; nil when nothing is known to wait, or when the Studio names a step this version does
     /// not know. A series or a collection has no steps of its own.
@@ -46,6 +52,21 @@ extension MyComic {
         // What was asked before the comic came out waits for nobody.
         if stage.isPublished, stage.next == "answer_director" { return nil }
         return stage.nextStep
+    }
+
+    /// Where it can be read: its public page once it is published, the Studio's own reader while it is private and has a
+    /// page to show. Nil before the first page is drawn, for a series or a collection, and for a handmade book still on
+    /// the bench, which is read there.
+    public var reading: ComicReading? {
+        if let link { return .published(link) }
+        guard set == nil, (pagesDrawn ?? 0) > 0, stage?.nextStep?.task != .bench else { return nil }
+        return .studio
+    }
+
+    /// Whether Read is offered beside the next step: "Next: read and publish" is a Read already, and opens the same place.
+    public var showsRead: Bool {
+        guard let reading else { return false }
+        return !(reading == .studio && nextStep?.task == .read)
     }
 
     /// The Studio page that opens it on one of its steps.

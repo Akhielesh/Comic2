@@ -1,15 +1,17 @@
 import XCTest
 
 /// Signing in inside the app (EXPERIENCE § 3.2, 3.5, 3.9), with the account service and the person check scripted: from
-/// My comics with a wrong password first, then in, then out again from Account; and the two-step code that an earlier
-/// launch still owed.
+/// My comics with a wrong password first, then in, then out again from Account, with what that does to a young creator's
+/// Library; and the two-step code that an earlier launch still owed, which goes by itself at its sixth digit and never
+/// twice.
 final class SignInTests: XCTestCase {
     @MainActor
     func testSignInFromMyComicsAndSignOutFromAccount() throws {
         continueAfterFailure = false
         let token = AccountScenario.signIn([AccountScenario.wrongPassword, AccountScenario.session()])
         let app = launchApp(environment: [
-            "COMIC_UI_TEST_SCENARIO": try AccountScenario.json([token] + AccountScenario.comics),
+            "COMIC_UI_TEST_SCENARIO": try AccountScenario.json([token, AccountScenario.youngCreator]
+                                                               + AccountScenario.comics),
             AccountScenario.personCheckKey: "passes"
         ])
         openMyComics(in: app)
@@ -37,8 +39,8 @@ final class SignInTests: XCTestCase {
         XCTAssertLessThanOrEqual(problem.frame.maxY, app.buttons["signIn.submit"].frame.minY,
                                  "It is said under the field, not after the last link.")
         // With a hardware keyboard there is none on screen, and iOS's question about the password sends this one away:
-        // one look says both.
-        if let keyboard = try? app.keyboards.first.snapshot() {
+        // one look says both. One that has just left is still in the list, with nothing to show at the screen's corner.
+        if let keyboard = try? app.keyboards.first.snapshot(), keyboard.frame.minY > 0 {
             XCTAssertLessThanOrEqual(problem.frame.maxY, keyboard.frame.minY, "The keyboard does not cover it.")
         }
         XCTAssertEqual(email.value as? String, "mira@example.com", "What was typed stays.")
@@ -53,12 +55,20 @@ final class SignInTests: XCTestCase {
         XCTAssertTrue(market.waitToExist(timeout: 15), "Signed in, My comics shows the person's comics.")
 
         answerSavePassword(in: app)
+        app.tab("Library").tap()
+        let filter = app.buttons["library.filter"]
+        XCTAssertTrue(filter.waitToExist(timeout: 15))
+        XCTAssertTrue(comesTrue(within: 15) { filter.value as? String == "Kids-friendly" },
+                      "A young creator's Library starts with the kids-friendly comics.")
+        openMyComics(in: app)
+        XCTAssertTrue(waitUntil(market, isHittable: true))
         app.buttons.matching(identifier: "shell.account").first.tap()
         XCTAssertTrue(app.buttons["account.settings"].waitToExist(timeout: 15))
         attachDesignScreenshot(app, named: "account-signed-in")
         // At the end of a list whose rows exist only once they are near the screen.
         let signOut = app.buttons["account.signOut"]
-        for _ in 0..<4 where !waitUntil(signOut, isHittable: true, timeout: 3) {
+        for _ in 0..<4 {
+            if waitUntil(signOut, isHittable: true, timeout: 3) { break }
             app.swipeUp(velocity: .slow)
         }
         XCTAssertTrue(signOut.waitToExist(timeout: 15))
@@ -71,13 +81,20 @@ final class SignInTests: XCTestCase {
         app.buttons["account.done"].tap()
         XCTAssertTrue(app.staticTexts["myComics.signedOut"].waitToExist(timeout: 15))
         XCTAssertFalse(market.exists, "Nothing of the account's comics stays on screen.")
+        app.tab("Library").tap()
+        XCTAssertTrue(filter.waitToExist(timeout: 15))
+        XCTAssertEqual(filter.value as? String, "All comics", "Nor does its filter.")
+        XCTAssertFalse(app.staticTexts["library.signedOut"].exists, "They signed out themselves, so there is nothing to say.")
     }
 
     @MainActor
     func testTheTwoStepCodeStillDueComesBack() throws {
         continueAfterFailure = false
         let app = launchApp(environment: [
-            "COMIC_UI_TEST_SCENARIO": try AccountScenario.json(AccountScenario.code + AccountScenario.comics),
+            "COMIC_UI_TEST_SCENARIO": try AccountScenario.json(
+                AccountScenario.code([AccountScenario.wrongCode, AccountScenario.session(twoStep: true)])
+                    + AccountScenario.comics
+            ),
             AccountScenario.accountKey: "owesCode"
         ])
         let code = app.textFields["signIn.code"]
@@ -85,7 +102,16 @@ final class SignInTests: XCTestCase {
         attachDesignScreenshot(app, named: "sign-in-code")
         code.tapToType()
         code.typeText("123456")
-        app.buttons["signIn.code.submit"].tap()
+        let problem = app.descendants(matching: .any).matching(identifier: "signIn.problem").first
+        XCTAssertTrue(problem.waitToExist(timeout: 15), "The sixth digit sends the code.")
+        XCTAssertEqual(problem.label, "That code didn’t work.")
+        // The next code sent would be taken, so the step only stays when these digits are not sent again.
+        code.tapToType()
+        code.typeText("123456")
+        XCTAssertFalse(waitUntil(code, isHittable: false, timeout: 3), "Refused digits are not sent twice.")
+        XCTAssertTrue(problem.exists)
+        code.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 6))
+        code.typeText("654321")
         waitForDismissal(of: code)
 
         openMyComics(in: app)

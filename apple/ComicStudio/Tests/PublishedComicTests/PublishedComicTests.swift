@@ -3,6 +3,7 @@ import Foundation
 #if canImport(FoundationNetworking)
 import FoundationNetworking
 #endif
+import ComicKit
 @testable import PublishedComicContract
 
 final class PublishedComicTests: XCTestCase {
@@ -16,6 +17,16 @@ final class PublishedComicTests: XCTestCase {
         XCTAssertEqual(link.endpoint.absoluteString, "https://comics.dreamstreamstudio.ai/api/comic/public/s/\(slug)")
         XCTAssertEqual(PublishedComicLink("\(canonical)/embed/?p=0&lang=en")?.url.absoluteString, "\(canonical)/embed/?p=0&lang=en")
         XCTAssertEqual(PublishedComicLink("\(canonical)?p=1e3&lang=invalid")?.url.absoluteString, canonical)
+    }
+
+    func testPastedWordsLeaveTheirLinkInTheField() {
+        XCTAssertEqual(PublishedComicLink.field(pasting: "\(canonical)?p=2&lang=hi"), "\(canonical)?p=2&lang=hi")
+        XCTAssertEqual(PublishedComicLink.field(pasting: "Read “The Lantern”:\n\(canonical)?p=2. See https://example.test/c/x"),
+                       "\(canonical)?p=2")
+        XCTAssertEqual(PublishedComicLink.field(pasting: "<\(canonical)>"), canonical)
+        XCTAssertEqual(PublishedComicLink.field(pasting: " no\nlink here "), "no link here")
+        XCTAssertEqual(PublishedComicLink.field(pasting: String(repeating: "a", count: 9000)).count, 600)
+        XCTAssertEqual(PublishedComicLink.field(pasting: ""), "")
     }
 
     func testRejectsForeignHostsCredentialsAndMalformedPaths() {
@@ -84,9 +95,112 @@ final class PublishedComicTests: XCTestCase {
         XCTAssertEqual(book.initialPage(in: pages), 0)
         XCTAssertNil(book.preview.rating)
         XCTAssertTrue(book.isUnlisted)
-        XCTAssertTrue(book.needsWebRenderer)
+        // Its balloons lie over its art, and the app draws those itself.
+        XCTAssertFalse(book.needsWebRenderer)
+        XCTAssertEqual(pages.map(\.letters?.page), [nil, "pg_1", "pg_2"])
         XCTAssertTrue(pages[1].transcript.contains("Maya says: “Line 1.1”"))
         XCTAssertEqual(pages[1].imageURL?.host, "bdjfmxfmhqhzvgrhbbzm.supabase.co")
+    }
+
+    // MARK: Smaller copies
+
+    private let storage = "https://bdjfmxfmhqhzvgrhbbzm.supabase.co/storage/v1/object/public/comic-assets/"
+    private let copiesKey = "pub/KKKKKKKKKKKKKKKKKKKKKK/"
+
+    /// The older document with other copies on its first page, and other addresses for them.
+    private func firstPage(copies: Any?,
+                           urls change: @escaping (inout [String: String]) -> Void = { _ in }) throws -> PublishedBookPage {
+        let data = try bookFixture("legacy-book") { root in
+            var doc = root["doc"] as! [String: Any], pages = doc["pages"] as! [[String: Any]]
+            var render = pages[0]["render"] as! [String: Any], asset = render["asset"] as! [String: Any]
+            asset["variants"] = copies
+            render["asset"] = asset
+            pages[0]["render"] = render
+            doc["pages"] = pages
+            root["doc"] = doc
+            var urls = root["urls"] as! [String: String]
+            change(&urls)
+            root["urls"] = urls
+        }
+        let book = try PublishedBook(data: data, for: XCTUnwrap(PublishedComicLink(canonical)))
+        return try XCTUnwrap(book.pages(in: "en").first { $0.id == "pg_1" })
+    }
+
+    private func copy(_ name: String, _ width: Any) -> [String: Any] { ["path": copiesKey + name, "w": width, "h": 720] }
+
+    func testAPageKnowsItsSmallerCopies() throws {
+        let book = try PublishedBook(data: bookFixture("legacy-book"), for: XCTUnwrap(PublishedComicLink(canonical)))
+        let pages = book.pages(in: "en")
+        XCTAssertEqual(pages.map { $0.smallImageURL?.absoluteString }, ["cover-e9b87b39ee7a", "page-d6a2f7ec9763", "page-b97a255be673"]
+            .map { storage + copiesKey + $0 + "-w480.webp" })
+        XCTAssertEqual(pages[1].mediumImageURL?.absoluteString, storage + copiesKey + "page-d6a2f7ec9763-w1080.webp")
+        XCTAssertEqual(pages[1].imageURL?.absoluteString, storage + copiesKey + "page-d6a2f7ec9763.webp")
+        // A comic that is kept has the pages' own files only.
+        XCTAssertEqual(book.pictures, pages.compactMap(\.imageURL))
+        XCTAssertFalse(book.pictures.contains { $0.absoluteString.contains("-w") })
+    }
+
+    func testTheNarrowestCopyThatIsWideEnoughIsTaken() throws {
+        let names = ["page-1-w240.webp", "page-1-w480.webp", "page-1-w720.webp", "page-1-w1080.webp", "page-1-w1600.webp"]
+        let widths = [240, 480, 720, 1_080, 1_600]
+        let copies = Array(zip(names, widths).map { copy($0, $1) }.reversed())
+        let page = try firstPage(copies: copies) { urls in
+            for name in names { urls[self.copiesKey + name] = self.storage + self.copiesKey + name }
+        }
+        XCTAssertEqual(page.smallImageURL?.lastPathComponent, "page-1-w480.webp")
+        XCTAssertEqual(page.mediumImageURL?.lastPathComponent, "page-1-w1080.webp")
+        let onlySmall = try firstPage(copies: [copy("page-d6a2f7ec9763-w480.webp", 480)])
+        XCTAssertNotNil(onlySmall.smallImageURL)
+        XCTAssertNil(onlySmall.mediumImageURL)
+    }
+
+    /// A copy only saves data, so with a wrong one the page has its full file, and the comic opens as it did before.
+    func testAPageWithoutAUsableCopyHasItsFullFile() throws {
+        let known = copy("page-d6a2f7ec9763-w480.webp", 480)
+        let path = copiesKey + "page-d6a2f7ec9763-w480.webp"
+        let foreign = "pub/LLLLLLLLLLLLLLLLLLLLLL/page-d6a2f7ec9763-w480.webp"
+        let cases: [(String, Any?, (inout [String: String]) -> Void)] = [
+            ("an older document", nil, { _ in }),
+            ("no copies", [Any](), { _ in }),
+            ("copies that are no list", "none", { _ in }),
+            ("a copy without a width", [["path": path]], { _ in }),
+            ("an address that is missing", [known], { $0[path] = nil }),
+            ("another address", [known], { $0[path] = "https://evil.test/" + path }),
+            ("another publication's", [["path": foreign, "w": 480]], { $0[foreign] = self.storage + foreign }),
+            ("a name no picture has", [copy("page-1-w480.svg", 480)],
+             { $0[self.copiesKey + "page-1-w480.svg"] = self.storage + self.copiesKey + "page-1-w480.svg" }),
+            ("a way out of the folder", [copy("../page-w480.webp", 480)],
+             { $0[self.copiesKey + "../page-w480.webp"] = self.storage + self.copiesKey + "../page-w480.webp" }),
+            ("a copy too small to use", [copy("page-d6a2f7ec9763-w480.webp", 399)], { _ in })
+        ]
+        for (name, copies, urls) in cases {
+            let page = try firstPage(copies: copies, urls: urls)
+            XCTAssertNil(page.smallImageURL, name)
+            XCTAssertNil(page.mediumImageURL, name)
+            XCTAssertEqual(page.imageURL?.lastPathComponent, "page-d6a2f7ec9763.webp", name)
+        }
+        // One that cannot be read does not take the others with it.
+        let mixed = try firstPage(copies: [["path": 7], known, "x"] as [Any])
+        XCTAssertEqual(mixed.smallImageURL?.lastPathComponent, "page-d6a2f7ec9763-w480.webp")
+    }
+
+    func testAWithheldPageHasNoCopiesEither() throws {
+        let data = try bookFixture("legacy-book") { root in
+            var doc = root["doc"] as! [String: Any], pages = doc["pages"] as! [[String: Any]]
+            var render = pages[0]["render"] as! [String: Any]
+            render["withheld"] = "safety"
+            pages[0]["render"] = render
+            doc["pages"] = pages
+            root["doc"] = doc
+        }
+        let link = try XCTUnwrap(PublishedComicLink(canonical))
+        let page = try XCTUnwrap(PublishedBook(data: data, for: link).pages(in: "en").first { $0.id == "pg_1" })
+        XCTAssertTrue(page.isWithheld)
+        XCTAssertNil(page.imageURL)
+        XCTAssertNil(page.smallImageURL)
+        XCTAssertNil(page.mediumImageURL)
+        let kept = try XCTUnwrap(PublishedCopy.withoutWithheldPages(data))
+        XCTAssertFalse(String(decoding: kept, as: UTF8.self).contains("page-d6a2f7ec9763"), "None of its addresses is kept.")
     }
 
     func testEditionFallbackAndVisualPanelOrder() throws {
@@ -213,6 +327,38 @@ final class PublishedComicTests: XCTestCase {
         XCTAssertTrue(pages[2].allSatisfy { $0.place == nil })
     }
 
+    /// The transcript sets each line by itself, with who says it, and Read to me finds the same lines by their ids.
+    func testTheTranscriptIsAScriptWithItsSpeakers() throws {
+        let link = try XCTUnwrap(PublishedComicLink(canonical))
+        let book = try PublishedBook(data: bookFixture("bilingual-book"), for: link)
+        let pages = book.pages(in: "hi")
+        let cover = pages[0].script.panels.flatMap(\.lines)
+        XCTAssertEqual(cover.map(\.kind), [.spoken(.title), .spoken(.tagline), .picture])
+        XCTAssertEqual(cover.map(\.narrationID), ["cover:title", "cover:tagline", nil])
+
+        // Right to left: the panel on the right is the first.
+        XCTAssertEqual(pages[1].panels.map(\.x), [0.55, 0])
+        let spoken = pages[1].script.panels.filter { $0.number != nil }
+        XCTAssertEqual(spoken.map(\.number), [1, 2])
+        let lines = spoken.flatMap(\.lines).filter { $0.narrationID != nil }
+        XCTAssertEqual(lines.map(\.kind), [.spoken(.speech), .spoken(.caption), .spoken(.sfx)])
+        XCTAssertEqual(lines.map(\.name), [SpeakerName("Maya", language: "en"), nil, nil])
+        XCTAssertEqual(lines.map(\.manner), [nil, nil, "Sound effect"])
+        XCTAssertEqual(lines.map(\.text), ["चलो!", "भोर में।", "KRAK"])
+
+        let narration = NarrationScript(edition: "hi", pages: pages.map { page in
+            .init(id: page.id, lines: page.narrationLines.map {
+                .init(key: $0.key, text: $0.text, language: $0.language, kind: $0.kind, name: $0.name)
+            })
+        })
+        XCTAssertEqual(pages.flatMap { $0.script.panels.flatMap(\.lines).compactMap(\.narrationID) },
+                       narration.lines.map(\.id))
+        XCTAssertEqual(narration.lines.map { $0.name?.text }.prefix(4), [nil, nil, "Maya", nil])
+        XCTAssertTrue(pages.allSatisfy { page in
+            page.script.panels.flatMap(\.lines).allSatisfy { page.transcript.contains($0.text) }
+        }, "VoiceOver hears the same words on the page")
+    }
+
     /// A busy studio counts by the minute: the quiet tries would all come too early, with nothing said meanwhile.
     func testOnlyAWakingStudioOrADroppedConnectionIsAskedAgain() {
         for error in [PublishedComicError.temporarilyUnavailable, URLError(.timedOut),
@@ -295,6 +441,72 @@ final class PublishedComicTests: XCTestCase {
         }
     }
 
+    /// Letters the app draws, letters in the art, and pages only the web puts together.
+    func testWhoDrawsTheLettersOfAPage() throws {
+        let link = try XCTUnwrap(PublishedComicLink(canonical))
+        func book(_ change: @escaping (inout [String: Any]) -> Void) throws -> PublishedBook {
+            try PublishedBook(data: bookFixture("bilingual-book") { root in
+                var doc = root["doc"] as! [String: Any]
+                change(&doc)
+                root["doc"] = doc
+            }, for: link)
+        }
+        func changing(_ page: Int, _ doc: inout [String: Any], _ change: (inout [String: Any]) -> Void) {
+            var pages = doc["pages"] as! [[String: Any]]
+            change(&pages[page])
+            doc["pages"] = pages
+        }
+        let answer = try bookFixture("bilingual-book")
+        let plain = try PublishedBook(data: answer, for: link)
+        let pages = plain.pages(in: "hi")
+        XCTAssertFalse(plain.needsWebRenderer)
+        XCTAssertEqual(pages.map(\.letters?.page), [nil, "pg_1", "pg_2"])
+        XCTAssertEqual(pages[1].letters?.language, "hi")
+        XCTAssertNotEqual(pages[1].letters, plain.pages(in: "en")[1].letters)
+        XCTAssertEqual(pages[1].letters.map { try? PublishedBook(data: $0.book.answer, for: link).languages }, ["en", "hi"])
+        // The same answer again is the same book: no page is drawn anew.
+        XCTAssertTrue(pages == (try PublishedBook(data: Data(answer), for: link)).pages(in: "hi"))
+
+        // Letters in the art, or no words at all.
+        XCTAssertEqual(try book { $0["format"] = ["lettering": "in_art", "language": "en"] }.pages(in: "en").compactMap(\.letters), [])
+        let silent = try book { doc in changing(0, &doc) { $0["panels"] = [] } }.pages(in: "en")
+        XCTAssertNil(silent[1].letters)
+        XCTAssertFalse(silent[1].needsWebRenderer)
+
+        // A page in frames, with layers or in motion is the web's, letters and all. The others are not.
+        for part in [["artMode": "panels"], ["layers": [["id": "l"]]], ["motion": ["id": "m"]]] as [[String: Any]] {
+            let mixed = try book { doc in changing(0, &doc) { $0.merge(part) { $1 } } }
+            XCTAssertTrue(mixed.needsWebRenderer)
+            XCTAssertEqual(mixed.pages(in: "en").map(\.needsWebRenderer), [false, true, false], "\(part.keys)")
+            XCTAssertEqual(mixed.pages(in: "en").map(\.letters?.page), [nil, nil, "pg_2"], "\(part.keys)")
+        }
+
+        // More words than the engine takes: the web's page from the start, and the others stay the app's.
+        for (lines, letters, fits) in [(24, 10, true), (25, 10, false), (24, 125, true), (24, 126, false)] {
+            let wordy = try book { doc in
+                changing(0, &doc) { page in
+                    var panels = page["panels"] as! [[String: Any]]
+                    let line = ["kind": "speech", "text": String(repeating: "a", count: letters)]
+                    panels[0]["lines"] = (0..<lines).map { line.merging(["id": "many_\($0)"]) { $1 } }
+                    for other in panels.indices.dropFirst() { panels[other]["lines"] = [] }
+                    page["panels"] = panels
+                }
+            }
+            XCTAssertEqual(wordy.pages(in: "en").map(\.letters?.page), [nil, fits ? "pg_1" : nil, "pg_2"], "\(lines) × \(letters)")
+            XCTAssertEqual(wordy.pages(in: "en").map(\.needsWebRenderer), [false, !fits, false], "\(lines) × \(letters)")
+            XCTAssertEqual(wordy.needsWebRenderer, !fits)
+        }
+
+        // A cover without words of its own, a line above the title, and a badge.
+        for words in [["lettering": "overlay"], ["kicker": "A paper tale"], ["badge": ["text": "No. 2"]]] as [[String: Any]] {
+            let covered = try book { doc in
+                doc["cover"] = (doc["cover"] as! [String: Any]).merging(words) { $1 }
+            }
+            XCTAssertEqual(covered.pages(in: "hi")[0].letters?.page, LetterSource.cover, "\(words.keys)")
+            XCTAssertFalse(covered.needsWebRenderer)
+        }
+    }
+
     func testRejectsForeignOrMisaddressedAssetsAndPrivateVisibility() throws {
         let link = try XCTUnwrap(PublishedComicLink(canonical))
         let path = "pub/K1234567890abcdefghijk/cover-0123456789ab.webp"
@@ -335,6 +547,46 @@ final class PublishedComicTests: XCTestCase {
         let embed = try XCTUnwrap(PublishedComicLink(canonical + "/embed"))
         XCTAssertTrue(embed.isEmbed)
         XCTAssertThrowsError(try PublishedBook(data: data, for: embed))
+    }
+
+    func testABookThatIsHeldOpensAsEachLinkToItAsks() throws {
+        let data = try bookFixture("bilingual-book")
+        let plain = try PublishedBook(data: data, for: XCTUnwrap(PublishedComicLink(canonical)))
+        XCTAssertEqual(plain.selectedLanguage, "en")
+        let hindi = try XCTUnwrap(PublishedComicLink(canonical + "?p=2&lang=hi-IN"))
+        let again = try XCTUnwrap(plain.opened(by: hindi))
+        let fresh = try PublishedBook(data: data, for: hindi)
+        XCTAssertEqual(again.selectedLanguage, "hi")
+        XCTAssertEqual(again.preview, fresh.preview)
+        let pages = again.pages(in: "hi")
+        XCTAssertEqual(pages, fresh.pages(in: "hi"))
+        XCTAssertEqual(again.initialPage(in: pages), fresh.initialPage(in: pages))
+        XCTAssertEqual(again.webURL(page: 2, language: "hi"), fresh.webURL(page: 2, language: "hi"))
+
+        let other = try XCTUnwrap(PublishedComicLink("https://comics.dreamstreamstudio.ai/c/AbCdEfGhIjKlMnOpQ"))
+        XCTAssertNil(plain.opened(by: other), "Another comic is never opened with this one's pages.")
+        let closed = try PublishedBook(data: bookFixture("bilingual-book") { root in
+            var publication = root["publication"] as! [String: Any]
+            publication["allowEmbed"] = false
+            root["publication"] = publication
+        }, for: XCTUnwrap(PublishedComicLink(canonical)))
+        XCTAssertNil(closed.opened(by: try XCTUnwrap(PublishedComicLink(canonical + "/embed"))))
+    }
+
+    func testAPagesShapeIsTheCards() throws {
+        func shape(_ aspect: String?) throws -> Double? {
+            try PublishedBook(data: bookFixture("bilingual-book") { root in
+                var publication = root["publication"] as! [String: Any]
+                var card = publication["card"] as! [String: Any]
+                card["aspect"] = aspect
+                publication["card"] = card
+                root["publication"] = publication
+            }, for: XCTUnwrap(PublishedComicLink(canonical))).pageShape
+        }
+        XCTAssertEqual(try XCTUnwrap(try shape("2:3")), 2.0 / 3, accuracy: 0.0001)
+        XCTAssertEqual(try XCTUnwrap(try shape("16:9")), 16.0 / 9, accuracy: 0.0001)
+        XCTAssertEqual(try shape("1:20"), 1.0 / 3, "A strip still has a width that can be tapped.")
+        for aspect in [nil, "", "2", "0:3", "a:b"] { XCTAssertNil(try shape(aspect)) }
     }
 
     private func response(_ status: Int, endpoint: URL) throws -> HTTPURLResponse {

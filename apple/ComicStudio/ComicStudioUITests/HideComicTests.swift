@@ -48,7 +48,7 @@ final class HideComicTests: XCTestCase {
         XCTAssertTrue(next.waitToExist(timeout: 30))
         next.tap()
 
-        // The next story comes above the buttons and moves them down, so it is there before anything is tapped.
+        // The next story comes above the buttons, so it is there before anything is tapped.
         XCTAssertTrue(app.buttons["reader.end.next"].waitToExist(timeout: 15))
         let more = app.buttons["reader.end.more"]
         XCTAssertTrue(more.waitToExist(timeout: 15))
@@ -61,7 +61,9 @@ final class HideComicTests: XCTestCase {
         XCTAssertTrue(undo.waitToExist(timeout: 15))
         attachDesignScreenshot(app, named: "end-card-hidden")
 
-        XCTAssertTrue(waitUntil(more, isHittable: true), "The comic stays open.")
+        XCTAssertTrue(waitUntil(more, isHittable: true), "The comic stays open, and the note leaves its buttons free.")
+        XCTAssertGreaterThan(undo.frame.minY, more.frame.midY, "The note stands under the card, over the bottom bar.")
+        XCTAssertLessThanOrEqual(undo.frame.maxY, next.frame.minY)
         more.tap()
         let show = app.comicMenuItem("comic.showAgain", named: "Show this comic again")
         XCTAssertTrue(show.waitToExist(timeout: 15))
@@ -75,7 +77,8 @@ final class HideComicTests: XCTestCase {
         let cover = app.buttons.matching(identifier: parrot).first
         XCTAssertTrue(cover.waitToExist(timeout: 15))
         // Its place comes first: asking whether something off the screen can be tapped can fail the test (see waitUntil).
-        for _ in 0..<8 where cover.frame.midY > app.frame.maxY - 160 || !cover.isHittable {
+        for _ in 0..<8 {
+            if cover.frame.midY <= app.frame.maxY - 160 && cover.isHittable { break }
             app.swipeUp(velocity: .slow)
         }
         cover.press(forDuration: 1.2)

@@ -85,11 +85,13 @@ public enum NarrationProblem: Equatable, Sendable {
         }
     }
 
-    public var message: String {
+    public var message: String { message(settings: VoiceSettings.path()) }
+
+    func message(settings: String) -> String {
         switch self {
         case .noVoice(let language):
             let name = Self.name(of: language)
-            return "This device has no voice for \(name). Add a \(name) voice in Settings › Accessibility › Spoken Content › Voices."
+            return "This device has no voice for \(name). Add a \(name) voice in \(settings)."
         case .noAudio:
             return "Another app or a call may be using the sound. Try again in a moment."
         }

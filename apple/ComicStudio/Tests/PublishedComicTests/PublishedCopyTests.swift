@@ -60,6 +60,19 @@ final class PublishedCopyTests: XCTestCase {
         return error as? PublishedComicError
     }
 
+    func testBalloonsNeedNoConnectionButAPageOfTheWebsLayoutDoes() throws {
+        let balloons = try XCTUnwrap(try read(200, answer(), link: link()).copy)
+        XCTAssertFalse(balloons.lettersOnline)
+        let framed = try answer { root in
+            edit(&root, "doc") { doc in
+                guard var pages = doc["pages"] as? [[String: Any]] else { return }
+                pages[0]["artMode"] = "panels"
+                doc["pages"] = pages
+            }
+        }
+        XCTAssertTrue(try XCTUnwrap(try read(200, framed, link: link()).copy).lettersOnline)
+    }
+
     func testAComicInTheLibraryIsKeptWithItsPicturesInReadingOrder() throws {
         let data = try answer()
         let answer = try read(200, data, link: link("?p=2&lang=hi"))
@@ -96,7 +109,7 @@ final class PublishedCopyTests: XCTestCase {
         let gone = try read(404, refusal, link: link())
         XCTAssertEqual(gone.verdict, .gone)
         XCTAssertEqual(problem(gone), .inactive)
-        XCTAssertEqual(PublishedComicError.inactive.errorDescription, "This comic is no longer available.")
+        XCTAssertEqual(PublishedComicError.inactive.errorDescription, "This comic isn’t available any more.")
 
         // The reader still says what it always said, but the copy stays.
         let page = try read(404, Data("<html>".utf8), type: "text/html", link: link())

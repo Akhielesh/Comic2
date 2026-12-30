@@ -5,18 +5,20 @@ import WebKit
 
 /// The app's one Studio (docs/ios/README.md § 3, EXPERIENCE.md § 6): a single web view that stays while the app runs, so
 /// opening the workspace again shows it as it was. It answers the bridge, runs native Back, keeps photos until the Studio
-/// has stored them, and brings the page back when the system ended it. The workspace shows it; the shell reads `runs` and
-/// `closesOnCommand`; the account calls `forgetAccount` and `accountDidSignIn` and sets `openAccount`.
+/// has stored them, and brings the page back when the system ended it. The workspace shows it; `StudioRunFollower` goes on
+/// from `runs` once it has closed; the shell reads `closesOnCommand`; the account calls `forgetAccount` and
+/// `accountDidSignIn` and sets `openAccount`.
 @MainActor
 @Observable
 final class StudioSession {
     static let shared = StudioSession()
 
-    /// The work the Studio has told the app about, for the shell to show.
+    /// The work the Studio has told the app about.
     private(set) var runs = StudioRuns()
     /// Where the Studio is, or is going, without anything of the person's but the comic's id. Nil until its first page.
     private(set) var place: StudioPath?
     /// A photo picker, the camera, the share sheet or dictation is up, or photos are being made ready: links wait.
+    /// So they do for a file from the page and for the words that it could not be saved.
     private(set) var showsSystemSheet = false
     private(set) var isAddingPhotos = false
     private(set) var selectionHaptics = 0
@@ -36,6 +38,7 @@ final class StudioSession {
     }
 
     @ObservationIgnored let web = StudioWebController(destination: .studio)
+    @ObservationIgnored let downloads = StudioDownloads()
     @ObservationIgnored private let bridge = StudioBridge()
     @ObservationIgnored private let media = StudioMediaStore()
     @ObservationIgnored private let picker = StudioMediaPicker()
@@ -57,8 +60,10 @@ final class StudioSession {
 
     private init() {
         bridge.session = self
+        downloads.session = self
         web.isShown = false
         web.configure = { [bridge] controller in bridge.attach(to: controller) }
+        web.onDownload = { [downloads] in downloads.take($0) }
         web.onPageChange = { [weak self] in self?.pageChanged() }
         web.onPutAside = { [weak self] isAside in self?.isOpening = isAside }
         web.onAddressChange = { [weak self] url in
@@ -71,6 +76,18 @@ final class StudioSession {
 
     /// Whether the Studio has a place to show again; false after a launch or a sign-out.
     var remembersPlace: Bool { web.started || place != nil }
+
+    /// Whether a workspace shows the Studio.
+    var isOpen: Bool { holder != nil }
+
+    /// Whether the person has the Studio in front of them, at rest and with nothing over it.
+    var isInFront: Bool {
+        isOpen && !isInBackground && !showsSystemSheet && WebUIPanels.isUncovered(web.webView)
+            && (web.webView.superview as? StudioWebContainer)?.isMoving != true
+    }
+
+    /// A file from the page is still being saved.
+    var isPreparingFile: Bool { downloads.isPreparing }
 
     /// The native Close shows everywhere but under a Studio header that has its own way out.
     var showsClose: Bool {
@@ -98,10 +115,11 @@ final class StudioSession {
             close(by: holder)
             leave?()
             // The page that asked to sign in has been told no, and shows its own form for good: a new page asks again.
-            if wasAsking { web.discard() }
+            if wasAsking { discardPage() }
         }
         holder = key
         self.onLeave = onLeave
+        StudioRunFollower.shared.studioOpened()
         followStorefront()
         if isForgetting {
             // The last person's sign-in is still being cleared; the Studio starts once it is gone.
@@ -135,13 +153,21 @@ final class StudioSession {
         picker.cancel()
         shareSheet.cancel()
         dictation.cancel()
+        downloads.cancel()
         updateShown()
+        // What ended meanwhile ended in front of the person.
+        runs.clearSettled()
+        StudioRunFollower.shared.studioClosed()
     }
 
-    /// Native Back (docs/ios/README.md § 3.3).
-    func goBack() {
-        guard web.failure == nil else { return }
-        switch StudioBack.step(navState, isOpening: isOpening) {
+    /// What native Back does now.
+    var backStep: StudioBack.Step {
+        StudioBack.step(navState, isOpening: isOpening, hasFailed: web.failure != nil)
+    }
+
+    /// Native Back (docs/ios/README.md § 3.3). `step` is what it was to do when the person began it.
+    func goBack(_ step: StudioBack.Step) {
+        switch step {
         case .ignore:
             break
         case .closeWorkspace:
@@ -167,10 +193,10 @@ final class StudioSession {
 
     /// VoiceOver's escape gesture: Back, or Close where the Studio has not said where it stands.
     func escape() {
-        if navState == nil || web.failure != nil {
+        if navState == nil {
             onLeave?()
         } else {
-            goBack()
+            goBack(backStep)
         }
     }
 
@@ -179,9 +205,24 @@ final class StudioSession {
         onLeave?()
     }
 
-    /// Forgets a run the shell has shown.
-    func clearRun(_ id: StudioRun.ID) {
-        runs.clear(id)
+    // MARK: Runs
+
+    func note(_ run: StudioRun) {
+        runs.note(run)
+    }
+
+    /// Nothing runs in this comic any more, or the app cannot tell.
+    func clearRuns(of comic: UUID) {
+        runs.clear(comic: comic)
+    }
+
+    /// The comic was deleted. A Studio that was left at it starts over, so it never opens on something that is gone.
+    func forget(_ comic: UUID) {
+        clearRuns(of: comic)
+        guard place?.comicID == comic.uuidString.lowercased() else { return }
+        discardPage()
+        place = nil
+        if holder != nil { show(.studio) }
     }
 
     // MARK: The account
@@ -190,11 +231,12 @@ final class StudioSession {
     func forgetAccount() async {
         isForgetting = true
         account += 1
-        web.discard()
+        discardPage()
         // The last person's picker, scanner or share sheet: the new page could not show the sign-in sheet over it.
         picker.cancel()
         shareSheet.cancel()
         runs = StudioRuns()
+        StudioRunFollower.shared.forget()
         place = nil
         await media.forgetAll()
         await WKWebsiteDataStore.default().removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(),
@@ -202,6 +244,15 @@ final class StudioSession {
         isForgetting = false
         if holder != nil { show(waitingDestination ?? .studio) }
         waitingDestination = nil
+    }
+
+    /// The person signs out: the workspace closes first, as its Close button closes it, because a Studio still on screen
+    /// would start again and ask for a sign-in.
+    func leaveForSignOut() {
+        guard let holder else { return }
+        let leave = onLeave
+        close(by: holder)
+        leave?()
     }
 
     /// Somebody signed in to the app: a Studio that is already there starts again as them. When the Studio itself asked
@@ -215,6 +266,7 @@ final class StudioSession {
 
     func studioHeader(isShown: Bool) {
         showsStudioHeader = isShown
+        if isShown { web.studioHeaderAppeared() }
     }
 
     func answer(_ message: StudioBridgeMessage) async -> StudioBridgeAnswer {
@@ -223,7 +275,7 @@ final class StudioSession {
         guard holder != nil || !message.action.needsWorkspace else {
             // A page that has been told no shows its own sign-in form for good. The next opening starts a new one, which
             // asks the app again.
-            if message.action == .signIn { web.discard() }
+            if message.action == .signIn { discardPage() }
             return .cancelled
         }
         switch message {
@@ -260,6 +312,7 @@ final class StudioSession {
             return leave == nil ? .unavailable : .success
         case .runState(let run):
             runs.note(run)
+            StudioRunFollower.shared.hear(run)
             return .success
         }
     }
@@ -394,8 +447,14 @@ final class StudioSession {
         showsStudioHeader = false
     }
 
+    /// Lets the page go, with the files it was giving.
+    private func discardPage() {
+        downloads.cancel()
+        web.discard()
+    }
+
     /// A page that ends while the person chooses photos comes back only once they are kept for it.
-    private func systemSheet(isShown: Bool) {
+    func systemSheet(isShown: Bool) {
         showsSystemSheet = isShown
         updateShown()
     }

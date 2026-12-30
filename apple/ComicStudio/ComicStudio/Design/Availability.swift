@@ -16,6 +16,17 @@ extension View {
         }
     }
 
+    /// Moves the keyboard to the search field, also while the search is on already (`searchFocused`, iOS 18). On iOS 17
+    /// only `searchable(isPresented:)` can, as it turns on.
+    @ViewBuilder
+    func dsSearchFocused(_ focus: FocusState<Bool>.Binding) -> some View {
+        if #available(iOS 18.0, macCatalyst 18.0, *) {
+            searchFocused(focus)
+        } else {
+            self
+        }
+    }
+
     /// Marks the view a zoom starts from, such as a cover (`matchedTransitionSource`, iOS 18; nothing on iOS 17).
     @ViewBuilder
     func dsZoomSource(id: some Hashable, in namespace: Namespace.ID) -> some View {
@@ -51,6 +62,19 @@ extension View {
             }
         } else {
             self
+        }
+    }
+
+    /// Calls `action` when the person scrolls, and not when the app does (`onScrollPhaseChange`, iOS 18). On iOS 17 a
+    /// finger that moves over the scroll view tells.
+    @ViewBuilder
+    func dsOnScrolledByHand(_ action: @escaping () -> Void) -> some View {
+        if #available(iOS 18.0, macCatalyst 18.0, *) {
+            onScrollPhaseChange { _, phase in
+                if phase == .interacting { action() }
+            }
+        } else {
+            simultaneousGesture(DragGesture(minimumDistance: 4).onChanged { _ in action() })
         }
     }
 
@@ -106,6 +130,18 @@ extension View {
         self
     }
     #endif
+}
+
+/// Symbols that change with the system.
+enum DSSymbol {
+    /// The More button in a navigation bar. iOS 26 puts a bar's buttons in glass circles of its own, where a second
+    /// circle around the dots would be one too many.
+    static var more: String {
+        #if compiler(>=6.2)
+        if #available(iOS 26.0, macCatalyst 26.0, *) { return "ellipsis" }
+        #endif
+        return "ellipsis.circle"
+    }
 }
 
 /// Reads Reduce Motion and hands it to `ZoomDestinationBody`, which keeps the first value it is given. The structure

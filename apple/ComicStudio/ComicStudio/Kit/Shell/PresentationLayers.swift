@@ -40,10 +40,12 @@ public enum PresentationLinkPolicy: String, Sendable, CaseIterable {
 /// - R33: a link waits (only the newest, in memory) while any shown layer holds links, or a modal shown outside the
 ///   stack is up, and is routed as soon as neither is true; otherwise every layer closes and the link's screen becomes
 ///   the root.
+/// - A screen that belongs over what is shown, such as the studio opened from a comic in the reader, waits for a layer
+///   that holds links in the same way, but closes nothing (`presentWhenFree`).
 /// - A full-screen layer and a sheet never swap places at one level in one step: the new one waits for the old one's
 ///   view to leave (`didDisappear`), or for `finishWaiting()` if no such report comes.
 /// - ⌘W and Escape close only the topmost layer, and only when it allows it (never a gate; the workspace only once the
-///   studio says it is at its root, R75).
+///   studio says it is at its root, R75; nothing while typed words would be lost with it).
 public struct PresentationLayers<ID: Hashable & Sendable>: Sendable, Equatable {
     public struct Entry: Sendable, Equatable {
         public let id: ID
@@ -61,7 +63,7 @@ public struct PresentationLayers<ID: Hashable & Sendable>: Sendable, Equatable {
         }
     }
 
-    /// A layer that takes the root once the layer leaving it has gone.
+    /// A layer that takes its place, the root or the top, once the layer leaving that place has gone.
     public struct Waiting: Sendable, Equatable {
         /// The layer whose view must leave first; nil when there is no view to report it (a modal shown outside the
         /// stack), so only `finishWaiting()` ends the wait.
@@ -93,9 +95,13 @@ public struct PresentationLayers<ID: Hashable & Sendable>: Sendable, Equatable {
     public private(set) var waiting: Waiting?
     /// The one link waiting for the layers that hold links to close; a newer link replaces it.
     public private(set) var held: Entry?
+    /// Whether `held` goes over what is left then, rather than in the place of everything.
+    private var heldGoesOver = false
     /// Modals a screen shows outside the stack that are up now, such as the Files picker from My comics. SwiftUI cannot
     /// present the stack's root from the shell while one is up (app-map bug 15), so links wait for them to close.
     public private(set) var outsideModals: Set<String> = []
+    /// Screens in the shown layers with something typed and not kept yet. ⌘W and Escape do not throw it away.
+    public private(set) var unsavedWork: Set<String> = []
 
     public init() {}
 
@@ -116,9 +122,10 @@ public struct PresentationLayers<ID: Hashable & Sendable>: Sendable, Equatable {
         !outsideModals.isEmpty || entries.contains { $0.linkPolicy != .closeThenRoute }
     }
 
-    /// The level ⌘W and Escape close, or nil when the topmost layer does not close that way (or nothing is shown).
+    /// The level ⌘W and Escape close, or nil when the topmost layer does not close that way, somebody's work would go
+    /// with it, or nothing is shown.
     public var commandCloseLevel: Int? {
-        guard waiting == nil, let top = entries.last, top.closesOnCommand else { return nil }
+        guard waiting == nil, unsavedWork.isEmpty, let top = entries.last, top.closesOnCommand else { return nil }
         return entries.count - 1
     }
 
@@ -137,7 +144,7 @@ public struct PresentationLayers<ID: Hashable & Sendable>: Sendable, Equatable {
                 waiting = Waiting(after: pending.after, entry: pending.entry, gates: pending.gates + [entry])
             } else {
                 // A link that arrived later is newer than the replacement's screen and is kept instead.
-                if held == nil { held = pending.entry }
+                if held == nil { hold(pending.entry, goesOver: !entries.isEmpty) }
                 waiting = Waiting(after: pending.after, entry: entry)
             }
             return .waiting
@@ -153,19 +160,36 @@ public struct PresentationLayers<ID: Hashable & Sendable>: Sendable, Equatable {
     @discardableResult
     public mutating func route(_ entry: Entry) -> Outcome {
         if holdsLinks || waiting?.entry.style == .gate {
-            held = entry
+            hold(entry, goesOver: false)
             return .held
         }
         if let pending = waiting {
-            waiting = Waiting(after: pending.after, entry: entry)
+            // The layers under one that is still leaving go too.
+            let leaving = entries.first?.id ?? pending.after
+            entries.removeAll()
+            waiting = Waiting(after: leaving, entry: entry)
             return .waiting
         }
         return replaceAll(with: entry)
     }
 
+    /// Presents `entry` over the topmost layer, now or, while a shown layer or a modal outside the stack holds links,
+    /// once that has closed, over what is left then.
+    @discardableResult
+    public mutating func presentWhenFree(_ entry: Entry) -> Outcome {
+        guard holdsLinks else { return present(entry) }
+        hold(entry, goesOver: true)
+        return .held
+    }
+
     /// The held screen has nobody to open for any more.
     public mutating func forgetHeld() {
         held = nil
+    }
+
+    private mutating func hold(_ entry: Entry, goesOver: Bool) {
+        held = entry
+        heldGoesOver = goesOver
     }
 
     /// The layer at `level` and every layer above it close (its Close button, a swipe, the system's dismiss, or the
@@ -176,8 +200,8 @@ public struct PresentationLayers<ID: Hashable & Sendable>: Sendable, Equatable {
         entries.removeSubrange(level...)
         guard let link = held, !holdsLinks, waiting == nil else { return }
         held = nil
-        if entries.isEmpty {
-            // The closing layer is still on screen: the link's screen takes the root once it has gone.
+        if entries.isEmpty || heldGoesOver {
+            // The closing layer is still on screen: the held screen takes its place once it has gone.
             waiting = Waiting(after: leaving.id, entry: link)
         } else {
             replaceAll(with: link)
@@ -201,7 +225,7 @@ public struct PresentationLayers<ID: Hashable & Sendable>: Sendable, Equatable {
         if pending.entry.style == .gate || !holdsLinks {
             entries.append(pending.entry)
         } else if held == nil {
-            held = pending.entry
+            hold(pending.entry, goesOver: !entries.isEmpty)
         }
         entries.append(contentsOf: pending.gates)
     }
@@ -219,13 +243,22 @@ public struct PresentationLayers<ID: Hashable & Sendable>: Sendable, Equatable {
             // The held link arrived after the waiting screen, so it takes that screen's place; a gate keeps it held.
             guard pending.entry.style != .gate else { return }
             held = nil
-            waiting = Waiting(after: pending.after, entry: link)
+            if heldGoesOver { waiting = Waiting(after: pending.after, entry: link) } else { route(link) }
             return
         }
         held = nil
+        if heldGoesOver {
+            waiting = Waiting(after: nil, entry: link)
+            return
+        }
         let leaving = entries.first
         entries.removeAll()
         waiting = Waiting(after: leaving?.id, entry: link)
+    }
+
+    /// A screen (`key` names it) got something worth keeping, or it was kept, discarded or left.
+    public mutating func setUnsavedWork(_ key: String, isThere: Bool) {
+        if isThere { unsavedWork.insert(key) } else { unsavedWork.remove(key) }
     }
 
     @discardableResult

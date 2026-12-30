@@ -1,7 +1,8 @@
 import XCTest
 
-/// Read to me on a shared link: it starts on the page shown, pauses in its bar, goes along when the person turns the
-/// page (even to one with nothing to read) and ends with Close. The link opens through the Debug launch route.
+/// Read to me on a shared link: it starts on the page shown and leaves the screen to the page and its own bar, pauses,
+/// goes along when the person turns the page (even to one with nothing to read) and ends with Stop reading. While it is
+/// on, a tap on a line of the transcript reads from there. The link opens through the Debug launch route.
 final class ReadToMeTests: XCTestCase {
     /// How long each step may take to show: while the line plays, a busy CI simulator has taken over 30 seconds over
     /// one look at the screen, although the recording shows the button change at once. A wait ends as soon as it shows.
@@ -19,22 +20,70 @@ final class ReadToMeTests: XCTestCase {
         readToMe.tap()
         // Paused first: this is the last page, and the reading ends by itself if the simulator is slow to look.
         pauseReading(in: app, timeout: Self.wait)
-        let playing = app.buttons.matching(identifier: "reader.readToMe")
-            .matching(NSPredicate(format: "label == %@", "Stop reading")).first
+        waitForDismissal(of: app.buttons["Page 2"])
 
-        // Page 1 is withheld from the narrator: the reading rests there rather than ending.
-        app.buttons["reader.previousPage"].tap()
-        XCTAssertTrue(app.buttons["Page 1"].waitToExist(timeout: Self.wait))
-        XCTAssertTrue(playing.waitToExist(timeout: Self.wait))
+        // Page 1 is withheld from the narrator: the reading rests there rather than ending. The book reads right to
+        // left, so its right edge goes back.
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.4)).tap()
+        let withheld = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label CONTAINS %@", "This page is not shown")).first
+        XCTAssertTrue(withheld.waitToExist(timeout: Self.wait))
+        showReaderBars(on: "Page 1", in: app)
+        let stop = app.buttons["readToMe.close"]
+        XCTAssertTrue(stop.exists)
+        XCTAssertEqual(stop.label, "Stop reading")
+        XCTAssertFalse(app.buttons["reader.nextPage"].exists, "While it is read, the player has the buttons.")
 
-        app.buttons["reader.nextPage"].tap()
+        app.buttons["readToMe.nextPage"].tap()
         XCTAssertTrue(app.buttons["Page 2"].waitToExist(timeout: Self.wait))
-        app.buttons["readToMe.close"].tap()
+        stop.tap()
         let offered = app.buttons.matching(identifier: "reader.readToMe")
             .matching(NSPredicate(format: "label == %@", "Read to me")).first
         XCTAssertTrue(offered.waitToExist(timeout: Self.wait))
         XCTAssertTrue(offered.isEnabled)
         waitForDismissal(of: app.buttons["readToMe.playPause"])
+    }
+
+    @MainActor
+    func testATapOnALineReadsFromThereOnlyWhileReading() throws {
+        continueAfterFailure = false
+        // The tapped line has a minute and a half of recordings before it and as long from its start to the end of the book,
+        // so a simulator that is slow to look finds the reading on the same side of it.
+        let lines = ["The market opens early.", "Baskets of pepper come first.", "Then the lamps go out.",
+                     "Somebody knocks twice.", "Nobody answers the door.", "The street is quiet again."]
+        let chosen = lines[3], fromThere = lines[3...]
+        let app = launchReader(link: "https://comics.dreamstreamstudio.ai/c/Ab3dEf6hIj9kLm2nP?p=2&lang=hi",
+                               publication: try recordedFixture(pageTwo: lines), audio: try silentRecording())
+        let transcript = app.buttons["Transcript"]
+        XCTAssertTrue(transcript.waitToExist(timeout: 30))
+        transcript.tap()
+        XCTAssertTrue(transcriptLine(chosen, in: app).waitToExist(timeout: Self.wait))
+        transcriptLine(chosen, in: app).tap()
+        // While something is read, the transcript has the voice's Pause or Play over the words.
+        let voice = NSPredicate(format: "(label == 'Pause' OR label == 'Play') AND identifier != %@", "readToMe.playPause")
+        XCTAssertFalse(comesTrue(within: 3) { app.buttons.matching(voice).first.exists },
+                       "A tap must not start a voice nobody asked for.")
+        let done = app.buttons["reader.transcript.done"]
+        done.tap()
+        waitForDismissal(of: done)
+
+        XCTAssertTrue(waitUntil(app.buttons["reader.readToMe"], isHittable: true))
+        app.buttons["reader.readToMe"].tap()
+        pauseReading(in: app, timeout: Self.wait)
+        let line = app.staticTexts["readToMe.line"]
+        XCTAssertTrue(line.waitToExist(timeout: Self.wait))
+        XCTAssertFalse(fromThere.contains(line.label), "The page is read from its first line.")
+        showReaderBars(on: "Page 2", in: app)
+        transcript.tap()
+        XCTAssertTrue(transcriptLine(chosen, in: app).waitToExist(timeout: Self.wait))
+        transcriptLine(chosen, in: app).tap()
+        let pause = app.buttons.matching(voice).matching(NSPredicate(format: "label == %@", "Pause")).first
+        XCTAssertTrue(pause.waitToExist(timeout: Self.wait), "A tap on a line reads on.")
+        pause.tap()
+        done.tap()
+        waitForDismissal(of: done)
+        XCTAssertTrue(line.waitToExist(timeout: Self.wait))
+        XCTAssertTrue(fromThere.contains(line.label), "It reads from the line that was tapped.")
     }
 }
 
@@ -49,6 +98,25 @@ extension XCTestCase {
         var editions = try XCTUnwrap(cast["editions"] as? [String: [String: Any]])
         let recording = try XCTUnwrap(editions["hi"]?["ln_end"])
         for line in ["title", "tagline", "ln_missing"] { editions["hi"]?[line] = recording }
+        cast["editions"] = editions
+        document["castAudio"] = cast
+        fixture["doc"] = document
+        return String(decoding: try JSONSerialization.data(withJSONObject: fixture), as: UTF8.self)
+    }
+
+    /// `fullyRecordedFixture` with these lines on page 2, each with a recording.
+    func recordedFixture(pageTwo texts: [String]) throws -> String {
+        var fixture = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(try fullyRecordedFixture().utf8)) as? [String: Any])
+        var document = try XCTUnwrap(fixture["doc"] as? [String: Any])
+        var pages = try XCTUnwrap(document["pages"] as? [[String: Any]])
+        var panels = try XCTUnwrap(pages[1]["panels"] as? [[String: Any]])
+        var cast = try XCTUnwrap(document["castAudio"] as? [String: Any])
+        var editions = try XCTUnwrap(cast["editions"] as? [String: [String: Any]])
+        let recording = try XCTUnwrap(editions["hi"]?["ln_end"])
+        panels[0]["lines"] = texts.enumerated().map { ["id": "ln_two_\($0.offset)", "kind": "caption", "text": $0.element] }
+        for number in texts.indices { editions["hi"]?["ln_two_\(number)"] = recording }
+        pages[1]["panels"] = panels
+        document["pages"] = pages
         cast["editions"] = editions
         document["castAudio"] = cast
         fixture["doc"] = document

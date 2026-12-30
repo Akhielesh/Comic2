@@ -43,6 +43,10 @@ final class AccountSession {
     /// last.
     @ObservationIgnored weak var studioWindow: PresentationStack?
     @ObservationIgnored private var started = false
+    @ObservationIgnored private var hasReadProfile = false
+    @ObservationIgnored private var isReadingFirstProfile = false
+    /// Counts what was saved in the profile from here, so an answer from before it is not believed.
+    @ObservationIgnored private var profileSaves = 0
     @ObservationIgnored private var offeredCode = false
     @ObservationIgnored private var isReadingDeletion = false
     @ObservationIgnored private var isAskingAboutDeletion = false
@@ -91,14 +95,17 @@ final class AccountSession {
         if !isRead { readAgain() }
         guard isRead, !started else { return }
         started = true
+        ReadingSyncStore.shared.open()
         // A session can end just before the app is closed: what was kept of that account goes now.
         if phase == .signedOut {
             MyComicsStore.shared.forget()
+            LibraryFilterStore.shared.startedSignedOut()
             signedOutNotice = deletionDoubt.request?.notice
             deletionDoubt.forget()
         }
         StudioAccountSeam.handoff = AccountStudioHandoff(api: api)
         StudioAccountSeam.signIn = { await AccountSession.shared.signInForStudio() }
+        StudioSession.shared.openAccount = { AccountSession.shared.openOverStudio() }
     }
 
     private func readAgain() {
@@ -127,6 +134,8 @@ final class AccountSession {
             stack.present(SignInLayer(reason: .finish))
         case .signedIn:
             Task { await answerOwedDeletion() }
+            // Read once after a launch: the photo or the @name may have been changed on the web.
+            if !hasReadProfile { Task { await readFirstProfile() } }
         }
     }
 
@@ -175,7 +184,9 @@ final class AccountSession {
         // The Studio may still be signed in on its own from before, perhaps as somebody else. Emptied, it asks the app
         // who is here. When the Studio itself is waiting it is signed out already, and its page keeps its place.
         if isSomebodyElse && studioWaits.isEmpty { await StudioSession.shared.forgetAccount() }
-        Task { await readUsername() }
+        Task { await readPublicProfile() }
+        Task { await LibraryFilterStore.shared.signedIn(tokens.user.id) }
+        ReadingSyncStore.shared.signedIn()
     }
 
     /// "Use a different sign-in", or the sheet closed at the code step.
@@ -197,6 +208,16 @@ final class AccountSession {
         return await withCheckedContinuation { studioWaits.append($0) }
     }
 
+    /// The Studio asked for the account (bridge `nav.account`). The answer goes out while the sheet still comes up: the
+    /// page waits a few seconds at most. False leaves the Studio its own account page.
+    private func openOverStudio() -> Bool {
+        guard let stack = studioWindow, let studio = stack.workspaceLevel else { return false }
+        if stack.shows(AccountLayer.self, above: studio) { return true }
+        // Photos being made ready hold links back, with nothing over the Studio: the sheet can come up.
+        guard phase == .signedIn, stack.acceptsPresentation || StudioSession.shared.isAddingPhotos else { return false }
+        return stack.present(AccountLayer())
+    }
+
     func signInSheetOpened() {
         signInSheets += 1
     }
@@ -214,6 +235,7 @@ final class AccountSession {
     func signOut() async {
         let last = await keeper.forget()
         endHere(notice: nil)
+        leaveStudio()
         await StudioSession.shared.forgetAccount()
         endOnServer(last)
     }
@@ -224,7 +246,19 @@ final class AccountSession {
         await keeper.forget()
         deletionDoubt.forget()
         endHere(notice: notice)
+        leaveStudio()
         await StudioSession.shared.forgetAccount()
+    }
+
+    /// The Studio closes with the account, and so does everything over it: one that stays open signed out asks for a
+    /// sign-in at once. The person is back at the tab they opened it from.
+    private func leaveStudio() {
+        let stack = studioWindow
+        let studio = stack?.workspaceLevel
+        StudioSession.shared.leaveForSignOut()
+        guard let stack, let studio else { return }
+        // Opened from an Account sheet, the Studio would give way to that one.
+        stack.dismiss(from: stack.shows(AccountLayer.self, at: studio - 1) ? studio - 1 : studio)
     }
 
     /// Call when a signed-in request says the session is over. Signs out here if the kept session is really gone, or if
@@ -249,12 +283,17 @@ final class AccountSession {
         phase = .signedOut
         user = nil
         username = nil
+        hasReadProfile = false
         deletion = nil
         canDeleteAccount = false
         signedOutNotice = doubtful ?? notice
         UserDefaults.standard.removeObject(forKey: Self.owesDeletionRead)
         MyComicsStore.shared.forget()
         UsageStore.shared.forget()
+        ReadingSyncStore.shared.forget()
+        LibraryFilterStore.shared.signedOut()
+        NewComicDrafts.shared.forget()
+        AvatarPhotos.shared.forget()
     }
 
     /// Best effort: the session is already gone from this device.
@@ -273,25 +312,52 @@ final class AccountSession {
 
     // MARK: Account facts
 
-    func readUsername() async {
-        guard let person = user?.id else { return }
+    /// One read for all that ask as a window comes to the front: its shell, its account button, another window.
+    private func readFirstProfile() async {
+        guard !isReadingFirstProfile else { return }
+        isReadingFirstProfile = true
+        defer { isReadingFirstProfile = false }
+        await readPublicProfile()
+    }
+
+    /// The @name and the photo, which the account service itself does not know.
+    func readPublicProfile() async {
+        guard phase == .signedIn, let person = user?.id else { return }
+        let before = profileSaves
         do {
-            let name = try await api.username()
-            // The kept session learns it too, so it is there at the next launch and offline.
-            if let user, user.id == person, let name { await take(user.with(username: name)) }
+            let profile = try await api.publicProfile()
+            guard let user, user.id == person else { return }
+            hasReadProfile = true
+            guard let profile, before == profileSaves else { return }
+            await keep(user.with(username: profile.username).with(avatarURL: profile.avatarURL))
         } catch is AccountKeeper.Ending {
             await sessionMayHaveEnded()
         } catch {
-            // The name from the sign-up stays.
+            // What the app knew stays.
         }
     }
 
-    /// The person signed in as they are now, after a save or a fresh read: for every screen, and in the kept session.
+    /// The person signed in as they are now, after a save or a fresh read. Their photo stays: the account service, which
+    /// a read asks, has none.
     func take(_ person: AccountUser) async {
+        await keep(person.with(avatarURL: user?.avatarURL))
+    }
+
+    func take(photo: URL?) async {
+        guard let user else { return }
+        await keep(user.with(avatarURL: photo))
+    }
+
+    /// For every screen, and in the kept session, so it is there at the next launch and offline.
+    private func keep(_ person: AccountUser) async {
         guard phase == .signedIn, user?.id == person.id else { return }
-        user = person
-        if let name = person.username { username = name }
+        if user != person { user = person }
+        if let name = person.username, name != username { username = name }
         await keeper.take(person)
+    }
+
+    func profileWasSaved() {
+        profileSaves += 1
     }
 
     /// Whether the account can be deleted from the app, read when the Account sheet opens.

@@ -12,11 +12,12 @@
   Phone Number            an optional box on the web sign-up page that Create account opens
   User ID                 the DreamStream account, sent with every signed-in request, and the username
   Device ID               the Studio's list of signed-in devices: a random number, the kind of device, when last used
-  Photos or Videos        pictures the person adds to a comic in the Studio
+  Photos or Videos        pictures the person adds to a comic in the Studio, and a profile photo
   Other User Content      comics, scripts, captions and messages to the Comic Director
   Customer Support        Report this comic, feedback from the Studio and emails to support
   Other Data Types        date of birth, and a person's own AI provider key when they save one in the Studio
-  Product Interaction     in the Studio: likes, reading places once syncing is on, and which notices were opened
+  Product Interaction     in the Studio: likes, reading places once syncing is on, and which notices were opened; in the
+                          app's own reader: the page reached in a public comic, only while Sync my reading progress is on
   Crash Data              crashes of the Studio's page; the app itself uploads none
   Performance Data        how long a Motion comic took to make in the Studio
   Other Diagnostic Data   other errors in the Studio, and the device signals of the check that a person is signing in
@@ -29,7 +30,7 @@
   says is hidden in the app, is not; with it on, the browser's own speech service hears the voice.
 
   Required-reason APIs   Reason
-  UserDefaults           CA92.1: reading places and settings, read and written only by this app
+  UserDefaults           CA92.1: this device's reading places and settings, read and written only by this app
   System boot time       35F9.1: ProcessInfo.systemUptime times the fold-to-turn gesture inside the app
 
   No file-timestamp, disk-space, active-keyboard or App Group suite API is used in M1; scripts/lint-swift.sh keeps it so.
