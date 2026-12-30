@@ -120,6 +120,8 @@ describe('StylePanel — library tiles', () => {
     const radios = looks();
     expect(radios).toHaveLength(STYLE_PRESETS.length);
     expect(screen.queryByRole('button', { name: 'All looks' })).toBeNull();
+    // The button is gone: the first look it brought has the focus, never the page.
+    expect(radios[6]).toHaveFocus();
     expect(radios.slice(0, 6).every((r) => r.querySelector('img'))).toBe(true);
     expect(radios.slice(6).some((r) => r.querySelector('img'))).toBe(false);
     const target = STYLE_PRESETS.find((p) => p.id !== doc.style.presetId)!;

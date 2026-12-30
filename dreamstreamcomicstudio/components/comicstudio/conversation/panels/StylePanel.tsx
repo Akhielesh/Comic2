@@ -5,7 +5,7 @@
 // it is asked about once in the same words as the Style tab (style/SwitchLook.tsx). Pictures are static files through
 // LookArt: no library index and no backend call.
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, PenLine, Sparkles } from 'lucide-react';
 import type { ComicDoc } from '../../../../shared/comic/doc';
 import type { DocOp, StudioAction } from '../../../../shared/comic/ops';
@@ -86,6 +86,12 @@ const StylePanelBody: React.FC<StylePanelBodyProps> = ({ doc, patch, act, onDesc
   const isCurrent = (preset: StylePreset) => preset.id === style.presetId && style.status !== 'empty';
   const lead = ranked.filter((p) => hasLookArt(p.id) || isCurrent(p));
   const looks = all ? [...lead, ...ranked.filter((p) => !lead.includes(p))] : lead;
+  // "All looks" goes once it is tapped: the first look it brought takes the focus it had.
+  const list = useRef<HTMLUListElement>(null);
+  const firstNew = useRef(0);
+  useEffect(() => {
+    if (all) list.current?.querySelectorAll<HTMLElement>('[role="radio"]')[firstNew.current]?.focus();
+  }, [all]);
   const apply = (preset: StylePreset) => (applyPreset ? applyPreset(preset) : void patch(presetOps(doc, preset)));
   const choose = (preset: StylePreset) => {
     if (isCurrent(preset)) return;
@@ -142,7 +148,7 @@ const StylePanelBody: React.FC<StylePanelBodyProps> = ({ doc, patch, act, onDesc
 
       <div>
         <SectionLabel>Looks</SectionLabel>
-        <ul role="radiogroup" aria-label="Looks" className="m-0 grid list-none grid-cols-2 gap-2 p-0 sm:grid-cols-3">
+        <ul ref={list} role="radiogroup" aria-label="Looks" className="m-0 grid list-none grid-cols-2 gap-2 p-0 sm:grid-cols-3">
           {looks.map((preset) => (
             <li key={preset.id} role="none" className="min-w-0">
               <LookTile preset={preset} role="radio" compact current={isCurrent(preset)} asking={confirming?.id === preset.id} onPick={() => choose(preset)} sizes="220px" />
@@ -150,7 +156,13 @@ const StylePanelBody: React.FC<StylePanelBodyProps> = ({ doc, patch, act, onDesc
           ))}
         </ul>
         {!all && lead.length < ranked.length && (
-          <GhostButton className="mt-3" onClick={() => setAll(true)}>
+          <GhostButton
+            className="mt-3"
+            onClick={() => {
+              firstNew.current = lead.length;
+              setAll(true);
+            }}
+          >
             All looks
           </GhostButton>
         )}
