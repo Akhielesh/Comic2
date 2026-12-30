@@ -11,6 +11,7 @@ final class SearchiPadTests: XCTestCase {
         let app = launchApp(environment: ["COMIC_UI_TEST_SCENARIO": try filteredSearchScenario()])
         let line = app.staticTexts["search.filter"], button = app.buttons["search.filter.showAll"]
         openFilteredSearch(in: app)
+        XCTAssertTrue(app.buttons["search.style.Woodcut"].waitToExist(timeout: Self.wait))
         XCTAssertLessThan(button.frame.minY, line.frame.maxY, "In a wide window the button stands beside its line.")
         XCTAssertFalse(app.buttons.matching(identifier: FilteredSearch.west).first.exists)
         try audit(app, below: line, named: "Search on iPad")
@@ -42,7 +43,8 @@ final class SearchiPadTests: XCTestCase {
         chooseKidsFriendly(in: app)
         tapWhatIsNamed("Search", in: app)
         XCTAssertTrue(app.buttons["search.filter.showAll"].waitToExist(timeout: Self.wait))
-        XCTAssertTrue(app.buttons["search.style.Woodcut"].waitToExist(timeout: Self.wait))
+        // The rows under it exist only near the screen, and at the largest text size they are far below it.
+        XCTAssertTrue(app.staticTexts["Browse by style"].waitToExist(timeout: Self.wait))
     }
 
     @MainActor
