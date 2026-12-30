@@ -20,12 +20,7 @@ struct AccountHelpPage: View {
         }
         .navigationTitle("Help")
         .navigationBarTitleDisplayMode(.inline)
-        .alert("No mail app is set up here", isPresented: $showsAddress) {
-            Button("Copy address") { copyAddress() }
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text("Write to \(SupportMail.address) from any device.")
-        }
+        .supportAddressAlert(isPresented: $showsAddress)
         .holdsLinks(while: showsAddress, key: "account.help")
     }
 
@@ -69,11 +64,27 @@ struct AccountHelpPage: View {
         }
     }
 
-    private func copyAddress() {
-        UIPasteboard.general.string = SupportMail.address
-    }
+    private func copyAddress() { SupportMail.copyAddress() }
 
     private static var system: String {
         UIDevice.current.systemName + " " + UIDevice.current.systemVersion
+    }
+}
+
+extension SupportMail {
+    @MainActor static func copyAddress() {
+        UIPasteboard.general.string = address
+    }
+}
+
+extension View {
+    /// For an email that no app here can write.
+    func supportAddressAlert(isPresented: Binding<Bool>) -> some View {
+        alert("No mail app is set up here", isPresented: isPresented) {
+            Button("Copy address") { SupportMail.copyAddress() }
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("Write to \(SupportMail.address) from any device.")
+        }
     }
 }

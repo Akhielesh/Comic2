@@ -24,8 +24,8 @@ final class AccountSession {
     private(set) var username: String?
     /// The account's days before deletion, while the person still has to answer the welcome-back screen.
     private(set) var deletion: AccountDeletion?
-    /// Whether Delete my account is offered.
-    private(set) var canDeleteAccount = false
+    /// What Delete my account can do now; nil until the server has been asked.
+    private(set) var deletionOffer: DeletionOffer?
     /// Why the person is signed out, when the server ended the session and not they.
     private(set) var signedOutNotice: String?
 
@@ -96,6 +96,7 @@ final class AccountSession {
         guard isRead, !started else { return }
         started = true
         ReadingSyncStore.shared.open()
+        BlockedCreatorsStore.shared.open()
         // A session can end just before the app is closed: what was kept of that account goes now.
         if phase == .signedOut {
             MyComicsStore.shared.forget()
@@ -195,6 +196,7 @@ final class AccountSession {
         Task { await readPublicProfile() }
         Task { await LibraryFilterStore.shared.signedIn(tokens.user.id) }
         ReadingSyncStore.shared.signedIn()
+        BlockedCreatorsStore.shared.signedIn()
     }
 
     /// "Use a different sign-in", or the sheet closed at the code step.
@@ -293,12 +295,13 @@ final class AccountSession {
         username = nil
         hasReadProfile = false
         deletion = nil
-        canDeleteAccount = false
+        deletionOffer = nil
         signedOutNotice = doubtful ?? notice
         UserDefaults.standard.removeObject(forKey: Self.owesDeletionRead)
         MyComicsStore.shared.forget()
         UsageStore.shared.forget()
         ReadingSyncStore.shared.forget()
+        BlockedCreatorsStore.shared.forget()
         OwnReaderMemory.shared.forget()
         LibraryFilterStore.shared.signedOut()
         NewComicDrafts.shared.forget()
@@ -369,17 +372,23 @@ final class AccountSession {
         profileSaves += 1
     }
 
-    /// Whether the account can be deleted from the app, read when the Account sheet opens.
+    /// Whether the account can be deleted from the app, read when the Account sheet opens and when the connection returns.
     func readDeletionOffer() async {
         guard let person = user?.id else { return }
         let asked = deletionDoubt.request(of: person)
-        guard let status = try? await api.deletion(), user?.id == person else { return }
+        let answer = try? await api.deletion()
+        guard user?.id == person else { return }
+        guard let status = answer else {
+            // What an earlier answer said stays. A sheet that was closed too soon has heard nothing.
+            if deletionOffer == nil, !Task.isCancelled { deletionOffer = .unknown }
+            return
+        }
         // What a deletion asked for here came to, once its sheet is closed.
         if status.needsAnswer, deletionDoubt.request(of: person) != nil {
             return await endAfterDeletion(notice: status.signedOutNotice)
         }
         deletionDoubt.settle(asked)
-        canDeleteAccount = status.isAvailable && !status.needsAnswer
+        deletionOffer = DeletionOffer(status)
     }
 
     /// Reads the deletion status a sign-in still owes, waiting at most `seconds`. No answer shows nothing and stays owed.
@@ -401,7 +410,7 @@ final class AccountSession {
         // No answer can also mean that the session is over.
         guard let status else { return await sessionMayHaveEnded() }
         guard user?.id == person else { return }
-        canDeleteAccount = status.isAvailable && !status.needsAnswer
+        deletionOffer = DeletionOffer(status)
         if status.needsAnswer {
             deletion = status
             deletionDoubt.forget()

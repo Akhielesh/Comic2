@@ -50,12 +50,16 @@ final class ReportModel {
 
     private func deliver(_ report: ComicReport) async {
         do {
-            let token = try await subject.needsPersonCheck ? check.takeToken() : nil
             let session = AccountSession.shared
             let isSignedIn = session.phase == .signedIn
-            let client = ComicReportClient(transport: AppTransport.shared,
-                                           keeper: isSignedIn ? session.api.keeper : nil)
-            try await client.send(report, check: token, submission: name(of: report))
+            if subject.picture != nil {
+                try await session.api.reportPicture(report)
+            } else {
+                let token = try await subject.needsPersonCheck ? check.takeToken() : nil
+                let client = ComicReportClient(transport: AppTransport.shared,
+                                               keeper: isSignedIn ? session.api.keeper : nil)
+                try await client.send(report, check: token, submission: name(of: report))
+            }
             guard !Task.isCancelled else { return }
             step = .sent
             check.stop()
@@ -63,6 +67,7 @@ final class ReportModel {
         } catch {
             guard !Task.isCancelled else { return }
             step = .writing
+            if error is AccountKeeper.Ending { await AccountSession.shared.sessionMayHaveEnded() }
             guard let problem = ReportProblem.from(error) else { return }
             // A check that could not run says so itself, beside its own Try again. Kept here as well, the line would
             // come up once that try starts, when there is nothing left to complete.

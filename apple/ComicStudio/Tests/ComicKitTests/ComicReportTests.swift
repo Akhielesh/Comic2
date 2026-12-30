@@ -109,6 +109,68 @@ final class ComicReportTests: XCTestCase {
         ])
     }
 
+    // MARK: A picture of the person's own comic
+
+    private let comic = UUID(uuidString: AccountFixture.comicID)!
+    private var picturePath: String { "/api/comic/projects/\(AccountFixture.comicID)/report-picture" }
+
+    private func picture(_ id: String, number: Int = 0, hasPicture: Bool = true) -> OwnPicture? {
+        OwnPicture(comic: comic, person: Fixture.userID, pageID: id, number: number, hasPicture: hasPicture)
+    }
+
+    private func pictureReport(_ picture: OwnPicture?, note: String = "") throws -> ComicReport {
+        ComicReport(subject: ReportSubject(picture: try XCTUnwrap(picture), title: "Paper Boat"), reason: .violent,
+                    isAboutPage: true, note: note)
+    }
+
+    func testAPictureReportSaysWhichPictureAndWhyAndNothingElse() async throws {
+        let transport = KeptRequestsTransport([route(picturePath, .respond(202, json: #"{"ok":true}"#))])
+        let api = Fixture.api(transport, MemoryTokenStore(Fixture.tokens()))
+        try await api.reportPicture(pictureReport(picture("pg_b7", number: 5), note: " The left hand. \n"))
+        try await api.reportPicture(pictureReport(picture("cover")))
+        XCTAssertEqual(transport.requests.map(\.sentJSON), [
+            ["target": ["kind": "page", "id": "pg_b7"], "reason": "violent", "note": "The left hand."],
+            ["target": ["kind": "cover"], "reason": "violent"]
+        ])
+        let sent = try XCTUnwrap(transport.requests.first)
+        XCTAssertEqual(sent.httpMethod, "POST")
+        XCTAssertEqual(sent.value(forHTTPHeaderField: "Authorization"), "Bearer \(Fixture.accessToken())")
+        XCTAssertEqual(sent.value(forHTTPHeaderField: "Content-Type"), "application/json")
+    }
+
+    func testOnlyADrawnPageAndTheCoverHaveAPictureToReport() throws {
+        XCTAssertEqual(picture("pg_b7", number: 5)?.name, "Page 5")
+        XCTAssertEqual(picture("cover")?.name, "Cover")
+        XCTAssertNil(picture(RecapPage.id), "The story so far.")
+        XCTAssertNil(picture(CastPage.id), "Meet the cast.")
+        XCTAssertNil(picture("pg_b7", number: 5, hasPicture: false))
+        XCTAssertNil(picture("pg_b7"), "A page without a number is none of the comic's.")
+        XCTAssertNil(picture("pg/../b7", number: 5))
+        let subject = try pictureReport(picture("pg_b7", number: 5)).subject
+        XCTAssertFalse(subject.needsPersonCheck, "They are signed in.")
+        XCTAssertNil(subject.page, "There is no page to choose.")
+        XCTAssertFalse(subject.isOriginal)
+    }
+
+    func testAPictureReportIsSentOnceAndOnlyAsItsOwner() async throws {
+        let report = try pictureReport(picture("pg_b7", number: 5))
+        for step in [ScriptedTransport.Step.respond(503), .fail(.networkConnectionLost), .respond(404)] {
+            let transport = KeptRequestsTransport([route(picturePath, step)])
+            let error = await thrown {
+                try await Fixture.api(transport, MemoryTokenStore(Fixture.tokens())).reportPicture(report)
+            }
+            XCTAssertEqual(error.flatMap(ReportProblem.from), .notSent)
+            XCTAssertEqual(transport.requests.count, 1)
+        }
+        let transport = KeptRequestsTransport([])
+        let theirs = OwnPicture(comic: comic, person: "somebody-else", pageID: "cover", number: 0, hasPicture: true)
+        let error = await thrown {
+            try await Fixture.api(transport, MemoryTokenStore(Fixture.tokens())).reportPicture(self.pictureReport(theirs))
+        }
+        XCTAssertNotNil(error as? AccountKeeper.Ending)
+        XCTAssertTrue(transport.requests.isEmpty)
+    }
+
     func testARefusedReportIsSentOnlyOnceAndSaysWhy() async {
         func problem(_ step: ScriptedTransport.Step) async -> ReportProblem? {
             let transport = KeptRequestsTransport([route(path, step)])

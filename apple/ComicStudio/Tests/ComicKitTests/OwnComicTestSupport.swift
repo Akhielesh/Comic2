@@ -22,13 +22,14 @@ enum OwnComicFixture {
     }
 
     static func answer(v: Int = 1, version: String = "0011223344556677", id: String = comicID, webOnly: Bool = false,
-                       urls: [String: String]) -> Data {
-        let object: [String: Any] = [
+                       reports: Any? = nil, urls: [String: String]) -> Data {
+        var object: [String: Any] = [
             "v": v, "version": version, "urls": urls, "linksLastSec": 150,
             "comic": ["id": id, "title": "Paper Boat", "description": "", "aspect": "2:3", "pageCount": 12,
                       "drawnPages": 4, "languages": ["en", "hi"], "defaultLang": "en", "webOnly": webOnly] as [String: Any],
             "doc": ["pages": [] as [Any]]
         ]
+        if let reports { object["reports"] = reports }
         // The fixture is only made of what JSON has.
         return (try? JSONSerialization.data(withJSONObject: object)) ?? Data()
     }

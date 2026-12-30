@@ -65,12 +65,16 @@ public struct ComicReportClient: Sendable {
     static func request(for report: ComicReport, check: Redacted<String>?, submission: UUID) throws -> URLRequest {
         let path: String
         let body: Data
-        if report.subject.isOriginal {
+        switch report.subject.thing {
+        // A picture of the person's own comic is reported as that person (`SignedInAPI.reportPicture`).
+        case .picture:
+            throw ReportProblem.notSent
+        case .comic where report.subject.isOriginal:
             path = "telemetry/reports"
             body = try JSONEncoder().encode(Feedback(submissionId: submission.uuidString.lowercased(),
                                                      comment: report.feedback))
-        } else {
-            path = "comic/public/s/\(report.subject.slug)/report"
+        case .comic(let slug):
+            path = "comic/public/s/\(slug)/report"
             body = try JSONEncoder().encode(Report(reason: report.reason.rawValue, pageN: report.page,
                                                    note: report.note.isEmpty ? nil : report.note,
                                                    turnstileToken: check?.value))
@@ -81,5 +85,37 @@ public struct ComicReportClient: Sendable {
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         request.httpBody = body
         return request
+    }
+}
+
+extension SignedInAPI {
+    /// Reports a picture of the person's own comic, once. It says which picture, why, and what the person wrote; nothing
+    /// is drawn again and nothing is spent.
+    public func reportPicture(_ report: ComicReport) async throws {
+        struct Target: Encodable {
+            let kind: String
+            let id: String?
+        }
+        struct Body: Encodable {
+            let target: Target
+            let reason: String
+            let note: String?
+        }
+        guard let picture = report.subject.picture else { throw ReportProblem.notSent }
+        let target: Target
+        switch picture.place {
+        case .cover: target = Target(kind: "cover", id: nil)
+        case .page(let id, _): target = Target(kind: "page", id: id)
+        }
+        let body = try JSONEncoder().encode(Body(target: target, reason: report.reason.rawValue,
+                                                 note: report.note.isEmpty ? nil : report.note))
+        let path = "comic/projects/" + picture.comic.uuidString.lowercased() + "/report-picture"
+        _ = try await send(policy: .once) { tokens in
+            var request = Self.apiRequest(path, access: try tokens.of(picture.person).access)
+            request.httpMethod = "POST"
+            request.httpBody = body
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            return request
+        }
     }
 }

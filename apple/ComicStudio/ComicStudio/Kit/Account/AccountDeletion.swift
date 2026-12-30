@@ -1,5 +1,27 @@
 import Foundation
 
+/// What Delete my account, the last row of Account, can do now (EXPERIENCE § 4.6.23).
+public enum DeletionOffer: Sendable, Equatable {
+    case ready
+    /// There is no answer: no connection, or the server did not say.
+    case unknown
+    /// The server cannot do it yet, so support does.
+    case notYet
+
+    /// Nil is no answer. An account that is set to be deleted already can be: the sheet says until when it can be kept.
+    public init(_ answer: AccountDeletion?) {
+        guard let answer else {
+            self = .unknown
+            return
+        }
+        self = answer.isAvailable || answer.needsAnswer ? .ready : .notYet
+    }
+
+    /// The server's own words, in two parts.
+    public static let notYetTitle = "Deleting an account isn’t available yet."
+    public static let notYetDetail = "Contact support and we’ll do it for you."
+}
+
 /// Whether the account is in its 30 days before deletion, and the web's words for it (`shared/accountDeletion.ts`).
 public struct AccountDeletion: Sendable, Equatable, Decodable {
     public enum State: String, Sendable, Decodable {

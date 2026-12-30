@@ -12,6 +12,7 @@ struct LibraryHero: View {
     @Environment(LibraryScreen.self) private var screen
     @Environment(PresentationStack.self) private var presentations
     @Environment(OfflineAsk.self) private var offlineAsk: OfflineAsk?
+    @Environment(BlockAsk.self) private var blockAsk: BlockAsk?
     @Environment(\.openLibraryComic) private var open
     @Environment(\.startComicLike) private var startComicLike
     @OpenComicWindow private var openInNewWindow
@@ -31,7 +32,8 @@ struct LibraryHero: View {
 
     private var actions: LibraryComicActions {
         LibraryComicActions(comic: comic, place: place, screen: screen, open: open, presentations: presentations,
-                            offlineAsk: offlineAsk, openWindow: openInNewWindow, startLike: startComicLike)
+                            offlineAsk: offlineAsk, blockAsk: blockAsk, openWindow: openInNewWindow,
+                            startLike: startComicLike)
     }
 
     private var savedPage: Int? { LibraryStore.shared.reading.unfinishedPage(of: comic) }
@@ -158,6 +160,7 @@ struct LibraryHero: View {
         .accessibilityActions { actions.otherWaysToUse }
         .accessibilityAction(named: ComicSafetyItems.reportTitle) { actions.safety.report() }
         .accessibilityAction(named: ComicSafetyItems.hideTitle) { actions.safety.hide() }
+        .accessibilityActions { actions.blockAction }
         .accessibilityIdentifier("library.featured.about")
     }
 }

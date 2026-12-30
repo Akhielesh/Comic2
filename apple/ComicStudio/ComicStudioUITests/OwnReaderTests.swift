@@ -31,6 +31,7 @@ final class OwnReaderTests: XCTestCase {
         for name in ["Share this page", "Keep offline", "Open in browser", "Report this comic"] {
             XCTAssertFalse(app.buttons[name].exists, "\(name) is for published comics.")
         }
+        XCTAssertFalse(app.reportPictureItem.exists, "This server has not said that it takes reports about pictures.")
         settings.tap()
         let done = app.buttons["reader.settings.done"]
         XCTAssertTrue(done.waitToExist(timeout: Self.wait))

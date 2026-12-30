@@ -177,6 +177,8 @@ final class LibraryStore {
             if originalsTrouble == .offline { originalsTrouble = nil }
             if membersTrouble == .offline { membersTrouble = nil }
         }
+        // Whom the person has blocked may have changed on another device.
+        BlockedCreatorsStore.shared.refresh()
         // Comics show as they arrive: an answer that is slow, or asked for again, holds none of the others back. What
         // failed is said once every read has ended, so that Try again starts a new one.
         async let originals = loadOriginals()

@@ -13,6 +13,7 @@ struct LibraryComicPage: View {
     @Environment(LibraryScreen.self) private var screen
     @Environment(PresentationStack.self) private var presentations
     @Environment(OfflineAsk.self) private var offlineAsk: OfflineAsk?
+    @Environment(BlockAsk.self) private var blockAsk: BlockAsk?
     @Environment(\.openLibraryComic) private var open
     @Environment(\.startComicLike) private var startComicLike
     @OpenComicWindow private var openInNewWindow
@@ -217,7 +218,7 @@ struct LibraryComicPage: View {
 
     private func more(_ comic: LibraryComic) -> some View {
         let actions = LibraryComicActions(comic: comic, place: place, screen: screen, open: open,
-                                          presentations: presentations, offlineAsk: offlineAsk,
+                                          presentations: presentations, offlineAsk: offlineAsk, blockAsk: blockAsk,
                                           openWindow: openInNewWindow, startLike: startComicLike)
         return Menu {
             if !isGone {

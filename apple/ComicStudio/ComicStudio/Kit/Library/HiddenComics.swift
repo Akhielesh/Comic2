@@ -32,6 +32,9 @@ public struct HiddenComics: Equatable, Sendable {
 
     public var ids: Set<String> { Set(entries.map(\.id)) }
 
+    /// Every comic the app leaves out: the ones hidden here by hand, and those of the creators the person has blocked.
+    public func ids(with blocking: CreatorBlocking) -> Set<String> { ids.union(blocking.ids) }
+
     public mutating func hide(_ comic: Entry) {
         guard LibraryComic.isSlug(comic.id), !comic.title.isEmpty else { return }
         entries.removeAll { $0.id == comic.id }

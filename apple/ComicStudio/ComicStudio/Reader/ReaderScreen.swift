@@ -68,6 +68,7 @@ struct ReaderScreen: View {
     @State private var isGlancing: Bool
     /// This comic, just after it was hidden here, while Undo is offered.
     @State private var justHidden: HiddenComics.Entry?
+    @State private var blockAsk = BlockAsk()
     /// The reader opened on the link form, so there the person can enter another link.
     private let opensLinkForm: Bool
     /// The collection whose page this reader was opened from.
@@ -866,7 +867,9 @@ struct ReaderScreen: View {
             close: { dismiss() }
         )
         .environment(\.colorScheme, roomScheme)
-        .environment(\.comicSafety, safety(for: book, of: comic))
+        // The End card of one's own comic has nothing to report or hide.
+        .environment(\.comicSafety, comic.own == nil ? safety(for: book, of: comic) : nil)
+        .blocksCreators(blockAsk, showsModal: showsModal || showsTranscriptSheet)
         .environment(\.readsOwnComic, comic.own != nil)
     }
 
@@ -890,23 +893,45 @@ struct ReaderScreen: View {
         }
     }
 
-    /// Reporting and hiding the comic on screen. A report from the End card is about the whole comic.
+    /// Reporting and hiding the comic on screen, and blocking its creator. A report from the End card is about the whole
+    /// comic. In one's own comic a report is about the picture on screen, where there is one.
     private func safety(for book: PublishedBook, of comic: ReaderComic) -> ComicSafety? {
-        guard let slug = comic.slug else { return nil }
         let title = book.preview.title.isEmpty ? "Untitled comic" : book.preview.title
+        if let ownComic = comic.own {
+            let page = editions.pages(of: book, in: language).first { $0.place == pageNumber }
+            guard own?.takesReports == true, !isAtEnd, let page,
+                  let picture = OwnPicture(comic: ownComic.id, person: ownComic.person, pageID: page.id,
+                                           number: page.number, hasPicture: !page.files.isEmpty) else { return nil }
+            let subject = ReportSubject(picture: picture, title: title)
+            return ComicSafety(picture: picture.name) {
+                overPages { _ = presentations.present(ReportLayer(subject: subject)) }
+            }
+        }
+        guard let slug = comic.slug else { return nil }
         let subject = ReportSubject(slug: slug, title: title, page: isAtEnd ? nil : ownNumber)
         return ComicSafety(slug: slug, canHide: !book.isUnlisted,
                            report: { overPages { _ = presentations.present(ReportLayer(subject: subject)) } },
                            hide: {
                                let comic = HiddenComics.Entry(id: slug, title: title)
                                HiddenComicsStore.shared.hide(comic)
-                               // The notice and its Undo go with the bars, which a tap on the End card may have put away.
-                               withAnimation(chromeMotion) {
-                                   chrome.show()
-                                   justHidden = comic
-                               }
+                               showsUndo(for: comic)
                                HiddenComicNotice.announce(comic)
-                           })
+                           },
+                           block: BlockAction(slug: slug, title: title, ask: blockAsk, presentations: presentations,
+                                              clearing: overPages, blocked: {
+                               // Another comic may be open by the time the account has answered.
+                               guard lookup?.comic.slug == slug else { return }
+                               showsUndo(for: HiddenComics.Entry(id: slug, title: title))
+                               HiddenComicNotice.announceBlocked()
+                           }))
+    }
+
+    /// The notice and its Undo go with the bars, which a tap on the End card may have put away.
+    private func showsUndo(for comic: HiddenComics.Entry) {
+        withAnimation(chromeMotion) {
+            chrome.show()
+            justHidden = comic
+        }
     }
 
     /// Only a comic in the Library can be kept offline.

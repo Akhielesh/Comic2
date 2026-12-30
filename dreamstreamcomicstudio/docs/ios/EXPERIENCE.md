@@ -729,7 +729,7 @@ In order:
    Live Activity at once with no final content. The person is back at the tab they opened the studio from, and nothing
    asks them to sign in.
 5. Unregister this device's notification token (IOS-5), forget the Keychain copy of it, and clear the badge.
-6. Keep public reading places, public offline copies and a queued Report (reporting works signed out): they are not
+6. Keep public reading places, public offline copies and, once C7 is built, a queued Report: they are not
    personal to the account.
 
 After a 401 the signed-out Library shows one line: "You were signed out. Sign in to keep going." Under it is **Sign in**.
@@ -737,8 +737,11 @@ The first-run card is hidden meanwhile, and after a sign-out the person chose th
 
 ### 3.10 Delete my account (Decided design; Recommended screens)
 
-- **The row** is the last in Account and shows only while `GET /api/account/deletion` answers `available: true`. So the
-  deletion SQL must be applied before the build goes to review, or the row is absent and App Review 5.1.1(v) fails.
+- **The row** is always the last in Account for somebody signed in, and `GET /api/account/deletion` says what it does.
+  `available: true`: it opens the sheet. No answer, or no connection: it is off with "Needs a connection", and is asked
+  about again when the connection returns. `available: false`: a tap says "Deleting an account isn't available yet.
+  Contact support and we'll do it for you.", with **Contact support**, which writes an email. The deletion SQL must be
+  applied before the build goes to review, or App Review 5.1.1(v) fails.
 - **The sheet**: the web's words (`deletionCopy`) with the lines that apply (`?details=1`), served as data so the app
   and the email never drift (IOS-6); a field "Type DELETE to confirm" with all-caps input that accepts any case and width
   (the server folds a full-width ＤＥＬＥＴＥ); **Delete my account** (destructive role) enabled only when the word
@@ -915,8 +918,8 @@ or guesses one.
 | 3 | Reader | Next page | Native; a page the app cannot draw offers its original layout (§ 5.8) | Place kept per book and edition |
 | 4 | Read to me | Play | Native | Keeps playing on the lock screen (§ 5.9) |
 | 5 | End card | Read again / the next story | Native | |
-| 6 | Report | **Send** | Native sheet calling the web's report route (W2) | Works signed out, as on the web. Offline, it is kept on the device and sent at the next return; the sheet says so |
-| 7 | Block | **Block** | Native sheet, server rule (IOS-4) | Signed out: **Hide this comic** on this device, and "Sign in to block a creator" |
+| 6 | Report | **Send** | Native sheet calling the web's report route (W2) | Works signed out, as on the web. Offline, the sheet says that nothing was sent and keeps what was typed until it closes |
+| 7 | Block | **Block** | Native question, server rule (IOS-4). Offered once the server says it can | Signed out: **Hide this comic** on this device, and "Sign in to block a creator" |
 | 8 | Like | The heart | Native | Flips at once (`.impact(.light)`), rolls back with one quiet line if the save fails. Signed out: the sign-in sheet with its reason, and **Hide this comic** in the same ⋯ menu |
 | 9 | Keep offline (M2) | **Keep offline** | Native | Size shown first; checked against the catalog on the next online return |
 | 10 | A shared `/c/<slug>?p=4&lang=hi` link | | Native | Opens page 4 in Hindi; without the app, the web reader |
@@ -936,22 +939,30 @@ history clears the marks, and what was taken off the shelf.
 
 **Block** (App Review 1.2 requires it; IOS-4):
 
-- **Block this creator** in the reader's ⋯ menu, the context menu and the End card's ⋯. Sheet: "You won't see comics from
-  the creator of <title> again. They aren't told." **Block** / **Cancel**.
+- **Block this creator** in the reader's ⋯ menu, the context menu and the End card's ⋯, for a comic the Library lists.
+  Never for a Studio Original or the person's own comic, and nowhere before the server has said that it can block. The
+  question: "You won't see comics from the creator of <title> again. They aren't told." **Block** / **Cancel**. Nothing is
+  hidden until the server has said yes; then "Creator blocked" with **Undo**. A comic opened from a link offers
+  **Unblock this creator**.
 - The server resolves the publication's owner itself, so listings keep carrying no owner (the Library's privacy rule).
   It hides that owner's comics from the person's Library, Search, Discover, End card next story, series shelves, and
   stops like notifications between them.
 - Account › Blocked creators lists "The creator of <title>" (a byline may be off, so no names) with **Unblock**. Empty:
-  "You haven't blocked anyone."
+  "You haven't blocked anyone." Offline with no copy yet: "You're offline. Blocked creators show here once you connect."
+- The list belongs to the account. The app reads it after a sign-in, after each block and with the Library's own refresh,
+  and keeps a copy for reading offline that goes at sign-out. A comic hidden by hand stays hidden after an unblock.
 
 **Report this picture** (App Review 1.2 names AI content creation apps and asks for a way to report offensive content;
 IOS-4): a generated page or cover can be reported by the person it was made for, not only a published comic.
 
 - In the studio (web, IOS-4): **Report this picture** in each generated page's and the cover's ⋯ menu.
-- In the owner's native reader (with `reader.open`, § 5.10): the same item in the ⋯ menu for the page in view.
+- In the owner's native reader (with `reader.open`, § 5.10): the same item in the ⋯ menu for the page in view, with "Page
+  5" or "Cover" under it. It is there when the comic's answer says `reports: true`, and not on the story so far, the
+  cast's page or the End card.
 - The sheet: "Report this picture" with the web's reasons (W2) and an optional note. It goes to the same inbox as
   comic reports, carrying the page or cover id and the reason; nothing else about the comic travels with it.
-  **Send** (the one filled control); "Thanks. We'll look at it within 24 hours." (O14) once it is sent.
+  **Send** (the one filled control); "Thanks. We'll look at it." once it is sent, with "within 24 hours" only once O14 is
+  decided.
 - It never stops, redraws or charges anything; a redraw stays the studio's own priced step.
 
 **Reading progress sync** uses the web's consent exactly: off until the person turns it on, and then only what is read
@@ -981,8 +992,8 @@ is the app starting again with this screen restored. "Signed out" says what a si
 | Reader settings | n/a | n/a (on the device) | n/a | Works | Same | Same | Same (stored on the device) |
 | End card | No next story: **More from the Library** is the filled button | The next story's place is kept while it is looked for | The catalog does not answer: a story the Library already knows | The next story is one kept on this device; Read again works; Share copies the link | Same | Same | Like and Start a comic like this open the sign-in sheet with their reasons |
 | Read to me bar | No words in this edition: no Read to me button | A recording not fetched within 8 seconds: the device voice reads that line | No voice for the language and no recording: "This device has no voice for Telugu. Add a Telugu voice in Settings › Accessibility › Spoken Content › Voices." (from iOS 26 "Read & Speak") | Device voices work; kept comics keep their recordings | Paused on the same line; never starts by itself | Paused on the same line | Same |
-| Report sheet (a comic, or a picture) | n/a | Only Send shows progress | "That didn't send. Try again." and the sheet stays open | Queued on the device and said so ("We'll send this when you're back online.") | Sheet kept with its text | A queued report is sent at the first online return | Works for a comic; Report this picture is owner-only, so never signed out |
-| Block sheet | n/a | Only Block shows progress | "That didn't go through. Try again." | "Blocking needs a connection." | Sheet kept | Not restored | **Hide this comic** on this device, and "Sign in to block a creator." |
+| Report sheet (a comic, or a picture) | n/a | Only Send shows progress | "That didn't send. Try again." and the sheet stays open | "You're offline, so your report hasn't been sent."; what was typed stays until the sheet closes | Sheet kept with its text | Not restored | Works for a comic; Report this picture is owner-only, so never signed out |
+| Block question | n/a | "Blocking…" at the bottom of the screen | "That didn't go through. Try again." Where the server refuses (the person's own comic, or one that is not public any more): "You can't block the creator of this comic." It is said on the screen the person is on by then | "Blocking needs a connection." | Sheet kept | Not restored | **Hide this comic** on this device, and "Sign in to block a creator." |
 | Sign-in sheet | n/a | Only the pressed button | § 3.3 table | All controls off: "You're offline. Connect to sign in." | Same sheet; Google's browser sheet stays open across the trip to another app; Apple's is the system's | Shown with "Sign-in was interrupted. Try again." only if a sign-in was under way when the process ended | It is the signed-out screen |
 | Verification area | Zero height | Invisible while it checks | `failed`: "Couldn't check. Try again." | Hidden (the sheet is off) | Page kept; an expired token reloads it | Reloaded for a new attempt | Signed-out screen |
 | Finish your signup | n/a (fields start filled where the provider gave them) | Only Finish | Inline under the field | "You're offline. Your details are kept; try again when you're back." | Values kept while the grant is valid | The grant is gone: the provider's sheet with "That took too long. Let's start again." | Signed-out screen |
@@ -994,7 +1005,7 @@ is the app starting again with this screen restored. "Signed out" says what a si
 | My comics detail column | "Choose a comic" with nothing selected | The cover at once from the card | Per action, as the card | Next step says it needs a connection | Same selection | Same selection | Not shown |
 | Workspace (native frame and placeholder) | The web's empty conversation | Native placeholder (cover, title, how far it is, "Opening…"), then the studio; a sign of progress only after 2 s, "Still opening." after 8 s, "This is taking longer than usual. Check your connection." with Try again after 20 s | After quiet retries (1, 2, 4, 8, 15 s), about a minute after the person asked at the latest: "Couldn't open Spice Market just now" ("the studio" for no comic), "It's as you left it. Give it another try in a moment." with Try again; never a raw status code | The web's own offline line; native adds nothing on top | The web's seamless return; the app never reloads the page on return | The placeholder, then the web's "comic as you left it" | A studio deep link: the sign-in sheet first, then the workspace at that step |
 | Run accessory | Not shown | "Drawing…" until the first event | Removed quietly if the attach fails twice; My comics carries the state | Not shown | Attaches once more; the stream itself says whether work is live. After missed news, one read of My comics gives the count | Not shown until My comics' read says work is live; never a read of its own at launch | Never shown; ended at sign-out |
-| Account sheet | n/a | Usage shows its last value with "Updated 2 minutes ago" while it reads | Per row; the sheet never blocks | Everything from cache; Terms, Privacy, Buy, Delete and Blocked creators say they need a connection; the photo cannot be changed | Same section | Same section | Sign in, Reading, Downloads (public comics only), Help, Terms, Privacy. No Usage, Notifications, Blocked creators, Sign out or Delete |
+| Account sheet | n/a | Usage shows its last value with "Updated 2 minutes ago" while it reads | Per row; the sheet never blocks | Everything from cache; Terms, Privacy, Buy and Delete say they need a connection; the photo cannot be changed | Same section | Same section | Sign in, Reading, Downloads (public comics only), Help, Terms, Privacy. No Usage, Notifications, Blocked creators, Sign out or Delete |
 | Usage page | n/a | The last value with "Updated …" | The last value kept with "Couldn't update. Updated …"; never 0% | The last value with "Updated …" | Same; the caps refresh in the later lane only | The last value | Not shown |
 | Reading page | n/a | n/a | "Couldn't save. Try again." for the sync switch | The sync switch says it needs a connection; Clear reading history works on this device, and says when the account's copy is still there, also after a session that ended meanwhile | Same | Same | Shown; reading places on this device; turning on sync opens the sign-in sheet with its reason |
 | Notification settings | n/a | Last known settings | "Couldn't save. Try again." | Changes need a connection | Same | Same | Hidden |
@@ -1056,7 +1067,7 @@ Tab moves between groups, the arrow keys move within one.
 | Line | Standard |
 | --- | --- |
 | HIG rule | Context menus; Previews |
-| VoiceOver | The same choices are custom actions on the cover, in this order: **Read**, **Read to me**, **Keep offline** (or **Remove download**), **Share**, **Like** (or **Unlike**), **Remove from Continue reading** (on that shelf only), **Report**, **Block this creator**, **Start a comic like this** (where the look may be borrowed). The system menu reads them in the same order |
+| VoiceOver | The same choices are custom actions on the cover, in this order: **Read**, **Read to me**, **Start over** (once it was begun), **Keep offline** (or **Remove download**), **Share**, **Like** (or **Unlike**), **Start a comic like this** (where the look may be borrowed), **Remove from Continue reading** (on that shelf only), **Report**, **Hide this comic**, **Block this creator** (signed out, **Sign in to block a creator**). The system menu has the same choices |
 | Rotors and actions | The Actions rotor lists them |
 | AX5 | The system menu wraps; the preview shrinks to the cover alone |
 | Voice Control | "Show menu" (the system's); each item by its title |
@@ -1161,7 +1172,7 @@ Tab moves between groups, the arrow keys move within one.
 | Line | Standard |
 | --- | --- |
 | HIG rule | Sheets; Text fields |
-| VoiceOver | 1. **Report Spice Market** or **Report this picture** (header). 2. The reasons, the web's list in its order, each a selectable row · "Selected" when chosen. 3. **Add details** (optional) · the text. 4. **Send** · — · "Sends your report to DreamStream." 5. **Cancel**. After sending: "Thanks. We'll look at it within 24 hours." announced |
+| VoiceOver | 1. **Report Spice Market** or **Report this picture** (header). 2. The reasons, the web's list in its order, each a selectable row · "Selected" when chosen. 3. **Add details** (optional) · the text. 4. **Send** · — · "Sends your report to DreamStream." 5. **Cancel**. For a picture, "Page 5" or "Cover" comes after the header. After sending, for a picture: "Thanks. We'll look at it." announced |
 | Rotors and actions | None |
 | AX5 | Full height; Send stays above the keyboard |
 | Voice Control | "Send", "Cancel", "Details"; each reason by its words |
@@ -1171,12 +1182,12 @@ Tab moves between groups, the arrow keys move within one.
 | Haptic | `.error` when a report could not be sent; none otherwise (the words confirm it) |
 | Primary | **Send** |
 
-#### 4.6.11 Block sheet
+#### 4.6.11 Block question
 
 | Line | Standard |
 | --- | --- |
-| HIG rule | Action sheets (a confirmation) |
-| VoiceOver | 1. "You won't see comics from the creator of Spice Market again. They aren't told." 2. **Block** · — · "Hides this creator's comics." 3. **Cancel**. Signed out: **Hide this comic** · — · "Hides it on this iPhone.", then "Sign in to block a creator." as a button |
+| HIG rule | Alerts (a confirmation, with Cancel on every device) |
+| VoiceOver | 1. **Block this creator?** 2. "You won't see comics from the creator of Spice Market again. They aren't told." 3. **Block**. 4. **Cancel**. Then "Creator blocked. Undo is on the screen." is announced. Signed out there is no question: the menu has **Hide this comic** and **Sign in to block a creator** |
 | Rotors and actions | None |
 | AX5 | Buttons stack |
 | Voice Control | "Block", "Hide", "Cancel", "Sign in" |
@@ -1356,7 +1367,7 @@ Tab moves between groups, the arrow keys move within one.
 | Line | Standard |
 | --- | --- |
 | HIG rule | Managing accounts; Lists and tables (grouped); Sheets |
-| VoiceOver | 1. **Account** (header). 2. **<First and last name>, @<username>** · "Using Sign in with Apple". 3. **Usage left** · "62%" (in the payer's words, § 8.9). 4. **Reading**. 5. **Notifications**. 6. **Downloads** · "3 comics, 120 MB". 7. **Blocked creators** · "2". 8. **Help**. 9. **Terms**, **Privacy**, **Acknowledgements**. 10. **Sign out**. 11. **Delete my account**. 12. The app's version, and how long the person's own copy opens. 13. **Done**. On the Profile page: **Your photo** or **No photo yet** (image), **Change photo** or **Add photo**, **Remove photo**, then the fields; "Photo saved", "Photo removed" or what went wrong is announced. Signed out: **Sign in**, Reading, Downloads, Help, Terms, Privacy, the version, Done |
+| VoiceOver | 1. **Account** (header). 2. **<First and last name>, @<username>** · "Using Sign in with Apple". 3. **Usage left** · "62%" (in the payer's words, § 8.9). 4. **Reading**. 5. **Notifications**. 6. **Downloads** · "3 comics, 120 MB". 7. **Hidden comics** · "1", and **Blocked creators** · "2" (once the server can block). 8. **Help**. 9. **Terms**, **Privacy**, **Acknowledgements**. 10. **Sign out**. 11. **Delete my account**, always; off with "Needs a connection" while there is no answer. 12. The app's version, and how long the person's own copy opens. 13. **Done**. On the Profile page: **Your photo** or **No photo yet** (image), **Change photo** or **Add photo**, **Remove photo**, then the fields; "Photo saved", "Photo removed" or what went wrong is announced. Signed out: **Sign in**, Reading, Downloads, Help, Terms, Privacy, the version, Done |
 | Rotors and actions | Headings (one per group) |
 | AX5 | Values move under their labels |
 | Voice Control | Each row by its title; "Done" |
@@ -1616,8 +1627,8 @@ The bar asks for the small things too. Each is an option; the column says what i
 - **Immersive**: a tap in the middle hides and shows the chrome; hidden chrome also hides the status bar and the home
   indicator. Chrome returns on any VoiceOver focus or keyboard use.
 - Top bar: Close (an ✕, leading), title, Edition menu ("Edition: Hindi"), ⋯ (Share this page, Keep offline, Reader settings,
-  Report, Block this creator, Open in browser; in the owner's reader Reader settings alone, and Report this picture once
-  IOS-4 is there). The chrome buttons use the system glass button style over the page.
+  Report, Block this creator, Open in browser; in the owner's reader Reader settings, and Report this picture once the
+  server takes such reports). The chrome buttons use the system glass button style over the page.
 - Bottom bar: one row of 44 pt with Previous, the page control ("Page 4 of 12" over a thin track), Read to me, the
   transcript and Next, laid out in the book's reading direction. A tap on the page control shows every page; a finger
   that drags along it scrubs, with the track as wide as the row and the page under the finger above it. A row of 700 pt
@@ -1830,7 +1841,7 @@ device until the reading history is cleared or the comic is withdrawn or unliste
   native reader opens over the studio and starts, so it keeps going on the lock screen, as owner decision 30 asks. Read
   full screen sends it with `mode: "read"`. The app reads the comic before anything shows; when it cannot show it, the
   studio's own reader opens instead. Close brings the studio back as it was.
-- The ⋯ menu holds Reader settings alone. **Report this picture** (§ 4.4) joins it with IOS-4.
+- The ⋯ menu holds Reader settings, and **Report this picture** (§ 4.4) once the server takes such reports.
 - A recording in progress is a run: the run accessory and, in M3, the Live Activity show "Recording the table read — 34
   of 120 lines".
 
@@ -2542,8 +2553,8 @@ crash or analytics SDK.
 
 | # | Risk | Guideline | Status | Fix | Side |
 | --- | --- | --- | --- | --- | --- |
-| 1 | No way to block abusive users | 1.2 (names AI content creation apps) | Report exists on the web; block is not built | § 4.4, IOS-4 | Web, iOS |
-| 1a | No way to report offensive AI output | 1.2 (an AI content creation app must offer a way to report offensive content) | Only published comics can be reported | **Report this picture** on each generated page and cover, in the studio and the owner's reader (§ 4.4, IOS-4) | Web, iOS |
+| 1 | No way to block abusive users | 1.2 (names AI content creation apps) | Report exists; the app's half of block is built and shows once the server can | § 4.4, IOS-4 | Web, iOS |
+| 1a | No way to report offensive AI output | 1.2 (an AI content creation app must offer a way to report offensive content) | The app's half is built and shows once the server can; the studio's is not | **Report this picture** on each generated page and cover, in the studio and the owner's reader (§ 4.4, IOS-4) | Web, iOS |
 | 1b | Children's personal data (drawings, photos, words) sent to AI services | 5.1.4 (apps that collect photos, drawings or other personal data from a minor must comply with children's privacy laws; a parental gate is not consent) | An under-13 account can start creating after its own tap | A grown-up's permission before an under-13 account creates (§ 10.5, O18, IOS-12); counsel confirms the method | Owner with counsel, web, iOS |
 | 2 | Google sign-in without an equivalent private option | 4.8 | Apple stays hidden until its keys are set | The Google-needs-Apple gate (§ 3.2); keys configured before review | Owner, iOS |
 | 3 | Account deletion missing | 5.1.1(v) | Built on the web; hidden until its SQL is applied | Apply the SQL before submission | Owner |
@@ -2831,7 +2842,7 @@ Each has a recommended answer. Answers go in COORDINATION.md; contract changes g
 | C4 | Notification first ask: soft ask or provisional | Soft ask after the first approved run |
 | C5 | Agree the `app.context` fields, the v2 messages and the `/app/return` path | Yes, as § 6.3 and § 2.7 |
 | C6 | The Mac Catalyst target | Keep building it; leave the Mac off the 1.0 release |
-| C7 | Report while offline | Keep it on the device and send it at the next return; the sheet says so |
+| C7 | Report while offline | Keep it on the device and send it at the next return; the sheet says so. Not built: the sheet says that nothing was sent (§ 4.4) |
 | C8 | Dictation inside the studio (§ 6.6) | A: the `dictate` action on Apple's on-device recognition |
 | C9 | The sign-in sheet's layout (§ 3.2) | B: three equal rows, then an email step; the one-tap request on open |
 | C10 | The In-App Purchase screen (§ 8.7) | A custom ink list over `Product`, not `StoreView` |
