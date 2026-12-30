@@ -210,6 +210,7 @@ struct SearchTab: View {
                 .padding(.horizontal, metrics.margin)
         }
         OpenSharedLinkRow()
+            .libraryReadableWidth()
             .padding(.horizontal, metrics.margin)
         if let originals = start.originals {
             LibraryShelfRow(shelf: originals, metrics: metrics, filter: filter, place: "search/originals")
@@ -290,6 +291,7 @@ struct SearchTab: View {
     @ViewBuilder private var address: some View {
         if let linkRow {
             SearchLinkRow(row: linkRow, isChecking: isChecking, open: follow)
+                .libraryReadableWidth()
         } else if let linkTrouble {
             Text(linkTrouble)
                 .foregroundStyle(DSColor.ink)
