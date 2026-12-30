@@ -26,7 +26,7 @@ import {
   MAX_TRASH,
   VERSION_META_KEYS,
   archiveOf,
-  bookOf,
+  storedBookOf,
   collectAssetPaths,
   continuityEditVersion,
   emptyRender,
@@ -36,6 +36,7 @@ import {
   normalizeErrorDetail,
   normalizeImageModelLock,
   normalizeLastTurn,
+  normalizeKeptPlan,
   pickBook,
   pickReader,
   readerOf,
@@ -48,6 +49,7 @@ import {
   type Balloon,
   type BalloonGeometryOverride,
   type BookSettings,
+  type KeptPlan,
   type Box,
   type Brief,
   type Character,
@@ -297,6 +299,8 @@ export type DocOp =
   /** Writer input fingerprint (jobs.planPages commits planInputHashOf(after) with the pages op): a string sets
    *  doc.planInputHash, null deletes it. Not undoable (server-only). */
   | { op: 'plan_input_hash'; hash: string | null }
+  /** The plan kept behind this one (server-only; null drops it). */
+  | { op: 'kept_plan'; plan: KeptPlan | null }
   /** Table read (tableRead.ts): the cast's voices, an edition's recorded lines and its run. Server-only (actions/
    *  tableRead.ts writes it after a voice pick or a recorded line); never undone, never sent by a client. */
   | { op: 'table_read'; patch: TableReadPatch }
@@ -416,6 +420,8 @@ export type SpendAction =
       presetIds?: string[];
       optionId?: string;
       force?: boolean;
+      /** "This page in 4 looks": priced and drawn as that page (its model, size and checks), once per look. */
+      pageId?: string;
     } & Quoted)
   | ({ type: 'render_sheets'; characterIds?: string[]; force?: boolean } & Quoted)
   /** force = explicit "Redraw" of ready pages (UI button or director redraw with explicit intent).
@@ -506,7 +512,16 @@ export type StudioAction =
   | { type: 'approve_gate'; gateId: string }
   | { type: 'decline_gate'; gateId: string }
   | { type: 'pick_style'; optionId: string; switchFrom?: 'samples' }
-  | { type: 'plan_pages'; instructions?: string }
+  /**
+   * Write the pages. When the comic has pages and this would write them all again, `replaces` says the person tapped the
+   * button that named what goes and its price (`quotedUsd`, checked with priceMoved); without it nothing runs and that
+   * question comes back. `pageCount`: the new length, set only when the new pages land.
+   */
+  | { type: 'plan_pages'; instructions?: string; pageCount?: number; replaces?: true; quotedUsd?: number }
+  /** Free: swap the kept plan (ComicDoc.keptPlan) with the one the comic has. */
+  | { type: 'restore_plan'; id: string }
+  /** Free, no model: put the Book card back in the chat ("Show my book" after Not now). */
+  | { type: 'offer_book' }
   | { type: 'approve_plan' }
   /**
    * `pick`: the save carries a named one-tap edit (a Look, Length or Friends pick, a rename) — the only patch counted
@@ -707,7 +722,7 @@ export const INVERTIBLE_OPS: ReadonlySet<DocOp['op']> = new Set<DocOp['op']>([..
 /** Server-only (contract test asserts none of these is patchable). */
 export const SERVER_ONLY_OPS: readonly DocOp['op'][] = [
   'director_draft', 'work_plan', 'last_turn', 'pages', 'page_panels', 'style_option', 'style_options_clear', 'render', 'asset_meta', 'translations',
-  'message', 'message_patch', 'spend', 'gate', 'memory', 'safety', 'publication', 'plan_input_hash', 'image_model',
+  'message', 'message_patch', 'spend', 'gate', 'memory', 'safety', 'publication', 'plan_input_hash', 'kept_plan', 'image_model',
   // --- PUB-2: series membership (sets/service.ts) ---
   'set', 'member_of',
   // --- history ---
@@ -2330,6 +2345,11 @@ const applyPageMotion = (doc: ComicDoc, op: Extract<DocOp, { op: 'page_motion' }
   return sameJson(motion, page.motion) ? doc : setPage(doc, withPageMotion(page, motion));
 };
 
+/** Book settings after a patch. A part the patch names is the person's from here on: it leaves the automatic list,
+ *  unless the patch carries the list itself (an Undo puts back what was). */
+const patchedBook = (stored: BookSettings, patch: Partial<BookSettings>): BookSettings =>
+  pickBook({ ...stored, ...patch, ...(stored.auto && patch.auto === undefined ? { auto: stored.auto.filter((k) => patch[k] === undefined) } : {}) });
+
 // ── Pure application ─────────────────────────────────────────────────────────
 
 export const applyOp = (doc: ComicDoc, op: DocOp): ComicDoc => {
@@ -2499,7 +2519,7 @@ export const applyOp = (doc: ComicDoc, op: DocOp): ComicDoc => {
       const cover: Cover = { ...doc.cover, ...op.patch, render: doc.cover.render };
       // PUB-1's extras and the title style clear to ABSENT (an Undo of a first kicker, or of a first title look, sends
       // null), never to a stored null.
-      for (const k of ['kicker', 'badge', 'source', 'titleStyle'] as const) if (cover[k] === null || (k in cover && cover[k] === undefined)) delete cover[k];
+      for (const k of ['kicker', 'badge', 'source', 'byline', 'titleStyle'] as const) if (cover[k] === null || (k in cover && cover[k] === undefined)) delete cover[k];
       return { ...doc, cover };
     }
     case 'collection': {
@@ -2613,7 +2633,7 @@ export const applyOp = (doc: ComicDoc, op: DocOp): ComicDoc => {
       return { ...withPages(doc, pages), trash: trash.filter((_, i) => i !== idx) };
     }
     case 'book':
-      return isObject(op.patch) ? { ...doc, book: pickBook({ ...bookOf(doc), ...op.patch }) } : doc;
+      return isObject(op.patch) ? { ...doc, book: patchedBook(storedBookOf(doc), op.patch) } : doc;
     case 'reader':
       return isObject(op.patch) ? { ...doc, reader: pickReader({ ...readerOf(doc), ...op.patch }) } : doc;
     case 'render_use':
@@ -2751,6 +2771,14 @@ export const applyOp = (doc: ComicDoc, op: DocOp): ComicDoc => {
       }
       if (typeof op.hash !== 'string' || !op.hash || op.hash.length > PLAN_INPUT_HASH_MAX || op.hash === doc.planInputHash) return doc;
       return { ...doc, planInputHash: op.hash };
+    }
+    case 'kept_plan': {
+      const plan = op.plan ? normalizeKeptPlan(op.plan) : undefined;
+      if (plan) return { ...doc, keptPlan: plan };
+      if (doc.keptPlan === undefined) return doc;
+      const next = { ...doc };
+      delete next.keptPlan;
+      return next;
     }
     default:
       return doc;
