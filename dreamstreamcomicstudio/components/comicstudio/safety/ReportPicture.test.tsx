@@ -68,6 +68,7 @@ describe('the Pages tab', () => {
   it.each([
     ['a page that is not drawn', 2, () => undefined],
     ['a picture the person added themselves', 1, (d: ComicDoc) => void (d.pages[0].render.asset!.source = 'upload')],
+    ['their own photo, straightened for the book', 1, (d: ComicDoc) => void Object.assign(d.pages[0].render.asset!, { path: 'u/owner/p/proj/ref/flat-1.webp', source: 'derived' })],
     ['a withheld picture, which has its own Check again', 1, (d: ComicDoc) => void (d.pages[0].render.asset!.safety = { assessed: 'X', by: 'qc', at: SAMPLE_NOW })]
   ] as const)('does not offer it for %s', (_what, n, change) => {
     const studio = makeStudio(doc(change));

@@ -39,6 +39,7 @@ import { openHandmadeBench } from '../handmade/openBench';
 import { useLongPress, type LongPressHandlers } from '../mobile/touch/useLongPress';
 import { saveDataOn } from '../mobile/feedback';
 import { useFormFactor } from '../mobile/useFormFactor';
+import { ReportPicture } from '../safety/ReportPicture';
 import { SafetyVeil } from '../safety/SafetyVeil';
 import { ClipMenu, clipMenuItems, type ClipAction, type ClipMenuItem } from '../timeline/ClipMenu';
 import { PlateEditor, PlateView } from '../timeline/PlateView';
@@ -81,8 +82,6 @@ const RedrawTray = React.lazy(() => import('../layout/direct/RedrawTray'));
 const LayoutSheet = React.lazy(() => import('../layout/LayoutSheet'));
 // Drawn to the layout (LAY-2): the page's notice after a drawing into cells (loose / off); loads when a page has one.
 const CellsNotice = React.lazy(() => import('../layout/CellsNotice'));
-/** Report this picture: loaded when its menu item is tapped. */
-const ReportPicture = React.lazy(() => import('../safety/ReportPicture'));
 
 /** '1' = large cards, '2' = compact cards (two columns on a phone). mobile.md §3.1. */
 export type PagesDensity = '1' | '2';
@@ -1330,11 +1329,7 @@ export const PagesTab: React.FC<{ studio: StudioController; doc: ComicDoc; /** S
       <TimelineDialog open={!!versions} onClose={() => setVersions(null)} title={versions?.title ?? ''} wide>
         {versions && <VersionStack studio={studio} target={versions.target} initialCompare={versions.compare} />}
       </TimelineDialog>
-      {reporting && (
-        <Suspense fallback={null}>
-          <ReportPicture projectId={doc.id} target={reporting} onClose={() => setReporting(null)} />
-        </Suspense>
-      )}
+      {reporting && <ReportPicture projectId={doc.id} target={reporting} onClose={() => setReporting(null)} />}
       <UndoToast entry={edit.toast} onUndo={edit.undo} onDismiss={edit.dismiss} />
     </div>
   );

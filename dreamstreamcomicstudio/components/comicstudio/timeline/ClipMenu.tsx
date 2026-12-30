@@ -73,6 +73,10 @@ export interface ClipMenuItem {
 
 const icon = (C: React.ComponentType<{ className?: string }>) => <C className="h-4 w-4" />;
 
+/** Not the person's own: an upload, or a photo of theirs straightened or fitted (a handmade book's cover), which stays among
+ *  the comic's references. */
+const isStudioArt = (asset: ClipVM['asset']): boolean => !!asset && asset.source !== 'upload' && !/^u\/[^/]+\/p\/[^/]+\/ref\//.test(asset.path);
+
 /**
  * The items for a clip (pure; tested). `price` prints a quote for the viewer (conversation/cost
  * useCostFormat(studio).approx: "≈ $0.06" for admins / own key, "≈2% of your usage" for governed
@@ -97,8 +101,7 @@ export function clipMenuItems(
   const price = opts.price ?? failClosedMoney;
   const writeUsd = opts.writeUsd ?? planUsd(1, false);
   // A picture the studio made and shows here; a withheld one has its own way to ask for a second look.
-  const report: ClipMenuItem[] =
-    clip.target && clip.drawn && !clip.blocked && clip.asset?.source !== 'upload' ? [{ action: 'report', label: 'Report this picture', icon: icon(MessageSquareWarning) }] : [];
+  const report: ClipMenuItem[] = clip.target && clip.drawn && !clip.blocked && isStudioArt(clip.asset) ? [{ action: 'report', label: 'Report this picture', icon: icon(MessageSquareWarning) }] : [];
   const busyReason = clip.busy ? `${clip.label} is still drawing — wait for it to finish.` : undefined;
   // PUB-4: the Extras' plates are chosen in the Publish sheet's Extras row: their one item opens it there.
   if (clip.plate && isExtrasSlot(clip.kind)) return [{ action: 'extras', label: 'Change the Extras', meta: 'Free', icon: icon(BookOpen) }];

@@ -46,6 +46,7 @@ import { PlateEditor } from './PlateView';
 import { PLATE_LABEL, type PlateKind } from './plates';
 import type { PlateKind as BookPlateKind } from './bookModel';
 import { isExtrasSlot } from '../../../shared/comic/book';
+import { ReportPicture } from '../safety/ReportPicture';
 import { openShareSheet } from '../share/openShare';
 import { AddClip, TimelineClip } from './TimelineClip';
 import { UndoToast, useTimelineEdit } from './UndoToast';
@@ -64,9 +65,6 @@ const SUMMARY_ACTION = cx(
   'inline-flex h-7 shrink-0 items-center gap-1 rounded-lg px-2 text-[12px] font-medium text-[var(--ds-ink)] hover:bg-[var(--ds-hover)] coarse:h-11 coarse:min-w-11 coarse:justify-center coarse:px-3',
   FOCUS_RING
 );
-
-/** Report this picture: loaded when its menu item is tapped. */
-const ReportPicture = React.lazy(() => import('../safety/ReportPicture'));
 
 export interface BookTimelineProps {
   studio: StudioController;
@@ -837,11 +835,7 @@ export const BookTimeline: React.FC<BookTimelineProps> = ({ studio, compact = fa
           />
         )}
       </TimelineDialog>
-      {dialog?.kind === 'report' && (
-        <React.Suspense fallback={null}>
-          <ReportPicture projectId={doc.id} target={dialog.target} onClose={() => setDialog(null)} />
-        </React.Suspense>
-      )}
+      {dialog?.kind === 'report' && <ReportPicture projectId={doc.id} target={dialog.target} onClose={() => setDialog(null)} />}
       <UndoToast entry={edit.toast} onUndo={edit.undo} onDismiss={edit.dismiss} />
     </section>
   );
