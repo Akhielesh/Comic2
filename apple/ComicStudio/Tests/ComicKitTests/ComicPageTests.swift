@@ -179,6 +179,23 @@ final class ComicPageTests: XCTestCase {
         XCTAssertEqual(ComicPageFacts.row(named), .init(name: "Series", value: "Issue 5 · Night Market"))
     }
 
+    func testTheLineUnderACoverSaysTheIssueFirst() {
+        let line = IssueLine(number: 2, series: "Moon Pirates")
+        XCTAssertEqual(line.text, "Issue 2 · Moon Pirates")
+        XCTAssertEqual(line.spoken, "Issue 2 of Moon Pirates")
+        // Whatever the room, the name loses its end and never the number.
+        let long = IssueLine(number: 12, series: String(repeating: "Moon Pirates of the Quiet Sea ", count: 6))
+        XCTAssertTrue(long.text.hasPrefix("Issue 12 · Moon Pirates of the"))
+        XCTAssertTrue(long.spoken.hasSuffix("of the Quiet Sea "), "VoiceOver has room for all of it.")
+        let comic = LibrarySamples.comic(2, "Salt and Stars", pages: 20)
+        let catalog = LibraryCatalog(members: [comic], series: [
+            LibrarySeries(id: LibrarySamples.slug(90), title: "Moon Pirates", isCollection: false,
+                          issues: [.init(comic: comic.id, number: 2)])
+        ])
+        XCTAssertEqual(LibraryShelves.items([comic], in: catalog).first?.spokenFacts,
+                       "Issue 2 of Moon Pirates. 20 pages · Rated PG", "What the line leaves out is still said.")
+    }
+
     func testHowMuchIsLeft() {
         XCTAssertEqual(ComicPageFacts.left(from: 12, of: 20), "8 pages left")
         XCTAssertEqual(ComicPageFacts.left(from: 19, of: 20), "1 page left")

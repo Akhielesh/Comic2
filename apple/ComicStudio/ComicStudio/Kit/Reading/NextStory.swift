@@ -85,7 +85,7 @@ public enum NextStory {
 
     private static let ratings = ["G", "PG", "PG-13"]
 
-    private static func suits(_ story: String, after rating: String?) -> Bool {
+    static func suits(_ story: String, after rating: String?) -> Bool {
         // An older card without a rating counts as the mildest.
         let limit = rating.flatMap { ratings.firstIndex(of: $0) } ?? 0
         return ratings.firstIndex(of: story).map { $0 <= limit } ?? false

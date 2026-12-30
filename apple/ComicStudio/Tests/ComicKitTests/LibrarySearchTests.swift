@@ -152,6 +152,83 @@ final class LibrarySearchTests: XCTestCase {
         XCTAssertEqual(answer("night", night(1...3), .all, titleLimit: 3).count, "3 comics")
     }
 
+    // MARK: Series by their names
+
+    /// Two issues of each series; the last of them is rated for teenagers.
+    private let shelves = LibraryCatalog(
+        members: (1...12).map { LibrarySamples.comic($0, "Part \($0)", rating: $0 > 10 ? "PG-13" : "PG") },
+        series: [("Moon Pirates", 1), ("The Night Market", 3), ("Lumière Café", 5), ("Moonlit Roads", 7),
+                 ("The Moon Garden", 9), ("Moon After Dark", 11)].map { title, first in
+            LibrarySeries(id: LibrarySamples.slug(50 + first), title: title, isCollection: title == "The Moon Garden",
+                          issues: [.init(comic: LibrarySamples.slug(first), number: 1),
+                                   .init(comic: LibrarySamples.slug(first + 1), number: 2),
+                                   // Older than what the Library has, or still to come.
+                                   .init(comic: LibrarySamples.slug(first + 100), number: 3)])
+        }
+    )
+
+    private func found(_ query: String, _ filter: LibraryFilter = .all,
+                       way: LibraryShelves.SeriesWay? = .page) -> [SeriesFind] {
+        LibrarySearch.series(for: query, in: shelves, filter: filter) { _ in way }
+    }
+
+    func testASeriesIsFoundByPartOfItsName() {
+        XCTAssertEqual(found("pirates").map(\.title), ["Moon Pirates"])
+        XCTAssertEqual(found("PIRA").map(\.title), ["Moon Pirates"])
+        for query in ["cafe", "LUMIERE", "ｃａｆｅ lumière"] {
+            XCTAssertEqual(found(query).map(\.title), ["Lumière Café"], query)
+        }
+        XCTAssertTrue(found("pirates market").isEmpty, "Every word stands in one name.")
+        XCTAssertTrue(found("part").isEmpty, "An issue’s own title is not the name of its series.")
+        XCTAssertTrue(found("").isEmpty)
+        XCTAssertEqual(found("moon").map(\.title), ["Moon Pirates", "Moon After Dark", "Moonlit Roads"],
+                       "Three at most, the best first.")
+    }
+
+    func testASeriesSaysWhatItIsAndHowMuchOfItThereIs() throws {
+        let series = try XCTUnwrap(found("pirates").first)
+        XCTAssertEqual(series.facts, "Series · 3 issues", "Its own page has them all.")
+        XCTAssertEqual(series.spoken, "Moon Pirates, series, 3 issues")
+        XCTAssertEqual(series.cover.id, LibrarySamples.slug(1))
+        XCTAssertEqual(found("pirates", way: .grid).first?.facts, "Series · 2 issues", "The grid has those that are here.")
+        let collection = try XCTUnwrap(found("garden", way: .grid).first)
+        XCTAssertEqual(collection.facts, "Collection · 2 comics")
+        XCTAssertEqual(collection.spoken, "The Moon Garden, collection, 2 comics")
+    }
+
+    func testOnlyASeriesThatLeadsSomewhereAndSuitsIsListed() {
+        XCTAssertTrue(found("moon", way: nil).isEmpty)
+        XCTAssertEqual(found("moon", .kidsFriendly, way: .grid).map(\.title), ["Moon Pirates", "Moonlit Roads", "The Moon Garden"],
+                       "One with nothing for the filter gives its place to the next.")
+        let hidden = shelves.without([LibrarySamples.slug(1), LibrarySamples.slug(2)])
+        XCTAssertTrue(LibrarySearch.series(for: "pirates", in: hidden, filter: .all) { _ in .page }.isEmpty)
+        let ways = LibrarySearch.series(for: "after dark", in: shelves, filter: .kidsFriendly) {
+            LibraryShelves.way(toSeries: $0.id, in: shelves, filter: .kidsFriendly, isOffline: true, listed: nil)
+        }
+        XCTAssertTrue(ways.isEmpty)
+    }
+
+    func testASeriesStandsAloneWhereNoComicMatches() {
+        func answer(_ words: String, _ filter: LibraryFilter = .all) -> LibraryAnswer {
+            LibraryAnswer(words: words, in: shelves.comics, series: found(words, filter), filter: filter, titleLimit: 48)
+        }
+        let alone = answer("moon pirates")
+        XCTAssertTrue(alone.comics.isEmpty)
+        XCTAssertNil(alone.nothing, "Something was found.")
+        XCTAssertEqual(alone.spoken, "1 series")
+        XCTAssertEqual(answer("moon").spoken, "3 series")
+        XCTAssertEqual(answer("garden").spoken, "1 collection")
+        XCTAssertEqual(answer("moon", .kidsFriendly).spoken, "2 series, 1 collection")
+        XCTAssertEqual(answer("zebra").spoken, "No comics match “zebra”.")
+
+        let known = shelves.comics + [LibrarySamples.comic(20, "Moon Tide"), LibrarySamples.comic(21, "A Moon, Twice")]
+        let both = LibraryAnswer(words: "moon", in: known, series: found("pirates"), filter: .all, titleLimit: 48)
+        XCTAssertEqual(both.count, "2 comics", "Only comics are counted over the comics.")
+        XCTAssertEqual(both.spoken, "1 series, 2 comics")
+        let kids = LibraryAnswer(words: "moon", in: known, series: found("pirates"), filter: .kidsFriendly, titleLimit: 48)
+        XCTAssertEqual(kids.spoken, "1 series, 2 kids-friendly comics")
+    }
+
     func testBeforeTypingOnlyWhatTheFilterShowsIsOffered() {
         let catalog = LibraryCatalog(
             originals: [LibrarySamples.comic(1, "One", rating: "PG-13", style: "Gouache", isOriginal: true),

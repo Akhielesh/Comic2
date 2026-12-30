@@ -80,6 +80,44 @@ final class NextStoryTests: XCTestCase {
         XCTAssertEqual(sequel(1, in: [numbers], rating: nil, ratings: [2: "G"])?.issue, 2)
     }
 
+    /// What the page of an issue that was read to its end offers, and Continue reading with it.
+    func testAFinishedIssuesPageOffersTheVeryNextOne() {
+        func following(_ number: Int, ratings: [Int: String] = [:], unlisted: Set<Int> = [],
+                       filter: LibraryFilter = .all) -> NextStoryOffer? {
+            let comics = (1...8).filter { !unlisted.contains($0) }.map {
+                LibrarySamples.comic($0, "Story \($0)", rating: ratings[$0] ?? "PG")
+            }
+            return NextIssue.following(LibrarySamples.comic(number, rating: ratings[number] ?? "PG"),
+                                       in: LibraryCatalog(members: comics, series: [collection, numbers]), filter: filter)
+        }
+        XCTAssertEqual(following(1), sequel(1, in: [collection, numbers]), "The same as the End card.")
+        XCTAssertEqual(following(1)?.issue, 2)
+        XCTAssertEqual(following(3)?.issue, 5)
+        XCTAssertNil(following(2), "Issue 3 is missing, and issue 4 would tell what happened in it.")
+        XCTAssertNil(following(1, unlisted: [2]))
+        XCTAssertNil(following(1, ratings: [2: "PG-13"]))
+        XCTAssertEqual(following(1, ratings: [1: "PG-13", 2: "PG-13"])?.issue, 2)
+        XCTAssertNil(following(1, ratings: [1: "PG-13", 2: "PG-13"], filter: .kidsFriendly))
+        XCTAssertNil(following(4), "The last one.")
+        XCTAssertNil(following(6), "A collection’s stories stand alone.")
+    }
+
+    func testANextIssueIsOneNobodyHasBegun() {
+        let next = LibrarySamples.comic(2)
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        func isNew(page: Int? = nil, finishedAt: [String: Date] = [:]) -> Bool {
+            var log = ReadingLog()
+            if let page { log.note([next.id: page], now: now) }
+            return NextIssue.isNew(next, reading: log, finishedAt: finishedAt)
+        }
+        XCTAssertTrue(isNew())
+        XCTAssertTrue(isNew(page: 1), "Opened, and closed on its first page.")
+        XCTAssertFalse(isNew(page: 2))
+        XCTAssertFalse(isNew(page: 12), "On its last page, in an earlier version.")
+        XCTAssertFalse(isNew(finishedAt: [next.id: now]))
+        XCTAssertFalse(isNew(finishedAt: [next.id: .distantPast]), "Finished before times were kept.")
+    }
+
     func testACollectionGoesOnInItsOrderToAStoryThatSuits() {
         XCTAssertEqual(sequel(1, in: [collection])?.comic.id, LibrarySamples.slug(6))
         XCTAssertNil(sequel(1, in: [collection])?.issue, "a collection has no issue numbers")

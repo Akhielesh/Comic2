@@ -117,6 +117,22 @@ public enum LibrarySearch {
             .map(\.2)
     }
 
+    /// The series and collections whose name holds every word, best first and no more than Search has rows for. They
+    /// come from the comics the Library has, so the catalog's answer for a title changes nothing about them. One is left
+    /// out while no comic of it that the filter lets through is here, or while it leads nowhere (`LibraryShelves.way`).
+    public static func series(for query: String, in catalog: LibraryCatalog, filter: LibraryFilter,
+                              way: (LibrarySeries) -> LibraryShelves.SeriesWay?) -> [SeriesFind] {
+        var found: [SeriesFind] = []
+        for series in titled(query, in: catalog.series, title: \.title) where found.count < SeriesFind.limit {
+            let here = series.issues.compactMap { catalog.comic($0.comic) }.filter(filter.includes)
+            guard let cover = here.first(where: { $0.cover != nil }) ?? here.first, let way = way(series) else { continue }
+            // As many as there are where it leads: its own page lists them all, the grid those that are here.
+            found.append(SeriesFind(id: series.id, title: series.title, isCollection: series.isCollection, cover: cover,
+                                    count: way == .page ? series.issues.count : here.count))
+        }
+        return found
+    }
+
     /// The same, or nil while it is not known yet: a kept list without a match is no answer while a newer one is on its
     /// way.
     public static func titles(for query: String, in comics: [MyComic], isReading: Bool) -> [MyComic]? {
@@ -161,8 +177,34 @@ public struct SearchStart: Equatable, Sendable {
     public var isEmpty: Bool { originals == nil && styles.isEmpty }
 }
 
-/// What Search has for some words: the comics the Library's filter lets through, or why there is none to show. What is
-/// counted, what is said and what is listed all come from here.
+/// A series or a collection that Search found by its name.
+public struct SeriesFind: Equatable, Identifiable, Sendable {
+    /// So many stand over the comics at most.
+    public static let limit = 3
+
+    /// The slug of its own page.
+    public let id: String
+    public let title: String
+    public let isCollection: Bool
+    /// The comic whose cover stands for it: its first one here.
+    public let cover: LibraryComic
+    public let count: Int
+
+    private var kind: String { isCollection ? "Collection" : "Series" }
+
+    private var parts: String {
+        isCollection ? LibraryComic.comicCount(count) : count == 1 ? "1 issue" : "\(count) issues"
+    }
+
+    /// "Series · 4 issues", or "Collection · 6 comics".
+    public var facts: String { "\(kind) · \(parts)" }
+
+    /// "Moon Pirates, series, 4 issues".
+    public var spoken: String { "\(title), \(kind.lowercased()), \(parts)" }
+}
+
+/// What Search has for some words: the series of that name and the comics the Library's filter lets through, or why there
+/// is nothing to show. What is counted, what is said and what is listed all come from here.
 public struct LibraryAnswer: Equatable, Sendable {
     public enum Nothing: Equatable, Sendable {
         /// No comic matches, with the filter or without it.
@@ -176,19 +218,23 @@ public struct LibraryAnswer: Equatable, Sendable {
 
     public let words: String
     public let filter: LibraryFilter
+    /// Over the comics, and not counted with them.
+    public let series: [SeriesFind]
     /// Best first.
     public let comics: [LibraryComic]
-    /// Why there is none; nil while there are comics.
+    /// Why there is none; nil while there is something to show.
     public let nothing: Nothing?
 
     /// `known` are the comics on the device with those the catalog has named, before any filter. `titleLimit` is how many
     /// the catalog names at most for one title.
-    public init(words: String, in known: [LibraryComic], filter: LibraryFilter, titleLimit: Int) {
+    public init(words: String, in known: [LibraryComic], series: [SeriesFind] = [], filter: LibraryFilter,
+                titleLimit: Int) {
         self.words = words
         self.filter = filter
+        self.series = series
         let matches = LibrarySearch.results(for: words, in: known)
         comics = matches.filter(filter.includes)
-        if !comics.isEmpty {
+        if !comics.isEmpty || !series.isEmpty {
             nothing = nil
         } else if matches.isEmpty {
             nothing = .noMatch
@@ -202,9 +248,17 @@ public struct LibraryAnswer: Equatable, Sendable {
     /// "12 comics", over the list.
     public var count: String { LibraryComic.comicCount(comics.count) }
 
-    /// What VoiceOver says once the typing pauses: "12 comics", "3 kids-friendly comics", or why there is none.
+    /// What VoiceOver says once the typing pauses: "12 comics", "1 series, 3 kids-friendly comics", or why there is
+    /// nothing.
     public var spoken: String {
         guard nothing == nil else { return title }
+        let collections = series.filter(\.isCollection).count
+        return [series.count > collections ? "\(series.count - collections) series" : nil,
+                collections == 0 ? nil : collections == 1 ? "1 collection" : "\(collections) collections",
+                comics.isEmpty ? nil : spokenCount].compactMap { $0 }.joined(separator: ", ")
+    }
+
+    private var spokenCount: String {
         guard filter == .kidsFriendly else { return count }
         return comics.count == 1 ? "1 kids-friendly comic" : "\(comics.count) kids-friendly comics"
     }
