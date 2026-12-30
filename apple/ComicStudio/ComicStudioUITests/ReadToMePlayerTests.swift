@@ -1,8 +1,9 @@
+import UIKit
 import XCTest
 
 /// Read to me's bar: it shows the line being read, moves by line, and turns the page when the next line is on another.
 /// A tap on the page brings the reader's row back, with the bar as one panel. A line longer than its place moves along
-/// with the voice, until a finger moves it.
+/// with the voice, until a finger moves it. A page longer than the screen goes along with the balloon being read.
 final class ReadToMePlayerTests: XCTestCase {
     private static let wait: TimeInterval = 15
 
@@ -67,6 +68,74 @@ final class ReadToMePlayerTests: XCTestCase {
         XCTAssertTrue(comesTrue(within: Self.wait) { !showsItsEnd() }, "A finger can go back to the words before.")
         XCTAssertFalse(comesTrue(within: 3) { showsItsEnd() && line.label == words },
                        "The words stay where the finger left them until the next line.")
+    }
+
+    /// Two captions stand at the top of the page and four near its end, within one screen of each other, so the third is in
+    /// sight from its own turn on, however long the simulator takes to look.
+    @MainActor
+    func testALongPageGoesAlongWithTheBalloonBeingRead() throws {
+        continueAfterFailure = false
+        let app = launchReader(link: "https://comics.dreamstreamstudio.ai/c/Ab3dEf6hIj9kLm2nP?p=2&lang=hi",
+                               publication: try longPageFixture(), artwork: tower(), audio: try silentRecording())
+        let art = app.descendants(matching: .any).matching(identifier: "Page 2 artwork").first
+        XCTAssertTrue(art.waitToExist(timeout: 30))
+        let play = app.buttons["readToMe.playPause"]
+        let showsTheThird = {
+            let page = art.frame, end = play.exists ? play.frame.minY : app.frame.maxY
+            return page.minY + page.height * Self.places[2] > 0 && page.minY + page.height * (Self.places[2] + 0.02) < end
+        }
+        XCTAssertFalse(showsTheThird(), "The page is longer than the screen.")
+
+        let readToMe = app.buttons["reader.readToMe"]
+        XCTAssertTrue(readToMe.waitToExist(timeout: Self.wait))
+        readToMe.tap()
+        let line = app.staticTexts["readToMe.line"], next = app.buttons["readToMe.nextLine"]
+        XCTAssertTrue(line.waitToExist(timeout: Self.wait))
+        for _ in 1...2 {
+            let before = line.label
+            XCTAssertTrue(waitUntil(next, isHittable: true))
+            next.tap()
+            let moved = app.staticTexts.matching(identifier: "readToMe.line")
+                .matching(NSPredicate(format: "label != %@", before)).first
+            XCTAssertTrue(moved.waitToExist(timeout: Self.wait))
+        }
+        XCTAssertTrue(comesTrue(within: Self.wait, showsTheThird), "The page scrolls to the balloon being read.")
+        attachDesignScreenshot(app, named: "read-to-me-balloon")
+    }
+
+    /// Where the captions stand on the long page, in parts of its height.
+    private static let places = [0.03, 0.3, 0.7, 0.77, 0.84, 0.91]
+
+    /// Page 2 is one drawing with six captions over it, each with thirty seconds of a recording.
+    private func longPageFixture() throws -> String {
+        let json = try recordedFixture(pageTwo: [
+            "The tide is low, and the path to the light is dry.", "Nobody has walked it since the storm.",
+            "Somebody left a lamp on the lowest step.", "It is still warm.", "The door is open.",
+            "And up there the light goes round."
+        ])
+        var fixture = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any])
+        var document = try XCTUnwrap(fixture["doc"] as? [String: Any])
+        document["pageDesign"] = nil
+        var pages = try XCTUnwrap(document["pages"] as? [[String: Any]])
+        pages[1]["balloons"] = Self.places.enumerated().map { number, place in
+            ["lineId": "ln_two_\(number)", "x": number % 2 == 0 ? 0.08 : 0.42, "y": place, "w": 0.5, "pinned": true] as [String: Any]
+        }
+        document["pages"] = pages
+        fixture["doc"] = document
+        return String(decoding: try JSONSerialization.data(withJSONObject: fixture), as: UTF8.self)
+    }
+
+    /// A lighthouse at dusk, four times as tall as wide.
+    private func tower() -> Data {
+        UIGraphicsImageRenderer(size: CGSize(width: 400, height: 1_600)).pngData { draw in
+            UIColor(red: 0.13, green: 0.2, blue: 0.3, alpha: 1).setFill()
+            draw.fill(CGRect(x: 0, y: 0, width: 400, height: 1_600))
+            let red = UIColor(red: 0.75, green: 0.3, blue: 0.25, alpha: 1), cream = UIColor(red: 0.85, green: 0.82, blue: 0.75, alpha: 1)
+            for floor in 0..<8 {
+                (floor % 2 == 0 ? red : cream).setFill()
+                draw.fill(CGRect(x: 140, y: 120 + floor * 170, width: 120, height: 170))
+            }
+        }
     }
 
     /// Page 2 with twelve lines, each with thirty seconds of a recording. No two next to each other are the same.
