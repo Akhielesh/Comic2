@@ -113,10 +113,10 @@ final class MyComicsTests: XCTestCase {
         ]
         let market = waiting(AccountScenario.marketID, for: "approval")
         let app = launchSignedIn(try AccountScenario.json([
-            AccountScenario.table("projects", method: "GET", steps: [
+            AccountScenario.ownTable("projects", steps: [
                 ["status": 200, "body": rows], ["delayMs": 30_000, "status": 200, "body": rows]
             ]),
-            AccountScenario.table("comic_docs", method: "GET", steps: [
+            AccountScenario.ownTable("comic_docs", steps: [
                 ["status": 200, "body": [market, waiting(AccountScenario.lighthouseID, for: "render_failed")]],
                 ["status": 200, "body": [market]]
             ])

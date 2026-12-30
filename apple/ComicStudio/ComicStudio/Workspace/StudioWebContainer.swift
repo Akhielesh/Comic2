@@ -4,7 +4,7 @@ import WebKit
 /// A plain view holding the web view edge to edge. Moving the web view into another container keeps its page. A swipe from
 /// the left edge starts here: over the Studio's start the workspace follows it (`WorkspaceSwipe`), anywhere else it is one
 /// Back once the finger lifts.
-final class StudioWebContainer: UIView {
+final class StudioWebContainer: UIView, UIGestureRecognizerDelegate {
     weak var session: StudioSession? {
         didSet { edge.isEnabled = session != nil }
     }
@@ -24,6 +24,7 @@ final class StudioWebContainer: UIView {
         // Left in every language: the Studio's page is laid out from left to right.
         edge.edges = .left
         edge.isEnabled = false
+        edge.delegate = self
         edge.addTarget(self, action: #selector(swiped(_:)))
         addGestureRecognizer(edge)
     }
@@ -43,8 +44,16 @@ final class StudioWebContainer: UIView {
         webView.removeFromSuperview()
         webView.frame = bounds
         webView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-        webView.scrollView.panGestureRecognizer.require(toFail: edge)
         addSubview(webView)
+    }
+
+    /// The web view's own gestures wait until it is clear that a finger at the edge does not swipe: the page would scroll
+    /// under it, and one that rests there a moment first would count as a press, which ends the swipe. For a finger that
+    /// comes down anywhere else the swipe is out at once.
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
+                           shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
+        guard gestureRecognizer === edge, let held, let view = other.view else { return false }
+        return view.isDescendant(of: held)
     }
 
     @objc private func swiped(_ gesture: UIScreenEdgePanGestureRecognizer) {

@@ -1,9 +1,10 @@
 import AVFoundation
 import Observation
 
-/// The voices on this device, and which of them reads what when nobody has chosen. Listing them asks another process and
-/// can take a moment, so it happens off the main thread, and what the last look found is at hand meanwhile. They change
-/// while the app runs: more can be fetched in Settings, and removed there.
+/// The voices on this device, and which of them reads what when nobody has chosen. Listing them waits for another process,
+/// a moment as a rule and much longer when that one is busy, so it has a thread of its own: on Swift's shared ones a few
+/// waiting looks would hold up everything else the app does. What the last look found is at hand meanwhile. The voices
+/// change while the app runs: more can be fetched in Settings, and removed there.
 @MainActor
 @Observable
 final class InstalledVoices {
@@ -15,6 +16,10 @@ final class InstalledVoices {
     private(set) var changes = 0
 
     @ObservationIgnored private var observer: (any NSObjectProtocol)?
+    @ObservationIgnored private let looking = SharedLook { await InstalledVoices.ask() }
+
+    private nonisolated static let queue = DispatchQueue(label: "ai.dreamstreamstudio.comicstudio.voices",
+                                                         qos: .userInitiated)
 
     private static let looks = VoiceLooks {
         let before = shared.changes
@@ -25,21 +30,32 @@ final class InstalledVoices {
     /// The first look, taken before a page that lists the voices can be opened, so its row does not come in late, under a
     /// finger on its way to another.
     func lookAhead() async {
-        if casting == nil { await look() }
+        guard casting == nil else { return }
+        listen()
+        keep(await looking.soonest())
     }
 
     @discardableResult
     func look() async -> NarrationCasting {
         listen()
-        let found = await Task.detached(priority: .userInitiated) {
-            NarrationCasting(voices: Self.installed(),
-                             preferredLanguages: [AVSpeechSynthesisVoice.currentLanguageCode()] + Locale.preferredLanguages)
-        }.value
-        if found != casting {
-            if casting != nil { changes += 1 }
-            casting = found
-        }
+        let found = await looking.fresh()
+        keep(found)
         return found
+    }
+
+    private func keep(_ found: NarrationCasting) {
+        guard found != casting else { return }
+        if casting != nil { changes += 1 }
+        casting = found
+    }
+
+    private nonisolated static func ask() async -> NarrationCasting {
+        await withCheckedContinuation { answer in
+            queue.async {
+                let languages = [AVSpeechSynthesisVoice.currentLanguageCode()] + Locale.preferredLanguages
+                answer.resume(returning: NarrationCasting(voices: installed(), preferredLanguages: languages))
+            }
+        }
     }
 
     private func listen() {
