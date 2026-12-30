@@ -121,6 +121,33 @@ final class NextStoryTests: XCTestCase {
         XCTAssertTrue(NextStory.later(than: LibrarySamples.slug(5), in: [collection, numbers]).isEmpty)
     }
 
+    /// The comic names its series, and the series' own page says which issues are out.
+    func testASeriesTheComicNamesItselfFollowsTheSameRules() {
+        let now = Date(timeIntervalSince1970: 1_797_000_000)
+        func next(_ number: Int, ratings: [Int: String] = [:], hidden: Set<Int> = [], rating: String? = "PG",
+                  arrives: [Int: Date] = [:]) -> NextStoryOffer? {
+            let issues = (1...4).reversed().map { number in
+                SetIssue(slug: LibrarySamples.slug(number), number: number, title: "Story \(number)", pages: 9,
+                         rating: ratings[number] ?? "PG", arrives: arrives[number])
+            }
+            let own = SeriesPlan.librarySeries(id: LibrarySamples.slug(90), title: "Moon Pirates", isCollection: false,
+                                               issues: issues, now: now)
+            return NextStory.offer(after: LibrarySamples.slug(number), rating: rating, originals: [],
+                                   members: [LibrarySamples.comic(7)], others: own.comics, sets: [own.set],
+                                   hidden: Set(hidden.map(LibrarySamples.slug))) { _ in false }
+        }
+        XCTAssertEqual(next(1)?.issue, 2)
+        XCTAssertEqual(next(1)?.comic.title, "Story 2")
+        XCTAssertEqual(next(1)?.comic.link, DreamStreamHosts.publicComicLink(LibrarySamples.slug(2)))
+        XCTAssertEqual(next(1, ratings: [2: "PG-13"])?.comic.id, LibrarySamples.slug(7), "the shelf, not issue 3")
+        XCTAssertEqual(next(1, hidden: [2])?.comic.id, LibrarySamples.slug(7))
+        XCTAssertEqual(next(1, ratings: [2: "PG-13"], rating: "PG-13")?.issue, 2)
+        XCTAssertEqual(next(3, arrives: [4: now.addingTimeInterval(60)])?.comic.id, LibrarySamples.slug(7),
+                       "issue 4 is not out yet")
+        XCTAssertEqual(next(3, arrives: [4: now])?.issue, 4)
+        XCTAssertEqual(next(4)?.comic.id, LibrarySamples.slug(7), "the last issue")
+    }
+
     func testTheWordsForTheNextStory() {
         let comic = LibrarySamples.comic(2, "The Second Tide")
         XCTAssertEqual(NextStoryOffer(comic: comic).label, "Next: The Second Tide")

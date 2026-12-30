@@ -1,0 +1,53 @@
+import Foundation
+import XCTest
+@testable import ComicKit
+
+final class ReleaseWordsTests: XCTestCase {
+    /// Friday 18 December 2026, 18:00 UTC.
+    private let release = Date(timeIntervalSince1970: 1_797_616_800)
+
+    private func words(_ date: Date, _ zone: String, _ locale: String = "en_GB") throws -> ReleaseWords {
+        ReleaseWords(date, in: try XCTUnwrap(TimeZone(identifier: zone)), locale: Locale(identifier: locale))
+    }
+
+    /// Some systems set the time and its am or pm apart with a narrow space.
+    private func plain(_ text: String) -> String {
+        text.replacingOccurrences(of: "\u{202F}", with: " ").replacingOccurrences(of: "\u{00A0}", with: " ")
+    }
+
+    func testTheDayAndTheTimeAreThePersonsOwn() throws {
+        XCTAssertEqual(plain(try words(release, "Europe/London").out), "Out Friday 18 December, 18:00")
+        XCTAssertEqual(plain(try words(release, "America/Los_Angeles").out), "Out Friday 18 December, 10:00")
+        XCTAssertEqual(plain(try words(release, "Asia/Kolkata").out), "Out Friday 18 December, 23:30")
+        XCTAssertEqual(plain(try words(release, "Asia/Tokyo").out), "Out Saturday 19 December, 03:00", "There it is the next day.")
+        XCTAssertEqual(try words(release, "Asia/Tokyo").arrives, "Arrives Sat 19 Dec")
+        XCTAssertEqual(plain(try words(release, "Asia/Tokyo").spokenArrival), "Arrives Saturday 19 December at 03:00")
+    }
+
+    func testTheTimeHasTheDevicesHours() throws {
+        XCTAssertEqual(plain(try words(release, "Europe/London", "en_US").out), "Out Friday 18 December, 6:00 PM")
+        XCTAssertEqual(plain(try words(release, "Europe/London", "de_DE").out), "Out Friday 18 December, 18:00",
+                       "The words stay the app's; only the time is the device's.")
+        XCTAssertEqual(plain(try words(release, "Europe/London", "en_US@hours=h23").arrives), "Arrives Fri 18 Dec")
+    }
+
+    /// Clocks in London went back on 25 October 2026 at 01:00 UTC.
+    func testTheHourFollowsSummerTime() throws {
+        let before = Date(timeIntervalSince1970: 1_792_889_940), after = before.addingTimeInterval(120)
+        XCTAssertEqual(plain(try words(before, "Europe/London").out), "Out Sunday 25 October, 01:59")
+        XCTAssertEqual(plain(try words(after, "Europe/London").out), "Out Sunday 25 October, 01:01")
+        XCTAssertEqual(ReleaseWords.wait(until: after, now: before), 120, "The wait is the same two minutes.")
+    }
+
+    func testTheWaitEndsWithItsMinute() {
+        XCTAssertEqual(ReleaseWords.wait(until: release, now: release.addingTimeInterval(-60)), 60)
+        XCTAssertNil(ReleaseWords.wait(until: release, now: release))
+        XCTAssertNil(ReleaseWords.wait(until: release, now: release.addingTimeInterval(60)))
+    }
+
+    func testTheHeadingNamesTheIssue() {
+        XCTAssertEqual(ReleaseWords.heading(isOut: false, issue: 3, of: "Moon Pirates"), "Coming soon · Issue 3 of Moon Pirates")
+        XCTAssertEqual(ReleaseWords.heading(isOut: true, issue: 3, of: "Moon Pirates"), "Out now · Issue 3 of Moon Pirates")
+        XCTAssertEqual(ReleaseWords.heading(isOut: false, issue: nil, of: nil), "Coming soon")
+    }
+}

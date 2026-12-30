@@ -23,6 +23,8 @@ struct PublishedAnswer: Sendable {
         self.verdict = verdict
         do {
             try validate()
+            // A series, a collection or a comic that is not out yet is no book, and none of them is ever kept.
+            if let instead = try PublishedInstead(data, for: link) { throw instead }
             let book = try PublishedBook(data: data, for: link)
             self.book = .success(book)
             copy = verdict == .listed && !link.isEmbed ? PublishedCopy.make(of: book, from: data, for: link) : nil

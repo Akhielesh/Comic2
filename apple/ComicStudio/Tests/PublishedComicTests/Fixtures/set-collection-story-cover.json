@@ -1,0 +1,145 @@
+{
+ "publication": {
+  "slug": "Ns5Collection0001",
+  "visibility": "unlisted",
+  "languages": [
+   "en"
+  ],
+  "defaultLang": "en",
+  "startPage": null,
+  "allowDownload": false,
+  "allowEmbed": true,
+  "publishedAt": 10,
+  "updatedAt": 11,
+  "card": {
+   "v": 1,
+   "title": "Night Shelf",
+   "description": "Anthology · 3 stories",
+   "kindLabel": "Anthology",
+   "pageCount": 0,
+   "aspect": "2:3",
+   "og": {},
+   "i18n": {},
+   "coverUrl": "https://bdjfmxfmhqhzvgrhbbzm.supabase.co/storage/v1/object/public/comic-assets/pub/S1234567890abcdefghijk/m/000000000002-a1b2c3d4e5f2.webp"
+  },
+  "rating": "PG"
+ },
+ "doc": {
+  "v": 1,
+  "id": "publication",
+  "createdAt": 10,
+  "updatedAt": 10,
+  "rev": 1,
+  "brief": {
+   "title": "Night Shelf",
+   "notes": []
+  },
+  "format": {
+   "kind": "comic",
+   "pageCount": 6,
+   "pageAspect": "2:3",
+   "panelsPerPage": "auto",
+   "readingDirection": "ltr",
+   "lettering": "overlay",
+   "colorMode": "color",
+   "language": "en"
+  },
+  "source": {},
+  "style": {
+   "status": "empty",
+   "refs": [],
+   "options": []
+  },
+  "cast": [],
+  "places": [],
+  "pages": [],
+  "cover": {
+   "title": "Night Shelf",
+   "render": {
+    "status": "ready",
+    "asset": {
+     "path": "pub/S1234567890abcdefghijk/m/000000000002-a1b2c3d4e5f2.webp",
+     "w": 1080,
+     "h": 1620,
+     "source": "derived",
+     "at": 10
+    },
+    "history": []
+   }
+  },
+  "planStatus": "none",
+  "settings": {
+   "quality": "standard",
+   "confirm": "big",
+   "bigSpendUsd": 0.5,
+   "reviewFirstRender": true
+  },
+  "spend": {
+   "totalUsd": 0,
+   "byKind": {},
+   "entries": []
+  },
+  "gate": null,
+  "conversation": [],
+  "series": {
+   "kind": "collection",
+   "count": 3,
+   "members": [
+    {
+     "slug": "Sw3Story000000001",
+     "n": 1,
+     "title": "The Paper Bridge",
+     "pageCount": 11,
+     "aspect": "2:3",
+     "rating": "G",
+     "cover": {
+      "path": "pub/S1234567890abcdefghijk/m/000000000001-a1b2c3d4e5f1.webp",
+      "w": 1080,
+      "h": 1620
+     }
+    },
+    {
+     "slug": "Sw3Story000000002",
+     "n": 2,
+     "title": "Rain on the Roof",
+     "pageCount": 12,
+     "aspect": "2:3",
+     "rating": "PG",
+     "cover": {
+      "path": "pub/S1234567890abcdefghijk/m/000000000002-a1b2c3d4e5f2.webp",
+      "w": 1080,
+      "h": 1620
+     }
+    },
+    {
+     "slug": "Sw3Story000000003",
+     "n": 3,
+     "title": "A Map of Sparrows",
+     "pageCount": 13,
+     "aspect": "2:3",
+     "rating": "G",
+     "cover": {
+      "path": "pub/S1234567890abcdefghijk/m/000000000003-a1b2c3d4e5f3.webp",
+      "w": 1080,
+      "h": 1620
+     }
+    }
+   ],
+   "front": {
+    "wrapper": "anthology",
+    "note": "For reading under the covers.",
+    "lines": [
+     "The Paper Bridge",
+     "Rain on the Roof",
+     "A Map of Sparrows"
+    ],
+    "layout": "grid"
+   }
+  }
+ },
+ "urls": {
+  "pub/S1234567890abcdefghijk/m/000000000002-a1b2c3d4e5f2.webp": "https://bdjfmxfmhqhzvgrhbbzm.supabase.co/storage/v1/object/public/comic-assets/pub/S1234567890abcdefghijk/m/000000000002-a1b2c3d4e5f2.webp",
+  "pub/S1234567890abcdefghijk/m/000000000001-a1b2c3d4e5f1.webp": "https://bdjfmxfmhqhzvgrhbbzm.supabase.co/storage/v1/object/public/comic-assets/pub/S1234567890abcdefghijk/m/000000000001-a1b2c3d4e5f1.webp",
+  "pub/S1234567890abcdefghijk/m/000000000003-a1b2c3d4e5f3.webp": "https://bdjfmxfmhqhzvgrhbbzm.supabase.co/storage/v1/object/public/comic-assets/pub/S1234567890abcdefghijk/m/000000000003-a1b2c3d4e5f3.webp"
+ }
+}
