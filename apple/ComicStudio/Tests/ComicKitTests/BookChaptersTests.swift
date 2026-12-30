@@ -45,6 +45,14 @@ final class BookChaptersTests: XCTestCase {
         assertCovers(chapters, 4)
     }
 
+    func testANameIsOneLineAndNoLongerThanTheWebKeepsIt() {
+        let long = String(repeating: "Low tide ", count: 500)
+        let chapters = BookChapters(["Low\n\n tide", " \n ", long])
+        XCTAssertEqual(chapters.starts, [0, 2], "a name of nothing but spaces is none")
+        XCTAssertEqual(chapters.name(at: 1), "Low tide")
+        XCTAssertEqual(chapters.name(at: 2)?.count, BookChapters.longestName)
+    }
+
     /// Page 1 is withheld: it keeps its place in the book, so the chapter still starts there.
     func testAWithheldFirstPageStillStartsItsChapter() {
         struct Page { var chapter: String?, isWithheld = false }

@@ -15,8 +15,14 @@ public struct BookChapters: Equatable, Sendable {
 
     public let groups: [Group]
 
+    /// As long as the web lets a name be.
+    static let longestName = 60
+
     /// `names` has one entry for each page: the name of the chapter that starts there, or nil.
     public init(_ names: [String?]) {
+        let names = names.map { name in
+            name.map { String($0.split(whereSeparator: \.isWhitespace).joined(separator: " ").prefix(Self.longestName)) }
+        }
         let starts = names.indices.filter { names[$0]?.isEmpty == false }
         guard starts.count > 1 else {
             groups = names.isEmpty ? [] : [Group(name: nil, pages: names.indices)]

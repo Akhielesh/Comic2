@@ -19,5 +19,13 @@ final class StarringLineTests: XCTestCase {
         XCTAssertEqual(StarringLine(["ليلى", "Bo", "سامي"])?.parts,
                        [.words("Starring "), .name("\u{2068}ليلى\u{2069}"), .words(", "), .name("Bo"),
                         .words(" and "), .name("\u{2068}سامي\u{2069}")])
+        // Written with the ready-made forms of the letters, as some keyboards still do.
+        XCTAssertEqual(StarringLine(["\u{FEE2}\u{FEF3}"])?.parts.last, .name("\u{2068}\u{FEE2}\u{FEF3}\u{2069}"))
+    }
+
+    func testNoNameTurnsTheOthersRound() {
+        XCTAssertEqual(StarringLine(["Mira\u{202E}", "\u{2067}Tara", "Bo"])?.text, "Starring Mira, Tara and Bo")
+        XCTAssertEqual(StarringLine(["Mira", "\u{202E}"])?.text, "Starring Mira")
+        XCTAssertNil(StarringLine(["\u{202E}\u{202C}"]))
     }
 }
