@@ -180,7 +180,7 @@ struct MyComicsSearch: View {
         ContentUnavailableView {
             Label(LibrarySearch.noMatch(for: words), systemImage: "magnifyingglass")
         } description: {
-            Text("Try another word from its title.")
+            Text("Try another word from its title.").foregroundStyle(DSColor.muted)
         } actions: {
             Button(action: onClear) { LibrarySecondaryLabel(title: "Clear search", systemImage: nil) }
                 .buttonStyle(.plain)
@@ -193,7 +193,7 @@ struct MyComicsSearch: View {
         ContentUnavailableView {
             Label(MyComicsFilter.all.nothing, systemImage: AppSection.myComics.systemImage)
         } description: {
-            Text("To start one, choose New comic on the My comics tab.")
+            Text("To start one, choose New comic on the My comics tab.").foregroundStyle(DSColor.muted)
         }
     }
 

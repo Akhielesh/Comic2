@@ -173,7 +173,7 @@ struct SearchTab: View {
             ContentUnavailableView {
                 Label("Search the Library", systemImage: "magnifyingglass")
             } description: {
-                Text("Type a comic’s title.")
+                Text("Type a comic’s title.").foregroundStyle(DSColor.muted)
             }
             .accessibilityIdentifier("search.empty")
         }
@@ -394,7 +394,8 @@ struct SearchTab: View {
         ContentUnavailableView {
             Label(answer.title, systemImage: "magnifyingglass")
         } description: {
-            Text(answer.advice)
+            // The system's own grey is too light for small words.
+            Text(answer.advice).foregroundStyle(DSColor.muted)
         } actions: {
             Button { query = "" } label: { LibrarySecondaryLabel(title: "Clear search", systemImage: nil) }
                 .buttonStyle(.plain)
