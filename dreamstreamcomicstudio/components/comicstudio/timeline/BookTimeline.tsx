@@ -65,6 +65,9 @@ const SUMMARY_ACTION = cx(
   FOCUS_RING
 );
 
+/** Report this picture: loaded when its menu item is tapped. */
+const ReportPicture = React.lazy(() => import('../safety/ReportPicture'));
+
 export interface BookTimelineProps {
   studio: StudioController;
   compact?: boolean;
@@ -87,7 +90,7 @@ type Item =
   | { kind: 'clip'; key: string; clip: ClipVM }
   | { kind: 'add'; key: 'add' };
 
-type Dialog = { kind: 'versions'; target: RenderTarget; title: string; compare?: boolean } | { kind: 'plate'; plate: PlateKind };
+type Dialog = { kind: 'versions'; target: RenderTarget; title: string; compare?: boolean } | { kind: 'plate'; plate: PlateKind } | { kind: 'report'; target: RenderTarget };
 
 interface DragState {
   key: string;
@@ -407,6 +410,8 @@ export const BookTimeline: React.FC<BookTimelineProps> = ({ studio, compact = fa
         return void studio.act({ type: 'render_cover', quotedUsd: redrawPrice(doc, 'cover', byok, prices) });
       case 'cover_text':
         return studio.setTab('pages');
+      case 'report':
+        return setDialog(clip.target ? { kind: 'report', target: clip.target } : null);
       case 'plate_edit':
         return setDialog({ kind: 'plate', plate: clip.kind as PlateKind });
       case 'extras':
@@ -832,6 +837,11 @@ export const BookTimeline: React.FC<BookTimelineProps> = ({ studio, compact = fa
           />
         )}
       </TimelineDialog>
+      {dialog?.kind === 'report' && (
+        <React.Suspense fallback={null}>
+          <ReportPicture projectId={doc.id} target={dialog.target} onClose={() => setDialog(null)} />
+        </React.Suspense>
+      )}
       <UndoToast entry={edit.toast} onUndo={edit.undo} onDismiss={edit.dismiss} />
     </section>
   );

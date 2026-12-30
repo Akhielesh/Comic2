@@ -81,6 +81,8 @@ const RedrawTray = React.lazy(() => import('../layout/direct/RedrawTray'));
 const LayoutSheet = React.lazy(() => import('../layout/LayoutSheet'));
 // Drawn to the layout (LAY-2): the page's notice after a drawing into cells (loose / off); loads when a page has one.
 const CellsNotice = React.lazy(() => import('../layout/CellsNotice'));
+/** Report this picture: loaded when its menu item is tapped. */
+const ReportPicture = React.lazy(() => import('../safety/ReportPicture'));
 
 /** '1' = large cards, '2' = compact cards (two columns on a phone). mobile.md §3.1. */
 export type PagesDensity = '1' | '2';
@@ -1087,6 +1089,7 @@ export const PagesTab: React.FC<{ studio: StudioController; doc: ComicDoc; /** S
   const [density, setDensityState] = useState<PagesDensity>(() => readDensity(ff.widthClass === 'compact' ? '2' : '1'));
   const [menu, setMenu] = useState<{ key: string; rect: DOMRect | null; extra: CardMenuItem[] } | null>(null);
   const [versions, setVersions] = useState<VersionsDialog | null>(null);
+  const [reporting, setReporting] = useState<RenderTarget | null>(null);
   const [coverText, setCoverText] = useState(false);
   const [notice, setNotice] = useState('');
   const edit = useTimelineEdit(studio);
@@ -1207,6 +1210,8 @@ export const PagesTab: React.FC<{ studio: StudioController; doc: ComicDoc; /** S
         return void studio.act({ type: 'render_cover', quotedUsd: redrawPrice(doc, 'cover', byok, prices) });
       case 'cover_text':
         return setCoverText(true);
+      case 'report':
+        return setReporting(clip.target ?? null);
       default:
         return;
     }
@@ -1325,6 +1330,11 @@ export const PagesTab: React.FC<{ studio: StudioController; doc: ComicDoc; /** S
       <TimelineDialog open={!!versions} onClose={() => setVersions(null)} title={versions?.title ?? ''} wide>
         {versions && <VersionStack studio={studio} target={versions.target} initialCompare={versions.compare} />}
       </TimelineDialog>
+      {reporting && (
+        <Suspense fallback={null}>
+          <ReportPicture projectId={doc.id} target={reporting} onClose={() => setReporting(null)} />
+        </Suspense>
+      )}
       <UndoToast entry={edit.toast} onUndo={edit.undo} onDismiss={edit.dismiss} />
     </div>
   );
