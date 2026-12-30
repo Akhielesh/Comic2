@@ -339,7 +339,7 @@ const PresetDemo: React.FC = () => {
     <div className="grid max-w-[30rem] min-w-0 gap-2 p-1">
       <PresetLookRow studio={studio} />
       <p role="status" className={cn('m-0 text-[12px]', MUTED, WRAP_TEXT)}>
-        {lead ? `The look is ${lead}, with its sample picture in Look.` : 'The look is Modern heroic, in words only.'}
+        {lead ? `The look is ${lead}, with its sample picture in Style.` : 'The look is Modern heroic, in words only.'}
       </p>
     </div>
   );

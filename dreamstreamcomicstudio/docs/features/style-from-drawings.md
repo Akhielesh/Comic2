@@ -776,8 +776,8 @@ rule (`adoptItem` and `adoptOriginal`), and the Style panel's preset row is not 
 
 `COMIC_LIBRARY_PRESET_BOARD` (`off` | `admins` | `all`, a bare `true` is `admins`; production `admins`, owner decision
 22; `caps.presetBoard`) lets the six presets the app ships sample pages for bring their picture along. In the Style
-panel, under the preset radios, a separate row **Use this look** ("The preset, with its sample picture to draw
-from · free") holds one outlined button per preset ("Use the look of Noir ink"; a button never sits inside a
+panel, under the preset radios, a separate row **Use this look** ("The preset, with its sample picture in Style as a
+style source · free") holds one outlined button per preset ("Use the look of Noir ink"; a button never sits inside a
 radio). A tap is `library_use preset:<id>` (`runUsePreset` with the board): the preset's words, and its published
 preview copied from the app's own storage into this comic's Style as one inspiration sample with provenance `preset`
 (never the board), leading at Inspired. Its picture already there under another preset's words leads again; nothing is

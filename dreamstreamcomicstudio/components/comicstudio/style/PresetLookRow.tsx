@@ -37,7 +37,7 @@ const STYLE: RefOwner = { kind: 'style' };
 
 export const PRESET_LOOK_COPY = {
   heading: 'Use this look',
-  hint: 'The preset, with its sample picture to draw from · free',
+  hint: 'The preset, with its sample picture in Style as a style source · free',
   useLookOf: (name: string) => `Use the look of ${name}`,
   inUse: 'in use',
   failed: (name: string) => `The look of ${name} couldn't be added. Try again.`

@@ -84,7 +84,7 @@ describe('OriginalLooksGallery', () => {
     const presets = slot(container, 'original-presets');
     expect(within(presets).getByText('The look is Modern heroic, in words only.')).toBeInTheDocument();
     fireEvent.click(within(presets).getByRole('button', { name: 'Use the look of Noir ink' }));
-    expect(await within(presets).findByText('The look is Noir ink, with its sample picture in Look.')).toBeInTheDocument();
+    expect(await within(presets).findByText('The look is Noir ink, with its sample picture in Style.')).toBeInTheDocument();
     expect(within(presets).getByText(/in use/)).toBeInTheDocument();
     expect(await screen.findByText('Added the look of Noir ink · free')).toBeInTheDocument();
     expect(presets.textContent).not.toMatch(/\$|¢/);

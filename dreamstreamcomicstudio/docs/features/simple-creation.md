@@ -224,7 +224,7 @@ steps, then suggestions, then the fallback):
 - **No fillers for anyone:** "Make it funnier" and "Add a twist on the last page" spend a turn without moving the comic
   on.
 - **Young and simple:**
-  - "Pick a look" (free; it opens the Look tab's picker) instead of the paid "Show me 3 styles".
+  - "Pick a look" (free; it opens the Style tab's Look picker) instead of the paid "Show me 3 styles".
   - No character-sheet chips before there is a plan.
   - Once the comic is done: **Read to me · Read it · Make another** for a young creator, **Read it · Read to me · Make
     another** for a simple one (fn-readaloud). "Read to me" (`READ_TO_ME`, `open_reader {immersive: true, readAloud:
