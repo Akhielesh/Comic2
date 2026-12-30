@@ -51,7 +51,7 @@ import { Collapse } from '../../ds/Collapse';
 import { readBackOf, shapeReply, shownFor, sourceTailOf } from '../../../shared/comic/voice';
 import { chipPolicy, isBlockingCard, isKeepStep, isReadToMeStep, stepsOnceDecided, voiceChips } from '../../../shared/comic/chipPolicy';
 import { hidesOnScreen } from '../../../shared/comic/replyShape';
-import { keepTake, useTakeKept } from '../layout/direct/keptTakes';
+import { keepTake, useTakeKept } from './keptTakes';
 import { useHasVoice } from '../../../services/speech';
 import { useVoice } from '../voice/useVoice';
 // Where these rows render, for the DOM ids they build from a message id: '' in the chat pane, 'sheet-' in the phone's ask

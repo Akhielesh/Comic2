@@ -40,7 +40,7 @@ import { GhostButton, useClickGuard } from '../../board/ui';
 import { panelFixKey, rememberPanelFixRun, settlePanelFixRun, type PanelFixRun } from '../panelFixModel';
 import { SafetyVeil } from '../../safety/SafetyVeil';
 import { BeforeAfter } from './BeforeAfter';
-import { __resetKeptTakes, isTakeKept, keepTake } from './keptTakes';
+import { __resetKeptTakes, isTakeKept, keepTake } from '../../conversation/keptTakes';
 import { feelOnce } from '../../mobile/feedback';
 
 // ── Which take the card speaks for ───────────────────────────────────────────

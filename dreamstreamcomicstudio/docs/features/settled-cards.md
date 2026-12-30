@@ -452,7 +452,7 @@ The full inventory of cards and chip rows, with where each settled before and af
     gone, read from the live doc (`cards/patchState.ts`, shared with the notice; it also reads `settings` and `format`
     switches), so a reload agrees. A free edit whose page is gone is not offered;
   - chip keys come from the offered row, so a chip retired by a doc update never shifts the key of the one running.
-- **Keep it** under a picture drawn again is answered on this device (`layout/direct/keptTakes.ts`, shared with the Change
+- **Keep it** under a picture drawn again is answered on this device (`conversation/keptTakes.ts`, shared with the Change
   card's Keep, for this visit): the row says "Kept.", that chip and the Try again or Go back beside it leave, and the comic's
   own next step comes up. Focus moves to the note. While a live Change card asks the same thing, no chips show.
 - **Notice fixes are alternatives** (`NoticeCard`): once one is taken (tapped and running, a free fix in the comic, a

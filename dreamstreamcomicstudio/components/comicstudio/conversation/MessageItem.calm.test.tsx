@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import type { Card, ComicDoc, Gate, Msg, NextStep, RenderState } from '../../../shared/comic/doc';
 import { KEEP_IT } from '../../../shared/comic/chipPolicy';
-import { __resetKeptTakes, isTakeKept } from '../layout/direct/keptTakes';
+import { __resetKeptTakes, isTakeKept } from './keptTakes';
 import { AssistantMessage } from './MessageItem';
 import { makeFakeStudio, makeSampleDoc, resetUsageStatus, showDollarPrices, showUsagePrices, type FakeStudio } from './testing/fixtures';
 
@@ -181,7 +181,7 @@ describe('a picture drawn again: keep it, or the other take', () => {
     const m = msg('Panel 1 is drawn again.', { nextSteps: [KEEP_IT, back, own], cards: [change] });
     show(m, makeFakeStudio({ doc }));
     expect(labels()).toEqual([]);
-    const { keepTake } = await import('../layout/direct/keptTakes');
+    const { keepTake } = await import('./keptTakes');
     act(() => keepTake(doc.id, 'u/p1-v2.webp'));
     expect(labels()).toEqual(['Draw pages 2 and 3']);
   });

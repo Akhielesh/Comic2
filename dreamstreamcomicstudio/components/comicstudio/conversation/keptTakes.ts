@@ -1,6 +1,6 @@
 // The takes this person kept in this visit ("Keep it"): the Change card's Keep and the chat's own chip write the same
-// list, so a picture kept in one place is not asked about in the other. Its own small module: the chat reads it without
-// loading the Change card.
+// list, so a picture kept in one place is not asked about in the other. It lives with the chat, which loads first: the
+// Change card (layout/, loaded when it is needed) reads it from here, never the other way round.
 
 import { useSyncExternalStore } from 'react';
 
