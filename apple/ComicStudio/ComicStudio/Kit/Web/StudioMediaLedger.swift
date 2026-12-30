@@ -10,11 +10,14 @@ public struct StudioMediaLedger: Sendable, Equatable {
         public let id: String
         public let name: String
         public let heldSince: Date
+        /// The document camera made it: the page alone, already flat. Nil in a list saved before this was known.
+        public let isScan: Bool?
 
-        public init(id: String, name: String, heldSince: Date) {
+        public init(id: String, name: String, heldSince: Date, isScan: Bool = false) {
             self.id = id
             self.name = name
             self.heldSince = heldSince
+            self.isScan = isScan
         }
     }
 
@@ -139,13 +142,20 @@ public struct StudioMediaFile: Sendable, Equatable {
 
     let fields: [String: BridgeValue]
 
-    /// A JPEG, with the ledger's id when the page can acknowledge it.
-    public init(jpeg: Data, name: String, id: String?) {
+    /// A JPEG, with the ledger's id when the page can acknowledge it. A scanned page says so: the book need not look for
+    /// its corners, or take its edges for words that run off the photo.
+    public init(jpeg: Data, name: String, id: String?, isScan: Bool = false) {
         var fields: [String: BridgeValue] = [
             "name": .string(name), "type": .string("image/jpeg"), "data": .string(jpeg.base64EncodedString())
         ]
         if let id { fields["id"] = .string(id) }
+        if isScan { fields["scan"] = .bool(true) }
         self.fields = fields
+    }
+
+    /// A picture the app holds, with its copy.
+    public init(jpeg: Data, item: StudioMediaLedger.Item) {
+        self.init(jpeg: jpeg, name: item.name, id: item.id, isScan: item.isScan == true)
     }
 
     private init(fields: [String: BridgeValue]) {

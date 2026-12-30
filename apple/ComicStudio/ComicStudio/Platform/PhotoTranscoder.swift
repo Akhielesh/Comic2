@@ -6,7 +6,7 @@ import UniformTypeIdentifiers
 /// `longEdge` pixels on its longer side (smaller pictures keep their size), turned upright from its orientation tag,
 /// and written fresh, so camera details such as location (EXIF and GPS) never leave with it. A drawing with a see-through
 /// background gets white paper under it, since a JPEG has none. Used by the Debug editor's photo panels (1600 pixels,
-/// quality 0.82), the Studio's `media.pick` (`studioLongEdge`, `studioQuality`) and the profile photo.
+/// quality 0.82), the Studio's `media.pick` (`StudioMediaRequest.longEdge(for:)`, `studioQuality`) and the profile photo.
 enum PhotoTranscoder {
     enum Failure: Error, Equatable {
         /// The bytes are not a picture ImageIO can read.
@@ -15,8 +15,6 @@ enum PhotoTranscoder {
         case encodingFailed
     }
 
-    /// What the Studio gets: enough for a full page, and small enough to hand over twenty at once.
-    static let studioLongEdge = 2048
     static let studioQuality = 0.85
     static let avatarQuality = 0.85
 
@@ -55,8 +53,8 @@ enum PhotoTranscoder {
     /// The Studio's JPEG for the picture in the file at `url`, made on the calling thread: only for a caller already off
     /// the main one, such as an item provider whose file is gone once its handler returns. The file is decoded straight
     /// to its final size, so a large photo never sits in memory whole.
-    static func studioJPEG(fromFileAt url: URL) throws -> Data {
-        try write(CGImageSourceCreateWithURL(url as CFURL, nil), longEdge: studioLongEdge, quality: studioQuality)
+    static func studioJPEG(fromFileAt url: URL, longEdge: Int) throws -> Data {
+        try write(CGImageSourceCreateWithURL(url as CFURL, nil), longEdge: longEdge, quality: studioQuality)
     }
 
     private static func transcode(_ data: Data, longEdge: Int, quality: Double) throws -> Data {

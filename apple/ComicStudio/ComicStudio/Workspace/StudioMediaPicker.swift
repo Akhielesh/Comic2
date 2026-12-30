@@ -5,24 +5,24 @@ import UniformTypeIdentifiers
 
 /// A photo the person chose or took, ready for the Studio.
 enum StudioPickedPhoto: Sendable {
-    case jpeg(Data, name: String)
+    case jpeg(Data, name: String, isScan: Bool)
     /// It could not be opened; the Studio says so in its own words.
     case unreadable(name: String)
 
     /// The camera's `image` as the Studio's JPEG, made off the main thread. The image is asked for there too, and goes as
     /// soon as it has been read.
-    static func fromCamera(named name: String,
+    static func fromCamera(named name: String, longEdge: Int, isScan: Bool = false,
                            _ image: @escaping @Sendable () -> UIImage) async -> StudioPickedPhoto {
         // The camera's picture carries its orientation as a tag; the transcoder turns it upright.
         let original = await Task.detached(priority: .userInitiated) {
             autoreleasepool { image().jpegData(compressionQuality: 0.95) }
         }.value
         guard let original,
-              let jpeg = try? await PhotoTranscoder.jpeg(from: original, longEdge: PhotoTranscoder.studioLongEdge,
+              let jpeg = try? await PhotoTranscoder.jpeg(from: original, longEdge: longEdge,
                                                          quality: PhotoTranscoder.studioQuality) else {
             return .unreadable(name: name)
         }
-        return .jpeg(jpeg, name: name)
+        return .jpeg(jpeg, name: name, isScan: isScan)
     }
 }
 
@@ -86,22 +86,26 @@ final class StudioMediaPicker: NSObject {
         lastTouch.follow(view)
     }
 
-    /// Up to `max` photos from the library, in the order they were chosen; empty when the person chose none.
-    func choose(max: Int, over view: UIView, willPrepare: () -> Void) async -> [StudioPickedPhoto] {
-        let results = await showLibrary(max: max, over: view)
+    /// The photos for `request` from the library, in the order they were chosen; empty when the person chose none.
+    func choose(for request: StudioMediaRequest, over view: UIView,
+                willPrepare: () -> Void) async -> [StudioPickedPhoto] {
+        let results = await showLibrary(max: request.max, over: view).prefix(request.max)
         guard !results.isEmpty else { return [] }
         willPrepare()
         var photos: [StudioPickedPhoto] = []
-        for (index, result) in results.prefix(max).enumerated() {
+        for (index, result) in results.enumerated() {
             let name = StudioMediaFile.name(from: result.itemProvider.suggestedName, index: index)
-            photos.append(await Self.photo(from: result.itemProvider, name: name))
+            photos.append(await Self.photo(from: result.itemProvider, name: name,
+                                           longEdge: request.longEdge(for: results.count)))
         }
         return photos
     }
 
-    /// Pictures from the camera: one photo or, when there is `room` for more and the device can, the scanned pages of a
-    /// book, as the person chooses. Without `rest`, pages that do not fit are not kept.
-    func useCamera(room: Int, rest: StudioRestOfScan?, over view: UIView, willPrepare: () -> Void) async -> CameraAnswer {
+    /// Pictures from the camera: one photo or, when `request` has room for more and the device can, the scanned pages of
+    /// a book, as the person chooses. Without `rest`, pages that do not fit are not kept.
+    func useCamera(for request: StudioMediaRequest, rest: StudioRestOfScan?, over view: UIView,
+                   willPrepare: () -> Void) async -> CameraAnswer {
+        let room = request.max
         let modes = StudioCameraMode.offered(room: room, scansPages: StudioPageScanner.isSupported,
                                              waiting: rest?.waiting ?? 0)
         let isOff = cameraStatus == .denied || cameraStatus == .restricted
@@ -119,8 +123,8 @@ final class StudioMediaPicker: NSObject {
             explainCameraSetting(for: modes, over: view)
             return .denied
         }
-        guard mode == .pages else { return await takePhoto(over: view, willPrepare: willPrepare) }
-        return await scanPages(room: room, rest: rest, over: view, willPrepare: willPrepare)
+        guard mode == .pages else { return await takePhoto(for: request, over: view, willPrepare: willPrepare) }
+        return await scanPages(for: request, rest: rest, over: view, willPrepare: willPrepare)
     }
 
     private var cameraStatus: AVAuthorizationStatus {
@@ -148,18 +152,20 @@ final class StudioMediaPicker: NSObject {
         }
     }
 
-    private func takePhoto(over view: UIView, willPrepare: () -> Void) async -> CameraAnswer {
+    private func takePhoto(for request: StudioMediaRequest, over view: UIView,
+                           willPrepare: () -> Void) async -> CameraAnswer {
         guard let image = await showCamera(over: view) else { return .cancelled }
         willPrepare()
         let name = StudioMediaFile.name(from: nil, index: 0)
-        return .photos(StudioPickedPhotos([await StudioPickedPhoto.fromCamera(named: name) { image }]))
+        let photo = await StudioPickedPhoto.fromCamera(named: name, longEdge: request.longEdge(for: 1)) { image }
+        return .photos(StudioPickedPhotos([photo]))
     }
 
-    private func scanPages(room: Int, rest: StudioRestOfScan?, over view: UIView,
+    private func scanPages(for request: StudioMediaRequest, rest: StudioRestOfScan?, over view: UIView,
                            willPrepare: () -> Void) async -> CameraAnswer {
         switch await scanner.scan(over: view) {
         case .pages(let pages):
-            let scan = StudioPageScan(scanned: pages.count, room: room)
+            let scan = StudioPageScan(scanned: pages.count, room: request.max)
             let cancels = cancels
             var isKept = false
             if let rest, !scan.rest.isEmpty {
@@ -269,13 +275,13 @@ final class StudioMediaPicker: NSObject {
         presenter.present(alert, animated: true)
     }
 
-    private static func photo(from provider: NSItemProvider, name: String) async -> StudioPickedPhoto {
+    private static func photo(from provider: NSItemProvider, name: String, longEdge: Int) async -> StudioPickedPhoto {
         await withCheckedContinuation { continuation in
             provider.loadFileRepresentation(forTypeIdentifier: UTType.image.identifier) { url, _ in
                 // The file goes away when this handler returns, so the JPEG is made here, on the provider's own queue.
-                if let url, let jpeg = try? PhotoTranscoder.studioJPEG(fromFileAt: url),
+                if let url, let jpeg = try? PhotoTranscoder.studioJPEG(fromFileAt: url, longEdge: longEdge),
                    jpeg.count <= StudioMediaFile.largest {
-                    continuation.resume(returning: .jpeg(jpeg, name: name))
+                    continuation.resume(returning: .jpeg(jpeg, name: name, isScan: false))
                 } else {
                     continuation.resume(returning: .unreadable(name: name))
                 }

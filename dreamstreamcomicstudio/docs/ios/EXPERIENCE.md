@@ -2086,7 +2086,7 @@ withdrawn or unlisted, any other until the app ends.
 | --- | --- |
 | `bridge.hello` | Nothing; the studio learns the version and actions |
 | `auth.handoff` | Nothing: the studio signs in without a second sign-in. Tokens never travel in bridge messages |
-| `media.pick` | The system photo picker (multi-select to the web's limit, no permission prompt) or the camera. Images are converted to JPEG at the web's size cap, and **location metadata is removed before the web receives them** (photos of children's drawings should not carry where they were taken) |
+| `media.pick` | The system photo picker (multi-select to the web's limit, no permission prompt) or the camera. Images are converted to JPEG at the web's size cap (a handmade book asks for more of a photo, which has the table around the page), and **location metadata is removed before the web receives them** (photos of children's drawings should not carry where they were taken) |
 | `mic.request` | The system prompt only after the person taps the mic, with the purpose string already in the app |
 | `haptics.play` | The web's names (`selection`, `light`, `medium`, `success`) mapped onto § 9.3; an unknown name plays nothing |
 | `share.open` | The system share sheet with rich link metadata |

@@ -443,7 +443,7 @@ final class StudioSessionRulesTests: XCTestCase {
     func testTheListOfHeldPicturesIsReadAgain() throws {
         let now = Date(timeIntervalSince1970: 1_000_000)
         let photo = StudioMediaLedger.Item(id: "a", name: "Photo 1.jpg", heldSince: now)
-        let page = StudioMediaLedger.Item(id: "b", name: "Page 11.jpg", heldSince: now)
+        let page = StudioMediaLedger.Item(id: "b", name: "Page 11.jpg", heldSince: now, isScan: true)
         var ledger = StudioMediaLedger(items: [photo])
         _ = ledger.keepRest([page], of: "ana")
         let read = StudioMediaLedger(saved: try XCTUnwrap(ledger.saved))
@@ -455,6 +455,12 @@ final class StudioSessionRulesTests: XCTestCase {
         XCTAssertEqual(older.items, [photo])
         XCTAssertEqual(older.rest, [])
         XCTAssertEqual(StudioMediaLedger(saved: Data("[".utf8)), StudioMediaLedger())
+
+        // A list from before scans were marked still holds its pictures.
+        let unmarked = Data(#"{"items":[{"id":"a","name":"Photo 1.jpg","heldSince":0}],"rest":[]}"#.utf8)
+        let kept = try XCTUnwrap(StudioMediaLedger(saved: unmarked).items.first)
+        XCTAssertNil(kept.isScan)
+        XCTAssertNil(StudioMediaFile(jpeg: Data([1]), item: kept).fields["scan"])
         XCTAssertEqual(ledger.strays(among: ["a", "b", "c"]), ["c"], "A file nothing names was never finished.")
     }
 
@@ -463,6 +469,11 @@ final class StudioSessionRulesTests: XCTestCase {
         XCTAssertEqual(photo.fields, ["name": .string("Harbor.jpg"), "type": .string("image/jpeg"),
                                       "data": .string("AQID"), "id": .string("m-1")])
         XCTAssertNil(StudioMediaFile(jpeg: Data([1]), name: "a.jpg", id: nil).fields["id"])
+        XCTAssertNil(photo.fields["scan"])
+        let page = StudioMediaLedger.Item(id: "m-2", name: "Page 1.jpg", heldSince: Date(), isScan: true)
+        XCTAssertEqual(StudioMediaFile(jpeg: Data([1]), item: page),
+                       StudioMediaFile(jpeg: Data([1]), name: "Page 1.jpg", id: "m-2", isScan: true))
+        XCTAssertEqual(StudioMediaFile(jpeg: Data([1]), item: page).fields["scan"], .bool(true))
         XCTAssertEqual(StudioMediaFile.answer([]), .cancelled)
         XCTAssertEqual(StudioMediaFile.answer([photo]).fields["files"], .array([.object(photo.fields)]))
         XCTAssertEqual(StudioMediaFile.unreadable(name: "a.jpg").fields["data"], .string(""))

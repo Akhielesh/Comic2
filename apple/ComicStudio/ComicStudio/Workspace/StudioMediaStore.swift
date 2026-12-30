@@ -35,12 +35,12 @@ final class StudioMediaStore {
         switch photo {
         case .unreadable(let name):
             return .unreadable(name: name)
-        case .jpeg(let data, let name):
-            guard held, let item = await write(data, name: name) else {
-                return StudioMediaFile(jpeg: data, name: name, id: nil)
+        case .jpeg(let data, let name, let isScan):
+            guard held, let item = await write(data, name: name, isScan: isScan) else {
+                return StudioMediaFile(jpeg: data, name: name, id: nil, isScan: isScan)
             }
             drop(ledger.handOver(item), saves: true)
-            return StudioMediaFile(jpeg: data, name: name, id: item.id)
+            return StudioMediaFile(jpeg: data, item: item)
         }
     }
 
@@ -50,7 +50,7 @@ final class StudioMediaStore {
         var delivered: [StudioMediaFile] = []
         for item in ledger.takePending(max: max) {
             if let data = await files.read(id: item.id) {
-                delivered.append(StudioMediaFile(jpeg: data, name: item.name, id: item.id))
+                delivered.append(StudioMediaFile(jpeg: data, item: item))
             } else {
                 // The system cleared the temporary folder.
                 acknowledge(item.id)
@@ -90,8 +90,8 @@ final class StudioMediaStore {
         let signOuts = signOuts
         var kept: [StudioMediaLedger.Item] = []
         for index in range {
-            guard case .jpeg(let data, let name) = await pages.photo(at: index), signOuts == self.signOuts,
-                  let item = await write(data, name: name) else {
+            guard case .jpeg(let data, let name, let isScan) = await pages.photo(at: index),
+                  signOuts == self.signOuts, let item = await write(data, name: name, isScan: isScan) else {
                 await files.remove(kept.map(\.id))
                 return false
             }
@@ -121,7 +121,7 @@ final class StudioMediaStore {
             guard signOuts == self.signOuts else { return [] }
             if let data {
                 drop(ledger.handOver(item), saves: true)
-                delivered.append(StudioMediaFile(jpeg: data, name: item.name, id: item.id))
+                delivered.append(StudioMediaFile(jpeg: data, item: item))
             } else {
                 acknowledge(item.id)
                 delivered.append(.unreadable(name: item.name))
@@ -133,10 +133,11 @@ final class StudioMediaStore {
     // MARK: The files
 
     /// Nil when it could not be written, or when its person has signed out meanwhile.
-    private func write(_ data: Data, name: String) async -> StudioMediaLedger.Item? {
+    private func write(_ data: Data, name: String, isScan: Bool) async -> StudioMediaLedger.Item? {
         let signOuts = signOuts
         guard await readOnce() else { return nil }
-        let item = StudioMediaLedger.Item(id: "m-" + UUID().uuidString.lowercased(), name: name, heldSince: Date())
+        let item = StudioMediaLedger.Item(id: "m-" + UUID().uuidString.lowercased(), name: name, heldSince: Date(),
+                                          isScan: isScan)
         guard await files.write(data, id: item.id) else { return nil }
         guard signOuts == self.signOuts else {
             await files.remove([item.id])

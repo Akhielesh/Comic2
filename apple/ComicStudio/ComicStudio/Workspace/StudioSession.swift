@@ -383,7 +383,7 @@ final class StudioSession {
             let person = holds ? AccountSession.shared.user?.id : nil
             let rest = await restOfScan(for: person)
             guard account == self.account else { return .cancelled }
-            switch await picker.useCamera(room: request.max, rest: rest, over: web.webView,
+            switch await picker.useCamera(for: request, rest: rest, over: web.webView,
                                           willPrepare: { isAddingPhotos = true }) {
             case .photos(let photos): picked = photos
             case .restOfScan:
@@ -394,7 +394,7 @@ final class StudioSession {
             case .denied: return .denied
             }
         } else {
-            picked = StudioPickedPhotos(await picker.choose(max: request.max, over: web.webView,
+            picked = StudioPickedPhotos(await picker.choose(for: request, over: web.webView,
                                                             willPrepare: { isAddingPhotos = true }))
         }
         for index in 0..<picked.count {

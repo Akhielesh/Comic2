@@ -106,6 +106,33 @@ final class StudioBridgeMessageTests: XCTestCase {
         }
     }
 
+    func testAHandmadeBookCanAskForLargerPictures() {
+        let book: [String: Any] = ["source": "camera", "max": 20, "accept": ["image/jpeg"], "longEdge": 3_072]
+        assertReads("media.pick", book, as: .pickMedia(StudioMediaRequest(source: .camera, max: 20, longEdge: 3_072)))
+        for (wish, edge) in [(100_000, 3_072), (3_073, 3_072), (1, 1_024), (2_500, 2_500)] {
+            assertReads("media.pick", changing(book, "longEdge", to: wish),
+                        as: .pickMedia(StudioMediaRequest(source: .camera, max: 20, longEdge: edge)))
+        }
+        for wish in [nil, "large", 0, 2_048.5, true] as [Any?] {
+            assertReads("media.pick", changing(book, "longEdge", to: wish),
+                        as: .pickMedia(StudioMediaRequest(source: .camera, max: 20)))
+        }
+    }
+
+    func testManyLargePicturesGoOverSmaller() {
+        let book = StudioMediaRequest(source: .camera, max: 20, longEdge: 3_072)
+        XCTAssertEqual([0, 1, 8].map(book.longEdge(for:)), [3_072, 3_072, 3_072])
+        XCTAssertEqual(book.longEdge(for: 12), 2_643)
+        XCTAssertEqual(book.longEdge(for: 20), StudioMediaRequest.usualLongEdge)
+        XCTAssertEqual(book.longEdge(for: 60), StudioMediaRequest.usualLongEdge, "Never below what every page gets.")
+        for count in 9...20 {
+            let edge = Double(book.longEdge(for: count))
+            XCTAssertLessThanOrEqual(edge * edge * Double(count), 2_048 * 2_048 * 20, "\(count) pictures")
+        }
+        XCTAssertEqual(StudioMediaRequest(source: .library, max: 20).longEdge(for: 1), 2_048)
+        XCTAssertEqual(StudioMediaRequest(source: .library, max: 20, longEdge: 1_500).longEdge(for: 20), 1_500)
+    }
+
     func testPicturesThatTookLongerThanThePageWaitsAreLate() {
         XCTAssertFalse(StudioMediaRequest.isTooLate(after: .seconds(9 * 60)))
         XCTAssertTrue(StudioMediaRequest.isTooLate(after: .seconds(10 * 60 - 1)), "The answer still has to get there.")
