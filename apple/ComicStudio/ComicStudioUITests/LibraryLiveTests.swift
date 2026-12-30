@@ -8,7 +8,7 @@ final class LibraryLiveTests: XCTestCase {
         continueAfterFailure = false
         XCUIDevice.shared.orientation = .portrait
         let app = XCUIApplication()
-        // As after its first runs: the card for new people moves Read down, on some iPhones under the tab bar.
+        // As after its first runs, without the card for new people under the featured comic.
         app.launchArguments += ["-ComicStudio.firstRunCard.isOver", "YES"]
         startApp(app)
         let library = app.tabBars.buttons["Library"]

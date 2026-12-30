@@ -2,8 +2,9 @@ import XCTest
 
 /// Search with no network: a search with no match says so and clears, and a word from a title finds the comic, whose
 /// page it opens; a series is found by its own name. It keeps to the Library's filter and says so. Signed in, it looks
-/// through the person's own comics too.
-/// Matching, ranking and what the filter leaves are covered by the package's LibrarySearchTests.
+/// through the person's own comics too. A link opens its comic and is not searched for.
+/// Matching, ranking and what the filter leaves are covered by the package's LibrarySearchTests, and what counts as an
+/// address by its IncomingLinkTests.
 final class SearchTabTests: XCTestCase {
     @MainActor
     func testSearchFindsAComicAndSaysWhenThereIsNone() throws {
@@ -36,6 +37,51 @@ final class SearchTabTests: XCTestCase {
         attachDesignScreenshot(app, named: "search-results")
         result.tap()
         XCTAssertTrue(app.buttons["comic.read"].waitToExist(timeout: 15))
+    }
+
+    @MainActor
+    func testALinkInTheFieldOpensItsComicAndLeavesNothing() throws {
+        continueAfterFailure = false
+        let bundle = Bundle(for: SearchTabTests.self)
+        let book = try XCTUnwrap(bundle.url(forResource: "OriginalParrotPage", withExtension: "json"))
+        let page = try XCTUnwrap(bundle.url(forResource: "OriginalParrotPage", withExtension: "webp"))
+        let app = launchApp(environment: [
+            "COMIC_UI_TEST_SCENARIO": try libraryScenario(),
+            "COMIC_UI_TEST_PUBLICATION": try String(contentsOf: book, encoding: .utf8),
+            "COMIC_UI_TEST_ARTWORK": try Data(contentsOf: page).base64EncodedString()
+        ])
+        let search = app.tab("Search")
+        XCTAssertTrue(search.waitToExist(timeout: 15))
+        show(search)
+        let field = app.searchFields.first, row = app.buttons["search.link"]
+        XCTAssertTrue(field.waitToExist(timeout: 15))
+        field.tapToType()
+        field.typeText(SeriesScript.link("DSOriginalBird001"))
+        XCTAssertTrue(waitUntil(row, isHittable: true), "The link is the one result.")
+        XCTAssertEqual(row.label, "Open this comic")
+        XCTAssertGreaterThanOrEqual(row.frame.height.rounded(), 44)
+        let clear = app.buttons["search.clear"], count = app.staticTexts["search.count"]
+        XCTAssertFalse(clear.exists || count.exists, "It is not searched for.")
+        attachDesignScreenshot(app, named: "search-link")
+
+        field.typeText("\n")
+        assertReaderTitle("The Weaver and the Seventh Parrot", in: app, timeout: 30)
+        let close = app.buttons["sharedLink.close"]
+        XCTAssertTrue(waitUntil(close, isHittable: true))
+        close.tap()
+        waitForDismissal(of: close)
+        XCTAssertTrue(app.staticTexts["Browse by style"].waitToExist(timeout: 15), "The field is empty again.")
+        let kept = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "DSOriginalBird001")).first
+        XCTAssertFalse(kept.exists, "The link is not under Recent.")
+
+        // Somebody else's address is no title either.
+        field.tapToType()
+        field.typeText("https://example.com/a-page")
+        let wrong = app.staticTexts["search.link.validation"]
+        XCTAssertTrue(wrong.waitToExist(timeout: 15))
+        XCTAssertEqual(wrong.label, "That isn’t a DreamStream comic link. Copy it again from the comic’s Share button.")
+        XCTAssertFalse(row.exists || clear.exists || count.exists)
+        attachDesignScreenshot(app, named: "search-link-wrong")
     }
 
     /// The comics in it have other names, so the series stands alone. Its page comes up over Search, which stays as it is.

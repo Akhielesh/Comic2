@@ -60,7 +60,7 @@ final class RunAccessoryTests: XCTestCase {
         let library = app.tab("Library")
         XCTAssertTrue(library.waitToExist(timeout: 15))
         library.tap()
-        XCTAssertTrue(app.buttons["library.toolbar.openShared"].waitToExist(timeout: 15))
+        XCTAssertTrue(app.buttons["library.create"].waitToExist(timeout: 15))
         XCTAssertFalse(line.exists, "Nothing is asked about their comics before they come to them.")
 
         show(app.tab("My comics"))

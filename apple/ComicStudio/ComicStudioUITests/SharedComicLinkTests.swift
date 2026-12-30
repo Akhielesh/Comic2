@@ -1,8 +1,7 @@
 import XCTest
 
-/// The Library's Open shared link form (`library.toolbar.openShared`, ⌘⇧O): it says what a typed link opens and waits
-/// to be asked, closes, opens again empty, has the system's Paste button, and the three tabs keep the Library as it
-/// was. A link to a comic in the studio signs in first, and one to somebody else's comic says so. Everything is
+/// The Open shared link form, from Search (`search.openShared`) or with ⌘⇧O: it says what a typed link opens and waits
+/// to be asked, closes, opens again empty, has the system's Paste button, and the three tabs stay as they were. A link to a comic in the studio signs in first, and one to somebody else's comic says so. Everything is
 /// scripted. That a pasted comic opens without another tap is checked by hand: the clipboard is the simulator's own.
 final class SharedComicLinkTests: XCTestCase {
     @MainActor
@@ -14,13 +13,13 @@ final class SharedComicLinkTests: XCTestCase {
         XCTAssertTrue(libraryTab.waitToExist(timeout: 15))
         libraryTab.tap()
 
-        let openLink = app.buttons["library.toolbar.openShared"]
-        XCTAssertTrue(openLink.waitToExist(timeout: 15))
-        openLink.tap()
-
+        show(app.tab("Search"))
+        let openLink = app.openSharedLinkRow
+        XCTAssertTrue(waitUntil(openLink, isHittable: true))
+        XCTAssertGreaterThanOrEqual(openLink.frame.height.rounded(), 44)
+        attachDesignScreenshot(app, named: "search-open-shared")
+        let field = openSharedLinkForm(in: app)
         let fields = app.textFields.matching(identifier: "sharedLink.input")
-        let field = fields.first
-        XCTAssertTrue(field.waitToExist(timeout: 15))
         XCTAssertEqual(fields.count, 1)
         let preview = app.buttons["sharedLink.preview"]
         XCTAssertTrue(preview.exists)
@@ -43,9 +42,8 @@ final class SharedComicLinkTests: XCTestCase {
 
         app.buttons["sharedLink.close"].tap()
         waitForDismissal(of: field)
-        XCTAssertTrue(openLink.isHittable)
-        openLink.tap()
-        XCTAssertTrue(field.waitToExist(timeout: 15))
+        XCTAssertTrue(waitUntil(openLink, isHittable: true), "Close comes back to Search.")
+        openSharedLinkForm(in: app)
         XCTAssertEqual(fields.count, 1)
         XCTAssertFalse(validation.exists)
         XCTAssertFalse(preview.isEnabled)
@@ -64,9 +62,9 @@ final class SharedComicLinkTests: XCTestCase {
         let searchTab = app.tab("Search")
         show(searchTab)
         XCTAssertTrue(app.searchFields.first.waitToExist(timeout: 15), "The Search tab shows its field.")
+        XCTAssertTrue(waitUntil(openLink, isHittable: true))
         show(libraryTab)
-        XCTAssertTrue(openLink.waitToExist(timeout: 15))
-        XCTAssertTrue(openLink.isHittable)
+        XCTAssertTrue(waitUntil(app.buttons["library.featured"], isHittable: true))
     }
 
     @MainActor
@@ -80,7 +78,7 @@ final class SharedComicLinkTests: XCTestCase {
             AccountScenario.personCheckKey: "passes",
             "COMIC_UI_TEST_STUDIO_PAGE": Self.studio
         ])
-        let field = openForm(in: app)
+        let field = openSharedLinkForm(in: app)
         field.tapToType()
         field.typeText("https://comics.dreamstreamstudio.ai" + place)
         let button = app.buttons["sharedLink.preview"]
@@ -167,24 +165,10 @@ final class SharedComicLinkTests: XCTestCase {
     </script></body></html>
     """
 
-    /// Opens the form from the Library, and gives its field.
-    @MainActor
-    private func openForm(in app: XCUIApplication) -> XCUIElement {
-        let library = app.tab("Library")
-        XCTAssertTrue(library.waitToExist(timeout: 15))
-        library.tap()
-        let openLink = app.buttons["library.toolbar.openShared"]
-        XCTAssertTrue(waitUntil(openLink, isHittable: true))
-        openLink.tap()
-        let field = app.textFields["sharedLink.input"]
-        XCTAssertTrue(field.waitToExist(timeout: 15))
-        return field
-    }
-
     /// Opens the form, which is empty each time, and types into it.
     @MainActor
     private func typeLink(_ link: String, in app: XCUIApplication) {
-        let field = openForm(in: app)
+        let field = openSharedLinkForm(in: app)
         field.tapToType()
         field.typeText(link)
     }

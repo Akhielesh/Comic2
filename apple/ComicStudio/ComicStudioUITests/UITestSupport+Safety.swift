@@ -14,3 +14,17 @@ extension XCUIApplication {
                                      "Report this picture")).first
     }
 }
+
+extension XCTestCase {
+    /// Goes one step further into a cover's open menu, where Report, Hide and Block are, and gives the item asked for.
+    @MainActor
+    func reportOrHideItem(_ identifier: String, named title: String, in app: XCUIApplication,
+                          file: StaticString = #filePath, line: UInt = #line) -> XCUIElement {
+        let further = app.comicMenuItem("comic.reportOrHide", named: "Report or hide")
+        XCTAssertTrue(waitUntil(further, isHittable: true), "The menu ends with Report or hide.", file: file, line: line)
+        further.tap()
+        let item = app.comicMenuItem(identifier, named: title)
+        XCTAssertTrue(waitUntil(item, isHittable: true), "“\(title)” should be there.", file: file, line: line)
+        return item
+    }
+}

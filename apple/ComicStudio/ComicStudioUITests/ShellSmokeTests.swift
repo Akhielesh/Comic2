@@ -13,7 +13,8 @@ final class ShellSmokeTests: XCTestCase {
         XCTAssertTrue(library.waitToExist(timeout: 15), "The tab bar never appeared.")
         library.tap()
         XCTAssertTrue(isShown(library))
-        XCTAssertTrue(app.buttons["library.toolbar.openShared"].waitToExist(timeout: 15))
+        XCTAssertTrue(app.buttons["library.filter"].waitToExist(timeout: 15))
+        XCTAssertTrue(app.buttons["library.create"].exists, "New comic is beside the filter.")
         XCTAssertTrue(app.buttons["shell.account"].exists, "The Library's top bar carries the account avatar.")
 
         let myComics = app.tab("My comics")
@@ -24,6 +25,7 @@ final class ShellSmokeTests: XCTestCase {
 
         show(app.tab("Search"))
         XCTAssertTrue(app.searchFields.first.waitToExist(timeout: 15), "The Search tab shows its field.")
+        XCTAssertTrue(app.openSharedLinkRow.waitToExist(timeout: 15), "A link somebody was sent is opened from here.")
 
         XCTAssertFalse(app.tabBars.buttons["Studio"].exists, "The studio is a workspace, not a tab.")
         XCTAssertFalse(app.tabBars.buttons["On device"].exists, "On-device comics live in My comics.")

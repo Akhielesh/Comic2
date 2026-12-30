@@ -1,6 +1,6 @@
 import XCTest
 
-/// The card above the Library's shelves that asks a person who has not signed in to make a comic (EXPERIENCE § 3.1 and
+/// The card under the Library's comic of the day that asks a person who has not signed in to make a comic (EXPERIENCE § 3.1 and
 /// 4.6.34). Every other test runs without it; COMIC_UI_TEST_FIRST_RUN brings it.
 final class FirstRunCardTests: XCTestCase {
     private static let key = "COMIC_UI_TEST_FIRST_RUN"
@@ -13,12 +13,14 @@ final class FirstRunCardTests: XCTestCase {
         let title = app.staticTexts["library.firstRun.title"]
         XCTAssertTrue(title.waitToExist(timeout: 30))
         XCTAssertEqual(title.label, "Make your own comic")
-        let read = app.buttons["library.featured"]
-        XCTAssertTrue(read.waitToExist(timeout: 15), "There is still something to read.")
-        XCTAssertLessThanOrEqual(app.buttons["library.create"].frame.maxY, title.frame.minY, "It is under the masthead.")
-        XCTAssertLessThanOrEqual(app.buttons["library.firstRun.start"].frame.maxY, read.frame.minY,
+        let read = app.buttons["library.featured"], start = app.buttons["library.firstRun.start"]
+        XCTAssertTrue(waitUntil(read, isHittable: true), "The first screen has something to read.")
+        XCTAssertLessThanOrEqual(read.frame.maxY, title.frame.minY, "The card is under the comic of the day.")
+        XCTAssertLessThanOrEqual(start.frame.maxY, app.staticTexts["Studio Originals"].frame.minY,
                                  "It is above the shelves.")
         attachDesignScreenshot(app, named: "library-first-run")
+        bringCoverIntoReach(start, in: app)
+        attachDesignScreenshot(app, named: "library-first-run-card")
 
         let dismiss = app.buttons["library.firstRun.dismiss"]
         XCTAssertGreaterThanOrEqual(dismiss.frame.width.rounded(), 44)
@@ -43,6 +45,7 @@ final class FirstRunCardTests: XCTestCase {
         ])
         let start = app.buttons["library.firstRun.start"]
         XCTAssertTrue(start.waitToExist(timeout: 30))
+        bringCoverIntoReach(start, in: app)
         start.tap()
         let email = app.textFields["signIn.email"]
         XCTAssertTrue(email.waitToExist(timeout: 15), "Making a comic needs an account.")
@@ -64,11 +67,7 @@ final class FirstRunCardTests: XCTestCase {
         let title = app.staticTexts["library.firstRun.title"]
         XCTAssertTrue(title.waitToExist(timeout: 30))
         let start = app.buttons["library.firstRun.start"]
-        for _ in 0..<4 {
-            if waitUntil(start, isHittable: true, timeout: 3) { break }
-            app.swipeUp(velocity: .slow)
-        }
-        XCTAssertTrue(waitUntil(start, isHittable: true))
+        comeDown(to: start, in: app)
         XCTAssertLessThanOrEqual(title.frame.maxY, start.frame.minY)
         XCTAssertGreaterThan(start.frame.width, app.frame.width * 0.7, "It is as wide as the card.")
         attachDesignScreenshot(app, named: "library-first-run-largest-text")
