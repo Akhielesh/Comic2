@@ -142,8 +142,8 @@ final class SignInTests: XCTestCase {
             issue.isListRowMovedOffScreen && issue.element.map { $0.label == "Sign in" } ?? true
         }
 
-        addTeardownBlock { MainActor.assumeIsolated { XCUIDevice.shared.appearance = .light } }
-        XCUIDevice.shared.appearance = .dark
+        UITestLook.dark.turnOn()
+        XCTAssertTrue(isDark(app), "The sheet follows the device while it is open.")
         let empty = password.value as? String
         email.tapToType()
         email.typeText("mira@example.com")
@@ -197,9 +197,7 @@ final class SignInTests: XCTestCase {
     @MainActor
     func testAtTheLargestTextSizeTheButtonIsInThePage() throws {
         continueAfterFailure = false
-        addTeardownBlock { MainActor.assumeIsolated { XCUIDevice.shared.appearance = .light } }
-        XCUIDevice.shared.appearance = .dark
-        let app = launchApp(environment: [AccountScenario.accountKey: "owesCode"],
+        let app = launchApp(environment: [AccountScenario.accountKey: "owesCode"].inTheDark,
                             arguments: UITestLaunch.largestTextArguments)
         useADifferentSignIn(in: app)
         attachDesignScreenshot(app, named: "sign-in-largest-text")

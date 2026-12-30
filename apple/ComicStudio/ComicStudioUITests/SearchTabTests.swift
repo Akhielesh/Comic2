@@ -130,9 +130,7 @@ final class SearchTabTests: XCTestCase {
     @MainActor
     func testFilteredSearchAtTheLargestTextSizeInTheDark() throws {
         continueAfterFailure = false
-        XCUIDevice.shared.appearance = .dark
-        addTeardownBlock { @MainActor in XCUIDevice.shared.appearance = .light }
-        let app = launchApp(environment: ["COMIC_UI_TEST_SCENARIO": try filteredSearchScenario()],
+        let app = launchApp(environment: ["COMIC_UI_TEST_SCENARIO": try filteredSearchScenario()].inTheDark,
                             arguments: UITestLaunch.largestTextArguments)
         let search = app.tab("Search")
         XCTAssertTrue(search.waitToExist(timeout: 15))
@@ -145,6 +143,7 @@ final class SearchTabTests: XCTestCase {
         XCTAssertGreaterThan(line.frame.height, 40, "Both grow with the text size.")
         XCTAssertGreaterThanOrEqual(button.frame.height, 44)
         XCTAssertLessThanOrEqual(max(line.frame.maxX, button.frame.maxX), app.frame.maxX)
+        XCTAssertTrue(isDark(app))
         attachDesignScreenshot(app, named: "search-kids-friendly-largest-dark")
 
         let field = app.searchFields.first

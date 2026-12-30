@@ -38,9 +38,9 @@ final class StudioWaitingTests: XCTestCase {
     @MainActor
     func testTheStudioIsDarkWhereTheDeviceIs() throws {
         continueAfterFailure = false
-        let app = launchApp(environment: UITestLook.dark.environment.merging([
+        let app = launchApp(environment: [
             AccountScenario.accountKey: "signedIn", "COMIC_UI_TEST_STUDIO_PAGE": Self.page
-        ]) { _, new in new })
+        ].inTheDark)
         app.openStudioWorkspace()
         XCTAssertTrue(app.webViews.staticTexts["The studio is dark."].waitToExist(timeout: Self.pageWait),
                       app.debugDescription)

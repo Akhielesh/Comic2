@@ -22,14 +22,13 @@ final class SearchiPadTests: XCTestCase {
         try audit(app, below: app.staticTexts["search.count"], named: "Search on iPad, a result")
         attachDesignScreenshot(app, named: "ipad-search-results")
 
-        XCUIDevice.shared.appearance = .dark
-        addTeardownBlock { @MainActor in XCUIDevice.shared.appearance = .light }
-        let large = launchApp(environment: ["COMIC_UI_TEST_SCENARIO": try filteredSearchScenario()],
+        let large = launchApp(environment: ["COMIC_UI_TEST_SCENARIO": try filteredSearchScenario()].inTheDark,
                               arguments: UITestLaunch.largestTextArguments)
         openFilteredSearch(in: large)
         let largeLine = large.staticTexts["search.filter"], largeButton = large.buttons["search.filter.showAll"]
         XCTAssertGreaterThanOrEqual(largeButton.frame.minY, largeLine.frame.maxY - 1,
                                     "At this size the button stands under its line.")
+        XCTAssertTrue(isDark(large))
         attachDesignScreenshot(large, named: "ipad-search-kids-friendly-largest-dark")
         search(for: "cinder", in: large)
         attachDesignScreenshot(large, named: "ipad-search-kids-friendly-none-largest-dark")

@@ -67,10 +67,9 @@ final class SeriesLinkiPadTests: XCTestCase {
         XCTAssertTrue(start.waitToExist(timeout: 30), "The series' page opens over the comic.")
 
         // The same three at the largest text size, in the dark.
-        XCUIDevice.shared.appearance = .dark
-        addTeardownBlock { @MainActor in XCUIDevice.shared.appearance = .light }
-        let large = launchApp(environment: environment, arguments: UITestLaunch.largestTextArguments)
+        let large = launchApp(environment: environment.inTheDark, arguments: UITestLaunch.largestTextArguments)
         XCTAssertTrue(large.buttons["library.featured"].waitToExist(timeout: 30))
+        XCTAssertTrue(isDark(large))
         comeDown(to: large.seriesShelfTitle, in: large)
         attachDesignScreenshot(large, named: "ipad-series-shelf-largest-dark")
         openThePage(of: second, in: large)

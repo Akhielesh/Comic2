@@ -99,15 +99,13 @@ final class VerticalComicTests: XCTestCase {
     @MainActor
     func testAPageThatFailsLeavesTheOthersInPeace() throws {
         continueAfterFailure = false
-        XCUIDevice.shared.appearance = .dark
-        addTeardownBlock { @MainActor in XCUIDevice.shared.appearance = .light }
         let app = launchApp(environment: [
             UITestLaunch.openURLKey: link + "?p=3&lang=en",
             "COMIC_UI_TEST_PUBLICATION": try verticalBook(),
             "COMIC_UI_TEST_ARTWORK": longPicture().base64EncodedString(),
             // More often than the reader asks by itself.
             "COMIC_UI_TEST_ARTWORK_FAILS": "page-000000000003:14"
-        ], arguments: UITestLaunch.largestTextArguments)
+        ].inTheDark, arguments: UITestLaunch.largestTextArguments)
         let retry = app.buttons["reader.page.retry"], next = app.buttons["reader.nextPage"]
         XCTAssertTrue(retry.waitToExist(timeout: 30), "The page says that it could not load.")
         // At this size the words open with the comic, under the page. Without them the column has the whole screen.

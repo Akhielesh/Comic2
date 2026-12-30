@@ -109,9 +109,7 @@ final class ReaderEndCardTests: XCTestCase {
         XCTAssertTrue(waitUntil(calendar, isHittable: true), "Close comes back to the End card.")
 
         // The card at the largest text size, in the dark: it scrolls, and no word is cut.
-        XCUIDevice.shared.appearance = .dark
-        addTeardownBlock { @MainActor in XCUIDevice.shared.appearance = .light }
-        let large = launchApp(environment: environment, arguments: UITestLaunch.largestTextArguments)
+        let large = launchApp(environment: environment.inTheDark, arguments: UITestLaunch.largestTextArguments)
         turnToTheEnd(of: large)
         let words = large.staticTexts["reader.end.arrives"]
         comeDown(to: words, in: large)

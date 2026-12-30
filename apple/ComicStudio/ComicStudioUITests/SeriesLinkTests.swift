@@ -59,9 +59,8 @@ final class SeriesLinkTests: XCTestCase {
         XCTAssertEqual(start.label, "Read Issue 2", "The page was under the reader, which closed.")
 
         // The same page at the largest text size, in the dark.
-        let inTheDark = try SeriesScript.environment(opening: SeriesScript.series, answers: answers)
-            .merging(UITestLook.dark.environment) { _, new in new }
-        let large = launchApp(environment: inTheDark, arguments: UITestLaunch.largestTextArguments)
+        let environment = try SeriesScript.environment(opening: SeriesScript.series, answers: answers)
+        let large = launchApp(environment: environment.inTheDark, arguments: UITestLaunch.largestTextArguments)
         XCTAssertTrue(large.staticTexts["publishedPage.title"].waitToExist(timeout: 30))
         XCTAssertTrue(isDark(large))
         attachDesignScreenshot(large, named: "series-page-largest-dark")
@@ -125,10 +124,9 @@ final class SeriesLinkTests: XCTestCase {
         XCTAssertFalse(app.buttons["shelf.seriesPage"].exists, "The page would show that issue.")
 
         // The shelf and the comic's page at the largest text size, in the dark.
-        XCUIDevice.shared.appearance = .dark
-        addTeardownBlock { @MainActor in XCUIDevice.shared.appearance = .light }
-        let large = launchApp(environment: environment, arguments: UITestLaunch.largestTextArguments)
+        let large = launchApp(environment: environment.inTheDark, arguments: UITestLaunch.largestTextArguments)
         XCTAssertTrue(large.buttons["library.featured"].waitToExist(timeout: 30))
+        XCTAssertTrue(isDark(large))
         comeDown(to: large.seriesShelfTitle, in: large)
         XCTAssertGreaterThan(large.seriesShelfTitle.frame.height, 120, "The title and its way on grow, one over the other.")
         attachDesignScreenshot(large, named: "series-shelf-largest-dark")

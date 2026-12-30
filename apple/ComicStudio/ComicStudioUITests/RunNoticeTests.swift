@@ -39,9 +39,7 @@ final class RunNoticeTests: XCTestCase {
     @MainActor
     func testAFinishedNoticeGoesByItselfAndIsNotToldAgain() throws {
         continueAfterFailure = false
-        addTeardownBlock { @MainActor in XCUIDevice.shared.appearance = .light }
-        XCUIDevice.shared.appearance = .dark
-        let app = try launchWhileDrawing(endsAfter: 100, stay: 45, arguments: UITestLaunch.largestTextArguments)
+        let app = try launchWhileDrawing(endsAfter: 100, stay: 45, look: .dark, arguments: UITestLaunch.largestTextArguments)
         readNightMarket(in: app)
         let notice = waitForRunNotice("Night Market, 2 pages drawn", in: app)
         let open = app.buttons["run.notice.open"].frame, close = app.buttons["run.notice.close"].frame
@@ -64,10 +62,12 @@ final class RunNoticeTests: XCTestCase {
     // MARK: Steps
 
     @MainActor
-    private func launchWhileDrawing(endsAfter seconds: Int, stay: Int, arguments: [String] = []) throws -> XCUIApplication {
+    private func launchWhileDrawing(endsAfter seconds: Int, stay: Int, look: UITestLook = .light,
+                                    arguments: [String] = []) throws -> XCUIApplication {
         try launchWithRuns(AccountScenario.comicsBeingDrawn + AccountScenario.marketPages(magentaPicture()),
                            attaches: [RunScript.ends(after: seconds)], page: RunScript.quietPage,
-                           environment: ["COMIC_UI_TEST_NOTICE_STAY": String(stay)], arguments: arguments)
+                           environment: look.environment.merging(["COMIC_UI_TEST_NOTICE_STAY": String(stay)]) { _, new in new },
+                           arguments: arguments)
     }
 
     /// My comics finds the work, and the person opens the comic to read.

@@ -10,7 +10,6 @@ final class StudioCameraTests: XCTestCase {
 
     @MainActor
     func testABookIsScannedInOneGo() throws {
-        addTeardownBlock { @MainActor in XCUIDevice.shared.appearance = .light }
         let app = try launchCameraPage(scannedPages: 5)
         app.webViews.buttons["Ask for three pictures"].tap()
         let scan = app.buttons["Scan pages"]
@@ -41,9 +40,10 @@ final class StudioCameraTests: XCTestCase {
         XCTAssertTrue(add.waitToExist(timeout: Self.pageWait), app.debugDescription)
         XCTAssertLessThan(add.frame.minY, app.buttons["Take a photo"].frame.minY, "They are offered first.")
         XCTAssertTrue(app.buttons["Scan pages"].exists)
-        XCUIDevice.shared.appearance = .dark
+        UITestLook.dark.turnOn()
+        XCTAssertTrue(isDark(app), "The menu and the page under it follow the device.")
         attachDesignScreenshot(app, named: "studio-camera-menu-kept-dark")
-        XCUIDevice.shared.appearance = .light
+        UITestLook.light.turnOn()
         add.tap()
         assertGiven(["Page 4.jpg red", "Page 5.jpg green"], in: app)
         store(in: app)
