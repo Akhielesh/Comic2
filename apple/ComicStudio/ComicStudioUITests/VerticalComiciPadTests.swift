@@ -16,9 +16,12 @@ final class VerticalComiciPadTests: XCTestCase {
 
         XCUIDevice.shared.orientation = .landscapeLeft
         XCTAssertTrue(comesTrue(within: 30) { app.frame.width > app.frame.height })
-        XCTAssertTrue(comesTrue(within: Self.wait) { abs(first.frame.width - 700) < 2 }, "The page is as wide as it gets.")
+        XCTAssertTrue(comesTrue(within: Self.wait) {
+            guard let page = self.reach(acrossTheMiddleOf: app, where: Self.isOfThePicture) else { return false }
+            return abs(page.upperBound - page.lowerBound - 700) < 5
+                && abs((page.lowerBound + page.upperBound) / 2 - app.frame.midX) < 5
+        }, "The page is as wide as it gets, and stands alone in the middle.")
         XCTAssertGreaterThan(first.frame.height, app.frame.height, "The rest of it is further down.")
-        XCTAssertEqual(first.frame.midX, app.frame.midX, accuracy: 2, "It stands alone.")
         attachDesignScreenshot(app, named: "ipad-vertical-comic")
 
         let top = first.frame.minY
@@ -52,6 +55,10 @@ final class VerticalComiciPadTests: XCTestCase {
             for row in 0..<4 { draw.fill(CGRect(x: 20, y: 20 + row * 245, width: 410, height: 225)) }
         }
     }
+
+    /// The white and the blue of `longPicture`, and what lies between them where they meet. The reader's paper around it
+    /// has less blue.
+    private static func isOfThePicture(red: UInt8, green: UInt8, blue: UInt8) -> Bool { blue > 240 }
 
     @MainActor
     private func artwork(of page: Int, in app: XCUIApplication) -> XCUIElement {
