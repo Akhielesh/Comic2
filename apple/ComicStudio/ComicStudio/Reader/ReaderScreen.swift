@@ -808,6 +808,10 @@ struct ReaderScreen: View {
                 }
                 .publishedComicActivity(book.isUnlisted || comic.link?.isEmbed != false || browser != nil || !isOnTop
                                         ? nil : url)
+                .onChange(of: BlockedCreatorsStore.shared.blocking.ids) { before, now in
+                    // With the block taken back, the creator's next story is a better offer than what stood in for it.
+                    if !before.isSubset(of: now) { nextStory = .looking }
+                }
                 .task(id: search(for: comic.slug, at: index, of: pages.count)) {
                     guard let search = search(for: comic.slug, at: index, of: pages.count) else { return }
                     let found = await ReaderNextStory.find(after: search.slug, rating: book.preview.rating,
@@ -1057,12 +1061,14 @@ struct ReaderScreen: View {
     private struct StorySearch: Hashable {
         let slug: String
         let isOffline: Bool
+        let blocked: Set<String>
     }
 
     /// The last pages are near, so the End card is ready when it comes. Nil when there is nothing to look for.
     private func search(for slug: String?, at index: Int, of count: Int) -> StorySearch? {
         guard let slug, offeredStory.offer == nil || missesSeries, isAtEnd || index >= count - 2 else { return nil }
-        return StorySearch(slug: slug, isOffline: connection.kind == .offline)
+        return StorySearch(slug: slug, isOffline: connection.kind == .offline,
+                           blocked: BlockedCreatorsStore.shared.blocking.ids)
     }
 
     /// The next story, unless it was hidden after it was found; another is looked for then.
