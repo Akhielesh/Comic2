@@ -37,7 +37,7 @@ struct ReaderLinkForm: View {
 
     var body: some View {
         Form {
-            Section("Comic link") {
+            Section {
                 if typeSize.isAccessibilitySize {
                     field
                     pasteButton
@@ -47,6 +47,8 @@ struct ReaderLinkForm: View {
                         pasteButton.fixedSize()
                     }
                 }
+            } header: {
+                Text("Comic link").foregroundStyle(DSColor.muted)
             }
             Section {
                 VStack(alignment: .leading, spacing: 16) {
