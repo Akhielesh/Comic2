@@ -19,6 +19,7 @@ final class DeleteAccountTests: XCTestCase {
         let row = app.buttons["account.delete"]
         XCTAssertTrue(app.buttons["account.reading"].waitToExist(timeout: Self.wait))
         scroll(app, to: row)
+        XCTAssertTrue(comesTrue(within: Self.wait) { row.isEnabled }, "The server says that it can.")
         row.tap()
 
         let delete = app.buttons["deleteAccount.delete"]
@@ -77,6 +78,51 @@ final class DeleteAccountTests: XCTestCase {
         XCTAssertTrue(app.textFields["signIn.email"].waitToExist(timeout: Self.wait), "The way back is right there.")
     }
 
+    /// The row is there for everybody signed in. Without an answer it says what it needs, and where the server cannot do
+    /// it yet, support does.
+    @MainActor
+    func testTheRowIsAlwaysThereAndSaysWhatItCanDo() throws {
+        continueAfterFailure = false
+        var app = try openAccount(deletion: ["status": 404, "body": ["error": ["code": "NOT_FOUND"]]])
+        var row = app.buttons["account.delete"]
+        scroll(app, to: row)
+        XCTAssertTrue(comesTrue(within: Self.wait) { row.label.contains("Needs a connection") }, row.label)
+        XCTAssertFalse(row.isEnabled)
+        attachDesignScreenshot(app, named: "account-delete-unknown")
+
+        app = try openAccount(deletion: ["status": 200, "body": ["available": false, "state": "none"] as [String: Any]],
+                              arguments: UITestLaunch.largestTextArguments)
+        row = app.buttons["account.delete"]
+        scroll(app, to: row, swipes: 16)
+        XCTAssertTrue(comesTrue(within: Self.wait) { row.isEnabled })
+        attachDesignScreenshot(app, named: "account-delete-largest-text")
+        row.tap()
+        let question = app.alerts["Deleting an account isn’t available yet."]
+        XCTAssertTrue(question.waitToExist(timeout: Self.wait), "A tap says so, in the server's own words.")
+        XCTAssertTrue(question.staticTexts["Contact support and we’ll do it for you."].exists)
+        XCTAssertTrue(question.buttons["Contact support"].exists)
+        attachDesignScreenshot(app, named: "account-delete-not-yet")
+        question.buttons["Cancel"].tap()
+        waitForDismissal(of: question)
+        XCTAssertFalse(app.buttons["deleteAccount.delete"].exists)
+    }
+
+    @MainActor
+    private func openAccount(deletion answer: [String: Any], arguments: [String] = []) throws -> XCUIApplication {
+        let route: [String: Any] = ["method": "GET", "host": "dreamstreamstudio.ai", "path": "/api/account/deletion",
+                                    "steps": [answer]]
+        // The first route that fits a request answers it.
+        let app = launchApp(environment: [
+            "COMIC_UI_TEST_SCENARIO": try AccountScenario.json([route] + AccountScenario.comics),
+            AccountScenario.accountKey: "signedIn"
+        ], arguments: arguments)
+        let avatar = app.buttons.matching(identifier: "shell.account").first
+        XCTAssertTrue(waitUntil(avatar, isHittable: true))
+        avatar.tap()
+        XCTAssertTrue(app.buttons["account.done"].waitToExist(timeout: Self.wait))
+        return app
+    }
+
     @MainActor
     private func type(_ text: String, in field: XCUIElement, of app: XCUIApplication) {
         XCTAssertTrue(field.waitToExist(timeout: Self.wait))
@@ -86,8 +132,8 @@ final class DeleteAccountTests: XCTestCase {
     }
 
     @MainActor
-    private func scroll(_ app: XCUIApplication, to element: XCUIElement) {
-        for _ in 0..<6 {
+    private func scroll(_ app: XCUIApplication, to element: XCUIElement, swipes: Int = 6) {
+        for _ in 0..<swipes {
             if waitUntil(element, isHittable: true, timeout: 3) { break }
             app.swipeUp(velocity: .slow)
         }
