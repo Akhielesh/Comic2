@@ -18,6 +18,8 @@ const ALLOWED = [
   // VIS-2: the Redraw tray above the page list.
   'components/comicstudio/board/PagesTab.tsx',
   'components/comicstudio/confidence/StoryboardReader.tsx',
+  // "Keep it" under a picture drawn again: only the list of kept takes (keptTakes.ts), no part of the sheet.
+  'components/comicstudio/conversation/MessageItem.tsx',
   'components/comicstudio/layout/PanelPickLayer.tsx',
   // VIS-5: the chat's Change card, registered lazily by the layout feature module (owner's studio chat only).
   'components/comicstudio/layout/index.ts',

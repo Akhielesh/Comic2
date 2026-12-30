@@ -2,9 +2,11 @@
 // A chip either RUNS something directly (a studio action — no director call, so no chat cost),
 // navigates on the client (open the reader, a tab, undo), or sends text to the director.
 // Paid chips carry their price ("Make the cover · ≈$0.07", the click is the confirmation and
-// the action's quotedUsd makes a stale chip re-quote instead of overspending); free ones say
-// "Free". Governed users see the price as a share of their usage ("≈2% of your usage") —
-// never dollars (conversation/cost.ts). Old messages keep working: plain `suggestions` strings
+// the action's quotedUsd makes a stale chip re-quote instead of overspending); a free change to the
+// comic says "Free"; a step that only shows something (Read it, a tab, Share) says nothing, because it
+// never costs anything. The first chip is the main step, the others are quiet (§ One calm reply).
+// Governed users see the price as a share of their usage ("≈2% of your usage"), never dollars
+// (conversation/cost.ts). Old messages keep working: plain `suggestions` strings
 // still send themselves, and v4 object suggestions ({ label, action | tab | say }) are upgraded
 // on the fly. The chip's accessible name is its visible text (label + price), so voice-control
 // users can say what they see.
@@ -21,6 +23,9 @@
 // text chip already waiting in Up next, and a free edit chip whose edit is already in the comic (a `patch` posts no
 // message, so the doc is what remembers the choice; its alternatives go with it). A free edit whose page is gone is not
 // offered. Navigation chips (Read it, See the pages) never collapse the row: they answer nothing.
+//
+// Two chips are answered right here, with nothing sent: "Keep it" under a picture drawn again (`onKeep`; the comic's own
+// next steps come up in its place), and "See your book", which brings the open Book card into view.
 
 import React, { useEffect, useRef, useState } from 'react';
 import { Check, Loader2 } from 'lucide-react';
@@ -32,6 +37,8 @@ import { DOLLAR_CONTEXT } from '../../../../services/costDisplay';
 import { costFormat, useCostFormat, type CostFormat } from '../cost';
 import { MUTED } from '../../../chat/studioDesign';
 import { ChipBadge, ChipButton, cx } from '../ui';
+import { isKeepStep, isOwnNoteStep, isQuietStep } from '../../../../shared/comic/chipPolicy';
+import { revealApproval } from '../revealApproval';
 import { hasRecap } from './recap';
 import { patchStateOf, type PatchState } from './patchState';
 
@@ -93,6 +100,9 @@ export const chipsFor = (msg: Msg, doc: ComicDoc | null, opts: { fallback?: bool
 
 const DOLLARS = costFormat(DOLLAR_CONTEXT);
 
+/** The tooltip on a price that a tap agrees to. */
+export const PAID_TITLE = 'About this much. Tapping is your OK, and the price is checked again before anything is drawn.';
+
 /**
  * Price badge text: "Free" at $0, "≈$0.07" when paid (or "≈2% of your usage" for a governed
  * user), nothing when unpriced.
@@ -147,17 +157,26 @@ export const stepToRun = (step: NextStep): NextStep => {
   return { ...step, action: { ...step.action!, quotedUsd: priceOf(step.usd) ?? 0 } as NextStep['action'] };
 };
 
-/** Actions the editor does in software (no model call at all) — the ones that earn "no AI cost". */
+/** The two honest reasons a change is free. */
+export const FREE_BY_STUDIO = 'Free. The studio does this without AI.';
+export const FREE_FOR_YOU = 'Free for you.';
+
+/** Actions the editor does in software (no model call at all): the ones that may say FREE_BY_STUDIO. */
 const SOFTWARE_ACTIONS: ReadonlySet<string> = new Set([
   'patch', 'fit_render', 'restore_render', 'show_breakdown', 'approve_plan', 'pick_style', 'cancel', 'decline_gate', 'ref_crop'
 ]);
 
-/** The trust line on a "Free" badge: only work done purely in software claims "no AI cost". */
+/** What a chip's badge says: its price, "Free" for a free change, and nothing on a step that only shows something. */
+export const chipBadge = (step: NextStep, cost: CostFormat = DOLLARS): string | undefined => (step.client && !step.action ? undefined : priceBadge(chipUsd(step), cost));
+
+/** The label beside that badge (a server's own "(Free)" goes from a step that shows no badge too). */
+const labelOf = (step: NextStep, badge: string | undefined): string => chipLabel(step.label, badge ?? (step.client && !step.action ? 'Free' : undefined));
+
+/** The trust line on a "Free" badge: only work done purely in software says that no AI draws or writes. */
 export const freeTitle = (step: NextStep): string => {
-  if (step.client && !step.action) return 'Free — done by the editor, no AI cost';
   const a = step.action as { type?: string; useVision?: boolean } | undefined;
-  if (a?.type && (SOFTWARE_ACTIONS.has(a.type) || (a.type === 'relayout_balloons' && !a.useVision))) return 'Free — done by the editor, no AI cost';
-  return 'Free — no charge to you';
+  if (a?.type && (SOFTWARE_ACTIONS.has(a.type) || (a.type === 'relayout_balloons' && !a.useVision))) return FREE_BY_STUDIO;
+  return FREE_FOR_YOU;
 };
 
 /** Text chips go to the director, so they wait while a turn is streaming (or queue, with the live queue on). */
@@ -191,7 +210,22 @@ export const chipDisabled = (chip: ChipModel, opts: { pending: boolean; textPend
   return sendsText(chip) && (opts.messageBusy || opts.textPending);
 };
 
-export const NextStepChips: React.FC<{ chips: ChipModel[]; studio: ComicStudioController; className?: string }> = ({ chips: offered, studio, className }) => {
+export interface NextStepChipsProps {
+  chips: ChipModel[];
+  studio: ComicStudioController;
+  className?: string;
+  /** Keep it (under a picture drawn again): answered here, nothing is sent. Absent, the chip sends its words. */
+  onKeep?: () => void;
+  /** What the person just decided, in a word or two, before the steps that came up ("Kept."). */
+  note?: string;
+  /** Something else in the reply is the main step (an open Approve, a question): every chip is quiet. */
+  quiet?: boolean;
+}
+
+/** A chip that is never the main step: the person's own note, "Make another", and the way back to the Book card. */
+const alwaysQuiet = (step: NextStep): boolean => isOwnNoteStep(step) || isQuietStep(step) || step.client?.type === 'show_book';
+
+export const NextStepChips: React.FC<NextStepChipsProps> = ({ chips: offered, studio, className, onKeep, note, quiet }) => {
   // Per chip: a long-running navigation (opening the reader) never freezes the others, and a chip that is running cannot
   // be tapped twice. A chip that answers the reply collapses the whole row while it runs (below).
   const [pending, setPending] = useState<ReadonlySet<string>>(() => new Set());
@@ -200,6 +234,8 @@ export const NextStepChips: React.FC<{ chips: ChipModel[]; studio: ComicStudioCo
   const cost = useCostFormat(studio);
   const pendingRef = useRef(new Set<string>());
   const mounted = useRef(true);
+  const noteRef = useRef<HTMLSpanElement>(null);
+  const keptHere = useRef(false);
   const queueMode = Array.isArray(studio.queue);
   const turnLocked = queueMode ? (studio.turnLocked ?? studio.messageBusy) : studio.messageBusy;
   useEffect(() => {
@@ -208,6 +244,12 @@ export const NextStepChips: React.FC<{ chips: ChipModel[]; studio: ComicStudioCo
       mounted.current = false;
     };
   }, []);
+  // The chip that was tapped is gone once the picture is kept: focus goes to the words that say so, never to the page.
+  useEffect(() => {
+    if (!note || !keptHere.current) return;
+    keptHere.current = false;
+    noteRef.current?.focus({ preventScroll: true });
+  }, [note]);
   // Keys come from the offered row (label and place), before anything is left out: a doc update that retires another
   // chip never shifts them, so `pending` and `chosen` keep pointing at the chip that was tapped.
   const keyed = offered.map((chip, i) => ({ chip, key: `${chip.step.label}:${i}` }));
@@ -215,7 +257,7 @@ export const NextStepChips: React.FC<{ chips: ChipModel[]; studio: ComicStudioCo
   // second tab agree). One whose page is gone is simply not offered.
   const doneInDoc = keyed.find((k) => chipChosenInDoc(k.chip, studio.doc));
   const live = keyed.filter((k) => !chipAlreadyDone(k.chip, studio.doc));
-  if (!doneInDoc && !live.length) return null;
+  if (!doneInDoc && !live.length && !note) return null;
   // A text chip already waiting in Up next answered this reply too (the queue is the controller's, kept per project).
   const queuedTexts = queueMode ? (studio.queue || []).map((n) => (typeof n?.text === 'string' ? n.text : '')).filter(Boolean) : [];
   const queued = live.find((k) => sendsText(k.chip) && queuedTexts.some((t) => sameWords(t, chipText(k.chip))));
@@ -224,7 +266,7 @@ export const NextStepChips: React.FC<{ chips: ChipModel[]; studio: ComicStudioCo
   if (settledOn) {
     const chip = settledOn.chip;
     const running = !!tapped && pending.has(tapped.key);
-    const label = chipLabel(chip.step.label, priceBadge(chipUsd(chip.step), cost));
+    const label = labelOf(chip.step, chipBadge(chip.step, cost));
     return (
       <div
         className={cx('flex min-h-7 min-w-0 items-center gap-2 pt-0.5 coarse:min-h-11', className)}
@@ -246,6 +288,16 @@ export const NextStepChips: React.FC<{ chips: ChipModel[]; studio: ComicStudioCo
 
   const tap = async (chip: ChipModel, key: string) => {
     if (pendingRef.current.has(key)) return;
+    if (onKeep && isKeepStep(chip.step)) {
+      keptHere.current = true;
+      onKeep();
+      return;
+    }
+    // The Book card is in this chat: bring it into view. When it isn't in what is on screen, the studio puts it back.
+    if (chip.step.client?.type === 'show_book') {
+      if (!revealApproval(document)) void studio.act({ type: 'offer_book' });
+      return;
+    }
     pendingRef.current.add(key);
     setPending(new Set(pendingRef.current));
     // Answering the reply collapses the row at once; navigating does not.
@@ -267,12 +319,18 @@ export const NextStepChips: React.FC<{ chips: ChipModel[]; studio: ComicStudioCo
     }
   };
 
+  const mainKey = quiet ? undefined : live.find((k) => !alwaysQuiet(k.chip.step))?.key;
   return (
     <div className={cx('flex flex-wrap gap-2 pt-0.5', className)} role="group" aria-label="Next steps">
+      {note && (
+        <span ref={noteRef} role="status" tabIndex={-1} data-chips-note="" className="inline-flex min-h-7 items-center gap-1.5 text-[13px] text-[var(--ds-muted)] outline-none coarse:min-h-11">
+          <Check className="size-3.5 shrink-0" strokeWidth={2.5} aria-hidden />
+          {note}
+        </span>
+      )}
       {live.map(({ chip, key }) => {
-        const usd = chipUsd(chip.step);
-        const badge = priceBadge(usd, cost);
-        const label = chipLabel(chip.step.label, badge);
+        const badge = chipBadge(chip.step, cost);
+        const label = labelOf(chip.step, badge);
         const busy = pending.has(key);
         // Text chips wait for the director (or queue into Up next); a second text chip waits for the first one's turn.
         const disabled = chipDisabled(chip, {
@@ -286,10 +344,11 @@ export const NextStepChips: React.FC<{ chips: ChipModel[]; studio: ComicStudioCo
         return (
           <ChipButton
             key={key}
+            look={key === mainKey ? 'main' : 'quiet'}
             onClick={() => void tap(chip, key)}
             disabled={disabled}
             aria-busy={busy || undefined}
-            title={queuesNow ? 'Adds to Up next. The director reads it when it finishes this step' : disabled && queueMode && turnLocked ? 'Available once the director finishes this step' : undefined}
+            title={queuesNow ? 'Adds to Up next. The Director reads it after this step.' : disabled && queueMode && turnLocked ? 'You can tap this after this step.' : undefined}
             // The badge wraps under the label when both no longer fit on one line ("uses a little of your usage" is
             // ~150 px), so the label keeps whole words instead of breaking letter by letter beside it.
             className="min-w-0 flex-wrap"
@@ -317,8 +376,8 @@ export const NextStepChips: React.FC<{ chips: ChipModel[]; studio: ComicStudioCo
                   badge === 'Free'
                     ? freeTitle(chip.step)
                     : isSpendStep(chip.step)
-                      ? 'Estimate — tapping is your OK, and the price is re-checked before anything is drawn'
-                      : 'Estimate — I’ll confirm the price with you before anything is drawn'
+                      ? PAID_TITLE
+                      : 'About this much. You see the price again before anything is drawn.'
                 }
               >
                 {badge}

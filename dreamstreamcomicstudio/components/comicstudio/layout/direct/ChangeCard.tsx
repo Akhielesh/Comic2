@@ -40,21 +40,13 @@ import { GhostButton, useClickGuard } from '../../board/ui';
 import { panelFixKey, rememberPanelFixRun, settlePanelFixRun, type PanelFixRun } from '../panelFixModel';
 import { SafetyVeil } from '../../safety/SafetyVeil';
 import { BeforeAfter } from './BeforeAfter';
+import { __resetKeptTakes, isTakeKept, keepTake } from './keptTakes';
 import { feelOnce } from '../../mobile/feedback';
 
 // ── Which take the card speaks for ───────────────────────────────────────────
 
-const kept = new Set<string>();
-const keyOf = (docId: string, path: string) => `${docId}:${path}`;
-
-/** Keep: the card for this take goes for the rest of the visit. */
-export const keepTake = (docId: string, path: string): void => {
-  kept.add(keyOf(docId, path));
-};
-/** The person kept this take's card in this visit (the chat's card reads it too). */
-export const isTakeKept = (docId: string, path: string): boolean => kept.has(keyOf(docId, path));
-/** Tests and the QA harness only. */
-export const __resetKeptTakes = (): void => kept.clear();
+// Kept in this visit (keptTakes.ts: the chat's own Keep it writes the same list).
+export { __resetKeptTakes, isTakeKept, keepTake };
 
 /** The undo label a directed take lands under (jobs.ts panelFix takeUndo). */
 export const takeUndoLabel = (panelN: number, pageN: number): string => `redraw of panel ${panelN} on page ${pageN}`;
@@ -76,7 +68,7 @@ export function changedTakeOf(doc: ComicDoc, opts: { pageIds?: readonly string[]
     if (opts.pageIds && !opts.pageIds.includes(page.id)) continue;
     if (!showableTake(page, opts.landed, opts.rating)) continue;
     const r = page.render;
-    if (kept.has(keyOf(doc.id, r.asset!.path))) continue;
+    if (isTakeKept(doc.id, r.asset!.path)) continue;
     if (!best || (r.updatedAt ?? 0) > (best.render.updatedAt ?? 0)) best = page;
   }
   return best;

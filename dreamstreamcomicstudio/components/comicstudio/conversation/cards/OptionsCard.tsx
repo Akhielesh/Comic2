@@ -68,6 +68,7 @@ import { PagesGlyph, TILE_BASE, TILE_OFF, TILE_ON } from './tiles';
 import { SpeakChoices } from './SpeakChoices';
 import { useVoice } from '../../voice/useVoice';
 import { messageOf } from './messageOf';
+import { endsWithQuestion } from '../../../../shared/comic/replyShape';
 import { useAction } from './useAction';
 import { adoptToastWords, kitAdoptItem } from '../../style/sourceModel';
 import { titleOfProject, useAdopt, useSourceImageUrl, useSourceProjects } from '../../style/useAdopt';
@@ -404,11 +405,12 @@ type CardStudio = ComicStudioController;
 
 /**
  * The question, with the speaker beside it (fn-readaloud) when `speaker` is set and this device has a voice: it reads
- * the question and the choices' words aloud. Without a question the speaker still reads the choices.
+ * the question and the choices' words aloud. Without a question the speaker still reads the choices. `said`: the reply's
+ * words end with this very question right above, so it is not printed twice (it stays the card's name, and is read aloud).
  */
-const QuestionHead: React.FC<{ question?: string; choices: OptionChoice[]; speaker?: 'default' | 'kid' }> = ({ question, choices, speaker }) => {
+const QuestionHead: React.FC<{ question?: string; choices: OptionChoice[]; speaker?: 'default' | 'kid'; said?: boolean }> = ({ question, choices, speaker, said }) => {
   const speakerEl = speaker ? <SpeakChoices question={question} labels={choices.map((c) => c.label)} size={speaker} className={speaker === 'kid' ? '-my-3 -me-2.5' : '-my-2.5 -me-2'} /> : null;
-  if (!question) return speakerEl ? <div className="mb-2 flex justify-end">{speakerEl}</div> : null;
+  if (!question || said) return speakerEl ? <div className="mb-2 flex justify-end">{speakerEl}</div> : null;
   return (
     <div className="mb-3 flex min-w-0 items-start gap-2">
       <p className="min-w-0 flex-1 text-[14px] font-medium leading-snug text-[var(--ds-ink)] [overflow-wrap:anywhere]">{question}</p>
@@ -706,10 +708,12 @@ export const OptionsCard: React.FC<OptionsCardProps> = ({ card, studio, message,
     );
   };
   const Choice = plain ? QuestionPick : QuestionRow;
+  // The reply asks it in its last words, right above this card (no More between them): the card does not ask it again.
+  const said = !reopened && !message?.more && endsWithQuestion(message?.text ?? '', card.question ?? '');
 
   return (
     <CardShell aria-label={card.question || 'Question'} className="min-w-0 max-w-full">
-      <QuestionHead question={card.question} choices={choices} speaker={kid && !isAnswered ? 'kid' : undefined} />
+      <QuestionHead question={card.question} choices={choices} speaker={kid && !isAnswered ? 'kid' : undefined} said={said} />
       {tiles ? (
         <div className={cn(tileRow.row, 'mb-4')} role="group" aria-label="Choices" onKeyDown={onChoiceKeys}>
           {choices.map((c) => {

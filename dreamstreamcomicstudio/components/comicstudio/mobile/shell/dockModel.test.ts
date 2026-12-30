@@ -59,7 +59,7 @@ describe('dockViewOf', () => {
     // A Director turn with no step yet: "Thinking…".
     expect(dockViewOf(makeFakeStudio({ messageBusy: true, busy: true })).line).toBe('Thinking…');
     // Renders landing with no stream of this tab's own.
-    expect(dockViewOf(makeFakeStudio({ renderingTotal: 2 })).line).toBe('2 images still drawing…');
+    expect(dockViewOf(makeFakeStudio({ renderingTotal: 2 })).line).toBe('2 pictures still drawing…');
   });
 
   it('idle: the last sentence of the Director’s latest reply, else the prompt; a message that did not go says so', () => {

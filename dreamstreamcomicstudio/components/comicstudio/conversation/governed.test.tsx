@@ -128,7 +128,7 @@ describe('conversation surfaces for a governed user', () => {
     const group = screen.getByRole('group', { name: 'Next steps' });
     expect(group.textContent).not.toMatch(NO_DOLLARS);
     expect(within(group).getByRole('button', { name: /^Make the cover, ≈[\d.]+% of your usage$/ })).toBeInTheDocument();
-    expect(within(group).getByRole('button', { name: 'Read it, Free' })).toBeInTheDocument();
+    expect(within(group).getByRole('button', { name: 'Read it' })).toBeInTheDocument();
     // A server label already in usage terms reads its price once.
     expect(chipLabel('Draw 2 pages · ≈4% of your usage', priceBadge(0.1, costFormat({ governed: true, pctPerUsd: 40 })))).toBe('Draw 2 pages');
   });
@@ -168,12 +168,12 @@ describe('conversation surfaces for a governed user', () => {
     const { unmount } = render(<ActivityLine studio={makeFakeStudio({ doc, busy: true, activity: [step] })} />);
     const status = screen.getByRole('status');
     expect(status.textContent).not.toMatch(/cent|\$/i);
-    expect(within(status).getByTitle('Uses the AI writer — barely touches your usage')).toHaveTextContent(/^AI/);
+    expect(within(status).getByTitle('Uses the AI writer. It barely touches your usage.')).toHaveTextContent(/^AI/);
     unmount();
     // Admins keep the plain-money hint.
     showDollarPrices();
     render(<ActivityLine studio={makeFakeStudio({ doc, busy: true, activity: [step] })} />);
-    expect(within(screen.getByRole('status')).getByTitle('Uses the AI writer — a fraction of a cent')).toBeInTheDocument();
+    expect(within(screen.getByRole('status')).getByTitle('Uses the AI writer. A fraction of a cent.')).toBeInTheDocument();
   });
 
   it('own-key comics keep real prices even for a governed account', () => {
