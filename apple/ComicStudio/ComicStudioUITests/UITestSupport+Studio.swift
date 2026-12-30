@@ -16,7 +16,8 @@ extension XCTestCase {
         app.launchEnvironment["COMIC_UI_TEST_STUDIO_PAGE"] = try String(contentsOf: fixture, encoding: .utf8)
         startApp(app)
         app.openStudioWorkspace()
-        XCTAssertTrue(app.webViews.staticTexts["Bridge 2: 6 actions"].waitToExist(timeout: 30),
+        // It is the app's first web page: a busy Mac can take half a minute to start the process for one.
+        XCTAssertTrue(app.webViews.staticTexts["Bridge 2: 6 actions"].waitToExist(timeout: 90),
                       "The page and the app did not agree on the bridge. Accessibility tree:\n" + app.debugDescription)
         return app
     }
