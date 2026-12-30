@@ -189,9 +189,9 @@ describe('what the Director reads of the chat', () => {
   });
 
   it('its rules say that a question changes nothing and that written pages wait for their button', () => {
-    expect(DIRECTOR_SYSTEM_PROMPT).toMatch(/a question changes nothing/);
-    expect(DIRECTOR_SYSTEM_PROMPT).toMatch(/nobody is taken out unasked/);
-    expect(DIRECTOR_SYSTEM_PROMPT).toMatch(/Pages already written: plan_pages asks first/);
+    expect(DIRECTOR_SYSTEM_PROMPT).toMatch(/1\. Capture first[^\n]*A question changes nothing; take nobody out unasked\./);
+    const tools = buildDirectorTools(testContext(newSession(story())), createDirectorTurn({ userText: 'x' }));
+    expect(tools.find((t) => t.spec.function.name === 'plan_pages')!.spec.function.description).toMatch(/Pages already written: this asks the user first, on one priced button\./);
   });
 });
 

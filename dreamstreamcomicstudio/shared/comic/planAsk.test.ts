@@ -52,7 +52,11 @@ describe('asksToTakeOut: at once only on clear words about that person or place'
     ['get rid of him', 'Bo'],
     ["we don't need Bo any more", 'Bo'],
     ['Wren instead of Tam', 'Tam'],
-    ['delete both of them', 'Bo']
+    ['delete both of them', 'Bo'],
+    ['take it out please', 'Old Mill'],
+    ['lose the ducklings', 'Duckling'],
+    ["cut Bo's part, keep Tam", 'Bo'],
+    ['remove Bo and Tam', 'Tam']
   ])('%s', (text, name) => expect(asksToTakeOut(text, name)).toBe(true));
   it.each([
     ['yes', 'Bo'],
@@ -60,6 +64,12 @@ describe('asksToTakeOut: at once only on clear words about that person or place'
     ["don't remove Bo", 'Bo'],
     ['remove the hat from page 2', 'Bo'],
     ['Bo is too tall', 'Bo'],
+    // Shorter is not fewer people, and "Bo" is not in "book".
+    ['cut it to 8 pages', 'Bo'],
+    ['remove the book title from the cover', 'Bo'],
+    ['remove her hat', 'Mia'],
+    ['make it shorter without losing Bo', 'Bo'],
+    ['keep Bo, but remove Tam', 'Bo'],
     ['Bo को हटा दो', 'Bo']
   ])('%s: a button asks instead', (text, name) => expect(asksToTakeOut(text, name)).toBe(false));
 });

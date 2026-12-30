@@ -65,15 +65,24 @@ export const onlyAsks = (text: string): boolean => {
 
 const REMOVE_RE =
   /\b(?:remove|delete|erase|scrap|ditch|cut|drop|lose|kick|get rid of|without|no more|replace|swap|instead of|merge|combine|write out|(?:take|leave) (?:\S+ ){0,5}?(?:out|off|away)|(?:don't|do not|doesn't|does not) (?:want|need)|(?:shouldn't|should not) be (?:in|there|here)|not in (?:the|this|my|our) (?:story|comic|book))\b/;
-const KEEP_RE = /\b(?:don't|do not|never|not) (?:\w+ )?(?:remove|delete|erase|scrap|cut|drop|lose|replace|take)\b/;
-const ANYONE_RE = /\b(?:him|her|them|it|this|that|these|those|both|all|everyone|everybody|one|ones|character|characters|person|people|place|places|location|extras?|rest|others?)\b/;
+const KEEP_RE = /\b(?:don't|do not|never|not) (?:\w+ )?(?:remove|delete|erase|scrap|cut|drop|lose|replace|take)\b|\bwithout (?:losing|removing|deleting|cutting|dropping|changing|touching)\b/;
+// Somebody without a name: "remove him", "delete both of them", "take it out". "Cut it to 8 pages" and "remove her hat"
+// are about something else.
+const ANYONE_RE =
+  /\b(?:him|her|them)(?=\s*(?:$|[.!?,;]|(?:out|off|away|from|please|too|and|completely|entirely|now)\b))|\b(?:both|everyone|everybody|characters?|person|people|places?|locations?|extras|others)\b|\b(?:remove|delete|erase|ditch|drop|get rid of) (?:it|this|that|these|those)(?: one| ones)?(?=\s*(?:$|[.!?,;]|(?:please|too|now)\b))|\btake (?:it|this|that|these|those)(?: one| ones)? (?:out|away)\b/;
 
-/** The message clearly says to take `name` out ("remove Bo", "without the giant", "take him out"). */
+const wordsIn = (text: string): string[] => flat(text).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+
+/** The message clearly says to take `name` out ("remove Bo", "without the giant", "take him out"). Whole words only: "Bo"
+ *  is not in "book". */
 export const asksToTakeOut = (text: string, name: string): boolean => {
   const said = flat(text);
   if (!said || KEEP_RE.test(said) || !REMOVE_RE.test(said)) return false;
-  const words = flat(name).split(' ').filter((w) => w.length >= 2 && !/^(?:the|a|an|of|and)$/.test(w));
-  return words.some((w) => said.includes(w)) || ANYONE_RE.test(said);
+  const words = wordsIn(name).filter((w) => w.length >= 2 && !/^(?:the|an|of|and)$/.test(w));
+  const heard = wordsIn(said);
+  // "Keep Bo, but lose the others."
+  if (words.some((w) => new RegExp(`\\bkeep (?:\\S+ ){0,3}?${w}`).test(said))) return false;
+  return words.some((w) => heard.some((h) => h === w || h === `${w}s` || (w.length > 3 && h.startsWith(w)))) || ANYONE_RE.test(said);
 };
 
 // ── The question asked before written pages are written again ────────────────

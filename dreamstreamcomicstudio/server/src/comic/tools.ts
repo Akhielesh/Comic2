@@ -639,6 +639,10 @@ export const planned = (turn: DirectorTurn, outcome: Awaited<ReturnType<typeof p
   turn.outcome = 'gated';
 };
 
+/** The reply itself says what the writing cost (director.ts), so the model never does. */
+const costIsSaid = (outcome: Awaited<ReturnType<typeof planPages>>): string =>
+  outcome.status === 'done' && outcome.wroteUsd ? ' What the writing cost is added under your reply: do not say it yourself.' : '';
+
 /** The plan was written in this very reply: nothing asks to write it over before the person has read it. */
 export const JUST_WRITTEN = 'Refused: the pages were just written in this reply, and the user reads them first. To change some of them, call revise_pages. Nothing was spent.';
 
@@ -1763,7 +1767,7 @@ export function buildDirectorTools(ctx: StudioContext, turn?: DirectorTurn): Dir
     define(
       'plan_pages',
       'text',
-      'Write the page-by-page script (layout, panels, cast, dialogue). No image spend; drawn pages are kept (out of date). Show it before drawing.',
+      'Write the page-by-page script (layout, panels, cast, dialogue). No image spend; drawn pages are kept (out of date). Show it before drawing. Pages already written: this asks the user first, on one priced button.',
       schema({ instructions: S('Extra direction for the writer (pacing, emphasis, what must be different).'), pageCount: I('Another length than the format says.') }),
       async (args) => {
         const d = doc();
@@ -1788,7 +1792,7 @@ export function buildDirectorTools(ctx: StudioContext, turn?: DirectorTurn): Dir
         planned(state, outcome);
         state.wrotePlan = true;
         const cast = castUncastBeings(ctx);
-        return `${outcome.message}${cast} The user reviews the plan before any page is drawn.`;
+        return `${outcome.message}${cast} The user reviews the plan before any page is drawn.${costIsSaid(outcome)}`;
       }
     ),
 
@@ -1817,7 +1821,7 @@ export function buildDirectorTools(ctx: StudioContext, turn?: DirectorTurn): Dir
         }
         state.rewrote = [...(state.rewrote ?? []), ...pageIds];
         planned(state, outcome);
-        return `${outcome.message}${castUncastBeings(ctx)}`;
+        return `${outcome.message}${castUncastBeings(ctx)}${costIsSaid(outcome)}`;
       }
     ),
 

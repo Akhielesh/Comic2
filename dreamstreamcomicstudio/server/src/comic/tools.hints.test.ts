@@ -500,13 +500,13 @@ describe('more_tools: the model can ask for a group it was not given', () => {
 describe('tools folded into another one keep working by their old name', () => {
   it('are not shown to the model, and are handed to the director as aliases', async () => {
     const ctx = testContext(newSession(plannedDoc()));
-    const set = buildTurnToolset(ctx, createDirectorTurn({ userText: 'no gore' }), toolGroups());
+    const set = buildTurnToolset(ctx, createDirectorTurn({ userText: 'no gore, and take out Arjun and the Spice Market' }), toolGroups());
     const names = set.tools.map((t) => t.spec.function.name);
     for (const old of RETIRED_CORE_TOOLS) expect(names).not.toContain(old);
     expect(set.aliases.map((t) => t.spec.function.name).sort()).toEqual([...RETIRED_CORE_TOOLS].sort());
     const call = (name: string, args: Record<string, unknown>) => set.tools.find((t) => t.spec.function.name === name)!.execute(args);
     expect(await call('update_brief', { notes: ['no gore'] })).toBe('Noted (1 notes total).');
-    expect(await call('update_brief', { tone: 'warm', notes: ['ends happily'] })).toBe('Brief updated: tone. Noted (2 notes total).');
+    expect(await call('update_brief', { tone: 'warm', notes: ['ends happily'] })).toMatch(/^Brief updated: tone\. This replaced what was saved: tone "[^"]+" → "warm"\..* Noted \(2 notes total\)\.$/);
     expect(await call('remove_from_book', { name: 'Arjun' })).toMatch(/^Removed ARJUN\./);
     expect(await call('remove_from_book', { kind: 'place', name: 'Spice Market' })).toMatch(/^Removed SPICE MARKET\./);
     expect(await call('remove_from_book', { name: 'Ghost' })).toMatch(/^Error: No such character/);
