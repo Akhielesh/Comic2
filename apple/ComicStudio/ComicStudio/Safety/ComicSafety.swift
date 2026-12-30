@@ -1,16 +1,27 @@
 import SwiftUI
 
-/// What a person can do about a comic they would rather not see: report it, and hide it on this device. A cover's menu,
-/// the reader's More menu and the End card offer the same two.
+/// What a person can do about a comic they would rather not see: report it, hide it on this device, and block its
+/// creator. A cover's menu, the reader's More menu and the End card offer the same.
 struct ComicSafety {
     let slug: String
     /// False for an unlisted comic: the Library never shows one, so there is nothing to hide it from.
     let canHide: Bool
     let report: () -> Void
     let hide: () -> Void
+    /// About its creator; nil where nothing can be done.
+    var block: BlockAction?
+
+    init(slug: String, canHide: Bool, report: @escaping () -> Void, hide: @escaping () -> Void,
+         block: BlockAction? = nil) {
+        self.slug = slug
+        self.canHide = canHide
+        self.report = report
+        self.hide = hide
+        self.block = block
+    }
 }
 
-/// The two as menu items. A hidden comic opened from its link offers the way back instead.
+/// The same as menu items. A comic that is not shown any more, opened from its link, offers the way back instead.
 struct ComicSafetyItems: View {
     let safety: ComicSafety
 
@@ -22,16 +33,25 @@ struct ComicSafetyItems: View {
             .accessibilityHint("Tells DreamStream what’s wrong with it.")
             .accessibilityIdentifier("comic.report")
         if safety.canHide {
-            if let hidden = HiddenComicsStore.shared.list.entries.first(where: { $0.id == safety.slug }) {
-                Button { HiddenComicsStore.shared.showAgain(hidden) } label: {
-                    Label("Show this comic again", systemImage: "eye")
-                }
-                .accessibilityIdentifier("comic.showAgain")
+            if let block = safety.block, block.isUnblock {
+                BlockMenuItem(action: block)
             } else {
-                Button { safety.hide() } label: { Label(Self.hideTitle, systemImage: "eye.slash") }
-                    .accessibilityHint("Hides it on this \(OnDeviceWords.deviceName).")
-                    .accessibilityIdentifier("comic.hide")
+                hideOrShow
+                if let block = safety.block { BlockMenuItem(action: block) }
             }
+        }
+    }
+
+    @ViewBuilder private var hideOrShow: some View {
+        if let hidden = HiddenComicsStore.shared.list.entries.first(where: { $0.id == safety.slug }) {
+            Button { HiddenComicsStore.shared.showAgain(hidden) } label: {
+                Label("Show this comic again", systemImage: "eye")
+            }
+            .accessibilityIdentifier("comic.showAgain")
+        } else {
+            Button { safety.hide() } label: { Label(Self.hideTitle, systemImage: "eye.slash") }
+                .accessibilityHint("Hides it on this \(OnDeviceWords.deviceName).")
+                .accessibilityIdentifier("comic.hide")
         }
     }
 }

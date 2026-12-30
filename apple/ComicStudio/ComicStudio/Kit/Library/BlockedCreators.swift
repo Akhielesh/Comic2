@@ -18,7 +18,8 @@ public struct BlockedCreators: Equatable, Sendable {
         }
 
         /// A creator can have their byline off, so they are named by the comic.
-        public var name: String { title.isEmpty ? "The creator of a comic" : "The creator of \(title)" }
+        public var name: String { "The" + nameInSentence.dropFirst(3) }
+        public var nameInSentence: String { "the creator of " + (title.isEmpty ? "a comic" : title) }
 
         private static let mark = "comic:"
 
@@ -181,6 +182,7 @@ public enum BlockWords {
     public static let signIn = "Sign in to block a creator"
     public static let question = "Block this creator?"
     public static let blocked = "Creator blocked"
+    public static let unblocked = "Creator unblocked"
     public static let empty = "You haven’t blocked anyone."
     public static let notLoaded = "Couldn’t load blocked creators."
 

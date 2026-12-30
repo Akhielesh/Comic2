@@ -51,6 +51,15 @@ final class LibraryScreen {
         HiddenComicNotice.announce(entry)
     }
 
+    /// Its creator is blocked, and the comic has left with them.
+    func blocked(_ comic: LibraryComic) {
+        withAnimation(UIAccessibility.isReduceMotionEnabled ? nil : .default) {
+            justHidden = HiddenComics.Entry(id: comic.id, title: comic.title)
+            justRemoved = nil
+        }
+        HiddenComicNotice.announceBlocked()
+    }
+
     func removeFromContinueReading(_ comic: LibraryComic) {
         withAnimation(UIAccessibility.isReduceMotionEnabled ? nil : .default) {
             LibraryStore.shared.removeFromContinueReading(comic.id)
@@ -132,6 +141,7 @@ private struct LibraryScreenSupport: ViewModifier {
                 }
                 .padding(16)
             }
+            .blocksCreators()
             .animation(.easeOut(duration: 0.2), value: screen.notice.words)
             .animation(.easeOut(duration: 0.2), value: screen.justHidden)
             .animation(.easeOut(duration: 0.2), value: screen.justRemoved)
@@ -191,6 +201,7 @@ struct LibraryComicActions {
     let open: OpenLibraryComic
     let presentations: PresentationStack
     let offlineAsk: OfflineAsk?
+    let blockAsk: BlockAsk?
     /// Opens the comic in a window of its own; nil where there is only one.
     let openWindow: (@MainActor (LibraryComic) -> Void)?
     /// Starts a comic with an Original's look (`\.startComicLike`).
@@ -212,7 +223,17 @@ struct LibraryComicActions {
                         let subject = ReportSubject(slug: comic.id, title: comic.title)
                         _ = presentations.present(ReportLayer(subject: subject))
                     },
-                    hide: { screen.hide(comic) })
+                    hide: { screen.hide(comic) }, block: block)
+    }
+
+    private var block: BlockAction? {
+        BlockAction(slug: comic.id, title: comic.title, ask: blockAsk, presentations: presentations,
+                    blocked: { screen.blocked(comic) })
+    }
+
+    /// Blocking the creator, among VoiceOver's actions.
+    @ViewBuilder var blockAction: some View {
+        if let block { Button(block.title, action: block.run) }
     }
 
     func read(startingOver: Bool = false) {
@@ -228,9 +249,12 @@ struct LibraryComicActions {
         ReadToMeRequest.shared.ask(for: comic.id, in: presentations)
     }
 
+    private static let startOverTitle = "Start over"
+
     /// The ways to read that not every comic or device has, among VoiceOver's actions.
     @ViewBuilder var otherWaysToRead: some View {
         if canReadToMe { Button("Read to me") { readToMe() } }
+        if savedPage != nil { Button(Self.startOverTitle) { read(startingOver: true) } }
         if let openWindow { Button(OpenComicWindow.title) { openWindow(comic) } }
     }
 
@@ -298,7 +322,7 @@ struct LibraryComicActions {
         }
         if savedPage != nil {
             Button { read(startingOver: true) } label: {
-                Label("Start over", systemImage: "arrow.counterclockwise")
+                Label(Self.startOverTitle, systemImage: "arrow.counterclockwise")
             }
         }
         windowItem
@@ -323,6 +347,7 @@ struct LibraryComicLink<Content: View>: View {
     @Environment(LibraryScreen.self) private var screen
     @Environment(PresentationStack.self) private var presentations
     @Environment(OfflineAsk.self) private var offlineAsk: OfflineAsk?
+    @Environment(BlockAsk.self) private var blockAsk: BlockAsk?
     @Environment(\.openLibraryComic) private var open
     @Environment(\.startComicLike) private var startComicLike
     @OpenComicWindow private var openInNewWindow
@@ -342,6 +367,7 @@ struct LibraryComicLink<Content: View>: View {
             .accessibilityActions { actions.removeAction }
             .accessibilityAction(named: ComicSafetyItems.reportTitle) { actions.safety.report() }
             .accessibilityAction(named: ComicSafetyItems.hideTitle) { actions.safety.hide() }
+            .accessibilityActions { actions.blockAction }
             .contextMenu {
                 actions.menu
             } preview: {
@@ -363,8 +389,8 @@ struct LibraryComicLink<Content: View>: View {
 
     private var actions: LibraryComicActions {
         LibraryComicActions(comic: comic, place: place, screen: screen, open: open, presentations: presentations,
-                            offlineAsk: offlineAsk, openWindow: openInNewWindow, startLike: startComicLike,
-                            shelf: shelf)
+                            offlineAsk: offlineAsk, blockAsk: blockAsk, openWindow: openInNewWindow,
+                            startLike: startComicLike, shelf: shelf)
     }
 }
 

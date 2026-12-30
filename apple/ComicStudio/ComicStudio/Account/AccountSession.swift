@@ -96,6 +96,7 @@ final class AccountSession {
         guard isRead, !started else { return }
         started = true
         ReadingSyncStore.shared.open()
+        BlockedCreatorsStore.shared.open()
         // A session can end just before the app is closed: what was kept of that account goes now.
         if phase == .signedOut {
             MyComicsStore.shared.forget()
@@ -195,6 +196,7 @@ final class AccountSession {
         Task { await readPublicProfile() }
         Task { await LibraryFilterStore.shared.signedIn(tokens.user.id) }
         ReadingSyncStore.shared.signedIn()
+        BlockedCreatorsStore.shared.signedIn()
     }
 
     /// "Use a different sign-in", or the sheet closed at the code step.
@@ -299,6 +301,7 @@ final class AccountSession {
         MyComicsStore.shared.forget()
         UsageStore.shared.forget()
         ReadingSyncStore.shared.forget()
+        BlockedCreatorsStore.shared.forget()
         OwnReaderMemory.shared.forget()
         LibraryFilterStore.shared.signedOut()
         NewComicDrafts.shared.forget()

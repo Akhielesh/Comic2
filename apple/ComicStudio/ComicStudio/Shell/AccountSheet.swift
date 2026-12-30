@@ -153,9 +153,11 @@ struct AccountSheet: View {
 
     // MARK: Pages
 
-    /// The comics the person reads: their places, the copies kept here and the ones they hid.
+    /// The comics the person reads: their places, the copies kept here, the ones they hid and the creators they blocked.
     private var comics: some View {
         let hidden = HiddenComicsStore.shared.list.entries.count
+        let blocking = BlockedCreatorsStore.shared.blocking
+        let blocked = blocking.list?.entries.count ?? 0
         return Section {
             AccountPageRow(title: "Reading", id: "account.reading") { AccountReadingPage() }
             AccountPageRow(title: "Downloads", value: OfflineLibrary.shared.summary, id: "account.downloads") {
@@ -163,6 +165,12 @@ struct AccountSheet: View {
             }
             AccountPageRow(title: "Hidden comics", value: hidden > 0 ? String(hidden) : nil, id: "account.hidden") {
                 HiddenComicsPage()
+            }
+            if session.phase == .signedIn, blocking.hasPage {
+                AccountPageRow(title: "Blocked creators", value: blocked > 0 ? String(blocked) : nil,
+                               id: "account.blocked") {
+                    BlockedCreatorsPage()
+                }
             }
         }
     }
