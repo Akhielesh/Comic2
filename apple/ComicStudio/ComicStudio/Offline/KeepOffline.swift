@@ -179,9 +179,10 @@ final class OfflineAsk {
     /// Everything of a series has ended. One screen says so, once: this one, if it can be seen.
     func tellEnd() {
         let library = OfflineLibrary.shared
-        guard isActive, let batch = library.endedBatch, !isCovered, library.isTold(batch, in: presentations) else { return }
+        guard isActive, !isAsking, let batch = library.endedBatch, !isCovered,
+              library.isTold(batch, in: presentations) else { return }
         Task {
-            guard await hasRoom(), isActive, let words = await library.end(batch) else { return }
+            guard await hasRoom(), isActive, !isAsking, let words = await library.end(batch) else { return }
             show(words, for: Self.endStay)
         }
     }
@@ -192,6 +193,11 @@ final class OfflineAsk {
         if DebugLaunchRoute.isUITestLaunch { return 120 }
         #endif
         return 5
+    }
+
+    func screenCame(in layer: UUID?) {
+        room.stands(in: layer)
+        screen(isShown: true)
     }
 
     func screen(isShown: Bool) {
@@ -294,6 +300,7 @@ private struct OfflineAsking: ViewModifier {
     let isScreen: Bool
     @State private var ask = OfflineAsk()
     @Environment(PresentationStack.self) private var presentations
+    @Environment(\.presentedLayer) private var layer
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -320,13 +327,15 @@ private struct OfflineAsking: ViewModifier {
             }
             .onAppear {
                 ask.presentations = presentations
-                ask.screen(isShown: true)
+                ask.screenCame(in: layer)
             }
             .onDisappear { ask.screen(isShown: false) }
             .onChange(of: showsModal, initial: true) { _, shows in ask.screen(showsModal: shows) }
             .onChange(of: presentations.layers) { ask.screenMoved() }
             .onChange(of: scenePhase, initial: true) { _, phase in ask.app(isActive: isScreen && phase == .active) }
             .onChange(of: OfflineLibrary.shared.endedBatch) { ask.tellEnd() }
+            // What ended while a question was up is said once it has closed.
+            .onChange(of: ask.isAsking) { _, asks in if !asks { ask.screenMoved() } }
             .holdsLinks(while: ask.isAsking, key: ask.key)
     }
 }
