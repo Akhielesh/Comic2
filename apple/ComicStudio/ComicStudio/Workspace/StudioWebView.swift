@@ -106,6 +106,8 @@ final class StudioWebController: NSObject, ObservableObject {
     var isInTestSheet = false
     #endif
     private(set) var started = false
+    /// The process was started for a page that nobody has asked for yet.
+    private(set) var isWarm = false
     private var made: WKWebView?
     private var address: NSKeyValueObservation?
     private var recovery = StudioRecovery()
@@ -158,6 +160,15 @@ final class StudioWebController: NSObject, ObservableObject {
     /// Whether the page is at `path` or on its way there, so opening it again has nothing to load.
     func isShowing(_ path: StudioPath) -> Bool {
         started && failure == nil && place.isShowing(path, at: made?.url)
+    }
+
+    /// Starts the web view's process and loads nothing: a script needs no page, and the first page then finds the
+    /// process there.
+    func startProcess() {
+        guard !started, !isWarm, destination.url != nil else { return }
+        isWarm = true
+        let webView = webView
+        Task { _ = try? await webView.runScript("return true", in: .defaultClient) }
     }
 
     /// Loads the destination the first time the web view is shown.
@@ -233,6 +244,7 @@ final class StudioWebController: NSObject, ObservableObject {
         }
         made = nil
         started = false
+        isWarm = false
         painted = false
         opening = nil
         loading = true
@@ -382,6 +394,9 @@ final class StudioWebController: NSObject, ObservableObject {
     }
 
     private func processEnded() {
+        // One that has shown nothing yet may go: the first page starts another.
+        isWarm = false
+        guard started else { return }
         // The delegate and `checkPageIsAlive` can both report the same end.
         guard !processIsGone else { return }
         processIsGone = true

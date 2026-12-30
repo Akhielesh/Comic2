@@ -53,6 +53,8 @@ final class StudioSession {
     @ObservationIgnored private var holder: UUID?
     @ObservationIgnored private var onLeave: (() -> Void)?
     @ObservationIgnored private var isInBackground = false
+    @ObservationIgnored private var memoryWasShort: Date?
+    @ObservationIgnored private var warmingUp: Task<Void, Never>?
     @ObservationIgnored private var isGoingBack = false
     @ObservationIgnored private var signingIn: Task<Bool, Never>?
     /// Counts the sign-outs, so photos chosen before one are never kept for the next person.
@@ -104,11 +106,23 @@ final class StudioSession {
         StudioBack.step(navState, isOpening: isOpening) == .closeWorkspace
     }
 
-    /// Starts the web view's process ahead of the first opening, without loading anything.
+    /// Somebody signed in is likely to open the Studio: after a launch, after a sign-in and after the page was let go,
+    /// the web view's process starts ahead of that, without loading anything (`StudioWarmUp`).
     func warmUp() {
-        tidyMedia()
-        followStorefront()
-        _ = web.webView
+        warmingUp?.cancel()
+        warmingUp = Task {
+            guard (try? await Task.sleep(for: .seconds(StudioWarmUp.settlesAfter))) != nil, !isForgetting else { return }
+            let isSignedIn = AccountSession.shared.phase == .signedIn
+            if isSignedIn {
+                tidyMedia()
+                followStorefront()
+            }
+            let warmUp = StudioWarmUp(isSignedIn: isSignedIn, hasPage: web.started, isWarm: web.isWarm,
+                                      isInBackground: isInBackground,
+                                      isLowPower: ProcessInfo.processInfo.isLowPowerModeEnabled,
+                                      memoryWasShort: memoryWasShort)
+            if warmUp.isDue(at: Date()) { web.startProcess() }
+        }
     }
 
     /// The workspace is on screen. `.studio` shows the Studio as it was left; a path goes there, unless it is a plain
@@ -480,6 +494,7 @@ final class StudioSession {
     private func discardPage() {
         downloads.cancel()
         web.discard()
+        warmUp()
     }
 
     /// A page that ends while the person chooses photos comes back only once they are kept for it.
@@ -532,8 +547,10 @@ final class StudioSession {
         follow(UIContentSizeCategory.didChangeNotification) { session in
             session.tell(StudioAppMessage.context(session.currentContext))
         }
-        // Nothing for a memory warning: the system ends a page nobody sees by itself when it needs the room, and the page
-        // then comes back with the words the person had not sent yet. Those live and die with the web view, so it stays.
+        // Nothing goes after a memory warning: the system ends a page nobody sees by itself when it needs the room, and
+        // the page then comes back with the words the person had not sent yet. Those live and die with the web view, so
+        // it stays. Only nothing new is started for a while.
+        follow(UIApplication.didReceiveMemoryWarningNotification) { $0.memoryWasShort = Date() }
     }
 
     private func follow(_ name: Notification.Name, _ act: @escaping @MainActor @Sendable (StudioSession) -> Void) {
