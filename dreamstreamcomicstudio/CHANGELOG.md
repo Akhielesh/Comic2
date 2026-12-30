@@ -223,6 +223,10 @@ All notable user-facing changes. Format loosely follows
   battery and data on your phone, less load on ours.
 
 ### Fixed
+- **Light and dark now stay in step everywhere.** Choose Light, Dark, Paper or System once and every studio shows it: the
+  main site, Chat, Comic Studio and Stream Studio, in every open tab. Leaving Chat no longer turns a dark page light, and
+  Stream Studio no longer keeps a separate setting or flashes light before going dark. If you had picked different looks in
+  different places, the first one you open is kept; pick again anywhere to change them all.
 - **Tables in chat stop colouring names red and green.** A table read the dash in a name like GPT-6.3 as a minus sign,
   so names turned red or green and got bars that meant nothing. Now only real numbers count as numbers, and only a change
   (+3%, -1.2) has a colour: green for up, red for down. Bars are off until you press Show bars, start at zero, and say

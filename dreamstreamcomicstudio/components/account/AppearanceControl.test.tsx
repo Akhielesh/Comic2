@@ -132,6 +132,15 @@ describe('AppearanceButton', () => {
     expect(changes).toEqual([true, false]);
   });
 
+  it('where Paper is not offered, a saved Paper shows as the Light it looks like, on the button and in the panel', () => {
+    localStorage.setItem('ds.theme.v1', 'light');
+    localStorage.setItem('ds.comic-theme.v1', 'paper');
+    render(<AppearanceButton />);
+    fireEvent.click(screen.getByRole('button', { name: 'Appearance: Light' }));
+    expect(screen.getByRole('radio', { name: 'Light' })).toHaveAttribute('aria-checked', 'true');
+    expect(localStorage.getItem('ds.comic-theme.v1')).toBe('paper'); // looking changes nothing
+  });
+
   it('without paper the panel offers three choices', () => {
     render(<AppearanceButton />);
     fireEvent.click(screen.getByRole('button', { name: /^Appearance: / }));

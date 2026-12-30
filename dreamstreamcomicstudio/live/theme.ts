@@ -1,4 +1,9 @@
-/** Appearance: theme / accent / density / corners — persisted, applied to <html>. */
+/**
+ * Appearance on <html>. Light or dark is the look every DreamStream studio shares (services/theme.ts,
+ * docs/features/one-look.md); accent, density and corners are Stream Studio's own and saved here.
+ */
+import { useSyncExternalStore } from 'react';
+import { adoptOldLook, initTheme, loadThemePreference, resolveIsDark, subscribeThemePreference } from '../services/theme';
 
 export type Theme = 'light' | 'dark';
 export type Density = 'calm' | 'pro';
@@ -6,7 +11,6 @@ export type Corners = 'soft' | 'sharp';
 export type StudioLayout = 'chat-right' | 'chat-left' | 'cinema';
 
 export interface Appearance {
-  theme: Theme;
   accent: string;
   density: Density;
   corners: Corners;
@@ -40,15 +44,12 @@ export const coverGradient = (i: number): string => {
 
 const KEY = 'ds-live-appearance';
 
-const DEFAULTS: Appearance = { theme: 'light', accent: 'clay', density: 'calm', corners: 'soft', studioLayout: 'chat-right' };
+const DEFAULTS: Appearance = { accent: 'clay', density: 'calm', corners: 'soft', studioLayout: 'chat-right' };
 
 export function loadAppearance(): Appearance {
   try {
-    const raw = localStorage.getItem(KEY);
-    // Migrate the old single-key theme setting if present.
-    const legacy = localStorage.getItem('ds-live-theme');
-    const parsed = raw ? (JSON.parse(raw) as Partial<Appearance>) : {};
-    return { ...DEFAULTS, ...(legacy && !raw ? { theme: legacy === 'light' ? 'light' : 'dark' } : {}), ...parsed };
+    const { theme: _old, ...own } = JSON.parse(localStorage.getItem(KEY) || '{}') as Partial<Appearance> & { theme?: Theme };
+    return { ...DEFAULTS, ...own };
   } catch {
     return { ...DEFAULTS };
   }
@@ -62,14 +63,52 @@ export function saveAppearance(a: Appearance): void {
   }
 }
 
+/** Stream Studio used to keep light or dark to itself. Only dark was ever a choice: light was saved on every visit. */
+function oldTheme(): Theme | null {
+  try {
+    const raw = localStorage.getItem(KEY);
+    if (raw) return (JSON.parse(raw) as { theme?: Theme }).theme === 'dark' ? 'dark' : null;
+    const older = localStorage.getItem('ds-live-theme');
+    return older && older !== 'light' ? 'dark' : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Before the first render (live/main.tsx): the shared look, with an old Stream Studio dark kept where nobody chose one. */
+export function initLiveTheme(): void {
+  if (oldTheme() === 'dark') adoptOldLook('dark');
+  initTheme();
+}
+
+export const currentTheme = (): Theme => (resolveIsDark(loadThemePreference()) ? 'dark' : 'light');
+
+const subscribeTheme = (notify: () => void): (() => void) => {
+  const off = subscribeThemePreference(notify);
+  // System: the device's own switch changes no saved choice, so nothing else tells this page.
+  const device = window.matchMedia?.('(prefers-color-scheme: dark)');
+  device?.addEventListener?.('change', notify);
+  return () => {
+    off();
+    device?.removeEventListener?.('change', notify);
+  };
+};
+
+/** Light or dark now, following a change made in any studio, tab or address, and the device under System. */
+export const useLiveTheme = (): Theme => useSyncExternalStore(subscribeTheme, currentTheme, () => 'light');
+
+/** The browser's own bar around the page: the page colour (live/styles/tokens.css --bg). */
+const CHROME: Record<Theme, string> = { light: '#f4f2ea', dark: '#211e1a' };
+
 /** Writes theme/accent/density/corners onto <html> as data-attrs + CSS vars. */
-export function applyAppearance(a: Appearance): void {
+export function applyAppearance(a: Appearance, theme: Theme): void {
   const el = document.documentElement;
-  el.setAttribute('data-theme', a.theme);
+  el.setAttribute('data-theme', theme);
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', CHROME[theme]);
   el.setAttribute('data-density', a.density);
   el.setAttribute('data-corners', a.corners);
   const ac = ACCENTS[a.accent] || ACCENTS.clay;
-  const v = a.theme === 'dark' ? ac.d : ac.l;
+  const v = theme === 'dark' ? ac.d : ac.l;
   el.style.setProperty('--accent', v.a);
   el.style.setProperty('--accent-2', v.a2);
   el.style.setProperty('--accent-ink', v.ink);

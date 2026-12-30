@@ -45,6 +45,14 @@ Web asked for C1–C12 on Apple PR #337. The experience plan reached the product
 
 ## Log
 
+### 2026-12-30 · Web · One look for every studio
+
+- **Light, Dark, Paper or System is one choice for every DreamStream address** ([how it works](../features/one-look.md),
+  [ADR 0009](../decisions/0009-one-look-across-addresses.md)). `ds.theme.v1` and `ds.comic-theme.v1` keep their names and
+  values. New beside them: `ds.look.at.v1` (when it was chosen) and the `ds_look` cookie on `dreamstreamstudio.ai`.
+- **Nothing for the app to do.** With no choice saved the studio still follows the device inside the app and stores nothing.
+  If the app ever sets the look itself, write the cookie too, or an older shared look wins on the next load.
+
 ### 2026-12-30 · Web · Report this picture, and Block this creator (IOS-4)
 
 - **The contract is [README § 2.2](README.md#22-report-this-picture-and-block-this-creator-ios-4).** The report route

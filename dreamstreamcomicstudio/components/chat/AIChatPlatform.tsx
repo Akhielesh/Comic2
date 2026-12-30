@@ -2,7 +2,7 @@ import { MAX_INLINE_ATTACHMENT_CHARS } from '../../shared/attachmentLimits';
 import React, { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { Code2, Loader2, Map as MapIcon, Maximize2, Minimize2, PanelLeftClose, PanelLeftOpen, PlayCircle, X } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
-import { initTheme, syncThemeColorMeta } from '../../services/theme';
+import { initTheme } from '../../services/theme';
 import { getLockedChatModel, getShowChatModelSelector, onAppSettingsChanged } from '../../services/appSettings';
 import { applyLockedChatModel } from '../../services/chatModelResolve';
 import { hasVoiceEntry, takeVoiceEntry } from '../../services/voiceEntry';
@@ -666,14 +666,9 @@ export const AIChatPlatform: React.FC<AIChatPlatformProps> = ({ onBack, projects
     const d = readComposerDraft({ owner: draftOwner, surface: 'chat', id });
     return !!(d.text.trim() || d.attachments.length || d.lost.length);
   };
-  // Apply the persisted light/dark theme to <html> as soon as the studio mounts,
-  // and take it off again when leaving so the rest of the app stays light.
+  // Apply the saved look as soon as the studio mounts. Leaving keeps it: the look belongs to the whole app.
   useEffect(() => {
     initTheme();
-    return () => {
-      document.documentElement.classList.remove('dark');
-      syncThemeColorMeta();
-    };
   }, []);
   const [sessions, setSessions] = useState<ChatSession[]>([]);
   // The newest session list, readable synchronously (CHAT-0, bug B4). Every change to the list goes

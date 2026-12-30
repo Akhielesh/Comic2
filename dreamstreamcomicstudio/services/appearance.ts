@@ -1,5 +1,5 @@
-// The person's appearance (navtheme NT-Q): Light, Dark, Paper or System, one choice for every Comic Studio screen in
-// this browser. It is stored in the two keys that already exist, so nothing saved today breaks and public/theme-boot.js
+// The person's appearance (navtheme NT-Q): Light, Dark, Paper or System, one choice for every DreamStream studio in
+// this browser (docs/features/one-look.md). It is stored in the two keys that already exist, so nothing saved today breaks and public/theme-boot.js
 // keeps painting the first frame from them:
 //   ds.theme.v1        light | dark | system   (services/theme.ts: the `.dark` class on <html>)
 //   ds.comic-theme.v1  atlas | paper           (services/comicMaterial.ts: Comic Studio's material)
@@ -9,7 +9,8 @@
 // The look lands at once on every screen, in one cross-fade under the skin: the class through services/theme.ts, and
 // the material through its change event, which the scope hook (components/comicstudio/useComicTheme.ts) turns into
 // <html data-comic-theme>: App mounts it for the whole app on the comics host (useComicsHost), and off the comics host
-// Comic Studio mounts it for its own screens. A device choice: no account sync, no cookie (navtheme SPEC §4). Inside the
+// Comic Studio mounts it for its own screens. A choice for this browser, not the account; one cookie carries it between
+// DreamStream's addresses (services/look.ts), which replaces the earlier "no cookie" (navtheme SPEC §4). Inside the
 // iOS app a studio where nothing is chosen reads System (services/theme.ts), and the control shows it so.
 
 import { useSyncExternalStore } from 'react';

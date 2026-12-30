@@ -20,7 +20,8 @@ import { sweepDiscardedRecordings } from './components/SaveSheet';
 import { findMyEvent } from './events';
 import type { Nav } from './nav';
 import { pullPrefsFromCloud } from './sync';
-import { ACCENTS, applyAppearance, loadAppearance, saveAppearance, type Appearance } from './theme';
+import { setThemePreference } from '../services/theme';
+import { ACCENTS, applyAppearance, loadAppearance, saveAppearance, useLiveTheme, type Appearance } from './theme';
 import { CreateView } from './views/CreateView';
 import { DashboardView } from './views/DashboardView';
 import { EventPage } from './views/EventPage';
@@ -32,13 +33,13 @@ const MonitorCamera = lazy(() => import('./views/MonitorCamera').then((m) => ({ 
 const MonitorViewer = lazy(() => import('./views/MonitorViewer').then((m) => ({ default: m.MonitorViewer })));
 const MonitorJoin = lazy(() => import('./views/MonitorJoin').then((m) => ({ default: m.MonitorJoin })));
 const CallsView = lazy(() => import('./views/CallsView').then((m) => ({ default: m.CallsView })));
+const SettingsView = lazy(() => import('./views/SettingsView').then((m) => ({ default: m.SettingsView })));
 import { useCalls } from './calls/callCenter';
 import { CallHost } from './views/calls/CallHost';
 import { InviteHost } from './views/monitor/InviteHost';
 import { openInvite } from './monitor/invite';
 import { StudiosCard } from './components/StudiosCard';
 import { isMissed, CALLS_SEEN_KEY } from './views/callsBadge';
-import { SettingsView } from './views/SettingsView';
 import { StudioView } from './views/StudioView';
 import { SummaryView } from './views/SummaryView';
 import { ViewerView } from './views/ViewerView';
@@ -262,6 +263,7 @@ function WelcomeTour({ ready }: { ready: boolean }) {
 export function LiveApp() {
   const [route, setRoute] = useState<Route>(parseRoute);
   const [appearance, setAppearance] = useState<Appearance>(loadAppearance);
+  const theme = useLiveTheme();
   const [railOpen, setRailOpen] = useState(true);
   const [push, toastNode] = useToasts();
   // A sign-in link this browser didn't ask for waits here for "Continue" / "Not now".
@@ -335,9 +337,9 @@ export function LiveApp() {
   }, [calls.log, calls.uid, route.view]);
 
   useEffect(() => {
-    applyAppearance(appearance);
+    applyAppearance(appearance, theme);
     saveAppearance(appearance);
-  }, [appearance]);
+  }, [appearance, theme]);
 
   // Account settings follow the user: adopt cloud prefs when they're newer.
   // Also purge disk copies of recordings that were downloaded a while ago.
@@ -506,10 +508,10 @@ export function LiveApp() {
           <div className="rail-foot">
             <button
               className="nav-item"
-              onClick={() => setAppearance((a) => ({ ...a, theme: a.theme === 'dark' ? 'light' : 'dark' }))}
+              onClick={() => setThemePreference(theme === 'dark' ? 'light' : 'dark')}
             >
-              <Icon name={appearance.theme === 'dark' ? 'sun' : 'moon'} size={18} />
-              <span className="nav-label">{appearance.theme === 'dark' ? 'Light mode' : 'Dark mode'}</span>
+              <Icon name={theme === 'dark' ? 'sun' : 'moon'} size={18} />
+              <span className="nav-label">{theme === 'dark' ? 'Light mode' : 'Dark mode'}</span>
             </button>
             {railOpen && (
               <div className="accent-swatches" role="radiogroup" aria-label="Accent color">

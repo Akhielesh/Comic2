@@ -23,7 +23,8 @@ What changes inside the app, with nothing asked of it:
 - **The look follows the device until somebody chooses one.** With no saved choice (`ds.theme.v1` empty or unknown, and
   no Paper material) the studio reads as System inside the app and as Light in a browser. `public/theme-boot.js` (before
   first paint) and `services/theme.ts` (after it, and when the device changes) decide by the same handler, and write
-  nothing. Preferences shows System as chosen. A saved Light, Dark, Paper or System stays.
+  nothing. Preferences shows System as chosen. A saved Light, Dark, Paper or System stays. A choice is shared by every
+  DreamStream address in the same browser or app through the `ds_look` cookie ([One look](one-look.md)).
 - **Settings speak of the app.** "…for Comic Studio in this app." (`thisPlace()` in `services/appHost.ts`), no Tester
   access card, and API & Models, with the person's own keys, is the last section. The browser keeps its own order.
 - **The public reader's page-turn command** (§ 4) is defined on `/c/<slug>`.
