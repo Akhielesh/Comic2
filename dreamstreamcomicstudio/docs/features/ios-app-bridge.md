@@ -258,7 +258,11 @@ what it always did, in the tap.
   labels, headers, navs, footers, the Director Dock) no text selection, no long-press callout and no pinch zoom from
   there; fields keep selection, callouts and typing. The conversation's words, the reader and the art are not chrome
   and keep everything, the reader's own pinch included; the page stays zoomable for accessibility. `viewport-fit=cover`
-  was already on every page (`index.html`).
+  was already on every page (`index.html`). The app's Close (20 px in from the left safe area, 44 px wide) floats over
+  every page but the studio's own, so inside the app the headers of Settings, the Library, sign-in and the legal pages
+  start below the clock and 64 px in, as does the My comics, New comic and Images frame
+  (`comicCreationWorkspace.css`): its lockup steps aside on a phone, and its docked panel starts below Close. Privacy and
+  Terms show Back in the lockup's place (`ComicsHeader`'s `onBack`): over the entry that opened them, else to My comics.
 - **The account** (`appOwnsAccount`: a v2 app, `embedded: true` and `nav.account` offered). The account menu
   (`AccountPanel`) and Settings (`AccountSettings`) drop Sign out, Profile, Security and Delete my account and show one
   Account row; the welcome-back screen's Continue deleting and Sign out (`AccountDeletionGate`) open it too (the button

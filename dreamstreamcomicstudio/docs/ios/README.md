@@ -393,6 +393,9 @@ chrome (buttons, tabs, menus, headers, the dock) no text selection, no long-pres
 Fields, the conversation's words, the reader and the art keep selection, callouts and the reader's own pinch zoom; a
 pinch on them still zooms the page, which stays zoomable for accessibility. Every page already ships
 `viewport-fit=cover` and pads itself by the safe-area insets, so the app draws the web view edge to edge.
+The app's own Close floats in the top leading corner over every page but the studio's (whose header has its own way
+out), so there the page's header starts below the clock and past Close. Privacy and Terms, opened from Settings, have a
+Back of their own inside the app, which has no browser's Back around the page.
 
 **Dictation, photos and pending photos (v2).**
 
