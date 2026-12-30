@@ -47,13 +47,19 @@ public struct RunLine: Sendable, Equatable {
         }
     }
 
-    /// After the end, with what My comics then says of the comic, when it could be read.
+    /// After the end, with what My comics then says of the comic, when it could be read. A comic that waits says what for
+    /// in its card's own words, which never name a price.
     public static func ended(_ watch: RunWatch, comic: MyComic?, title: String?) -> RunLine {
+        let name = title ?? "Your comic"
         if comic?.needsYou ?? watch.run.needsYou {
-            return RunLine(watch, .needsYou, words: "Your comic needs you", shortWords: "Your comic needs you",
-                           spoken: (title ?? "Your comic") + " needs you")
+            let waits = "Your comic needs you"
+            return RunLine(watch, .needsYou, words: comic?.nextStep?.words ?? waits, shortWords: waits,
+                           spoken: name + " needs you")
         }
-        return RunLine(watch, .settled, title, words(for: watch.outcome(comic)))
+        let outcome = watch.outcome(comic)
+        let words = words(for: outcome)
+        guard outcome == .nothingDrawn else { return RunLine(watch, .settled, title, words) }
+        return RunLine(watch, .settled, words: words, shortWords: "Nothing was drawn", spoken: name + ", drawing stopped")
     }
 
     /// Where the line leads in the studio. A studio that is still at the comic stays as it was left; otherwise the comic
@@ -77,7 +83,7 @@ public struct RunLine: Sendable, Equatable {
         case .translation: return "Translation finished"
         case .drawingEnded: return "Drawing finished"
         case .recordingEnded: return "Recording finished"
-        case .nothingDrawn: return "Drawing stopped"
+        case .nothingDrawn: return "Nothing was drawn. Open it to see why."
         }
     }
 

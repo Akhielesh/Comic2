@@ -39,6 +39,12 @@ public enum MyComicsFilter: String, CaseIterable, Identifiable, Sendable {
     /// when they signed out.
     public func kept(by owner: String, for person: String) -> MyComicsFilter { owner == person ? self : .all }
 
+    /// The filter to go on with when a new comic is begun, so that it is in sight once it is there: a new one is not
+    /// published, and does not have to wait for anybody.
+    public var takingNewComics: MyComicsFilter {
+        includes(MyComic(id: "", name: "", updatedAt: .distantPast)) ? self : .all
+    }
+
     /// A list this short is read at a glance.
     private static let few = 5
 

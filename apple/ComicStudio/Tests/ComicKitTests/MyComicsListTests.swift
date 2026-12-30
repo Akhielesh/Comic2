@@ -137,10 +137,24 @@ final class MyComicsListTests: XCTestCase {
         XCTAssertNil(WhileAway.line(from: [start], to: [try comic(drawn: 2, isWorking: true)]))
     }
 
-    func testSeveralComicsAreCounted() throws {
-        let before = [try comic("a", drawn: 1), try comic("b", drawn: 1), try comic("c", drawn: 1)]
-        let after = [try comic("a", drawn: 3), try comic("b", drawn: 1, needsYou: true), try comic("c", drawn: 1)]
-        XCTAssertEqual(WhileAway.line(from: before, to: after), "While you were away: 2 comics moved on.")
+    func testOfSeveralComicsTheOneThatMattersMostIsNamed() throws {
+        func line(_ after: [MyComic]) throws -> String? {
+            let before = try ["pages", "ready", "market", "harbour", "still"].map { try comic($0, drawn: 1) }
+            return WhileAway.line(from: before, to: after)
+        }
+        let pages = try comic("pages", "Night Train", drawn: 3)
+        let ready = try comic("ready", "The Paper Boat", drawn: 4, next: "publish")
+        let market = try comic("market", "Night Market", drawn: 1, needsYou: true)
+        let harbour = try comic("harbour", "Harbour Lights", drawn: 1, needsYou: true)
+        let still = try comic("still", "Quiet", drawn: 1)
+        XCTAssertEqual(try line([pages, market, still]),
+                       "While you were away: Night Market needs you, and 1 more moved on.")
+        XCTAssertEqual(try line([pages, ready, harbour, market, still]),
+                       "While you were away: Harbour Lights needs you, and 3 more moved on.", "the first of two in the list")
+        XCTAssertEqual(try line([pages, still, ready]),
+                       "While you were away: The Paper Boat is ready to read, and 1 more moved on.")
+        XCTAssertEqual(try line([pages, try comic("ready", "The Paper Boat", drawn: 2)]),
+                       "While you were away: Night Train finished 2 pages, and 1 more moved on.")
     }
 
     func testOnlyALongAbsenceIsToldAndOnlyOnce() {
