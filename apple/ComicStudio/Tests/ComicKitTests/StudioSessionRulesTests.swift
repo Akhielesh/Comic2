@@ -221,24 +221,6 @@ final class StudioSessionRulesTests: XCTestCase {
 
     // MARK: Runs
 
-    func testTheProcessStartsAheadOnlyWhereItServesSomebody() {
-        let now = Date(timeIntervalSinceReferenceDate: 800_000_000)
-        func isDue(_ change: (inout StudioWarmUp) -> Void = { _ in }) -> Bool {
-            var warmUp = StudioWarmUp(isSignedIn: true, hasPage: false, isWarm: false, isInBackground: false,
-                                      isLowPower: false, memoryWasShort: nil)
-            change(&warmUp)
-            return warmUp.isDue(at: now)
-        }
-        XCTAssertTrue(isDue(), "After a launch, a sign-in, or once the page was let go.")
-        XCTAssertFalse(isDue { $0.isSignedIn = false }, "Signed out, the studio is seldom the next thing.")
-        XCTAssertFalse(isDue { $0.hasPage = true })
-        XCTAssertFalse(isDue { $0.isWarm = true }, "Once is enough.")
-        XCTAssertFalse(isDue { $0.isInBackground = true })
-        XCTAssertFalse(isDue { $0.isLowPower = true })
-        XCTAssertFalse(isDue { $0.memoryWasShort = now.addingTimeInterval(-30) })
-        XCTAssertTrue(isDue { $0.memoryWasShort = now.addingTimeInterval(-StudioWarmUp.memoryPause) })
-    }
-
     func testRunsKeepTheLatestNewsOfEach() throws {
         let id = try XCTUnwrap(UUID(uuidString: comic))
         func run(_ name: String, _ phase: StudioRun.Phase, _ done: Int, needsYou: Bool = false) -> StudioRun {

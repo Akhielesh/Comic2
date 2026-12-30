@@ -54,6 +54,8 @@ struct AppShell: View {
                 OfflineLibrary.shared.start()
                 restoreOnce()
                 ComicFinder.shared.start()
+                // Somebody signed in is likely to open the Studio: its web view is made once the first screen has settled.
+                guard AccountSession.shared.phase == .signedIn, (try? await Task.sleep(for: .seconds(2))) != nil else { return }
                 StudioSession.shared.warmUp()
             }
             .onChange(of: paths) { _, newPaths in save(newPaths) }
@@ -96,8 +98,6 @@ struct AppShell: View {
                 if phase == .signedOut {
                     presentations.forgetHeldWorkspace()
                     linkCheck.stop()
-                } else if phase == .signedIn {
-                    StudioSession.shared.warmUp()
                 }
                 goOnMaking()
             }
