@@ -1,16 +1,17 @@
-import Accessibility
 import SwiftUI
 import UIKit
 
 /// EXPERIENCE § 4.2 and § 4.6.19: one of the person's comics. Its title, "Needs you" when something in it waits for them,
-/// where it stands in the Studio's words and when it was edited, beside its cover; under them the next step and Read, as
-/// buttons of their own. VoiceOver reads the card as one button, with the rest as its actions. While the line over the
-/// tabs follows this comic, the card says the same as the line.
+/// where it stands in the Studio's words and when it was edited, beside its cover; under them the next step, Read and
+/// Share, as buttons of their own; and in the corner "…", with everything the comic offers. VoiceOver reads the card as
+/// one button, with the rest as its actions. While the Studio works on the comic the card says only that, in the words of
+/// the line over the tabs when that line follows it.
 struct MyComicCard: View {
     let comic: MyComic
     /// The moment the edit time is told from.
     let now: Date
     var isOffline = false
+    var place = MyComicPlace.myComics
     /// Opens it in the studio, on one of its steps when one is named.
     let onOpen: (StudioPath.Task?) -> Void
     let onRead: (ComicReading) -> Void
@@ -25,8 +26,10 @@ struct MyComicCard: View {
     @Environment(\.accessibilityVoiceOverEnabled) private var hasVoiceOver
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ScaledMetric(relativeTo: .subheadline) private var markSize: CGFloat = 10
+    @ScaledMetric(relativeTo: .headline) private var titleLine: CGFloat = 22
 
-    private static let needsConnection = "Needs a connection"
+    private static let inset: CGFloat = 12
+    private static let moreWidth: CGFloat = 44
 
     private var isLargeText: Bool { textSize.isAccessibilitySize }
 
@@ -36,25 +39,35 @@ struct MyComicCard: View {
     /// What the line over the tabs says of this comic, while it is the one being followed.
     private var work: RunLine? { StudioRunFollower.shared.workLine(of: comic) }
 
+    /// Asked again at each tap: a copy can have come or gone since the card was drawn.
+    private var moment: MyComicMoment {
+        MyComicMoment(isOffline: isOffline, isKept: isKept, isBusy: StudioRunFollower.shared.isBusy(with: comic),
+                      isListCurrent: MyComicsStore.shared.isCurrent, isListReading: MyComicsStore.shared.isReading,
+                      place: place)
+    }
+
+    private var isKept: Bool {
+        guard comic.link != nil, let slug = comic.slug else { return false }
+        return OfflineLibrary.shared.state(of: slug) == .kept
+    }
+
     /// The Studio's own words. The title is a string: it may hold anything, and is not read as Markdown.
     private var question: String { "Delete “\(comic.title)”?" }
 
     private var isGoing: Bool { MyComicsStore.shared.deleting.contains(comic.id) }
 
-    private var canDelete: Bool {
-        deletion != nil && isCurrent && comic.canBeDeleted && !StudioRunFollower.shared.isBusy(with: comic)
-    }
-
-    private var choices: [MyComicChoice] {
-        comic.choices(opensWindows: $openInNewWindow != nil, mayBeDeleted: canDelete, isBeingDeleted: isGoing)
+    private var offers: [MyComicOffer] {
+        comic.offers(opensWindows: $openInNewWindow != nil, deletes: deletion != nil, isBeingDeleted: isGoing, at: moment)
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             openButton
+                // Beside the card's button and not in its label, where a tap on it would open the comic.
+                .overlay(alignment: .topTrailing) { moreButton }
             if comic.nextStep != nil || comic.reading != nil {
                 buttons
-                    .padding([.horizontal, .bottom], 12)
+                    .padding([.horizontal, .bottom], Self.inset)
                     // The card has them as actions, so a swipe goes from comic to comic.
                     .accessibilityHidden(hasVoiceOver)
             }
@@ -72,7 +85,7 @@ struct MyComicCard: View {
             }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("This can’t be undone.")
+            Text(comic.deletionWarning)
         }
         .holdsLinks(while: asksToDelete, key: "myComics.delete.\(comic.id)")
         .opacity(isGoing ? 0.5 : 1)
@@ -88,7 +101,7 @@ struct MyComicCard: View {
     // MARK: Opening
 
     private var openButton: some View {
-        Button { open(on: nil) } label: {
+        Button(action: tap) {
             // Beside each other; at the accessibility text sizes the words come first, with the cover under them, so what
             // the comic needs is on the first screen.
             Group {
@@ -104,17 +117,17 @@ struct MyComicCard: View {
                     }
                 }
             }
-            .padding(12)
+            .padding(Self.inset)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(spokenLabel)
         .accessibilityValue(isGoing ? "Deleting" : comic.edited(now: now).capitalizedFirst)
-        .accessibilityHint("Opens it in the studio.")
+        .accessibilityHint(comic.tap(at: moment).hint)
         .accessibilityInputLabels([comic.title])
         .accessibilityIdentifier("myComics.comic.\(comic.id)")
-        .accessibilityActions { actions(choices) }
+        .accessibilityActions { actions(Set(offers.filter(\.isOn).map(\.choice))) }
     }
 
     private var spokenLabel: String {
@@ -122,10 +135,11 @@ struct MyComicCard: View {
         return work.spoken + "." + (comic.needsYou ? " Needs you." : "")
     }
 
-    /// The menu's choices in the menu's order. A double tap opens the comic.
+    /// What can be chosen now, in the menu's order; a double tap opens the comic. Read and the next step stay without a
+    /// connection, and say what they need.
     @ViewBuilder
-    private func actions(_ choices: [MyComicChoice]) -> some View {
-        if choices.contains(.read), let reading = comic.reading {
+    private func actions(_ choices: Set<MyComicChoice>) -> some View {
+        if !isGoing, let reading = comic.reading {
             Button("Read") { read(reading) }
         }
         if !isGoing, let step = comic.nextStep {
@@ -140,32 +154,56 @@ struct MyComicCard: View {
             if choices.contains(.shareLink) { Button("Share link") { share(link) } }
             if choices.contains(.copyLink) { Button("Copy link") { copy(link) } }
         }
-        if choices.contains(.startSharing), !isOffline {
-            Button("Share…") { open(on: .share) }
-        }
+        if choices.contains(.startSharing) { Button("Share…") { open(on: .share) } }
         if choices.contains(.delete) { Button("Delete") { asksToDelete = true } }
+    }
+
+    /// Without a connection a tap opens what is here, and leaves the list where it is for the rest.
+    private func tap() {
+        guard !isGoing else { return }
+        switch comic.tap(at: moment) {
+        case .studio: onOpen(nil)
+        case .read(let link): read(.published(link))
+        case .needsConnection: sayNeedsConnection()
+        }
     }
 
     /// Taps do not reach a card that is being deleted. The keyboard and VoiceOver still do.
     private func open(on task: StudioPath.Task?) {
-        if !isGoing { onOpen(task) }
+        guard !isGoing else { return }
+        guard !isOffline else { return sayNeedsConnection() }
+        onOpen(task)
     }
 
-    // MARK: The next step and Read
+    // MARK: The next step, Read and Share
 
-    /// Side by side where they fit, Read under the step where they do not.
+    /// In one row where they fit, otherwise with the step on its own, otherwise below one another, as always at the
+    /// accessibility text sizes. Beside a next step Read and Share stand back, without the outline.
     private var buttons: some View {
         VStack(alignment: .leading, spacing: 4) {
             if isLargeText {
-                VStack(alignment: .leading, spacing: 4) { bothButtons(isRow: false) }
+                VStack(alignment: .leading, spacing: 4) {
+                    stepButton
+                    readAndShare()
+                }
             } else {
                 ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 4) { bothButtons(isRow: true) }
-                    VStack(alignment: .leading, spacing: 4) { bothButtons(isRow: false) }
+                    HStack(spacing: hasStep ? 4 : 8) {
+                        stepButton
+                        readAndShare(readInset: hasStep ? 10 : 14, shareInset: hasStep ? 10 : 14)
+                    }
+                    VStack(alignment: .leading, spacing: 4) {
+                        stepButton
+                        HStack(spacing: hasStep ? 4 : 8) { readAndShare(shareInset: hasStep ? 10 : 14) }
+                    }
+                    VStack(alignment: .leading, spacing: 4) {
+                        stepButton
+                        readAndShare()
+                    }
                 }
             }
             if isStepOff || isReadOff {
-                Text(Self.needsConnection)
+                Text(MyComicOffer.needsConnection)
                     .font(.footnote)
                     .foregroundStyle(DSColor.muted)
             }
@@ -173,21 +211,23 @@ struct MyComicCard: View {
         .fixedSize(horizontal: false, vertical: true)
     }
 
+    private var hasStep: Bool { comic.nextStep != nil }
+
     @ViewBuilder
-    private func bothButtons(isRow: Bool) -> some View {
+    private var stepButton: some View {
         if let step = comic.nextStep { nextButton(step) }
-        if let reading = comic.reading { readButton(reading, isRow: isRow) }
+    }
+
+    /// Under the step their words begin where its words do.
+    @ViewBuilder
+    private func readAndShare(readInset: CGFloat = 14, shareInset: CGFloat = 14) -> some View {
+        if let reading = comic.reading { readButton(reading, inset: readInset) }
+        if let link = comic.link { shareButton(link, inset: shareInset) }
     }
 
     private var isStepOff: Bool { isOffline && comic.nextStep != nil }
     private var isReadOff: Bool { comic.reading != nil && !canRead }
-
-    /// Without a connection only a published comic that is kept on this device opens.
-    private var canRead: Bool {
-        guard isOffline else { return true }
-        guard case .published = comic.reading, let slug = comic.slug else { return false }
-        return OfflineLibrary.shared.state(of: slug) == .kept
-    }
+    private var canRead: Bool { comic.opensToRead(at: moment) }
 
     private func nextButton(_ step: ComicNextStep) -> some View {
         Button { take(step) } label: {
@@ -201,35 +241,45 @@ struct MyComicCard: View {
         .buttonStyle(.plain)
         .disabled(isOffline)
         .accessibilityLabel(step.words)
-        .accessibilityHint(isOffline ? Self.needsConnection : step.hint)
+        .accessibilityHint(isOffline ? MyComicOffer.needsConnection : step.hint)
         .accessibilityInputLabels([step.label, "Next"])
         .accessibilityIdentifier("myComics.next.\(comic.id)")
     }
 
-    /// The card's one button when nothing waits; with a next step it stands back, without the outline, closer beside it
-    /// or with its words under the step's.
-    private func readButton(_ reading: ComicReading, isRow: Bool) -> some View {
+    private func readButton(_ reading: ComicReading, inset: CGFloat) -> some View {
         Button { read(reading) } label: {
             HStack(spacing: 8) {
                 Image(systemName: "book").imageScale(.small)
                 Text("Read")
             }
-            .modifier(CardButtonLook(isOff: !canRead, isOutlined: comic.nextStep == nil,
-                                     inset: isRow && comic.nextStep != nil ? 10 : 14))
+            .modifier(CardButtonLook(isOff: !canRead, isOutlined: !hasStep, inset: inset))
         }
         .buttonStyle(.plain)
         .disabled(!canRead)
         .accessibilityLabel("Read \(comic.title)")
-        .accessibilityHint(canRead ? "Opens the comic to read." : Self.needsConnection)
+        .accessibilityHint(canRead ? "Opens the comic to read." : MyComicOffer.needsConnection)
         .accessibilityInputLabels(["Read", "Read \(comic.title)"])
         .accessibilityIdentifier("myComics.read.\(comic.id)")
     }
 
-    private func take(_ step: ComicNextStep) {
-        // Only VoiceOver's action gets here offline: the button is off.
-        guard !isOffline else { return sayNeedsConnection() }
-        open(on: step.task)
+    private func shareButton(_ link: URL, inset: CGFloat) -> some View {
+        ComicShareLink(link: link, title: comic.title, cover: MyComicsStore.shared.readyCover(of: comic)) {
+            HStack(spacing: 8) {
+                Image(systemName: "square.and.arrow.up").imageScale(.small)
+                Text("Share")
+            }
+            .modifier(CardButtonLook(isOff: false, isOutlined: !hasStep, inset: inset))
+        }
+        .buttonStyle(.plain)
+        .disabled(isGoing)
+        .accessibilityLabel("Share \(comic.title)")
+        .accessibilityHint("Shares a link to it.")
+        .accessibilityInputLabels(["Share", "Share \(comic.title)"])
+        .accessibilityIdentifier("myComics.share.\(comic.id)")
     }
+
+    /// Only VoiceOver's action gets here offline: the button is off.
+    private func take(_ step: ComicNextStep) { open(on: step.task) }
 
     private func read(_ reading: ComicReading) {
         guard canRead else { return sayNeedsConnection() }
@@ -248,33 +298,51 @@ struct MyComicCard: View {
         if let slug = comic.slug, let known = LibraryStore.shared.comic(slug) { LibraryStore.shared.opened(known) }
     }
 
+    /// The notice is spoken too.
     private func sayNeedsConnection() {
-        AccessibilityNotification.Announcement(Self.needsConnection).post()
+        notice?.show(MyComicOffer.needsConnection)
     }
 
     // MARK: The menu
 
+    /// The menu of a long press, for a tap on something that can be seen. VoiceOver has the choices as the card's actions
+    /// and goes from comic to comic; Voice Control, Switch Control and the keyboard find the button.
+    private var moreButton: some View {
+        Menu { menu } label: {
+            Image(systemName: "ellipsis")
+                .font(.body.weight(.semibold))
+                .foregroundStyle(DSColor.ink)
+                .dynamicTypeSize(...DynamicTypeSize.accessibility2)
+                // In the middle of the title's first line, however large that is.
+                .frame(width: Self.moreWidth, height: max(44, titleLine + 2 * Self.inset))
+                .contentShape(Rectangle())
+        }
+        .disabled(isGoing)
+        .accessibilityLabel("More for \(comic.title)")
+        .accessibilityInputLabels(["More", "More for \(comic.title)"])
+        .accessibilityIdentifier("myComics.more.\(comic.id)")
+        .accessibilityHidden(hasVoiceOver)
+    }
+
     private var menu: some View {
-        ForEach(choices, id: \.self) { choice in item(choice) }
+        ForEach(offers, id: \.choice) { offer in item(offer) }
     }
 
     /// A link that is there is shared from here. The app never makes one: that is for the Studio's own share settings.
     @ViewBuilder
-    private func item(_ choice: MyComicChoice) -> some View {
-        switch choice {
+    private func item(_ offer: MyComicOffer) -> some View {
+        switch offer.choice {
         case .read:
-            Button { if let reading = comic.reading { read(reading) } } label: {
-                Text("Read")
-                if !canRead { Text(Self.needsConnection) }
-                Image(systemName: "book")
-            }
-            .disabled(!canRead)
+            Button { if let reading = comic.reading { read(reading) } } label: { row("Read", "book", offer.reason) }
+                .disabled(!offer.isOn)
         case .open:
-            Button { open(on: nil) } label: { Label("Open", systemImage: "square.and.pencil") }
+            Button { open(on: nil) } label: { row("Open", "square.and.pencil", offer.reason) }
+                .disabled(!offer.isOn)
         case .openInNewWindow:
             Button { if let link = comic.link { openWindow(link) } } label: {
-                Label(OpenComicWindow.title, systemImage: OpenComicWindow.symbol)
+                row(OpenComicWindow.title, OpenComicWindow.symbol, offer.reason)
             }
+            .disabled(!offer.isOn)
             .accessibilityIdentifier("comic.openWindow")
         case .keepOffline:
             if let slug = comic.slug, let offlineAsk { KeepOfflineMenuItem(slug: slug, ask: offlineAsk) }
@@ -287,12 +355,25 @@ struct MyComicCard: View {
         case .copyLink:
             Button { if let link = comic.link { copy(link) } } label: { Label("Copy link", systemImage: "link") }
         case .startSharing:
-            Button { open(on: .share) } label: { Label("Share…", systemImage: "square.and.arrow.up") }
-                .disabled(isOffline)
+            Button { open(on: .share) } label: { row("Share…", "square.and.arrow.up", offer.reason) }
+                .disabled(!offer.isOn)
         case .delete:
             Divider()
-            Button(role: .destructive) { asksToDelete = true } label: { Label("Delete…", systemImage: "trash") }
+            Button(role: .destructive) { asksToDelete = true } label: { row("Delete…", "trash", offer.reason) }
+                .disabled(!offer.isOn)
                 .accessibilityIdentifier("myComics.delete")
+        }
+    }
+
+    /// A row that is off says why under its title.
+    @ViewBuilder
+    private func row(_ title: String, _ symbol: String, _ reason: String?) -> some View {
+        if let reason {
+            Text(title)
+            Text(reason)
+            Image(systemName: symbol)
+        } else {
+            Label(title, systemImage: symbol)
         }
     }
 
@@ -316,6 +397,8 @@ struct MyComicCard: View {
                 .font(.system(.headline, design: .serif, weight: .bold))
                 .foregroundStyle(DSColor.ink)
                 .lineLimit(isLargeText ? nil : 2)
+                // "…" lies in this corner at every text size.
+                .padding(.trailing, Self.moreWidth - Self.inset)
             if comic.needsYou {
                 Text("Needs you")
                     .font(.footnote.weight(.semibold))
@@ -326,25 +409,48 @@ struct MyComicCard: View {
                     .padding(.top, 2)
                     .padding(.bottom, 4)
             }
-            HStack(spacing: 8) {
-                if let marks = comic.stage?.marks, comic.set == nil, !isLargeText { stageMarks(marks) }
-                Text(comic.word(isCurrent: isCurrent))
-                    .font(.subheadline.weight(comic.isWorkingNow(isCurrent: isCurrent) ? .semibold : .regular))
-                    .foregroundStyle(DSColor.ink)
+            if let work {
+                atWork(work.words, part: work.part)
+            } else if comic.isWorkingNow(isCurrent: isCurrent) {
+                atWork(comic.word(isCurrent: isCurrent), progress: comic.progress,
+                       part: comic.drawnPart(isCurrent: isCurrent))
+            } else {
+                atRest
             }
-            status
         }
         .multilineTextAlignment(.leading)
         .fixedSize(horizontal: false, vertical: true)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    /// "9 of 12 pages drawn", or the words of the line over the tabs, and under it "Edited 3 minutes ago". On one line
-    /// they fit only the widest iPhones, and there with nothing to spare.
-    private var status: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            if let words = work?.words ?? comic.progress(isCurrent: isCurrent) { Text(words) }
-            if let part = work.map(\.part) ?? comic.drawnPart(isCurrent: isCurrent) { DrawnBar(part: part) }
+    /// "Drawing page 3 of 8" and its bar, or "Drawing now" with the pages so far, for a comic the line over the tabs does
+    /// not follow. Where the comic stands and when it was edited would say the same again.
+    @ViewBuilder
+    private func atWork(_ words: String, progress: String? = nil, part: Double?) -> some View {
+        Text(words)
+            .font(.subheadline.weight(.semibold))
+            .monospacedDigit()
+            .foregroundStyle(DSColor.ink)
+        if let progress {
+            Text(progress)
+                .font(.subheadline)
+                .foregroundStyle(DSColor.muted)
+        }
+        if let part { DrawnBar(part: part) }
+    }
+
+    /// The five steps with the word for where it stands, "9 of 12 pages drawn", and under it "Edited 3 minutes ago". On
+    /// one line the last two fit only the widest iPhones, and there with nothing to spare.
+    @ViewBuilder
+    private var atRest: some View {
+        HStack(spacing: 8) {
+            if let marks = comic.stage?.marks, comic.set == nil, !isLargeText { stageMarks(marks) }
+            Text(comic.word)
+                .font(.subheadline)
+                .foregroundStyle(DSColor.ink)
+        }
+        Group {
+            if let progress = comic.progress { Text(progress) }
             Text(comic.edited(now: now).capitalizedFirst)
         }
         .font(.subheadline)
@@ -371,13 +477,14 @@ struct MyComicCard: View {
 }
 
 /// How much is drawn while the Studio draws; the words over it say the same. It moves only with the line over the tabs:
-/// the list is read when the person comes back and not while they look.
+/// the list is read when the person comes back and not while they look. Its track stands out from the card by 3.6 to 1 in
+/// light and 5.0 to 1 in dark, and the part that is done from the track by 4.9 and 3.3.
 private struct DrawnBar: View {
     let part: Double
 
     var body: some View {
         Capsule()
-            .fill(DSColor.ink.opacity(0.12))
+            .fill(DSColor.ink.opacity(0.5))
             .frame(height: 3)
             .overlay(alignment: .leading) {
                 GeometryReader { geometry in

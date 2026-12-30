@@ -139,6 +139,9 @@ final class MyComicTests: XCTestCase {
             for (next, label) in steps {
                 let step = comic(try XCTUnwrap(drawing(next))).nextStep
                 XCTAssertEqual(step, ComicNextStep(label: label, task: task), next)
+                // The line over the tabs says it too, where nobody has asked what anything costs.
+                let price = "[$€£0-9]|cost|price|credit|budget|pay|buy|top up"
+                XCTAssertNil(step?.words.range(of: price, options: [.regularExpression, .caseInsensitive]), label)
             }
         }
         XCTAssertNil(comic(drawing("read")).nextStep, "nothing is left to do")
@@ -234,36 +237,153 @@ final class MyComicTests: XCTestCase {
         XCTAssertFalse(canStart(drawn: 4, slug: "AbCdEfGhIjKlMnOp1"), "its link is offered instead")
     }
 
-    func testWhatTheMenuOffersInItsOrder() throws {
-        let out = MyComic(id: "a", name: "A", updatedAt: now, isPublic: true, slug: "AbCdEfGhIjKlMnOp1", pages: 4, drawn: 4)
-        XCTAssertEqual(out.choices(opensWindows: true, mayBeDeleted: true),
-                       [.read, .open, .openInNewWindow, .keepOffline, .shareLink, .copyLink, .delete])
-        XCTAssertEqual(out.choices(opensWindows: false, mayBeDeleted: false),
-                       [.read, .open, .keepOffline, .shareLink, .copyLink], "An iPhone has one window for the app.")
-        XCTAssertEqual(out.choices(opensWindows: true, mayBeDeleted: true, isBeingDeleted: true), [])
+    // MARK: The menu
 
-        let mine = MyComic(id: "a", name: "A", updatedAt: now, pages: 4, drawn: 2)
-        XCTAssertEqual(mine.choices(opensWindows: true, mayBeDeleted: true), [.read, .open, .startSharing, .delete])
-        let begun = MyComic(id: "a", name: "A", updatedAt: now)
-        XCTAssertEqual(begun.choices(opensWindows: true, mayBeDeleted: true), [.open, .delete])
+    /// The rows in their order, with the reason under each one that is off.
+    private func menu(_ comic: MyComic, opensWindows: Bool = false,
+                      _ moment: MyComicMoment = MyComicMoment()) -> [String] {
+        comic.offers(opensWindows: opensWindows, at: moment).map { offer in
+            "\(offer.choice)" + (offer.reason.map { ": " + $0 } ?? "")
+        }
+    }
+
+    private let slug = "AbCdEfGhIjKlMnOp1"
+
+    private func published(set: ComicSet? = nil) -> MyComic {
+        MyComic(id: "a", name: "A", updatedAt: now, isPublic: true, slug: slug, pages: 4, drawn: 4, set: set, isIssue: false)
+    }
+
+    private func mine(drawn: Int = 2, isIssue: Bool? = false, isWorking: Bool = false) -> MyComic {
+        MyComic(id: "a", name: "A", updatedAt: now, pages: 4, drawn: drawn, isIssue: isIssue, isWorking: isWorking)
+    }
+
+    private func series(_ kind: String = "series") throws -> ComicSet {
+        try JSONDecoder().decode(ComicSet.self, from: Data(#"{"kind":"\#(kind)","count":2}"#.utf8))
+    }
+
+    func testWhatTheMenuOffersInItsOrder() {
+        XCTAssertEqual(menu(published(), opensWindows: true),
+                       ["read", "open", "openInNewWindow", "keepOffline", "shareLink", "copyLink", "delete"])
+        XCTAssertEqual(menu(published()), ["read", "open", "keepOffline", "shareLink", "copyLink", "delete"],
+                       "An iPhone has one window for the app.")
+        XCTAssertEqual(menu(mine(), opensWindows: true), ["read", "open", "startSharing", "delete"])
+        XCTAssertEqual(menu(mine(drawn: 0)), ["open", "delete"])
+        let moment = MyComicMoment()
+        XCTAssertEqual(published().offers(opensWindows: true, isBeingDeleted: true, at: moment), [])
+        XCTAssertFalse(mine().offers(opensWindows: false, deletes: false, at: moment).contains { $0.choice == .delete })
+    }
+
+    func testDeleteThatIsOffSaysWhy() throws {
+        func reason(_ comic: MyComic, _ moment: MyComicMoment = MyComicMoment()) -> String? {
+            comic.offers(opensWindows: false, at: moment).first { $0.choice == .delete }?.reason
+        }
+        XCTAssertNil(reason(mine()))
+        XCTAssertNil(reason(published()))
+        XCTAssertNil(reason(mine(), MyComicMoment(isListReading: true)), "What is on screen is new enough.")
+
+        let inTheStudio = "Delete it in the studio"
+        XCTAssertEqual(reason(MyComic(id: "a", name: "A", updatedAt: now, set: try series())), inTheStudio)
+        XCTAssertEqual(reason(published(set: try series("collection"))), inTheStudio)
+        XCTAssertEqual(reason(mine(isIssue: true)), inTheStudio)
+        XCTAssertEqual(reason(mine(isIssue: true, isWorking: true)), inTheStudio, "That holds after the work too.")
+        XCTAssertEqual(reason(mine(isIssue: true), MyComicMoment(isListCurrent: false)), inTheStudio)
+
+        XCTAssertEqual(reason(mine(isWorking: true)), "Being worked on now")
+        XCTAssertEqual(reason(mine(), MyComicMoment(isBusy: true)), "Being worked on now")
+        XCTAssertEqual(reason(mine(), MyComicMoment(isBusy: true, isListCurrent: false)), "Being worked on now")
+
+        XCTAssertEqual(reason(mine(), MyComicMoment(isListCurrent: false)), "Pull down to refresh first")
+        XCTAssertEqual(reason(mine(isWorking: true), MyComicMoment(isListCurrent: false)), "Pull down to refresh first",
+                       "The work an old list tells of may be over.")
+        XCTAssertEqual(reason(mine(), MyComicMoment(isListCurrent: false, place: .search)), "Open My comics to refresh")
+        XCTAssertEqual(reason(mine(), MyComicMoment(isListCurrent: false, isListReading: true)), "Checking for changes")
+
+        // The stages could not be read, so nobody knows whether it is an issue.
+        XCTAssertEqual(reason(mine(isIssue: nil)), "Pull down to refresh first")
+        XCTAssertEqual(reason(mine(isIssue: nil), MyComicMoment(place: .search)), "Open My comics to refresh")
+        XCTAssertEqual(reason(mine(isIssue: nil), MyComicMoment(isListReading: true)), "Checking for changes")
+
+        for comic in [mine(), mine(isIssue: true), mine(isWorking: true), published(set: try series())] {
+            XCTAssertEqual(reason(comic, MyComicMoment(isOffline: true, isListCurrent: false)), "Needs a connection")
+        }
+    }
+
+    func testDeleteIsOnExactlyWhereTheAppMayDelete() throws {
+        let both = [false, true]
+        let comics = try [nil, true, false].flatMap { isIssue in
+            try both.flatMap { isWorking in
+                [mine(isIssue: isIssue, isWorking: isWorking),
+                 MyComic(id: "a", name: "A", updatedAt: now, set: try series(), isIssue: isIssue, isWorking: isWorking)]
+            }
+        }
+        for comic in comics {
+            for isOffline in both { for isBusy in both { for isCurrent in both { for isReading in both {
+                let moment = MyComicMoment(isOffline: isOffline, isBusy: isBusy, isListCurrent: isCurrent,
+                                           isListReading: isReading)
+                let isOn = comic.offers(opensWindows: false, at: moment).contains { $0.choice == .delete && $0.isOn }
+                XCTAssertEqual(isOn, comic.canBeDeleted && isCurrent && !isOffline && !isBusy, "\(comic) \(moment)")
+            } } } }
+        }
+    }
+
+    func testWithoutAConnectionTheMenuSaysWhatNeedsOne() {
+        let offline = MyComicMoment(isOffline: true)
+        XCTAssertEqual(menu(published(), opensWindows: true, offline), [
+            "read: Needs a connection", "open: Needs a connection", "openInNewWindow: Needs a connection", "keepOffline",
+            "shareLink", "copyLink", "delete: Needs a connection"
+        ])
+        XCTAssertEqual(menu(published(), opensWindows: true, MyComicMoment(isOffline: true, isKept: true)), [
+            "read", "open: Needs a connection", "openInNewWindow", "keepOffline", "shareLink", "copyLink",
+            "delete: Needs a connection"
+        ])
+        XCTAssertEqual(menu(mine(), offline), [
+            "read: Needs a connection", "open: Needs a connection", "startSharing: Needs a connection",
+            "delete: Needs a connection"
+        ])
+    }
+
+    func testWhatATapOnTheCardDoes() throws {
+        let link = try XCTUnwrap(published().link)
+        let offline = MyComicMoment(isOffline: true), keptOffline = MyComicMoment(isOffline: true, isKept: true)
+        for comic in [published(), mine(), mine(drawn: 0)] {
+            XCTAssertEqual(comic.tap(at: MyComicMoment()), .studio)
+            XCTAssertEqual(comic.tap(at: MyComicMoment(isKept: true)), .studio, "It is theirs to work on.")
+            XCTAssertEqual(comic.tap(at: offline), .needsConnection)
+        }
+        XCTAssertEqual(published().tap(at: keptOffline), .read(link))
+        // A copy from when it was still published is not opened by the private comic.
+        let privateAgain = MyComic(id: "a", name: "A", updatedAt: now, slug: slug, pages: 4, drawn: 4)
+        XCTAssertEqual(privateAgain.tap(at: keptOffline), .needsConnection)
+        XCTAssertFalse(privateAgain.opensToRead(at: keptOffline))
+        XCTAssertEqual([MyComicTap.studio, .read(link), .needsConnection].map(\.hint),
+                       ["Opens it in the studio.", "Opens the comic to read.", "Needs a connection"])
+    }
+
+    func testTheQuestionSaysWhatGoesWithThePublishedOnes() throws {
+        XCTAssertEqual(mine().deletionWarning, "This can’t be undone.")
+        let warning = "Its link stops working for everyone. This can’t be undone."
+        XCTAssertEqual(published().deletionWarning, warning)
+        let unlisted = MyComic(id: "a", name: "A", updatedAt: now, slug: slug, pages: 4, drawn: 4,
+                               stage: stage("publish", done: everyStep, pages: 4, planned: 4, drawn: 4, next: "read"))
+        XCTAssertEqual(unlisted.deletionWarning, warning, "Its link works for whoever has it.")
+        let privateAgain = MyComic(id: "a", name: "A", updatedAt: now, slug: slug, pages: 4, drawn: 4)
+        XCTAssertEqual(privateAgain.deletionWarning, "This can’t be undone.")
     }
 
     func testOnlyAComicThatIsOutInTheOpenIsKeptOffline() throws {
-        let slug = "AbCdEfGhIjKlMnOp1"
         func offers(_ comic: MyComic) -> Bool {
-            let choices = comic.choices(opensWindows: true, mayBeDeleted: false)
+            let choices = comic.offers(opensWindows: true, at: MyComicMoment()).map(\.choice)
             XCTAssertEqual(choices.contains(.keepOffline), choices.contains(.openInNewWindow), "Both go by the link.")
             return choices.contains(.keepOffline)
         }
-        XCTAssertTrue(offers(MyComic(id: "a", name: "A", updatedAt: now, isPublic: true, slug: slug)))
+        XCTAssertTrue(offers(published()))
         XCTAssertFalse(offers(MyComic(id: "a", name: "A", updatedAt: now, slug: slug)), "It is private again.")
         // The server calls a comic public only while everybody can find it; one with an unlisted link is published all
         // the same.
         let unlisted = MyComic(id: "a", name: "A", updatedAt: now, slug: slug, pages: 4, drawn: 4,
                                stage: stage("publish", done: everyStep, pages: 4, planned: 4, drawn: 4, next: "read"))
         XCTAssertFalse(offers(unlisted))
-        let set = try JSONDecoder().decode(ComicSet.self, from: Data(#"{"kind":"series","count":2}"#.utf8))
-        XCTAssertFalse(offers(MyComic(id: "a", name: "A", updatedAt: now, isPublic: true, slug: slug, set: set)))
+        XCTAssertFalse(offers(published(set: try series())))
     }
 
     func testWhichComicsCanBeDeleted() throws {
@@ -312,6 +432,10 @@ final class MyComicTests: XCTestCase {
         XCTAssertEqual(MyComicsFilter.needsYou.kept(by: "mira", for: "mira"), .needsYou)
         XCTAssertEqual(MyComicsFilter.needsYou.kept(by: "mira", for: "jun"), .all)
         XCTAssertEqual(MyComicsFilter.needsYou.kept(by: "", for: "jun"), .all)
+    }
+
+    func testAFilterThatWouldHideANewComicGoesBackToAll() {
+        XCTAssertEqual(MyComicsFilter.allCases.map(\.takingNewComics), [.all, .all, .inProgress, .all])
     }
 
     func testAListKeptByAnEarlierVersionStillReads() throws {
