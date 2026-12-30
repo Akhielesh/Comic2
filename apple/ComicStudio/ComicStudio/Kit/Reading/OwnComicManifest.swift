@@ -59,6 +59,8 @@ public struct OwnComicManifest: Sendable {
     /// Changes exactly when the comic does, never with the links.
     public let version: String
     public let comic: Comic
+    /// The server takes reports about this comic's pictures. One that does not say so takes none.
+    public let takesReports: Bool
     /// As it came, for whoever reads the document.
     public let answer: Data
     let urls: [String: Redacted<URL>]
@@ -66,6 +68,7 @@ public struct OwnComicManifest: Sendable {
     /// Nil for an answer of a form this version of the app does not know, which only the web's reader can show.
     public init?(answer: Data) throws {
         struct Form: Decodable { let v: Int }
+        struct Reports: Decodable { let reports: Bool }
         struct Envelope: Decodable {
             let version: String
             let comic: Comic
@@ -78,6 +81,8 @@ public struct OwnComicManifest: Sendable {
         }
         version = envelope.version
         comic = envelope.comic
+        // On its own, so an odd value never costs the comic.
+        takesReports = (try? JSONDecoder().decode(Reports.self, from: answer))?.reports ?? false
         self.answer = answer
         urls = envelope.urls.reduce(into: [:]) { known, entry in
             guard OwnComicFile(entry.key) != nil, let url = Self.link(entry.value) else { return }

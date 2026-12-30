@@ -27,6 +27,16 @@ final class OwnComicManifestTests: XCTestCase {
         }
     }
 
+    func testReportsAreTakenOnlyWhereTheAnswerSaysSo() throws {
+        func takesReports(_ reports: Any?) throws -> Bool {
+            try XCTUnwrap(OwnComicManifest(answer: Fixture.answer(reports: reports, urls: [:]))).takesReports
+        }
+        XCTAssertFalse(try takesReports(nil))
+        XCTAssertTrue(try takesReports(true))
+        XCTAssertFalse(try takesReports(false))
+        XCTAssertFalse(try takesReports("soon"), "An odd value offers nothing and costs nothing.")
+    }
+
     func testOnlySignedLinksOfTheComicsStorageAreUsed() throws {
         let good = Fixture.link(page)
         let refused = [
