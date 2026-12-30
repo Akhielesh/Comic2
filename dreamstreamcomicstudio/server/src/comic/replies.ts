@@ -4,7 +4,7 @@
 //  - composeTurnReply: the reply when the model said nothing (tool calls only, ask_user only…),
 //  - reconcileReply: keeps a model reply honest about renders that already failed this turn
 //    (production bug 2026-10-22: "I've kicked off 3 style tests" 7 s after all three had failed),
-//  - recapLine: "a 1-page storybook for kids 2–6 — The Baby with three Ducklings, a Frog and a Bunny",
+//  - recapLine: "a 1-page storybook for kids 2–6, with The Baby, three Ducklings, a Frog and a Bunny",
 //  - materialGaps: the one open question worth asking (feeds OPEN QUESTIONS in the doc summary),
 //  - drawIntentOf + DRAW_RE / REDRAW_RE / SKIP_REVIEW_RE: never spend on a question or complaint,
 //  - detectNamedIp: trademarked names the director should turn into an original homage,
@@ -21,7 +21,6 @@ import {
   letterStyleOf,
   renderTargetKey,
   targetLabel,
-  totalPanels,
   type Card,
   type Character,
   type ComicDoc,
@@ -29,6 +28,7 @@ import {
   type RefAsset,
   type RenderTarget
 } from '../../../shared/comic/doc.js';
+import type { Receipt } from '../../../shared/comic/receiptDoc.js';
 import type { StudioFocus } from '../../../shared/comic/events.js';
 import { isLayoutQuestion, isLayoutTurn } from '../../../shared/comic/composition/hint.js';
 import { parseDialogue, resolveLineRef, whichLineChoices } from '../../../shared/comic/dialogue/index.js';
@@ -233,12 +233,24 @@ export const ipNoteFor = (names: string[]): string =>
 const KIND_WORD: Record<string, string> = { comic: 'comic', manga: 'manga', webtoon: 'webtoon', strip: 'comic strip', storybook: 'storybook' };
 const DEFAULT_TITLE_RE = /^untitled comic$/i;
 
-/** "a Frog" / "three Ducklings" / "The Baby" — how a cast member reads in a sentence. */
+/** Names that are only the word for what the character is ("Frog", "Old Robot"): they read with an article. Any other name
+ *  is a name of its own ("Biscuit"), whatever the character is. */
+const KIND_NAME_RE =
+  /(?:^|\s)(?:ant|ape|baboon|badger|ball|bat|bear|beaver|bee|beetle|bird|boat|bug|bull|bunny|bus|butterfly|calf|camel|car|cat|chick|chicken|cow|crab|cricket|crocodile|crow|cub|deer|dinosaur|dog|dolphin|donkey|dragon|dragonfly|duck|duckling|eagle|elephant|falcon|firefly|fish|fox|frog|ghost|giant|giraffe|goat|goose|hamster|hare|hawk|hedgehog|hen|hippo|horse|kitten|ladybug|lamb|lion|lizard|mole|monkey|monster|moose|mouse|octopus|otter|owl|panda|parrot|peacock|penguin|pig|pigeon|pony|puppy|rabbit|raccoon|rat|raven|robot|rocket|rooster|seal|shark|sheep|ship|sloth|snail|snake|sparrow|spider|squid|squirrel|swan|tiger|toad|tractor|train|truck|turtle|unicorn|whale|wolf|worm|zebra)$/i;
+
+/** "a Frog" / "Biscuit" / "three Ducklings" / "The Baby": how a cast member reads in a sentence. */
 const castPhrase = (c: Character): string => {
   const noun = castNoun(c);
   if (noun !== c.name.trim()) return noun; // a group: "three Ducklings"
-  if (/^(the|a|an)\s/i.test(noun) || castKindOf(c) === 'person') return noun;
+  if (castKindOf(c) === 'person' || /^(the|a|an)\s/i.test(noun) || !KIND_NAME_RE.test(noun)) return noun;
   return `${/^[aeiou]/i.test(noun) ? 'an' : 'a'} ${noun}`;
+};
+
+/** The first sentence of a text, without its stop, when it is short enough to say whole; '' otherwise (a line is never
+ *  cut in the middle). */
+const wholeLine = (text: unknown, max: number): string => {
+  const first = clean(sentencesOf(clean(text))[0] ?? '').replace(/[.!…\s]+$/, '');
+  return first.length <= max ? first : '';
 };
 
 /** One line of what the studio understood (director.md §3.2). Empty when nothing is known yet. */
@@ -249,31 +261,32 @@ export function recapLine(doc: ComicDoc): string {
   if (!known) return '';
   const parts: string[] = [];
   const title = clean(b.title);
-  const audience = clean(b.audience);
+  // A part too long to say whole is left out: a recap never stops in the middle of a word.
+  const audience = clean(b.audience).length <= 40 ? clean(b.audience) : '';
   // Only state a page count the user (or a plan) actually set — never the untouched default.
   const pages = doc.pages.length || (f.pageCount !== DEFAULT_FORMAT.pageCount ? f.pageCount : 0);
   const genre = clean(b.genre).toLowerCase();
   const kindWord = KIND_WORD[f.kind] || 'comic';
-  const genreWord = genre && genre.split(/\s+/).length <= 3 && !kindWord.includes(genre) ? `${clip(genre, 30)} ` : '';
+  const genreWord = genre && genre.split(/\s+/).length <= 3 && genre.length <= 30 && !kindWord.includes(genre) ? `${genre} ` : '';
   let head = `${pages ? `a ${pages}-page` : /^[aeiou]/i.test(genreWord || kindWord) ? 'an' : 'a'} ${genreWord}${kindWord}`;
-  if (audience) head += /^for\b/i.test(audience) ? ` ${clip(audience, 40)}` : ` for ${clip(audience, 40)}`;
-  if (title && !DEFAULT_TITLE_RE.test(title)) head = `“${clip(title, 50)}”, ${head}`;
+  if (audience) head += /^for\b/i.test(audience) ? ` ${audience}` : ` for ${audience}`;
+  if (title && title.length <= 60 && !DEFAULT_TITLE_RE.test(title)) head = `“${title}”, ${head}`;
   parts.push(head);
-  const setting = clean(b.setting);
-  if (setting) parts.push(`set ${/^(in|at|on|by|near|under|inside|across)\b/i.test(setting) ? '' : 'at '}${clip(setting, 60)}`);
-  let line = parts.join(', ');
+  const setting = wholeLine(b.setting, 60);
+  if (setting) parts.push(`set ${/^(in|at|on|by|near|under|inside|across)\b/i.test(setting) ? '' : 'at '}${setting}`);
   if (doc.cast.length) {
     const leads = doc.cast.filter((c) => c.tier === 'lead');
     const rest = doc.cast.filter((c) => c.tier !== 'lead');
     const shown = (leads.length ? leads : rest.slice(0, 1)).slice(0, 2);
     const others = doc.cast.filter((c) => !shown.includes(c)).slice(0, 4);
     const more = doc.cast.length - shown.length - others.length;
-    const cast = joinList(shown.map(castPhrase)) + (others.length ? ` with ${joinList([...others.map(castPhrase), ...(more > 0 ? [`${more} more`] : [])])}` : '');
-    line += ` — ${cast}`;
+    const cast = joinList([...[...shown, ...others].map(castPhrase), ...(more > 0 ? [`${more} more`] : [])]);
+    parts.push(`with ${cast}`);
   }
   const style = clean(doc.style.name);
-  if (style && doc.style.status !== 'empty') line += `, in ${style}`;
-  return clip(line, 240);
+  if (style && doc.style.status !== 'empty') parts.push(`in ${style}`);
+  while (parts.length > 1 && parts.join(', ').length > 240) parts.pop();
+  return parts.join(', ');
 }
 
 // ── Material gaps (director.md §3.3) ─────────────────────────────────────────
@@ -819,17 +832,17 @@ export function runOutcome(after: ComicDoc, turn: Pick<DirectorTurn, 'runs' | 's
   return out;
 }
 
-/** "3 style tests" / "page 2" / "the cover" / "2 character sheets". */
+/** "3 looks" / "page 2" / "the cover" / "2 character pictures". */
 export function describeTargets(doc: ComicDoc, targets: RenderTarget[]): string {
   const by = (kind: RenderTarget['kind']) => targets.filter((t) => t.kind === kind);
   const parts: string[] = [];
   const styles = by('style_option').length;
-  if (styles) parts.push(styles === 1 ? 'the style test' : `${styles} style tests`);
+  if (styles) parts.push(styles === 1 ? 'one look' : `${styles} looks`);
   const pages = by('page');
   if (pages.length === 1) parts.push(targetLabel(doc, pages[0]).toLowerCase());
   else if (pages.length) parts.push(plural(pages.length, 'page'));
-  const sheets = by('sheet').length + by('place').length;
-  if (sheets) parts.push(plural(sheets, 'sheet'));
+  if (by('sheet').length) parts.push(plural(by('sheet').length, 'character picture'));
+  if (by('place').length) parts.push(plural(by('place').length, 'place picture'));
   if (by('cover').length) parts.push('the cover');
   return joinList(parts) || 'the drawing';
 }
@@ -839,21 +852,21 @@ const PROGRESS_CLAIM_RE =
   /\b(kick(?:ed|ing)? off|start(?:ed|ing)?|on (?:its|their|the) way|(?:are|is|now) (?:drawing|rendering|generating|cooking|being drawn)|drawing (?:them|it|now|your)|will (?:appear|land|show up)|coming (?:right )?up|in (?:the )?(?:works|progress)|appear on the board|working on (?:it|them|the))/i;
 
 /** A reply that already admits the work failed. */
-const FAILURE_ACK_RE = /\b(failed|didn'?t (?:work|come through|go through|finish)|couldn'?t (?:draw|finish|make|render)|went wrong|hit a (?:snag|problem)|not drawn)\b/i;
+const FAILURE_ACK_RE = /\b(failed|did(?: not|n['’]?t) (?:work|come through|go through|finish)|could(?: not|n['’]?t) (?:be drawn|draw|finish|make|render)|went wrong|hit a (?:snag|problem)|not drawn)\b/i;
 
 /** The honest line for a run that already settled badly; '' when there is nothing to correct. */
 export function runFailureLine(doc: ComicDoc, run: RunOutcome): string {
   if (!run.failed.length || run.busy.length) return '';
   const failedWhat = describeTargets(doc, run.failed);
-  const why = run.reason ? ` — ${run.reason.charAt(0).toLowerCase()}${run.reason.slice(1)}` : '';
-  if (!run.ready.length) return `${cap(failedWhat)} didn't come through${why}. Nothing new was drawn — tap Try again or ask me to retry.`;
-  return `${cap(describeTargets(doc, run.ready))} ${run.ready.length === 1 ? 'is' : 'are'} ready, but ${failedWhat} didn't come through${why}. Tap Try again for the rest.`;
+  const why = run.reason ? ` ${cap(run.reason)}.` : '';
+  if (!run.ready.length) return `${cap(failedWhat)} could not be drawn.${why} Tap Try again.`;
+  return `${cap(describeTargets(doc, run.ready))} ${run.ready.length === 1 ? 'is' : 'are'} drawn. ${cap(failedWhat)} could not be drawn.${why} Tap Try again for the rest.`;
 }
 
 /** Background work this turn started produced no target and posted an error (e.g. no style directions). */
 const backgroundFailureLine = (turn: Pick<DirectorTurn, 'bgErrors' | 'runs' | 'outcome'>): string => {
   if (turn.runs?.length || !turn.bgErrors?.length || turn.outcome !== 'started') return '';
-  return `That didn't go through — ${clean(turn.bgErrors[0]).replace(/[.!\s]+$/, '')}. Nothing new was drawn.`;
+  return `That did not work. ${cap(clean(turn.bgErrors[0]).replace(/[.!\s]+$/, ''))}. Nothing new was drawn.`;
 };
 
 /**
@@ -910,7 +923,9 @@ export function retryNextSteps(doc: ComicDoc, failed: RenderTarget[], byok = fal
   const sheetIds = failed.filter((t) => t.kind === 'sheet' || t.kind === 'place').map((t) => (t as { id: string }).id);
   if (sheetIds.length) {
     const usd = estimateOf(doc, 'sheet', sheetIds.length, byok);
-    steps.push({ label: 'Try the sheets again', action: { type: 'render_sheets', characterIds: sheetIds, quotedUsd: usd }, usd });
+    const places = failed.filter((t) => t.kind === 'place').length;
+    const what = places === sheetIds.length ? 'place picture' : places ? 'picture' : 'character picture';
+    steps.push({ label: `Try the ${what}${sheetIds.length === 1 ? '' : 's'} again`, action: { type: 'render_sheets', characterIds: sheetIds, quotedUsd: usd }, usd });
   }
   if (failed.some((t) => t.kind === 'cover')) {
     const usd = estimateOf(doc, 'cover', 1, byok);
@@ -920,7 +935,7 @@ export function retryNextSteps(doc: ComicDoc, failed: RenderTarget[], byok = fal
 }
 
 /**
- * The single most useful next step for a "Done." reply, by phase, in a voice (simple-creation.md § Studio lines; no
+ * The single most useful next step for a reply with nothing else to say, by phase, in a voice (simple-creation.md § Studio lines; no
  * voice or seed: the studio's original wording).
  */
 export function phaseHint(doc: ComicDoc, voice: Voice = 'balanced', seed?: string): string {
@@ -940,30 +955,29 @@ export function phaseHint(doc: ComicDoc, voice: Voice = 'balanced', seed?: strin
 }
 
 /**
- * "Everything is already drawn and up to date — 6 pages and the cover." only when the cover is
- * current too; otherwise "All 6 pages are already drawn and up to date … The cover isn't drawn yet."
- * ('' when some page still needs drawing). Shared by the composer and the $0 intent router.
+ * "It is all drawn already: 6 pages and the cover." only when the cover is current too; otherwise "All 6 pages are drawn
+ * already. The cover isn't drawn yet." ('' when some page still needs drawing). Its chips offer what is left; the line
+ * never asks. Shared by the composer and the $0 intent router.
  */
-export function drawnBookLine(doc: ComicDoc, opts: { offerCover?: boolean } = {}): string {
+export function drawnBookLine(doc: ComicDoc): string {
   const drawn = doc.pages.filter((p) => p.render.status === 'ready' && !isPageStale(doc, p)).length;
   if (!drawn || drawn < doc.pages.length || pageTargets(doc).length) return '';
   const cover = doc.cover.render;
-  if (cover.status === 'ready' && !isTargetStale(doc, { kind: 'cover' })) {
-    return `Everything is already drawn and up to date — ${plural(drawn, 'page')} and the cover. Nothing was spent.`;
-  }
+  if (cover.status === 'ready' && !isTargetStale(doc, { kind: 'cover' })) return `It is all drawn already: ${plural(drawn, 'page')} and the cover.`;
   const pages = drawn === 1 ? 'The page is' : `All ${drawn} pages are`;
-  const coverState = isBusy(cover.status) ? 'The cover is drawing now' : cover.status === 'ready' ? 'The cover is out of date' : 'The cover isn’t drawn yet';
-  return `${pages} already drawn and up to date — nothing was spent. ${coverState}${opts.offerCover && !isBusy(cover.status) ? ' — want it?' : '.'}`;
+  // A comic whose person asked for no cover never hears about one.
+  const coverState = isBusy(cover.status) ? ' The cover is being drawn now.' : cover.status === 'ready' ? ' The cover changed since it was drawn.' : coverNeedsDraw(doc) ? ' The cover is not drawn yet.' : '';
+  return `${pages} drawn already.${coverState}`;
 }
 
 /** The honest $0 line for a `nothing` outcome: only claims what is really drawn and current. */
 export function nothingLine(doc: ComicDoc, turn: Pick<DirectorTurn, 'log'>): string {
-  if (doc.pages.some((p) => isBusy(p.render.status))) return "It's already drawing — nothing new to start, and nothing was spent.";
+  if (doc.pages.some((p) => isBusy(p.render.status))) return 'It is being drawn right now.';
   const askedCover = turn.log.some((l) => l.tool === 'render_cover') && !turn.log.some((l) => l.tool === 'render_pages');
   const coverDone = doc.cover.render.status === 'ready' && !isTargetStale(doc, { kind: 'cover' });
-  if (askedCover && coverDone) return 'The cover is already drawn and up to date — nothing was spent.';
-  if (askedCover && isBusy(doc.cover.render.status)) return 'The cover is already drawing — nothing new to start, and nothing was spent.';
-  return drawnBookLine(doc) || 'Nothing new needed drawing — nothing was spent.';
+  if (askedCover && coverDone) return 'The cover is drawn already.';
+  if (askedCover && isBusy(doc.cover.render.status)) return 'The cover is being drawn right now.';
+  return drawnBookLine(doc) || 'There is nothing new to draw.';
 }
 
 // ── Composer ─────────────────────────────────────────────────────────────────
@@ -977,6 +991,8 @@ export interface ComposeInput {
   voice?: Voice;
   /** Which variant each line reads (absent: the original wording). */
   seed?: string;
+  /** What the turn changed, as the person reads it (receipts.ts): the words of a reply the model left empty. */
+  receipt?: Pick<Receipt, 'items' | 'more'>;
   /** The word budget (absent: 60, or 48 with a question); young and simple pass their profile's. */
   words?: number;
 }
@@ -997,18 +1013,29 @@ export function understandingChanges(before: ComicDoc, after: ComicDoc): number 
 /** User turns so far (the current one included). */
 export const userTurnCount = (doc: ComicDoc): number => doc.conversation.filter((m) => m.role === 'user').length;
 
-/** Whether this turn earns a recap (first 3 user turns with something learned, or ≥ 2 changes). */
-export const wantsRecap = (before: ComicDoc, after: ComicDoc): boolean => {
-  const changes = understandingChanges(before, after);
-  return changes >= 2 || (changes >= 1 && userTurnCount(after) <= 3);
-};
+const RECAP_ASK_RE =
+  /\b(?:recap|sum (?:it|this|that|everything) up|(?:give me|show me|can i (?:get|have|see)) (?:a|the) summary|summar(?:ise|ize) (?:it|this|everything|so far|(?:my|the|our) comic|what (?:we|you) have)|what (?:have (?:you|we) got|do (?:you|we) have|did you understand)|what(?: is|['’]s) (?:set|decided|chosen|settled)|where (?:are we|were we|did we (?:stop|leave off))|remind me (?:what|where))\b/i;
+/** The recap card opens only when the person asks what is set so far: the receipt and the board already tell the rest. A
+ *  script that is pasted in never counts as asking. */
+export const wantsRecap = (userText: string): boolean => userText.trim().length <= 200 && RECAP_ASK_RE.test(userText);
+
+/**
+ * What a turn changed, in its receipt's own words: "Now 8 pages. Added Ashley." for one or two changes, else how many
+ * (the receipt under the reply lists them). '' when nothing changed.
+ */
+export function changedLine(receipt: Pick<Receipt, 'items' | 'more'> | null | undefined, say: (key: LineKey, vars?: LineVars) => string): string {
+  const count = (receipt?.items.length ?? 0) + (receipt?.more ?? 0);
+  if (!receipt || !count) return '';
+  if (count > 2) return say('many_changes', { count });
+  return receipt.items.map((i) => `${clean(i.label).replace(/\.$/, '')}${/[!?…]["”’')]?$/.test(clean(i.label)) ? '' : '.'}`).join(' ');
+}
 
 const firstErrorLine = (turn: DirectorTurn): string => {
   const err = turn.log.find((l) => !l.ok)?.result || '';
   const msg = clean(err.replace(/^(Error|Refused):\s*/i, ''));
   // Model-facing hints ("Pass the page number", "call plan_pages") are not for the user.
   if (!msg || /\b(pass|call|use) (?:the |at least |page |a |an )?\w*_?\w*\b|\bargument|\btool\b|\bjson\b/i.test(msg)) return '';
-  return clip(msg, 160);
+  return msg.length <= 160 ? msg : wholeLine(msg, 160);
 };
 
 // The job runner words prices in the user's terms (P2-SERVER costText.ts): "≈ $0.12" for admins and
@@ -1045,7 +1072,7 @@ export function composeTurnReply(i: ComposeInput): string {
   if (turn.ipNames?.length) {
     const fresh = after.cast.filter((c) => !before.cast.some((b) => b.id === c.id));
     add(
-      `${joinList(turn.ipNames)} ${turn.ipNames.length === 1 ? 'is' : 'are'} trademarked, so I'm making an original homage${fresh.length ? ` — ${joinList(fresh.slice(0, 3).map((c) => c.name))}` : ''} with the same spirit.`
+      `${joinList(turn.ipNames)} ${turn.ipNames.length === 1 ? 'is' : 'are'} trademarked, so I'm making ${fresh.length ? `${joinList(fresh.slice(0, 3).map((c) => c.name))}, an original homage` : 'an original homage'} with the same spirit.`
     );
   }
 
@@ -1061,8 +1088,8 @@ export function composeTurnReply(i: ComposeInput): string {
   const planned = turn.plannedThisTurn && after.pages.length;
   if (planned) {
     const p1 = [...after.pages].sort((a, b) => a.n - b.n)[0];
-    const panels = plural(totalPanels(after), 'panel');
-    add(say('plan_is', { pages: plural(after.pages.length, 'page'), panels, pictures: panels.replace(/\bpanels?\b/, (w) => (w === 'panel' ? 'picture' : 'pictures')), first: p1?.summary ? `: ${clip(clean(p1.summary), 90)}` : '' }), 1);
+    const story = wholeLine(after.brief.logline, 110) || wholeLine(p1?.summary, 110);
+    add(say('plan_is', { pages: plural(after.pages.length, 'page'), first: story ? `: ${story}` : '' }), 1);
   }
 
   // 5) Money: failed runs, started runs, gates, nothing to draw.
@@ -1080,7 +1107,10 @@ export function composeTurnReply(i: ComposeInput): string {
   }
 
   // 6) Small free edits.
-  if (!clauses.length && turn.captured.length) add(say('done', { list: joinList(turn.captured.slice(0, 4)) }));
+  if (!clauses.length) {
+    const changed = changedLine(i.receipt, say);
+    if (changed) add(changed);
+  }
 
   // 7) Errors only.
   if (!clauses.length && turn.log.length && turn.log.every((l) => !l.ok)) {
@@ -1100,12 +1130,13 @@ export function composeTurnReply(i: ComposeInput): string {
   }
   let body = kept.map((c) => c.text).join(' ').trim();
   if (question) body = body ? `${body} ${/[?]$/.test(question) ? question : `${question}?`}` : question;
-  if (!body) body = turn.log.length ? `${voice === 'young' ? 'Done!' : 'Done.'} ${phaseHint(after, voice, i.seed)}` : phaseHint(after, voice, i.seed);
+  // A change with no line of its own on the receipt still gets a yes before the next step.
+  if (!body) body = `${turn.captured.length ? (voice === 'young' ? 'Done! ' : 'Done. ') : ''}${phaseHint(after, voice, i.seed)}`;
   return body.trim();
 }
 
 /** Deterministic redirect when the provider refused the director turn (safety.md §3.5; no strike). */
-export const REFUSAL_REPLY = "That one tripped the AI's filter — I can try a toned-down version that keeps the idea.";
+export const REFUSAL_REPLY = "The AI's filter stopped that one. I can try a gentler version that keeps the idea.";
 export const refusalCard = (id: string, optId: (n: number) => string): Card => ({
   type: 'options',
   id,

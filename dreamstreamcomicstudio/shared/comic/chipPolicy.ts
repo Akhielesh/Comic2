@@ -1,6 +1,6 @@
 // How many next-step chips a reply offers, and when it offers none (docs/features/simple-creation.md § Chips).
 // Chips never stack under an open question, an open Approve or a plan of work waiting for its Approve: the card is the
-// one thing to answer. Otherwise the voice caps them (young 2, simple 2, balanced 3, detailed 4); a quiet "Make another"
+// one thing to answer. Otherwise a reply offers one main step and one quiet other, in every voice; a quiet "Make another"
 // never counts toward the cap. Pure; the server runs a reply's suggestions through it and the client runs whatever it
 // would show.
 

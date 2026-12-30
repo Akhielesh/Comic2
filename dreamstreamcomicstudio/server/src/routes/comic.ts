@@ -106,6 +106,7 @@ import {
   type ScreenResult
 } from '../comic/safety/index.js';
 import { HIDDEN_MESSAGE_TEXT, crisisLineIn } from '../comic/safety/contentPolicy.js';
+import { turnReceipt, watchTurnCommits } from '../comic/receipts.js';
 import { composeTurnReply } from '../comic/replies.js';
 import { sayLine, turnRating, turnVoiceOf } from '../comic/voice.js';
 import { hasWaitingOutage, tryOutageWaits, waitingCards } from '../comic/outageWait.js';
@@ -2326,16 +2327,18 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
     if (!tool || tool.cost !== 'free') return false;
     let output: string;
     let committed = 0;
+    const changes = watchTurnCommits(session);
     const unsubscribe = session.subscribe((e) => {
       if (e.type === 'ops') committed += e.ops.length;
     });
     try {
-      output = await tool.execute(parsed.args);
+      output = await changes.during(() => tool.execute(parsed.args));
     } catch (err) {
       logger.warn('comic_fast_intent_failed', { requestId: req.requestId, projectId: ctx.projectId, tool: parsed.tool, message: (err as Error)?.message });
       return false;
     } finally {
       unsubscribe();
+      changes.stop();
     }
     const ok = !/^(Error|Refused)\b/.test(output);
     if (!ok && !committed) return false; // the director explains it better
@@ -2345,7 +2348,7 @@ export function createComicRouter(deps: ComicRouterDeps = {}): Router {
     const view = costFormatterFor(ctx).view;
     const tv = turnVoiceOf(ctx, after, { text, seed: newId('line') });
     const replyText = governDollars(
-      composeTurnReply({ before, after, turn, userText: text, voice: tv.voice, seed: tv.seed, words: tv.voice === 'young' || tv.voice === 'simple' ? tv.profile.actWords : undefined }),
+      composeTurnReply({ before, after, turn, userText: text, receipt: turnReceipt(changes, { doc: after, steps: [], voice: tv.voice, projectId: ctx.projectId }), voice: tv.voice, seed: tv.seed, words: tv.voice === 'young' || tv.voice === 'simple' ? tv.profile.actWords : undefined }),
       view
     );
     const steps = [...(committed ? [{ label: 'Undo', client: { type: 'undo' as const } }] : []), ...turn.nextSteps].slice(0, DOC_LIMITS.nextSteps);

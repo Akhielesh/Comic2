@@ -275,7 +275,7 @@ export function routeIntent(doc: ComicDoc, text: string, opts: { byok?: boolean;
     if (pages.length || (wantsBook && coverNeedsDraw(doc))) return null; // real work → the director quotes it
     const busy = doc.pages.some((p) => p.render.status === 'queued' || p.render.status === 'rendering');
     // Never "Everything is drawn" while the cover is missing or out of date (drawnBookLine says which).
-    const reply = (!busy && drawnBookLine(doc, { offerCover: true })) || 'Everything is either drawn or already drawing — nothing new to start, and nothing was spent.';
+    const reply = (!busy && drawnBookLine(doc)) || 'It is all drawn, or being drawn right now.';
     return { kind: 'nothing_to_draw', reply, cards: [breakdownCard(doc, 'status')], nextSteps: nothingNextSteps(doc, byok) };
   }
 
