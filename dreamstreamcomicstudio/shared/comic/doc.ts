@@ -715,8 +715,12 @@ export interface KeptPlan {
   pageCount: number;
   storyShape?: string;
   planInputHash?: string;
-  /** Cast the replaced plan's writer had added (they go away with it when nobody touched them since). */
+  /** People who came with the plan that took this one's place: they leave again when this one comes back, unless
+   *  somebody changed them, drew them or gave them pictures since. */
   castAdded: string[];
+  /** People as they were, words only (≤ 24): the ones in `castAdded` as they came, to tell whether anybody changed them;
+   *  the others left when this plan was put away and come back with it. */
+  cast?: Character[];
   /** ≤ DOC_LIMITS.pages, every render empty. */
   pages: Page[];
 }
@@ -4277,6 +4281,9 @@ export const bookName = (raw: unknown): string | undefined => {
   return line || undefined;
 };
 
+/** How many people a kept plan remembers. */
+export const KEPT_PLAN_CAST_MAX = 24;
+
 /** The plan kept behind the one the comic has: well formed or dropped. Pictures never travel in it. */
 export const normalizeKeptPlan = (raw: unknown): KeptPlan | undefined => {
   if (!isObject(raw) || typeof raw.id !== 'string' || !raw.id) return undefined;
@@ -4284,13 +4291,18 @@ export const normalizeKeptPlan = (raw: unknown): KeptPlan | undefined => {
     .slice(0, DOC_LIMITS.pages)
     .map((p, i) => ({ ...normalizePage(p, i), render: emptyRender() }));
   if (!pages.length) return undefined;
+  const cast = asArray<Character>(raw.cast)
+    .filter((c) => isObject(c) && typeof c.id === 'string' && !!c.id && typeof c.name === 'string')
+    .slice(0, KEPT_PLAN_CAST_MAX)
+    .map((c) => ({ ...c, tier: c.tier || 'support', look: Object.assign({ summary: '' }, c.look || {}), refs: [], sheet: emptyRender() }));
   return {
     id: raw.id,
     at: typeof raw.at === 'number' && Number.isFinite(raw.at) ? raw.at : 0,
     pageCount: pages.length,
     ...(typeof raw.storyShape === 'string' && raw.storyShape ? { storyShape: raw.storyShape } : {}),
     ...(typeof raw.planInputHash === 'string' && raw.planInputHash ? { planInputHash: raw.planInputHash } : {}),
-    castAdded: asArray<string>(raw.castAdded).filter((id) => typeof id === 'string').slice(0, 24),
+    castAdded: asArray<string>(raw.castAdded).filter((id) => typeof id === 'string').slice(0, KEPT_PLAN_CAST_MAX),
+    ...(cast.length ? { cast } : {}),
     pages
   };
 };

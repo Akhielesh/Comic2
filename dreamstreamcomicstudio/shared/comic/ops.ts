@@ -515,9 +515,11 @@ export type StudioAction =
   /**
    * Write the pages. When the comic has pages and this would write them all again, `replaces` says the person tapped the
    * button that named what goes and its price (`quotedUsd`, checked with priceMoved); without it nothing runs and that
-   * question comes back. `pageCount`: the new length, set only when the new pages land.
+   * question comes back. `pageCount`: the new length, set only when the new pages land. With `replaces` only: `pageIds`,
+   * the pages the question named (absent = the whole plan), and `of`, the kept plan's id when the button was made ('' =
+   * none), so a button pressed again after its pages landed asks again and never writes twice.
    */
-  | { type: 'plan_pages'; instructions?: string; pageCount?: number; replaces?: true; quotedUsd?: number }
+  | { type: 'plan_pages'; instructions?: string; pageCount?: number; replaces?: true; quotedUsd?: number; pageIds?: string[]; of?: string }
   /** Free: swap the kept plan (ComicDoc.keptPlan) with the one the comic has. */
   | { type: 'restore_plan'; id: string }
   /** Free, no model: put the Book card back in the chat ("Show my book" after Not now). */
