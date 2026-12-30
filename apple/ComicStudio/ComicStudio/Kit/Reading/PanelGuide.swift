@@ -57,14 +57,18 @@ public enum PanelGuide {
         public var length: Double
         /// Whether coming closer is any use: not when the page's words are set outside its art.
         public var canZoom: Bool
+        /// In a column of pages, how far down the screen the reading line is (`ColumnPlan`); nil on a leaf.
+        public var line: Double?
 
-        public init(art: CGRect, screen: CGSize, above: Double, below: Double, length: Double, canZoom: Bool) {
+        public init(art: CGRect, screen: CGSize, above: Double, below: Double, length: Double, canZoom: Bool,
+                    line: Double? = nil) {
             self.art = art
             self.screen = screen
             self.above = above
             self.below = below
             self.length = length
             self.canZoom = canZoom
+            self.line = line
         }
 
         var isLongerThanTheScreen: Bool { length > Double(screen.height) + 1 }
@@ -99,11 +103,16 @@ public enum PanelGuide {
                                isAskedFor: Bool = false) -> LeafFraming? {
         let box = panel.flatMap { trustedBox(of: $0, on: page) }
         if page.isLongerThanTheScreen {
-            guard let box, current.scale < 1.01 else { return nil }
-            return PanelScroll.offset(panel: Double(box.minY)...Double(box.maxY), current: current.y,
-                                      screen: Double(page.screen.height), above: page.above, below: page.below,
-                                      page: page.length)
-                .map { LeafFraming(scale: 1, x: 0, y: $0) }
+            guard let box, current.scale < 1.01,
+                  var y = PanelScroll.offset(panel: Double(box.minY)...Double(box.maxY), current: current.y,
+                                             screen: Double(page.screen.height), above: page.above, below: page.below,
+                                             page: page.length) else { return nil }
+            if let line = page.line {
+                // The page that is read stays at the reading line, or the next touch would report the one before it.
+                y = max(0, min(max(y, Double(page.art.minY) - line), Double(page.art.maxY) - line - 1))
+                guard abs(y - current.y) >= 1 else { return nil }
+            }
+            return LeafFraming(scale: 1, x: 0, y: y)
         }
         guard page.canZoom, let box, isAskedFor || !isReadable(box, on: page) else { return .whole }
         let across = (margin, Double(page.screen.width) - margin)

@@ -40,15 +40,22 @@ public struct ReaderHints: Equatable, Sendable {
         public var isReadingAloud: Bool
         /// Every page shown is its artwork: not the End card, nor a page with words or buttons in the art's place.
         public var showsArt: Bool
+        /// A double tap would bring something closer here.
+        public var comesCloser: Bool
 
-        public init(showsControls: Bool, controlsStay: Bool, isCovered: Bool, isReadingAloud: Bool, showsArt: Bool) {
+        public init(showsControls: Bool, controlsStay: Bool, isCovered: Bool, isReadingAloud: Bool, showsArt: Bool,
+                    comesCloser: Bool = true) {
             self.showsControls = showsControls
             self.controlsStay = controlsStay
             self.isCovered = isCovered
             self.isReadingAloud = isReadingAloud
             self.showsArt = showsArt
+            self.comesCloser = comesCloser
         }
 
         public var isCalm: Bool { showsControls && !controlsStay && !isCovered && !isReadingAloud && showsArt }
+
+        /// Whether this tip may show now, and what it says would be true.
+        public func suits(_ hint: ReaderHint) -> Bool { isCalm && (hint != .doubleTap || comesCloser) }
     }
 }
