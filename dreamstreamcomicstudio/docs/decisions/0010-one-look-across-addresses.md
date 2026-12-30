@@ -1,4 +1,4 @@
-# 0009. One look across every DreamStream address
+# 0010. One look across every DreamStream address
 
 - **Status:** Accepted
 - **Date:** 2026-12-30

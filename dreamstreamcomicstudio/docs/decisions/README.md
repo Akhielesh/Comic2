@@ -30,4 +30,4 @@ Rules:
 | 0006 | [Native apps, watch companions, local-first, and security](0006-native-apps-watch-local-first-security.md) — Phase 0 in progress; operations in [`live-security-runbook.md`](../infrastructure/live-security-runbook.md), owner steps in [`phase0-owner-checklist.md`](../infrastructure/phase0-owner-checklist.md) | Proposed |
 | 0007 | [Stream Studio cost transparency and frugality](0007-stream-studio-cost-transparency-and-frugality.md) | Proposed |
 | 0008 | [One shared, owned docs, design and agent platform](0008-shared-platform.md) — contract-first `platform-core`; hosts own auth, models, money and consent; no send. Overview in [`docs/platform/`](../platform/README.md) | Proposed |
-| 0009 | [One look across every DreamStream address](0009-one-look-across-addresses.md): one first-party cookie carries Light, Dark, Paper or System between our addresses. Overview in [`one-look.md`](../features/one-look.md) | Accepted |
+| 0010 | [One look across every DreamStream address](0010-one-look-across-addresses.md): one first-party cookie carries Light, Dark, Paper or System between our addresses. Overview in [`one-look.md`](../features/one-look.md) | Accepted |

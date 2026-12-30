@@ -55,4 +55,4 @@ Stream Studio saved `light` on every visit, so it was never a choice.
 - A new look needs its name added to `Look` (`services/look.ts`), to the pattern there and in `theme-boot.js`, and to
   `APPEARANCES`.
 
-Decision: [ADR 0009](../decisions/0009-one-look-across-addresses.md).
+Decision: [ADR 0010](../decisions/0010-one-look-across-addresses.md).
