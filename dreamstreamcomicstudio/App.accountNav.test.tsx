@@ -158,7 +158,8 @@ const findTrigger = () => screen.findByRole('button', { name: 'Account and setti
 const openAccountRow = async (row: string) => {
   const trigger = await findTrigger();
   fireEvent.click(trigger);
-  const dialog = await screen.findByRole('dialog', { name: 'Account and settings' });
+  // The panel is a lazy chunk too: its first open pays for its first transform.
+  const dialog = await screen.findByRole('dialog', { name: 'Account and settings' }, SLOW);
   fireEvent.click(within(dialog).getByRole('button', { name: row }));
 };
 

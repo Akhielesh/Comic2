@@ -135,7 +135,8 @@ describe('App inside the DreamStream iOS app: the sign-in hand-off', { timeout: 
     window.history.replaceState({}, '', '/?view=dashboard');
     const page = render(<App />);
     fireEvent.click(await screen.findByRole('button', { name: 'Account and settings' }, SLOW));
-    const dialog = await screen.findByRole('dialog', { name: 'Account and settings' });
+    // The panel is a lazy chunk too: its first open pays for its first transform.
+    const dialog = await screen.findByRole('dialog', { name: 'Account and settings' }, SLOW);
     const signingIn = watchFor('Signing you in…');
     fireEvent.click(within(dialog).getByRole('button', { name: 'Sign out' }));
     await waitFor(() => expect(signOut).toHaveBeenCalledTimes(1));
