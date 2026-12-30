@@ -324,8 +324,17 @@ export interface ProjectRowSummary {
 }
 
 export interface DocStore {
-  /** Owner-scoped load. Returns null when missing or not owned by userId. */
-  load(projectId: string, userId: string): Promise<ComicDoc | null>;
+  /**
+   * Owner-scoped load. Returns null when missing or not owned by userId. Opening an older comic also fills its missing
+   * listing summary in the stored row; `fillListing: false` is for a read that must write nothing.
+   */
+  load(projectId: string, userId: string, opts?: { fillListing?: boolean }): Promise<ComicDoc | null>;
+  /**
+   * Whether this person's comic still has its row, without reading the comic. The app and the web delete a comic at the
+   * database, so a session still in memory cannot answer this. Throws when the store cannot say. Optional: a store
+   * without it is asked with `load`.
+   */
+  exists?(projectId: string, userId: string): Promise<boolean>;
   /** Create the projects row + comic_docs row. */
   create(args: { projectId: string; userId: string; doc: ComicDoc }): Promise<void>;
   /** Persist the doc (and mirror the listing summary onto the projects row). */

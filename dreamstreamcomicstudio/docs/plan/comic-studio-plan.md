@@ -169,8 +169,10 @@ given step, and can never send, spend or share. No SQL.
   up): Block a creator; notifications; links that open the app; and the features that need a signed build (Google and
   Apple sign-in).
 
-Next for the iPhone app's web side, from `docs/ios/EXPERIENCE.md` § 11: My comics cards and the owner's reading list
-(IOS-3), Report and Block (IOS-4), App Store readiness (IOS-6) and a grown-up's permission for young creators (IOS-12),
+The owner's reading (IOS-3): the server gives the app a person's own comic in a published comic's shape, for its owner alone
+and without writing anything ([contract](../ios/README.md#21-the-owners-reading-ios-3)); the app's reader for it follows.
+
+Next for the iPhone app's web side, from `docs/ios/EXPERIENCE.md` § 11: Report and Block (IOS-4), App Store readiness (IOS-6) and a grown-up's permission for young creators (IOS-12),
 then push notifications (IOS-5).
 
 ## Next

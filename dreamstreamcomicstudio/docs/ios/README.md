@@ -121,8 +121,8 @@ These are product rules, not web details. An iOS build that breaks one does not 
 - **Where the routes are defined:** `server/src/index.ts` mounts every route group; the comic studio lives in
   `server/src/routes/comic.ts` (projects, the per-comic stream `POST /api/comic/projects/:id/stream` that carries
   messages and actions and streams the Director's work back, references and uploads), with `comicLibrary.ts`,
-  `comicPublication.ts`, `comicI18n.ts` and `comicHistory.ts` beside it. Read-only share links resolve through
-  `/api/shares/token`. Published comics are served to everyone by the `comics-edge` Worker and `api-proxy/src/publicComic.ts`.
+  `comicPublication.ts`, `comicReading.ts` (§ 2.1), `comicI18n.ts` and `comicHistory.ts` beside it.
+  Read-only share links resolve through `/api/shares/token`. Published comics are served to everyone by the `comics-edge` Worker and `api-proxy/src/publicComic.ts`.
   There is no OpenAPI description yet; the route files and their tests (`*.routes.test.ts`) are the contract.
 - **Catching up on return.** When restoring a cached project for the signed-in account, send its revision once in `GET /api/comic/projects/:id?since=<rev>`. An exact match returns HTTP 200 with `{unchanged: true, rev, caps, live}`. Keep the cached document and apply the returned `caps` and `live`, which can change independently. Any different revision, including a lower server revision after a restart, returns the full project. Use the existing foreground reattachment in § 3.1 when work is live. [Route in #341](https://github.com/Akhielesh/Comic2/blob/e3e262460471b466e0ed4ea4dbbad437d6ab7dd2/dreamstreamcomicstudio/server/src/routes/comic.ts#L1455-L1471)
 - **Cast recordings in a public comic.** The #341 public snapshot can include `doc.castAudio.editions[edition][lineKey] = {path, ms}`. Resolve `path` through the response’s top-level `urls` map. Use a clip for the selected edition and line. If it is absent or fails to load, read that line with the device voice in its language. Older publications can omit `castAudio` entirely. Recordings become available when the owner enables **Readers hear the cast** and publishes or updates the comic with eligible recordings. The public audio storage migration must be in place for clips to be copied. [Public payload fixture](https://github.com/Akhielesh/Comic2/blob/e3e262460471b466e0ed4ea4dbbad437d6ab7dd2/dreamstreamcomicstudio/api-proxy/src/publicComic.test.ts#L130-L145) · [Publication and playback rules](../features/table-read.md#readers-hear-the-cast-shared-and-public-readers)
@@ -138,6 +138,75 @@ These are product rules, not web details. An iOS build that breaks one does not 
   `forbidden_origin` (a browser Origin that is not ours), 409 `account_mismatch`, 429 (rate limit), 502
   `handoff_failed` and 503 `unavailable` when the link cannot be made. Treat every error as "show the Studio's own
   sign-in". The route is `server/src/routes/authHandoff.ts`; the path allowlist is `shared/comicsHandoff.ts`.
+
+### 2.1 The owner's reading (IOS-3)
+
+`GET /api/comic/projects/:id/reading` answers with a person's own comic, published or not, in the public snapshot's
+shape, with links that open its pictures for a few minutes. It is what the native reader opens for `reader.open` (§ 3.4)
+and from My comics (EXPERIENCE.md § 5.10). It only reads: opening a comic here saves nothing, draws nothing and spends
+nothing. Code: `server/src/routes/comicReading.ts` and `server/src/comic/publication/ownReading.ts`; their tests hold
+this section.
+
+- **Who.** The native bearer token, and the comic's owner alone. A malformed id, an unknown comic, a deleted one and
+  somebody else's all get the same `404`. An id in capitals is the same comic; `comic.id` has it in lower case. A
+  restricted account reads; a suspended one gets `403`.
+- **Asking.** `?audio=<language>` (at most 20 characters) also gives the links of that edition's recordings. A language
+  the comic has no recordings in is no error: there are no audio links. There is no other parameter and no links-only
+  mode. Asking again is how links are renewed, only ever because a person did something, never on a timer.
+
+```jsonc
+{
+  "v": 1,                       // the form of this answer; within 1, fields are only added
+  "version": "9f2c41d07be3a6f0", // changes exactly when `comic` or `doc` does (never with the links, `audio` or a save)
+  "comic": {
+    "id": "<project id>", "title": "…", "description": "…",  // the logline, or ""
+    "aspect": "2:3",
+    "pageCount": 12, "drawnPages": 4,  // planned pages; pages with a picture to show now
+    "languages": ["en", "hi"],         // the comic's own first, then every edition, drafts included
+    "defaultLang": "en",
+    "webOnly": false
+  },
+  "doc": { },          // the public snapshot's shape
+  "urls": { "pub/own…/page-<hash>-w1080.webp": "https://…/storage/v1/object/sign/…?token=…" },
+  "linksLastSec": 150  // every link still opens for at least this long
+}
+```
+
+- **`doc`** is what a publication's `doc` is, with these differences:
+  - Every page with a picture is in it, also while it is redrawn or after a redraw failed (it shows the picture it has).
+    A page never drawn is not. `n` is the studio's page number, so gaps are normal (1, 2, 5); `format.pageCount` counts
+    the pages in the answer. With nothing drawn, `pages` is `[]` and there may still be a cover.
+  - A page whose picture cannot be shown keeps its place with `render: {"status": "none", "history": [], "withheld":
+    "safety"}` and nothing else: no words, translations or recordings. A withheld cover loses only its picture.
+  - `castAudio` lists the current recordings of every edition, whatever `audio` asked for.
+  - There are no Extras, creator's notes, link card, publication id, times or revision. A handmade book has the family's
+    own cover.
+- **`urls`** opens every picture `doc` names: the cover and the pages (the original, and the 480 and 1080 copies in
+  `variants`), the pictures of panel frames and overlays, and Meet the cast's sheets. A name is only a key into `urls`,
+  never an address, and it changes exactly when the picture does. A name without a link could not be signed this time:
+  only that picture fails. A sticker (`src.lib`) is a file of the site and has no link.
+- **Meet the cast.** A publication holds a cut copy of each figure; here the name opens the whole sheet, and the asset's
+  `w` and `h` are the sheet's. Take the figure from those two numbers with the web's rule (`castPlateMembers` and
+  `castCropBox`, `shared/comic/finish.ts`), which uses a publication's cut copy whole. One rule then draws both.
+- **`webOnly`** is true when this answer cannot carry what the owner's web reader shows: more than 500 pages (it has the
+  first 500), a handmade book whose reader offers **Their page** (the photographed pages are not in `doc`), or a page
+  composed from its frames' own pictures without a drawing of its own (it is not in `doc`). Open the web reader then.
+  Page designs, frames, overlays, motion and the cast page do not make it true: decide those from `doc`, by what the
+  app's version draws.
+- **A link carries the picture's private storage place.** Never write one down, log it or share it.
+
+Every answer below has `Cache-Control: private, no-store` and `Vary: Authorization`, and the body
+`{ "error": { "code", "message" } }`:
+
+| Status | `code` | When |
+| --- | --- | --- |
+| 400 | `BAD_REQUEST` | A series or a collection; `message` is for the person |
+| 403 | `FORBIDDEN` | A suspended account |
+| 404 | `NOT_FOUND` | No such comic for this person. A 404 **without** this code is a server that does not have the route yet |
+| 429 | `RATE_LIMITED` | The studio's text limit; `Retry-After` in seconds |
+| 500, 503 | `INTERNAL` | It could not be opened just now (503: the comics or the pictures cannot be reached). Never means the comic is gone |
+
+`401` comes from the sign-in check as on every route, without a `code`. Decide 400, 401, 403, 429 and 5xx by the status.
 
 ## 3. The app's shape (decided by the owner on 2026-12-10)
 
@@ -441,7 +510,9 @@ Table read's Listen on a book whose pages are all drawn and whose edition has re
 `lang` is the edition on screen. Read to me (the device's voice), the plan reader, the premiere and the device's Table read
 stay in the web. `success` (once the native reader is on screen): the web opens nothing. Anything else, or no answer in
 10 s: the web reader opens as today, and `unavailable` sends it there for the rest of the page. A second tap while one is
-out does nothing.
+out does nothing. The app reads the comic from the owner's reading (§ 2.1). It answers `cancelled` for a comic it cannot
+show this time (`webOnly`, a page its version does not draw, nothing drawn, any refusal), so the next Read asks again, and
+`unavailable` only when the server does not have the route.
 
 **`notify.ask`** (EXPERIENCE.md § 7.5). Sent when the page sees an approved paid run start: a plan of work going from
 offered to running with a paid row, a spend gate approved and then its work showing (a picture queued, a recording or a

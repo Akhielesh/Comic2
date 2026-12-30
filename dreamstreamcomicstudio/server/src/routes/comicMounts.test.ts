@@ -97,7 +97,7 @@ describe('public mounts', () => {
 
 describe('owner mounts', () => {
   it('owner routers sit behind requireAuth', async () => {
-    for (const path of ['/api/comic/projects/p1/publication', '/api/comic/projects/p1/refs', '/api/comic/projects/p1/translation-quote', '/api/comic/admin/library/manifest']) {
+    for (const path of ['/api/comic/projects/p1/publication', '/api/comic/projects/p1/reading', '/api/comic/projects/p1/refs', '/api/comic/projects/p1/translation-quote', '/api/comic/admin/library/manifest']) {
       expect((await call(path)).status).toBe(401);
     }
   });
@@ -107,6 +107,7 @@ describe('owner mounts', () => {
     // never fall through to the studio router.
     for (const [method, path] of [
       ['GET', '/api/comic/projects/p1/publication'],
+      ['GET', '/api/comic/projects/p1/reading?audio=hi'],
       ['POST', '/api/comic/projects/p1/publication/regenerate'],
       ['POST', '/api/comic/projects/p1/refs'],
       ['GET', '/api/comic/projects/p1/translation-quote?langs=hi'],
@@ -137,6 +138,28 @@ describe('owner mounts', () => {
     expect(publishLimit.hits).toEqual(['POST /api/comic/projects/p1/publication']);
     expect(quote.hits).toEqual(['GET /api/comic/projects/p1/translation-quote']);
     expect(active.hits).toHaveLength(3); // refs + both publication calls
+  });
+
+  it('the owner’s reading: moderation gate and text limit once, GET alone, private on every answer, never the studio', async () => {
+    const reach = async (method: string, headers: Record<string, string> = {}, id = 'p1') => {
+      text.hits.length = 0;
+      active.hits.length = 0;
+      const res = await fetch(`${base}/api/comic/projects/${id}/reading`, { method, headers: { ...user, ...headers } });
+      return { status: res.status, cache: res.headers.get('cache-control'), vary: res.headers.get('vary'), body: await res.text(), counted: text.hits.length, gated: active.hits.length };
+    };
+    const priv = { cache: 'private, no-store', vary: expect.stringContaining('Authorization') };
+    // 401: the real router's own sign-in guard (this harness's stand-in auth sets no req.user).
+    expect(await reach('GET')).toMatchObject({ status: 401, ...priv, counted: 1, gated: 1 });
+    for (const method of ['POST', 'PUT', 'DELETE']) {
+      const r = await reach(method);
+      expect(r, method).toMatchObject({ status: 405, ...priv, counted: 1, gated: 1 });
+      expect(r.body, method).not.toContain('studio');
+    }
+    expect(await reach('GET', { 'x-limit': '1' })).toMatchObject({ status: 429, ...priv });
+    // An id that cannot be percent-decoded passes the same gate and gets the route's own 404.
+    expect(await reach('GET', {}, '%zz')).toMatchObject({ status: 404, ...priv, counted: 1, gated: 1, body: expect.stringContaining('NOT_FOUND') });
+    expect(await reach('GET', { 'x-limit': '1' }, '%zz')).toMatchObject({ status: 429, ...priv });
+    expect((await call('/api/comic/projects/p1/readings', { headers: user })).body).toMatchObject({ route: 'studio' });
   });
 
   it('set edits (members, leave, making a set) count on their own budget; Start issue N and publishing count as publishing', async () => {
@@ -257,6 +280,7 @@ describe('early refusals (requireAuth 401, rate-limit 429) leave one structured 
     expect(comicRoutePattern('/api/moderation/comic-cases/c_1/appeal')).toBe('/api/moderation/comic-cases/:id/appeal');
     // A2: early 401/429 refusals on the steer route log its pattern, not ':id'.
     expect(comicRoutePattern('/api/comic/projects/p1/steer')).toBe('/api/comic/projects/:id/steer');
+    expect(comicRoutePattern('/api/comic/projects/p1/reading?audio=hi')).toBe('/api/comic/projects/:id/reading');
     expect(refusalIpHash('1.2.3.4', 0)).toBe(refusalIpHash('1.2.3.4', 1000));
     expect(refusalIpHash('1.2.3.4', 0)).not.toBe(refusalIpHash('1.2.3.5', 0));
     const next = vi.fn();
