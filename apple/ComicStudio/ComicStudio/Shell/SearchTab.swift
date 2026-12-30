@@ -8,6 +8,7 @@ import UIKit
 /// catalog adds titles from further down the Library. All of it keeps to the Library's one filter, and a line says so
 /// while that is on.
 /// Somebody signed in can search their own comics instead (`MyComicsSearch`), which no filter touches.
+/// A link of ours in the field opens instead (`SearchEntry`). No address is searched for, sent, remembered or kept.
 struct SearchTab: View {
     /// Set by ⌘F and by a second tap on the tab; the tab focuses its field and clears the request.
     @Binding var focusRequested: Bool
@@ -18,6 +19,10 @@ struct SearchTab: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.horizontalSizeClass) private var width
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.openStudioLink) private var openStudioLink
+    @Environment(\.openURL) private var openURL
+    @Environment(StudioLinkCheck.self) private var linkCheck: StudioLinkCheck?
+    /// What the field holds. It can be an address, so only `words` goes anywhere from here.
     @State private var query = ""
     /// The words typed for the Library, which a window that comes back still has (EXPERIENCE § 2.8). What somebody
     /// looks for among their own comics is never kept.
@@ -36,7 +41,9 @@ struct SearchTab: View {
 
     private static let top = "search.top"
     private var store: LibraryStore { .shared }
-    private var words: String { LibrarySearch.tidy(query) }
+    private var entry: SearchEntry { SearchEntry(query) }
+    /// The words looked for; none while the field holds an address.
+    private var words: String { entry.words }
     private var isSignedIn: Bool { AccountSession.shared.phase == .signedIn }
     private var searchesMyComics: Bool { isSignedIn && place == .myComics }
     private var filter: LibraryFilter { LibraryFilterStore.shared.filter }
@@ -46,18 +53,22 @@ struct SearchTab: View {
     var body: some View {
         GeometryReader { geometry in
             let metrics = LibraryMetrics(width: geometry.size.width, isUnderTitle: true)
+            let isAddress = entry.link != nil
             ScrollViewReader { proxy in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 32) {
-                        if isSignedIn || isFiltered {
+                        if isSignedIn || (isFiltered && !isAddress) {
                             VStack(alignment: .leading, spacing: 8) {
                                 if isSignedIn { SearchPlacePicker(place: $place) }
                                 // Its button is taller than its words, which would leave a gap under them.
-                                if isFiltered { SearchFilterLine(onShowAll: showAll).padding(.bottom, -12) }
+                                if isFiltered && !isAddress { SearchFilterLine(onShowAll: showAll).padding(.bottom, -12) }
                             }
                             .padding(.horizontal, metrics.margin)
                         }
-                        if searchesMyComics {
+                        if isAddress {
+                            address
+                                .padding(.horizontal, metrics.margin)
+                        } else if searchesMyComics {
                             MyComicsSearch(words: words) { query = "" }
                                 .padding(.horizontal, metrics.margin)
                         } else if words.isEmpty {
@@ -90,11 +101,13 @@ struct SearchTab: View {
         .dsSearchFocused($isTyping)
         .autocorrectionDisabled()
         .onSubmit(of: .search) {
+            guard entry.link == nil else { return follow() }
             // Recent stays on the device when the person signs out, so their own titles are not kept in it.
             if !searchesMyComics { store.remember(search: words) }
         }
         .libraryScreens(screen, filter: filter) { url in _ = presentations.present(ReaderLayer(url: url)) }
         .task(id: Lookup(words: words, attempt: attempt, isInLibrary: !searchesMyComics)) { await askCatalog() }
+        .task(id: spokenLink) { await tellOfLink() }
         .onAppear {
             isShown = true
             bringBackWords()
@@ -104,6 +117,16 @@ struct SearchTab: View {
         .onDisappear {
             isShown = false
             keepSearch()
+            // A late answer opens nothing for somebody who has gone on.
+            if isChecking { linkCheck?.stop() }
+        }
+        .onChange(of: query) { before, _ in
+            // The comic asked about is no longer the one in the field.
+            if SearchEntry(before).leadsToStudio { linkCheck?.stop() }
+        }
+        // The studio has opened: the link has done what it was for.
+        .onChange(of: presentations.workspaceLevel != nil) { _, isOpen in
+            if isOpen && entry.link != nil { query = "" }
         }
         .onChange(of: words) { _, words in
             if !searchesMyComics { keptWords = words }
@@ -152,6 +175,9 @@ struct SearchTab: View {
     private func bringBackWords() {
         guard !hasComeBack else { return }
         hasComeBack = true
+        // An earlier version kept addresses like any other words.
+        for past in store.recent.queries where SearchEntry(past).link != nil { store.forget(search: past) }
+        if SearchEntry(keptWords).link != nil { keptWords = "" }
         if WindowRestoration.isOn, query.isEmpty { query = keptWords }
     }
 
@@ -183,6 +209,8 @@ struct SearchTab: View {
                 .libraryReadableWidth()
                 .padding(.horizontal, metrics.margin)
         }
+        OpenSharedLinkRow()
+            .padding(.horizontal, metrics.margin)
         if let originals = start.originals {
             LibraryShelfRow(shelf: originals, metrics: metrics, filter: filter, place: "search/originals")
         }
@@ -223,6 +251,7 @@ struct SearchTab: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Remove \(past)")
+                    .accessibilityInputLabels(["Remove", "Remove \(past)"])
                 }
                 Divider()
             }
@@ -239,6 +268,72 @@ struct SearchTab: View {
             .accessibilityIdentifier("search.clearRecent")
         }
     }
+
+    // MARK: A link in the field
+
+    /// The comic, series or collection that a link in the field names.
+    private var linkedComic: PublishedComicLink? {
+        entry.link == .comic ? entry.address.flatMap { PublishedComicLink($0.value) } : nil
+    }
+
+    private var linkRow: SearchEntry.Row? {
+        let isKept = linkedComic.map { OfflineLibrary.shared.state(of: $0.slug) == .kept } ?? false
+        return entry.row(isOffline: ReadingConnection.now == .offline, isKept: isKept)
+    }
+
+    private var linkTrouble: String? { entry.trouble(isLeft: !isTyping) }
+
+    /// Whether a comic of the studio's is the person's own is being asked.
+    private var isChecking: Bool { entry.leadsToStudio && linkCheck?.isUnderWay == true }
+
+    /// In the place of results: what the link opens, or why it opens nothing.
+    @ViewBuilder private var address: some View {
+        if let linkRow {
+            SearchLinkRow(row: linkRow, isChecking: isChecking, open: follow)
+        } else if let linkTrouble {
+            Text(linkTrouble)
+                .foregroundStyle(DSColor.ink)
+                .fixedSize(horizontal: false, vertical: true)
+                .libraryReadableWidth()
+                .accessibilityIdentifier("search.link.validation")
+        }
+    }
+
+    /// Opens what the link leads to, as the form for a shared link does.
+    private func follow() {
+        switch entry.link {
+        case .comic:
+            guard let comic = linkedComic else { return }
+            isTyping = false
+            guard presentations.present(ReaderLayer(url: comic.url)) else { return }
+            query = ""
+        case .myComics:
+            guard let link = entry.link else { return }
+            query = ""
+            openStudioLink?(link)
+        case .studio:
+            // It stays in the field until the studio opens: the person may have to sign in first, and can change their mind.
+            if let link = entry.link, !isChecking { openStudioLink?(link) }
+        case .shared(let url):
+            openURL(url.value)
+            // Whoever has the link can read the comic, and the system keeps a picture of the screen the person leaves.
+            query = ""
+        case .other, nil:
+            break
+        }
+    }
+
+    private var spokenLink: String? {
+        linkRow.map { [$0.title, $0.facts].compactMap { $0 }.joined(separator: ". ") } ?? linkTrouble
+    }
+
+    /// VoiceOver hears what a link opens, as it hears how many comics there are.
+    private func tellOfLink() async {
+        guard let spokenLink, (try? await Task.sleep(for: .milliseconds(350))) != nil else { return }
+        AccessibilityNotification.Announcement(spokenLink).post()
+    }
+
+    // MARK: Styles
 
     private func columns(_ metrics: LibraryMetrics, alignment: Alignment) -> [GridItem] {
         Array(repeating: GridItem(.flexible(), spacing: 24, alignment: alignment),
@@ -418,6 +513,84 @@ struct SearchTab: View {
         let answer = answer
         guard !answer.comics.isEmpty || !answer.series.isEmpty else { return }
         store.remember(search: words)
+    }
+}
+
+/// The way to the form for a link somebody was sent. Not there while the form cannot open; under what is open over the
+/// tabs it stays, so that nothing moves there.
+private struct OpenSharedLinkRow: View {
+    @Environment(\.shellCommandActions) private var commands
+    @Environment(PresentationStack.self) private var presentations
+
+    var body: some View {
+        if commands.openSharedLink != nil || presentations.showsLayers {
+            // ⌘⇧O is declared once, in AppCommands (R26).
+            Button { commands.openSharedLink?() } label: {
+                HStack(spacing: 12) {
+                    Image(systemName: "link")
+                        .foregroundStyle(DSColor.muted)
+                        .accessibilityHidden(true)
+                    Text("Open a shared link").multilineTextAlignment(.leading)
+                    Spacer(minLength: 0)
+                }
+                .font(.body)
+                .foregroundStyle(DSColor.ink)
+                .frame(minHeight: 44)
+                .contentShape([.interaction, .hoverEffect], RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .hoverEffect(.highlight)
+            }
+            .buttonStyle(.plain)
+            .accessibilityInputLabels(["Open a shared link", "Open shared link", "Open link", "Link"])
+            .accessibilityIdentifier("search.openShared")
+        }
+    }
+}
+
+/// The one result of a link: what it opens.
+private struct SearchLinkRow: View {
+    let row: SearchEntry.Row
+    let isChecking: Bool
+    let open: () -> Void
+
+    var body: some View {
+        Button(action: open) {
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(spacing: 14) {
+                    Group {
+                        if isChecking { ProgressView() } else { Image(systemName: "link").foregroundStyle(DSColor.muted) }
+                    }
+                    .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(row.title)
+                            .font(.system(.headline, design: .serif, weight: .bold))
+                            .foregroundStyle(DSColor.ink)
+                        if let facts = row.facts {
+                            Text(facts)
+                                .font(.subheadline)
+                                .foregroundStyle(DSColor.muted)
+                        }
+                    }
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.right")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(DSColor.muted)
+                        .accessibilityHidden(true)
+                }
+                .padding(.vertical, 10)
+                .frame(minHeight: 56)
+                Divider()
+            }
+            .contentShape([.interaction, .hoverEffect], RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .hoverEffect(.highlight)
+        }
+        .buttonStyle(.plain)
+        .disabled(isChecking)
+        .accessibilityElement(children: .combine)
+        .accessibilityValue(isChecking ? "Looking for this comic" : "")
+        .accessibilityInputLabels([row.title, "Open"])
+        .accessibilityIdentifier("search.link")
     }
 }
 

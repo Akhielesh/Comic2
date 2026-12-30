@@ -177,6 +177,12 @@ public struct SearchEntry: Equatable, Sendable {
         (words, self.link, address) = ("", link, link == .other ? nil : Redacted(found))
     }
 
+    /// Whether that is a comic in the studio, which may have to be asked about first.
+    public var leadsToStudio: Bool {
+        if case .studio = link { return true }
+        return false
+    }
+
     /// No title begins like one or names one of our hosts, whatever else stands around it.
     private static func holdsAddress(_ text: String) -> Bool {
         let text = LibrarySearch.fold(text)
