@@ -20,6 +20,16 @@ final class ReadToMePlayerTests: XCTestCase {
         readToMe.tap()
         pauseReading(in: app, timeout: Self.wait)
 
+        // On a phone held upright the bar has five controls, far enough apart for a thumb.
+        let controls = ["speed", "previousLine", "playPause", "nextLine", "sleepTimer"].map { name in
+            app.descendants(matching: .any).matching(identifier: "readToMe." + name).first.frame
+        }
+        XCTAssertGreaterThan(controls.map { min($0.width, $0.height) }.min() ?? 0, 43, "\(controls)")
+        for (one, other) in zip(controls, controls.dropFirst()) {
+            XCTAssertGreaterThan(other.minX - one.maxX, 20, "\(controls)")
+        }
+        XCTAssertFalse(app.buttons["readToMe.nextPage"].exists, "A tap at the side turns the page.")
+
         let line = app.staticTexts["readToMe.line"]
         XCTAssertTrue(line.waitToExist(timeout: Self.wait))
         // From the cover's title: its tagline, then page 2, since page 1 is withheld from the narrator.

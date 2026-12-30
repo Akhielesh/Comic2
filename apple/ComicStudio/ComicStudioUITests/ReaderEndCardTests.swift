@@ -60,8 +60,15 @@ final class ReaderEndCardTests: XCTestCase {
                       "The whole card shows without scrolling.")
         attachDesignScreenshot(app, named: "end-card-credits")
 
-        let again = app.buttons["reader.end.readAgain"]
+        // Three levels: the next story, the same one again, and further on as rows across the card.
+        let again = app.buttons["reader.end.readAgain"], library = app.buttons["reader.end.library"]
         XCTAssertTrue(again.waitToExist(timeout: Self.wait))
+        let levels = [story, again, library, more].map(\.frame)
+        for (upper, lower) in zip(levels, levels.dropFirst()) {
+            XCTAssertLessThan(upper.maxY, lower.minY + 1, "\(levels)")
+        }
+        XCTAssertGreaterThan(levels[2].height, 43)
+        XCTAssertEqual(levels[2].width, levels[0].width, accuracy: 1, "The whole row is the button.")
         again.tap()
         XCTAssertTrue(app.buttons["Page 2"].waitToExist(timeout: Self.wait), "The fixture's first page is page 2.")
 
