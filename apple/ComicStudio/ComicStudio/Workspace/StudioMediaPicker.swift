@@ -43,6 +43,15 @@ struct StudioPickedPhotos {
     }
 }
 
+/// The pages of the last scan there was no room for, as the session holds them for the person.
+@MainActor
+struct StudioRestOfScan {
+    /// How many wait now.
+    let waiting: Int
+    /// Keeps these pages of a new scan in their place; false when that did not work.
+    let keep: @MainActor (Range<Int>, StudioScannedPages) async -> Bool
+}
+
 /// The system photo picker, the camera and the document camera for the Studio's `media.pick` (EXPERIENCE.md § 6.2, 6.5).
 /// The picker runs outside the app and needs no permission; the camera asks once. Photos are turned into JPEGs one after
 /// another off the main thread, so twenty large ones never sit in memory together.
@@ -50,6 +59,8 @@ struct StudioPickedPhotos {
 final class StudioMediaPicker: NSObject {
     enum CameraAnswer {
         case photos(StudioPickedPhotos)
+        /// The pages that wait on this device.
+        case restOfScan
         case cancelled
         /// The person has said no to the camera; they were told where to change it.
         case denied
@@ -60,6 +71,8 @@ final class StudioMediaPicker: NSObject {
     private weak var shown: UIViewController?
     private let scanner = StudioPageScanner()
     private let lastTouch = StudioLastTouch()
+    /// Counts the requests that were ended from outside, so nothing more is said to whoever comes next.
+    private var cancels = 0
 
     static var hasCamera: Bool {
         #if DEBUG && targetEnvironment(simulator)
@@ -86,16 +99,19 @@ final class StudioMediaPicker: NSObject {
         return photos
     }
 
-    /// New pictures from the camera: one photo or, when there is `room` for more and the device can, the scanned pages of
-    /// a book, as the person chooses.
-    func useCamera(room: Int, over view: UIView, willPrepare: () -> Void) async -> CameraAnswer {
-        let modes = StudioCameraMode.offered(room: room, scansPages: StudioPageScanner.isSupported)
-        // Somebody who has turned the camera off is not asked first how they want to use it.
-        guard cameraStatus != .denied, cameraStatus != .restricted else {
+    /// Pictures from the camera: one photo or, when there is `room` for more and the device can, the scanned pages of a
+    /// book, as the person chooses. Without `rest`, pages that do not fit are not kept.
+    func useCamera(room: Int, rest: StudioRestOfScan?, over view: UIView, willPrepare: () -> Void) async -> CameraAnswer {
+        let modes = StudioCameraMode.offered(room: room, scansPages: StudioPageScanner.isSupported,
+                                             waiting: rest?.waiting ?? 0)
+        let isOff = cameraStatus == .denied || cameraStatus == .restricted
+        // Somebody who has turned the camera off is not asked first how they want to use it, but pages that wait need none.
+        if isOff, (rest?.waiting ?? 0) == 0 {
             explainCameraSetting(for: modes, over: view)
             return .denied
         }
         guard let mode = modes.count > 1 ? await choose(from: modes, room: room, over: view) : modes.first else { return .cancelled }
+        if case .rest = mode { return .restOfScan }
         if cameraStatus == .notDetermined {
             _ = await AVCaptureDevice.requestAccess(for: .video)
         }
@@ -103,10 +119,8 @@ final class StudioMediaPicker: NSObject {
             explainCameraSetting(for: modes, over: view)
             return .denied
         }
-        switch mode {
-        case .photo: return await takePhoto(over: view, willPrepare: willPrepare)
-        case .pages: return await scanPages(room: room, over: view, willPrepare: willPrepare)
-        }
+        guard mode == .pages else { return await takePhoto(over: view, willPrepare: willPrepare) }
+        return await scanPages(room: room, rest: rest, over: view, willPrepare: willPrepare)
     }
 
     private var cameraStatus: AVAuthorizationStatus {
@@ -141,18 +155,41 @@ final class StudioMediaPicker: NSObject {
         return .photos(StudioPickedPhotos([await StudioPickedPhoto.fromCamera(named: name) { image }]))
     }
 
-    private func scanPages(room: Int, over view: UIView, willPrepare: () -> Void) async -> CameraAnswer {
+    private func scanPages(room: Int, rest: StudioRestOfScan?, over view: UIView,
+                           willPrepare: () -> Void) async -> CameraAnswer {
         switch await scanner.scan(over: view) {
         case .pages(let pages):
             let scan = StudioPageScan(scanned: pages.count, room: room)
-            if let notice = scan.leftOut { await say(notice, over: view) }
+            let cancels = cancels
+            var isKept = false
+            if let rest, !scan.rest.isEmpty {
+                let question = StudioRestQuestion(earlier: rest.waiting, new: scan.rest.count)
+                let takesPlace = rest.waiting == 0 ? true : await ask(question, over: view)
+                willPrepare()
+                if takesPlace { isKept = await rest.keep(scan.rest, pages) }
+            }
+            // The pages that fit are kept for the page also when the workspace has closed meanwhile.
+            if cancels == self.cancels, let notice = scan.notice(restIsKept: isKept) { await say(notice, over: view) }
             willPrepare()
-            return .photos(StudioPickedPhotos(pages, count: scan.kept))
+            return .photos(StudioPickedPhotos(pages, count: scan.fits))
         case .cancelled:
             return .cancelled
         case .failed:
             await say(.scanFailed, over: view)
             return .cancelled
+        }
+    }
+
+    /// Whether the new pages take the place of the ones that wait. Closed without an answer, those stay.
+    private func ask(_ question: StudioRestQuestion, over view: UIView) async -> Bool {
+        guard let presenter = WebUIPanels.topmostController(over: view) else { return false }
+        return await withCheckedContinuation { continuation in
+            let reply = WebPanelReply(fallback: false) { continuation.resume(returning: $0) }
+            let alert = UIAlertController(title: question.title, message: question.message, preferredStyle: .alert)
+            alert.addAction(UIAlertAction(title: question.keepsEarlier, style: .cancel) { _ in reply.send(false) })
+            alert.addAction(UIAlertAction(title: question.keepsNew, style: .destructive) { _ in reply.send(true) })
+            shown = alert
+            presenter.present(alert, animated: true)
         }
     }
 
@@ -164,6 +201,7 @@ final class StudioMediaPicker: NSObject {
     /// The workspace is gone, or its person signed out: whatever is still up closes, and its request ends as if the
     /// person had cancelled.
     func cancel() {
+        cancels += 1
         shown?.presentingViewController?.dismiss(animated: false)
         shown = nil
         scanner.cancel()
