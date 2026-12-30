@@ -64,44 +64,30 @@ extension XCTestCase {
 
     /// Launches the app, after closing the one that is open. XCTest gives an app up when the system's accessibility code in
     /// it is not ready after a minute. That code runs at the lowest priority there is, so on a busy CI Mac this once
-    /// happened to an app that had long been waiting for a tap. Such an app is closed and launched once more, and one
-    /// that is not ready then either fails the test.
+    /// happened to an app that had long been waiting for a tap.
     @MainActor
     func startApp(_ app: XCUIApplication) {
         if app.state != .notRunning && app.state != .unknown { quitApp(app) }
-        let goesOn = continueAfterFailure
-        var isReady = true
-        continueAfterFailure = true
-        XCTExpectFailure("XCTest did not hear that the app is ready.", strict: false) {
-            app.launch()
-        } issueMatcher: { issue in
-            guard issue.compactDescription.contains("has not loaded accessibility") else { return false }
-            isReady = false
-            return true
-        }
-        continueAfterFailure = goesOn
-        guard !isReady else { return }
-        quitApp(app)
-        app.launch()
+        losingTouch("XCTest did not hear that the app is ready.", "has not loaded accessibility") { app.launch() }
     }
 
-    /// Closes the app. XCTest fails a test when it does not hear within a minute that the app has closed, also when it
-    /// closed at once: on a CI Mac that news once came only as XCTest asked after another app. So it is asked again here,
-    /// and an app that really stays open still fails the test.
+    /// Closes the app. XCTest gives it up when it does not hear within a minute that the app has closed; on CI Macs that
+    /// news has got lost although the app had closed at once.
     @MainActor
-    func quitApp(_ app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
-        let goesOn = continueAfterFailure
-        continueAfterFailure = true
-        defer { continueAfterFailure = goesOn }
-        XCTExpectFailure("XCTest did not hear that the app has closed.", strict: false) {
-            app.terminate()
+    func quitApp(_ app: XCUIApplication) {
+        losingTouch("XCTest did not hear that the app has closed.", "Failed to terminate") { app.terminate() }
+    }
+
+    /// XCTest ends a test there and then when it loses touch with the app, whatever `continueAfterFailure` says. As an
+    /// expected failure that end is told apart from a fault: `scripts/ui_gate.py` counts it as a test that has not run,
+    /// and `check-apple.sh` runs it once more.
+    @MainActor
+    private func losingTouch(_ reason: String, _ words: String, _ step: () -> Void) {
+        XCTExpectFailure(reason, strict: false) {
+            step()
         } issueMatcher: { issue in
-            issue.compactDescription.contains("Failed to terminate")
+            issue.compactDescription.contains(words)
         }
-        guard app.state != .notRunning else { return }
-        _ = XCUIApplication(bundleIdentifier: "com.apple.springboard").exists
-        XCTAssertTrue(comesTrue(within: 15) { app.state == .notRunning }, "The app should have closed.",
-                      file: file, line: line)
     }
 
     /// The scripted Library catalog (LibraryOriginalsScenario.json): four Studio Originals and no community comics.

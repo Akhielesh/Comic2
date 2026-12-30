@@ -32,6 +32,7 @@ static_checks() {
   bash scripts/lint-swift.sh --self-test
   bash scripts/lint-swift.sh
   python3 scripts/ui_plan.py --self-test
+  python3 scripts/ui_gate.py --self-test
   python3 scripts/check-lettering.py --self-test
   python3 scripts/check-lettering.py
   python3 scripts/testflight.py --self-test
@@ -121,36 +122,41 @@ trap cleanup EXIT
 
 build=(xcodebuild -project ComicStudio.xcodeproj -scheme ComicStudio -configuration Debug -derivedDataPath "$work")
 
-# Copies the design screenshots the selected classes attach to the destination folder. The set must be exactly the
-# names ui_plan.py found (none when the classes attach none).
+# Copies the design screenshots the selected classes attached, in one run or two, to the destination folder. The set
+# must be exactly the names ui_plan.py found (none when the classes attach none).
 export_screenshots() {
-  local result="$1" destination="$2" expected="$3" exported
-  exported="$work/attachments-$(basename "$result" .xcresult)"
-  xcrun xcresulttool export attachments --path "$result" --output-path "$exported"
-  python3 - "$exported" "$destination" "$expected" <<'PYTHON'
+  local destination="$1" expected="$2" result exported=()
+  shift 2
+  for result in "$@"; do
+    exported+=("$work/attachments-$(basename "$result" .xcresult)")
+    xcrun xcresulttool export attachments --path "$result" --output-path "${exported[${#exported[@]}-1]}"
+  done
+  python3 - "$destination" "$expected" "${exported[@]}" <<'PYTHON'
 import json
 import re
 import shutil
 import sys
 from pathlib import Path
 
-exported, destination = Path(sys.argv[1]), Path(sys.argv[2])
-expected = set(sys.argv[3].split())
+destination = Path(sys.argv[1])
+expected = set(sys.argv[2].split())
 destination.mkdir(parents=True, exist_ok=True)
-manifest_path = exported / "manifest.json"
-manifest = json.loads(manifest_path.read_text()) if manifest_path.is_file() else []
+attachments = []
+for exported in map(Path, sys.argv[3:]):
+    manifest_path = exported / "manifest.json"
+    for test in json.loads(manifest_path.read_text()) if manifest_path.is_file() else []:
+        attachments += [(exported, attachment) for attachment in test.get("attachments", [])]
 saved, unexpected = set(), set()
-for test in manifest:
-    for attachment in test.get("attachments", []):
-        name = attachment.get("suggestedHumanReadableName", "")
-        if not (name.startswith("design-") and name.lower().endswith(".png")):
-            continue
-        screen = re.split(r"[._]", name[len("design-"):], maxsplit=1)[0]
-        if screen not in expected:
-            unexpected.add(screen)
-            continue
-        shutil.copyfile(exported / attachment["exportedFileName"], destination / (screen + ".png"))
-        saved.add(screen)
+for exported, attachment in attachments:
+    name = attachment.get("suggestedHumanReadableName", "")
+    if not (name.startswith("design-") and name.lower().endswith(".png")):
+        continue
+    screen = re.split(r"[._]", name[len("design-"):], maxsplit=1)[0]
+    if screen not in expected:
+        unexpected.add(screen)
+        continue
+    shutil.copyfile(exported / attachment["exportedFileName"], destination / (screen + ".png"))
+    saved.add(screen)
 problems = []
 if expected - saved:
     problems.append("missing " + ", ".join(sorted(expected - saved)))
@@ -162,12 +168,22 @@ print("Design screenshots:", " ".join(sorted(saved)) or "none expected")
 PYTHON
 }
 
-# Runs the UI test classes ui_plan.py selects on one destination, then gates on the result bundle:
-# 0 failed, 0 skipped, and at least as many passed as the selected classes declare. A test that went on after a failure
-# it expects has passed too, and the line says how many did: only startApp and quitApp in UITestSupport.swift expect any,
-# when XCTest loses touch with an app that starts or closes. Whatever else goes wrong there fails the test.
+# Runs UI tests into a result bundle, one -only-testing argument each. A test that hangs ends after 15 minutes, about
+# twice what the slowest needs on a busy Mac.
+test_ui() {
+  local destination="$1" result="$2"
+  shift 2
+  "${build[@]}" -destination "$destination" -parallel-testing-enabled NO -test-timeouts-enabled YES \
+    -default-test-execution-time-allowance 900 -maximum-test-execution-time-allowance 900 \
+    -resultBundlePath "$result" "$@" test
+}
+
+# Runs the UI test classes ui_plan.py selects on one destination, then gates on the results (scripts/ui_gate.py):
+# 0 failed, 0 skipped, and at least as many passed as the selected classes declare. A test that XCTest ended because it
+# had lost touch with an app that starts or closes has not run: it runs once more, and a second time fails the check.
 run_ui() {
-  local destination="$1" selection="$2" shard="${3:-}" plan only_testing expected screens result
+  local destination="$1" selection="$2" shard="${3:-}" plan only_testing expected screens result cut_short
+  local results=() summaries=()
   plan=$(python3 scripts/ui_plan.py --select "$selection" ${shard:+--shard "$shard"})
   only_testing=$(sed -n 1p <<< "$plan")
   expected=$(sed -n 2p <<< "$plan")
@@ -176,37 +192,23 @@ run_ui() {
     echo "No UI test class is selected for $selection${shard:+ shard $shard}; the gate needs at least one." >&2
     exit 1
   fi
-  result="$work/ComicStudioUITests-$selection.xcresult"
-  # One -only-testing argument per selected class; class names hold no spaces. A test that hangs ends after 15 minutes,
-  # about twice what the slowest needs on a busy Mac.
+  results=("$work/ComicStudioUITests-$selection.xcresult")
+  # Class and test names hold no spaces.
   # shellcheck disable=SC2086
-  "${build[@]}" -destination "$destination" -parallel-testing-enabled NO -test-timeouts-enabled YES \
-    -default-test-execution-time-allowance 900 -maximum-test-execution-time-allowance 900 \
-    -resultBundlePath "$result" $only_testing test
-  xcrun xcresulttool get test-results summary --path "$result" | python3 -c '
-import json
-import os
-import sys
-
-expected, label = int(sys.argv[1]), sys.argv[2]
-summary = json.load(sys.stdin)
-keys = ("passedTests", "expectedFailures", "failedTests", "skippedTests")
-passed, expecting, failed, skipped = (int(summary.get(key) or 0) for key in keys)
-passed += expecting
-start, finish = summary.get("startTime"), summary.get("finishTime")
-took = ""
-if isinstance(start, (int, float)) and isinstance(finish, (int, float)):
-    took = " in %.1f minutes" % ((finish - start) / 60)
-after = " (%d after an expected failure)" % expecting if expecting else ""
-line = "UI tests, %s: %d passed%s, %d failed, %d skipped%s; %d must pass." % (label, passed, after, failed, skipped, took, expected)
-print(line)
-if os.environ.get("GITHUB_STEP_SUMMARY"):
-    with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as step_summary:
-        step_summary.write("- " + line + "\n")
-if failed or skipped or passed < expected:
-    sys.exit("The UI gate needs 0 failed, 0 skipped and at least %d passed." % expected)
-' "$expected" "$mode, $selection${shard:+ $shard}"
-  export_screenshots "$result" "${COMIC_SCREENSHOTS_DIR:-$work/screenshots}" "$screens"
+  test_ui "$destination" "${results[0]}" $only_testing
+  cut_short=$(xcrun xcresulttool get test-results tests --path "${results[0]}" | python3 scripts/ui_gate.py --cut-short)
+  if [[ -n "$cut_short" ]]; then
+    echo "XCTest lost touch with the app before these had run, so they run once more: $cut_short"
+    results+=("$work/ComicStudioUITests-$selection-again.xcresult")
+    # shellcheck disable=SC2086
+    test_ui "$destination" "${results[1]}" $cut_short
+  fi
+  for result in "${results[@]}"; do
+    summaries+=("${result%.xcresult}.json")
+    xcrun xcresulttool get test-results summary --path "$result" > "${result%.xcresult}.json"
+  done
+  python3 scripts/ui_gate.py --gate "$expected" "$mode, $selection${shard:+ $shard}" "${summaries[@]}"
+  export_screenshots "${COMIC_SCREENSHOTS_DIR:-$work/screenshots}" "$screens" "${results[@]}"
   if [[ -n "${COMIC_SIMULATOR_ARCHIVE:-}" ]]; then
     ditto -c -k --keepParent "$work/Build/Products/Debug-iphonesimulator/ComicStudio.app" "$COMIC_SIMULATOR_ARCHIVE"
   fi
