@@ -36,6 +36,8 @@ struct SearchTab: View {
     @State private var answered = ""
     @State private var trouble: LibraryTrouble?
     @State private var attempt = 0
+    /// What VoiceOver was told last about a link, so that coming back to it says nothing.
+    @State private var toldOfLink: String?
     /// Whether this root is on screen, not under a comic's page or another tab.
     @State private var isShown = false
 
@@ -329,9 +331,14 @@ struct SearchTab: View {
         linkRow.map { [$0.title, $0.facts].compactMap { $0 }.joined(separator: ". ") } ?? linkTrouble
     }
 
-    /// VoiceOver hears what a link opens, as it hears how many comics there are.
+    /// VoiceOver hears once what a link opens, as it hears how many comics there are.
     private func tellOfLink() async {
-        guard let spokenLink, (try? await Task.sleep(for: .milliseconds(350))) != nil else { return }
+        guard let spokenLink else {
+            toldOfLink = nil
+            return
+        }
+        guard spokenLink != toldOfLink, (try? await Task.sleep(for: .milliseconds(350))) != nil else { return }
+        toldOfLink = spokenLink
         AccessibilityNotification.Announcement(spokenLink).post()
     }
 
