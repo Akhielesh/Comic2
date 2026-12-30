@@ -1218,6 +1218,11 @@ export async function requestSafetyReview(id: string, body: { target: RenderTarg
 
 export type ReportReason = 'sexual' | 'violent' | 'hateful' | 'self_harm' | 'real_person' | 'copyright' | 'other';
 
+/** POST /projects/:id/report-picture — a page or the cover of the person's own comic, for the moderators. Free; changes nothing. */
+export async function reportPicture(id: string, body: { target: RenderTarget; reason: ReportReason; note?: string }, opts: { signal?: AbortSignal } = {}): Promise<void> {
+  await call('project', () => post<typeof body, unknown>(`${projectPath(id)}/report-picture`, body, opts));
+}
+
 /**
  * POST /api/comic/public/s/:slug/report — always 202 (even for an unknown slug). Works logged out;
  * a signed-in reader's bearer token is sent (optionalAuth reads it), so their report counts as one

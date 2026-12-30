@@ -1,7 +1,7 @@
 // The owner's own comic, ready to read (docs/ios/README.md § 2.1, "The owner's reading").
 //
 //   GET /api/comic/projects/:id/reading?audio=<language>
-//       200 {v, version, comic, doc, urls, linksLastSec}
+//       200 {v, version, comic, doc, urls, linksLastSec, reports}
 //
 // Mounted on /api/comic after requireAuth (routes/comicMounts.ts), behind the moderation gate and the text limit. OWNER
 // ONLY: the person comes from the verified session, and anyone else gets the 404 of a comic that does not exist. `doc` has
@@ -73,7 +73,7 @@ function sendError(res: Response, err: unknown, next: NextFunction, about: { pro
  * The comic as its owner has it now. The app and the web delete a comic at the database, so a session still in memory
  * counts only while its row is there.
  */
-async function ownDoc(store: DocStore, projectId: string, userId: string): Promise<ComicDoc> {
+export async function ownDoc(store: DocStore, projectId: string, userId: string): Promise<ComicDoc> {
   const load = () => asked(store.load(projectId, userId, { fillListing: false }));
   const session = peekStudioSession(projectId);
   if (session && session.userId === userId && !session.isGone) {
@@ -111,7 +111,8 @@ export function createComicReadingRouter(deps: ComicReadingRouterDeps = {}): Rou
       about.unsigned = names.length - Object.keys(urls).length;
       if (names.length && about.unsigned === names.length) throw unavailable();
       if (about.unsigned) logger.warn('comic_reading_links_missing', { projectId, status: 200, unsigned: about.unsigned });
-      sendJson(res, 200, { ...answer, urls, linksLastSec: LINKS_LAST_SEC });
+      // `reports`: this server takes a report about a picture (routes/comicSafety.ts), so a reader may offer it.
+      sendJson(res, 200, { ...answer, urls, linksLastSec: LINKS_LAST_SEC, reports: true });
     })().catch((err) => sendError(res, err, next, about));
   });
 

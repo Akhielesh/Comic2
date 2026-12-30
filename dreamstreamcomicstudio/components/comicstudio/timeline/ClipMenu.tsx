@@ -16,6 +16,7 @@ import {
   Flag,
   Layers,
   LayoutGrid,
+  MessageSquareWarning,
   Plus,
   RefreshCw,
   Sparkles,
@@ -48,6 +49,7 @@ export type ClipAction =
   | 'delete'
   | 'cover_redesign'
   | 'cover_text'
+  | 'report'
   | 'plate_edit'
   | 'plate_hide'
   | 'extras'
@@ -70,6 +72,10 @@ export interface ClipMenuItem {
 }
 
 const icon = (C: React.ComponentType<{ className?: string }>) => <C className="h-4 w-4" />;
+
+/** Not the person's own: an upload, or a photo of theirs straightened or fitted (a handmade book's cover), which stays among
+ *  the comic's references. */
+const isStudioArt = (asset: ClipVM['asset']): boolean => !!asset && asset.source !== 'upload' && !/^u\/[^/]+\/p\/[^/]+\/ref\//.test(asset.path);
 
 /**
  * The items for a clip (pure; tested). `price` prints a quote for the viewer (conversation/cost
@@ -94,6 +100,8 @@ export function clipMenuItems(
 ): ClipMenuItem[] {
   const price = opts.price ?? failClosedMoney;
   const writeUsd = opts.writeUsd ?? planUsd(1, false);
+  // A picture the studio made and shows here; a withheld one has its own way to ask for a second look.
+  const report: ClipMenuItem[] = clip.target && clip.drawn && !clip.blocked && isStudioArt(clip.asset) ? [{ action: 'report', label: 'Report this picture', icon: icon(MessageSquareWarning) }] : [];
   const busyReason = clip.busy ? `${clip.label} is still drawing — wait for it to finish.` : undefined;
   // PUB-4: the Extras' plates are chosen in the Publish sheet's Extras row: their one item opens it there.
   if (clip.plate && isExtrasSlot(clip.kind)) return [{ action: 'extras', label: 'Change the Extras', meta: 'Free', icon: icon(BookOpen) }];
@@ -132,6 +140,7 @@ export function clipMenuItems(
     });
     items.push({ action: 'cover_text', label: 'Cover title & tagline', meta: 'Free', icon: icon(Type) });
     items.push({ action: 'insert', label: 'Add a blank page at the start', meta: 'Free', icon: icon(Plus), shortcut: 'I', disabled: !opts.canAddPage, reason: opts.canAddPage ? undefined : 'This comic is at its page limit.' });
+    items.push(...report);
     return items;
   }
   // Pages.
@@ -158,6 +167,7 @@ export function clipMenuItems(
   items.push({ action: 'insert', label: 'Insert blank page after', meta: 'Free', icon: icon(Plus), shortcut: 'I', disabled: !opts.canAddPage, reason: full });
   items.push({ action: 'move_left', label: 'Move earlier', meta: 'Alt+←', icon: icon(ArrowLeft), disabled: !opts.canMoveLeft });
   items.push({ action: 'move_right', label: 'Move later', meta: 'Alt+→', icon: icon(ArrowRight), disabled: !opts.canMoveRight });
+  items.push(...report);
   items.push({
     action: 'delete',
     label: 'Delete page',

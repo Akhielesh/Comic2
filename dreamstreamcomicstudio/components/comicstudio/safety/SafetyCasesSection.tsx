@@ -97,7 +97,7 @@ const CaseCard: React.FC<{ item: ComicCase; onResolved(): void }> = ({ item, onR
   return (
     <li className="min-w-0 rounded-2xl border border-[var(--ds-hairline)] bg-[var(--ds-surface)] p-3 shadow-sm">
       <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-[12px] text-[var(--ds-muted)]">
-        <span className="rounded-full bg-[var(--ds-accent-soft)] px-2 py-0.5 font-medium text-[var(--ds-ink)]">{KIND_LABEL[item.kind]}</span>
+        <span className="rounded-full bg-[var(--ds-accent-soft)] px-2 py-0.5 font-medium text-[var(--ds-ink)]">{item.kind === 'report' && item.reporter === 'owner' ? 'Creator report' : KIND_LABEL[item.kind]}</span>
         <span className="min-w-0 truncate">{item.projectName || item.projectId}</span>
         <span aria-hidden>·</span>
         <span>{when(item.createdAt)}</span>

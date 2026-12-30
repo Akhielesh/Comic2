@@ -39,6 +39,7 @@ import { openHandmadeBench } from '../handmade/openBench';
 import { useLongPress, type LongPressHandlers } from '../mobile/touch/useLongPress';
 import { saveDataOn } from '../mobile/feedback';
 import { useFormFactor } from '../mobile/useFormFactor';
+import { ReportPicture } from '../safety/ReportPicture';
 import { SafetyVeil } from '../safety/SafetyVeil';
 import { ClipMenu, clipMenuItems, type ClipAction, type ClipMenuItem } from '../timeline/ClipMenu';
 import { PlateEditor, PlateView } from '../timeline/PlateView';
@@ -1087,6 +1088,7 @@ export const PagesTab: React.FC<{ studio: StudioController; doc: ComicDoc; /** S
   const [density, setDensityState] = useState<PagesDensity>(() => readDensity(ff.widthClass === 'compact' ? '2' : '1'));
   const [menu, setMenu] = useState<{ key: string; rect: DOMRect | null; extra: CardMenuItem[] } | null>(null);
   const [versions, setVersions] = useState<VersionsDialog | null>(null);
+  const [reporting, setReporting] = useState<RenderTarget | null>(null);
   const [coverText, setCoverText] = useState(false);
   const [notice, setNotice] = useState('');
   const edit = useTimelineEdit(studio);
@@ -1207,6 +1209,8 @@ export const PagesTab: React.FC<{ studio: StudioController; doc: ComicDoc; /** S
         return void studio.act({ type: 'render_cover', quotedUsd: redrawPrice(doc, 'cover', byok, prices) });
       case 'cover_text':
         return setCoverText(true);
+      case 'report':
+        return setReporting(clip.target ?? null);
       default:
         return;
     }
@@ -1325,6 +1329,7 @@ export const PagesTab: React.FC<{ studio: StudioController; doc: ComicDoc; /** S
       <TimelineDialog open={!!versions} onClose={() => setVersions(null)} title={versions?.title ?? ''} wide>
         {versions && <VersionStack studio={studio} target={versions.target} initialCompare={versions.compare} />}
       </TimelineDialog>
+      {reporting && <ReportPicture projectId={doc.id} target={reporting} onClose={() => setReporting(null)} />}
       <UndoToast entry={edit.toast} onUndo={edit.undo} onDismiss={edit.dismiss} />
     </div>
   );

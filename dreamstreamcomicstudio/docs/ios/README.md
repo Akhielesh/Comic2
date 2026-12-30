@@ -121,7 +121,7 @@ These are product rules, not web details. An iOS build that breaks one does not 
 - **Where the routes are defined:** `server/src/index.ts` mounts every route group; the comic studio lives in
   `server/src/routes/comic.ts` (projects, the per-comic stream `POST /api/comic/projects/:id/stream` that carries
   messages and actions and streams the Director's work back, references and uploads), with `comicLibrary.ts`,
-  `comicPublication.ts`, `comicReading.ts` (§ 2.1), `comicI18n.ts` and `comicHistory.ts` beside it.
+  `comicPublication.ts`, `comicReading.ts` (§ 2.1), `comicSafety.ts` (§ 2.2), `comicI18n.ts` and `comicHistory.ts` beside it.
   Read-only share links resolve through `/api/shares/token`. Published comics are served to everyone by the `comics-edge` Worker and `api-proxy/src/publicComic.ts`.
   There is no OpenAPI description yet; the route files and their tests (`*.routes.test.ts`) are the contract.
 - **Catching up on return.** When restoring a cached project for the signed-in account, send its revision once in `GET /api/comic/projects/:id?since=<rev>`. An exact match returns HTTP 200 with `{unchanged: true, rev, caps, live}`. Keep the cached document and apply the returned `caps` and `live`, which can change independently. Any different revision, including a lower server revision after a restart, returns the full project. Use the existing foreground reattachment in § 3.1 when work is live. [Route in #341](https://github.com/Akhielesh/Comic2/blob/e3e262460471b466e0ed4ea4dbbad437d6ab7dd2/dreamstreamcomicstudio/server/src/routes/comic.ts#L1455-L1471)
@@ -168,7 +168,8 @@ this section.
   },
   "doc": { },          // the public snapshot's shape
   "urls": { "pub/own…/page-<hash>-w1080.webp": "https://…/storage/v1/object/sign/…?token=…" },
-  "linksLastSec": 150  // every link still opens for at least this long
+  "linksLastSec": 150, // every link still opens for at least this long
+  "reports": true      // the server takes a report about a picture of this comic (§ 2.2); absent on one that does not
 }
 ```
 
@@ -211,6 +212,62 @@ Every answer below has `Cache-Control: private, no-store` and `Vary: Authorizati
 | 500, 503 | `INTERNAL` | It could not be opened just now (503: the comics or the pictures cannot be reached). Never means the comic is gone |
 
 `401` comes from the sign-in check as on every route, without a `code`. Decide 400, 401, 403, 429 and 5xx by the status.
+
+### 2.2 Report this picture and Block this creator (IOS-4)
+
+Two things a person can do about what they see. Neither costs anything, starts a drawing or changes a comic.
+
+**Report this picture** is for a picture in the person's own comic, published or not. (A published comic of somebody
+else's is reported with `POST /api/comic/public/s/:slug/report`, as on the web.)
+
+`POST /api/comic/projects/:id/report-picture` with the native bearer token and
+
+```jsonc
+{
+  "target": { "kind": "page", "id": "<the page's id in doc.pages>" },  // or { "kind": "cover" }
+  "reason": "violent",  // sexual, violent, hateful, self_harm, real_person, copyright, kids_unsafe, spam, other
+  "note": "…"           // optional; the first 300 characters are kept
+}
+```
+
+It answers `202 {"ok": true}` once the report is with the people who review them, in the same inbox as every other
+report. The same picture reported again within a day is one report and the same answer. The comic stays as it is, public
+or private, and the person can go on with it. Offer the item only where the owner's reading says `reports: true`. Send it
+once, on the person's tap. Code: `server/src/routes/comicSafety.ts` and `reportOwnPicture` in
+`server/src/comic/safety/cases.ts`. On the web it is in the ⋯ menu of a page and of the cover in the studio, for a picture
+the studio drew.
+
+| Status | `code` | When |
+| --- | --- | --- |
+| 400 | `BAD_REQUEST` | Another target, no such reason, or no picture there (any more); `message` is for the person |
+| 403 | `FORBIDDEN` | A suspended account |
+| 404 | `NOT_FOUND` | No such comic for this person, whoever's it is. A 404 **without** this code is a server without the route |
+| 429 | `RATE_LIMIT`, `RATE_LIMITED` | 20 reports a day, or the studio's text limit |
+| 503 | `NOT_AVAILABLE`, `INTERNAL` | It could not be kept, or the comic could not be opened, just now. Nothing was sent; the person can send it again |
+
+**Block this creator** is asked of the database directly, like reading sync (`rpc/comic_reader_library`), so it never
+wakes the backend: `POST <Supabase URL>/rest/v1/rpc/<function>` with the public key and the person's access token. The
+SQL is `server/sql/comic_creator_blocks.sql`. **It is not applied yet**; the owner's yes comes first.
+
+| Function | Body | Answer |
+| --- | --- | --- |
+| `comic_blocked_creators` | `{}` | `[{"id", "title", "slugs"}]`, newest first; `[]` when there are none |
+| `comic_block_creator` | `{"p_slug": "<slug>"}` | That block, in the same form. Blocking the same creator again, from any of their comics, changes nothing and answers with the first block |
+| `comic_unblock_creator` | `{"p_id": "<id>"}` | `true`, or `false` when the person has no such block |
+
+- **`id`** (a UUID) names the block and nothing else. **`title`** is the title of the comic it was made from, as it was
+  then; it can be empty. **`slugs`** are the creator's comics that are public and live now: leave them out of the
+  Library, search, Discover, shelves and the End card's next story. The list changes when they publish, so read it again
+  with each refresh of the Library, never on a timer. A block stays when `slugs` is empty.
+- **No answer says who the creator is**: no name, no account id, and no comic that is not public.
+- **What can be blocked from.** A comic that is public and live. An unlisted link, the person's own comic, a Studio
+  Original and an unknown slug all get the same `400` with the code `22023`.
+- **Signed out** gets a `401` with the code `42501`. **A 404** (`PGRST202`) means the SQL is not applied: offer nothing.
+- **They are not told.** Between two people of whom one has blocked the other, neither gets a like notification from
+  the other. The like itself stands. After an unblock, new likes are told again.
+- **Deleting an account** removes the blocks it made and the blocks made of it
+  ([account-deletion.md](../features/account-deletion.md)).
+- The web's Library has no Block and does not read the list.
 
 ## 3. The app's shape (decided by the owner on 2026-12-10)
 
