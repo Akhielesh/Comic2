@@ -994,6 +994,8 @@ export const getProjectLikeMap = async (projectIds: string[], expectedOwner?: st
  * Tell a comic's owner about a new like. A Library card carries no owner id (GALLERY_CARD_SELECT), so without one this
  * reads the owner of this one comic, for the signed-in liker only, after the like was made. Best effort and never
  * awaited by the like: a failed lookup or insert never undoes the like, and the heart settles without waiting for it.
+ * Between two people of whom one has blocked the other the database keeps no such row (comic_creator_blocks.sql), and
+ * answers this insert as usual: the liker's page is not told of a block, so there is nothing to check here.
  */
 const notifyLikeOwner = async (projectId: string, likerId: string, ownerUserId?: string): Promise<void> => {
   try {
