@@ -124,6 +124,10 @@ final class ReaderEndCardTests: XCTestCase {
         done.tap()
         waitForDismissal(of: done)
         turnToTheEnd(of: large)
+        let end = large.descendants(matching: .any).matching(identifier: "reader.end").first
+        let close = large.buttons["sharedLink.close"]
+        XCTAssertTrue(comesTrue(within: Self.wait) { end.exists && end.frame.minY > close.frame.maxY },
+                      "The card shows its top first.")
         let words = large.staticTexts["reader.end.arrives"]
         comeDown(to: words, in: large)
         XCTAssertGreaterThan(words.frame.height, 60, "The words grow.")

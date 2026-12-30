@@ -63,7 +63,7 @@ struct ReaderLinkForm: View {
                     button
                 }
                 .animation(reduceMotion ? nil : Self.fade, value: sentence)
-                .listRowInsets(EdgeInsets())
+                // Within the row's own margins: a list cuts a row off at its round corners, also one without a background.
                 .listRowBackground(Color.clear)
             }
         }

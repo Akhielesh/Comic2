@@ -121,6 +121,34 @@ final class ColumnPlanTests: XCTestCase {
         XCTAssertEqual(plan.position(at: plan.top(of: 3) * 2 - 425, scale: 2), ReaderPosition(page: 2, isAtEnd: true))
     }
 
+    /// At the largest text the card is taller than the screen.
+    func testATallEndCardIsReadToItsFootAndTheComicEndsWhereItAlwaysDoes() {
+        let short = plan(3), tall = plan(3, end: 1_700), end = ReaderPosition(page: 2, isAtEnd: true)
+        XCTAssertEqual(tall.top(of: 3), short.top(of: 3), "It begins where the last page ends.")
+        XCTAssertEqual(tall.length, tall.top(of: 3) + 1_700, accuracy: 0.0001)
+        let half = tall.top(of: 3) - 426
+        XCTAssertEqual(tall.position(at: half), page(2))
+        XCTAssertEqual(tall.position(at: half + 1), end)
+        XCTAssertEqual(tall.offset(of: end), tall.top(of: 3), "Asked for, it shows its top.")
+
+        // Its last button comes up to the foot of the screen, and that is still the end.
+        XCTAssertEqual(tall.furthest() + 852, tall.length, accuracy: 0.0001)
+        XCTAssertEqual(tall.position(at: tall.furthest()), end)
+        XCTAssertEqual(tall.pages(at: tall.furthest()), 3..<3)
+        XCTAssertEqual(tall.rest(at: tall.furthest()), tall.rest(at: tall.offset(of: end)), "one place to come back to")
+        var offset = tall.offset(of: end)
+        for _ in 0..<2 { offset = tall.offset(after: .screen, from: offset) }
+        XCTAssertEqual(offset, tall.furthest(), "Space goes on to its foot.")
+        for _ in 0..<2 { offset = tall.offset(after: .screenBack, from: offset) }
+        XCTAssertLessThan(offset, tall.top(of: 3), "and back past its top")
+
+        // How tall it is comes once it is built, and again with another text size. Nothing on the screen moves for it.
+        for y in [tall.offset(of: page(2)), half, half + 1, tall.top(of: 3)] {
+            XCTAssertEqual(tall.correction(from: short, at: y), 0, "\(y)")
+            XCTAssertEqual(short.correction(from: tall, at: y), 0, "\(y)")
+        }
+    }
+
     func testComingCloserStaysOnThePageUnderTheLine() {
         let plan = plan(5)
         for number in 0..<5 {

@@ -70,6 +70,9 @@ struct ReaderEndCard: View {
         .padding(.bottom, bottom)
         .frame(width: layout.surface.width)
         .frame(minHeight: layout.surface.height)
+        // As tall as it needs to be. Else it gives way to the height it is offered, which is the one its host knew before,
+        // and a card taller than the screen runs over both ends of its place.
+        .fixedSize(horizontal: false, vertical: true)
         .foregroundStyle(palette.ink)
         .tint(palette.ink)
         .buttonStyle(EndCardButtonStyle())

@@ -165,9 +165,10 @@ final class VerticalComicTests: XCTestCase {
         waitForDismissal(of: retry)
 
         XCTAssertTrue(push(app, atMost: 16) { next.exists && !next.isEnabled })
-        XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "reader.end").first
-            .waitToExist(timeout: Self.wait))
+        let end = app.descendants(matching: .any).matching(identifier: "reader.end").first
+        XCTAssertTrue(end.waitToExist(timeout: Self.wait))
         attachDesignScreenshot(app, named: "vertical-comic-end-largest-text-dark")
+        XCTAssertGreaterThanOrEqual(end.frame.minY, columnPage(6, in: app).frame.maxY, "The card begins under the last page.")
         try auditColumn(of: app)
     }
 

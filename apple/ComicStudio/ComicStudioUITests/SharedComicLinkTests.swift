@@ -87,6 +87,8 @@ final class SharedComicLinkTests: XCTestCase {
         XCTAssertEqual(button.label, "Open in the studio")
         XCTAssertTrue(says("This link opens a comic in the studio.", in: app))
         attachDesignScreenshot(app, named: "shared-link-studio")
+        XCTAssertEqual(app.staticTexts["sharedLink.validation"].frame.minX, field.frame.minX, accuracy: 1,
+                       "The words begin under the field's, clear of the row's round corners.")
 
         // Return is Go.
         field.typeText("\n")
