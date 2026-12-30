@@ -34,6 +34,7 @@ import { MUTED } from '../../../chat/studioDesign';
 import { ChipBadge, ChipButton, cx } from '../ui';
 import { hasRecap } from './recap';
 import { patchStateOf, type PatchState } from './patchState';
+import { planButtonPassed } from '../../../../shared/comic/planAsk';
 
 /** A chip as rendered: a structured step, or a legacy string that is simply sent. */
 export interface ChipModel {
@@ -149,7 +150,7 @@ export const stepToRun = (step: NextStep): NextStep => {
 
 /** Actions the editor does in software (no model call at all) — the ones that earn "no AI cost". */
 const SOFTWARE_ACTIONS: ReadonlySet<string> = new Set([
-  'patch', 'fit_render', 'restore_render', 'show_breakdown', 'approve_plan', 'pick_style', 'cancel', 'decline_gate', 'ref_crop'
+  'patch', 'restore_plan', 'fit_render', 'restore_render', 'show_breakdown', 'approve_plan', 'pick_style', 'cancel', 'decline_gate', 'ref_crop'
 ]);
 
 /** The trust line on a "Free" badge: only work done purely in software claims "no AI cost". */
@@ -175,8 +176,11 @@ const sameWords = (a: string, b: string): boolean => a.replace(/\s+/g, ' ').trim
 const chipPatchState = (c: ChipModel, doc: ComicDoc | null | undefined): PatchState =>
   doc && c.step.action?.type === 'patch' ? patchStateOf(doc, (c.step.action as { ops?: DocOp[] }).ops) : 'live';
 
-/** A free edit chip whose edit is already in the comic (or whose page is gone): it is not offered as a button again. */
-export const chipAlreadyDone = (c: ChipModel, doc: ComicDoc | null | undefined): boolean => chipPatchState(c, doc) !== 'live';
+/**
+ * A free edit chip whose edit is already in the comic (or whose page is gone), or a chip about a plan the comic does not
+ * have any more: it is not offered as a button again.
+ */
+export const chipAlreadyDone = (c: ChipModel, doc: ComicDoc | null | undefined): boolean => chipPatchState(c, doc) !== 'live' || (!!doc && planButtonPassed(doc, c.step.action));
 
 /** The free edit chip the creator chose: its edit is in the comic now (the row reads it as the choice, after a reload too). */
 export const chipChosenInDoc = (c: ChipModel, doc: ComicDoc | null | undefined): boolean => chipPatchState(c, doc) === 'done';
@@ -316,6 +320,8 @@ export const NextStepChips: React.FC<{ chips: ChipModel[]; studio: ComicStudioCo
                 title={
                   badge === 'Free'
                     ? freeTitle(chip.step)
+                    : chip.step.action?.type === 'plan_pages' && chip.step.action.replaces
+                      ? 'Tapping is your OK. The price is checked again before anything is written'
                     : isSpendStep(chip.step)
                       ? 'Estimate — tapping is your OK, and the price is re-checked before anything is drawn'
                       : 'Estimate — I’ll confirm the price with you before anything is drawn'

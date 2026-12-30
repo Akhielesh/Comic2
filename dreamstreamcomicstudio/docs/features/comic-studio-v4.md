@@ -122,6 +122,32 @@ counted, on the device's own clock.
   so no panel is in the comic twice and none is lost. A panel merged, split or reworded meanwhile keeps what they made of
   it, a deleted one stays away, and the reply says so.
 - **Planning again** over a plan shows a strip above the pages. They stay in use until the new plan is finished.
+- **One plan at a time.** `StudioSession.planning` (in memory, never saved; `live.planning` for the client) is set while a
+  plan is written. A second ask waits for nothing and says so; approving a drawing meanwhile is for the approval doors to
+  refuse. A restart in the middle leaves the comic as it was.
+
+### Writing again
+
+Written pages are the person's. Nothing writes the whole book again without their tap on a button that says what goes and
+what it costs.
+
+- **One guard, in `planPages`** (`jobs.ts`; the reading is `planReplace.ts`). Whatever asks (the Director, a chip, a tool,
+  a board button, an old tab), a book with written pages answers with one card and one button: "Write the pages again as 8
+  pages" at its price in the person's own cost words. The button is `plan_pages {replaces, quotedUsd, of}`; `of` names the
+  kept plan the button was made for, so a second tap, an old card or another tab cannot write twice. A price that has
+  grown is asked again. The tap is the consent, so it works in every language.
+- **What counts as the whole book** (`rewritesBook`): every written page still to draw, or more than one page and at least
+  half the book. "Make page 2 calmer" and the last pages of a long book are not asked. Two halves in one reply are.
+- **Not asked:** the first plan, blank pages, and a plan of work whose approval already covered the writing.
+- **Pages taken meanwhile stay** (`takenSince`). Before a plan lands, a page that is being drawn or was drawn while the
+  writer worked keeps its words and picture, and the reply names it.
+- **The plan it replaced is kept** (`ComicDoc.keptPlan`, words only, one at a time). The reply says "This replaced your
+  12-page plan. I kept it." with one quiet, free chip, **Bring back the 12-page plan** (`restore_plan`). Bringing it back
+  keeps the plan it replaces in turn, so the two can be swapped. People who came only with the replaced plan go with it,
+  unless somebody changed them or drew them since; a drawn page stays. The kept plan is dropped once the book is drawn.
+- **The cost is said after.** A reply that wrote pages says once what the writing cost ("Writing this cost $0.21."), before
+  a question it ends with, and as a share of usage for people who see that.
+- Until the button is tapped no other chip shows under the question. Beside an Approve only the way back shows.
 
 ### Story shapes
 
@@ -139,7 +165,9 @@ Picture book and Webtoon.
   words for every shape. Classic is the prompt from before shapes, byte for byte (`LEGACY_PROMPT_SHA256`).
 - **The checks agree**: a plan is stamped with its shape (`format.storyShape`), and `panelCountRule` and `splashIssues`
   judge it by that shape. A panel count the author fixed still wins, and the words still have to fit.
-- **Length**: a page count somebody stated (the Format panel, the brief, the chat, the instructions) is exact. One nobody
+- **Length**: a page count somebody stated (the Format panel, the brief, the chat, the instructions) is exact. A stated
+  range ("15-20 pages") stays one: the plan may land anywhere in it, and the middle is the number shown until then. The
+  newest statement wins. One nobody
   stated is a target: a first plan may land up to a fifth either side (6 pages: 5 to 7; four or fewer: exact), and the
   message says so. The comic's page count and the price follow the real plan. Writing a plan again keeps its length.
 
@@ -191,7 +219,8 @@ marked spot) keep their id, panels, words and picture whatever is asked.**
   unless the writer answers. The plan then waits for an OK with one price, for the pages still to draw. Written pages have
   no one-step Undo (`useUndo.ts makeUndoEntry` records none rather than half of one); a page can be deleted or restored.
 - A number past the limit is said: "Comics here go up to 40 pages, so I set 40."
-- `plan_pages` at another page count over drawn pages takes the same path instead of refusing.
+- `plan_pages` at another page count over drawn pages takes the same path instead of refusing. Where that writes every
+  page still to draw again, it is asked first (§ Writing again).
 
 ### A book with all its parts
 
@@ -916,14 +945,15 @@ byte. The full contract: [page-compositions.md](page-compositions.md).
 Persona: a warm, decisive comics editor + art director. Rules:
 1. **Capture first.** Every concrete idea the user states goes into the doc via tools
    in the same turn (brief, notes, cast with full look fields, places, format, style).
-   Never ask for something the user already said.
+   Never ask for something the user already said. A question changes nothing, and nobody is taken out unasked
+   ([live-agent.md](live-agent.md) § What a message may change).
 2. **One question at a time**, always with `ask_user` options (2–5 chips) so the user
    can tap; propose a sensible default rather than interrogate.
 3. **Default forward motion**: idea → style → cast sheets → plan → render. Suggest the
    next step in `suggestions`.
 4. **Plan before pixels**: never render pages without an approved plan unless the user
    explicitly asks to skip. Work of two or more steps goes through `propose_work_plan` (one card, one Approve), and
-   the Director never spends beyond the approved plan.
+   the Director never spends beyond the approved plan. Pages already written are asked about first (§ Writing again).
 5. **Money**: spend tools return gate results; when gated, tell the user the estimate in
    one line. Never claim something rendered that didn't.
 6. Brief replies (≤ 80 words) unless the user asks for depth. No markdown headings.

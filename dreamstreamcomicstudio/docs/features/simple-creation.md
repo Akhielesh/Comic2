@@ -456,8 +456,9 @@ null for a grown-up book (which keeps today's defaults).
   - A teen or grown-up audience names none.
   - A young creator with no audience gets the kids shape with its young default.
 - **Pages:** a stated count wins, however it is said: "a 6-page bedtime story", "8 pages please", "about 10 pages
-  long". A young creator's ask above 8 is clamped to 12, said in one line (`book_clamped`). Else a length word decides,
-  else the default, never above the account's page limit.
+  long". A range ("15-20 pages", "between 15 and 20 pages") reads as its middle, and stays a range for the writer
+  (`statedPageRange`). A young creator's ask above 8 is clamped to 12, said in one line (`book_clamped`). Else a length
+  word decides, else the default, never above the account's page limit.
 - **Length words**, in every voice, only where the person asks:
   - "a short story", "keep it short", "a quick read" and "a bedtime story" mean the shape's Short.
   - "a long adventure", "make it longer", "a chapter book" and "in chapters" mean its Long.

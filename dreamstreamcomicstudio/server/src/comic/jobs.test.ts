@@ -827,7 +827,7 @@ describe('style options and doc actions', () => {
         model: 'writer-x'
       };
     });
-    await runAction(ctx, { type: 'plan_pages', instructions: 'faster' }, { confirmed: false });
+    await runAction(ctx, { type: 'plan_pages', instructions: 'faster', replaces: true, quotedUsd: 99, of: '' }, { confirmed: false });
     const after = session.doc;
     expect(after.pages.map((p) => p.id)).toEqual(['pg_1', 'pg_2', 'pg_3']);
     expect(after.pages[0].summary).toBe('New 1');
@@ -1822,6 +1822,9 @@ describe('planPages (v5)', () => {
       return { pages: pages(doc, pageIds), newCast: [], model: 'writer-x' };
     });
 
+  /** The tap on the question's button: what goes and what it costs was shown (comic-studio-v4.md § Writing again). */
+  const yes = (session: { doc: ComicDoc }) => ({ replaces: true as const, quotedUsd: 99, of: session.doc.keptPlan?.id ?? '' });
+
   it('runs the cast scan and commits recurring uncast beings; the tool result names them', async () => {
     const session = newSession(lakeDoc());
     const ctx = testContext(session);
@@ -1834,7 +1837,7 @@ describe('planPages (v5)', () => {
       beings.map((b) => ({ op: 'character' as const, id: `c_${b.noun}`, patch: { name: b.name, tier: 'extra' as const, kind: b.kind, ...(b.count ? { count: b.count } : {}), look: { summary: `${b.name} from the script` } } }))
     );
     const cards: Card[] = [];
-    const outcome = await planPages(ctx, {}, { collectCard: (c) => cards.push(c) });
+    const outcome = await planPages(ctx, yes(session), { collectCard: (c) => cards.push(c) });
     expect(session.doc.cast.find((c) => c.name === 'Ducklings')).toMatchObject({ kind: 'animal', count: 3, tier: 'extra' });
     expect(session.doc.cast.map((c) => c.name)).toContain('Frog');
     expect(outcome.message).toContain('Also added to the cast so they stay consistent: Ducklings ×3, Frog.');
@@ -1847,15 +1850,15 @@ describe('planPages (v5)', () => {
     const session = newSession(lakeDoc());
     const ctx = testContext(session);
     writerReturns((doc) => doc.pages);
-    await planPages(ctx, {});
+    await planPages(ctx, yes(session));
     const again = await planPages(ctx, {});
     expect(vi.mocked(writePagePlan)).toHaveBeenCalledTimes(1);
     expect(again.message).toContain('unchanged inputs');
     expect(session.doc.conversation.at(-1)!.text).toContain('no writer call ($0)');
-    await planPages(ctx, { instructions: 'make it funnier' });
+    await planPages(ctx, { instructions: 'make it funnier', ...yes(session) });
     expect(vi.mocked(writePagePlan)).toHaveBeenCalledTimes(2);
     session.commit([{ op: 'brief', patch: { tone: 'spooky' } }]);
-    await planPages(ctx, {});
+    await planPages(ctx, yes(session));
     expect(vi.mocked(writePagePlan)).toHaveBeenCalledTimes(3);
   });
 
@@ -1900,12 +1903,12 @@ describe('planPages (v5)', () => {
     const session2 = newSession(under);
     const ctx2 = testContext(session2);
     writerReturns((doc) => doc.pages);
-    await startAction(ctx2, { type: 'plan_pages', instructions: 'make it funnier' }, { confirmed: true, origin: 'user' });
+    await startAction(ctx2, { type: 'plan_pages', instructions: 'make it funnier', ...yes(session2) }, { confirmed: true, origin: 'user' });
     expect(vi.mocked(writePagePlan)).toHaveBeenCalledTimes(1);
     expect(ctx2.billingFake.reserves.filter((r) => r.stage === 'plan')).toHaveLength(1);
   });
 
-  it('a page that got art while planning and is dropped by the new plan goes to the trash, never lost', async () => {
+  it('a page that got art while planning keeps its picture and its words: it follows the new plan, never lost', async () => {
     const doc = plannedDoc();
     doc.format.pageCount = 2;
     const session = newSession(doc);
@@ -1915,9 +1918,11 @@ describe('planPages (v5)', () => {
       session.commit([{ op: 'render', target: { kind: 'page', id: 'pg_3' }, patch: { status: 'ready', asset: { path: 'late.webp', source: 'generated', at: 5 } } }]);
       return { pages: plannedDoc().pages.slice(0, 2).map((p) => ({ ...p, id: `new_${p.n}` })), newCast: [], model: 'w' };
     });
-    await planPages(ctx, {});
-    expect(session.doc.pages.map((p) => p.id)).toEqual(['pg_1', 'pg_2']);
-    expect(session.doc.trash?.[0].page).toMatchObject({ id: 'pg_3', render: { asset: { path: 'late.webp' } } });
+    await planPages(ctx, yes(session));
+    expect(session.doc.pages.map((p) => p.id)).toEqual(['pg_1', 'pg_2', 'pg_3']);
+    expect(session.doc.pages[2]).toMatchObject({ n: 3, summary: plannedDoc().pages[2].summary, render: { asset: { path: 'late.webp' } } });
+    expect(session.doc.trash ?? []).toEqual([]);
+    expect(session.doc.conversation.at(-1)!.text).toContain('Page 3 was drawn while I was writing, so it stays at the end as it was.');
   });
 });
 

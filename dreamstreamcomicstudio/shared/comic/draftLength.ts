@@ -29,21 +29,57 @@ const REQUIREMENTS = new RegExp('\\b(?:' + [
   '(?:in|make it|keep it to|length of|page count of|aim for) ' + COUNT + ' pages?',
   '(?:create|write|draw|draft|plan|give me) (?:an? )?' + COUNT + ' pages?',
   // A child's own way of asking ("I want 100 pages!"): a plural count after a wish, never "page 3".
-  "(?:i want|i'd like|i would like|can it be|can it have) (?:an? )?" + COUNT + ' pages',
+  "(?:i want(?: it)?|i'd like(?: it)?|i would like(?: it)?|can it be|can it have) (?:an? )?" + COUNT + ' pages',
   // A count said as its own clause ("…for my 5-year-old, 8 pages please"), never "she read 40 pages of her diary".
   '(?<=^|\\n|[,.;:!?(] ?|\\b(?:and|just|only|about|around|maybe|exactly) )' + COUNT + ' pages?(?= ?(?:please|long|total|in total|or so|max|maximum|tops|at most)?(?:$|[\\n,.;:!?)]))'
 ].join('|') + ')\\b', 'g');
 
 const normalize = (text: string): string => text.toLowerCase().replace(/[’]/g, "'").replace(/[-‐‑–—]/g, ' ').replace(/[^\S\n]+/g, ' ');
 
-/** The page count a sentence asks for ("a 4-page comic", "make it 8 pages", "I want 100 pages"), the last one said
- *  winning ("a 4 page comic … actually make it 8 pages" asks 8), or undefined. Ordinary narrative numbers never count. */
-export function statedPageCount(text: string): number | undefined {
+/** A length said as a range ("15-20 pages", "10 to 12 pages", "between 6 and 8 pages"). */
+export interface StatedRange {
+  min: number;
+  max: number;
+}
+
+const countOf = (token: string): number => (/^\d/.test(token) ? Number(token) : COUNT_WORDS.indexOf(token) + 1);
+const TENS_RE = /\b(twenty|thirty)[-‐‑](?=(?:one|two|three|four|five|six|seven|eight|nine)\b)/g;
+const RANGE_RE = new RegExp('\\b(?:between )?' + COUNT + '(?: ?[-‐‑–—] ?| to | till | until | and )' + COUNT + '(?=[ -]?pages?\\b)', 'g');
+/** Where a range stands while the length is read: a count of its own that no comic can ask for. */
+const RANGE_MARK = 900;
+/** The middle of a range, as one page count. */
+export const middleOf = (range: StatedRange): number => Math.round((range.min + range.max) / 2);
+
+/** The last length a sentence asks for: one count, or a range with its middle. */
+const statedLength = (text: string): { pages: number; range?: StatedRange } | undefined => {
+  const ranges: StatedRange[] = [];
+  const marked = text.toLowerCase().replace(/[^\S\n]+/g, ' ').replace(TENS_RE, '$1 ').replace(RANGE_RE, (said: string, a: string, b: string) => {
+    const min = countOf(a);
+    const max = countOf(b);
+    // "3 and 4 pages" adds up to nothing: "and" is a range only after "between".
+    if (!(min >= 1 && max > min) || (/ and /.test(said) && !said.startsWith('between ')) || ranges.length >= 99) return said;
+    ranges.push({ min, max });
+    return String(RANGE_MARK + ranges.length - 1);
+  });
   let format: RegExpMatchArray | undefined;
-  for (const match of normalize(text).matchAll(REQUIREMENTS)) format = match;
+  for (const match of normalize(marked).matchAll(REQUIREMENTS)) format = match;
   const token = format?.slice(1).find(Boolean);
   if (!token) return undefined;
-  return /^\d/.test(token) ? Number(token) : COUNT_WORDS.indexOf(token) + 1;
+  const pages = countOf(token);
+  const range = ranges[pages - RANGE_MARK];
+  return range ? { pages: middleOf(range), range } : { pages };
+};
+
+/** The page count a sentence asks for ("a 4-page comic", "make it 8 pages", "I want 100 pages"), the last one said
+ *  winning ("a 4 page comic … actually make it 8 pages" asks 8), or undefined. A range asks for its middle ("15-20
+ *  pages" asks 18). Ordinary narrative numbers never count. */
+export function statedPageCount(text: string): number | undefined {
+  return statedLength(text)?.pages;
+}
+
+/** The range a sentence asks for, when the last length it names is one ("15-20 pages"); undefined for one count. */
+export function statedPageRange(text: string): StatedRange | undefined {
+  return statedLength(text)?.range;
 }
 
 const NOUN = '(?:comics?|stor(?:y|ies)|books?|storybooks?|picture books?|tales?|strips?|reads?|ones?|versions?|manga|webtoons?|sagas?|adventures?)';

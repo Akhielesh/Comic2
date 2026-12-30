@@ -102,6 +102,7 @@ import {
   neverAskOffFor,
   imageRouteFor,
   newTextSpendTracker,
+  noticeCard,
   planPages,
   recordTextSpend,
   repricePlan,
@@ -147,7 +148,9 @@ import { proposeWorkPlan } from './workPlan.js';
 import { turnVoiceOf, type TurnVoice } from './voice.js';
 import { LENGTH_CARD_TITLE } from './bookShapeTurn.js';
 import { studioLine } from './voice/lines/index.js';
-import { youngAsk } from '../../../shared/comic/draftLength.js';
+import { statedPageCount, statedPageRange, youngAsk } from '../../../shared/comic/draftLength.js';
+import { asksForPages, asksToTakeOut, onlyAsks, writeAgainOf } from '../../../shared/comic/planAsk.js';
+import { isWritten, rewritesBook } from './planReplace.js';
 import { collectTurnCard } from './finishing.js';
 import { SPEND_ACTION_TYPES, collectAssetPaths, isChoiceAction, OPTION_LIMITS, type ChoiceAction, type OptionVisual } from '../../../shared/comic/doc.js';
 import { LETTERING_PRESETS, type LetteringPresetId } from '../../../shared/comic/lettering/style.js';
@@ -238,6 +241,20 @@ export interface DirectorTurn {
   lookImages?: import('../ai/providers/types.js').MessagePart[];
   /** more_tools: the feature groups the model asked for this turn (buildTurnToolset seats them first from the next round). */
   loadedGroups?: string[];
+  // ── Nothing thrown away unasked (comic-studio-v4.md § Writing again) ──
+  /** What the writer cost this turn (planned): the reply says it once, at its end. */
+  wroteUsd?: number;
+  /** Pages rewritten this turn: rewriting the rest too is the whole book, and that is asked first. */
+  rewrote?: string[];
+  /** The whole plan was written this turn: the person reads it before anything writes it again. */
+  wrotePlan?: true;
+  /** A new length asked for while pages are written: nothing holds it but the question, so plan_pages reads it here. */
+  askedPages?: number;
+  /** People and places this turn added (it may take them out again), and the ones it only offered to take out. */
+  added?: string[];
+  removals?: { op: 'character_remove' | 'place_remove'; id: string; name: string }[];
+  /** The card with their one button. */
+  removalCard?: string;
 }
 
 /** One picture find_images found: its library item id (shared/comic/style/sourceRules.ts), where it lives, its words. */
@@ -307,6 +324,8 @@ const intList = (v: unknown): number[] =>
   (Array.isArray(v) ? v : typeof v === 'number' || typeof v === 'string' ? [v] : []).map(int).filter((n): n is number => n !== undefined);
 const strList = (v: unknown, maxItems = 20, max = 300): string[] =>
   (Array.isArray(v) ? v : typeof v === 'string' ? [v] : []).map((x) => text(x, max)).filter(Boolean).slice(0, maxItems);
+/** The comic has no title of its own yet. */
+const untitledTitle = (title?: string): boolean => !title?.trim() || /^untitled(?: comic)?$/i.test(title.trim());
 const upper = (name?: string) => (name || '').trim().toUpperCase() || 'UNNAMED';
 const castList = (doc: ComicDoc) => (doc.cast.length ? doc.cast.map((c) => upper(c.name)).join(', ') : '(none)');
 const placeList = (doc: ComicDoc) => (doc.places.length ? doc.places.map((p) => upper(p.name)).join(', ') : '(none)');
@@ -614,10 +633,33 @@ export const planReviewOf = (turn: DirectorTurn): { skipReview?: true } => (SKIP
 export const planned = (turn: DirectorTurn, outcome: Awaited<ReturnType<typeof planPages>>): void => {
   turn.plannedThisTurn = true;
   if (outcome.status !== 'done') return;
+  if (outcome.wroteUsd) turn.wroteUsd = (turn.wroteUsd ?? 0) + outcome.wroteUsd;
   pushNextSteps(turn, (outcome.nextSteps ?? []).filter((s) => s.action?.type === 'plan_pages'));
   if (!outcome.gate) return;
   turn.gated = true;
   turn.outcome = 'gated';
+};
+
+/** The reply itself says what the writing cost (director.ts), so the model never does. */
+const costIsSaid = (outcome: Awaited<ReturnType<typeof planPages>>): string =>
+  outcome.status === 'done' && outcome.wroteUsd ? ' What the writing cost is added under your reply: do not say it yourself.' : '';
+
+/** The plan was written in this very reply: nothing asks to write it over before the person has read it. */
+export const JUST_WRITTEN = 'Refused: the pages were just written in this reply, and the user reads them first. To change some of them, call revise_pages. Nothing was spent.';
+
+/**
+ * planPages answered with its question (written pages would all be written again): its one button waits in this reply.
+ * Nothing was written, so no writer run is counted, and nothing else that costs starts beside it. One reply asks it once:
+ * the newest question takes the place of an earlier one.
+ */
+export const askedToReplace = (turn: DirectorTurn, outcome: Awaited<ReturnType<typeof planPages>>): boolean => {
+  if (outcome.status !== 'blocked' || !outcome.replace) return false;
+  const newest = [...turn.cards].reverse().find((c) => writeAgainOf(c));
+  turn.cards = turn.cards.filter((c) => c === newest || !writeAgainOf(c));
+  turn.paidText = Math.max(0, turn.paidText - 1);
+  turn.gated = true;
+  turn.outcome = 'gated';
+  return true;
 };
 
 /**
@@ -1081,24 +1123,57 @@ export function buildDirectorTools(ctx: StudioContext, turn?: DirectorTurn): Dir
   const captured = (fact: string) => {
     if (fact && !state.captured.includes(fact) && state.captured.length < 12) state.captured.push(fact);
   };
+  /**
+   * The message only asks something, and the story is there: what is saved is told, never written over. `change` is the
+   * model saying that they did ask for one, so a request in any words still goes through.
+   */
+  const askedOnly = (change: unknown): boolean => change !== true && onlyAsks(state.userText) && hasStoryNow();
+  const hasStoryNow = () => { const d = doc(); return !!(d.brief.premise || d.brief.logline || d.source.script || d.cast.length || d.pages.length); };
+  const ONLY_ASKED = 'The message only asks, so the saved story stays as it is. Answer from the DOC SUMMARY. If they did ask for this change, call again with change:true.';
   const noteDown = (notes: string[]): string => {
     commit(notes.map((n): DocOp => ({ op: 'note_add', text: n })), notes.length === 1 ? 'Note' : 'Notes');
     captured(notes.length === 1 ? 'your note' : 'your notes');
     return `Noted (${doc().brief.notes.length} notes total).`;
   };
+  /** Take somebody or somewhere out: at once when the message says so (or this turn made them), else on one free button. */
+  const takeOut = (op: 'character_remove' | 'place_remove', it: { id: string; name: string }, rest: () => string): string => {
+    const name = upper(it.name);
+    if (state.added?.includes(it.id) || asksToTakeOut(state.userText, it.name)) {
+      state.removals = state.removals?.filter((r) => r.id !== it.id);
+      commit([{ op, id: it.id }], `Remove ${name}`);
+      captured(`removed ${it.name}`);
+      return `Removed ${name}. ${rest()}`;
+    }
+    state.removals = [...(state.removals ?? []).filter((r) => r.id !== it.id && offeredOut(r)), { op, id: it.id, name: it.name }];
+    offerRemovals();
+    return `Not removed: the message doesn't say to take ${name} out, so ${name} is still in the comic. A free button for it is in your reply. Don't say ${name} is gone. ${rest()}`;
+  };
+  const offeredOut = (r: { id: string }) => doc().cast.some((c) => c.id === r.id) || doc().places.some((p) => p.id === r.id);
+  /** The one card with that button, made again with every name offered this turn. */
+  const offerRemovals = (): void => {
+    const out = state.removals ?? [];
+    const d = doc();
+    const names = joinList(out.map((r) => r.name));
+    const one = out.length === 1;
+    const ops = out.map((r): DocOp => ({ op: r.op, id: r.id }));
+    // A free button never puts a drawn page out of date: then the card says how to ask, and the person's own words do it.
+    const after = applyOps(d, ops, d.updatedAt);
+    const drawn = d.pages.filter((p) => p.render.status === 'ready' && !isPageStale(d, p) && isPageStale(after, after.pages.find((q) => q.id === p.id) ?? p));
+    const card = drawn.length
+      ? noticeCard('info', `${names} ${one ? 'is' : 'are'} on ${drawn.length === 1 ? 'a page that is' : 'pages that are'} already drawn, so nothing was taken out. To do it anyway, write "remove ${names}".`)
+      : ({ ...noticeCard('info', `${names} ${one ? 'is' : 'are'} still in your comic.`), fixes: [{ label: `Take ${names} out`, free: true, action: { type: 'patch', ops } }] } as Card);
+    state.cards = [...state.cards.filter((c) => c.id !== state.removalCard), card];
+    state.removalCard = card.id;
+  };
   const dropCharacter = (args: Record<string, unknown>): string => {
     const c = findCharacterArg(doc(), args);
     if (!c) throw argError(`No such character. Cast: ${castList(doc())}.`);
-    commit([{ op: 'character_remove', id: c.id }], `Remove ${upper(c.name)}`);
-    captured(`removed ${c.name}`);
-    return `Removed ${upper(c.name)}. Cast: ${castList(doc())}.`;
+    return takeOut('character_remove', c, () => `Cast: ${castList(doc())}.`);
   };
   const dropPlace = (args: Record<string, unknown>): string => {
     const p = findPlaceArg(doc(), args);
     if (!p) throw argError(`No such place. Places: ${placeList(doc())}.`);
-    commit([{ op: 'place_remove', id: p.id }], `Remove ${upper(p.name)}`);
-    captured(`removed ${p.name}`);
-    return `Removed ${upper(p.name)}. Places: ${placeList(doc())}.`;
+    return takeOut('place_remove', p, () => `Places: ${placeList(doc())}.`);
   };
 
   return [
@@ -1115,7 +1190,8 @@ export function buildDirectorTools(ctx: StudioContext, turn?: DirectorTurn): Dir
         audience: S('e.g. kids 6–9.'),
         setting: { type: 'string' },
         themes: { type: 'array', items: { type: 'string' } },
-        notes: A({ type: 'string' }, "Decisions or wishes that fit no other field ('no gore'), one idea each.")
+        notes: A({ type: 'string' }, "Decisions or wishes that fit no other field ('no gore'), one idea each."),
+        change: B('They asked to change what is saved.')
       }),
       (args) => {
         const patch: Record<string, unknown> = {};
@@ -1126,8 +1202,19 @@ export function buildDirectorTools(ctx: StudioContext, turn?: DirectorTurn): Dir
         if (args.themes !== undefined) patch.themes = strList(args.themes, 12, 120);
         const notes = strList(args.notes, 12, 500);
         if (!Object.keys(patch).length && !notes.length) throw argError('Pass at least one brief field.');
-        const noted = notes.length ? noteDown(notes) : '';
-        if (!Object.keys(patch).length) return noted;
+        const was = doc().brief;
+        const wordsOf = (v: unknown): string => (Array.isArray(v) ? v.join(', ') : typeof v === 'string' ? v : '').trim();
+        const saved = (key: string): string => wordsOf(was[key as keyof typeof was]);
+        const same = (key: string) => saved(key).toLowerCase() === wordsOf(patch[key]).toLowerCase();
+        for (const key of Object.keys(patch)) if (saved(key) && same(key)) delete patch[key];
+        const asking = askedOnly(args.change);
+        const held = asking ? Object.keys(patch).filter((key) => saved(key) && !(key === 'title' && untitledTitle(was.title))) : [];
+        for (const key of held) delete patch[key];
+        if (asking && !Object.keys(patch).length) return `Nothing changed. ${ONLY_ASKED}`;
+        const noted = notes.length && !asking ? noteDown(notes) : '';
+        if (!Object.keys(patch).length) return noted || 'Nothing changed: the brief says that already.';
+        // What was there and is not any more: the person hears it from the reply, never finds it out.
+        const replacedParts = Object.keys(patch).filter((key) => saved(key) && !(key === 'title' && untitledTitle(was.title)));
         commit([{ op: 'brief', patch }], 'Story details');
         if (typeof patch.title === 'string') captured(`the title “${patch.title}”`);
         if (typeof patch.audience === 'string') captured(`for ${patch.audience}`);
@@ -1135,7 +1222,18 @@ export function buildDirectorTools(ctx: StudioContext, turn?: DirectorTurn): Dir
         if (typeof patch.genre === 'string') captured(String(patch.genre));
         if (!state.captured.length) captured('the story notes');
         const lettering = patch.audience !== undefined || patch.genre !== undefined || patch.tone !== undefined ? followLetteringPreset() : '';
-        return `Brief updated: ${Object.keys(patch).join(', ')}.${lettering}${noted ? ` ${noted}` : ''}`;
+        const told = replacedParts.length
+          ? ` This replaced what was saved: ${replacedParts.map((key) => `${key} "${clipText(saved(key), 90)}" → "${clipText(wordsOf(patch[key]), 90)}"`).join('; ')}. Say in one line what changed.`
+          : '';
+        // Another story or another setting: what still carries the old one by name is worth a look.
+        const d = doc();
+        const moved = replacedParts.some((key) => key === 'premise' || key === 'setting' || key === 'logline');
+        const old = moved
+          ? [patch.title === undefined && !untitledTitle(d.brief.title) ? `the title "${clipText(d.brief.title, 60)}"` : '', d.places.length ? `places: ${placeList(d)}` : '', d.cast.length ? `cast: ${castList(d)}` : ''].filter(Boolean)
+          : [];
+        const check = old.length ? ` Still from before: ${old.join('; ')}. Rename what no longer fits (newName); take nobody out unless they said so.` : '';
+        const kept = held.length ? ` Left as saved: ${held.join(', ')}. ${ONLY_ASKED}` : '';
+        return `Brief updated: ${Object.keys(patch).join(', ')}.${told}${check}${kept}${lettering}${noted ? ` ${noted}` : ''}`;
       }
     ),
 
@@ -1147,6 +1245,7 @@ export function buildDirectorTools(ctx: StudioContext, turn?: DirectorTurn): Dir
       (args) => {
         const notes = strList(args.notes, 12, 500);
         if (!notes.length) throw argError('Pass notes as a list of short strings.');
+        if (askedOnly(false)) return `Nothing noted. ${ONLY_ASKED.replace(' If they did ask for this change, call again with change:true.', '')}`;
         return noteDown(notes);
       }
     ),
@@ -1170,7 +1269,7 @@ export function buildDirectorTools(ctx: StudioContext, turn?: DirectorTurn): Dir
         ...(shapesOn ? { storyShape: S('How the next plan is paced. The genre decides; set it only when the user asks.', { enum: STORY_SHAPE_IDS }) } : {}),
         confirm: B('Apply although drawn pages go stale.')
       }),
-      (args) => {
+      async (args) => {
         const raw: Record<string, unknown> = {};
         for (const [k, v] of Object.entries(args)) if (k !== 'confirm' && v !== undefined && v !== null && v !== '') raw[k] = v;
         // The page family is arrange_book's alone (offered only with composed pages on), never a format field said here.
@@ -1207,6 +1306,26 @@ export function buildDirectorTools(ctx: StudioContext, turn?: DirectorTurn): Dir
           clampedLine = ` Say it in one line: "${studioLine('book_clamped', tv.voice, { asked, pages: `${patch.pageCount} pages` }, tv.seed)}"`;
         }
         const before = doc();
+        // Written pages have the length they have. Another one is the whole plan written again, so it is a priced question
+        // (planPages asks it) and nothing is set before the new pages are there.
+        const written = before.pages.some(isWritten);
+        const newLength = written && patch.pageCount !== undefined && patch.pageCount !== before.pages.length ? patch.pageCount : undefined;
+        const sameLength = written && patch.pageCount !== undefined && newLength === undefined;
+        if (written) delete patch.pageCount;
+        // The number is theirs when they said it; a range ("15-20 pages") leaves the plan its room inside it.
+        else if (shapesOn && patch.pageCount !== undefined && statedPageCount(state.userText) !== undefined && !statedPageRange(state.userText)) patch.pageCountBy = 'person';
+        const looksAsk = newLength === undefined ? null : styleLooksAsk(state.userText);
+        if (looksAsk && !asksForPages(state.userText)) throw argError(drawnLooksRedirect(looksAsk));
+        const askLength = async (): Promise<string> => {
+          if (newLength === undefined) return sameLength ? `The comic has ${before.pages.length} pages already.` : '';
+          if (state.wrotePlan) return JUST_WRITTEN;
+          state.askedPages = newLength;
+          const instructions = state.cards.map(writeAgainOf).find((a) => a)?.instructions;
+          const outcome = await planPages(ctx, { pageCount: newLength, askOnly: true, ...(instructions ? { instructions } : {}) }, { collectCard: (c) => state.cards.push(c), origin: 'director' });
+          askedToReplace(state, outcome);
+          return outcome.message;
+        };
+        if (!Object.keys(patch).length) return `${await askLength()}${clampedLine}`;
         // Another kind brings its own page layouts, unless the person chose the ones the comic has.
         if (patch.kind) Object.assign(patch, layoutForKind(before, patch.kind, ctx.caps));
         // Tell BEFORE staling paid art (director.md §3.8.4): count drawn pages this change would make out of date.
@@ -1221,13 +1340,14 @@ export function buildDirectorTools(ctx: StudioContext, turn?: DirectorTurn): Dir
         commit([{ op: 'format', patch }], 'Format');
         const f = doc().format;
         logger.info('comic_format_changed', { projectId: ctx.projectId, by: 'director', keys: Object.keys(patch) });
+        const length = await askLength();
         if (patch.pageCount !== undefined || patch.pageAspect) captured(`${f.pageCount} page${f.pageCount === 1 ? '' : 's'}, ${f.pageAspect}`);
         else captured('the format');
         const stale = staled.length ? ` ${staled.length} drawn page${staled.length === 1 ? ' is' : 's are'} now out of date (redraw ${cost.approx(priceOf(ctx, 'page', staled.length))}, or keep them).` : '';
         const lettering = patch.kind !== undefined || patch.lettering !== undefined ? followLetteringPreset() : '';
         // A storybook set above its new-plan maximum: say what new plans will do (PD-2; existing pages untouched).
         const clamp = patch.panelsPerPage !== undefined || patch.kind !== undefined ? panelCountNote(f) : undefined;
-        return `Format: ${f.kind}, ${f.pageCount} pages, ${f.pageAspect}, panels ${f.panelsPerPage}, ${f.readingDirection}, ${f.lettering} lettering, ${f.colorMode}, ${f.language}.${patch.storyShape ? ` The next plan is paced as: ${STORY_SHAPES[patch.storyShape].label}.` : ''}${stale}${lettering}${clamp ? ` ${clamp}` : ''}${clampedLine}`;
+        return `Format: ${f.kind}, ${f.pageCount} pages, ${f.pageAspect}, panels ${f.panelsPerPage}, ${f.readingDirection}, ${f.lettering} lettering, ${f.colorMode}, ${f.language}.${patch.storyShape ? ` The next plan is paced as: ${STORY_SHAPES[patch.storyShape].label}.` : ''}${stale}${lettering}${clamp ? ` ${clamp}` : ''}${length ? ` ${length}` : ''}${clampedLine}`;
       }
     ),
 
@@ -1259,7 +1379,8 @@ export function buildDirectorTools(ctx: StudioContext, turn?: DirectorTurn): Dir
           look: lookSchema,
           personality: { type: 'string' },
           voice: { type: 'string' },
-          attachmentRefs: { type: 'array', items: { type: 'integer' } }
+          attachmentRefs: { type: 'array', items: { type: 'integer' } },
+          change: B('They asked for this change.')
         },
         ['name']
       ),
@@ -1276,6 +1397,7 @@ export function buildDirectorTools(ctx: StudioContext, turn?: DirectorTurn): Dir
         const look: Record<string, string> = { ...(sanitizeLook(args.look) || {}) };
         for (const k of Object.keys(look)) if (!look[k]) delete look[k];
         const refs = attachmentRefs(state, args.attachmentRefs);
+        if (!refs.length && !state.added?.includes(existing?.id ?? '') && askedOnly(args.change)) return `Nothing changed. ${ONLY_ASKED}`;
         const tier = args.tier === 'lead' || args.tier === 'support' || args.tier === 'extra' ? args.tier : undefined;
         const kind = castKindArg(args.kind);
         const count = args.count === undefined ? undefined : countArg(args.count) ?? 1;
@@ -1307,6 +1429,7 @@ export function buildDirectorTools(ctx: StudioContext, turn?: DirectorTurn): Dir
           patch.look = { ...look, summary: look.summary || summaryFromLook(look) } as CharacterLook;
           id = newId('c');
           commit([{ op: 'character', id, patch }], `Add ${upper(finalName)}`);
+          (state.added ??= []).push(id);
         }
         // Every attached photo is kept (honest caps from the refs package) — never a silent slice.
         const refNote = refs.length ? ` ${await attachRefs(ctx, { kind: 'character', id }, refs)}` : '';
@@ -1345,7 +1468,8 @@ export function buildDirectorTools(ctx: StudioContext, turn?: DirectorTurn): Dir
           name: { type: 'string' },
           newName: { type: 'string' },
           look: S('Architecture, props, light, palette.'),
-          attachmentRefs: { type: 'array', items: { type: 'integer' } }
+          attachmentRefs: { type: 'array', items: { type: 'integer' } },
+          change: B('They asked for this change.')
         },
         ['name']
       ),
@@ -1358,6 +1482,7 @@ export function buildDirectorTools(ctx: StudioContext, turn?: DirectorTurn): Dir
         const finalName = newName || existing?.name || name;
         const look = text(args.look, 1500);
         const refs = attachmentRefs(state, args.attachmentRefs);
+        if (!refs.length && !state.added?.includes(existing?.id ?? '') && askedOnly(args.change)) return `Nothing changed. ${ONLY_ASKED}`;
         const patch: Partial<Place> = {};
         if (!existing || newName) patch.name = finalName;
         if (look) patch.look = look;
@@ -1366,9 +1491,14 @@ export function buildDirectorTools(ctx: StudioContext, turn?: DirectorTurn): Dir
         const ops: DocOp[] = Object.keys(patch).length || !existing ? [{ op: 'place', id, patch }] : [];
         if (existing && look && existing.sheet.status === 'ready') ops.push({ op: 'render', target: { kind: 'place', id }, patch: { status: 'stale' } });
         if (ops.length) commit(ops, `${existing ? 'Place' : 'Add place'}: ${upper(finalName)}`);
+        if (!existing) (state.added ??= []).push(id);
         const refNote = refs.length ? ` ${await attachRefs(ctx, { kind: 'place', id }, refs)}` : '';
         captured(finalName);
-        return `Saved place ${upper(finalName)}.${refNote} Places: ${placeList(doc())}.`;
+        // Another place under the old name: the name has to follow, or the comic keeps saying the place that is gone.
+        const words = (t: string) => t.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((w) => w.length > 3);
+        const misnamed = existing && !newName && look && existing.look.trim() && words(finalName).length > 0 && !words(finalName).some((w) => words(look).includes(w));
+        const rename = misnamed ? ` It is still called ${upper(finalName)}. If it is another place now, call again with newName so the name fits.` : '';
+        return `Saved place ${upper(finalName)}.${refNote} Places: ${placeList(doc())}.${rename}`;
       }
     ),
 
@@ -1638,8 +1768,8 @@ export function buildDirectorTools(ctx: StudioContext, turn?: DirectorTurn): Dir
     define(
       'plan_pages',
       'text',
-      'Write the page-by-page script (layout, panels, cast, dialogue). No image spend; drawn pages are kept (out of date). Show it before drawing.',
-      schema({ instructions: S('Extra direction for the writer (pacing, emphasis).') }),
+      'Write the page-by-page script (layout, panels, cast, dialogue). No image spend; drawn pages are kept (out of date). Show it before drawing. Pages already written: this asks the user first, on one priced button.',
+      schema({ instructions: S('Extra direction for the writer (pacing, emphasis, what must be different).'), pageCount: I('Another length than the format says.') }),
       async (args) => {
         const d = doc();
         const hasStory = !!(d.brief.premise || d.brief.logline || d.source.script || d.cast.length || d.brief.notes.length);
@@ -1647,13 +1777,23 @@ export function buildDirectorTools(ctx: StudioContext, turn?: DirectorTurn): Dir
         if (d.workPlan?.status === 'running') {
           return 'Refused: the plan of work the user approved is running; re-planning now would change the pages it draws. Tell them it is under way (Stop pauses it). Nothing was spent.';
         }
+        if (state.wrotePlan) return JUST_WRITTEN;
+        // Asked for looks, not for pages: written pages are not the answer to that.
+        const looksAsk = d.pages.some(isWritten) && !asksForPages(state.userText) ? styleLooksAsk(state.userText) : null;
+        if (looksAsk) throw argError(drawnLooksRedirect(looksAsk));
         guardPaidText(ctx, state);
-        const outcome = await planPages(ctx, { instructions: text(args.instructions, 4000) }, { collectCard: (c) => state.cards.push(c), ...planReviewOf(state) });
-        // A refused plan (budget cap, drawn pages) is not a plan: nothing for the user to review.
-        if (outcome.status === 'blocked') return outcome.message;
+        const pageCount = int(args.pageCount) ?? state.askedPages;
+        const outcome = await planPages(ctx, { instructions: text(args.instructions, 4000), ...(pageCount ? { pageCount } : {}) }, { collectCard: (c) => state.cards.push(c), ...planReviewOf(state) });
+        // A refused plan (budget cap, drawn pages) is not a plan: nothing for the user to review. Pages that are written
+        // already are asked about first: the question's button is in the reply.
+        if (outcome.status === 'blocked') {
+          askedToReplace(state, outcome);
+          return outcome.message;
+        }
         planned(state, outcome);
+        state.wrotePlan = true;
         const cast = castUncastBeings(ctx);
-        return `${outcome.message}${cast} The user reviews the plan before any page is drawn.`;
+        return `${outcome.message}${cast} The user reviews the plan before any page is drawn.${costIsSaid(outcome)}`;
       }
     ),
 
@@ -1669,11 +1809,20 @@ export function buildDirectorTools(ctx: StudioContext, turn?: DirectorTurn): Dir
         if (!instructions) throw argError('Say what to change.');
         const pages = pagesByNumbers(d, intList(args.pages));
         if (!pages.length) throw argError('Pass the page numbers to rewrite.');
+        if (d.workPlan?.status === 'running') {
+          return 'Refused: the plan of work the user approved is running; rewriting pages now would change what it draws. Tell them it is under way (Stop pauses it). Nothing was spent.';
+        }
+        const pageIds = pages.map((p) => p.id);
+        if (state.wrotePlan && rewritesBook(d, pageIds, state.rewrote)) return JUST_WRITTEN;
         guardPaidText(ctx, state);
-        const outcome = await planPages(ctx, { instructions, pageIds: pages.map((p) => p.id) }, { collectCard: (c) => state.cards.push(c), ...planReviewOf(state) });
-        if (outcome.status === 'blocked') return outcome.message;
+        const outcome = await planPages(ctx, { instructions, pageIds, ...(state.rewrote ? { rewrote: state.rewrote } : {}) }, { collectCard: (c) => state.cards.push(c), ...planReviewOf(state) });
+        if (outcome.status === 'blocked') {
+          askedToReplace(state, outcome);
+          return outcome.message;
+        }
+        state.rewrote = [...(state.rewrote ?? []), ...pageIds];
         planned(state, outcome);
-        return `${outcome.message}${castUncastBeings(ctx)}`;
+        return `${outcome.message}${castUncastBeings(ctx)}${costIsSaid(outcome)}`;
       }
     ),
 

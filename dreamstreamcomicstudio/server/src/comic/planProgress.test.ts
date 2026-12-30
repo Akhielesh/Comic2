@@ -117,7 +117,9 @@ describe('edits made while the plan is written', () => {
     expect(msg.nextSteps![0].usd).toBeGreaterThan(0);
     // Planning again really writes: this plan was made from the older story.
     const again = writes(3);
-    await planPages(testContext(session, { llm: again }), {});
+    // The chip's own action: it carries the price it shows, so its tap is the yes.
+    const update = msg.nextSteps![0].action as { replaces: true; quotedUsd: number; of: string };
+    await planPages(testContext(session, { llm: again }), { replaces: update.replaces, quotedUsd: update.quotedUsd, of: update.of });
     expect(again.calls.length).toBeGreaterThan(0);
   });
 

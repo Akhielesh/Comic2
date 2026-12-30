@@ -151,7 +151,7 @@ describe('the one plan card', () => {
     await runAction(ctx, { type: 'plan_pages' }, { confirmed: true });
     const first = ctx.session.doc.gate!.id;
     ctx.session.commit([{ op: 'brief', patch: { premise: 'Maya must give the recipe back.' } }]);
-    await runAction(ctx, { type: 'plan_pages' }, { confirmed: true });
+    await runAction(ctx, { type: 'plan_pages', replaces: true, quotedUsd: 99, of: '' }, { confirmed: true });
     expect(ctx.session.doc.gate).toMatchObject({ status: 'open', reason: 'plan_review' });
     expect(ctx.session.doc.gate!.id).not.toBe(first);
   });

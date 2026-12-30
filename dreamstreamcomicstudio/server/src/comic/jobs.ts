@@ -128,7 +128,7 @@ import { lookFitOptions, measurePageFit, pilotDecision, qcStyleFrom, styleCheckO
 import { driftWords, pilotFor, qcStyleOf, redrawFlagsOf, styleKeepAction, styleNoteOf } from '../../../shared/comic/style/check.js';
 import { STYLE_PASS, stylePasses } from '../../../shared/comic/style/thresholds.js';
 import { isPlanLive, stopHeadline } from '../../../shared/comic/workPlan.js';
-import { UNASKED_MAX, statedPageCount } from '../../../shared/comic/draftLength.js';
+import { UNASKED_MAX, statedPageCount, statedPageRange, youngAsk } from '../../../shared/comic/draftLength.js';
 import { STORY_SHAPE_IDS, pageRangeAround, shapeFor, type PageRange, type StoryShapeId } from '../../../shared/comic/storyShape.js';
 import { applyResize, planResize, type Resize } from '../../../shared/comic/reshape.js';
 import { hashString } from '../../../shared/comic/hash.js';
@@ -257,6 +257,7 @@ import {
   type ImageResult,
   type LlmClient,
   type LlmResult,
+  type PlanningNow,
   type StudioContext,
   type StudioErrorCode,
   type StudioKeys,
@@ -280,6 +281,7 @@ import { mergeRevisedPages, PLAN_WRITER_PASSES, proposeStyleDirections, REVISION
 import { planActivityLabel } from './planLayout.js';
 import { planFlagOn } from './planFlags.js';
 import { fitPlanToNow, landRewrite, storyChangedLine, storyChanges, wordsList } from './planMerge.js';
+import { alreadyReplaced, bringBackLabel, isDrawnPage, isWritten, keptPlanOf, onlyLookPictures, pagesWord, replacedLine, restorePlanOps, rewritesBook, saidYesTo, takenSince, writeAgainWords } from './planReplace.js';
 import { planReporter } from './planProgress.js';
 import { layoutAudienceOf } from '../../../shared/comic/composition/audience.js';
 import { composedLayoutsOn, isComposed } from '../../../shared/comic/composition/family.js';
@@ -1557,8 +1559,9 @@ const stampRunAt = (opts: Pick<RunActionOptions, 'runAt'>, msg: Msg): Msg =>
   typeof opts.runAt === 'number' && Number.isFinite(opts.runAt) ? { ...msg, runAt: opts.runAt } : msg;
 
 export type ActionOutcome =
-  /** `gate`: a page plan that is done and waits, quoted, on its own plan card (quotePlan). */
-  | { status: 'done'; message: string; nextSteps?: NextStep[]; gate?: Gate }
+  /** `gate`: a page plan that is done and waits, quoted, on its own plan card (quotePlan). `wroteUsd`: what the writer
+   *  cost just now, for the one line a Director turn says it in. */
+  | { status: 'done'; message: string; nextSteps?: NextStep[]; gate?: Gate; wroteUsd?: number }
   | { status: 'started'; message: string; estimate: SpendEstimate }
   | { status: 'gated'; message: string; gate: Gate }
   | {
@@ -1569,6 +1572,9 @@ export type ActionOutcome =
       code?: StudioErrorCode;
       /** change_image_model: the server's fresh redraw quote when the confirmed one drifted (nothing was changed). */
       requote?: { usd: number | null; quotedUsd: number; lines: { label: string; count: number; usd: number | null }[] };
+      /** plan_pages: the question before written pages are written again (its one button is on the card): how many pages it
+       *  would write, how many the comic has, and the price on the button. */
+      replace?: { pages: number; from: number; usd: number };
     }
   /** Everything requested is already ready and fresh ($0). */
   | { status: 'nothing'; message: string; nextSteps: NextStep[] };
@@ -1680,7 +1686,20 @@ async function startActionScoped(ctx: StudioContext, action: StudioAction, opts:
     case 'pick_style':
       return finished(pickStyle(ctx, action.optionId, opts, await priceBookWithin(ctx), action.switchFrom));
     case 'plan_pages':
-      return finished(await planPages(ctx, { instructions: action.instructions }, opts));
+      return finished(
+        await planPages(
+          ctx,
+          {
+            instructions: action.instructions,
+            ...(action.pageCount !== undefined ? { pageCount: action.pageCount } : {}),
+            // Only the question's own button names pages, or says yes to their price.
+            ...(action.replaces === true ? { replaces: true as const, quotedUsd: action.quotedUsd, pageIds: action.pageIds, of: action.of } : {})
+          },
+          opts
+        )
+      );
+    case 'restore_plan':
+      return finished(await restorePlan(ctx, action.id, opts));
     case 'approve_plan':
       return finished(approvePlan(ctx, opts));
     case 'patch':
@@ -6547,6 +6566,17 @@ function approvePlan(ctx: StudioContext, opts: RunActionOptions): ActionOutcome 
 const hasArt = (p: Page) => !!p.render.asset?.path || p.render.history.length > 0;
 
 /**
+ * What finished pages lead to: the one paid card for the book. `grown`: the comic had pages and got more or fewer.
+ * The body belongs to workPlan.ts (the Book card); until it is there, the plan card is quoted as before.
+ */
+const offerAfterPages = (ctx: StudioContext, opts: RunActionOptions, how: { assertActive?: () => void; grown?: boolean } = {}): ReturnType<typeof quotePlan> =>
+  quotePlan(ctx, opts, how.assertActive, how.grown === true);
+
+/** "Writing this cost $0.13.", in this person's cost words; '' when nothing was charged. */
+export const writingCostLine = (ctx: Pick<StudioContext, 'caps'>, usd: number): string =>
+  usd > 0 ? `Writing this cost ${costFormatterFor(ctx)(usd).replace(/^</, 'less than ')}.` : '';
+
+/**
  * R5: fingerprint of everything the writer reads for a full plan (brief + notes, cast names and
  * looks, places, the source script, the format). Unchanged + no instructions ⇒ the existing
  * plan is returned for free. Canonical (back-compat F1: key order never matters); it lives in
@@ -6557,26 +6587,76 @@ export const planInputHashOf = (doc: ComicDoc): string => sharedPlanInputHashOf(
 /** The plan's input fingerprint, persisted on the doc by the server-only `plan_input_hash` op (survives a reload). */
 const knownPlanHash = (session: StudioSessionApi): string | undefined => session.doc.planInputHash;
 
+/** What a call of planPages asks for. */
+export interface PlanPagesArgs {
+  instructions?: string;
+  /** Only these pages, in place. Absent: the whole plan. */
+  pageIds?: string[];
+  mode?: 'verbatim';
+  pages?: number;
+  resize?: { pages: number; after?: number };
+  /** Another length for the whole plan: the comic takes it when the pages land, never before. */
+  pageCount?: number;
+  /** The person tapped the button that said what goes and what it costs (StudioAction plan_pages). */
+  replaces?: true;
+  quotedUsd?: number;
+  of?: string;
+  /** Never write: put the question up (or say why it cannot be). */
+  askOnly?: true;
+  /** Pages already rewritten in the same reply, so two halves are asked about like a whole. */
+  rewrote?: readonly string[];
+}
+
+type PlanPagesOptions = Pick<RunActionOptions, 'collectCard' | 'collectNextSteps' | 'origin' | 'runAt' | 'planStep' | 'signal'> & {
+  /** `landed`: the pages are on the comic, its price card is not up yet (an untitled comic takes its title here). */
+  draft?: { assertActive(): void; writerSource?: string; signal?: AbortSignal; written?(plan: { title?: string }): void; landed?(): void };
+  /** The person said to skip the review ("just draw it"): no plan card, the drawing they asked for follows their confirm setting. */
+  skipReview?: boolean;
+};
+
 /**
- * Write (or revise) the page plan with the writer model.
+ * Write (or revise) the page plan with the writer model (writePages below). While the writer works the session says so
+ * (StudioSession.planning, in memory), so nothing priced for the old pages is approved meanwhile; a plan of work's own
+ * row is that plan's work and says nothing.
+ */
+export async function planPages(ctx: StudioContext, args: PlanPagesArgs, opts: PlanPagesOptions = {}): Promise<ActionOutcome> {
+  const session = ctx.session;
+  let mine: PlanningNow | null = null;
+  const settle = () => {
+    if (mine && session.planning === mine) session.planning = null;
+    mine = null;
+  };
+  try {
+    return await writePages(ctx, args, opts, {
+      start: (pageIds) => {
+        if (!opts.planStep) session.planning = mine = { pageIds, since: Date.now() };
+      },
+      settle
+    });
+  } finally {
+    settle();
+  }
+}
+
+/**
  * - Unchanged inputs and no instructions (R5): the existing plan comes back for free.
  * - Nothing drawn yet: a full plan reuses existing page ids by position (harmless, no art).
  * - Pages drawn: art must follow the story beat, not the slot. A full re-plan of the same
  *   page count rewrites every page IN PLACE by id (drawn pages show as out of date); a
  *   different count is refused with "use revise_pages / insert_page / delete_page" BEFORE
  *   any paid call. A page the writer drops that has art goes to the trash, never lost.
+ * - Written pages are never all written again unasked: without the person's tap on the button that says what goes and
+ *   what it costs, that question comes back and nothing runs (askToReplace). This is the only guard, so no wording, chip,
+ *   tool or board button walks round it. The plan that goes is kept, words only (planReplace.ts), and comes back free.
+ * - A page somebody drew, or is drawing, while the writer worked keeps its words and its picture.
  * - Afterwards: newly introduced cast is added, recurring uncast beings are cast (castScan),
  *   and the breakdown card shows the plan.
  */
-export async function planPages(
+async function writePages(
   ctx: StudioContext,
-  args: { instructions?: string; pageIds?: string[]; mode?: 'verbatim'; pages?: number; resize?: { pages: number; after?: number } },
-  opts: Pick<RunActionOptions, 'collectCard' | 'collectNextSteps' | 'origin' | 'runAt' | 'planStep' | 'signal'> & {
-    /** `landed`: the pages are on the comic, its price card is not up yet (an untitled comic takes its title here). */
-    draft?: { assertActive(): void; writerSource?: string; signal?: AbortSignal; written?(plan: { title?: string }): void; landed?(): void };
-    /** The person said to skip the review ("just draw it"): no plan card, the drawing they asked for follows their confirm setting. */
-    skipReview?: boolean;
-  } = {}
+  args: PlanPagesArgs,
+  opts: PlanPagesOptions,
+  planning: { start(pageIds: 'all' | string[]): void; settle(): void }
 ): Promise<ActionOutcome> {
   const signal = opts.draft?.signal ?? opts.signal ?? ctx.session.abort.signal;
   const before = ctx.session.doc;
@@ -6594,6 +6674,15 @@ export async function planPages(
   }
   const instructions = clean(args.instructions, 8000);
   let pageIds = Array.isArray(args.pageIds) && args.pageIds.length ? args.pageIds : undefined;
+  if (args.replaces && pageIds) {
+    // An old button: only the pages that are still there.
+    pageIds = before.pages.filter((p) => pageIds!.includes(p.id)).map((p) => p.id);
+    if (!pageIds.length) {
+      const text = "Those pages aren't in your comic any more, so there is nothing to write again. Nothing was spent.";
+      deliver(ctx, { ...opts, confirmed: false } as RunActionOptions, text, [noticeCard('info', text)]);
+      return { status: 'blocked', message: text, code: 'CONFLICT' };
+    }
+  }
   const origin = originOf(opts);
   const runOpts = { ...opts, confirmed: false } as RunActionOptions;
   const byok = spendIsByok(ctx.keys);
@@ -6610,9 +6699,17 @@ export async function planPages(
   }
   // Real prices for the chips (the draw chips start at the price they show): fetched while the writer works.
   void priceBookFor(ctx);
+  // Another length asked for here is what the writer reads; the comic takes it when the pages land (no edit before).
+  const pageCount = typeof args.pageCount === 'number' && Number.isFinite(args.pageCount) ? youngAsk(Math.min(MAX_PAGES, ctx.caps?.maxPages ?? MAX_PAGES, Math.max(1, Math.round(args.pageCount))), youngCreatorOf(ctx.caps)) : undefined;
+  const theirs = planFlagOn('shapes', ctx.caps?.admin === true);
+  const sizedOf = (doc: ComicDoc): ComicDoc =>
+    pageCount !== undefined && pageCount !== doc.format.pageCount ? { ...doc, format: { ...doc.format, pageCount, ...(theirs ? { pageCountBy: 'person' as const } : {}) } } : doc;
+  const sized = sizedOf(before);
+  // A tap that said yes to writing them again, or a new length, is never answered with the plan the comic has.
+  const asIs = !args.replaces && !args.askOnly && (pageCount === undefined || pageCount === before.pages.length);
 
-  if (!pageIds && !args.resize && !instructions && before.pages.length && before.planStatus !== 'none' && knownPlanHash(ctx.session) === planInputHashOf(before)) {
-    const offer = opts.planStep || opts.skipReview ? null : await quotePlan(ctx, runOpts);
+  if (asIs && !pageIds && !args.resize && !instructions && before.pages.length && before.planStatus !== 'none' && knownPlanHash(ctx.session) === planInputHashOf(before)) {
+    const offer = opts.planStep || opts.skipReview ? null : await offerAfterPages(ctx, runOpts);
     const steps = offer ? offer.steps : nextStepsFor(before, { byok, prices: await priceBookWithin(ctx) });
     const text = `Nothing changed since the plan was written, so here it is again — ${plural(before.pages.length, 'page')}, no writer call (${costOf(ctx).governed ? 'free' : '$0'}).`;
     deliver(ctx, runOpts, text, offer?.gate ? offer.cards : [withPlanCounts(breakdownCardFor(before, { view: 'plan' }), before), ...(offer?.cards ?? [])], steps);
@@ -6624,18 +6721,19 @@ export async function planPages(
   const budget = budgetOf(before.settings);
   if (budget !== undefined && round4(before.spend.totalUsd + pendingUsdOf(ctx.session)) >= budget - 1e-9) {
     // A whole plan says what it costs, honestly bounded (one writer pass; up to PLAN_WRITER_PASSES with its repairs).
-    const price = pageIds ? '' : ` (planning is ${planPagesQuoteText(before, costOf(ctx), byok, await planRates())})`;
+    const price = pageIds ? '' : ` (planning is ${planPagesQuoteText(sized, costOf(ctx), byok, await planRates())})`;
     const text = `This comic is at its budget cap, so I won’t run the writer — raise the budget in Settings to plan again${price}. Nothing was spent.`;
     deliver(ctx, runOpts, text, [noticeCard('info', text)], [RAISE_BUDGET_STEP, ...nextStepsFor(before, { byok, prices: await priceBookWithin(ctx) })]);
     return { status: 'blocked', message: `The comic is at its budget cap — the writer did not run. Ask the user to raise the budget in Settings${price}. Nothing was spent.`, code: 'BUDGET_EXCEEDED' };
   }
 
-  const drawn = before.pages.filter(hasArt);
+  // A page whose only pictures are looks tried on it is still to be drawn: its pictures stay in Style.
+  const drawn = before.pages.filter((p) => isDrawnPage(before, p));
   let rewroteAll = false;
   // Another length for a comic that has pages (Reshape the book): only new pages are written, or the undrawn ones are
   // brought together. What is drawn is locked, by id, before anything is asked of the writer.
   let resize: Exclude<Resize, { kind: 'held' }> | null = null;
-  const wantedPages = args.resize?.pages ?? Math.max(1, Math.round(before.format.pageCount || before.pages.length));
+  const wantedPages = args.resize?.pages ?? Math.max(1, Math.round(sized.format.pageCount || before.pages.length));
   if (!pageIds && (args.resize || drawn.length) && planFlagOn('length', ctx.caps?.admin === true)) {
     const change = planResize(before, wantedPages, () => newId('pg'), args.resize?.after);
     if (change?.kind === 'held') {
@@ -6644,6 +6742,10 @@ export async function planPages(
       return { status: 'blocked', message: text, code: 'CONFLICT' };
     }
     resize = change;
+    if (resize && args.askOnly) {
+      const message = `Not changed yet: some pages are drawn, and those stay as they are. Call reshape_book with pages:${wantedPages} for the new length. Nothing was spent.`;
+      return { status: 'blocked', message, code: 'CONFLICT' };
+    }
     if (resize?.kind === 'shorter' && !resize.rewrite.length) return dropLoosePages(ctx, runOpts, resize);
     if (resize) pageIds = resize.kind === 'longer' ? resize.fresh.map((p) => p.id) : resize.rewrite;
   }
@@ -6663,12 +6765,48 @@ export async function planPages(
   }
   const revising = !!pageIds;
 
+  // Writing again (comic-studio-v4.md § Writing again). What goes is the person's to give: one question, one button.
+  const longer = resize?.kind === 'longer';
+  const goes = !pageIds || rewroteAll ? undefined : resize?.kind === 'shorter' ? [...resize.out, ...resize.rewrite] : [...pageIds, ...(args.rewrote ?? [])];
+  const again = !longer && rewritesBook(before, goes);
+  if (!opts.planStep && !opts.draft && !longer) {
+    const rates = await planRates();
+    const now = ctx.session.doc;
+    const target = now.pages.filter((p) => !pageIds || rewroteAll || pageIds.includes(p.id));
+    if (target.some(isWritten) && (target.some((p) => isBusy(p.render)) || now.workPlan?.status === 'running')) return pagesBeingDrawn(ctx, runOpts, target.filter((p) => isBusy(p.render)));
+    if (again || (args.replaces && pageIds)) {
+      // The price of what the button does: with nothing drawn, another length is a whole new plan of that many pages.
+      const whole = !revising || (!!resize && !drawn.length);
+      const usd = round4(whole ? planUsd(wantedPages, byok, rates) : planUsd(pageIds!.length, byok, rates));
+      if (args.replaces && alreadyReplaced(now, args.of, Date.now())) {
+        const text = "Those pages are written already, so I didn't write them twice. Nothing was spent.";
+        deliver(ctx, runOpts, text, [noticeCard('info', text)]);
+        return { status: 'blocked', message: text, code: 'CONFLICT' };
+      }
+      if (args.askOnly || !args.replaces || !saidYesTo(args.quotedUsd, usd)) {
+        const inPlace = revising && !rewroteAll && !resize ? pageIds : undefined;
+        return askToReplace(ctx, runOpts, now, {
+          usd,
+          pages: inPlace ? inPlace.length : wantedPages,
+          moved: args.replaces === true,
+          drawnStay: !!resize && drawn.length > 0,
+          action: {
+            type: 'plan_pages',
+            ...(instructions ? { instructions } : {}),
+            ...(inPlace ? { pageIds: inPlace } : wantedPages !== before.pages.length ? { pageCount: wantedPages } : {})
+          }
+        });
+      }
+    }
+  }
+  planning.start(!pageIds || rewroteAll ? 'all' : pageIds);
+
   // credit-safety.md §2: a direct paid step, so the balance check runs before the writer does. The need is the honest
   // bound the quote gives (PLAN_WRITER_PASSES for a whole plan, REVISION_WRITER_PASSES for chosen pages), for the pages being written.
   const rewriting = revising && !rewroteAll ? before.pages.filter((p) => pageIds!.includes(p.id)) : [];
   const short = await planCreditShort(ctx, runOpts, {
     what: resize?.kind === 'longer' ? `writing ${plural(resize.fresh.length, 'new page')}` : revising && !rewroteAll ? (rewriting.length ? `rewriting ${pagesPhrase(rewriting)}` : 'rewriting pages') : 'the page plan',
-    usd: (revising ? REVISION_WRITER_PASSES : PLAN_WRITER_PASSES) * (revising && !rewroteAll ? planUsd(pageIds!.length, byok, await planRates()) : planPagesUsd(before, byok, await planRates()))
+    usd: (revising ? REVISION_WRITER_PASSES : PLAN_WRITER_PASSES) * (revising && !rewroteAll ? planUsd(pageIds!.length, byok, await planRates()) : planPagesUsd(sized, byok, await planRates()))
   });
   if (short) return short;
 
@@ -6678,12 +6816,12 @@ export async function planPages(
   // a written insert) is not tagged: it sends the whole brief, cast and source for one or two pages, so its cost per
   // page says nothing about a whole plan's. A repair round is marked on its own call (completeStructured) and left out
   // of the rate, since the quote bounds the repairs separately (up to PLAN_WRITER_PASSES times the pass).
-  const planOp = !revising || rewroteAll ? textOpTag('plan', rewroteAll ? before.pages.length : Math.max(1, before.format.pageCount || 1)) : undefined;
+  const planOp = !revising || rewroteAll ? textOpTag('plan', rewroteAll ? before.pages.length : Math.max(1, sized.format.pageCount || 1)) : undefined;
   // One line for the whole step; a book the Director lays out says its layouts come with it (free, no line of its own).
   const end = activity(ctx, resize?.kind === 'longer' ? `Writing ${plural(resize.fresh.length, 'new page')}` : planActivityLabel(revising && !rewroteAll, isComposed(ctx.session.doc)), 'text');
   // The story as the writer reads it. What the person changes meanwhile is kept (planMerge.ts).
   const seen = ctx.session.doc;
-  const read = resize ? resizedDoc(seen, resize) : seen;
+  const read = resize ? resizedDoc(seen, resize) : sizedOf(seen);
   // Story shapes (COMIC_STORY_SHAPES): a new plan is paced as its story asks, a rewrite as the plan it belongs to.
   const shapesOn = planFlagOn('shapes', ctx.caps?.admin === true);
   const shape = shapesOn ? (revising && !rewroteAll ? read.format.storyShape : shapeFor(read, layoutAudienceOf(read, ctx.caps)).id) : undefined;
@@ -6747,8 +6885,16 @@ export async function planPages(
   const changed = storyChanges(seen, doc);
   const inputsHeld = planInputHashOf(seen) === planInputHashOf(doc);
   const fitted = fitPlanToNow(doc, { pages: result.pages, newCast: result.newCast });
-  // Pages the person made while the writer worked are theirs: they follow the plan, never replaced by position.
-  const madeMeanwhile = revising ? [] : doc.pages.filter((p) => !read.pages.some((r) => r.id === p.id)).sort((a, b) => a.n - b.n);
+  // Read again, right before anything lands: a page somebody drew (or is drawing) meanwhile keeps its words and its picture.
+  const taken = takenSince(before, doc);
+  const takenPages = doc.pages.filter((p) => taken.has(p.id) && (!pageIds || pageIds.includes(p.id)));
+  if (revising && takenPages.length) {
+    fitted.pages = fitted.pages.filter((p) => !taken.has(p.id));
+    fitted.newCast = fitted.newCast.filter((c) => fitted.pages.some((p) => p.panels.some((x) => x.castIds.includes(c.id) || x.lines.some((l) => l.speakerId === c.id))));
+  }
+  // Pages the person made while the writer worked are theirs: they follow the plan, never replaced by position. So are
+  // the ones drawn meanwhile.
+  const madeMeanwhile = revising ? [] : doc.pages.filter((p) => taken.has(p.id) || !read.pages.some((r) => r.id === p.id)).sort((a, b) => a.n - b.n);
   const ops: DocOp[] = [];
   for (const c of fitted.newCast) {
     if (findCharacter(doc, c.id)) continue;
@@ -6763,30 +6909,30 @@ export async function planPages(
     const land = landRewrite(resize ? { ...doc, pages: applyResize(doc.pages, resize) } : doc, fitted.pages, read);
     pages = land.pages;
     landed = land;
+    if (takenPages.length) {
+      const line = `${pagesWord(takenPages, ['was', 'were'])} being drawn while I was writing, so ${takenPages.length === 1 ? 'it keeps its' : 'they keep their'} words.`;
+      landed = land.ids.length ? { ...land, note: [land.note, line].filter(Boolean).join(' ') } : { ids: [], nothing: line };
+    }
     // Pages taken out go to Media → Deleted, like any page: their beats are on the pages beside them now.
     if (resize) for (const p of doc.pages) if (!pages.some((k) => k.id === p.id)) ops.push({ op: 'page_delete', id: p.id, deletedAt: Date.now() });
   } else {
     const old = doc.pages.filter((p) => !madeMeanwhile.includes(p)).sort((a, b) => a.n - b.n);
-    const fresh = [...fitted.pages].sort((a, b) => a.n - b.n);
+    // A page that keeps its id keeps its picture, so a new page never takes the id of one that has a picture.
+    const pictured = new Set(doc.pages.filter((p) => madeMeanwhile.includes(p) || (hasArt(p) && !isDrawnPage(doc, p))).map((p) => p.id));
+    const fresh = [...fitted.pages].sort((a, b) => a.n - b.n).map((p) => (pictured.has(p.id) ? { ...p, id: newId('pg') } : p));
     const byId = new Set(old.map((p) => p.id));
-    const matchesById = fresh.some((p) => byId.has(p.id));
-    if (matchesById) {
-      // The writer returned existing ids: map by id; new ids are new pages.
-      const merged = mergeRevisedPages(old.filter((p) => fresh.some((f) => f.id === p.id)), fresh);
-      pages = fresh.map((f) => {
-        const m = merged.find((x) => x.id === f.id);
-        return m ? { ...m, n: f.n } : f;
-      });
-    } else {
-      // Nothing drawn (checked above): page identity by position is harmless.
-      const reassigned = fresh.map((p, i) => (old[i] && !hasArt(old[i]) ? { ...p, id: old[i].id } : p));
-      const merged = mergeRevisedPages(old.slice(0, reassigned.length), reassigned);
-      pages = [...merged, ...reassigned.slice(merged.length)];
-    }
+    // The writer returned existing ids: map by id; new ids are new pages. Otherwise nothing is drawn (checked above), and
+    // page identity by position is harmless.
+    const named = fresh.some((p) => byId.has(p.id)) ? fresh : fresh.map((p, i) => (old[i] && !hasArt(old[i]) ? { ...p, id: old[i].id } : p));
+    const merged = mergeRevisedPages(old.filter((p) => named.some((f) => f.id === p.id)), named);
+    pages = named.map((f) => {
+      const m = merged.find((x) => x.id === f.id);
+      return m ? { ...m, n: f.n } : f;
+    });
     pages = [...pages, ...madeMeanwhile.map((p, i) => ({ ...p, n: pages.length + i + 1 }))];
     // A page with art that the new plan drops goes to the trash (paid art is never silently lost).
     const kept = new Set(pages.map((p) => p.id));
-    for (const p of old) if (!kept.has(p.id) && hasArt(p) && !isBusy(p.render)) ops.push({ op: 'page_delete', id: p.id, deletedAt: Date.now() });
+    for (const p of old) if (!kept.has(p.id) && isDrawnPage(doc, p) && !isBusy(p.render)) ops.push({ op: 'page_delete', id: p.id, deletedAt: Date.now() });
   }
   ops.push({ op: 'pages', pages });
   // A (re)written plan is a draft again until the user approves it (a revision of some pages keeps the status).
@@ -6799,8 +6945,24 @@ export async function planPages(
       ...(shape !== doc.format.storyShape && doc.format.storyShape === read.format.storyShape ? { storyShape: shape ?? (null as never) } : {}),
       ...(pageRange && doc.format.pageCount === read.format.pageCount && pages.length !== doc.format.pageCount ? { pageCount: pages.length } : {})
     };
+    // The length the comic has is the length it says (a new one asked for here arrives with its pages), unless the person
+    // set another one meanwhile.
+    if (doc.format.pageCount === seen.format.pageCount) {
+      if ((again || pageCount !== undefined) && pages.length !== doc.format.pageCount) settled.pageCount = pages.length;
+      if (theirs && pageCount !== undefined && doc.format.pageCountBy !== 'person') settled.pageCountBy = 'person';
+    }
     if (Object.keys(settled).length) ops.push({ op: 'format', patch: settled });
   }
+  // The plan these pages take the place of is kept, words only, with the people who came with the new one.
+  const written = fitted.newCast.filter((c) => !findCharacter(doc, c.id)).map((c) => c.id);
+  const keep = (came: readonly string[]): DocOp => {
+    const now = ops.filter((o) => o.op === 'character').reduce(applyOp, ctx.session.doc);
+    return { op: 'kept_plan', plan: keptPlanOf(doc, { id: keptId, at: keptAt, pages: doc.pages.filter((p) => !madeMeanwhile.includes(p) || taken.has(p.id)), came: now.cast.filter((c) => came.includes(c.id)) }) };
+  };
+  const keptId = newId('kp');
+  const keptAt = Date.now();
+  const replaced = again && (!revising || rewroteAll || !landed.nothing);
+  if (replaced) ops.push(keep(written));
   commitAs(ctx, ops, origin, resize ? (resize.kind === 'longer' ? 'Add pages' : 'Shorten the comic') : revising && !rewroteAll ? 'Revise pages' : 'Plan pages');
   report?.end(true);
 
@@ -6810,7 +6972,9 @@ export async function planPages(
     const beings = findUncastBeings(ctx.session.doc);
     const castOps = beings.length ? castOpsForUncast(ctx.session.doc, beings) : [];
     if (castOps.length) {
+      const had = new Set(ctx.session.doc.cast.map((c) => c.id));
       commitAs(ctx, castOps, origin, 'Add cast');
+      if (replaced) commitAs(ctx, [keep([...written, ...ctx.session.doc.cast.filter((c) => !had.has(c.id)).map((c) => c.id)])], 'job');
       const names = beings.map((b) => (b.count && b.count > 1 ? `${b.name} ×${b.count}` : b.name));
       castNote = ` Also added to the cast so they stay consistent: ${names.join(', ')}.`;
     }
@@ -6824,8 +6988,10 @@ export async function planPages(
   opts.draft?.landed?.();
   const dearer = drawUsd() > approvedUsd + 0.005;
   if (dearer) commitAs(ctx, [{ op: 'plan_status', status: 'draft' }], 'job');
+  // The pages are on the comic: what they lead to may be approved again.
+  planning.settle();
   // One approval: a plan nobody has drawn from is quoted now, and its card is the plan, the price and Approve in one.
-  const offer = opts.planStep || opts.skipReview ? null : await quotePlan(ctx, runOpts, opts.draft?.assertActive, !!resize);
+  const offer = opts.planStep || opts.skipReview ? null : await offerAfterPages(ctx, runOpts, { assertActive: opts.draft?.assertActive, grown: !!resize });
   const after = ctx.session.doc;
   const headline = planHeadline(after, revising && !rewroteAll ? landed.ids : undefined);
   // Counts stamped at creation (settled cards): a passed plan card reads "Page plan · 12 pages · 38 panels".
@@ -6852,20 +7018,97 @@ export async function planPages(
   // The story moved on while it was written: the edits are kept, and a fresh plan is one priced tap away.
   const behind = !revising || rewroteAll ? changed : [];
   const changedNote = behind.length ? ` ${storyChangedLine(behind)}` : '';
+  // What went, how it comes back, and what the writing cost (a plan of work's card has its own total).
+  const back = replaced ? after.keptPlan : undefined;
+  const replacedNote = back ? ` ${replacedLine(back, after.pages.length)}` : '';
+  const heldPages = !revising && takenPages.length ? ` ${pagesWord(takenPages.map((p) => findPage(after, p.id) ?? p), ['was', 'were'])} drawn while I was writing, so ${takenPages.length === 1 ? 'it stays' : 'they stay'} at the end as ${takenPages.length === 1 ? 'it was' : 'they were'}.` : '';
+  const costLine = opts.planStep ? '' : writingCostLine(ctx, tracker.usd);
+  const costNote = costLine ? ` ${costLine}` : '';
   const text = resize
-    ? `${resizedLine(seen, after, resize)}${movedNote}${priced ? ` ${priceLine()}` : ''}${fitNote}${castNote}`
+    ? `${resizedLine(seen, after, resize)}${replacedNote}${movedNote}${priced ? ` ${priceLine()}` : ''}${fitNote}${castNote}${costNote}`
     : nothing
-    ? nothing
+    ? `${nothing}${costNote}`
     : revising && !rewroteAll
-    ? `Rewrote ${plural(landed.ids.length, 'page')}.${movedNote}${dearer ? ` ${landed.ids.length === 1 ? 'It costs' : 'They cost'} more to draw now, so the plan waits for your OK again.` : ''}${priced ? ` ${priceLine()}` : ''}${fitNote}${drawnNote}${castNote}`
-    : `${planReady} ${planReview}${movedNote}${fitNote}${drawnNote}${castNote}${changedNote}`;
+    ? `Rewrote ${plural(landed.ids.length, 'page')}.${replacedNote}${movedNote}${dearer ? ` ${landed.ids.length === 1 ? 'It costs' : 'They cost'} more to draw now, so the plan waits for your OK again.` : ''}${priced ? ` ${priceLine()}` : ''}${fitNote}${drawnNote}${castNote}${costNote}`
+    : `${planReady}${replacedNote} ${planReview}${movedNote}${heldPages}${fitNote}${drawnNote}${castNote}${costNote}${changedNote}`;
   const prices = await priceBookWithin(ctx);
-  const update: NextStep[] = behind.length ? [{ label: 'Update the plan', action: { type: 'plan_pages' }, usd: planPagesUsd(after, byok, prices) }] : [];
+  const update: NextStep[] = behind.length ? [updatePlanStep(after, planPagesUsd(after, byok, prices))] : [];
+  if (back) update.push({ label: bringBackLabel(back, after.pages.length), action: { type: 'restore_plan', id: back.id }, usd: 0 });
   const steps = [...update, ...(offer ? offer.steps : opts.draft || opts.planStep ? [] : nextStepsFor(after, { byok, prices }))].slice(0, MAX_NEXT_STEPS);
   if (!priced) opts.draft?.assertActive();
   deliver(ctx, runOpts, text, priced ? offer!.cards : [card, ...(offer?.cards ?? [])], steps);
   const told = behind.length ? ` The user changed ${wordsList(behind)} while it was written; their edits are saved but not in this plan. Say so and offer to update the plan.` : '';
-  return { status: 'done', message: `${resize ? `${resizedLine(seen, after, resize)} ` : ''}${nothing ?? headline}${movedNote}${castNote}${fitNotes.length ? ` Plan-fit notes (tell the user): ${fitNotes.join(' ')}` : ''}${told}${planCardNote(priced)}`, nextSteps: steps, ...(priced ? { gate: priced } : {}) };
+  return { status: 'done', message: `${resize ? `${resizedLine(seen, after, resize)} ` : ''}${nothing ?? headline}${movedNote}${castNote}${fitNotes.length ? ` Plan-fit notes (tell the user): ${fitNotes.join(' ')}` : ''}${told}${planCardNote(priced)}`, nextSteps: steps, ...(priced ? { gate: priced } : {}), ...(tracker.usd > 0 ? { wroteUsd: tracker.usd } : {}) };
+}
+
+/** "Update the plan" beside the line that says why: its price is on it, so its tap is the yes. */
+const updatePlanStep = (doc: ComicDoc, usd: number): NextStep => ({
+  label: 'Update the plan',
+  action: { type: 'plan_pages', replaces: true, quotedUsd: round4(usd), of: doc.keptPlan?.id ?? '' },
+  usd
+});
+
+/** Pages are being drawn: their words stay as they are until that is done. Nothing is written or spent. */
+const pagesBeingDrawn = (ctx: StudioContext, opts: RunActionOptions, busy: Page[]): ActionOutcome => {
+  const text = busy.length
+    ? `${pagesWord(busy, ['is', 'are'])} being drawn right now. When ${busy.length === 1 ? "that's" : "they're"} done, I can write ${busy.length === 1 ? 'it' : 'them'} again. Nothing was spent.`
+    : "Your comic is being drawn right now. When it's done, or after Stop, I can write the pages again. Nothing was spent.";
+  deliver(ctx, opts, text, [noticeCard('info', text)]);
+  return { status: 'blocked', message: text, code: 'CONFLICT' };
+};
+
+/**
+ * The one question before written pages are all written again: what goes, that it is kept, and one button with the price
+ * (NoticeCard words it in this person's cost terms). The button is the yes, in any language. Nothing runs or is spent.
+ */
+const askToReplace = (
+  ctx: StudioContext,
+  opts: RunActionOptions,
+  doc: ComicDoc,
+  ask: { usd: number; pages: number; moved: boolean; drawnStay: boolean; action: Extract<StudioAction, { type: 'plan_pages' }> }
+): ActionOutcome => {
+  const words = writeAgainWords(doc, ask.pages, { pageIds: ask.action.pageIds, drawnStay: ask.drawnStay });
+  const text = `${ask.moved ? 'The price has changed, so I am asking again. ' : ''}${words.text}`;
+  const action = { ...ask.action, replaces: true as const, quotedUsd: ask.usd, of: doc.keptPlan?.id ?? '' };
+  deliver(ctx, opts, text, [{ ...noticeCard('info', text), fixes: [{ label: words.label, free: false, action }] } as Card]);
+  return {
+    status: 'blocked',
+    code: 'CONFLICT',
+    message: `Not written yet: this would write over the pages the user has. The question is in your reply with its one button, "${words.label}" (${costOf(ctx).approx(ask.usd)}). Say in one short line what it would replace and that the old pages are kept, then stop: no price, no second question. Only their tap starts it; a yes in words does not. Nothing was spent.`,
+    replace: { pages: ask.pages, from: doc.pages.length, usd: ask.usd }
+  };
+};
+
+/**
+ * "Bring back the 12-page plan": the plan that was replaced and the one the comic has change places. Free, no model
+ * (planReplace.ts restorePlanOps says what happens to pictures and people). Never while pages are written or drawn.
+ */
+async function restorePlan(ctx: StudioContext, id: unknown, opts: RunActionOptions): Promise<ActionOutcome> {
+  const doc = ctx.session.doc;
+  const kept = doc.keptPlan;
+  const refuse = (text: string): ActionOutcome => {
+    deliver(ctx, opts, text, [noticeCard('info', text)]);
+    return { status: 'blocked', message: text, code: 'CONFLICT' };
+  };
+  if (!kept || kept.id !== id) return refuse("That plan isn't kept any more. Your pages are as they are.");
+  if (ctx.session.planning) return refuse("I'm writing the pages now. You can bring the old plan back when they are done.");
+  if (doc.workPlan?.status === 'running' || doc.pages.some((p) => isBusy(p.render))) return refuse('Pages are being drawn right now. You can bring the old plan back when they are done.');
+  const back = restorePlanOps(doc, kept, { id: newId('kp'), at: Date.now() });
+  commitAs(ctx, back.ops, originOf(opts), 'Bring back the plan');
+  const after = ctx.session.doc;
+  const offer = await offerAfterPages(ctx, opts, { grown: true });
+  const other = back.kept.pageCount;
+  const moved = back.toDeleted.length
+    ? ` The ${back.toDeleted.length === 1 ? 'picture' : 'pictures'} drawn for the other plan ${back.toDeleted.length === 1 ? 'is' : 'are'} in Media, Deleted.`
+    : '';
+  const text = `Your ${kept.pageCount}-page plan is back, for free. I kept the other one too, so you can switch again.${moved}`;
+  const card: Card = withPlanCounts(breakdownCardFor(after, { view: 'plan' }), after);
+  const steps: NextStep[] = [
+    { label: other === after.pages.length ? 'Switch to the other plan' : `Switch to the ${other}-page plan`, action: { type: 'restore_plan' as const, id: back.kept.id }, usd: 0 },
+    ...(offer ? offer.steps : nextStepsFor(after, { byok: spendIsByok(ctx.keys), prices: await priceBookWithin(ctx) }))
+  ].slice(0, MAX_NEXT_STEPS);
+  deliver(ctx, opts, text, offer?.gate ? offer.cards : [card, ...(offer?.cards ?? [])], steps);
+  return { status: 'done', message: text, nextSteps: steps, ...(offer?.gate ? { gate: offer.gate } : {}) };
 }
 
 // ── Reshape the book: another length (docs/features/comic-studio-v4.md § Reshape the book) ──
@@ -6919,9 +7162,16 @@ const planPageRange = (ctx: StudioContext, doc: ComicDoc, instructions?: string)
   // A plan they have already seen keeps its length when it is written again: it never creeps.
   if (doc.pages.length || doc.format.pageCountBy === 'person' || youngCreatorOf(ctx.caps)) return null;
   const b = doc.brief;
-  const said = [instructions, b.premise, b.logline, ...b.notes, doc.directorDraft?.idea, ...doc.conversation.filter((m) => m.role === 'user').slice(-20).map((m) => m.text)];
-  if (said.some((t) => t && statedPageCount(t) !== undefined)) return null;
+  // Newest first: the last length anybody said is the one that counts.
+  const said = [instructions, ...doc.conversation.filter((m) => m.role === 'user').slice(-20).reverse().map((m) => m.text), doc.directorDraft?.idea, ...[...b.notes].reverse(), b.premise, b.logline];
+  const stated = said.find((t) => t && statedPageCount(t) !== undefined);
   const target = Math.max(1, Math.round(doc.format.pageCount || 1));
+  if (stated) {
+    // "15-20 pages" is room the person gave: the plan may end anywhere in it. One number is that number.
+    const range = statedPageRange(stated);
+    const most = Math.min(MAX_PAGES, ctx.caps?.maxPages ?? MAX_PAGES);
+    return range && target >= range.min && target <= range.max ? { min: range.min, max: Math.min(most, range.max) } : null;
+  }
   return pageRangeAround(target, target <= UNASKED_MAX ? UNASKED_MAX : Math.min(MAX_PAGES, ctx.caps?.maxPages ?? MAX_PAGES));
 };
 

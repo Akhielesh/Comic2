@@ -1060,6 +1060,25 @@ Full contract: `docs/features/direct.md` §6.
 - **Tests:** `server/src/comic/direct/direct.server.test.ts` (targeting, the guard on a real StudioSession commit, the
   writer carry, the summary line).
 
+## What a message may change
+
+The saved story changes when the person asks for it, not when they ask about it.
+
+- **A question changes nothing** (`shared/comic/planAsk.ts` `onlyAsks`; `tools.ts`). On a message that only asks ("What
+  is the story about?"), `update_brief` fills fields that are still empty and leaves the saved ones; `upsert_character`,
+  `upsert_place` and `add_notes` change nothing. "Can you make Bo a blue dog?" is a request. The reading is English; in
+  another language, or where it is wrong, the Director passes `change: true` for a message that did ask.
+- **A change is told.** `update_brief` answers with what was there and what is there now, drops fields that say the same,
+  and lists what may still be from the old story (title, places, people). A place described as another place is asked for
+  its new name.
+- **Nobody is taken out unasked.** `remove_character` and `remove_place` act on clear words that name them, or on somebody
+  this very reply added. Otherwise they stay, and one free button, "Take Bo out", does it. On a drawn page there is no free
+  button, because the page would need drawing again: the card says which words do it.
+- **The chat is read as it is now.** The start form's own lines (format, style) in an earlier message are left out of what
+  the Director reads, with a note that the doc has what holds now. Earlier plan cards are described with the page count
+  they were posted with. Stored messages are never rewritten.
+- Tests: `storySafe.test.ts`, `planReplace.test.ts`, `planAsk.test.ts`.
+
 ## Undo of server actions the person started (VIS-2)
 
 An ops event may carry `undo: {label, forward?, inverse?, note?}` (`shared/comic/events.ts OpsUndo`). The server sends it
