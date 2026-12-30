@@ -66,6 +66,21 @@ Last updated: 2026-12-30, with the eighth and ninth waves of the native iPhone a
 | #371 | Report this picture on a page or the cover of one's own comic, and a studio at home inside the iPhone app: headers clear of the app's Close, the device's look from the first paint, Privacy and Terms with a Back. |
 | #372 | The app's eighth and ninth waves (below): a person's own comics open in the app's reader, every page is drawn by the app itself, series and comics to come have pages, and a creator can be blocked. |
 
+## After that (the native iPhone and iPad app, wave 11)
+
+Built and joined, goes up after wave 10. **Read to me** draws its ring round the very balloon that is spoken, on every
+page the app draws, and brings that balloon into sight on a tall page and in a vertical comic; there the voice keeps its
+line while the page is moved a little, starts where the person looks, and goes along once they have scrolled on. **The
+transcript** turns pages and plays by itself, and steps aside at the end of the comic. **After a jump** one tap leads
+back to where the person was. **A finished issue** puts the next one on Continue reading and on its own page as Read
+Issue 2; covers say which issue of which series they are, and Search finds a whole series by its name. **Reading goes on
+without a connection**: on Wi-Fi the rest of an open comic comes onto the device while it is read, within the person's
+own limit and never over a metered connection, and one question keeps a whole series. **An issue on its series' page**
+has the menu a cover has. **A pasted link** to a comic opens at once, a link to one's own comic opens it in the Studio,
+and any other link gets a plain answer about where it leads. **One's own published comics** can be kept offline or
+opened in a new window from My comics. A page whose picture is still on its way, or did not come, has its words. No SQL,
+no change to the web app or the server.
+
 ## Next after #372 (the native iPhone and iPad app, wave 10)
 
 Built and joined, goes up once #372 is out. **A vertical comic is one continuous scroll**, from the cover to the end, on

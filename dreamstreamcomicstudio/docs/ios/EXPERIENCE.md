@@ -171,9 +171,9 @@ avatar in the top bar, where Apple's own App Store and Music put it, so no tab i
 
 | Tab | Symbol | Opens to | Signed out |
 | --- | --- | --- | --- |
-| Library | `books.vertical` | Continue reading (when there is any), Studio Originals, Discover, Community comics | Works fully; reading never needs an account |
+| Library | `books.vertical` | Continue reading (what was begun, and the next issue of a series after one that was finished), Studio Originals, Discover, Community comics | Works fully; reading never needs an account |
 | My comics | `square.stack` (filled when selected) | Needs you first, then most recent. **+** (New comic) in the top bar | One sentence ("Make comics, and keep them on every device."), **Sign in**, and a Studio Original made in Comic Studio to peek at |
-| Search | the system search tab role | Library titles; with a scope for My comics when signed in. Recent searches kept on this device, with Clear | Library only; the My comics scope is hidden, not disabled |
+| Search | the system search tab role | Library titles, and series and collections by their name; with a scope for My comics when signed in. Recent searches kept on this device, with Clear | Library only; the My comics scope is hidden, not disabled |
 
 The top bar of Library and My comics carries the account avatar: the person's photo, their initials while there is none,
 or a person symbol when signed out. It is the last button on both, so it keeps its corner, and opens the Account sheet
@@ -278,8 +278,8 @@ outlined **Try again** under it, which starts over at once; Close stays where it
 Until bridge v2 ships, a small native Close floats at the top leading corner inside the safe area, named "Close Studio",
 first in VoiceOver order, drawn with the system glass button style.
 
-A `/c/` link or a read-only share link tapped inside the workspace opens the native reader over it, never inside the web
-view; closing the reader returns to the studio as it was.
+A `/c/` link tapped inside the workspace opens the native reader over it, never inside the web view; closing the reader
+returns to the studio as it was. A read-only share link opens in the in-app Safari sheet until its path is settled.
 
 On iPad and Mac the workspace can also open in its own window (§ 2.10).
 
@@ -374,8 +374,8 @@ supplies the Team ID (IOS-6).
 | --- | --- | --- |
 | `https://comics.dreamstreamstudio.ai/c/<slug>` with `?p=` and `?lang=` | The native reader at that page and edition | Decided. `?p=0` for a cover or plate |
 | The same address when it is a series, a collection or a comic that is not out yet | Its page, in the reader's own screen (below) | An unlisted one leaves nothing on the device: no place, no cover, no Handoff |
-| The read-only share link | The native reader, read-only | Open: the web names the exact path for the association file (§ 12, W1). Never offered to Handoff or Spotlight |
-| `/?view=studio&id=<id>&task=<task>` | The workspace at that comic and step | Matched with the association file's query `components` (`"?": {"view": "studio"}`). Signed out: the sign-in sheet first ("Sign in to open this comic."), then the workspace at that step. Signed in: the app checks the id against its own My comics cards; an id it does not hold gets one owner read (the person's tap caused it); a refusal shows "This comic belongs to another account." with **Go to the Library**, never the workspace and never an alert |
+| The read-only share link | The browser | The form for a shared link offers **Open in browser**; one that reaches the app from outside is not taken. The native reader follows once the web has named the exact path (§ 12, W1). Never logged, kept, or offered to Handoff or Spotlight |
+| `/?view=studio&id=<id>&task=<task>` | The workspace at that comic and step | Matched with the association file's query `components` (`"?": {"view": "studio"}`). Signed out: the sign-in sheet first ("Sign in to open this comic."), then the workspace at that step. Signed in: the app checks the id against its own My comics cards; an id it does not hold gets one owner read (the person's tap caused it); the answer that there is no such comic shows "This comic isn’t in your account." and "It may have been deleted, or belong to another account." with **Go to the Library**, never the workspace and never an alert. Any other answer, or none within 5 seconds, opens the workspace, which says itself what is wrong |
 | A link to the person's own private comic in the reader (the owner's reader, M1 under § 11.1 option A) | The owner's native reader | Signed out: the sign-in sheet with "Sign in to open this comic.", then the comic. Never the unavailable state, which is only for a definite answer that a comic is gone |
 | `/?view=dashboard` | My comics | |
 | `/app/return?to=usage` | Account › Usage, with one read | The way back from Buy on the web (§ 8.4) |
@@ -383,15 +383,27 @@ supplies the Team ID (IOS-6).
 
 - A link that does not resolve (a withdrawn comic, a revoked share) opens the reader's "This comic isn't available any
   more." state with **Go to the Library**, never an alert.
+- **Open shared link** (⌘⇧O) takes the same links. A pasted comic opens at once; a typed one waits for **Open comic** or
+  Go. Any other link gets one sentence and one button: "This link opens a comic in the studio." with **Open in the
+  studio**, "This link opens My comics." with **Open My comics**, "This is a read-only link. It opens in your browser."
+  with **Open in browser**, and for anything else "That isn’t a DreamStream comic link. Copy it again from the comic’s
+  Share button." VoiceOver hears the sentence once and, when the link opens something, is then at its button. On iPhone
+  the form fills the reader's screen, on iPad and Mac it is a sheet.
 - **A series or a collection** shows its cover, what it is ("Series · 4 issues · Rated PG"), its line, one filled button
   and its issues. The button is **Start with Issue 1**, **Continue Issue 3, page 5** from the newest place on this
   device or in the account, or **Read Issue 2** after issue 1; a collection has **Start reading**, its issue line and
   its note. A row says how far the person is ("Page 5 of 12", or the Library's check mark), and an issue to come
-  "Arrives Fri, Dec 18", or "Still to come" when no day is known, and opens its own page. A comic opens over this page,
-  so Close comes back to it. More has Share and **Report this series**. In an issue the bar's title has "Issue 2 of 4"
-  under it, and a tap on it shows the series. The same page opens from the title of the series' shelf in the Library,
-  from "Issue 2 of 4 · Night Market" on a comic's page, and from the End card (§ 5.7). Offline, when the page was not
-  read before, the shelf and the comic's page open the Library's grid of the issues it has. So they do with
+  "Arrives Fri, Dec 18", or "Still to come" when no day is known, and opens its own page. A row also shows whether its
+  issue is kept offline or downloading. A long press on an issue has what its cover in the Library offers: Read, Read to
+  me, Keep offline, Share, Copy link, Report, Hide and Block. A hidden issue leaves the list, with **Undo** in a note. A
+  series opened from its link alone offers only Read and Share there. A comic opens over this page, so Close comes back
+  to it. More has **Keep all issues offline**, Share and **Report this series**. Keep all asks once, with the size of
+  all issues that are not here yet, without one that was hidden or kept by itself meanwhile, and says once how it ended
+  ("4 issues kept offline"). While they download it is **Stop keeping**, and what has come stays. Without a connection
+  it is off and says "Needs a connection". In an issue the bar's title has "Issue 2 of 4" under it, and a tap on it
+  shows the series. The same page opens from the title of the series' shelf in the Library, from "Issue 2 of 4 · Night
+  Market" on a comic's page, from its row in Search, and from the End card (§ 5.7). Offline, when the page was not read
+  before, the shelf, the comic's page and Search open the Library's grid of the issues it has. So they do with
   Kids-friendly on, unless every issue is known and kids-friendly, because the page lists every issue. The grid has
   Series page in its bar whenever that page can open.
 - **A comic that is not out yet** shows its cover, its words and "Out Friday, December 18 at 6:00 PM" in the person's own time,
@@ -413,7 +425,7 @@ supplies the Team ID (IOS-6).
 | Two-step code | As the sign-in sheet |
 | Workspace on another comic | A route change inside the same web view (`?view=studio&id=…`), never a second web view; the studio's own unsaved-draft rules apply |
 | Reader | Replace the reader, saving its place first |
-| A link to another account's comic | "This comic belongs to another account." with **Go to the Library** |
+| A link to another account's comic | "This comic isn’t in your account." with **Go to the Library** |
 | Before you create | Hold the link until Continue or Not now |
 | Anything else (a tab, Account) | Route at once; the sheet closes first |
 
@@ -875,14 +887,15 @@ five stage marks and the stage word, two status lines ("9 of 12 pages drawn", "E
 says where it opens, "Opens the Pages tab") and **Read** once a page is drawn, in the app's reader; a comic of the
 person's own that the app cannot show opens in the studio's (§ 5.10). While the studio draws, on a list read in this
 visit, the word is "Drawing now", the line counts the page being drawn, and a still bar shows how much is there; a kept
-list never says "now". Long press: Open, Read, then either **Share link** and **Copy link**, shown only when a read-only
-link or a publication already exists (a card-model field from IOS-3, `existingLink`), or **Share…**, which opens the
-studio's share settings. The app never creates a link itself: creating one belongs to the studio, where a young
-creator's Family link defaults and the share settings live. Last, after a divider, stands **Delete…**: "Delete “Spice
-Market”?", "This can't be undone.", **Delete comic** and Cancel, as on the web. It is not there while the comic is
-worked on, offline, for a series or a collection, or for an issue of a series: those are deleted in the studio, which
-sees to the comics around them. The card is at half strength until the server has answered; if it could not be done, the
-card stays and an alert says so. Rename stays in the studio.
+list never says "now". Long press: Read, Open, for a published and listed comic **Open in New Window** (iPad and Mac)
+and **Keep offline** or **Remove download** with the Library's question, then either **Share link** and **Copy link**,
+shown only when a publication already exists, or **Share…**, which opens the studio's share settings. The cards in
+Search have the same. The app never creates a link itself: creating one belongs to the studio, where a young creator's
+Family link defaults and the share settings live. Last, after a divider, stands **Delete…**: "Delete “Spice Market”?",
+"This can't be undone.", **Delete comic** and Cancel, as on the web. It is not there while the comic is worked on,
+offline, for a series or a collection, or for an issue of a series: those are deleted in the studio, which sees to the
+comics around them. The card is at half strength until the server has answered; if it could not be done, the card stays
+and an alert says so. Rename stays in the studio.
 
 - iPhone: a list of row cards under a masthead like the Library's: Needs you first, then the ones being worked on, then
   most recent. The top bar has a filter menu once there are more than five comics, **+** and the account. Pull to
@@ -941,7 +954,7 @@ or guesses one.
 | # | Screen | The one next step | Native or web | Seamless |
 | --- | --- | --- | --- | --- |
 | 1 | Library | Tap a cover | Native | Shelves are kept on a return and refreshed behind, only if the last read is older than 10 minutes (a check on return, not a timer) or on pull to refresh. A failed refresh never clears a shelf. A series' shelf has every issue that is out, however old, for the first six series, which are the ones with shelves: a refresh asks once, without trying again, for the issues that are not among the newest comics, not in Low Data Mode, and keeps them on the device. An issue that newer comics push off the list stays on its shelf meanwhile. They are not shown as new comics |
-| 2 | The comic's page | **Read** (or "Continue from page 12"; for a comic read to its end **Read again**, under "You've read this") | Native | The cover on its own colours, the title, "Issue 2 of 4 · Night Market" in a series (it opens the series; when the Library does not know the series yet, it comes as the last of the facts), page count, rating, "Reads right to left" when it does, Read to me, Keep offline, the first pages under **Look inside**, and **Read in Hindi** when the device's language matches another edition. A link that names no language opens the reader, which asks "Read in Hindi?" once; a comic with a kept place never asks |
+| 2 | The comic's page | **Read** (or "Continue from page 12"; for a comic read to its end **Read again**, under "You've read this"; in a series with a next issue to read, **Read Issue 3** with **Read again** beside it) | Native | The cover on its own colours, the title, "Issue 2 of 4 · Night Market" in a series (it opens the series; when the Library does not know the series yet, it comes as the last of the facts), page count, rating, "Reads right to left" when it does, Read to me, Keep offline, the first pages under **Look inside**, and **Read in Hindi** when the device's language matches another edition. A link that names no language opens the reader, which asks "Read in Hindi?" once; a comic with a kept place never asks |
 | 3 | Reader | Next page | Native; a page the app cannot draw offers its original layout (§ 5.8) | Place kept per book and edition |
 | 4 | Read to me | Play | Native | Keeps playing on the lock screen (§ 5.9) |
 | 5 | End card | Read again / the next story / the day the next issue arrives | Native | Add to Calendar is the system's sheet; nothing is saved until the person confirms |
@@ -954,15 +967,22 @@ or guesses one.
 **Long press on a cover** (context menu with a cover and logline preview): Read, Read to me, Keep offline, Share, Like
 (signed in), Report, Block this creator, Start a comic like this (an Original or an allowed look; signed out, the sign-in
 sheet comes first). On Continue reading also **Remove from Continue reading**, with **Undo** for ten seconds: the comic's
-page stays where it was, on this device only, and reading it again brings it back to the shelf.
+page stays where it was, on this device only, and reading it again brings it back to the shelf. A next issue that was
+only offered there stays away until an issue of its series is finished later.
 
 **A comic that was read.** The reader writes down when the last page was on screen, by itself or in a spread, whether or
-not the person went on to the End card. From then on the comic is a read one: its cover has a small check mark before its
-facts, its page says "You've read this" and **Read again**, and it opens, and is read aloud, from the beginning. Turning a
-page starts it again and takes the mark away; choosing another edition does not. The published book decides what the last
-page is, not the catalog's page count: pages added later leave the mark alone. A place kept by an earlier version goes by
-that count until the comic is opened, and then by the book. A link that names a page still opens there. Clear reading
-history clears the marks, and what was taken off the shelf.
+not the person went on to the End card. From then on the comic is a read one: its cover has a small check mark before
+its facts, its page says "You've read this" and **Read again**, and it opens, and is read aloud, from the beginning.
+After an issue of a series, the next one stands on Continue reading with "Next: Issue 2" and no progress bar, in the
+place of the day the issue before was finished, and that issue's page has **Read Issue 2** as its filled button. The
+page settles this when it opens and when the reader closes: one that is open while another device tells that the comic
+was read keeps its one button until then. It is offered only when it is out, neither begun nor finished, not hidden, let
+through by the filter and not rated above the issue before; otherwise nothing is, and no later issue. A collection
+offers nothing. The offer is not in the quick actions, the shortcuts or Spotlight. Turning a page starts it again and
+takes the mark away; choosing another edition does not. The published book decides what the last page is, not the
+catalog's page count: pages added later leave the mark alone. A place kept by an earlier version goes by that count
+until the comic is opened, and then by the book. A link that names a page still opens there. Clear reading history
+clears the marks, the offers of a next issue, and what was taken off the shelf.
 
 **Block** (App Review 1.2 requires it; IOS-4):
 
@@ -1011,10 +1031,10 @@ is the app starting again with this screen restored. "Signed out" says what a si
 | Screen | Empty | Loading | Error (true failure only) | Offline | Warm return | Cold launch | Signed out |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | Library | Never an empty shelf: the Studio Originals alone; a filter with no results: "No kids-friendly comics yet." and **Clear filter** | Covers at final size in paper tone, words redacted; never a shimmer | Per shelf: "Studio Originals couldn't load." with Try again, shelf contents kept; a later page: "The next comics couldn't be loaded. Your place is saved." | Last catalog with "Offline — showing what you had"; kept comics, and those that were read, marked with small ink symbols; what is kept on this device comes first, on its own shelf (§ 2.2) | Same shelf and offset; refresh behind only if older than 10 minutes; pull to refresh | The last catalog from the device at once (the bundled Originals on a first launch); no `/api` request (B6) | Works fully; Continue reading from this device's own places only |
-| Search | The last five searches, the Originals, then the art styles, each with a cover, all under the Library's filter; while that is Kids-friendly, the line "Kids-friendly comics only" with **Show all comics**, which changes the Library's filter. My comics: "Your latest comics", up to six, those that need the person first; none yet: "No comics yet." and where New comic is. No results: "No comics match “fox”." with **Clear search** and **Go to the Library**; when only the filter leaves them out: "No kids-friendly comics match “fox”." with **Clear search** and **Show all comics**; when the catalog's first answer is full and the filter shows none of it: "No kids-friendly comics among the first matches for “fox”." with the same two buttons | Cached titles first, then the server's title search after a short pause | "Search isn't available right now." with Try again; cached matches stay | Matches from the cached catalog and own cards, labelled | Same query and results | Same query; results from the cache, then the server's search once | Library only; the My comics scope is hidden, not disabled |
+| Search | The last five searches, the Originals, then the art styles, each with a cover, all under the Library's filter; while that is Kids-friendly, the line "Kids-friendly comics only" with **Show all comics**, which changes the Library's filter. My comics: "Your latest comics", up to six, those that need the person first; none yet: "No comics yet." and where New comic is. Up to three series and collections of that name stand above the comics, from the comics on the device, and the catalog's answer never moves them. No results, and no such series: "No comics match “fox”." with **Clear search** and **Go to the Library**; when only the filter leaves them out: "No kids-friendly comics match “fox”." with **Clear search** and **Show all comics**; when the catalog's first answer is full and the filter shows none of it: "No kids-friendly comics among the first matches for “fox”." with the same two buttons | Cached titles first, then the server's title search after a short pause | "Search isn't available right now." with Try again; cached matches stay | Matches from the cached catalog and own cards, labelled | Same query and results | Same query; results from the cache, then the server's search once | Library only; the My comics scope is hidden, not disabled |
 | Cover context menu | n/a | The preview uses the cached cover | Each action's own line (Report, Block, Like) | Items that need a connection say so in their subtitle ("Needs a connection") | Closed by the system | n/a | Like and Block open the sign-in sheet with their reasons; **Hide this comic** is offered; Start a comic like this opens the sign-in sheet |
 | Cover card | n/a | The cover from the Library's cache at once; facts redacted until the snapshot answers | The comic gone: the unavailable state | A kept comic reads fully; otherwise the cover and "This comic isn't saved for offline reading." | Same | The reader restores past the cover card to the page | Same as signed in, without Like |
-| Reader | "This comic has no pages yet." and Close | The cover at once (cached from the Library), then pages; paper-tone stand-ins. Progress after 2 seconds; after 8, under it, "This is taking longer than usual." | One page: "Artwork couldn't load" on that page with Try again; the comic gone: the unavailable state | Kept comics read fully; others read cached pages, then "This page isn't saved for offline reading." | Same page, edition, chrome state; a refresh only if the publication changed | Same page and edition from scene storage; Read to me paused | Public and shared comics fully. A link to the person's own private comic: the sign-in sheet with "Sign in to open this comic.", then the comic; never the unavailable state |
+| Reader | "This comic has no pages yet." and Close | The cover at once (cached from the Library), then pages; paper-tone stand-ins. Progress after 2 seconds; after 8, under it, "This is taking longer than usual." | One page: "This page couldn't load" on that page with Try again and, when it has words, Show transcript; the comic gone: the unavailable state | Kept comics read fully; others read cached pages, then "This page isn't saved for offline reading." | Same page, edition, chrome state; a refresh only if the publication changed | Same page and edition from scene storage; Read to me paused | Public and shared comics fully. A link to the person's own private comic: the sign-in sheet with "Sign in to open this comic.", then the comic; never the unavailable state |
 | Page of a series or a collection | "No issues are out yet." over the issues to come; "You've hidden the issues that are out."; "You've blocked the creator of this series." and nothing listed | As the reader | As the reader: Try again, and the unavailable state | "You're offline", and it opens by itself once there is a connection; one read in the last minutes opens at once | The marks and "Arrives" are looked at again | The same page, without the comic that lay over it | Same as signed in; Block opens the sign-in sheet |
 | Page of a comic that is not out yet | n/a | As the reader; after Read now "Opening…" on the button | After Read now, under the button: "It isn't out just yet. Try again in a moment." | The time, Add to Calendar and Share work; after Read now "You're offline. Try again once you're back online." | The clock is looked at again, so Read now may be there | The same page | Same as signed in |
 | Edition menu | One edition: no menu (the button is hidden, not disabled) | The page's stand-in, then the new lettering | "Hindi couldn't load. Try again." and the current edition stays | Only editions held on the device are listed as ready; others say "Needs a connection" | Same edition | Same edition | Same |
@@ -1067,7 +1087,7 @@ Tab moves between groups, the arrow keys move within one.
 | Line | Standard |
 | --- | --- |
 | HIG rule | Tab bars; Collections; Layout; Materials (glass bars, paper content) |
-| VoiceOver | 1. **Library** (header) · — · "DreamStream Comic Studio". 2. **Open shared link**. 3. **Account** · the person's name, or "Signed out" · "Opens your account." 4. **Filter** · "All comics" or "Kids-friendly" · "Changes which comics the shelves show." 5. **New comic**. 6. Why they were signed out, then **Sign in**, when it was not their choice (§ 3.8). 7. "Offline — showing what you had" when offline, then how long the person's own copy opens, in its last two days (§ 2.6). 8. The first-run card (§ 4.6.34) when shown. 9. The featured comic: its title (header), **Read**, **About**. 10. Each shelf: its header ("Studio Originals"), **See all Studio Originals** · — · —, then its covers; a series' shelf has one element for both, a header and a button: **Night Market, series, see all issues** · — · "Shows all issues." (§ 4.6.4's cover cell). 11. The tab bar |
+| VoiceOver | 1. **Library** (header) · — · "DreamStream Comic Studio". 2. **Open shared link**. 3. **Account** · the person's name, or "Signed out" · "Opens your account." 4. **Filter** · "All comics" or "Kids-friendly" · "Changes which comics the shelves show." 5. **New comic**. 6. Why they were signed out, then **Sign in**, when it was not their choice (§ 3.8). 7. "Offline — showing what you had" when offline, then how long the person's own copy opens, in its last two days (§ 2.6). 8. The first-run card (§ 4.6.34) when shown. 9. The featured comic: its title (header), **Read**, **About**. 10. Each shelf: its header ("Studio Originals"), **See all Studio Originals** · — · —, then its covers; a series' shelf has one element for both, a header and a button: **Night Market, series, see all issues** · — · "Shows all issues." (§ 4.6.4's cover cell). A next issue on Continue reading: **Salt and Stars, Next: Issue 2** · — · "Opens the comic." 11. The tab bar |
 | Rotors and actions | Headings (one per shelf); Containers. Each cover carries the custom actions in § 4.6.3's order |
 | AX5 | Shelves become one-column lists of row cards: the cover on the leading third, title and facts wrapping beside it; See all moves under the shelf header; the filter moves into a menu beside the account, and "Kids-friendly" shows under the title while it is on; the bar's symbols stay their size and show large on a long press; "Featured original" is only spoken; the first cover starts above 40% of a 420 by 912 pt screen |
 | Voice Control | Account: "Account", "Profile". Filter: "Filter". New comic: "New comic", "Create comic". Read: "Read", "Read comic", and "Continue" once it is started. See all: "See all". Each cover: its title |
@@ -1082,10 +1102,10 @@ Tab moves between groups, the arrow keys move within one.
 | Line | Standard |
 | --- | --- |
 | HIG rule | Search fields; Tab bars (the search tab role); Scope bars |
-| VoiceOver | 1. **Search comics** (field) · the query · "Searches titles in the Library." 2. **Search in** · "Library" or "My comics" (signed in only). 3. **Recent** (header), each recent search · — · "Searches again.", **Clear recent searches**. 3a. While the Library's filter is on: "Kids-friendly comics only" (text), **Show all comics**; then "Showing all comics" or the new count is announced. 4. **Studio Originals** (header) and its covers. 5. **Browse by style** (header), each style and how many comics the filter shows of it. 6. While typing, results announced politely ("12 comics", with the filter "3 kids-friendly comics", or why there is none), then cover cells as § 4.6.4. In My comics, before typing: **Your latest comics** (header) and the cards of § 4.6.19 |
+| VoiceOver | 1. **Search comics** (field) · the query · "Searches titles in the Library." 2. **Search in** · "Library" or "My comics" (signed in only). 3. **Recent** (header), each recent search · — · "Searches again.", **Clear recent searches**. 3a. While the Library's filter is on: "Kids-friendly comics only" (text), **Show all comics**; then "Showing all comics" or the new count is announced. 4. **Studio Originals** (header) and its covers. 5. **Browse by style** (header), each style and how many comics the filter shows of it. 6. While typing, results announced politely ("12 comics", "1 series, 12 comics", with the filter "3 kids-friendly comics", or why there is none), then up to three series, each one button: **Moon Pirates, series, 4 issues** · — · "Shows all issues.", or **Night Market, collection, 6 comics** · — · "Shows all stories.", then the number of comics and cover cells as § 4.6.4. In My comics, before typing: **Your latest comics** (header) and the cards of § 4.6.19 |
 | Rotors and actions | Headings; on a recent search: Remove. Results carry the cover actions |
-| AX5 | Results as one-column rows; the scope bar becomes a menu under the field; **Show all comics** stands under its line |
-| Voice Control | Field: "Search". Scope: "Library", "My comics". Clear: "Clear", "Clear recent". "Show all comics". Each comic and each style by its title alone |
+| AX5 | Results as one-column rows; a series' row has its cover above its words; the scope bar becomes a menu under the field; **Show all comics** stands under its line |
+| Voice Control | Field: "Search". Scope: "Library", "My comics". Clear: "Clear", "Clear recent". "Show all comics". Each comic, each series and each style by its title alone |
 | Keyboard | ⌘F, or a second tap on the tab, focuses the field; ↓ moves into results; Escape clears the field, then leaves it; Tab: field → scope → recent → results |
 | Contrast | Query K1; placeholder and "Recent" K3 |
 | Motion | The system's search transitions; Reduce Motion as the system. Results and My comics are replaced at once, without movement, also when the filter changes |
@@ -1097,7 +1117,7 @@ Tab moves between groups, the arrow keys move within one.
 | Line | Standard |
 | --- | --- |
 | HIG rule | Context menus; Previews |
-| VoiceOver | The same choices are custom actions on the cover, in this order: **Read**, **Read to me**, **Start over** (once it was begun), **Keep offline** (or **Remove download**), **Share**, **Like** (or **Unlike**), **Start a comic like this** (where the look may be borrowed), **Remove from Continue reading** (on that shelf only), **Report**, **Hide this comic**, **Block this creator** (signed out, **Sign in to block a creator**). The system menu has the same choices |
+| VoiceOver | The same choices are custom actions on the cover, in this order: **Read**, **Read to me**, **Start over** (once it was begun), **Keep offline** (or **Remove download**), **Share**, **Like** (or **Unlike**), **Start a comic like this** (where the look may be borrowed), **Remove from Continue reading** (on that shelf only, also for a next issue that is offered there), **Report**, **Hide this comic**, **Block this creator** (signed out, **Sign in to block a creator**). The system menu has the same choices An issue on its series' page has the same choices as custom actions, without Start over, Like and Start a comic like this, and with **Copy link**. |
 | Rotors and actions | The Actions rotor lists them |
 | AX5 | The system menu wraps; the preview shrinks to the cover alone |
 | Voice Control | "Show menu" (the system's); each item by its title |
@@ -1112,15 +1132,15 @@ Tab moves between groups, the arrow keys move within one.
 | Line | Standard |
 | --- | --- |
 | HIG rule | Collections (cell); Buttons and Menus (the comic's page) |
-| VoiceOver | Cell, one element: **Spice Market. PG. 12 pages. Liked.** · on Continue reading "Page 4 of 12"; on Kept offline "6 of 12 pages here" when some are missing; when read "Already read"; when kept "Kept offline" · "Opens the reader." Actions: Read, Read to me, Share, Report (and the rest of § 4.6.3). The comic's page: 1. The title (header), then in a series **Issue 2 of 4 in Night Market** · — · "Shows all issues." 2. **12 pages, Rated PG**, the style, "Reads right to left" when it does. 3. The byline. 4. **Read** · — · "Opens the reader."; for a comic read to its end, "You've read this" and then **Read again**. 5. When the device's language matches another edition: **Read in Hindi**. 6. **Read to me**. 7. **Keep offline**, then **Kept offline** · "3 MB", whose menu has **Remove download**. 8. What it is about, whole. 9. **Look inside** (header): **Page 1** · — · "Opens the reader here.", and so on to page 4. 10. The facts. The title and the Read that the bar shows after scrolling are the page's own: only the button is read out. |
+| VoiceOver | Cell, one element: **Spice Market. PG. 12 pages. Liked.** · on Continue reading "Page 4 of 12", or "Next: Issue 2" for the next issue of a series, whose hint is "Opens the comic."; an issue among other comics shows "Issue 2 · Moon Pirates" in the place of pages and rating and is read "Issue 2 of Moon Pirates", then its pages and rating; on Kept offline "6 of 12 pages here" when some are missing; when read "Already read"; when kept "Kept offline" · "Opens the reader." Actions: Read, Read to me, Share, Report (and the rest of § 4.6.3). The comic's page: 1. The title (header), then in a series **Issue 2 of 4 in Night Market** · — · "Shows all issues." 2. **12 pages, Rated PG**, the style, "Reads right to left" when it does. 3. The byline. 4. **Read** · — · "Opens the reader."; for a comic read to its end, "You've read this" and then **Read again**, or in a series with a next issue to read **Read Issue 3** and then **Read again**. 5. When the device's language matches another edition: **Read in Hindi**. 6. **Read to me**. 7. **Keep offline**, then **Kept offline** · "3 MB", whose menu has **Remove download**. 8. What it is about, whole. 9. **Look inside** (header): **Page 1** · — · "Opens the reader here.", and so on to page 4. 10. The facts. The title and the Read that the bar shows after scrolling are the page's own: only the button is read out. |
 | Rotors and actions | Headings |
 | AX5 | The cell restacks as § 4.6.1. The page's cover shrinks to 40% of the height; everything stacks from the margin, each button full width, and nothing is cut |
-| Voice Control | "Read", "Read again", "Continue", "Read in Hindi", "Read to me", "Keep offline", "Show more" |
+| Voice Control | "Read", "Read Issue 3", "Read next issue", "Read again", "Continue", "Read in Hindi", "Read to me", "Keep offline", "Show more" |
 | Keyboard | Read → edition → Read to me → Keep offline; Return opens; Escape closes the reader |
 | Contrast | Text K1 on paper, never on the art or on its colours; facts K3 |
 | Motion | Zoom from the cell; Reduce Motion cross-fade |
 | Haptic | None |
-| Primary | **Read** (ink) |
+| Primary | **Read** (ink); after an issue that was read, **Read Issue 3**, with **Read again** outlined beside it |
 
 #### 4.6.5 Edition menu
 
@@ -1142,10 +1162,10 @@ Tab moves between groups, the arrow keys move within one.
 | Line | Standard |
 | --- | --- |
 | HIG rule | Sheets (medium and large detents) on iPhone; an inspector on iPad and the Duo's inner display |
-| VoiceOver | 1. **Page 5** (header). 2. **Pause** or **Play**, when the sheet lies over the Read to me bar. 3. **Done** · — · "Closes the transcript." 4. Each line in reading order, panel by panel, "Maya whispers: Look out!", spoken in its own language |
+| VoiceOver | 1. **Page 5** (header). 2. **Previous page** (dimmed on the first page). 3. **Next page**. 4. **Play** or **Pause** · — · "Reads this comic aloud from this page." (not in a comic without words). 5. **Done** · — · "Closes the transcript." The focus stays on the button that was used, and the new page is announced by name. 6. Each line in reading order, panel by panel, "Maya whispers: Look out!", spoken in its own language |
 | Rotors and actions | Headings (one per page); on a line: Read from here, Copy. While Read to me is on, each line is a button · — · "Reads from here." |
-| AX5 | Full height; at accessibility sizes it opens under the page by default (§ 5.6) |
-| Voice Control | "Done", "Transcript" |
+| AX5 | Full height; at accessibility sizes it opens under the page by default (§ 5.6), and its head has two rows: the page's name, then the buttons, each at least 48 pt. The head's own words stop growing at AX3, so a phone keeps room for the script |
+| Voice Control | "Done", "Transcript", "Next page", "Previous page", "Play", "Pause" |
 | Keyboard | ⌘T toggles; ↑ ↓ scroll; the text can be selected with a pointer on a Mac; Escape closes |
 | Contrast | K1 on paper |
 | Motion | Sheet detents; a page change cross-fades the text; Reduce Motion instant |
@@ -1193,7 +1213,7 @@ Tab moves between groups, the arrow keys move within one.
 | Voice Control | "Play", "Pause", "Next line", "Previous line", "Speed", "Stop" |
 | Keyboard | Space plays and pauses while it plays; ← → by line; ⌘R starts or stops; Tab through the bar |
 | Contrast | Night: K8's HUD pair; Day: the reader's ink on paper (K8) |
-| Motion | The ink ring follows the line; the view eases to the panel; a line longer than its two rows moves along by whole rows. Reduce Motion: the ring only, the view never moves, and the rows change at once |
+| Motion | The ink ring goes from balloon to balloon; the view eases to the panel, and a page longer than the screen scrolls to the balloon; a line longer than its two rows moves along by whole rows. Reduce Motion: the ring changes place at once, a page shown whole never moves, a longer one is at the balloon at once, and the rows change at once |
 | Haptic | None |
 | Primary | **Play/Pause** (56 pt, ink) |
 
@@ -1337,7 +1357,7 @@ Tab moves between groups, the arrow keys move within one.
 | Line | Standard |
 | --- | --- |
 | HIG rule | Lists and tables; Refresh content controls; Tab bars |
-| VoiceOver | 1. **Filter** · "All". 2. **New comic** · — · "Asks what your story is about." 3. **Account** (as § 4.6.1). 4. **My comics** (header). 5. Each card, one element: **Spice Market. Needs you. Drawing, 9 of 12 pages.** · "Edited 3 minutes ago" · "Opens the next step." Actions: **Next step** (named by the card, "Next: review the plan"), **Read**, **Share link** and **Copy link** or **Share…**, **Delete**, **Open in New Window** (iPad). While the run accessory follows the comic: **Spice Market, drawing page 3 of 8.** A deleted comic: "Comic deleted" |
+| VoiceOver | 1. **Filter** · "All". 2. **New comic** · — · "Asks what your story is about." 3. **Account** (as § 4.6.1). 4. **My comics** (header). 5. Each card, one element: **Spice Market. Needs you. Drawing, 9 of 12 pages.** · "Edited 3 minutes ago" · "Opens the next step." Actions: **Read**, **Next step** (named by the card, "Next: review the plan"), **Open in New Window** (iPad and Mac) and **Keep offline** or **Remove download** for a published and listed comic, **Share link** and **Copy link** or **Share…**, **Delete**. While the run accessory follows the comic: **Spice Market, drawing page 3 of 8.** A deleted comic: "Comic deleted" |
 | Rotors and actions | Headings; a custom **Needs you** rotor that jumps between comics that need the person; the card actions above |
 | AX5 | The card restacks: the words first, the cover under them, buttons full width; the stage marks become one line of words |
 | Voice Control | New comic: "New comic", "Plus", "Add". Filter: "Filter". Each card: its title; "Next", "Read" |
@@ -1369,7 +1389,7 @@ Tab moves between groups, the arrow keys move within one.
 | HIG rule | Modality (full-screen task); Web views; Launching (placeholders) |
 | VoiceOver | Placeholder: "Opening Spice Market" announced once, and "Still opening." after 8 s and "This is taking longer than usual." after 20 s once each, politely; from then on its words and **Try again** can be reached too. Before bridge v2: **Close Studio** first in order, · — · "Back to My comics." Error state: the calm line, **Try again**, **Close Studio**. After the web paints, the web's own order; the native frame adds nothing else |
 | Rotors and actions | The web's own |
-| AX5 | The placeholder's text wraps and its picture gives way; the studio gets `textScale` (§ 6.4) |
+| AX5 | The placeholder's text wraps and its picture gives way; the cross of the floating Close stays inside its circle, and a long press shows it large with "Close Studio"; the studio gets `textScale` (§ 6.4) |
 | Voice Control | "Close Studio", "Close", "Try again" |
 | Keyboard | ⌘W and Escape reach the web first (§ 2.4); Tab enters the web content |
 | Contrast | Placeholder K1 and K3 on paper; the floating Close is a system glass button |
@@ -1458,7 +1478,7 @@ Tab moves between groups, the arrow keys move within one.
 | Line | Standard |
 | --- | --- |
 | HIG rule | Lists and tables; Toggles |
-| VoiceOver | 1. Each comic: **Spice Market** · "42 MB" · "Opens the reader.", then **Remove**; its cover is passed over. 2. **Total** · "120 MB". 3. **Remove all** · — · "Asks first." 4. **Download on Wi-Fi only** · on or off. 5. **Keep up to** · "1 GB" |
+| VoiceOver | 1. Each comic: **Spice Market** · "42 MB" · "Opens the reader.", then **Remove**; its cover is passed over. 2. **Total** · "120 MB". 3. **Remove all** · — · "Asks first." 4. **Download on Wi-Fi only** · on or off. 5. **Keep up to** · "1 GB". Pages that came ahead while a comic was read count towards **Total** and **Keep up to**. They are the first to go when room is needed. |
 | Rotors and actions | On a row: Remove (also swipe to delete) |
 | AX5 | The cover stands above the title, the size under it |
 | Voice Control | "Wi-Fi only", "Keep up to", "Remove", "Remove all" |
@@ -1664,6 +1684,13 @@ The bar asks for the small things too. Each is an option; the column says what i
   transcript and Next, laid out in the book's reading direction. A tap on the page control shows every page; a finger
   that drags along it scrubs, with the track as wide as the row and the page under the finger above it. A row of 700 pt
   or more keeps that track open. At the ends of the book Previous or Next stays, faint.
+- **The way back**: after a jump with the page track, the list of pages, Home or End, or a tap on the clock, a quiet
+  button with an arrow stands on top of the bottom bar: "Back to page 5", "Back to the cover", or "Back to the end"
+  after a jump away from the End card. One page or one spread is no jump, and neither is Read again. It shows and goes
+  with the bars, and a tap on the clock brings them up. It leads to the page the person was on, in a vertical comic to
+  the exact height, and that is kept as the reading place. A second jump keeps the first place. It goes with the next
+  ordinary turn or scroll by a page, the voice's own turn included, when it is used, or when another comic or edition
+  opens; no timer takes it away. At the largest text it wraps to two lines.
 - In a book with two chapters or more, the list of pages has each chapter's name over its pages (a heading for
   VoiceOver), the track in use has a small ink mark where each one starts, and the page above the finger says its
   chapter.
@@ -1693,7 +1720,8 @@ The bar asks for the small things too. Each is an option; the column says what i
 Page Down go on by most of a screen, ⇧Space and Page Up go back, and ↑ ↓ scroll a little; ← →, Home and End go to pages.
 A page that is asked for (the page control, the Pages grid, Previous and Next, a link, Read to me, the kept place) comes
 with its top to the top of the screen. A pinch or a double tap zooms at the finger, and a second double tap goes back to
-the full width with the same spot in the middle. A tap on the clock goes to the first page.
+the full width with the same spot in the middle. A tap on the clock goes to the first page and brings the bars up, with
+the way back on them (§ 5.1).
 
 ### 5.3 Page-turn styles
 
@@ -1717,18 +1745,28 @@ a low-power device. No haptic on a normal turn.
 - A page that is not on the device asks for its 480-pixel copy and its full file together. The copy stands in, with its
   balloons, until the full file replaces it in place. When the full file does not come the copy stays and the app asks
   again quietly; a page has failed only when it has neither.
+- A page can be read before its picture is there. Until something of it shows, VoiceOver reads "Page 5 of 12", "The
+  picture is still loading." and the page's words, each in its own language, with the actions of a finished page. The
+  page is the same element all along, so the focus stays when the picture comes. A page without words says only its
+  number and that the picture is loading.
+- A page that failed offers **Show transcript** beside **Try again** whenever it has words, with and without a
+  connection. At the accessibility text sizes its note is words and buttons only, one under the other, and scrolls
+  between the bars.
 - The list of pages and the page row's preview ask only for the 480-pixel copies.
-- Preload one page behind and two ahead. Cellular: one ahead. Low Data Mode: the page on screen in its 1080-pixel copy,
-  the pages beside it as 480-pixel stand-ins, and the full file once somebody zooms, reads panel by panel or keeps the
-  comic. The pictures in a page's frames have no smaller copies, so there they wait until the page is on screen. A comic
-  kept offline keeps the full files only. When the connection goes, a page is shown from the best copy
-  that is still here.
+- Make one page behind and two ahead ready to show. Cellular: one ahead. Without a metered connection the files of the
+  pages after them come onto the device too, without being decoded (§ 5.11). Low Data Mode: the page on screen in its
+  1080-pixel copy, the pages beside it as 480-pixel stand-ins, and the full file once somebody zooms, reads panel by
+  panel or keeps the comic. The pictures in a page's frames have no smaller copies, so there they wait until the page is
+  on screen. A comic kept offline keeps the full files only. When the connection goes, a page is shown from the best
+  copy that is still here.
 - In a vertical comic the pages in sight, one behind and two ahead are prepared, also on cellular and in Low Data Mode,
   where the neighbours are 480-pixel stand-ins. Pages further away give up their pictures and keep their place. A long
   page is decoded as wide as it is shown, within 24 MB. Where the app draws the words itself, a page looked at from
   close by is drawn again where that makes it sharper, within 18 MB. A page that fails says so in its own place, and the
   others still scroll.
-- Images are downsampled with ImageIO to the screen's pixel size; a window of three decoded pages.
+- Images are downsampled with ImageIO to the screen's pixel size; a window of three decoded pages. In the background
+  only the pages on the screen stay decoded. The others stay too while Read to me plays, in Low Data Mode, and without a
+  free connection for a comic that leaves nothing on this device: they would have to be downloaded again.
 
 ### 5.5 Spreads, orientation and webtoons
 
@@ -1760,7 +1798,14 @@ a low-power device. No haptic on a normal turn.
   Type. The line being read is marked, and any line offers Copy and Read from here. While Read to me is on, playing or
   paused, a tap on a line reads from there; while it is off a tap does nothing, so no voice starts by accident. At
   accessibility text sizes the transcript opens under the page by default, since lettering inside art cannot grow. The
-  cast's page (§ 5.8) has the names there, each with its role.
+  cast's page (§ 5.8) has the names there, each with its role. Its head has the page's name, Previous page, Next page,
+  Play or Pause, and Done, so a whole comic can be read in it. Play also starts a reading, from the page shown. At the
+  End card the transcript steps aside by itself, as a sheet, beside the page or under it, and it is back in the size it
+  had on the way back to a page; in a vertical comic both happen once the column lies still. The list of pages,
+  settings, a report and the reader's other sheets only step in front of it. The choice to have it open changes only
+  when the person closes it or opens it. The Transcript button, tapped while the sheet has stepped aside for another
+  one, keeps it open. In a vertical comic a sheet at half height counts as covered: a tap or a key goes on by the part
+  that can be seen, and Read to me brings the panel into that part. No page changes its size for it.
 
 ### 5.7 The End card
 
@@ -1781,8 +1826,8 @@ are) over **Read again** and **Close**.
 
 The card fits a common iPhone without scrolling at the default text size: the next story's cover takes the room the
 words and buttons leave, down to 96 pt; after that the cast's line goes, and the credits stay. At the accessibility
-sizes everything shows and the card scrolls. "Hidden on this iPhone" stands above the bottom bar, where the tips stand,
-and a tip gives way to it.
+sizes everything shows and the card scrolls. "Hidden on this iPhone" stands above the bottom bar, where the way back
+after a jump (§ 5.1) and the tips stand. There is room for one: the note goes first, then the way back, then a tip.
 
 ### 5.8 Composed pages
 
@@ -1830,11 +1875,33 @@ still reads the transcript.
   after the last line the book goes to the End card and stops. There, and only then, **Read the next one to me** opens
   the next story and reads it aloud; nothing starts by itself.
 - A turn the person makes takes over: reading carries on from the first line of the page they turned to.
+- Scrolling a vertical comic by hand is the exception. While the page of the line being read is still partly in sight,
+  the voice keeps its line, and only the page number and the kept place follow the finger. Once the person has let the
+  column come to rest without that page, the reading goes along, to the first line that is in sight there. While they
+  are still scrolling away, the voice does not turn to its next page: it waits for the column to come to rest, for about
+  four and a half seconds at most. Turning the phone, resizing the window or opening the transcript beside the pages
+  never moves the reading. A tap at the side, a key, the page control and the list of pages take it along at once. When
+  VoiceOver comes on, the pages are turned one by one, and the reading goes to the page shown. At the End card the voice
+  waits, and scrolling back lets it go on with the same line.
+- In a vertical comic a reading starts where the person looks: at the first line whose panel is not off the top. Without
+  measured panels it starts at the page's first line.
+- New words for the same comic (sound effects switched, a refreshed comic) keep the line, whatever page is shown. After
+  a relaunch the reading of a vertical comic is back on its own line, also when another page shows, and Play brings its
+  page into sight.
 - Changing the edition pauses on the current line; Play continues in the new edition.
-- While reading at the whole-page fit, the spoken balloon gets an ink ring (no colour) and the view eases to its panel;
-  with Reduce Motion the view never moves, only the ring marks the line. A vertical comic scrolls to a panel that is not
-  all in sight, with Reduce Motion at once; when the person scrolls, it stays where they put it until the next page is
-  read.
+- The balloon or caption being spoken gets an ink ring (no colour), whole and without its tail. The app knows its place
+  from drawing it, also offline. Where it does not (lettering that is part of the art, words set under a drawing, the
+  former language's picture while the new one is on its way) the ring stands round the panel, and a page that is one
+  panel has none.
+- A page shown whole eases to the panel and stays there for all its lines. On a page longer than the screen and in a
+  vertical comic, a panel that fits is brought into sight as a whole; in a taller one, and on a page that is one panel,
+  the page scrolls just as far as the balloon needs. Where no balloon is known, the rest of a panel taller than the
+  screen, or of a page that is one panel, comes into sight once, about halfway through its lines. When the person
+  scrolls, it stays where they put it until the next page is read. The voice's own next page does not pull the column
+  when the person already has it at the reading line, though a panel there that is not all in sight still comes into
+  sight.
+- With Reduce Motion the ring changes place at once, a page shown whole never moves, and a longer one is at the balloon at
+  once. With Follow the panels off, only the ring moves.
 - The bar: a thin line for how much of the book is read, the line under way with its speaker's name, Previous line, Play
   and Pause (56 pt), Next line, speed (0.75×, 1×, 1.25×), Stop, AirPlay route picker. With a keyboard, while it plays,
   Space pauses and resumes and ← → move by line; when it stops, the keys turn pages again. A "Stop after this page"
@@ -1844,12 +1911,13 @@ still reads the transcript.
   With VoiceOver on it stays at its top.
 
 **A picture book opens with the bar ready**, and so does any comic whose author chose it: on the first line of the page
-shown, silent, with the reader's bars up. Until Play nothing is read or fetched, other apps' sound goes on, the lock
-screen stays as it was, and the arrows and Space turn pages. The bar does not open where the page would lose more than a
-tenth of its width to it and be small (a phone on its side), on a phone at the accessibility text sizes, in Look inside,
-with VoiceOver or Switch Control on, in a comic without words, or where a reading was asked for or came back. The End
-card shows without it. Somebody who closes it in a comic is not shown it there again: a Library comic keeps that on this
-device until the reading history is cleared or the comic is withdrawn or unlisted, any other until the app ends.
+shown, silent, with the reader's bars up. In a vertical comic that line moves along with the scroll. Until Play nothing
+is read or fetched, other apps' sound goes on, the lock screen stays as it was, and the arrows and Space turn pages. The
+bar does not open where the page would lose more than a tenth of its width to it and be small (a phone on its side), on
+a phone at the accessibility text sizes, in Look inside, with VoiceOver or Switch Control on, in a comic without words,
+or where a reading was asked for or came back. The End card shows without it. Somebody who closes it in a comic is not
+shown it there again: a Library comic keeps that on this device until the reading history is cleared or the comic is
+withdrawn or unlisted, any other until the app ends.
 
 **One audio pipeline** (Recommended): synthesize device speech to audio buffers with
 `AVSpeechSynthesizer.write(_:toBufferCallback:)` and play them, and the cast's clips, through one `AVAudioEngine` player.
@@ -1911,7 +1979,17 @@ device until the reading history is cleared or the comic is withdrawn or unliste
 - Stored in Caches (or Application Support marked `isExcludedFromBackup`), per account; a signed-out reader's copies are
   separate.
 - Keep offline shows the size first, uses a background download session started by the person's tap, and respects
-  "Download on Wi-Fi only". Nothing downloads on its own later.
+  "Download on Wi-Fi only". A series is kept as a whole with one question and one note at the end.
+- While a published comic from the Library is open, its next four pages come onto the device before they are shown.
+  After two turns, by hand or by the voice, or about 20 seconds, the rest of the open edition follows, one file at a
+  time: the pages after the current one first, then the ones before. Only without a metered connection, Low Data Mode or
+  Low Power Mode, and only while the comic is on the screen. Never from Look inside, for an unlisted comic, for one that
+  is hidden here or whose creator is blocked, or for the person's own. After eight files in a row that do not come it
+  waits for the next turned page.
+- Pages that came ahead do not make a comic Kept offline. They count towards Keep up to. When room is needed, other
+  comics' pages that came ahead go first, then the comics kept from reading, the oldest first, and last those of the open
+  comic. A comic the person asked to keep never goes to make room for them.
+- Nothing downloads for a comic that is not open, unless the person asked for it.
 - Checked whenever the comic is next opened online and on the next online return: a withdrawn or held publication, or a
   rating above the limit, removes the copy at once ("This comic isn’t available any more."). The check on the online return
   only takes away: a copy whose comic has new pages stays as it is until the comic is opened.
@@ -1926,10 +2004,10 @@ device until the reading history is cleared or the comic is withdrawn or unliste
 | Line | Standard |
 | --- | --- |
 | HIG rule | Full-screen immersive content; gestures with button equivalents; toolbars; Playing audio; iPhone Duo reserved regions |
-| VoiceOver | 1. **Close** · — · "Back to the Library." 2. The title (header). 3. **Edition** · "Hindi" (§ 4.6.5). 4. **More** · — · "Share, keep offline, settings, report." 5. The page, one element: **Page 5 of 12** · the page's words in reading order, each run in its own language · "Swipe up or down to turn." 6. **Previous page**. 7. **Page 5** (the page control) · "of 12" · "Shows every page." (adjustable). 8. **Read to me** · — · "Reads this comic aloud." 9. **Next page**. Bottom-bar order follows the book's reading direction. Page changes are announced politely; chrome returns on any VoiceOver focus |
+| VoiceOver | 1. **Close** · — · "Back to the Library." 2. The title (header). 3. **Edition** · "Hindi" (§ 4.6.5). 4. **More** · — · "Share, keep offline, settings, report." 5. The page, one element: **Page 5 of 12** · the page's words in reading order, each run in its own language, after "The picture is still loading." as long as nothing of it shows · "Swipe up or down to turn." After a jump, before the bottom bar: **Back to page 5** · — · "Goes back to where you were.", announced once. 6. **Previous page**. 7. **Page 5** (the page control) · "of 12" · "Shows every page." (adjustable). 8. **Read to me** · — · "Reads this comic aloud." 9. **Next page**. Bottom-bar order follows the book's reading direction. Page changes are announced politely; chrome returns on any VoiceOver focus |
 | Rotors and actions | A **Pages** rotor; Headings; on the page: Next page, Previous page, Read to me or Stop reading, Show transcript, Zoom to panel (each panel in turn). Two fingers tapped twice play and pause Read to me while it is on; a two-finger scrub closes the comic |
 | AX5 | Chrome to AX5 with titles over two lines; the transcript opens under the page by default; Read to me controls 44 pt (Play 56 pt) |
-| Voice Control | Close: "Close", "Done". ⋯: "More". Edition: "Edition", "Language". Read to me: "Read to me", "Play". Previous and Next: "Previous", "Next", "Back", "Forward" |
+| Voice Control | Close: "Close", "Done". ⋯: "More". Edition: "Edition", "Language". Read to me: "Read to me", "Play". Previous and Next: "Previous", "Next", "Back", "Forward". After a jump: "Back to page 5" |
 | Keyboard | Close → Edition → More → page → bottom bar. ← → Space ⇧Space Page Up/Down Home End turn (by line while Read to me plays; ← → and Space by panel while one is close; in a vertical comic Space, Page Up/Down and ↑ ↓ scroll); ⌘E, ⌘T, ⌘R; Escape goes back from a panel to its page, else it closes, as ⌘W does |
 | Contrast | Chrome: system glass with ink labels (K1); the reader's own focus ring K8 on paper and the HUD pair K8 over the Night room; art opts out of Smart Invert |
 | Motion | The comic's turn style; the view eases to a panel in 0.55 s; a vertical comic slides to a page that is asked for in 0.35 s, and fades to one that is far; Reduce Motion instant |
@@ -1946,8 +2024,10 @@ device until the reading history is cleared or the comic is withdrawn or unliste
   is a route change inside the web app, not a reload. The app never releases it itself: iOS ends a page nobody sees when
   it needs the room, and the page then reloads at its place with the words the person had not sent yet.
   Today's build has two (Studio and My comics), each loading the whole web app.
-- **Warm the process, not the page.** After the first frame of a launch, the app may create the web view and load
-  `about:blank`. Loading the studio itself would read from the backend before anyone asked.
+- **Load nothing before the studio is asked for.** Two seconds after a launch with somebody signed in, the app makes
+  the web view and loads no page, not even an empty one: loading the studio itself would read from the backend before
+  anyone asked. Its process starts with the first page. Starting it earlier, with a script and no page, is built and
+  comes in only if a real iPhone shows that it saves a fifth of a second or more.
 - **The web content process ends** (the system reclaims memory): reload the same URL once, silently, behind the
   placeholder; the web's own catch-up restores the comic. Only a second failure shows the calm line from § 4.5.
 - **Page-level HTTP failures** never show a raw status code. 502, 503 and 504 are a waking backend: retry quietly after
@@ -1979,8 +2059,8 @@ device until the reading history is cleared or the comic is withdrawn or unliste
 - **(b) Account lives in one place.** Inside the app, `app.context` (`embedded: true`) makes the studio hide its own
   Sign out, account settings and Delete my account. Any link to them sends `nav.account`, which opens the native
   Account sheet over the workspace.
-- **(c) Links open where they belong.** A `/c/` link or a read-only share link inside the workspace opens the native
-  reader over it (navigation policy plus the universal link table, § 2.7), never inside the web view. Other hosts open
+- **(c) Links open where they belong.** A `/c/` link inside the workspace opens the native reader over it (navigation
+  policy plus the universal link table, § 2.7), never inside the web view. A read-only share link and other hosts open
   in an in-app Safari sheet.
 - **(d) One permission prompt, not two.** WebKit's media-capture request
   (`requestMediaCapturePermissionFor`) is answered with `.grant` for the first-party studio main frame on the comics
@@ -2112,6 +2192,9 @@ On `scenePhase` becoming `.active` after `.background`:
    "2 comics moved on."
 5. **Leave the Library alone** unless its catalog is older than 10 minutes, and never clear shelves to reload them.
 6. **Owed reads**: the deletion status read, when owed, runs in the later lane.
+7. **The reader is where it was**: the page on the screen is there at once, and its neighbours are made ready again. In
+   the background the app gives up decoded pages, covers and held comics that it can read again at no cost, so the
+   system has less reason to end it.
 
 ### 7.2 Exactly one catch-up
 
@@ -2126,8 +2209,9 @@ On `scenePhase` becoming `.active` after `.background`:
 
 - Native screens use the web's words: "Offline — showing what you had", one muted line under the navigation bar, gone
   when the network returns (`NWPathMonitor`). A network coming back counts as a return: one catch-up.
-- The sign-in sheet disables its controls (§ 3.2). The reader keeps reading cached pages; Read to me uses the device voice
-  when a recording is not cached. Inside the workspace the web shows its own line; native adds nothing.
+- The sign-in sheet disables its controls (§ 3.2). The reader keeps reading every page that is on this device, also
+  those that came ahead; Read to me uses the device voice when a recording is not cached. Inside the workspace the web
+  shows its own line; native adds nothing.
 
 ### 7.4 A second device
 
@@ -2596,11 +2680,11 @@ crash or analytics SDK.
 | Workspace | Native placeholder in the first frame; the web's snapshot within 1.0 s when the process is warm | One warm web view (§ 6.1) |
 | First request after the backend slept | Cached content stays; progress only after 2 s; never an error for a wake | § 7.1 |
 | Main-thread hangs | None over 250 ms in scripted reading and sign-in | Decoding off the main thread |
-| Memory, native reader | ≤ 250 MB steady, ≤ 400 MB peak; no memory terminations in a 30-minute read on the oldest device | ImageIO downsampling; three decoded pages |
+| Memory, native reader | ≤ 250 MB steady, ≤ 400 MB peak; no memory terminations in a 30-minute read on the oldest device | ImageIO downsampling; three decoded pages, in the background only those on the screen where the others can be read again at no cost |
 | Memory, studio | The system may end its process; one quiet reload | § 6.1 |
 | Energy | No timers, no background refresh, no location; background audio only while reading aloud | Organizer energy reports before each release |
-| Data, browsing | Covers at card size, a shelf's when it is within two screens; prefetch two ahead on Wi-Fi, one on cellular, stand-ins only in Low Data Mode | The 480-pixel copy up to 720 pixels (480 for a landscape cover), the 1080-pixel one above (§ 5.4 for pages) |
-| Data, offline | Only when asked, size shown first; a cap with oldest-first eviction in Account › Downloads | Caches directory |
+| Data, browsing | Covers at card size, a shelf's when it is within two screens; prefetch two ahead on Wi-Fi, one on cellular, stand-ins only in Low Data Mode; the rest of an open comic only without a metered connection (§ 5.11) | The 480-pixel copy up to 720 pixels (480 for a landscape cover), the 1080-pixel one above (§ 5.4 for pages) |
+| Data, offline | Whole comics when asked, size shown first; the open comic while it is read, without a metered connection; a cap in Account › Downloads, where pages that came ahead go first and then the oldest comics | Caches directory |
 | App size | ≤ 50 MB download | Bundled art limited to the icon, launch screen and the Originals' cover thumbnails |
 | Crash-free | ≥ 99.8% sessions, ≥ 99.5% users in external TestFlight; a phased release pauses below the previous version | Organizer |
 | Money | No currency symbol or code and no money word outside each class's § 8.9 words, on any native surface | B5 |
@@ -2933,7 +3017,7 @@ Where proposals differed, this plan chose and says why. Either side may reopen a
 | --- | --- | --- | --- |
 | Shape | Library · My comics · Search, the studio as a full-screen workspace | A Studio tab; a web shell | Tabs are places; one home for my comics; 4.2 |
 | Closing the workspace | `nav.leave` + `nav.state` driving a left-edge swipe that follows the finger; a floating Close until then | `app.close` alone; WebKit's back-forward swipe | Covers both the root back and the swipe; avoids a browser feel |
-| Web views | One, warm; warm the process with `about:blank` only | Two; preloading the studio | Half the memory; one catch-up; never wakes the backend early |
+| Web views | One, warm; nothing is loaded before the studio is asked for | Two; preloading the studio | Half the memory; one catch-up; never wakes the backend early |
 | Checkout | Safari, no interstitial sheet, the note under the button says where it goes | An in-app browser sheet; a confirmation sheet | Saved cards, Apple Pay and sign-in live in Safari; one tap fewer |
 | Who sees Buy | Server `canBuyLink` and the US storefront, launched switched off | Showing it now; working it out in the app | Nobody can buy today without breaking the money rule; a switch turns it on with no app update |
 | Native amounts | Native screens print no currency in v1; StoreKit's price later | Showing a new figure after a purchase | Native cannot get a price wrong if it prints none |
