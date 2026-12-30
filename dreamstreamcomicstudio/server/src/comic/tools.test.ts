@@ -27,6 +27,9 @@ let turn: DirectorTurn;
 let tools: Map<string, DirectorTool>;
 const call = (name: string, args: Record<string, unknown>) => tools.get(name)!.execute(args);
 
+/** The story, its people and its look, with no page written yet. */
+const unwritten = (): ComicDoc => ({ ...plannedDoc(), pages: [], planStatus: 'none' });
+
 const setup = (doc = plannedDoc(), attachments: AssetRef[] = [], init: Partial<DirectorTurn> = {}) => {
   ctx = testContext(newSession(doc));
   turn = createDirectorTurn({ attachments, userText: 'the user message', ...init });
@@ -74,19 +77,22 @@ describe('story tools', () => {
   it('update_brief + add_notes', async () => {
     expect(await call('update_brief', {})).toMatch(/^Error: /);
     // An automatic lettering preset follows the comic for free (noir genre → the noir preset), said in the result.
-    expect(await call('update_brief', { title: '  Night  Market ', genre: 'noir', themes: ['trust', ''] })).toBe(
-      'Brief updated: title, genre, themes. Lettering now uses the noir preset to fit (free; it was on automatic).'
-    );
+    const out = await call('update_brief', { title: '  Night  Market ', genre: 'noir', themes: ['trust', ''] });
+    expect(out).toMatch(/^Brief updated: title, genre, themes\. /);
+    expect(out).toMatch(/ Lettering now uses the noir preset to fit \(free; it was on automatic\)\.$/);
+    // The title they had is gone, and the person hears it.
+    expect(out).toContain('This replaced what was saved: title "Spice Run" → "Night Market"');
     expect(ctx.session.doc.brief).toMatchObject({ title: 'Night Market', genre: 'noir', themes: ['trust'] });
     expect(ctx.session.doc.letterStyle).toMatchObject({ presetId: 'noir', auto: true });
     // A preset the user picked (auto off) is never switched.
     ctx.session.commit([{ op: 'letter_style', patch: { presetId: 'classic', auto: null } }]);
-    expect(await call('update_brief', { genre: 'noir detective' })).toBe('Brief updated: genre.');
+    expect(await call('update_brief', { genre: 'noir detective' })).toBe('Brief updated: genre. This replaced what was saved: genre "noir" → "noir detective". Say in one line what changed.');
     expect(ctx.session.doc.letterStyle?.presetId).toBe('classic');
     expect(await call('add_notes', { notes: ['no gore', 'ends on a cliffhanger'] })).toBe('Noted (2 notes total).');
   });
 
   it('set_format validates enums and numbers', async () => {
+    setup(unwritten());
     expect(await call('set_format', { kind: 'novel' })).toMatch(/^Error: Invalid format: kind/);
     const out = await call('set_format', { kind: 'manga', pageCount: '12', panelsPerPage: '5', readingDirection: 'rtl' });
     expect(out).toContain('manga, 12 pages');
@@ -190,7 +196,7 @@ describe('cast & places', () => {
   });
 
   it('rejects bad attachment numbers, duplicate names and missing names', async () => {
-    setup(plannedDoc(), [attachment(1)]);
+    setup(plannedDoc(), [attachment(1)], { userText: 'take Arjun out of the story' });
     expect(await call('upsert_character', { name: 'Maya', attachmentRefs: [3] })).toBe('Error: There are only 1 image(s) attached to this message (use 1–1).');
     expect(await call('upsert_character', { name: 'Arjun', newName: 'maya' })).toMatch(/^Error: There is already a character named MAYA/);
     expect(await call('upsert_character', {})).toBe('Error: Pass the character name.');
@@ -238,7 +244,7 @@ describe('plan tools', () => {
   it('plan_pages refuses with nothing to plan, else writes the plan and collects the plan card', async () => {
     setup(createEmptyDoc('proj-1'));
     expect(await call('plan_pages', {})).toMatch(/^Error: Nothing to plan yet/);
-    setup();
+    setup(unwritten());
     const fresh = plannedDoc().pages.map((p) => ({ ...p, summary: `Beat ${p.n}` }));
     vi.mocked(writePagePlan).mockResolvedValue({ pages: fresh, newCast: [], model: 'w' });
     const out = await call('plan_pages', { instructions: 'snappy' });
@@ -253,12 +259,15 @@ describe('plan tools', () => {
 
   it('caps paid writer runs per turn', async () => {
     const fresh = plannedDoc().pages.map((p) => ({ ...p, summary: `Beat ${p.n}` }));
-    vi.mocked(writePagePlan).mockResolvedValue({ pages: fresh, newCast: [], model: 'w' });
+    vi.mocked(writePagePlan).mockImplementation(async ({ pageIds }) => ({ pages: pageIds ? fresh.filter((p) => pageIds.includes(p.id)) : fresh, newCast: [], model: 'w' }));
     // Two writer runs are allowed in one turn…
+    setup(unwritten());
     expect(await call('plan_pages', {})).toMatch(/^Planned 3 pages/);
-    expect(await call('plan_pages', {})).toMatch(/^Planned 3 pages/);
+    // (the plan just written is the user's to read first: it is not written over in the same reply)
+    expect(await call('plan_pages', { instructions: 'again' })).toMatch(/^Refused: the pages were just written in this reply/);
+    expect(await call('revise_pages', { pages: [2], instructions: 'calmer' })).toMatch(/^Rewrote page|page 2|Beat 2/i);
     // …the third is refused so an over-eager (or injected) run can't spend the writer freely.
-    expect(await call('plan_pages', {})).toMatch(/^Error: Already ran the writer twice this turn/);
+    expect(await call('revise_pages', { pages: [3], instructions: 'calmer' })).toMatch(/^Error: Already ran the writer twice this turn/);
     expect(turn.paidText).toBe(2);
   });
 
@@ -350,8 +359,8 @@ describe('plan tools', () => {
   // enters (sanitize/text.ts) like every client edit — no NUL or lone surrogate reaches the live doc
   // (jsonb rejects both), whole emoji / ZWJ / combining marks stay, and a clip never splits a pair.
   it('director text is jsonb-safe at the door: brief fields, balloon lines and the saved script', async () => {
-    expect(await call('update_brief', { title: ' Spice\u0000 Run \uD83C', themes: ['\uDC00', 'home 🏁 ‍ గ్'] })).toMatch(/^Brief updated: title, themes\./);
-    expect(ctx.session.doc.brief).toMatchObject({ title: 'Spice Run', themes: ['home 🏁 ‍ గ్'] });
+    expect(await call('update_brief', { title: ' Spice\u0000 Rush \uD83C', themes: ['\uDC00', 'home 🏁 ‍ గ్'] })).toMatch(/^Brief updated: title, themes\./);
+    expect(ctx.session.doc.brief).toMatchObject({ title: 'Spice Rush', themes: ['home 🏁 ‍ గ్'] });
 
     const out = await call('edit_panel_text', {
       page: 3,
@@ -640,13 +649,13 @@ describe('render_pages semantics (bug: re-render of a ready page)', () => {
 
   it('never draws a plan written in the same turn, unless the user said to skip review', async () => {
     vi.mocked(writePagePlan).mockResolvedValue({ pages: plannedDoc().pages, newCast: [], model: 'w' });
-    setup(plannedDoc(), [], { userText: 'plan and draw it', drawIntent: 'explicit' });
+    setup(unwritten(), [], { userText: 'plan and draw it', drawIntent: 'explicit' });
     await call('plan_pages', {});
     // The plan is on its card already, with its price: a draw in the same turn adds nothing and starts nothing.
     expect(await call('render_pages', {})).toMatch(/^Refused: a spend from this turn is already waiting for the user to approve it/);
     expect(ctx.session.doc.gate).toMatchObject({ status: 'open', reason: 'plan_review' });
     expect(ctx.imagesFake.calls).toHaveLength(0);
-    setup(plannedDoc(), [], { userText: 'plan it and just draw it now', drawIntent: 'explicit' });
+    setup(unwritten(), [], { userText: 'plan it and just draw it now', drawIntent: 'explicit' });
     await call('plan_pages', {});
     expect(await call('render_pages', {})).toMatch(/^Started drawing/);
     await ctx.settled();

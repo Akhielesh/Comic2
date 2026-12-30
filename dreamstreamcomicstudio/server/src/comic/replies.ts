@@ -39,6 +39,7 @@ import { PRO_EDIT_OPS_PATCHABLE } from '../../../shared/comic/ops.js';
 import { DOC_LIMITS } from '../../../shared/comic/limits.js';
 import { formatUsd, type ImageJobKind } from '../../../shared/comic/models.js';
 import { coverNeedsDraw, estimateDocJobs, pageTargets } from '../../../shared/comic/plan.js';
+import { writeAgainOf } from '../../../shared/comic/planAsk.js';
 import { NEGATED_DRAW_RE, PRICE_QUESTION_RE } from '../../../shared/comic/spendWords.js';
 import { letteringPresetName, ownLooks, pinnedBalloons, pinnedLabel } from './decided.js';
 import type { DirectorTurn } from './tools.js';
@@ -1078,6 +1079,10 @@ export function composeTurnReply(i: ComposeInput): string {
     }
     if (turn.outcome === 'nothing' && !started) add(nothingLine(after, turn));
   }
+
+  // Nothing written over, nobody taken out: each waits on its own card in this reply (comic-studio-v4.md § Writing again).
+  if (turn.cards.some((c) => writeAgainOf(c))) add('Your pages are as they were. Tap below if you want them written again.');
+  if (turn.removals?.length) add('Nothing is taken out yet. The card below says how.');
 
   // 6) Small free edits.
   if (!clauses.length && turn.captured.length) add(say('done', { list: joinList(turn.captured.slice(0, 4)) }));

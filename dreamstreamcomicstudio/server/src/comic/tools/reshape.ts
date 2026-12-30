@@ -12,7 +12,7 @@ import { defineTool, toolArgError, type DirectorTool, type ToolGroup } from '../
 import { ASPECT_RATIOS, COMIC_KINDS, planPages } from '../jobs.js';
 import { planFlagOn } from '../planFlags.js';
 import { STRUCTURE_COMMIT_LABEL, structureHasUndo } from '../receipts.js';
-import { guardPaidText, planReviewOf, planned, priceOf, repricedPlan, type DirectorTurn } from '../tools.js';
+import { askedToReplace, guardPaidText, planReviewOf, planned, priceOf, repricedPlan, type DirectorTurn } from '../tools.js';
 import type { StudioContext } from '../types.js';
 
 const MAX_PAGES = 40;
@@ -131,6 +131,8 @@ async function relength(ctx: StudioContext, turn: DirectorTurn, args: Record<str
   const after = args.after === undefined ? undefined : Math.min(count, Math.max(0, Math.round(Number(args.after) || 0)));
   const outcome = await planPages(ctx, { ...(what ? { instructions: what } : {}), resize: { pages, ...(after !== undefined ? { after } : {}) } }, { collectCard: (c) => turn.cards.push(c), origin: 'director', ...planReviewOf(turn) });
   if (outcome.status === 'done') planned(turn, outcome);
+  // A shorter comic that writes every page again waits on its one button, like any other rewrite.
+  else askedToReplace(turn, outcome);
   return `${capped}${outcome.message}`;
 }
 

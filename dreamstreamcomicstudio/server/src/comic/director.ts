@@ -16,7 +16,8 @@ import { familyWords, isComposed } from '../../../shared/comic/composition/famil
 import { castKindOf, newId, totalPanels, isPageStale, PAGE_DESIGN_IDS, type AssetRef, type Card, type ComicDoc, type LastTurn, type Msg, type NextStep, type PageDesignId, type RefAsset, type RenderTarget } from '../../../shared/comic/doc.js';
 import type { DocOp } from '../../../shared/comic/ops.js';
 import { conflictGuardOn } from '../../../shared/comic/capabilities.js';
-import { answerIsMessage, cardSettle, finishingPicks, isPassed, matchChoices, outcomeForModel, settledCardsOn } from '../../../shared/comic/settle.js';
+import { answerIsMessage, cardSettle, finishingPicks, isPassed, matchChoices, outcomeForModel, planCountsOf, settledCardsOn } from '../../../shared/comic/settle.js';
+import { splitIdea } from '../../../shared/comic/ideaLines.js';
 import { STEER_LIMITS, type StudioFocus } from '../../../shared/comic/events.js';
 import { DOC_LIMITS } from '../../../shared/comic/limits.js';
 import { aspectFromSize, aspectMatches, resolveImageJob } from '../../../shared/comic/models.js';
@@ -37,7 +38,7 @@ import { hasRead, profileLine, profileStatus } from '../../../shared/comic/style
 import { lookProfileOf, presetArtLed } from '../../../shared/comic/style/mix.js';
 import type { ChatMessage, MessagePart } from '../ai/providers/types.js';
 import { logger } from '../lib/logger.js';
-import { billedLlm, newTextSpendTracker, noticeCard, planPagesQuoteText, priceBookWithin, recordTextSpend, spendIsByok, suggestNextSteps, type TextSpendTracker } from './jobs.js';
+import { billedLlm, newTextSpendTracker, noticeCard, planPagesQuoteText, priceBookWithin, recordTextSpend, spendIsByok, suggestNextSteps, writingCostLine, type TextSpendTracker } from './jobs.js';
 import { isProviderRefusal, looksLikeRefusal } from './llm.js';
 import { carriedImages, drawingsAsk, drawingsPicked, refIntentHint, unassignedImages, whoIsInTheseCard } from './refs/index.js';
 import { measureAfter } from './style/measure.js';
@@ -227,12 +228,12 @@ export function styleSamplesLine(doc: ComicDoc, opts: { readPrice?: string } = {
 export const DIRECTOR_SYSTEM_PROMPT = `You are the Comic Director of DreamStream's Comic Studio — a warm, decisive comics editor and art director. The user makes a comic just by talking to you. You keep a structured document (the doc) up to date with tools; every image is compiled from the doc, so anything not in the doc is lost.
 
 RULES
-1. Capture first. Every concrete idea goes into the doc this turn through tools: brief, notes, cast (every look detail given), places, format, style. Never ask for what the user already said. Recurring animals, pets, sea creatures, toys, LEGO-style figures, vehicles, robots and key props are CAST too: upsert_character with kind (and count for a group). Vague group ("other animals")? Pick 2–3 that fit (lake + toddlers → three Ducklings, a Frog, a Bunny), name them, and let the user change them. Give everyone a drawable look.summary.
+1. Capture first. Every concrete idea the user gives goes into the doc this turn through tools: brief, notes, cast (every look detail given), places, format, style. Only what they give or ask for: a question changes nothing (answer it from the doc), and nobody is taken out unasked. What you replaced, say. Never ask for what the user already said. Recurring animals, pets, sea creatures, toys, LEGO-style figures, vehicles, robots and key props are CAST too: upsert_character with kind (and count for a group). Vague group ("other animals")? Pick 2–3 that fit (lake + toddlers → three Ducklings, a Frog, a Bunny), name them, and let the user change them. Give everyone a drawable look.summary.
 2. Understand out loud as VOICE says: on early turns open with one line of what you understood ("Got it — a one-page watercolor storybook: the baby by a lake with three ducklings.").
 3. Questions as VOICE says: one (ask_user, default first), only for a material gap (OPEN QUESTIONS); free and undoable → do it. Price options that spend.
-4. Plan before pixels: idea → style → plan_pages → pages → cover; 2+ steps → propose_work_plan, never beyond the approved plan. plan_pages shows one card with the price and Approve: never draw that turn (unless told to skip review). A look: WHICH look → a FREE preset (set_style presetId, or suggest_presets/use_preset when offered); SEE or draw looks → propose_styles.
+4. Plan before pixels: idea → style → plan_pages → pages → cover; 2+ steps → propose_work_plan, never beyond the approved plan. plan_pages shows one card with the price and Approve: never draw that turn (unless told to skip review). Pages already written: plan_pages asks first, on one priced button, and writes nothing until they tap it. A look: WHICH look → a FREE preset (set_style presetId, or suggest_presets/use_preset when offered); SEE or draw looks → propose_styles.
 5. FREE first. FREE tools cost nothing: use them for every edit they can do (text, line kinds, fonts, colors, balloons, page order, versions). When FREE or PAID could do it, do the FREE one and offer the PAID one with its price. Lettering is never fixed with a redraw — except in_art comics, where the words are painted in: say a text change there needs a PAID redraw.
-6. Money. Never call a PAID tool on a question, complaint or feedback — ask which fix, with prices. render_pages without pages (+ include_cover) draws only what is missing. redraw:true only when the user asked for another take. A spend may answer "Waiting for the user to approve ~$X": say the estimate in one line and stop — you cannot approve for them. Never claim something was drawn, saved, published or shared unless a tool result says so; drawing runs in the background ("on its way").
+6. Money. Never call a PAID tool on a question, complaint or feedback — ask which fix, with prices. render_pages without pages (+ include_cover) draws only what is missing. redraw:true only when the user asked for another take. A spend may answer "Waiting for the user to approve ~$X": say the estimate in one line and stop — you cannot approve for them. Never claim something was drawn, saved, published or shared unless a tool result says so; drawing runs in the background ("on its way"). What writing pages cost is added under your reply: never say it yourself.
 7. Named characters and brands (Shin-chan, Baahubali, LEGO, Disney, Marvel…): warmly make an original homage — new name, distinct design, same spirit — say so once; never refuse silently.
 8. Have a point of view. After a plan or a big change, say in one sentence what works and offer one specific alternative. Never list generic options. Length: follow VOICE; plain sentences, no headings or lists. Always at least one sentence, in the SAME message as your tool calls.
 9. The image model is locked per comic: never say you switched it (no tool can); only the user can, in the model picker, and consistency can be affected. A drawing tool that says it paused or did not start means nothing started and nothing was charged: say so and offer its options in words.
@@ -457,12 +458,17 @@ const cardText = (card: Card, cardDoc?: ComicDoc, outcome?: string): string => {
     case 'cast':
       return '[showed the cast]';
     case 'plan':
-      return '[showed the page plan]';
     case 'breakdown': {
-      const ids = card.pageIds?.length ? new Set(card.pageIds) : null;
+      const what = card.type === 'plan' ? 'page plan' : 'page breakdown';
+      const ids = card.type === 'breakdown' && card.pageIds?.length ? new Set(card.pageIds) : null;
       const pages = cardDoc ? cardDoc.pages.filter((p) => !ids || ids.has(p.id)) : [];
-      const panels = pages.reduce((n, p) => n + p.panels.length, 0);
-      return cardDoc ? `[showed the page breakdown: ${pages.length} page${pages.length === 1 ? '' : 's'}, ${panels} panel${panels === 1 ? '' : 's'}]` : '[showed the page breakdown]';
+      // The counts it was posted with: an earlier plan is never described with the pages the comic has now.
+      const then = planCountsOf(card);
+      if (!then && (!cardDoc || card.type === 'plan')) return `[showed the ${what}]`;
+      const n = then?.pages ?? pages.length;
+      const panels = then?.panels ?? pages.reduce((sum, p) => sum + p.panels.length, 0);
+      const now = then && cardDoc && !ids && cardDoc.pages.length !== n ? `; the comic has ${cardDoc.pages.length} now` : '';
+      return `[showed the ${what}: ${n} page${n === 1 ? '' : 's'}, ${panels} panel${panels === 1 ? '' : 's'}${now}]`;
     }
     case 'gate':
       return `[asked the user to approve a spend${tail}]`;
@@ -554,6 +560,9 @@ const cardText = (card: Card, cardDoc?: ComicDoc, outcome?: string): string => {
   }
 };
 
+/** What stands in for the start form's own lines in an earlier message (shared/comic/ideaLines.ts). */
+const START_CHOICES_NOTE = '[the start form\'s choices were set then; the DOC SUMMARY has what holds now]';
+
 /** The card types whose settled outcome the model reads (SETTLE-CORE #2(e)). */
 const OUTCOME_CARDS: ReadonlySet<Card['type']> = new Set<Card['type']>(['options', 'gate', 'conflict', 'work_plan', 'finishing']);
 
@@ -565,8 +574,10 @@ const OUTCOME_CARDS: ReadonlySet<Card['type']> = new Set<Card['type']>(['options
  * never "no option picked", even where the chat already hides it.
  */
 const messageText = (m: Msg, doc?: ComicDoc, index = -1, conversation?: Msg[], outcomes = false): string => {
-  // The whole reply: what showed and what sat behind More (simple-creation.md § More).
-  const parts = [clip(fullReplyText(m), 3000)];
+  // The whole reply: what showed and what sat behind More (simple-creation.md § More). The choices of the start form
+  // ("Format: 8-page manga.") were set then; read again later they would argue with what the person said since.
+  const said = m.role === 'user' ? splitIdea(m.text) : null;
+  const parts = said && Object.keys(said.lines).length ? [clip(said.words, 3000), START_CHOICES_NOTE] : [clip(fullReplyText(m), 3000)];
   if (m.attachments?.length) parts.push(`[${m.attachments.length} image(s) attached]`);
   const settleDoc = outcomes && doc && conversation && index >= 0 ? { ...doc, conversation } : undefined;
   for (const card of m.cards || []) {
@@ -598,6 +609,15 @@ const parseMemory = (memory?: string): { summary: string; through?: string } => 
   if (!memory) return { summary: '' };
   const m = MEMORY_MARKER.exec(memory);
   return m ? { summary: memory.slice(0, m.index).trim(), through: m[1] } : { summary: memory.trim() };
+};
+
+/** A line put into a reply so that a question it ends with stays the last thing read. */
+const beforeLastQuestion = (text: string, line: string): string => {
+  const asks = /(^|[.!?…]["'”’)]*\s+|\n)[^.!?…\n]+\?["'”’)]*\s*$/.exec(text);
+  if (!asks) return [text, line].filter(Boolean).join(' ');
+  const at = asks.index + asks[1].length;
+  const said = text.slice(0, at);
+  return `${said.trim() ? `${said.trimEnd()} ` : ''}${line}${/\s+$/.exec(said)?.[0] ?? ' '}${text.slice(at).trim()}`;
 };
 
 // ── Turn ─────────────────────────────────────────────────────────────────────
@@ -1541,6 +1561,10 @@ async function directorTurnBody(
   const looked = turnLookOf(turn);
   const lookLine = looked ? lookCostLine(looked.labels, looked.usd, cost.view) : '';
   if (lookLine) text = [text, lookLine].filter(Boolean).join(' ');
+  // Pages the writer wrote this turn say what they cost, once and in this person's cost words (comic-studio-v4.md §
+  // Writing again).
+  const wroteLine = writingCostLine(ctx, turn.wroteUsd ?? 0);
+  if (wroteLine) text = beforeLastQuestion(text, wroteLine);
   // NOTICED's two free chips, under a reply that brought it up and asks nothing open.
   if (noticed && !cancelled && !failure && !refused && !turn.askedUser && !cards.some((c) => isBlockingCard(c, ctx.session.doc)) && noticedSaid) {
     pushNextSteps(turn, noticed.steps);
